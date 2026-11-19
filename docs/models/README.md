@@ -33,3 +33,6 @@ Speech (Qwen3-ASR, Kokoro) is installed with the rest, stopped, and runs on the 
 measures: [docs/transcribe-lane.md](../transcribe-lane.md). The embeddings lanes', on the CPU beside
 every lane: [docs/embed-lane.md](../embed-lane.md) and [docs/clipstral-lane.md](../clipstral-lane.md). The lanes share one pool of unified memory and take turns
 in it, and the [cockpit](../cockpit.md) loads one with a button.
+
+The license of every model on this page, read at the source at the pinned revision, and what a
+business should check before it serves one: [docs/licenses.md](../licenses.md).

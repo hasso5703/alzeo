@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Every lane of lane_registry.py has its row in docs/licenses.md.
+
+The license matrix is written by hand from what the sources say, one row per model, drafter,
+adapter, engine image and third-party package the installers pin, and a lane that serves several
+models has several rows. What binds it to the rest of the repo is the Lane column: each row names
+the lane of lane_registry.py its model belongs to, so a lane added to the registry without its
+license read and written down fails here, with the lane's key.
+
+The lane keys are read from lane_registry.py itself (loaded from its source, like
+tests/test_lane_registry.py loads it), never restated here: a restated list would drift exactly
+the way this test exists to catch. The speech lane has no official name of its own, but it is a
+lane of the registry like the others, so it has its rows too.
+"""
+import importlib.util
+import pathlib
+import re
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+reg = load("lane_registry_for_licenses_doc", REPO / "lane_registry.py")
+
+DOC = REPO / "docs" / "licenses.md"
+
+
+class LicensesDoc(unittest.TestCase):
+    def test_every_lane_has_its_row(self):
+        text = DOC.read_text(encoding="utf-8")
+        # the Lane column of a table row: "| 27b |", "| flash-unsloth |"...; the separator row
+        # ("|---|---|") is not one
+        lanes_in_doc = set(re.findall(r"^\|\s*([a-z0-9][a-z0-9-]*)\s*\|", text, re.M))
+        missing = [lane for lane in reg.LANES if lane not in lanes_in_doc]
+        self.assertEqual(
+            missing,
+            [],
+            f"lanes of lane_registry.py with no row in {DOC.relative_to(REPO)}: {missing}. "
+            "A lane needs its license read at the source and a row in the matrix before it ships.",
+        )
+
+    def test_no_lane_key_invented(self):
+        text = DOC.read_text(encoding="utf-8")
+        lanes_in_doc = set(re.findall(r"^\|\s*([a-z0-9][a-z0-9-]*)\s*\|", text, re.M))
+        unknown = sorted(lanes_in_doc - set(reg.LANES))
+        self.assertEqual(
+            unknown,
+            [],
+            f"the Lane column of {DOC.relative_to(REPO)} names lanes lane_registry.py does not: {unknown}",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
