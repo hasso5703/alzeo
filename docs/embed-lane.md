@@ -39,8 +39,9 @@ No prefix is needed: the model's card says it takes no instruction, for queries 
 x42en asked for this lane in [discussion #69](https://github.com/hasso5703/alzeo/discussions/69), with the
 model they index with, and then published how they serve it on the GPU of their own GB10 (2026-11-19):
 llama.cpp's server, on the image the repo pins for its llama.cpp lanes (b12316), the F16 GGUF of
-bowang0911's conversion (`bowang0911/pplx-embed-v1-0.6b-gguf` at `ab95a3d1`), and the override above,
-which is their finding. Their measures, on their box: cosine 0.58 against TEI without the override, 0.9994
+bowang0911's conversion (`bowang0911/pplx-embed-v1-0.6b-gguf` at `ab95a3d1`), and
+`--override-kv qwen3.attention.causal=bool:false`, which is their finding: the community GGUF conversions record the causal Qwen3
+attention, which embeds wrong vectors. Their measures, on their box: cosine 0.58 against TEI without the override, 0.9994
 with it, about 20,000 tokens/s in 2.6 GB at an 8K context, and a chat decode slowed by 19 % beside one
 batch of embeddings (39 % beside four). The project answered there on 2026-11-23 that this path would
 become the lane "if it holds".
