@@ -56,6 +56,13 @@
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 die() { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+# Nemotron 3.5 Super VL and Kolibri-1 FP8 leave the box too little memory for the Clipstral lane beside them: the cockpit's Load of
+# one stops it first, and its unit does not start while one of them serves or boots (its head). A terminal is told.
+beside_note() {
+  systemctl is-active --quiet qwen38-clipstral.service 2>/dev/null || return 0
+  echo "NOTE: the Mistral Multimodal Embed 1B lane runs, and this lane leaves the box too little memory for it. Stop it first:"
+  echo "      sudo systemctl stop qwen38-clipstral.service"
+}
 # One spelling of the home, without a trailing slash, as install.sh says why: the cockpit's
 # exact-argv sudoers is rendered from it and has to match the cockpit's own calls (2026-10-22).
 while [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ "${HOME%/}" != "$HOME" ]; do HOME="${HOME%/}"; done; export HOME
@@ -324,6 +331,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   else
     echo "Effective after:  sudo systemctl start $KOLIBRI_UNIT_NAME   (or next reboot; ready in about 10 min)"
   fi
+  [ "$KOL_MODEL" = "$KOLIBRI_NVFP4_REPO" ] || beside_note
   # opencode follows the lane, as on a text switch: the kolibri provider (added here to a
   # config written before the lane was installed) becomes the default of the generated
   # config and of the one opencode reads, and the server that reads them restarts when they
@@ -595,6 +603,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   else
     echo "Effective after:  sudo systemctl start $NEM_UNIT_NAME   (or next reboot; ready in $NEM_BOOT)"
   fi
+  [ "$CHOICE" != nemotron-super ] || beside_note
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of
   # the generated config and of the one opencode reads, and the server that reads them restarts
   # when they changed. A box installed with --no-opencode is left alone.

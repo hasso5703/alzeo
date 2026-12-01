@@ -1103,7 +1103,7 @@ function besideJourneySteps(unit){
       desc: `Its new unit replaces the one it served with${pend.length ? ', now that the box has what it lacked: ' + pend.join('; ') : ''}. Nothing restarts yet.`});
   if ((F.units[unit] || {}).enabled !== 'enabled')
     steps.push({name: 'unit', params: {verb: 'enable', unit}, title: `Enable ${LANE_NAME[unit]} at boot`,
-      desc: 'It runs beside every lane: no unit stops and no boot lane moves.'});
+      desc: 'No unit stops and no boot lane moves.'});
   const up = !!e && !UNIT_DOWN.has(e.state);
   if (up && (pend || updateOwed(unit)))
     steps.push({name: 'unit', params: {verb: 'restart', unit}, title: `Restart ${LANE_NAME[unit]} on what the update installed`,
