@@ -9,7 +9,9 @@ import json
 import math
 import os
 import pathlib
+import re
 import struct
+import subprocess
 import sys
 import threading
 import unittest
@@ -28,6 +30,36 @@ _spec.loader.exec_module(CHECK)
 
 class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
     L = LANE
+
+    def test_it_does_not_start_beside_a_lane_that_leaves_the_box_too_little(self):
+        """Three lanes leave the box 6.9 to 10.9 GiB under their longest prompts and more at rest, which is what MemAvailable says:
+        beside the flash lane at rest (16.6 GiB) it started, and 1.9 were left under its prompts (review of v1.60.0)."""
+        unit = self.stage()
+        snap = pathlib.Path(re.search(vector_lanes.PREFLIGHT, unit).group(1))
+        snap.mkdir(parents=True)
+        for f in re.search(vector_lanes.PREFLIGHT, unit).group(2).split():
+            (snap / f).write_text("x")
+        head = re.search(r"ExecStart=/bin/bash -c '(.*?)exec /usr/bin/docker run ", unit, re.S).group(1).replace("\\\n", " ")
+        head = head.replace("/proc/meminfo", str(self.meminfo(40))).replace("/etc/systemd/system/qwen38-kolibri.service", str(self.t / "kolibri"))
+
+        def starts(**kw):
+            r = subprocess.run(["bash", "-c", self.systemctl(**kw) + head + " exit 0"], capture_output=True, text=True)
+            return r.returncode, r.stderr
+        flash, vl, kolibri, stock = ("qwen38-flash.service", "qwen38-nemotron-super.service", "qwen38-kolibri.service", "qwen38-sglang.service")
+        (self.t / "kolibri").write_text("  --gpu-memory-utilization 0.80 --max-num-seqs 16 \\\n")
+        for kw, of in (({"up": (flash,)}, flash), ({"up": (vl,)}, vl), ({"up": (kolibri,)}, kolibri), ({"boot": (vl,)}, vl), ({"boot": (kolibri,)}, kolibri)):
+            rc, said = starts(**kw)
+            self.assertEqual(rc, 78, kw)
+            self.assertIn(f"preflight: {LANE.unit} lacks room: {of} leaves the box 6.9 to 10.9 GiB at its lowest, and this lane holds 5: ", said)
+        # beside any other lane, before the flash lane the box boots (it sizes itself by what is left), beside Kolibri-1 in NVFP4
+        for kw in ({"up": (stock,)}, {"boot": (flash,)}, {"boot": (stock,)}):
+            self.assertEqual(starts(**kw)[0], 0, kw)
+        (self.t / "kolibri").write_text("  --gpu-memory-utilization 0.55 --max-num-seqs 16 \\\n")
+        self.assertEqual(starts(up=(kolibri,), boot=(kolibri,))[0], 0)
+        kolibri_sh = (REPO / "install-kolibri.sh").read_text()
+        self.assertIn('KOLIBRI_FP8_GMU="0.80"', kolibri_sh)
+        self.assertIn('KOLIBRI_NVFP4_GMU="0.55"', kolibri_sh)
+        self.assertIn("BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 2.9, [CLIPSTRAL_UNIT]: 5}", (REPO / "dashboard/static/js/base.js").read_text())
 
 
 class ItsCode(vector_lanes.CodeTests, unittest.TestCase):

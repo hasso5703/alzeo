@@ -158,6 +158,12 @@ class UnitTests(Staged):
         f.write_text("MemTotal:       127535932 kB\nMemFree:         1048576 kB\n" + line.format(int(gib * 1048576)) + "\nBuffers:          524288 kB\n")
         return f
 
+    def systemctl(self, up=(), boot=(), n=0):
+        """A systemctl for the unit's head: the units that run and those enabled at boot, and how many times it was started again."""
+        return (f"systemctl(){{ case \"$*\" in \"show -p NRestarts --value {self.L.unit}\") echo {n} ;; "
+                + "".join(f"\"-q is-active {u}\") return 0 ;; " for u in up) + "".join(f"\"-q is-enabled {u}\") return 0 ;; " for u in boot)
+                + "*) return 3 ;; esac; }; ")
+
     def test_it_starts_with_the_memory_it_takes_or_says_so(self):
         """Beside a lane that leaves the box 9 GiB at its lowest, nothing held its start back: its cap bounds its growth, not
         what its start takes, and a GB10 whose memory runs out freezes whole (found by the proof of v1.60.0)."""
@@ -169,18 +175,22 @@ class UnitTests(Staged):
         head = re.search(r"ExecStart=/bin/bash -c '(.*?)exec /usr/bin/docker run ", unit, re.S).group(1).replace("\\\n", " ")
         self.assertNotIn("${", head, "systemd would read it as a variable of its own")
         self.assertNotIn("%", head, "systemd would read it as a specifier")
-        head, waits = head.replace("/proc/meminfo", str(self.t / "meminfo")), "sleep(){ echo waited; }; "
+        head = head.replace("/proc/meminfo", str(self.t / "meminfo"))
+        # systemd starts it again after a death with no such question: that memory was its own
+        self.meminfo(1)
+        self.assertEqual(subprocess.run(["bash", "-c", self.systemctl(n=1) + head + " exit 0"]).returncode, 0)
+        waits = self.systemctl() + "sleep(){ echo waited; }; "
         for gib, rc in ((room + 0.1, 0), (room, 0), (room - 0.1, 78), (1, 78)):
             self.meminfo(gib)
             r = subprocess.run(["bash", "-c", waits + head + " exit 0"], capture_output=True, text=True)
             self.assertEqual((r.returncode, r.stdout.count("waited")), (rc, 10 if rc else 0), (gib, r.stderr))
             if rc:
-                self.assertIn(f"preflight: {self.L.unit} lacks room: this box has {int(gib)} GiB of memory available and this lane starts "
+                self.assertIn(f"preflight: {self.L.unit} lacks room: the box had {int(gib)} GiB of memory available and this lane starts "
                               f"with {room} GiB at least", r.stderr)
         # what a lane that stops hands back comes within the wait
         self.meminfo(1)
         back = f"sleep(){{ echo waited; printf 'MemTotal: 1 kB\\nMemAvailable: {(room + 20) * 1048576} kB\\n' > {self.t}/meminfo; }}; "
-        r = subprocess.run(["bash", "-c", back + head + " exit 0"], capture_output=True, text=True)
+        r = subprocess.run(["bash", "-c", self.systemctl() + back + head + " exit 0"], capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout.count("waited")), (0, 1), r.stderr)
         # a reading that does not come holds nothing back
         self.meminfo(1, line="MemElsewhere:   {} kB")
