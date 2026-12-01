@@ -37,7 +37,9 @@
 **What an update does.** The embeddings lane's new unit is put in place at once on a box that has the 27B lane's image and the model:
 a lane that runs goes on as it was until its Load or its next start. What v1.60.0 fetched for TEI, and nothing reads any more: its
 image (0.3 GB, `docker image prune` takes it after the lane's Load) and the ONNX export beside the model (3.5 GB: Delete in the
-cockpit's Library takes the model whole, and its Load fetches the 2.4 GB it reads). The keepalive proxy restarts on its new code.
+cockpit's Library takes the model whole, and its Load fetches the 2.4 GB it reads). A request whose `input` is a list of token ids is
+a 400 that says what to send, where TEI took them for the model's own, whichever model's they were; and TEI's other routes, which
+answered on this box alone (`/embed`, `/tokenize`, `/metrics`), are gone with it. The keepalive proxy restarts on its new code.
 
 ## v1.60.0 (2026-12-01): embeddings on the CPU beside the lane that serves, of texts (pplx-embed) and of images too (Mistral's Multimodal Embed 1B), and a cockpit that stays still
 
