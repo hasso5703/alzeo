@@ -5391,7 +5391,7 @@ except Exception as e:
     lane_line "LFM2.5     " "$LFM25_STATE" lfm25 lfm25 "74 GB" "$LFM25_UNIT_PATH"
     lane_line "LFM3       " "$LFM3_STATE" lfm3 lfm3 "41 GB" "$LFM3_UNIT_PATH"
     lane_line "Inkling    " "$INKLING_STATE" inkling inkling "75 GB" "$INKLING_UNIT_PATH"
-    lane_line "Embeddings " "$EMBEDDINGS_STATE" embeddings - "5 GB" "$EMBEDDINGS_UNIT_PATH"
+    lane_line "Embeddings " "$EMBEDDINGS_STATE" embeddings - "51 GB" "$EMBEDDINGS_UNIT_PATH"
     lane_line "Clipstral  " "$CLIPSTRAL_STATE" clipstral - "51 GB" "$CLIPSTRAL_UNIT_PATH"
     speech_line
     [ "$LANE" = "27b" ] && echo "  Benchmark  : ./bench.sh"

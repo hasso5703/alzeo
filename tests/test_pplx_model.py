@@ -5,8 +5,10 @@ torch: the module is read with the stand-ins of test_clipstral_model.py, and its
 vectors of the repository's ONNX export (install-embeddings.sh)."""
 import importlib.util
 import json
+import math
 import pathlib
 import sys
+import types
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -66,6 +68,17 @@ class TheWeightsItReads(unittest.TestCase):
                     walk(v, f"{at}{k}.")
         walk(M.Pplx())
         self.assertEqual(plain, ["embed_tokens"], "the table of tokens is no product")
+
+    def test_its_vectors_are_the_int8_ones_its_card_publishes(self):
+        """The mean of the last states is not the model's vector: its hyperbolic tangent in steps of 1/127 is, half to even
+        (st_quantize.py of the repository, read; the ONNX export's pooler_output_int8, which TEI serves, compared on a box)."""
+        was, M.torch = M.torch, types.SimpleNamespace(tanh=math.tanh, round=round)
+        try:
+            for mean, want in ((0.0, 0), (0.1, 13), (-0.1, -13), (0.5, 59), (3.0, 126), (9.0, 127), (-9.0, -127), (0.003, 0)):
+                self.assertEqual(M.int8(mean), want, mean)
+        finally:
+            M.torch = was
+        self.assertIn("return unit(int8((self.norm(x) * kept).sum(1) / kept.sum(1)))", (REPO / "pplx_model.py").read_text())
 
     def test_nothing_of_the_repositorys_python_is_read(self):
         text = "".join((REPO / f).read_text() for f in ("pplx_model.py", "pplx-server.py", "vectors_server.py", "cpu_layers.py"))

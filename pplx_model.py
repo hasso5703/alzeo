@@ -2,11 +2,11 @@
 """pplx-embed v1 0.6B (perplexity-ai/pplx-embed-v1-0.6b, MIT), texts, in plain torch.
 
 Qwen3's 28 layers, 1,024 wide, every token attending to every token of its text, both ways: the mean of the last hidden
-states, of norm 1. Its card's int8 and binary vectors are that mean's own, rounded after it, which this lane does not serve.
+states, in the int8 values the model was trained to give (its hyperbolic tangent, in steps of 1/127), of norm 1.
 
 Written for this lane from the model's configuration, its weights' names and shapes, and its published description; the
-weights are read, the repository's own Python is never run by this lane. Its vectors are those of the repository's ONNX
-export (docs/embed-lane.md): vectors-check.py compares a lane with the ones it gave."""
+weights are read, the repository's own Python is never run by this lane. Its vectors are the int8 ones of the repository's
+ONNX export (docs/embed-lane.md): vectors-check.py compares a lane with the ones it gave."""
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -61,6 +61,11 @@ def rotated(x, turn):
     return torch.cat([a * cos - b * sin, b * cos + a * sin], -1)
 
 
+def int8(mean):
+    """The vector its card publishes: -127 to 127, whole numbers, kept as floats."""
+    return torch.round(torch.tanh(mean) * 127)
+
+
 class Pplx(nn.Module):
     def __init__(self):
         super().__init__()
@@ -85,4 +90,4 @@ class Pplx(nn.Module):
             if between:
                 between()
         kept = keep[:, :, None].to(x.dtype)
-        return unit((self.norm(x) * kept).sum(1) / kept.sum(1))
+        return unit(int8((self.norm(x) * kept).sum(1) / kept.sum(1)))

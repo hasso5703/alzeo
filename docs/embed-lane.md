@@ -1,7 +1,7 @@
 # The embeddings lane: pplx-embed v1 0.6B on the CPU, beside every lane
 
 Perplexity's [pplx-embed-v1-0.6b](https://huggingface.co/perplexity-ai/pplx-embed-v1-0.6b) (MIT, 0.6B in float32) gives a text a
-vector of 1,024 dimensions, of norm 1: the dot product of two of them says how near their texts are. This lane serves it on the
+vector of 1,024 dimensions, the int8 one its card publishes, of norm 1: the dot product of two of them says how near their texts are. This lane serves it on the
 CPU, on a port of its own (30028) and on 127.0.0.1 alone, answering `/v1/embeddings` in the OpenAI shape, by this repo's own server
 since v1.61.0. It is a lane beside every lane, like the [speech lane](speech-lane.md) and the [Clipstral lane](clipstral-lane.md):
 its engine never touches the GPU, so it runs beside whichever lane serves, its Load stops nothing, and nothing stops for it. The
@@ -29,8 +29,9 @@ The answer is OpenAI's: one vector an input, in order, and the tokens counted. W
   `OpenAIEmbeddings`: `check_embedding_ctx_length=False`).
 - `dimensions` (or `output_dimension`), from 1 to 1,024: the first ones, of norm 1 again, which the model is trained for.
 - `encoding_format`: `float` or `base64`, as OpenAI's SDK asks it.
-- The vectors are floats of norm 1. The int8 and binary vectors of the model's card are roundings of them, which a client makes
-  itself where its index wants them.
+- The vectors are the model's int8 ones (whole numbers from -127 to 127, which it was trained to give), written as floats of norm 1,
+  as TEI wrote them in v1.60.0: their dot product is the cosine its card asks to compare them by. The binary vectors of the card are
+  their signs.
 
 No prefix is needed: the model's card says it takes no instruction, for queries nor for documents.
 
@@ -70,11 +71,9 @@ the 27B lane's SGLang image, on its torch, so a box that has that lane has nothi
 Python is neither fetched nor run.
 
 The vectors are proved, not assumed. The repository's ONNX export was run by onnxruntime on 29 texts (1 to 2,037 tokens, code, French,
-Chinese, German), and this module in float32 gives the same vectors (cosine 0.9999998 at the least, one by one or in padded batches).
-On the cores' bf16 instructions, as the lane runs it, cosine 0.99992 at the least (median 0.99998), and the nearest of the 29 is the
-same for 28 of them, their int8 vectors being coarser than that. What the export gave for seven texts is kept in [pplx-reference.json](../pplx-reference.json), and
-`./install-embeddings.sh` ends by asking the lane for the same and comparing ([vectors-check.py](../vectors-check.py), which anyone
-can run against a lane that serves): a cosine of 0.9999 at least.
+Chinese, German) and gives each its int8 vector, as TEI does (the same to the last digit). @@PARITY@@ What the export gave for seven
+texts is kept in [pplx-reference.json](../pplx-reference.json), and `./install-embeddings.sh` ends by asking the lane for the same and
+comparing ([vectors-check.py](../vectors-check.py), which anyone can run against a lane that serves): a cosine of 0.9995 at least.
 
 A query does not wait for an indexing: one batch is computed at a time, those of two requests take turns, and a short text passes
 between two layers of whatever is computed.
@@ -101,7 +100,8 @@ no run of it beside Bolt's share of a 64 GB box was measured.
 
 An update of a box that ran the lane on TEI (v1.60.0) puts the new unit in: a lane that runs goes on as it was until its Load or its
 next start, which needs nothing the box lacks when it has the 27B lane's image. The index a client made with it stays good: the
-vectors are the same (above), but for a text of more than 2,048 tokens, which was cut.
+vectors are the same (@@TEI@@), but for a text of more than 2,048 tokens, which was cut: index those again. (The page of v1.60.0 said
+TEI gave the float vectors, not the int8 ones: it gave the int8 ones.)
 
 ```bash
 ./prepare-lane.sh embeddings        # the image and the model, with no sudo (the cockpit's first Load runs it)

@@ -107,7 +107,8 @@ class ThePins(unittest.TestCase):
 
 class ItsReference(unittest.TestCase):
     """pplx-reference.json, which the proof at the end of an install asks the lane for on every box, was written by the model's own
-    ONNX export (Perplexity's file, run by onnxruntime), never by the code it checks."""
+    ONNX export (Perplexity's file, run by onnxruntime), never by the code it checks. Its vectors are the int8 ones the card
+    publishes, which TEI gave in v1.60.0: the mean they are rounded from is another vector (cosine 0.995 to 0.9998)."""
 
     def test_it_is_the_pinned_models_and_whole(self):
         ref = json.loads((REPO / "pplx-reference.json").read_text())
@@ -115,7 +116,7 @@ class ItsReference(unittest.TestCase):
         self.assertEqual(ref["revision"], REV)
         self.assertEqual(ref["repository"], MODEL)
         self.assertIn("ONNX", ref["by"])
-        self.assertGreaterEqual(ref["least"]["texts"], 0.9999)
+        self.assertGreaterEqual(ref["least"]["texts"], 0.9995)
         self.assertNotIn("images", ref["least"])
         texts = [t["text"] for t in ref["texts"]]
         self.assertGreaterEqual(len(texts), 7)
@@ -123,6 +124,9 @@ class ItsReference(unittest.TestCase):
         for t in ref["texts"]:
             v = struct.unpack("<1024f", base64.b64decode(t["vector"]))
             self.assertAlmostEqual(math.sqrt(sum(x * x for x in v)), 1.0, places=4)
+            step = min(abs(x) for x in v if x)          # the vector's 1: every value is a whole number of it, 127 at the most
+            self.assertLess(max(abs(x / step - round(x / step)) for x in v), 1e-3)
+            self.assertLessEqual(max(abs(round(x / step)) for x in v), 127)
         # several lengths and scripts: a padded batch, a text of more than one window of the attention's bf16 blocks
         self.assertGreater(max(map(len, texts)), 20 * min(map(len, texts)))
         self.assertTrue(any(ord(c) > 0x3000 for t in texts for c in t))
