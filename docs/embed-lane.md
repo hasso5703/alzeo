@@ -23,7 +23,8 @@ curl http://127.0.0.1:30001/v1/embeddings -H @<(printf 'Authorization: Bearer %s
 The answer is OpenAI's: one vector an input, in order, and the tokens counted. What it takes and what it refuses:
 
 - `input`: a string, or a list of 2,048 of them at most. A text is cut at nothing: up to 8,192 tokens it is embedded whole (TEI,
-  which served the lane in v1.60.0, cut it at 2,048), and a longer one is a 400 that says its length, never a vector of its beginning.
+  which served the lane in v1.60.0, cut it at 2,048), and a longer one is a 400 that says its length, never a vector of its beginning (the model reads 32K
+  by its card, at minutes of this CPU).
   A request's texts hold 300,000 tokens at most. Token ids are a 400: another model's ids would mean other words here (LangChain's
   `OpenAIEmbeddings`: `check_embedding_ctx_length=False`).
 - `dimensions` (or `output_dimension`), from 1 to 1,024: the first ones, of norm 1 again, which the model is trained for.
@@ -31,7 +32,7 @@ The answer is OpenAI's: one vector an input, in order, and the tokens counted. W
 - The vectors are floats of norm 1. The int8 and binary vectors of the model's card are roundings of them, which a client makes
   itself where its index wants them.
 
-No prefix is needed: the model's card gives none for queries nor for documents.
+No prefix is needed: the model's card says it takes no instruction, for queries nor for documents.
 
 ## The GPU path: not yet
 
