@@ -6,7 +6,7 @@ states, of norm 1. Its card's int8 and binary vectors are that mean's own, round
 
 Written for this lane from the model's configuration, its weights' names and shapes, and its published description; the
 weights are read, the repository's own Python is never run by this lane. Its vectors are those of the repository's ONNX
-export (docs/embed-lane.md): pplx-check.py compares a lane with the ones it gave."""
+export (docs/embed-lane.md): vectors-check.py compares a lane with the ones it gave."""
 import torch
 import torch.nn.functional as F
 from torch import nn
