@@ -11,11 +11,11 @@ weights are read, the repository's own Python is never run by this lane. Its vec
 wrote clipstral-reference.json once, in a container with no network (docs/clipstral-lane.md): clipstral-check.py compares.
 The published model also encodes videos; this lane does not, yet.
 """
-from pathlib import Path
-
 import torch
 import torch.nn.functional as F
 from torch import nn
+
+from cpu_layers import Linear, RMSNorm, SwiGLU, unit, weights
 
 DIM = 1024                 # the width of the shared space
 TEXT = {"vocab": 131072, "width": 1792, "layers": 14, "heads": 14, "ffn": 4864, "theta": 1_000_000.0, "eps": 1e-5}
@@ -25,35 +25,8 @@ PATCH = 14
 GRID = 28                  # a side is a multiple of this: a 2x2 block of patches is merged into one token
 EOS = 2                    # the token the text tower reads the sentence's vector at
 BAND = 1024                # rows of an image resized at once
-MATMUL = "ieee"            # how Linear multiplies: "ieee", in float32, or "bf16", on the cores' bf16 instructions
 MEAN = (0.48145466, 0.4578275, 0.40821073)
 STD = (0.26862954, 0.26130258, 0.27577711)
-
-
-class Linear(nn.Linear):
-    """A matrix product, computed as MATMUL says: on the cores' bf16 instructions its float32s are rounded to them on the way
-    in, twice as fast, and everything else stays in float32, the first convolution above all. oneDNN's own switch
-    (DNNL_DEFAULT_FPMATH_MODE=BF16) rounds that one too, and moves the vectors (docs/clipstral-lane.md has both, measured)."""
-
-    def forward(self, x):
-        precision = torch.backends.mkldnn.matmul
-        precision.fp32_precision = MATMUL
-        try:
-            return F.linear(x, self.weight)
-        finally:
-            precision.fp32_precision = "ieee"
-
-
-class RMSNorm(nn.Module):
-    """Root-mean-square norm, computed in float32 and scaled in the layer's own type."""
-
-    def __init__(self, width, eps):
-        super().__init__()
-        self.weight = nn.Parameter(torch.ones(width))
-        self.eps = eps
-
-    def forward(self, x):
-        return F.rms_norm(x.float(), (x.shape[-1],), eps=self.eps).type_as(x) * self.weight
 
 
 class Attention(nn.Module):
@@ -83,17 +56,6 @@ class Block(nn.Module):
     def forward(self, x, turn, mask=None, causal=False):
         x = x + self.self_attn(self.input_layernorm(x), turn, mask, causal)
         return x + self.mlp(self.post_attention_layernorm(x))
-
-
-class SwiGLU(nn.Module):
-    def __init__(self, width, ffn):
-        super().__init__()
-        self.gate_proj = Linear(width, ffn, bias=False)
-        self.up_proj = Linear(width, ffn, bias=False)
-        self.down_proj = Linear(ffn, width, bias=False)
-
-    def forward(self, x):
-        return self.down_proj(F.silu(self.gate_proj(x)) * self.up_proj(x))
 
 
 def rotate(x, turn):
@@ -185,11 +147,6 @@ class PatchMerger(nn.Module):
         return self.merging_layer(blocks)
 
 
-def unit(v):
-    """Norm 1, in float32 whatever the tower's type."""
-    return F.normalize(v.float(), p=2, dim=-1)
-
-
 class Clipstral(nn.Module):
     def __init__(self):
         super().__init__()
@@ -199,20 +156,9 @@ class Clipstral(nn.Module):
     @classmethod
     def load(cls, folder, dtype=torch.float32, device="cpu"):
         """The model, its weights read from folder/model.safetensors (the video encoder's are left there)."""
-        from safetensors import safe_open
         with torch.device("meta"):
             model = cls()
-        state = {}
-        with safe_open(str(Path(folder) / "model.safetensors"), framework="pt") as f:
-            want = set(model.state_dict())
-            for name in f.keys():
-                if name in want:
-                    state[name] = f.get_tensor(name).to(dtype)
-        missing = want - set(state)
-        if missing:
-            raise ValueError(f"model.safetensors lacks {sorted(missing)[:3]} ({len(missing)} of its tensors): not this model")
-        model.load_state_dict(state, assign=True)
-        return model.eval().to(device)
+        return weights(folder, model, dtype).to(device)
 
     @torch.inference_mode()
     def texts(self, ids, keep, between=None):

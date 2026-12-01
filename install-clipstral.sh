@@ -127,7 +127,7 @@ HF_CACHE="${HF_CACHE:-$(unit_hf_cache "$INSTALLED" $TEXT_UNITS 2>/dev/null || tr
 model_files(){ printf '%s\n' "$CLIPSTRAL_FILE" "$CLIPSTRAL_TOKENIZER"; }
 # The lane's code, a copy of this repo's two files in a folder of its own named by their content: the unit names that
 # folder, so an update that waits for the lane's Load leaves the code the unit in place runs as it was.
-CODE_FILES=(clipstral-server.py clipstral_model.py)
+CODE_FILES=(clipstral-server.py clipstral_model.py vectors_server.py cpu_layers.py)
 CODE_DIR="$CONFIG_DIR/clipstral/$(cd "$HERE" && cat "${CODE_FILES[@]}" | sha256sum | cut -c1-12)"
 put_code(){
   local f

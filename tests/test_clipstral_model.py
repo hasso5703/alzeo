@@ -70,14 +70,18 @@ def a_torch():
 
 
 def the_module():
+    """Both modules, the layers the models share (cpu_layers.py) first, on the stand-ins of torch."""
     stand_ins = a_torch()
-    was = {k: sys.modules.get(k) for k in stand_ins}
+    was = {k: sys.modules.get(k) for k in (*stand_ins, "cpu_layers")}
     sys.modules.update(stand_ins)
     try:
-        spec = importlib.util.spec_from_file_location("clipstral_model_read", REPO / "clipstral_model.py")
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        return m
+        for name in ("cpu_layers", "clipstral_model"):
+            spec = importlib.util.spec_from_file_location(name + "_read", REPO / f"{name}.py")
+            m = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(m)
+            if name == "cpu_layers":
+                sys.modules[name] = layers = m
+        return m, layers
     finally:
         for k, v in was.items():
             if v is None:
@@ -86,7 +90,7 @@ def the_module():
                 sys.modules[k] = v
 
 
-M = the_module()
+M, L = the_module()
 
 
 class TheWeightsItReads(unittest.TestCase):
@@ -105,15 +109,15 @@ class TheWeightsItReads(unittest.TestCase):
         mkldnn = M.torch.backends.mkldnn
         for asked in ("bf16", "ieee"):
             with self.subTest(asked):
-                M.MATMUL = asked
-                self.addCleanup(setattr, M, "MATMUL", "ieee")
+                L.MATMUL = asked
+                self.addCleanup(setattr, L, "MATMUL", "ieee")
                 layer = M.Linear(3, 2, bias=False)
                 x, weight, matmul, conv = layer.forward("x")
                 self.assertEqual((x, weight.shape, matmul, conv), ("x", [2, 3], {"fp32_precision": asked}, {"fp32_precision": "ieee"}))
                 self.assertEqual(mkldnn.matmul.fp32_precision, "ieee", "given back")
         M.F.linear, was = mock.Mock(side_effect=RuntimeError), M.F.linear
         self.addCleanup(setattr, M.F, "linear", was)
-        M.MATMUL = "bf16"
+        L.MATMUL = "bf16"
         with self.assertRaises(RuntimeError):
             layer.forward("x")
         self.assertEqual(mkldnn.matmul.fp32_precision, "ieee", "given back when it failed")
@@ -132,8 +136,9 @@ class TheWeightsItReads(unittest.TestCase):
         self.assertEqual(plain, ["text_model.embed_tokens"], "every product goes through it, and the table of tokens is none")
 
     def test_the_server_sets_it_as_the_unit_says(self):
-        text = (REPO / "clipstral-server.py").read_text()
-        self.assertIn('clipstral_model.MATMUL = {"bf16": "bf16", "fp32": "ieee"}[products]', text)
+        text = (REPO / "vectors_server.py").read_text()
+        self.assertIn('cpu_layers.MATMUL = {"bf16": "bf16", "fp32": "ieee"}[products]', text)
+        text += (REPO / "clipstral-server.py").read_text()
         self.assertNotIn("DNNL_DEFAULT_FPMATH_MODE", text + (REPO / "qwen38-clipstral.service.template").read_text())
 
     def test_its_constants_are_the_configuration_s(self):

@@ -23,6 +23,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("clipstral_server", REPO / "clipstral-server.py")
 S = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(S)
+import vectors_server as V  # noqa: E402 (the module above puts the repository on the path)
 PNG = base64.b64encode(b"\x89PNG not read by these tests").decode()
 URL = "data:image/png;base64," + PNG
 CHUNK = {"type": "image_url", "image_url": URL}
@@ -43,11 +44,11 @@ class Lib:
         return w, h
 
 
-class Fake(S.Engine):
+class Fake(S.Clipstral):
     """The engine with everything but its arithmetic: a text's vector says its length, an image's its place."""
 
     def __init__(self):     # not its own: that one reads the model
-        self.tok, self.lib, self.turns, self.longest = Words(), Lib(), S.Turns(), 9
+        self.tok, self.lib, self.turns, self.longest = Words(), Lib(), V.Turns(), 9
         self.calls, self.sizes = [], {}
 
     def opened(self, raw, where):
@@ -95,8 +96,8 @@ class WhatARequestAsks(unittest.TestCase):
 
     def test_the_vectors_it_makes_and_no_other(self):
         for ok in ({}, {"dimensions": 1024}, {"output_dimension": None, "output_dtype": "float"}, {"encoding_format": None}):
-            self.assertEqual(S.wants(ok), "float")
-        self.assertEqual(S.wants({"encoding_format": "base64"}), "base64")
+            self.assertEqual(S.wants(ok), ("float", None))
+        self.assertEqual(S.wants({"encoding_format": "base64"}), ("base64", None))
         for bad in ({"dimensions": 256}, {"output_dimension": 1023}, {"output_dtype": "int8"}, {"encoding_format": "hex"},
                     {"dimensions": True}):
             with self.subTest(bad), self.assertRaises(S.Bad):
@@ -106,11 +107,11 @@ class WhatARequestAsks(unittest.TestCase):
 class HowItIsComputed(unittest.TestCase):
     def test_a_batch_holds_its_budget_and_every_input_is_in_one(self):
         lengths = [5, 900, 30, 4000, 31, 6, 9000, 900, 1]
-        groups = S.batches(lengths, 4096)
+        groups = V.batches(lengths, 4096)
         self.assertEqual(sorted(i for g in groups for i in g), list(range(len(lengths))))
         for g in groups:
             self.assertTrue(len(g) == 1 or max(lengths[i] for i in g) * len(g) <= 4096, g)
-        self.assertEqual(S.batches([], 10), [])
+        self.assertEqual(V.batches([], 10), [])
         self.assertIn([6], groups, "one over the budget is computed, alone")
 
     def test_the_answers_keep_the_order_of_the_inputs(self):
@@ -125,12 +126,12 @@ class HowItIsComputed(unittest.TestCase):
 
     def test_images_go_a_few_at_a_time(self):
         e = Fake()
-        e.encode([("image", b"x")] * (2 * S.BATCH_IMAGES + 1))
-        self.assertEqual([len(c[1]) for c in e.calls], [S.BATCH_IMAGES, S.BATCH_IMAGES, 1])
+        e.encode([("image", b"x")] * (2 * V.BATCH_IMAGES + 1))
+        self.assertEqual([len(c[1]) for c in e.calls], [V.BATCH_IMAGES, V.BATCH_IMAGES, 1])
 
     def test_a_request_refused_costs_nothing(self):
         e = Fake()
-        for bad in ([("text", "a"), ("text", "word " * S.MAX_TOKENS)], [("text", "a"), ("image", b"broken")]):
+        for bad in ([("text", "a"), ("text", "word " * V.MAX_TOKENS)], [("text", "a"), ("image", b"broken")]):
             with self.assertRaises(S.Bad):
                 e.encode(bad)
         self.assertEqual(e.calls, [])
@@ -139,13 +140,13 @@ class HowItIsComputed(unittest.TestCase):
         """2,048 texts of 8,192 tokens were taken, and answered a 503 at the proxy's 900 s, "try again", for good (review of
         v1.60.0)."""
         e = Fake()
-        full = S.MAX_REQUEST_TOKENS // 8000
-        for inputs in ([("text", "word " * 7998)] * (full + 1), [("image", b"x")] * (S.MAX_REQUEST_IMAGES + 1)):
+        full = V.MAX_REQUEST_TOKENS // 8000
+        for inputs in ([("text", "word " * 7998)] * (full + 1), [("image", b"x")] * (V.MAX_REQUEST_IMAGES + 1)):
             with self.assertRaises(S.Bad) as bad:
                 e.encode(inputs)
             self.assertIn("send its inputs in several", str(bad.exception))
         self.assertEqual(e.calls, [])
-        e.encode([("image", b"x")] * S.MAX_REQUEST_IMAGES + [("text", "a")])
+        e.encode([("image", b"x")] * V.MAX_REQUEST_IMAGES + [("text", "a")])
 
     def test_and_before_it_is_all_read(self):
         """Its 2,048 texts were tokenized, or the files of its images opened, and then it was refused (review of v1.60.0)."""
@@ -153,10 +154,10 @@ class HowItIsComputed(unittest.TestCase):
         e.tok = types.SimpleNamespace(encode=lambda x: read.append(x) or Words().encode(x))
         with self.assertRaises(S.Bad):
             e.encode([("text", "word " * 7998)] * S.MAX_INPUTS)
-        self.assertEqual(len(read), S.MAX_REQUEST_TOKENS // 8000 + 1)
+        self.assertEqual(len(read), V.MAX_REQUEST_TOKENS // 8000 + 1)
         e.opened, read[:] = (lambda raw, where: read.append(raw)), []
         with self.assertRaises(S.Bad):
-            e.encode([("image", b"x")] * (S.MAX_REQUEST_IMAGES + 1))
+            e.encode([("image", b"x")] * (V.MAX_REQUEST_IMAGES + 1))
         self.assertEqual(read, [])
 
     def test_what_a_client_that_left_asked_is_not_computed(self):
@@ -165,8 +166,8 @@ class HowItIsComputed(unittest.TestCase):
         def gone():
             seen.append(1)
             return len(seen) > 1
-        with self.assertRaises(S.Gone):
-            e.encode([("image", b"x")] * (3 * S.BATCH_IMAGES), gone)
+        with self.assertRaises(V.Gone):
+            e.encode([("image", b"x")] * (3 * V.BATCH_IMAGES), gone)
         self.assertEqual(len(e.calls), 1)
 
     def test_batches_take_turns_in_the_order_they_are_asked_on_one_thread(self):
@@ -236,7 +237,7 @@ class HowItIsComputed(unittest.TestCase):
     def test_a_short_text_passes_between_two_layers_of_another_batch(self):
         """A query sent while a batch of 4,096 tokens was computed waited for the whole of it, 3.5 s (measured on 2026-12-01)."""
         query, layers = [("text", "a query")], range(self.LAYERS)
-        for first, kind, n in (([("text", "word " * 4000)], "text", 4002), ([("image", b"x")] * S.BATCH_IMAGES, "images", S.BATCH_IMAGES)):
+        for first, kind, n in (([("text", "word " * 4000)], "text", 4002), ([("image", b"x")] * V.BATCH_IMAGES, "images", V.BATCH_IMAGES)):
             with self.subTest(kind):
                 order = self.asked_during(first, [query], 1)
                 self.assertEqual(order, [(kind, n, 0), *[("text", 4, k) for k in layers], *[(kind, n, k) for k in layers[1:]]])
@@ -250,13 +251,13 @@ class HowItIsComputed(unittest.TestCase):
     def test_what_is_longer_or_an_image_waits_for_its_turn(self):
         """One that passed on every side would leave a job its layers and no more."""
         long, at = [("text", "word " * 4000)], [("text", 4002, k) for k in range(self.LAYERS)]
-        for then in ([("text", "w " * S.SHORT_TOKENS)], [("image", b"x")], [("text", "a"), ("image", b"x")], [("text", "w " * 200)] * 2):
+        for then in ([("text", "w " * V.SHORT_TOKENS)], [("image", b"x")], [("text", "a"), ("image", b"x")], [("text", "w " * 200)] * 2):
             with self.subTest(str(then)[:30]):
                 order = self.asked_during(long, [then], 1)
                 self.assertEqual(order[:self.LAYERS], at)
         # the bound is of its tokens, marks included, whatever the number of its texts
-        order = self.asked_during(long, [[("text", "w " * (S.SHORT_TOKENS // 4 - 2))] * 4], 1)
-        self.assertEqual(order[1], ("text", S.SHORT_TOKENS // 4, 0))
+        order = self.asked_during(long, [[("text", "w " * (V.SHORT_TOKENS // 4 - 2))] * 4], 1)
+        self.assertEqual(order[1], ("text", V.SHORT_TOKENS // 4, 0))
 
     def test_a_short_one_that_fails_is_its_own_request_s(self):
         e, order, failed = Fake(), [], []
@@ -314,7 +315,7 @@ class HowItIsComputed(unittest.TestCase):
         def second():
             try:
                 e.encode([("text", "two words")], left.is_set)
-            except S.Gone:
+            except V.Gone:
                 got.append("gone")
         t = threading.Thread(target=second)
         t.start()
@@ -330,8 +331,8 @@ class HowItIsComputed(unittest.TestCase):
     def test_a_vector_is_written_to_the_float(self):
         v = [0.1, -1.0, 3.0517578125e-05, 1 / 3]
         singles = list(struct.unpack("<4f", struct.pack("<4f", *v)))
-        self.assertEqual(list(struct.unpack("<4f", base64.b64decode(S.written(singles, "base64")))), singles)
-        back = S.written(singles, "float")
+        self.assertEqual(list(struct.unpack("<4f", base64.b64decode(V.written(singles, "base64")))), singles)
+        back = V.written(singles, "float")
         self.assertEqual(list(struct.unpack("<4f", struct.pack("<4f", *back))), singles)
         self.assertLess(max(len(repr(x)) for x in back), 18)
 
@@ -495,7 +496,7 @@ class AnImageOfTheRequest(unittest.TestCase):
         for patched in (mock.patch.dict(sys.modules, {"PIL": pil, "PIL.Image": image}), mock.patch.object(S, "bare", bare)):
             patched.start()
             self.addCleanup(patched.stop)
-        self.e = object.__new__(S.Engine)
+        self.e = object.__new__(S.Clipstral)
         self.fitted = []
 
         class Fits(Lib):
@@ -559,8 +560,8 @@ class AnImageOfTheRequest(unittest.TestCase):
         e = Fake()
         e.tok = types.SimpleNamespace(encode=lambda x: self.fail("it was read"))
         with self.assertRaises(S.Bad) as bad:
-            e.encode([("text", "x" * (S.MAX_TOKENS * e.longest + 1))])
-        self.assertIn(f"over {S.MAX_TOKENS} tokens", str(bad.exception))
+            e.encode([("text", "x" * (V.MAX_TOKENS * e.longest + 1))])
+        self.assertIn(f"over {V.MAX_TOKENS} tokens", str(bad.exception))
 
     def test_half_a_character_is_a_400_that_names_its_entry(self):
         # what JSON.stringify writes of a text cut in the middle of an emoji: the tokenizer raised, a 500 for the whole request
@@ -584,9 +585,9 @@ class StoppedByItsUnit(unittest.TestCase):
         src = ("import importlib.util, sys, time\n"
                f"spec = importlib.util.spec_from_file_location('s', {str(REPO / 'clipstral-server.py')!r})\n"
                "S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)\n"
-               "S.Engine = lambda *a: time.sleep(60)\n"
-               "S.ThreadingHTTPServer.service_actions = lambda self: print('up', flush=True)\n"
-               "sys.argv = ['x', '--model-id', '/none', '--port', '0', '--threads', '1']; S.main()\n")
+               "S.LANE.engine = lambda *a: time.sleep(60)\n"
+               "import vectors_server; vectors_server.Server.service_actions = lambda self: print('up', flush=True)\n"
+               "sys.argv = ['x', '--model-id', '/none', '--port', '0', '--threads', '1']; S.main(S.LANE)\n")
         p = subprocess.Popen([sys.executable, "-I", "-c", src], stdout=subprocess.PIPE, text=True)
         self.addCleanup(p.kill)
         self.assertEqual(p.stdout.readline(), "up\n")
@@ -599,11 +600,11 @@ class StoppedByItsUnit(unittest.TestCase):
 
 class OverHttp(unittest.TestCase):
     def setUp(self):
-        self.lines, self.was, S.log = [], S.log, lambda line: self.lines.append(line)
+        self.lines, self.was, V.log = [], V.log, lambda line: self.lines.append(line)
         self.addCleanup(setattr, S, "log", self.was)
         self.engine = Fake()
         self.state = {"engine": self.engine}
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), S.make_handler(self.state))
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), V.make_handler(self.state, S.LANE))
         self.srv.daemon_threads = True
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)
@@ -635,7 +636,7 @@ class OverHttp(unittest.TestCase):
     def test_a_refusal_is_a_400_and_the_connection_goes_on(self):
         for body, words in (({"input": []}, "not empty"), (b"[1]", "a JSON object"), (b"{", "a JSON object"),
                             (b"[" * 100_000, "a JSON object"), ({"input": "a", "dimensions": 8}, "1024 dimensions"),
-                            ({"input": "word " * S.MAX_TOKENS}, f"over {S.MAX_TOKENS}")):
+                            ({"input": "word " * V.MAX_TOKENS}, f"over {V.MAX_TOKENS}")):
             with self.subTest(words):
                 st, d, _ = self.ask(body)
                 self.assertEqual((st, d["error"]["type"]), (400, "invalid_request_error"))
@@ -643,7 +644,7 @@ class OverHttp(unittest.TestCase):
         self.assertEqual(self.ask({"input": "still here"})[0], 200)
 
     def test_a_body_with_no_length_or_too_long_is_refused_unread(self):
-        for headers, code, words in (({"Content-Length": str(S.MAX_BODY + 1)}, 413, "64 MiB"), ({"Content-Length": "-1"}, 411, "no Content-Length"),
+        for headers, code, words in (({"Content-Length": str(V.MAX_BODY + 1)}, 413, "64 MiB"), ({"Content-Length": "-1"}, 411, "no Content-Length"),
                                      ({"Content-Length": "x"}, 411, "no Content-Length"), ({}, 411, "no Content-Length")):
             with self.subTest(headers):
                 c = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=10)
@@ -662,7 +663,7 @@ class OverHttp(unittest.TestCase):
         """Closed at once, the socket answers what the client still sends with a reset, which takes the answer back."""
         for head in ("POST /v1/embeddings HTTP/1.1\r\nHost: x\r\nConnection: close\r\n", "POST /v1/embeddings HTTP/1.0\r\n"):
             with socket.create_connection(("127.0.0.1", self.srv.server_address[1]), timeout=10) as s:
-                s.sendall(f"{head}Content-Length: {S.MAX_BODY + 1}\r\n\r\n".encode() + b"x" * 200_000)
+                s.sendall(f"{head}Content-Length: {V.MAX_BODY + 1}\r\n\r\n".encode() + b"x" * 200_000)
                 time.sleep(0.3)
                 s.sendall(b"x" * 200_000)
                 got = b""
@@ -720,7 +721,7 @@ class OverHttp(unittest.TestCase):
             return real(self.engine, some)
         self.engine.images = slow
         c = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=10)
-        c.request("POST", "/v1/embeddings", json.dumps({"input": [CHUNK] * (3 * S.BATCH_IMAGES)}).encode())
+        c.request("POST", "/v1/embeddings", json.dumps({"input": [CHUNK] * (3 * V.BATCH_IMAGES)}).encode())
         self.assertTrue(started.wait(5))
         c.sock.close()
         c.close()

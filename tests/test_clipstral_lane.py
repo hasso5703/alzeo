@@ -29,7 +29,7 @@ UNIT = "qwen38-clipstral.service"
 TEMPLATE = (REPO / f"{UNIT}.template").read_text()
 PINS = {k: v.strip('"') for k, v in (ln.split("=", 1) for ln in TEXT.splitlines() if re.match(r"^CLIPSTRAL_[A-Z_]+=", ln))}
 MODEL, REV, IMAGE = PINS["CLIPSTRAL_MODEL"], PINS["CLIPSTRAL_REV"], PINS["CLIPSTRAL_IMAGE"]
-CODE = ("clipstral-server.py", "clipstral_model.py")
+CODE = ("clipstral-server.py", "clipstral_model.py", "vectors_server.py", "cpu_layers.py")
 CODE_ID = hashlib.sha256(b"".join((REPO / f).read_bytes() for f in CODE)).hexdigest()[:12]
 REPO_DIR = "models--" + PINS["CLIPSTRAL_MODEL"].replace("/", "--")
 PREFLIGHT = r'snap="([^"]+)"; for f in ([^;]+); do \[ -f "\$snap/\$f" \]'
@@ -134,9 +134,9 @@ class ItsUnit(Staged):
         self.assertEqual(m.group(1), f"{self.hf}/hub/models--{MODEL.replace('/', '--')}/snapshots/{REV}")
         fetched = [PINS[k].split("=", 1)[0] for k in ("CLIPSTRAL_FILE", "CLIPSTRAL_TOKENIZER")]
         self.assertEqual(m.group(2).split(), fetched)
-        server, model = (REPO / CODE[0]).read_text(), (REPO / CODE[1]).read_text()
-        self.assertIn('"tokenizer.json"', server)
-        self.assertIn('"model.safetensors"', model)
+        code = "".join((REPO / f).read_text() for f in CODE)
+        for f in ('"tokenizer.json"', '"model.safetensors"'):
+            self.assertIn(f, code)
         head = re.search(r"ExecStart=/bin/bash -c '(.*?)exec /usr/bin/docker run ", unit, re.S).group(1).replace("\\\n", " ")
         self.assertEqual([ln for ln in unit.splitlines() if ln.startswith("ExecStartPre=") and "exit 78" in ln], [],
                          "the check is a start step, whose 78 systemd starts again every 10 s")
