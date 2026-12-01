@@ -16,8 +16,10 @@ ExecStartPre=-/usr/bin/docker rm -f qwen38-embed
 # RestartPreventExitStatus holds (an ExecStartPre's it does not: one try every 10 s, without end). The unit then stays failed
 # with this line in its journal, and the lane's card says what to do: its Load fetches the model. A cache on a disk mounted
 # late at boot gets 90 s to come.
+# (Each refusal waits a second after its line: the journal does not know whose the last words of a process are that ends at once.)
 # Then the memory it takes has to be there (EMBED_ROOM_GIB): the lane that serves may leave the box too little, and the cap
 # below protects the box from this container's growth, not from its start. What a lane that stops hands back gets 30 s to come.
+# A start of systemd's own, after a death, asks for what it holds and the 3 GiB alone (EMBED_AGAIN_GIB).
 # This repo's own server (pplx-server.py) and module (pplx_model.py), in the 27B lane's SGLang image, whose torch and
 # tokenizers they run on: nothing of the model's repository but its weights and its tokenizer is read, and none of its
 # Python is run.
