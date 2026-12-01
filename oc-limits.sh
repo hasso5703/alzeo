@@ -353,18 +353,18 @@ case "$CHOICE" in
     ;;
   inkling)
     # The Inkling 2 Mini lane serves the model's window, 1,048,576 tokens (its config's model_max_length, the unit's
-    # --context-length), and its KV cache held 1,091,200 tokens at its share of 0.76 (measured 2026-11-24; 1,197,056 with
-    # the flags of v1.60.0, the pair kept on the smaller), the window
-    # 1.04 times over: less the proxy's 8 % and 10 % for a boot that gets less, the pool still decides (903,513 against
+    # --context-length), and its KV cache held 1,196,960 tokens at the least over five starts with the flags of v1.60.0
+    # (2026-12-01), the window 1.14 times over: less the proxy's 8 % and 10 % for a boot that gets less, the pool still decides
+    # (991,082 against
     # the 1,024,713 the window leaves past one worst step), by the FP4-Local lane's rule at its 1M, the cockpit's check
     # (fit_verdict) with a pool 10 % smaller than the one measured, the margin oc-fit-limits.py keeps for a boot that
     # gets less, and the window holding the prompt at opencode's compaction point, one worst step and the answer. The
     # answer keeps the 32,000 of the other lanes, which oc-fit-limits.py holds as this lane's ceiling whatever its
     # window (ANSWER_CAPPED): the model's card recommends limits on output tokens (it can loop in its reasoning), and
     # its longest GSM8K answer at its highest effort was 9,493 tokens (250 questions, 2026-11-23).
-    #     871,000 + 32,000 = 903,000  <=  1,091,200 x 0.92 x 0.90 = 903,513
-    #     871,000 - 20,000 + 43,863 + 32,000 = 926,863  <=  1,048,576
-    CTX=871000; OUT=32000; LABEL="local, 1M"
+    #     959,000 + 32,000 = 991,000  <=  1,196,960 x 0.92 x 0.90 = 991,082
+    #     959,000 - 20,000 + 43,863 + 32,000 = 1,014,863  <=  1,048,576
+    CTX=959000; OUT=32000; LABEL="local, 1M"
     ;;
   *) printf 'oc-limits: unknown target "%s"\n' "$CHOICE" >&2; exit 2 ;;
 esac

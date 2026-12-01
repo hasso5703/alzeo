@@ -164,9 +164,9 @@ nothing else running. The last columns are everything in float32, as `--products
 | a question of twelve words during an indexing | 0.21 s | | |
 | its own pages, loaded / at the most | 0.4 GiB / 1.0 GiB | | 2.87 GiB in all |
 
-The float32 column, and the bf16 one for the texts of 2,048 tokens and the 16 of 512, are the module alone, with no server; the server
-gave 735 tokens/s where the module gave 805. Started with its weights out of the page cache, the first question took 1.3 s: since then
-the lane asks itself one before it says it is ready.
+The float32 column and the bf16 text of 2,048 tokens are the module alone, with no server (805 tokens/s of the 16 texts of 512).
+Started with its weights out of the page cache, the first question took 1.3 s: since then the lane asks itself one before it says it
+is ready.
 
 ## The pins
 

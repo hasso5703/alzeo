@@ -16,8 +16,8 @@ The one-line install sets up its unit and its first Load prepares it (75 GB with
 
 ## Measured on our box (ASUS Ascent GX10, 128 GB)
 
-With the flags the lane has since v1.60.0, on 2026-12-01: ready **163 to 226 s** after its unit's start (127 to 142 s in a
-container of the bench's own), a KV cache of **1,197,056 to 1,199,744 tokens**, 161.8 tok/s in all under 48 agents for 30 min (eight
+With the flags the lane has since v1.60.0, on 2026-12-01: ready **127 to 226 s** after its unit's start, median 179 over five (127 to 142 s in a
+container of the bench's own), a KV cache of **1,196,960 to 1,203,664 tokens**, 161.8 tok/s in all under 48 agents for 30 min (eight
 runs), GSM8K 0.980.
 
 With the recipe's, at the lane's share of 0.76, on 2026-11-24: ready in 237 s, **84.4 GiB** of GPU memory once ready, a KV cache of

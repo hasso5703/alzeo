@@ -47,8 +47,8 @@ environment.
   tokens DSpark verifies per step, and `MAX_JOBS=4`, the cap on the kernels the engine compiles at its start.
 - **The memory share, 0.76**, the 27B lane's (decision of Hasan, 2026-11-24: the most context and speed the box
   gives), where the recipe gives 0.45. At 0.45 the KV cache held 490,496 tokens (2026-11-22), under half the window; at
-  0.76 it held 1,091,200 (2026-11-24; 1,197,056 with the lane's own flags), the window whole, which decides the clients'
-  limits below.
+  0.76 it held 1,091,200 (2026-11-24), and 1,196,960 to 1,203,664 with the lane's own flags (five starts, 2026-12-01), the window
+  whole, which decides the clients' limits below.
 - **The draft is in the checkpoint**: SGLang takes `mtp.safetensors` from the model's own repository ("DSpark draft
   weights are bundled in the target checkpoint", its journal), by the model's name and with no revision, so through
   `refs/main`, which the lane's fetch pins at the revision it downloads.
@@ -83,7 +83,7 @@ speed is a lower bound:
 | | the lane since v1.60.0 | v1.59, the recipe's |
 |---|---|---|
 | ready, its weights out of the page cache | 127, 131 and 142 s | 247 and 275 s |
-| ready, from its installed unit's start | 163, 179 and 226 s (three starts) | 229 to 302 s, median 244 (seven starts, 2026-11-29 to 12-01) |
+| ready, from its installed unit's start | 127 to 226 s, median 179 (five starts) | 229 to 302 s, median 244 (seven starts, 2026-11-29 to 12-01) |
 | KV cache | 1,197,056 tokens | 1,085,440 |
 | 48 agents for 30 min, four runs, tok/s in all | 164.5, 152.8, 175.3, 164.1 (and 153.3, 165.5, 169.8, 148.8) | 160.3, 167.7, 160.3, 156.0 |
 | their turns failed, errors of the engine | 0, 0 | 0, 0 |
@@ -98,8 +98,8 @@ are the fastest of the three at 300,037 tokens on a new engine, and is not expla
 gives the whole of the shorter start (131 s).
 
 The installed unit's starts spread more than the campaign's containers: the first captured its graphs in 91 s where the others
-took 63, and the weights, which this box keeps on an external USB SSD, were read in 20, 69 and 116 s, where the containers with
-the same flags read them in 21 to 30.
+took 63, and the weights, which this box keeps on an external USB SSD, were read in 20 to 116 s, where the containers with the
+same flags read them in 21 to 30.
 
 ## Measured on the reference box
 
@@ -161,9 +161,9 @@ Through the proxy on `:30001`, with the box's key, as model `inkling-2-mini`:
 - **OpenAI** and **Anthropic** routes, SGLang's own, as on the 27B lane.
 - **opencode** gets an `inkling` provider that takes images, with five variants, each a level of the template by its
   name in `chat_template_kwargs.reasoning_effort`: `high` (its default) first, then `none`, `low`, `medium` and `xhigh`
-  (`minimal` left out: 0.1 against `low`'s 0.2). Its limits are 871,000 tokens of context and 32,000 of output: the
+  (`minimal` left out: 0.1 against `low`'s 0.2). Its limits are 959,000 tokens of context and 32,000 of output: the
   pool decides at this window, and the pair fits the pool measured less the 8 % the proxy keeps and 10 % for a boot
-  that gets less (`871,000 + 32,000 <= 1,091,200 x 0.92 x 0.90 = 903,513`). After a boot, the fit to the engine's pool keeps the
+  that gets less (`959,000 + 32,000 <= 1,196,960 x 0.92 x 0.90 = 991,082`). After a boot, the fit to the engine's pool keeps the
   32,000 of output as this lane's ceiling: its card recommends limits on output tokens, as the model can loop in its
   reasoning ([docs/opencode.md](opencode.md)). Loading the lane makes it opencode's default.
 - **pi** sends its level as the top-level field, its `off` as `none`, and starts at `high`; **omp** offers `high`,
