@@ -43,7 +43,7 @@ class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
         head = head.replace("/proc/meminfo", str(self.meminfo(40))).replace("/etc/systemd/system/qwen38-kolibri.service", str(self.t / "kolibri"))
 
         def starts(**kw):
-            r = subprocess.run(["bash", "-c", self.systemctl(**kw) + head + " exit 0"], capture_output=True, text=True)
+            r = subprocess.run(["bash", "-c", self.systemctl(**kw) + "sleep(){ :; }; " + head + " exit 0"], capture_output=True, text=True)
             return r.returncode, r.stderr
         flash, vl, kolibri, stock = ("qwen38-flash.service", "qwen38-nemotron-super.service", "qwen38-kolibri.service", "qwen38-sglang.service")
         (self.t / "kolibri").write_text("  --gpu-memory-utilization 0.80 --max-num-seqs 16 \\\n")

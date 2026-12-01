@@ -139,9 +139,10 @@ class UnitTests(Staged):
         head = re.search(r"ExecStart=/bin/bash -c '(.*?)exec /usr/bin/docker run ", unit, re.S).group(1).replace("\\\n", " ")
         self.assertEqual([ln for ln in unit.splitlines() if ln.startswith("ExecStartPre=") and "exit 78" in ln], [],
                          "the check is a start step, whose 78 systemd starts again every 10 s")
-        # it waits 90 s for a disk mounted late, then 78; with every file there the server runs at once
+        # it waits 90 s for a disk mounted late, then a second for its word to reach the journal, then 78; with every file there the server
+        # runs at once
         head = head.replace("/proc/meminfo", str(self.meminfo(64)))
-        for have, rc, waits in (((), 78, 30), (fetched[:1], 78, 30), (fetched, 0, 0)):
+        for have, rc, waits in (((), 78, 31), (fetched[:1], 78, 31), (fetched, 0, 0)):
             shutil.rmtree(self.hf, True)
             snap = pathlib.Path(m.group(1))
             snap.mkdir(parents=True)
@@ -176,14 +177,20 @@ class UnitTests(Staged):
         self.assertNotIn("${", head, "systemd would read it as a variable of its own")
         self.assertNotIn("%", head, "systemd would read it as a specifier")
         head = head.replace("/proc/meminfo", str(self.t / "meminfo"))
-        # systemd starts it again after a death with no such question: that memory was its own
-        self.meminfo(1)
-        self.assertEqual(subprocess.run(["bash", "-c", self.systemctl(n=1) + head + " exit 0"]).returncode, 0)
+        # systemd starts it again after a death with a smaller question: what the lane holds, and the 3 GiB. Asked the first start's,
+        # a lane that died on its cap beside a busy one stayed down; asked nothing, it took its part of a box that runs out
+        again = int(self.L.pin("AGAIN_GIB"))
+        for gib, rc in ((again, 0), (again - 0.1, 78)):
+            self.meminfo(gib)
+            r = subprocess.run(["bash", "-c", self.systemctl(n=2, up=("qwen38-flash.service",)) + "sleep(){ :; }; " + head + " exit 0"],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, rc, (gib, r.stderr))
+        self.assertIn(f"this lane starts with {again} GiB at least", r.stderr)
         waits = self.systemctl() + "sleep(){ echo waited; }; "
         for gib, rc in ((room + 0.1, 0), (room, 0), (room - 0.1, 78), (1, 78)):
             self.meminfo(gib)
             r = subprocess.run(["bash", "-c", waits + head + " exit 0"], capture_output=True, text=True)
-            self.assertEqual((r.returncode, r.stdout.count("waited")), (rc, 10 if rc else 0), (gib, r.stderr))
+            self.assertEqual((r.returncode, r.stdout.count("waited")), (rc, 11 if rc else 0), (gib, r.stderr))
             if rc:
                 self.assertIn(f"preflight: {self.L.unit} lacks room: the box had {int(gib)} GiB of memory available and this lane starts "
                               f"with {room} GiB at least", r.stderr)
@@ -204,6 +211,9 @@ class UnitTests(Staged):
             self.assertRegex((REPO / f).read_text(), rf'"{var}", "3\.0"', f)
         said = (REPO / "dashboard/static/js/base.js").read_text().split("BESIDE_ROOM_GIB = ")[1].split(";")[0]
         self.assertIn(f"[{self.L.prefix}_UNIT]: {room}", said)
+        holds = {"EMBED": 2.9, "CLIPSTRAL": 5}[self.L.prefix]
+        self.assertEqual(int(self.L.pin("AGAIN_GIB")), -(-holds // 1) + 3)
+        self.assertIn("BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 2.9, [CLIPSTRAL_UNIT]: 5}", (REPO / "dashboard/static/js/base.js").read_text())
         page = {"EMBED": "embed-lane.md", "CLIPSTRAL": "clipstral-lane.md"}[self.L.prefix]
         self.assertIn(f"{room} GiB of memory available", " ".join((REPO / "docs" / page).read_text().split()))
 
