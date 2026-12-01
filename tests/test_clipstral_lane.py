@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The Mistral Multimodal Embed 1B lane (install-clipstral.sh): the unit its --stage writes, its pins, the code its unit
-runs, the room its first Load asks, and the check that proves its vectors (clipstral-check.py).
+runs, the room its first Load asks, and the check that proves its vectors (vectors-check.py).
 
 This repo's own server on the CPU, in the 27B lane's image, beside every lane: no Conflicts=, no key, 127.0.0.1 alone, no
 GPU, a container that writes nothing and has no rights but to read, capped by its cgroup and pinned to the A725 cores.
@@ -33,7 +33,7 @@ CODE = ("clipstral-server.py", "clipstral_model.py", "vectors_server.py", "cpu_l
 CODE_ID = hashlib.sha256(b"".join((REPO / f).read_bytes() for f in CODE)).hexdigest()[:12]
 REPO_DIR = "models--" + PINS["CLIPSTRAL_MODEL"].replace("/", "--")
 PREFLIGHT = r'snap="([^"]+)"; for f in ([^;]+); do \[ -f "\$snap/\$f" \]'
-_spec = importlib.util.spec_from_file_location("clipstral_check", REPO / "clipstral-check.py")
+_spec = importlib.util.spec_from_file_location("clipstral_check", REPO / "vectors-check.py")
 CHECK = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(CHECK)
 
@@ -357,7 +357,7 @@ def b64(v):
 
 
 class ItsProof(unittest.TestCase):
-    """clipstral-check.py: the vectors that come back are the published code's, or the install says it is not proved."""
+    """vectors-check.py: the vectors that come back are the published code's, or the install says it is not proved."""
 
     REF = {"model": "m", "least": {"texts": 0.999, "images": 0.99}, "texts": [{"text": "a", "vector": b64(vec(1, 2))}, {"text": "é", "vector": b64(vec(0, 1))}],
            "images": [{"name": "a disc", "png": base64.b64encode(b"png").decode(), "vector": b64(vec(3, 1, 4))}]}
@@ -384,10 +384,10 @@ class ItsProof(unittest.TestCase):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         lines = []
-        os.environ.pop("CLIPSTRAL_KEY", None)
+        os.environ.pop("VECTORS_KEY", None)
         if key:
-            os.environ["CLIPSTRAL_KEY"] = key
-            self.addCleanup(os.environ.pop, "CLIPSTRAL_KEY", None)
+            os.environ["VECTORS_KEY"] = key
+            self.addCleanup(os.environ.pop, "VECTORS_KEY", None)
         return CHECK.check(f"http://127.0.0.1:{srv.server_port}/", self.REF, lines.append), lines, seen
 
     def test_the_same_vectors_are_proved_in_one_mixed_request(self):
@@ -421,7 +421,7 @@ class ItsProof(unittest.TestCase):
     def test_a_key_is_read_from_the_environment_alone(self):
         _, _, seen = self.ask(self.GOOD, key="k1")
         self.assertEqual(seen["auth"], "Bearer k1")
-        self.assertNotIn("argv[3]", (REPO / "clipstral-check.py").read_text())
+        self.assertNotIn("argv[3]", (REPO / "vectors-check.py").read_text())
 
     def test_a_text_and_an_image_have_their_own_floor(self):
         self.assertFalse(self.ask([vec(1, 2.4), *self.GOOD[1:]])[0], "0.999 is asked of a text here, and it is 0.998")
@@ -456,12 +456,12 @@ class ItsProof(unittest.TestCase):
     def test_an_install_without_what_it_needs_beside_it_says_which(self):
         end = TEXT.index("is missing next to this script")
         loop = TEXT[TEXT.rindex("for f in ", 0, end):end]
-        for name in ('"${CODE_FILES[@]}"', "clipstral-check.py", "clipstral-reference.json", '"$UNIT.template"'):
+        for name in ('"${CODE_FILES[@]}"', "vectors-check.py", "clipstral-reference.json", '"$UNIT.template"'):
             self.assertIn(name, loop)
         self.assertIn("CODE_FILES=(" + " ".join(CODE) + ")", TEXT)
 
     def test_the_installer_ends_on_it(self):
-        self.assertIn('python3 -I "$HERE/clipstral-check.py" "http://127.0.0.1:$PORT" "$HERE/clipstral-reference.json"', TEXT)
+        self.assertIn('python3 -I "$HERE/vectors-check.py" "http://127.0.0.1:$PORT" "$HERE/clipstral-reference.json"', TEXT)
         self.assertIn("the lane is installed, and not proved", TEXT)
 
 

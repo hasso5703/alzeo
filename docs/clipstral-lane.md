@@ -66,7 +66,7 @@ The vectors are proved, not assumed. The published code was run once, in a conta
 GPU, in float32. Against it, this module in float32: the same tokens, texts' vectors equal to the last bit, the pixels of 64
 sizes of image within 9e-7, images' vectors of cosine 1.000000. What the published code gave for a few texts and images is
 kept in [clipstral-reference.json](../clipstral-reference.json), and `./install-clipstral.sh` ends by asking the lane for
-the same and comparing ([clipstral-check.py](../clipstral-check.py), which anyone can run against a lane that serves): a
+the same and comparing ([vectors-check.py](../vectors-check.py), which anyone can run against a lane that serves): a
 cosine of 0.9999 at least for a text, 0.9995 for an image.
 
 ## Installing, loading, removing

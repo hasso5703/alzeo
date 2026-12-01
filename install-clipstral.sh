@@ -182,7 +182,7 @@ if [ "$ACTION" = uninstall ]; then
   exit 0
 fi
 
-for f in "${CODE_FILES[@]}" clipstral-check.py clipstral-reference.json "$UNIT.template"; do
+for f in "${CODE_FILES[@]}" vectors-check.py clipstral-reference.json "$UNIT.template"; do
   [ -f "$HERE/$f" ] || die "$f is missing next to this script (a partial copy?): run it from a whole clone of the repository."
 done
 
@@ -323,7 +323,7 @@ for i in $(seq 1 45); do
 done
 [ "$ready" -eq 1 ] || { { sudo journalctl -u "$UNIT" --since "$SINCE" --no-pager || true; } | tail -40; die "the lane did not answer /health within 3 min. The journal above says why."; }
 echo "up after ~$(( (i - 1) * 4 )) s"
-python3 -I "$HERE/clipstral-check.py" "http://127.0.0.1:$PORT" "$HERE/clipstral-reference.json" \
+python3 -I "$HERE/vectors-check.py" "http://127.0.0.1:$PORT" "$HERE/clipstral-reference.json" \
   || { { sudo journalctl -u "$UNIT" --since "$SINCE" --no-pager || true; } | tail -20; die "what came back is not what the published model gives (the lines above): the lane is installed, and not proved."; }
 
 step "Done: the Mistral Multimodal Embed 1B lane is installed and proved it embeds, on 127.0.0.1:$PORT"

@@ -8,7 +8,7 @@ Two towers that give one 1,024-dimensional space, each vector of norm 1:
 
 Written for this lane from the model's configuration, its weights' names and shapes, and its published description; the
 weights are read, the repository's own Python is never run by this lane. Its vectors are the published code's, which
-wrote clipstral-reference.json once, in a container with no network (docs/clipstral-lane.md): clipstral-check.py compares.
+wrote clipstral-reference.json once, in a container with no network (docs/clipstral-lane.md): vectors-check.py compares.
 The published model also encodes videos; this lane does not, yet.
 """
 import torch

@@ -40,6 +40,6 @@ words, ask [pplx-embed](pplx-embed-v1-0.6b.md). It also encodes videos; this lan
 - [docs/clipstral-lane.md](../clipstral-lane.md), the lane's page: its requests, its limits, how its vectors are proved and
   measured, its memory, its cores and its rights, its pins
 - [clipstral_model.py](../../clipstral_model.py), the model, and [clipstral-server.py](../../clipstral-server.py), its server
-- [clipstral-check.py](../../clipstral-check.py) and [clipstral-reference.json](../../clipstral-reference.json), its proof
+- [vectors-check.py](../../vectors-check.py) and [clipstral-reference.json](../../clipstral-reference.json), its proof
 - [install-clipstral.sh](../../install-clipstral.sh), its pins (the image by digest, the model at its revision, its files by
   their sha256) and the flags of its unit
