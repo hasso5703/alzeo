@@ -1,5 +1,44 @@
 # Changelog
 
+## v1.61.0 (2026-12-02): text embeddings twice as fast on the CPU, a Claude Code session served at its first try, and the licence of everything a box installs
+
+- **pplx-embed on this repo's own server.** Hugging Face's text-embeddings-inference (TEI) served the embeddings lane in v1.60.0: its ORT
+  backend ran the model's ONNX export at 381 tokens/s on the ten A725 cores, and neither of its backends uses their bf16 instructions.
+  `pplx_model.py` is this repo's own module, written from the model's configuration and its weights' names and shapes, and
+  `pplx-server.py` its server, on the routes, the batches and the turns of the Clipstral lane's (`vectors_server.py` and `cpu_layers.py`,
+  which the two share). It runs in the 27B lane's image, which a box that has that lane has already, and nothing of the model's
+  repository but its weights and its tokenizer is fetched (2.4 GB, where the lane fetched 5) (decision 1644).
+  On the reference box: @@SPEED@@ tokens/s over 16 texts of 512 tokens, a question of twelve words in @@Q@@ s, and @@QI@@ s in the middle of an
+  indexing, @@ANON@@ of memory of its own at the most where TEI held 2.9. So its start asks for 9 GiB of memory available, where it
+  asked for 11 (docs/embed-lane.md).
+- **The same vectors, proved.** The model gives int8 vectors by its card, and TEI served those, written as floats of norm 1: so does the
+  lane. Against the int8 output of the model's ONNX export, 29 texts: @@PARITY@@. Against TEI itself: @@TEI@@. An index made with
+  v1.60.0 stays good, but for its texts of more than 2,048 tokens: TEI cut them there, and the lane embeds a text whole up to 8,192 and
+  refuses a longer one with its length. The lane's page said in v1.60.0 that TEI gave the float vectors and not the int8 ones: that was
+  wrong, and the module followed it at first (cosine 0.9954 to 0.9998 with the published vectors), found on 2026-12-02 by comparing
+  with the server it replaces. `tests/test_embed_lane.py` and `tests/test_pplx_model.py` hold it, and `./install-embeddings.sh` asks the
+  lane for the export's own vectors on every box (`vectors-check.py`, `pplx-reference.json`).
+- **A Claude Code session is served at its first try on SGLang** (proxy v6.68, decision 1640). In a session, Claude Code 2.1.330 asks
+  for its thinking to be displayed as `updates` (`claude -p` asks for `omitted`), a value SGLang does not know before 1.0.0: it answered
+  400, Claude Code asked again without it, and two requests of every session were refused, the proxy's own count of their prompts with
+  them. The proxy relays them without it: SGLang sends its reasoning whichever is asked. Found by the proof of v1.60.0, which had a
+  session of Claude Code typed in a terminal (`tests/test_proxy_thinking_display.py` fails on the code before).
+- **The licence of everything a box installs** ([docs/licenses.md](docs/licenses.md), decision 1647): every model, drafter, engine
+  image and package, with its licence read at the source, at the revision pinned, and what it says of commercial use. A test holds each
+  row to its pin: a pin that moves is a row to read again.
+- **Inkling 2 Mini's clients get the context its memory holds**: 959,000 tokens, where they kept to 871,000, the limit of the pool its
+  former flags held. Its pool was 1,196,960 to 1,203,664 tokens over five starts with the flags of v1.60.0, which were ready in 127 to
+  226 s.
+- **`switch-model.sh` says it** when the Clipstral lane runs and the lane asked leaves the box too little memory for it (Nemotron 3.5
+  Super VL, Kolibri-1 in FP8): the cockpit's Load stops it, a terminal was told nothing.
+- The README's table of the installer's choices names the two embeddings lanes, and the installer's last lines say 51 GB for
+  pplx-embed as for Clipstral: 2.4 GB on a box that has the 27B lane's image.
+
+**What an update does.** The embeddings lane's new unit is put in place at once on a box that has the 27B lane's image and the model:
+a lane that runs goes on as it was until its Load or its next start. What v1.60.0 fetched for TEI, and nothing reads any more: its
+image (0.3 GB, `docker image prune` takes it after the lane's Load) and the ONNX export beside the model (3.5 GB: Delete in the
+cockpit's Library takes the model whole, and its Load fetches the 2.4 GB it reads). The keepalive proxy restarts on its new code.
+
 ## v1.60.0 (2026-12-01): embeddings on the CPU beside the lane that serves, of texts (pplx-embed) and of images too (Mistral's Multimodal Embed 1B), and a cockpit that stays still
 
 Embeddings arrive as two lanes of their own, for indexing beside whichever lane serves: one more
