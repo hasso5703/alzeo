@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM or llama.cpp (v6.67). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM or llama.cpp (v6.68). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -61,6 +61,9 @@ Ten roles, nothing else:
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
+
+v6.68: a request of Claude Code's session reaches SGLang as Claude Code asks it once refused. Its thinking.display
+"updates" was a 400 there, on the generation and on the count of its prompt (thinking_display).
 
 v6.67: what a pair's tile says of this box is asked of its cockpit on the box's own loopback, where it answers
 whatever address it was given besides: asked at the tailnet address of its unit, the tile was mute while
@@ -1706,6 +1709,7 @@ _pattern_drop_logged = _LoggedOnce()
 _effort_move_logged = _LoggedOnce()
 _model_rename_logged = _LoggedOnce()
 _effort_off_logged = _LoggedOnce()
+_display_logged = _LoggedOnce()
 _unread_logged = _LoggedOnce()
 _schema_mend_logged = _LoggedOnce()
 
@@ -1825,6 +1829,37 @@ def route_reasoning_effort(body, path):
 # under: the Inkling 2 Mini lane (its chat_template.jinja at the pinned revision: none is 0.0, its lowest level, and no
 # enable_thinking anywhere). Its "none" made enable_thinking false lost the level, and the lane reasoned at its default.
 EFFORT_NONE_NAMES = frozenset({"inkling-2-mini"})
+
+
+# v6.68: the display a Messages request asks of its thinking. SGLang names two values up to 0.5.23 ("summarized",
+# "omitted": AnthropicThinkingParam, its protocol.py) and answers 400 to a third. Claude Code in a session asks "updates"
+# (2.1.330, captured on 2026-12-01; claude -p asks "omitted"), takes the 400, asks again without it and remembers: two
+# requests of every session were refused, and so was this proxy's own count of their prompts. SGLang 1.0.0 takes it and
+# changes nothing for it: every SGLang sends its reasoning whichever is asked (serving.py).
+MESSAGES_AND_COUNT = ("/v1/messages", "/v1/messages/count_tokens")
+
+
+def thinking_display(body, path):
+    """(the body to forward, True when changed). v6.68: on an SGLang lane, a Messages request whose thinking asks to be
+    displayed as "updates" asks no display, which is what Claude Code sends once it was refused. vLLM takes the value
+    (0.34) or does not read the field (0.30 and before), and llama.cpp does not read it: there, and on any doubt, the
+    body goes as it came."""
+    if not body or path.split("?", 1)[0] not in MESSAGES_AND_COUNT or _SERVED["engine"] in ("vllm", "llamacpp"):
+        return body, False
+    if b'"updates"' not in body or b'"display"' not in body:
+        return body, False              # hot path: two substring scans, no parse
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, False
+    think = j.get("thinking") if isinstance(j, dict) else None
+    if not isinstance(think, dict) or think.get("display") != "updates":
+        return body, False
+    del think["display"]
+    try:
+        return rewritten(j), True
+    except Exception:
+        return body, False
 
 
 def qwen_effort_none(body, path):
@@ -9518,8 +9553,9 @@ class H(BaseHTTPRequestHandler):
         return False
 
     def _served_name(self, body):
-        """The body as the engine that serves now takes it (route_model_name, qwen_effort_none, nemotron_effort,
-        ornith_effort), and the media its model does not read said in words (unread_media), each change said once."""
+        """The body as the engine that serves now takes it (route_model_name, thinking_display, qwen_effort_none,
+        nemotron_effort, ornith_effort), and the media its model does not read said in words (unread_media), each change
+        said once."""
         body, unread = unread_media(body, self.path)
         for kind in unread:
             if _unread_logged.first(kind):
@@ -9530,6 +9566,10 @@ class H(BaseHTTPRequestHandler):
             shown = repr(renamed[:60]) + ("..." if len(renamed) > 60 else "")
             log(f"{self._peer} model {shown} is not what this lane serves (vLLM answers 404 to it): "
                 f"relayed as {(_SERVED['names'] or ('?',))[0]}")
+        body, undisplayed = thinking_display(body, self.path)
+        if undisplayed and _display_logged.first("updates"):
+            log(f"{self._peer} thinking.display updates is not a value SGLang takes before 1.0.0: relayed without it (its "
+                f"reasoning is sent whichever is asked)")
         body, off = qwen_effort_none(body, self.path)
         if off and _effort_off_logged.first("none"):
             log(f"{self._peer} reasoning_effort none is not a level the Qwen template takes: "
@@ -10334,7 +10374,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.67 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.68 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()
