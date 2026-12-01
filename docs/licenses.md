@@ -3,7 +3,7 @@
 Every model, drafter, adapter, engine image and third-party package this repo installs or offers,
 with the license read at the source: the Hugging Face Hub API's `cardData.license` field, then the
 LICENSE file or the model card at the exact pinned revision, then the engine's or the package's
-own repository. Everything on this page was read on 2026-11-19; each row names the repository and
+own repository. Everything on this page was read on 2026-11-19 and again on 2026-12-01; each row names the repository and
 the revision the installers pin, so a moved pin is a row to re-read. What could not be read at the
 source is marked **not verified**, never guessed.
 
@@ -36,7 +36,7 @@ every quantization below carries those terms or defers to them.
 | flash-unsloth | Flash-Next GGUF draft, [ggml-org/Qwen3.8-Flash-Next-GGUF](https://huggingface.co/ggml-org/Qwen3.8-Flash-Next-GGUF) @ `b9ad2d24` | **not verified**: the card states `license: other` with no name and no LICENSE file; the base model is under the Qwen Community License 1.0 | Not verified |
 
 The Qwen Community License 1.0 conditions, read in
-[Qwen's LICENSE](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/LICENSE) on 2026-11-19:
+[Qwen's LICENSE](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/LICENSE) on 2026-12-01:
 
 - a commercial product or service with more than 100,000,000 monthly active users or more than
   US$ 20,000,000 monthly revenue must display the model name prominently on its user interface;
@@ -55,8 +55,9 @@ The Qwen Community License 1.0 conditions, read in
 | ornith-122b | Ornith 1.5 122B NVFP4, [ornith-ai/Ornith-1.5-122B-NVFP4](https://huggingface.co/ornith-ai/Ornith-1.5-122B-NVFP4) @ `f049036f` | MIT | Yes, no condition |
 | lfm25 | LFM2.5 24B-A2B FP8, [LiquidAI/LFM2.5-24B-A2B-FP8](https://huggingface.co/LiquidAI/LFM2.5-24B-A2B-FP8) @ `f54bf395` | LFM Open License v1.0 | Yes, under condition (below) |
 | lfm3 | LFM3 1.7B NVFP4, [LiquidAI/LFM3-1.7B-NVFP4](https://huggingface.co/LiquidAI/LFM3-1.7B-NVFP4) @ `cfe4b5ea` | LFM Open License v1.0 | Yes, under condition (below) |
+| inkling | Inkling 2 Mini with its DSpark draft head, [thinkingmachines/Inkling-2-Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini) @ `b85c3cfa` | Apache 2.0 (the card's `license`; the repository holds no LICENSE file), and the card names Thinking Machines' [Model Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/) | Yes, within that policy |
 
-The LFM Open License v1.0 condition, read in Liquid AI's LICENSE on 2026-11-19: commercial use is
+The LFM Open License v1.0 condition, read in Liquid AI's LICENSE on 2026-12-01: commercial use is
 licensed only below the Threshold, which the license defines as annual revenue of
 US$ 10,000,000 or more; at or above it, commercial use is not licensed and needs a separate
 agreement with Liquid AI. A qualified non-profit's research use is exempt from the Threshold.
@@ -80,7 +81,7 @@ agreement with Liquid AI. A qualified non-profit's research use is exempt from t
 | image | Qwen-Image 2.1 Turbo, [Qwen/Qwen-Image-2.1-Turbo](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo) @ `d65dbc9a` | Qwen RESEARCH LICENSE AGREEMENT | **No**: same terms |
 | image-h3 | MiniMax-H3-Image, [MiniMaxAI/MiniMax-H3-Image](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image) @ `5f904730` | MiniMax-H3-Image Community License Agreement (2026-11-10) | Yes, under conditions (below) |
 
-The MiniMax-H3-Image conditions, read in its LICENSE on 2026-11-19:
+The MiniMax-H3-Image conditions, read in its LICENSE on 2026-12-01:
 
 - the license covers the world **except the European Union, the United Kingdom, the Republic of
   Korea and the United States of America**: use in those territories needs a separate license
@@ -98,7 +99,7 @@ The MiniMax-H3-Image conditions, read in its LICENSE on 2026-11-19:
 |---|---|---|---|
 | video | MiniMax-H3, [MiniMaxAI/MiniMax-H3](https://huggingface.co/MiniMaxAI/MiniMax-H3) @ `42ed227e` | MiniMax H3 Community License Agreement (2026-08-02) | Yes, under conditions (below) |
 
-The MiniMax H3 conditions, read in its LICENSE on 2026-11-19:
+The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 
 - the license covers the world **except the European Union, the United Kingdom, the Republic of
   Korea and the United States of America**: use in those territories needs a separate license
@@ -113,8 +114,8 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-11-19:
 
 | Lane | Model, repository and pinned revision | License | Commercial use |
 |---|---|---|---|
-| speech | Qwen3-ASR 0.6B GGUF, [ggml-org/Qwen3-ASR-0.6B-GGUF](https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF) @ `928ab958` | **not verified**: the repository states no license; the base model, Qwen/Qwen3-ASR-0.6B, is Apache 2.0 | Not verified for the GGUF; the base: yes |
-| speech | Qwen3-ASR 1.7B GGUF, [ggml-org/Qwen3-ASR-1.7B-GGUF](https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF) @ `36a6786` | **not verified**: same as above; the base model, Qwen/Qwen3-ASR-1.7B, is Apache 2.0 | Not verified for the GGUF; the base: yes |
+| speech | Qwen3-ASR 0.6B GGUF, [ggml-org/Qwen3-ASR-0.6B-GGUF](https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF) @ `928ab958` | The card states no license at the pinned revision and Apache 2.0 since (read on 2026-12-01); the base model, Qwen/Qwen3-ASR-0.6B, is Apache 2.0 | Yes, by the card since |
+| speech | Qwen3-ASR 1.7B GGUF, [ggml-org/Qwen3-ASR-1.7B-GGUF](https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF) @ `36a67868` | As above; the base model, Qwen/Qwen3-ASR-1.7B, is Apache 2.0 | Yes, by the card since |
 | speech | Kokoro v1.0 ONNX voice, [thewh1teagle/kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) release `model-files-v1.0` | The Kokoro weights are Apache 2.0 ([hexgrad/Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)); the kokoro-onnx code is MIT | Yes, no condition |
 
 ## Transcription lane
@@ -123,17 +124,26 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-11-19:
 |---|---|---|---|
 | transcribe | Nemotron 3.5 Transcribe 30B-A4B GGUF, [mradermacher/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF](https://huggingface.co/mradermacher/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF) @ `76a736c1` | OpenMDW 1.1 (the card's `license_name`; the base, nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B, is OpenMDW 1.1 too) | Yes, no condition on use or outputs; keep the agreement and the notices when you distribute |
 
+## Embeddings lanes
+
+| Lane | Model, repository and pinned revision | License | Commercial use |
+|---|---|---|---|
+| embeddings | pplx-embed v1 0.6B, [perplexity-ai/pplx-embed-v1-0.6b](https://huggingface.co/perplexity-ai/pplx-embed-v1-0.6b) @ `2c4d510d` | MIT (the card's `license`; the repository holds no LICENSE file) | Yes, no condition |
+| clipstral | Mistral Multimodal Embed 1B, [mistralai/Mistral-Multimodal-Embed-1B](https://huggingface.co/mistralai/Mistral-Multimodal-Embed-1B) @ `4d0e9366` | Apache 2.0 (its LICENSE file) | Yes, no condition |
+
 ## Engines and their images
 
 | Engine, image and pinned digest | License | Commercial use |
 |---|---|---|
 | SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:e3a4f06...` (= v0.5.22), the 27B and LFM2.5 lanes | Apache 2.0 ([sgl-project/sglang](https://github.com/sgl-project/sglang)) | Yes, no condition |
 | SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:3e79541...` (= nightly-cu134-20261011-53295c6), the Flash-Next lane | Apache 2.0 | Yes, no condition |
+| SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:bc811ac7...` (= `inkling-2-mini`, nightly 03fde9cc), the Inkling lane | Apache 2.0 | Yes, no condition |
 | SGLang Diffusion wheel 0.5.21 and main @ `e00930c5`, the image and video lanes; wheel 0.5.23 and main @ `49f1a44e`, the image-h3 lane | Apache 2.0 | Yes, no condition |
 | vLLM, [vllm/vllm-openai](https://hub.docker.com/r/vllm/vllm-openai) @ `sha256:18372a72...` (= v0.29.0), the Kolibri lane | Apache 2.0 ([vllm-project/vllm](https://github.com/vllm-project/vllm)) | Yes, no condition |
 | vLLM, [vllm/vllm-openai](https://hub.docker.com/r/vllm/vllm-openai) @ `sha256:1ee85ca8...` (= nightly-77154ca6), the Nemotron lanes | Apache 2.0 | Yes, no condition |
 | vLLM, [vllm/vllm-openai](https://hub.docker.com/r/vllm/vllm-openai) @ `sha256:19cfbac0...` (= nightly 60bd6dd), the LFM3 lane | Apache 2.0 | Yes, no condition |
-| vLLM b12x build, [eugr/spark-vllm-b12x](https://hub.docker.com/r/eugr/spark-vllm-b12x) @ `sha256:03a95654...`, the Flash-Next FP4-Local and Ornith lanes | **not verified**: the Docker Hub repository states no license; what it packages, vLLM and the b12x wheel, is Apache 2.0 | Not verified for the image; its contents: yes |
+| vLLM b12x build, [eugr/spark-vllm-b12x](https://hub.docker.com/r/eugr/spark-vllm-b12x) @ `sha256:03a95654...`, the Flash-Next FP4-Local and Ornith lanes | The Docker Hub repository states no license; what builds it, [eugr/spark-vllm-docker](https://github.com/eugr/spark-vllm-docker), is MIT, and what it packages, vLLM and the b12x wheel, is Apache 2.0 | Its sources and contents: yes; the image itself states nothing |
+| text-embeddings-inference, [ghcr.io/huggingface/text-embeddings-inference](https://github.com/huggingface/text-embeddings-inference) @ `sha256:798cd76...` (= cpu-arm64-1.9.4), the pplx-embed lane | Apache 2.0 ([huggingface/text-embeddings-inference](https://github.com/huggingface/text-embeddings-inference)) | Yes, no condition |
 | llama.cpp, [ghcr.io/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) @ `sha256:a5600a59...`, the Flash-Next Unsloth GGUF and Transcribe lanes | MIT ([ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)) | Yes, no condition |
 | llama.cpp source @ `6c59c40`, built on the CPU by the speech lane | MIT | Yes, no condition |
 
@@ -143,7 +153,7 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-11-19:
 |---|---|---|
 | aleph-alpha-inference 1.0.0 (the Kolibri lane's vLLM plugin, from PyPI) | Apache 2.0 (PyPI metadata) | Yes, no condition |
 | b12x 1.5.1 (NVIDIA's kernels, from PyPI) | Apache 2.0 (PyPI metadata) | Yes, no condition |
-| opencode 1.19.6 (the agent tab's client) | MIT ([sst/opencode](https://github.com/sst/opencode)) | Yes, no condition |
+| opencode 2.4.3 (the Agent view's client) | MIT ([anomalyco/opencode](https://github.com/anomalyco/opencode), formerly sst/opencode) | Yes, no condition |
 | kokoro-onnx 0.6.1 (the speech lane's voice runtime) | MIT ([thewh1teagle/kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)) | Yes, no condition |
 | onnxruntime 1.30.0 | MIT (PyPI metadata) | Yes, no condition |
 | numpy 2.5.3 | BSD-3-Clause and permissive parts (PyPI metadata) | Yes, no condition |
@@ -160,7 +170,7 @@ terms this page names and the ones it cannot:
   and MiniMax-H3-Image exclude the European Union, the United Kingdom, South Korea and the
   United States, and MiniMax-H3-Image needs a written authorization from MiniMax as soon as the
   annualized revenue passes US$ 1,000,000 or a hosted service serves any third party. A business
-  in Luxembourg, Alzeo's home market, is inside the excluded territory for both MiniMax models.
+  in the European Union is inside the excluded territory of both.
 - **The revenue thresholds move with the customer, not the software.** The Qwen Community License
   1.0 (every Flash-Next lane) asks for the model name on the interface past 100 million monthly
   active users or US$ 20 million monthly revenue, and a separate Qwen license for a Model as a
@@ -168,7 +178,7 @@ terms this page names and the ones it cannot:
   US$ 10 million annual revenue. A deployment that is fine for one customer can cross a
   threshold as the customer grows.
 - **The not verified rows are open questions, not clearances.** The Huihui NVFP4 and DSpark
-  repositories, the ggml-org GGUF repositories and the eugr image state no license of their own;
+  repositories, ggml-org's Flash-Next GGUF and the eugr image state no license of their own;
   their bases are Apache 2.0 or Qwen Community License 1.0, but nothing at the source says the
   derivative carries the same terms. Ask the publisher, or read the repository again the day the
   card grows a license field.

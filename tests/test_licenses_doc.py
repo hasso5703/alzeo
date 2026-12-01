@@ -56,6 +56,30 @@ class LicensesDoc(unittest.TestCase):
             f"the Lane column of {DOC.relative_to(REPO)} names lanes lane_registry.py does not: {unknown}",
         )
 
+    def test_every_row_is_read_at_the_revision_the_installers_pin(self):
+        """A pin that moves is a row to read again: the page names the revision each was read at, and it has to be the one
+        pinned now."""
+        text = DOC.read_text(encoding="utf-8")
+        rows = re.findall(r"\[([\w.-]+/[\w.-]+)\]\(https://huggingface\.co/[^)]+\) @ `([0-9a-f]{7,40})`", text)
+        self.assertGreaterEqual(len(rows), 30)
+        pins = "".join(f.read_text(encoding="utf-8", errors="replace") for f in sorted(REPO.glob("*.sh")))
+        revisions = set(re.findall(r"\b[0-9a-f]{40}\b", pins))
+        for repo, rev in rows:
+            with self.subTest(repo=repo):
+                self.assertIn(repo, pins, "no installer names this repository")
+                self.assertTrue(any(full.startswith(rev) for full in revisions), f"{rev} is no revision an installer pins")
+
+    def test_every_pinned_image_has_its_row(self):
+        text = DOC.read_text(encoding="utf-8")
+        pins = "".join(f.read_text(encoding="utf-8", errors="replace") for f in sorted(REPO.glob("install*.sh")))
+        images = set(re.findall(r'^[A-Z0-9_]*IMAGE="(?:\$\{[A-Z_]+:-)?([\w./-]+)@sha256:([0-9a-f]{64})', pins, re.M))
+        self.assertGreaterEqual(len(images), 8)
+        for name, digest in sorted(images):
+            with self.subTest(image=name):
+                self.assertIn(f"sha256:{digest[:7]}", text, f"{name}@sha256:{digest[:12]} has no row among the engines")
+        told = set(re.findall(r"sha256:([0-9a-f]{7,64})", text))
+        self.assertEqual([d for d in sorted(told) if not any(full.startswith(d) for _, full in images)], [], "images no installer pins now")
+
 
 if __name__ == "__main__":
     unittest.main()
