@@ -38,6 +38,18 @@ class ItsFirstLoad(vector_lanes.FirstLoadTests, unittest.TestCase):
     L = LANE
 
 
+class ItsProofAtTheEndOfARun(vector_lanes.ProofRunTests, unittest.TestCase):
+    L = LANE
+
+
+class ItsFirstLoadBegun(vector_lanes.BegunTests, unittest.TestCase):
+    L = LANE
+
+
+class ItsPortThatMoves(vector_lanes.PortTests, unittest.TestCase):
+    L = LANE
+
+
 def vec(*some):
     v = list(some) + [0.0] * (1024 - len(some))
     n = math.sqrt(sum(x * x for x in v))

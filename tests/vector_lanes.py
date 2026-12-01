@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 PREFLIGHT = r'snap="([^"]+)"; for f in ([^;]+); do \[ -f "\$snap/\$f" \]'
@@ -327,3 +328,120 @@ class FirstLoadTests:
 
     def test_a_64_gb_box_refuses_it(self):
         self.assertIn(f'lane_fits {self.L.key} || die "The {self.L.title} lane needs a 128 GB DGX Spark', self.L.text)
+
+
+class ProofRunTests:
+    """The proof at the end of a full run asks the engine that runs. A lane that ran before the run was left running as it was:
+    a unit this run put in place (an image, a port, a flag moved), its code or a model file it fetched was not what answered,
+    and the proof passed on the old container (code review of v1.60.0). A lane that serves files older than the ones installed
+    now restarts first; one that serves them already is left as it is. The run is the installer as written, against stand-ins
+    for docker, systemd, sudo and curl that write down what they are asked."""
+
+    def full_run(self, started, active=True):
+        d = pathlib.Path(tempfile.mkdtemp(prefix="vector-lane-proof-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        for f in ("docker-root", "home", "units", "bin"):
+            (d / f).mkdir()
+        log, checks, unit = d / "systemctl.log", d / "checks.log", self.L.unit
+        fakes = {
+            "df": "#!/bin/sh\necho Avail\necho 999G\n",
+            "getent": "#!/bin/sh\nexit 2\n",
+            "uname": "#!/bin/sh\necho aarch64\n",
+            "id": "#!/bin/sh\ncase $1 in -u) echo 1000 ;; -G) echo 1000 ;; -un|-gn) echo user ;; -nG) echo user ;; *) exit 1 ;; esac\n",
+            # the image is here, every other docker call answers nothing
+            "docker": f'#!/bin/sh\n[ "$1" = info ] && {{ echo "{d}/docker-root"; exit 0; }}\nexit 0\n',
+            # the model's fetch and the check of the vectors are their own tests' subject: stand-ins that answer 0
+            "python3": f'#!/bin/sh\n[ "$1 $2" = "-I {REPO}/gguf-fetch.py" ] && exit 0\n'
+                       f'[ "$1 $2" = "-I {REPO}/vectors-check.py" ] && {{ echo "$*" >> "{checks}"; exit 0; }}\nexec /usr/bin/python3 "$@"\n',
+            "sudo": '#!/bin/sh\nexec "$@"\n',
+            "journalctl": "#!/bin/sh\nexit 0\n",
+            "curl": "#!/bin/sh\nexit 0\n",
+            # the lane, active or not since `started` (seconds since the epoch), as systemd says it
+            "systemctl": f'#!/bin/sh\necho "$*" >> "{log}"\ncase "$*" in\n'
+                         f'  "is-active --quiet {unit}") exit {0 if active else 3} ;;\n'
+                         f'  "is-active {unit}") echo active ;;\n'
+                         f'  "show -p ActiveState --value {unit}") echo active ;;\n'
+                         f'  "show -p ExecMainStartTimestamp --value --timestamp=unix {unit}") echo "@{started}" ;;\n'
+                         f'  "show -p NRestarts --value {unit}") echo 0 ;;\nesac\nexit 0\n',
+        }
+        for name, text in fakes.items():
+            (d / "bin" / name).write_text(text)
+            (d / "bin" / name).chmod(0o755)
+        r = subprocess.run(["bash", str(self.L.installer)], capture_output=True, text=True, timeout=120,
+                           env={"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": str(d / "home"), "LANES_UNIT_DIR": str(d / "units")})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        verbs = [a.split()[0] for a in log.read_text().splitlines() if a.split()[0] in ("start", "stop", "restart")]
+        self.assertEqual(checks.read_text().split()[:3], ["-I", f"{REPO}/vectors-check.py", f"http://127.0.0.1:{self.L.port}"])
+        return verbs
+
+    def test_a_lane_that_ran_before_the_run_restarts_on_what_it_installed(self):
+        self.assertEqual(self.full_run(started=1000), ["restart"], "left running, as it was found")
+
+    def test_a_lane_that_serves_what_is_installed_is_left_as_it_is(self):
+        self.assertEqual(self.full_run(started=int(time.time()) + 100000), [])
+
+    def test_a_lane_that_did_not_run_is_stopped_after_its_proof(self):
+        self.assertEqual(self.full_run(started=1000, active=False), ["start", "stop"])
+
+
+class BegunTests:
+    """install.sh tells a lane a first Load began (its image here, its model's folder in the cache its unit mounts) from one never
+    loaded, by side_gguf_begun: begun, a run updates it (--no-smoke) and its summary says it is up to date; not begun, its units
+    only and "its first Load ... fetches its weights". The probe looked for a snapshot path followed by a slash (a GGUF file's),
+    and these units name their snapshot as a folder: a box whose lane was loaded and served read as never loaded at every
+    update (review of v1.60.0)."""
+
+    def test_a_loaded_lane_is_begun_and_one_never_loaded_is_not(self):
+        for loaded in (True, False):
+            t = pathlib.Path(tempfile.mkdtemp(prefix="vector-lane-begun-"))
+            self.addCleanup(shutil.rmtree, t, True)
+            home, hf, bin_ = t / "home", t / "hf", t / "bin"
+            (home / ".config" / "qwen38").mkdir(parents=True)
+            bin_.mkdir()
+            (bin_ / "docker").write_text("#!/bin/bash\nexit 0\n")       # the image is here
+            (bin_ / "docker").chmod(0o755)
+            unit = t / self.L.unit
+            r = subprocess.run(["bash", str(self.L.installer), "--stage", str(unit)], capture_output=True, text=True, timeout=60,
+                               env={"PATH": "/usr/bin:/bin", "HOME": str(home), "HF_CACHE": str(hf), "LANES_UNIT_DIR": str(t)})
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            if loaded:
+                (hf / "hub" / self.L.repo_dir / "snapshots" / self.L.rev).mkdir(parents=True)
+            sh = (REPO / "install.sh").read_text()
+            start = sh.index("side_gguf_begun(){")
+            fn = sh[start:sh.index("\n}\n", start) + 3]
+            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh"\n{fn}side_gguf_begun "{unit}"'], capture_output=True, text=True,
+                               timeout=60, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(home)})
+            self.assertEqual(r.returncode == 0, loaded, r.stdout + r.stderr)
+
+
+class PortTests:
+    """EMBED_PORT=30128 ./install.sh wrote the unit and left the lane that ran on 30028: the proxy, which reads the unit, asked
+    30128 for good, the cockpit showed it starting, and its Load said it was already serving (review of v1.60.0)."""
+
+    def moved(self, was, now, active, restarts=True):
+        with tempfile.TemporaryDirectory() as t:
+            for name, body in (("systemctl", f'[ "$1" = is-active ] && exit {0 if active else 3}; exit 1'),
+                               ("sudo", f'echo "sudo $*"; exit {0 if restarts else 1}')):
+                f = pathlib.Path(t) / name
+                f.write_text("#!/bin/sh\n" + body + "\n")
+                f.chmod(0o755)
+            r = subprocess.run(["bash", "-euc", f'. "{REPO}/lanes.sh"; beside_port_moved {self.L.unit} "{was}" "{now}"; echo end'],
+                               env={"PATH": f"{t}:/usr/bin:/bin", "HOME": t}, capture_output=True, text=True)
+            self.assertTrue(r.stdout.endswith("end\n"), r.stderr)
+            return r.stdout[:-4]
+
+    def test_a_lane_that_runs_starts_again_there(self):
+        was, now, unit = str(self.L.port), str(self.L.port + 100), self.L.unit
+        self.assertEqual(self.moved(was, now, True), f"sudo systemctl restart {unit}\nits port moved from {was} to {now}: restarted there\n")
+        self.assertIn(f"NOTE: {unit} still answers on port {was}, and its unit names {now} now: sudo systemctl restart {unit}",
+                      self.moved(was, now, True, restarts=False))
+        for a, b, active in ((was, was, True), ("", now, True), (was, now, False)):
+            self.assertEqual(self.moved(a, b, active), "", (a, b, active))
+
+    def test_its_installer_does_it_and_its_uninstall_drops_what_waited(self):
+        text = self.L.text
+        body = text[text.index("install_service(){"):text.index("\n}\n", text.index("install_service(){"))]
+        self.assertLess(body.index('was="$(installed_flag --port)"'), body.index("unit_put"))
+        self.assertGreater(body.index('[ "$put" = pending ] || beside_port_moved "$UNIT" "$was" "$PORT"'), body.index("unit_put"))
+        gone = text[text.index('if [ "$ACTION" = uninstall ]; then'):]
+        self.assertIn('unit_pending_clear "$INSTALLED"', gone[:gone.index("\nfi\n")])
