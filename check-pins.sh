@@ -94,11 +94,9 @@ eval "$l3line"
 # The Inkling 2 Mini lane's: Thinking Machines' checkpoint and SGLang's inkling-2-mini image, pulled as published.
 iline="$(grep -E '^INKLING_(REPO|REV|IMAGE)=' "$REPO_DIR/install-inkling.sh")"
 eval "$iline"
-# The embeddings lane's: Perplexity's model at its revision (its safetensors and the three files
-# of its ONNX export by the LFS pointer's sha256, the way the Unsloth GGUF lane's parts are
-# checked) and Hugging Face's TEI image on ghcr.io, which nothing checked either (found in
-# review, 2026-11-19).
-eline="$(grep -E '^EMBED_(MODEL|REV|IMAGE|FILE|ONNX)=' "$REPO_DIR/install-embeddings.sh")"
+# The embeddings lane's: Perplexity's model at its revision, its weights and its tokenizer by the LFS pointer's sha256, the way
+# the Unsloth GGUF lane's parts are checked. Its image is the 27B lane's, checked to be it with the images below.
+eline="$(grep -E '^EMBED_(MODEL|REV|IMAGE|FILE|TOKENIZER)=' "$REPO_DIR/install-embeddings.sh")"
 eval "$eline"
 # The Clipstral lane's: Mistral's model at its revision, its weights and its tokenizer by the LFS pointer's sha256. Its
 # image is the 27B lane's, checked to be it with the images below.
@@ -508,13 +506,11 @@ check_model  lfm3           "$LFM3_REPO" "$LFM3_REV"
 echo "Inkling 2 Mini lane"
 check_model  inkling        "$INKLING_REPO" "$INKLING_REV"
 echo "Embeddings lane"
-esha="${EMBED_FILE##*=}"; esha="${esha%%:*}"
-check_model  embed          "$EMBED_MODEL" "$EMBED_REV" "model.safetensors" "$esha"
-for epin in $EMBED_ONNX; do  # onnx/model.onnx -> embed-onnx, onnx/model.onnx_data_1 -> embed-onnx-data-1
-  epath="${epin%%=*}"; esha="${epin##*=}"; esha="${esha%%:*}"; elabel="${epath##*/model.}"
-  check_model "embed-${elabel//_/-}" "$EMBED_MODEL" "$EMBED_REV" "$epath" "$esha"
+for epin in "$EMBED_FILE" "$EMBED_TOKENIZER"; do  # model.safetensors -> embed, tokenizer.json -> embed-tokenizer
+  epath="${epin%%=*}"; esha="${epin##*=}"; esha="${esha%%:*}"; elabel=embed
+  [ "$epath" = model.safetensors ] || elabel="embed-${epath%%.*}"
+  check_model "$elabel" "$EMBED_MODEL" "$EMBED_REV" "$epath" "$esha"
 done
-check_image  embed-tei      "$EMBED_IMAGE"
 echo "Clipstral lane"
 for cpin in "$CLIPSTRAL_FILE" "$CLIPSTRAL_TOKENIZER"; do  # model.safetensors -> clipstral, tokenizer.json -> clipstral-tokenizer
   cpath="${cpin%%=*}"; csha="${cpin##*=}"; csha="${csha%%:*}"; clabel=clipstral

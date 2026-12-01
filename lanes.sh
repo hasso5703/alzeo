@@ -325,7 +325,7 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
   repo="$({ grep -m1 -oE -- '(--model-path|vllm serve) [^ ]+' "$1" || true; } | head -1 | awk '{print $NF}')"
   # Kolibri's and the Nemotron lanes' units name their model as the first word of its own line, before its revision
   [ -n "$repo" ] || repo="$({ grep -m1 -oE '^[[:space:]]*[A-Za-z0-9._-]+/[A-Za-z0-9._-]+ --revision ' "$1" || true; } | awk '{print $1}')"
-  # the embed lane's TEI names its model --model-id (install-embeddings.sh), with its revision beside it
+  # the CPU embedding lanes' servers name their model --model-id (install-embeddings.sh), with its revision beside it
   [ -n "$repo" ] || repo="$({ grep -m1 -oE -- '--model-id [^ ]+' "$1" || true; } | awk '{print $2}')"
   rev="$({ grep -m1 -oE -- '--revision [^ ]+' "$1" || true; } | head -1 | cut -d' ' -f2)"
   [ -n "$rev" ] || [ -z "$repo" ] || rev="$(unit_checkpoint_rev "$1" "$repo")"

@@ -78,7 +78,7 @@ PIN_RE = re.compile(r'^\s*([A-Z][A-Z0-9_]*REV)="?\$?\{?[A-Z0-9_:-]*?([0-9a-f]{40
 # Nemotron lanes run images built on the box, which carry a tag and no digest: their builds were
 # missing from Library's engine images (found on the reference box, 2026-10-16). The Flash
 # FP4-Local lane runs the community b12x image its model card names, pulled by digest, the Unsloth
-# GGUF lane llama.cpp's own server image, and the embeddings lane Hugging Face's TEI.
+# GGUF lane llama.cpp's own server image, and the embeddings lane ran Hugging Face's TEI in v1.60.0.
 ENGINE_IMAGE_RE = re.compile(
     r"^(lmsysorg/sglang|qwen38-flash|qwen38-dflash2|qwen38-sglang|qwen38-kolibri:|qwen38-nemotron:|vllm|eugr/spark-vllm-b12x"
     r"|ghcr\.io/ggml-org/llama\.cpp|ghcr\.io/huggingface/text-embeddings-inference)")

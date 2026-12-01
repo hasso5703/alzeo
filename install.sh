@@ -728,9 +728,9 @@ experts and its draft, on SGLang, in the 27B lane's image: 26 beside it,
 else 74), the Liquid AI LFM3 lane (Liquid AI's LFM3 1.7B, on vLLM's
 own nightly image: 41) and the Inkling 2 Mini lane (Thinking Machines' looped
 mixture of experts, on SGLang's own image for it: 75), the pplx-embed v1 0.6B lane (Perplexity's
-embeddings model, on TEI, on the CPU beside every lane: 5) and the Mistral Multimodal Embed 1B lane
-(Mistral's embeddings of texts and images, on the CPU beside every lane, in the 27B lane's image: 3 beside it,
-else 51). The lane that serves proves it serves before the run ends; on a new box the 27B takes 58 GB
+embeddings model, on the CPU beside every lane, in the 27B lane's image: 3 beside it, else 51) and the Mistral Multimodal
+Embed 1B lane (Mistral's embeddings of texts and images, on the CPU beside every lane, in the 27B lane's image: 3 beside
+it, else 51). The lane that serves proves it serves before the run ends; on a new box the 27B takes 58 GB
 of disk, about 39 GB of
 downloads (about 6 to 7 minutes at 100 MB/s). A lane installed whole (--all-weights, --with-<lane>)
 that does not fit on the disk is left out and named at the end, with the
@@ -809,7 +809,7 @@ without a terminal.
   --no-inkling          leave the Inkling 2 Mini lane (SGLang, 75 GB) out of this run,
                         the same way (./install-inkling.sh --uninstall)
   --with-inkling        install it whole now and prove it
-  --no-embeddings       leave the pplx-embed v1 0.6B lane (TEI, 5 GB) out of
+  --no-embeddings       leave the pplx-embed v1 0.6B lane (PyTorch, 51 GB) out of
                         this run, the same way (./install-embeddings.sh --uninstall)
   --with-embeddings     install it whole now and prove it
   --no-clipstral        leave the Mistral Multimodal Embed 1B lane (PyTorch, 51 GB)
@@ -5153,7 +5153,7 @@ except Exception as e:
       fi
     fi
     if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
-      step "pplx-embed v1 0.6B lane (embeddings on the CPU, on TEI, beside every lane)"
+      step "pplx-embed v1 0.6B lane (embeddings of texts, on the CPU, beside every lane)"
       EMBEDDINGS_MODE="$(side_mode embeddings "$WITH_EMBEDDINGS")"
       if side_install embeddings "$EMBEDDINGS_MODE" "$WITH_EMBEDDINGS"; then EMBEDDINGS_STATE=installed; { [ "$EMBEDDINGS_MODE" = --units-only ] || side_waited embeddings; } && EMBEDDINGS_STATE=units; else
         EMBEDDINGS_STATE=failed

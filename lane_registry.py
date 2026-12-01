@@ -33,8 +33,7 @@ TEXT_PORT = 30000
 #              llamacpp (llama.cpp's own llama-server image, the installers that source
 #              llamacpp-lane.sh), diffusion (SGLang Diffusion's wheel in the lane's own venv), own
 #              (this repo's speech-server.py, in front of llama.cpp's llama-server and Kokoro),
-#              tei (Hugging Face's text-embeddings-inference image, the embeddings lane's),
-#              torch (this repo's clipstral-server.py, on the PyTorch of the 27B lane's image)
+#              torch (this repo's pplx-server.py and clipstral-server.py, on the PyTorch of the 27B lane's image)
 #   b12x       whether its vLLM engine runs NVIDIA's b12x kernels, as its installer says
 #   targets    the switch targets of the lane (switch-model.sh, boxmem.TARGETS), in boxmem.TARGETS' order
 #   heavy_64   those of its targets a 64 GB DGX Spark does not take although the lane fits it
@@ -143,11 +142,12 @@ LANES = {
                 "targets": ("inkling",), "heavy_64": (),
                 "served": "inkling-2-mini", "provider": "inkling", "ports": (TEXT_PORT,), "fits_64": False,
                 "title": "Inkling 2 Mini"},
-    # install-embeddings.sh: Hugging Face's TEI (text-embeddings-inference) on the CPU beside any lane, like the
-    # speech lane, PORT 30028 (EMBED_PORT); Perplexity's pplx-embed-v1-0.6b, served under its own name on
-    # /v1/embeddings, which the proxy relays to this lane alone (no chat, no switch target, no opencode provider)
+    # install-embeddings.sh: this repo's pplx-server.py on the CPU, in the 27B lane's SGLang image, beside any lane like the
+    # speech lane, PORT 30028 (EMBED_PORT); Perplexity's pplx-embed-v1-0.6b, served under its own name on /v1/embeddings,
+    # which the proxy relays to this lane for every request that names no other (no chat, no switch target, no opencode
+    # provider)
     "embeddings": {"unit": "qwen38-embed.service", "installer": "install-embeddings.sh", "flags": True, "kind": "embed",
-              "engine": "tei", "b12x": False,
+              "engine": "torch", "b12x": False,
               "targets": (), "heavy_64": (),
               "served": None, "provider": None, "ports": (30028,), "fits_64": False,
               "title": "pplx-embed v1 0.6B"},

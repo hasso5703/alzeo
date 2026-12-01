@@ -1525,10 +1525,9 @@ TRANSCRIBE_UNIT_PATH = SYSTEMD_DIR / TRANSCRIBE_UNIT
 TRANSCRIBE_CONTAINER = "qwen38-transcribe"
 
 # ── The lanes beside every lane, on the CPU: embeddings and Clipstral ───────────────────────────────────────────
-# Perplexity's pplx-embed-v1-0.6b (v1.60), served by Hugging Face's text-embeddings-inference, and Mistral's
-# Multimodal Embed 1B (v1.60, texts and images), served by this repo's clipstral-server.py in the 27B lane's image: each
-# on a port of its own (30028 and 30030, its unit's --port) and on 127.0.0.1 alone, with no key (TEI writes its argument
-# list to the journal): the keepalive proxy relays /v1/embeddings to them while they serve, with the box's key as on
+# Perplexity's pplx-embed-v1-0.6b (v1.60, texts) and Mistral's Multimodal Embed 1B (v1.60, texts and images), served by this
+# repo's pplx-server.py and clipstral-server.py in the 27B lane's image: each on a port of its own (30028 and 30030, its
+# unit's --port) and on 127.0.0.1 alone, with no key: the keepalive proxy relays /v1/embeddings to them while they serve, with the box's key as on
 # every client route. They hold no GPU and run beside whichever lane serves, like the speech lane: nothing stops for
 # them, and their Load (prepare, then enable and start) stops nothing either.
 EMBED_UNIT = "qwen38-embed.service"
@@ -1546,8 +1545,8 @@ def beside_path(unit: str) -> Path:
 
 def embed_unit_model(text: str):
     """The repository a lane beside serves, read from its unit: --model-id names its snapshot by its path
-    in the cache the unit mounts (/root/.cache/huggingface/hub/models--<owner>--<name>/snapshots/<rev>), which TEI
-    reads as a local model (a repository id, it fetched from the Hub at every start: the review of v1.60.0)."""
+    in the cache the unit mounts (/root/.cache/huggingface/hub/models--<owner>--<name>/snapshots/<rev>), whose folder its
+    server reads (the TEI of v1.60.0 fetched a repository id from the Hub at every start: the review of v1.60.0)."""
     m = re.search(r"--model-id\s+/root/\.cache/huggingface/hub/models--([^/\s]+)/snapshots/[0-9a-f]{40}\b", text)
     return m.group(1).replace("--", "/", 1) if m else None
 
@@ -4345,8 +4344,8 @@ def lane_prepared(lane: str):
         model = embed_unit_model(text)
         if not (model and served_snapshot(text, model)[0] == "complete"):
             return False
-        # and every file its unit's preflight checks (the ONNX export TEI's ORT serves, the tokenizer, the
-        # configs): snapshot_complete reads the safetensors alone, and a snapshot without the rest passed for
+        # and every file its unit's preflight checks (the tokenizer beside the weights): snapshot_complete reads the
+        # safetensors alone, and a snapshot without the rest passed for
         # prepared, so the Load its 78 asks for skipped the fetch and started it into the same 78 (code
         # review of v1.60.0)
         return all(f.is_file() for f in embed_unit_files(text))
