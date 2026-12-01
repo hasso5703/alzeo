@@ -211,9 +211,9 @@ class UnitTests(Staged):
             self.assertRegex((REPO / f).read_text(), rf'"{var}", "3\.0"', f)
         said = (REPO / "dashboard/static/js/base.js").read_text().split("BESIDE_ROOM_GIB = ")[1].split(";")[0]
         self.assertIn(f"[{self.L.prefix}_UNIT]: {room}", said)
-        holds = {"EMBED": 2.9, "CLIPSTRAL": 5}[self.L.prefix]
+        holds = {"EMBED": 1, "CLIPSTRAL": 5}[self.L.prefix]
         self.assertEqual(int(self.L.pin("AGAIN_GIB")), -(-holds // 1) + 3)
-        self.assertIn("BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 2.9, [CLIPSTRAL_UNIT]: 5}", (REPO / "dashboard/static/js/base.js").read_text())
+        self.assertIn("BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5}", (REPO / "dashboard/static/js/base.js").read_text())
         page = {"EMBED": "embed-lane.md", "CLIPSTRAL": "clipstral-lane.md"}[self.L.prefix]
         self.assertIn(f"{room} GiB of memory available", " ".join((REPO / "docs" / page).read_text().split()))
 

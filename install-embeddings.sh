@@ -85,19 +85,21 @@ EMBED_FILE="model.safetensors=2c8d2f64f8268ccd5383b7f9bea8e660349aa6a151bd68a5a4
 EMBED_TOKENIZER="tokenizer.json=c6fb5c5bbba5fa5f8332edfb6d8aa67bd7fb3d75365b1765f108201698eaebf5:11422837"
 # The 27B lane's SGLang image (install.sh's IMAGE, by its digest), for its torch on the CPU.
 EMBED_IMAGE="lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae"
-# EMBED_MEMORY: the container's cgroup cap, --memory and --memory-swap equal: À MESURER
+# EMBED_MEMORY: the container's cgroup cap, --memory and --memory-swap equal: its own pages at the most, 1000 MiB (a text of 8,024
+#               tokens, 2026-12-02), and the 2274 MiB of its model's file, which the kernel may take back, plus 2 GiB, rounded up to
+#               512 MiB.
 # EMBED_CPUS, EMBED_THREADS: the ten A725 cores (2.8 GHz, lscpu: 0-4 and 10-14), a thread on each, never the X925
 #               the text engines' busy threads run on.
 # EMBED_PRODUCTS: how the matrices are multiplied, bf16 on the cores' bf16 instructions or fp32 (docs/embed-lane.md has
 #               both, measured).
-EMBED_MEMORY=7680m
+EMBED_MEMORY=5632m
 # EMBED_ROOM_GIB: what the box has to have available before the lane starts: its cap, rounded up, and the 3 GiB under which
 # the cockpit and the proxy stop the generations that run (MEM_FLOOR_GIB). Beside a lane that leaves the box less, a start
 # would take what that lane's long prompts live on, and a GB10 whose memory runs out freezes whole: the unit's head refuses
 # it, with the reason (found by the proof of v1.60.0).
-EMBED_ROOM_GIB=11
-# EMBED_AGAIN_GIB: what a start of systemd's own asks, after a death: the 2.9 GiB the lane holds (docs/embed-lane.md) and the 3.
-EMBED_AGAIN_GIB=6
+EMBED_ROOM_GIB=9
+# EMBED_AGAIN_GIB: what a start of systemd's own asks, after a death: the 1 GiB the lane holds (docs/embed-lane.md) and the 3.
+EMBED_AGAIN_GIB=4
 EMBED_CPUS=0-4,10-14
 EMBED_THREADS=10
 EMBED_PRODUCTS=bf16

@@ -59,7 +59,7 @@ class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
         kolibri_sh = (REPO / "install-kolibri.sh").read_text()
         self.assertIn('KOLIBRI_FP8_GMU="0.80"', kolibri_sh)
         self.assertIn('KOLIBRI_NVFP4_GMU="0.55"', kolibri_sh)
-        self.assertIn("BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 2.9, [CLIPSTRAL_UNIT]: 5}", (REPO / "dashboard/static/js/base.js").read_text())
+        self.assertIn("BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5}", (REPO / "dashboard/static/js/base.js").read_text())
 
 
 class ItsCode(vector_lanes.CodeTests, unittest.TestCase):

@@ -113,11 +113,12 @@ class ItsReference(unittest.TestCase):
         ref = json.loads((REPO / "pplx-reference.json").read_text())
         self.assertEqual(ref["model"], "pplx-embed-v1-0.6b")
         self.assertEqual(ref["revision"], REV)
-        self.assertIn("ONNX", ref["from"])
-        self.assertGreaterEqual(ref["least"]["texts"], 0.999)
+        self.assertEqual(ref["repository"], MODEL)
+        self.assertIn("ONNX", ref["by"])
+        self.assertGreaterEqual(ref["least"]["texts"], 0.9999)
         self.assertNotIn("images", ref["least"])
         texts = [t["text"] for t in ref["texts"]]
-        self.assertGreaterEqual(len(texts), 8)
+        self.assertGreaterEqual(len(texts), 7)
         self.assertEqual(len(set(texts)), len(texts))
         for t in ref["texts"]:
             v = struct.unpack("<1024f", base64.b64decode(t["vector"]))

@@ -105,7 +105,7 @@ class ItsUnit(Base):
         self.assertIn("--host 127.0.0.1", t)
         self.assertNotIn("api-key", t)                      # no key: loopback alone, and the proxy before it
         self.assertNotIn("\nConflicts=", t)              # beside every lane, like the speech lane
-        self.assertIn("--memory 7680m --memory-swap 7680m", t)  # the cgroup cap, equal swap: no spill to the box
+        self.assertIn("--memory 5632m --memory-swap 5632m", t)  # the cgroup cap, equal swap: no spill to the box
         self.assertIn("--cpuset-cpus 0-4,10-14", t)         # the A725 cores, never the X925
         self.assertIn("-e HF_HUB_OFFLINE=1", t)              # it reads the cache, never the network
         # its model's own folder of the cache, read-only, and nothing else of it: its root holds the account's token
@@ -385,7 +385,7 @@ class ItsLoadStopsNothing(unittest.TestCase):
         """ % json.dumps({"target": target, "avail": avail, "engines": engines, "boot": boot, "owed": owed}))
 
     def test_its_load_says_before_the_click_that_its_start_would_be_refused(self):
-        for target, unit, room in (("embeddings", "qwen38-embed.service", 11), ("clipstral", "qwen38-clipstral.service", 12)):
+        for target, unit, room in (("embeddings", "qwen38-embed.service", 9), ("clipstral", "qwen38-clipstral.service", 12)):
             beside = {"qwen38-sglang.service": "ready", unit: "stopped"}
             r = self.warned(target, room - 0.03, beside)
             self.assertTrue(r["open"], r)
@@ -396,10 +396,10 @@ class ItsLoadStopsNothing(unittest.TestCase):
 
     def test_a_restart_its_memory_would_not_come_back_from_is_said(self):
         runs = {"qwen38-sglang.service": "ready", "qwen38-embed.service": "ready"}
-        r = self.warned("embeddings", 8, runs, boot="qwen38-embed.service", owed="qwen38-embed.service")
+        r = self.warned("embeddings", 7.9, runs, boot="qwen38-embed.service", owed="qwen38-embed.service")
         self.assertEqual(len(r["warns"]), 1, r)
-        self.assertIn("The box would have 10.9 GiB of memory available once it stops", r["warns"][0])
-        self.assertEqual(self.warned("embeddings", 8.3, runs, boot="qwen38-embed.service", owed="qwen38-embed.service")["warns"], [])
+        self.assertIn("The box would have 8.9 GiB of memory available once it stops", r["warns"][0])
+        self.assertEqual(self.warned("embeddings", 8.1, runs, boot="qwen38-embed.service", owed="qwen38-embed.service")["warns"], [])
 
     def test_beside_a_lane_that_leaves_the_box_little(self):
         """What MemAvailable says while such a lane rests is not what its long prompts leave: the flash lane's 16.6 GiB let both
@@ -415,9 +415,9 @@ class ItsLoadStopsNothing(unittest.TestCase):
             # and while the box boots it, but for the flash lane, which sizes itself by what is left
             r = self.warned("clipstral", 110, {unit: ["stopped", target], clip: "stopped"}, boot=unit)
             self.assertEqual(len(r["warns"]), 0 if "flash" in unit else 1, (unit, r))
-        r = self.warned("embeddings", 16.6, {"qwen38-flash.service": ["ready", "flash"], embed: "stopped"})
-        self.assertIn("and this lane holds 2.9 of them: a long prompt there can come near the 3 GiB under which generations are stopped.", r["warns"][0])
-        for unit, target in (("qwen38-nemotron-super.service", "nemotron-super"), ("qwen38-kolibri.service", "kolibri"), ("qwen38-sglang.service", "stock")):
+        for unit, target in (("qwen38-flash.service", "flash"), ("qwen38-nemotron-super.service", "nemotron-super"), ("qwen38-kolibri.service", "kolibri"),
+                             ("qwen38-sglang.service", "stock")):
+            # the embeddings lane holds 1 GiB of its own, and its model's file is pages the kernel may take back
             self.assertEqual(self.warned("embeddings", 40, {unit: ["ready", target], embed: "stopped"}, boot=unit)["warns"], [], unit)
         for unit, target in (("qwen38-kolibri.service", "kolibri-nvfp4"), ("qwen38-sglang.service", "stock")):
             self.assertEqual(self.warned("clipstral", 40, {unit: ["ready", target], clip: "stopped"}, boot=unit)["warns"], [], unit)

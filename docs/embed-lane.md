@@ -69,10 +69,12 @@ Clipstral lane's ([vectors_server.py](../vectors_server.py), standard library bu
 the 27B lane's SGLang image, on its torch, so a box that has that lane has nothing more to download than the model. The repository's
 Python is neither fetched nor run.
 
-The vectors are proved, not assumed. The repository's ONNX export was run by onnxruntime on @@PARITY_TEXTS@@, and this module gives
-@@PARITY@@. What the export gave for @@REF_TEXTS@@ texts is kept in [pplx-reference.json](../pplx-reference.json), and
+The vectors are proved, not assumed. The repository's ONNX export was run by onnxruntime on 29 texts (1 to 2,037 tokens, code, French,
+Chinese, German), and this module in float32 gives the same vectors (cosine 0.9999998 at the least, one by one or in padded batches).
+On the cores' bf16 instructions, as the lane runs it, cosine 0.99992 at the least (median 0.99998), and the nearest of the 29 is the
+same for 28 of them, their int8 vectors being coarser than that. What the export gave for seven texts is kept in [pplx-reference.json](../pplx-reference.json), and
 `./install-embeddings.sh` ends by asking the lane for the same and comparing ([vectors-check.py](../vectors-check.py), which anyone
-can run against a lane that serves): a cosine of 0.999 at least.
+can run against a lane that serves): a cosine of 0.9999 at least.
 
 A query does not wait for an indexing: one batch is computed at a time, those of two requests take turns, and a short text passes
 between two layers of whatever is computed.
@@ -108,8 +110,9 @@ vectors are the same (above), but for a text of more than 2,048 tokens, which wa
 
 ## Memory: capped by its cgroup, pinned to the A725 cores
 
-Its weights and its runtime sit in host memory, inside the cap its unit's cgroup sets (`--memory` and `--memory-swap` equal,
-@@CAP@@ at this pin: @@CAP_WHY@@). Its CPUs are the A725 cores (`--cpuset-cpus 0-4,10-14`, read from lscpu: the ten cores at 2.8 GHz),
+Its weights are its file's own pages (2.3 GiB), which the kernel may take back when memory runs short: a query reads them again from
+the disk then. Its runtime is the rest, 1.0 GiB at the most (a text of 8,024 tokens). Both are inside the cap its unit's cgroup sets
+(`--memory` and `--memory-swap` equal, 5632m at this pin: the two, plus 2 GiB, rounded up to 512 MiB). Its CPUs are the A725 cores (`--cpuset-cpus 0-4,10-14`, read from lscpu: the ten cores at 2.8 GHz),
 never the X925 the text engines' busy threads run on. Its container writes nothing, has no rights but to read its model's own folder of
 the cache (`DAC_OVERRIDE`), no GPU and no key. `EMBED_MEMORY`, `EMBED_ROOM_GIB`, `EMBED_CPUS`, `EMBED_THREADS` and `EMBED_PRODUCTS` are
 the pins of `install-embeddings.sh`.
@@ -130,27 +133,40 @@ What the box had left (MemAvailable), measured on 2026-12-01, the lanes started 
 | Qwen3.8 Flash-Next FP4-Local | 18.3 GiB | 15.4 GiB | 10.4 GiB | 8.5 GiB, all three at work: a prompt of 153,234 tokens, seven agents, the two indexing |
 | Qwen3.8 Flash-Next Unsloth GGUF | 19.4 GiB | 16.5 GiB | 11.9 GiB | 7.2 GiB, the same work |
 
-No request failed. So pplx-embed holds about 2.9 GiB and Clipstral 4.6 to 5.0.
+No request failed. That was with pplx-embed on TEI, which held 2.9 GiB; Clipstral holds 4.6 to 5.0.
 
 **Its start asks for the memory it takes.** The cap bounds what its container grows to, not what its start takes from the lane that
-serves, and a GB10 whose memory runs out freezes whole. So the head of its unit asks for 11 GiB of memory available (its cap,
+serves, and a GB10 whose memory runs out freezes whole. So the head of its unit asks for 9 GiB of memory available (its cap,
 rounded up, and the 3 GiB under which the cockpit and the proxy stop the generations that run), and the Clipstral lane's for 12. It
 waits 30 s, the time for a lane that stops to hand its memory back, then stays failed: its card and its journal give the reason, and
-its Load says it before the click. A start of systemd's own, after a death, asks for what the lane holds and the 3 GiB alone (6 and
+its Load says it before the click. A start of systemd's own, after a death, asks for what the lane holds and the 3 GiB alone (4 and
 8 GiB).
 
 That reading is of one instant, and three lanes take more under their longest prompts than at rest: the flash lane leaves the box
 6.9 GiB at its lowest (and 16.6 at rest), Nemotron 3.5 Super VL 9.1, Kolibri-1 in FP8 10.9. Clipstral does not start beside one of
 them, nor while the box boots Super VL or Kolibri-1 FP8, whose share of the memory is fixed, and their Load stops it first; the
-flash lane sizes itself by what is left, so it can be loaded after. pplx-embed starts beside all three: it leaves Super VL's box 6.2
-GiB and Kolibri-1's 8.0, and the flash lane's 4.0, which its Load says.
+flash lane sizes itself by what is left, so it can be loaded after. pplx-embed starts beside all three: of its own it holds 1 GiB.
 
 ## Measured on the box
 
-On the reference box (ASUS Ascent GX10, @@DATE@@), in the lane's image with its unit's flags, the ten A725 cores at their work and
+On the reference box (ASUS Ascent GX10, 2026-12-02), in the lane's image with its unit's flags, the ten A725 cores at their work and
 nothing else running. The last columns are everything in float32, as `--products fp32` computes it, and TEI as it served in v1.60.0.
 
-@@TABLE@@
+| | the lane, its products in bf16 | all in float32 | TEI 1.9.4, v1.60.0 (2026-11-24) |
+|---|---|---|---|
+| ready after its start, its weights in the page cache | 7.1 s | | 10 s |
+| a question of twelve words | 0.11 s | | |
+| 16 texts of 512 tokens in one request | 735 tokens/s | 348 tokens/s | 381 tokens/s |
+| 32 texts of 635 tokens in one request | 697 tokens/s | | |
+| eight clients of eight texts of 512 tokens at once | 722 tokens/s in all | | |
+| one text of 2,048 tokens | 4.7 s | 8.2 s | 7.8 s |
+| one text of 8,024 tokens | 49.2 s | 64.2 s (8,192) | cut at 2,048 |
+| a question of twelve words during an indexing | 0.21 s | | |
+| its own pages, loaded / at the most | 0.4 GiB / 1.0 GiB | | 2.87 GiB in all |
+
+The float32 column, and the bf16 one for the texts of 2,048 tokens and the 16 of 512, are the module alone, with no server; the server
+gave 735 tokens/s where the module gave 805. Started with its weights out of the page cache, the first question took 1.3 s: since then
+the lane asks itself one before it says it is ready.
 
 ## The pins
 

@@ -20,7 +20,11 @@ A 64 GB DGX Spark refuses it, as every lane never run on one.
 
 ## What the box measured
 
-@@MODELE@@
+On the reference box (2026-12-02, the lane's image with its unit's flags, on the ten A725 cores): 735 tokens/s over 16 texts of 512
+tokens, where Hugging Face's text-embeddings-inference, which served the lane in v1.60.0, ran 381; a question of twelve words in 0.11
+s, and 0.21 s in the middle of an indexing; a text of 2,048 tokens in 4.7 s; ready 7 s after its start; 1.0 GiB of its own at the most,
+beside the 2.3 GiB of its model's file, which the kernel may take back. Every vector it gives is the one of Perplexity's own ONNX
+export: cosine 0.99992 at the least on 29 texts ([the lane's page](../embed-lane.md) has the table).
 
 ## What it is good at
 

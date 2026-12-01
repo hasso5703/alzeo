@@ -58,6 +58,11 @@ def wants(req):
 
 
 class Pplx(Engine):
+    def __init__(self, folder, threads, products):
+        super().__init__(folder, threads, products)
+        # its weights are its file's own pages, read as they are asked: all of them once before it says it is ready
+        self.texts([self.tok.encode("ready").ids])
+
     def load(self, folder):
         import pplx_model
         return pplx_model.Pplx.load(folder)

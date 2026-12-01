@@ -237,7 +237,7 @@ const TARGET_LINE = {
   embeddings: 'The one version: 0.6B in float32, 1024 dimensions',
   clipstral: 'The one version: 1.24B, texts and images in 1024 dimensions'};
 const TARGET_NOTE = {
-  embeddings: 'Perplexity’s pplx-embed-v1-0.6b (MIT), 0.6B in float32 with mean pooling, served by Hugging Face’s TEI on the model’s ONNX export, on the CPU, capped by its cgroup and pinned to the A725 cores. On the reference box: 381 tokens/s over 16 inputs of 512 tokens, ready in 10 s. For texts: documents, code, an index to search with words. The first Load downloads about 5 GB.',
+  embeddings: 'Perplexity’s pplx-embed-v1-0.6b (MIT), 0.6B in float32 with mean pooling, served by this project’s own server on the CPU, capped by its cgroup and pinned to the A725 cores, its vectors those of the ONNX export Perplexity publishes. On the reference box: 735 tokens/s over 16 inputs of 512 tokens, a question of twelve words in 0.11 s, 1 GiB of its own. For texts: documents, code, an index to search with words. The first Load downloads about 2.4 GB, and the Qwen3.8 27B lane’s image on a box without it.',
   clipstral: 'Mistral’s Multimodal Embed 1B (codename Clipstral, Apache-2.0): texts and images in one space, so that a sentence finds the photos it describes, served by this project’s own server on the CPU, its vectors those of the code Mistral publishes. On the reference box: 0.91 s a photo, 1,024 tokens/s of texts when indexing, ready in 7 to 9 s, 6.4 GiB at its highest. Documents, OCR-heavy content and code are out of its scope, by its card. The first Load downloads about 3 GB, and the Qwen3.8 27B lane’s image on a box without it.',
   stock: 'The NVFP4 quantization this repo pins by default: smallest and fastest of the 27B targets. The first switch downloads about 22 GB.',
   uncensored: 'The abliterated NVFP4 checkpoint: same size and speed as RadixArk’s NVFP4, refusals removed. The first switch downloads about 22 GB.',
@@ -1229,7 +1229,7 @@ function updateOwed(unit){
 // themselves: the least MemAvailable their own pages give (docs/flash-lane.md, docs/nemotron-super-lane.md, docs/kolibri-lane.md
 // for the FP8 one). The Clipstral lane does not start beside one of them, nor while the box boots one whose share of the memory is
 // fixed (its unit's head).
-const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 11, [CLIPSTRAL_UNIT]: 12}, BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 2.9, [CLIPSTRAL_UNIT]: 5};
+const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12}, BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5};
 const LEAVES_LITTLE_GIB = (unit, target) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0);
 const leavesLittle = u => LEAVES_LITTLE_GIB(u, laneTarget(u));
 const besideUp = u => { const e = engines()[u]; return !!e && !UNIT_DOWN.has(e.state); };
