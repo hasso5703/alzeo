@@ -143,7 +143,6 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 | vLLM, [vllm/vllm-openai](https://hub.docker.com/r/vllm/vllm-openai) @ `sha256:1ee85ca8...` (= nightly-77154ca6), the Nemotron lanes | Apache 2.0 | Yes, no condition |
 | vLLM, [vllm/vllm-openai](https://hub.docker.com/r/vllm/vllm-openai) @ `sha256:19cfbac0...` (= nightly 60bd6dd), the LFM3 lane | Apache 2.0 | Yes, no condition |
 | vLLM b12x build, [eugr/spark-vllm-b12x](https://hub.docker.com/r/eugr/spark-vllm-b12x) @ `sha256:03a95654...`, the Flash-Next FP4-Local and Ornith lanes | The Docker Hub repository states no license; what builds it, [eugr/spark-vllm-docker](https://github.com/eugr/spark-vllm-docker), is MIT, and what it packages, vLLM and the b12x wheel, is Apache 2.0 | Its sources and contents: yes; the image itself states nothing |
-| text-embeddings-inference, [ghcr.io/huggingface/text-embeddings-inference](https://github.com/huggingface/text-embeddings-inference) @ `sha256:798cd76...` (= cpu-arm64-1.9.4), the pplx-embed lane | Apache 2.0 ([huggingface/text-embeddings-inference](https://github.com/huggingface/text-embeddings-inference)) | Yes, no condition |
 | llama.cpp, [ghcr.io/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) @ `sha256:a5600a59...`, the Flash-Next Unsloth GGUF and Transcribe lanes | MIT ([ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)) | Yes, no condition |
 | llama.cpp source @ `6c59c40`, built on the CPU by the speech lane | MIT | Yes, no condition |
 
