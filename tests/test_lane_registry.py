@@ -962,7 +962,7 @@ class ThePartialSourcesSayTheSame(unittest.TestCase):
         where = f"{py_line(rel, 'ENGINES')} ENGINES"
         # every engine the cockpit names, the speech lane's (its own server) not among them
         p.same(where, engines.ENGINES, [UNIT[x] for x in LANES if LANES[x]["engine"] != "own"])
-        label = {"sglang": "SGLang", "vllm": "vLLM", "llamacpp": "llama.cpp", "diffusion": "SGLang Diffusion", "tei": "TEI",
+        label = {"sglang": "SGLang", "vllm": "vLLM", "llamacpp": "llama.cpp", "diffusion": "SGLang Diffusion",
                  "torch": "PyTorch"}
         for unit, e in engines.ENGINES.items():
             f = LANES.get(LANE_OF_UNIT.get(unit))
@@ -1230,9 +1230,8 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
             served, at = finds(t.name, body, r"--(?:served-model-name|alias) (\S+)")
             ports, at_port = finds(t.name, body, r"--port ([^\s'\"]+)")
             if f["kind"] == "embed":
-                # TEI names its one model itself (--served-model-name, the name clients ask for on /v1/embeddings),
-                # on the port of its own the unit gives it; the Clipstral lane's server has its name in its code
-                want = ["pplx-embed-v1-0.6b"] if f["engine"] == "tei" else []
+                # their server has its model's name, which clients ask for on /v1/embeddings, in its code
+                want = []
                 if served != want:
                     p.append(f"{at} --served-model-name {served}, the {lane} lane's unit says {want}")
             elif f["kind"] != "text":

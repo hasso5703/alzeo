@@ -34,7 +34,7 @@ MIN_64_GIB = 48
 # available at its lowest on a 128 GB box (2026-11-14), nor the Liquid AI LFM3 lane, whose share of 0.75 of the memory
 # the engine sees is about 91 GiB on a 128 GB box: no 64 GB share was measured; nor the Inkling 2 Mini lane, which held
 # 84.4 GiB of GPU memory once ready on a 128 GB box at its share of 0.76 (2026-11-24): no 64 GB run was made, so no
-# 64 GB share is claimed; nor were the embeddings lane, TEI on the CPU beside the lane that serves, and the
+# 64 GB share is claimed; nor were the embeddings lane, on the CPU beside the lane that serves, and the
 # Clipstral lane beside it: no run of either beside Bolt's share of a 64 GB box was measured.
 FITS_64 = ("27b", "nemotron", "speech")
 LANES = ("27b", "flash", "image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local",

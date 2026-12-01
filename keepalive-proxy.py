@@ -627,7 +627,7 @@ _VIDEO_SEEN = {"ts": -1e9, "active": False}
 # and the NVIDIA Nemotron Transcribe lane (v6.59), a speech recognizer on a port of its own
 TRANSCRIBE_UNIT = "qwen38-transcribe.service"
 _TRANSCRIBE_SEEN = {"ts": -1e9, "active": False}
-# and the embeddings lane (v6.64), TEI on the CPU beside every lane, on a port of its own
+# and the embeddings lane (v6.64), on the CPU beside every lane, on a port of its own
 EMBED_UNIT = "qwen38-embed.service"
 _EMBED_SEEN = {"ts": -1e9, "active": False}
 # and the Clipstral lane (v6.66), Mistral's embeddings of texts and images beside it, asked by its model's name
@@ -956,7 +956,7 @@ def answered_status(code, raw):
 # may legitimately point at this port.
 BIND          = os.environ.get("PROXY_BIND", "0.0.0.0").strip() or "0.0.0.0"
 UPSTREAM      = os.environ.get("UPSTREAM", "http://127.0.0.1:30000")
-# the embeddings lane's engine (TEI), on the port of its own: /v1/embeddings is relayed there
+# the embeddings lane's engine, on the port of its own: /v1/embeddings is relayed there
 # while the lane is active (embed_lane_serving), and nowhere else goes to it. EMBED_UPSTREAM
 # names it outright (a proxy run by hand, a test); otherwise the port is read where the lane
 # poses it, the --port of its own unit (EMBED_UNIT_FILE, the installed unit by default), so an
@@ -8243,7 +8243,7 @@ class H(BaseHTTPRequestHandler):
             return
         # v6.64: the embeddings route goes to the embeddings lane's engine while it serves, and
         # only it: the guards below read the text engine's shapes (its tokenizer, its served
-        # name, its rid), none of which TEI speaks, and the text engine may be absent altogether.
+        # name, its rid), none of which that engine speaks, and the text engine may be absent altogether.
         # The wall and the door have already checked this request's key, as on every client route.
         if self.command == "POST" and route == "/v1/embeddings":
             # v6.66: the model a request names says which of the two lanes it is for
@@ -9593,8 +9593,8 @@ class H(BaseHTTPRequestHandler):
     def _embed_relay(self, body, unit, upstream):
         """POST /v1/embeddings to the engine of `unit`, a lane beside, whole (v6.64): it answers one
         JSON body, no stream, so the answer is read whole and relayed as it came, status and all.
-        No Authorization is sent to it: it has no key (none may be passed to TEI, its journal
-        would print one), and this request's key has already been checked at the wall. The
+        No Authorization is sent to it: it has no key, listening on loopback alone, and this
+        request's key has already been checked at the wall. The
         engine that did not answer is a 503 the client can retry, as the text engine's is."""
         if not body:
             # no body read: a Content-Length of 0, or a chunked body with no length, which this proxy does not

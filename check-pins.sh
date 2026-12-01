@@ -538,7 +538,8 @@ check_image 27b-base       "$IMAGE"
 # the lane on another SGLang than the text lanes', and nothing tied the two (found in review,
 # 2026-11-19).
 check_same_image lfm25-image "$LFM25_IMAGE" "$IMAGE"
-# The Clipstral lane runs on its torch, the same way.
+# The two embeddings lanes run on its torch, the same way.
+check_same_image embed-image "$EMBED_IMAGE" "$IMAGE"
 check_same_image clipstral-image "$CLIPSTRAL_IMAGE" "$IMAGE"
 check_image flash-base     "$FLASH_IMAGE"
 check_image kolibri-base   "$KOLIBRI_BASE_IMAGE"

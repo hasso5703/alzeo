@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The cockpit follows the embeddings lane on its own facts (v1.60).
 
-Perplexity's pplx-embed-v1-0.6b served by Hugging Face's TEI on the CPU, on a port of its own (30028 by default, its
+Perplexity's pplx-embed-v1-0.6b served by this repo's own server on the CPU, on a port of its own (30028 by default, its
 unit's --port) and on 127.0.0.1 alone, with no key: a lane beside every lane, like the speech lane, that never touches
-the GPU and stops nothing. Its card appears once its unit is installed, ready when it runs (TEI answers /health itself:
-no boot to parse, no belt to feed), its Load prepares it (TEI's image, the model) then enables and starts it without
+the GPU and stops nothing. Its card appears once its unit is installed, ready when it runs (its server answers /health itself:
+no boot to parse, no belt to feed), its Load prepares it (its image, the model) then enables and starts it without
 touching the lane that serves, and the page's Load journey says exactly that. The module is imported with its
 environment pointed at a throwaway box; the unit is the one its installer renders (--stage, no sudo).
 """
@@ -80,13 +80,13 @@ class Base(unittest.TestCase):
         self.unit.write_text(self.unit_text)
 
     def preflight_files(self):
-        """The files the unit's own preflight checks before TEI starts, as its installer renders it."""
+        """The files the unit's own preflight checks before its server starts, as its installer renders it."""
         m = re.search(r'snap="([^"]+)"; for f in ([^;]+); do', self.unit_text)
         return [Path(m.group(1)) / f for f in m.group(2).split()]
 
     def whole_model(self, but=()):
-        """The model whole in the cache its unit mounts: every file its preflight checks (the safetensors,
-        the ONNX export TEI's ORT serves, the tokenizer and the configs), those named in `but` left out."""
+        """The model whole in the cache its unit mounts: every file its preflight checks (the safetensors
+        and the tokenizer), those named in `but` left out."""
         for f in self.preflight_files():
             if f.name in but:
                 continue
@@ -102,17 +102,15 @@ class Base(unittest.TestCase):
 class ItsUnit(Base):
     def test_the_unit_its_installer_renders_holds_the_lane_s_promise(self):
         t = self.unit_text
-        self.assertIn("--hostname 127.0.0.1", t)
-        self.assertNotIn("api-key", t)                      # TEI writes its argv to the journal: no key to it
+        self.assertIn("--host 127.0.0.1", t)
+        self.assertNotIn("api-key", t)                      # no key: loopback alone, and the proxy before it
         self.assertNotIn("\nConflicts=", t)              # beside every lane, like the speech lane
         self.assertIn("--memory 7680m --memory-swap 7680m", t)  # the cgroup cap, equal swap: no spill to the box
         self.assertIn("--cpuset-cpus 0-4,10-14", t)         # the A725 cores, never the X925
-        self.assertIn("--max-batch-tokens 2048", t)
-        self.assertIn("--served-model-name pplx-embed-v1-0.6b", t)
         self.assertIn("-e HF_HUB_OFFLINE=1", t)              # it reads the cache, never the network
-        self.assertIn(f"-v {self.hf}:/root/.cache/huggingface:ro", t)
-        # its snapshot by its path in the mounted cache, which TEI reads as a local model: a repository id
-        # was fetched from the Hub at every start, the mounted cache unread (the review of v1.60.0)
+        # its model's own folder of the cache, read-only, and nothing else of it: its root holds the account's token
+        folder = f"hub/models--{MODEL.replace('/', '--')}"
+        self.assertIn(f"--mount type=bind,source={self.hf}/{folder},target=/root/.cache/huggingface/{folder},readonly", t)
         self.assertIn(f"--model-id /root/.cache/huggingface/hub/models--{MODEL.replace('/', '--')}/snapshots/{REV} "
                       f"--revision {REV}", t)
         self.assertIn(f"{IMAGE}", t)
@@ -208,10 +206,10 @@ class ItsState(Base):
         self.assertNotIn(U, d["engines"], "a lane not installed wears no card")
 
     def test_ready_once_tei_answers_and_failed_when_systemd_says_so(self):
-        """The state read ready as soon as the unit was active, which it is from the docker run on, while TEI
+        """The state read ready as soon as the unit was active, which it is from the docker run on, while its server
         loads the model and the proxy answers 503 (about 10 s on ORT, 30 on candle); and every other state read
         stopped, its preflight's 78 included, which leaves the unit failed (code review of v1.60.0). It is
-        TEI's own /health that says ready, asked on the port the lane's unit names (here a stand-in, on a port
+        its own /health that says ready, asked on the port the lane's unit names (here a stand-in, on a port
         of its own: an EMBED_PORT the installer took), and systemd's word the rest, as for any lane."""
         import http.server
         import threading
@@ -272,7 +270,7 @@ class ItsState(Base):
 
     def test_it_wears_none_of_the_text_belts_and_blocks_no_lane(self):
         ck = self.ck
-        self.assertNotIn(U, ck.lc.ENGINE_UNITS, "no SGLang belt: TEI answers /health itself")
+        self.assertNotIn(U, ck.lc.ENGINE_UNITS, "no SGLang belt: its server answers /health itself")
         self.assertNotIn(U, ck.lc.TEXT_UNITS)
         # beside every lane: its start is not held by a lane that serves, and it holds no start back
         self.assertFalse(ck.lc.blocked_reasons("unit", {"unit": U, "verb": "start"}, {"qwen38-sglang.service": "ready"}))
@@ -298,17 +296,17 @@ class ItsPreparation(Base):
         self.assertFalse(self.ck.lane_prepared("embeddings"), "the model is not in the cache yet")
         self.whole_model()
         self.ck.run = lambda argv, **kw: ""
-        self.assertFalse(self.ck.lane_prepared("embeddings"), "TEI's image is not pulled yet")
+        self.assertFalse(self.ck.lane_prepared("embeddings"), "its image is not pulled yet")
 
     def test_a_snapshot_short_of_a_file_its_preflight_checks_is_not_prepared(self):
-        """The safetensors there and the ONNX export or a small file not (a cache another tool filled at the
+        """The safetensors there and the tokenizer not (a cache another tool filled at the
         pinned revision, a lane fetched before a pin was added at the same revision): its unit's preflight
         stops the start at 78, "Load the lane from the cockpit", and the Load read the lane as prepared off
         the safetensors alone, so it skipped the fetch and started it into the same 78 (code review of
         v1.60.0). Each file the preflight checks holds the Load's preparation back until it is there."""
         self.ck.run = self.image_here
-        self.assertEqual(len(self.preflight_files()), 12, self.preflight_files())
-        for gone in ("model.onnx_data", "tokenizer.json", "model.safetensors"):
+        self.assertEqual(len(self.preflight_files()), 2, self.preflight_files())
+        for gone in ("tokenizer.json", "model.safetensors"):
             with self.subTest(gone=gone):
                 shutil.rmtree(self.hf, ignore_errors=True)
                 self.whole_model(but=(gone,))
@@ -356,7 +354,8 @@ class ItsLoadStopsNothing(unittest.TestCase):
         for step in r["steps"]:
             self.assertNotIn("Stop", step, step)
             self.assertNotIn("switch-model", step, step)
-            self.assertNotIn("27B", step, step)
+            # the image it runs on is the 27B lane's, which is no step on that lane
+            self.assertNotIn("qwen38-sglang", step, step)
 
     def test_its_load_window_warns_of_nothing_it_does_not_do(self):
         # the Load window warned "Agent clients on :30001 lose their engine until a text lane answers again"
@@ -519,7 +518,7 @@ class ItsLoadAppliesWhatWaitsOnTheLaneThatRuns(unittest.TestCase):
         return [next((w for w in ("Download", "Put in place", "Enable", "Restart", "Start") if w in s), s) for s in r["steps"]]
 
     def test_an_update_that_waits_for_the_lane_that_runs_restarts_it(self):
-        r = self.journey(running=True, enabled=True, pending=["image ghcr.io/huggingface/text-embeddings-inference@sha256:" + "c" * 64])
+        r = self.journey(running=True, enabled=True, pending=["image lmsysorg/sglang@sha256:" + "c" * 64])
         self.assertEqual(self.kinds(r), ["Download", "Put in place", "Restart"], r["steps"])
         self.assertIn("systemctl restart qwen38-embed.service", r["steps"][-1])
         r = self.journey(running=True, enabled=False, pending=["image x"])

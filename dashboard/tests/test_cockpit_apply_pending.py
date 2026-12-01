@@ -195,11 +195,11 @@ class ApplyPending(unittest.TestCase):
     def test_the_embeddings_lanes_wait_goes_in_place_by_its_own_sudoers_line(self):
         # the embeddings lane has no switch to put its new unit in place (a lane beside every lane): its Load's
         # apply_pending does, as the 27B's, and the action refused it, 400 "invalid unit", the Load stopping
-        # there (code review of v1.60.0). TEI reads its snapshot as it is: no checkpoint to patch
+        # there (code review of v1.60.0). Its server reads its snapshot as it is: no checkpoint to patch
         import hashlib
         embed = "qwen38-embed.service"
         (self.pdir / embed).write_text("[Service]\nExecStart=new embed\n")
-        (self.pdir / (embed + ".needs")).write_text("image ghcr.io/huggingface/text-embeddings-inference@sha256:" + "c" * 64 + "\n")
+        (self.pdir / (embed + ".needs")).write_text("image lmsysorg/sglang@sha256:" + "c" * 64 + "\n")
         in_place = self.cp.UNIT_DIR / embed
         in_place.write_text("[Service]\nExecStart=old embed\n")
         self.addCleanup(in_place.unlink, missing_ok=True)

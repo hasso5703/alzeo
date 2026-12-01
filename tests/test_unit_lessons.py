@@ -9,7 +9,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 UNITS = {p.name[:-len(".service.template")]: p.read_text() for p in sorted(REPO.glob("qwen38-*.service.template"))}
 # docker stop sends SIGTERM to the container's first process, which the kernel gives no default for it there: an engine that
 # handles none is killed after its wait, and docker run ends in 137, which systemd reads as a failure. These two end at once,
-# with 0: TEI's router, and clipstral-server.py (test_clipstral_server.StoppedByItsUnit)
+# with 0: vectors_server.py (test_clipstral_server.StoppedByItsUnit)
 ENDS_WELL = {"qwen38-embed", "qwen38-clipstral"}
 
 

@@ -56,8 +56,8 @@ class WhatEachEngineReports(unittest.TestCase):
             with self.subTest(unit=unit):
                 if e["reports"] is None:
                     # the cockpit reads no version there: the engine is named outright (the
-                    # diffusion lanes, the embeddings lane's TEI, and the PyTorch of the 27B lane's image)
-                    self.assertIn(e["engine"], ("SGLang Diffusion", "TEI", "PyTorch"), e["engine"])
+                    # diffusion lanes, and the PyTorch of the 27B lane's image, which the two embeddings lanes run on)
+                    self.assertIn(e["engine"], ("SGLang Diffusion", "PyTorch"), e["engine"])
                     continue
                 said = said_instead.get(unit) or e["version"].split(" + ")[0].split()[-1]   # 0.5.22, 53295c6, 0.29.0
                 self.assertIn(said, e["reports"], (e["version"], e["reports"]))
