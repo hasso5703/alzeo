@@ -968,6 +968,17 @@ class FeedOutcomes(unittest.TestCase):
         "413 embeddings body": "fail",
         "503 embeddings busy": "fail",             # the bodies of the route in flight hold their share already
         "CLIENT GONE during embeddings": "gone",   # its request is ended at the lane
+        # v6.69, POST /v1/ocr relayed to the OvisOCR3 lane's front: the document's pages came back whole or streamed, or its
+        # status did; the lane stopped, unreachable, the body over the cap or none; its client left, during or before its pages
+        "ok ocr": "ok",
+        "502 ocr": "fail",
+        "ok ocr stream, 502 pages": "ok",
+        "404 ocr lane not running": "fail",
+        "503 ocr lane unreachable": "fail",
+        "413 ocr body": "fail",
+        "400 ocr without a body": "fail",
+        "CLIENT GONE during ocr": "gone",
+        "CLIENT GONE during ocr stream": "gone",
         "415 body not in UTF-8": "fail",     # v6.51: JSON in UTF-16 or UTF-32 hid every field from the guards
         "400 body unreadable": "fail",       # v6.51: a body of a listed key or the other box whose id cannot be dropped
         "502 engine closed a hop": "fail",   # role 10 (v6.52): the engine closed a request the other box sent on

@@ -9724,7 +9724,7 @@ class H(BaseHTTPRequestHandler):
             self._plain(413 if body else 400, {"Content-Type": "application/json"},
                         json.dumps({"error": {"type": "request_too_large" if body else "invalid_request",
                                               "message": f"keepalive-proxy: this request of /v1/ocr {why}"}}).encode())
-            self._done("refused ocr body")
+            self._done("413 ocr body" if body else "400 ocr without a body")
             return
         upstream = ocr_upstream()
         host = urllib.parse.urlsplit(upstream)

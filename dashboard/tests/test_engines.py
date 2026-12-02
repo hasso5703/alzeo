@@ -32,9 +32,10 @@ def assigned(script, var):
 
 class EachLaneHasItsEngine(unittest.TestCase):
     def test_every_engine_unit_and_none_other(self):
-        # the embed lanes are no ENGINE_UNITs (they run beside every lane, on the CPU), but the
-        # page names their engines like any lane's
-        self.assertEqual(set(EN.ENGINES), set(LC.ENGINE_UNITS) | {"qwen38-embed.service", "qwen38-clipstral.service"})
+        # the lanes beside every lane are no ENGINE_UNITs (the embed lanes on the CPU, the OvisOCR3 lane on the GPU with a share
+        # of its own), but the page names their engines like any lane's
+        self.assertEqual(set(EN.ENGINES), set(LC.ENGINE_UNITS) | {"qwen38-embed.service", "qwen38-clipstral.service",
+                                                                   "qwen38-ocr.service"})
 
     def test_a_label_is_the_engine_and_its_version(self):
         self.assertEqual(EN.label("qwen38-sglang.service"), "SGLang 1.0.0")

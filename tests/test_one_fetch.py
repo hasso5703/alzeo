@@ -124,11 +124,15 @@ class EveryLaneFetchesThroughIt(unittest.TestCase):
     def test_the_gguf_files_have_their_one_fetch_too(self):
         script, call = GGUF_CALL
         self.assertEqual(text(script).count(call), 1, f"{script} no longer runs it this way")
-        # the two embeddings lanes fetch their model through it too, each its own call of its own pins: its weights and its
-        # tokenizer, by their sha256
+        # the two embeddings lanes and the OvisOCR3 lane fetch their model through it too, each its own call of its own pins: its
+        # weights and its tokenizer by their sha256, its small files by their git oid
         others = [s for s in (*SCRIPTS, *(p.name for p in REPO.glob("*.sh")))
                   if s != script and "gguf-fetch.py\" \"$" in text(s)]
-        self.assertEqual(sorted(others), ["install-clipstral.sh", "install-embeddings.sh"], "gguf-fetch.py has a caller beyond its lanes")
+        self.assertEqual(sorted(others), ["install-clipstral.sh", "install-embeddings.sh", "install-ocr.sh"],
+                         "gguf-fetch.py has a caller beyond its lanes")
+        ocr = text("install-ocr.sh")
+        self.assertEqual(ocr.count('python3 -I "$HERE/gguf-fetch.py" "$HF_CACHE" "$OCR_MODEL" "$OCR_REV" "${OCR_FILES_PINNED[@]}"'), 1)
+        self.assertNotIn("HF_TOKEN=\"", ocr)
         embed = text("install-embeddings.sh")
         self.assertEqual(embed.count('python3 -I "$HERE/gguf-fetch.py" "$HF_CACHE" "$EMBED_MODEL" "$EMBED_REV"'), 1)
         self.assertNotIn("HF_TOKEN=\"", embed)   # the token by name only, never in an argv

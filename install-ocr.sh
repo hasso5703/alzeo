@@ -61,8 +61,8 @@ if [ "$MODE" = stage ] && [ -z "${STAGE_OUT:-}" ]; then die "--stage takes the f
 CONFIG_DIR="$HOME/.config/qwen38"
 # shellcheck source=lanes.sh
 . "$HERE/lanes.sh"
-# A 64 GB DGX Spark was never measured with this lane beside Bolt: refused there before anything is fetched, the rule of every
-# lane never run there (boxmem.py). --uninstall still takes away what was put there.
+# A 64 GB DGX Spark cannot hold this lane as measured (boxmem.py): never run beside Bolt's share of a 64 GB box, the rule of
+# every lane never run there. Refused before anything is fetched; --uninstall still takes away what was put there.
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits ocr || die "The OvisOCR3 lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
 # A terminal opened before the account joined the docker group: the run goes on with it (lanes.sh).
 docker_session bash "$HERE/${BASH_SOURCE[0]##*/}" "$@"

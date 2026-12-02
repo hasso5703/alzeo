@@ -6,6 +6,7 @@ import http.server
 import json
 import os
 import pathlib
+import re
 import socket
 import stat
 import sys
@@ -53,9 +54,12 @@ class WhatThePagePosts(unittest.TestCase):
         self.assertEqual(ocr_view.request_of({"document": "data:application/pdf;base64," + "A" * 44})[0], 413)
 
     def test_the_fronts_port_is_read_after_ocr_server_in_the_unit(self):
-        unit = ("ExecStart=/bin/bash -c 'docker run -d --name qwen38-ocr-engine img --port 30034; "
-                "exec python3 -I /x/ocr-server.py --port 30040 --engine http://127.0.0.1:30034'")
+        # the lane's own template, its ports given and every other placeholder a word: the engine's --port follows the front's
+        tpl = (pathlib.Path(__file__).resolve().parents[2] / "qwen38-ocr.service.template").read_text()
+        unit = re.sub(r"__[A-Z][A-Z0-9_]*__", "x", tpl.replace("__OCR_PORT__", "30040").replace("__OCR_ENGINE_PORT__", "30044"))
+        self.assertIn("--port 30044", unit)
         self.assertEqual(ocr_view.unit_port(unit), 30040)
+        self.assertEqual(ocr_view.unit_port(unit.replace("--port 30040", "--port 30041")), 30041)
         self.assertEqual(ocr_view.unit_port("ExecStart=/usr/bin/docker run img --port 30034"), 30032)
         self.assertEqual(ocr_view.unit_port(""), 30032)
 

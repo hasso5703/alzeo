@@ -868,14 +868,15 @@ class ReadRoutes(Base):
         self.assertEqual(set(self.cp.CONTAINERS), {"qwen38-sglang", "qwen38-flash", "qwen38-kolibri", "qwen38-nemotron",
                                                    "qwen38-nemotron-super", "qwen38-flash-local", "qwen38-ornith-122b",
                                                    "qwen38-flash-unsloth", "qwen38-transcribe", "qwen38-lfm25",
-                                                   "qwen38-lfm3", "qwen38-inkling", "qwen38-embed", "qwen38-clipstral"})
+                                                   "qwen38-lfm3", "qwen38-inkling", "qwen38-embed", "qwen38-clipstral",
+                                                   "qwen38-ocr"})
         self.assertEqual(set(self.cp.JOURNAL_UNITS), {
             "qwen38-sglang.service", "qwen38-flash.service", "qwen38-image.service",
             "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
             "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
             "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service", "qwen38-lfm25.service",
             "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-embed.service", "qwen38-clipstral.service",
-            "qwen38-keepalive.service", "opencode-web.service",
+            "qwen38-ocr.service", "qwen38-keepalive.service", "opencode-web.service",
             # the speech lane, on the CPU beside any lane (v1.58.0): its journal is read like the others
             "qwen38-speech.service",
             # and this cockpit's own, where Settings sends for why a file of its was not read (2026-11-30)
@@ -1802,8 +1803,8 @@ class TheOcrRoutes(Base):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         unit = self.cp.OCR_UNIT_PATH
-        unit.write_text("ExecStart=/bin/bash -c 'docker run -d --name qwen38-ocr-engine img --port 30034; "
-                        f"exec python3 -I /x/ocr-server.py --port {srv.server_address[1]} --engine http://127.0.0.1:30034'\n")
+        unit.write_text(f"ExecStart=/bin/bash -c '/usr/bin/python3 -I -B /x/ocr-server.py --host 127.0.0.1 --port {srv.server_address[1]} "
+                        "--engine http://127.0.0.1:30034 & front=$!; /usr/bin/docker run --rm --name qwen38-ocr img --port 30034 & engine=$!'\n")
         self.addCleanup(unit.unlink)
         with self.cp.LIFE_LOCK:
             self.cp.LIFE["states"][self.cp.OCR_UNIT] = "ready"

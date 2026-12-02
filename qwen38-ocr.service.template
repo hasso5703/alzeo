@@ -63,6 +63,9 @@ ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   echo "ocr: the front or the engine ended (status $rc): the lane stops, and systemd starts both again" >&2; sleep 1; exit 1'
 ExecStopPost=-/usr/bin/docker stop -t 15 qwen38-ocr
 Restart=on-failure
+# A stop ends the engine's container with SIGTERM, which SGLang may not answer in docker's wait: its docker run then ends in
+# 137 (143 once it does), which is no failure of the lane.
+SuccessExitStatus=137 143
 # 78: the model, the PDF reader or the memory its start takes is missing (the head of ExecStart), which no new start brings
 # back by itself; the unit stays failed with the reason in its journal
 RestartPreventExitStatus=78

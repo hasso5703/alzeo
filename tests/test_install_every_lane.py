@@ -1015,7 +1015,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
             nemotron_image=None, want_flocal=0, with_flocal=0, flocal_rc=0, want_ornith=0, with_ornith=0, ornith_rc=0,
             want_unsloth=0, with_unsloth=0, unsloth_rc=0, want_h3=0, with_h3=0, h3_rc=0, pending_put=0, waits=(), want_tr=0, with_tr=0, tr_rc=0, want_lfm25=0, with_lfm25=0, lfm25_rc=0, want_lfm3=0, with_lfm3=0, lfm3_rc=0,
             want_inkling=0, with_inkling=0, inkling_rc=0,
-            want_embed=0, with_embed=0, embed_rc=0, want_clip=0, with_clip=0, clip_rc=0):
+            want_embed=0, with_embed=0, embed_rc=0, want_clip=0, with_clip=0, clip_rc=0, want_ocr=0, with_ocr=0, ocr_rc=0):
         t = tmp("lane-end-")
         unit_dir = t / "units"
         unit_dir.mkdir()
@@ -1097,7 +1097,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                          ("install-ornith-122b.sh", ornith_rc), ("install-flash-unsloth.sh", unsloth_rc),
                          ("install-image-h3.sh", h3_rc), ("install-transcribe.sh", tr_rc), ("install-lfm25.sh", lfm25_rc),
                          ("install-lfm3.sh", lfm3_rc), ("install-inkling.sh", inkling_rc), ("install-embeddings.sh", embed_rc),
-                         ("install-clipstral.sh", clip_rc)):
+                         ("install-clipstral.sh", clip_rc), ("install-ocr.sh", ocr_rc)):
             # a lane in waits: its --units-only leaves its new unit waiting for its Load (lanes.sh's unit_put)
             lane = name[len("install-"):-len(".sh")]
             wait = (f'case "$*" in *--units-only*) mkdir -p "{t}/pending"; echo new > "{t}/pending/qwen38-{lane}.service"; '
@@ -1144,6 +1144,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f'INKLING_UNIT_PATH="{unit_dir}/qwen38-inkling.service"\n'
                   f'EMBEDDINGS_UNIT_PATH="{unit_dir}/qwen38-embed.service"\n'
                   f'CLIPSTRAL_UNIT_PATH="{unit_dir}/qwen38-clipstral.service"\n'
+                  f'OCR_UNIT_PATH="{unit_dir}/qwen38-ocr.service"\n'
                   'KEEPALIVE_UNIT=qwen38-keepalive.service; PORT=30000; PROXY_PORT=30001; CONTEXT_MODE=1m; OPENCODE=1; KA_CHANGED=0\n'
                   f"WANT_IMAGE={want_image}; WANT_VIDEO={want_video}; WITH_IMAGE={with_image}; WITH_VIDEO={with_video}\n"
                   f"WITH_FLASH={with_flash}; WITH_27B=0; WANT_KOLIBRI={want_kolibri}; WITH_KOLIBRI={with_kolibri}\n"
@@ -1159,6 +1160,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f"WANT_INKLING={want_inkling}; WITH_INKLING={with_inkling}\n"
                   f"WANT_EMBEDDINGS={want_embed}; WITH_EMBEDDINGS={with_embed}\n"
                   f"WANT_CLIPSTRAL={want_clip}; WITH_CLIPSTRAL={with_clip}\n"
+                  f"WANT_OCR={want_ocr}; WITH_OCR={with_ocr}\n"
                   # the speech lane (v1.58.0) is no GPU lane and has its own tests (test_install_speech_default.py):
                   # left out here, so these runs stay the GPU lanes' alone
                   "WANT_SPEECH=0; WITH_SPEECH=0\n"
@@ -1167,7 +1169,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   ' nemotron=$NEMOTRON_STATE super=$NEMOTRON_SUPER_STATE flocal=$FLASH_LOCAL_STATE ornith=$ORNITH_122B_STATE'
                   ' unsloth=$FLASH_UNSLOTH_STATE h3=$IMAGE_H3_STATE tr=$TRANSCRIBE_STATE lfm25=$LFM25_STATE lfm3=$LFM3_STATE'
                   ' inkling=$INKLING_STATE'
-                  ' embed=$EMBEDDINGS_STATE clip=$CLIPSTRAL_STATE"\n')
+                  ' embed=$EMBEDDINGS_STATE clip=$CLIPSTRAL_STATE ocr=$OCR_STATE"\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{bin_}:/usr/bin:/bin"})
         return r.returncode, r.stdout + r.stderr, log.read_text().splitlines()
@@ -1541,8 +1543,10 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
         self.assertNotIn("install-inkling.sh ", calls)              # nothing to prove
         self.assertIn("inkling=failed", out)
 
-    # the lanes beside every lane, on the CPU: (this harness's name for it, its flag's, its name)
-    BESIDE = (("embed", "embeddings", "pplx-embed v1 0.6B"), ("clip", "clipstral", "Mistral Multimodal Embed 1B"))
+    # the lanes beside every lane, on the CPU, and the OvisOCR3 lane on the GPU with its share: (this harness's name for it,
+    # its flag's, its name)
+    BESIDE = (("embed", "embeddings", "pplx-embed v1 0.6B"), ("clip", "clipstral", "Mistral Multimodal Embed 1B"),
+              ("ocr", "ocr", "OvisOCR3"))
 
     def test_an_embed_lane_is_installed_on_demand_beside_every_lane(self):
         # its units only, like any lane on demand: its first Load from the cockpit fetches its

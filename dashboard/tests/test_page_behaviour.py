@@ -42,6 +42,7 @@ const UNITS = {units: {'qwen38-sglang.service': {active: 'active', enabled: 'ena
                        'qwen38-inkling.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-embed.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-clipstral.service': {active: 'inactive', enabled: 'disabled'},
+                       'qwen38-ocr.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-keepalive.service': {active: 'active', enabled: 'enabled'}}};
 const life = (engines, extra) => Object.assign({engines, events: [], blocked: {}}, extra || {});
 const eng = (state, extra) => Object.assign({state, target: 'stock', elapsed: 600}, extra || {});
@@ -1890,7 +1891,7 @@ class AnEmptyStateIsSaidNotPending(unittest.TestCase):
                 embed: installed('qwen38-embed.service')});
         """)
         self.assertNotIn("…", r["cps"], r)
-        self.assertEqual(sorted(r["cps"]), ["not installed"] * 15 + ["unknown"] * 2, r)
+        self.assertEqual(sorted(r["cps"]), ["not installed"] * 16 + ["unknown"] * 2, r)
         self.assertEqual((r["image"], r["video"], r["kolibri"], r["nemotron"], r["nsuper"], r["flocal"], r["ornith"], r["u27"],
                           r["flash"], r["embed"]), (False, False, False, False, False, False, False, True, True, False), r)
 
@@ -1933,7 +1934,7 @@ class TheBootLaneIsSaidOnlyWhenOneIs(unittest.TestCase):
                      'qwen38-nemotron.service', 'qwen38-nemotron-super.service', 'qwen38-flash-local.service',
                      'qwen38-ornith-122b.service', 'qwen38-flash-unsloth.service', 'qwen38-image-h3.service',
                      'qwen38-transcribe.service', 'qwen38-lfm25.service', 'qwen38-lfm3.service', 'qwen38-inkling.service', 'qwen38-embed.service',
-                     'qwen38-clipstral.service'])
+                     'qwen38-clipstral.service', 'qwen38-ocr.service'])
       if (%s !== null) units.units[u].enabled = %s;
     feed({config: CONFIG, units, lifecycle: life({'qwen38-sglang.service': eng('stopped', {target: 'uncensored'}),
                                                  'qwen38-flash.service': eng('stopped', {target: 'flash'})})});
@@ -1954,7 +1955,7 @@ class TheBootLaneIsSaidOnlyWhenOneIs(unittest.TestCase):
         r = self.page("'disabled'")
         self.assertEqual(r["sub"], "no lane starts at boot; load one from Lanes", r)
         self.assertTrue(r["atBoot"] and all(a == "manual start" for a in r["atBoot"]), r["atBoot"])
-        self.assertEqual(r["notes"], ["manual start"] * 17, r["notes"])   # each of the seventeen lanes
+        self.assertEqual(r["notes"], ["manual start"] * 18, r["notes"])   # each of the eighteen lanes
         self.assertIn("Boot lanenone", r["facts"])
         self.assertEqual(len(r["steps"]), 2, r["steps"])
         self.assertIn("switch-model.sh uncensored", r["steps"][0])
@@ -3102,7 +3103,7 @@ class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
         text = [u.removeprefix("qwen38-").removesuffix(".service") for u in r["units"]]
         self.assertEqual(text[:11], ["flash-local", "flash", "flash-unsloth", "inkling", "sglang", "ornith-122b",
                                      "nemotron-super", "kolibri", "nemotron", "lfm25", "lfm3"])
-        self.assertEqual(text[11:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral"])
+        self.assertEqual(text[11:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral", "ocr"])
 
 
 class ALaneToComeOpensTheRack(unittest.TestCase):
@@ -3129,7 +3130,7 @@ class ALaneToComeOpensTheRack(unittest.TestCase):
         self.assertEqual(r["n"], 1)
         self.assertEqual(r["at"], 0)
         self.assertTrue(r["next"].startswith("Qwen3.8 Flash-Next FP4-Local"), r["next"])
-        self.assertEqual(r["bays"], 18)   # the seventeen lanes and this card
+        self.assertEqual(r["bays"], 19)   # the eighteen lanes and this card
         self.assertEqual((r["title"], r["cap"], r["lamp"]), ("Qwen4 27B", "coming soon", 0))
         self.assertIn("not released yet", r["text"])
         self.assertIn("no date yet", r["text"])

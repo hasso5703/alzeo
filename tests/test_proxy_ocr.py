@@ -10,6 +10,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import sys
@@ -187,8 +188,10 @@ class TheRoute(unittest.TestCase):
     def test_the_fronts_port_is_read_after_ocr_server_in_its_unit(self):
         unit = pathlib.Path(tempfile.mkdtemp(prefix="ocr-unit-")) / "qwen38-ocr.service"
         self.addCleanup(shutil.rmtree, unit.parent, True)
-        unit.write_text("ExecStart=/bin/bash -c 'docker run -d qwen38-ocr-engine img --port 30034; "
-                        f"exec python3 -I /x/ocr-server.py --port {self.front.server_port} --engine http://127.0.0.1:30034'\n")
+        # the lane's own template, its ports given and every other placeholder a word: the engine's --port follows the front's
+        tpl = (REPO / "qwen38-ocr.service.template").read_text()
+        unit.write_text(re.sub(r"__[A-Z][A-Z0-9_]*__", "x", tpl.replace("__OCR_PORT__", str(self.front.server_port))
+                                                              .replace("__OCR_ENGINE_PORT__", "30034")))
         port = self.spawn(active=True, unit_file=unit)
         self.assertEqual(self.ask(port, self.DOC)[0], 200)
         self.assertEqual(Front.asked, ["/v1/ocr"])
