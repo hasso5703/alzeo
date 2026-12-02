@@ -198,5 +198,68 @@ class ADocumentReadPageByPage(unittest.TestCase):
         self.assertIn("The OvisOCR3 lane is not installed.", r["lane"])
 
 
+
+class WhatAReadingEndsOn(unittest.TestCase):
+    """The ends of a document's stream: whole, cut before its end, refused; and a document that waited for a page range fixed."""
+
+    LANE = r"""
+    const answer = [];
+    __fetch = (url, init) => {
+      if (url === '/api/csrf') return __response(200, {token: 't'});
+      if (url === '/api/ocr' && init.method === 'POST'){ answer.push(JSON.parse(init.body)); return stream(PIECES); }
+      return __response(200, {port: 30032, model: 'ovisocr3', modes: ['document']});
+    };
+    serving(); showView('ocr', false); await __advance(50);
+    """
+    PAGE = "ev({type: 'drawn', index: %d, of: 5, dimensions: {width: 10, height: 10}}) + ev({type: 'page', page: {index: %d, markdown: 'p%d'}})"
+
+    def test_a_stream_cut_before_its_end_is_no_document_read(self):
+        r = run(self, "const PIECES = [" + self.PAGE % (0, 0, 0) + "];" + self.LANE + r"""
+        ocrAdd([{name: 'a.pdf', size: 10, type: 'application/pdf'}]);
+        await __advance(50); await __advance(50);
+        report({state: OCR.docs[0].state, toasts: txt('toasts')});
+        """)
+        self.assertEqual(r["state"], "failed", r)
+        self.assertIn("lane stopped before the end of the document (1 page read)", r["toasts"])
+
+    def test_a_document_refused_says_why(self):
+        r = run(self, "const PIECES = [ev({type: 'error', error: {message: 'this PDF is locked by a password'}})];" + self.LANE + r"""
+        ocrAdd([{name: 'a.pdf', size: 10, type: 'application/pdf'}]);
+        await __advance(50); await __advance(50);
+        report({state: OCR.docs[0].state, toasts: txt('toasts')});
+        """)
+        self.assertEqual(r["state"], "failed")
+        self.assertIn("a.pdf: this PDF is locked by a password", r["toasts"])
+
+    def test_the_count_is_of_the_pages_asked(self):
+        r = run(self, "const PIECES = [" + self.PAGE % (0, 0, 0) + "];" + self.LANE.replace("return stream(PIECES);", "return new Promise(() => {});") + r"""
+        $('ocr-pages').value = '1-2';
+        ocrAdd([{name: 'a.pdf', size: 10, type: 'application/pdf'}]);
+        await __advance(50);
+        const d = OCR.docs[0];
+        ocrEvent(d, {type: 'drawn', index: 0, of: 5, dimensions: {width: 10, height: 10}});
+        ocrEvent(d, {type: 'page', page: {index: 0, markdown: 'p0'}});
+        report({line: document.querySelector('#ocr-docs .ocr-doc-open .muted').textContent, pages: answer[0].pages});
+        """)
+        self.assertEqual(r["pages"], [0, 1])
+        self.assertTrue(r["line"].endswith("page 1 of 2"), r["line"])
+
+    def test_a_page_range_fixed_lets_the_waiting_document_go(self):
+        r = run(self, "const PIECES = [];" + self.LANE.replace("return stream(PIECES);", "return new Promise(() => {});") + r"""
+        const input = $('ocr-pages');
+        input.value = '3-1';
+        ocrAdd([{name: 'a.pdf', size: 10, type: 'application/pdf'}]);
+        await __advance(50);
+        const before = [OCR.docs[0].state, answer.length, txt('ocr-problem')];
+        input.value = '1-3';
+        (input._listeners.input || []).forEach(f => f({target: input}));
+        await __advance(50);
+        report({before, after: [OCR.docs[0].state, answer.length]});
+        """)
+        self.assertEqual(r["before"][:2], ["waiting", 0], r)
+        self.assertIn("is not a range of pages from 1", r["before"][2])
+        self.assertEqual(r["after"], ["reading", 1], r)
+
+
 if __name__ == "__main__":
     unittest.main()

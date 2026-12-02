@@ -86,7 +86,7 @@ function ocrModes(){
     OCR.modes.forEach(m => {
       const b = el('button', null, OCR_MODE_LABEL[m] || m); b.type = 'button';
       b.setAttribute('aria-pressed', String(m === OCR.mode));
-      b.addEventListener('click', () => { OCR.mode = m; ocrModes(); ocrSync(); });
+      b.addEventListener('click', () => { OCR.mode = m; ocrModes(); ocrSync(); ocrNext(); });
       box.append(b);
     });
   }
@@ -144,7 +144,8 @@ function ocrList(){
     const li = el('li', 'ocr-doc' + (d.id === OCR.current ? ' on' : ''));
     const b = el('button', 'ocr-doc-open'); b.type = 'button';
     const read = Object.values(d.pages).filter(p => p.page).length;
-    b.append(el('b', null, d.name), el('span', 'muted', `${ocrMB(d.size)} · ${{waiting: 'waiting', reading: d.of ? `page ${read} of ${d.order.length || d.of}` : 'opening…',
+    const total = d.of == null ? null : d.want ? Math.min(d.want, d.of) : d.of;
+    b.append(el('b', null, d.name), el('span', 'muted', `${ocrMB(d.size)} · ${{waiting: 'waiting', reading: total ? `page ${read} of ${total}` : 'opening…',
       done: `${read} page${read === 1 ? '' : 's'}${d.took != null ? ', ' + fmtDur(d.took) : ''}`, failed: 'not read', stopped: 'stopped'}[d.state]}`));
     b.addEventListener('click', () => { OCR.current = d.id; OCR.page = null; ocrList(); ocrStage(); });
     const x = el('button', 'icon-btn ocr-doc-x', '×'); x.type = 'button'; x.title = `Remove ${d.name}`; x.setAttribute('aria-label', `Remove ${d.name}`);
@@ -161,7 +162,8 @@ function ocrNext(){
 function ocrRead(d){
   const abort = new AbortController(), t0 = Date.now();
   OCR.running = {id: d.id, abort};
-  d.state = 'reading'; d.pages = {}; d.order = []; d.errors = []; d.of = null; d.mode = OCR.mode;
+  d.state = 'reading'; d.pages = {}; d.order = []; d.errors = []; d.of = null; d.mode = OCR.mode; d.finished = false; d.fatal = null;
+  d.want = (ocrPages().pages || []).length || null;
   ocrList(); ocrSync(); ocrRenderLane();
   const fr = new FileReader();
   fr.onerror = () => ocrDone(d, 'failed', `${d.name} could not be read by this browser.`);
@@ -197,7 +199,12 @@ function ocrRead(d){
           if (line){ try { ocrEvent(d, JSON.parse(line.slice(6))); } catch(e){ warnOnce('ocr event', e.message); } }
         }
       }
-      ocrDone(d, d.state === 'reading' ? (Object.keys(d.pages).length ? 'done' : 'failed') : d.state, null, (Date.now() - t0) / 1000);
+      const secs = (Date.now() - t0) / 1000, read = Object.values(d.pages).filter(x => x.page).length;
+      if (d.fatal) return ocrDone(d, 'failed', d.fatal, secs);
+      // a stream that ended with no "done" was cut: the lane stopped, or the connection did, before the document's end
+      if (!d.finished) return ocrDone(d, 'failed', `the ${LANE_NAME[OCR_UNIT]} lane stopped before the end of the document`
+        + (read ? ` (${read} page${read === 1 ? '' : 's'} read)` : ''), secs);
+      ocrDone(d, read ? 'done' : 'failed', read ? null : (Object.values(d.pages).map(x => x.error).find(Boolean) || 'no page could be read'), secs);
     }catch(e){
       ocrDone(d, abort.signal.aborted ? 'stopped' : 'failed', abort.signal.aborted ? null : `The cockpit could not reach the ${LANE_NAME[OCR_UNIT]} lane: ` + e.message);
     }
@@ -215,8 +222,9 @@ function ocrEvent(d, e){
     d.pages[i] = {...(d.pages[i] || {}), page: pg.error ? null : pg, error: pg.error || null};
     if (d.id === OCR.current && OCR.page == null) OCR.page = i;
   } else if (e.type === 'error'){
-    d.state = 'failed'; d.errors.push((e.error || {}).message || 'the lane refused it');
+    d.fatal = (e.error || {}).message || 'the lane refused it';
   } else if (e.type === 'done'){
+    d.finished = true;
     (e.errors || []).forEach(x => { if (x.index == null) d.errors.push(x.error); });
   }
   d.order.sort((a, b) => a - b);
@@ -301,7 +309,7 @@ function ocrBlock(b, i){
   const n = el('div', 'ocr-block ' + b.type); n.dataset.i = i;
   n.addEventListener('mouseenter', () => ocrHi(i, true)); n.addEventListener('mouseleave', () => ocrHi(i, false));
   if (b.type === 'image'){ n.append(el('span', 'muted', b.category === 'chart' ? '[a chart]' : b.category === 'seal' ? '[a seal]' : '[a picture]')); return n; }
-  if (b.type === 'equation'){ const m = el('pre', 'ocr-math'); m.textContent = b.content.replace(/^\$\$\s*|\s*\$\$$/g, ''); n.append(m); return n; }
+  if (b.type === 'equation'){ const m = el('pre', 'ocr-math'); m.textContent = (b.content || '').replace(/^\$\$\s*|\s*\$\$$/g, ''); n.append(m); return n; }
   if (b.type === 'header' || b.type === 'footer') n.classList.add('muted');
   n.append(...ocrMarkdown(b.content || '', b.category === 'doc_title' ? 1 : b.category === 'paragraph_title' ? 2 : 0));
   return n;
@@ -486,8 +494,8 @@ function wireOcr(){
     const files = [...e.clipboardData.files].filter(f => ocrMime(f));
     if (files.length){ e.preventDefault(); ocrAdd(files.map((f, i) => f.name ? f : new File([f], `pasted-${Date.now()}-${i}.png`, {type: f.type}))); }
   });
-  $('ocr-pages').addEventListener('input', ocrSync);
-  $('ocr-fields').addEventListener('input', ocrSync);
+  $('ocr-pages').addEventListener('input', () => { ocrSync(); ocrNext(); });
+  $('ocr-fields').addEventListener('input', () => { ocrSync(); ocrNext(); });
   $('ocr-stop').addEventListener('click', ocrStop);
   $('ocr-again').addEventListener('click', () => { OCR.docs.forEach(d => { if (d.state !== 'reading') d.state = 'waiting'; }); ocrList(); ocrNext(); });
   $('ocr-clear').addEventListener('click', () => { ocrStop(); OCR.docs = []; OCR.current = null; OCR.page = null; ocrList(); ocrStage(); ocrSync(); });
