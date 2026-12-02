@@ -107,8 +107,8 @@ PDF_WHEEL_SIZE=3887212
 # The engine's share of the memory: --mem-fraction-static high enough that SGLang starts beside a lane that leaves it what it
 # needs, and --max-total-tokens, the KV cache it allocates whatever is free: OCR_TOKENS tokens, OCR_PARALLEL pages read at
 # once, each of OCR_CONTEXT tokens at the most (a page of 8.3 million pixels is about 8,100 tokens of picture).
-# @@OCR_MEASURE@@: OCR_FRACTION, OCR_TOKENS, OCR_MEMORY, OCR_ROOM_GIB, OCR_HOLDS_GIB and OCR_AGAIN_GIB are set by the measurement beside the
-# 27B (docs/ocr-lane.md), not before.
+# Measured beside the 27B on the reference box on 2026-12-02 (docs/ocr-lane.md): the lane took 10.7 GiB once ready beside it,
+# 11.3 alone, and 12.4 at its peak, eight pages read at once while the 27B decoded.
 OCR_FRACTION=0.88
 OCR_TOKENS=131072
 OCR_CONTEXT=32768
@@ -116,14 +116,14 @@ OCR_PARALLEL=8
 # OCR_MEMORY: the engine container's cgroup cap, --memory and --memory-swap equal: its host memory (CUDA's allocations are not
 #             counted there).
 OCR_MEMORY=12g
-# OCR_ROOM_GIB: what the box has to have available before the lane starts: what it takes, rounded up, and the 3 GiB under which
-# the cockpit and the proxy stop the generations that run (MEM_FLOOR_GIB).
-OCR_ROOM_GIB=14
+# OCR_ROOM_GIB: what the box has to have available before the lane starts: what it takes at its peak, rounded up, and the 3 GiB
+# under which the cockpit and the proxy stop the generations that run (MEM_FLOOR_GIB).
+OCR_ROOM_GIB=16
 # OCR_HOLDS_GIB: what the lane holds, GPU and host, rounded up: its unit's refusal beside a lane that leaves the box too little
-# says it, and the cockpit's (BESIDE_HOLDS_GIB).
-OCR_HOLDS_GIB=8
+# says it, and the cockpit's (BESIDE_HOLDS_GIB): its peak.
+OCR_HOLDS_GIB=13
 # OCR_AGAIN_GIB: what a start of systemd's own asks, after a death: what the lane holds, and the 3.
-OCR_AGAIN_GIB=11
+OCR_AGAIN_GIB=16
 # OCR_CPUS: the drawing containers' cores, the ten A725 (lscpu: 0-4 and 10-14), never the X925 the engines' busy threads run on.
 OCR_CPUS=0-4,10-14
 # The model and the reader whole, 1.73 GB, rounded up: the room their fetch asks.

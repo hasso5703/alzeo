@@ -174,7 +174,7 @@ function makerMark(unit, cls = 'mark'){
 // How long each lane takes to answer after a start, before the box has seen one of its
 // boots (measured on the reference box). Once a lane booted in front of the cockpit, the
 // median of its own boots replaces these.
-const READY_DEFAULT = {[U27]: 540, [UFLASH]: 780, [FLASH_LOCAL_UNIT]: 1020, [KOLIBRI_UNIT]: 600, [NEMOTRON_UNIT]: 450, [NEMOTRON_SUPER_UNIT]: 660, [ORNITH_UNIT]: 420, [FLASH_UNSLOTH_UNIT]: 420, [IMAGE_UNIT]: 70, [IMAGE_H3_UNIT]: 451, [VIDEO_UNIT]: 720, [TRANSCRIBE_UNIT]: 15, [LFM25_UNIT]: 290, [LFM3_UNIT]: 160, [INKLING_UNIT]: 180, [EMBED_UNIT]: 10, [CLIPSTRAL_UNIT]: 10, [OCR_UNIT]: 240 /* @@OCR_READY@@ */};
+const READY_DEFAULT = {[U27]: 540, [UFLASH]: 780, [FLASH_LOCAL_UNIT]: 1020, [KOLIBRI_UNIT]: 600, [NEMOTRON_UNIT]: 450, [NEMOTRON_SUPER_UNIT]: 660, [ORNITH_UNIT]: 420, [FLASH_UNSLOTH_UNIT]: 420, [IMAGE_UNIT]: 70, [IMAGE_H3_UNIT]: 451, [VIDEO_UNIT]: 720, [TRANSCRIBE_UNIT]: 15, [LFM25_UNIT]: 290, [LFM3_UNIT]: 160, [INKLING_UNIT]: 180, [EMBED_UNIT]: 10, [CLIPSTRAL_UNIT]: 10, [OCR_UNIT]: 150};
 const TARGET_UNIT = t => t === 'image' || t === 'image-turbo' ? IMAGE_UNIT : t === 'image-h3' ? IMAGE_H3_UNIT : t === 'video' ? VIDEO_UNIT
   : t === 'transcribe' ? TRANSCRIBE_UNIT : t === 'lfm25' ? LFM25_UNIT : t === 'lfm3' ? LFM3_UNIT : t === 'inkling' ? INKLING_UNIT
   : String(t).startsWith('kolibri') ? KOLIBRI_UNIT : t === 'nemotron-super' ? NEMOTRON_SUPER_UNIT : String(t).startsWith('nemotron') ? NEMOTRON_UNIT
@@ -1260,8 +1260,8 @@ function updateOwed(unit){
 // themselves: the least MemAvailable their own pages give (docs/flash-lane.md, docs/nemotron-super-lane.md, docs/kolibri-lane.md
 // for the FP8 one). The Clipstral lane does not start beside one of them, nor while the box boots one whose share of the memory is
 // fixed (its unit's head).
-const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12, [OCR_UNIT]: 14 /* @@OCR_ROOM@@ */},
-      BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5, [OCR_UNIT]: 8 /* @@OCR_HOLDS@@ */};
+const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12, [OCR_UNIT]: 16},
+      BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5, [OCR_UNIT]: 13};
 const LEAVES_LITTLE_GIB = (unit, target) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0);
 const leavesLittle = u => LEAVES_LITTLE_GIB(u, laneTarget(u));
 const besideUp = u => { const e = engines()[u]; return !!e && !UNIT_DOWN.has(e.state); };

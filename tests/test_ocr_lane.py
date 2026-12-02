@@ -175,7 +175,10 @@ class ItsHead(Staged):
         self.assertEqual(starts({kol: "active"}, (kol,), (kol,))[0], 0)
         # what the lane holds, said by its unit, its restart's room and the cockpit alike
         self.assertEqual(int(PINS["OCR_AGAIN_GIB"]), holds + 3)
-        self.assertIn(f"[OCR_UNIT]: {holds} ", (REPO / "dashboard/static/js/base.js").read_text())
+        page = re.search(r"BESIDE_HOLDS_GIB = \{[^}]*\[OCR_UNIT\]: (\d+)\}", (REPO / "dashboard/static/js/base.js").read_text())
+        self.assertEqual(int(page.group(1)), holds)
+        room = re.search(r"BESIDE_ROOM_GIB = \{[^}]*\[OCR_UNIT\]: (\d+)\}", (REPO / "dashboard/static/js/base.js").read_text())
+        self.assertEqual(int(room.group(1)), int(PINS["OCR_ROOM_GIB"]))
 
     def test_the_guard_of_a_dead_engines_memory_runs_first_beside(self):
         unit = self.stage()

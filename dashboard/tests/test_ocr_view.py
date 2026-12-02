@@ -327,7 +327,7 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
                          boot="qwen38-nemotron-super.service")
         self.assertEqual(self.at(r["steps"], "Stop "), -1, r)
         self.assertEqual(len(r["warns"]), 1, r)
-        self.assertIn("Nemotron 3.5 Super VL, the boot lane, leaves the box as little as 9.1 GiB, and this lane holds 8: the two never "
+        self.assertIn("Nemotron 3.5 Super VL, the boot lane, leaves the box as little as 9.1 GiB, and this lane holds 13: the two never "
                       "run together. This lane does not start beside it at boot, and its Load stops this lane first.", r["warns"][0])
 
     def test_a_fixed_share_lane_that_leaves_too_little_stops_it_first(self):

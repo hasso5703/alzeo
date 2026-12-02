@@ -10,8 +10,10 @@
   built node by node, never as HTML of the page's own; a table is rebuilt from its cells' text without the browser's HTML parser, and a
   cell a spreadsheet would run as a formula gets a quote first in the CSV.
 - **The OvisOCR3 lane**, beside the lane that serves. ATH-MaaS's OvisOCR3 (0.8B built on Qwen3.5, Apache-2.0) on SGLang 1.0.0, on the
-  GPU with a share of the memory its unit fixes: its weights, a KV cache of @@OCR_TOKENS@@ tokens and one state for each page read at once
-  (no prefix cache: SGLang 1.0.0 would fit the model's linear-attention states to about half of the memory left). @@OCR_COTE@@ It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
+  GPU with a share of the memory its unit fixes: its weights, a KV cache of 131,072 tokens and one state for each page read at once
+  (no prefix cache: SGLang 1.0.0 would fit the model's linear-attention states to about half of the memory left). Beside the 27B it takes 10.7 GiB once ready and 12.4 at its peak (the box
+  kept 9.9 GiB at its lowest), reads 0.42 pages a second eight at a time, and while it reads a stream of the 27B decodes at about half
+  its speed; a 27B loaded after it has a pool of 746,927 tokens instead of 892,045 (docs/ocr-lane.md). It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
   the box's bench: @@OCR_BANC@@.
 - **Beside the lane that serves when the box holds both, in its turn otherwise** (decisions 1662 and 1669). Its Load stops
   nothing when the box has the room it starts with. Beside a lane that leaves the box too little at its lowest (the flash lane,

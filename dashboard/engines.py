@@ -92,7 +92,7 @@ ENGINES = {
         "pin": "lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97"},
     # install-ocr.sh OCR_IMAGE: SGLang's v1.0.0 image, by its digest (the index of the v1.0.0 tag on Docker Hub, read on
     # 2026-12-02); its sglang distribution says 1.0.0 (importlib.metadata in the image, the same day); what its /server_info
-    # says: @@OCR_REPORTS@@
+    # says: 1.0.0, the version alone (read from the lane's engine on the reference box, 2026-12-02)
     "qwen38-ocr.service": {
         "engine": "SGLang", "version": "1.0.0", "reports": "1.0.0",
         "pin": "lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97",

@@ -89,7 +89,7 @@ Three parts, each with what it needs alone:
   crafted file can do there ends with that container, and the engine only sees the pictures it drew.
 - **The engine reads the pictures.** SGLang 1.0.0 serves the model on 127.0.0.1:30034, eight pages at once, with the prompts
   the model was trained with, read from its own folder (`prompts/`). Its share of the memory: its weights, a KV cache of
-  @@OCR_TOKENS@@ tokens and one state of its linear-attention layers for each page read at once. It keeps no prefix cache:
+  131,072 tokens and one state of its linear-attention layers for each page read at once. It keeps no prefix cache:
   no page shares one with another, its picture coming first, and SGLang would otherwise fit those states to about half of
   the memory left.
 - **The front speaks Mistral's API.** This repo's `ocr-server.py`, standard library alone, on the host: it checks the request,
@@ -124,9 +124,21 @@ so in the lane's card; one stopped since the box booted, as its Load stops it, i
 
 ## Memory beside the lane that serves
 
-@@OCR_MEMORY@@: what the lane holds (GPU and host), what it leaves the box beside the 27B, its start (the room its unit's head
-asks, OCR_ROOM_GIB), what the 27B decodes while it reads, and the pool of a text lane loaded after it, measured on the reference
-box (`mesure-a-cote.sh`).
+Measured on the reference box on 2026-12-02, beside the 27B (its unit's own flags, 1M window, nothing else running):
+
+| | measured |
+|---|---|
+| what the lane takes | 10.7 GiB once ready beside the 27B (11.3 alone), 12.4 GiB at its peak, eight pages read at once |
+| the box, at its lowest, the 27B then the lane beside it | 9.9 GiB available (20.9 with the 27B alone) |
+| its start | 150 s beside the 27B, 77 s alone; its unit asks for 16 GiB available first (OCR_ROOM_GIB) |
+| reading beside the 27B | 0.42 pages a second, eight at a time (0.67 alone), no error |
+| the 27B while it reads | one stream decodes at about half its speed (4.3 pieces a second, 9.4 before) |
+| the 27B loaded after the lane | a KV pool of 746,927 tokens instead of 892,045 |
+
+A 27B loaded while the lane runs has a smaller pool, and the proxy refuses a prompt past 92 % of it: 687,173 tokens for 746,927,
+below the worst cases of the Claude Code settings [clients.md](clients.md) gives for the 1M mode (709,000 with `700000`, 756,000
+with `529000` and a `max_tokens` of 250,000), which are sized on the smallest pool of sixteen boots of the 27B alone (832,993).
+Load the 27B first, or stop this lane while a long session needs the whole window.
 
 ## Measured on the box
 
