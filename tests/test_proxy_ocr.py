@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""The proxy and the OCR lane (keepalive-proxy v6.69): POST /v1/ocr, Mistral's route, goes to the OCR lane's front while
+qwen38-ocr.service is active, its answer relayed as it comes (a JSON body, or the pages as server-sent events, each passed on
+when it arrives); with the lane stopped it is a 404 that says how to load it, and the text engine is never asked. The door
+checks the box's key, and no key is sent to the front. A client that leaves during a stream ends the front's connection, so the
+lane stops reading that document. systemd is asked through PATH, as in test_proxy_embeddings.py."""
+import http.server
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+KEY = "test-key"
+
+
+class Front(http.server.BaseHTTPRequestHandler):
+    """The OCR lane's front as the proxy meets it: a JSON answer, or three pages streamed a quarter of a second apart."""
+    protocol_version = "HTTP/1.1"
+    asked, auths, bodies, left = [], [], [], threading.Event()
+    slow = False
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        Front.asked.append(self.path)
+        Front.auths.append(self.headers.get("Authorization"))
+        req = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+        Front.bodies.append(req)
+        if not req.get("stream"):
+            out = json.dumps({"pages": [{"index": 0, "markdown": "# Facture"}], "model": "ovisocr3",
+                              "usage_info": {"pages_processed": 1}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            for i in range(30 if Front.slow else 3):
+                self.wfile.write(b"data: " + json.dumps({"type": "page", "page": {"index": i, "markdown": f"page {i}"}}).encode() + b"\n\n")
+                self.wfile.flush()
+                time.sleep(0.25)
+            self.wfile.write(b'data: {"type": "done"}\n\n')
+        except OSError:
+            Front.left.set()
+
+
+class TextEngine(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    asked = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        TextEngine.asked.append(self.path)
+        self.send_response(400)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+
+class TheRoute(unittest.TestCase):
+    def setUp(self):
+        home = pathlib.Path(tempfile.mkdtemp(prefix="proxy-ocr-home-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        (home / ".config/qwen38").mkdir(parents=True)
+        (home / ".config/qwen38/api-key").write_text(KEY + "\n")
+        self.home = home
+        self.front = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Front)
+        self.text = http.server.ThreadingHTTPServer(("127.0.0.1", 0), TextEngine)
+        for s in (self.front, self.text):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+            self.addCleanup(s.server_close)
+            self.addCleanup(s.shutdown)
+        Front.asked[:], Front.auths[:], Front.bodies[:], TextEngine.asked[:] = [], [], [], []
+        Front.slow = False
+        Front.left.clear()
+
+    def spawn(self, active, unit_file=None):
+        fake = pathlib.Path(tempfile.mkdtemp(prefix="fake-systemctl-"))
+        self.addCleanup(shutil.rmtree, fake, True)
+        (fake / "systemctl").write_text(f'#!/bin/sh\n[ "$*" = "is-active --quiet qwen38-ocr.service" ] && exit {0 if active else 3}\nexit 3\n')
+        (fake / "systemctl").chmod(0o755)
+        env = dict(UPSTREAM=f"http://127.0.0.1:{self.text.server_port}", PATH=f"{fake}:{os.environ.get('PATH', '')}", HOME=str(self.home))
+        if unit_file is None:
+            env["OCR_UPSTREAM"] = f"http://127.0.0.1:{self.front.server_port}"
+        else:
+            env["OCR_UNIT_FILE"] = str(unit_file)
+        was = {k: os.environ.get(k) for k in (*env, "OCR_UPSTREAM", "OCR_UNIT_FILE")}
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in was.items()])
+        for k in ("OCR_UPSTREAM", "OCR_UNIT_FILE"):
+            os.environ.pop(k, None)
+        os.environ.update(env)
+        spec = importlib.util.spec_from_file_location("kproxy_ocr", REPO / "keepalive-proxy.py")
+        mod = importlib.util.module_from_spec(spec)
+        err, sys.stderr = sys.stderr, io.StringIO()
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            sys.stderr = err
+        mod.log = lambda line: None
+        srv = mod.Server(("127.0.0.1", 0), mod.H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1]
+
+    def ask(self, port, body, key=KEY, path="/v1/ocr"):
+        headers = {"Content-Type": "application/json"}
+        if key is not None:
+            headers["Authorization"] = f"Bearer {key}"
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(), headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.status, r.headers.get("Content-Type"), r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get("Content-Type"), e.read()
+
+    DOC = {"model": "ovisocr3", "document": {"type": "document_url", "document_url": "data:application/pdf;base64,JVBERi0xLjcK"}}
+
+    def test_with_the_lane_active_a_document_goes_to_its_front_and_back(self):
+        port = self.spawn(active=True)
+        status, ctype, raw = self.ask(port, self.DOC)
+        self.assertEqual((status, json.loads(raw)["pages"][0]["markdown"]), (200, "# Facture"), raw[:200])
+        self.assertEqual(Front.asked, ["/v1/ocr"])
+        self.assertEqual(Front.bodies[0], self.DOC)
+        self.assertEqual(Front.auths, [None], "the box's key stays at the door")
+        self.assertEqual(TextEngine.asked, [])
+
+    def test_its_pages_stream_as_they_come(self):
+        port = self.spawn(active=True)
+        body = json.dumps({**self.DOC, "stream": True}).encode()
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+            s.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nAuthorization: Bearer " + KEY.encode()
+                      + b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+            t0, got, first = time.monotonic(), b"", None
+            while b'"type": "done"' not in got:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                got += chunk
+                if first is None and b'"index": 0' in got:
+                    first = time.monotonic() - t0
+        self.assertIn(b"text/event-stream", got)
+        self.assertEqual(got.count(b'"type": "page"'), 3)
+        self.assertLess(first, 0.45, "the first page waited for the others")
+
+    def test_a_client_that_leaves_ends_the_document_at_the_lane(self):
+        Front.slow = True
+        port = self.spawn(active=True)
+        body = json.dumps({**self.DOC, "stream": True}).encode()
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+            s.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nAuthorization: Bearer " + KEY.encode()
+                      + b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+            s.recv(4096)
+        self.assertTrue(Front.left.wait(8), "the lane read on for a client that had left")
+
+    def test_with_the_lane_stopped_it_is_a_404_that_says_how_to_load_it(self):
+        port = self.spawn(active=False)
+        status, _, raw = self.ask(port, self.DOC)
+        self.assertEqual(status, 404)
+        self.assertIn("OCR lane is not running", json.loads(raw)["error"]["message"])
+        self.assertEqual((Front.asked, TextEngine.asked), ([], []))
+
+    def test_without_the_key_the_door_refuses_it(self):
+        port = self.spawn(active=True)
+        self.assertEqual(self.ask(port, self.DOC, key=None)[0], 401)
+        self.assertEqual(Front.asked, [])
+
+    def test_the_fronts_port_is_read_after_ocr_server_in_its_unit(self):
+        unit = pathlib.Path(tempfile.mkdtemp(prefix="ocr-unit-")) / "qwen38-ocr.service"
+        self.addCleanup(shutil.rmtree, unit.parent, True)
+        unit.write_text("ExecStart=/bin/bash -c 'docker run -d qwen38-ocr-engine img --port 30034; "
+                        f"exec python3 -I /x/ocr-server.py --port {self.front.server_port} --engine http://127.0.0.1:30034'\n")
+        port = self.spawn(active=True, unit_file=unit)
+        self.assertEqual(self.ask(port, self.DOC)[0], 200)
+        self.assertEqual(Front.asked, ["/v1/ocr"])
+
+
+if __name__ == "__main__":
+    unittest.main()

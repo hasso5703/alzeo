@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM or llama.cpp (v6.68). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM or llama.cpp (v6.69). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -61,6 +61,9 @@ Ten roles, nothing else:
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
+
+v6.69: POST /v1/ocr, Mistral's route, goes to the OCR lane's front while its unit is active, its answer relayed as it comes, pages
+streamed one by one; with the lane stopped it is a 404 that says how to load it (ocr_upstream, _ocr_relay).
 
 v6.68: a request of Claude Code's session reaches SGLang as Claude Code asks it once refused. Its thinking.display
 "updates" was a 400 there, on the generation and on the count of its prompt (thinking_display).
@@ -998,6 +1001,39 @@ def clipstral_upstream() -> str:
     return _lane_upstream(CLIPSTRAL_UPSTREAM, CLIPSTRAL_UNIT_FILE, 30030, _CLIPSTRAL_UPSTREAM_SEEN)
 
 
+# v6.69: POST /v1/ocr, Mistral's route, goes to the OCR lane's front (ocr-server.py, its --port in its unit, 30032 by default)
+# while its unit is active, and only there: no engine of the text lanes reads documents. Its answer may be a stream of pages
+# (server-sent events), relayed as it comes. The wall has checked the request's key, as on every client route.
+OCR_UNIT = "qwen38-ocr.service"
+_OCR_SEEN = {"ts": -1e9, "active": False}
+OCR_UPSTREAM = os.environ.get("OCR_UPSTREAM", "").strip()
+OCR_UNIT_FILE = os.environ.get("OCR_UNIT_FILE", "/etc/systemd/system/qwen38-ocr.service")
+_OCR_UPSTREAM_SEEN = {"ts": -1e9, "url": ""}
+OCR_BODY_MAX = int(os.environ.get("OCR_BODY_MAX", str(90 * 1024 * 1024)))      # a document of 64 MiB in base64, and its fields
+
+
+def ocr_lane_serving():
+    return _lane_active(OCR_UNIT, _OCR_SEEN)
+
+
+def ocr_upstream() -> str:
+    """The front's --port, written after ocr-server.py in the lane's unit (the engine beside it has a --port of its own)."""
+    if OCR_UPSTREAM:
+        return OCR_UPSTREAM
+    now = time.monotonic()
+    if not _OCR_UPSTREAM_SEEN["url"] or now - _OCR_UPSTREAM_SEEN["ts"] > 5:
+        url = "http://127.0.0.1:30032"
+        try:
+            with open(OCR_UNIT_FILE) as f:
+                ports = re.findall(r"ocr-server\.py\b[^']*?--port\s+(\d+)", f.read())
+            if ports:
+                url = f"http://127.0.0.1:{ports[-1]}"
+        except OSError:
+            pass
+        _OCR_UPSTREAM_SEEN.update(ts=now, url=url)
+    return _OCR_UPSTREAM_SEEN["url"]
+
+
 KEEPALIVE_S   = float(os.environ.get("KEEPALIVE_S", "10"))
 MAX_SILENCE_S = float(os.environ.get("MAX_SILENCE_S", "3600"))
 CLIENT_IO_S   = float(os.environ.get("CLIENT_IO_S", "900"))   # write blocked toward a frozen client
@@ -1566,7 +1602,7 @@ def key_refusal(headers, key):
 # at the wrong place shows a base URL set wrong (v6.63). The engines answer it {"detail":"Not Found"}, and
 # Claude Code, given an address with /v1, "There's an issue with the selected model" (2.1.326, 2026-11-30).
 BASE_ROUTES = frozenset({"chat/completions", "completions", "models", "responses", "embeddings", "messages",
-                         "messages/count_tokens"})
+                         "messages/count_tokens", "ocr"})
 
 
 def base_url_hint(path, host, tls=False):
@@ -8274,6 +8310,17 @@ class H(BaseHTTPRequestHandler):
             if embed_lane_serving():
                 self._embed_relay(body, EMBED_UNIT, embed_upstream())
                 return
+        if self.command == "POST" and route in ("/v1/ocr", "/ocr"):
+            if ocr_lane_serving():
+                self._ocr_relay(body)
+            else:
+                log(f"{self._peer} REFUSED {route}: the OCR lane is not running")
+                self._plain(404, {"Content-Type": "application/json"},
+                            json.dumps({"error": {"type": "model_not_found", "code": "model_not_found", "message":
+                                                  "keepalive-proxy: the OCR lane is not running on this box: Load it from "
+                                                  f"the cockpit's Lanes view, or sudo systemctl start {OCR_UNIT}"}}).encode())
+                self._done("404 ocr lane not running")
+            return
         self._prompt_fp = prompt_fingerprint(body, route)       # role 9
         if self._prompt_fp:
             self._say_resent()
@@ -9666,6 +9713,77 @@ class H(BaseHTTPRequestHandler):
         self._plain(status, {"Content-Type": ctype, **retry}, out)
         self._done("ok embeddings" if status < 400 else f"{status} embeddings")
 
+    def _ocr_relay(self, body):
+        """POST /v1/ocr to the OCR lane's front (v6.69): its answer relayed as it comes, a JSON body or a stream of pages. A
+        client that leaves ends its document there, its connection closed. No key is sent to the front: it has none, on
+        loopback alone."""
+        if not body or len(body) > OCR_BODY_MAX:
+            why = ("takes a body, sent with its Content-Length" if not body else
+                   f"is {len(body)} bytes, over {OCR_BODY_MAX // 2**20} MiB: a document is 64 MiB at most")
+            log(f"{self._peer} REFUSED /v1/ocr: it {why}")
+            self._plain(413 if body else 400, {"Content-Type": "application/json"},
+                        json.dumps({"error": {"type": "request_too_large" if body else "invalid_request",
+                                              "message": f"keepalive-proxy: this request of /v1/ocr {why}"}}).encode())
+            self._done("refused ocr body")
+            return
+        upstream = ocr_upstream()
+        host = urllib.parse.urlsplit(upstream)
+        conn = None
+        try:
+            conn = http.client.HTTPConnection(host.hostname, host.port or 80, timeout=CLIENT_IO_S)
+            conn.request("POST", "/v1/ocr", body=body, headers={"Content-Type": self.headers.get("Content-Type") or "application/json",
+                                                                 "Content-Length": str(len(body)), "Connection": "close"})
+            if not self._embed_answers(conn.sock):
+                log(f"{self._peer} /v1/ocr: its client left, and its document is ended at the OCR lane")
+                self._done("CLIENT GONE during ocr")
+                return
+            resp = conn.getresponse()
+        except (OSError, http.client.HTTPException) as e:
+            if conn is not None:
+                conn.close()
+            log(f"{self._peer} REFUSED /v1/ocr: the OCR lane did not answer ({e})")
+            self._plain(503, {"Content-Type": "application/json", "Retry-After": "10"},
+                        json.dumps({"error": {"type": "engine_unavailable", "message":
+                                              f"keepalive-proxy: the OCR lane did not answer ({OCR_UNIT} on {upstream}): "
+                                              "try again"}}).encode())
+            self._done("503 ocr lane unreachable")
+            return
+        try:
+            ctype = resp.getheader("Content-Type") or "application/json"
+            if not ctype.startswith("text/event-stream"):
+                out = resp.read()
+                retry = {"Retry-After": resp.getheader("Retry-After")} if resp.getheader("Retry-After") else {}
+                self._plain(resp.status, {"Content-Type": ctype, **retry}, out)
+                self._done("ok ocr" if resp.status < 400 else f"{resp.status} ocr")
+                return
+            self.send_response(resp.status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            pages = 0
+            while True:
+                line = resp.readline(OCR_BODY_MAX)
+                if not line:
+                    break
+                self.wfile.write(line)
+                if line == b"\n":
+                    self.wfile.flush()
+                elif line.startswith(b'data: {"type": "page"'):
+                    pages += 1
+            self.wfile.flush()
+            self._done(f"ok ocr stream, {pages} pages")
+        except OSError:
+            log(f"{self._peer} /v1/ocr: its client left during its stream, and its document is ended at the OCR lane")
+            self._done("CLIENT GONE during ocr stream")
+        finally:
+            try:
+                conn.sock and conn.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            conn.close()
+
     def _embed_answers(self, sock):
         """True once the lane's answer begins, False when the client leaves before it (v6.66): one that gives up after
         a while asks again, and the lane, whose own client is this proxy, computed each job to its end for nobody, the
@@ -10374,7 +10492,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.68 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.69 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()
