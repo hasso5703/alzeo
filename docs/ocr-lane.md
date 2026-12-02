@@ -87,8 +87,10 @@ Three parts, each with what it needs alone:
   than 30 s is given up, a PDF locked by a password is said so, a picture of more than 150 million pixels is refused. What a
   crafted file can do there ends with that container, and the engine only sees the pictures it drew.
 - **The engine reads the pictures.** SGLang 1.0.0 serves the model on 127.0.0.1:30034, eight pages at once, with the prompts
-  the model was trained with, read from its own folder (`prompts/`). Its share of the memory: its weights and a KV cache of
-  @@OCR_TOKENS@@ tokens.
+  the model was trained with, read from its own folder (`prompts/`). Its share of the memory: its weights, a KV cache of
+  @@OCR_TOKENS@@ tokens and one state of its linear-attention layers for each page read at once. It keeps no prefix cache:
+  no page shares one with another, its picture coming first, and SGLang would otherwise fit those states to about half of
+  the memory left.
 - **The front speaks Mistral's API.** This repo's `ocr-server.py`, standard library alone, on the host: it checks the request,
   sends each page to the engine as it is drawn, and turns the model's answer into Markdown, tables, formulas, blocks and fields.
 

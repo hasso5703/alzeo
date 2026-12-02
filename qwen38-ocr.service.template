@@ -35,6 +35,9 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ocr.se
 #   the engine: the model's own folder of the cache alone, read-only (the cache's root holds the account's token); its compiled
 #     kernels kept in ~/.config/qwen38/ocr-cache; --mem-fraction-static and --max-total-tokens, its share of the memory: on a
 #     GB10, SGLang sizes its pool by what is free when it starts, and the cap holds it to its own beside a lane that left more.
+#     --disable-radix-cache: no page shares a prefix with another (its picture comes first), and without it SGLang 1.0.0 fits
+#     the model's linear-attention states to about half of the memory left (kv_cache_configurator.py, _handle_max_mamba_cache):
+#     tens of GiB on a box where nothing else runs. With it, one state for each page read at once.
 #   --host 127.0.0.1 on both: no key, so never beyond this box: the only door to them is the proxy, with the box's key.
 ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   snap="__HF_CACHE__/hub/models--__OCR_MODEL_DASH__/snapshots/__OCR_REV__"; for f in __OCR_FILES__; do [ -f "$snap/$f" ] || { lacks="$f"; break; }; done; \
@@ -57,7 +60,7 @@ ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   --entrypoint python3 __IMAGE__ -m sglang.launch_server \
   --model-path /root/.cache/huggingface/hub/models--__OCR_MODEL_DASH__/snapshots/__OCR_REV__ --served-model-name __OCR_SERVED__ \
   --mem-fraction-static __OCR_FRACTION__ --max-total-tokens __OCR_TOKENS__ --context-length __OCR_CONTEXT__ \
-  --max-running-requests __OCR_PARALLEL__ --enable-multimodal --sleep-on-idle \
+  --max-running-requests __OCR_PARALLEL__ --disable-radix-cache --enable-multimodal --sleep-on-idle \
   --host 127.0.0.1 --port __OCR_ENGINE_PORT__ & engine=$!; \
   wait -n "$front" "$engine"; rc=$?; kill "$front" 2>/dev/null; /usr/bin/docker stop -t 10 qwen38-ocr >/dev/null 2>&1; \
   echo "ocr: the front or the engine ended (status $rc): the lane stops, and systemd starts both again" >&2; sleep 1; exit 1'

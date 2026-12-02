@@ -78,6 +78,8 @@ class TheUnit(Staged):
         self.assertNotRegex(unit, r"--host 0\.0\.0\.0|--api-key")
         self.assertNotRegex(unit, r"(?m)^Conflicts=")
         self.assertIn("--sleep-on-idle", unit)
+        # without it, SGLang 1.0.0 fits the model's linear-attention states to about half of the memory left: tens of GiB alone
+        self.assertIn("--max-running-requests 8 --disable-radix-cache", unit)
         self.assertIn(f"--mem-fraction-static {PINS['OCR_FRACTION']} --max-total-tokens {PINS['OCR_TOKENS']}", unit)
         # the model's own folder of the cache alone, read-only: the cache's root holds the account's token
         self.assertIn(f"source={self.hf}/hub/models--ATH-MaaS--OvisOCR3,target=/root/.cache/huggingface/hub/models--ATH-MaaS--OvisOCR3,readonly",
