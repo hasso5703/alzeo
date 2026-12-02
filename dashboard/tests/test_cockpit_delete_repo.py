@@ -563,7 +563,7 @@ class DeleteRepo(unittest.TestCase):
 
     def test_an_image_left_by_its_lanes_tag_alone_is_in_the_scan(self):
         # what a docker rmi of its digest alone leaves (registry.engine_images, 2026-11-30)
-        tag = "qwen38-pinned:27b-e3a4f06001a2"
+        tag = "qwen38-pinned:27b-02dea624d027"
 
         def docker(argv, timeout=5.0, merge_err=False, errors="strict"):
             if argv[:2] == ["docker", "images"] and "-a" not in argv:

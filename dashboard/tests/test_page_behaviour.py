@@ -3580,8 +3580,8 @@ class EachLaneSaysItsEngine(unittest.TestCase):
     spine's capsule, the rack's bays, the Lanes cards and the Library's recipes. The page named none of them."""
 
     BODY = r"""
-    const PIN = 'lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae';
-    const engines = {'qwen38-sglang.service': {engine: 'SGLang', version: '0.5.22', label: 'SGLang 0.5.22', pin: PIN},
+    const PIN = 'lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97';
+    const engines = {'qwen38-sglang.service': {engine: 'SGLang', version: '1.0.0', label: 'SGLang 1.0.0', pin: PIN},
                      'qwen38-kolibri.service': {engine: 'vLLM', version: '0.29.0 + Aleph Alpha plugin 1.0.0',
                                                 label: 'vLLM 0.29.0 + Aleph Alpha plugin 1.0.0', pin: 'vllm/vllm-openai@sha256:18'}};
     feed({config: CONFIG, engine_table: {table: engines}, units: UNITS,
@@ -3601,18 +3601,18 @@ class EachLaneSaysItsEngine(unittest.TestCase):
 
     def test_the_capsule_the_bays_the_cards_and_the_library_say_it(self):
         r = run(self, self.BODY)
-        self.assertTrue(r["sub"].startswith("SGLang 0.5.22 · "), r["sub"])
-        self.assertIn("EngineSGLang 0.5.22", r["card27"])
+        self.assertTrue(r["sub"].startswith("SGLang 1.0.0 · "), r["sub"])
+        self.assertIn("EngineSGLang 1.0.0", r["card27"])
         self.assertIn("EnginevLLM 0.29.0 + Aleph Alpha plugin 1.0.0", r["cardKol"])
-        self.assertTrue(r["bay27"].startswith("engine SGLang 0.5.22"), r["bay27"])
+        self.assertTrue(r["bay27"].startswith("engine SGLang 1.0.0"), r["bay27"])
         self.assertTrue(r["bayKol"].startswith("engine vLLM 0.29.0 + Aleph Alpha plugin 1.0.0"), r["bayKol"])
         self.assertNotIn("engine", r["bayImg"], "a lane the table lacks says no engine rather than a wrong one")
-        self.assertEqual(r["pinned"], "SGLang 0.5.22 lmsysorg/sglang@e3a4f06001a2…")
+        self.assertEqual(r["pinned"], "SGLang 1.0.0 lmsysorg/sglang@02dea624d027…")
         # an image of the operator's is not the pin: named by itself, never given the pin's version
         self.assertEqual(r["theirs"], "example.org/my-sglang@ffffffffffff…")
 
     LIVE = r"""
-    const engines = {'qwen38-sglang.service': {engine: 'SGLang', version: '0.5.22', label: 'SGLang 0.5.22', pin: 'p', reports: '0.5.22'},
+    const engines = {'qwen38-sglang.service': {engine: 'SGLang', version: '1.0.0', label: 'SGLang 1.0.0', pin: 'p', reports: '1.0.0'},
                      'qwen38-flash.service': {engine: 'SGLang', version: 'nightly 53295c6', label: 'SGLang nightly 53295c6',
                                               pin: 'q', reports: '0.0.0.dev1+g53295c697'}};
     const U = JSON.parse(JSON.stringify(UNITS));
@@ -3637,7 +3637,7 @@ class EachLaneSaysItsEngine(unittest.TestCase):
         self.assertTrue(r["sub"].startswith("SGLang 0.0.0.dev1+g043cfc4aa · "), r["sub"])
         self.assertIn("EngineSGLang 0.0.0.dev1+g043cfc4aa", r["card"])
         # a lane that does not serve keeps its pin's version
-        self.assertIn("EngineSGLang 0.5.22", r["other"])
+        self.assertIn("EngineSGLang 1.0.0", r["other"])
 
     def test_a_phone_capsule_keeps_the_lanes_state_and_a_bay_title_breaks_before_its_build(self):
         # 375 to 430 px: "Qwen3.8 27B NV..." left "ready" out of the capsule (captures of 2026-11-08), and a bay's title
@@ -3671,14 +3671,14 @@ class EachLaneSaysItsEngine(unittest.TestCase):
         r = run(self, self.BODY.replace("pin: 'vllm/vllm-openai@sha256:18'}", "pin: 'vllm/vllm-openai@sha256:18', pinned: false}"))
         self.assertTrue(r["bayKol"].startswith("engine vLLM, another image"), r["bayKol"])
         self.assertIn("EnginevLLM, another image", r["cardKol"])
-        self.assertIn("EngineSGLang 0.5.22", r["card27"])
+        self.assertIn("EngineSGLang 1.0.0", r["card27"])
 
     def test_the_table_read_again_wins_and_a_stopped_lane_drops_its_engines_word(self):
         # code review of v1.45.0: the config's table is read once at the cockpit's start (engine_table refreshes it
         # every 30 s), and the version an engine reported was kept after its lane stopped
         r = run(self, self.LIVE % "'0.0.0.dev1+g043cfc4aa'" + r"""
-        feed({engine_table: {table: Object.assign({}, engines, {'qwen38-sglang.service': {engine: 'SGLang', version: '0.5.22',
-              label: 'SGLang 0.5.22', pin: 'p', reports: '0.5.22', pinned: false}})}});
+        feed({engine_table: {table: Object.assign({}, engines, {'qwen38-sglang.service': {engine: 'SGLang', version: '1.0.0',
+              label: 'SGLang 1.0.0', pin: 'p', reports: '1.0.0', pinned: false}})}});
         const U2 = JSON.parse(JSON.stringify(U)); U2.units['qwen38-flash.service'] = {active: 'inactive', enabled: 'enabled'};
         feed({units: U2, lifecycle: life({'qwen38-flash.service': eng('stopped', {target: 'flash'})})});
         report({other: LCARDS.get('qwen38-sglang.service').right.textContent, stopped: engineLabel('qwen38-flash.service')});
@@ -3693,7 +3693,7 @@ class EachLaneSaysItsEngine(unittest.TestCase):
         self.assertFalse(r["sub"].startswith(" · "), r["sub"])
         self.assertNotIn("Engine", r["card27"])
         self.assertNotIn("undefined", r["card27"] + r["bay27"] + r["sub"])
-        self.assertEqual(r["pinned"], "lmsysorg/sglang@e3a4f06001a2…")
+        self.assertEqual(r["pinned"], "lmsysorg/sglang@02dea624d027…")
 
 
 class TheTranscriptionTab(unittest.TestCase):

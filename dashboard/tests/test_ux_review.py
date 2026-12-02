@@ -227,7 +227,7 @@ class TheInventorysNamesFitTheirPanel(unittest.TestCase):
     them: one word of 88 characters, which would push the table past its panel behind a scroll nothing shows."""
 
     def test_the_names_of_an_image_break_anywhere(self):
-        what = "qwen38-pinned:27b-e3a4f06001a2 lmsysorg/sglang@sha256:" + "e3" * 32 + " (36.5GB)"
+        what = "qwen38-pinned:27b-02dea624d027 lmsysorg/sglang@sha256:" + "e3" * 32 + " (36.5GB)"
         r = run(self, r"""
         __fetch = async (url, init) => url.startsWith('/api/inventory') ? __response(200, {items: [{kind: 'image', what: %s}]})
           : new Promise(() => {});

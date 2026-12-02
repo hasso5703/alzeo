@@ -37,7 +37,7 @@ class EachLaneHasItsEngine(unittest.TestCase):
         self.assertEqual(set(EN.ENGINES), set(LC.ENGINE_UNITS) | {"qwen38-embed.service", "qwen38-clipstral.service"})
 
     def test_a_label_is_the_engine_and_its_version(self):
-        self.assertEqual(EN.label("qwen38-sglang.service"), "SGLang 0.5.22")
+        self.assertEqual(EN.label("qwen38-sglang.service"), "SGLang 1.0.0")
         self.assertEqual(EN.label("qwen38-keepalive.service"), "")
         table = EN.page_table()
         self.assertEqual(table["qwen38-kolibri.service"]["label"], "vLLM 0.29.0 + Aleph Alpha plugin 1.0.0")
@@ -59,7 +59,7 @@ class WhatEachEngineReports(unittest.TestCase):
                     # diffusion lanes, and the PyTorch of the 27B lane's image, which the two embeddings lanes run on)
                     self.assertIn(e["engine"], ("SGLang Diffusion", "PyTorch"), e["engine"])
                     continue
-                said = said_instead.get(unit) or e["version"].split(" + ")[0].split()[-1]   # 0.5.22, 53295c6, 0.29.0
+                said = said_instead.get(unit) or e["version"].split(" + ")[0].split()[-1]   # 1.0.0, 53295c6, 0.29.0
                 self.assertIn(said, e["reports"], (e["version"], e["reports"]))
         self.assertEqual(EN.page_table()["qwen38-flash.service"]["reports"], "0.0.0.dev1+g53295c697")
         self.assertEqual(EN.page_table()["qwen38-inkling.service"]["reports"], "0.0.0.dev1+inkling2")
@@ -73,7 +73,9 @@ class WhetherAUnitRunsThePin(unittest.TestCase):
         self.assertFalse(EN.runs_pin("qwen38-sglang.service", ["lmsysorg/sglang@sha256:" + "a" * 64]))
         self.assertFalse(EN.runs_pin("qwen38-sglang.service", ["lmsysorg/sglang:v0.5.23"]))
         # the moving tag of the pin, which install.sh offers when the digest cannot be pulled (third review of v1.45.0)
-        self.assertTrue(EN.runs_pin("qwen38-sglang.service", ["lmsysorg/sglang:v0.5.22"]))
+        self.assertTrue(EN.runs_pin("qwen38-sglang.service", ["lmsysorg/sglang:v1.0.0"]))
+        # the tag of the pin this repo moved on from is not the pin anymore
+        self.assertFalse(EN.runs_pin("qwen38-sglang.service", ["lmsysorg/sglang:v0.5.22"]))
         self.assertTrue(EN.runs_pin("qwen38-flash.service", ["lmsysorg/sglang:nightly-cu134-20261011-53295c6"]))
         self.assertTrue(EN.runs_pin("qwen38-kolibri.service", ["qwen38-kolibri:vllm0.29.0-aai1.0.0-18372a72249386434"]))
         self.assertTrue(EN.runs_pin("qwen38-nemotron.service", ["qwen38-nemotron:vllm77154ca6-b12x1.5.1-1ee85ca80e0fc"]))

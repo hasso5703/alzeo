@@ -68,12 +68,12 @@ class DockerImages(unittest.TestCase):
         # Library no longer listed it, its 36 GB unseen (discussion 78, 2026-11-30)
         digest = "lmsysorg/sglang@sha256:" + "e3" * 32
         rows = rg.parse_docker_images([
-            "qwen38-pinned:27b-e3a4f06001a2 36.5GB fd8439732b16", "qwen38-pinned:lfm25-e3a4f06001a2 36.5GB fd8439732b16",
+            "qwen38-pinned:27b-02dea624d027 36.5GB fd8439732b16", "qwen38-pinned:lfm25-02dea624d027 36.5GB fd8439732b16",
             "postgres:16-alpine 288MB cccccccccccc"])
         self.assertEqual([r["ref"] for r in rg.engine_images(rows)],
-                         ["qwen38-pinned:27b-e3a4f06001a2", "qwen38-pinned:lfm25-e3a4f06001a2"])
+                         ["qwen38-pinned:27b-02dea624d027", "qwen38-pinned:lfm25-02dea624d027"])
         # with its digest here, its tags add no row: one image, one name listed, as before
-        rows = rg.parse_docker_images(["qwen38-pinned:27b-e3a4f06001a2 36.5GB fd8439732b16", f"{digest} 36.5GB fd8439732b16"])
+        rows = rg.parse_docker_images(["qwen38-pinned:27b-02dea624d027 36.5GB fd8439732b16", f"{digest} 36.5GB fd8439732b16"])
         self.assertEqual([r["ref"] for r in rg.engine_images(rows)], [digest])
 
     def test_a_foreign_image_is_not_ours(self):

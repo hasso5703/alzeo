@@ -123,7 +123,7 @@ class Fingerprint(unittest.TestCase):
         self.assertEqual({u: {k: v for k, v in row.items() if k not in ("pinned", "window")} for u, row in table.items()},
                          self.ck.en.page_table())
         self.assertTrue(all("pinned" in row and "window" in row for row in table.values()), table)
-        self.assertEqual(table["qwen38-sglang.service"]["label"], "SGLang 0.5.22")
+        self.assertEqual(table["qwen38-sglang.service"]["label"], "SGLang 1.0.0")
 
     def test_each_units_window_as_its_unit_starts_it(self):
         # FLASH_LOCAL_CONTEXT=1m (discussion #63): the page says the window the unit runs, read from the unit file

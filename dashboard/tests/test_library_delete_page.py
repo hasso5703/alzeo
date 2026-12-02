@@ -127,7 +127,7 @@ class LibraryDeletesARepository(unittest.TestCase):
 
 IMAGES = [{"ref": "eugr/spark-vllm-b12x@sha256:" + "03" * 32, "size": "18.2GB", "id": "a7f76ae9f18c", "engine": True},
           {"ref": "lmsysorg/sglang@sha256:" + "e3" * 32, "size": "36.5GB", "id": "fd8439732b16", "engine": True},
-          {"ref": "lmsysorg/sglang:v0.5.22", "size": "36.5GB", "id": "fd8439732b16", "engine": True}]
+          {"ref": "lmsysorg/sglang:v1.0.0", "size": "36.5GB", "id": "fd8439732b16", "engine": True}]
 IPLAN = {"image": "a7f76ae9f18c", "names": ["qwen38-pinned:flash-local-03a956544e", IMAGES[0]["ref"]],
          "bytes": 17_770_000_000, "containers": [], "units": [], "reloads": ["qwen38-flash-local.service"],
          "registry": [{"name": IMAGES[0]["ref"], "served": True}], "obtainable": True, "mount": "/"}
