@@ -508,7 +508,9 @@ img,svg,video,canvas{display:block; max-width:100%}
 /* each link of the What's new row is short and one box, moved whole to the next line when it does not fit: a link
    broken over two lines has its middle outside its own text, where a finger then lands on the cell (the touch
    check on three phones, 2026-11-10) */
-#rp-new a{display:inline-block; max-width:100%}
+/* links inside their sentence, as text: an inline link in a sentence is no control a finger aims at (mobile-check.mjs), and the
+   inline-block of v1.46.0 made each a 21 px target on a phone (found 2026-12-02, the check measured on the reference box) */
+#rp-new a{overflow-wrap:anywhere}
 .facts dd.lines{white-space:pre-line}   /* one address a line (Connect a client) */
 .facts dd .code{font-size:var(--t-13)}
 
@@ -889,6 +891,10 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
    one under the other where they do not: two columns of "Abliterated NVFP4 · edp1096" (224 px) ran 45 px off a 390 px
    phone (the click storm of the CI, 2026-11-08) */
 .pick:has(> .opt:nth-child(4)){display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 240px), 1fr)); width:100%}
+/* the GPU clock cap's four choices: four in a row from 969 px (four of 240 and their gaps), else two by two, never three and one
+   left alone (a phone in landscape and the desktop's 860 px box had it: mobile-check.mjs, 2026-12-02); under 240 x 3 a column of
+   at least a third and a pixel holds two at most, past 969 px the third is dropped */
+#gc-pick{grid-template-columns:repeat(auto-fit, minmax(min(100%, max(240px, min(calc(100% / 3 + 1px), calc((969px - 100%) * 1000)))), 1fr))}
 .pick .opt:hover{color:var(--fg-1); background:var(--control-bg)}
 .pick .opt[aria-checked="true"]{color:var(--primary-ink); background:var(--primary-bg)}
 /* the version that serves now carries a small green dot */
