@@ -32,8 +32,10 @@ The answer is OpenAI's: one vector an input, in order, and the tokens counted. W
 - `dimensions` (or `output_dimension`), from 1 to 1,024: the first ones, of norm 1 again, which the model is trained for.
 - `encoding_format`: `float` or `base64`, as OpenAI's SDK asks it.
 - The vectors are the model's int8 ones (whole numbers from -127 to 127, which it was trained to give), written as floats of norm 1,
-  as TEI wrote them in v1.60.0: their dot product is the cosine its card asks to compare them by. The binary vectors of the card are
-  their signs.
+  as TEI wrote them in v1.60.0: their dot product is the cosine its card asks to compare them by. The card's binary vectors are the
+  signs of the mean before that rounding: the lane does not serve them.
+- A text is read as the text it is: a model's own marks written in it (`<|im_start|>`, `<|endoftext|>`) are words, never marks, where
+  TEI read them as marks. A text of spaces is a text; an empty string is a 400.
 
 No prefix is needed: the model's card says it takes no instruction, for queries nor for documents.
 
@@ -102,7 +104,8 @@ no run of it beside Bolt's share of a 64 GB box was measured.
 
 An update of a box that ran the lane on TEI (v1.60.0) puts the new unit in: a lane that runs goes on as it was until its Load or its
 next start, which needs nothing the box lacks when it has the 27B lane's image. The index a client made with it stays good: the
-vectors are the same (@@TEI@@), but for a text of more than 2,048 tokens, which was cut: index those again. (The page of v1.60.0 said
+vectors are the same (@@TEI@@), but for a text of more than 2,048 tokens, which was cut, and one that holds a model's marks written
+as text (above): index those again. (The page of v1.60.0 said
 TEI gave the float vectors, not the int8 ones: it gave the int8 ones.)
 
 ```bash

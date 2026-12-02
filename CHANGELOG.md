@@ -13,11 +13,15 @@
   asked for 11 (docs/embed-lane.md).
 - **The same vectors, proved.** The model gives int8 vectors by its card, and TEI served those, written as floats of norm 1: so does the
   lane. Against the int8 output of the model's ONNX export, 29 texts: @@PARITY@@. Against TEI itself: @@TEI@@. An index made with
-  v1.60.0 stays good, but for its texts of more than 2,048 tokens: TEI cut them there, and the lane embeds a text whole up to 8,192 and
-  refuses a longer one with its length. The lane's page said in v1.60.0 that TEI gave the float vectors and not the int8 ones: that was
+  v1.60.0 stays good, but for two kinds of texts: those of more than 2,048 tokens, which TEI cut there (the lane embeds a text whole up
+  to 8,192 and refuses a longer one with its length), and those that hold a model's own marks written as text (`<|im_start|>`,
+  `<|endoftext|>`, in code about chat templates, say), which TEI read as the marks themselves and the lane reads as the text they are,
+  as the Clipstral lane does. Index those again. A request longer than ten minutes on these cores, as the lane estimates it from its
+  measures, is a 400 that says to send it in several: the proxy gives a request fifteen minutes to begin its answer. The lane's page said in v1.60.0 that TEI gave the float vectors and not the int8 ones: that was
   wrong, and the module followed it at first (cosine 0.9954 to 0.9998 with the published vectors), found on 2026-12-02 by comparing
-  with the server it replaces. `tests/test_embed_lane.py` and `tests/test_pplx_model.py` hold it, and `./install-embeddings.sh` asks the
-  lane for the export's own vectors on every box (`vectors-check.py`, `pplx-reference.json`).
+  with the server it replaces. `tests/test_embed_lane.py` and `tests/test_pplx_model.py` hold it, and the proof at the end of
+  `./install-embeddings.sh` (a run of it, or `./install.sh --with-embeddings`) asks the lane for the export's own vectors
+  (`vectors-check.py`, `pplx-reference.json`).
 - **A Claude Code session is served at its first try on SGLang** (proxy v6.68, decision 1640). In a session, Claude Code 2.1.330 asks
   for its thinking to be displayed as `updates` (`claude -p` asks for `omitted`), a value SGLang does not know before 1.0.0: it answered
   400, Claude Code asked again without it, and two requests of every session were refused, the proxy's own count of their prompts with
@@ -34,9 +38,11 @@
 - The README's table of the installer's choices names the two embeddings lanes, and the installer's last lines say 51 GB for
   pplx-embed as for Clipstral: 2.4 GB on a box that has the 27B lane's image.
 
-**What an update does.** The embeddings lane's new unit is put in place at once on a box that has the 27B lane's image and the model:
-a lane that runs goes on as it was until its Load or its next start. What v1.60.0 fetched for TEI, and nothing reads any more: its
-image (0.3 GB, `docker image prune` takes it after the lane's Load) and the ONNX export beside the model (3.5 GB: Delete in the
+**What an update does.** The embeddings lane's new unit is put in place at once on a box that has the 27B lane's image and the model,
+and waits for the lane's Load on one that lacks the image (the Load pulls it, about 15 GB): a lane that runs goes on as it was until
+its Load or its next start. The Clipstral lane's code moves to its new shared modules, so a Clipstral lane that runs is owed a
+restart too, which its Load does. What v1.60.0 fetched for TEI, and nothing reads any more: its image (0.3 GB), which an update
+untags once no container runs it, for `docker image prune` to take, and the ONNX export beside the model (2.4 GB: Delete in the
 cockpit's Library takes the model whole, and its Load fetches the 2.4 GB it reads). A request whose `input` is a list of token ids is
 a 400 that says what to send, where TEI took them for the model's own, whichever model's they were; and TEI's other routes, which
 answered on this box alone (`/embed`, `/tokenize`, `/metrics`), are gone with it. The keepalive proxy restarts on its new code.
