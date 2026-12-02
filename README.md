@@ -103,7 +103,7 @@ The two Qwen text lanes come with **nine switchable targets**, and speculation c
 
 | target | model | engine | headline (measured here) |
 |---|---|---|---|
-| `stock` (default) | Qwen3.8 27B NVFP4 · RadixArk | SGLang 1.0.0 + DFlash2 | **65.2 and 68.5 tok/s** greedy median, 44.0 alone and 80.6 at 4 requests on 8,192-token prompts (2026-11-05), 1M context by default |
+| `stock` (default) | Qwen3.8 27B NVFP4 · RadixArk | SGLang 1.0.0 + DFlash2 | **71.4 tok/s** greedy median under a 2,000 MHz clock cap, as on v0.5.22; 120.2 and 155.6 tok/s at 4 and 8 requests, 31 % and 23 % more than v0.5.22 (2026-12-02), 1M context by default |
 | `uncensored` | Qwen3.8 27B abliterated NVFP4 · edp1096 | SGLang 1.0.0 + DFlash2 | same speed and serving path as `stock` |
 | `fp8` | Qwen3.8 27B FP8 · Qwen, Qwen's own release | SGLang 1.0.0 + DFlash2 | the quantization reference: 108 tok/s aggregate at 8 streams, ~92K less KV pool |
 | `uncensored-fp8` | Qwen3.8 27B abliterated FP8 · edp1096 | SGLang 1.0.0 + DFlash2 | same serving path and same cost as `fp8` |
