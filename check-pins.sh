@@ -71,7 +71,7 @@ eval "$nline"
 sline="$(grep -E '^NEMOTRON_SUPER_(REPO|REV|DRAFT_REPO|DRAFT_REV)=' "$REPO_DIR/install-nemotron-super.sh")"
 eval "$sline"
 # The Qwen3.8 Flash-Next FP4-Local lane's: NVIDIA's checkpoint and the image its model card names, pulled as is.
-fline="$(grep -E '^FLASH_LOCAL_(REPO|REV|IMAGE)=' "$REPO_DIR/install-flash-local.sh")"
+fline="$(grep -E '^FLASH_LOCAL_(REPO|REV|IMAGE|MTP_REPO|MTP_REV|MTP_FILE|MTP_SHA256)=' "$REPO_DIR/install-flash-local.sh")"
 eval "$fline"
 # The Ornith lane's: its authors' checkpoint (its image is the Qwen3.8 Flash-Next FP4-Local lane's, checked below).
 oline="$(grep -E '^ORNITH_122B_(REPO|REV)=' "$REPO_DIR/install-ornith-122b.sh")"
@@ -475,6 +475,8 @@ check_model  nemotron-super "$NEMOTRON_SUPER_REPO" "$NEMOTRON_SUPER_REV"
 check_model  super-draft    "$NEMOTRON_SUPER_DRAFT_REPO" "$NEMOTRON_SUPER_DRAFT_REV"
 echo "Qwen3.8 Flash-Next FP4-Local lane"
 check_model  flash-local    "$FLASH_LOCAL_REPO" "$FLASH_LOCAL_REV"
+# its MTP head, diffbot's file at its revision, whose LFS pointer names the sha256 the lane verifies
+check_model  flash-local-mtp "$FLASH_LOCAL_MTP_REPO" "$FLASH_LOCAL_MTP_REV" "$FLASH_LOCAL_MTP_FILE" "$FLASH_LOCAL_MTP_SHA256"
 echo "Ornith 1.5 122B lane"
 check_model  ornith-122b    "$ORNITH_122B_REPO" "$ORNITH_122B_REV"
 echo "Qwen3.8 Flash-Next Unsloth GGUF lane"

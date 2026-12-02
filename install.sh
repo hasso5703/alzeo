@@ -2629,14 +2629,14 @@ if [ "$UNITS_ONLY" -eq 1 ]; then
   elif [ "$LEFT_OUT" -eq 1 ]; then step "2/10 The SGLang image: not pulled, as the 27B lane is $LEFT_WHY (its next Load pulls what it lacks)"
   elif [ "$WAITS_LOAD" -eq 1 ]; then step "2/10 The image: not pulled now, as the ${LANE/27b/27B} lane's update waits for its next Load (decision 1408)"
   elif [ "$LANE" = "flash" ]; then step "2/10 The Flash-Next image: pulled at the lane's first Load (~16 GB to download, 35 GB on disk)"
-  else step "2/10 The SGLang image: pulled at the lane's first Load (~15 GB to download)"; fi
+  else step "2/10 The SGLang image: pulled at the lane's first Load (~17 GB to download)"; fi
   PULLED_IMAGE="$PULL_TARGET"
 elif [ "$LANE" = "flash" ]; then
   step "2/10 Pulling the official SGLang Flash-Next image (~16 GB to download, 35 GB on disk, one-time, resumable)"
   have_image "$PULL_TARGET" || docker pull "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or 'docker login'), or the pinned image was removed upstream, its dated tag (lmsysorg/sglang:nightly-cu134-20261011-53295c6) with it: update this repo, or open an issue on GitHub if it is up to date"
   PULLED_IMAGE="$PULL_TARGET"
 else
-  step "2/10 Pulling the SGLang image (~15 GB to download, 34 GB on disk, one-time, resumable)"
+  step "2/10 Pulling the SGLang image (~17 GB to download, 39 GB on disk, one-time, resumable)"
   have_image "$PULL_TARGET" || docker pull "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or 'docker login'), or the pinned digest was removed upstream: try IMAGE=lmsysorg/sglang:v1.0.0 ./install.sh, the moving tag of the same release"
   PULLED_IMAGE="$PULL_TARGET"
 fi
