@@ -426,11 +426,11 @@ class ItsLoadStopsNothing(unittest.TestCase):
         both = {"qwen38-sglang.service": "stopped", "qwen38-embed.service": "ready", "qwen38-clipstral.service": "ready"}
         r = self.warned("stock", 108, both)
         self.assertEqual(len(r["warns"]), 1, r)
-        self.assertIn("run on the CPU and keep their memory: a lane loaded now gets a smaller KV cache, or leaves the box less.", r["warns"][0])
+        self.assertIn("run beside every lane and keep their memory: a lane loaded now gets a smaller KV cache, or leaves the box less.", r["warns"][0])
         self.assertIn("Stop them first to give it everything.", r["warns"][0])
         one = dict(both, **{"qwen38-clipstral.service": "stopped"})
         r = self.warned("stock", 112, one)
-        self.assertIn("pplx-embed v1 0.6B runs on the CPU and keeps its memory", r["warns"][0])
+        self.assertIn("pplx-embed v1 0.6B runs beside every lane and keeps its memory", r["warns"][0])
         self.assertEqual(self.warned("stock", 116, dict(one, **{"qwen38-embed.service": "stopped"}))["warns"], [])
         # beside a lane that leaves the box little by itself, the way is to stop them
         r = self.warned("flash", 108, {"qwen38-flash.service": "stopped", **both})
@@ -446,7 +446,7 @@ class ItsLoadStopsNothing(unittest.TestCase):
             self.assertEqual(bool(at), stops, (target, r["steps"]))
             if stops:
                 self.assertIn(f"systemctl start {unit}", r["steps"][at[0] + 1])
-                self.assertIn("pplx-embed v1 0.6B runs on the CPU and keeps its memory", r["warns"][0])
+                self.assertIn("pplx-embed v1 0.6B runs beside every lane and keeps its memory", r["warns"][0])
             self.assertFalse([s for s in r["steps"] if "systemctl stop qwen38-embed.service" in s], r["steps"])
         self.assertFalse([s for s in self.warned("nemotron-super", 112, {"qwen38-nemotron-super.service": ["stopped", "nemotron-super"],
                                                                          "qwen38-clipstral.service": "stopped"})["steps"] if "clipstral" in s])

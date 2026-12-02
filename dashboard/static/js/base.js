@@ -1092,6 +1092,11 @@ const clientsOnlyStep = (unit, target) => ({name: 'clients', params: {target}, t
 // point of a lane on the CPU beside every lane. A start of an active unit applies nothing, a wait
 // marked stale is neither prepared nor posed, as for every lane, and a lane running up to date and
 // enabled has nothing to load (code review of v1.60.0).
+// where a lane beside answers, and what a restart of it cuts
+const BESIDE_ROUTE = {[EMBED_UNIT]: 'the proxy’s /v1/embeddings', [CLIPSTRAL_UNIT]: 'the proxy’s /v1/embeddings',
+                      [OCR_UNIT]: 'the OCR view and the proxy’s /v1/ocr'};
+const BESIDE_WORK = {[EMBED_UNIT]: 'an embedding it is computing', [CLIPSTRAL_UNIT]: 'an embedding it is computing',
+                     [OCR_UNIT]: 'a document it is reading'};
 function besideJourneySteps(unit){
   const target = LANE_TARGETS[unit][0], steps = [], e = engines()[unit];
   const pendAll = (F.pending || {})[unit];
@@ -1111,10 +1116,10 @@ function besideJourneySteps(unit){
   const up = !!e && !UNIT_DOWN.has(e.state);
   if (up && (pend || updateOwed(unit)))
     steps.push({name: 'unit', params: {verb: 'restart', unit}, title: `Restart ${LANE_NAME[unit]} on what the update installed`,
-      desc: `It answers again in about ${READY_DEFAULT[unit]} s; an embedding it is computing then is cut, and the lane that serves is not touched.`});
+      desc: `It answers again in about ${READY_DEFAULT[unit]} s; ${BESIDE_WORK[unit]} then is cut, and the lane that serves is not touched.`});
   else if (!up)
     steps.push({name: 'unit', params: {verb: 'start', unit}, title: `Start ${LANE_NAME[unit]}`,
-      desc: `It answers in about ${READY_DEFAULT[unit]} s, on its own port and through the proxy's /v1/embeddings. Its memory is the box's: a lane loaded while it runs gets a smaller KV cache, or leaves the box less.`});
+      desc: `It answers in about ${READY_DEFAULT[unit]} s, on its own port and through ${BESIDE_ROUTE[unit]}. Its memory is the box's: a lane loaded while it runs gets a smaller KV cache, or leaves the box less.`});
   return steps;
 }
 
@@ -1233,7 +1238,8 @@ function updateOwed(unit){
 // themselves: the least MemAvailable their own pages give (docs/flash-lane.md, docs/nemotron-super-lane.md, docs/kolibri-lane.md
 // for the FP8 one). The Clipstral lane does not start beside one of them, nor while the box boots one whose share of the memory is
 // fixed (its unit's head).
-const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12}, BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5};
+const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12, [OCR_UNIT]: 14 /* @@OCR_ROOM@@ */},
+      BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5, [OCR_UNIT]: 8 /* @@OCR_HOLDS@@ */};
 const LEAVES_LITTLE_GIB = (unit, target) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0);
 const leavesLittle = u => LEAVES_LITTLE_GIB(u, laneTarget(u));
 const besideUp = u => { const e = engines()[u]; return !!e && !UNIT_DOWN.has(e.state); };
@@ -1257,7 +1263,7 @@ function roomWarns(unit, target, steps){
   const up = [...BESIDE_UNITS].filter(u => besideUp(u) && !steps.some(s => s.name === 'unit' && s.params.unit === u && s.params.verb === 'stop'));
   if (!up.length || !does(['start', 'restart'])) return [];
   const many = up.length > 1, little = LEAVES_LITTLE_GIB(unit, target);
-  return [`${up.map(u => LANE_NAME[u]).join(' and ')} run${many ? '' : 's'} on the CPU and keep${many ? '' : 's'} ${many ? 'their' : 'its'} memory: a lane loaded now gets a smaller KV cache, or leaves the box less. `
+  return [`${up.map(u => LANE_NAME[u]).join(' and ')} run${many ? '' : 's'} beside every lane and keep${many ? '' : 's'} ${many ? 'their' : 'its'} memory: a lane loaded now gets a smaller KV cache, or leaves the box less. `
     + (little ? `This one leaves the box as little as ${little} GiB by itself: stop ${many ? 'them' : 'it'} first.` : `Stop ${many ? 'them' : 'it'} first to give it everything.`)];
 }
 function askJourney(target, opts = {}){
