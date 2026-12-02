@@ -23,8 +23,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 MAX_BODY = 64 * 1024 * 1024         # one request, its images in base64 included
 MAX_INPUTS = 2048                   # as OpenAI's API
 MAX_TOKENS = 8192                   # of one text: the attention of a longer one costs the CPU minutes
-MAX_REQUEST_TOKENS = 300_000        # of a request's texts, as OpenAI's API: five minutes of this lane
-MAX_REQUEST_IMAGES = 256            # of a request: as long
+MAX_REQUEST_TOKENS = 300_000        # of a request's texts, as OpenAI's API
+MAX_REQUEST_IMAGES = 256            # of a request
+# What a request may take, as its lane's server estimates it before computing it (Engine.SECONDS_*): the proxy gives an embeddings
+# request 900 s to begin its answer, and a client that got a 503 at 900 s asked again for nothing. 37 texts of 8,024 tokens were
+# taken by the embeddings lane, about 30 minutes there (found in the review of v1.61.0, 2026-12-02).
+BUDGET_S = 600
 BATCH_TOKENS = 4096                 # of one batch of texts, padding included
 BATCH_IMAGES = 4                    # of one batch of images of one size
 SHORT_TOKENS = 256                  # of a request of one batch of texts that passes between two layers of another's
@@ -104,7 +108,9 @@ class Turns:
 
 class Engine:
     """A lane's model and its tokenizer, on this process's CPUs: load(folder) is the lane's own, and opened() and images() of one
-    that reads images."""
+    that reads images. What a request takes on the ten A725 cores is the lane's own too, as its server measured it: seconds per
+    token, per token squared of each text (its attention), per image."""
+    SECONDS_PER_TOKEN = SECONDS_PER_SQUARE = SECONDS_PER_IMAGE = 0.0
 
     def __init__(self, folder, threads, products):
         import torch
@@ -147,6 +153,13 @@ class Engine:
         total, pictures = 0, sum(kind == "image" for kind, _ in inputs)
         if pictures > MAX_REQUEST_IMAGES:
             raise Bad(f"this request holds {pictures} images, over {MAX_REQUEST_IMAGES}: send its inputs in several")
+        seconds = self.SECONDS_PER_IMAGE * pictures
+
+        def too_long(seconds):
+            return Bad(f"this request would take about {seconds / 60:.0f} min on this box's CPU, over the {BUDGET_S // 60} min a "
+                       "request is given: send its inputs in several")
+        if seconds > BUDGET_S:
+            raise too_long(seconds)
         for i, (kind, x) in enumerate(inputs):
             if kind == "text":
                 if len(x) > MAX_TOKENS * self.longest:
@@ -164,6 +177,9 @@ class Engine:
                 total += len(got)
                 if total > MAX_REQUEST_TOKENS:
                     raise Bad(f"this request holds over {MAX_REQUEST_TOKENS} tokens of text: send its inputs in several")
+                seconds += self.SECONDS_PER_TOKEN * len(got) + self.SECONDS_PER_SQUARE * len(got) ** 2
+                if seconds > BUDGET_S:
+                    raise too_long(seconds)
             else:
                 what, size = self.opened(x, f"input[{i}]")
                 images.setdefault(size, []).append((i, what))

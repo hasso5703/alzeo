@@ -25,7 +25,9 @@ The answer is OpenAI's: one vector an input, in order, and the tokens counted. W
 - `input`: a string, or a list of 2,048 of them at most. A text is cut at nothing: up to 8,192 tokens it is embedded whole (TEI,
   which served the lane in v1.60.0, cut it at 2,048), and a longer one is a 400 that says its length, never a vector of its beginning (the model reads 32K
   by its card, at minutes of this CPU).
-  A request's texts hold 300,000 tokens at most. Token ids are a 400: another model's ids would mean other words here (LangChain's
+  A request's texts hold 300,000 tokens at most, and what this box computes in 10 minutes, as the lane estimates it from its measures
+  below: 37 texts of 8,024 tokens, about 30 minutes, are a 400 that says to send them in several requests (the proxy gives a request
+  15 minutes to begin its answer). Token ids are a 400: another model's ids would mean other words here (LangChain's
   `OpenAIEmbeddings`: `check_embedding_ctx_length=False`).
 - `dimensions` (or `output_dimension`), from 1 to 1,024: the first ones, of norm 1 again, which the model is trained for.
 - `encoding_format`: `float` or `base64`, as OpenAI's SDK asks it.

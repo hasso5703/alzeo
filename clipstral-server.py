@@ -211,6 +211,9 @@ def bare(raw):
 # -- the model -------------------------------------------------------------------------------------------------------------
 class Clipstral(Engine):
     """Clipstral, its texts and its images."""
+    # measured on the reference box (docs/clipstral-lane.md, 2026-12-01): 1,024 tokens/s indexing, a text of 5,566 tokens 14.9 s, a
+    # photo 0.91 s
+    SECONDS_PER_TOKEN, SECONDS_PER_SQUARE, SECONDS_PER_IMAGE = 0.001, 3.1e-7, 0.95
 
     def load(self, folder):
         import clipstral_model

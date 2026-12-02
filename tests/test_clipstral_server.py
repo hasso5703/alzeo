@@ -154,7 +154,9 @@ class HowItIsComputed(unittest.TestCase):
         e.tok = types.SimpleNamespace(encode=lambda x: read.append(x) or Words().encode(x))
         with self.assertRaises(S.Bad):
             e.encode([("text", "word " * 7998)] * S.MAX_INPUTS)
-        self.assertEqual(len(read), V.MAX_REQUEST_TOKENS // 8000 + 1)
+        # refused at the first bound it reaches: the time its texts take here (22 texts of 8,000 tokens, 10 min), or 300,000 tokens
+        self.assertLessEqual(len(read), V.MAX_REQUEST_TOKENS // 8000 + 1)
+        self.assertEqual(len(read), 22)
         e.opened, read[:] = (lambda raw, where: read.append(raw)), []
         with self.assertRaises(S.Bad):
             e.encode([("image", b"x")] * (V.MAX_REQUEST_IMAGES + 1))

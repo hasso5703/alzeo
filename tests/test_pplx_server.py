@@ -33,6 +33,25 @@ class Fake(S.Pplx):
         return [[3.0, 4.0] + [0.0] * (S.DIM - 2) for _ in ids]
 
 
+class WhatItComputes(unittest.TestCase):
+    def test_a_request_longer_than_ten_minutes_here_is_refused_before_it_is_computed(self):
+        """37 texts of 8,024 tokens were taken: about 30 minutes on these cores, and the proxy gives a request 15 to begin its answer,
+        so its client got a 503 and asked again for nothing (review of v1.61.0, 2026-12-02). Its estimate is the lane's measures:
+        a text of 2,048 tokens 4.7 s, one of 8,024 49.2 s."""
+        e = Fake()
+        self.assertAlmostEqual(e.SECONDS_PER_TOKEN * 2048 + e.SECONDS_PER_SQUARE * 2048 ** 2, 4.7, delta=0.3)
+        self.assertAlmostEqual(e.SECONDS_PER_TOKEN * 8024 + e.SECONDS_PER_SQUARE * 8024 ** 2, 49.2, delta=1.5)
+        with self.assertRaises(V.Bad) as bad:
+            e.encode([("text", "word " * 8000)] * 37)
+        self.assertIn("would take about", str(bad.exception))
+        self.assertIn("send its inputs in several", str(bad.exception))
+        self.assertEqual(e.calls, [])
+        e.encode([("text", "word " * 8000)] * 9)             # 7.5 min: taken
+        self.assertEqual(sum(len(c) for c in e.calls), 9)
+        e.encode([("text", "word " * 500)] * 600)            # 300,000 tokens of short texts: 5 min, taken
+        self.assertLessEqual(V.BUDGET_S, 600)
+
+
 class WhatARequestAsks(unittest.TestCase):
     def test_a_text_or_a_list_of_them(self):
         for given, want in (("a", ["a"]), (["a", "b"], ["a", "b"]), ([{"type": "text", "text": "a"}, " b "], ["a", " b "])):

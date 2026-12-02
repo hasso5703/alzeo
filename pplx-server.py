@@ -58,6 +58,9 @@ def wants(req):
 
 
 class Pplx(Engine):
+    # measured on the reference box (docs/embed-lane.md, 2026-12-02): a text of 2,048 tokens 4.7 s, one of 8,024 49.2 s
+    SECONDS_PER_TOKEN, SECONDS_PER_SQUARE = 0.001, 6.5e-7
+
     def __init__(self, folder, threads, products):
         super().__init__(folder, threads, products)
         # its weights are its file's own pages, read as they are asked: all of them once before it says it is ready
