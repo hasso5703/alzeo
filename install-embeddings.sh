@@ -85,7 +85,7 @@ EMBED_FILE="model.safetensors=2c8d2f64f8268ccd5383b7f9bea8e660349aa6a151bd68a5a4
 EMBED_TOKENIZER="tokenizer.json=c6fb5c5bbba5fa5f8332edfb6d8aa67bd7fb3d75365b1765f108201698eaebf5:11422837"
 # The 27B lane's SGLang image (install.sh's IMAGE, by its digest), for its torch on the CPU.
 EMBED_IMAGE="lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae"
-# EMBED_MEMORY: the container's cgroup cap, --memory and --memory-swap equal: its own pages at the most, 1000 MiB (a text of 8,024
+# EMBED_MEMORY: the container's cgroup cap, --memory and --memory-swap equal: its own pages at the most, 1,090 MiB (a text of 8,024
 #               tokens, 2026-12-02), and the 2274 MiB of its model's file, which the kernel may take back, plus 2 GiB, rounded up to
 #               512 MiB.
 # EMBED_CPUS, EMBED_THREADS: the ten A725 cores (2.8 GHz, lscpu: 0-4 and 10-14), a thread on each, never the X925

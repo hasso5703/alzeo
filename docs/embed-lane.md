@@ -116,7 +116,7 @@ TEI gave the float vectors, not the int8 ones: it gave the int8 ones.)
 ## Memory: capped by its cgroup, pinned to the A725 cores
 
 Its weights are its file's own pages (2.3 GiB), which the kernel may take back when memory runs short: a query reads them again from
-the disk then. Its runtime is the rest, 1.0 GiB at the most (a text of 8,024 tokens). Both are inside the cap its unit's cgroup sets
+the disk then. Its runtime is the rest, 1.1 GiB at the most (a text of 8,024 tokens). Both are inside the cap its unit's cgroup sets
 (`--memory` and `--memory-swap` equal, 5632m at this pin: the two, plus 2 GiB, rounded up to 512 MiB). Its CPUs are the A725 cores (`--cpuset-cpus 0-4,10-14`, read from lscpu: the ten cores at 2.8 GHz),
 never the X925 the text engines' busy threads run on. Its container writes nothing, has no rights but to read its model's own folder of
 the cache (`DAC_OVERRIDE`), no GPU and no key. `EMBED_MEMORY`, `EMBED_ROOM_GIB`, `EMBED_CPUS`, `EMBED_THREADS` and `EMBED_PRODUCTS` are
