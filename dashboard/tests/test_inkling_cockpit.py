@@ -200,15 +200,15 @@ class ItsAgentLimitsAfterABoot(Base):
         os.environ["OC_INKLING_UNIT"] = str(self.unit)        # its pair is read from its installed unit, as on a box
         self.ck._OC_FIT.clear()
         try:
-            fit = {"pool": 900_000, "context": 871_000, "output": 32_000, "worst": 903_000, "ok": False,
+            fit = {"pool": 900_000, "context": 959_000, "output": 32_000, "worst": 991_000, "ok": False,
                    "served": "inkling-2-mini", "window": 1_048_576}
             pair = self.ck.autofit_pair(fit, 0)
             self.assertIsInstance(pair, tuple, pair)
             self.assertEqual(pair[1], 32_000)
-            self.assertLess(pair[0], 871_000)
+            self.assertLess(pair[0], 959_000)
             # the tool's own rule, the one the Settings button runs, lands on the same pair
             mod = self.ck._oc_fit()
-            self.assertEqual(mod.cap_for("inkling-2-mini", 1_048_576), (871_000, 32_000))
+            self.assertEqual(mod.cap_for("inkling-2-mini", 1_048_576), (959_000, 32_000))
             self.assertEqual(mod.fit(900_000, 0, 1_048_576, mod.cap_for("inkling-2-mini", 1_048_576)), pair)
             # a lane that keeps no answer budget is still left to its pool past a native window
             self.assertIsNone(mod.cap_for("qwen3.8-flash-next", 1_048_576))
