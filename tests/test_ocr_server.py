@@ -221,13 +221,17 @@ class TheLane(unittest.TestCase):
         self.assertEqual(self.post(b"[1, 2]")[0], 400)
 
     def test_the_pages_streamed_as_they_are_read(self):
-        s, raw = self.post(self.doc(stream=True))
+        s, raw = self.post(self.doc(stream=True, include_page_image=True))
         events = [json.loads(x[6:]) for x in raw.decode().split("\n\n") if x.startswith("data: ")]
         kinds = [e["type"] for e in events]
         self.assertEqual(s, 200)
         self.assertEqual(kinds[-1], "done")
         self.assertEqual(sorted(e["index"] for e in events if e["type"] == "drawn"), [0, 2])
         self.assertTrue(all(e["image"].startswith("data:image/jpeg;base64,") for e in events if e["type"] == "drawn"))
+        # a stream that does not ask for the pictures gets none: each is a JPEG of up to 1,400 pixels a side
+        s, raw = self.post(self.doc(stream=True))
+        drawn = [json.loads(x[6:]) for x in raw.decode().split("\n\n") if x.startswith('data: {"type": "drawn"')]
+        self.assertEqual((s, len(drawn), [e for e in drawn if "image" in e]), (200, 2, []))
         pages = {e["page"]["index"]: e["page"] for e in events if e["type"] == "page"}
         self.assertEqual(sorted(pages), [0, 1, 2])
         self.assertEqual(pages[1]["error"], "this page did not draw in 30 s")
@@ -257,6 +261,7 @@ class TheLane(unittest.TestCase):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         c.request("GET", "/v1/models")
         d = json.loads(c.getresponse().read())
+        c.close()
         self.assertEqual(d["data"][0]["id"], "ovisocr3")
         self.assertEqual(d["data"][0]["modes"], ["document", "markdown", "text", "formula", "fields"])
 

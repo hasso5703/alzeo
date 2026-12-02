@@ -458,7 +458,7 @@ def make_handler(engine, recipe, render_argv, name):
                 try:
                     for head, read, view in drawing.frames():
                         of = head.get("of")
-                        events.put(("drawn", head, view if opts["view"] or stream else None))
+                        events.put(("drawn", head, view if opts["view"] else None))
                         if read is None:
                             continue
                         t0 = time.monotonic()
@@ -507,9 +507,10 @@ def make_handler(engine, recipe, render_argv, name):
                         else:
                             waiting += 1
                             if stream:
+                                # the page's picture as it was read, when it is asked (include_page_image): the OCR view's
                                 send({"type": "drawn", "index": head["page"], "of": head.get("of"),
                                       "dimensions": {"dpi": head.get("dpi") or 0, "height": head["height"], "width": head["width"]},
-                                      "image": "data:image/jpeg;base64," + base64.b64encode(ev[2]).decode()})
+                                      **({"image": "data:image/jpeg;base64," + base64.b64encode(ev[2]).decode()} if ev[2] else {})})
                     elif ev[0] == "read":
                         _, head, fut, seconds = ev
                         waiting -= 1
