@@ -14,11 +14,11 @@ its build_info). The page says the serving lane's engine by what it reports: a v
 of the operator's. None for the diffusion lanes, whose version the cockpit does not read."""
 
 ENGINES = {
-    # install.sh IMAGE ; the image's sglang distribution says 0.5.22
+    # install.sh IMAGE ; the image's sglang distribution says 1.0.0
     "qwen38-sglang.service": {
-        "engine": "SGLang", "version": "0.5.22", "reports": "0.5.22",
-        "pin": "lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae",
-        "tag": "lmsysorg/sglang:v0.5.22"},
+        "engine": "SGLang", "version": "1.0.0", "reports": "1.0.0",
+        "pin": "lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97",
+        "tag": "lmsysorg/sglang:v1.0.0"},
     # install.sh FLASH_IMAGE, the nightly-cu134-20261011-53295c6 tag ; its sglang says 0.0.0.dev1+g53295c697
     "qwen38-flash.service": {
         "engine": "SGLang", "version": "nightly 53295c6", "reports": "0.0.0.dev1+g53295c697",
@@ -65,9 +65,9 @@ ENGINES = {
         "pin": "ghcr.io/ggml-org/llama.cpp@sha256:a5600a59c704208491adbb96505454a8d3d4cd3a9db48b03cf2760b660b7fd16"},
     # install-lfm25.sh LFM25_IMAGE: the 27B lane's image, by the same digest, so the same SGLang
     "qwen38-lfm25.service": {
-        "engine": "SGLang", "version": "0.5.22", "reports": "0.5.22",
-        "pin": "lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae",
-        "tag": "lmsysorg/sglang:v0.5.22"},
+        "engine": "SGLang", "version": "1.0.0", "reports": "1.0.0",
+        "pin": "lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97",
+        "tag": "lmsysorg/sglang:v1.0.0"},
     # install-lfm3.sh LFM3_IMAGE: vLLM's own nightly image of commit 60bd6dd; its vllm distribution says
     # 0.34.0rc1.dev571+g60bd6dd2e (importlib.metadata in the image, 2026-11-16)
     "qwen38-lfm3.service": {
@@ -86,10 +86,10 @@ ENGINES = {
     # 27B lane's image
     "qwen38-embed.service": {
         "engine": "PyTorch", "version": "2.14.1 (CPU)", "reports": None,
-        "pin": "lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae"},
+        "pin": "lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97"},
     "qwen38-clipstral.service": {
         "engine": "PyTorch", "version": "2.14.1 (CPU)", "reports": None,
-        "pin": "lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae"},
+        "pin": "lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97"},
     # install-image.sh and install-video.sh WHEEL: SGLang's diffusion runtime in the lane's own venv
     "qwen38-image.service": {"engine": "SGLang Diffusion", "version": "0.5.21", "reports": None,
                              "pin": "sglang[diffusion]==0.5.21"},
@@ -102,7 +102,7 @@ ENGINES = {
 
 
 def label(unit: str) -> str:
-    """« SGLang 0.5.22 » : the engine and its version, the one way the cockpit says them; '' for a unit it has none."""
+    """« SGLang 1.0.0 » : the engine and its version, the one way the cockpit says them; '' for a unit it has none."""
     e = ENGINES.get(unit)
     return f"{e['engine']} {e['version']}" if e else ""
 
@@ -125,5 +125,5 @@ def runs_pin(unit: str, images) -> "bool | None":
     if "@sha256:" not in e["pin"] or not images:
         return None
     digest = e["pin"].split("@sha256:", 1)[1]
-    # or its moving tag, which install.sh itself offers when the digest cannot be pulled (IMAGE=lmsysorg/sglang:v0.5.22)
+    # or its moving tag, which install.sh itself offers when the digest cannot be pulled (IMAGE=lmsysorg/sglang:v1.0.0)
     return any(digest in image or image in (e.get("unit_image"), e.get("tag")) for image in images)
