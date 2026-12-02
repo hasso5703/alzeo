@@ -589,6 +589,7 @@ def main():
     ap.add_argument("--port", type=int, default=30032)
     ap.add_argument("--engine", default="http://127.0.0.1:30034", help="the engine beside, its OpenAI routes")
     ap.add_argument("--model-id", required=True, help="the model's folder at its pinned revision (its prompts are read there)")
+    ap.add_argument("--revision", help="that revision, as the lane's unit says it for its readers: the folder's own name")
     ap.add_argument("--recipe", choices=sorted(ocr_models.RECIPES), required=True)
     ap.add_argument("--served-name", help="the name the engine serves the model by (the recipe's by default)")
     ap.add_argument("--parallel", type=int, default=8, help="pages read at a time")
@@ -598,6 +599,8 @@ def main():
     ap.add_argument("--render-cpus", default="0-4,10-14", help="the cores the drawing containers run on (the A725 by default)")
     ap.add_argument("--render-cmd", default=os.environ.get("OCR_RENDER_CMD", ""), help="a command in JSON instead of the container (tests)")
     a = ap.parse_args()
+    if a.revision and os.path.basename(os.path.normpath(a.model_id)) != a.revision:
+        ap.error(f"--model-id is not the folder of revision {a.revision}")
     if not a.render_cmd and not (a.render_image and a.pdf_lib):
         ap.error("--render-image and --pdf-lib are needed, or --render-cmd")
     recipe = ocr_models.RECIPES[a.recipe](a.model_id)
