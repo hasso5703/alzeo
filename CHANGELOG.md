@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.62.0 (2026-12-@@DAY@@): documents read on this box, PDFs, scans and photos, in a tab of the cockpit and on Mistral's OCR API, beside the lane that serves
+
+- **The OCR view** (decisions 1653 to 1657). Drop, paste or photograph documents: PDFs and pictures (PNG, JPEG, WebP, TIFF), several at
+  once. Each is read as soon as it comes, page by page, each page shown beside what was read on it, its blocks outlined on the page:
+  text, tables and formulas placed on the page, or the page as Markdown, the text alone, its formulas in LaTeX, or the values of the
+  fields you name. A page copies as Markdown; a document downloads as `.md` or `.json`, each table as `.csv`; Save for the agent writes
+  its Markdown to `~/ocr/<name>.md` on the box, for the agent to read. What a model wrote is shown as text and the few tags a page needs,
+  built node by node, never as HTML of the page's own; a table is rebuilt from its cells' text without the browser's HTML parser, and a
+  cell a spreadsheet would run as a formula gets a quote first in the CSV.
+- **The OvisOCR3 lane**, beside the lane that serves. ATH-MaaS's OvisOCR3 (0.8B built on Qwen3.5, Apache-2.0) on SGLang 1.0.0, on the
+  GPU with a share of the memory its unit fixes: its weights, a KV cache of @@OCR_TOKENS@@ tokens and one state for each page read at once
+  (no prefix cache: SGLang 1.0.0 would fit the model's linear-attention states to about half of the memory left). Its Load stops
+  nothing. @@OCR_COTE@@ It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
+  the box's bench: @@OCR_BANC@@.
+- **Mistral's `/v1/ocr`, through the proxy (v6.69)**, with the box's key: a PDF or a picture as a `data:` URL, Mistral's shape in and out
+  (pages, Markdown, tables, header and footer, dimensions, usage), and this lane's own fields: `mode`, `fields`, `stream` (the pages as
+  server-sent events, each when it is read), `include_page_image`, `include_blocks`. LiteLLM's multipart form is read too. A URL of the
+  network is refused: the lane reaches none. A client that leaves ends its document there. With the lane stopped the route is a 404 that
+  says how to load it.
+- **A document's bytes are opened apart.** For each document the front (`ocr-server.py`, standard library alone) starts
+  `ocr_pages.py` in a container of its own: no network, a read-only file system, every capability dropped, an unprivileged user, 3 GB,
+  64 processes, four of the A725 cores. PDFium (through pypdfium2 5.15.2, a wheel pinned by its sha256 and unpacked, never installed)
+  draws a PDF's pages at 200 dpi, Pillow opens a picture, and each page leaves as a JPEG of 8.3 million pixels at the most: what a crafted
+  file can do ends with that container, and the engine only sees the pictures it drew. A page that takes more than 30 s is given up, a
+  PDF locked by a password is said so, a picture of more than 150 million pixels is refused.
+- **A text lane starts beside it.** `engine-preflight.sh` took any SGLang or vLLM process for what is left of a dead engine: the OCR
+  engine, in its container, is another program now, and the OCR lane runs the guard `beside`, where no live process is a remnant but a
+  process gone and memory kept for nobody still refuse its start (sglang#40948's freeze is no less one beside).
+- **An update sees a file a unit's head asks for.** `unit_needs` (`lanes.sh`) reads a path the head of a unit checks before its start
+  (`[ -f "..." ] || { echo "preflight: ..."`): the OCR lane's PDF reader. Unseen, a new pin of the reader would have gone in place with its
+  unit, which then would not start until a Load.
+
+**What an update does.** The OvisOCR3 lane comes as its units, as every lane a box never had (`--no-ocr` leaves it out); its first Load
+from the cockpit pulls SGLang 1.0.0's image (@@OCR_PULL@@), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables it at boot
+and starts it, while the lane that serves goes on serving. The proxy restarts on v6.69, and the cockpit on its new view.
+
+**Proved on the reference box**: @@OCR_PREUVE@@
+
 ## v1.61.0 (2026-12-03): the 27B on SGLang 1.0.0, a fifth faster for several agents, FP4-Local at 16 requests with a better draft head, text embeddings indexed twice as fast on the CPU, and the licence of everything a box installs
 
 - **The 27B lane on SGLang 1.0.0** (decisions 1658 and 1675). `lmsysorg/sglang:v1.0.0`, by the digest of its index of 2026-12-01,
