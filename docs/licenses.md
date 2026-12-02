@@ -132,6 +132,12 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 | embeddings | pplx-embed v1 0.6B, [perplexity-ai/pplx-embed-v1-0.6b](https://huggingface.co/perplexity-ai/pplx-embed-v1-0.6b) @ `2c4d510d` | MIT (the card's `license`; the repository holds no LICENSE file) | Yes, no condition |
 | clipstral | Mistral Multimodal Embed 1B, [mistralai/Mistral-Multimodal-Embed-1B](https://huggingface.co/mistralai/Mistral-Multimodal-Embed-1B) @ `4d0e9366` | Apache 2.0 (its LICENSE file) | Yes, no condition |
 
+## OCR lane
+
+| Lane | Model, repository and pinned revision | License | Commercial use |
+|---|---|---|---|
+| ocr | OvisOCR3, [ATH-MaaS/OvisOCR3](https://huggingface.co/ATH-MaaS/OvisOCR3) @ `5b252386` | Apache 2.0 (the card's `license` and its LICENSE file) | Yes, no condition |
+
 ## Engines and their images
 
 | Engine, image and pinned digest | License | Commercial use |
@@ -139,6 +145,7 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 | SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:02dea62...` (= v1.0.0), the 27B, LFM2.5 and two embeddings lanes (their torch) | Apache 2.0 ([sgl-project/sglang](https://github.com/sgl-project/sglang)) | Yes, no condition |
 | SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:3e79541...` (= nightly-cu134-20261011-53295c6), the Flash-Next lane | Apache 2.0 | Yes, no condition |
 | SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:bc811ac7...` (= `inkling-2-mini`, nightly 03fde9cc), the Inkling lane | Apache 2.0 | Yes, no condition |
+| SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:02dea624...` (= v1.0.0), the OCR lane (its engine, and the Python and Pillow of its drawing containers) | Apache 2.0; Pillow: MIT-CMU (HPND) | Yes, no condition |
 | SGLang Diffusion wheel 0.5.21 and main @ `e00930c5`, the image and video lanes; wheel 0.5.23 and main @ `49f1a44e`, the image-h3 lane | Apache 2.0 | Yes, no condition |
 | vLLM, [vllm/vllm-openai](https://hub.docker.com/r/vllm/vllm-openai) @ `sha256:18372a72...` (= v0.29.0), the Kolibri lane | Apache 2.0 ([vllm-project/vllm](https://github.com/vllm-project/vllm)) | Yes, no condition |
 | vLLM, [vllm/vllm-openai](https://hub.docker.com/r/vllm/vllm-openai) @ `sha256:1ee85ca8...` (= nightly-77154ca6), the Nemotron lanes | Apache 2.0 | Yes, no condition |
@@ -156,6 +163,7 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 | opencode 2.4.3 (the Agent view's client), and 1.19.6 where a box asks for OpenCode 1 (`--opencode 1`) | MIT ([anomalyco/opencode](https://github.com/anomalyco/opencode), formerly sst/opencode) | Yes, no condition |
 | FlashInfer 0.7.2, its cubin and JIT-cache wheels (the MiniMax-H3-Image lane's runtime, from its GitHub release) | Apache 2.0 ([flashinfer-ai/flashinfer](https://github.com/flashinfer-ai/flashinfer)) | Yes, no condition |
 | blake3 1.0.11 (the MiniMax-H3-Image lane's runtime) | CC0 1.0 or Apache 2.0 (PyPI metadata) | Yes, no condition |
+| pypdfium2 5.15.2, its wheel for aarch64 (the OCR lane's PDF reader, from PyPI), and the PDFium it ships (build 159.0.8149) | pypdfium2: Apache 2.0 or BSD 3-Clause; PDFium: BSD 3-Clause; the libraries PDFium is built with (FreeType, HarfBuzz, ICU, libjpeg-turbo, OpenJPEG, libpng, libtiff, Little CMS, zlib, Abseil and others) under their own permissive licenses, each file in the wheel's `dist-info/licenses` | Yes, no condition |
 | kokoro-onnx 0.6.1 (the speech lane's voice runtime) | MIT ([thewh1teagle/kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)) | Yes, no condition |
 | onnxruntime 1.30.0 | MIT (PyPI metadata) | Yes, no condition |
 | numpy 2.5.3 | BSD-3-Clause and permissive parts (PyPI metadata) | Yes, no condition |
