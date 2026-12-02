@@ -1120,6 +1120,21 @@ function besideJourneySteps(unit){
   else if (!up)
     steps.push({name: 'unit', params: {verb: 'start', unit}, title: `Start ${LANE_NAME[unit]}`,
       desc: `It answers in about ${READY_DEFAULT[unit]} s, on its own port and through ${BESIDE_ROUTE[unit]}. Its memory is the box's: a lane loaded while it runs gets a smaller KV cache, or leaves the box less.`});
+  // The OvisOCR3 lane, on the GPU, beside the lane that serves when the box holds both, else in its turn (decision 1662): a lane
+  // that leaves the box too little, or a box that has too little now, stops first, and the OCR view offers to load it again
+  // (decision 1669). The lanes beside on the CPU are refused there instead (roomWarns).
+  const s = unit === OCR_UNIT && !up ? servingEngine() : null;
+  if (s){
+    const avail = ((F.machine || {}).mem || {}).MemAvailable, room = BESIDE_ROOM_GIB[OCR_UNIT], little = leavesLittle(s[0]);
+    if (little || (avail != null && avail / GIB < room)){
+      const at = steps.findIndex(x => x.name === 'unit' && x.params.unit === OCR_UNIT && x.params.verb === 'start');
+      steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: s[0]}, title: `Stop ${LANE_NAME[s[0]]}`,
+        desc: (little ? `${LANE_NAME[s[0]]} leaves the box as little as ${little} GiB`
+                      : `The box has ${(Math.floor(avail / GIB * 10) / 10).toFixed(1)} GiB of memory available`)
+          + `, and ${LANE_NAME[OCR_UNIT]} starts with ${room} GiB at least: ${LANE_NAME[s[0]]} stops first, the requests its clients `
+          + 'are making end, and the OCR view offers to load it again.'});
+    }
+  }
   return steps;
 }
 
@@ -1209,9 +1224,10 @@ function laneJourneySteps(target){
   // a lane whose share of the memory is fixed and which leaves the box too little for the Clipstral lane beside it: that one stops
   // first, and does not start again while this one serves or boots (its unit's head)
   const at = steps.findIndex(s => s.name === 'unit' && s.params.unit === unit && s.params.verb !== 'stop');
-  if (at >= 0 && unit !== UFLASH && LEAVES_LITTLE_GIB(unit, target) && besideUp(CLIPSTRAL_UNIT))
-    steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: CLIPSTRAL_UNIT}, title: `Stop ${LANE_NAME[CLIPSTRAL_UNIT]}`,
-      desc: `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[CLIPSTRAL_UNIT]}: start it again once another lane serves.`});
+  for (const b of [CLIPSTRAL_UNIT, OCR_UNIT])
+    if (at >= 0 && unit !== UFLASH && LEAVES_LITTLE_GIB(unit, target) && besideUp(b))
+      steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: b}, title: `Stop ${LANE_NAME[b]}`,
+        desc: `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
   // a boot lane whose clients follow its window, started or restarted: they are set first, where its switch would be
   if (WINDOW_CLIENTS.has(unit) && !pointed && steps.length && steps[steps.length - 1].params.unit === unit)
     steps.splice(switchAt, 0, clientsStep(unit, target));
@@ -1250,6 +1266,8 @@ function tightLane(){
 function roomWarns(unit, target, steps){
   const does = verbs => steps.some(s => s.name === 'unit' && s.params.unit === unit && verbs.includes(s.params.verb));
   if (BESIDE_UNITS.has(unit)){
+    // the OvisOCR3 lane's Load that stops the lane that serves first: its step says why, and the start then has its room
+    if (unit === OCR_UNIT && steps.some(s => s.name === 'unit' && s.params.verb === 'stop' && s.params.unit !== unit)) return [];
     const starts = does(['start']), again = does(['restart']), out = [];
     const tight = starts ? tightLane() : null, little = tight ? leavesLittle(tight) : 0, holds = BESIDE_HOLDS_GIB[unit];
     if (tight && unit === CLIPSTRAL_UNIT) out.push(`${LANE_NAME[tight]} leaves the box as little as ${little} GiB, and this lane holds ${holds}: its start would be refused. Load another lane first.`);
