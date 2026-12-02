@@ -26,7 +26,8 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-flash-
 # community b12x vLLM image, every environment variable and every flag as the card gives them:
 # the NVFP4 experts and MXFP8 layers read by b12x, the n-gram embedding table read from the
 # checkpoint's own files over io_uring with no table written beside it, the KV cache in FP8, a
-# window of 262,144 tokens, MTP drafting 4 tokens, 8 requests at a time, a memory share of 0.8),
+# window of 262,144 tokens, MTP drafting 4 tokens, 16 requests at a time (the card says 8; 16 measured
+# better on the reference box, 2026-12-02, decision 1695), a memory share of 0.8),
 # with this box's port and key and the card's chat template patched as the other Qwen lanes' are
 # (lean as its default effort, or the card's xhigh: install-flash-local.sh), served under a name of
 # its own, and one setting the card does not give, PyTorch's allocator (below).
@@ -53,7 +54,8 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-flash-
 # GPU at the first boot (a first boot took 17 min, a later one 5 min 37 on the reference box).
 # The n-gram table is read at every token from seven of the checkpoint's files: with the cache on
 # another disk than the home directory's, copies of those seven are mounted over the cache's own,
-# file by file (ple-table.py says why); with the cache there, the line names nothing.
+# file by file (ple-table.py says why); with the cache there, the line names the one mount of the
+# retrained MTP head, served over the checkpoint's blob it replaces (ple-table.py --replace).
 # PYTHONDONTWRITEBYTECODE and HF_MODULES_CACHE: nothing root-owned lands in the user's HF cache.
 # The sampling defaults (temperature 1.0, top_k 20, top_p 0.95) are the checkpoint's
 # generation_config.json, which vLLM applies to any request that does not set them.

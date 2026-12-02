@@ -23,6 +23,14 @@ from test_lean_level import STOCK  # noqa: E402  (the template patch-template.py
 PINS = {k: v.strip('"') for k, v in (line.split("=", 1) for line in (REPO / "install-flash-local.sh").read_text().splitlines()
                                        if line.startswith("FLASH_LOCAL_") and "=" in line)}
 HUB = "models--" + PINS["FLASH_LOCAL_REPO"].replace("/", "--")
+MTP_HUB = "models--" + PINS["FLASH_LOCAL_MTP_REPO"].replace("/", "--")
+# the checkpoint blob the retrained MTP head replaces (the pin), and that head's own blob in diffbot's
+# repository, named by its content's sha256 as the Hub's cache names every large file
+MTP_BLOB = PINS["FLASH_LOCAL_MTP_BLOB"]
+# same size as the checkpoint's blob it replaces (as the real one: same header, 29 tensors different),
+# different bytes
+MTP_BODY = b"diffbot" * 64
+MTP_SHA = hashlib.sha256(MTP_BODY).hexdigest()
 
 
 class Box:
@@ -39,19 +47,32 @@ class Box:
         (snap / "tensors").mkdir(parents=True)
         blobs.mkdir(parents=True)
         (snap / "chat_template.jinja").write_text(STOCK)
-        weight_map, self.table = {}, []
+        weight_map, self.table, self.table_targets = {}, [], []
         for i, (tensors, body) in enumerate([
                 (["model.layers.0.mlp.experts.0.weight"], b"experts" * 64),
-                (["model.language_model.layers.0.ple.ple_embedding.ngram_embedding.shard_0.weight"], b"table-0" * 64),
+                (["model.language_model.layers.0.ple.ple_embedding.ngram_embedding.shard_0.weight",
+                  "model.language_model.layers.0.mtp_head.weight"], b"table-0" * 64),
                 (["model.language_model.layers.0.ple.ple_embedding.ngram_embedding.shard_1.weight"], b"table-1" * 64)]):
             name = f"tensors/model-0000{i + 1}-of-00003.safetensors"
-            sha = hashlib.sha256(body).hexdigest()
+            # the file that holds the MTP head is the checkpoint blob the diffbot file replaces: its blob
+            # is named by that pin
+            sha = MTP_BLOB if i == 1 else hashlib.sha256(body).hexdigest()
             (blobs / sha).write_bytes(body)
             os.symlink(os.path.relpath(blobs / sha, (snap / name).parent), snap / name)
             weight_map.update({t: name for t in tensors})
             if i:
-                self.table.append(sha)
+                # the copy served for it: the diffbot file's blob for the MTP one, its own for the other
+                self.table.append(MTP_SHA if i == 1 else sha)
+                self.table_targets.append(MTP_BLOB if i == 1 else sha)
         (snap / "model.safetensors.index.json").write_text(json.dumps({"weight_map": weight_map}))
+        # diffbot's repository in the same cache: the retrained MTP head, its one file, whole
+        msnap = self.hf / "hub" / MTP_HUB / "snapshots" / PINS["FLASH_LOCAL_MTP_REV"]
+        mblobs = self.hf / "hub" / MTP_HUB / "blobs"
+        (msnap / "tensors").mkdir(parents=True)
+        mblobs.mkdir(parents=True)
+        (mblobs / MTP_SHA).write_bytes(MTP_BODY)
+        os.symlink(os.path.relpath(mblobs / MTP_SHA, (msnap / PINS["FLASH_LOCAL_MTP_FILE"]).parent),
+                   msnap / PINS["FLASH_LOCAL_MTP_FILE"])
         self.out = self.t / "stage.service"
 
     def stage(self, cwd=None, **env):
@@ -85,7 +106,11 @@ class TheStagedUnit(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         unit = self.box.out.read_text()
         self.assertNotRegex(unit, r"__[A-Z][A-Z0-9_]*__", "a placeholder left")
-        self.assertNotIn("/blobs/", unit)
+        # read in place: no copy of the table is mounted, but the retrained MTP head is, over the
+        # checkpoint's blob it replaces, its source the diffbot file in the cache itself
+        mounts = re.findall(r"-v (\S+):(/root/\.cache/huggingface/hub/\S+):ro", unit)
+        self.assertEqual(mounts, [(str(self.box.hf / "hub" / MTP_HUB / "blobs" / MTP_SHA),
+                                   f"/root/.cache/huggingface/hub/{HUB}/blobs/{MTP_BLOB}")])
         self.assertIn(f"vllm serve {PINS['FLASH_LOCAL_REPO']} --revision {PINS['FLASH_LOCAL_REV']}", unit)
         self.assertIn(f"  {PINS['FLASH_LOCAL_IMAGE']} \\\n", unit)
         self.assertIn(f"--security-opt seccomp={self.box.home}/.config/qwen38/seccomp-io-uring.json", unit)
@@ -257,7 +282,9 @@ class TheStagedUnit(unittest.TestCase):
         rc, out = self.box.stage(FLASH_LOCAL_PLE_DIR="none")
         self.assertEqual(rc, 0, out)
         guard = " ".join(self.guard(self.box.out.read_text()))
-        self.assertNotIn("/blobs/", guard)
+        # the check names the checkpoint's index and the MTP head's file in the cache, no copy
+        self.assertEqual(re.findall(r"\S*/blobs/\S+", guard),
+                         [f"{self.box.hf}/hub/{MTP_HUB}/blobs/{MTP_SHA}"])
         # a placeholder left, not any "__": the box's temporary folder may hold one (GitHub's CI of v1.49.0's notes,
         # tmp "flash-local-stage-0__zerjk", about one run in 200)
         self.assertNotRegex(guard, r"__[A-Z][A-Z0-9_]*__")
@@ -269,7 +296,10 @@ class TheStagedUnit(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in folder.iterdir() if not p.name.startswith(".")), sorted(self.box.table))
         unit = self.box.out.read_text()
         mounts = re.findall(r"-v (\S+):(/root/\.cache/huggingface/hub/\S+):ro", unit)
-        self.assertEqual(mounts, [(str(folder / s), f"/root/.cache/huggingface/hub/{HUB}/blobs/{s}") for s in self.box.table])
+        # the copy served for the MTP blob is the diffbot file (named by its own sha256); the source of
+        # that one mount is replaced, the target stays the checkpoint's blob, and there is no second mount
+        self.assertEqual(mounts, [(str(folder / s), f"/root/.cache/huggingface/hub/{HUB}/blobs/{t}")
+                                  for s, t in zip(self.box.table, self.box.table_targets)])
         r = subprocess.run(["bash", "-n", "-c", exec_command(unit)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
@@ -287,9 +317,11 @@ class TheStagedUnit(unittest.TestCase):
         # given empty, the default comes back: the cache here is on the home directory's disk
         rc, out = self.box.stage(FLASH_LOCAL_PLE_DIR="")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.box.mounts(), [])
+        # read in place: no copy, the retrained MTP head alone is mounted, from the cache itself
+        in_place = [str(self.box.hf / "hub" / MTP_HUB / "blobs" / MTP_SHA)]
+        self.assertEqual(self.box.mounts(), in_place)
         rc, out = self.box.stage()
-        self.assertEqual((rc, self.box.mounts()), (0, []), out)
+        self.assertEqual((rc, self.box.mounts()), (0, in_place), out)
 
     def test_it_writes_its_own_files_and_no_other_lanes(self):
         # the start scripts every lane runs are ./install.sh's: a Load put them in from the checkout,
@@ -338,7 +370,10 @@ class TheStagedUnit(unittest.TestCase):
         # a new box: the cache under the home directory, on its disk
         rc, out = self.box.stage()
         self.assertEqual(rc, 0, out)
-        self.assertNotIn("/blobs/", self.box.out.read_text())
+        # no copy is mounted, the retrained MTP head alone is, from the cache itself
+        mounts = re.findall(r"-v (\S+):(/root/\.cache/huggingface/hub/\S+):ro", self.box.out.read_text())
+        self.assertEqual(mounts, [(str(self.box.hf / "hub" / MTP_HUB / "blobs" / MTP_SHA),
+                                   f"/root/.cache/huggingface/hub/{HUB}/blobs/{MTP_BLOB}")])
         self.assertFalse((self.box.home / "flash-local-ple").exists())
 
     def test_without_the_checkpoint_it_refuses(self):
@@ -445,7 +480,9 @@ class TheMillionTokenWindow(unittest.TestCase):
         script = "\n".join(["set -euo pipefail", 'die(){ echo "die: $*"; exit 1; }', f'HERE="{REPO}"',
                             "UNIT=qwen38-flash-local.service", f'CONFIG_DIR="{self.cfg}"', f'HF_CACHE="{self.box.hf}"',
                             f'MODEL="{PINS["FLASH_LOCAL_REPO"]}"', f'MODEL_REV="{PINS["FLASH_LOCAL_REV"]}"', "MODE=units",
-                            "LOCAL_IMAGE=img GMU=0.8 SEQS=8 ENGINE_BIND=127.0.0.1 PORT=30000",
+                            f"LOCAL_IMAGE=img GMU=0.8 SEQS={PINS['FLASH_LOCAL_SEQS']} ENGINE_BIND=127.0.0.1 PORT=30000",
+                            f'FLASH_LOCAL_MTP_BLOB="{PINS["FLASH_LOCAL_MTP_BLOB"]}" FLASH_LOCAL_MTP_REPO="{PINS["FLASH_LOCAL_MTP_REPO"]}" '
+                            f'FLASH_LOCAL_MTP_REV="{PINS["FLASH_LOCAL_MTP_REV"]}" FLASH_LOCAL_MTP_FILE="{PINS["FLASH_LOCAL_MTP_FILE"]}"',
                             part, f'render_unit "{unit}"'])
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(self.box.home), "FLASH_LOCAL_CONTEXT": "1m"})
@@ -507,7 +544,9 @@ class TheMillionTokenWindow(unittest.TestCase):
         script = "\n".join(["set -euo pipefail", 'die(){ echo "die: $*"; exit 1; }', "step(){ :; }", f'HERE="{REPO}"',
                             "UNIT=qwen38-flash-local.service", f'CONFIG_DIR="{self.cfg}"', f'HF_CACHE="{self.box.hf}"',
                             f'MODEL="{PINS["FLASH_LOCAL_REPO"]}"', f'MODEL_REV="{PINS["FLASH_LOCAL_REV"]}"', f"MODE={mode}",
-                            "LOCAL_IMAGE=img GMU=0.8 SEQS=8 ENGINE_BIND=127.0.0.1 PORT=30000", part, tail])
+                            f"LOCAL_IMAGE=img GMU=0.8 SEQS={PINS['FLASH_LOCAL_SEQS']} ENGINE_BIND=127.0.0.1 PORT=30000",
+                            f'FLASH_LOCAL_MTP_BLOB="{PINS["FLASH_LOCAL_MTP_BLOB"]}" FLASH_LOCAL_MTP_REPO="{PINS["FLASH_LOCAL_MTP_REPO"]}" '
+                            f'FLASH_LOCAL_MTP_REV="{PINS["FLASH_LOCAL_MTP_REV"]}" FLASH_LOCAL_MTP_FILE="{PINS["FLASH_LOCAL_MTP_FILE"]}"', part, tail])
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(self.box.home), **env})
         return r.returncode, r.stdout + r.stderr
@@ -646,7 +685,9 @@ class TheEffortARequestThatNamesNoneGets(unittest.TestCase):
                             f'. "{REPO}/vllm-lane.sh"', "UNIT=qwen38-flash-local.service", f'CONFIG_DIR="{self.cfg}"',
                             f'HF_CACHE="{self.box.hf}"', f'MODEL="{PINS["FLASH_LOCAL_REPO"]}"',
                             f'MODEL_REV="{PINS["FLASH_LOCAL_REV"]}"', f"MODE={mode}",
-                            "LOCAL_IMAGE=img GMU=0.8 SEQS=8 ENGINE_BIND=127.0.0.1 PORT=30000", part, tail])
+                            f"LOCAL_IMAGE=img GMU=0.8 SEQS={PINS['FLASH_LOCAL_SEQS']} ENGINE_BIND=127.0.0.1 PORT=30000",
+                            f'FLASH_LOCAL_MTP_BLOB="{PINS["FLASH_LOCAL_MTP_BLOB"]}" FLASH_LOCAL_MTP_REPO="{PINS["FLASH_LOCAL_MTP_REPO"]}" '
+                            f'FLASH_LOCAL_MTP_REV="{PINS["FLASH_LOCAL_MTP_REV"]}" FLASH_LOCAL_MTP_FILE="{PINS["FLASH_LOCAL_MTP_FILE"]}"', part, tail])
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(self.box.home), **env})
         return r.returncode, r.stdout + r.stderr

@@ -19,7 +19,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "install-flash-local.sh").read_text()
 START = TEXT.index('if [ "$ACTION" = uninstall ]; then')
 BLOCK = TEXT[START:TEXT.index("\n  exit 0\nfi\n", START) + len("\n  exit 0\nfi\n")]
-PINS = [ln for ln in TEXT.splitlines() if ln.startswith(("FLASH_LOCAL_REPO=", "FLASH_LOCAL_IMAGE=", "VLANE="))]
+PINS = [ln for ln in TEXT.splitlines() if ln.startswith(("FLASH_LOCAL_REPO=", "FLASH_LOCAL_MTP_REPO=", "FLASH_LOCAL_IMAGE=", "VLANE="))]
 HUB = "/root/.cache/huggingface/hub/models--nvidia--Qwen3.8-Flash-Next-FP4-Local/blobs"
 A, B, OLD = "a" * 64, "b" * 64, "c" * 64
 

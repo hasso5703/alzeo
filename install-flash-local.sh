@@ -97,8 +97,8 @@ VLANE=flash-local; VLANE_SHORT="Qwen3.8 Flash-Next FP4-Local"
 # The pins, at column 0 like install.sh's: the checkpoint at its revision of 2026-10-15 19:45 UTC,
 # the last one (checked on 2026-10-20: every revision since the weights came, on 2026-10-08, changes
 # its model card only, file by file), and the image its model card names for a DGX Spark, by the
-# digest measured (arm64, built 2026-10-15). The memory share and the requests at a time are the
-# card's, the download in GB. switch-model.sh reads them here.
+# digest measured (arm64, built 2026-10-15). The memory share is the card's, the requests at a time
+# are 16 since 2026-12-02 (decision 1695, below), the downloads in GB. switch-model.sh reads them here.
 FLASH_LOCAL_REPO="nvidia/Qwen3.8-Flash-Next-FP4-Local"
 FLASH_LOCAL_REV="b9ce18a6887e18c089fdea8509a33e63429a3300"
 FLASH_LOCAL_IMAGE="eugr/spark-vllm-b12x@sha256:03a956544e9f9b4b7ba91690469fbe7848bdbef29a7d2e0f5788368467bb3595"
@@ -106,12 +106,31 @@ FLASH_LOCAL_GMU="0.8"
 # the checkpoint at this revision, 102.26 GB, rounded up: the room its fetch asks, here (vlane_room)
 # and in switch-model.sh (ckpt-fetch.py --need-gb)
 FLASH_LOCAL_GB="103"
-FLASH_LOCAL_SEQS="8"
+# 16 requests at a time since 2026-12-02 (decision 1695): equal to 8 alone and at 8 requests, +20 % at 16
+# and +26 % at 32 against 8, measured on the reference box (reel-20261202-0513, longues-20261202-1643);
+# the card says 8
+FLASH_LOCAL_SEQS="16"
 # the seven files that hold the n-gram table at this revision, 32.31 GB, rounded up: what their copies
 # take on the disk of the home directory when the cache is on another (ple-table.py room)
 FLASH_LOCAL_TABLE_GB="33"
+# The MTP head diffbot retrained, served in place of the checkpoint's own (decision 1695, measured on the
+# reference box 2026-12-02: acceptance 3.9 tokens a step against 3.65, +3 to +9 % of throughput at equal
+# GSM8K, reel-20261202-0513 and longues-20261202-1643). It is the checkpoint's tensors/model-00015-of-00021.safetensors
+# (blob FLASH_LOCAL_MTP_BLOB below) with only its 29 MTP tensors different: same size, 4,860,574,920 bytes,
+# same header, licence nvidia-open-model-agreement. Its one file of diffbot's repository, fetched with the
+# checkpoint by ckpt-fetch.py (--allow) and pinned by its sha256, which the fetch verifies and refuses when
+# the file does not hash to it; the copy the lane serves for that blob is this file, on the same disk as the
+# table's other copies (ple-table.py --replace: the source of that one mount is replaced, no second mount).
+FLASH_LOCAL_MTP_REPO="diffbot/Qwen3.8-Flash-Next-FP4-Local-DGX-Spark"
+FLASH_LOCAL_MTP_REV="38b78560cc7d4b91287c9d5bb49da728e16f46eb"
+FLASH_LOCAL_MTP_FILE="tensors/model-00015-of-00021.safetensors"
+FLASH_LOCAL_MTP_SHA256="69acdd005b46736085d56c5343a0eb20c18a7247ccbb7a5960743a587613806c"
+# the blob of the checkpoint at FLASH_LOCAL_REV that the file above replaces (model-00015-of-00021.safetensors)
+FLASH_LOCAL_MTP_BLOB="2a1129b5acfc24a45bf402aa63dcef08b531aedfdaf5233c65fd3d12dc303fdd"
+# its 4.86 GB, rounded up: the room its fetch asks, beside the checkpoint's (vlane_room)
+FLASH_LOCAL_MTP_GB="5"
 MODEL="$FLASH_LOCAL_REPO"; MODEL_REV="$FLASH_LOCAL_REV"
-GMU="$FLASH_LOCAL_GMU"; WEIGHTS_GB="$FLASH_LOCAL_GB"; SEQS="$FLASH_LOCAL_SEQS"
+GMU="$FLASH_LOCAL_GMU"; WEIGHTS_GB=$((FLASH_LOCAL_GB + FLASH_LOCAL_MTP_GB)); SEQS="$FLASH_LOCAL_SEQS"
 # The image is pulled as published, by digest: nothing is built on the box. vlane_fetch fetches
 # the checkpoint in it, as the other vLLM lanes fetch theirs in their own image.
 LOCAL_IMAGE="$FLASH_LOCAL_IMAGE"
@@ -122,6 +141,23 @@ IMAGE_GB=28
 
 # The text lanes' cache and port: FP4-Local is one of them for the proxy (vllm-lane.sh).
 vlane_engine_env "${FLASH_LOCAL_PORT:-}"
+
+# The MTP head's place in the cache. Fetched with the checkpoint by ckpt-fetch.py, its one file
+# (--allow), its sha256 pinned (--sha256), which the fetch verifies and refuses when the file does
+# not hash to it.
+MTP_SNAP="$HF_CACHE/hub/models--${FLASH_LOCAL_MTP_REPO//\//--}/snapshots/$FLASH_LOCAL_MTP_REV/$FLASH_LOCAL_MTP_FILE"
+flash_local_mtp(){
+  vlane_fetch "$FLASH_LOCAL_MTP_REPO" "$FLASH_LOCAL_MTP_REV" "" \
+    --allow "$FLASH_LOCAL_MTP_FILE" --sha256 "$FLASH_LOCAL_MTP_FILE=$FLASH_LOCAL_MTP_SHA256"
+}
+# A stage (a Load's switch, the cockpit): no image needed when the cache already holds the file, the
+# fetch made it; without it there, the fetch brings it and verifies it. Without the checkpoint itself,
+# the stage is refused below anyway (ple-table.py, exit 2): nothing is fetched here.
+flash_local_mtp_if_absent(){
+  [ -f "$HF_CACHE/hub/models--${MODEL//\//--}/snapshots/$MODEL_REV/model.safetensors.index.json" ] || return 0
+  [ -f "$MTP_SNAP" ] || flash_local_mtp
+  return 0
+}
 
 if [ "$ACTION" = uninstall ]; then
   step "Removing the Qwen3.8 Flash-Next FP4-Local lane"
@@ -139,7 +175,7 @@ if [ "$ACTION" = uninstall ]; then
   # The image is pulled, not built: no build of it to prune (qwen38-flash-local names none), and
   # its local tag goes alone (lanes.sh). Pruning the repository the tags live in, qwen38-pinned,
   # would have untagged every lane's pin, none of which a unit names by that tag.
-  vlane_uninstall_runtime qwen38-flash-local "$FLASH_LOCAL_IMAGE" "$FLASH_LOCAL_REPO"
+  vlane_uninstall_runtime qwen38-flash-local "$FLASH_LOCAL_IMAGE" "$FLASH_LOCAL_REPO" "$FLASH_LOCAL_MTP_REPO"
   pin_untag flash-local
   rm -f "$CONFIG_DIR/chat-template-flash-local.jinja" "$CONFIG_DIR/flash-local-ple-dir" "$CONFIG_DIR/flash-local-files.sh" \
         "$CONFIG_DIR/flash-local-context" "$CONFIG_DIR/flash-local-yarn.json" "$CONFIG_DIR/flash-local-effort"
@@ -306,12 +342,22 @@ PY
 }
 TABLE_MOUNTS=""
 lane_table(){  # $1 copy: make the copies whole first; mounts: only name the copies already there
-  local rc=0 named
+  local rc=0 named mtp_snap
+  # ple-table.py's --replace, when the MTP head is in the cache (fetched with the checkpoint, its sha256
+  # verified by the fetch): the copy served for the checkpoint's blob FLASH_LOCAL_MTP_BLOB is the diffbot
+  # file, on the same disk as the table's other copies, and the source of that one mount is replaced, no
+  # second mount. Without it in the cache (--units-only before the lane's first Load), the table is served
+  # as before until the Load fetches it.
+  TABLE_REPLACE=()
+  if [ -n "${FLASH_LOCAL_MTP_BLOB:-}" ]; then
+    mtp_snap="$HF_CACHE/hub/models--${FLASH_LOCAL_MTP_REPO//\//--}/snapshots/$FLASH_LOCAL_MTP_REV/$FLASH_LOCAL_MTP_FILE"
+    [ -f "$mtp_snap" ] && TABLE_REPLACE=(--replace "$FLASH_LOCAL_MTP_BLOB" "$FLASH_LOCAL_MTP_REPO" "$FLASH_LOCAL_MTP_REV" "$FLASH_LOCAL_MTP_FILE")
+  fi
   if [ "$1" = copy ]; then
-    python3 "$HERE/ple-table.py" "$HF_CACHE" "$MODEL" "$MODEL_REV" --home "$HOME" "${TABLE_DIR_ARG[@]}" copy \
+    python3 "$HERE/ple-table.py" "$HF_CACHE" "$MODEL" "$MODEL_REV" --home "$HOME" "${TABLE_DIR_ARG[@]}" "${TABLE_REPLACE[@]}" copy \
       || die "the n-gram table could not be put on the home directory's disk (the lines above say why)"
   fi
-  TABLE_MOUNTS="$(python3 "$HERE/ple-table.py" "$HF_CACHE" "$MODEL" "$MODEL_REV" --home "$HOME" "${TABLE_DIR_ARG[@]}" mounts 2>/dev/null)" || rc=$?
+  TABLE_MOUNTS="$(python3 "$HERE/ple-table.py" "$HF_CACHE" "$MODEL" "$MODEL_REV" --home "$HOME" "${TABLE_DIR_ARG[@]}" "${TABLE_REPLACE[@]}" mounts 2>/dev/null)" || rc=$?
   case "$rc" in
     0) ;;
     2) TABLE_MOUNTS="" ;;   # no checkpoint in the cache yet
@@ -320,7 +366,7 @@ lane_table(){  # $1 copy: make the copies whole first; mounts: only name the cop
        # lacked nothing: the lane read its table from the cache's disk with no word of it, five times slower from a USB
        # SSD, and the Load of a lane already at boot, which only starts a unit that lacks nothing, never made them again
        # (found with discussion 78, 2026-11-30).
-       named="$(python3 "$HERE/ple-table.py" "$HF_CACHE" "$MODEL" "$MODEL_REV" --home "$HOME" "${TABLE_DIR_ARG[@]}" named 2>/dev/null || true)"
+       named="$(python3 "$HERE/ple-table.py" "$HF_CACHE" "$MODEL" "$MODEL_REV" --home "$HOME" "${TABLE_DIR_ARG[@]}" "${TABLE_REPLACE[@]}" named 2>/dev/null || true)"
        if [ -n "$named" ] && grep -qsF -- "$named" "$INSTALLED"; then
          TABLE_MOUNTS="$named"
          echo "NOTE: the n-gram table's copies this lane reads are not all there any more: it does not start until its next Load (or ./switch-model.sh flash-local) copies them again, about $FLASH_LOCAL_TABLE_GB GB"
@@ -410,6 +456,7 @@ if [ "$MODE" = room ]; then lane_table_room; exit 0; fi
 # and its table first, as the unit names them. The checkpoint must be whole (the switch fetched it).
 if [ "$MODE" = stage ]; then
   lane_template >&2
+  flash_local_mtp_if_absent >&2
   lane_table copy >&2
   # This lane's own files only, as the other lanes' switches touch nothing but their unit: the start
   # scripts every lane runs (vlane_service_files) are ./install.sh's to put in, and a Load that put
@@ -428,7 +475,7 @@ fi
 step "1/5 Preflight (Qwen3.8 Flash-Next FP4-Local: $MODEL @ ${MODEL_REV:0:12})"
 vlane_preflight engine-preflight.sh engine-secrets.sh vllm_engine_auth.py ckpt-fetch.py patch-template.py seccomp-io-uring.json \
   flash-local-files.sh
-vlane_room "$FLASH_LOCAL_IMAGE" "$MODEL"
+vlane_room "$FLASH_LOCAL_IMAGE" "$MODEL" "$FLASH_LOCAL_MTP_REPO"
 if [ "$MODE" = units ]; then
   echo "OK: $(uname -m), key present; the image and the checkpoint come with the lane's first Load"
   # a checkpoint already in the cache (an install.sh run after a Load) keeps the table's mounts
@@ -467,9 +514,10 @@ if [ "$MODE" = prepare ]; then
   exit 0
 fi
 
-step "3/5 Checkpoint ($MODEL @ ${MODEL_REV:0:12}, resumable), its chat template and its n-gram table"
+step "3/5 Checkpoint ($MODEL @ ${MODEL_REV:0:12}, resumable), its MTP head, its chat template and its n-gram table"
 lane_table_room
 vlane_fetch "$MODEL" "$MODEL_REV"
+flash_local_mtp
 lane_template
 lane_table copy
 

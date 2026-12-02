@@ -40,6 +40,9 @@ PIN_MODELS = {
     "NEMOTRON_SUPER_REV": "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4",
     "NEMOTRON_SUPER_DRAFT_REV": "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr",
     "FLASH_LOCAL_REV": "nvidia/Qwen3.8-Flash-Next-FP4-Local",
+    # the MTP head diffbot retrained, one file of its repository served over the checkpoint's own (2026-12-02,
+    # decision 1695): a pin of the lane's, so the Library lists it with the lane rather than as another model
+    "FLASH_LOCAL_MTP_REV": "diffbot/Qwen3.8-Flash-Next-FP4-Local-DGX-Spark",
     "ORNITH_122B_REV": "ornith-ai/Ornith-1.5-122B-NVFP4",
     # the Unsloth GGUF lane's: Unsloth's GGUF repository (the lane serves its UD-Q4_K_XL parts or its UD-IQ3_XXS ones,
     # two targets at this one revision) and its draft's
