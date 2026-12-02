@@ -85,7 +85,7 @@ CLIPSTRAL_REV="4d0e936674cff0439f1727058fcf98fc15066090"
 CLIPSTRAL_FILE="model.safetensors=e1ce98fbbe92b6110f5ce54a6e3dcc80d045f0b85409c63fae2358eb36e00641:2483290508"
 CLIPSTRAL_TOKENIZER="tokenizer.json=4cf03ba7a9f5527b5fb6f948b14d683a17a12e152ff9c7195aef3964b2e98471:17078379"
 # The 27B lane's SGLang image (install.sh's IMAGE, by its digest), for its torch on the CPU.
-CLIPSTRAL_IMAGE="lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae"
+CLIPSTRAL_IMAGE="lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97"
 # CLIPSTRAL_MEMORY: the container's cgroup cap, --memory and --memory-swap equal: the highest its cgroup went, 6539 MiB
 #               (eight clients at once, four photos of 12 megapixels each, 2026-12-01), plus 2 GiB, rounded up to 512 MiB. That was
 #               with its model in the page cache: read from the disk, its file is counted too, and the kernel takes its pages back

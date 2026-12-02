@@ -19,7 +19,8 @@
 # before downloading anything.
 #
 # WHY SGLANG, AND THE 27B LANE'S IMAGE. Liquid AI's draft card gives SGLang's command for this pair, and the 27B
-# lane's own image (v0.5.22, the same digest) served it on the reference box on 2026-11-14: ready in 286 s, 17 x 23
+# lane's own image (the same digest as install.sh's IMAGE: v0.5.22 for the 2026-11-14 trial below, v1.0.0 since
+# 2026-12-02) served it on the reference box on 2026-11-14: ready in 286 s, 17 x 23
 # answered right, GSM8K 250 at 0.912 (the 27B scores 0.99 there), a generation of 362 tokens/s in all at the median
 # under 8 requests, the draft accepting 5.28 tokens at the median, a KV cache of 1,667,049 tokens and MemAvailable
 # 24 GiB at its lowest (~/qa-tools/etudes/nouvelles-lanes/RESULTATS.md, essai-20261114-1436). One image for the
@@ -76,8 +77,8 @@ docker_session bash "$HERE/${BASH_SOURCE[0]##*/}" "$@"
 VLANE=lfm25; VLANE_SHORT="Liquid AI LFM2.5 24B-A2B"
 
 # The pins, at column 0 like install.sh's. switch-model.sh, check-pins.sh and the cockpit read them here.
-# The 27B lane's SGLang image (install.sh's IMAGE: v0.5.22, by its digest), the one the reference box ran this pair on.
-LFM25_IMAGE="lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae"
+# The 27B lane's SGLang image (install.sh's IMAGE: v1.0.0, by its digest), the one the reference box ran this pair on.
+LFM25_IMAGE="lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97"
 # Liquid AI's official FP8 (compressed-tensors) and its official DSpark draft, at the revisions measured on
 # 2026-11-14.
 LFM25_REPO="LiquidAI/LFM2.5-24B-A2B-FP8"

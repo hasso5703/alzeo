@@ -198,7 +198,14 @@ fi
 # deterministic on each and differ between them (0.20 nats a token on average over 30 texts),
 # with no bias: mean NLL 1.786 against 1.802. torch 2.14.1, FlashInfer 0.7.1; cuBLAS 13.1 and
 # CUDA 13.0 unchanged. IMAGE= with the v0.5.21 digest rolls back: the unit's flags are the same.
-IMAGE="${IMAGE:-lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae}"  # = lmsysorg/sglang:v0.5.22, 2026-10-16
+# v1.61.0 moves the lane from v0.5.22 to v1.0.0 (2026-12-01, the index of the same day), which /server_info
+# says 1.0.0 and whose torch stays 2.14.1+cu130. The unit carries two new flags, --enable-linear-replayssm-spec
+# and --hybrid-cache-checkpoints-level 3 (the ReplaySSM ring for the DFlash draft, and checkpoints kept at every
+# prefix): measured on the box against v0.5.22, both started from this unit's own command line
+# (mes-20261202-1346): pool 905,273 to 1,102,114 tokens; 91.6 to 120.2 tok/s at 4 streams and 126.2 to 155.6 at
+# 8; 24 agents x 4 turns 81.0 to 96.4 tok/s with the first token's p50 65.2 to 45.4 s; GSM8K 250 0.988 to 0.992.
+# IMAGE= with the v0.5.22 digest rolls back: the unit's other flags are the same.
+IMAGE="${IMAGE:-lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97}"  # = lmsysorg/sglang:v1.0.0, 2026-12-01
 # Target model choice: "stock" (validated censored base, default) or "uncensored"
 # (huihui-ai abliteration re-quantized with the identical RadixArk modelopt
 # NVFP4 recipe: same architecture, chat template, MTP + vision, ~22 GB).
@@ -859,8 +866,8 @@ stays stopped (since v1.60.0). MODEL_CHOICE= and --recommended name the lane to
 serve; --with-<lane> installs its lane whole now.
 
 Env overrides (defaults are pinned to the versions validated on the reference
-box, the 27B image on 2026-10-23):
-  IMAGE=lmsysorg/sglang:v0.5.22      the moving tag of the pinned digest, instead
+box, the 27B image on 2026-12-02):
+  IMAGE=lmsysorg/sglang:v1.0.0      the moving tag of the pinned digest, instead
                                      of the digest itself (this run only: IMAGE
                                      is not remembered, pass it on every run)
   MODEL_REV=main                     use the latest target revision
@@ -2629,7 +2636,7 @@ elif [ "$LANE" = "flash" ]; then
   PULLED_IMAGE="$PULL_TARGET"
 else
   step "2/10 Pulling the SGLang image (~15 GB to download, 34 GB on disk, one-time, resumable)"
-  have_image "$PULL_TARGET" || docker pull "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or 'docker login'), or the pinned digest was removed upstream: try IMAGE=lmsysorg/sglang:v0.5.22 ./install.sh, the moving tag of the same release"
+  have_image "$PULL_TARGET" || docker pull "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or 'docker login'), or the pinned digest was removed upstream: try IMAGE=lmsysorg/sglang:v1.0.0 ./install.sh, the moving tag of the same release"
   PULLED_IMAGE="$PULL_TARGET"
 fi
 # pin_tag, the local tag a digest pull needs to survive a docker image prune: in lanes.sh

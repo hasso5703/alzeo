@@ -84,7 +84,7 @@ EMBED_REV="2c4d510dd4a732063c31a0f70193e35067b51fd8"
 EMBED_FILE="model.safetensors=2c8d2f64f8268ccd5383b7f9bea8e660349aa6a151bd68a5a47f4c129f2a4974:2384233112"
 EMBED_TOKENIZER="tokenizer.json=c6fb5c5bbba5fa5f8332edfb6d8aa67bd7fb3d75365b1765f108201698eaebf5:11422837"
 # The 27B lane's SGLang image (install.sh's IMAGE, by its digest), for its torch on the CPU.
-EMBED_IMAGE="lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae"
+EMBED_IMAGE="lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97"
 # EMBED_MEMORY: the container's cgroup cap, --memory and --memory-swap equal: its own pages at the most, 1,090 MiB (a text of 8,024
 #               tokens, 2026-12-02), and the 2274 MiB of its model's file, which the kernel may take back, plus 2 GiB, rounded up to
 #               512 MiB.
