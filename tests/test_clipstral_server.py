@@ -603,7 +603,7 @@ class StoppedByItsUnit(unittest.TestCase):
 class OverHttp(unittest.TestCase):
     def setUp(self):
         self.lines, self.was, V.log = [], V.log, lambda line: self.lines.append(line)
-        self.addCleanup(setattr, S, "log", self.was)
+        self.addCleanup(setattr, V, "log", self.was)
         self.engine = Fake()
         self.state = {"engine": self.engine}
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), V.make_handler(self.state, S.LANE))

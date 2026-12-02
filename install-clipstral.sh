@@ -125,7 +125,7 @@ TEXT_UNITS="${TEXT_UNITS:-$LANES_UNIT_DIR/qwen38-sglang.service $CONFIG_DIR/laun
 HF_CACHE="${HF_CACHE:-$(unit_hf_cache "$INSTALLED" $TEXT_UNITS 2>/dev/null || true)}"; HF_CACHE="${HF_CACHE:-$HOME/.cache/huggingface}"
 
 model_files(){ printf '%s\n' "$CLIPSTRAL_FILE" "$CLIPSTRAL_TOKENIZER"; }
-# The lane's code, a copy of this repo's two files in a folder of its own named by their content: the unit names that
+# The lane's code, a copy of this repo's four files in a folder of its own named by their content: the unit names that
 # folder, so an update that waits for the lane's Load leaves the code the unit in place runs as it was.
 CODE_FILES=(clipstral-server.py clipstral_model.py vectors_server.py cpu_layers.py)
 CODE_DIR="$CONFIG_DIR/clipstral/$(cd "$HERE" && cat "${CODE_FILES[@]}" | sha256sum | cut -c1-12)"
@@ -297,8 +297,8 @@ WAS_ACTIVE=0; systemctl is-active --quiet "$UNIT" 2>/dev/null && WAS_ACTIVE=1
 KEEP=$WAS_ACTIVE
 cleanup(){ rm -f "${RENDER:-}"; [ "$KEEP" -eq 1 ] || sudo systemctl stop "$UNIT" 2>/dev/null || true; }
 trap cleanup EXIT
-# A lane that serves older files than the ones this run put in place restarts for the proof (install-embeddings.sh says
-# why). Its files: the unit, its code, and the model's as its snapshot names them.
+# A lane that serves older files than the ones this run put in place restarts for the proof, so that the proof is of what
+# this run installed (lanes.sh's lane_serves_older says how it is told). Its files: the unit, its code, and the model's as its snapshot names them.
 SNAP="$HF_CACHE/hub/models--${CLIPSTRAL_MODEL//\//--}/snapshots/$CLIPSTRAL_REV"
 PROVE_FILES=("$INSTALLED" "${CODE_FILES[@]/#/$CODE_DIR/}")
 while read -r f; do PROVE_FILES+=("$SNAP/${f%%=*}"); done < <(model_files)

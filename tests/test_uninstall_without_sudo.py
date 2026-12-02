@@ -114,6 +114,19 @@ class TheSpeechLane(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in lane.iterdir()), ["models"])
         self.assertIn(f"rm -rf '{lane}/models'", out)
 
+    def test_the_embeddings_lanes_code_goes_where_the_config_stays(self):
+        """Their code is this repo's, copied into a folder named by its content (install-embeddings.sh, install-clipstral.sh):
+        the Clipstral lane's went with the units, the embeddings lane's stayed (found in the review of v1.61.0, 2026-12-02)."""
+        box = Box(units=("qwen38-embed.service", "qwen38-clipstral.service"))
+        for lane in ("embed", "clipstral"):
+            (box.home / f".config/qwen38/{lane}/0123456789ab").mkdir(parents=True)
+            (box.home / f".config/qwen38/{lane}/0123456789ab/vectors_server.py").write_text("#")
+        rc, out, _ = box.run()                      # no --yes, and no answer: the config stays
+        self.assertEqual(rc, 0, out)
+        self.assertTrue((box.home / ".config/qwen38/api-key").exists(), out)
+        for lane in ("embed", "clipstral"):
+            self.assertFalse((box.home / f".config/qwen38/{lane}").exists(), f"{lane}: {out[-600:]}")
+
     def test_refused_sudo_leaves_the_speech_lane_whole(self):
         box, lane = self.box(sudo_ok=False)
         rc, out, _ = box.run("--yes")

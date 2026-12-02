@@ -37,7 +37,9 @@ def inputs_of(req):
         if not isinstance(x, str):
             raise Bad(f"input[{i}] must be a string: this model reads texts alone (the Mistral Multimodal Embed 1B lane reads "
                       "images too)")
-        if not x.strip():
+        # an empty string has no token, so no mean to take; one of spaces has its own, as TEI took it in v1.60.0 (a splitter's
+        # blank chunk refused the whole batch of an indexing job, found in the review of v1.61.0)
+        if not x:
             raise Bad(f"input[{i}] is an empty text")
     return [("text", x) for x in given]
 

@@ -110,7 +110,7 @@ IMAGE_GB=48
 
 # The lane's port, read back as install-transcribe.sh reads its (the unit is this lane's only
 # record; the cockpit's Load re-renders, it does not invent). The proxy reads it there too,
-# the --port of the installed unit, so a EMBED_PORT taken here is followed without telling it.
+# the --port of the installed unit, so an EMBED_PORT taken here is followed without telling it.
 # No bind variable: without a key, this lane never listens beyond 127.0.0.1 (see WHY NO KEY).
 installed_flag(){  # $1 the flag (--port): the value the installed unit gives it, its last word
   # shellcheck disable=SC2086
@@ -125,7 +125,7 @@ TEXT_UNITS="${TEXT_UNITS:-$LANES_UNIT_DIR/qwen38-sglang.service $CONFIG_DIR/laun
 HF_CACHE="${HF_CACHE:-$(unit_hf_cache "$INSTALLED" $TEXT_UNITS 2>/dev/null || true)}"; HF_CACHE="${HF_CACHE:-$HOME/.cache/huggingface}"
 
 model_files(){ printf '%s\n' "$EMBED_FILE" "$EMBED_TOKENIZER"; }
-# The lane's code, a copy of this repo's two files in a folder of its own named by their content: the unit names that
+# The lane's code, a copy of this repo's four files in a folder of its own named by their content: the unit names that
 # folder, so an update that waits for the lane's Load leaves the code the unit in place runs as it was.
 CODE_FILES=(pplx-server.py pplx_model.py vectors_server.py cpu_layers.py)
 CODE_DIR="$CONFIG_DIR/embed/$(cd "$HERE" && cat "${CODE_FILES[@]}" | sha256sum | cut -c1-12)"
@@ -297,8 +297,8 @@ WAS_ACTIVE=0; systemctl is-active --quiet "$UNIT" 2>/dev/null && WAS_ACTIVE=1
 KEEP=$WAS_ACTIVE
 cleanup(){ rm -f "${RENDER:-}"; [ "$KEEP" -eq 1 ] || sudo systemctl stop "$UNIT" 2>/dev/null || true; }
 trap cleanup EXIT
-# A lane that serves older files than the ones this run put in place restarts for the proof (install-embeddings.sh says
-# why). Its files: the unit, its code, and the model's as its snapshot names them.
+# A lane that serves older files than the ones this run put in place restarts for the proof, so that the proof is of what
+# this run installed (lanes.sh's lane_serves_older says how it is told). Its files: the unit, its code, and the model's as its snapshot names them.
 SNAP="$HF_CACHE/hub/models--${EMBED_MODEL//\//--}/snapshots/$EMBED_REV"
 PROVE_FILES=("$INSTALLED" "${CODE_FILES[@]/#/$CODE_DIR/}")
 while read -r f; do PROVE_FILES+=("$SNAP/${f%%=*}"); done < <(model_files)

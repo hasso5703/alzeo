@@ -53,13 +53,17 @@ class WhatItComputes(unittest.TestCase):
 
 
 class WhatARequestAsks(unittest.TestCase):
+    def test_a_text_of_spaces_is_a_text(self):
+        """TEI took it in v1.60.0, and an indexing job's splitter may give a blank chunk: refused, it took its whole batch with it."""
+        self.assertEqual(S.inputs_of({"input": ["a", " \n", "\t"]}), [("text", "a"), ("text", " \n"), ("text", "\t")])
+
     def test_a_text_or_a_list_of_them(self):
         for given, want in (("a", ["a"]), (["a", "b"], ["a", "b"]), ([{"type": "text", "text": "a"}, " b "], ["a", " b "])):
             self.assertEqual(S.inputs_of({"input": given}), [("text", x) for x in want])
 
     def test_what_it_refuses_names_the_entry_and_why(self):
         for given, words in ((None, "'input' must be"), ([], "not empty"), (3, "'input' must be"), ("", "input[0] is an empty text"),
-                             (["a", " \n"], "input[1] is an empty text"), ([1, 2], "token ids"), (["a", [1]], "input[1]: token ids"),
+                             (["a", ""], "input[1] is an empty text"), ([1, 2], "token ids"), (["a", [1]], "input[1]: token ids"),
                              ([[1]], "check_embedding_ctx_length"), ([None], "input[0] must be a string"),
                              ([{"type": "image_url", "image_url": "data:image/png;base64,AAAA"}], "reads texts alone"),
                              (["a"] * (V.MAX_INPUTS + 1), f"over {V.MAX_INPUTS}")):
