@@ -38,7 +38,25 @@ function ocrRenderLane(){
     const d = el('div'); d.append(el('b', null, `The ${LANE_NAME[OCR_UNIT]} lane is not installed. `),
       el('span', null, sig === 'absent' ? 'On the box: ./install.sh --with-ocr.' : `It ${NEEDS_128}, and this box is a 64 GB one.`));
     b.append(d); box.append(b); }; }
-  else if (ready){ sig = 'ready'; build = () => {}; }
+  else if (ready){
+    // the lane read beside nothing: its Load stopped the lane that served (decision 1662), and this view offers to load the box's
+    // boot lane again, which stops the OCR lane first when the two do not fit together (decision 1669); nothing restarts by itself
+    const turn = !servingEngine() ? ocrTurn() : null, b = !servingEngine() ? bootUnit() : null;
+    const back = turn || (b && (!engines()[b] || UNIT_DOWN.has(engines()[b].state)) ? b : null);
+    sig = 'ready' + (back ? ':' + back + (turn ? ':turn' : '') : '');
+    build = () => {
+      if (!back) return;
+      const card = el('div', 'banner info'); card.style.alignItems = 'center'; card.append(el('span', 'lamp'));
+      const d = el('div'); d.style.cssText = 'display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-3)';
+      const t = el('span', null, turn
+        ? `No text lane serves: ${LANE_NAME[OCR_UNIT]} started in its turn, once ${LANE_NAME[back]} had stopped (the box had too little memory for both). Load it again once the documents are read: ${LANE_NAME[OCR_UNIT]} stops first.`
+        : `No text lane serves: ${LANE_NAME[back]}, this box's boot lane, is stopped. Load it again once the documents are read.`);
+      t.style.flex = '1'; t.style.minWidth = '240px';
+      const btn = el('button', 'btn', `Load ${LANE_NAME[back]}`); btn.type = 'button'; btn.id = 'ocr-back';
+      btn.addEventListener('click', () => askJourney(laneTarget(back) || LANE_TARGETS[back][0]));
+      d.append(t, btn); card.append(d); box.append(card);
+    };
+  }
   else if (TRANSITIONAL.has(e.state)){ sig = 'boot'; build = () => {
     const card = el('div', 'progress-card'); card.style.marginBottom = 'var(--s-5)';
     const top = el('div', 'top'); top.append(el('b', null, `Loading ${LANE_NAME[OCR_UNIT]}`), el('span', 'eta', ''));

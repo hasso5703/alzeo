@@ -5,9 +5,10 @@ as Markdown: its text in reading order, its tables, its formulas in LaTeX, each 
 fields named in advance. This lane serves it on this box: PDFs, scans and photos, page by page, in the cockpit's OCR view and
 on Mistral's `/v1/ocr` route through the proxy. Nothing leaves the box.
 
-It is a lane beside the others, as the [embeddings lanes](embed-lane.md) are: its Load stops nothing, and the lane that serves
-keeps serving, so a document read here can go to the agent at once. Unlike them it runs on the GPU, with a share of the memory
-of its own that its unit fixes ([below](#memory-beside-the-lane-that-serves)).
+It is a lane beside the others, as the [embeddings lanes](embed-lane.md) are: when the box holds both, its Load stops nothing,
+and the lane that serves keeps serving, so a document read here can go to the agent at once. Unlike them it runs on the GPU,
+with a share of the memory of its own that its unit fixes, and when the box does not hold both it reads in its turn
+([below](#beside-the-lane-that-serves-or-in-its-turn)).
 
 ## Reading a document in the cockpit
 
@@ -101,6 +102,25 @@ A plain `./install.sh` puts its unit on the box; its first Load from the cockpit
 `./install.sh --with-ocr` installs it whole at once and proves it reads (a page of known text, written as a PDF by
 `ocr-check.py`); `./install.sh --no-ocr` leaves it out, and `./install-ocr.sh --uninstall` removes it (the model and the image
 are kept, and said).
+
+## Beside the lane that serves, or in its turn
+
+Its Load starts it beside the lane that serves when the box has the room it starts with (OCR_ROOM_GIB, what it holds and the
+3 GiB under which generations are stopped). Otherwise its Load stops that lane first, as one of its steps, and says why:
+
+- the lane leaves the box too little at its lowest (the flash lane 6.9 GiB, Nemotron 3.5 Super VL 9.1, Kolibri-1 in FP8 10.9,
+  under their longest prompts: what MemAvailable says while they rest is more), or
+- the box has less memory available than that room now (another program, or a lane beside, holds it).
+
+In its turn its Load does not enable it at boot: the box boots its boot lane alone, as before. Nothing restarts by itself.
+Once the documents are read, the OCR view offers to load that lane again (or the boot lane, when
+no text lane serves); that Load stops the OCR lane first when the two do not fit: the lane leaves the box too little (Super VL,
+Kolibri-1 in FP8; the flash lane sizes itself by what is left instead), or this browser's Load of the OCR lane stopped it for
+want of room. Another browser does not know the last: its Load says that the OCR lane keeps its memory, and to stop it first.
+
+Its unit's head holds the same outside the cockpit (a boot, `systemctl start`): it does not start beside one of those three lanes,
+nor while the box boots one whose share of the memory is fixed (Super VL, Kolibri-1 in FP8, enabled and not yet up), and says
+so in the lane's card; one stopped since the box booted, as its Load stops it, is no longer on its way.
 
 ## Memory beside the lane that serves
 

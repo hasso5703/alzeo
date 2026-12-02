@@ -2,6 +2,7 @@
 """The OCR view (ocr.js), run in node on the page's own markup (pagejs.py, fakedom.js): a document dropped is read page by page
 from the lane's stream, what a model wrote is shown as text and the few tags a page needs, never as HTML of its own, a table goes
 to a CSV a spreadsheet cannot run, and the pages people type are the lane's, counted from 0."""
+import json
 import pathlib
 import sys
 import unittest
@@ -259,6 +260,163 @@ class WhatAReadingEndsOn(unittest.TestCase):
         self.assertEqual(r["before"][:2], ["waiting", 0], r)
         self.assertIn("is not a range of pages from 1", r["before"][2])
         self.assertEqual(r["after"], ["reading", 1], r)
+
+
+
+class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
+    """Decisions 1662 and 1669: the OCR lane beside the lane that serves when the box holds both, else in its turn (that lane stops
+    first), a fixed-share lane that leaves the box too little stops the OCR lane first, and the OCR view offers to load the boot
+    lane again, nothing restarting by itself."""
+
+    def journey(self, target, avail, engines, boot=None, view=False, turn=None):
+        return run(self, r"""
+        const a = %s;
+        if (a.turn) localStorage.setItem('cockpit.ocr.turn', a.turn);
+        const units = {'qwen38-keepalive.service': {active: 'active', enabled: 'enabled'}}, engs = {};
+        const T = {'qwen38-sglang.service': 'stock', 'qwen38-flash.service': 'flash', 'qwen38-nemotron-super.service': 'nemotron-super',
+                   'qwen38-lfm25.service': 'lfm25', 'qwen38-ocr.service': 'ocr'};
+        for (const [u, s] of Object.entries(a.engines)){
+          units[u] = {active: s === 'ready' ? 'active' : 'inactive', enabled: a.boot === u ? 'enabled' : 'disabled'};
+          engs[u] = {state: s, target: T[u], elapsed: 600};
+        }
+        __fetch = () => __response(200, {port: 30032, model: 'ovisocr3', modes: ['document']});
+        feed({config: CONFIG, units: {units}, lifecycle: {engines: engs, events: [], blocked: {}},
+              lanes_ready: {ocr: true, '27b': true, flash: true, 'nemotron-super': true, lfm25: true},
+              machine: {mem: {MemTotal: 121.6 * GIB, MemAvailable: a.avail * GIB, Cached: 2 * GIB, SwapTotal: 0, SwapFree: 0}, disks: {}, net: {}}});
+        if (a.view){
+          showView('ocr', false); await __advance(50);
+          const back = $('ocr-back'), said = txt('ocr-lane');
+          if (back) back.click();
+          report({said, back: !!back, steps: [...$('sh-journey').children].map(li => li.textContent)});
+        } else {
+          askJourney(a.target);
+          report({steps: [...$('sh-journey').children].map(li => li.textContent),
+                  warns: $('sh-warns').hidden ? [] : [...$('sh-warns').children].map(p => p.textContent)});
+        }
+        """ % json.dumps({"target": target, "avail": avail, "engines": engines, "boot": boot, "view": view, "turn": turn}))
+
+    @staticmethod
+    def at(steps, words):
+        """The index of the step whose title begins with these words (each step reads its number first), or -1."""
+        return next((i for i, s in enumerate(steps) if s.lstrip("0123456789").startswith(words)), -1)
+
+    def test_beside_the_lane_that_serves_when_the_box_holds_both(self):
+        r = self.journey("ocr", 40, {"qwen38-sglang.service": "ready", "qwen38-ocr.service": "stopped"})
+        self.assertGreaterEqual(self.at(r["steps"], "Start OvisOCR3"), 0, r)
+        self.assertEqual(self.at(r["steps"], "Enable OvisOCR3 at boot"), 0, r)
+        self.assertEqual(self.at(r["steps"], "Stop Qwen3.8 27B"), -1, r)
+
+    def test_in_its_turn_when_the_box_has_too_little_now(self):
+        r = self.journey("ocr", 10, {"qwen38-sglang.service": "ready", "qwen38-ocr.service": "stopped"})
+        stop, start = self.at(r["steps"], "Stop Qwen3.8 27B"), self.at(r["steps"], "Start OvisOCR3")
+        self.assertTrue(0 <= stop < start, r)
+        self.assertIn("The box has 10.0 GiB of memory available, and OvisOCR3 starts with", r["steps"][stop])
+        # in its turn it is not enabled at boot: the box boots its boot lane alone
+        self.assertEqual(self.at(r["steps"], "Enable OvisOCR3"), -1, r)
+        self.assertIn("In its turn it is not enabled at boot: the box boots its boot lane alone, as before.", r["steps"][start])
+        self.assertEqual(r["warns"], [], "the start is no longer one that would be refused")
+
+    def test_in_its_turn_beside_a_lane_that_leaves_the_box_too_little(self):
+        r = self.journey("ocr", 40, {"qwen38-flash.service": "ready", "qwen38-ocr.service": "stopped"})
+        stop, start = self.at(r["steps"], "Stop Qwen3.8 Flash-Next"), self.at(r["steps"], "Start OvisOCR3")
+        self.assertTrue(0 <= stop < start, r)
+        self.assertIn("Qwen3.8 Flash-Next leaves the box as little as 6.9 GiB", r["steps"][stop])
+
+    def test_beside_a_boot_lane_stopped_that_leaves_the_box_too_little_it_says_they_never_run_together(self):
+        r = self.journey("ocr", 60, {"qwen38-nemotron-super.service": "stopped", "qwen38-ocr.service": "stopped"},
+                         boot="qwen38-nemotron-super.service")
+        self.assertEqual(self.at(r["steps"], "Stop "), -1, r)
+        self.assertEqual(len(r["warns"]), 1, r)
+        self.assertIn("Nemotron 3.5 Super VL, the boot lane, leaves the box as little as 9.1 GiB, and this lane holds 8: the two never "
+                      "run together. This lane does not start beside it at boot, and its Load stops this lane first.", r["warns"][0])
+
+    def test_a_fixed_share_lane_that_leaves_too_little_stops_it_first(self):
+        r = self.journey("nemotron-super", 60, {"qwen38-ocr.service": "ready", "qwen38-nemotron-super.service": "stopped"})
+        stop, start = self.at(r["steps"], "Stop OvisOCR3"), self.at(r["steps"], "Start Nemotron 3.5 Super VL")
+        self.assertTrue(0 <= stop < start, r)
+
+    def test_the_view_offers_to_load_the_boot_lane_again_and_nothing_restarts_by_itself(self):
+        r = self.journey(None, 40, {"qwen38-sglang.service": "stopped", "qwen38-ocr.service": "ready"}, boot="qwen38-sglang.service", view=True)
+        self.assertTrue(r["back"], r)
+        self.assertIn("No text lane serves: Qwen3.8 27B, this box's boot lane, is stopped.", r["said"])
+        self.assertGreaterEqual(self.at(r["steps"], "Start Qwen3.8 27B"), 0, r)
+        # a text lane that serves: no such offer
+        r = self.journey(None, 40, {"qwen38-sglang.service": "ready", "qwen38-ocr.service": "ready"}, boot="qwen38-sglang.service", view=True)
+        self.assertFalse(r["back"], r)
+
+    def test_the_lane_stopped_for_want_of_room_is_loaded_again_after_the_ocr_lane_stops(self):
+        """Its Load stopped the 27B for want of room: this browser remembers it, its button says so, and the 27B's Load stops the
+        OCR lane first; once the 27B serves again, that is forgotten."""
+        down = {"qwen38-sglang.service": "stopped", "qwen38-ocr.service": "ready"}
+        r = self.journey(None, 10, down, boot="qwen38-sglang.service", view=True, turn="qwen38-sglang.service")
+        self.assertIn("OvisOCR3 started in its turn, once Qwen3.8 27B had stopped (the box had too little memory for both)", r["said"])
+        stop, start = self.at(r["steps"], "Stop OvisOCR3"), self.at(r["steps"], "Start Qwen3.8 27B")
+        self.assertTrue(0 <= stop < start, r)
+        self.assertIn("It started in its turn, once Qwen3.8 27B had stopped: the box had too little memory for both. "
+                      "A document it is reading is cut.", r["steps"][stop])
+        # the lane it stopped, not the boot lane: that one is offered
+        r = self.journey(None, 10, dict(down, **{"qwen38-lfm25.service": "stopped"}), boot="qwen38-sglang.service", view=True,
+                         turn="qwen38-lfm25.service")
+        self.assertIn("once Liquid AI LFM2.5 24B-A2B had stopped", r["said"])
+        self.assertGreaterEqual(self.at(r["steps"], "Start Liquid AI LFM2.5 24B-A2B"), 0, r)
+        # the same Load from the Lanes view, in this browser
+        r = self.journey("stock", 10, down, boot="qwen38-sglang.service", turn="qwen38-sglang.service")
+        self.assertTrue(0 <= self.at(r["steps"], "Stop OvisOCR3") < self.at(r["steps"], "Start Qwen3.8 27B"), r)
+        # no memory of it (another browser): the Load warns that the OCR lane keeps its memory, and stops nothing
+        r = self.journey("stock", 10, down, boot="qwen38-sglang.service")
+        self.assertEqual(self.at(r["steps"], "Stop OvisOCR3"), -1, r)
+        self.assertTrue(any("OvisOCR3 runs beside every lane and keeps its memory" in w for w in r["warns"]), r)
+        # the 27B serves again: forgotten
+        r = run(self, r"""
+        localStorage.setItem('cockpit.ocr.turn', 'qwen38-sglang.service');
+        feed({config: CONFIG, units: {units: {'qwen38-sglang.service': {active: 'active', enabled: 'enabled'},
+                                              'qwen38-ocr.service': {active: 'active', enabled: 'enabled'}}},
+              lifecycle: {engines: {'qwen38-sglang.service': {state: 'booting', target: 'stock', elapsed: 5},
+                                    'qwen38-ocr.service': eng('ready')}, events: [], blocked: {}}});
+        report({turn: ocrTurn(), kept: localStorage.getItem('cockpit.ocr.turn')});
+        """)
+        self.assertEqual((r["turn"], r["kept"]), (None, None), r)
+
+    def test_its_load_remembers_the_lane_it_stopped_for_want_of_room_once_it_started(self):
+        """The Load run to its end: enable, stop the 27B, start the OCR lane; the memory is written once the OCR lane started, and
+        a Load that stopped nothing, or a lane that leaves the box too little (its own Load handles that), leaves none."""
+        def load(avail, serving, target):
+            return run(self, r"""
+            const a = %s;
+            let jobs = 0;
+            __fetch = async (url, init) => url === '/api/csrf' ? __response(200, {token: 't'})
+              : url === '/api/action' ? __response(202, {job: 'j' + (++jobs)})
+              : url === '/api/ocr' ? __response(200, {port: 30032, model: 'ovisocr3', modes: ['document']})
+              : new Promise(() => {});
+            const box = (lane, ocr) => feed({config: CONFIG,
+              units: {units: {[a.serving]: {active: lane === 'ready' ? 'active' : 'inactive', enabled: 'enabled'},
+                              'qwen38-ocr.service': {active: ocr === 'ready' ? 'active' : 'inactive', enabled: 'disabled'},
+                              'qwen38-keepalive.service': {active: 'active', enabled: 'enabled'}}},
+              lanes_ready: {ocr: true}, lifecycle: {engines: {[a.serving]: {state: lane, target: a.target, elapsed: 600},
+                                                              'qwen38-ocr.service': eng(ocr)}, events: [], blocked: {}},
+              machine: {mem: {MemTotal: 121.6 * GIB, MemAvailable: a.avail * GIB, Cached: 2 * GIB, SwapTotal: 0, SwapFree: 0}, disks: {}, net: {}}});
+            box('ready', 'stopped');
+            askJourney('ocr');
+            const steps = [...$('sh-journey').children].map(li => li.textContent);
+            $('sh-go').click(); await __settle(); await __advance(1000);
+            const done = n => feed({job: {current: null, recent: Array.from({length: n}, (_, i) => ({id: 'j' + (i + 1), action: 'unit', status: 'done', rc: 0, elapsed: 1}))}});
+            const stopAt = steps.findIndex(x => x.replace(/^[0-9]+/, '').startsWith('Stop '));
+            for (let n = 1; n <= steps.length; n++){
+              done(n); await __advance(2000); await __settle();
+              if (n === stopAt + 1) box('stopped', 'stopped');
+              await __advance(2000); await __settle();
+            }
+            report({steps: steps.length, status: txt('sh-status'), turn: localStorage.getItem('cockpit.ocr.turn')});
+            """ % json.dumps({"avail": avail, "serving": serving, "target": target}))
+        r = load(10, "qwen38-sglang.service", "stock")
+        self.assertEqual(r["steps"], 2, r)
+        self.assertEqual(r["turn"], "qwen38-sglang.service", r)
+        self.assertTrue(r["status"].startswith("Done."), r)
+        for avail, serving, target, steps in ((40, "qwen38-sglang.service", "stock", 2),
+                                              (40, "qwen38-nemotron-super.service", "nemotron-super", 2)):
+            r = load(avail, serving, target)
+            self.assertEqual((r["steps"], r["turn"]), (steps, None), r)
+            self.assertTrue(r["status"].startswith("Done."), r)
 
 
 if __name__ == "__main__":

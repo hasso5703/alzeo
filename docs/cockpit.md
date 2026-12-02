@@ -502,8 +502,8 @@ lanes. The key is in neither the page nor any answer; a test asserts it.
 
 ## The OCR view: documents read, from a browser
 
-**OCR** drives the OvisOCR3 lane, which reads documents on the GPU beside the lane that serves (see
-[docs/ocr-lane.md](ocr-lane.md)). The browser sends each document to the cockpit's `POST /api/ocr`, and the
+**OCR** drives the OvisOCR3 lane, which reads documents on the GPU beside the lane that serves when the box
+holds both, in its turn otherwise (see [docs/ocr-lane.md](ocr-lane.md)). The browser sends each document to the cockpit's `POST /api/ocr`, and the
 cockpit relays it to the lane's `/v1/ocr` on loopback, streaming its pages back as they are read; the lane
 needs no key there, so none is sent, and the page holds none.
 
@@ -521,6 +521,9 @@ needs no key there, so none is sent, and the page holds none.
   run on the box (the key read there, never printed).
 - **bounded**: 64 MiB a document, two documents relayed at once from every browser together (the next one
   waits its turn), because the cockpit holds a body while its pages are read.
+- **the text lane back**: when no text lane serves (the OCR lane's Load stopped it, the box holding not both),
+  the view says so and offers to load that lane again, or the boot lane; that Load stops the OCR lane first
+  when the two do not fit. Nothing restarts by itself.
 
 ## The Speech card: the speech lane, started and stopped from the Lanes view
 

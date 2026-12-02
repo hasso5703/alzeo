@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.62.0 (2026-12-@@DAY@@): documents read on this box, PDFs, scans and photos, in a tab of the cockpit and on Mistral's OCR API, beside the lane that serves
+## v1.62.0 (2026-12-@@DAY@@): documents read on this box, PDFs, scans and photos, in a tab of the cockpit and on Mistral's OCR API, beside the lane that serves when the box holds both
 
 - **The OCR view** (decisions 1653 to 1657). Drop, paste or photograph documents: PDFs and pictures (PNG, JPEG, WebP, TIFF), several at
   once. Each is read as soon as it comes, page by page, each page shown beside what was read on it, its blocks outlined on the page:
@@ -11,9 +11,16 @@
   cell a spreadsheet would run as a formula gets a quote first in the CSV.
 - **The OvisOCR3 lane**, beside the lane that serves. ATH-MaaS's OvisOCR3 (0.8B built on Qwen3.5, Apache-2.0) on SGLang 1.0.0, on the
   GPU with a share of the memory its unit fixes: its weights, a KV cache of @@OCR_TOKENS@@ tokens and one state for each page read at once
-  (no prefix cache: SGLang 1.0.0 would fit the model's linear-attention states to about half of the memory left). Its Load stops
-  nothing. @@OCR_COTE@@ It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
+  (no prefix cache: SGLang 1.0.0 would fit the model's linear-attention states to about half of the memory left). @@OCR_COTE@@ It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
   the box's bench: @@OCR_BANC@@.
+- **Beside the lane that serves when the box holds both, in its turn otherwise** (decisions 1662 and 1669). Its Load stops
+  nothing when the box has the room it starts with. Beside a lane that leaves the box too little at its lowest (the flash lane,
+  Nemotron 3.5 Super VL, Kolibri-1 in FP8), or when the box has less than that room now, its Load stops that lane first, as a step
+  that says why, and does not enable the OCR lane at boot: the box boots its boot lane alone, as before. Nothing restarts by
+  itself: the OCR view offers to load that lane again, and that Load stops the OCR lane first when the two do not fit (a lane whose
+  share of the memory is fixed and leaves too little, or one this browser stopped for want of room). Its unit's head holds the same
+  outside the cockpit, as the Clipstral lane's does: not beside those three lanes, nor while the box boots one of the two whose
+  share is fixed; one stopped since the box booted is no longer on its way.
 - **Mistral's `/v1/ocr`, through the proxy (v6.69)**, with the box's key: a PDF or a picture as a `data:` URL, Mistral's shape in and out
   (pages, Markdown, tables, header and footer, dimensions, usage), and this lane's own fields: `mode`, `fields`, `stream` (the pages as
   server-sent events, each when it is read), `include_page_image`, `include_blocks`. LiteLLM's multipart form is read too. A URL of the
@@ -34,7 +41,7 @@
 
 **What an update does.** The OvisOCR3 lane comes as its units, as every lane a box never had (`--no-ocr` leaves it out); its first Load
 from the cockpit pulls SGLang 1.0.0's image (@@OCR_PULL@@), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables it at boot
-and starts it, while the lane that serves goes on serving. The proxy restarts on v6.69, and the cockpit on its new view.
+and starts it, while the lane that serves goes on serving (or stops first, as its steps say, when the box does not hold both). The proxy restarts on v6.69, and the cockpit on its new view.
 
 **Proved on the reference box**: @@OCR_PREUVE@@
 

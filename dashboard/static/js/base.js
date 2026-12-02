@@ -1110,30 +1110,31 @@ function besideJourneySteps(unit){
   if (pend)
     steps.push({name: 'apply_pending', params: {unit}, title: `Put in place the update ${LANE_NAME[unit]} waited for`,
       desc: `Its new unit replaces the one it served with${pend.length ? ', now that the box has what it lacked: ' + pend.join('; ') : ''}. Nothing restarts yet.`});
-  if ((F.units[unit] || {}).enabled !== 'enabled')
+  const up = !!e && !UNIT_DOWN.has(e.state);
+  // The OvisOCR3 lane, on the GPU, beside the lane that serves when the box holds both, else in its turn (decision 1662): a lane
+  // that leaves the box too little, or a box that has too little now, stops first, and the OCR view offers to load it again
+  // (decision 1669). In its turn it is not enabled at boot: the box boots its boot lane alone, as before. The lanes beside on
+  // the CPU are refused there instead (roomWarns).
+  const s = unit === OCR_UNIT && !up ? servingEngine() : null;
+  const avail = ((F.machine || {}).mem || {}).MemAvailable, room = BESIDE_ROOM_GIB[unit], little = s ? leavesLittle(s[0]) : 0;
+  const turn = !!s && (!!little || (avail != null && avail / GIB < room));
+  if ((F.units[unit] || {}).enabled !== 'enabled' && !turn)
     steps.push({name: 'unit', params: {verb: 'enable', unit}, title: `Enable ${LANE_NAME[unit]} at boot`,
       desc: 'No unit stops and no boot lane moves.'});
-  const up = !!e && !UNIT_DOWN.has(e.state);
   if (up && (pend || updateOwed(unit)))
     steps.push({name: 'unit', params: {verb: 'restart', unit}, title: `Restart ${LANE_NAME[unit]} on what the update installed`,
       desc: `It answers again in about ${READY_DEFAULT[unit]} s; ${BESIDE_WORK[unit]} then is cut, and the lane that serves is not touched.`});
-  else if (!up)
-    steps.push({name: 'unit', params: {verb: 'start', unit}, title: `Start ${LANE_NAME[unit]}`,
-      desc: `It answers in about ${READY_DEFAULT[unit]} s, on its own port and through ${BESIDE_ROUTE[unit]}. Its memory is the box's: a lane loaded while it runs gets a smaller KV cache, or leaves the box less.`});
-  // The OvisOCR3 lane, on the GPU, beside the lane that serves when the box holds both, else in its turn (decision 1662): a lane
-  // that leaves the box too little, or a box that has too little now, stops first, and the OCR view offers to load it again
-  // (decision 1669). The lanes beside on the CPU are refused there instead (roomWarns).
-  const s = unit === OCR_UNIT && !up ? servingEngine() : null;
-  if (s){
-    const avail = ((F.machine || {}).mem || {}).MemAvailable, room = BESIDE_ROOM_GIB[OCR_UNIT], little = leavesLittle(s[0]);
-    if (little || (avail != null && avail / GIB < room)){
-      const at = steps.findIndex(x => x.name === 'unit' && x.params.unit === OCR_UNIT && x.params.verb === 'start');
-      steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: s[0]}, title: `Stop ${LANE_NAME[s[0]]}`,
+  else if (!up){
+    if (turn)
+      steps.push({name: 'unit', params: {verb: 'stop', unit: s[0]}, title: `Stop ${LANE_NAME[s[0]]}`, turn: !little,
         desc: (little ? `${LANE_NAME[s[0]]} leaves the box as little as ${little} GiB`
                       : `The box has ${(Math.floor(avail / GIB * 10) / 10).toFixed(1)} GiB of memory available`)
-          + `, and ${LANE_NAME[OCR_UNIT]} starts with ${room} GiB at least: ${LANE_NAME[s[0]]} stops first, the requests its clients `
+          + `, and ${LANE_NAME[unit]} starts with ${room} GiB at least: ${LANE_NAME[s[0]]} stops first, the requests its clients `
           + 'are making end, and the OCR view offers to load it again.'});
-    }
+    steps.push({name: 'unit', params: {verb: 'start', unit}, title: `Start ${LANE_NAME[unit]}`,
+      desc: `It answers in about ${READY_DEFAULT[unit]} s, on its own port and through ${BESIDE_ROUTE[unit]}. `
+        + (turn && (F.units[unit] || {}).enabled !== 'enabled' ? 'In its turn it is not enabled at boot: the box boots its boot lane alone, as before.'
+           : "Its memory is the box's: a lane loaded while it runs gets a smaller KV cache, or leaves the box less.")});
   }
   return steps;
 }
@@ -1228,6 +1229,11 @@ function laneJourneySteps(target){
     if (at >= 0 && unit !== UFLASH && LEAVES_LITTLE_GIB(unit, target) && besideUp(b))
       steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: b}, title: `Stop ${LANE_NAME[b]}`,
         desc: `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
+  // the lane the OvisOCR3 lane's Load stopped for want of room: the two did not fit, and the OCR lane stops first (decision 1669)
+  if (at >= 0 && ocrTurn() === unit && !steps.some(s => s.name === 'unit' && s.params.unit === OCR_UNIT && s.params.verb === 'stop'))
+    steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: OCR_UNIT}, title: `Stop ${LANE_NAME[OCR_UNIT]}`,
+      desc: `It started in its turn, once ${LANE_NAME[unit]} had stopped: the box had too little memory for both. ${BESIDE_WORK[OCR_UNIT][0].toUpperCase() + BESIDE_WORK[OCR_UNIT].slice(1)} `
+        + 'is cut. Load it again once this lane serves: it waits its turn again if the box still has too little.'});
   // a boot lane whose clients follow its window, started or restarted: they are set first, where its switch would be
   if (WINDOW_CLIENTS.has(unit) && !pointed && steps.length && steps[steps.length - 1].params.unit === unit)
     steps.splice(switchAt, 0, clientsStep(unit, target));
@@ -1259,6 +1265,23 @@ const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12, [OCR_UNIT]: 14 /
 const LEAVES_LITTLE_GIB = (unit, target) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0);
 const leavesLittle = u => LEAVES_LITTLE_GIB(u, laneTarget(u));
 const besideUp = u => { const e = engines()[u]; return !!e && !UNIT_DOWN.has(e.state); };
+// The lane the OvisOCR3 lane's Load stopped for want of room (decision 1662), as this browser remembers it: the two did not fit,
+// and that lane's Load stops the OCR lane first (decision 1669). A lane stopped because it leaves the box too little needs no
+// memory: its own Load stops the OCR lane for that, or sizes itself by what is left (the flash lane). Another browser does not
+// know it, and its Load of that lane warns that the OCR lane keeps its memory instead (roomWarns). Forgotten once that lane
+// serves again, and set anew at each start of the OCR lane.
+const OCR_TURN_KEY = 'cockpit.ocr.turn';
+function ocrTurnSet(u){
+  try { if (u) localStorage.setItem(OCR_TURN_KEY, u); else localStorage.removeItem(OCR_TURN_KEY); } catch { /* storage may be unavailable */ }
+}
+function ocrTurn(){
+  let u = null;
+  try { u = localStorage.getItem(OCR_TURN_KEY); } catch { return null; }
+  if (!u || !LANE_UNITS.includes(u) || BESIDE_UNITS.has(u)) return null;
+  const s = servingEngine();
+  if (s && s[0] === u){ ocrTurnSet(null); return null; }
+  return besideUp(OCR_UNIT) ? u : null;
+}
 function tightLane(){
   const s = servingEngine(), b = bootUnit();
   return s && leavesLittle(s[0]) ? s[0] : b && b !== UFLASH && leavesLittle(b) ? b : null;
@@ -1271,6 +1294,9 @@ function roomWarns(unit, target, steps){
     const starts = does(['start']), again = does(['restart']), out = [];
     const tight = starts ? tightLane() : null, little = tight ? leavesLittle(tight) : 0, holds = BESIDE_HOLDS_GIB[unit];
     if (tight && unit === CLIPSTRAL_UNIT) out.push(`${LANE_NAME[tight]} leaves the box as little as ${little} GiB, and this lane holds ${holds}: its start would be refused. Load another lane first.`);
+    // the boot lane, stopped, that leaves the box too little (the one that serves would have stopped first, above): the two
+    // never run together, and the OvisOCR3 lane's unit's head and that lane's Load see to it
+    else if (tight && unit === OCR_UNIT) out.push(`${LANE_NAME[tight]}, the boot lane, leaves the box as little as ${little} GiB, and this lane holds ${holds}: the two never run together. This lane does not start beside it at boot, and its Load stops this lane first.`);
     else if (tight && little - holds < 5) out.push(`${LANE_NAME[tight]} leaves the box as little as ${little} GiB, and this lane holds ${holds} of them: a long prompt there can come near the 3 GiB under which generations are stopped.`);
     const avail = ((F.machine || {}).mem || {}).MemAvailable, room = BESIDE_ROOM_GIB[unit], has = avail == null ? null : avail / GIB + (again ? holds : 0);
     if ((starts || again) && has != null && has < room)
@@ -1397,6 +1423,8 @@ async function runJourney(){
       }
       jLive(i, null);
       jStep(i, 'done');
+      if (st.name === 'unit' && st.params.unit === OCR_UNIT && st.params.verb === 'start')
+        ocrTurnSet(((S.steps.find(x => x.turn) || {}).params || {}).unit || null);
       if (st.name === 'unit' && st.params.verb !== 'start'){
         if (isImageLane(st.params.unit)) IMG_INTERRUPTED_AT.t = Date.now();
         if (st.params.unit === VIDEO_UNIT) VID_INTERRUPTED_AT.t = Date.now();

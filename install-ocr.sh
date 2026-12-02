@@ -107,7 +107,7 @@ PDF_WHEEL_SIZE=3887212
 # The engine's share of the memory: --mem-fraction-static high enough that SGLang starts beside a lane that leaves it what it
 # needs, and --max-total-tokens, the KV cache it allocates whatever is free: OCR_TOKENS tokens, OCR_PARALLEL pages read at
 # once, each of OCR_CONTEXT tokens at the most (a page of 8.3 million pixels is about 8,100 tokens of picture).
-# @@OCR_MEASURE@@: OCR_FRACTION, OCR_TOKENS, OCR_MEMORY, OCR_ROOM_GIB and OCR_AGAIN_GIB are set by the measurement beside the
+# @@OCR_MEASURE@@: OCR_FRACTION, OCR_TOKENS, OCR_MEMORY, OCR_ROOM_GIB, OCR_HOLDS_GIB and OCR_AGAIN_GIB are set by the measurement beside the
 # 27B (docs/ocr-lane.md), not before.
 OCR_FRACTION=0.88
 OCR_TOKENS=131072
@@ -119,6 +119,9 @@ OCR_MEMORY=12g
 # OCR_ROOM_GIB: what the box has to have available before the lane starts: what it takes, rounded up, and the 3 GiB under which
 # the cockpit and the proxy stop the generations that run (MEM_FLOOR_GIB).
 OCR_ROOM_GIB=14
+# OCR_HOLDS_GIB: what the lane holds, GPU and host, rounded up: its unit's refusal beside a lane that leaves the box too little
+# says it, and the cockpit's (BESIDE_HOLDS_GIB).
+OCR_HOLDS_GIB=8
 # OCR_AGAIN_GIB: what a start of systemd's own asks, after a death: what the lane holds, and the 3.
 OCR_AGAIN_GIB=11
 # OCR_CPUS: the drawing containers' cores, the ten A725 (lscpu: 0-4 and 10-14), never the X925 the engines' busy threads run on.
@@ -242,7 +245,7 @@ render_unit(){
       -e "s|__OCR_PORT__|$PORT|g" -e "s|__OCR_ENGINE_PORT__|$ENGINE_PORT|g" \
       -e "s|__OCR_FRACTION__|$OCR_FRACTION|g" -e "s|__OCR_TOKENS__|$OCR_TOKENS|g" -e "s|__OCR_CONTEXT__|$OCR_CONTEXT|g" \
       -e "s|__OCR_PARALLEL__|$OCR_PARALLEL|g" -e "s|__OCR_MEMORY__|$OCR_MEMORY|g" \
-      -e "s|__OCR_ROOM_GIB__|$OCR_ROOM_GIB|g" -e "s|__OCR_AGAIN_GIB__|$OCR_AGAIN_GIB|g" -e "s|__OCR_CPUS__|$OCR_CPUS|g" \
+      -e "s|__OCR_ROOM_GIB__|$OCR_ROOM_GIB|g" -e "s|__OCR_AGAIN_GIB__|$OCR_AGAIN_GIB|g" -e "s|__OCR_HOLDS_GIB__|$OCR_HOLDS_GIB|g" -e "s|__OCR_CPUS__|$OCR_CPUS|g" \
       -e "s|__OCR_CODE__|$CODE_DIR|g" -e "s|__OCR_PDF_LIB__|$PDF_LIB|g" \
       "$HERE/$UNIT.template" > "$1"
   if grep -q '__[A-Z][A-Z0-9_]*__' "$1"; then die "the unit template still holds an unsubstituted placeholder: $(grep -o '__[A-Z][A-Z0-9_]*__' "$1" | sort -u | tr '\n' ' ')"; fi

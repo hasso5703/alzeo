@@ -22,9 +22,13 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ocr.se
 # the lane's card says what to do: its Load fetches the model and the PDF reader. A cache on a disk mounted late at boot gets
 # 90 s to come.
 # (Each refusal waits a second after its line: the journal does not know whose the last words of a process are that ends at once.)
-# Then the memory it takes has to be there (OCR_ROOM_GIB): the lane that serves may leave the box too little. What a lane that
-# stops hands back gets 30 s to come. A start of systemd's own, after a death, asks for what it holds and the 3 GiB alone
-# (OCR_AGAIN_GIB).
+# Then the memory it takes has to be there (OCR_ROOM_GIB): the lane that serves may leave the box too little. Three lanes leave
+# it 6.9 to 10.9 GiB at their lowest, under their longest prompts, and more at rest, which is what MemAvailable says: beside
+# one of them it does not start, nor while the box boots one whose share of the memory is fixed (vLLM's two, enabled at boot
+# and not yet up since; the flash lane sizes itself by what is left), as the Clipstral lane does. One stopped since the box
+# booted is no longer on its way: the cockpit's Load of this lane stops it first when the two do not fit (decision 1662), and
+# its Load stops this lane first in turn. What a lane that stops hands back gets 30 s to come. A start of systemd's own,
+# after a death, asks for what it holds and the 3 GiB alone (OCR_AGAIN_GIB).
 # Then the two halves, each in the background of this shell, which waits for the first to end: the front (ocr-server.py) and
 # the engine (SGLang, in the image named below, by its digest). When either ends, the other is stopped and the unit fails, and
 # systemd starts both again; a stop of the unit stops both.
@@ -44,7 +48,16 @@ ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   [ -n "$lacks" ] || break; [ "$t" = 30 ] || sleep 3; done; \
   [ -z "$lacks" ] || { echo "preflight: qwen38-ocr.service lacks its model: $snap/$lacks (its disk is not mounted, or the model was never fetched: Load the lane from the cockpit, or ./install-ocr.sh --prepare)" >&2; sleep 1; exit 78; }; \
   [ -f "__OCR_PDF_LIB__/pypdfium2/__init__.py" ] || { echo "preflight: qwen38-ocr.service lacks its files: its PDF reader, __OCR_PDF_LIB__ (Load the lane from the cockpit, or ./install-ocr.sh --prepare)" >&2; sleep 1; exit 78; }; \
-  case "$(systemctl show -p NRestarts --value qwen38-ocr.service 2>/dev/null)" in ""|0) g=__OCR_ROOM_GIB__ ;; *) g=__OCR_AGAIN_GIB__ ;; esac; \
+  case "$(systemctl show -p NRestarts --value qwen38-ocr.service 2>/dev/null)" in ""|0) g=__OCR_ROOM_GIB__; \
+  for u in qwen38-flash qwen38-nemotron-super qwen38-kolibri; do \
+  [ "$u" != qwen38-kolibri ] || grep -qsF -- "--gpu-memory-utilization 0.80" /etc/systemd/system/qwen38-kolibri.service || continue; \
+  case "$(systemctl show -p ActiveState --value "$u.service" 2>/dev/null)" in active) ;; \
+  activating|reloading) [ "$u" != qwen38-flash ] || continue ;; \
+  inactive) [ "$u" != qwen38-flash ] && systemctl -q is-enabled "$u.service" 2>/dev/null \
+  && [ "$(systemctl show -p ActiveEnterTimestampMonotonic --value "$u.service" 2>/dev/null)" = 0 ] || continue ;; \
+  *) continue ;; esac; \
+  echo "preflight: qwen38-ocr.service lacks room: $u.service leaves the box 6.9 to 10.9 GiB at its lowest, and this lane holds __OCR_HOLDS_GIB__: load another lane, or load this one from the cockpit, which stops that lane first" >&2; sleep 1; exit 78; done ;; \
+  *) g=__OCR_AGAIN_GIB__ ;; esac; \
   for t in {0..10}; do while read -r k v _; do [ "$k" = MemAvailable: ] && break; done < /proc/meminfo; \
   [ -z "$v" ] || [ "$v" -ge $((g * 1048576)) ] && break; [ "$t" = 10 ] || sleep 3; done; \
   [ -z "$v" ] || [ "$v" -ge $((g * 1048576)) ] || { echo "preflight: qwen38-ocr.service lacks room: the box had $((v / 1048576)) GiB of memory available and this lane starts with $g GiB at least, the 3 GiB under which generations are stopped among them: stop the lane that serves or load one that leaves the box more, then start this one again" >&2; sleep 1; exit 78; }; \

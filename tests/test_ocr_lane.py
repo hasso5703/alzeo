@@ -134,6 +134,49 @@ class ItsHead(Staged):
             if rc:
                 self.assertEqual(lc.parse_preflight(r.stderr.splitlines())["verdict"], "lacks room", r.stderr)
 
+    def test_it_does_not_start_beside_a_lane_that_leaves_the_box_too_little_unless_that_lane_stopped_for_it(self):
+        """As the Clipstral lane's head (decision 1662): beside a lane that leaves the box 6.9 to 10.9 GiB at its lowest, or while
+        the box boots one whose share is fixed, it does not start; one stopped since the box booted, as its Load in its turn
+        stops it, is no longer on its way, and it starts."""
+        unit = self.stage()
+        self.whole(unit)
+        self.meminfo(64)
+        kolibri = self.t / "kolibri"
+        head = self.head(unit).replace("/etc/systemd/system/qwen38-kolibri.service", str(kolibri))
+        flash, vl, kol, stock = ("qwen38-flash.service", "qwen38-nemotron-super.service", "qwen38-kolibri.service", "qwen38-sglang.service")
+
+        def starts(states, enabled=(), since=(), n=0):
+            """states: each unit's ActiveState; enabled: the units enabled at boot; since: those that were up since the box booted."""
+            fake = ('systemctl(){ case "$*" in "show -p NRestarts --value qwen38-ocr.service") echo %d ;; '
+                    '"show -p ActiveState --value "*) case "$5" in %s *) echo inactive ;; esac ;; '
+                    '"-q is-enabled "*) case "$3" in %s) return 0 ;; *) return 1 ;; esac ;; '
+                    '"show -p ActiveEnterTimestampMonotonic --value "*) case "$5" in %s) echo 81234567 ;; *) echo 0 ;; esac ;; '
+                    '*) return 3 ;; esac; }; ') % (n, " ".join(f"{u}) echo {s} ;;" for u, s in states.items()),
+                                                    "|".join(enabled) or "none", "|".join(since) or "none")
+            r = subprocess.run(["bash", "-c", fake + "sleep(){ :; }; " + head + " exit 0"], capture_output=True, text=True)
+            return r.returncode, r.stderr
+        kolibri.write_text("  --gpu-memory-utilization 0.80 --max-num-seqs 16 \\\n")
+        holds = int(PINS["OCR_HOLDS_GIB"])
+        for states, enabled, since, of in (({flash: "active"}, (), (), flash), ({vl: "active"}, (vl,), (vl,), vl),
+                                            ({kol: "active"}, (kol,), (kol,), kol), ({vl: "inactive"}, (vl,), (), vl),
+                                            ({vl: "activating"}, (vl,), (), vl), ({kol: "reloading"}, (kol,), (kol,), kol)):
+            rc, said = starts(states, enabled, since)
+            self.assertEqual(rc, 78, (states, enabled, since, said))
+            self.assertIn(f"preflight: qwen38-ocr.service lacks room: {of} leaves the box 6.9 to 10.9 GiB at its lowest, and this lane "
+                          f"holds {holds}: ", said)
+            self.assertEqual(lc.parse_preflight(said.splitlines())["verdict"], "lacks room", said)
+        # stopped since the box booted (its Load in its turn), failed for good, the flash lane on its way (it sizes itself by what
+        # is left), another lane, Kolibri-1 in NVFP4, a start of systemd's own after a death (the room it asks alone)
+        for states, enabled, since, n in (({vl: "inactive"}, (vl,), (vl,), 0), ({vl: "failed"}, (vl,), (), 0),
+                                          ({flash: "inactive"}, (flash,), (), 0), ({flash: "activating"}, (flash,), (), 0),
+                                          ({stock: "active"}, (stock,), (stock,), 0), ({flash: "active"}, (), (), 2)):
+            self.assertEqual(starts(states, enabled, since, n)[0], 0, (states, enabled, since, n))
+        kolibri.write_text("  --gpu-memory-utilization 0.55 --max-num-seqs 16 \\\n")
+        self.assertEqual(starts({kol: "active"}, (kol,), (kol,))[0], 0)
+        # what the lane holds, said by its unit, its restart's room and the cockpit alike
+        self.assertEqual(int(PINS["OCR_AGAIN_GIB"]), holds + 3)
+        self.assertIn(f"[OCR_UNIT]: {holds} ", (REPO / "dashboard/static/js/base.js").read_text())
+
     def test_the_guard_of_a_dead_engines_memory_runs_first_beside(self):
         unit = self.stage()
         pre = [ln for ln in unit.splitlines() if ln.startswith("ExecStartPre=")]
