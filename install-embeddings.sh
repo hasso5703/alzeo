@@ -251,6 +251,9 @@ case "$(uname -m)" in aarch64|arm64) : ;; *) die "this lane is verified on the D
 if [ "$MODE" = units ]; then
   echo "OK: $(uname -m); the image and the model come with the lane's first Load"
   install_service
+  # The tag of the image the lane ran before (TEI's until v1.61.0) goes once no container runs it, for a prune to take: a lane
+  # already prepared is only restarted by its Load, which untags nothing (found in the review of v1.61.0, 2026-12-02).
+  unpin_stale embeddings "$EMBED_IMAGE" || true
   step "Done: the embeddings lane is installed; its first Load prepares it"
   echo "  the cockpit: Load on pplx-embed v1 0.6B in the Lanes view pulls its image (the 27B lane's, already"
   echo "               there on a box that has it) and fetches its model (about $EMBED_GB GB), then enables it at"

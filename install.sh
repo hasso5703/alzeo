@@ -826,7 +826,7 @@ without a terminal.
                         Liquid AI LFM2.5 24B-A2B, the Liquid AI LFM3, the
                         Inkling 2 Mini, the pplx-embed v1 0.6B and the Mistral
                         Multimodal Embed 1B lanes), runtime and weights, about
-                        1318 GB of disk (1351 with the cache on another
+                        1316 GB of disk (1349 with the cache on another
                         disk), and prove each new one
                         (without it, each is prepared at its first Load from
                         the cockpit; --with-<lane> does the same for that one
