@@ -204,7 +204,8 @@ fi
 # prefix): measured on the box against v0.5.22, both started from this unit's own command line
 # (mes-20261202-1346): pool 905,273 to 1,102,114 tokens; 91.6 to 120.2 tok/s at 4 streams and 126.2 to 155.6 at
 # 8; 24 agents x 4 turns 81.0 to 96.4 tok/s with the first token's p50 65.2 to 45.4 s; GSM8K 250 0.988 to 0.992.
-# IMAGE= with the v0.5.22 digest rolls back: the unit's other flags are the same.
+# IMAGE= with the v0.5.22 digest does NOT roll back alone: v0.5.22 does not know --hybrid-cache-checkpoints-level
+# (read in both images, 2026-12-02) and refuses to start with it; the two flags go out of the unit with it.
 IMAGE="${IMAGE:-lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97}"  # = lmsysorg/sglang:v1.0.0, 2026-12-01
 # Target model choice: "stock" (validated censored base, default) or "uncensored"
 # (huihui-ai abliteration re-quantized with the identical RadixArk modelopt
