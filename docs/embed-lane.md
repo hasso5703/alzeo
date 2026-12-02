@@ -75,7 +75,7 @@ the 27B lane's SGLang image, on its torch, so a box that has that lane has nothi
 Python is neither fetched nor run.
 
 The vectors are proved, not assumed. The repository's ONNX export was run by onnxruntime on 29 texts (1 to 2,037 tokens, code, French,
-Chinese, German) and gives each its int8 vector, as TEI does (the same to the last digit). @@PARITY@@ What the export gave for seven
+Chinese, German) and gives each its int8 vector, as TEI does (the same to the last digit). The lane's against them: a cosine of 0.99969 at the least (0.99970 one text at a time, 0.99969 in padded batches of eight), 0.99988 at the median, and every text's nearest neighbour the same, its products in bf16 as the lane computes them (0.999999 all in float32). What the export gave for seven
 texts is kept in [pplx-reference.json](../pplx-reference.json), and `./install-embeddings.sh` ends by asking the lane for the same and
 comparing ([vectors-check.py](../vectors-check.py), which anyone can run against a lane that serves): a cosine of 0.9995 at least.
 
@@ -104,7 +104,7 @@ no run of it beside Bolt's share of a 64 GB box was measured.
 
 An update of a box that ran the lane on TEI (v1.60.0) puts the new unit in: a lane that runs goes on as it was until its Load or its
 next start, which needs nothing the box lacks when it has the 27B lane's image. The index a client made with it stays good: the
-vectors are the same (@@TEI@@), but for a text of more than 2,048 tokens, which was cut, and one that holds a model's marks written
+vectors are the same (a cosine of 0.99970 at the least and 0.99988 at the median over the same 29 texts, and each query's nearest neighbour in an index TEI made the same, 29 of 29), but for a text of more than 2,048 tokens, which was cut, and one that holds a model's marks written
 as text (above): index those again. (The page of v1.60.0 said
 TEI gave the float vectors, not the int8 ones: it gave the int8 ones.)
 
@@ -160,14 +160,14 @@ nothing else running. The last columns are everything in float32, as `--products
 | | the lane, its products in bf16 | all in float32 | TEI 1.9.4, v1.60.0 (2026-11-24) |
 |---|---|---|---|
 | ready after its start, its weights in the page cache | 7.1 s | | 10 s |
-| a question of twelve words | 0.11 s | | |
-| 16 texts of 512 tokens in one request | 735 tokens/s | 348 tokens/s | 381 tokens/s |
-| 32 texts of 635 tokens in one request | 697 tokens/s | | |
+| a question of twelve words | 0.11 s | | 0.05 s (2026-12-02) |
+| 16 texts of 512 tokens in one request | 736 to 741 tokens/s | 348 tokens/s | 368 tokens/s the same day (381 on 2026-11-24) |
+| 32 texts of 635 tokens in one request | 689 to 692 tokens/s | | |
 | eight clients of eight texts of 512 tokens at once | 722 tokens/s in all | | |
 | one text of 2,048 tokens | 4.7 s | 8.2 s | 7.8 s |
-| one text of 8,024 tokens | 49.2 s | 64.2 s (8,192) | cut at 2,048 |
-| a question of twelve words during an indexing | 0.21 s | | |
-| its own pages, loaded / at the most | 0.4 GiB / 1.0 GiB | | 2.87 GiB in all |
+| one text of 8,024 tokens | 49.3 to 49.4 s | 64.2 s (8,192) | cut at 2,048 |
+| a question of twelve words during an indexing | 0.23 s (0.26 at the most) | | |
+| its own pages, loaded / at the most | 0.4 GiB / 1.1 GiB | | 2.87 GiB in all |
 
 The float32 column and the bf16 text of 2,048 tokens are the module alone, with no server (805 tokens/s of the 16 texts of 512).
 Started with its weights out of the page cache, the first question took 1.3 s: since then the lane asks itself one before it says it

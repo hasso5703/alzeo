@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.61.0 (2026-12-02): text embeddings twice as fast on the CPU, a Claude Code session served at its first try, and the licence of everything a box installs
+## v1.61.0 (2026-12-02): text embeddings indexed twice as fast on the CPU, a Claude Code session served at its first try, and the licence of everything a box installs
 
 - **pplx-embed on this repo's own server.** Hugging Face's text-embeddings-inference (TEI) served the embeddings lane in v1.60.0: its ORT
   backend ran the model's ONNX export at 381 tokens/s on the ten A725 cores, and neither of its backends uses their bf16 instructions.
@@ -8,11 +8,12 @@
   `pplx-server.py` its server, on the routes, the batches and the turns of the Clipstral lane's (`vectors_server.py` and `cpu_layers.py`,
   which the two share). It runs in the 27B lane's image, which a box that has that lane has already, and nothing of the model's
   repository but its weights and its tokenizer is fetched (2.4 GB, where the lane fetched 5) (decision 1644).
-  On the reference box: @@SPEED@@ tokens/s over 16 texts of 512 tokens, a question of twelve words in @@Q@@ s, and @@QI@@ s in the middle of an
-  indexing, @@ANON@@ of memory of its own at the most where TEI held 2.9. So its start asks for 9 GiB of memory available, where it
+  On the reference box, the same day, cores and inputs: 736 to 741 tokens/s over 16 texts of 512 tokens, where TEI made 368; 0.23 s for a
+  question of twelve words in the middle of an indexing; 1.1 GiB of memory of its own at the most where TEI held 2.9. A question alone takes
+  0.11 s, where TEI answered it in 0.05: the one thing TEI did faster. So its start asks for 9 GiB of memory available, where it
   asked for 11 (docs/embed-lane.md).
 - **The same vectors, proved.** The model gives int8 vectors by its card, and TEI served those, written as floats of norm 1: so does the
-  lane. Against the int8 output of the model's ONNX export, 29 texts: @@PARITY@@. Against TEI itself: @@TEI@@. An index made with
+  lane. Against the int8 output of the model's ONNX export, 29 texts: a cosine of 0.99969 at the least (0.99970 one text at a time, 0.99969 in padded batches of eight), 0.99988 at the median, and every text's nearest neighbour the same, its products in bf16 as the lane computes them (0.999999 all in float32). Against TEI itself: a cosine of 0.99970 at the least and 0.99988 at the median over the same 29 texts, and each query's nearest neighbour in an index TEI made the same, 29 of 29. An index made with
   v1.60.0 stays good, but for two kinds of texts: those of more than 2,048 tokens, which TEI cut there (the lane embeds a text whole up
   to 8,192 and refuses a longer one with its length), and those that hold a model's own marks written as text (`<|im_start|>`,
   `<|endoftext|>`, in code about chat templates, say), which TEI read as the marks themselves and the lane reads as the text they are,
