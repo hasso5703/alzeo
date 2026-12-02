@@ -131,7 +131,7 @@ on every pass, client-side: `vllm bench serve` ran out of file descriptors ("Too
 512 at once, 7,140.6 tokens/s out, every request completed; the 1,024 tier would need a rerun with a higher
 `ulimit -n`.
 
-**Quality**: GSM8K, 250 questions, with `sglang.test.run_eval` from the 27B lane's SGLang image (v0.5.22) against
+**Quality**: GSM8K, 250 questions, with `sglang.test.run_eval` from the 27B lane's SGLang image (v1.0.0 since 2026-12-02, v0.5.22 at this measurement) against
 the test container, 8 at once, temperature 0, at most 2,048 tokens per answer, the reasoning on (the template's
 default): 0.896.
 

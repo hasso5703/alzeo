@@ -136,7 +136,7 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 
 | Engine, image and pinned digest | License | Commercial use |
 |---|---|---|
-| SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:e3a4f06...` (= v0.5.22), the 27B, LFM2.5 and two embeddings lanes (their torch) | Apache 2.0 ([sgl-project/sglang](https://github.com/sgl-project/sglang)) | Yes, no condition |
+| SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:02dea62...` (= v1.0.0), the 27B, LFM2.5 and two embeddings lanes (their torch) | Apache 2.0 ([sgl-project/sglang](https://github.com/sgl-project/sglang)) | Yes, no condition |
 | SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:3e79541...` (= nightly-cu134-20261011-53295c6), the Flash-Next lane | Apache 2.0 | Yes, no condition |
 | SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:bc811ac7...` (= `inkling-2-mini`, nightly 03fde9cc), the Inkling lane | Apache 2.0 | Yes, no condition |
 | SGLang Diffusion wheel 0.5.21 and main @ `e00930c5`, the image and video lanes; wheel 0.5.23 and main @ `49f1a44e`, the image-h3 lane | Apache 2.0 | Yes, no condition |

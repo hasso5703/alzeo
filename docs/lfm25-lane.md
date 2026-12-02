@@ -17,7 +17,8 @@ below, and what neither it nor the trial measured is said so where it stands.
 ## Why SGLang, and the 27B lane's image
 
 Liquid AI's draft card gives SGLang's command for this pair, and SGLang's DSpark speculative decoding runs it. The
-27B lane's own image (SGLang v0.5.22, the same digest) served it in the trial, so the lane pulls nothing more on a
+27B lane's own image (the same digest as install.sh's IMAGE: v0.5.22 in the 2026-11-14 trial below, v1.0.0 since
+2026-12-02) served it in the trial, so the lane pulls nothing more on a
 box that serves the 27B: the image is shared, and the lane adds its two checkpoints alone.
 
 The checkpoint is Liquid AI's FP8: its linear weights in FP8 by blocks of 128 x 128 with their activations

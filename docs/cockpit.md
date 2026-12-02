@@ -285,7 +285,7 @@ themes.
 
   ```
   RadixArk/Qwen3.8-27B-NVFP4  # GTA, the live streams' brain
-  lmsysorg/sglang@sha256:e3a4f06001a29542fc4a8638536d9ffc5eb9c9942b08603c09b19a56eae4a1ae  # GTA
+  lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97  # GTA
   ```
 
 On a phone the rail is a drawer behind the menu button, controls are 44 px

@@ -236,7 +236,7 @@ function renderServing(){
   else if (st === 'ready' || st === 'degraded') sub = (loadWords(l) || 'idle') + (F.pool ? `, KV pool ${Math.round(100 * physTokens(l) / F.pool)} %` : '') + (e.elapsed ? `, up ${fmtDur(e.elapsed)}` : '');
   else if (TRANSITIONAL.has(st)) sub = [e.elapsed ? `${fmtDur(e.elapsed)} elapsed` : '', startLeft(unit, e)].filter(Boolean).join(', ');
   else if (st === 'stopping') sub = `${e.state_elapsed != null ? fmtDur(e.state_elapsed) : ''} elapsed`;
-  // the engine first, what it does after: « SGLang 0.5.22 · idle, KV pool 3 %, up 2 h » (decision 1178)
+  // the engine first, what it does after: « SGLang 1.0.0 · idle, KV pool 3 %, up 2 h » (decision 1178)
   setText('serving-sub', [engineLabel(unit), sub].filter(Boolean).join(' · '));
   const whole = `${nm.textContent}\n${$('serving-sub').textContent}`; if ($('serving').title !== whole) $('serving').title = whole;
   sayOnce('lane', `${laneLabel(unit)}: ${stateLabel(e)}`);

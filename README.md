@@ -103,12 +103,12 @@ The two Qwen text lanes come with **nine switchable targets**, and speculation c
 
 | target | model | engine | headline (measured here) |
 |---|---|---|---|
-| `stock` (default) | Qwen3.8 27B NVFP4 · RadixArk | SGLang 0.5.22 + DFlash2 | **65.2 and 68.5 tok/s** greedy median, 44.0 alone and 80.6 at 4 requests on 8,192-token prompts (2026-11-05), 1M context by default |
-| `uncensored` | Qwen3.8 27B abliterated NVFP4 · edp1096 | SGLang 0.5.22 + DFlash2 | same speed and serving path as `stock` |
-| `fp8` | Qwen3.8 27B FP8 · Qwen, Qwen's own release | SGLang 0.5.22 + DFlash2 | the quantization reference: 108 tok/s aggregate at 8 streams, ~92K less KV pool |
-| `uncensored-fp8` | Qwen3.8 27B abliterated FP8 · edp1096 | SGLang 0.5.22 + DFlash2 | same serving path and same cost as `fp8` |
-| `arete` | Arete 27B NVFP4 · atakans, Nous Research's fine-tune of the 27B | SGLang 0.5.22 + DFlash2 | the serving path of `stock`: 69 to 72 tok/s alone, GSM8K 99.2% (2026-11-14) |
-| `daisyrose` | DaisyRose 27B NVFP4 · RadixArk, RadixArk's RL-only fine-tune of the 27B | SGLang 0.5.22 + DFlash2 | the serving path of `stock`: 55.5 tok/s decode median against 60.6 for `stock` under the same 2,000 MHz clock cap, the 8 clients and the prefix cache proven (2026-11-20) |
+| `stock` (default) | Qwen3.8 27B NVFP4 · RadixArk | SGLang 1.0.0 + DFlash2 | **65.2 and 68.5 tok/s** greedy median, 44.0 alone and 80.6 at 4 requests on 8,192-token prompts (2026-11-05), 1M context by default |
+| `uncensored` | Qwen3.8 27B abliterated NVFP4 · edp1096 | SGLang 1.0.0 + DFlash2 | same speed and serving path as `stock` |
+| `fp8` | Qwen3.8 27B FP8 · Qwen, Qwen's own release | SGLang 1.0.0 + DFlash2 | the quantization reference: 108 tok/s aggregate at 8 streams, ~92K less KV pool |
+| `uncensored-fp8` | Qwen3.8 27B abliterated FP8 · edp1096 | SGLang 1.0.0 + DFlash2 | same serving path and same cost as `fp8` |
+| `arete` | Arete 27B NVFP4 · atakans, Nous Research's fine-tune of the 27B | SGLang 1.0.0 + DFlash2 | the serving path of `stock`: 69 to 72 tok/s alone, GSM8K 99.2% (2026-11-14) |
+| `daisyrose` | DaisyRose 27B NVFP4 · RadixArk, RadixArk's RL-only fine-tune of the 27B | SGLang 1.0.0 + DFlash2 | the serving path of `stock`: 55.5 tok/s decode median against 60.6 for `stock` under the same 2,000 MHz clock cap, the 8 clients and the prefix cache proven (2026-11-20) |
 | `flash` (default of its lane) | **Qwen3.8 Flash-Next NVFP4 · RadixArk**, a 176B hybrid MoE | SGLang nightly 53295c6 + NEXTN | **47.9 tok/s on code, 47.1 on math, 29-31 on prose, 27.0 ms/tok on an agent loop (all at the `context` tier), prefix caching, vision**, 262K on ONE box |
 | `flash-uncensored` | Qwen3.8 Flash-Next abliterated NVFP4 · dealignai, the **abliterated** build of that same tree | SGLang nightly 53295c6 + NEXTN | 205 of 206 shards identical in size to `flash`, so the same flags: 45-46 on code, **0 refusals of 5** |
 | `flash-nvda` | Qwen3.8 Flash-Next NVFP4 · NVIDIA, the same 176B from NVIDIA's mixed-precision export | SGLang nightly 53295c6 + NEXTN | same N-gram table byte for byte, its own expert calibration: ties `flash` on every quality probe, with a KV pool about 9% smaller |
@@ -343,9 +343,9 @@ v1.9 wins every row of the frozen battery against v1.2 except eval-style math (o
 | Independent users on this config | **92-94/100** tool-calling ([forum thread](https://forums.developer.nvidia.com/t/380257)) |
 | Losslessness | token-identity study vs the pure model in BENCHMARKS.md ("The losslessness study") |
 
-On the engine it runs today (SGLang 0.5.22 without torch.compile, as v1.44.0 serves it), SGLang's own GSM8K
+On the engine it runs today (SGLang 1.0.0 without torch.compile), SGLang's own GSM8K
 (`sglang.test.run_eval`, 250 problems, the test set's 6th to 255th after the five it shows as examples, 8 at a time)
-gives **99.2%** (2026-11-05, BENCHMARKS.md). The table's GSM8K is the v1.2.1 study's, 200 problems on that release's
+gives **99.2%** (0.988 of 250 on v0.5.22 on 2026-11-05, BENCHMARKS.md; 0.992 on v1.0.0 on 2026-12-02). The table's GSM8K is the v1.2.1 study's, 200 problems on that release's
 engine: the two scores are not a before and after.
 
 And the flash lane (`flash`, the RadixArk export), measured on this box on 2026-09-18 at the
@@ -826,12 +826,12 @@ The same generated config is also the single source for **[pi](https://pi.dev)**
 
 | choice | version, as the cockpit names it | checkpoint | revision | engine, unit |
 |---|---|---|---|---|
-| `stock` (default) | Qwen3.8 27B NVFP4 · RadixArk | `RadixArk/Qwen3.8-27B-NVFP4` | `52d1adc` | SGLang 0.5.22, `qwen38-sglang` |
-| `uncensored` | Qwen3.8 27B abliterated NVFP4 · edp1096 | `edp1096/Huihui-RadixArk-Qwen3.8-27B-abliterated-NVFP4` | `21565d3` | SGLang 0.5.22, `qwen38-sglang` |
-| `fp8` | Qwen3.8 27B FP8 · Qwen | `Qwen/Qwen3.8-27B-FP8` | `017b9c7` | SGLang 0.5.22, `qwen38-sglang` |
-| `uncensored-fp8` | Qwen3.8 27B abliterated FP8 · edp1096 | `edp1096/Huihui-Qwen3.8-27B-abliterated-FP8` | `603028a` | SGLang 0.5.22, `qwen38-sglang` |
-| `arete` | Arete 27B NVFP4 · atakans | `atakans/Arete-27B-NVFP4` | `50235ef` | SGLang 0.5.22, `qwen38-sglang` |
-| `daisyrose` | DaisyRose 27B NVFP4 · RadixArk | `RadixArk/DaisyRose-27B-NVFP4` | `c4d85c5` | SGLang 0.5.22, `qwen38-sglang` |
+| `stock` (default) | Qwen3.8 27B NVFP4 · RadixArk | `RadixArk/Qwen3.8-27B-NVFP4` | `52d1adc` | SGLang 1.0.0, `qwen38-sglang` |
+| `uncensored` | Qwen3.8 27B abliterated NVFP4 · edp1096 | `edp1096/Huihui-RadixArk-Qwen3.8-27B-abliterated-NVFP4` | `21565d3` | SGLang 1.0.0, `qwen38-sglang` |
+| `fp8` | Qwen3.8 27B FP8 · Qwen | `Qwen/Qwen3.8-27B-FP8` | `017b9c7` | SGLang 1.0.0, `qwen38-sglang` |
+| `uncensored-fp8` | Qwen3.8 27B abliterated FP8 · edp1096 | `edp1096/Huihui-Qwen3.8-27B-abliterated-FP8` | `603028a` | SGLang 1.0.0, `qwen38-sglang` |
+| `arete` | Arete 27B NVFP4 · atakans | `atakans/Arete-27B-NVFP4` | `50235ef` | SGLang 1.0.0, `qwen38-sglang` |
+| `daisyrose` | DaisyRose 27B NVFP4 · RadixArk | `RadixArk/DaisyRose-27B-NVFP4` | `c4d85c5` | SGLang 1.0.0, `qwen38-sglang` |
 | `flash` | Qwen3.8 Flash-Next NVFP4 · RadixArk | `RadixArk/Qwen3.8-Flash-Next-NVFP4` | `7b71922` | SGLang nightly 53295c6, `qwen38-flash` |
 | `flash-uncensored` | Qwen3.8 Flash-Next abliterated NVFP4 · dealignai | `dealignai/Qwen3.8-Flash-Next-ABLITERATED-NVFP4` | `be794b9` | SGLang nightly 53295c6, `qwen38-flash` |
 | `flash-nvda` | Qwen3.8 Flash-Next NVFP4 · NVIDIA | `nvidia/Qwen3.8-Flash-Next-NVFP4` | `fc694b5` | SGLang nightly 53295c6, `qwen38-flash` |

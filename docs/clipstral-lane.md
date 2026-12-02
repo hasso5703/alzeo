@@ -148,7 +148,7 @@ them: 0.34 s during an indexing, where it waited 3.5 s for the batch to end.
 | what | pinned |
 |---|---|
 | the model | `mistralai/Mistral-Multimodal-Embed-1B` at `4d0e936674cff0439f1727058fcf98fc15066090`, its weights (`model.safetensors`, 2,483,290,508 bytes) and its tokenizer by their sha256 |
-| the image | the 27B lane's, `lmsysorg/sglang@sha256:e3a4f060...` (v0.5.22, torch 2.14.1) |
+| the image | the 27B lane's, `lmsysorg/sglang@sha256:02dea624...` (v1.0.0, torch 2.14.1) |
 | the code | this repo's, a copy in `~/.config/qwen38/clipstral/` in a folder named by its content, which the unit names |
 
 `check-pins.sh` asks the Hub about them every day.

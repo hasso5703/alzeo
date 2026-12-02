@@ -408,7 +408,7 @@ function nameParts(full, unit){
   return fam && full.startsWith(fam + ' ') ? [fam, full.slice(fam.length + 1)] : [full, ''];
 }
 // The engine a lane runs and its version, the one way the page says them (decision 1178): dashboard/engines.py's
-// table, which its tests check against the installers' pins. 'SGLang 0.5.22'; '' for a unit with none. The lane that
+// table, which its tests check against the installers' pins. 'SGLang 1.0.0'; '' for a unit with none. The lane that
 // serves says the version its engine reports (engine_info): when that is not the one the pinned image reports (an
 // image of the operator's), the engine's own word is said, never the pin's.
 // a lane's kind with the window it runs, where that is the 1M one its installer offers (FLASH_LOCAL_CONTEXT=1m,
