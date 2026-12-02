@@ -78,6 +78,7 @@
       <button class="nav" data-view="image" aria-label="Image"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-6 6-3-3-4 4"/></svg><span class="lab">Image</span><span class="bdg" id="bdg-image"></span></button>
       <button class="nav" data-view="video" aria-label="Video"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg><span class="lab">Video</span><span class="bdg" id="bdg-video"></span></button>
       <button class="nav" data-view="transcribe" aria-label="Transcription"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg><span class="lab">Transcription</span><span class="bdg" id="bdg-transcribe"></span></button>
+      <button class="nav" data-view="ocr" aria-label="OCR"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span class="lab">OCR</span><span class="bdg" id="bdg-ocr"></span></button>
     </div>
     <div class="grp">
       <h2>Maintain</h2>
@@ -705,6 +706,72 @@
       </div>
     </section>
 
+    <!-- ══ OCR ══════════════════════════════════════════════════════════════ -->
+    <section class="view" id="view-ocr" aria-labelledby="h-ocr">
+      <div class="vhead">
+        <div class="vhead-title"><h1 id="h-ocr">OCR</h1><p>Read documents on this box: PDFs, scans and photos, as text, tables and formulas, page by page. The files go to this box's OCR lane through this cockpit, and nothing is kept.</p></div>
+        <div class="side"><span class="cap" id="ocr-cap">…</span></div>
+      </div>
+      <div class="lane-call" id="ocr-lane"></div>
+      <div class="studio ocr-studio">
+        <div class="composer panel">
+          <div class="group">
+            <div class="field"><span class="lbl">Documents</span>
+              <label class="dropzone" id="ocr-drop"><span id="ocr-drop-label">Drop PDFs, scans or photos, or pick them: PDF, PNG, JPEG, WebP, TIFF</span><input type="file" id="ocr-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.tif,.tiff,application/pdf,image/png,image/jpeg,image/webp,image/tiff" multiple hidden></label>
+            </div>
+            <div class="btn-row">
+              <label class="btn ocr-camera-btn" for="ocr-camera">Take a photo</label><input type="file" id="ocr-camera" accept="image/*" capture="environment" hidden>
+              <span class="help">or paste a picture (Ctrl+V)</span>
+            </div>
+          </div>
+          <div class="group">
+            <div class="field"><span class="lbl">What to read</span><div class="seg block" id="ocr-modes" role="group" aria-label="What to read"></div></div>
+            <p class="help" id="ocr-mode-help"></p>
+            <div class="field" id="ocr-fields-row" hidden><label for="ocr-fields">Fields <span class="hint">names, separated by commas</span></label>
+              <input class="input" id="ocr-fields" type="text" placeholder="invoice number, date, total" autocomplete="off"></div>
+            <div class="field"><label for="ocr-pages">Pages <span class="hint">empty reads them all</span></label>
+              <input class="input" id="ocr-pages" type="text" placeholder="1-3, 7" inputmode="numeric" autocomplete="off"></div>
+          </div>
+          <div class="group" id="ocr-docs-wrap" hidden>
+            <h3>In this session</h3>
+            <ul class="ocr-docs" id="ocr-docs"></ul>
+          </div>
+          <div class="group">
+            <p class="err" id="ocr-problem" hidden style="color:var(--bad-hi); font-size:var(--t-13)"></p>
+            <div class="btn-row">
+              <button class="btn" id="ocr-again" type="button">Read again</button>
+              <button class="btn danger" id="ocr-stop" type="button">Stop</button>
+              <button class="btn ghost" id="ocr-clear" type="button">Clear</button>
+            </div>
+            <p class="why-off" id="ocr-why" hidden></p>
+            <p class="help">Each document is read as soon as it is dropped, one at a time. Closing this page forgets them: nothing stays on the box but what you save for the agent.</p>
+          </div>
+        </div>
+        <div class="stagebox">
+          <section class="panel">
+            <header><h2 id="ocr-title">Pages</h2><span class="tag" id="ocr-time"></span></header>
+            <div class="btn-row ocr-bar" id="ocr-nav" hidden>
+              <button class="btn sm" id="ocr-prev" type="button" aria-label="Previous page">‹</button>
+              <span class="ocr-pageno" id="ocr-pageno"></span>
+              <button class="btn sm" id="ocr-next" type="button" aria-label="Next page">›</button>
+              <span class="seg" id="ocr-views" role="group" aria-label="Show"><button type="button" data-v="text" aria-pressed="true">Text</button><button type="button" data-v="markdown" aria-pressed="false">Markdown</button><button type="button" data-v="json" aria-pressed="false">JSON</button></span>
+            </div>
+            <div class="screen ocr-screen" id="ocr-screen" role="status" aria-live="polite"></div>
+            <div class="btn-row" id="ocr-actions" hidden style="margin-top:var(--s-4)">
+              <button class="icon-btn copy-icon copy-inline" id="ocr-copy" type="button" aria-label="Copy this page" title="Copy this page"></button>
+              <button class="icon-btn copy-icon copy-inline" id="ocr-copy-all" type="button" aria-label="Copy every page" title="Copy every page"></button>
+              <button class="btn sm" id="ocr-dl-md" type="button">Download .md</button>
+              <button class="btn sm" id="ocr-dl-json" type="button">Download .json</button>
+              <button class="btn sm" id="ocr-agent" type="button">Save for the agent</button>
+            </div>
+          </section>
+          <details class="why"><summary>The same call from a terminal</summary>
+            <div class="copy-field"><pre class="cmd" id="ocr-curl"></pre><button class="icon-btn copy-icon" id="ocr-curl-copy" type="button" aria-label="Copy the command" title="Copy the command"></button></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
     <!-- ══ LIBRARY ══════════════════════════════════════════════════════════ -->
     <section class="view" id="view-library" aria-labelledby="h-library">
       <div class="vhead">
@@ -917,6 +984,7 @@
 <script src="/static/js/image.js" defer></script>
 <script src="/static/js/video.js" defer></script>
 <script src="/static/js/transcribe.js" defer></script>
+<script src="/static/js/ocr.js" defer></script>
 <script src="/static/js/boot.js" defer></script>
 </body>
 </html>

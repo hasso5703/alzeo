@@ -43,6 +43,7 @@ from pathlib import Path
 from collections import deque
 
 import agent_relay as ar
+import ocr_view
 import engine_metrics as em
 import engines as en
 import lifecycle as lc
@@ -348,7 +349,7 @@ def job_phrase(action: str, params: dict) -> str:
 # this file imports is in it: engine_metrics.py was not, and a change to it alone left the old code
 # running unsaid (found adding engines.py, 2026-11-08).
 CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
-              "agent_relay.py", "engine_metrics.py", "engines.py", "static/index.html") + tuple(
+              "agent_relay.py", "engine_metrics.py", "engines.py", "ocr_view.py", "static/index.html") + tuple(
     "static/js/" + p.name for p in sorted((HERE / "static" / "js").glob("*.js")))
 
 
@@ -1732,6 +1733,33 @@ def collect_speech():
         pass
     out.update(host=said.get("--host", "127.0.0.1"), recognizer=said.get("--asr-name", ""),
                voice=said.get("--default-voice", ""))
+    return out
+
+
+# ── the OCR view's relay (ocr_view.py): a document to the OCR lane's front on loopback, its pages streamed back ──
+OCR_UNIT = "qwen38-ocr.service"
+OCR_UNIT_PATH = SYSTEMD_DIR / OCR_UNIT
+
+
+def ocr_port() -> int:
+    try:
+        return ocr_view.unit_port(OCR_UNIT_PATH.read_text(errors="replace"))
+    except OSError:
+        return 30032
+
+
+def ocr_status() -> dict:
+    """What the OCR view reads: the lane's state, its port, and the model it serves with its modes, asked of the lane itself."""
+    out = {"unit": OCR_UNIT, "installed": OCR_UNIT_PATH.exists(), "port": ocr_port(), "state": "not installed",
+           "available": False, "model": "", "modes": []}
+    if not out["installed"]:
+        return out
+    with LIFE_LOCK:
+        states = dict(LIFE.get("states", {}))
+    out["state"] = states.get(OCR_UNIT) or "unknown"
+    out["available"] = out["state"] in ("ready", "degraded")
+    if out["available"]:
+        out.update(ocr_view.lane_models(out["port"]))
     return out
 
 
@@ -9301,6 +9329,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(video_status())
         if path == "/api/transcribe":
             return self.send_json(transcribe_status())
+        if path == "/api/ocr":
+            return self.send_json(ocr_status())
         if path == "/api/video/content":
             vid = urllib.parse.parse_qs(query).get("id", [""])[0].strip()
             code, body, ctype = video_content(vid)
@@ -9338,7 +9368,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         raised = path in ("/api/image/edit", "/api/image/generate")
         video = path == "/api/video/generate"
         transcribe = path == "/api/transcribe"
-        cap = (IMAGE_MAX_POST if raised else VIDEO_MAX_POST if video else TRANSCRIBE_MAX_POST if transcribe
+        cap = (ocr_view.MAX_POST if path == "/api/ocr" else ocr_view.MAX_SAVE + 65536 if path == "/api/ocr/save"
+               else IMAGE_MAX_POST if raised else VIDEO_MAX_POST if video else TRANSCRIBE_MAX_POST if transcribe
                else SYSTEMONE_MAX_POST if path == "/api/systemone" else 4096 if path == "/api/login" else 65536)
         if length > cap:
             self.close_connection = True
@@ -9450,6 +9481,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(out, code)
         if path == "/api/transcribe":
             code, out = transcribe_call(payload)
+            return self.send_json(out, code)
+        if path == "/api/ocr":
+            if not ocr_status()["available"]:
+                return self.send_json({"error": "the OCR lane is not running: load it from the Lanes view"}, 409)
+            code, body = ocr_view.request_of(payload)
+            del payload, raw
+            if code != 200:
+                return self.send_json({"error": body}, code)
+            audit({"kind": "ocr", "ip": self.client_address[0], "mode": body["mode"]})
+            return ocr_view.relay(self, ocr_port(), body)
+        if path == "/api/ocr/save":
+            code, out = ocr_view.save(payload)
+            if code == 200:
+                audit({"kind": "ocr_save", "ip": self.client_address[0], "path": out["path"]})
             return self.send_json(out, code)
         return self.send_json({"error": "not found"}, 404)
 

@@ -8,5 +8,6 @@ wireDecide();
 wireImage();
 wireVideo();
 wireTranscribe();
+wireOcr();
 showView(location.hash.slice(1) || 'now', false);
 startTransport();
