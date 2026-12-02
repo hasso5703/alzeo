@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""The OCR lane's front (ocr-server.py), its engine and its drawing container replaced by stand-ins: what /v1/ocr takes in
+Mistral's shapes (JSON with a data: URL, a multipart form as LiteLLM's proxy sends it), what it refuses and in which words, what a
+page becomes (Markdown, tables, header and footer, blocks in pixels), the pages streamed as they are read, and a client that
+leaves. The drawing of real files is proved on a box (ocr_pages.py in its container); the model's reading too."""
+import base64
+import http.client
+import importlib.util
+import json
+import pathlib
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("ocr_server", REPO / "ocr-server.py")
+S = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(S)
+import ocr_models as M  # noqa: E402 (the module above puts the repository on the path)
+import ocr_pages as P  # noqa: E402
+
+PDF = b"%PDF-1.7\n" + bytes(200)
+JPEG = b"\xff\xd8\xff\xe0" + bytes(60)
+
+# The drawing container's stand-in: the protocol of ocr_pages.py, pages of a document of 3 (page 1 fails), pictures of no meaning.
+DRAWER = r'''
+import json, sys, time
+ask = json.loads(sys.stdin.buffer.readline())
+data = sys.stdin.buffer.read()
+out = sys.stdout.buffer
+def say(o, *b):
+    out.write(json.dumps(o).encode() + b"\n"); [out.write(x) for x in b]; out.flush()
+if data.startswith(b"%PDF-1.7\nLOCKED"):
+    say({"error": "it is locked by a password"}); sys.exit()
+pages = ask["pages"] if ask["pages"] is not None else [0, 1, 2]
+pages = [p for p in pages if 0 <= p < 3]
+if not pages:
+    say({"error": "it has 3 pages, and none of those asked"}); sys.exit()
+for p in pages:
+    if p == 1:
+        say({"page": 1, "of": 3, "error": "this page did not draw in 30 s"}); continue
+    r, v = b"\xff\xd8\xff" + bytes([p]) * 40, b"\xff\xd8\xff" + bytes(10)
+    say({"page": p, "of": 3, "width": 1000, "height": 2000, "dpi": 200, "read": len(r), "view": len(v)}, r, v)
+say({"end": True})
+'''
+
+
+class Engine(BaseHTTPRequestHandler):
+    """The engine's stand-in: a page in blocks, JSON cut short for the third (as a model at its length), plain text otherwise."""
+    protocol_version = "HTTP/1.1"
+    seen, slow = [], 0.0
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        self.reply(200, {"status": "ok"})
+
+    def do_POST(self):
+        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        Engine.seen.append(req)
+        content = req["messages"][0]["content"]
+        picture = base64.b64decode(content[0]["image_url"]["url"].split(",", 1)[1])
+        page = picture[3] if len(picture) > 3 else 0
+        time.sleep(Engine.slow)
+        text, finish = "plain text of the page", "stop"
+        if len(content) > 1 and "JSON array" in content[1]["text"]:
+            blocks = [{"bbox": [100, 50, 900, 90], "category": "doc_title", "content": "Invoice"},
+                      {"bbox": [0, 0, 999, 30], "category": "header", "content": "ACME, page head"},
+                      {"bbox": [100, 150, 950, 400], "category": "table", "content": "<table><tr><th>Item</th><th>Qty</th></tr><tr><td>Screw</td><td>13</td></tr></table>"},
+                      {"bbox": [100, 420, 300, 500], "category": "image", "content": "<img src=\"images/bbox_100_420_300_500.jpg\" />"},
+                      {"bbox": [0, 960, 999, 999], "category": "footer", "content": "page foot"}]
+            text = json.dumps(blocks)
+            if page == 2:
+                text, finish = text[:-40], "length"
+        elif len(content) > 1 and "following keys" in content[1]["text"]:
+            text = '```json\n{"invoice_number": "F-2026-2576", "total": "1 525,80 €"}\n```'
+        self.reply(200, {"choices": [{"message": {"content": text}, "finish_reason": finish}], "usage": {"completion_tokens": 7}})
+
+    def reply(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+
+def lane(folder):
+    eng = ThreadingHTTPServer(("127.0.0.1", 0), Engine)
+    threading.Thread(target=eng.serve_forever, daemon=True).start()
+    prompts = pathlib.Path(folder, "prompts")
+    prompts.mkdir()
+    for f, text in (("document_structured", "Return a single JSON array in natural reading order."), ("document_markdown", "Markdown, please."),
+                    ("plain_ocr", "Read all the text."), ("formula_recognition", "LaTeX."),
+                    ("kie_fields", "Extract the values for the following keys from the image: {keys_json}. Output JSON only.")):
+        (prompts / f"{f}.txt").write_text(text)
+    drawer = pathlib.Path(folder, "drawer.py")
+    drawer.write_text(DRAWER)
+    recipe = M.Ovis(folder)
+    engine = S.Engine(f"http://127.0.0.1:{eng.server_address[1]}", "ovisocr3", recipe, 4)
+    front = S.Server(("127.0.0.1", 0), S.make_handler(engine, recipe, [sys.executable, "-I", str(drawer)], "ovisocr3"))
+    threading.Thread(target=front.serve_forever, daemon=True).start()
+    return front, eng
+
+
+class TheLane(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory(prefix="ocr-lane-")
+        cls.front, cls.eng = lane(cls.dir.name)
+        cls.port = cls.front.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        for srv in (cls.front, cls.eng):
+            srv.shutdown()
+            srv.server_close()
+        cls.dir.cleanup()
+
+    def post(self, body, ctype="application/json"):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        c.request("POST", "/v1/ocr", body=body if isinstance(body, bytes) else json.dumps(body).encode(), headers={"Content-Type": ctype})
+        r = c.getresponse()
+        raw = r.read()
+        c.close()
+        return r.status, raw
+
+    def doc(self, data=PDF, **more):
+        return {"model": "ovisocr3", "document": {"type": "document_url", "document_url": "data:application/pdf;base64," + base64.b64encode(data).decode()}, **more}
+
+    def test_a_document_in_mistrals_shape(self):
+        s, raw = self.post(self.doc(pages=[0]))
+        d = json.loads(raw)
+        self.assertEqual(s, 200, raw)
+        self.assertEqual(d["model"], "ovisocr3")
+        self.assertEqual(d["usage_info"], {"pages_processed": 1, "doc_size_bytes": len(PDF)})
+        page = d["pages"][0]
+        self.assertEqual(page["index"], 0)
+        self.assertEqual(page["dimensions"], {"dpi": 200, "height": 2000, "width": 1000})
+        self.assertTrue(page["markdown"].startswith("# Invoice\n\n"), page["markdown"])
+        self.assertIn("<table>", page["markdown"])            # inline, as Mistral's API puts a table when no table_format is asked
+        self.assertIn("![img-0.jpeg](img-0.jpeg)", page["markdown"])
+        self.assertEqual(page["images"][0]["id"], "img-0.jpeg")
+        self.assertEqual((page["images"][0]["top_left_x"], page["images"][0]["top_left_y"]), (100, 840))
+        self.assertIsNone(page["images"][0]["image_base64"])
+        self.assertEqual([b["type"] for b in page["blocks"]], ["title", "header", "table", "image", "footer"])
+        self.assertEqual(page["blocks"][0]["bottom_right_y"], 180)    # 90 of 1000 on a page 2000 high
+
+    def test_tables_header_and_footer_apart(self):
+        s, raw = self.post(self.doc(pages=[0], table_format="markdown", extract_header=True, extract_footer=True))
+        page = json.loads(raw)["pages"][0]
+        self.assertEqual((page["header"], page["footer"]), ("ACME, page head", "page foot"))
+        self.assertNotIn("page head", page["markdown"])
+        self.assertEqual(page["tables"], [{"id": "tbl-0.md", "content": "| Item | Qty |\n| --- | --- |\n| Screw | 13 |", "format": "markdown"}])
+        self.assertIn("[tbl-0.md](tbl-0.md)", page["markdown"])
+        s, raw = self.post(self.doc(pages=[0], table_format="html"))
+        self.assertEqual(json.loads(raw)["pages"][0]["tables"][0]["id"], "tbl-0.html")
+
+    def test_a_page_that_fails_and_one_cut_short_are_said(self):
+        s, raw = self.post(self.doc())
+        d = json.loads(raw)
+        self.assertEqual(s, 200, raw)
+        self.assertEqual([p["index"] for p in d["pages"]], [0, 2])
+        self.assertEqual(d["errors"], [{"index": 1, "error": "this page did not draw in 30 s"}])
+        self.assertEqual(d["document_pages"], 3)
+        self.assertTrue(d["pages"][1]["truncated"])
+        self.assertEqual([b["type"] for b in d["pages"][1]["blocks"]], ["title", "header", "table", "image"])     # the blocks that parse
+
+    def test_the_pages_asked_in_mistrals_two_ways(self):
+        for pages in ("0,2", [2, 0], "0-2"):
+            d = json.loads(self.post(self.doc(pages=pages))[1])
+            self.assertEqual(sorted(p["index"] for p in d["pages"]), [0, 2], pages)
+        self.assertEqual([p["index"] for p in json.loads(self.post(self.doc(pages=[2, 0]))[1])["pages"]], [2, 0])   # the order asked
+
+    def test_the_other_modes(self):
+        Engine.seen.clear()
+        page = json.loads(self.post(self.doc(pages=[0], mode="text"))[1])["pages"][0]
+        self.assertEqual((page["markdown"], "blocks" in page), ("plain text of the page", False))
+        self.assertEqual(Engine.seen[-1]["messages"][0]["content"][1]["text"], "Read all the text.")
+        self.assertEqual(Engine.seen[-1]["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(Engine.seen[-1]["temperature"], 0.0)
+        page = json.loads(self.post(self.doc(pages=[0], mode="fields", fields=["invoice_number", "total"]))[1])["pages"][0]
+        self.assertEqual(page["fields"], {"invoice_number": "F-2026-2576", "total": "1 525,80 €"})
+        self.assertIn('["invoice_number", "total"]', Engine.seen[-1]["messages"][0]["content"][1]["text"])
+
+    def test_a_picture_and_a_form(self):
+        body = {"document": {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(JPEG).decode()}}, "pages": [0]}
+        self.assertEqual(self.post(body)[0], 200)
+        b = "b0undary"
+        form = (f'--{b}\r\nContent-Disposition: form-data; name="model"\r\n\r\novisocr3\r\n--{b}\r\nContent-Disposition: form-data; name="pages"\r\n\r\n[2]\r\n'
+                f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="a.pdf"\r\nContent-Type: application/pdf\r\n\r\n').encode() + PDF + f"\r\n--{b}--\r\n".encode()
+        s, raw = self.post(form, f"multipart/form-data; boundary={b}")
+        self.assertEqual((s, [p["index"] for p in json.loads(raw)["pages"]]), (200, [2]))
+
+    def test_what_it_refuses_and_why(self):
+        cases = [({"document": {"type": "document_url", "document_url": "https://example.org/a.pdf"}}, 400, "reaches no network"),
+                 ({"document": {"type": "file", "file_id": "123"}}, 400, "keeps no files"),
+                 ({"document": "x"}, 400, "'document' must be an object"),
+                 (self.doc(b"MZ\x90\0" + bytes(100)), 400, "no PDF, PNG, JPEG, WebP or TIFF"),
+                 (self.doc(b""), 400, "is empty"),
+                 (self.doc(b"%PDF-1.7\nLOCKED"), 400, "locked by a password"),
+                 (self.doc(pages=[7]), 400, "none of those asked"),
+                 (self.doc(pages="2-0"), 400, "backwards"),
+                 (self.doc(pages="all"), 400, "page numbers"),
+                 (self.doc(mode="poetry"), 400, "'mode' is 'poetry'"),
+                 (self.doc(mode="fields"), 400, "takes 'fields'"),
+                 (self.doc(table_format="csv"), 400, "markdown or html"),
+                 (self.doc(document_annotation_format={"type": "json_schema"}), 400, "not read by this lane"),
+                 (self.doc(model="mistral-ocr-latest"), 404, "this lane serves ovisocr3"),
+                 ({"model": "ovisocr3", "document": {"type": "document_url", "document_url": "data:application/pdf;base64,@@@"}}, 400, "not valid base64")]
+        for body, code, words in cases:
+            s, raw = self.post(body)
+            self.assertEqual(s, code, (body, raw[:200]))
+            self.assertIn(words, json.loads(raw)["error"]["message"], body)
+        self.assertEqual(self.post(b"[1, 2]")[0], 400)
+
+    def test_the_pages_streamed_as_they_are_read(self):
+        s, raw = self.post(self.doc(stream=True))
+        events = [json.loads(x[6:]) for x in raw.decode().split("\n\n") if x.startswith("data: ")]
+        kinds = [e["type"] for e in events]
+        self.assertEqual(s, 200)
+        self.assertEqual(kinds[-1], "done")
+        self.assertEqual(sorted(e["index"] for e in events if e["type"] == "drawn"), [0, 2])
+        self.assertTrue(all(e["image"].startswith("data:image/jpeg;base64,") for e in events if e["type"] == "drawn"))
+        pages = {e["page"]["index"]: e["page"] for e in events if e["type"] == "page"}
+        self.assertEqual(sorted(pages), [0, 1, 2])
+        self.assertEqual(pages[1]["error"], "this page did not draw in 30 s")
+        for e in events:            # a page is drawn before it is read
+            if e["type"] == "page" and "error" not in e["page"]:
+                self.assertLess(kinds.index("drawn"), events.index(e))
+        self.assertEqual(events[-1]["usage_info"]["pages_processed"], 2)
+
+    def test_a_client_that_leaves_ends_its_pages(self):
+        Engine.slow, Engine.seen[:] = 1.0, []
+        try:
+            sock = socket.create_connection(("127.0.0.1", self.port))
+            body = json.dumps(self.doc(stream=True, pages=[0, 2, 0, 2, 0, 2])).encode()
+            sock.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
+            time.sleep(0.4)
+            sock.close()
+            time.sleep(3.5)
+            self.assertLessEqual(len(Engine.seen), 4, "the pages after its client left were still asked")
+        finally:
+            Engine.slow = 0.0
+
+    def test_health_and_models(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", "/health")
+        self.assertEqual(c.getresponse().status, 200)
+        c.close()
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", "/v1/models")
+        d = json.loads(c.getresponse().read())
+        self.assertEqual(d["data"][0]["id"], "ovisocr3")
+        self.assertEqual(d["data"][0]["modes"], ["document", "markdown", "text", "formula", "fields"])
+
+
+class TheDrawingContainer(unittest.TestCase):
+    def test_it_has_no_network_and_no_rights(self):
+        a = type("A", (), {"render_cmd": "", "render_cpus": "0-4,10-14", "pdf_lib": "/x/pdf", "pages_code": "/x/ocr_pages.py",
+                           "render_image": "img@sha256:abc"})()
+        argv = S.render_argv(a)
+        for flags in (["--network", "none"], ["--read-only"], ["--cap-drop", "ALL"], ["--security-opt", "no-new-privileges"],
+                      ["--user", "65534:65534"], ["--memory", "3g", "--memory-swap", "3g"], ["-v", "/x/pdf:/pdf:ro"]):
+            self.assertIn(flags, [argv[i:i + len(flags)] for i in range(len(argv))], flags)
+        self.assertNotIn("--gpus", argv)
+        self.assertEqual(argv[argv.index("--name") + 1], "{name}")
+
+    def test_what_a_file_is_is_read_in_its_bytes(self):
+        for head, want in ((b"%PDF-1.4", "pdf"), (b"\n\n%PDF-1.7", "pdf"), (b"\x89PNG\r\n\x1a\nrest", "png"), (b"\xff\xd8\xff\xe1", "jpeg"),
+                           (b"RIFF\0\0\0\0WEBPVP8 ", "webp"), (b"II*\0", "tiff"), (b"MM\0*", "tiff"), (b"GIF89a", None), (b"PK\3\4", None),
+                           (b"ftypheic", None)):
+            self.assertEqual(P.kind(head), want, head)
+
+    def test_a_page_is_drawn_within_what_the_model_reads(self):
+        # an A4 page in points at 200 dpi: 1654 x 2339, under 2880 and 8.3 million pixels
+        s = P.scale(595.2, 841.8, 200 / 72, 2880, 8_294_400)
+        self.assertAlmostEqual(s, 200 / 72)
+        # a poster of 3 m: the longest side caps it
+        s = P.scale(8504, 2835, 200 / 72, 2880, 8_294_400)
+        self.assertLessEqual(8504 * s, 2880.001)
+        # a square of 2 m: the area does
+        s = P.scale(5669, 5669, 200 / 72, 2880, 8_294_400)
+        self.assertLessEqual(5669 * 5669 * s * s, 8_294_400 * 1.0001)
+
+    def test_the_pages_asked(self):
+        self.assertEqual(P.wanted_pages(None, 3), [0, 1, 2])
+        self.assertEqual(P.wanted_pages([2, 0, 2, 9], 3), [2, 0])
+        with self.assertRaises(P.Unreadable):
+            P.wanted_pages([5], 3)
+        with self.assertRaises(P.Unreadable):
+            P.wanted_pages(None, P.MAX_PAGES + 1)
+        with self.assertRaises(P.Unreadable):
+            P.wanted_pages(None, 0)
+
+
+class TheRecipes(unittest.TestCase):
+    def test_a_json_cut_short_gives_the_blocks_that_parse(self):
+        text = '[{"bbox": [1, 2, 3, 4], "category": "text", "content": "a \\"b\\" {c}"}, {"bbox": [1, 2, 3, 4], "category": "ta'
+        self.assertEqual([b["content"] for b in M.blocks_of(text)], ['a "b" {c}'])
+        self.assertEqual(M.blocks_of("```json\n[]\n```"), [])
+        self.assertEqual(M.blocks_of("no JSON here"), [])
+
+    def test_markdown_from_blocks(self):
+        md = M.markdown_of([{"type": "title", "category": "doc_title", "content": "T"}, {"type": "equation", "category": "display_formula", "content": "x^2"},
+                            {"type": "text", "category": "text", "content": "  "}, {"type": "image", "category": "image", "content": ""},
+                            {"type": "title", "category": "paragraph_title", "content": "## S"}])
+        self.assertEqual(md, "# T\n\n$$\nx^2\n$$\n\n![img-0.jpeg](img-0.jpeg)\n\n## S")
+
+    def test_a_table_spanning_cells_stays_html(self):
+        self.assertIsNone(M.table_markdown('<table><tr><td colspan="2">a</td></tr></table>'))
+        self.assertEqual(M.table_markdown("<table><tr><td>a|b</td><td>&amp;</td></tr></table>"), "| a\\|b | & |\n| --- | --- |")
+
+    def test_its_prompts_are_read_from_the_models_files(self):
+        text = (REPO / "ocr_models.py").read_text()
+        self.assertNotIn("natural reading order", text, "a prompt of the model's repository is copied here")
+        self.assertIn('self.folder / "prompts"', text)
+
+
+if __name__ == "__main__":
+    unittest.main()
