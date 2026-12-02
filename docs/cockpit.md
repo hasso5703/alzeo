@@ -500,6 +500,28 @@ lanes. The key is in neither the page nor any answer; a test asserts it.
   records), refused before it is read, because the cockpit process shares the box's unified memory
   with the lane; one transcription at a time, as the lane serves one request at a time.
 
+## The OCR view: documents read, from a browser
+
+**OCR** drives the OvisOCR3 lane, which reads documents on the GPU beside the lane that serves (see
+[docs/ocr-lane.md](ocr-lane.md)). The browser sends each document to the cockpit's `POST /api/ocr`, and the
+cockpit relays it to the lane's `/v1/ocr` on loopback, streaming its pages back as they are read; the lane
+needs no key there, so none is sent, and the page holds none.
+
+- **documents, dropped, picked, pasted or photographed**: PDFs and pictures (PNG, JPEG, WebP, TIFF), several
+  at once, read one after the other as soon as they come. A HEIC photo or an Office file is refused in the
+  page with what to do (save it as JPEG, as PDF).
+- **what to read**: the modes the lane serves (text, tables and formulas placed on the page; Markdown; the
+  text alone; the formulas; fields by name), and which pages, counted from 1.
+- **each page beside what was read on it**, its blocks outlined on the page and lit together when the pointer
+  is on one of them; the text as headings, lists, tables and formulas, or as its Markdown or JSON. A model's
+  answer is never HTML of the page's: it is built node by node, its tables from their cells' text alone.
+- **what leaves**: Copy (a page, or every page), `.md` and `.json` downloads, a `.csv` for each table (a cell a
+  spreadsheet would run as a formula gets a quote first), Save for the agent (the Markdown in
+  `~/ocr/<name>.md`, read and write for you alone, never replacing a file), and the same call as a command to
+  run on the box (the key read there, never printed).
+- **bounded**: 64 MiB a document, two documents relayed at once from every browser together (the next one
+  waits its turn), because the cockpit holds a body while its pages are read.
+
 ## The Speech card: the speech lane, started and stopped from the Lanes view
 
 Under the lanes of the rack, the **Lanes** view has a card for the [speech lane](speech-lane.md)
