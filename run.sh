@@ -163,6 +163,7 @@ exec docker run --rm --name qwen38-sglang-run --gpus all \
     --mamba-radix-cache-strategy extra_buffer --mamba-ssm-dtype bfloat16 \
     --max-mamba-cache-size 96 --max-running-requests 8 \
     --num-continuous-decode-steps 2 \
+    --enable-linear-replayssm-spec --hybrid-cache-checkpoints-level 3 \
     --reasoning-parser qwen3 --tool-call-parser qwen3_coder \
     --chat-template /out/chat-template-sglang.jinja \
     --sleep-on-idle \

@@ -36,6 +36,9 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 #     reasoning came back in content.
 #   No --chat-template: the checkpoint's own chat_template.jinja; its sampling defaults (temperature 0.1, top_k 50,
 #     repetition_penalty 1.05) are its generation_config.json, which SGLang applies to a request that sets none.
+#   --hybrid-cache-checkpoints-level 3: v1.0.0 keeps no state at the prefixes without it (prefix cache 0% at
+#     every agent turn instead of 94%, 7 agents 125.7 tok/s); with it, measured on the box (lfm25-20261202-2100):
+#     94%, 141.8 tok/s against 144.7 on v0.5.22, GSM8K 0.892 against 0.896.
 # What every SGLang lane of this box passes besides (qwen38-sglang.service.template says why each): the health
 # route that generates nothing, the rendezvous through a file, gloo and NCCL on lo, the request header overrides
 # the proxy's request ids need, the offline cache, the scheduler parked when idle (--sleep-on-idle), the metrics
@@ -74,6 +77,7 @@ ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-lfm25 --gpus
     --speculative-draft-model-revision __DRAFT_REV__ \
     --speculative-dspark-block-size 9 --speculative-num-draft-tokens 10 \
     --sleep-on-idle --enable-metrics --enable-cache-report \
+    --hybrid-cache-checkpoints-level 3 \
     --reasoning-parser __REASONING_PARSER__ --tool-call-parser lfm2 \
     --config /out/engine-secrets.yaml \
     --host __ENGINE_BIND__ --port __PORT__'
