@@ -1430,8 +1430,8 @@ body.agentmax .view{animation:none}
 
 /* ── OCR: the documents of the session, a page and what was read on it ── */
 .ocr-docs{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--s-2)}
-.ocr-doc{display:flex; align-items:center; gap:var(--s-2); border:1px solid var(--rule-1); border-radius:var(--r-2, 10px); background:var(--tint-1)}
-.ocr-doc.on{border-color:var(--primary-border, var(--rule-3)); background:var(--tint-2)}
+.ocr-doc{display:flex; align-items:center; gap:var(--s-2); border:1px solid var(--rule-1); border-radius:var(--r-ctl); background:var(--tint-1)}
+.ocr-doc.on{border-color:var(--primary-border); background:var(--tint-2)}
 .ocr-doc-open{flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:var(--s-2) var(--s-3); background:none; border:0; color:inherit; text-align:left; cursor:pointer}
 .ocr-doc-open b{max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:560}
 .ocr-doc-open .muted{font-size:var(--t-12)}
@@ -1439,25 +1439,25 @@ body.agentmax .view{animation:none}
 .ocr-bar{align-items:center; margin-bottom:var(--s-3)}
 .ocr-bar .seg{margin-left:auto}
 .ocr-pageno{font-variant-numeric:tabular-nums; color:var(--fg-2); min-width:7em; text-align:center}
-.ocr-screen{min-height:240px; background:var(--panel-bg, transparent); overflow:visible}
+.ocr-screen{min-height:240px; overflow:visible}
 .ocr-split{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:var(--s-5); padding:var(--s-4); align-items:start}
 .ocr-page{position:sticky; top:var(--s-4)}
 .ocr-fig{position:relative; width:100%; border:1px solid var(--rule-2); border-radius:6px; overflow:hidden; background:#fff}
 .ocr-fig img{display:block; width:100%; height:auto; object-fit:contain; background:#fff}
-.ocr-box{position:absolute; border:1px solid color-mix(in srgb, var(--primary-bg, #5b8def) 55%, transparent); background:color-mix(in srgb, var(--primary-bg, #5b8def) 8%, transparent); border-radius:2px; pointer-events:auto}
-.ocr-box.table{border-color:color-mix(in srgb, var(--ok-hi, #3fb27f) 70%, transparent)}
-.ocr-box.equation{border-color:color-mix(in srgb, var(--warn-hi, #d9a441) 70%, transparent)}
+.ocr-box{position:absolute; border:1px solid color-mix(in srgb, var(--primary-bg) 55%, transparent); background:color-mix(in srgb, var(--primary-bg) 8%, transparent); border-radius:2px; pointer-events:auto}
+.ocr-box.table{border-color:color-mix(in srgb, var(--ok-hi) 70%, transparent)}
+.ocr-box.equation{border-color:color-mix(in srgb, var(--warn-hi) 70%, transparent)}
 .ocr-box.header, .ocr-box.footer{border-style:dashed; opacity:.7}
-.ocr-box.hi{background:color-mix(in srgb, var(--primary-bg, #5b8def) 28%, transparent)}
+.ocr-box.hi{background:color-mix(in srgb, var(--primary-bg) 28%, transparent)}
 .ocr-read{min-width:0; display:flex; flex-direction:column; gap:var(--s-3); font-size:var(--t-14); line-height:1.55; max-height:78vh; overflow:auto; padding-right:var(--s-2)}
 .ocr-read h3, .ocr-read h4, .ocr-read h5, .ocr-read h6, .ocr-read h7, .ocr-read h8{margin:var(--s-2) 0 0; font-weight:620; line-height:1.3}
 .ocr-read p{margin:0}
 .ocr-read ul, .ocr-read ol{margin:0; padding-left:1.4em}
 .ocr-read blockquote{margin:0; padding-left:var(--s-3); border-left:3px solid var(--rule-2); color:var(--fg-2)}
 .ocr-block{border-radius:6px; padding:2px 4px; margin:-2px -4px}
-.ocr-block.hi{background:color-mix(in srgb, var(--primary-bg, #5b8def) 14%, transparent)}
-.ocr-math{margin:0; padding:var(--s-2) var(--s-3); border-radius:6px; background:var(--tint-2); font-family:var(--mono, monospace); font-size:var(--t-13); white-space:pre-wrap; overflow-x:auto}
-.ocr-math-i{font-family:var(--mono, monospace); font-size:.92em; background:var(--tint-2); border-radius:4px; padding:0 3px}
+.ocr-block.hi{background:color-mix(in srgb, var(--primary-bg) 14%, transparent)}
+.ocr-math{margin:0; padding:var(--s-2) var(--s-3); border-radius:6px; background:var(--tint-2); font-family:var(--f-code); font-size:var(--t-13); white-space:pre-wrap; overflow-x:auto}
+.ocr-math-i{font-family:var(--f-code); font-size:.92em; background:var(--tint-2); border-radius:4px; padding:0 3px}
 .ocr-tablebox{display:flex; flex-direction:column; gap:var(--s-2); align-items:flex-start}
 .ocr-tablebox .scroll-x{max-width:100%}
 .ocr-table td, .ocr-table th{white-space:normal; vertical-align:top}

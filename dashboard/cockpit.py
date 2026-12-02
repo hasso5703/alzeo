@@ -1739,6 +1739,9 @@ def collect_speech():
 # ── the OCR view's relay (ocr_view.py): a document to the OCR lane's front on loopback, its pages streamed back ──
 OCR_UNIT = "qwen38-ocr.service"
 OCR_UNIT_PATH = SYSTEMD_DIR / OCR_UNIT
+# A document relayed holds its body here while the lane reads it (up to ocr_view.MAX_POST, and the copy sent): two at once at most,
+# from every browser together; a third is refused before its body is read, and its page asks again a little later
+OCR_SLOTS = threading.BoundedSemaphore(2)
 
 
 def ocr_port() -> int:
@@ -9342,6 +9345,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
     def do_POST(self):
+        if self.path.split("?", 1)[0] == "/api/ocr" and self.authed():
+            if not OCR_SLOTS.acquire(blocking=False):
+                self.close_connection = True
+                self.send_json({"error": "two documents are being read through this cockpit already: this one waits for one of them",
+                                "busy": True}, 429)
+                return self._linger()
+            try:
+                return self._do_post()
+            finally:
+                OCR_SLOTS.release()
+        return self._do_post()
+
+    def _do_post(self):
         path = self.path.split("?", 1)[0]
         # Digits only, as RFC 9110 has it, and checked before anything is read. int()
         # took "-1", `-1 > cap` was false, and rfile.read(-1) reads until the client

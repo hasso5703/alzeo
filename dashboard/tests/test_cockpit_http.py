@@ -225,7 +225,7 @@ class Unauthenticated(Base):
         before, _ = self.routes("do_POST", "serve_static")
         # the routes whose body may be larger are named there for its cap alone, before the check
         self.assertEqual(before - {"/api/image/edit", "/api/image/generate", "/api/video/generate", "/api/transcribe",
-                                   "/api/systemone"}, self.PUBLIC_POST)
+                                   "/api/systemone", "/api/ocr", "/api/ocr/save"}, self.PUBLIC_POST)
 
     def test_every_route_behind_the_session_check_refuses_without_one(self):
         _, get = self.routes("do_GET", "do_POST")
@@ -1761,6 +1761,126 @@ class TheTranscribeRelay(Base):
         finally:
             self.cp.TRANSCRIBE_LOCK.release()
         self.assertEqual(lane.seen, [])
+
+
+class TheOcrRoutes(Base):
+    """The OCR view's two routes: a document relayed to the OCR lane's front and its pages streamed back, and its Markdown saved
+    for the agent. Both behind the session and the CSRF token, the document's cap checked before its body is read, two documents
+    relayed at once at most (their bodies are held here while they are read), and nothing sent while the lane is not ready."""
+
+    PDF = "data:application/pdf;base64,JVBERi0xLjcK"
+
+    def lane(self):
+        """The lane's front on a port of its own, named by a unit as the installer writes it, and ready for the lifecycle."""
+        import http.server
+
+        class Front(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            seen = []
+
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                out = json.dumps({"object": "list", "data": [{"id": "ovisocr3", "object": "model",
+                                                               "modes": ["document", "markdown", "summary"]}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            def do_POST(self):
+                Front.seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(b'data: {"type": "page", "page": {"index": 0, "markdown": "# A"}}\n\ndata: {"type": "done"}\n\n')
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Front)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        unit = self.cp.OCR_UNIT_PATH
+        unit.write_text("ExecStart=/bin/bash -c 'docker run -d --name qwen38-ocr-engine img --port 30034; "
+                        f"exec python3 -I /x/ocr-server.py --port {srv.server_address[1]} --engine http://127.0.0.1:30034'\n")
+        self.addCleanup(unit.unlink)
+        with self.cp.LIFE_LOCK:
+            self.cp.LIFE["states"][self.cp.OCR_UNIT] = "ready"
+        self.addCleanup(lambda: self.cp.LIFE["states"].pop(self.cp.OCR_UNIT, None))
+        return Front
+
+    def post(self, path, body, cookie):
+        return self.req("POST", path, {**body, "csrf": self.csrf(cookie)}, cookie=cookie)
+
+    def test_the_status_says_the_lane_and_what_it_serves(self):
+        self.assertEqual(self.req("GET", "/api/ocr")[0], 401)
+        cookie = self.login()
+        out = json.loads(self.req("GET", "/api/ocr", cookie=cookie)[2])
+        self.assertEqual((out["installed"], out["available"], out["port"], out["modes"]), (False, False, 30032, []))
+        self.lane()
+        out = json.loads(self.req("GET", "/api/ocr", cookie=cookie)[2])
+        self.assertEqual((out["installed"], out["available"], out["model"]), (True, True, "ovisocr3"))
+        self.assertEqual(out["modes"], ["document", "markdown"], "a mode this view does not know was offered")
+
+    def test_a_document_is_relayed_and_its_pages_stream_back(self):
+        front = self.lane()
+        cookie = self.login()
+        st, hdrs, data = self.post("/api/ocr", {"document": self.PDF, "name": "a.pdf", "mode": "markdown"}, cookie)
+        self.assertEqual(st, 200, data[:300])
+        self.assertTrue(hdrs["Content-Type"].startswith("text/event-stream"))
+        self.assertIn(b'"markdown": "# A"', data)
+        self.assertEqual(front.seen[-1]["document"], {"type": "document_url", "document_url": self.PDF, "document_name": "a.pdf"})
+        self.assertNotIn("csrf", front.seen[-1])
+
+    def test_session_csrf_and_the_lane_come_before_anything_is_sent(self):
+        front = self.lane()
+        self.assertEqual(self.req("POST", "/api/ocr", {"document": self.PDF})[0], 401)
+        cookie = self.login()
+        st, _, body = self.req("POST", "/api/ocr", {"document": self.PDF}, cookie=cookie)
+        self.assertEqual((st, json.loads(body)), (403, {"error": "csrf"}))
+        self.assertEqual(self.post("/api/ocr", {"document": "data:text/html;base64,PGI+"}, cookie)[0], 400)
+        with self.cp.LIFE_LOCK:
+            self.cp.LIFE["states"][self.cp.OCR_UNIT] = "loading-weights"
+        self.assertEqual(self.post("/api/ocr", {"document": self.PDF}, cookie)[0], 409)
+        self.assertEqual(front.seen, [], "a document reached the lane past a refusal")
+
+    def test_a_third_document_at_once_is_refused_before_its_body_is_read(self):
+        front = self.lane()
+        cookie = self.login()
+        token = self.csrf(cookie)
+        self.assertTrue(self.cp.OCR_SLOTS.acquire(blocking=False))
+        self.assertTrue(self.cp.OCR_SLOTS.acquire(blocking=False))
+        try:
+            st, _, body = self.req("POST", "/api/ocr", {"document": self.PDF, "csrf": token}, cookie=cookie)
+        finally:
+            self.cp.OCR_SLOTS.release()
+            self.cp.OCR_SLOTS.release()
+        self.assertEqual(st, 429)
+        self.assertTrue(json.loads(body)["busy"])
+        self.assertEqual(front.seen, [])
+        self.assertEqual(self.post("/api/ocr", {"document": self.PDF}, cookie)[0], 200, "a slot was not given back")
+
+    def test_the_cap_is_checked_before_the_body_is_read(self):
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        try:
+            s.sendall(f"POST /api/ocr HTTP/1.1\r\nHost: x\r\nContent-Length: {self.cp.ocr_view.MAX_POST + 1}\r\n\r\n".encode())
+            head = s.recv(4096)
+        finally:
+            s.close()
+        self.assertTrue(head.startswith(b"HTTP/1.1 413"), head[:60])
+
+    def test_the_markdown_is_saved_for_the_agent_in_a_file_of_the_users_own(self):
+        was = self.cp.ocr_view.SAVE_DIR
+        self.cp.ocr_view.SAVE_DIR = self.tmp / "ocr"
+        self.addCleanup(setattr, self.cp.ocr_view, "SAVE_DIR", was)
+        cookie = self.login()
+        self.assertEqual(self.req("POST", "/api/ocr/save", {"name": "a.pdf", "markdown": "# A"}, cookie=cookie)[0], 403)
+        st, _, body = self.post("/api/ocr/save", {"name": "a.pdf", "markdown": "# A"}, cookie)
+        self.assertEqual(st, 200, body)
+        out = json.loads(body)
+        self.assertEqual(Path(out["path"]), self.tmp / "ocr" / "a.md")
+        self.assertEqual((self.tmp / "ocr" / "a.md").read_text(), "# A\n")
 
 
 if __name__ == "__main__":

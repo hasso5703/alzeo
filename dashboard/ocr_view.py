@@ -83,13 +83,14 @@ def relay(handler, port: int, body: dict, timeout: float = 3600.0) -> None:
     """The lane's events to the browser as they come. The connection to the lane is closed when the browser leaves, which ends
     that document's pages there. Errors before the stream starts are JSON, as every route's."""
     raw = json.dumps(body).encode()
+    body.clear()                            # the caller's dict too: the document is held once, in `raw`, until it is sent
     try:
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
         c.request("POST", "/v1/ocr", body=raw, headers={"Content-Type": "application/json", "Content-Length": str(len(raw))})
         r = c.getresponse()
     except OSError as e:
         return handler.send_json({"error": f"the OCR lane did not answer ({type(e).__name__}): load it from the Lanes view"}, 502)
-    del raw, body
+    del raw
     if r.status != 200 or not (r.getheader("Content-Type") or "").startswith("text/event-stream"):
         text = r.read(65536)
         c.close()

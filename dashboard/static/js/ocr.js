@@ -173,6 +173,13 @@ function ocrRead(d){
                     pages: p.pages, fields: d.mode === 'fields' ? ocrFields() : undefined};
       const r = await fetch('/api/ocr', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: abort.signal});
       if (r.status === 401){ login(); throw new Error('signed out'); }
+      if (r.status === 429){
+        // two documents are being read through the cockpit already (other pages): this one asks again in a little while
+        if (OCR.running && OCR.running.id === d.id) OCR.running = null;
+        d.state = 'waiting'; ocrList(); ocrSync(); ocrRenderLane();
+        clearTimeout(OCR.again); OCR.again = setTimeout(ocrNext, 5000);
+        return;
+      }
       if (!r.ok || !(r.headers.get('Content-Type') || '').startsWith('text/event-stream')){
         let why = 'HTTP ' + r.status; try { why = (await r.json()).error || why; } catch { /* no JSON */ }
         return ocrDone(d, 'failed', why);
@@ -277,7 +284,7 @@ function ocrStage(){
     else if (OCR.view === 'json'){ const pre = el('pre', 'cmd ocr-src'); pre.textContent = JSON.stringify(pg.fields !== undefined ? pg.fields : pg, null, 2); right.append(pre); }
     else if (pg.fields !== undefined) right.append(ocrFieldsTable(pg.fields));
     else if (pg.blocks && pg.blocks.length) pg.blocks.forEach((b, i) => { const n = ocrBlock(b, i); if (n) right.append(n); });
-    else right.append(ocrMarkdown(pg.markdown || ''));
+    else right.append(...ocrMarkdown(pg.markdown || ''));
     setText('ocr-time', pg.seconds != null ? `${pg.seconds.toFixed(1)} s` : '');
   }
   split.append(left, right); sc.append(split);
@@ -296,7 +303,7 @@ function ocrBlock(b, i){
   if (b.type === 'image'){ n.append(el('span', 'muted', b.category === 'chart' ? '[a chart]' : b.category === 'seal' ? '[a seal]' : '[a picture]')); return n; }
   if (b.type === 'equation'){ const m = el('pre', 'ocr-math'); m.textContent = b.content.replace(/^\$\$\s*|\s*\$\$$/g, ''); n.append(m); return n; }
   if (b.type === 'header' || b.type === 'footer') n.classList.add('muted');
-  n.append(ocrMarkdown(b.content || '', b.category === 'doc_title' ? 1 : b.category === 'paragraph_title' ? 2 : 0));
+  n.append(...ocrMarkdown(b.content || '', b.category === 'doc_title' ? 1 : b.category === 'paragraph_title' ? 2 : 0));
   return n;
 }
 function ocrFieldsTable(fields){
@@ -311,39 +318,53 @@ function ocrFieldsTable(fields){
 
 // ── Markdown as text: headings, lists, quotes, code, tables, formulas; nothing else, and no HTML of the answer's own ──
 function ocrInline(text){
-  const f = document.createDocumentFragment();
+  const f = [];
   // **bold**, *italic*, `code`, $formula$, a picture's placeholder; everything else is text
   const re = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|`[^`]+`|\$[^$\n]+\$|!\[[^\]]*\]\([^)]*\)|<br\s*\/?>)/g;
   let at = 0, m;
   while ((m = re.exec(text))){
-    if (m.index > at) f.append(document.createTextNode(text.slice(at, m.index)));
+    if (m.index > at) f.push(document.createTextNode(text.slice(at, m.index)));
     const s = m[0];
-    if (s.startsWith('**')) f.append(el('b', null, s.slice(2, -2)));
-    else if (s.startsWith('`')) f.append(el('code', null, s.slice(1, -1)));
-    else if (s.startsWith('$')) f.append(el('span', 'ocr-math-i', s.slice(1, -1)));
-    else if (s.startsWith('!')) f.append(el('span', 'muted', '[a picture]'));
-    else if (s.startsWith('<br')) f.append(el('br'));
-    else f.append(el('i', null, s.slice(1, -1)));
+    if (s.startsWith('**')) f.push(el('b', null, s.slice(2, -2)));
+    else if (s.startsWith('`')) f.push(el('code', null, s.slice(1, -1)));
+    else if (s.startsWith('$')) f.push(el('span', 'ocr-math-i', s.slice(1, -1)));
+    else if (s.startsWith('!')) f.push(el('span', 'muted', '[a picture]'));
+    else if (s.startsWith('<br')) f.push(el('br'));
+    else f.push(el('i', null, s.slice(1, -1)));
     at = m.index + s.length;
   }
-  if (at < text.length) f.append(document.createTextNode(text.slice(at)));
+  if (at < text.length) f.push(document.createTextNode(text.slice(at)));
   return f;
 }
+// the few character references a model writes in a table's cells; any other stays as it was written
+const OCR_ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', times: '\u00d7', minus: '\u2212', deg: '\u00b0',
+                      plusmn: '\u00b1', euro: '\u20ac', middot: '\u00b7', hellip: '\u2026'};
+const ocrText = s => s.replace(/<[^>]*>/g, ' ').replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (all, e) => {
+  if (e[0] !== '#') return OCR_ENTITIES[e.toLowerCase()] ?? all;
+  const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+  return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : all;
+}).replace(/\s+/g, ' ').trim();
 function ocrHtmlTable(html){
-  // read by the browser as an inert document, and rebuilt from its cells' text and spans alone
-  const doc = new DOMParser().parseFromString(html, 'text/html'), src = doc.querySelector('table');
-  if (!src) return null;
+  // an HTML table of a model's answer, rebuilt from its cells' text and spans alone: it never reaches the browser's parser
+  const rows = String(html).split(/<tr\b[^>]*>/i).slice(1);
+  if (!rows.length) return null;
   const t = el('table', 'tbl dense ocr-table');
-  src.querySelectorAll('tr').forEach(tr => {
+  rows.forEach(r => {
     const row = el('tr');
-    tr.querySelectorAll('th, td').forEach(c => {
-      const cell = el(c.tagName.toLowerCase(), null, c.textContent.trim());
-      ['rowspan', 'colspan'].forEach(a => { const v = parseInt(c.getAttribute(a) || '1', 10); if (v > 1 && v <= 50) cell.setAttribute(a, String(v)); });
+    const cells = r.split(/<\/tr\s*>/i)[0].split(/(?=<t[hd]\b)/i).filter(c => /^<t[hd]\b/i.test(c));
+    cells.forEach(c => {
+      const open = /^<(t[hd])\b([^>]*)>/i.exec(c);
+      const cell = el(open[1].toLowerCase(), null, ocrText(c.slice(open[0].length).replace(/<\/t[hd]\s*>[\s\S]*$/i, '')));
+      for (const a of ['rowspan', 'colspan']){
+        const m = new RegExp(`\\b${a}\\s*=\\s*["']?(\\d+)`, 'i').exec(open[2]);
+        const v = m ? parseInt(m[1], 10) : 1;
+        if (v > 1 && v <= 50) cell.setAttribute(a, String(v));
+      }
       row.append(cell);
     });
-    t.append(row);
+    if (row.childNodes.length) t.append(row);
   });
-  return t;
+  return t.childNodes.length ? t : null;
 }
 function ocrTableBox(t){
   const box = el('div', 'ocr-tablebox'), wrap = el('div', 'scroll-x');
@@ -352,57 +373,60 @@ function ocrTableBox(t){
   b.addEventListener('click', () => ocrSave(ocrCsv(t), (ocrCur() ? ocrCur().name.replace(/\.[^.]+$/, '') : 'table') + `-p${(OCR.page ?? 0) + 1}.csv`, 'text/csv'));
   box.append(wrap, b); return box;
 }
+// a cell a spreadsheet would run as a formula (=, @, a tab, or + and - before anything but a number): a quote first keeps it text
+const ocrCell = x => { const s = String(x ?? ''); return /^[=@\t\r]|^[+-](?!\d[\d\s.,]*$)/.test(s) ? "'" + s : s; };
 function ocrCsv(t){
   // the grid as people read it: a cell that spans is repeated in each place it covers
-  const grid = [];
-  [...t.rows].forEach((tr, i) => {
+  const grid = [], span = (c, a) => Math.min(50, Math.max(1, parseInt(c.getAttribute(a) || '1', 10) || 1));
+  t.querySelectorAll('tr').forEach((tr, i) => {
     grid[i] = grid[i] || []; let j = 0;
-    [...tr.cells].forEach(c => {
+    [...tr.children].filter(c => c.localName === 'td' || c.localName === 'th').forEach(c => {
       while (grid[i][j] !== undefined) j++;
-      for (let a = 0; a < c.rowSpan; a++) for (let b = 0; b < c.colSpan; b++){ (grid[i + a] = grid[i + a] || [])[j + b] = c.textContent; }
-      j += c.colSpan;
+      const rs = span(c, 'rowspan'), cs = span(c, 'colspan');
+      for (let a = 0; a < rs; a++) for (let b = 0; b < cs; b++){ (grid[i + a] = grid[i + a] || [])[j + b] = c.textContent; }
+      j += cs;
     });
   });
-  return grid.map(r => [...r].map(x => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
+  return grid.map(r => Array.from(r, x => `"${ocrCell(x).replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
 }
 function ocrMarkdown(md, heading = 0){
-  const f = document.createDocumentFragment(), lines = String(md).replace(/\r/g, '').split('\n');
+  const f = [], lines = String(md).replace(/\r/g, '').split('\n');
   let i = 0;
   const para = [];
-  const flush = () => { if (para.length){ const p = el(heading ? 'h' + (heading + 2) : 'p'); p.append(ocrInline(para.join(' '))); f.append(p); para.length = 0; heading = 0; } };
+  const flush = () => { if (para.length){ const p = el(heading ? 'h' + (heading + 2) : 'p'); p.append(...ocrInline(para.join(' '))); f.push(p); para.length = 0; heading = 0; } };
   while (i < lines.length){
     const ln = lines[i], s = ln.trim();
     if (!s){ flush(); i++; continue; }
     if (/^<table/i.test(s)){
       flush(); let html = ln; while (!/<\/table>/i.test(html) && i + 1 < lines.length) html += '\n' + lines[++i];
-      const t = ocrHtmlTable(html); f.append(t ? ocrTableBox(t) : el('p', null, html)); i++; continue;
+      const t = ocrHtmlTable(html); f.push(t ? ocrTableBox(t) : el('p', null, ocrText(html))); i++; continue;
     }
     if (s.startsWith('```')){
       flush(); const pre = el('pre', 'cmd'); const buf = []; i++;
       while (i < lines.length && !lines[i].trim().startsWith('```')) buf.push(lines[i++]);
-      pre.textContent = buf.join('\n'); f.append(pre); i++; continue;
+      pre.textContent = buf.join('\n'); f.push(pre); i++; continue;
     }
     if (s.startsWith('$$')){
       flush(); const buf = [s.replace(/^\$\$/, '')]; let closed = /.\$\$$/.test(s) && s.length > 4;
       while (!closed && i + 1 < lines.length){ const n = lines[++i]; buf.push(n); closed = n.trim().endsWith('$$'); }
-      const m = el('pre', 'ocr-math'); m.textContent = buf.join('\n').replace(/\$\$\s*$/, '').trim(); f.append(m); i++; continue;
+      const m = el('pre', 'ocr-math'); m.textContent = buf.join('\n').replace(/\$\$\s*$/, '').trim(); f.push(m); i++; continue;
     }
     const h = /^(#{1,6})\s+(.*)$/.exec(s);
-    if (h){ flush(); const n = el('h' + Math.min(6, h[1].length + 2)); n.append(ocrInline(h[2])); f.append(n); i++; continue; }
+    if (h){ flush(); const n = el('h' + Math.min(6, h[1].length + 2)); n.append(...ocrInline(h[2])); f.push(n); i++; continue; }
     if (s.startsWith('|') && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())){
       flush(); const t = el('table', 'tbl dense ocr-table');
       const cells = r => r.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(x => x.replace(/\\\|/g, '|').trim());
-      const head = el('tr'); cells(s).forEach(c => { const th = el('th'); th.append(ocrInline(c)); head.append(th); }); t.append(head);
+      const head = el('tr'); cells(s).forEach(c => { const th = el('th'); th.append(...ocrInline(c)); head.append(th); }); t.append(head);
       i += 2;
-      while (i < lines.length && lines[i].trim().startsWith('|')){ const tr = el('tr'); cells(lines[i]).forEach(c => { const td = el('td'); td.append(ocrInline(c)); tr.append(td); }); t.append(tr); i++; }
-      f.append(ocrTableBox(t)); continue;
+      while (i < lines.length && lines[i].trim().startsWith('|')){ const tr = el('tr'); cells(lines[i]).forEach(c => { const td = el('td'); td.append(...ocrInline(c)); tr.append(td); }); t.append(tr); i++; }
+      f.push(ocrTableBox(t)); continue;
     }
     if (/^([-*+]|\d+[.)])\s+/.test(s)){
       flush(); const ordered = /^\d/.test(s), list = el(ordered ? 'ol' : 'ul');
-      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])){ const li = el('li'); li.append(ocrInline(lines[i].trim().replace(/^([-*+]|\d+[.)])\s+/, ''))); list.append(li); i++; }
-      f.append(list); continue;
+      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])){ const li = el('li'); li.append(...ocrInline(lines[i].trim().replace(/^([-*+]|\d+[.)])\s+/, ''))); list.append(li); i++; }
+      f.push(list); continue;
     }
-    if (s.startsWith('>')){ flush(); const q = el('blockquote'); q.append(ocrInline(s.replace(/^>\s?/, ''))); f.append(q); i++; continue; }
+    if (s.startsWith('>')){ flush(); const q = el('blockquote'); q.append(...ocrInline(s.replace(/^>\s?/, ''))); f.push(q); i++; continue; }
     para.push(s); i++;
   }
   flush();
@@ -423,7 +447,7 @@ async function ocrForAgent(){
   const {ok, out, status} = await postJSON('/api/ocr/save', {name: d.name, markdown: `# ${d.name}\n\n` + ocrAll(d)});
   if (!ok) return toast(`Not saved (${status}): ${out.error || ''}`, 'err', 8000);
   const where = out.home && out.path.startsWith(out.home + '/') ? '~' + out.path.slice(out.home.length) : out.path;
-  toast(`Saved on the box as ${where}: in the Agent, name it in your message (@${where}).`, 'ok', 9000);
+  toast(`Saved on the box as ${where}: in the Agent, ask it to read that file.`, 'ok', 9000);
 }
 
 // ── the composer's state, and the same call from a terminal ───────────────
