@@ -338,7 +338,7 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
     def test_the_view_offers_to_load_the_boot_lane_again_and_nothing_restarts_by_itself(self):
         r = self.journey(None, 40, {"qwen38-sglang.service": "stopped", "qwen38-ocr.service": "ready"}, boot="qwen38-sglang.service", view=True)
         self.assertTrue(r["back"], r)
-        self.assertIn("No text lane serves: Qwen3.8 27B, this box's boot lane, is stopped.", r["said"])
+        self.assertIn("No text lane serves: Qwen3.8 27B, the boot lane, is stopped. Load it again once done.", r["said"])
         self.assertGreaterEqual(self.at(r["steps"], "Start Qwen3.8 27B"), 0, r)
         # a text lane that serves: no such offer
         r = self.journey(None, 40, {"qwen38-sglang.service": "ready", "qwen38-ocr.service": "ready"}, boot="qwen38-sglang.service", view=True)
@@ -349,7 +349,7 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         OCR lane first; once the 27B serves again, that is forgotten."""
         down = {"qwen38-sglang.service": "stopped", "qwen38-ocr.service": "ready"}
         r = self.journey(None, 10, down, boot="qwen38-sglang.service", view=True, turn="qwen38-sglang.service")
-        self.assertIn("OvisOCR3 started in its turn, once Qwen3.8 27B had stopped (the box had too little memory for both)", r["said"])
+        self.assertIn("No text lane serves: Qwen3.8 27B stopped to leave OvisOCR3 room. Load it again once done: OvisOCR3 stops first.", r["said"])
         stop, start = self.at(r["steps"], "Stop OvisOCR3"), self.at(r["steps"], "Start Qwen3.8 27B")
         self.assertTrue(0 <= stop < start, r)
         self.assertIn("It started in its turn, once Qwen3.8 27B had stopped: the box had too little memory for both. "
@@ -357,7 +357,7 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         # the lane it stopped, not the boot lane: that one is offered
         r = self.journey(None, 10, dict(down, **{"qwen38-lfm25.service": "stopped"}), boot="qwen38-sglang.service", view=True,
                          turn="qwen38-lfm25.service")
-        self.assertIn("once Liquid AI LFM2.5 24B-A2B had stopped", r["said"])
+        self.assertIn("No text lane serves: Liquid AI LFM2.5 24B-A2B stopped to leave OvisOCR3 room.", r["said"])
         self.assertGreaterEqual(self.at(r["steps"], "Start Liquid AI LFM2.5 24B-A2B"), 0, r)
         # the same Load from the Lanes view, in this browser
         r = self.journey("stock", 10, down, boot="qwen38-sglang.service", turn="qwen38-sglang.service")

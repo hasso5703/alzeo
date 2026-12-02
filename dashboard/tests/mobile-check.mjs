@@ -91,7 +91,9 @@ const aim = sel => evalJs(`(() => { const e = document.querySelector(${JSON.stri
 
 // The audit runs in the page: one pass over the DOM per tab.
 const AUDIT = `(() => {
-  const vw = window.innerWidth, vh = window.innerHeight;
+  // the screen's width, not innerWidth alone: on a phone a page wider than the screen widens its layout viewport, innerWidth
+  // with it, and the overflow measured against it read 0 (the OCR view's 464 px on a 393 px phone, found 2026-12-02)
+  const vw = Math.min(window.innerWidth, Math.round(window.visualViewport ? window.visualViewport.width : window.innerWidth)), vh = window.innerHeight;
   const sel = el => {
     let s = el.tagName.toLowerCase();
     if (el.id) return s + '#' + el.id;

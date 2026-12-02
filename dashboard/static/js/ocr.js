@@ -39,8 +39,9 @@ function ocrRenderLane(){
       el('span', null, sig === 'absent' ? 'On the box: ./install.sh --with-ocr.' : `It ${NEEDS_128}, and this box is a 64 GB one.`));
     b.append(d); box.append(b); }; }
   else if (ready){
-    // the lane read beside nothing: its Load stopped the lane that served (decision 1662), and this view offers to load the box's
-    // boot lane again, which stops the OCR lane first when the two do not fit together (decision 1669); nothing restarts by itself
+    // no text lane serves (its Load stopped the one that served, decision 1662): this view offers to load again the lane its Load
+    // stopped for want of room (ocrTurn), or else the boot lane, whose Load stops the OCR lane first when the two do not fit
+    // (decision 1669); nothing restarts by itself
     const turn = !servingEngine() ? ocrTurn() : null, b = !servingEngine() ? bootUnit() : null;
     const back = turn || (b && (!engines()[b] || UNIT_DOWN.has(engines()[b].state)) ? b : null);
     sig = 'ready' + (back ? ':' + back + (turn ? ':turn' : '') : '');
@@ -49,8 +50,8 @@ function ocrRenderLane(){
       const card = el('div', 'banner info'); card.style.alignItems = 'center'; card.append(el('span', 'lamp'));
       const d = el('div'); d.style.cssText = 'display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-3)';
       const t = el('span', null, turn
-        ? `No text lane serves: ${LANE_NAME[OCR_UNIT]} started in its turn, once ${LANE_NAME[back]} had stopped (the box had too little memory for both). Load it again once the documents are read: ${LANE_NAME[OCR_UNIT]} stops first.`
-        : `No text lane serves: ${LANE_NAME[back]}, this box's boot lane, is stopped. Load it again once the documents are read.`);
+        ? `No text lane serves: ${LANE_NAME[back]} stopped to leave ${LANE_NAME[OCR_UNIT]} room. Load it again once done: ${LANE_NAME[OCR_UNIT]} stops first.`
+        : `No text lane serves: ${LANE_NAME[back]}, the boot lane, is stopped. Load it again once done.`);
       t.style.flex = '1'; t.style.minWidth = '240px';
       const btn = el('button', 'btn', `Load ${LANE_NAME[back]}`); btn.type = 'button'; btn.id = 'ocr-back';
       btn.addEventListener('click', () => askJourney(laneTarget(back) || LANE_TARGETS[back][0]));

@@ -1438,6 +1438,7 @@ body.agentmax .view{animation:none}
 .ocr-doc-x{margin-right:var(--s-2); font-size:var(--t-17); line-height:1}
 .ocr-bar{align-items:center; margin-bottom:var(--s-3)}
 .ocr-bar .seg{margin-left:auto}
+#ocr-modes button{padding-inline:10px; min-width:0}
 .ocr-pageno{font-variant-numeric:tabular-nums; color:var(--fg-2); min-width:7em; text-align:center}
 .ocr-screen{min-height:240px; overflow:visible}
 .ocr-split{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:var(--s-5); padding:var(--s-4); align-items:start}
@@ -1467,5 +1468,14 @@ body.agentmax .view{animation:none}
   .ocr-page{position:static}
   .ocr-read{max-height:none}
   .ocr-bar .seg{margin-left:0}
+}
+/* a phone: the five modes in rows of three rather than past the screen's edge, the screen of the pages without the 16:9 of the
+   other screens (with its 240 px at least, that held it 427 px wide), either of which widened the whole page (a Load's window came
+   out cut on the right), and the slot of the lane taller when it offers the text lane back, with its reason */
+@media (max-width: 720px){
+  #ocr-modes{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr))}
+  #ocr-modes button{padding-inline:6px}
+  .ocr-screen{aspect-ratio:auto}
+  #ocr-lane:has(#ocr-back){height:178px}
 }
 @media (hover: hover) and (pointer: fine){ .ocr-camera-btn{display:none} }
