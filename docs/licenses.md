@@ -68,6 +68,7 @@ agreement with Liquid AI. A qualified non-profit's research use is exempt from t
 |---|---|---|---|
 | 27b | DSpark drafter, [RadixArk/Qwen3.8-27B-DSpark](https://huggingface.co/RadixArk/Qwen3.8-27B-DSpark) @ `85ef153b` | **not verified**: the card states `license: other` with no name and the repository carries no LICENSE file; the base model, Qwen/Qwen3.8-27B, is Apache 2.0 | Not verified |
 | 27b | DFlash2 drafter, NVFP4 RTNcal, [maurienne-ai/Qwen3.8-27B-DFlash2-NVFP4-RTNcal](https://huggingface.co/maurienne-ai/Qwen3.8-27B-DFlash2-NVFP4-RTNcal) @ `bd7a9342` | Apache 2.0 (its base, incoai/Qwen3.8-27B-DFlash2, is Apache 2.0 too) | Yes, no condition |
+| 27b | DFlash2 drafter in BF16, the one an operator rolls back to (`DRAFT2_REPO`, install.sh's help), [z-lab/Qwen3.8-27B-DFlash2](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2) @ `50307d4c` | Apache 2.0 (the card's `license`, read on 2026-12-02) | Yes, no condition |
 | nemotron | Bolt's LiLiCorr drafter, [nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr) @ `4c6a5613` | OpenMDW 1.1 | Yes, same terms as Bolt |
 | nemotron-super | Super VL's LiLiCorr drafter, [nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr) @ `7c7221ae` | OpenMDW 1.1 | Yes, same terms as Super VL |
 | lfm25 | LFM2.5 DSpark drafter, [LiquidAI/LFM2.5-24B-A2B-DSpark](https://huggingface.co/LiquidAI/LFM2.5-24B-A2B-DSpark) @ `e052e5b1` | LFM Open License v1.0 | Yes, under the same Threshold as LFM2.5 |
@@ -135,7 +136,7 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 
 | Engine, image and pinned digest | License | Commercial use |
 |---|---|---|
-| SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:e3a4f06...` (= v0.5.22), the 27B and LFM2.5 lanes | Apache 2.0 ([sgl-project/sglang](https://github.com/sgl-project/sglang)) | Yes, no condition |
+| SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:e3a4f06...` (= v0.5.22), the 27B, LFM2.5 and two embeddings lanes (their torch) | Apache 2.0 ([sgl-project/sglang](https://github.com/sgl-project/sglang)) | Yes, no condition |
 | SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:3e79541...` (= nightly-cu134-20261011-53295c6), the Flash-Next lane | Apache 2.0 | Yes, no condition |
 | SGLang, [lmsysorg/sglang](https://hub.docker.com/r/lmsysorg/sglang) @ `sha256:bc811ac7...` (= `inkling-2-mini`, nightly 03fde9cc), the Inkling lane | Apache 2.0 | Yes, no condition |
 | SGLang Diffusion wheel 0.5.21 and main @ `e00930c5`, the image and video lanes; wheel 0.5.23 and main @ `49f1a44e`, the image-h3 lane | Apache 2.0 | Yes, no condition |
@@ -152,12 +153,15 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 |---|---|---|
 | aleph-alpha-inference 1.0.0 (the Kolibri lane's vLLM plugin, from PyPI) | Apache 2.0 (PyPI metadata) | Yes, no condition |
 | b12x 1.5.1 (NVIDIA's kernels, from PyPI) | Apache 2.0 (PyPI metadata) | Yes, no condition |
-| opencode 2.4.3 (the Agent view's client) | MIT ([anomalyco/opencode](https://github.com/anomalyco/opencode), formerly sst/opencode) | Yes, no condition |
+| opencode 2.4.3 (the Agent view's client), and 1.19.6 where a box asks for OpenCode 1 (`--opencode 1`) | MIT ([anomalyco/opencode](https://github.com/anomalyco/opencode), formerly sst/opencode) | Yes, no condition |
+| FlashInfer 0.7.2, its cubin and JIT-cache wheels (the MiniMax-H3-Image lane's runtime, from its GitHub release) | Apache 2.0 ([flashinfer-ai/flashinfer](https://github.com/flashinfer-ai/flashinfer)) | Yes, no condition |
+| blake3 1.0.11 (the MiniMax-H3-Image lane's runtime) | CC0 1.0 or Apache 2.0 (PyPI metadata) | Yes, no condition |
 | kokoro-onnx 0.6.1 (the speech lane's voice runtime) | MIT ([thewh1teagle/kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)) | Yes, no condition |
 | onnxruntime 1.30.0 | MIT (PyPI metadata) | Yes, no condition |
 | numpy 2.5.3 | BSD-3-Clause and permissive parts (PyPI metadata) | Yes, no condition |
 | phonemizer 3.4.0 (the speech lane's phonemizer) | GPL v3 or later (PyPI metadata) | Yes to run it in place; the GPL's obligations start when you distribute software that includes it |
 | espeakng-loader 0.2.4 (ships the eSpeak NG library) | **not verified**: no license statement found in its PyPI metadata; the eSpeak NG library it ships is GPL v3 | Not verified for the wrapper; the library: GPL v3 |
+| The speech lane's other packages, each at its pin of speech-requirements.txt: attrs 26.1.0, dlinfo 2.0.0; cloudpickle 3.1.2, joblib 1.6.0, protobuf 7.36.2; flatbuffers 25.12.19; packaging 26.3; typing_extensions 4.16.0 | MIT; BSD 3-Clause; Apache 2.0; Apache 2.0 or BSD 2-Clause; PSF 2.0 (each package's PyPI metadata, read on 2026-12-02) | Yes, no condition |
 
 ## What a business should check
 

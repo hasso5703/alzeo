@@ -68,6 +68,19 @@ class LicensesDoc(unittest.TestCase):
             with self.subTest(repo=repo):
                 self.assertIn(repo, pins, "no installer names this repository")
                 self.assertTrue(any(full.startswith(rev) for full in revisions), f"{rev} is no revision an installer pins")
+                # and the revision of THIS repository: an installer writes the two within a few lines of each other, and the
+                # revision of any repository passed (found in the review of v1.61.0, 2026-12-02)
+                near = [pins[max(0, m.start() - 1500):m.end() + 1500] for m in re.finditer(re.escape(repo), pins)]
+                self.assertTrue(any(re.search(rf"\b{rev}[0-9a-f]*\b", around) for around in near),
+                                f"{rev} is pinned, but not beside {repo}")
+
+    def test_every_package_the_speech_lane_pins_has_its_row(self):
+        text = DOC.read_text(encoding="utf-8")
+        pinned = re.findall(r"^([A-Za-z0-9_.-]+)==([^\s#]+)", (REPO / "speech-requirements.txt").read_text(), re.M)
+        self.assertGreaterEqual(len(pinned), 10)
+        for name, version in pinned:
+            with self.subTest(package=name):
+                self.assertRegex(text, rf"{re.escape(name)} {re.escape(version)}\b", "a package the speech lane installs has no row")
 
     def test_every_pinned_image_has_its_row(self):
         text = DOC.read_text(encoding="utf-8")
