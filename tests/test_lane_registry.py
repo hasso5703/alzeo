@@ -1346,7 +1346,9 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
             m, where = one(rel, src, r'^PORT="\$\{[A-Z][A-Z0-9_]*_PORT:-\$\([a-z_]+ --port\)\}"; PORT="\$\{PORT:-(\d+)\}"$')
             p.same(f"{where} its PORT", [int(m.group(1))], f["ports"][:1])
             got, where = finds(rel, src, r"^ASR_PORT=\$\(\(PORT \+ (\d+)\)\)$")
-            p.same(f"{where} its ASR_PORT", [f["ports"][0] + int(x) for x in got], f["ports"][1:])
+            # the OvisOCR3 lane's engine, on a port of its own behind its front (its installer's ENGINE_PORT)
+            engine, _ = finds(rel, src, r'^ENGINE_PORT="\$\{OCR_ENGINE_PORT:-[^\n]*\}"; ENGINE_PORT="\$\{ENGINE_PORT:-(\d+)\}"$')
+            p.same(f"{where} its ASR_PORT and ENGINE_PORT", [f["ports"][0] + int(x) for x in got] + [int(x) for x in engine], f["ports"][1:])
         m, where = one("speech-server.py", text_of("speech-server.py"),
                        r'add_argument\("--port", type=int, default=(\d+)\)\n\s*ap\.add_argument\("--asr-url", default="http://127\.0\.0\.1:(\d+)"\)')
         p.same(f"{where} its --port and --asr-url", [int(x) for x in m.groups()], LANES["speech"]["ports"])
