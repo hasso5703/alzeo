@@ -500,8 +500,9 @@ jobs:
           # A third kind since the embeddings lane (v1.60): a target the lanes view can Load
           # but the Switch never poses, because the lane runs beside every lane rather than
           # taking the GPU in turn. `embeddings` sits in LANE_TARGETS (the Load button needs
-          # it) and in the prepare action's enum, in neither switch list.
-          PREPARE_ONLY = ["embeddings", "clipstral"]
+          # it) and in the prepare action's enum, in neither switch list. The Clipstral lane's and the OvisOCR3
+          # lane's (v1.62, on the GPU with a share of its own) are the same kind.
+          PREPARE_ONLY = ["embeddings", "clipstral", "ocr"]
           FLAG_LANES = ["image", "image-turbo", "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-local",
                         "ornith-122b", "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
                         "inkling"]

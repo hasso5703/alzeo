@@ -194,8 +194,8 @@ class ADocumentReadPageByPage(unittest.TestCase):
         self.assertNotIn("/api/csrf", r["asked"])
         self.assertEqual(r["state"], "waiting")
         self.assertTrue(r["whyShown"])
-        self.assertEqual(r["why"], "The OCR lane is not installed on this box.")
-        self.assertIn("The OCR lane is not installed.", r["lane"])
+        self.assertEqual(r["why"], "The OvisOCR3 lane is not installed on this box.")
+        self.assertIn("The OvisOCR3 lane is not installed.", r["lane"])
 
 
 if __name__ == "__main__":

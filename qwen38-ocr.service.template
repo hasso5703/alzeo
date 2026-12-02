@@ -13,7 +13,10 @@ Type=simple
 User=__USER__
 Group=__GROUP__
 Environment=PYTHONUNBUFFERED=1
-ExecStartPre=-/usr/bin/docker rm -f qwen38-ocr-engine
+ExecStartPre=-/usr/bin/docker rm -f qwen38-ocr
+# The memory a dead engine held has to be back before this one starts, beside the lane that serves: the guard's "beside" lets
+# the live engines through and refuses what the driver keeps for a process gone or for nobody (see engine-preflight.sh).
+ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ocr.service beside
 # What the lane reads has to be there before it runs: the head of ExecStart checks it, as the unit's main process, whose 78
 # RestartPreventExitStatus holds (an ExecStartPre's it does not). The unit then stays failed with the line in its journal, and
 # the lane's card says what to do: its Load fetches the model and the PDF reader. A cache on a disk mounted late at boot gets
@@ -46,7 +49,7 @@ ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   --model-id __HF_CACHE__/hub/models--__OCR_MODEL_DASH__/snapshots/__OCR_REV__ --revision __OCR_REV__ \
   --recipe __OCR_RECIPE__ --served-name __OCR_SERVED__ --parallel __OCR_PARALLEL__ \
   --render-image __IMAGE__ --pdf-lib __OCR_PDF_LIB__ --render-cpus __OCR_CPUS__ & front=$!; \
-  /usr/bin/docker run --rm --name qwen38-ocr-engine --gpus all \
+  /usr/bin/docker run --rm --name qwen38-ocr --gpus all \
   --memory __OCR_MEMORY__ --memory-swap __OCR_MEMORY__ --shm-size 2g --network host --ipc=host --pids-limit 4096 \
   -e HF_HUB_OFFLINE=1 -e TORCHINDUCTOR_CACHE_DIR=/cache/inductor -e XDG_CACHE_HOME=/cache/xdg \
   -v __HOME__/.config/qwen38/ocr-cache:/cache \
@@ -56,9 +59,9 @@ ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   --mem-fraction-static __OCR_FRACTION__ --max-total-tokens __OCR_TOKENS__ --context-length __OCR_CONTEXT__ \
   --max-running-requests __OCR_PARALLEL__ --enable-multimodal --sleep-on-idle \
   --host 127.0.0.1 --port __OCR_ENGINE_PORT__ & engine=$!; \
-  wait -n "$front" "$engine"; rc=$?; kill "$front" 2>/dev/null; /usr/bin/docker stop -t 10 qwen38-ocr-engine >/dev/null 2>&1; \
+  wait -n "$front" "$engine"; rc=$?; kill "$front" 2>/dev/null; /usr/bin/docker stop -t 10 qwen38-ocr >/dev/null 2>&1; \
   echo "ocr: the front or the engine ended (status $rc): the lane stops, and systemd starts both again" >&2; sleep 1; exit 1'
-ExecStopPost=-/usr/bin/docker stop -t 15 qwen38-ocr-engine
+ExecStopPost=-/usr/bin/docker stop -t 15 qwen38-ocr
 Restart=on-failure
 # 78: the model, the PDF reader or the memory its start takes is missing (the head of ExecStart), which no new start brings
 # back by itself; the unit stays failed with the reason in its journal

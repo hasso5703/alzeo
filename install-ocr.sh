@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the OCR lane: documents read on this box (PDFs, scans, photos), as text, tables and formulas, page by page, by an OCR
+# Install the OvisOCR3 lane: documents read on this box (PDFs, scans, photos), as text, tables and formulas, page by page, by an OCR
 # model on the GPU beside the lane that serves, on a port of its own (30032) answering Mistral's /v1/ocr, which the keepalive
 # proxy relays to it with the box's key, and the cockpit's OCR view (decisions 1653 to 1657 of Hasan, 2026-12-02).
 #
@@ -35,7 +35,7 @@ while [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ "${HOME%/}" != "$HOME" ]; do H
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UNIT=qwen38-ocr.service
 INSTALLED="${LANES_UNIT_DIR:-/etc/systemd/system}/$UNIT"
-CONTAINER=qwen38-ocr-engine
+CONTAINER=qwen38-ocr
 die(){ printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 step(){ printf '\n\033[1;36m── %s\033[0m\n' "$*"; }
 
@@ -128,14 +128,16 @@ OCR_GB=2
 # The room the image's pull asks at its peak, in GiB, where the box lacks it (the 27B lane's image of the same SGLang).
 IMAGE_GB=48
 
-# The lane's ports, read back from the installed unit (the unit is this lane's only record): the front's after ocr-server.py,
-# the engine's after --engine. The proxy and the cockpit read the front's there too, so an OCR_PORT taken here is followed
-# without telling them. No bind variable: without a key, this lane never listens beyond 127.0.0.1.
-installed_port(){  # $1 a pattern before the port: the value the installed unit gives it, its last word
-  { grep -hoE -- "$1[0-9]+" "$INSTALLED" 2>/dev/null || true; } | tail -1 | grep -oE '[0-9]+$' || true
+# The lane's ports, read back from the installed unit (the unit is this lane's only record): the front's, whose line comes
+# first in its ExecStart, and the engine's, after the front's --engine. The proxy and the cockpit read the front's there too
+# (after ocr-server.py), so an OCR_PORT taken here is followed without telling them. No bind variable: without a key, this
+# lane never listens beyond 127.0.0.1.
+installed_flag(){  # $1 the flag (--port): the value the installed unit gives it first, the front's
+  # shellcheck disable=SC2086
+  { grep -hoE -- "$1 [^ \\\\']+" "$INSTALLED" 2>/dev/null || true; } | head -1 | awk '{print $2}'
 }
-PORT="${OCR_PORT:-$(installed_port 'ocr-server\.py --host 127\.0\.0\.1 --port ')}"; PORT="${PORT:-30032}"
-ENGINE_PORT="${OCR_ENGINE_PORT:-$(installed_port '--engine http://127\.0\.0\.1:')}"; ENGINE_PORT="${ENGINE_PORT:-30034}"
+PORT="${OCR_PORT:-$(installed_flag --port)}"; PORT="${PORT:-30032}"
+ENGINE_PORT="${OCR_ENGINE_PORT:-$(installed_flag --engine | sed -n 's|^http://127\.0\.0\.1:||p')}"; ENGINE_PORT="${ENGINE_PORT:-30034}"
 for p in "$PORT" "$ENGINE_PORT"; do case "$p" in ''|*[!0-9]*) die "OCR_PORT and OCR_ENGINE_PORT take a number, got: $p" ;; esac; done
 [ "$PORT" != "$ENGINE_PORT" ] || die "OCR_PORT and OCR_ENGINE_PORT are both $PORT: the front and the engine need a port each"
 # The Hugging Face cache the unit mounts, read the way the lanes beside it read theirs: this lane's own unit first, then the
@@ -155,6 +157,9 @@ put_code(){
   local f
   mkdir -p "$CODE_DIR"
   for f in "${CODE_FILES[@]}"; do cmp -s "$HERE/$f" "$CODE_DIR/$f" || install -m 644 "$HERE/$f" "$CODE_DIR/$f"; done
+  # the guard its unit runs before the engine starts (engine-preflight.sh, "beside"), as every engine lane's installer puts it
+  cmp -s "$HERE/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" \
+    || install -m 755 "$HERE/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
   # the engine's compiled kernels: made here, the user's, before docker would make it root's
   mkdir -p "$CONFIG_DIR/ocr-cache"
 }
@@ -203,7 +208,7 @@ fetch_pdf(){
 }
 
 if [ "$ACTION" = uninstall ]; then
-  step "Removing the OCR lane"
+  step "Removing the $OCR_TITLE lane"
   # The unit, and the boot with it: this lane never took the boot from the text lane (it runs beside it), so there is nothing
   # to give back; the text lane keeps the boot it has.
   if [ -f "$INSTALLED" ]; then
@@ -224,7 +229,7 @@ if [ "$ACTION" = uninstall ]; then
   exit 0
 fi
 
-for f in "${CODE_FILES[@]}" ocr-check.py "$UNIT.template"; do
+for f in "${CODE_FILES[@]}" ocr-check.py engine-preflight.sh "$UNIT.template"; do
   [ -f "$HERE/$f" ] || die "$f is missing next to this script (a partial copy?): run it from a whole clone of the repository."
 done
 
@@ -246,7 +251,7 @@ render_unit(){
 # The one part that needs root: the unit. A lane loaded on demand takes the new unit whenever
 # it changes (lanes.sh's unit_put keeps the note for a serving lane).
 install_service(){
-  local was; was="$(installed_port 'ocr-server\.py --host 127\.0\.0\.1 --port ')"
+  local was; was="$(installed_flag --port)"
   step "Service"
   RENDER="$(mktemp)"; trap 'rm -f "$RENDER"' EXIT
   put_code
@@ -293,7 +298,7 @@ case "$(uname -m)" in aarch64|arm64) : ;; *) die "this lane is verified on the D
 if [ "$MODE" = units ]; then
   echo "OK: $(uname -m); the image, the model and the PDF reader come with the lane's first Load"
   install_service
-  step "Done: the OCR lane is installed; its first Load prepares it"
+  step "Done: the $OCR_TITLE lane is installed; its first Load prepares it"
   echo "  the cockpit: Load on $OCR_TITLE in the Lanes view pulls its image (SGLang's, already there on a box"
   echo "               whose 27B lane runs it), fetches its model and its PDF reader (about $OCR_GB GB), then"
   echo "               enables it at boot and starts it"
@@ -318,7 +323,7 @@ unpin_stale ocr "$OCR_IMAGE" || true
 if [ "$MODE" = prepare ]; then
   step "3/4 Model ($OCR_MODEL @ ${OCR_REV:0:12}, resumable) and PDF reader"
   fetch_with_room
-  step "Done: the OCR lane's image, model and PDF reader are ready; its Load starts it"
+  step "Done: the $OCR_TITLE lane's image, model and PDF reader are ready; its Load starts it"
   exit 0
 fi
 
@@ -338,7 +343,7 @@ trap cleanup EXIT
 # A lane that serves older files than the ones this run put in place restarts for the proof, so that the proof is of what this
 # run installed (lanes.sh's lane_serves_older). Its files: the unit, its code, the reader and the model's.
 SNAP="$HF_CACHE/hub/models--${OCR_MODEL//\//--}/snapshots/$OCR_REV"
-PROVE_FILES=("$INSTALLED" "${CODE_FILES[@]/#/$CODE_DIR/}" "$PDF_LIB/pypdfium2/__init__.py")
+PROVE_FILES=("$INSTALLED" "${CODE_FILES[@]/#/$CODE_DIR/}" "$PDF_LIB/pypdfium2/__init__.py" "$CONFIG_DIR/engine-preflight.sh")
 for f in "${OCR_FILES_PINNED[@]}"; do PROVE_FILES+=("$SNAP/${f%%=*}"); done
 if [ "$WAS_ACTIVE" -eq 1 ] && lane_serves_older "$UNIT" "${PROVE_FILES[@]}"; then
   echo "the lane runs older files than the ones installed now (its unit, its code, its reader or its model): it restarts to prove these"
@@ -364,7 +369,7 @@ echo "up after ~$(( (i - 1) * 4 )) s"
 python3 -I "$HERE/ocr-check.py" "http://127.0.0.1:$PORT" \
   || { { sudo journalctl -u "$UNIT" --since "$SINCE" --no-pager || true; } | tail -20; die "the lane did not read the page as written (the lines above): it is installed, and not proved."; }
 
-step "Done: the OCR lane is installed and proved it reads, on 127.0.0.1:$PORT"
+step "Done: the $OCR_TITLE lane is installed and proved it reads, on 127.0.0.1:$PORT"
 echo "  the cockpit : its OCR view (drop PDFs, scans or photos)"
 echo "  through the proxy: POST /v1/ocr on :30001 with the box's key (docs/ocr-lane.md)"
 if [ "$KEEP" -eq 1 ]; then

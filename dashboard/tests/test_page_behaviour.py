@@ -3166,9 +3166,9 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
         """)
         lanes = ["nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg", "qwen.svg", "ornith.svg", "nvidia.svg",
                  "alephalpha.svg", "nvidia.svg", "liquid.svg", "liquid.svg", "qwen.svg", "minimax.svg", "minimax.svg",
-                 "nvidia.svg", "perplexity.svg", "mistral.svg"]   # Flash FP4-Local, flash, Unsloth GGUF, Inkling 2 Mini, the 27B, Ornith, Super VL, Kolibri,
-        # Bolt, Liquid AI's LFM2.5 and LFM3, the two image lanes (Qwen-Image 2.1, MiniMax-H3-Image), video, NVIDIA's
-        # speech recognizer (NVIDIA Nemotron Transcribe), Perplexity's embeddings model and Mistral's (both on the CPU)
+                 "nvidia.svg", "perplexity.svg", "mistral.svg", "ovis.svg"]   # Flash FP4-Local, flash, Unsloth GGUF, Inkling 2 Mini, the 27B, Ornith,
+        # Super VL, Kolibri, Bolt, Liquid AI's LFM2.5 and LFM3, the two image lanes (Qwen-Image 2.1, MiniMax-H3-Image), video, NVIDIA's
+        # speech recognizer (NVIDIA Nemotron Transcribe), Perplexity's embeddings model and Mistral's (both on the CPU), OvisOCR3
         self.assertEqual(r["bays"], lanes)
         self.assertEqual(r["cards"], lanes)
         # the mark is decoration beside the lane's name: no alt text to read twice
@@ -3183,7 +3183,7 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
         for f in (pagejs.STATIC / "js").glob("*.js"):
             names |= set(re.findall(r"maker: '([a-z]+)'", f.read_text()))
         self.assertEqual(names, {"qwen", "minimax", "alephalpha", "nvidia", "ornith", "unsloth", "liquid", "thinkingmachines", "perplexity",
-                                 "mistral"})
+                                 "mistral", "ovis"})
         for n in names:
             self.assertTrue((pagejs.STATIC / "img" / "logos" / f"{n}.svg").is_file(), n)
         css = (pagejs.STATIC / "css" / "cockpit.css").read_text()
@@ -3192,7 +3192,7 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
         lanes = set(re.findall(r"lane: '([a-z0-9-]+)'", (pagejs.STATIC / "js" / "base.js").read_text()))
         self.assertEqual(lanes, {"27b", "flash", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                  "flash-unsloth", "image", "video", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "embeddings",
-                                 "clipstral"})
+                                 "clipstral", "ocr"})
         for lane in lanes:
             self.assertRegex(css, r"--lane-%s:#[0-9a-f]{6};" % lane)
 

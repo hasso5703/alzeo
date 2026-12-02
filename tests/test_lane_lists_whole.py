@@ -70,10 +70,10 @@ SGLANG_TEXT = TEXT - NOT_SGLANG
 # the vLLM lanes whose engine runs b12x, as their installers say: the cockpit's table of that family
 B12X = {u for u in VLLM if "b12x" in (REPO / f"install-{u[len('qwen38-'):-len('.service')]}.sh").read_text()}
 # the lanes whose unit mounts the Hugging Face cache (the flash lane's launcher mounts it for its unit).
-# The embed lanes mount it too, CPU lanes beside the engines: not ones of ENGINE (no Conflicts=), as
-# the speech lane is not, and their models are fetched into the cache they mount (install-embeddings.sh,
-# install-clipstral.sh).
-EMBED = {"qwen38-embed.service", "qwen38-clipstral.service"}
+# The lanes beside the engines mount it too, the embed lanes on the CPU and the OCR lane on the GPU with its own share: not
+# ones of ENGINE (no Conflicts=), as the speech lane is not, and their models are fetched into the cache they mount
+# (install-embeddings.sh, install-clipstral.sh, install-ocr.sh).
+BESIDE = {"qwen38-embed.service", "qwen38-clipstral.service", "qwen38-ocr.service"}
 HF_UNITS = {("qwen38-flash.service" if t.name == "qwen38-flash-launch.sh.template"
              else t.name[:-len(".template")].replace("qwen38-sglang-1m.", "qwen38-sglang.").replace("qwen38-sglang-64.", "qwen38-sglang."))
             for t in REPO.glob("qwen38-*.template")
@@ -113,11 +113,11 @@ def whole(named: set, own: set, name=None) -> bool:
     """A list is whole when it names all the lanes, all but one of its own, the text lanes (all but
     one of its own among them), the vLLM lanes, or one of the narrower families whole; a list named
     for a family is that family."""
-    named = named & (ENGINE | EMBED)
+    named = named & (ENGINE | BESIDE)
     fam = family_of(name)
     if fam is not None:
         return named == fam
-    if named in (ENGINE, ENGINE | EMBED, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS):
+    if named in (ENGINE, ENGINE | BESIDE, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS):
         return True
     return any(named == ENGINE - {o} or named == TEXT - {o} for o in own)
 
@@ -127,10 +127,10 @@ def missing(named: set, name=None, own=frozenset()) -> list:
     smallest family it falls short of (the vLLM lanes for one that lost Kolibri, not all nine),
     all but its own lane counted among them: a list of the other lanes that lost one named its
     own lane too, which it must leave out (found in review, 2026-10-20)."""
-    named = named & (ENGINE | EMBED)
+    named = named & (ENGINE | BESIDE)
     fam = family_of(name)
     if fam is None:
-        fams = [ENGINE, ENGINE | EMBED, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS]
+        fams = [ENGINE, ENGINE | BESIDE, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS]
         fams += [ENGINE - {o} for o in own] + [TEXT - {o} for o in own]
         fam = min((f for f in fams if named <= f), key=len, default=ENGINE)
     return sorted(u[7:-8] for u in fam - named) or [f"no {sorted(u[7:-8] for u in named - fam)}"]
@@ -322,8 +322,8 @@ class TheLanesAreWhatTheTemplatesSay(unittest.TestCase):
             self.assertTrue(family < ENGINE, family)
         # the embed lane mounts the cache and is no engine: the one lane of HF_UNITS outside ENGINE
         self.assertGreaterEqual(len(HF_UNITS), 3, HF_UNITS)
-        self.assertTrue(HF_UNITS <= ENGINE | EMBED, HF_UNITS)
-        self.assertLessEqual(EMBED, HF_UNITS)
+        self.assertTrue(HF_UNITS <= ENGINE | BESIDE, HF_UNITS)
+        self.assertLessEqual(BESIDE, HF_UNITS)
         self.assertTrue(DIFFUSION <= ENGINE)
         self.assertEqual(VLLM, {"qwen38-kolibri.service", "qwen38-nemotron.service",
                                 "qwen38-nemotron-super.service", "qwen38-flash-local.service",
@@ -373,7 +373,7 @@ class EveryListNamesThemAll(unittest.TestCase):
                     block = set()
                 bare = set() if NOT_LANES.match(line) else {b + ".service" for b in BARE.findall(line)}
                 # the embed lane is no engine but mounts the cache: a list of the cache's units names it
-                named = (set(UNIT.findall(line)) | bare) & (ENGINE | EMBED)
+                named = (set(UNIT.findall(line)) | bare) & (ENGINE | BESIDE)
                 if "launch-flash.sh" in line:
                     named.add("qwen38-flash.service")   # the flash lane's mounts are in its launcher
                 if len(named) >= 3 and not whole(named, own_file | block):
@@ -387,13 +387,13 @@ class EveryListNamesThemAll(unittest.TestCase):
         consts = {}
         for tree in trees.values():
             for node in tree.body:
-                if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value in ENGINE | EMBED:
+                if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value in ENGINE | BESIDE:
                     for t in node.targets:
                         if isinstance(t, ast.Name):
                             self.assertEqual(consts.setdefault(t.id, node.value.value), node.value.value, t.id)
         self.assertLessEqual({"IMAGE_UNIT", "VIDEO_UNIT", "KOLIBRI_UNIT", "NEMOTRON_UNIT", "NEMOTRON_SUPER_UNIT",
                               "FLASH_LOCAL_UNIT", "ORNITH_UNIT", "FLASH_UNSLOTH_UNIT", "IMAGE_H3_UNIT", "TRANSCRIBE_UNIT",
-                              "LFM25_UNIT", "LFM3_UNIT", "INKLING_UNIT", "EMBED_UNIT", "CLIPSTRAL_UNIT"},
+                              "LFM25_UNIT", "LFM3_UNIT", "INKLING_UNIT", "EMBED_UNIT", "CLIPSTRAL_UNIT", "OCR_UNIT"},
                              set(consts), consts)
 
         def unit_of(e):
@@ -411,7 +411,7 @@ class EveryListNamesThemAll(unittest.TestCase):
                     items = [k for k in node.keys if k is not None]
                 else:
                     continue
-                named = {unit_of(e) for e in items} & (ENGINE | EMBED)
+                named = {unit_of(e) for e in items} & (ENGINE | BESIDE)
                 name = assigned.get(id(node))
                 if checked(named, name):
                     read[f"{p.name}:{node.lineno}"] = named

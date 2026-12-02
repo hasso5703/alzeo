@@ -1,5 +1,5 @@
 "use strict";
-/* OCR: the OCR lane reads documents, PDFs and pictures (scans, photos), as text, tables and formulas, on this box. The browser posts
+/* OCR: the OvisOCR3 lane (LANE_NAME[OCR_UNIT]) reads documents, PDFs and pictures (scans, photos), as text, tables and formulas, on this box. The browser posts
    each document as a base64 data URL to /api/ocr (cockpit.py, ocr_view.py), which relays it to the lane's /v1/ocr with "stream":
    true: each page comes back drawn (its picture) then read (its Markdown and its blocks, placed on the page), as server-sent events.
    Nothing is kept on the box but what "Save for the agent" writes, a Markdown file in ~/ocr. What a model wrote is shown as text and
@@ -23,9 +23,9 @@ const ocrMB = n => (n / 1e6).toFixed(n < 1e7 ? 2 : 1) + ' MB';
 function ocrLaneWhy(){
   const e = engines()[OCR_UNIT];
   if (!F.life) return 'Checking the lane…';
-  if (!e) return 'The OCR lane is not installed on this box.';
-  if (TRANSITIONAL.has(e.state)) return 'The OCR lane is starting: reading turns on by itself when it answers.';
-  return 'The OCR lane is not running. Load it first.';
+  if (!e) return `The ${LANE_NAME[OCR_UNIT]} lane is not installed on this box.`;
+  if (TRANSITIONAL.has(e.state)) return `The ${LANE_NAME[OCR_UNIT]} lane is starting: reading turns on by itself when it answers.`;
+  return `The ${LANE_NAME[OCR_UNIT]} lane is not running. Load it first.`;
 }
 function ocrRenderLane(){
   const box = $('ocr-lane'), e = engines()[OCR_UNIT];
@@ -35,7 +35,7 @@ function ocrRenderLane(){
   if (!F.life){ sig = 'wait'; build = () => {}; }
   else if (!e){ sig = laneFits(OCR_UNIT) ? 'absent' : 'absent:64'; build = () => {
     const b = el('div', 'banner info'); b.append(el('span', 'lamp'));
-    const d = el('div'); d.append(el('b', null, 'The OCR lane is not installed. '),
+    const d = el('div'); d.append(el('b', null, `The ${LANE_NAME[OCR_UNIT]} lane is not installed. `),
       el('span', null, sig === 'absent' ? 'On the box: ./install.sh --with-ocr.' : `It ${NEEDS_128}, and this box is a 64 GB one.`));
     b.append(d); box.append(b); }; }
   else if (ready){ sig = 'ready'; build = () => {}; }
@@ -47,8 +47,8 @@ function ocrRenderLane(){
     const card = el('div', 'banner info'); card.style.alignItems = 'center';
     card.append(el('span', 'lamp' + (e.state === 'failed' ? ' err' : '')));
     const d = el('div'); d.style.cssText = 'display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-3)';
-    const t = el('span', null, e.state === 'failed' ? `The OCR lane failed${e.detail ? ': ' + e.detail : ''}. Its journal is in Logs.`
-      : 'The OCR lane is stopped. It runs beside the lane that serves, which keeps serving.');
+    const t = el('span', null, e.state === 'failed' ? `The ${LANE_NAME[OCR_UNIT]} lane failed${e.detail ? ': ' + e.detail : ''}. Its journal is in Logs.`
+      : `The ${LANE_NAME[OCR_UNIT]} lane is stopped. It runs beside the lane that serves, which keeps serving.`);
     t.style.flex = '1'; t.style.minWidth = '240px';
     const b = el('button', 'btn primary', `Load ${LANE_NAME[OCR_UNIT]}`); b.type = 'button';
     b.addEventListener('click', () => askJourney('ocr'));
@@ -199,7 +199,7 @@ function ocrRead(d){
       }
       ocrDone(d, d.state === 'reading' ? (Object.keys(d.pages).length ? 'done' : 'failed') : d.state, null, (Date.now() - t0) / 1000);
     }catch(e){
-      ocrDone(d, abort.signal.aborted ? 'stopped' : 'failed', abort.signal.aborted ? null : 'The cockpit could not reach the OCR lane: ' + e.message);
+      ocrDone(d, abort.signal.aborted ? 'stopped' : 'failed', abort.signal.aborted ? null : `The cockpit could not reach the ${LANE_NAME[OCR_UNIT]} lane: ` + e.message);
     }
   };
   fr.readAsDataURL(d.file);

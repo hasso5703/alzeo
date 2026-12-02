@@ -90,6 +90,13 @@ ENGINES = {
     "qwen38-clipstral.service": {
         "engine": "PyTorch", "version": "2.14.1 (CPU)", "reports": None,
         "pin": "lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97"},
+    # install-ocr.sh OCR_IMAGE: SGLang's v1.0.0 image, by its digest (the index of the v1.0.0 tag on Docker Hub, read on
+    # 2026-12-02); its sglang distribution says 1.0.0 (importlib.metadata in the image, the same day); what its /server_info
+    # says: @@OCR_REPORTS@@
+    "qwen38-ocr.service": {
+        "engine": "SGLang", "version": "1.0.0", "reports": "1.0.0",
+        "pin": "lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97",
+        "tag": "lmsysorg/sglang:v1.0.0"},
     # install-image.sh and install-video.sh WHEEL: SGLang's diffusion runtime in the lane's own venv
     "qwen38-image.service": {"engine": "SGLang Diffusion", "version": "0.5.21", "reports": None,
                              "pin": "sglang[diffusion]==0.5.21"},

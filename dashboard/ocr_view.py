@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The OCR view's relay: a document to the OCR lane's front, its pages streamed back as they are read.
+"""The OCR view's relay: a document to the front of the lane that reads documents (ocr-server.py), its pages streamed back as they are read.
 
 The browser posts the document as a base64 data URL with what to read (POST /api/ocr). This process relays it to /v1/ocr on the
 lane's port, on loopback, with "stream": true and the pictures of its pages, and passes the server-sent events through as they
@@ -89,7 +89,7 @@ def relay(handler, port: int, body: dict, timeout: float = 3600.0) -> None:
         c.request("POST", "/v1/ocr", body=raw, headers={"Content-Type": "application/json", "Content-Length": str(len(raw))})
         r = c.getresponse()
     except OSError as e:
-        return handler.send_json({"error": f"the OCR lane did not answer ({type(e).__name__}): load it from the Lanes view"}, 502)
+        return handler.send_json({"error": f"the lane that reads documents did not answer ({type(e).__name__}): load it from the Lanes view"}, 502)
     del raw
     if r.status != 200 or not (r.getheader("Content-Type") or "").startswith("text/event-stream"):
         text = r.read(65536)

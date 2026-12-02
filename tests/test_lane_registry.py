@@ -73,7 +73,8 @@ def among(lanes, keep):
 # and the embed lane, which run on the CPU beside any of them (install-speech.sh, "WHY THE CPU";
 # install-embeddings.sh), and which the switch does not drive. The cockpit starts and stops the speech
 # lane's unit since v1.58.0 (its Speech card), with sudoers lines of its own: SPEECH below.
-TURNS = [x for x in LANES if LANES[x]["kind"] not in ("speech", "embed")]
+# The OCR lane runs beside them too, on the GPU with a share of the memory of its own (install-ocr.sh): no turn either.
+TURNS = [x for x in LANES if LANES[x]["kind"] not in ("speech", "embed", "ocr")]
 # the lanes install.sh's --with-<lane> and --no-<lane> name
 FLAGGED = family(flags=True)
 # and the speech lane, which install.sh installs by a step of its own since v1.58.0 (speech_step): it has the
@@ -86,9 +87,9 @@ SIDE = [x for x in FLAGGED if LANES[x]["installer"] != "install.sh"]
 # among them the side lanes the switch drives, each by a target of its own: the embed lane has no
 # target and switch-model.sh names none of its variables (a lane beside every lane, not switched to)
 SWITCHED = [x for x in SIDE if LANES[x]["targets"]]
-# the lanes that run beside every lane, on the CPU: the cockpit follows and drives them, but they
-# take no GPU turn, no switch drives them and no belt feeds on them
-BESIDE = [x for x in LANES if LANES[x]["kind"] == "embed"]
+# the lanes that run beside every lane, on the CPU, and the OCR lane on the GPU with its own share: the cockpit follows and
+# drives them, but they take no GPU turn, no switch drives them and no belt feeds on them
+BESIDE = [x for x in LANES if LANES[x]["kind"] in ("embed", "ocr")]
 # the side lanes that can be the box's boot lane, in place of the text lane: those that take the GPU in turn. The
 # embed lane, enabled at boot by its Load beside whichever lane boots, is never one (install.sh has no
 # EMBEDDINGS_BOOT: counted as one, it named itself the serving lane beside the Kolibri lane, the review of v1.60.0)
@@ -100,6 +101,8 @@ VLLM = family(engine="vllm")
 # provider script, the key on every route but /health
 LLAMACPP = family(engine="llamacpp")
 SGLANG = family(engine="sglang")
+# SGLang's text lanes: the OCR lane runs SGLang too, and serves no text
+SGLANG_TEXT = [x for x in SGLANG if LANES[x]["kind"] == "text"]
 B12X = family(b12x=True)
 NOT_64 = family(fits_64=False)
 # the flags of install.sh that are no lane's: components and how a run goes
@@ -882,7 +885,7 @@ class TheRegistryIsWellFormed(unittest.TestCase):
         for lane, f in LANES.items():
             with self.subTest(lane):
                 self.assertEqual(set(f), fields)
-                self.assertIn(f["kind"], ("text", "image", "video", "speech", "transcribe", "embed"))
+                self.assertIn(f["kind"], ("text", "image", "video", "speech", "transcribe", "embed", "ocr"))
                 self.assertIn(f["engine"], ("sglang", "vllm", "llamacpp", "diffusion", "own", "tei", "torch"))
                 self.assertTrue(set(f["heavy_64"]) <= set(f["targets"]))
                 self.assertTrue(f["fits_64"] or not f["heavy_64"], "a lane that does not fit has no heavy target")
@@ -1234,6 +1237,10 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
                 want = []
                 if served != want:
                     p.append(f"{at} --served-model-name {served}, the {lane} lane's unit says {want}")
+            elif f["kind"] == "ocr":
+                # its engine serves the model under its own name, which a request of /v1/ocr may name, on ports of its own
+                if "__PORT__" in ports or served != ["__OCR_SERVED__"]:
+                    p.append(f"{t.name}: {lane} says {served} {ports}, not its own name and ports")
             elif f["kind"] != "text":
                 if served or "__PORT__" in ports:
                     p.append(f"{t.name}: {lane} serves no text, and says {served} {ports}")
@@ -1310,7 +1317,7 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
         # the pool fit is SGLang's, every SGLang text lane's; the recipes are install.sh's two lanes' (its MODEL_CHOICE),
         # which the Liquid AI LFM2.5 24B-A2B lane, on SGLang under an installer of its own, is not
         got, where = py_at("oc-fit-limits.py", "LANE_MODEL")
-        p.table(f"{where} LANE_MODEL (served: provider), the SGLang lanes", got, {LANES[x]["served"]: LANES[x]["provider"] for x in SGLANG})
+        p.table(f"{where} LANE_MODEL (served: provider), the SGLang lanes", got, {LANES[x]["served"]: LANES[x]["provider"] for x in SGLANG_TEXT})
         got, where = py_at("dashboard/recipes.py", "LANES")
         p.same(f"{where} LANES, recipes are install.sh's SGLang lanes'", got, among(SGLANG, INSTALL_SH))
         got, where = py_at("dashboard/recipes.py", "BUILTIN_IDS")

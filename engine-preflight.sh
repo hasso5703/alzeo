@@ -17,19 +17,27 @@
 #     engine's size plus 1 to 3 GiB with one, measured);
 #   - a driver that does not answer nvidia-smi.
 # Anything else never blocks a start, another program's GPU memory included (the journal
-# names it): the engine sizes its pool to what it finds, as it always did.
+# names it): the engine sizes its pool to what it finds, as it always did. The engine of a lane beside
+# every lane on the GPU (the OvisOCR3 lane's SGLang, v1.62) is another program while its container runs:
+# it serves, beside the lane that starts.
+#
+# A lane beside every lane runs this with "beside": another lane's engine serves then, so no live process
+# is a remnant; a process the driver still lists and the system no longer has, the memory no process
+# accounts for and a driver that does not answer still refuse its start.
 #
 # One attempt waits at most 60 s, plus one nvidia-smi call of at most 12 s and, when the driver
-# lists a llama-server, one docker call of at most 7 s: systemd kills
+# lists a llama-server or an SGLang or vLLM process, one docker call of at most 7 s: systemd kills
 # a start step after TimeoutStartSec, 90 s on every engine unit, and the waiting goes on
 # across attempts, since each unit starts again 15 s after a failed one. The lines it
 # writes start with "preflight:", and the cockpit reads them to say why a lane is not up.
 #
-# usage: engine-preflight.sh <unit name>
+# usage: engine-preflight.sh <unit name> [beside]
 set -u
 # a decimal comma from awk (mawk under fr_FR) read as a string past every bound below, and a start was refused
 export LC_ALL=C
 LANE="${1:-engine}"
+MODE="${2:-}"
+case "$MODE" in ""|beside) ;; *) echo "preflight: usage: engine-preflight.sh <unit name> [beside]" >&2; exit 2 ;; esac
 WAIT_S="${QWEN38_PREFLIGHT_WAIT_S:-60}"
 HELD_MIB_MAX="${QWEN38_PREFLIGHT_HELD_MIB:-2048}"
 ORPHAN_GIB_MAX="${QWEN38_PREFLIGHT_ORPHAN_GIB:-16}"
@@ -64,16 +72,19 @@ print(" ".join(r.LANES[l]["unit"][:-len(".service")] for l in r.lanes(engine="ll
   done | sort -u
 }
 LLAMACPP_CONTAINERS="$(llamacpp_containers)"
+# The containers of the lanes beside every lane that run an engine on the GPU: the OvisOCR3 lane's (install-ocr.sh's
+# CONTAINER). QWEN38_PREFLIGHT_BESIDE_CONTAINER names another, for a test.
+BESIDE_CONTAINERS="${QWEN38_PREFLIGHT_BESIDE_CONTAINER:-qwen38-ocr}"
 DOCKER="${QWEN38_PREFLIGHT_DOCKER:-docker}"
 DOCKER_TIMEOUT_S="${QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S:-5}"
 
-# The id of each llama.cpp lane's container, one "{{.Name}} {{.Id}}" line each, in one docker
+# The id of each llama.cpp lane's container and of each lane beside's, one "{{.Name}} {{.Id}}" line each, in one docker
 # call; a container docker does not know says nothing. gpu_holders keeps them in llamacpp_ids.
 llamacpp_container_ids(){
   local out line name id
   # a container docker does not know answers on stderr and a non-zero status, with the others'
   # lines still on stdout: what it said is kept, not wiped
-  out="$(timeout -k 2 "$DOCKER_TIMEOUT_S" "$DOCKER" inspect -f '{{.Name}} {{.Id}}' $LLAMACPP_CONTAINERS 2>/dev/null)" || true
+  out="$(timeout -k 2 "$DOCKER_TIMEOUT_S" "$DOCKER" inspect -f '{{.Name}} {{.Id}}' $LLAMACPP_CONTAINERS $BESIDE_CONTAINERS 2>/dev/null)" || true
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     name="${line%% *}"; name="${name#/}"
@@ -103,6 +114,31 @@ ours_llamacpp() {
   return 1
 }
 
+# True when the process $1 runs in the container of a lane beside every lane, whose id its cgroup names: that lane's engine,
+# which serves (the same docker call as ours_llamacpp's, asked once a pass).
+beside_engine() {
+  local c
+  if [ "${llamacpp_asked:-}" != 1 ]; then
+    llamacpp_container_ids; llamacpp_asked=1
+  fi
+  for c in $BESIDE_CONTAINERS; do
+    [ -n "${llamacpp_ids[$c]:-}" ] && grep -qF -- "${llamacpp_ids[$c]}" "$PROC/$1/cgroup" 2>/dev/null && return 0
+  done
+  return 1
+}
+
+# True when the process $1 (its comm $2, its command line $3) is what is left of an engine. Beside, a live process is the
+# lane that serves: only one the system no longer has is.
+remnant() {
+  [ ! -d "$PROC/$1" ] && return 0
+  [ "$MODE" = beside ] && return 1
+  if [[ "$2" == sglang* ]] || [[ "$3" == *sglang* ]] || [[ "$2" == VLLM::* ]] || [[ "$3" == *vllm\ serve* ]]; then
+    ! beside_engine "$1"
+    return
+  fi
+  [[ "$2" == llama-server ]] && ours_llamacpp "$1"
+}
+
 # One line, its fields split on the unit separator (read does not merge two of them when
 # one is empty, as it does tabs): MiB held by engine remnants, MiB held in all, the
 # remnants, the others. Returns 1 when the driver does not answer.
@@ -125,10 +161,9 @@ gpu_holders() {
     # SGLang's lanes, and the Kolibri lane's vLLM: its engine core is VLLM::EngineCore (the
     # kernel keeps 15 characters of it) and its API server a python3 running vllm serve. And a
     # llama.cpp lane's llama-server, in that lane's container (the speech lane's is built for
-    # the CPU, and the driver lists no process of it).
-    if [ ! -d "$PROC/$pid" ] || [[ "$comm" == sglang* ]] || [[ "$cmd" == *sglang* ]] \
-       || [[ "$comm" == VLLM::* ]] || [[ "$cmd" == *vllm\ serve* ]] \
-       || { [[ "$comm" == llama-server ]] && ours_llamacpp "$pid"; }; then
+    # the CPU, and the driver lists no process of it). Never the engine of a lane beside, in its
+    # container, nor, beside, a live process (remnant).
+    if remnant "$pid" "$comm" "$cmd"; then
       eng=$((eng + mib)); rem+="$pid ${comm:-gone} $mib MiB; "
     else
       oth+="$pid ${comm:-$name} $mib MiB; "

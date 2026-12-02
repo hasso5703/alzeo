@@ -104,7 +104,7 @@ class Box:
         (self.t / "docker").write_text("#!/bin/sh\n" + body + "\n")
         (self.t / "docker").chmod(0o755)
 
-    def run(self, wait_s=2, smi_timeout_s=10, extra=None):
+    def run(self, wait_s=2, smi_timeout_s=10, extra=None, mode=None):
         env = {"PATH": "/usr/bin:/bin", "QWEN38_PREFLIGHT_MEMINFO": str(self.t / "meminfo"),
                "QWEN38_PREFLIGHT_SMI": str(self.t / "smi"), "QWEN38_PREFLIGHT_PROC": str(self.proc),
                "QWEN38_PREFLIGHT_WAIT_S": str(wait_s), "QWEN38_PREFLIGHT_STEP_S": "1",
@@ -113,8 +113,8 @@ class Box:
                # the repository's registry, named: the script looks for nothing beside itself
                "QWEN38_PREFLIGHT_REGISTRY": str(REPO / "lane_registry.py"), **(extra or {})}
         t0 = time.monotonic()
-        r = subprocess.run(["bash", str(GUARD), "qwen38-test.service"], capture_output=True, text=True,
-                           env=env, timeout=120)
+        r = subprocess.run(["bash", str(GUARD), "qwen38-test.service"] + ([mode] if mode else []), capture_output=True,
+                           text=True, env=env, timeout=120)
         return r.returncode, r.stdout + r.stderr, time.monotonic() - t0
 
     def done(self):
@@ -297,6 +297,75 @@ class WhatBlocksAStart(unittest.TestCase):
         self.assertIn("waits:", out)
         self.assertIn("starts:", out)
         self.assertLess(secs, 10, out)
+
+
+# the OvisOCR3 lane's engine container (v1.62), as docker inspect gives its id
+OCR_ID = "ef" * 32
+
+
+class TheEngineOfALaneBeside(unittest.TestCase):
+    """The OvisOCR3 lane runs SGLang on the GPU beside the lane that serves (v1.62). Its engine, in its container, is no remnant
+    for a text lane that starts beside it: counted as one, a text lane would never start again while documents can be read. And
+    its own start runs the guard "beside": the text engine then serves, alive, and is no remnant either, while what the driver
+    keeps for a process that is gone, or for nobody, still refuses it (sglang#40948's freeze is no less one beside)."""
+
+    def setUp(self):
+        self.box = Box()
+        self.addCleanup(self.box.done)
+
+    def test_its_engine_in_its_container_never_blocks_a_text_lane(self):
+        self.box.in_container("201", OCR_ID, comm="sglang::schedul", cmd="python3\0-m\0sglang.launch_server")
+        self.box.docker_containers({"qwen38-ocr": OCR_ID})
+        self.box.smi('echo "201, sglang::scheduler, 6100"')
+        rc, out, _ = self.box.run()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("other programs hold GPU memory: 201 sglang::schedul 6100 MiB", out)
+
+    def test_an_sglang_process_out_of_its_container_is_still_a_remnant(self):
+        # its container gone (docker knows it no more): what is left of it is a remnant, as any engine's
+        self.box.in_container("201", OCR_ID, comm="sglang::schedul", cmd="python3\0-m\0sglang.launch_server")
+        self.box.smi('echo "201, sglang::scheduler, 6100"')
+        rc, out, _ = self.box.run()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("201 sglang::schedul 6100 MiB", out.split("NOT starting", 1)[1])
+
+    def test_beside_the_live_engine_of_the_lane_that_serves_is_no_remnant(self):
+        self.box.smi('printf "101, sglang::scheduler, 89531\n102, python3, 900\n"')
+        rc, out, secs = self.box.run(mode="beside")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("other programs hold GPU memory: 101 sglang::schedul 89531 MiB; 102 python3 900 MiB", out)
+        self.assertLess(secs, 2, out)
+
+    def test_beside_a_process_gone_or_memory_kept_for_nobody_still_refuses(self):
+        self.box.smi('echo "999, python3, 30000"')
+        rc, out, _ = self.box.run(mode="beside")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("999 gone 30000 MiB", out)
+        self.box.smi("exit 0")
+        self.box.meminfo(20)
+        rc, out, _ = self.box.run(mode="beside")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("the GPU driver holds", out)
+
+    def test_another_word_is_refused(self):
+        self.box.smi("exit 0")
+        rc, out, _ = self.box.run(mode="alone")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("usage: engine-preflight.sh <unit name> [beside]", out)
+
+    def test_its_unit_runs_it_beside_and_its_installer_puts_it_in_place(self):
+        text = (REPO / "qwen38-ocr.service.template").read_text()
+        line = "ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ocr.service beside\n"
+        self.assertEqual(text.count(line), 1)
+        self.assertLess(text.index("ExecStartPre=-/usr/bin/docker rm -f qwen38-ocr\n"), text.index(line))
+        self.assertLess(text.index(line), text.index("ExecStart="))
+        inst = (REPO / "install-ocr.sh").read_text()
+        self.assertIn('cmp -s "$HERE/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', inst)
+        self.assertIn('install -m 755 "$HERE/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', inst)
+        # the container the guard asks docker about is the one the unit names
+        guard = GUARD.read_text()
+        self.assertIn('BESIDE_CONTAINERS="${QWEN38_PREFLIGHT_BESIDE_CONTAINER:-qwen38-ocr}"', guard)
+        self.assertIn("--name qwen38-ocr --gpus all", text)
 
 
 class WhereItRuns(unittest.TestCase):

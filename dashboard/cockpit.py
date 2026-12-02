@@ -252,7 +252,7 @@ UNITS = ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-image.service"
          "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
          "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
          "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-embed.service",
-         "qwen38-clipstral.service", "qwen38-keepalive.service")
+         "qwen38-clipstral.service", "qwen38-ocr.service", "qwen38-keepalive.service")
 # The speech lane (install-speech.sh): Qwen3-ASR and Kokoro on the CPU, beside whichever engine serves. It is
 # none of the engines that take the GPU in turn (lifecycle.ENGINE_UNITS, UNITS above): no Load, no boot to
 # follow, no restart owed by an engine's inputs. The page shows it since v1.58.0 and starts or stops its unit.
@@ -266,7 +266,7 @@ JOURNAL_UNITS = UNITS + (AGENT_UNIT, SPEECH_UNIT, COCKPIT_UNIT)   # what the Log
 SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkling")
 CONTAINERS = SGL_CONTAINERS + ("qwen38-kolibri", "qwen38-nemotron", "qwen38-nemotron-super", "qwen38-flash-local",
                                "qwen38-ornith-122b", "qwen38-flash-unsloth", "qwen38-transcribe", "qwen38-lfm3",
-                               "qwen38-embed", "qwen38-clipstral")
+                               "qwen38-embed", "qwen38-clipstral", "qwen38-ocr")
 
 UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-flash.service": "qwen38-flash",
@@ -281,7 +281,8 @@ UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-lfm3.service": "qwen38-lfm3",
              "qwen38-inkling.service": "qwen38-inkling",
              "qwen38-embed.service": "qwen38-embed",
-             "qwen38-clipstral.service": "qwen38-clipstral"}
+             "qwen38-clipstral.service": "qwen38-clipstral",
+             "qwen38-ocr.service": "qwen38-ocr"}
 HISTORY_FILE_NAME = "cockpit-history.json"
 
 EVENTS: deque = deque(maxlen=200)
@@ -1535,20 +1536,25 @@ EMBED_UNIT = "qwen38-embed.service"
 EMBED_UNIT_PATH = SYSTEMD_DIR / EMBED_UNIT
 CLIPSTRAL_UNIT = "qwen38-clipstral.service"
 CLIPSTRAL_UNIT_PATH = SYSTEMD_DIR / CLIPSTRAL_UNIT
-BESIDE_LANES = {"embeddings": EMBED_UNIT, "clipstral": CLIPSTRAL_UNIT}     # by the target their Load names
-BESIDE_PORTS = {EMBED_UNIT: 30028, CLIPSTRAL_UNIT: 30030}                  # where a unit that says none listens
+# The OvisOCR3 lane (v1.62) is the third: documents read on the GPU, with a share of the memory its unit fixes, behind this repo's
+# ocr-server.py on 30032 (its front: the port its unit names after ocr-server.py), the engine beside it on 30034.
+OCR_UNIT = "qwen38-ocr.service"
+OCR_UNIT_PATH = SYSTEMD_DIR / OCR_UNIT
+BESIDE_LANES = {"embeddings": EMBED_UNIT, "clipstral": CLIPSTRAL_UNIT, "ocr": OCR_UNIT}   # by the target their Load names
+BESIDE_PORTS = {EMBED_UNIT: 30028, CLIPSTRAL_UNIT: 30030, OCR_UNIT: 30032}               # where a unit that says none listens
 
 
 def beside_path(unit: str) -> Path:
     """Where a lane beside's unit is, read when it is asked (the tests move it)."""
-    return EMBED_UNIT_PATH if unit == EMBED_UNIT else CLIPSTRAL_UNIT_PATH
+    return {EMBED_UNIT: EMBED_UNIT_PATH, CLIPSTRAL_UNIT: CLIPSTRAL_UNIT_PATH}.get(unit, OCR_UNIT_PATH)
 
 
 def embed_unit_model(text: str):
     """The repository a lane beside serves, read from its unit: --model-id names its snapshot by its path
     in the cache the unit mounts (/root/.cache/huggingface/hub/models--<owner>--<name>/snapshots/<rev>), whose folder its
-    server reads (the TEI of v1.60.0 fetched a repository id from the Hub at every start: the review of v1.60.0)."""
-    m = re.search(r"--model-id\s+/root/\.cache/huggingface/hub/models--([^/\s]+)/snapshots/[0-9a-f]{40}\b", text)
+    server reads (the TEI of v1.60.0 fetched a repository id from the Hub at every start: the review of v1.60.0), or, for the
+    OCR lane's front, on the host, in the cache itself."""
+    m = re.search(r"--model-id\s+\S*?/hub/models--([^/\s]+)/snapshots/[0-9a-f]{40}\b", text)
     return m.group(1).replace("--", "/", 1) if m else None
 
 
@@ -1561,12 +1567,16 @@ def embed_unit_files(text: str) -> list:
 
 
 def embed_port(unit: str = EMBED_UNIT) -> int:
-    """A lane beside's port, as its unit says it (its engine's --port: EMBED_PORT, CLIPSTRAL_PORT)."""
+    """A lane beside's port, as its unit says it (its engine's --port: EMBED_PORT, CLIPSTRAL_PORT; the OCR lane's front's, after
+    ocr-server.py, where its engine has a --port of its own)."""
     try:
-        m = re.search(r"--port\s+(\d+)", beside_path(unit).read_text(errors="replace"))
-        return int(m.group(1)) if m else BESIDE_PORTS[unit]
-    except (OSError, ValueError):
+        text = beside_path(unit).read_text(errors="replace")
+    except OSError:
         return BESIDE_PORTS[unit]
+    if unit == OCR_UNIT:
+        return ocr_view.unit_port(text, BESIDE_PORTS[unit])
+    m = re.search(r"--port\s+(\d+)", text)
+    return int(m.group(1)) if m else BESIDE_PORTS[unit]
 
 
 def embed_healthy(unit: str = EMBED_UNIT) -> bool:
@@ -1737,18 +1747,13 @@ def collect_speech():
 
 
 # ── the OCR view's relay (ocr_view.py): a document to the OCR lane's front on loopback, its pages streamed back ──
-OCR_UNIT = "qwen38-ocr.service"
-OCR_UNIT_PATH = SYSTEMD_DIR / OCR_UNIT
 # A document relayed holds its body here while the lane reads it (up to ocr_view.MAX_POST, and the copy sent): two at once at most,
 # from every browser together; a third is refused before its body is read, and its page asks again a little later
 OCR_SLOTS = threading.BoundedSemaphore(2)
 
 
 def ocr_port() -> int:
-    try:
-        return ocr_view.unit_port(OCR_UNIT_PATH.read_text(errors="replace"))
-    except OSError:
-        return 30032
+    return embed_port(OCR_UNIT)
 
 
 def ocr_status() -> dict:
@@ -3797,7 +3802,7 @@ def collect_lifecycle():
     engines = {}
     prev = dict(LIFE.get("states", {}))
     states = {}
-    for unit in lc.ENGINE_UNITS + ("qwen38-keepalive.service", EMBED_UNIT, CLIPSTRAL_UNIT):
+    for unit in lc.ENGINE_UNITS + ("qwen38-keepalive.service", EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT):
         raw = run(["systemctl", "show", unit, "-p",
                    "ActiveState,SubState,ActiveEnterTimestampMonotonic,StateChangeTimestampMonotonic,"
                    "InvocationID,Result,NRestarts"])
@@ -4345,7 +4350,7 @@ def lane_prepared(lane: str):
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
             "inkling": INKLING_UNIT_PATH,
-            "embeddings": EMBED_UNIT_PATH, "clipstral": CLIPSTRAL_UNIT_PATH,
+            "embeddings": EMBED_UNIT_PATH, "clipstral": CLIPSTRAL_UNIT_PATH, "ocr": OCR_UNIT_PATH,
             "flash": UNIT_PATHS["qwen38-flash.service"], "27b": UNIT_PATHS["qwen38-sglang.service"]}[lane]
     try:
         text = unit.read_text(errors="replace")
@@ -4379,7 +4384,11 @@ def lane_prepared(lane: str):
         # safetensors alone, and a snapshot without the rest passed for
         # prepared, so the Load its 78 asks for skipped the fetch and started it into the same 78 (code
         # review of v1.60.0)
-        return all(f.is_file() for f in embed_unit_files(text))
+        if not all(f.is_file() for f in embed_unit_files(text)):
+            return False
+        # and the OCR lane's PDF reader, unpacked from its wheel into the folder its unit names
+        pdf = re.search(r"--pdf-lib\s+(\S+)", text)
+        return not pdf or (Path(pdf.group(1)) / "pypdfium2" / "__init__.py").is_file()
     if lane in ("flash-local", "ornith-122b", "flash-unsloth", "transcribe", "lfm25", "lfm3", "inkling"):
         # its image is pulled as published, by digest: the one digest its unit names (FP4-Local's and Ornith's one,
         # llama.cpp's for the Unsloth GGUF and NVIDIA Nemotron Transcribe lanes, the 27B's for the LFM2.5 lane, whose
@@ -4634,7 +4643,7 @@ def collect_lanes_ready():
     runtime first when it is not)."""
     return {lane: lane_prepared(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                                    "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
-                                                   "embeddings", "clipstral", "flash", "27b")}
+                                                   "embeddings", "clipstral", "ocr", "flash", "27b")}
 
 
 UNIT_OF_LANE = {"image": "qwen38-image.service", "video": "qwen38-video.service", "kolibri": KOLIBRI_UNIT,
@@ -5038,7 +5047,7 @@ SERVING_UNITS = {"qwen38-sglang.service", "qwen38-flash.service",
                  "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                  "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
                  "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", EMBED_UNIT, CLIPSTRAL_UNIT,
-                 AGENT_UNIT}
+                 OCR_UNIT, AGENT_UNIT}
 # enable: an embed lane's Load makes it the boot lane of its own (beside every lane), the one verb
 # the cockpit's Load of a lane with no switch target needs (the switch enables the others); disable
 # takes that back, from its card, as the speech lane's card does (code review of v1.60.0: once loaded,
@@ -5046,7 +5055,7 @@ SERVING_UNITS = {"qwen38-sglang.service", "qwen38-flash.service",
 # offered for the lanes beside alone (ENABLE_UNITS): an engine lane takes the boot by its switch, and
 # an enable of one beside the boot lane would start two engines at boot (review, 2026-11-19).
 UNIT_VERBS = {"start", "stop", "restart", "enable", "disable"}
-ENABLE_UNITS = {EMBED_UNIT, CLIPSTRAL_UNIT}
+ENABLE_UNITS = {EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT}
 
 def _lane_unit_texts() -> list[str]:
     """What every lane's installed unit or launcher says (the caches it reads, the revisions it
@@ -5055,7 +5064,8 @@ def _lane_unit_texts() -> list[str]:
     for path in (UNIT_PATHS["qwen38-sglang.service"], UNIT_PATHS["qwen38-flash.service"],
                  KOLIBRI_UNIT_PATH, NEMOTRON_UNIT_PATH, NEMOTRON_SUPER_UNIT_PATH, FLASH_LOCAL_UNIT_PATH,
                  ORNITH_122B_UNIT_PATH, FLASH_UNSLOTH_UNIT_PATH, IMAGE_UNIT_PATH, VIDEO_UNIT_PATH, IMAGE_H3_UNIT_PATH,
-                 TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, EMBED_UNIT_PATH, CLIPSTRAL_UNIT_PATH):
+                 TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, EMBED_UNIT_PATH, CLIPSTRAL_UNIT_PATH,
+                 OCR_UNIT_PATH):
         try:
             texts.append(path.read_text(errors="replace"))
         except OSError:
@@ -5209,7 +5219,7 @@ def target_lane(target: str) -> str:
         return "lfm3"
     if target == "inkling":
         return "inkling"
-    if target in ("embeddings", "clipstral"):
+    if target in ("embeddings", "clipstral", "ocr"):
         return target
     if target == "video":
         return "video"
@@ -5233,8 +5243,8 @@ def target_lane(target: str) -> str:
 
 ACTIONS["prepare"] = {
     "danger": "low",
-    # an embed lane's Load prepares it too, with no switch target of its own (beside every lane)
-    "params": {"target": ACTIONS["switch"]["params"]["target"] + ["embeddings", "clipstral"]},
+    # a lane beside's Load prepares it too, with no switch target of its own (beside every lane)
+    "params": {"target": ACTIONS["switch"]["params"]["target"] + ["embeddings", "clipstral", "ocr"]},
     "argv": lambda p: ["bash", str(REPO_DIR / "prepare-lane.sh"), target_lane(p["target"])]
                       + ([p["target"]] if target_lane(p["target"]) in ("flash", "27b") else []),
     # The flash lane's image (15 GB) and its checkpoint (up to 136 GB) in one job. Past its
@@ -7520,6 +7530,7 @@ def job_diag_bundle(job: Job):
         (tdp / "journal-transcribe.txt").write_text(run(["journalctl", "-u", TRANSCRIBE_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-embed.txt").write_text(run(["journalctl", "-u", EMBED_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-clipstral.txt").write_text(run(["journalctl", "-u", CLIPSTRAL_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
+        (tdp / "journal-ocr.txt").write_text(run(["journalctl", "-u", OCR_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-lfm25.txt").write_text(run(["journalctl", "-u", LFM25_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-lfm3.txt").write_text(run(["journalctl", "-u", LFM3_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-inkling.txt").write_text(run(["journalctl", "-u", INKLING_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
@@ -8435,7 +8446,7 @@ PENDING_UNITS = ("qwen38-sglang.service", "qwen38-flash.service")
 # v1.60.0: the action refused it, 400 "invalid unit", and the embeddings lane's Load stopped there)
 ACTIONS["apply_pending"] = {
     "danger": "medium",
-    "params": {"unit": list(PENDING_UNITS) + [EMBED_UNIT, CLIPSTRAL_UNIT]},
+    "params": {"unit": list(PENDING_UNITS) + [EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT]},
     "argv": None,
     "timeout": 180,
 }
@@ -9500,7 +9511,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(out, code)
         if path == "/api/ocr":
             if not ocr_status()["available"]:
-                return self.send_json({"error": "the OCR lane is not running: load it from the Lanes view"}, 409)
+                return self.send_json({"error": "the OvisOCR3 lane is not running: load it from the Lanes view"}, 409)
             code, body = ocr_view.request_of(payload)
             del payload, raw
             if code != 200:

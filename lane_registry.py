@@ -26,8 +26,9 @@ TEXT_PORT = 30000
 #              flags since v1.58.0 and none of that machinery: install.sh's speech_step hands it whole to
 #              install-speech.sh, so it stays False here)
 #   kind       what it serves: text, image, video, speech, transcribe (speech heard on the GPU, on a port of
-#              its own, by no chat client: install-transcribe.sh) or embed (an embedding service on the CPU,
-#              beside any lane, like the speech lane: install-embeddings.sh, install-clipstral.sh)
+#              its own, by no chat client: install-transcribe.sh), embed (an embedding service on the CPU,
+#              beside any lane, like the speech lane: install-embeddings.sh, install-clipstral.sh) or ocr (documents
+#              read on the GPU beside any lane, with a share of the memory of its own: install-ocr.sh)
 #   engine     sglang (lmsysorg/sglang images: install.sh's two lanes, install-lfm25.sh's on the 27B's image,
 #              and install-inkling.sh's on its own), vllm (the installers that source vllm-lane.sh),
 #              llamacpp (llama.cpp's own llama-server image, the installers that source
@@ -159,6 +160,14 @@ LANES = {
                   "targets": (), "heavy_64": (),
                   "served": None, "provider": None, "ports": (30030,), "fits_64": False,
                   "title": "Mistral Multimodal Embed 1B"},
+    # install-ocr.sh: ATH-MaaS's OvisOCR3 on SGLang 1.0.0's image (OCR_IMAGE), on the GPU beside any lane with a share of its own,
+    # behind this repo's ocr-server.py, its front: PORT 30032 (OCR_PORT), the engine on 30034 (OCR_ENGINE_PORT); Mistral's /v1/ocr,
+    # which the proxy relays to it (no chat, no switch target, no opencode provider)
+    "ocr": {"unit": "qwen38-ocr.service", "installer": "install-ocr.sh", "flags": True, "kind": "ocr",
+            "engine": "sglang", "b12x": False,
+            "targets": (), "heavy_64": (),
+            "served": None, "provider": None, "ports": (30032, 30034), "fits_64": False,
+            "title": "OvisOCR3"},
     # install-speech.sh: on the CPU beside any lane, PORT 30024 (SPEECH_PORT) and its recognizer on the
     # next one (ASR_PORT); no switch target, no official name of its own (it is "the speech lane")
     "speech": {"unit": "qwen38-speech.service", "installer": "install-speech.sh", "flags": False, "kind": "speech",
