@@ -114,7 +114,7 @@ FLASH_LOCAL_SEQS="16"
 # take on the disk of the home directory when the cache is on another (ple-table.py room)
 FLASH_LOCAL_TABLE_GB="33"
 # The MTP head diffbot retrained, served in place of the checkpoint's own (decision 1695, measured on the
-# reference box 2026-12-02: acceptance 3.9 tokens a step against 3.65, +3 to +9 % of throughput at equal
+# reference box 2026-12-02: acceptance 3.87 to 3.97 tokens a step against 3.59 to 3.69, +3 to +9 % of throughput at equal
 # GSM8K, reel-20261202-0513 and longues-20261202-1643). It is the checkpoint's tensors/model-00015-of-00021.safetensors
 # (blob FLASH_LOCAL_MTP_BLOB below) with only its 29 MTP tensors different: same size, 4,860,574,920 bytes,
 # same header, licence nvidia-open-model-agreement. Its one file of diffbot's repository, fetched with the

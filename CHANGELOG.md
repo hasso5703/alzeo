@@ -1,6 +1,29 @@
 # Changelog
 
-## v1.61.0 (2026-12-02): text embeddings indexed twice as fast on the CPU, a Claude Code session served at its first try, and the licence of everything a box installs
+## v1.61.0 (2026-12-02): the 27B on SGLang 1.0.0, a fifth faster for several agents, FP4-Local at 16 requests with a better draft head, text embeddings indexed twice as fast on the CPU, and the licence of everything a box installs
+
+- **The 27B lane on SGLang 1.0.0** (decisions 1658 and 1675). `lmsysorg/sglang:v1.0.0`, by the digest of its index of 2026-12-01,
+  replaces v0.5.22, and the lane's unit carries two flags it did not: `--enable-linear-replayssm-spec`, the ReplaySSM ring for the
+  DFlash draft rather than a snapshot of the linear-attention states per request, and `--hybrid-cache-checkpoints-level 3`, a state kept
+  at every chunk of a prefill (by default 1.0.0 keeps one at a request's end and where requests part only). Measured on the reference box against v0.5.22, both from this
+  unit's own command, the GPU clock capped at 2,000 MHz (mes-20261202-1346): a KV pool of 1,102,114 tokens where it held 905,273;
+  120.2 tok/s in all at 4 requests and 155.6 at 8, where it made 91.6 and 126.2; 24 agents of 4 turns at 96.4 tok/s where they made
+  81.0, their first token's median 45.4 s where it was 65.2; one stream alike (71.4 tok/s greedy median by `./bench.sh` on both);
+  GSM8K 0.992 over 250 questions where it gave 0.988. Its output is not v0.5.22's bit for bit past a prompt's first 256 tokens (the
+  mean NLL of 30 fixed texts 1.7953 where it was 1.7864, with no lean either way): the state of the linear attention is carried
+  otherwise. Claude Code's settings hold with room (0.92 of the pool is 1,013,945 tokens, for the 756,000 they ask).
+- **LFM2.5 on the same image**, with `--hybrid-cache-checkpoints-level 3`: without it, 1.0.0 kept no state at the prefixes, and an
+  agent's turns found none of their prompt in the cache (0 % where it was 94 %, 7 agents at 125.7 tok/s); with it, 94 %, 7 agents at
+  141.8 tok/s where they made 144.7 on v0.5.22, GSM8K 0.892 over 250 where it gave 0.896 (lfm25-20261202-2100). The two embeddings lanes
+  run on it too: the same torch (2.14.1), the same vectors, the same speed.
+- **Qwen3.8 Flash-Next FP4-Local serves 16 requests at a time, with the MTP head diffbot retrained** (decision 1695). 16 where the
+  card says 8: alike alone and at 8 requests, a fifth more at 16 and a quarter more at 32 (+20 % and +26 %). The head: one file of
+  `diffbot/Qwen3.8-Flash-Next-FP4-Local-DGX-Spark` at its revision 38b78560, pinned by its sha256, which the fetch verifies, served over
+  the checkpoint's own shard that holds the MTP layer (same size, same header, its 29 MTP tensors retrained): 3.87 to 3.97 tokens accepted
+  a step where NVIDIA's gave 3.59 to 3.69 (reel-20261202-0513). The two together, against the lane of v1.60.0, at its window of a million (longues-20261202-1643): 48
+  agents of 8 turns at 41.0 tok/s where they made 37.6, their first token's median 181 s where it was 201, but its 95th percentile
+  380 s where it was 309, the price of 16 requests in the batch under 48 agents; GSM8K 0.9726 over all 1,319 questions where it gave
+  0.9756, HumanEval 0.9695 where it gave 0.9756 (one problem of 164), the needle at 1,036,576 tokens found by both.
 
 - **pplx-embed on this repo's own server.** Hugging Face's text-embeddings-inference (TEI) served the embeddings lane in v1.60.0: its ORT
   backend ran the model's ONNX export at 381 tokens/s on the ten A725 cores, and neither of its backends uses their bf16 instructions.
@@ -39,8 +62,15 @@
 - The README's table of the installer's choices names the two embeddings lanes, and the installer's last lines say 51 GB for
   pplx-embed as for Clipstral: 2.4 GB on a box that has the 27B lane's image.
 
-**What an update does.** The embeddings lane's new unit is put in place at once on a box that has the 27B lane's image and the model,
-and waits for the lane's Load on one that lacks the image (the Load pulls it, about 15 GB): a lane that runs goes on as it was until
+**What an update does.** The 27B, LFM2.5 and embeddings lanes' new units need SGLang 1.0.0's image (16.8 GB to download, 12.5 GB
+on a box that has v0.5.22's, 38.5 GB on the disk): an update downloads none of it, and each of these lanes keeps serving what it served,
+v0.5.22 included, until its next Load from the cockpit, which pulls the image and puts the new unit in place (the installer says it
+lane by lane). v0.5.22's image (36.5 GB) stays on the disk: once no lane runs it, Delete in the cockpit's Library takes it back. The Qwen3.8
+Flash-Next FP4-Local lane's unit says 16 requests at once; its draft head comes with its next Load, which fetches diffbot's file
+(4.86 GB) and, with the cache on another disk than the home directory's, copies it beside the n-gram table's other copies, in place of
+the copy of the shard it replaces; a lane that runs goes on as it was until then. The embeddings lane's new unit is put in place at
+once on a box that has the 27B lane's image and the model, and waits for the lane's Load on one that lacks the image (the Load pulls it,
+about 17 GB): a lane that runs goes on as it was until
 its Load or its next start. The Clipstral lane's code moves to its new shared modules, so a Clipstral lane that runs is owed a
 restart too, which its Load does. What v1.60.0 fetched for TEI, and nothing reads any more: its image (0.3 GB), which an update
 untags once no container runs it, for `docker image prune` to take, and the ONNX export beside the model (2.4 GB: Delete in the
