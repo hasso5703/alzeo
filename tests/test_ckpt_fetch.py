@@ -8,6 +8,7 @@ and the Xet exception for the one file over the CDN's limit lived in the text la
 alone. Each behaviour is held here once; tests/test_one_fetch.py holds that every caller runs
 this script and none keeps a fetch of its own.
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -205,6 +206,37 @@ class OfflineFirst(unittest.TestCase):
         rc, out, err, calls = Box(cached=False, online_files=["model.safetensors"]).run("--offline-first")
         self.assertEqual(rc, 0, err)
         self.assertEqual([c["local"] for c in calls], [True, False])
+
+
+class PinnedBySha256(unittest.TestCase):
+    """--sha256 PATH=SHA256 (2026-12-02, decision 1695): the FP4-Local lane serves one file of another repository, the MTP
+    head diffbot retrained, pinned by its content. Verified on the snapshot as it stands, fetched or whole in the cache
+    already: a file that does not hash to its pin is refused, whatever put it there."""
+
+    def setUp(self):
+        self.b = Box(["model.safetensors"])          # the box writes "w" in each file
+        self.good = hashlib.sha256(b"w").hexdigest()
+
+    def test_the_file_that_hashes_to_its_pin_passes(self):
+        rc, out, err, _ = self.b.run("--offline-first", "--sha256", f"model.safetensors={self.good}")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out.splitlines()[-1], str(self.b.snap), "the snapshot's path, last")
+
+    def test_a_file_that_does_not_hash_to_its_pin_is_refused(self):
+        rc, out, err, _ = self.b.run("--offline-first", "--sha256", "model.safetensors=" + "0" * 64)
+        self.assertNotEqual(rc, 0)
+        self.assertIn(f"model.safetensors: sha256 {self.good}, the pin says {'0' * 64}: refused", err)
+        self.assertNotIn(str(self.b.snap), out, "a refused file gives no snapshot to serve")
+
+    def test_a_pin_on_a_file_the_revision_does_not_hold_is_refused(self):
+        rc, _, err, _ = self.b.run("--offline-first", "--sha256", f"tensors/other.safetensors={self.good}")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("tensors/other.safetensors is not in the snapshot", err)
+
+    def test_a_pin_that_is_not_a_sha256_is_refused(self):
+        rc, _, err, _ = self.b.run("--offline-first", "--sha256", "model.safetensors=" + self.good.upper())
+        self.assertNotEqual(rc, 0)
+        self.assertIn("SHA256 must be 64 lowercase hexadecimal characters", err)
 
 
 class Online(unittest.TestCase):

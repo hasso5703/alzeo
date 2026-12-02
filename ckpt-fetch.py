@@ -10,7 +10,7 @@ installer retried, the image switch counted the room in GiB and Kolibri's in GB,
 exception the flash checkpoint needs lived in the text lanes' copies alone.
 
     ckpt-fetch.py REPO REV [--allow "PATTERN ..."] [--offline-first] [--need-gb N --free-gb N]
-                           [--refs-main pin|fill]
+                           [--refs-main pin|fill] [--sha256 PATH=SHA256 ...]
 
 --offline-first asks the cache before the network, and a snapshot every shard of which is there
 answers without a single request (a cockpit Load on a box whose cache is complete, offline or
@@ -24,12 +24,15 @@ the repo resolves: pin points it at the commit fetched (the image and video inst
 image switch: those units serve the repo by name, so refs/main is what they serve), fill writes
 it only where it is missing or holds no commit and never moves one the box serves (the text
 lanes, whose units name their revision and whose 1m unit resolves "main" offline, and the
-video switch). Kolibri's units name their revision: neither. The snapshot's path is the last
-line printed.
+video switch). Kolibri's units name their revision: neither. --sha256 pins files of the
+revision by their sha256, each verified on the snapshot as it stands, fetched or whole in the
+cache already: a file that does not hash to its pin is refused, whatever put it there (a pin
+that moved upstream, a damaged cache). The snapshot's path is the last line printed.
 """
 import argparse
 import contextlib
 import fnmatch
+import hashlib
 import importlib.util
 import json
 import os
@@ -199,6 +202,26 @@ def room(repo, rev, kw, need_gb, free_gb, known=False):
                          "free some space first")
 
 
+def pinned(path, specs):
+    """Each PATH=SHA256 of the snapshot, verified: a file that does not hash to its pin is refused
+    whatever put it in the cache (a pin that moved upstream, a damaged blob), with both digests
+    said. The digest is of the file's bytes, the whole file, as the Hub's LFS pointers carry it."""
+    for spec in specs:
+        rel, _, want = spec.partition("=")
+        if not re.fullmatch(r"[0-9a-f]{64}", want):
+            raise SystemExit(f"--sha256 {spec}: SHA256 must be 64 lowercase hexadecimal characters")
+        f = os.path.join(path, rel)
+        if not os.path.isfile(f):
+            raise SystemExit(f"--sha256: {rel} is not in the snapshot at {path}: the pin names a file the revision does not hold")
+        h = hashlib.sha256()
+        with open(f, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 24), b""):
+                h.update(chunk)
+        got = h.hexdigest()
+        if got != want:
+            raise SystemExit(f"{rel}: sha256 {got}, the pin says {want}: refused, the file is not the one pinned")
+
+
 def refs_main(path, rev, mode):
     """refs/main, which an offline unit naming the repo resolves and a download by commit never
     writes: pin points it at the commit fetched, fill writes it where it is missing or holds no
@@ -236,6 +259,8 @@ def main():
     ap.add_argument("--need-gb", type=gb, default=0)
     ap.add_argument("--free-gb", type=gb, default=0)
     ap.add_argument("--refs-main", choices=("pin", "fill"))
+    ap.add_argument("--sha256", action="append", default=[], metavar="PATH=SHA256",
+                    help="a file of the revision pinned by its sha256, verified on the snapshot as it stands")
     a = ap.parse_args()
     kw = {"allow_patterns": a.allow.split()} if a.allow.split() else {}
     path = None
@@ -255,6 +280,7 @@ def main():
                         raise
                     print(f"download interrupted ({type(e).__name__}), resuming ({attempt}/{ATTEMPTS})...", flush=True)
                     time.sleep(10)
+    pinned(path, a.sha256)
     refs_main(path, a.rev, a.refs_main)
     print(path, flush=True)
 
