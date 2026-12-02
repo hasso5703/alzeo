@@ -402,6 +402,12 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
     fi
   fi
   fi
+  # a file a unit's head checks by its path before its engine starts, and refuses the start without ([ -f "..." ] || { echo
+  # "preflight: ..."): the OvisOCR3 lane's PDF reader, unpacked into a folder named by its wheel's digest, which its Load
+  # fetches. Unseen, a new pin of the reader went in place with the unit, which then would not start until a Load (v1.62).
+  while IFS= read -r f; do
+    [ -e "$f" ] || echo "path $f"
+  done < <({ grep -oE '\[ -f "[^"$]+" \] \|\| \{ echo "preflight:' "$1" | sed -e 's/^\[ -f "//' -e 's/" \] .*//' | sort -u || true; })
   # a file the unit bind-mounts by its own source (--mount type=bind,source=...): the vLLM lanes' chat template
   # and api key, mounted that way on purpose so that a missing source fails the start where -v made a
   # root-owned directory in its place (their templates say why). Read where it is, a host path already. The

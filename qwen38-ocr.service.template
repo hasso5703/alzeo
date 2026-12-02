@@ -40,7 +40,7 @@ ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   snap="__HF_CACHE__/hub/models--__OCR_MODEL_DASH__/snapshots/__OCR_REV__"; for f in __OCR_FILES__; do [ -f "$snap/$f" ] || { lacks="$f"; break; }; done; \
   [ -n "$lacks" ] || break; [ "$t" = 30 ] || sleep 3; done; \
   [ -z "$lacks" ] || { echo "preflight: qwen38-ocr.service lacks its model: $snap/$lacks (its disk is not mounted, or the model was never fetched: Load the lane from the cockpit, or ./install-ocr.sh --prepare)" >&2; sleep 1; exit 78; }; \
-  [ -f "__OCR_PDF_LIB__/pypdfium2/__init__.py" ] || { echo "preflight: qwen38-ocr.service lacks its PDF reader: __OCR_PDF_LIB__ (Load the lane from the cockpit, or ./install-ocr.sh --prepare)" >&2; sleep 1; exit 78; }; \
+  [ -f "__OCR_PDF_LIB__/pypdfium2/__init__.py" ] || { echo "preflight: qwen38-ocr.service lacks its files: its PDF reader, __OCR_PDF_LIB__ (Load the lane from the cockpit, or ./install-ocr.sh --prepare)" >&2; sleep 1; exit 78; }; \
   case "$(systemctl show -p NRestarts --value qwen38-ocr.service 2>/dev/null)" in ""|0) g=__OCR_ROOM_GIB__ ;; *) g=__OCR_AGAIN_GIB__ ;; esac; \
   for t in {0..10}; do while read -r k v _; do [ "$k" = MemAvailable: ] && break; done < /proc/meminfo; \
   [ -z "$v" ] || [ "$v" -ge $((g * 1048576)) ] && break; [ "$t" = 10 ] || sleep 3; done; \

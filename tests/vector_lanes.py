@@ -213,7 +213,7 @@ class UnitTests(Staged):
         self.assertIn(f"[{self.L.prefix}_UNIT]: {room}", said)
         holds = {"EMBED": 1, "CLIPSTRAL": 5}[self.L.prefix]
         self.assertEqual(int(self.L.pin("AGAIN_GIB")), -(-holds // 1) + 3)
-        self.assertIn("BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5}", (REPO / "dashboard/static/js/base.js").read_text())
+        self.assertIn("BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5,", (REPO / "dashboard/static/js/base.js").read_text())
         page = {"EMBED": "embed-lane.md", "CLIPSTRAL": "clipstral-lane.md"}[self.L.prefix]
         self.assertIn(f"{room} GiB of memory available", " ".join((REPO / "docs" / page).read_text().split()))
 
