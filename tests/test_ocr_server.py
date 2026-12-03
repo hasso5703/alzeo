@@ -70,6 +70,27 @@ for p in pages:
 say({"end": True})
 '''
 
+# The drawing container's stand-in for the SIGTERM tests: it draws the pages (so the engine's reads start),
+# writes its pid, then sleeps: the container stays alive until the front ends it.
+DRAWER_HOLD = r'''
+import json, os, sys, time
+open(os.environ["DRAWER_PID"], "w").write(str(os.getpid()))
+ask = json.loads(sys.stdin.buffer.readline())
+data = sys.stdin.buffer.read()
+out = sys.stdout.buffer
+pages = ask["pages"] if ask["pages"] is not None else [0, 1, 2]
+pages = [p for p in pages if 0 <= p < 3]
+for p in pages:
+    if p == 1:
+        out.write(json.dumps({"page": 1, "of": 3, "error": "this page did not draw in 30 s"}).encode() + b"\n")
+    else:
+        r, v = b"\xff\xd8\xff" + bytes([p]) * 40, b"\xff\xd8\xff" + bytes(10)
+        out.write(json.dumps({"page": p, "of": 3, "width": 1000, "height": 2000, "dpi": 200, "read": len(r), "view": len(v)}).encode()
+                  + b"\n" + r + v)
+out.flush()
+time.sleep(3600)
+'''
+
 
 class Engine(BaseHTTPRequestHandler):
     """The engine's stand-in: a page in blocks, JSON cut short for the third (as a model at its length), plain text otherwise."""
@@ -500,6 +521,28 @@ class TheLane(unittest.TestCase):
             else:
                 del S.NONSTREAM_S
 
+    def test_a_drawing_is_refused_while_the_front_is_stopping(self):
+        """SIGTERM sets a flag that is checked before a drawing is created, under the lock the drawing registers
+        itself with: a request that took a place after it is refused cleanly (a 503 with a Retry-After), not left
+        to create a container nobody ends."""
+        ev = getattr(S.Drawing, "stopping", None)
+        if ev is None:
+            ev = S.Drawing.stopping = threading.Event()
+        ev.set()
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+            body = json.dumps(self.doc()).encode()
+            c.request("POST", "/v1/ocr", body=body, headers={"Content-Type": "application/json"})
+            r = c.getresponse()
+            raw = r.read()
+            c.close()
+            self.assertEqual(r.status, 503, raw)
+            self.assertEqual(r.getheader("Retry-After"), "5")
+            self.assertIn("stopping", json.loads(raw)["error"]["message"], raw)
+        finally:
+            ev.clear()
+        self.assertEqual(self.post(self.doc(pages=[0]))[0], 200, "the lane reads again once the flag is cleared")
+
     def test_the_drawing_waits_for_a_place_to_read(self):
         """A document of many pages, an engine that holds every page back: the front holds at most the read
         parallelism of drawn pages waiting, not the whole document (1000 pages of 1 to 3 MiB each)."""
@@ -556,8 +599,8 @@ class TheLane(unittest.TestCase):
                 del S.DRAW_S
 
     def test_sigterm_ends_the_drawings_in_progress_and_exits_0(self):
-        """SIGTERM does not os._exit(0) any more: the front stops taking requests, ends the drawings in progress
-        (their containers are removed with them), and exits 0."""
+        """SIGTERM: no more request is taken, the drawings in progress are ended (their containers are removed
+        with them), and the front exits 0 at once after that cleanup, without waiting for the reads in flight."""
         d = tempfile.TemporaryDirectory(prefix="ocr-sigterm-")
         self.addCleanup(d.cleanup)
         root = pathlib.Path(d.name)
@@ -619,6 +662,102 @@ class TheLane(unittest.TestCase):
                 time.sleep(0.1)
             self.fail("the drawing container was still alive after the front's SIGTERM")
         finally:
+            if proc.poll() is None:
+                proc.kill()
+            if drawer_pid is not None:
+                try:
+                    os.kill(drawer_pid, signal.SIGKILL)
+                except OSError:
+                    pass
+
+    def test_sigterm_while_a_request_reads_its_body_exits_at_once_and_leaves_no_drawing(self):
+        """SIGTERM while a request still reads its body (another document's pages are being read at the engine):
+        the flag set at SIGTERM refuses any drawing created after it, the drawings in progress are ended, and the
+        process exits at once after that cleanup, without waiting for the reads in flight (up to ENGINE_S), which
+        TimeoutStopSec would end a SIGKILL. No drawing container is left."""
+        d = tempfile.TemporaryDirectory(prefix="ocr-sigterm-body-")
+        self.addCleanup(d.cleanup)
+        root = pathlib.Path(d.name)
+        prompts = root / "prompts"
+        prompts.mkdir()
+        for f in ("document_structured", "document_markdown", "plain_ocr", "formula_recognition", "kie_fields"):
+            (prompts / f"{f}.txt").write_text("prompt")
+        drawer = root / "drawer.py"
+        drawer.write_text(DRAWER_HOLD)
+        pidfile = root / "drawer.pid"
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        proc = subprocess.Popen([sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(port),
+                                 "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
+                                 "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
+                                env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        drawer_pid = None
+        hold = threading.Event()
+        Engine.hold = hold
+        seen0 = len(Engine.seen)
+        try:
+            for _ in range(100):                        # the front comes up
+                try:
+                    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    c.request("GET", "/health")
+                    ok = c.getresponse().status == 200
+                    c.close()
+                    if ok:
+                        break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                self.fail("the front did not come up")
+
+            def post_to(port, body):                    # a document being read: its pages drawn, its reads held at the engine
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+                try:
+                    c.request("POST", "/v1/ocr", body=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+                    c.getresponse().read()
+                except (OSError, http.client.HTTPException):
+                    pass                                # the front exits at once on SIGTERM, mid-answer
+                finally:
+                    c.close()
+            threading.Thread(target=post_to, args=(port, self.doc()), daemon=True).start()
+            for _ in range(100):                        # its pages were sent to the engine
+                if len(Engine.seen) >= seen0 + 2:
+                    break
+                time.sleep(0.05)
+            self.assertGreaterEqual(len(Engine.seen), seen0 + 2, "the document's pages were not read at the engine")
+            for _ in range(100):
+                if pidfile.exists():
+                    break
+                time.sleep(0.05)
+            self.assertTrue(pidfile.exists(), "the drawing container did not start")
+            drawer_pid = int(pidfile.read_text())
+            os.kill(drawer_pid, 0)                      # it runs
+            # a second request, holding a place, still reading its body
+            sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+            body = json.dumps(self.doc()).encode()
+            sock.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: "
+                         + str(len(body) + 4096).encode() + b"\r\n\r\n" + body)      # 4096 bytes announced, not sent
+            time.sleep(0.3)
+            t0 = time.monotonic()
+            proc.send_signal(signal.SIGTERM)
+            rc = proc.wait(timeout=6)                   # the reads in flight must not hold the exit
+            took = time.monotonic() - t0
+            self.assertEqual(rc, 0)
+            self.assertLess(took, 5, f"the front exited {took:.1f} s after SIGTERM: it waited for the reads in flight")
+            sock.close()
+            alive = True
+            for _ in range(50):                         # no drawing container was left behind
+                try:
+                    os.kill(drawer_pid, 0)
+                except OSError:
+                    alive = False
+                    break
+                time.sleep(0.1)
+            self.assertFalse(alive, "the drawing container was still alive after the front's exit")
+        finally:
+            hold.set()
+            Engine.hold = None
             if proc.poll() is None:
                 proc.kill()
             if drawer_pid is not None:

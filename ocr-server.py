@@ -239,16 +239,19 @@ class Drawing:
     """A document's pages drawn in a container of its own (ocr_pages.py): frames read as they come, the container ended with them."""
 
     live, live_lock = set(), threading.Lock()      # the drawings in progress, ended when the front stops
+    stopping = threading.Event()                   # set at SIGTERM: no drawing is created after it, whatever thread asks
 
     def __init__(self, argv, data, pages):
-        self.name = f"qwen38-ocr-pages-{uuid.uuid4().hex[:12]}"
-        argv = [a.replace("{name}", self.name) for a in argv]
-        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with Drawing.live_lock:
+            if Drawing.stopping.is_set():
+                raise Bad("the lane is stopping: try again in a few seconds", 503)
+            self.name = f"qwen38-ocr-pages-{uuid.uuid4().hex[:12]}"
+            argv = [a.replace("{name}", self.name) for a in argv]
+            self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            Drawing.live.add(self)
         self.pipe = Pipe(self.proc.stdout.raw)
         self.err = b""                      # the tail of its stderr, read as it comes
         self.docker = argv[:2] == ["docker", "run"] or (argv and argv[0].endswith("/docker") and argv[1:2] == ["run"])
-        with Drawing.live_lock:
-            Drawing.live.add(self)
 
         def drain():
             """Its stderr as it comes: a container that warns more than a pipe holds (64 KiB) must not block on
@@ -598,7 +601,11 @@ def make_handler(engine, recipe, render_argv, name):
             began = time.monotonic()        # a document read without stream is bounded by NONSTREAM_S in all
             ticket = {"gone": threading.Event(), "futures": []}
             events = queue.Queue()
-            drawing = Drawing(render_argv, data, opts["pages"])
+            try:
+                drawing = Drawing(render_argv, data, opts["pages"])
+            except Bad as e:                # the lane is stopping: the drawing is refused, no container is left
+                self._err(e.status, str(e), "engine_unavailable", {"Retry-After": "5"})
+                return
             # drawn pages waiting to be read, at most the read parallelism: the drawing waits for a place, and the
             # document's pictures (1 to 3 MiB a page) do not pile up in this process's memory
             back = threading.BoundedSemaphore(engine.parallel)
@@ -789,15 +796,19 @@ def main():
     srv = Server((a.host, a.port), make_handler(engine, recipe, render_argv(a), name))
 
     def stop(*_):
-        """SIGTERM: the front stops taking requests; the drawings in progress are ended once it does."""
+        """SIGTERM: the flag refuses any drawing created after it (it is checked where a drawing registers
+        itself, under the same lock), and no more request is taken."""
+        with Drawing.live_lock:
+            Drawing.stopping.set()
         threading.Thread(target=srv.shutdown, daemon=True).start()
     signal.signal(signal.SIGTERM, stop)
     log(f"{name} OCR front on {a.host}:{a.port}, engine {a.engine}, {a.parallel} pages at a time, modes {', '.join(recipe.modes)}")
     srv.serve_forever()
     with Drawing.live_lock:
-        live = list(Drawing.live)
+        live = list(Drawing.live)       # no drawing can be added past the flag: it is checked under this same lock
     for d in live:
         d.end()                         # the drawings in progress end with the front: their containers are removed
+    os._exit(0)                         # at once, after the cleanup: the reads in flight (up to ENGINE_S) must not hold the exit
 
 
 if __name__ == "__main__":
