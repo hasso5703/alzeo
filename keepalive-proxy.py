@@ -9798,8 +9798,9 @@ class H(BaseHTTPRequestHandler):
             log(f"{self._peer} REFUSED /v1/ocr: the OCR lane did not begin to answer in {wait_s:.0f} s")
             self._plain(504, {"Content-Type": "application/json"},
                         json.dumps({"error": {"type": "gateway_timeout", "message":
-                                              f"keepalive-proxy: the OCR lane did not answer within {wait_s:.0f} s"
-                                              ": send \"stream\": true for a long document, and its pages come as they are read"}}).encode())
+                                              f"keepalive-proxy: the OCR lane did not answer within {wait_s:.0f} s, past its own"
+                                              " bound on a document read without stream: its front looks stuck, and a Load of the"
+                                              " OCR lane from the cockpit starts it again"}}).encode())
             self._done("504 ocr no answer in time")
             return
         except (OSError, http.client.HTTPException) as e:

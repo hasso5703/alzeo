@@ -301,15 +301,19 @@ class TheRoute(unittest.TestCase):
         status, _, raw = self.ask(port, self.DOC, timeout=30)
         self.assertEqual(status, 200, raw[:300])
 
-    def test_no_answer_past_the_longest_document_is_a_504_that_says_stream_never_a_retry(self):
-        """A delay past what the front can take is never a try-again (no Retry-After, the client would send the same
-        document again): a 504 that says to send "stream": true for a long document."""
+    def test_no_answer_past_the_front_s_bound_is_a_504_that_says_the_front_is_stuck_never_a_retry(self):
+        """A delay past the front's own bound (NONSTREAM_S, after which the front itself answers a 504 that says to stream)
+        means the front is stuck: never a try-again (no Retry-After, the client would send the same document again), and
+        no advice to stream either, a client that streamed already would loop on it: a 504 that says how to start the
+        lane again."""
         Front.hold = 8
         port = self.spawn(active=True, CLIENT_IO_S="1", OCR_ANSWER_S="2")    # 2 s of answer allowed
         status, headers, raw = self.ask_h(port, self.DOC, timeout=30)
         self.assertEqual(status, 504, raw[:300])
         self.assertIsNone(headers.get("Retry-After"), "a delay past the bound is never a try-again")
-        self.assertIn("stream", json.loads(raw)["error"]["message"])
+        message = json.loads(raw)["error"]["message"]
+        self.assertIn("Load of the OCR lane", message)
+        self.assertNotIn('send "stream"', message)
 
     def test_a_send_that_times_out_is_a_503_to_try_again_not_a_504(self):
         """Only the wait for the front's ANSWER past the bound is a 504. A connect or a send that times out (the
