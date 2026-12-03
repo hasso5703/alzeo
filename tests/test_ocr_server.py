@@ -472,6 +472,34 @@ class TheLane(unittest.TestCase):
             else:
                 del S.BODY_S
 
+    def test_a_document_not_streamed_is_bounded_and_told_to_stream(self):
+        """A document read without stream has a total bound at the front, NONSTREAM_S (2 h: 1000 pages at the
+        0.22 page/s measured beside the 27B under load take 4545 s). Past it the front stops the document (its
+        reads and its drawing container, as when the client leaves) and answers a 504 that says to send
+        "stream": true for a long document, without a Retry-After. A streamed document has no such bound."""
+        had, was = hasattr(S, "NONSTREAM_S"), getattr(S, "NONSTREAM_S", None)
+        S.NONSTREAM_S = 2
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+            body = json.dumps(self.doc(b"%PDF-1.7\nSLOW" + bytes(200))).encode()     # its pages take 2.5 s to come
+            c.request("POST", "/v1/ocr", body=body, headers={"Content-Type": "application/json"})
+            r = c.getresponse()
+            raw = r.read()
+            c.close()
+            self.assertEqual(r.status, 504, raw)
+            self.assertIsNone(r.getheader("Retry-After"), "a bound past is never a try-again")
+            self.assertIn('"stream": true', json.loads(raw)["error"]["message"], raw)
+            # a streamed document has no such bound: its events come as they are read
+            s, raw = self.post(self.doc(b"%PDF-1.7\nSLOW" + bytes(200), stream=True))
+            events = [json.loads(x[6:]) for x in raw.decode().split("\n\n") if x.startswith("data: ")]
+            self.assertEqual(s, 200, raw[:300])
+            self.assertEqual(events[-1]["type"], "done", raw[-300:])
+        finally:
+            if had:
+                S.NONSTREAM_S = was
+            else:
+                del S.NONSTREAM_S
+
     def test_the_drawing_waits_for_a_place_to_read(self):
         """A document of many pages, an engine that holds every page back: the front holds at most the read
         parallelism of drawn pages waiting, not the whole document (1000 pages of 1 to 3 MiB each)."""

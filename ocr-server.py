@@ -41,6 +41,7 @@ MAX_DOC = 64 * 1024 * 1024          # one document
 MAX_BODY = MAX_DOC * 4 // 3 + 1024 * 1024       # its request: the document in base64, and the rest
 MODES = ("document", "markdown", "text", "formula", "fields")
 ENGINE_S = 600                      # one page's answer from the engine
+NONSTREAM_S = 7200                  # a document read without stream, in all: 2 h, 1000 pages at the 0.22 page/s measured beside the 27B under load take 4545 s
 BODY_S = 60                         # the body's read: this long without a byte and the client is gone, its place given back
 RENDER = {"dpi": 200, "side": 2880, "pixels": 8_294_400, "view": 1400}
 MAX_FRAME = 64 * 1024 * 1024        # one picture the drawing container hands back
@@ -58,6 +59,10 @@ class Bad(Exception):
 
 class Gone(Exception):
     """Its client left: what is left of its request is not done."""
+
+
+class TooLong(Exception):
+    """A document read without stream took over NONSTREAM_S: it is stopped like a client that left, and the client told to stream it."""
 
 
 def log(line):
@@ -590,6 +595,7 @@ def make_handler(engine, recipe, render_argv, name):
                 return self._err(bad.status, str(bad), "not_found_error" if bad.status == 404 else "invalid_request_error")
 
         def work(self, data, doc_name, opts):
+            began = time.monotonic()        # a document read without stream is bounded by NONSTREAM_S in all
             ticket = {"gone": threading.Event(), "futures": []}
             events = queue.Queue()
             drawing = Drawing(render_argv, data, opts["pages"])
@@ -647,6 +653,8 @@ def make_handler(engine, recipe, render_argv, name):
                 self.wfile.flush()
             try:
                 while not (all_drawn and waiting == 0):
+                    if not stream and time.monotonic() - began > NONSTREAM_S:
+                        raise TooLong        # a long document is streamed; this one is stopped as if its client left
                     try:
                         ev = events.get(timeout=0.5)        # a client that left is seen within half a second
                     except queue.Empty:
@@ -717,6 +725,10 @@ def make_handler(engine, recipe, render_argv, name):
                         pass
                 else:
                     self._err(e.status, str(e))
+            except TooLong:
+                engine.cut(ticket)          # its reads in flight are closed, its drawing ended below
+                self._err(504, f"the document was not read within {NONSTREAM_S:g} s: send \"stream\": true for a long document",
+                          "gateway_timeout")
             except (Gone, OSError):
                 engine.cut(ticket)
                 self.close_connection = True
