@@ -14,6 +14,9 @@ User=__USER__
 Group=__GROUP__
 Environment=PYTHONUNBUFFERED=1
 ExecStartPre=-/usr/bin/docker rm -f qwen38-ocr
+# A drawing container of a front that ended hard (SIGKILL, the box's power) holds 3 GiB and four cores each: they come
+# back before this one starts. The front ends its own drawings on SIGTERM; this takes what is left.
+ExecStartPre=-/bin/bash -c '/usr/bin/docker ps -aq --filter name=qwen38-ocr-pages- | xargs -r /usr/bin/docker rm -f'
 # The memory a dead engine held has to be back before this one starts, beside the lane that serves: the guard's "beside" lets
 # the live engines through and refuses what the driver keeps for a process gone or for nobody (see engine-preflight.sh).
 ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ocr.service beside
@@ -78,6 +81,8 @@ ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   wait -n "$front" "$engine"; rc=$?; kill "$front" 2>/dev/null; /usr/bin/docker stop -t 10 qwen38-ocr >/dev/null 2>&1; \
   echo "ocr: the front or the engine ended (status $rc): the lane stops, and systemd starts both again" >&2; sleep 1; exit 1'
 ExecStopPost=-/usr/bin/docker stop -t 15 qwen38-ocr
+# Same for the drawing containers still there when the unit stops (the front ends them on SIGTERM, before this).
+ExecStopPost=-/bin/bash -c '/usr/bin/docker ps -aq --filter name=qwen38-ocr-pages- | xargs -r /usr/bin/docker rm -f'
 Restart=on-failure
 # A stop ends the engine's container with SIGTERM, which SGLang may not answer in docker's wait: its docker run then ends in
 # 137 (143 once it does), which is no failure of the lane.

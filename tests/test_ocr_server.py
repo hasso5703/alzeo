@@ -9,7 +9,9 @@ import base64
 import http.client
 import importlib.util
 import json
+import os
 import pathlib
+import signal
 import socket
 import subprocess
 import sys
@@ -457,6 +459,78 @@ class TheLane(unittest.TestCase):
             else:
                 del S.DRAW_S
 
+    def test_sigterm_ends_the_drawings_in_progress_and_exits_0(self):
+        """SIGTERM does not os._exit(0) any more: the front stops taking requests, ends the drawings in progress
+        (their containers are removed with them), and exits 0."""
+        d = tempfile.TemporaryDirectory(prefix="ocr-sigterm-")
+        self.addCleanup(d.cleanup)
+        root = pathlib.Path(d.name)
+        prompts = root / "prompts"
+        prompts.mkdir()
+        for f in ("document_structured", "document_markdown", "plain_ocr", "formula_recognition", "kie_fields"):
+            (prompts / f"{f}.txt").write_text("prompt")
+        drawer = root / "drawer.py"
+        drawer.write_text('import os, time\nopen(os.environ["DRAWER_PID"], "w").write(str(os.getpid()))\ntime.sleep(3600)\n')
+        pidfile = root / "drawer.pid"
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        proc = subprocess.Popen([sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(port),
+                                 "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
+                                 "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
+                                env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        drawer_pid = None
+        try:
+            for _ in range(100):                        # the front comes up
+                try:
+                    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    c.request("GET", "/health")
+                    ok = c.getresponse().status == 200
+                    c.close()
+                    if ok:
+                        break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                self.fail("the front did not come up")
+            body = json.dumps(self.doc(b"%PDF-1.7\nHANG" + bytes(200))).encode()
+
+            def send():                                 # a document whose drawing never ends
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+                try:
+                    c.request("POST", "/v1/ocr", body=body, headers={"Content-Type": "application/json"})
+                    c.getresponse().read()
+                except OSError:
+                    pass
+                finally:
+                    c.close()
+            threading.Thread(target=send, daemon=True).start()
+            for _ in range(100):
+                if pidfile.exists():
+                    break
+                time.sleep(0.05)
+            self.assertTrue(pidfile.exists(), "the drawing container did not start")
+            drawer_pid = int(pidfile.read_text())
+            os.kill(drawer_pid, 0)                      # it runs
+            proc.send_signal(signal.SIGTERM)
+            self.assertEqual(proc.wait(timeout=15), 0, "the front did not exit 0 on SIGTERM")
+            for _ in range(50):
+                try:
+                    os.kill(drawer_pid, 0)
+                except OSError:
+                    return                                  # the drawing ended with the front
+                time.sleep(0.1)
+            self.fail("the drawing container was still alive after the front's SIGTERM")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            if drawer_pid is not None:
+                try:
+                    os.kill(drawer_pid, signal.SIGKILL)
+                except OSError:
+                    pass
+
     def test_a_drawing_container_that_gives_nothing_is_stopped(self):
         had, was = hasattr(S, "DRAW_S"), getattr(S, "DRAW_S", None)
         S.DRAW_S = 1                    # a short delay for the test; the lane's is 2 x PAGE_S
@@ -493,6 +567,16 @@ class TheLane(unittest.TestCase):
 
 
 class TheDrawingContainer(unittest.TestCase):
+    def test_a_drawing_in_progress_is_registered_and_ended(self):
+        """The front keeps the drawings in progress, to end them when it stops (SIGTERM): their containers go with them."""
+        d = S.Drawing([sys.executable, "-I", "-c", "import time; time.sleep(60)"], b"x", None)
+        try:
+            self.assertIn(d, S.Drawing.live)
+        finally:
+            d.end()
+        self.assertNotIn(d, S.Drawing.live)
+        self.assertIsNotNone(d.proc.poll(), "the drawing's process was not stopped")
+
     def test_it_has_no_network_and_no_rights(self):
         a = type("A", (), {"render_cmd": "", "render_cpus": "0-4,10-14", "pdf_lib": "/x/pdf", "pages_code": "/x/ocr_pages.py",
                            "render_image": "img@sha256:abc"})()

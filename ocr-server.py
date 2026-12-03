@@ -232,6 +232,8 @@ class Pipe:
 class Drawing:
     """A document's pages drawn in a container of its own (ocr_pages.py): frames read as they come, the container ended with them."""
 
+    live, live_lock = set(), threading.Lock()      # the drawings in progress, ended when the front stops
+
     def __init__(self, argv, data, pages):
         self.name = f"qwen38-ocr-pages-{uuid.uuid4().hex[:12]}"
         argv = [a.replace("{name}", self.name) for a in argv]
@@ -239,6 +241,8 @@ class Drawing:
         self.pipe = Pipe(self.proc.stdout.raw)
         self.err = b""                      # the tail of its stderr, read as it comes
         self.docker = argv[:2] == ["docker", "run"] or (argv and argv[0].endswith("/docker") and argv[1:2] == ["run"])
+        with Drawing.live_lock:
+            Drawing.live.add(self)
 
         def drain():
             """Its stderr as it comes: a container that warns more than a pipe holds (64 KiB) must not block on
@@ -303,6 +307,8 @@ class Drawing:
             yield head, read, view
 
     def end(self):
+        with Drawing.live_lock:
+            Drawing.live.discard(self)
         if self.proc.poll() is None:
             if self.docker:
                 subprocess.run(["docker", "rm", "-f", self.name], capture_output=True, timeout=30)
@@ -738,11 +744,19 @@ def main():
         ap.error("--render-image and --pdf-lib are needed, or --render-cmd")
     recipe = ocr_models.RECIPES[a.recipe](a.model_id)
     name = a.served_name or recipe.name
-    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
     engine = Engine(a.engine, name, recipe, a.parallel)
     srv = Server((a.host, a.port), make_handler(engine, recipe, render_argv(a), name))
+
+    def stop(*_):
+        """SIGTERM: the front stops taking requests; the drawings in progress are ended once it does."""
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+    signal.signal(signal.SIGTERM, stop)
     log(f"{name} OCR front on {a.host}:{a.port}, engine {a.engine}, {a.parallel} pages at a time, modes {', '.join(recipe.modes)}")
     srv.serve_forever()
+    with Drawing.live_lock:
+        live = list(Drawing.live)
+    for d in live:
+        d.end()                         # the drawings in progress end with the front: their containers are removed
 
 
 if __name__ == "__main__":

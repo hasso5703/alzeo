@@ -185,7 +185,19 @@ class ItsHead(Staged):
         unit = self.stage()
         pre = [ln for ln in unit.splitlines() if ln.startswith("ExecStartPre=")]
         self.assertEqual(pre, ["ExecStartPre=-/usr/bin/docker rm -f qwen38-ocr",
+                               "ExecStartPre=-/bin/bash -c '/usr/bin/docker ps -aq --filter name=qwen38-ocr-pages- | xargs -r /usr/bin/docker rm -f'",
                                f"ExecStartPre=/bin/bash {self.home}/.config/qwen38/engine-preflight.sh qwen38-ocr.service beside"])
+
+    def test_the_unit_removes_any_drawing_container_left_behind(self):
+        """ExecStartPre and ExecStopPost take every qwen38-ocr-pages-* container away, in the form of the lines already
+        there (docker by its path, a - in front): a front that ended hard leaves 3 GiB and four cores each behind."""
+        unit = self.stage()
+        line = "/bin/bash -c '/usr/bin/docker ps -aq --filter name=qwen38-ocr-pages- | xargs -r /usr/bin/docker rm -f'"
+        pre = [ln for ln in unit.splitlines() if ln.startswith("ExecStartPre=")]
+        post = [ln for ln in unit.splitlines() if ln.startswith("ExecStopPost=")]
+        self.assertIn("ExecStartPre=-" + line, pre, "ExecStartPre does not remove the drawing containers")
+        self.assertEqual(post, ["ExecStopPost=-/usr/bin/docker stop -t 15 qwen38-ocr", "ExecStopPost=-" + line],
+                         "ExecStopPost does not remove the drawing containers")
 
 
 class ItsTwoHalves(Staged):
