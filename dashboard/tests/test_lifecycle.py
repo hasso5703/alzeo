@@ -975,6 +975,8 @@ class FeedOutcomes(unittest.TestCase):
         "ok ocr stream, 502 pages": "ok",
         "404 ocr lane not running": "fail",
         "503 ocr lane unreachable": "fail",
+        "503 ocr lane moving": "fail",        # it starts, stops, or waits between two starts, like the Clipstral lane's
+        "504 ocr no answer in time": "fail",  # past OCR_ANSWER_S no answer comes to a non-streamed document: stream it
         "413 ocr body": "fail",
         "400 ocr without a body": "fail",
         "CLIENT GONE during ocr": "gone",
