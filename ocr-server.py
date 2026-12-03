@@ -516,14 +516,15 @@ def make_handler(engine, recipe, render_argv, name):
                 return self._err(413, f"the request is over {MAX_BODY // 2 ** 20} MiB: a document is {MAX_DOC // 2 ** 20} MiB at most")
             if not engine.healthy():
                 return self._err(503, "the model is loading: try again in a few seconds", "engine_unavailable", {"Retry-After": "5"})
-            # the place is taken before the body is read, and given back on every way out: a 429 must not cost
-            # the body's memory (up to MAX_BODY of it)
+            # the place is taken before the body is read, and given back on every way out, before a refusal is
+            # answered: a 429 must not cost the body's memory (up to MAX_BODY of it)
             if not slots.take():
                 return self._err(429, f"the box reads {DOCS} documents at a time: try again in a few seconds", "server_busy_error",
                                  {"Retry-After": "15"})
             try:
                 raw = self.rfile.read(n)
                 self._read_whole = True
+                bad = None
                 try:
                     ctype = self.headers.get("Content-Type") or ""
                     if ctype.lower().startswith("multipart/form-data"):
@@ -545,10 +546,13 @@ def make_handler(engine, recipe, render_argv, name):
                     if kind(data[:1024]) is None:
                         raise Bad("the document is no PDF, PNG, JPEG, WebP or TIFF (HEIC: save it as JPEG first; Office files: as PDF)")
                 except Bad as e:
-                    return self._err(e.status, str(e), "not_found_error" if e.status == 404 else "invalid_request_error")
-                self.work(data, doc_name, opts)
+                    bad = e
+                if bad is None:
+                    self.work(data, doc_name, opts)
             finally:
                 slots.give()
+            if bad is not None:
+                return self._err(bad.status, str(bad), "not_found_error" if bad.status == 404 else "invalid_request_error")
 
         def work(self, data, doc_name, opts):
             ticket = {"gone": threading.Event(), "futures": []}
