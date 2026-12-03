@@ -27,6 +27,8 @@ S = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(S)
 import ocr_models as M  # noqa: E402 (the module above puts the repository on the path)
 import ocr_pages as P  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import localports  # noqa: E402
 
 PDF = b"%PDF-1.7\n" + bytes(200)
 JPEG = b"\xff\xd8\xff\xe0" + bytes(60)
@@ -611,14 +613,11 @@ class TheLane(unittest.TestCase):
         drawer = root / "drawer.py"
         drawer.write_text('import os, time\nopen(os.environ["DRAWER_PID"], "w").write(str(os.getpid()))\ntime.sleep(3600)\n')
         pidfile = root / "drawer.pid"
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
-        proc = subprocess.Popen([sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(port),
-                                 "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
-                                 "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
-                                env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc, port = localports.spawn(lambda p: subprocess.Popen(
+            [sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(p),
+             "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
+             "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
+            env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         drawer_pid = None
         try:
             for _ in range(100):                        # the front comes up
@@ -686,14 +685,11 @@ class TheLane(unittest.TestCase):
         drawer = root / "drawer.py"
         drawer.write_text(DRAWER_HOLD)
         pidfile = root / "drawer.pid"
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
-        proc = subprocess.Popen([sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(port),
-                                 "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
-                                 "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
-                                env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc, port = localports.spawn(lambda p: subprocess.Popen(
+            [sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(p),
+             "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
+             "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
+            env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         drawer_pid = None
         hold = threading.Event()
         Engine.hold = hold
@@ -782,14 +778,11 @@ class TheLane(unittest.TestCase):
         drawer = root / "drawer.py"
         drawer.write_text(DRAWER_HOLD)          # it draws the pages, writes its pid, then sleeps
         pidfile = root / "drawer.pid"
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
-        proc = subprocess.Popen([sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(port),
-                                 "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
-                                 "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
-                                env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc, port = localports.spawn(lambda p: subprocess.Popen(
+            [sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(p),
+             "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
+             "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
+            env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         drawer_pid = None
         Engine.slow = 2.0                       # the pages drawn are read slowly: the error can only be sent after those reads
         try:
