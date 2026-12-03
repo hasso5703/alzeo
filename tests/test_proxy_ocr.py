@@ -306,6 +306,45 @@ class TheRoute(unittest.TestCase):
         self.assertEqual(headers.get("Retry-After"), "10")
         self.assertIn("try again", json.loads(raw)["error"]["message"])
 
+    def test_lane_state_is_the_one_reading_of_systemd_for_the_clipstral_and_ocr_lanes(self):
+        """clipstral_lane() and ocr_lane() were a line-by-line copy of each other: one lane_state(unit, seen)
+        reads systemd for both, cache and \"what it said last stands\" included."""
+        fake = pathlib.Path(tempfile.mkdtemp(prefix="fake-systemctl-lane-"))
+        self.addCleanup(shutil.rmtree, fake, True)
+        asked = fake / "asked"
+        (fake / "systemctl").write_text(
+            "#!/bin/sh\n"
+            f'echo "$*" >> {asked}\n'
+            'case "$*" in\n'
+            '  "is-active qwen38-clipstral.service") echo active; exit 0 ;;\n'
+            '  "is-active qwen38-ocr.service") echo activating; exit 3 ;;\n'
+            "esac\n"
+            "exit 3\n")
+        (fake / "systemctl").chmod(0o755)
+        was_path, was_home = os.environ.get("PATH"), os.environ.get("HOME")
+        os.environ["PATH"] = f"{fake}:{was_path or ''}"
+        os.environ["HOME"] = str(self.home)
+        try:
+            spec = importlib.util.spec_from_file_location("kproxy_lane_state", REPO / "keepalive-proxy.py")
+            mod = importlib.util.module_from_spec(spec)
+            err, sys.stderr = sys.stderr, io.StringIO()
+            try:
+                spec.loader.exec_module(mod)
+            finally:
+                sys.stderr = err
+            seen = {"ts": -1e9, "state": ""}
+            self.assertEqual(mod.lane_state("qwen38-ocr.service", seen), "activating")
+            self.assertEqual(mod.lane_state("qwen38-ocr.service", seen), "activating")   # cached: asked once
+            self.assertEqual(asked.read_text().splitlines(), ["is-active qwen38-ocr.service"])
+            self.assertEqual(mod.clipstral_lane(), "active")
+            self.assertEqual(mod.ocr_lane(), "activating")
+        finally:
+            os.environ["PATH"] = was_path or ""
+            if was_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = was_home
+
     def test_without_the_key_the_door_refuses_it(self):
         port = self.spawn(active=True)
         self.assertEqual(self.ask(port, self.DOC, key=None)[0], 401)

@@ -677,20 +677,25 @@ def embed_lane_serving():
     return _lane_active(EMBED_UNIT, _EMBED_SEEN)
 
 
-def clipstral_lane() -> str:
-    """systemd's word for the Clipstral lane (v6.66): active, activating (a start, or the wait for the next one),
-    deactivating, inactive, failed, "" when it did not say. Asked at most every 5 s while it is active, every second while it
-    is not, so that a Load is seen as it ends. What it said last stands while it does not answer: on a box at work its 2 s
-    can pass, and a lane that serves was said to be starting (review of v1.60.0)."""
+def lane_state(unit: str, seen: dict) -> str:
+    """systemd's word for a lane: active, activating (a start, or the wait for the next one), deactivating, inactive,
+    failed, "" when it did not say. Asked at most every 5 s while it is active, every second while it is not, so that
+    a Load is seen as it ends. What it said last stands while it does not answer: on a box at work its 2 s can pass,
+    and a lane that serves was said to be starting (review of v1.60.0)."""
     now = time.monotonic()
-    if now - _CLIPSTRAL_SEEN["ts"] > (5 if _CLIPSTRAL_SEEN["state"] == "active" else 1):
+    if now - seen["ts"] > (5 if seen["state"] == "active" else 1):
         try:
-            said = subprocess.run(["systemctl", "is-active", CLIPSTRAL_UNIT], timeout=2, text=True,
+            said = subprocess.run(["systemctl", "is-active", unit], timeout=2, text=True,
                                   capture_output=True).stdout.strip()
         except Exception:
             said = ""
-        _CLIPSTRAL_SEEN.update(state=said or _CLIPSTRAL_SEEN["state"], ts=now)
-    return _CLIPSTRAL_SEEN["state"]
+        seen.update(state=said or seen["state"], ts=now)
+    return seen["state"]
+
+
+def clipstral_lane() -> str:
+    """systemd's word for the Clipstral lane (v6.66), as lane_state reads it."""
+    return lane_state(CLIPSTRAL_UNIT, _CLIPSTRAL_SEEN)
 
 
 def names_clipstral(body) -> bool:
@@ -1019,19 +1024,8 @@ OCR_ANSWER_S = float(os.environ.get("OCR_ANSWER_S", str(7200 + 120)))
 
 
 def ocr_lane() -> str:
-    """systemd's word for the OCR lane, read as clipstral_lane() reads its own (v6.69): active, activating (a start, or
-    the wait for the next one after a death), deactivating, reloading, inactive, failed, "" when it did not say. Asked
-    at most every 5 s while it is active, every second while it is not, so a Load is seen as it ends; what it said last
-    stands while it does not answer (review of v1.60.0)."""
-    now = time.monotonic()
-    if now - _OCR_SEEN["ts"] > (5 if _OCR_SEEN["state"] == "active" else 1):
-        try:
-            said = subprocess.run(["systemctl", "is-active", OCR_UNIT], timeout=2, text=True,
-                                  capture_output=True).stdout.strip()
-        except Exception:
-            said = ""
-        _OCR_SEEN.update(state=said or _OCR_SEEN["state"], ts=now)
-    return _OCR_SEEN["state"]
+    """systemd's word for the OCR lane (v6.69), as lane_state reads it."""
+    return lane_state(OCR_UNIT, _OCR_SEEN)
 
 
 def ocr_upstream() -> str:
