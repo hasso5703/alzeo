@@ -902,6 +902,55 @@ class TheRefusals(unittest.TestCase):
         finally:
             sock.close()
 
+    def test_a_refused_body_is_drained_in_at_most_drain_s_in_all(self):
+        """The announced body a refusal reads and throws away is bounded twice: BODY_S without a byte, and
+        DRAIN_S in all: a client that sends a byte every BODY_S - 1 holds no thread for ever. The connection
+        is kept only if the body was read whole."""
+        had_b, was_b = hasattr(S, "BODY_S"), getattr(S, "BODY_S", None)
+        had_d, was_d = hasattr(S, "DRAIN_S"), getattr(S, "DRAIN_S", None)
+        S.BODY_S = 1
+        S.DRAIN_S = 2
+        try:
+            sock = self.raw(timeout=10)
+            try:
+                sock.sendall(b"POST /nope HTTP/1.1\r\nHost: x\r\nContent-Length: 100000\r\n\r\n")
+                t0 = time.monotonic()
+                stop = threading.Event()
+                th = threading.Thread(target=self._trickle, args=(sock, stop), daemon=True)
+                th.start()
+                try:
+                    line, headers, _ = self.read_response(sock)
+                except socket.timeout:
+                    self.fail("no refusal in 10 s: the drain of a refused body had no total bound")
+                took = time.monotonic() - t0
+                stop.set()
+                th.join(2)
+                self.assertIn(b" 404 ", line, line)
+                self.assertLess(took, 6, f"the refusal came after {took:.1f} s: the drain had no total bound")
+                self.assertEqual(headers.get(b"connection"), b"close",
+                                 "the body was not read whole: the connection must be closed")
+            finally:
+                stop.set()
+                sock.close()
+        finally:
+            if had_b:
+                S.BODY_S = was_b
+            else:
+                del S.BODY_S
+            if had_d:
+                S.DRAIN_S = was_d
+            else:
+                del S.DRAIN_S
+
+    @staticmethod
+    def _trickle(sock, stop):
+        try:
+            while not stop.is_set():
+                sock.sendall(b"x")
+                time.sleep(0.3)         # a byte every 0.3 s: no inactivity delay (BODY_S = 1 s)
+        except OSError:
+            pass
+
 
 class TheDrawingContainer(unittest.TestCase):
     def test_a_drawing_in_progress_is_registered_and_ended(self):

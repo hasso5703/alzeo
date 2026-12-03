@@ -43,6 +43,7 @@ MODES = ("document", "markdown", "text", "formula", "fields")
 ENGINE_S = 600                      # one page's answer from the engine
 NONSTREAM_S = 7200                  # a document read without stream, in all: 2 h, 1000 pages at the 0.22 page/s measured beside the 27B under load take 4545 s
 BODY_S = 60                         # the body's read: this long without a byte and the client is gone, its place given back
+DRAIN_S = 120                       # a refused body is drained in at most this long in all, BODY_S without a byte at a time
 RENDER = {"dpi": 200, "side": 2880, "pixels": 8_294_400, "view": 1400}
 MAX_FRAME = 64 * 1024 * 1024        # one picture the drawing container hands back
 DOCS = 2                            # documents read at a time: each draws its pages in a container of 3 GiB of the unified memory
@@ -517,14 +518,20 @@ def make_handler(engine, recipe, render_argv, name):
                 self._err(404, f"no route {path}")
 
         def _drain(self, n):
-            """Read and throw away, in chunks of 1 MiB that are never kept, the body an early refusal leaves unread:
+            """Read and throw away, in chunks that are never kept, the body an early refusal leaves unread:
             a close with data pending sends a RST, the proxy fails to write and answers a 503 "try again" instead
-            of the refusal. Bounded as the request is: MAX_BODY at most. The connection is kept open only if the
-            whole announced body was read."""
+            of the refusal. Bounded twice: BODY_S without a byte, and DRAIN_S in all, so a client that sends a
+            byte every BODY_S - 1 holds no thread for ever. The connection is kept open only if the whole
+            announced body was read."""
             left = min(max(n, 0), MAX_BODY)
+            end = time.monotonic() + DRAIN_S
             try:
                 while left > 0:
-                    chunk = self.rfile.read(min(1 << 20, left))
+                    wait = min(BODY_S, end - time.monotonic())
+                    if wait <= 0:
+                        break
+                    self.connection.settimeout(wait)
+                    chunk = self.rfile.read1(min(1 << 20, left))
                     if not chunk:
                         break
                     left -= len(chunk)
