@@ -168,10 +168,19 @@ put_code(){
   # the engine's compiled kernels: made here, the user's, before docker would make it root's
   mkdir -p "$CONFIG_DIR/ocr-cache"
 }
-drop_old_code(){  # the folders neither the unit in place nor the one that waits names
-  local d
+running_code_dir(){  # the code folder the unit's process in service runs the front from: its MainPID's command line names it
+  local pid arg
+  pid="$(systemctl show -p MainPID --value "$UNIT" 2>/dev/null)" || return 0
+  case "$pid" in ''|0|*[!0-9]*) return 0 ;; esac
+  arg="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -oE '[^[:space:]]*/ocr-server\.py' | head -1)" || return 0
+  [ -n "$arg" ] || return 0
+  printf '%s\n' "${arg%/ocr-server.py}"
+}
+drop_old_code(){  # the folders neither the unit in place nor the one that waits names, nor the one the front in service reads from
+  local d running
+  running="$(running_code_dir)"
   for d in "$CONFIG_DIR"/ocr/*/; do
-    d="${d%/}"; [ -d "$d" ] && [ "$d" != "$CODE_DIR" ] && [ "$d" != "$PDF_LIB" ] || continue
+    d="${d%/}"; [ -d "$d" ] && [ "$d" != "$CODE_DIR" ] && [ "$d" != "$PDF_LIB" ] && [ "$d" != "$running" ] || continue
     grep -qsF "$d/" "$INSTALLED" "$CONFIG_DIR/pending/$UNIT" || rm -rf "$d"
   done
 }

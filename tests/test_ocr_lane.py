@@ -6,6 +6,7 @@ with stand-ins for the front, the engine and the box's memory.
 What it holds to: the pinned image, model and code; both halves on 127.0.0.1 alone; a lane beside every lane (no
 Conflicts=); a head that refuses the start, in the words the cockpit reads, when the model, the PDF reader or the room is
 missing; two halves that end together; and an update that sees what a new unit of it would lack."""
+import hashlib
 import os
 import pathlib
 import re
@@ -271,6 +272,60 @@ class TheInstaller(Staged):
         self.assertLess(fetch.index('sha256sum "$tmp/$PDF_WHEEL"'), fetch.index("zipfile -e"))
         self.assertLess(fetch.index('"$PDF_WHEEL_SIZE"'), fetch.index("zipfile -e"))
         self.assertIn('mv "$tmp/lib" "$PDF_LIB"', fetch, "the folder takes its name only once whole")
+
+
+class AnUpdateKeepsTheCodeTheFrontRuns(Staged):
+    """drop_old_code (install-ocr.sh): an update that changes the lane's code puts the new unit in place (unit_put), and
+    the front still serving then mounts ocr_pages.py from its old folder into every drawing container (ocr-server.py's
+    --pages-code is its own folder), so a document fails while /health answers: that folder is not dropped while the
+    unit's process runs it. The other old folders go as before."""
+
+    CODE = ("ocr-server.py", "ocr_models.py", "ocr_pages.py")
+
+    def code_id(self):
+        return hashlib.sha256(b"".join((REPO / f).read_bytes() for f in self.CODE)).hexdigest()[:12]
+
+    def run_drop(self, cfg, installed, mainpid):
+        """put_code and drop_old_code as the installer runs them, with a systemctl that answers only the MainPID question."""
+        text = INSTALLER.read_text()
+        body = text[text.index("CODE_FILES=("):text.index("missing_gb(){")]
+        wheel = re.search(r'^PDF_WHEEL_SHA256="([0-9a-f]{64})"', text, re.M).group(1)
+        fake = (f'systemctl(){{ case "$*" in "show -p MainPID --value qwen38-ocr.service") echo {mainpid} ;; '
+                f'*) return 3 ;; esac; }}; ')
+        script = (f'set -euo pipefail\nHERE="{REPO}"; CONFIG_DIR="{cfg}"; INSTALLED="{installed}"; UNIT=qwen38-ocr.service\n'
+                  f'PDF_WHEEL_SHA256="{wheel}"\n{fake}{body}\nput_code; drop_old_code\n')
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def box(self):
+        t = pathlib.Path(tempfile.mkdtemp(prefix="ocr-lane-code-"))
+        self.addCleanup(shutil.rmtree, t, True)
+        cfg, installed = t / "cfg", t / "qwen38-ocr.service"
+        (cfg / "ocr").mkdir(parents=True)
+        (cfg / "pending").mkdir()
+        # the unit in place now names the new code folder, as unit_put wrote it; nothing names the old one
+        installed.write_text(f"/usr/bin/python3 -I -B {cfg}/ocr/{self.code_id()}/ocr-server.py --host 127.0.0.1\n")
+        return cfg, installed
+
+    def test_the_folder_the_running_front_reads_from_is_not_dropped(self):
+        cfg, installed = self.box()
+        old, nobody = cfg / "ocr" / "old00000000a", cfg / "ocr" / "nobody00000b"
+        for d in (old, nobody):
+            d.mkdir()
+            (d / "ocr_pages.py").write_text("x")
+        # no process of the unit: the old folders go, as before
+        self.run_drop(cfg, installed, 0)
+        self.assertFalse(old.exists())
+        self.assertFalse(nobody.exists())
+        self.assertTrue((cfg / "ocr" / self.code_id() / "ocr-server.py").exists())
+        # a front in service, its command line naming the old folder's ocr-server.py: the folder stays
+        old.mkdir()
+        (old / "ocr_pages.py").write_text("x")
+        front = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)", str(old / "ocr-server.py")])
+        self.addCleanup(front.kill)
+        self.run_drop(cfg, installed, front.pid)
+        self.assertTrue((old / "ocr_pages.py").exists(), "the folder the running front reads ocr_pages.py from was dropped")
+        self.assertTrue((cfg / "ocr" / self.code_id() / "ocr-server.py").exists())
 
 
 if __name__ == "__main__":
