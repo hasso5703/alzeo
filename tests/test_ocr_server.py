@@ -885,6 +885,23 @@ class TheRefusals(unittest.TestCase):
             else:
                 del S.MAX_BODY
 
+    def test_a_transfer_encoding_is_refused_before_any_read_even_on_an_unknown_route(self):
+        """A request that carries a Transfer-Encoding is refused (411) before any read, with Connection:
+        close and the connection closed: on an unknown route too, where the Content-Length used to be read
+        first and the tail of the chunked body taken for the next request."""
+        sock = self.raw()
+        try:
+            smuggled = b"GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+            head = (b"POST /nope HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                    b"Content-Length: 10\r\nTransfer-Encoding: chunked\r\n\r\n")
+            sock.sendall(head + b"a\r\n0123456789\r\n" + smuggled)   # 10 bytes announced; the rest is the chunked tail
+            line, headers, _ = self.read_response(sock)
+            self.assertIn(b" 411 ", line, line)       # not a 404: nothing was read
+            self.assertEqual(headers.get(b"connection"), b"close", headers)
+            self.assertEqual(self.after(sock), b"", "the tail of the chunked body was taken for a request")
+        finally:
+            sock.close()
+
 
 class TheDrawingContainer(unittest.TestCase):
     def test_a_drawing_in_progress_is_registered_and_ended(self):

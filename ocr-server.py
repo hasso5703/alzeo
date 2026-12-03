@@ -541,6 +541,9 @@ def make_handler(engine, recipe, render_argv, name):
                 n = int(self.headers.get("Content-Length") or -1)
             except ValueError:
                 n = -1
+            if self.headers.get("Transfer-Encoding") is not None:
+                # refused before any read, on every route: the tail of a chunked body is never taken for a request
+                return self._err(411, "the request has no Content-Length, or not one")
             if n > MAX_BODY:
                 # refused before any read, with the connection closed: the unread body is never taken for a request
                 return self._err(413, f"the request is over {MAX_BODY // 2 ** 20} MiB: a document is {MAX_DOC // 2 ** 20} MiB at most")
@@ -548,7 +551,7 @@ def make_handler(engine, recipe, render_argv, name):
             if path not in ("/v1/ocr", "/ocr"):
                 self._drain(n)
                 return self._err(404, f"no route {path}")
-            if n < 0 or self.headers.get("Transfer-Encoding") is not None:
+            if n < 0:
                 return self._err(411, "the request has no Content-Length, or not one")
             if not engine.healthy():
                 self._drain(n)
