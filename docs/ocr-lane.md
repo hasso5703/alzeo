@@ -33,7 +33,8 @@ lists, tables), built by the page node by node: never as HTML of its own, and a 
 The cockpit relays each document to the lane on loopback: two documents at once at most from every browser together (their
 bodies are held while they are read), the next one waiting its turn.
 The lane itself reads two documents at a time from every client together, the cockpit's and the API's: a third is a 429 with
-`Retry-After: 15`, answered before its body is read. A container that draws a document's pages and gives nothing for 60 s
+`Retry-After: 15`, answered once its body is read and dropped (none of it kept); a body that sends nothing for 60 s is a 408. A
+container that draws a document's pages and gives nothing for 60 s
 (a call of PDFium that never returns) is stopped, and its document ends with a 500 that says so. A container ends with its
 document, and with the lane when it stops (SIGTERM), and the unit removes any `qwen38-ocr-pages-*` left at its start and stop.
 
@@ -81,8 +82,8 @@ With `"stream": true` the answer is a stream of events, `data: {...}` lines: `dr
 document refused). A client that leaves ends the document: the pages not read yet
 are not read.
 
-Without `stream`, the answer comes once the whole document is read: the proxy waits for it as long as the longest document
-the lane takes (1,000 pages, 30 s each), and past that answers a 504 that says to send `stream`. While the lane starts or
+Without `stream`, the answer comes once the whole document is read, within 2 hours: past that the lane stops the document and
+answers a 504 that says to send `stream` (the proxy waits two minutes longer for that answer). While the lane starts or
 restarts, `/v1/ocr` is a 503 with `Retry-After`; stopped, a 404 that says how to load it. `/ocr` without `/v1` (LiteLLM's form)
 is the same route, behind the same keys.
 
