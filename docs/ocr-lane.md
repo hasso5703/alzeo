@@ -33,8 +33,9 @@ lists, tables), built by the page node by node: never as HTML of its own, and a 
 The cockpit relays each document to the lane on loopback: two documents at once at most from every browser together (their
 bodies are held while they are read), the next one waiting its turn.
 The lane itself reads two documents at a time from every client together, the cockpit's and the API's: a third is a 429 with
-`Retry-After: 15`. A container that draws a document's pages and gives nothing for 60 s (a call of PDFium that never returns)
-is stopped, and its document ends with a 500 that says so.
+`Retry-After: 15`, answered before its body is read. A container that draws a document's pages and gives nothing for 60 s
+(a call of PDFium that never returns) is stopped, and its document ends with a 500 that says so. A container ends with its
+document, and with the lane when it stops (SIGTERM), and the unit removes any `qwen38-ocr-pages-*` left at its start and stop.
 
 ## Asking it
 
@@ -88,7 +89,8 @@ Three parts, each with what it needs alone:
   with no network, a read-only file system, every capability dropped, an unprivileged user, 3 GiB of memory, 64 processes and
   four of the A725 cores: PDFium (Chrome's PDF library, through pypdfium2, a wheel pinned by its sha256) draws a PDF's pages
   at 200 dpi, Pillow opens a picture; each page goes out as a JPEG of 8.3 million pixels at the most. A page that takes more
-  than 30 s is given up, a PDF locked by a password is said so, a picture of more than 150 million pixels is refused. What a
+  than 30 s is given up, a PDF locked by a password is said so, a picture of more than 150 million pixels is refused, each of
+  its images (a TIFF's frames too) checked before it is decoded. What a
   crafted file can do there ends with that container, and the engine only sees the pictures it drew.
 - **The engine reads the pictures.** SGLang 1.0.0 serves the model on 127.0.0.1:30034, eight pages at once, with the prompts
   the model was trained with, read from its own folder (`prompts/`). Its share of the memory: its weights, a KV cache of
@@ -96,7 +98,8 @@ Three parts, each with what it needs alone:
   no page shares one with another, its picture coming first, and SGLang would otherwise fit those states to about half of
   the memory left.
 - **The front speaks Mistral's API.** This repo's `ocr-server.py`, standard library alone, on the host: it checks the request,
-  sends each page to the engine as it is drawn, and turns the model's answer into Markdown, tables, formulas, blocks and fields.
+  sends each page to the engine as it is drawn, holding at most the pages read at a time (the drawing waits for a place),
+  and turns the model's answer into Markdown, tables, formulas, blocks and fields.
 
 ## Installing, loading, removing
 
