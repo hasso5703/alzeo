@@ -101,10 +101,15 @@ class TheRoute(unittest.TestCase):
         Front.hold = 0
         Front.left.clear()
 
-    def spawn(self, active, unit_file=None, **more):
+    def spawn(self, active, unit_file=None, state=None, **more):
         fake = pathlib.Path(tempfile.mkdtemp(prefix="fake-systemctl-"))
         self.addCleanup(shutil.rmtree, fake, True)
-        (fake / "systemctl").write_text(f'#!/bin/sh\n[ "$*" = "is-active --quiet qwen38-ocr.service" ] && exit {0 if active else 3}\nexit 3\n')
+        said = state if state is not None else ("active" if active else "inactive")
+        (fake / "systemctl").write_text(
+            "#!/bin/sh\n"
+            f'[ "$*" = "is-active --quiet qwen38-ocr.service" ] && exit {0 if said == "active" else 3}\n'
+            f'[ "$*" = "is-active qwen38-ocr.service" ] && {{ echo {said}; exit {0 if said == "active" else 3}; }}\n'
+            "exit 3\n")
         (fake / "systemctl").chmod(0o755)
         env = dict(UPSTREAM=f"http://127.0.0.1:{self.text.server_port}", PATH=f"{fake}:{os.environ.get('PATH', '')}",
                    HOME=str(self.home), **more)
@@ -190,6 +195,22 @@ class TheRoute(unittest.TestCase):
         status, _, raw = self.ask(port, self.DOC)
         self.assertEqual(status, 404)
         self.assertIn("OCR lane is not running", json.loads(raw)["error"]["message"])
+        self.assertEqual((Front.asked, TextEngine.asked), ([], []))
+
+    def test_a_lane_that_moves_is_a_503_to_try_again_not_a_404(self):
+        """Its start (its preflight runs up to 60 s), or the 10 s systemd waits after a death: a 404 is final to a
+        client, no SDK asks again, so the same rule as the Clipstral lane's (v6.66) applies to the OCR lane."""
+        for state, want in (("activating", 503), ("deactivating", 503), ("reloading", 503), ("", 503),
+                            ("inactive", 404), ("failed", 404)):
+            with self.subTest(state=state):
+                port = self.spawn(active=False, state=state)
+                status, headers, raw = self.ask_h(port, self.DOC)
+                err = json.loads(raw)["error"]
+                if want == 503:
+                    self.assertEqual((status, err["type"], headers.get("Retry-After")), (503, "engine_unavailable", "10"), raw[:300])
+                    self.assertIn("is starting or stopping" if state else "systemd does not say whether", err["message"])
+                else:
+                    self.assertEqual((status, err["type"], headers.get("Retry-After")), (404, "model_not_found", None), raw[:300])
         self.assertEqual((Front.asked, TextEngine.asked), ([], []))
 
     def test_a_document_longer_than_client_io_waits_for_the_front_when_not_streamed(self):

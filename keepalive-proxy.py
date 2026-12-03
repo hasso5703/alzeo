@@ -1005,7 +1005,7 @@ def clipstral_upstream() -> str:
 # while its unit is active, and only there: no engine of the text lanes reads documents. Its answer may be a stream of pages
 # (server-sent events), relayed as it comes. The wall has checked the request's key, as on every client route.
 OCR_UNIT = "qwen38-ocr.service"
-_OCR_SEEN = {"ts": -1e9, "active": False}
+_OCR_SEEN = {"ts": -1e9, "state": ""}
 OCR_UPSTREAM = os.environ.get("OCR_UPSTREAM", "").strip()
 OCR_UNIT_FILE = os.environ.get("OCR_UNIT_FILE", "/etc/systemd/system/qwen38-ocr.service")
 _OCR_UPSTREAM_SEEN = {"ts": -1e9, "url": ""}
@@ -1019,8 +1019,20 @@ OCR_PAGE_S = float(os.environ.get("OCR_PAGE_S", "30"))
 OCR_ANSWER_S = OCR_MAX_PAGES * OCR_PAGE_S
 
 
-def ocr_lane_serving():
-    return _lane_active(OCR_UNIT, _OCR_SEEN)
+def ocr_lane() -> str:
+    """systemd's word for the OCR lane, read as clipstral_lane() reads its own (v6.69): active, activating (a start, or
+    the wait for the next one after a death), deactivating, reloading, inactive, failed, "" when it did not say. Asked
+    at most every 5 s while it is active, every second while it is not, so a Load is seen as it ends; what it said last
+    stands while it does not answer (review of v1.60.0)."""
+    now = time.monotonic()
+    if now - _OCR_SEEN["ts"] > (5 if _OCR_SEEN["state"] == "active" else 1):
+        try:
+            said = subprocess.run(["systemctl", "is-active", OCR_UNIT], timeout=2, text=True,
+                                  capture_output=True).stdout.strip()
+        except Exception:
+            said = ""
+        _OCR_SEEN.update(state=said or _OCR_SEEN["state"], ts=now)
+    return _OCR_SEEN["state"]
 
 
 def ocr_upstream() -> str:
@@ -8318,8 +8330,20 @@ class H(BaseHTTPRequestHandler):
                 self._embed_relay(body, EMBED_UNIT, embed_upstream())
                 return
         if self.command == "POST" and route in ("/v1/ocr", "/ocr"):
-            if ocr_lane_serving():
+            state = ocr_lane()
+            if state == "active":
                 self._ocr_relay(body)
+            elif state in ("activating", "deactivating", "reloading", ""):
+                # a start (its preflight runs up to 60 s), or the 10 s systemd waits after a death: a 404 is final to a
+                # client, no SDK asks again (the Clipstral lane's rule, v6.66)
+                log(f"{self._peer} REFUSED {route}: the OCR lane is {state or 'not read'} now")
+                self._plain(503, {"Content-Type": "application/json", "Retry-After": "10"},
+                            json.dumps({"error": {"type": "engine_unavailable", "message":
+                                                  "keepalive-proxy: " + (
+                                                      "the OCR lane is starting or stopping on this box" if state else
+                                                      "systemd does not say whether the OCR lane runs on this box")
+                                                  + ": try again"}}).encode())
+                self._done("503 ocr lane moving")
             else:
                 log(f"{self._peer} REFUSED {route}: the OCR lane is not running")
                 self._plain(404, {"Content-Type": "application/json"},
