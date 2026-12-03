@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.61.0 (2026-12-02): the 27B on SGLang 1.0.0, a fifth faster for several agents, FP4-Local at 16 requests with a better draft head, text embeddings indexed twice as fast on the CPU, and the licence of everything a box installs
+## v1.61.0 (2026-12-03): the 27B on SGLang 1.0.0, a fifth faster for several agents, FP4-Local at 16 requests with a better draft head, text embeddings indexed twice as fast on the CPU, and the licence of everything a box installs
 
 - **The 27B lane on SGLang 1.0.0** (decisions 1658 and 1675). `lmsysorg/sglang:v1.0.0`, by the digest of its index of 2026-12-01,
   replaces v0.5.22, and the lane's unit carries two flags it did not: `--enable-linear-replayssm-spec`, the ReplaySSM ring for the
@@ -83,6 +83,24 @@ untags once no container runs it, for `docker image prune` to take, and the ONNX
 cockpit's Library takes the model whole, and its Load fetches the 2.4 GB it reads). A request whose `input` is a list of token ids is
 a 400 that says what to send, where TEI took them for the model's own, whichever model's they were; and TEI's other routes, which
 answered on this box alone (`/embed`, `/tokenize`, `/metrics`), are gone with it. The keepalive proxy restarts on its new code.
+
+Proved on the reference box on 2026-12-03 (NVIDIA driver 595.99.02, the GPU clock capped at 2,000 MHz), this release installed
+from its branch by a plain `./install.sh` (1 min) over v1.60.0, with diffbot's file not in the cache: the boot lane it found
+stopped stayed stopped and enabled, the two embeddings lanes were put in stopped, nothing was downloaded, and the Qwen3.8
+Flash-Next FP4-Local lane kept v1.60.0's unit, its update waiting for its Load, which an orange banner said on every view. The
+embeddings lanes' Loads from the cockpit answered in 13 and 12 s, the image and the models here. Through the proxy, pplx-embed's
+texts came back at cosine 0.9996 at least with the model's ONNX export, none null, and Clipstral's texts and images at 0.99994 at
+least with the published code; LiteLLM and OpenAI's SDK 2.x and 3.x read them, and no key is a 401. The 27B on SGLang 1.0.0 was
+loaded beside them while both answered (99 probes of 99), the 8 real clients passed on it, and Claude Code interactive did its three
+turns with no request refused (two were, in v1.60.0). Stopped one by one, Clipstral's name was a 404 and the route the text engine's
+400. The 27B alone held 1,106,411 tokens (1,013,325 beside the two embeddings lanes), and the last turn of an agent's growing
+session came 100 % from its prefix cache; with the three at work, eight long texts (153,234 tokens for the longest) were answered
+with no error, the box keeping 12.4 GiB available at its lowest. Inkling 2 Mini held 1,201,392 tokens, and 99.8 % or more of each
+prompt came from its prefix cache from the second turn on, by both APIs and for four agents at once; LFM2.5 on 1.0.0, 94 % at the
+last turn. The FP4-Local lane's Load fetched diffbot's head, copied it in place of the shard's copy and put the new unit in place
+(16 requests): ready in 651 s, the last turn of the same probe 100 % from its prefix cache, and the banner gone from every view. No
+script error on any view. The matrix, on this very tree: the 8 clients on the six text lanes whose weights are on the box (the 27B,
+Inkling 2 Mini, Flash-Next FP4-Local and Unsloth GGUF, LFM2.5 and LFM3), 48 of 48, and an image on the image lane.
 
 ## v1.60.0 (2026-12-01): embeddings on the CPU beside the lane that serves, of texts (pplx-embed) and of images too (Mistral's Multimodal Embed 1B), and a cockpit that stays still
 
