@@ -55,7 +55,10 @@
   A page the model did not read is named in `errors` only, and `pages_processed` counts the pages that came back.
 - **A text lane starts beside it.** `engine-preflight.sh` took any SGLang or vLLM process for what is left of a dead engine: the OCR
   engine, in its container, is another program now, and the OCR lane runs the guard `beside`, where no live process is a remnant but a
-  process gone and memory kept for nobody still refuse its start (sglang#40948's freeze is no less one beside).
+  process gone and memory kept for nobody still refuse its start (sglang#40948's freeze is no less one beside). The guard knows
+  the OCR engine by docker's answer: while docker does not answer (a pull, a prune), a text lane that starts beside the OCR lane
+  waits for it, a minute at most, and does not start if it still does not answer, as when an engine's memory is not given back
+  yet; its Load can be done again once the pull is over. A docker that does not answer never lets a start through.
 - **An update sees a file a unit's head asks for.** `unit_needs` (`lanes.sh`) reads a path the head of a unit checks before its start
   (`[ -f "..." ] || { echo "preflight: ..."`): the OCR lane's PDF reader. Unseen, a new pin of the reader would have gone in place with its
   unit, which then would not start until a Load.

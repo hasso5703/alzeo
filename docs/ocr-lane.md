@@ -155,6 +155,10 @@ above the worst cases of the Claude Code settings [clients.md](clients.md) gives
 with `529000` and a `max_tokens` of 250,000): the budgets hold (decision 1676). When the two work at once, though, the 27B loses
 about 60 % of its throughput under a load of agents, and the lane reads at a third of its speed alone.
 
+A text lane started while the OCR lane runs passes the box's start guard (`engine-preflight.sh`), which tells the OCR
+engine from what a dead engine left by docker's answer: while docker does not answer (a pull, a prune), the text lane waits
+for it a minute at most, and does not start if it still does not answer; its Load can be done again once the pull is over.
+
 ## Measured on the box
 
 The 40 pages of the bench (30 clean, 10 degraded scans) read on 2026-12-02 by OvisOCR3 against the other OCR models of
