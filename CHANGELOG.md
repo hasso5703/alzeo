@@ -32,7 +32,9 @@
   (pages, Markdown, tables, header and footer, dimensions, usage), and this lane's own fields: `mode`, `fields`, `stream` (the pages as
   server-sent events, each when it is read), `include_page_image`, `include_blocks`. LiteLLM's multipart form is read too. A URL of the
   network is refused: the lane reaches none. A client that leaves ends its document there. With the lane stopped the route is a 404 that
-  says how to load it.
+  says how to load it; while it starts or restarts, a 503 with `Retry-After`. Without `stream`, the proxy waits for the longest document
+  the lane reads (1,000 pages), and a wait past it is a 504 that says to send `stream`, never an answer that asks to try again. LiteLLM's
+  `/ocr`, without `/v1`, passes the clients' keys as `/v1/ocr` does.
 - **A document's bytes are opened apart.** For each document the front (`ocr-server.py`, standard library alone) starts
   `ocr_pages.py` in a container of its own: no network, a read-only file system, every capability dropped, an unprivileged user, 3 GiB,
   64 processes, four of the A725 cores. PDFium (through pypdfium2 5.15.2, a wheel pinned by its sha256 and unpacked, never installed)

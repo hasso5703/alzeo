@@ -81,6 +81,11 @@ With `"stream": true` the answer is a stream of events, `data: {...}` lines: `dr
 document refused). A client that leaves ends the document: the pages not read yet
 are not read.
 
+Without `stream`, the answer comes once the whole document is read: the proxy waits for it as long as the longest document
+the lane takes (1,000 pages, 30 s each), and past that answers a 504 that says to send `stream`. While the lane starts or
+restarts, `/v1/ocr` is a 503 with `Retry-After`; stopped, a 404 that says how to load it. `/ocr` without `/v1` (LiteLLM's form)
+is the same route, behind the same keys.
+
 ## How a document is read
 
 Three parts, each with what it needs alone:
