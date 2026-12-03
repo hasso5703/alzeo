@@ -9,7 +9,8 @@ page, its Markdown, its tables, its dimensions, and the blocks the model placed 
 soon as it is read, as server-sent events: the cockpit's OCR view shows them so.
 
 There is no key here, and it listens on loopback alone: the proxy on :30001 checks the box's key and relays /v1/ocr. Nothing is
-written to the disk: a document lives in this process's memory for as long as its request does."""
+written to the disk: a document lives in this process's memory for as long as its request does. Two documents are read at a
+time, no more: each draws its pages in a container of its own, and the box's memory is one."""
 import argparse
 import base64
 import binascii
@@ -34,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))      # python -I leaves its folder out
 import ocr_models  # noqa: E402
-from ocr_pages import MAX_PAGES, kind  # noqa: E402
+from ocr_pages import MAX_PAGES, PAGE_S, kind  # noqa: E402
 
 MAX_DOC = 64 * 1024 * 1024          # one document
 MAX_BODY = MAX_DOC * 4 // 3 + 1024 * 1024       # its request: the document in base64, and the rest
@@ -42,6 +43,8 @@ MODES = ("document", "markdown", "text", "formula", "fields")
 ENGINE_S = 600                      # one page's answer from the engine
 RENDER = {"dpi": 200, "side": 2880, "pixels": 8_294_400, "view": 1400}
 MAX_FRAME = 64 * 1024 * 1024        # one picture the drawing container hands back
+DOCS = 2                            # documents read at a time: each draws its pages in a container of 3 GiB of the unified memory
+DRAW_S = 2 * PAGE_S                 # the drawing container must give a line within this, or the front stops it
 
 
 class Bad(Exception):
@@ -175,6 +178,57 @@ def multipart(body, ctype):
 
 
 # -- the pages --------------------------------------------------------------------------------------------------------------
+class Pipe:
+    """The drawing container's stdout, read with a delay: one line, or a number of bytes; None when nothing came
+    within `wait` seconds (a page stuck in a call of PDFium that does not return gives nothing at all)."""
+
+    def __init__(self, raw):
+        self.raw, self.buf = raw, b""
+
+    def _chunk(self, wait):
+        r, _, _ = select.select([self.raw], [], [], wait)
+        if not r:
+            return None
+        return os.read(self.raw.fileno(), 65536)
+
+    def line(self, wait):
+        """One line (at most 64 KiB, as the container sends them), b"" at the pipe's end, or None on the delay."""
+        end = time.monotonic() + wait
+        while b"\n" not in self.buf:
+            if len(self.buf) >= 65536:
+                out, self.buf = self.buf, b""
+                return out
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            chunk = self._chunk(left)
+            if chunk is None:
+                return None
+            if not chunk:
+                out, self.buf = self.buf, b""
+                return out
+            self.buf += chunk
+        head, self.buf = self.buf.split(b"\n", 1)
+        return head + b"\n"
+
+    def take(self, n, wait):
+        """`n` bytes, fewer at the pipe's end, or None on the delay."""
+        end = time.monotonic() + wait
+        while len(self.buf) < n:
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            chunk = self._chunk(left)
+            if chunk is None:
+                return None
+            if not chunk:
+                out, self.buf = self.buf, b""
+                return out
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+
 class Drawing:
     """A document's pages drawn in a container of its own (ocr_pages.py): frames read as they come, the container ended with them."""
 
@@ -182,6 +236,7 @@ class Drawing:
         self.name = f"qwen38-ocr-pages-{uuid.uuid4().hex[:12]}"
         argv = [a.replace("{name}", self.name) for a in argv]
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.pipe = Pipe(self.proc.stdout.raw)
         self.docker = argv[:2] == ["docker", "run"] or (argv and argv[0].endswith("/docker") and argv[1:2] == ["run"])
 
         def feed():
@@ -199,9 +254,11 @@ class Drawing:
 
     def frames(self):
         """(header, picture to read, picture to show) for each page, or (header, None, None) for one that failed."""
-        out = self.proc.stdout
         while True:
-            line = out.readline(65536)
+            line = self.pipe.line(DRAW_S)
+            if line is None:
+                self.end()
+                raise Bad(f"a page was not drawn in {DRAW_S:g} s: the drawing container gave no line and was stopped", 500)
             if not line:
                 err = self.proc.stderr.read(2000).decode("utf-8", "replace").strip().splitlines()
                 raise Bad("the document's pages could not be drawn" + (f": {err[-1][:200]}" if err else ""), 500)
@@ -221,7 +278,10 @@ class Drawing:
             sizes = [head.get("read"), head.get("view")]
             if not all(isinstance(n, int) and 0 < n <= MAX_FRAME for n in sizes):
                 raise Bad("the document's pages could not be drawn (a picture of no size)", 500)
-            read, view = out.read(sizes[0]), out.read(sizes[1])
+            read, view = self.pipe.take(sizes[0], DRAW_S), self.pipe.take(sizes[1], DRAW_S)
+            if read is None or view is None:
+                self.end()
+                raise Bad(f"a page was not drawn in {DRAW_S:g} s: the drawing container gave no picture and was stopped", 500)
             if len(read) != sizes[0] or len(view) != sizes[1] or not read.startswith(b"\xff\xd8\xff") or not view.startswith(b"\xff\xd8\xff"):
                 raise Bad("the document's pages could not be drawn (a picture cut short)", 500)
             yield head, read, view
@@ -356,7 +416,27 @@ def page_object(head, answer, opts, recipe, seconds):
 
 
 # -- the routes -------------------------------------------------------------------------------------------------------------
+class Slots:
+    """How many documents are read at once: each draws its pages in a container holding 3 GiB of the box's unified memory."""
+
+    def __init__(self, n):
+        self.n, self.lock, self.busy = n, threading.Lock(), 0
+
+    def take(self):
+        with self.lock:
+            if self.busy >= self.n:
+                return False
+            self.busy += 1
+            return True
+
+    def give(self):
+        with self.lock:
+            self.busy -= 1
+
+
 def make_handler(engine, recipe, render_argv, name):
+    slots = Slots(DOCS)
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "qwen38-ocr"
         protocol_version = "HTTP/1.1"
@@ -443,7 +523,13 @@ def make_handler(engine, recipe, render_argv, name):
                     raise Bad("the document is no PDF, PNG, JPEG, WebP or TIFF (HEIC: save it as JPEG first; Office files: as PDF)")
             except Bad as e:
                 return self._err(e.status, str(e), "not_found_error" if e.status == 404 else "invalid_request_error")
-            self.work(data, doc_name, opts)
+            if not slots.take():
+                return self._err(429, f"the box reads {DOCS} documents at a time: try again in a few seconds", "server_busy_error",
+                                 {"Retry-After": "15"})
+            try:
+                self.work(data, doc_name, opts)
+            finally:
+                slots.give()
 
         def work(self, data, doc_name, opts):
             ticket = {"gone": threading.Event(), "futures": []}
@@ -559,6 +645,7 @@ def make_handler(engine, recipe, render_argv, name):
                 ticket["gone"].set()
                 drawing.end()
 
+    Handler.slots = slots
     return Handler
 
 

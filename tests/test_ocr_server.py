@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """The OCR lane's front (ocr-server.py), its engine and its drawing container replaced by stand-ins: what /v1/ocr takes in
 Mistral's shapes (JSON with a data: URL, a multipart form as LiteLLM's proxy sends it), what it refuses and in which words, what a
-page becomes (Markdown, tables, header and footer, blocks in pixels), the pages streamed as they are read, and a client that
-leaves. The drawing of real files is proved on a box (ocr_pages.py in its container); the model's reading too."""
+page becomes (Markdown, tables, header and footer, blocks in pixels), the pages streamed as they are read, a client that
+leaves, two documents at a time at most (a third is a 429 with a Retry-After, and the slot is given back however the
+document ends), and a drawing container that gives nothing, stopped after a delay. The drawing of real files is proved on
+a box (ocr_pages.py in its container); the model's reading too."""
 import base64
 import http.client
 import importlib.util
@@ -37,6 +39,10 @@ def say(o, *b):
     out.write(json.dumps(o).encode() + b"\n"); [out.write(x) for x in b]; out.flush()
 if data.startswith(b"%PDF-1.7\nLOCKED"):
     say({"error": "it is locked by a password"}); sys.exit()
+if data.startswith(b"%PDF-1.7\nSLOW"):
+    time.sleep(2.5)                 # a document whose pages take a while to come
+if data.startswith(b"%PDF-1.7\nHANG"):
+    time.sleep(3600)                # one that gives nothing at all, as a page stuck in a call of PDFium
 pages = ask["pages"] if ask["pages"] is not None else [0, 1, 2]
 pages = [p for p in pages if 0 <= p < 3]
 if not pages:
@@ -252,6 +258,89 @@ class TheLane(unittest.TestCase):
             self.assertLessEqual(len(Engine.seen), 4, "the pages after its client left were still asked")
         finally:
             Engine.slow = 0.0
+
+    def test_two_documents_at_a_time_and_their_slots_given_back(self):
+        slots = getattr(self.front.RequestHandlerClass, "slots", None)
+        slow = self.doc(b"%PDF-1.7\nSLOW" + bytes(200))
+        results = []
+
+        def send(body):
+            results.append(self.post(body))
+
+        def wait_busy(target, within=10):
+            end = time.monotonic() + within
+            while slots.busy != target and time.monotonic() < end:
+                time.sleep(0.05)
+            return slots.busy
+
+        t1 = threading.Thread(target=send, args=(slow,))
+        t2 = threading.Thread(target=send, args=(slow,))
+        t1.start()
+        t2.start()
+        if slots is None:
+            time.sleep(0.8)             # a front with no slots: just let the two documents start
+        else:
+            self.assertEqual(wait_busy(2), 2, "two documents are being read, both hold a slot")
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        body = json.dumps(self.doc()).encode()
+        c.request("POST", "/v1/ocr", body=body, headers={"Content-Type": "application/json"})
+        r = c.getresponse()
+        raw = r.read()
+        c.close()
+        self.assertEqual(r.status, 429, raw)
+        self.assertEqual(r.getheader("Retry-After"), "15")
+        d = json.loads(raw)
+        self.assertEqual(d["error"]["type"], "server_busy_error")
+        self.assertIn(f"the box reads {S.DOCS} documents at a time", d["error"]["message"], raw)
+        t1.join()
+        t2.join()
+        self.assertEqual([s for s, _ in results], [200, 200], results)
+        if slots is None:
+            return
+        self.assertEqual(wait_busy(0), 0, "the slots were not given back when the documents ended")
+        # a document that fails gives its slot back too
+        t3 = threading.Thread(target=send, args=(slow,))
+        t3.start()
+        self.assertEqual(wait_busy(1), 1)
+        s, raw = self.post(self.doc(b"%PDF-1.7\nLOCKED" + bytes(200)))
+        self.assertEqual(s, 400, raw)
+        self.assertEqual(wait_busy(1), 1, "the slot of a document that failed was not given back")
+        t3.join()
+        self.assertEqual(wait_busy(0), 0)
+        # a client that left gives its slot back too
+        t4 = threading.Thread(target=send, args=(slow,))
+        t4.start()
+        self.assertEqual(wait_busy(1), 1)
+        sock = socket.create_connection(("127.0.0.1", self.port))
+        body = json.dumps(self.doc(b"%PDF-1.7\nSLOW" + bytes(200), stream=True)).encode()
+        sock.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: "
+                     + str(len(body)).encode() + b"\r\n\r\n" + body)
+        time.sleep(0.5)
+        sock.close()
+        t4.join(timeout=30)
+        self.assertEqual(wait_busy(0), 0, "the slot of a client that left was not given back")
+
+    def test_a_drawing_container_that_gives_nothing_is_stopped(self):
+        had, was = hasattr(S, "DRAW_S"), getattr(S, "DRAW_S", None)
+        S.DRAW_S = 1                    # a short delay for the test; the lane's is 2 x PAGE_S
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+            body = json.dumps(self.doc(b"%PDF-1.7\nHANG" + bytes(200))).encode()
+            t0 = time.monotonic()
+            c.request("POST", "/v1/ocr", body=body, headers={"Content-Type": "application/json"})
+            r = c.getresponse()
+            raw = r.read()
+            c.close()
+            took = time.monotonic() - t0
+        finally:
+            if had:
+                S.DRAW_S = was
+            else:
+                del S.DRAW_S
+        d = json.loads(raw)
+        self.assertEqual(r.status, 500, raw)
+        self.assertIn("a page was not drawn in 1 s", d["error"]["message"], raw)
+        self.assertLess(took, 15, "the front waited on a drawing container that gave nothing")
 
     def test_health_and_models(self):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
