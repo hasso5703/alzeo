@@ -10479,7 +10479,8 @@ class H(BaseHTTPRequestHandler):
             return False
         self._label_peer()
         if self._client_label is not None:
-            if route in CLIENT_ROUTES or route.startswith(CLIENT_ROUTE_PREFIXES):
+            if route in CLIENT_ROUTES or route == "/ocr" or route.startswith(CLIENT_ROUTE_PREFIXES):
+                # "/ocr" too: the OCR lane's route in LiteLLM's shape (no /v1), relayed like /v1/ocr (v6.69)
                 return False
             hint = base_url_hint(route, self.headers.get("Host"), bool(TLS_CERT))
             if hint:                    # no operator route of the engine's: a client's, at the wrong place

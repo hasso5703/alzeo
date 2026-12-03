@@ -213,6 +213,19 @@ class TheRoute(unittest.TestCase):
                     self.assertEqual((status, err["type"], headers.get("Retry-After")), (404, "model_not_found", None), raw[:300])
         self.assertEqual((Front.asked, TextEngine.asked), ([], []))
 
+    def test_a_client_key_reaches_the_lane_on_ocr_as_on_v1_ocr(self):
+        """LiteLLM's shape of the lane's route is /ocr, without /v1: with the clients' key wall on, it passes the
+        wall like /v1/ocr, instead of the 404 that says the base URL is set wrong."""
+        keys = pathlib.Path(tempfile.mkdtemp(prefix="ocr-keys-")) / "keys.json"
+        self.addCleanup(shutil.rmtree, keys.parent, True)
+        keys.write_text(json.dumps({"tok-client": "alice"}))
+        port = self.spawn(active=True, QWEN38_CLIENT_KEYS_FILE=str(keys))
+        for path in ("/v1/ocr", "/ocr"):
+            with self.subTest(path=path):
+                status, _, raw = self.ask(port, self.DOC, key="tok-client", path=path)
+                self.assertEqual(status, 200, (path, raw[:300]))
+        self.assertEqual(Front.asked, ["/v1/ocr", "/v1/ocr"], "the front is always asked its own /v1/ocr")
+
     def test_a_document_longer_than_client_io_waits_for_the_front_when_not_streamed(self):
         """A non-streamed /v1/ocr waits as long as the front can read the longest document it accepts, MAX_PAGES pages
         of PAGE_S each (ocr_pages.py), not CLIENT_IO_S: at 0.22 page/s beside the 27B a 200-page document takes over
