@@ -507,24 +507,43 @@ def make_handler(engine, recipe, render_argv, name):
             else:
                 self._err(404, f"no route {path}")
 
+        def _drain(self, n):
+            """Read and throw away, in chunks of 1 MiB that are never kept, the body an early refusal leaves unread:
+            a close with data pending sends a RST, the proxy fails to write and answers a 503 "try again" instead
+            of the refusal. Bounded as the request is: MAX_BODY at most."""
+            left = min(max(n, 0), MAX_BODY)
+            try:
+                while left > 0:
+                    chunk = self.rfile.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
+            except OSError:
+                pass                            # the client is gone: the connection will be closed
+            self._read_whole = n >= 0 and left == 0
+
         def do_POST(self):
             self._t0, self._read_whole = time.time(), False
             path = self.path.split("?", 1)[0]
-            if path not in ("/v1/ocr", "/ocr"):
-                return self._err(404, f"no route {path}")
             try:
                 n = int(self.headers.get("Content-Length") or -1)
             except ValueError:
                 n = -1
+            if path not in ("/v1/ocr", "/ocr"):
+                self._drain(n)
+                return self._err(404, f"no route {path}")
             if n < 0 or self.headers.get("Transfer-Encoding") is not None:
                 return self._err(411, "the request has no Content-Length, or not one")
             if n > MAX_BODY:
+                self._drain(n)
                 return self._err(413, f"the request is over {MAX_BODY // 2 ** 20} MiB: a document is {MAX_DOC // 2 ** 20} MiB at most")
             if not engine.healthy():
+                self._drain(n)
                 return self._err(503, "the model is loading: try again in a few seconds", "engine_unavailable", {"Retry-After": "5"})
             # the place is taken before the body is read, and given back on every way out, before a refusal is
-            # answered: a 429 must not cost the body's memory (up to MAX_BODY of it)
+            # answered: a 429 drains the announced body without taking a place, so it costs no memory (up to MAX_BODY of it)
             if not slots.take():
+                self._drain(n)
                 return self._err(429, f"the box reads {DOCS} documents at a time: try again in a few seconds", "server_busy_error",
                                  {"Retry-After": "15"})
             try:
