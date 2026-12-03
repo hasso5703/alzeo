@@ -268,6 +268,18 @@ class TheRoute(unittest.TestCase):
                 os.environ["HOME"] = was
         self.assertEqual(mod.OCR_ANSWER_S, 7320.0)
 
+    def test_a_stream_field_nested_in_fields_gets_the_same_delay_as_any_body(self):
+        """The body is no longer read for a stream: a regex misses a multipart form's stream field and takes a
+        \"stream\": true nested in a fields schema. Every /v1/ocr gets the same wait, OCR_ANSWER_S, streamed or
+        not (a stream receives its pages, and \": still reading\", every 15 s)."""
+        Front.hold = 4
+        port = self.spawn(active=True, CLIENT_IO_S="1", OCR_ANSWER_S="10")    # 10 s of answer allowed
+        nested = {**self.DOC, "fields": {"stream": True, "pages": 3}}
+        status, _, raw = self.ask(port, nested, timeout=30)
+        self.assertEqual(status, 200, raw[:300])
+        status, _, raw = self.ask(port, self.DOC, timeout=30)
+        self.assertEqual(status, 200, raw[:300])
+
     def test_no_answer_past_the_longest_document_is_a_504_that_says_stream_never_a_retry(self):
         """A delay past what the front can take is never a try-again (no Retry-After, the client would send the same
         document again): a 504 that says to send "stream": true for a long document."""

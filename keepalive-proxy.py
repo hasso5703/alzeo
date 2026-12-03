@@ -9774,10 +9774,10 @@ class H(BaseHTTPRequestHandler):
             return
         upstream = ocr_upstream()
         host = urllib.parse.urlsplit(upstream)
-        # a streamed answer begins at once (the front sends its headers before reading a page); a non-streamed one
-        # begins when the whole document is read, up to OCR_ANSWER_S (the longest document the front accepts)
-        streamed = re.search(rb'"stream"\s*:\s*true', body) is not None
-        wait_s = CLIENT_IO_S if streamed else OCR_ANSWER_S
+        # every /v1/ocr gets the same wait, OCR_ANSWER_S: the body is not read for a stream, a regex misses a
+        # multipart form's stream field and takes a "stream": true nested in a fields schema; a streamed answer
+        # receives its pages, and ": still reading", every 15 s meanwhile
+        wait_s = OCR_ANSWER_S
         conn = None
         try:
             conn = http.client.HTTPConnection(host.hostname, host.port or 80, timeout=CLIENT_IO_S)
@@ -9804,8 +9804,7 @@ class H(BaseHTTPRequestHandler):
             self._plain(504, {"Content-Type": "application/json"},
                         json.dumps({"error": {"type": "gateway_timeout", "message":
                                               f"keepalive-proxy: the OCR lane did not answer within {wait_s:.0f} s"
-                                              + ("" if streamed else
-                                                 ": send \"stream\": true for a long document, and its pages come as they are read")}}).encode())
+                                              ": send \"stream\": true for a long document, and its pages come as they are read"}}).encode())
             self._done("504 ocr no answer in time")
             return
         except (OSError, http.client.HTTPException) as e:
