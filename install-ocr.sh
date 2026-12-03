@@ -127,7 +127,7 @@ OCR_AGAIN_GIB=16
 # OCR_CPUS: the drawing containers' cores, the ten A725 (lscpu: 0-4 and 10-14), never the X925 the engines' busy threads run on.
 OCR_CPUS=0-4,10-14
 # The model and the reader whole, 1.73 GB, rounded up: the room their fetch asks.
-OCR_GB=2
+OCR_GB="2"
 # The room the image's pull asks at its peak, in GiB, where the box lacks it: the 27B lane's image, the same digest
 # (SGLang 1.0.0's: 38.5 GB unpacked, 16.8 GB to download, 51.6 GiB at the peak with the containerd store's copy,
 # measured 2026-12-03), asked as install.sh counts it (DOCKER_NEED_GB) and prepare-lane.sh pulls it (pull_image 27b).
