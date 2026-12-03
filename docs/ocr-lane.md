@@ -124,12 +124,12 @@ so in the lane's card; one stopped since the box booted, as its Load stops it, i
 
 ## Memory beside the lane that serves
 
-Measured on the reference box on 2026-12-02 from 20:30 to 20:59 (OCR-COTE2), beside the 27B as v1.61.0 serves it (SGLang 1.0.0,
+Measured on the reference box on 2026-12-02 from 20:30 to 20:59, beside the 27B as v1.61.0 serves it (SGLang 1.0.0,
 its unit's own flags, 1M window), 24 agents x 4 turns against it, the lane reading eight pages at once beside it, nothing else running:
 
 | | measured |
 |---|---|
-| what the lane takes | 10.7 GiB once ready beside the 27B (11.3 alone), 12.4 GiB at its peak, eight pages read at once (the lane's own share, same engine and image whatever serves beside: measured 2026-12-02 at 12:34, mes-20261202-1234) |
+| what the lane takes | 10.7 GiB once ready beside the 27B (11.3 alone), 12.4 GiB at its peak, eight pages read at once (the lane's own share, same engine and image whatever serves beside: measured 2026-12-02 at 12:34) |
 | the box, at its lowest, the 27B under the agents then the lane reading beside it | 6.50 GiB available (19.05 with the 27B alone under the agents) |
 | its start | 77 s beside the 27B, 77 s alone; its unit asks for 16 GiB available first (OCR_ROOM_GIB) |
 | the 27B under 24 agents x 4 turns | 103.4 tok/s alone (first token p50 53.1 s), 41.7 tok/s with the lane reading beside it (first token p50 116.5 s), 0 errors in both |
