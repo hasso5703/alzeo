@@ -564,7 +564,9 @@ class TheMillionTokenWindow(unittest.TestCase):
                             f'MODEL="{PINS["FLASH_LOCAL_REPO"]}"', f'MODEL_REV="{PINS["FLASH_LOCAL_REV"]}"', f"MODE={mode}",
                             f"LOCAL_IMAGE=img GMU=0.8 SEQS={PINS['FLASH_LOCAL_SEQS']} ENGINE_BIND=127.0.0.1 PORT=30000",
                             f'FLASH_LOCAL_MTP_BLOB="{PINS["FLASH_LOCAL_MTP_BLOB"]}" FLASH_LOCAL_MTP_REPO="{PINS["FLASH_LOCAL_MTP_REPO"]}" '
-                            f'FLASH_LOCAL_MTP_REV="{PINS["FLASH_LOCAL_MTP_REV"]}" FLASH_LOCAL_MTP_FILE="{PINS["FLASH_LOCAL_MTP_FILE"]}"', part, tail])
+                            f'FLASH_LOCAL_MTP_REV="{PINS["FLASH_LOCAL_MTP_REV"]}" FLASH_LOCAL_MTP_FILE="{PINS["FLASH_LOCAL_MTP_FILE"]}" '
+                            f'FLASH_LOCAL_MTP_SHA256="{PINS["FLASH_LOCAL_MTP_SHA256"]}" FLASH_LOCAL_MTP_GB="{PINS["FLASH_LOCAL_MTP_GB"]}"',
+                            part, tail])
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(self.box.home), **env})
         return r.returncode, r.stdout + r.stderr
@@ -705,7 +707,9 @@ class TheEffortARequestThatNamesNoneGets(unittest.TestCase):
                             f'MODEL_REV="{PINS["FLASH_LOCAL_REV"]}"', f"MODE={mode}",
                             f"LOCAL_IMAGE=img GMU=0.8 SEQS={PINS['FLASH_LOCAL_SEQS']} ENGINE_BIND=127.0.0.1 PORT=30000",
                             f'FLASH_LOCAL_MTP_BLOB="{PINS["FLASH_LOCAL_MTP_BLOB"]}" FLASH_LOCAL_MTP_REPO="{PINS["FLASH_LOCAL_MTP_REPO"]}" '
-                            f'FLASH_LOCAL_MTP_REV="{PINS["FLASH_LOCAL_MTP_REV"]}" FLASH_LOCAL_MTP_FILE="{PINS["FLASH_LOCAL_MTP_FILE"]}"', part, tail])
+                            f'FLASH_LOCAL_MTP_REV="{PINS["FLASH_LOCAL_MTP_REV"]}" FLASH_LOCAL_MTP_FILE="{PINS["FLASH_LOCAL_MTP_FILE"]}" '
+                            f'FLASH_LOCAL_MTP_SHA256="{PINS["FLASH_LOCAL_MTP_SHA256"]}" FLASH_LOCAL_MTP_GB="{PINS["FLASH_LOCAL_MTP_GB"]}"',
+                            part, tail])
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(self.box.home), **env})
         return r.returncode, r.stdout + r.stderr
@@ -835,6 +839,87 @@ class CopiesDeletedAreTheLoadsToMakeAgain(unittest.TestCase):
         # the checkpoint deleted, its copies kept: unit_needs says the checkpoint, not its copies
         shutil.rmtree(self.box.hf / "hub" / HUB)
         self.assertEqual(self.needs(), [])
+
+
+class TheHeadNotFetchedYetWaitsForTheLoad(unittest.TestCase):
+    """An update from v1.60.0 renders the unit with --units-only before diffbot's file is in the cache. Rendered without
+    it, the unit lacked nothing, and install.sh went on to the install whole, which downloaded its 4.86 GB (proof of
+    v1.61.0 on the reference box, 2026-12-03, against decisions 1404 and 1408 to 1410: an update downloads nothing
+    large). The unit names where the Load puts it, lanes.sh's unit_needs says it is missing, so the update waits for the
+    lane's Load, and that Load's --stage fetches it, copies it and renders the same unit."""
+
+    run_lines = TheEffortARequestThatNamesNoneGets.run_lines
+
+    def setUp(self):
+        self.box = Box()
+        self.cfg = self.box.home / ".config" / "qwen38"
+        self.mtp = self.box.hf / "hub" / MTP_HUB
+        self.kept = self.box.t / "diffbot-kept"
+        shutil.move(self.mtp, self.kept)                          # a v1.60.0 box: diffbot's file not fetched yet
+        (self.box.t / "bin").mkdir()
+        (self.box.t / "bin" / "docker").write_text("#!/bin/bash\nexit 0\n")      # its image is here
+        (self.box.t / "bin" / "docker").chmod(0o755)
+
+    def tearDown(self):
+        shutil.rmtree(self.box.t, ignore_errors=True)
+
+    def needs(self, unit):
+        r = subprocess.run(["bash", "-c", f'set -euo pipefail; CONFIG_DIR="{self.cfg}"; . "{REPO}/lanes.sh"; unit_needs "{unit}"'],
+                           capture_output=True, text=True, timeout=60,
+                           env={"PATH": f"{self.box.t}/bin:/usr/bin:/bin", "HOME": str(self.box.home)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [ln for ln in r.stdout.splitlines() if ln.startswith("table ")]
+
+    def units_only(self, ple_dir):
+        # the pin is the head's sha256, as the Hub's cache names its blob: here the test head's own
+        tail = f'FLASH_LOCAL_MTP_SHA256="{MTP_SHA}"\nlane_table mounts\nrender_unit "{self.box.out}"'
+        rc, out = self.run_lines("units", tail, FLASH_LOCAL_PLE_DIR=ple_dir,
+                                 INSTALLED=str(self.box.units / "qwen38-flash-local.service"),
+                                 FLASH_LOCAL_TABLE_GB=PINS["FLASH_LOCAL_TABLE_GB"])
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def test_copies_the_unit_names_the_heads_copy_and_lacks_it_until_the_load(self):
+        folder = self.box.t / "copies"
+        folder.mkdir()
+        # the copies a v1.60.0 box has: the table's files as they are, the MTP one NVIDIA's own
+        for t in self.box.table_targets:
+            shutil.copy(self.box.hf / "hub" / HUB / "blobs" / t, folder / t)
+        out = self.units_only(str(folder))
+        self.assertIn("the MTP head diffbot retrained is not in the cache yet", out)
+        target = f"/root/.cache/huggingface/hub/{HUB}/blobs/{MTP_BLOB}"
+        self.assertIn(f"-v {folder}/{MTP_SHA}:{target}:ro", self.box.out.read_text())
+        self.assertEqual(self.needs(self.box.out), [f"table {folder} (1 of the 2 copies of its n-gram table)"])
+        # its Load: the stage fetches it (here, put back) and copies it; the same unit, lacking nothing
+        shutil.move(self.kept, self.mtp)
+        # (the harness names its image img)
+        waited = self.box.out.read_text().replace("\n  img \\", f"\n  {PINS['FLASH_LOCAL_IMAGE']} \\")
+        rc, out = self.box.stage(FLASH_LOCAL_PLE_DIR=str(folder))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.box.out.read_text(), waited)
+        self.assertEqual(self.needs(self.box.out), [])
+
+    def test_in_place_the_unit_names_the_heads_blob_in_the_cache(self):
+        out = self.units_only("none")
+        self.assertIn("the MTP head diffbot retrained is not in the cache yet", out)
+        mounts = re.findall(r"-v (\S+):(/root/\.cache/huggingface/hub/\S+):ro", self.box.out.read_text())
+        self.assertEqual(mounts, [(str((self.box.hf / "hub" / MTP_HUB / "blobs").resolve() / MTP_SHA),
+                                   f"/root/.cache/huggingface/hub/{HUB}/blobs/{MTP_BLOB}")])
+        self.assertEqual(len(self.needs(self.box.out)), 1)
+
+    def test_without_the_checkpoint_nothing_is_named(self):
+        shutil.rmtree(self.box.hf / "hub" / HUB)
+        self.units_only("none")
+        self.assertEqual(re.findall(r"-v \S+:/root/\.cache/huggingface/hub/\S+:ro", self.box.out.read_text()), [])
+
+    def test_a_copy_is_never_made_of_a_file_not_fetched(self):
+        r = subprocess.run([sys.executable, "-I", str(REPO / "ple-table.py"), str(self.box.hf), PINS["FLASH_LOCAL_REPO"],
+                            PINS["FLASH_LOCAL_REV"], "--home", str(self.box.home), "--dir", str(self.box.t / "copies"),
+                            "--replace", MTP_BLOB, PINS["FLASH_LOCAL_MTP_REPO"], PINS["FLASH_LOCAL_MTP_REV"],
+                            PINS["FLASH_LOCAL_MTP_FILE"], "--replace-sha256", MTP_SHA, "copy"],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("fetch it first", r.stderr)
 
 
 class TheLoadSetsTheClientsForTheWindow(unittest.TestCase):

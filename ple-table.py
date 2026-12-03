@@ -174,6 +174,13 @@ def replacement(args):
     rdir = pathlib.Path(args.hf_cache) / "hub" / ("models--" + rrepo.replace("/", "--"))
     link = rdir / "snapshots" / rrev / rfile
     if not link.is_file():
+        if args.replace_sha256 and args.action in ("mounts", "named"):
+            # not fetched yet, its sha256 pinned (--replace-sha256): where its Load puts it, the blob the Hub's cache
+            # names by that sha256. An update renders the unit before it (--units-only): rendered without it, the unit
+            # lacked nothing, and the update went on to the install whole and downloaded its 4.86 GB (proof of v1.61.0
+            # on the reference box, 2026-12-03, against decisions 1404 and 1408 to 1410); named, the new unit lacks it
+            # (lanes.sh's unit_needs) and waits for the Load, which fetches it (mounts refuses: a copy is missing)
+            return rblob, rdir, (rdir / "blobs").resolve() / args.replace_sha256
         print(f"no {rfile} of {rrepo} @ {rrev[:12]} in {args.hf_cache}: fetch it first", file=sys.stderr)
         sys.exit(2)
     blob = link.resolve()
@@ -217,11 +224,15 @@ def main() -> None:
     ap.add_argument("--dir", default="")
     ap.add_argument("--replace", nargs=4, metavar=("BLOB", "REPO", "REV", "FILE"), default=None,
                     help="serve another repository's FILE over the checkpoint's blob BLOB")
+    ap.add_argument("--replace-sha256", default=None, metavar="SHA256",
+                    help="with --replace, FILE's pinned sha256: before it is fetched, mounts and named name where it goes")
     ap.add_argument("--need-gb", type=int, default=0)
     ap.add_argument("action", choices=("plan", "copy", "mounts", "named", "check", "room"))
     args = ap.parse_args()
     if args.replace and not BLOB.fullmatch(args.replace[0]):
         raise SystemExit(f"--replace: {args.replace[0]} is not a blob name (64 hexadecimal characters)")
+    if args.replace_sha256 and (not args.replace or not BLOB.fullmatch(args.replace_sha256)):
+        raise SystemExit("--replace-sha256 takes the 64 hexadecimal characters of --replace's FILE, with --replace")
     repo_dir = pathlib.Path(args.hf_cache) / "hub" / ("models--" + args.repo.replace("/", "--"))
     if args.action == "check":
         # the folder chosen, refused before the installer keeps it for the runs after; no checkpoint needed
@@ -241,7 +252,8 @@ def main() -> None:
     # (the blob mounted over, the blob served for it): the replaced one is the other repository's file
     serving = [(b, rep[2]) if rep and b.name == rep[0] else (b, b) for _, b in files]
     folder = where(args, repo_dir / "blobs")
-    total = sum(src.stat().st_size for _, src in serving)
+    # the size of what is served, which plan and copy say: mounts and named may name a file not fetched yet, of no size
+    total = sum(src.stat().st_size for _, src in serving) if args.action in ("plan", "copy") else 0
     if args.action == "plan":
         if folder is None:
             print(f"in place: {len(files)} files, {total} bytes, read from {repo_dir / 'blobs'}")

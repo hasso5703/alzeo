@@ -342,16 +342,36 @@ PY
 }
 TABLE_MOUNTS=""
 lane_table(){  # $1 copy: make the copies whole first; mounts: only name the copies already there
-  local rc=0 named mtp_snap
+  local rc=0 named mtp_snap mtp_wait=0
   # ple-table.py's --replace, when the MTP head is in the cache (fetched with the checkpoint, its sha256
   # verified by the fetch): the copy served for the checkpoint's blob FLASH_LOCAL_MTP_BLOB is the diffbot
   # file, on the same disk as the table's other copies, and the source of that one mount is replaced, no
-  # second mount. Without it in the cache (--units-only before the lane's first Load), the table is served
-  # as before until the Load fetches it.
+  # second mount. Not fetched yet when only the unit is rendered (--units-only: an update, a lane installed
+  # on demand), the unit names where its Load puts it (--replace-sha256): the unit lacks it (lanes.sh's
+  # unit_needs), so an update waits for the lane's Load, whose --stage fetches it and copies it. Rendered
+  # without it, the unit lacked nothing and install.sh went on to the install whole, which downloaded its
+  # 4.86 GB (proof of v1.61.0 on the reference box, 2026-12-03, against decisions 1404 and 1408 to 1410).
   TABLE_REPLACE=()
   if [ -n "${FLASH_LOCAL_MTP_BLOB:-}" ]; then
     mtp_snap="$HF_CACHE/hub/models--${FLASH_LOCAL_MTP_REPO//\//--}/snapshots/$FLASH_LOCAL_MTP_REV/$FLASH_LOCAL_MTP_FILE"
-    [ -f "$mtp_snap" ] && TABLE_REPLACE=(--replace "$FLASH_LOCAL_MTP_BLOB" "$FLASH_LOCAL_MTP_REPO" "$FLASH_LOCAL_MTP_REV" "$FLASH_LOCAL_MTP_FILE")
+    TABLE_REPLACE=(--replace "$FLASH_LOCAL_MTP_BLOB" "$FLASH_LOCAL_MTP_REPO" "$FLASH_LOCAL_MTP_REV" "$FLASH_LOCAL_MTP_FILE")
+    if [ ! -f "$mtp_snap" ]; then
+      if [ "$1" != copy ] && [ -n "${FLASH_LOCAL_MTP_SHA256:-}" ]; then
+        TABLE_REPLACE+=(--replace-sha256 "$FLASH_LOCAL_MTP_SHA256"); mtp_wait=1
+      else
+        TABLE_REPLACE=()
+      fi
+    fi
+  fi
+  if [ "$mtp_wait" = 1 ]; then
+    # every copy named, the head's among them, whether the others are there or not: what the unit lacks, its Load makes
+    TABLE_MOUNTS="$(python3 "$HERE/ple-table.py" "$HF_CACHE" "$MODEL" "$MODEL_REV" --home "$HOME" "${TABLE_DIR_ARG[@]}" "${TABLE_REPLACE[@]}" named 2>/dev/null)" || rc=$?
+    if [ "$rc" = 0 ] && [ -n "$TABLE_MOUNTS" ]; then
+      echo "NOTE: the MTP head diffbot retrained is not in the cache yet: the lane's new unit names it, and the lane waits for its next Load (or ./switch-model.sh flash-local), which fetches it (about $FLASH_LOCAL_MTP_GB GB)"
+    else
+      TABLE_MOUNTS=""   # no checkpoint in the cache yet: the lane's first Load fetches it all
+    fi
+    return 0
   fi
   if [ "$1" = copy ]; then
     python3 "$HERE/ple-table.py" "$HF_CACHE" "$MODEL" "$MODEL_REV" --home "$HOME" "${TABLE_DIR_ARG[@]}" "${TABLE_REPLACE[@]}" copy \

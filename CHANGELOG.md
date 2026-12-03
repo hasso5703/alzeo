@@ -67,9 +67,9 @@
 on a box that has v0.5.22's, 38.5 GB on the disk): an update downloads none of it, and each of these lanes keeps serving what it served,
 v0.5.22 included, until its next Load from the cockpit, which pulls the image and puts the new unit in place (the installer says it
 lane by lane). v0.5.22's image (36.5 GB) stays on the disk: once no lane runs it, Delete in the cockpit's Library takes it back. The Qwen3.8
-Flash-Next FP4-Local lane's unit says 16 requests at once; its draft head comes with its next Load, which fetches diffbot's file
-(4.86 GB) and, with the cache on another disk than the home directory's, copies it beside the n-gram table's other copies, in place of
-the copy of the shard it replaces; a lane that runs goes on as it was until then. `./run.sh`, which serves the 27B in a terminal,
+Flash-Next FP4-Local lane's new unit (16 requests at once, the retrained draft head) waits for its next Load, which fetches diffbot's
+file (4.86 GB) and, with the cache on another disk than the home directory's, copies it beside the n-gram table's other copies, in place
+of the copy of the shard it replaces, then puts the unit in place; a lane that runs goes on as it was until then. `./run.sh`, which serves the 27B in a terminal,
 asks for the new image too and says the command that pulls it. `./uninstall.sh` lists diffbot's file among the weights it can remove. The embeddings lane's new unit is put in place at
 once on a box that has the 27B lane's image and the model, and waits for the lane's Load on one that lacks the image (the Load pulls it,
 about 17 GB): a lane that runs goes on as it was until
