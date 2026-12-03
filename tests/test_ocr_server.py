@@ -353,6 +353,42 @@ class TheLane(unittest.TestCase):
         t4.join(timeout=30)
         self.assertEqual(wait_busy(0), 0, "the slot of a client that left was not given back")
 
+    def test_the_slot_is_taken_before_the_body_is_read(self):
+        """A third document is refused at once, its body not read: a 429 must not cost the body's memory (up to 86 MiB)."""
+        slots = getattr(self.front.RequestHandlerClass, "slots", None)
+        if slots is None:
+            self.skipTest("this front has no slots")
+        slow = self.doc(b"%PDF-1.7\nSLOW" + bytes(200))
+        threads = [threading.Thread(target=lambda: self.post(slow)) for _ in range(2)]
+        for t in threads:
+            t.start()
+        end = time.monotonic() + 10
+        while slots.busy != 2 and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(slots.busy, 2, "two documents are being read")
+        sock = socket.create_connection(("127.0.0.1", self.port), timeout=6)
+        try:
+            # headers only: the body is never sent, and the refusal must come anyway
+            sock.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n")
+            sock.settimeout(6)
+            got = b""
+            while b"\r\n\r\n" not in got:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                got += chunk
+            head = got.split(b"\r\n\r\n", 1)[0].decode("latin-1")
+            self.assertIn(" 429 ", head.split("\r\n")[0], "the third document was not refused before its body was read")
+            self.assertIn("Retry-After: 15", head)
+        finally:
+            sock.close()
+            for t in threads:
+                t.join()
+        end = time.monotonic() + 10
+        while slots.busy != 0 and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(slots.busy, 0, "the slots were not given back when the documents ended")
+
     def test_a_drawing_container_that_gives_nothing_is_stopped(self):
         had, was = hasattr(S, "DRAW_S"), getattr(S, "DRAW_S", None)
         S.DRAW_S = 1                    # a short delay for the test; the lane's is 2 x PAGE_S
