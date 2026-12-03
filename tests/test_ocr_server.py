@@ -427,6 +427,51 @@ class TheLane(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(slots.busy, 0, "the slots were not given back when the documents ended")
 
+    def test_a_client_that_announces_a_body_then_goes_silent_gives_its_place_back(self):
+        """The place is taken before the body is read: a client that announces a Content-Length and then goes
+        silent (or sends drop by drop) must not hold one of the two places for ever. The body's read has an
+        inactivity delay, BODY_S without a byte: past it the place is given back and the connection closed."""
+        slots = getattr(self.front.RequestHandlerClass, "slots", None)
+        if slots is None:
+            self.skipTest("this front has no slots")
+        had, was = hasattr(S, "BODY_S"), getattr(S, "BODY_S", None)
+        S.BODY_S = 1
+        try:
+            end = time.monotonic() + 10
+            while slots.busy != 0 and time.monotonic() < end:      # the places of the requests before are given back
+                time.sleep(0.05)
+            sock = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            try:
+                # a body announced, only its beginning sent, then silence
+                sock.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n"
+                             + b'{"partial": ')
+                t0 = time.monotonic()
+                got = b""
+                try:
+                    while True:
+                        chunk = sock.recv(65536)
+                        if not chunk:
+                            break
+                        got += chunk
+                except (socket.timeout, ConnectionError):
+                    pass
+                took = time.monotonic() - t0
+                self.assertLess(took, 8, f"the front answered or closed only after {took:.1f} s")
+                if got:
+                    self.assertIn(b" 408 ", got.split(b"\r\n")[0], got[:200])
+                    self.assertIn(b"body", got, got[:300])
+            finally:
+                sock.close()
+            end = time.monotonic() + 5
+            while slots.busy != 0 and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertEqual(slots.busy, 0, "the place of a client that went silent was not given back")
+        finally:
+            if had:
+                S.BODY_S = was
+            else:
+                del S.BODY_S
+
     def test_the_drawing_waits_for_a_place_to_read(self):
         """A document of many pages, an engine that holds every page back: the front holds at most the read
         parallelism of drawn pages waiting, not the whole document (1000 pages of 1 to 3 MiB each)."""

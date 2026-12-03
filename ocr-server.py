@@ -41,6 +41,7 @@ MAX_DOC = 64 * 1024 * 1024          # one document
 MAX_BODY = MAX_DOC * 4 // 3 + 1024 * 1024       # its request: the document in base64, and the rest
 MODES = ("document", "markdown", "text", "formula", "fields")
 ENGINE_S = 600                      # one page's answer from the engine
+BODY_S = 60                         # the body's read: this long without a byte and the client is gone, its place given back
 RENDER = {"dpi": 200, "side": 2880, "pixels": 8_294_400, "view": 1400}
 MAX_FRAME = 64 * 1024 * 1024        # one picture the drawing container hands back
 DOCS = 2                            # documents read at a time: each draws its pages in a container of 3 GiB of the unified memory
@@ -520,6 +521,8 @@ def make_handler(engine, recipe, render_argv, name):
                     left -= len(chunk)
             except OSError:
                 pass                            # the client is gone: the connection will be closed
+            finally:
+                self.connection.settimeout(None)
             self._read_whole = n >= 0 and left == 0
 
         def do_POST(self):
@@ -529,6 +532,7 @@ def make_handler(engine, recipe, render_argv, name):
                 n = int(self.headers.get("Content-Length") or -1)
             except ValueError:
                 n = -1
+            self.connection.settimeout(BODY_S)  # the body's read: BODY_S without a byte and the client is gone
             if path not in ("/v1/ocr", "/ocr"):
                 self._drain(n)
                 return self._err(404, f"no route {path}")
@@ -547,7 +551,13 @@ def make_handler(engine, recipe, render_argv, name):
                 return self._err(429, f"the box reads {DOCS} documents at a time: try again in a few seconds", "server_busy_error",
                                  {"Retry-After": "15"})
             try:
-                raw = self.rfile.read(n)
+                try:
+                    raw = self.rfile.read(n)
+                except TimeoutError:
+                    # no byte for BODY_S: the place is given back (below) and the connection closed with the answer
+                    return self._err(408, f"the request's body did not come: no byte for {BODY_S:g} s")
+                finally:
+                    self.connection.settimeout(None)     # past the body, the socket waits as before
                 self._read_whole = True
                 bad = None
                 try:
