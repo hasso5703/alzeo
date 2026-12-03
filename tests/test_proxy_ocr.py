@@ -383,5 +383,19 @@ class TheRoute(unittest.TestCase):
         self.assertEqual(Front.asked, ["/v1/ocr"])
 
 
+class TheWaitFollowsTheFront(unittest.TestCase):
+    """The proxy waits for /v1/ocr's answer a little longer than the front's own bound on a document read without stream
+    (NONSTREAM_S, after which the front stops it and answers a 504 that says to stream): the proxy cannot import the front
+    (it is installed alone in ~/.config/qwen38), so the two numbers are written twice and held together here."""
+
+    def test_the_proxy_waits_two_minutes_past_the_front_s_bound(self):
+        front = int(re.search(r"^NONSTREAM_S = (\d+)\b", (REPO / "ocr-server.py").read_text(), re.M).group(1))
+        proxy = re.search(r'^OCR_ANSWER_S = float\(os\.environ\.get\("OCR_ANSWER_S", str\((\d+) \+ (\d+)\)\)\)',
+                          (REPO / "keepalive-proxy.py").read_text(), re.M)
+        self.assertIsNotNone(proxy, "OCR_ANSWER_S is no longer written as NONSTREAM_S + a margin")
+        self.assertEqual(int(proxy.group(1)), front, "the proxy's wait no longer follows the front's NONSTREAM_S")
+        self.assertEqual(int(proxy.group(2)), 120)
+
+
 if __name__ == "__main__":
     unittest.main()
