@@ -77,7 +77,8 @@ class TheRoomCoversAPullsPeak(unittest.TestCase):
     beside the unpacked image), in GiB as df -BG rounds them up. They asked for 40 and 35, the
     image alone, and Kolibri's installer 23 (found in review, 2026-10-15)."""
     # (GB unpacked, GB to download) of each image, from the registry and the reference box
-    PEAK = {"27b": (38.54, 16.82), "flash": (34.4, 15.3), "kolibri": (22.1, 9.6), "nemotron": (24.46, 10.30)}
+    PEAK = {"27b": (38.54, 16.82), "flash": (34.4, 15.3), "kolibri": (22.1, 9.6), "nemotron": (24.46, 10.30),
+            "ocr": (38.54, 16.82)}    # the OCR lane runs the 27B lane's image (the same digest, install-ocr.sh OCR_IMAGE)
 
     @staticmethod
     def need(unpacked, download):
@@ -93,10 +94,12 @@ class TheRoomCoversAPullsPeak(unittest.TestCase):
         self.assertGreaterEqual(n27, self.need(*self.PEAK["27b"]))
         self.assertGreaterEqual(nfl, self.need(*self.PEAK["flash"]))
         self.assertEqual((p27, pfl), (n27, nfl))          # one number each lane, the same in both
-        for lane in ("kolibri", "nemotron"):
+        for lane in ("kolibri", "nemotron", "ocr"):
             with self.subTest(lane=lane):
                 inst = (REPO / f"install-{lane}.sh").read_text()
                 self.assertGreaterEqual(int(re.search(r'^IMAGE_GB=(\d+)', inst, re.M).group(1)), self.need(*self.PEAK[lane]))
+        # the OCR lane's image is the 27B lane's: it asks the same room as install.sh and prepare-lane.sh, one number
+        self.assertEqual(int(re.search(r'^IMAGE_GB=(\d+)', (REPO / "install-ocr.sh").read_text(), re.M).group(1)), n27)
 
 
 class TheCheckpointsRoomIsInOnePlace(unittest.TestCase):

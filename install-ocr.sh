@@ -128,8 +128,10 @@ OCR_AGAIN_GIB=16
 OCR_CPUS=0-4,10-14
 # The model and the reader whole, 1.73 GB, rounded up: the room their fetch asks.
 OCR_GB=2
-# The room the image's pull asks at its peak, in GiB, where the box lacks it (the 27B lane's image of the same SGLang).
-IMAGE_GB=48
+# The room the image's pull asks at its peak, in GiB, where the box lacks it: the 27B lane's image, the same digest
+# (SGLang 1.0.0's: 38.5 GB unpacked, 16.8 GB to download, 51.6 GiB at the peak with the containerd store's copy,
+# measured 2026-12-03), asked as install.sh counts it (DOCKER_NEED_GB) and prepare-lane.sh pulls it (pull_image 27b).
+IMAGE_GB=54
 
 # The lane's ports, read back from the installed unit (the unit is this lane's only record): the front's, whose line comes
 # first in its ExecStart, and the engine's, after the front's --engine. The proxy and the cockpit read the front's there too
