@@ -593,6 +593,34 @@ class TheDrawingContainer(unittest.TestCase):
                            (b"ftypheic", None)):
             self.assertEqual(P.kind(head), want, head)
 
+    def test_each_frame_of_a_tiff_is_refused_before_it_is_decoded(self):
+        """A TIFF's second frame can declare 40000 x 40000: it is refused with the documented words, like the first
+        image, before anything is decoded (Pillow's own check at seek is not relied on)."""
+        import io
+        import struct
+        from PIL import Image
+        a, b = Image.new("L", (4, 4), 1), Image.new("L", (4, 4), 2)
+        buf = io.BytesIO()
+        a.save(buf, "TIFF", save_all=True, append_images=[b])
+        data = bytearray(buf.getvalue())
+        ifd0 = struct.unpack("<I", data[4:8])[0]
+        n = struct.unpack("<H", data[ifd0:ifd0 + 2])[0]
+        nxt = struct.unpack("<I", data[ifd0 + 2 + 12 * n:ifd0 + 2 + 12 * n + 4])[0]
+        m = struct.unpack("<H", data[nxt:nxt + 2])[0]
+        for i in range(m):
+            e = nxt + 2 + 12 * i
+            tag, typ, cnt = struct.unpack("<HHI", bytes(data[e:e + 8]))
+            if tag in (256, 257):                       # the second frame says 13000 x 13000: 169 million pixels
+                struct.pack_into("<I", data, e + 8, 13000)
+        ask = {"dpi": 200, "side": 2880, "pixels": 8_294_400, "view": 1400}
+        pic = P.Picture(bytes(data))
+        self.assertEqual(pic.count, 2)
+        with self.assertRaises(P.Unreadable) as got:
+            pic.page(1, ask)
+        self.assertIn("150 million pixels", str(got.exception), "not the documented refusal")
+        im, dpi = pic.page(0, ask)                      # the first frame still draws
+        self.assertEqual(im.size, (4, 4))
+
     def test_a_page_is_drawn_within_what_the_model_reads(self):
         # an A4 page in points at 200 dpi: 1654 x 2339, under 2880 and 8.3 million pixels
         s = P.scale(595.2, 841.8, 200 / 72, 2880, 8_294_400)

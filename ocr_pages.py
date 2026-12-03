@@ -134,8 +134,14 @@ class Picture:
 
     def page(self, i, ask):
         from PIL import Image
-        self.im.seek(i)
-        if max(self.im.size) < 1:
+        try:
+            self.im.seek(i)
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+            raise Unreadable(f"it is over {MAX_IMAGE_PIXELS // 1_000_000} million pixels") from None
+        width, height = self.im.size          # each frame is checked as it is seeked, before it is decoded
+        if width * height > MAX_IMAGE_PIXELS:
+            raise Unreadable(f"it is over {MAX_IMAGE_PIXELS // 1_000_000} million pixels")
+        if max(width, height) < 1:
             raise Unreadable("this picture has no size")
         s = scale(*self.im.size, 1.0, ask["side"], ask["pixels"])
         if self.im.format == "JPEG" and s < 1:      # decoded smaller, when it is far larger than what is read
