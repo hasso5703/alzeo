@@ -13,7 +13,7 @@
   GPU with a share of the memory its unit fixes: its weights, a KV cache of 131,072 tokens and one state for each page read at once
   (no prefix cache: SGLang 1.0.0 would fit the model's linear-attention states to about half of the memory left). Beside the 27B as
   v1.61.0 serves it (SGLang 1.0.0), measured on 2026-12-02 from 20:30 to 20:59 with 24 agents x 4 turns against the 27B: it takes
-  10.7 GiB once ready and 12.4 at its peak (its own share), is ready in 77 s, and the box keeps 6.50 GiB available at its lowest
+  10.7 GiB once ready and 12.4 at its peak (its own share, measured 2026-12-02 at 12:34), is ready in 77 s, and the box keeps 6.50 GiB available at its lowest
   under that load (19.05 with the 27B alone); it reads 0.22 pages a second eight at a time while the 27B goes from 103.4 to 41.7 tok/s,
   0 errors; a 27B loaded after it is ready in 236 s with a pool of 950,869 tokens, and 92 % of that pool (874,799) is above the
   756,000 worst case of the Claude Code settings, so the budgets hold (decision 1676) (docs/ocr-lane.md). It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
