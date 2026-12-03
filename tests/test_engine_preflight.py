@@ -329,17 +329,22 @@ class TheEngineOfALaneBeside(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("201 sglang::schedul 6100 MiB", out.split("NOT starting", 1)[1])
 
-    def test_a_docker_that_does_not_answer_never_makes_a_live_engine_a_remnant(self):
+    def test_a_docker_that_does_not_answer_never_counts_a_live_engine_beside(self):
         """A Load runs a pull or a prune and docker then answers only past DOCKER_TIMEOUT_S: what it would have said
-        is unknown, not "no such container", so the OCR engine serving in its container is no remnant and a text lane
-        starts beside it. A docker that answers at once that it knows no container still makes what is left of an
-        engine a remnant."""
+        is unknown, and no live process is ever counted "beside" for lack of an answer. beside_engine serves the main
+        lanes' preflight only (remnant leaves early in mode beside), and there a live SGLang or vLLM holding memory
+        stays what it is, a remnant: the guard waits (docker is asked again on every pass) and then refuses, it never
+        says "starts" on an unknown. What a Load leaves dying in the lane before is exactly this: its 90 GiB must be
+        waited for, or the next engine piles on memory the driver has not given back (sglang#40948)."""
         self.box.in_container("201", OCR_ID, comm="sglang::schedul", cmd="python3\0-m\0sglang.launch_server")
         self.box.smi('echo "201, sglang::scheduler, 6100"')
         self.box.docker("exec sleep 30 1>&-")       # hangs, cut off by timeout at 1 s: rc 124, no output
         rc, out, secs = self.box.run(extra={"QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S": "1"})
-        self.assertEqual(rc, 0, out)
-        self.assertIn("other programs hold GPU memory: 201 sglang::schedul 6100 MiB", out)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("preflight: qwen38-test.service waits:", out)
+        self.assertIn("NOT starting qwen38-test.service", out)
+        self.assertIn("201 sglang::schedul 6100 MiB", out.split("NOT starting", 1)[1])
+        self.assertNotIn("starts:", out)
         self.assertLess(secs, 15, "the slow docker is cut off at its timeout, not waited for")
         # and a docker that answers at once, with no container: what is left of the engine is a remnant
         self.box.docker("exit 1")
