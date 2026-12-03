@@ -81,10 +81,16 @@ DOCKER_TIMEOUT_S="${QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S:-5}"
 # The id of each llama.cpp lane's container and of each lane beside's, one "{{.Name}} {{.Id}}" line each, in one docker
 # call; a container docker does not know says nothing. gpu_holders keeps them in llamacpp_ids.
 llamacpp_container_ids(){
-  local out line name id
+  local out line name id rc
   # a container docker does not know answers on stderr and a non-zero status, with the others'
-  # lines still on stdout: what it said is kept, not wiped
-  out="$(timeout -k 2 "$DOCKER_TIMEOUT_S" "$DOCKER" inspect -f '{{.Name}} {{.Id}}' $LLAMACPP_CONTAINERS $BESIDE_CONTAINERS 2>/dev/null)" || true
+  # lines still on stdout: what it said is kept, not wiped. A docker killed by timeout (rc 124
+  # or 137: it did not answer within DOCKER_TIMEOUT_S, a pull or a prune, what a Load runs) said
+  # nothing at all: what it would have said is unknown, not empty (2026-12-03), and
+  # llamacpp_ids_known says so, so that a live engine is then never counted as a remnant.
+  out="$(timeout -k 2 "$DOCKER_TIMEOUT_S" "$DOCKER" inspect -f '{{.Name}} {{.Id}}' $LLAMACPP_CONTAINERS $BESIDE_CONTAINERS 2>/dev/null)"
+  rc=$?
+  llamacpp_ids_known=1
+  [ "$rc" -ge 124 ] && llamacpp_ids_known=0
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     name="${line%% *}"; name="${name#/}"
@@ -115,12 +121,14 @@ ours_llamacpp() {
 }
 
 # True when the process $1 runs in the container of a lane beside every lane, whose id its cgroup names: that lane's engine,
-# which serves (the same docker call as ours_llamacpp's, asked once a pass).
+# which serves (the same docker call as ours_llamacpp's, asked once a pass). A docker that did not answer is unknown, not
+# "not in the container": a live process is then no remnant, so a slow docker never refuses a start (2026-12-03).
 beside_engine() {
   local c
   if [ "${llamacpp_asked:-}" != 1 ]; then
     llamacpp_container_ids; llamacpp_asked=1
   fi
+  [ "${llamacpp_ids_known:-1}" = 0 ] && return 0
   for c in $BESIDE_CONTAINERS; do
     [ -n "${llamacpp_ids[$c]:-}" ] && grep -qF -- "${llamacpp_ids[$c]}" "$PROC/$1/cgroup" 2>/dev/null && return 0
   done
@@ -145,7 +153,7 @@ remnant() {
 gpu_holders() {
   local out line pid name mib comm cmd eng=0 all=0 rem="" oth=""
   local -A llamacpp_ids=()
-  local llamacpp_asked=""
+  local llamacpp_asked="" llamacpp_ids_known=1
   out="$(timeout -k 2 "$SMI_TIMEOUT_S" "$SMI" --query-compute-apps=pid,process_name,used_memory \
            --format=csv,noheader,nounits 2>/dev/null)" || return 1
   while IFS= read -r line; do
