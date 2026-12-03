@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.62.0 (2026-12-@@DAY@@): documents read on this box, PDFs, scans and photos, in a tab of the cockpit and on Mistral's OCR API, beside the lane that serves when the box holds both
+## v1.62.0 (2026-12-03): documents read on this box, PDFs, scans and photos, in a tab of the cockpit and on Mistral's OCR API, beside the lane that serves when the box holds both
 
 - **The OCR view** (decisions 1653 to 1657). Drop, paste or photograph documents: PDFs and pictures (PNG, JPEG, WebP, TIFF), several at
   once. Each is read as soon as it comes, page by page, each page shown beside what was read on it, its blocks outlined on the page:
@@ -49,8 +49,6 @@
 **What an update does.** The OvisOCR3 lane comes as its units, as every lane a box never had (`--no-ocr` leaves it out); its first Load
 from the cockpit pulls SGLang 1.0.0's image (16.8 GB to download, 38.5 GB on the disk, nothing on a box that has the 27B lane's image, the same digest), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables it at boot
 and starts it, while the lane that serves goes on serving (or stops first, as its steps say, when the box does not hold both). The proxy restarts on v6.69, and the cockpit on its new view.
-
-**Proved on the reference box**: @@OCR_PREUVE@@
 
 ## v1.61.0 (2026-12-03): the 27B on SGLang 1.0.0, a fifth faster for several agents, FP4-Local at 16 requests with a better draft head, text embeddings indexed twice as fast on the CPU, and the licence of everything a box installs
 
