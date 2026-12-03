@@ -340,6 +340,17 @@ class Parse(Base):
         out = self.cp.collect_decode_telemetry()
         self.assertIsNone(out["lane"])
 
+    def test_the_lane_readouts_never_read_the_ocr_lane_beside_the_lane_that_serves(self):
+        # Review of v1.62 (2026-12-04): the OCR lane's SGLang engine runs BESIDE the lane that serves. With a vLLM or
+        # llama.cpp lane serving, the readouts took its container for the serving one (ops.js reads a null lane as
+        # "not SGLang" and shows that lane's own counters): they showed the OCR engine's figures as that lane's.
+        log = "[2026-12-04 00:00:00] Decode batch. #running-req: 8, token usage: 0.50, accept len: 1.00\n"
+        box = self.box({"name=^qwen38-ocr$": "ocr1\n", "docker logs": log, "docker inspect": "PATH=/usr/bin\n"})
+        self.assertIsNone(self.cp.collect_decode_telemetry()["lane"])
+        self.cp.collect_guard()
+        read = [c for c in box.calls if c[:2] in (["docker", "logs"], ["docker", "inspect"]) and "qwen38-ocr" in c]
+        self.assertEqual(read, [], "the OCR engine's log or environment was read as the serving lane's")
+
     def test_decode_telemetry_reads_the_engine_log_of_the_running_lane(self):
         log = ("[2026-09-10 10:00:00] Decode batch. #running-req: 3, "
                "token usage: 0.12, accept len: 2.41\n")

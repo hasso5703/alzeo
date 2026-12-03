@@ -265,6 +265,11 @@ JOURNAL_UNITS = UNITS + (AGENT_UNIT, SPEECH_UNIT, COCKPIT_UNIT)   # what the Log
 # Nemotron lanes' vLLM writes neither, so they are only in CONTAINERS, the list the
 # Logs tab, the diagnostics bundle and the container stats read.
 SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkling", "qwen38-ocr")
+# The OCR lane's engine runs BESIDE the lane that serves: its stacks are dumped with the others (pyspy-scheduler.sh), but
+# the serving lane's readouts (decode telemetry, the zombie guard) read only the text lanes' containers. With a vLLM or
+# llama.cpp lane serving and the OCR lane beside it, they took the OCR engine for the serving one and showed its figures
+# as that lane's (review of v1.62, 2026-12-04).
+SGL_TEXT_CONTAINERS = tuple(c for c in SGL_CONTAINERS if c != "qwen38-ocr")
 CONTAINERS = SGL_CONTAINERS + ("qwen38-kolibri", "qwen38-nemotron", "qwen38-nemotron-super", "qwen38-flash-local",
                                "qwen38-ornith-122b", "qwen38-flash-unsloth", "qwen38-transcribe", "qwen38-lfm3",
                                "qwen38-embed", "qwen38-clipstral")
@@ -2474,7 +2479,7 @@ DECODE_RE = re.compile(
 def collect_decode_telemetry():
     """Parse the newest scheduler lines from the serving container's log."""
     active = None
-    for c in SGL_CONTAINERS:
+    for c in SGL_TEXT_CONTAINERS:
         if run(["docker", "ps", "-q", "-f", f"name=^{c}$"]).strip():
             active = c
             break
@@ -2573,7 +2578,7 @@ def collect_guard():
     by default upstream, and without it a request lost during prefill has no name
     the engine would recognise. See CHANGELOG v1.8.4 and sglang#35255."""
     active = None
-    for c in SGL_CONTAINERS:
+    for c in SGL_TEXT_CONTAINERS:
         if run(["docker", "ps", "-q", "-f", f"name=^{c}$"]).strip():
             active = c
             break
