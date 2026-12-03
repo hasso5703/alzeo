@@ -43,8 +43,21 @@ if data.startswith(b"%PDF-1.7\nSLOW"):
     time.sleep(2.5)                 # a document whose pages take a while to come
 if data.startswith(b"%PDF-1.7\nHANG"):
     time.sleep(3600)                # one that gives nothing at all, as a page stuck in a call of PDFium
-pages = ask["pages"] if ask["pages"] is not None else [0, 1, 2]
-pages = [p for p in pages if 0 <= p < 3]
+if data.startswith(b"%PDF-1.7\nNOISY-EXIT"):
+    for i in range(600):            # more than a pipe holds (64 KiB) of warnings, then it ends without a page
+        sys.stderr.write(f"warning {i} " + "x" * 200 + "\n")
+    sys.stderr.write("THE-LAST-WARNING-9182\n")
+    sys.stderr.flush()
+    sys.exit(1)
+if data.startswith(b"%PDF-1.7\nNOISY"):
+    for i in range(600):            # the same noise, then the document's pages as usual
+        sys.stderr.write(f"warning {i} " + "x" * 200 + "\n")
+    sys.stderr.flush()
+if data.startswith(b"%PDF-1.7\nMANY"):
+    pages = list(range(30))         # a document of 30 pages, to watch what the front holds back
+else:
+    pages = ask["pages"] if ask["pages"] is not None else [0, 1, 2]
+    pages = [p for p in pages if 0 <= p < 3]
 if not pages:
     say({"error": "it has 3 pages, and none of those asked"}); sys.exit()
 for p in pages:
@@ -388,6 +401,24 @@ class TheLane(unittest.TestCase):
         while slots.busy != 0 and time.monotonic() < end:
             time.sleep(0.05)
         self.assertEqual(slots.busy, 0, "the slots were not given back when the documents ended")
+
+    def test_a_drawing_container_that_warns_a_lot_does_not_block_on_its_stderr(self):
+        """Its stderr is read as it comes, only its last 2000 bytes kept: more than a pipe holds (64 KiB) of
+        warnings must not block the container, which would then be stopped for having given no line."""
+        had, was = hasattr(S, "DRAW_S"), getattr(S, "DRAW_S", None)
+        S.DRAW_S = 2                    # a short delay for the test; the lane's is 2 x PAGE_S
+        try:
+            s, raw = self.post(self.doc(b"%PDF-1.7\nNOISY" + bytes(200)))
+            self.assertEqual(s, 200, raw)                       # its pages came: its stderr did not fill the pipe
+            self.assertEqual([p["index"] for p in json.loads(raw)["pages"]], [0, 2], raw)
+            s, raw = self.post(self.doc(b"%PDF-1.7\nNOISY-EXIT" + bytes(200)))
+            self.assertEqual(s, 500, raw)
+            self.assertIn("THE-LAST-WARNING-9182", json.loads(raw)["error"]["message"], raw)   # the tail, not the head
+        finally:
+            if had:
+                S.DRAW_S = was
+            else:
+                del S.DRAW_S
 
     def test_a_drawing_container_that_gives_nothing_is_stopped(self):
         had, was = hasattr(S, "DRAW_S"), getattr(S, "DRAW_S", None)

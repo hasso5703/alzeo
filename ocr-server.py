@@ -237,7 +237,22 @@ class Drawing:
         argv = [a.replace("{name}", self.name) for a in argv]
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.pipe = Pipe(self.proc.stdout.raw)
+        self.err = b""                      # the tail of its stderr, read as it comes
         self.docker = argv[:2] == ["docker", "run"] or (argv and argv[0].endswith("/docker") and argv[1:2] == ["run"])
+
+        def drain():
+            """Its stderr as it comes: a container that warns more than a pipe holds (64 KiB) must not block on
+            it, or it would give no line and be stopped for that."""
+            try:
+                while True:
+                    chunk = os.read(self.proc.stderr.fileno(), 65536)
+                    if not chunk:
+                        break
+                    self.err = (self.err + chunk)[-2000:]
+            except (OSError, ValueError):
+                pass
+        self._drainer = threading.Thread(target=drain, daemon=True)
+        self._drainer.start()
 
         def feed():
             try:
@@ -260,7 +275,8 @@ class Drawing:
                 self.end()
                 raise Bad(f"a page was not drawn in {DRAW_S:g} s: the drawing container gave no line and was stopped", 500)
             if not line:
-                err = self.proc.stderr.read(2000).decode("utf-8", "replace").strip().splitlines()
+                self._drainer.join(2)       # its last words, when it ends
+                err = self.err.decode("utf-8", "replace").strip().splitlines()
                 raise Bad("the document's pages could not be drawn" + (f": {err[-1][:200]}" if err else ""), 500)
             try:
                 head = json.loads(line)
