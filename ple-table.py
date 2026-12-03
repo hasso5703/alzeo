@@ -177,7 +177,9 @@ def replacement(args):
         print(f"no {rfile} of {rrepo} @ {rrev[:12]} in {args.hf_cache}: fetch it first", file=sys.stderr)
         sys.exit(2)
     blob = link.resolve()
-    if not blob.is_file() or not BLOB.fullmatch(blob.name) or rdir / "blobs" not in blob.parents:
+    # the cache may be reached through a link (on another disk: ~/.cache/huggingface -> /mnt/ssd/huggingface):
+    # the blob resolves past it, so the folder it must be in is resolved too (proof of v1.61.0, 2026-12-03)
+    if not blob.is_file() or not BLOB.fullmatch(blob.name) or (rdir / "blobs").resolve() not in blob.parents:
         raise SystemExit(f"{link} does not resolve to a blob of {rrepo}'s cache: fetch it again")
     return rblob, rdir, blob
 

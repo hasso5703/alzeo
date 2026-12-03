@@ -303,6 +303,24 @@ class TheStagedUnit(unittest.TestCase):
         r = subprocess.run(["bash", "-n", "-c", exec_command(unit)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_a_cache_reached_through_a_link_takes_diffbots_file(self):
+        # the cache on another disk, reached through a link, as on the reference box (~/.cache/huggingface
+        # -> /mnt/ssd/huggingface): the diffbot file's blob resolves past the link, and ple-table.py refused
+        # it as outside its repository's blobs, so the update left the lane on its old unit and its Load
+        # failed (proof of v1.61.0 on the reference box, 2026-12-03)
+        link = self.box.t / "hf-link"
+        os.symlink(self.box.hf, link)
+        for ple_dir in ("none", str(self.box.t / "copies")):
+            with self.subTest(FLASH_LOCAL_PLE_DIR=ple_dir):
+                rc, out = self.box.stage(FLASH_LOCAL_PLE_DIR=ple_dir, HF_CACHE=str(link))
+                self.assertEqual(rc, 0, out)
+                mounts = re.findall(r"-v (\S+):(/root/\.cache/huggingface/hub/\S+):ro", self.box.out.read_text())
+                served = dict((t, s) for s, t in mounts)
+                target = f"/root/.cache/huggingface/hub/{HUB}/blobs/{MTP_BLOB}"
+                self.assertIn(target, served, mounts)
+                # what is mounted over the checkpoint's MTP blob is the diffbot file's content
+                self.assertEqual(pathlib.Path(served[target]).read_bytes(), MTP_BODY)
+
     def test_the_folder_chosen_is_kept_for_a_load_run_with_none_of_the_users_environment(self):
         # a Load from the cockpit stages the unit with none of the user's environment: read without
         # the choice made at the install, it named no copy and the table was read where the cache is,
