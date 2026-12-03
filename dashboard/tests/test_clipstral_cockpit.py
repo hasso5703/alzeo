@@ -76,7 +76,8 @@ class ItsFacts(Base):
 
     def test_it_is_a_prepare_target_a_unit_the_page_may_drive_and_a_container_it_lists(self):
         ck = self.ck
-        self.assertEqual(ck.BESIDE_LANES, {"embeddings": EMBED, "clipstral": U})
+        # every lane beside the one that serves, by the target its Load names: the OvisOCR3 lane joined them in v1.62
+        self.assertEqual(ck.BESIDE_LANES, {"embeddings": EMBED, "clipstral": U, "ocr": "qwen38-ocr.service"})
         self.assertEqual(ck.target_lane("clipstral"), "clipstral")
         self.assertIn("clipstral", ck.ACTIONS["prepare"]["params"]["target"])
         self.assertNotIn("clipstral", ck.ACTIONS["switch"]["params"]["target"], "no switch ever drives it")
@@ -91,7 +92,7 @@ class ItsFacts(Base):
         for verb in ("start", "stop", "restart", "enable", "disable"):
             self.assertIn(f"/usr/bin/systemctl {verb} {U}", SUDOERS, verb)
         self.assertIn(f"/usr/bin/install -m 644 __HOME__/.config/qwen38/{U}.switch-stage /etc/systemd/system/{U}", SUDOERS)
-        self.assertEqual(ck.ENABLE_UNITS, {EMBED, U})
+        self.assertEqual(ck.ENABLE_UNITS, {EMBED, U, "qwen38-ocr.service"})   # the lanes a Load enables at boot, OCR since v1.62
 
     def test_no_engine_of_the_gpu_takes_it_for_one_of_its_turn(self):
         ck = self.ck
