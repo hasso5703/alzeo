@@ -30,6 +30,7 @@ class Front(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     asked, auths, bodies, left = [], [], [], threading.Event()
     slow = False
+    hold = 0                        # seconds the front "reads" a non-streamed document before answering
 
     def log_message(self, *a):
         pass
@@ -42,11 +43,16 @@ class Front(http.server.BaseHTTPRequestHandler):
         if not req.get("stream"):
             out = json.dumps({"pages": [{"index": 0, "markdown": "# Facture"}], "model": "ovisocr3",
                               "usage_info": {"pages_processed": 1}}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(out)))
-            self.end_headers()
-            self.wfile.write(out)
+            try:
+                if Front.hold:
+                    time.sleep(Front.hold)      # the front reading a long document before it answers at all
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+            except OSError:
+                pass                             # the proxy answered 504 and left
             return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -92,14 +98,16 @@ class TheRoute(unittest.TestCase):
             self.addCleanup(s.shutdown)
         Front.asked[:], Front.auths[:], Front.bodies[:], TextEngine.asked[:] = [], [], [], []
         Front.slow = False
+        Front.hold = 0
         Front.left.clear()
 
-    def spawn(self, active, unit_file=None):
+    def spawn(self, active, unit_file=None, **more):
         fake = pathlib.Path(tempfile.mkdtemp(prefix="fake-systemctl-"))
         self.addCleanup(shutil.rmtree, fake, True)
         (fake / "systemctl").write_text(f'#!/bin/sh\n[ "$*" = "is-active --quiet qwen38-ocr.service" ] && exit {0 if active else 3}\nexit 3\n')
         (fake / "systemctl").chmod(0o755)
-        env = dict(UPSTREAM=f"http://127.0.0.1:{self.text.server_port}", PATH=f"{fake}:{os.environ.get('PATH', '')}", HOME=str(self.home))
+        env = dict(UPSTREAM=f"http://127.0.0.1:{self.text.server_port}", PATH=f"{fake}:{os.environ.get('PATH', '')}",
+                   HOME=str(self.home), **more)
         if unit_file is None:
             env["OCR_UPSTREAM"] = f"http://127.0.0.1:{self.front.server_port}"
         else:
@@ -123,16 +131,20 @@ class TheRoute(unittest.TestCase):
         self.addCleanup(srv.shutdown)
         return srv.server_address[1]
 
-    def ask(self, port, body, key=KEY, path="/v1/ocr"):
+    def ask(self, port, body, key=KEY, path="/v1/ocr", timeout=20):
+        status, headers, raw = self.ask_h(port, body, key, path, timeout)
+        return status, headers.get("Content-Type"), raw
+
+    def ask_h(self, port, body, key=KEY, path="/v1/ocr", timeout=20):
         headers = {"Content-Type": "application/json"}
         if key is not None:
             headers["Authorization"] = f"Bearer {key}"
         req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(), headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=20) as r:
-                return r.status, r.headers.get("Content-Type"), r.read()
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, r.headers, r.read()
         except urllib.error.HTTPError as e:
-            return e.code, e.headers.get("Content-Type"), e.read()
+            return e.code, e.headers, e.read()
 
     DOC = {"model": "ovisocr3", "document": {"type": "document_url", "document_url": "data:application/pdf;base64,JVBERi0xLjcK"}}
 
@@ -179,6 +191,26 @@ class TheRoute(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertIn("OCR lane is not running", json.loads(raw)["error"]["message"])
         self.assertEqual((Front.asked, TextEngine.asked), ([], []))
+
+    def test_a_document_longer_than_client_io_waits_for_the_front_when_not_streamed(self):
+        """A non-streamed /v1/ocr waits as long as the front can read the longest document it accepts, MAX_PAGES pages
+        of PAGE_S each (ocr_pages.py), not CLIENT_IO_S: at 0.22 page/s beside the 27B a 200-page document takes over
+        900 s, and was answered a 503 to try again, which sends the same document again, forever."""
+        Front.hold = 4
+        port = self.spawn(active=True, CLIENT_IO_S="1", OCR_MAX_PAGES="5", OCR_PAGE_S="2")    # 10 s of reading allowed
+        status, _, raw = self.ask(port, self.DOC, timeout=30)
+        self.assertEqual(status, 200, raw[:300])
+        self.assertEqual(Front.asked, ["/v1/ocr"])
+
+    def test_no_answer_past_the_longest_document_is_a_504_that_says_stream_never_a_retry(self):
+        """A delay past what the front can take is never a try-again (no Retry-After, the client would send the same
+        document again): a 504 that says to send "stream": true for a long document."""
+        Front.hold = 8
+        port = self.spawn(active=True, CLIENT_IO_S="1", OCR_MAX_PAGES="1", OCR_PAGE_S="2")    # 2 s of reading allowed
+        status, headers, raw = self.ask_h(port, self.DOC, timeout=30)
+        self.assertEqual(status, 504, raw[:300])
+        self.assertIsNone(headers.get("Retry-After"), "a delay past the bound is never a try-again")
+        self.assertIn("stream", json.loads(raw)["error"]["message"])
 
     def test_without_the_key_the_door_refuses_it(self):
         port = self.spawn(active=True)
