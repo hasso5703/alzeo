@@ -110,11 +110,11 @@ class ALanesCardIsShort(unittest.TestCase):
         bar.find(b => b.dataset.kind === 'video').click(); $('lanes-jump').click();
         report({labels, all, images, voice, here, jump: txt('lanes-jump-txt'), back: shown().length, focus: document.activeElement === LCARDS.get('qwen38-sglang.service').more});
         """)
-        self.assertEqual(r["labels"], ["All 18", "Text 11", "Images 2", "Video 1", "Voice 2", "Embeddings 2"])
-        self.assertEqual((r["all"], r["images"]), (17, ["image", "image-h3"]))
+        self.assertEqual(r["labels"], ["All 19", "Text 11", "Images 2", "Video 1", "Voice 2", "Embeddings 2", "Documents 1"])
+        self.assertEqual((r["all"], r["images"]), (18, ["image", "image-h3"]))
         self.assertEqual(r["voice"], {"lanes": ["transcribe"], "speech": True})
-        self.assertEqual(r["here"], {"kolibri": False, "n": 16, "lab": "Installed only, 17 of 18"})
-        self.assertEqual((r["jump"], r["back"], r["focus"]), ("To Qwen3.8 27B", 17, True))
+        self.assertEqual(r["here"], {"kolibri": False, "n": 17, "lab": "Installed only, 18 of 19"})
+        self.assertEqual((r["jump"], r["back"], r["focus"]), ("To Qwen3.8 27B", 18, True))
 
 
 class TheWayOutOfAFailureStaysInSight(unittest.TestCase):
