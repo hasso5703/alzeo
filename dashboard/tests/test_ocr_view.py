@@ -419,5 +419,19 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
             self.assertTrue(r["status"].startswith("Done."), r)
 
 
+class TheCurlCommand(unittest.TestCase):
+    def test_it_names_the_model_the_lane_serves_when_the_lane_does_not_answer(self):
+        """The command shown runs on the box through the proxy, and the front refuses any model but the one it
+        serves (ocr-server.py: 'model' is not ..., a 404). When the lane does not answer, /api/ocr says no model,
+        and the fallback was "ocr", which the front refuses: the name is the lane's own."""
+        r = run(self, r"""
+        OCR.model = ''; OCR.docs = []; OCR.current = null; OCR.mode = 'document';
+        ocrCurl();
+        report({curl: txt('ocr-curl')});
+        """)
+        self.assertIn('"model": "ovisocr3"', r["curl"], r)
+        self.assertNotIn('"model": "ocr"', r["curl"], r)
+
+
 if __name__ == "__main__":
     unittest.main()

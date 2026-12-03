@@ -6,6 +6,7 @@
    as the few tags a page of text needs (headings, lists, tables), built here node by node: never HTML taken from an answer. */
 
 const OCR_MAX = 64 * 1024 * 1024;               // one document, as the lane takes it (ocr-server.py MAX_DOC)
+const OCR_MODEL = 'ovisocr3';                   // the name the lane serves the model by (install-ocr.sh OCR_SERVED, ocr_models.py Ovis.name); /api/ocr says it while the lane answers
 const OCR_TYPES = {pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', tif: 'image/tiff', tiff: 'image/tiff'};
 const OCR_MODE_LABEL = {document: 'Document', markdown: 'Markdown', text: 'Text only', formula: 'Formulas', fields: 'Fields'};
 const OCR_MODE_HELP = {document: 'Text, tables and formulas, each block placed on the page.', markdown: 'The page as one Markdown text.',
@@ -495,7 +496,7 @@ function ocrCurl(){
   const kind = mime.startsWith('image/') ? 'image_url' : 'document_url';
   setText('ocr-curl', [
     '# run this ON the box: the proxy checks the box key, which is read here and never printed',
-    `python3 -c 'import base64, json, sys; print(json.dumps({"model": "${OCR.model || 'ocr'}", "mode": "${OCR.mode}", "document": {"type": "${kind}", "${kind}": "data:${mime};base64," + base64.b64encode(open(sys.argv[1], "rb").read()).decode()}}))' ${shq(name)} \\`,
+    `python3 -c 'import base64, json, sys; print(json.dumps({"model": "${OCR.model || OCR_MODEL}", "mode": "${OCR.mode}", "document": {"type": "${kind}", "${kind}": "data:${mime};base64," + base64.b64encode(open(sys.argv[1], "rb").read()).decode()}}))' ${shq(name)} \\`,
     `  | curl -sS http://127.0.0.1:30001/v1/ocr -H @<(printf 'Authorization: Bearer %s\\n' "$(head -1 ~/.config/qwen38/api-key)") \\`,
     `      -H 'Content-Type: application/json' --data-binary @- | python3 -c 'import json, sys; [print(p["markdown"]) for p in json.load(sys.stdin)["pages"]]'`,
   ].join('\n'));
