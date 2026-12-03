@@ -5,13 +5,11 @@ The browser posts the document as a base64 data URL with what to read (POST /api
 lane's port, on loopback, with "stream": true and the pictures of its pages, and passes the server-sent events through as they
 come: the page shows each page drawn, then read. A browser that leaves ends the relay, and the lane ends that document's pages
 (ocr-server.py). Nothing is written to the disk here but what Save asks for: a Markdown file in ~/ocr, for an agent to read."""
-import base64
 import http.client
 import json
 import os
 import re
 import socket
-import time
 from pathlib import Path
 
 MAX_DOC = 64 * 1024 * 1024

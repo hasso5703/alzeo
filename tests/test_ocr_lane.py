@@ -7,7 +7,6 @@ What it holds to: the pinned image, model and code; both halves on 127.0.0.1 alo
 Conflicts=); a head that refuses the start, in the words the cockpit reads, when the model, the PDF reader or the room is
 missing; two halves that end together; and an update that sees what a new unit of it would lack."""
 import hashlib
-import os
 import pathlib
 import re
 import shutil

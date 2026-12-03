@@ -7,7 +7,6 @@ import json
 import os
 import pathlib
 import re
-import socket
 import stat
 import sys
 import tempfile
