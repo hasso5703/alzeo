@@ -243,16 +243,22 @@ class Drawing:
     stopping = threading.Event()                   # set at SIGTERM: no drawing is created after it, whatever thread asks
 
     def __init__(self, argv, data, pages):
+        self.name = f"qwen38-ocr-pages-{uuid.uuid4().hex[:12]}"
+        argv = [a.replace("{name}", self.name) for a in argv]
+        self.docker = argv[:2] == ["docker", "run"] or (argv and argv[0].endswith("/docker") and argv[1:2] == ["run"])
+        # the fork/exec runs OUT of the lock: no drawing's start, no end and no stop waits behind it
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         with Drawing.live_lock:
             if Drawing.stopping.is_set():
-                raise Bad("the lane is stopping: try again in a few seconds", 503)
-            self.name = f"qwen38-ocr-pages-{uuid.uuid4().hex[:12]}"
-            argv = [a.replace("{name}", self.name) for a in argv]
-            self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            Drawing.live.add(self)
+                stopping = True
+            else:
+                Drawing.live.add(self)
+                stopping = False
+        if stopping:
+            self.end()                      # the lane is stopping: the process just launched is ended at once
+            raise Bad("the lane is stopping: try again in a few seconds", 503)
         self.pipe = Pipe(self.proc.stdout.raw)
         self.err = b""                      # the tail of its stderr, read as it comes
-        self.docker = argv[:2] == ["docker", "run"] or (argv and argv[0].endswith("/docker") and argv[1:2] == ["run"])
 
         def drain():
             """Its stderr as it comes: a container that warns more than a pipe holds (64 KiB) must not block on

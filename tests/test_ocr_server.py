@@ -1000,6 +1000,58 @@ class TheDrawingContainer(unittest.TestCase):
             if S.Drawing.live_lock.locked():
                 S.Drawing.live_lock.release()
 
+    def test_the_drawing_container_is_launched_outside_the_live_lock(self):
+        """subprocess.Popen (a fork/exec) must not run under Drawing.live_lock: no drawing's start, no end
+        and no stop waits behind it. While Popen runs, the lock is free."""
+        real = subprocess.Popen
+        free = []
+
+        def probe(*a, **k):
+            free.append(not S.Drawing.live_lock.locked())
+            time.sleep(0.3)                 # a long fork/exec window
+            return real(*a, **k)
+        S.subprocess.Popen = probe
+        try:
+            d = S.Drawing([sys.executable, "-I", "-c", "import time; time.sleep(30)"], b"x", None)
+        finally:
+            S.subprocess.Popen = real
+        try:
+            self.assertEqual(free, [True], "Popen ran under Drawing.live_lock")
+            self.assertIn(d, S.Drawing.live)
+        finally:
+            d.end()
+        self.assertNotIn(d, S.Drawing.live)
+
+    def test_a_drawing_launched_while_stopping_is_ended_at_once(self):
+        """Popen is out of the lock, so a stop can land between the launch and the registration: under the
+        lock the process just launched is then ended at once, and the drawing is refused (a 503)."""
+        real = subprocess.Popen
+        launched = []
+
+        def recording(*a, **k):
+            p = real(*a, **k)
+            launched.append(p)
+            return p
+        S.subprocess.Popen = recording
+        S.Drawing.stopping.set()
+        try:
+            with self.assertRaises(S.Bad) as got:
+                S.Drawing([sys.executable, "-I", "-c", "import time; time.sleep(60)"], b"x", None)
+            self.assertIn("stopping", str(got.exception))
+            self.assertEqual(len(launched), 1, "the container was not launched (Popen must run out of the lock)")
+            p = launched[0]
+            for _ in range(50):
+                if p.poll() is not None:
+                    break
+                time.sleep(0.1)
+            self.assertIsNotNone(p.poll(), "the process launched while stopping was not ended at once")
+        finally:
+            S.Drawing.stopping.clear()
+            S.subprocess.Popen = real
+            for p in launched:
+                if p.poll() is None:
+                    p.kill()
+
     def test_it_has_no_network_and_no_rights(self):
         a = type("A", (), {"render_cmd": "", "render_cpus": "0-4,10-14", "pdf_lib": "/x/pdf", "pages_code": "/x/ocr_pages.py",
                            "render_image": "img@sha256:abc"})()
