@@ -327,6 +327,7 @@ class Engine:
     def __init__(self, base, served, recipe, parallel):
         u = urllib.parse.urlsplit(base)
         self.host, self.port, self.served, self.recipe = u.hostname or "127.0.0.1", u.port or 80, served, recipe
+        self.parallel = parallel
         self.pool = ThreadPoolExecutor(parallel, thread_name_prefix="page")
         self.open, self.lock = {}, threading.Lock()
         self.healthy_at = 0.0
@@ -553,6 +554,9 @@ def make_handler(engine, recipe, render_argv, name):
             ticket = {"gone": threading.Event(), "futures": []}
             events = queue.Queue()
             drawing = Drawing(render_argv, data, opts["pages"])
+            # drawn pages waiting to be read, at most the read parallelism: the drawing waits for a place, and the
+            # document's pictures (1 to 3 MiB a page) do not pile up in this process's memory
+            back = threading.BoundedSemaphore(engine.parallel)
             size, data = len(data), None
             stream = opts["stream"]
             pages, errors, waiting, drawn, of = {}, [], 0, 0, None
@@ -560,15 +564,30 @@ def make_handler(engine, recipe, render_argv, name):
             def drawn_pages():
                 nonlocal drawn, of
                 try:
-                    for head, read, view in drawing.frames():
+                    frames = drawing.frames()
+                    while True:
+                        back.acquire()          # a place to read before the next page's pictures are taken
+                        try:
+                            head, read, view = next(frames)
+                        except StopIteration:
+                            back.release()
+                            break
+                        except BaseException:
+                            back.release()
+                            raise
                         of = head.get("of")
                         events.put(("drawn", head, view if opts["view"] else None))
                         if read is None:
+                            back.release()      # a page that did not draw holds no picture
                             continue
                         t0 = time.monotonic()
                         fut = engine.pool.submit(engine.read, ticket, read, opts["mode"], opts["fields"])
                         ticket["futures"].append(fut)
-                        fut.add_done_callback(lambda f, h=head, t=t0: events.put(("read", h, f, time.monotonic() - t)))
+
+                        def read_done(f, h=head, t=t0):
+                            back.release()
+                            events.put(("read", h, f, time.monotonic() - t))
+                        fut.add_done_callback(read_done)
                 except Bad as e:
                     events.put(("bad", e))
                 except Exception as e:  # noqa: BLE001

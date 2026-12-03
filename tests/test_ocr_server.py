@@ -402,6 +402,43 @@ class TheLane(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(slots.busy, 0, "the slots were not given back when the documents ended")
 
+    def test_the_drawing_waits_for_a_place_to_read(self):
+        """A document of many pages, an engine that holds every page back: the front holds at most the read
+        parallelism of drawn pages waiting, not the whole document (1000 pages of 1 to 3 MiB each)."""
+        hold = threading.Event()
+        Engine.hold = hold
+        had, was = hasattr(S, "DRAW_S"), getattr(S, "DRAW_S", None)
+        S.DRAW_S = 2                    # the no-line delay must not run while the front waits for a place, only while it reads the pipe
+        try:
+            sock = socket.create_connection(("127.0.0.1", self.port), timeout=30)
+            body = json.dumps(self.doc(b"%PDF-1.7\nMANY" + bytes(200), stream=True)).encode()
+            sock.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: "
+                         + str(len(body)).encode() + b"\r\n\r\n" + body)
+            time.sleep(2.5)             # the engine answers nothing: the drawing must wait for a place
+            sock.settimeout(2)
+            got = b""
+            try:
+                while True:
+                    chunk = sock.recv(65536)
+                    if not chunk:
+                        break
+                    got += chunk
+            except socket.timeout:
+                pass
+            drawn = got.count(b'"type": "drawn"')
+            self.assertLessEqual(drawn, 6, f"{drawn} pages of the 30 were drawn and held while the engine read none: "
+                                           "the document piles up in the front's memory")
+            self.assertGreaterEqual(drawn, 1)
+            self.assertNotIn(b'"type": "error"', got, "the no-line delay ran while the front waited for a place")
+            sock.close()
+        finally:
+            hold.set()
+            Engine.hold = None
+            if had:
+                S.DRAW_S = was
+            else:
+                del S.DRAW_S
+
     def test_a_drawing_container_that_warns_a_lot_does_not_block_on_its_stderr(self):
         """Its stderr is read as it comes, only its last 2000 bytes kept: more than a pipe holds (64 KiB) of
         warnings must not block the container, which would then be stopped for having given no line."""
