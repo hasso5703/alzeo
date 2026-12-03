@@ -280,7 +280,10 @@ class AWholeCheckpointIsReadWholeEverywhere(unittest.TestCase):
         # embeddings lanes' files, one safetensors and no index, which their units' preflights name
         by_path = {"unsloth/Qwen3.8-Flash-Next-GGUF", "ggml-org/Qwen3.8-Flash-Next-GGUF", "larryvrh/MiniMax-H3-Turbo-Lora",
                    "mradermacher/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF", "perplexity-ai/pplx-embed-v1-0.6b",
-                   "mistralai/Mistral-Multimodal-Embed-1B"}
+                   "mistralai/Mistral-Multimodal-Embed-1B",
+                   # the FP4-Local lane's MTP head: one file of diffbot's repository, pinned by its sha256 and served over the
+                   # checkpoint's own shard (2026-12-02)
+                   "diffbot/Qwen3.8-Flash-Next-FP4-Local-DGX-Spark"}
         self.assertEqual(set(layouts()), set(rg.PIN_MODELS.values()) - by_path)
 
     def test_the_names_survive_their_short_form(self):
