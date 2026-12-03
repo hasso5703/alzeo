@@ -32,6 +32,9 @@ lists, tables), built by the page node by node: never as HTML of its own, and a 
 
 The cockpit relays each document to the lane on loopback: two documents at once at most from every browser together (their
 bodies are held while they are read), the next one waiting its turn.
+The lane itself reads two documents at a time from every client together, the cockpit's and the API's: a third is a 429 with
+`Retry-After: 15`. A container that draws a document's pages and gives nothing for 60 s (a call of PDFium that never returns)
+is stopped, and its document ends with a 500 that says so.
 
 ## Asking it
 
@@ -82,7 +85,7 @@ are not read.
 Three parts, each with what it needs alone:
 
 - **The pages are drawn in a container of their own.** For each document the front starts `ocr_pages.py` in SGLang's image,
-  with no network, a read-only file system, every capability dropped, an unprivileged user, 3 GB of memory, 64 processes and
+  with no network, a read-only file system, every capability dropped, an unprivileged user, 3 GiB of memory, 64 processes and
   four of the A725 cores: PDFium (Chrome's PDF library, through pypdfium2, a wheel pinned by its sha256) draws a PDF's pages
   at 200 dpi, Pillow opens a picture; each page goes out as a JPEG of 8.3 million pixels at the most. A page that takes more
   than 30 s is given up, a PDF locked by a password is said so, a picture of more than 150 million pixels is refused. What a

@@ -34,11 +34,13 @@
   network is refused: the lane reaches none. A client that leaves ends its document there. With the lane stopped the route is a 404 that
   says how to load it.
 - **A document's bytes are opened apart.** For each document the front (`ocr-server.py`, standard library alone) starts
-  `ocr_pages.py` in a container of its own: no network, a read-only file system, every capability dropped, an unprivileged user, 3 GB,
+  `ocr_pages.py` in a container of its own: no network, a read-only file system, every capability dropped, an unprivileged user, 3 GiB,
   64 processes, four of the A725 cores. PDFium (through pypdfium2 5.15.2, a wheel pinned by its sha256 and unpacked, never installed)
   draws a PDF's pages at 200 dpi, Pillow opens a picture, and each page leaves as a JPEG of 8.3 million pixels at the most: what a crafted
-  file can do ends with that container, and the engine only sees the pictures it drew. A page that takes more than 30 s is given up, a
-  PDF locked by a password is said so, a picture of more than 150 million pixels is refused.
+  file can do ends with that container, and the engine only sees the pictures it drew. A page that takes more than 30 s is given up, and
+  a container that gives nothing for 60 s (a call of PDFium that never returns) is stopped, its document ended by a 500 that says so; a
+  PDF locked by a password is said so, a picture of more than 150 million pixels is refused. Two documents are read at a time, from
+  every client together, each container holding 3 GiB of the unified memory: a third is a 429 with `Retry-After`.
 - **A text lane starts beside it.** `engine-preflight.sh` took any SGLang or vLLM process for what is left of a dead engine: the OCR
   engine, in its container, is another program now, and the OCR lane runs the guard `beside`, where no live process is a remnant but a
   process gone and memory kept for nobody still refuse its start (sglang#40948's freeze is no less one beside).
