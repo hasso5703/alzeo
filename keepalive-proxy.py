@@ -1563,7 +1563,8 @@ CLIENT_ROUTE_PREFIXES = ("/v1/", "/health", "/ready", "/metrics")
 CLIENT_ROUTES = SERVER_INFO_ROUTES | frozenset({
     "/generate", "/invocations", "/vertex_generate", "/api/chat", "/api/generate",
     "/tokenize", "/detokenize", "/get_model_info", "/model_info",
-    "/api/tags", "/api/show", "/ping", "/"})
+    "/api/tags", "/api/show", "/ping", "/",
+    "/ocr"})    # the OCR lane's route in LiteLLM's shape (no /v1), relayed like /v1/ocr (v6.69)
 # Without the identity wall, the engine's key is this port's one gate (README), and since
 # v6.34 the proxy applies it before reading a body. The rule is the engine's own, from
 # SGLang's srt/utils/auth.py (decide_request_auth, _check_bearer_token; the same in both
@@ -10485,8 +10486,7 @@ class H(BaseHTTPRequestHandler):
             return False
         self._label_peer()
         if self._client_label is not None:
-            if route in CLIENT_ROUTES or route == "/ocr" or route.startswith(CLIENT_ROUTE_PREFIXES):
-                # "/ocr" too: the OCR lane's route in LiteLLM's shape (no /v1), relayed like /v1/ocr (v6.69)
+            if route in CLIENT_ROUTES or route.startswith(CLIENT_ROUTE_PREFIXES):
                 return False
             hint = base_url_hint(route, self.headers.get("Host"), bool(TLS_CERT))
             if hint:                    # no operator route of the engine's: a client's, at the wrong place

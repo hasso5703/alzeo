@@ -237,6 +237,27 @@ class TheRoute(unittest.TestCase):
                 self.assertEqual(status, 200, (path, raw[:300]))
         self.assertEqual(Front.asked, ["/v1/ocr", "/v1/ocr"], "the front is always asked its own /v1/ocr")
 
+    def test_ocr_is_in_the_client_routes_not_a_case_apart_in_the_wall(self):
+        """/ocr, LiteLLM's shape of the lane's route, is in CLIENT_ROUTES, the list of what a client key reaches;
+        the wall has no case for it beside the list."""
+        was = os.environ.get("HOME")
+        os.environ["HOME"] = str(self.home)
+        try:
+            spec = importlib.util.spec_from_file_location("kproxy_routes", REPO / "keepalive-proxy.py")
+            mod = importlib.util.module_from_spec(spec)
+            err, sys.stderr = sys.stderr, io.StringIO()
+            try:
+                spec.loader.exec_module(mod)
+            finally:
+                sys.stderr = err
+        finally:
+            if was is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = was
+        self.assertIn("/ocr", mod.CLIENT_ROUTES)
+        self.assertNotIn('route == "/ocr"', (REPO / "keepalive-proxy.py").read_text())
+
     def test_a_document_longer_than_client_io_waits_for_the_front_when_not_streamed(self):
         """A /v1/ocr waits OCR_ANSWER_S (NONSTREAM_S + 120 s, the front's own bound plus a margin), not CLIENT_IO_S:
         at 0.22 page/s beside the 27B a 200-page document takes over 900 s, and was answered a 503 to try again,
