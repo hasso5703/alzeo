@@ -963,6 +963,43 @@ class TheDrawingContainer(unittest.TestCase):
         self.assertNotIn(d, S.Drawing.live)
         self.assertIsNotNone(d.proc.poll(), "the drawing's process was not stopped")
 
+    def test_the_sigterm_handler_takes_no_lock(self):
+        """A Python signal handler runs on the main thread, which takes Drawing.live_lock while stopping:
+        the handler must take no lock itself, or a second SIGTERM (a stop sent twice) waits on itself until
+        the SIGKILL. It sets the stopping flag and starts the server's shutdown, and returns at once."""
+        on_sigterm = getattr(S, "on_sigterm", None)
+        if on_sigterm is None:
+            self.fail("no module-level on_sigterm: the handler main() installs cannot be called here, and it "
+                      "takes Drawing.live_lock inside itself")
+
+        class Srv:
+            shut = False
+
+            def shutdown(self):
+                Srv.shut = True
+
+        S.Drawing.live_lock.acquire()          # the main thread holds the lock, as it does while stopping
+        unblocked, done = [], threading.Event()
+
+        def watchdog():
+            if not done.wait(2) and S.Drawing.live_lock.locked():
+                unblocked.append(True)
+                S.Drawing.live_lock.release()  # let a handler waiting on the lock return, to measure it
+        threading.Thread(target=watchdog, daemon=True).start()
+        try:
+            t0 = time.monotonic()
+            on_sigterm(Srv(), signal.SIGTERM, None)
+            took = time.monotonic() - t0
+            self.assertFalse(unblocked, "the SIGTERM handler waited on Drawing.live_lock")
+            self.assertLess(took, 1.0, f"the handler took {took:.2f} s with the lock held by its own thread")
+            self.assertTrue(Srv.shut, "the handler did not start the server's shutdown")
+            self.assertTrue(S.Drawing.stopping.is_set(), "the handler did not set the stopping flag")
+        finally:
+            done.set()
+            S.Drawing.stopping.clear()
+            if S.Drawing.live_lock.locked():
+                S.Drawing.live_lock.release()
+
     def test_it_has_no_network_and_no_rights(self):
         a = type("A", (), {"render_cmd": "", "render_cpus": "0-4,10-14", "pdf_lib": "/x/pdf", "pages_code": "/x/ocr_pages.py",
                            "render_image": "img@sha256:abc"})()

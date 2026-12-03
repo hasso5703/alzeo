@@ -781,6 +781,15 @@ def render_argv(a):
             "-I", "-B", "/ocr_pages.py"]
 
 
+def on_sigterm(srv, *_):
+    """SIGTERM's handler, installed by main(): it takes NO lock: a Python signal handler runs on the main
+    thread, which takes Drawing.live_lock while stopping, and a second SIGTERM (a stop sent twice) would
+    then wait on itself until the SIGKILL. It sets the flag (checked where a drawing registers itself, under
+    that lock) and starts the server's shutdown; the rest is done by the main thread, past serve_forever."""
+    Drawing.stopping.set()
+    threading.Thread(target=srv.shutdown, daemon=True).start()
+
+
 def main():
     ap = argparse.ArgumentParser(description="the OCR lane's front (see the module docstring)")
     ap.add_argument("--host", default="127.0.0.1")
@@ -804,15 +813,10 @@ def main():
     recipe = ocr_models.RECIPES[a.recipe](a.model_id)
     name = a.served_name or recipe.name
     engine = Engine(a.engine, name, recipe, a.parallel)
-    srv = Server((a.host, a.port), make_handler(engine, recipe, render_argv(a), name))
+    handler = make_handler(engine, recipe, render_argv(a), name)
+    srv = Server((a.host, a.port), handler)
 
-    def stop(*_):
-        """SIGTERM: the flag refuses any drawing created after it (it is checked where a drawing registers
-        itself, under the same lock), and no more request is taken."""
-        with Drawing.live_lock:
-            Drawing.stopping.set()
-        threading.Thread(target=srv.shutdown, daemon=True).start()
-    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGTERM, lambda *_: on_sigterm(srv))
     log(f"{name} OCR front on {a.host}:{a.port}, engine {a.engine}, {a.parallel} pages at a time, modes {', '.join(recipe.modes)}")
     srv.serve_forever()
     with Drawing.live_lock:
