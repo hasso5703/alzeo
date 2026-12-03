@@ -83,6 +83,17 @@ class TextEngine(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b"{}")
 
 
+class BlackHole(http.server.BaseHTTPRequestHandler):
+    """Accepts the request and never reads its body: a send into it blocks past the socket's timeout."""
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        time.sleep(10)              # the body is never read, the sender's buffers fill
+
+
 class TheRoute(unittest.TestCase):
     def setUp(self):
         home = pathlib.Path(tempfile.mkdtemp(prefix="proxy-ocr-home-"))
@@ -245,6 +256,22 @@ class TheRoute(unittest.TestCase):
         self.assertEqual(status, 504, raw[:300])
         self.assertIsNone(headers.get("Retry-After"), "a delay past the bound is never a try-again")
         self.assertIn("stream", json.loads(raw)["error"]["message"])
+
+    def test_a_send_that_times_out_is_a_503_to_try_again_not_a_504(self):
+        """Only the wait for the front's ANSWER past the bound is a 504. A connect or a send that times out (the
+        front not listening yet, or its buffers full) is the lane unreachable: the 503 that says try again, never a
+        504 that claims the lane did not answer within the whole document's bound."""
+        hole = http.server.ThreadingHTTPServer(("127.0.0.1", 0), BlackHole)
+        threading.Thread(target=hole.serve_forever, daemon=True).start()
+        self.addCleanup(hole.server_close)
+        self.addCleanup(hole.shutdown)
+        port = self.spawn(active=True, unit_file=self.home / "no-unit", CLIENT_IO_S="1",
+                          OCR_UPSTREAM=f"http://127.0.0.1:{hole.server_port}")
+        big = {**self.DOC, "pad": "x" * (8 * 1024 * 1024)}      # the send blocks once the hole's buffers are full
+        status, headers, raw = self.ask_h(port, big, timeout=30)
+        self.assertEqual(status, 503, raw[:300])
+        self.assertEqual(headers.get("Retry-After"), "10")
+        self.assertIn("try again", json.loads(raw)["error"]["message"])
 
     def test_without_the_key_the_door_refuses_it(self):
         port = self.spawn(active=True)

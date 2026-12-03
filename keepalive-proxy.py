@@ -9744,6 +9744,21 @@ class H(BaseHTTPRequestHandler):
         self._plain(status, {"Content-Type": ctype, **retry}, out)
         self._done("ok embeddings" if status < 400 else f"{status} embeddings")
 
+    def _ocr_unreachable(self, conn, e, upstream):
+        """The front did not take the request: a connect or a send failed or timed out. The 503 that says try
+        again, never the 504 of the answer's wait."""
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+        log(f"{self._peer} REFUSED /v1/ocr: the OCR lane did not answer ({e})")
+        self._plain(503, {"Content-Type": "application/json", "Retry-After": "10"},
+                    json.dumps({"error": {"type": "engine_unavailable", "message":
+                                          f"keepalive-proxy: the OCR lane did not answer ({OCR_UNIT} on {upstream}): "
+                                          "try again"}}).encode())
+        self._done("503 ocr lane unreachable")
+
     def _ocr_relay(self, body):
         """POST /v1/ocr to the OCR lane's front (v6.69): its answer relayed as it comes, a JSON body or a stream of pages. A
         client that leaves ends its document there, its connection closed. No key is sent to the front: it has none, on
@@ -9767,8 +9782,14 @@ class H(BaseHTTPRequestHandler):
         conn = None
         try:
             conn = http.client.HTTPConnection(host.hostname, host.port or 80, timeout=CLIENT_IO_S)
-            conn.request("POST", "/v1/ocr", body=body, headers={"Content-Type": self.headers.get("Content-Type") or "application/json",
-                                                                 "Content-Length": str(len(body)), "Connection": "close"})
+            try:
+                conn.request("POST", "/v1/ocr", body=body, headers={"Content-Type": self.headers.get("Content-Type") or "application/json",
+                                                                     "Content-Length": str(len(body)), "Connection": "close"})
+            except (OSError, http.client.HTTPException) as e:
+                # a connect or a send that failed or timed out is the lane unreachable, not an answer that never
+                # came: the 503 to try again, not the 504 of the answer's wait (TimeoutError is an OSError)
+                self._ocr_unreachable(conn, e, upstream)
+                return
             if not self._embed_answers(conn.sock, wait_s):
                 log(f"{self._peer} /v1/ocr: its client left, and its document is ended at the OCR lane")
                 self._done("CLIENT GONE during ocr")
@@ -9789,14 +9810,7 @@ class H(BaseHTTPRequestHandler):
             self._done("504 ocr no answer in time")
             return
         except (OSError, http.client.HTTPException) as e:
-            if conn is not None:
-                conn.close()
-            log(f"{self._peer} REFUSED /v1/ocr: the OCR lane did not answer ({e})")
-            self._plain(503, {"Content-Type": "application/json", "Retry-After": "10"},
-                        json.dumps({"error": {"type": "engine_unavailable", "message":
-                                              f"keepalive-proxy: the OCR lane did not answer ({OCR_UNIT} on {upstream}): "
-                                              "try again"}}).encode())
-            self._done("503 ocr lane unreachable")
+            self._ocr_unreachable(conn, e, upstream)
             return
         try:
             ctype = resp.getheader("Content-Type") or "application/json"
