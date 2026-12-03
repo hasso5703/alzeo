@@ -1045,7 +1045,7 @@ const IMG_INTERRUPTED_AT = {t: 0}, VID_INTERRUPTED_AT = {t: 0};
 // page chains them, one job after the other, and says each command before it runs.
 // what a side lane's first Load builds before its switch fetches the checkpoint
 const LANE_RUNTIME = {flash: 'its SGLang image (about 16 GB to download), its checkpoint (about 136 GB) and its reduced draft vocabulary',
-  '27b': 'its SGLang image (about 15 GB to download), its DFlash2 draft (about 2 GB) and its checkpoint (22 to 31 GB)',
+  '27b': 'its SGLang image (about 17 GB to download), its DFlash2 draft (about 2 GB) and its checkpoint (22 to 31 GB)',
   image: 'a venv and SGLang Diffusion, about 12 GB, about 10 minutes',
   'image-h3': 'a venv and SGLang Diffusion from its main branch, with FlashInfer’s kernels, about 15 GB, about 10 minutes',
   video: 'a venv and SGLang Diffusion, about 12 GB, about 10 minutes, and the Turbo adapter',
@@ -1056,11 +1056,11 @@ const LANE_RUNTIME = {flash: 'its SGLang image (about 16 GB to download), its ch
   'ornith-122b': 'the Qwen3.8 Flash-Next FP4-Local lane’s vLLM image with b12x, about 10 GB to download (18 GB on disk), pulled once for the two',
   'flash-unsloth': 'llama.cpp’s own server image for arm64 with CUDA, about 2.7 GB to download (4.5 GB on disk), pulled as its project publishes it',
   transcribe: 'the Qwen3.8 Flash-Next Unsloth GGUF lane’s llama.cpp server image, about 2.7 GB to download (4.5 GB on disk), pulled once for the two',
-  lfm25: 'the Qwen3.8 27B lane’s SGLang image (about 15 GB to download), pulled once for the two',
+  lfm25: 'the Qwen3.8 27B lane’s SGLang image (about 17 GB to download), pulled once for the two',
   lfm3: 'vLLM’s own nightly image, about 11.5 GB to download (28 GB on disk), pulled as published',
   inkling: 'SGLang’s own image for it, about 16.4 GB to download (38.6 GB on disk), pulled as its cookbook names it',
-  embeddings: 'the Qwen3.8 27B lane’s SGLang image (about 15 GB to download, already here on a box that has that lane) and Perplexity’s model (about 2.4 GB), into the Hugging Face cache',
-  clipstral: 'the Qwen3.8 27B lane’s SGLang image (about 15 GB to download, already here on a box that has that lane) and Mistral’s model (about 2.5 GB), into the Hugging Face cache'};
+  embeddings: 'the Qwen3.8 27B lane’s SGLang image (about 17 GB to download, already here on a box that has that lane) and Perplexity’s model (about 2.4 GB), into the Hugging Face cache',
+  clipstral: 'the Qwen3.8 27B lane’s SGLang image (about 17 GB to download, already here on a box that has that lane) and Mistral’s model (about 2.5 GB), into the Hugging Face cache'};
 const SIDE_LANE = {[IMAGE_UNIT]: 'image', [VIDEO_UNIT]: 'video', [KOLIBRI_UNIT]: 'kolibri', [NEMOTRON_UNIT]: 'nemotron',
                    [NEMOTRON_SUPER_UNIT]: 'nemotron-super', [FLASH_LOCAL_UNIT]: 'flash-local', [ORNITH_UNIT]: 'ornith-122b',
                    [FLASH_UNSLOTH_UNIT]: 'flash-unsloth', [IMAGE_H3_UNIT]: 'image-h3', [TRANSCRIBE_UNIT]: 'transcribe',

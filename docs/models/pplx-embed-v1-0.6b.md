@@ -14,7 +14,7 @@ Load stops nothing (its memory is the box's: a lane loaded after it gets a small
 ```
 
 It is installed by default and prepared at its first Load, as the image lane and the video lane are: the cockpit's Load fetches the
-model (about 2.4 GB) and pulls the 27B lane's image (already there on a box that has that lane, about 15 GB to download otherwise),
+model (about 2.4 GB) and pulls the 27B lane's image (already there on a box that has that lane, about 17 GB to download otherwise),
 then enables the lane at boot and starts it, while the 27B keeps answering. `--no-embeddings` leaves it out of the run that passes it.
 A 64 GB DGX Spark refuses it, as every lane never run on one.
 

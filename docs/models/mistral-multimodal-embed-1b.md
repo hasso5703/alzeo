@@ -14,7 +14,7 @@ it too little: [embed-lane.md](../embed-lane.md)). Its licence is Apache-2.0.
 ```
 
 It is installed by default and prepared at its first Load, as the embeddings lane is: the cockpit's Load pulls the 27B
-lane's image (already there on a box that has that lane, about 15 GB to download otherwise) and fetches the model (about
+lane's image (already there on a box that has that lane, about 17 GB to download otherwise) and fetches the model (about
 2.5 GB), then enables the lane at boot and starts it, while whatever serves goes on serving. `--no-clipstral` leaves it out
 of the run that passes it. A 64 GB DGX Spark refuses it, as every lane never run on one.
 

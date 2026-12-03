@@ -9,8 +9,8 @@
   unit's own command, the GPU clock capped at 2,000 MHz (mes-20261202-1346): a KV pool of 1,102,114 tokens where it held 905,273;
   120.2 tok/s in all at 4 requests and 155.6 at 8 (1,024 tokens in, 512 out), where it made 91.6 and 126.2; 24 agents of 4 turns at 96.4 tok/s where they made
   81.0, their first token's median 45.4 s where it was 65.2; one stream alike (71.4 tok/s greedy median by `./bench.sh` on both);
-  GSM8K 0.992 over 250 questions where it gave 0.988. Its output is not v0.5.22's bit for bit past a prompt's first 256 tokens (the
-  mean NLL of 30 fixed texts 1.7953 where it was 1.7864, with no lean either way): the state of the linear attention is carried
+  GSM8K 0.992 over 250 questions where it gave 0.988. Its output is not v0.5.22's bit for bit: over 30 fixed texts of 1,024 tokens, the log-probabilities part
+  from their 66th to 86th token (the mean NLL 1.7953 where it was 1.7864, with no lean either way): the state of the linear attention is carried
   otherwise. Claude Code's settings hold with room (0.92 of the pool is 1,013,945 tokens, for the 756,000 they ask). A 64 GB
   DGX Spark's 27B unit carries the same two flags, not measured on one: none of this release's numbers is a 64 GB box's. The
   image is larger (38.5 GB unpacked, 16.8 GB to download for arm64, 51.6 GiB at a pull's peak where Docker's containerd store keeps
@@ -18,7 +18,7 @@
   it asked 101, and the lanes that run on it (LFM2.5 and the two embeddings lanes) count the same pull.
 - **LFM2.5 on the same image**, with `--hybrid-cache-checkpoints-level 3`: without it, 1.0.0 kept no state at the prefixes, and an
   agent's turns found none of their prompt in the cache (0 % where it was 94 %, 7 agents at 125.7 tok/s); with it, 94 %, 7 agents at
-  141.8 tok/s where they made 144.7 on v0.5.22, GSM8K 0.892 over 250 where it gave 0.896 (lfm25-20261202-2100). The two embeddings lanes
+  141.8 tok/s where they made 144.7 on v0.5.22, GSM8K 0.892 over 250 where it gave 0.896 (lfm25-20261202-1531 and -2100). The two embeddings lanes
   run on it too: the same torch (2.14.1), the same vectors, the same speed.
 - **Qwen3.8 Flash-Next FP4-Local serves 16 requests at a time, with the MTP head diffbot retrained** (decision 1695). 16 where the
   card says 8: alike alone and at 8 requests, a fifth more at 16 and a quarter more at 32 (+20 % and +26 %). The head: one file of
@@ -46,7 +46,7 @@
   `<|endoftext|>`, in code about chat templates, say), which TEI read as the marks themselves and the lane reads as the text they are,
   as the Clipstral lane does. Index those again. A request longer than ten minutes on these cores, as the lane estimates it from its
   measures, is a 400 that says to send it in several: the proxy gives a request fifteen minutes to begin its answer. The lane's page said in v1.60.0 that TEI gave the float vectors and not the int8 ones: that was
-  wrong, and the module followed it at first (cosine 0.9954 to 0.9998 with the published vectors), found on 2026-12-02 by comparing
+  wrong, and the module followed it at first, found on 2026-12-02 by comparing
   with the server it replaces. `tests/test_embed_lane.py` and `tests/test_pplx_model.py` hold it, and the proof at the end of
   `./install-embeddings.sh` (a run of it, or `./install.sh --with-embeddings`) asks the lane for the export's own vectors
   (`vectors-check.py`, `pplx-reference.json`).

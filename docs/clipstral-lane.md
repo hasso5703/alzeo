@@ -73,7 +73,7 @@ cosine of 0.9999 at least for a text, 0.9995 for an image.
 
 It is installed by default and prepared at its first Load, as the embeddings lane is: a plain `./install.sh` puts its unit
 in and downloads nothing for it. Its first Load from the cockpit pulls the 27B lane's image (already there on a box that
-has that lane, about 15 GB to download otherwise) and fetches the model (about 2.5 GB), then enables the lane at boot and
+has that lane, about 17 GB to download otherwise) and fetches the model (about 2.5 GB), then enables the lane at boot and
 starts it, with no sudo, while whatever serves goes on serving. `./install.sh --with-clipstral` installs it whole now and
 proves it, `--no-clipstral` leaves it out of the run that passes it. A 64 GB DGX Spark refuses it, as every lane never run
 on one.

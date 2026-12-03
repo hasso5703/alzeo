@@ -97,7 +97,7 @@ box reach the engine directly on its port, with no key, as they do the speech la
 
 It is installed by default and prepared at its first Load, as the image lane and the video lane are: a plain `./install.sh` puts its
 unit in and downloads nothing for it. Its first Load from the cockpit pulls the 27B lane's image (already there on a box that has that
-lane, about 15 GB to download otherwise) and fetches the model (about 2.4 GB), then enables the lane at boot and starts it, with no
+lane, about 17 GB to download otherwise) and fetches the model (about 2.4 GB), then enables the lane at boot and starts it, with no
 sudo, while whatever serves goes on serving. `./install.sh --with-embeddings` installs it whole now and proves it, and
 `--no-embeddings` leaves it out of the run that passes it. A 64 GB DGX Spark refuses it, as every lane never run on one (boxmem.py):
 no run of it beside Bolt's share of a 64 GB box was measured.
