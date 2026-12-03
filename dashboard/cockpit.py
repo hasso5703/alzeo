@@ -8084,7 +8084,8 @@ RUNTIME_ENTRIES = ("venv", "sglang", "sglang-wheel", "sglang-source", "runtime-c
 # each compile cache with the unit whose engine writes it (a test holds them to the folders the units mount)
 COMPILE_CACHES = {"sglang-cache": "qwen38-sglang.service", "lfm25-cache": LFM25_UNIT, "inkling-cache": INKLING_UNIT,
                   "kolibri-cache": KOLIBRI_UNIT, "nemotron-cache": NEMOTRON_UNIT, "nemotron-super-cache": NEMOTRON_SUPER_UNIT,
-                  "flash-local-cache": FLASH_LOCAL_UNIT, "ornith-122b-cache": ORNITH_UNIT, "lfm3-cache": LFM3_UNIT}
+                  "flash-local-cache": FLASH_LOCAL_UNIT, "ornith-122b-cache": ORNITH_UNIT, "lfm3-cache": LFM3_UNIT,
+                  "ocr-cache": OCR_UNIT}
 COMPILE_CACHE_MIN = 100 * 2**20      # under it, a cache is no row: nothing to win
 DIFFUSION_UNITS = ("qwen38-image.service", "qwen38-image-h3.service", "qwen38-video.service")
 # each item in a job's line and in the feed (the page has its own names, base.js RUNTIME_NAME)
