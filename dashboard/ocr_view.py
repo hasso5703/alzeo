@@ -55,7 +55,9 @@ def request_of(payload: dict) -> tuple[int, dict | str]:
     mime = head.split(";", 1)[0].strip().lower()
     if mime not in DOC_TYPES or ";base64" not in head:
         return 400, f"this lane reads PDF, PNG, JPEG, WebP and TIFF, in base64 (this file is {mime or 'of no type'})"
-    if (len(doc) - doc.index(",")) * 3 // 4 > MAX_DOC:
+    b64 = doc[doc.index(",") + 1:]
+    pad = 2 if b64.endswith("==") else 1 if b64.endswith("=") else 0
+    if len(b64) * 3 // 4 - pad > MAX_DOC:      # its decoded size, exactly, as the front checks it (ocr-server.py: len(data) > MAX_DOC)
         return 413, f"the document is over {MAX_DOC // 2 ** 20} MiB: split it first"
     mode = payload.get("mode") or "document"
     if mode not in MODES:

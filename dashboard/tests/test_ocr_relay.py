@@ -15,6 +15,8 @@ import threading
 import time
 import unittest
 
+import base64
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import ocr_view  # noqa: E402
 
@@ -52,6 +54,16 @@ class WhatThePagePosts(unittest.TestCase):
         self.addCleanup(setattr, ocr_view, "MAX_DOC", was)
         self.assertEqual(ocr_view.request_of({"document": "data:application/pdf;base64," + "A" * 40})[0], 200)
         self.assertEqual(ocr_view.request_of({"document": "data:application/pdf;base64," + "A" * 44})[0], 413)
+
+    def test_a_document_of_exactly_the_cap_is_accepted(self):
+        """The page (ocr.js: f.size > OCR_MAX) and the front (ocr-server.py: len(data) > MAX_DOC) both accept a
+        document of exactly 64 MiB, so the relay must too: counting the base64 length with the comma and without
+        removing the padding made the estimate two bytes over at exactly the cap."""
+        doc = "data:application/pdf;base64," + base64.b64encode(b"x" * ocr_view.MAX_DOC).decode()
+        code, body = ocr_view.request_of({"document": doc})
+        self.assertEqual(code, 200, body if isinstance(body, str) else "the request went through")
+        over = "data:application/pdf;base64," + base64.b64encode(b"x" * (ocr_view.MAX_DOC + 1)).decode()
+        self.assertEqual(ocr_view.request_of({"document": over})[0], 413)
 
     def test_the_fronts_port_is_read_after_ocr_server_in_the_unit(self):
         # the lane's own template, its ports given and every other placeholder a word: the engine's --port follows the front's
