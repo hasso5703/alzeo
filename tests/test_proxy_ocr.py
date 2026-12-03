@@ -13,6 +13,7 @@ import pathlib
 import re
 import shutil
 import socket
+import struct
 import sys
 import tempfile
 import threading
@@ -31,6 +32,7 @@ class Front(http.server.BaseHTTPRequestHandler):
     asked, auths, bodies, left = [], [], [], threading.Event()
     slow = False
     hold = 0                        # seconds the front "reads" a non-streamed document before answering
+    gone = threading.Event()        # its answer failed: the proxy had closed its connection (its client was gone)
 
     def log_message(self, *a):
         pass
@@ -52,7 +54,7 @@ class Front(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(out)
             except OSError:
-                pass                             # the proxy answered 504 and left
+                Front.gone.set()                     # the proxy answered 504, or its client was gone
             return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -94,6 +96,21 @@ class BlackHole(http.server.BaseHTTPRequestHandler):
         time.sleep(10)              # the body is never read, the sender's buffers fill
 
 
+class RudeFront(http.server.BaseHTTPRequestHandler):
+    """Reads the request, then drops the connection without answering (a reset, SO_LINGER 0): the proxy's
+    getresponse() then ends in an OSError."""
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                                   struct.pack("ii", 1, 0))          # close() sends a reset
+        self.connection.close()
+
+
 class TheRoute(unittest.TestCase):
     def setUp(self):
         home = pathlib.Path(tempfile.mkdtemp(prefix="proxy-ocr-home-"))
@@ -111,6 +128,7 @@ class TheRoute(unittest.TestCase):
         Front.slow = False
         Front.hold = 0
         Front.left.clear()
+        Front.gone.clear()
 
     def spawn(self, active, unit_file=None, state=None, **more):
         fake = pathlib.Path(tempfile.mkdtemp(prefix="fake-systemctl-"))
@@ -200,6 +218,54 @@ class TheRoute(unittest.TestCase):
                       + b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
             s.recv(4096)
         self.assertTrue(Front.left.wait(8), "the lane read on for a client that had left")
+
+    def test_a_client_that_leaves_before_the_front_answers_ends_its_document_there_too(self):
+        """Not streamed: the proxy waits for the front's answer (OCR_ANSWER_S) and watches its client meanwhile;
+        one that leaves before any answer is ended there ("CLIENT GONE during ocr"), the front's connection
+        closed, so the lane stops reading that document instead of reading it for nobody."""
+        Front.hold = 4
+        port = self.spawn(active=True, CLIENT_IO_S="1", OCR_ANSWER_S="10")
+        body = json.dumps(self.DOC).encode()
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+            s.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nAuthorization: Bearer " + KEY.encode()
+                      + b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+        self.assertTrue(Front.gone.wait(8), "the lane read on for a client that had left before any answer")
+
+    def test_no_body_or_a_body_over_the_cap_is_refused_before_the_lane_is_asked(self):
+        """400 with no body at all, 413 over OCR_BODY_MAX (a document is 64 MiB in base64, the cap is its fields
+        beside): refused at the proxy, the front is never asked, the text engine neither."""
+        port = self.spawn(active=True, OCR_BODY_MAX="1024")
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+            s.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nAuthorization: Bearer "
+                      + KEY.encode() + b"\r\nContent-Length: 0\r\n\r\n")
+            got = b""
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                got += chunk
+        self.assertIn(b" 400 ", got.split(b"\r\n")[0], got[:200])
+        self.assertEqual(json.loads(got.split(b"\r\n\r\n", 1)[1])["error"]["type"], "invalid_request")
+        self.assertIn("takes a body", got.decode(errors="replace"))
+        status, _, raw = self.ask_h(port, {**self.DOC, "pad": "x" * 2048}, timeout=10)
+        self.assertEqual(status, 413, raw[:300])
+        self.assertEqual(json.loads(raw)["error"]["type"], "request_too_large")
+        self.assertIn("over", json.loads(raw)["error"]["message"])
+        self.assertEqual((Front.asked, TextEngine.asked), ([], []))
+
+    def test_a_front_that_drops_the_request_is_a_503_to_try_again(self):
+        """The front took the request and closed without answering: getresponse() ends in an OSError, which is the
+        lane unreachable (the 503 that says try again), never the 504 of the answer's wait."""
+        rude = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RudeFront)
+        threading.Thread(target=rude.serve_forever, daemon=True).start()
+        self.addCleanup(rude.server_close)
+        self.addCleanup(rude.shutdown)
+        port = self.spawn(active=True, unit_file=self.home / "no-unit",
+                          OCR_UPSTREAM=f"http://127.0.0.1:{rude.server_port}")
+        status, headers, raw = self.ask_h(port, self.DOC, timeout=30)
+        self.assertEqual(status, 503, raw[:300])
+        self.assertEqual(headers.get("Retry-After"), "10")
+        self.assertIn("did not answer", json.loads(raw)["error"]["message"])
 
     def test_with_the_lane_stopped_it_is_a_404_that_says_how_to_load_it(self):
         port = self.spawn(active=False)
