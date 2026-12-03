@@ -185,6 +185,29 @@ class UnitNeeds(unittest.TestCase):
         # nothing of it is read of a unit that names none
         self.assertEqual(self.b.needs(self.b.text()), [])
 
+    def test_a_copy_of_another_repositorys_file_needs_that_file_in_the_cache(self):
+        # the MTP head diffbot retrained (v1.61.0), copied under its own blob's name and served over the checkpoint's
+        # shard: the unit's check looks for that original in every repository of the cache. Deleted from the Library, an
+        # update saw nothing missing and installed the lane whole, downloading it again (code review of v1.61.0)
+        hub = "hub/models--nvidia--Qwen3.8-Flash-Next-FP4-Local"
+        other = "hub/models--diffbot--Qwen3.8-Flash-Next-FP4-Local-DGX-Spark"
+        self.b.ckpt("nvidia/Qwen3.8-Flash-Next-FP4-Local", REV1)
+        for d in (hub, other):
+            (self.b.hf / d / "blobs").mkdir(parents=True, exist_ok=True)
+        copies = self.b.d / "flash-local-ple"
+        copies.mkdir()
+        mine, theirs, served = "a" * 64, "c" * 64, "b" * 64
+        for p in (self.b.hf / hub / "blobs" / mine, self.b.hf / hub / "blobs" / served, copies / mine, copies / theirs,
+                  self.b.hf / other / "blobs" / theirs):
+            p.write_bytes(b"table")
+        text = (f"ExecStart=/bin/bash -c 'exec /usr/bin/docker run -v {self.b.hf}:/root/.cache/huggingface \\\n  "
+                f"-v {copies}/{mine}:/root/.cache/huggingface/{hub}/blobs/{mine}:ro "
+                f"-v {copies}/{theirs}:/root/.cache/huggingface/{hub}/blobs/{served}:ro"
+                f" \\\n  {OLD_IMG} \\\n  vllm serve nvidia/Qwen3.8-Flash-Next-FP4-Local --revision {REV1} \\\n    --port 30000'\n")
+        self.assertEqual(self.b.needs(text), [])
+        (self.b.hf / other / "blobs" / theirs).unlink()              # diffbot's repository deleted
+        self.assertEqual(self.b.needs(text), [f"table {copies} (1 of the 2 copies of its n-gram table)"])
+
     def test_a_text_encoder_the_unit_names_by_its_path(self):
         # the image-h3 lane's unit loads MiniMax-H3's text_encoder by its folder at the pinned revision
         # (qwen38-image-h3.service.template's --text-encoder-path): a pin that moved and was never fetched is a

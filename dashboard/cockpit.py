@@ -4739,6 +4739,15 @@ def lane_startable(lane: str):
             size = Path(src).stat().st_size if Path(src).is_file() else 0
             if size == 0 or (hf and size != (Path(hf.group(1)) / rel).stat().st_size):
                 return False
+            # a copy of another repository's file than the blob it is served over (the MTP head diffbot retrained, over
+            # the checkpoint's shard): the unit's check looks for its original by its name in every repository of the
+            # cache. That repository deleted (the Library), the unit refused every start while this said startable,
+            # and a Load that only started the lane never fetched it back (code review of v1.61.0)
+            name = Path(src).name
+            if hf and name != Path(rel).name and not any(
+                    o.is_file() and o.stat().st_size == size
+                    for o in (Path(hf.group(1)) / "hub").glob(f"models--*/blobs/{name}")):
+                return False
         except OSError:
             return False
     # a Nemotron lane loads its drafter with the checkpoint, from the cache, offline: both whole

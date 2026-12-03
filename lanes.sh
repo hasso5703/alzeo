@@ -294,7 +294,7 @@ unit_path_needs(){  # $1 the path as the unit names it, $2 the cache the unit mo
 # ..." (this cannot conclude: docker did not answer, the cache cannot be read; unit_put keeps the unit in place on such a
 # line, never the reverse). Nothing when it has it all.
 unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
-  local hf img repo rev f pre snap files seen=" " hf_known=1 want copies=0 gone=0 dir=""
+  local hf img repo rev f pre snap files seen=" " hf_known=1 want tgt copies=0 gone=0 dir=""
   # a unit this user cannot read (root's 0600, as the image lane's were before a fix) is not taken for whole: its
   # new unit goes in place as before v1.52.0 (Vibe's blind review of v1.52.0, Mistral Large 4)
   [ -r "$1" ] || { echo "unreadable $1"; return 0; }
@@ -379,8 +379,13 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
   # copy whose original is not there: the checkpoint's own line says that.
   while IFS= read -r f; do
     copies=$((copies + 1)); dir="${f%%:*}"; dir="${dir%/*}"
-    want="$(stat -L -c %s "$hf${f#*:/root/.cache/huggingface}" 2>/dev/null || true)"; f="${f%%:*}"
-    if [ ! -f "$f" ] || [ ! -s "$f" ] || { [ -n "$want" ] && [ "$(stat -c %s "$f")" != "$want" ]; }; then gone=$((gone + 1)); fi
+    want="$(stat -L -c %s "$hf${f#*:/root/.cache/huggingface}" 2>/dev/null || true)"; tgt="${f##*/}"; f="${f%%:*}"
+    if [ ! -f "$f" ] || [ ! -s "$f" ] || { [ -n "$want" ] && [ "$(stat -c %s "$f")" != "$want" ]; }; then gone=$((gone + 1))
+    # a copy of another repository's file than the blob it is served over (the MTP head diffbot retrained): the unit's
+    # check looks for its original by its name in every repository of the cache, and refuses the start without it.
+    # That repository deleted (the Library), an update saw nothing missing and installed the lane whole, downloading
+    # it again (code review of v1.61.0): it is a lack, and the update waits for the Load, which fetches it
+    elif [ "${f##*/}" != "$tgt" ] && ! compgen -G "$hf/hub/models--*/blobs/${f##*/}" > /dev/null; then gone=$((gone + 1)); fi
   done < <({ grep -oE -- '-v [^ :]+:/root/\.cache/huggingface/hub/[^ :]+/blobs/[0-9a-f]{64}:ro' "$1" || true; } \
              | sed -e 's/^-v //' -e 's/:ro$//')
   [ "$gone" -eq 0 ] || echo "table $dir ($gone of the $copies copies of its n-gram table)"

@@ -237,6 +237,29 @@ class Tables(Box):
         self.assertIs(self.cp.lane_startable("flash-local"), False)
         self.assertEqual(self.names(folder), [])
 
+    def test_a_copy_of_another_repositorys_file_needs_that_file_in_the_cache(self):
+        # the MTP head diffbot retrained (v1.61.0): its copy is named by diffbot's blob and served over the checkpoint's own,
+        # and the unit's check (flash-local-files.sh) looks for that original in every repository of the cache. Deleted
+        # from the Library, the unit refused every start while lane_startable said startable, and a Load that only started
+        # it never fetched it back (code review of v1.61.0): not startable now, so its Load runs the switch that fetches it
+        folder = self.write(self.root / "flash-local-ple", A, OTHER)
+        self.write(self.root / "hf" / HUB / "blobs", A, B)
+        diffbot = self.write(self.root / "hf" / "hub/models--diffbot--Qwen3.8-Flash-Next-FP4-Local-DGX-Spark" / "blobs", OTHER)
+        snap = self.root / "hf" / HUB / "snapshots" / ("1" * 40)
+        snap.mkdir(parents=True)
+        (snap / "model.safetensors").write_bytes(b"w")
+        img = "eugr/spark-vllm-b12x@sha256:" + "0" * 64
+        (self.root / "units" / FP4).write_text(
+            f"ExecStart=/bin/bash -c '/usr/bin/docker run --rm -v {self.root}/hf:/root/.cache/huggingface \\\n  "
+            f"-v {folder}/{A}:/root/.cache/huggingface/{HUB}/blobs/{A}:ro "
+            f"-v {folder}/{OTHER}:/root/.cache/huggingface/{HUB}/blobs/{B}:ro \\\n  "
+            f"{img} \\\n  vllm serve nvidia/Qwen3.8-Flash-Next-FP4-Local --revision {'1' * 40}'\n")
+        real = self.fake_run
+        self.cp.run = lambda argv, *a, **k: "sha256:x\n" if argv[:3] == ["docker", "image", "inspect"] else real(argv, *a, **k)
+        self.assertIs(self.cp.lane_startable("flash-local"), True)
+        (diffbot / OTHER).unlink()                    # diffbot's repository deleted from the Library
+        self.assertIs(self.cp.lane_startable("flash-local"), False)
+
 
 class WhatIsListedWithNoDelete(Box):
     NEMOTRON = "qwen38-nemotron.service"
