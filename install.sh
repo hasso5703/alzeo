@@ -744,7 +744,8 @@ own nightly image: 41) and the Inkling 2 Mini lane (Thinking Machines' looped
 mixture of experts, on SGLang's own image for it: 75), the pplx-embed v1 0.6B lane (Perplexity's
 embeddings model, on the CPU beside every lane, in the 27B lane's image: 3 beside it, else 57) and the Mistral Multimodal
 Embed 1B lane (Mistral's embeddings of texts and images, on the CPU beside every lane, in the 27B lane's image: 3 beside
-it, else 57). The lane that serves proves it serves before the run ends; on a new box the 27B takes 63 GB
+it, else 57), the OvisOCR3 lane (ATH-MaaS's OvisOCR3, on SGLang, in the 27B
+lane's image: 2 beside it, else 56). The lane that serves proves it serves before the run ends; on a new box the 27B takes 63 GB
 of disk, about 41 GB of
 downloads (about 7 minutes at 100 MB/s). A lane installed whole (--all-weights, --with-<lane>)
 that does not fit on the disk is left out and named at the end, with the
@@ -829,7 +830,7 @@ without a terminal.
   --no-clipstral        leave the Mistral Multimodal Embed 1B lane (PyTorch, 57 GB)
                         out of this run, the same way (./install-clipstral.sh --uninstall)
   --with-clipstral      install it whole now and prove it
-  --no-ocr              leave the OvisOCR3 lane (SGLang, @@OCR_DISK@@ GB) out of this run,
+  --no-ocr              leave the OvisOCR3 lane (SGLang, 56 GB) out of this run,
                         the same way (./install-ocr.sh --uninstall)
   --with-ocr            install it whole now and prove it
   --no-speech           leave the speech lane out of this run (speech recognition
@@ -844,9 +845,8 @@ without a terminal.
                         Inkling 2 Mini, the pplx-embed v1 0.6B, the Mistral
                         Multimodal Embed 1B and the OvisOCR3 lanes), runtime and
                         weights, about
-                        1321 GB of disk plus @@OCR_DISK@@ for the OvisOCR3 lane
-                        (1354 with the cache on another disk, plus the same),
-                        and prove each new one
+                        1323 GB of disk (1356 with the cache on another
+                        disk), and prove each new one
                         (without it, each is prepared at its first Load from
                         the cockpit; --with-<lane> does the same for that one
                         lane)
@@ -5443,7 +5443,7 @@ except Exception as e:
     lane_line "Inkling    " "$INKLING_STATE" inkling inkling "75 GB" "$INKLING_UNIT_PATH"
     lane_line "Embeddings " "$EMBEDDINGS_STATE" embeddings - "57 GB" "$EMBEDDINGS_UNIT_PATH"
     lane_line "Clipstral  " "$CLIPSTRAL_STATE" clipstral - "57 GB" "$CLIPSTRAL_UNIT_PATH"
-    lane_line "OCR        " "$OCR_STATE" ocr - "@@OCR_DISK@@ GB" "$OCR_UNIT_PATH"
+    lane_line "OCR        " "$OCR_STATE" ocr - "56 GB" "$OCR_UNIT_PATH"
     speech_line
     [ "$LANE" = "27b" ] && echo "  Benchmark  : ./bench.sh"
     # A 64 GB DGX Spark serves Nemotron 3.5 Bolt (Hasan, 2026-10-24): there the 27B gets two requests

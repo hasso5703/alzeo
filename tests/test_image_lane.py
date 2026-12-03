@@ -677,13 +677,14 @@ class TheOneLinerReachesIt(unittest.TestCase):
     def test_the_help_says_what_it_costs_before_someone_spends_it(self):
         self.assertIn("--no-image            leave the Qwen-Image 2.1 lane out of this run (46 GB).", self.text)
         self.assertIn("about 41 GB of\ndownloads", self.text)   # a plain run: the lane that serves
-        self.assertIn("about\n                        1321 GB of disk", self.text)   # --all-weights: the whole box, the LFM2.5 lane's 26 GB,
-        # the LFM3 lane's 41, the Inkling 2 Mini lane's 75, the embeddings lane's 3 and the Mistral Multimodal Embed 1B lane's 3 with it
+        self.assertIn("about\n                        1323 GB of disk", self.text)   # --all-weights: the whole box, the LFM2.5 lane's 26 GB,
+        # the LFM3 lane's 41, the Inkling 2 Mini lane's 75, the embeddings lane's 3, the Mistral Multimodal Embed 1B lane's 3
+        # and the OvisOCR3 lane's 2 with it (its image is the 27B's, counted once)
 
     def test_the_end_of_a_run_says_the_sizes_the_help_says(self):
         # the 27B lane and the three lanes in its image: one size each, in the help and at the end of a run (review of
         # v1.61.0: with SGLang 1.0.0's image the help said 80 and 57 while the end of a run still said 74 and 51)
-        for flag, label in (("lfm25", "LFM2.5     "), ("embeddings", "Embeddings "), ("clipstral", "Clipstral  ")):
+        for flag, label in (("lfm25", "LFM2.5     "), ("embeddings", "Embeddings "), ("clipstral", "Clipstral  "), ("ocr", "OCR        ")):
             with self.subTest(lane=flag):
                 helped = re.search(rf"--no-{flag} +leave the .*?\((?:SGLang|PyTorch), (\d+) GB\)", self.text).group(1)
                 ended = re.search(rf'lane_line "{label}" "\$\w+" {flag} \S+ "(\d+) GB"', self.text).group(1)
