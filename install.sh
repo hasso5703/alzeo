@@ -205,7 +205,8 @@ fi
 # (mes-20261202-1346): pool 905,273 to 1,102,114 tokens; 91.6 to 120.2 tok/s at 4 streams and 126.2 to 155.6 at
 # 8; 24 agents x 4 turns 81.0 to 96.4 tok/s with the first token's p50 65.2 to 45.4 s; GSM8K 250 0.988 to 0.992.
 # IMAGE= with the v0.5.22 digest does NOT roll back alone: v0.5.22 does not know --hybrid-cache-checkpoints-level
-# (read in both images, 2026-12-02) and refuses to start with it; the two flags go out of the unit with it.
+# (read in both images, 2026-12-02) and refuses to start with it: a rollback to it also takes the two flags out of
+# the units' templates and run.sh, by hand, as no run removes them (said plainly after the review of v1.61.0).
 IMAGE="${IMAGE:-lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97}"  # = lmsysorg/sglang:v1.0.0, 2026-12-01
 # Target model choice: "stock" (validated censored base, default) or "uncensored"
 # (huihui-ai abliteration re-quantized with the identical RadixArk modelopt
@@ -718,7 +719,7 @@ demand: a run puts in its units, and the first Load of each from the cockpit
 prepares it as the user, with no sudo, and fetches its weights. That is the
 other text lane (the flash beside the 27B, its image, checkpoint and PLE table,
 223 GB; or the 27B beside a serving flash, its image, draft and checkpoint,
-58), the image lane (46), the video lane (174), the Kolibri lane (Aleph
+63), the image lane (46), the video lane (174), the Kolibri lane (Aleph
 Alpha's Kolibri-1, on vLLM, 102), the Nemotron lane (NVIDIA's Nemotron 3.5
 Bolt, on vLLM, 51), the Nemotron Super lane (NVIDIA's Nemotron 3.5 Super VL
 on vLLM, in the Nemotron lane's image: 77 beside it, else 102), the Flash
@@ -733,14 +734,14 @@ it, else 151), the NVIDIA Nemotron Transcribe lane (NVIDIA's speech
 recognizer, on llama.cpp, in the Unsloth GGUF lane's image: 37 beside it,
 else 45), the Liquid AI LFM2.5 24B-A2B lane (Liquid AI's mixture of
 experts and its draft, on SGLang, in the 27B lane's image: 26 beside it,
-else 74), the Liquid AI LFM3 lane (Liquid AI's LFM3 1.7B, on vLLM's
+else 80), the Liquid AI LFM3 lane (Liquid AI's LFM3 1.7B, on vLLM's
 own nightly image: 41) and the Inkling 2 Mini lane (Thinking Machines' looped
 mixture of experts, on SGLang's own image for it: 75), the pplx-embed v1 0.6B lane (Perplexity's
-embeddings model, on the CPU beside every lane, in the 27B lane's image: 3 beside it, else 51) and the Mistral Multimodal
+embeddings model, on the CPU beside every lane, in the 27B lane's image: 3 beside it, else 57) and the Mistral Multimodal
 Embed 1B lane (Mistral's embeddings of texts and images, on the CPU beside every lane, in the 27B lane's image: 3 beside
-it, else 51). The lane that serves proves it serves before the run ends; on a new box the 27B takes 58 GB
-of disk, about 39 GB of
-downloads (about 6 to 7 minutes at 100 MB/s). A lane installed whole (--all-weights, --with-<lane>)
+it, else 57). The lane that serves proves it serves before the run ends; on a new box the 27B takes 63 GB
+of disk, about 41 GB of
+downloads (about 7 minutes at 100 MB/s). A lane installed whole (--all-weights, --with-<lane>)
 that does not fit on the disk is left out and named at the end, with the
 command that adds it later. When it finishes it prints the
 cockpit URL, and from there you start, stop, switch, watch and benchmark
@@ -781,7 +782,7 @@ without a terminal.
                         the one serving (223 GB), the same way
   --with-flash          install it whole now beside the lane that serves
   --no-27b              leave the 27B lane out of this run when it is not the
-                        one serving (58 GB), the same way
+                        one serving (63 GB), the same way
   --with-27b            install it whole now beside the lane that serves
   --no-kolibri          leave the Kolibri-1 lane out of this run (vLLM, 102 GB),
                         the same way (./install-kolibri.sh --uninstall removes it)
@@ -808,7 +809,7 @@ without a terminal.
   --no-transcribe       leave the NVIDIA Nemotron Transcribe lane (llama.cpp, 45 GB) out
                         of this run, the same way (./install-transcribe.sh --uninstall)
   --with-transcribe     install it whole now and prove it
-  --no-lfm25            leave the Liquid AI LFM2.5 24B-A2B lane (SGLang, 74 GB) out of
+  --no-lfm25            leave the Liquid AI LFM2.5 24B-A2B lane (SGLang, 80 GB) out of
                         this run, the same way (./install-lfm25.sh --uninstall)
   --with-lfm25          install it whole now and prove it
   --no-lfm3             leave the Liquid AI LFM3 lane (vLLM, 41 GB) out of this run,
@@ -817,10 +818,10 @@ without a terminal.
   --no-inkling          leave the Inkling 2 Mini lane (SGLang, 75 GB) out of this run,
                         the same way (./install-inkling.sh --uninstall)
   --with-inkling        install it whole now and prove it
-  --no-embeddings       leave the pplx-embed v1 0.6B lane (PyTorch, 51 GB) out of
+  --no-embeddings       leave the pplx-embed v1 0.6B lane (PyTorch, 57 GB) out of
                         this run, the same way (./install-embeddings.sh --uninstall)
   --with-embeddings     install it whole now and prove it
-  --no-clipstral        leave the Mistral Multimodal Embed 1B lane (PyTorch, 51 GB)
+  --no-clipstral        leave the Mistral Multimodal Embed 1B lane (PyTorch, 57 GB)
                         out of this run, the same way (./install-clipstral.sh --uninstall)
   --with-clipstral      install it whole now and prove it
   --no-speech           leave the speech lane out of this run (speech recognition
@@ -834,7 +835,7 @@ without a terminal.
                         Liquid AI LFM2.5 24B-A2B, the Liquid AI LFM3, the
                         Inkling 2 Mini, the pplx-embed v1 0.6B and the Mistral
                         Multimodal Embed 1B lanes), runtime and weights, about
-                        1316 GB of disk (1349 with the cache on another
+                        1321 GB of disk (1354 with the cache on another
                         disk), and prove each new one
                         (without it, each is prepared at its first Load from
                         the cockpit; --with-<lane> does the same for that one
@@ -2430,11 +2431,13 @@ FREE_DISK_GB=$({ df -BG --output=avail "$HF_CACHE" 2>/dev/null || true; } | tail
 # The room a pull takes at its peak, counted for both of Docker's image stores: the classic one
 # keeps a layer's download until it is unpacked, the containerd one (the default of Docker 29
 # on a new install) keeps every download beside what it unpacked. In GiB as df -BG rounds them
-# up: ceil(peak x 1.02) + 1. Measured from the registry and on the reference box (2026-10-15):
-# the 27B's image is 33.7 GB unpacked and 14.8 GB to download, 45.1 GiB at the peak; the flash
-# lane's 34.4 GB and 15.3 GB, 46.3 GiB. It asked for 40 and 35, which a pull on a disk with just
-# that free outgrew in either store (found in review, 2026-10-15).
-NEED_GB=45; DOCKER_NEED_GB=48; IMG_LABEL="31 GiB Docker image"
+# up: ceil(peak x 1.02) + 1. Measured from the registry and on the reference box: the 27B's image,
+# SGLang 1.0.0's since v1.61.0, is 38.5 GB unpacked and 16.8 GB to download for arm64, 51.6 GiB at
+# the peak (2026-12-03); the 48 asked here until then was v0.5.21's 33.7 GB and 14.8 GB, 45.1 GiB
+# (review of v1.61.0). The flash lane's is 34.4 GB and 15.3 GB, 46.3 GiB (2026-10-15). It asked for
+# 40 and 35, which a pull on a disk with just that free outgrew in either store (found in review,
+# 2026-10-15).
+NEED_GB=45; DOCKER_NEED_GB=54; IMG_LABEL="36 GiB Docker image"
 if [ "$LANE" = "flash" ]; then
   NEED_GB=180; DOCKER_NEED_GB=49; IMG_LABEL="32 GiB Docker image"
 fi
@@ -4685,11 +4688,11 @@ else
     case "$SECOND_STATE" in
       installed) if [ "$COCKPIT" -eq 1 ]; then echo "  the 27B lane can serve on this GPU: Load it from the cockpit's Lanes view (or ./switch-model.sh stock)"
                  else echo "  the 27B lane can serve on this GPU: ./switch-model.sh stock switches to it"; fi ;;
-      units)     if [ "$COCKPIT" -eq 1 ]; then echo "  the 27B lane can serve on this GPU: its first Load from the cockpit's Lanes view builds it and fetches its weights (58 GB)"
-                 else echo "  the 27B lane can serve on this GPU: ./prepare-lane.sh 27b builds it (58 GB in all), then ./switch-model.sh stock switches to it"; fi ;;
+      units)     if [ "$COCKPIT" -eq 1 ]; then echo "  the 27B lane can serve on this GPU: its first Load from the cockpit's Lanes view builds it and fetches its weights (63 GB)"
+                 else echo "  the 27B lane can serve on this GPU: ./prepare-lane.sh 27b builds it (63 GB in all), then ./switch-model.sh stock switches to it"; fi ;;
       failed)    echo "  the 27B lane can serve on this GPU, but it did not install (see its NOTE above): ./install.sh --with-27b installs it whole" ;;
       off)       if [ -f "$SGL_UNIT_PATH" ]; then echo "  the 27B lane can serve on this GPU: left out by --no-27b on this run, so not updated; a run without it updates it"
-                 else echo "  the 27B lane can serve on this GPU: left out by --no-27b on this run; a run without it adds it, ready to load (58 GB)"; fi ;;
+                 else echo "  the 27B lane can serve on this GPU: left out by --no-27b on this run; a run without it adds it, ready to load (63 GB)"; fi ;;
     esac
   elif [ "$LEFT_OUT" -eq 1 ]; then
     # Its way back is a Load, which fetches what it lacks and checks the room first. It said
@@ -5384,7 +5387,7 @@ except Exception as e:
     if [ "$SECOND_LANE" = flash ]; then
       lane_line "Flash-Next " "$SECOND_STATE" flash flash "223 GB" "$FLASH_UNIT_PATH"
     elif [ "$SECOND_LANE" = 27b ]; then
-      lane_line "Qwen3.8 27B" "$SECOND_STATE" 27b stock "58 GB" "$SGL_UNIT_PATH"
+      lane_line "Qwen3.8 27B" "$SECOND_STATE" 27b stock "63 GB" "$SGL_UNIT_PATH"
     fi
     lane_line "Images     " "$IMAGE_STATE" image image "46 GB" /etc/systemd/system/qwen38-image.service
     lane_line "Videos     " "$VIDEO_STATE" video video "174 GB" /etc/systemd/system/qwen38-video.service

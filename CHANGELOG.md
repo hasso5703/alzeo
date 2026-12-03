@@ -12,7 +12,10 @@
   GSM8K 0.992 over 250 questions where it gave 0.988. Its output is not v0.5.22's bit for bit past a prompt's first 256 tokens (the
   mean NLL of 30 fixed texts 1.7953 where it was 1.7864, with no lean either way): the state of the linear attention is carried
   otherwise. Claude Code's settings hold with room (0.92 of the pool is 1,013,945 tokens, for the 756,000 they ask). A 64 GB
-  DGX Spark's 27B unit carries the same two flags, not measured on one: none of this release's numbers is a 64 GB box's.
+  DGX Spark's 27B unit carries the same two flags, not measured on one: none of this release's numbers is a 64 GB box's. The
+  image is larger (38.5 GB unpacked, 16.8 GB to download for arm64, 51.6 GiB at a pull's peak where Docker's containerd store keeps
+  the download beside it): the installer now asks 58 GB free for its pull where it asked 52, 107 GB in all for a 27B target where
+  it asked 101, and the lanes that run on it (LFM2.5 and the two embeddings lanes) count the same pull.
 - **LFM2.5 on the same image**, with `--hybrid-cache-checkpoints-level 3`: without it, 1.0.0 kept no state at the prefixes, and an
   agent's turns found none of their prompt in the cache (0 % where it was 94 %, 7 agents at 125.7 tok/s); with it, 94 %, 7 agents at
   141.8 tok/s where they made 144.7 on v0.5.22, GSM8K 0.892 over 250 where it gave 0.896 (lfm25-20261202-2100). The two embeddings lanes

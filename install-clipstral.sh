@@ -106,7 +106,7 @@ CLIPSTRAL_PRODUCTS=bf16
 # The model whole, 2.50 GB, rounded up: the room its fetch asks.
 CLIPSTRAL_GB=3
 # The room the image's pull asks at its peak, in GiB, where the box lacks it (install-lfm25.sh's figure for the same image).
-IMAGE_GB=48
+IMAGE_GB=54
 
 # The lane's port, read back as install-transcribe.sh reads its (the unit is this lane's only
 # record; the cockpit's Load re-renders, it does not invent). The proxy reads it there too,

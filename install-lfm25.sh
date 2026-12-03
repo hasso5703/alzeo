@@ -95,10 +95,10 @@ LFM25_GB="26"
 LFM25_REASONING_PARSER="deepseek-r1"
 LOCAL_IMAGE="$LFM25_IMAGE"
 MODEL="$LFM25_REPO"; MODEL_REV="$LFM25_REV"; WEIGHTS_GB="$LFM25_GB"
-# The image's pull at its peak, as install.sh counts the 27B lane's (33.7 GB unpacked, 14.8 GB to download, 45.1
-# GiB with the containerd store's copy, measured 2026-10-15; ceil(x 1.02) + 1 as df -BG rounds up). A box that serves
-# the 27B has it, and needs nothing here (vlane_room takes what the box has off).
-IMAGE_GB=48
+# The image's pull at its peak, as install.sh counts the 27B lane's (SGLang 1.0.0's: 38.5 GB unpacked, 16.8 GB to
+# download, 51.6 GiB with the containerd store's copy, measured 2026-12-03; ceil(x 1.02) + 1 as df -BG rounds up). A box
+# that serves the 27B has it, and needs nothing here (vlane_room takes what the box has off).
+IMAGE_GB=54
 
 # The text lanes' cache and port: this lane is one of them for the proxy (vllm-lane.sh).
 vlane_engine_env "${LFM25_PORT:-}"

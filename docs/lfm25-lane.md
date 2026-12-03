@@ -124,6 +124,6 @@ research purposes.
 - A terminal: `./prepare-lane.sh lfm25` the first time, then `./switch-model.sh lfm25` and the commands it prints.
 - Installed on demand by every plain `./install.sh` on a 128 GB box (its unit, and its first Load prepares it).
   `--with-lfm25` installs it whole now and proves it, and `--no-lfm25` leaves it out of the run that passes it (26
-  GB beside the 27B lane, 74 without its image). A 64 GB DGX Spark leaves it out: its trial left 24 GiB available at
+  GB beside the 27B lane, 80 without its image). A 64 GB DGX Spark leaves it out: its trial left 24 GiB available at
   its lowest on a 128 GB box, and none was made on a 64 GB one. `./install-lfm25.sh --uninstall` removes its unit.
   The checkpoints and the image stay, and it names them.
