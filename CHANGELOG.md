@@ -44,12 +44,14 @@
   PDF locked by a password is said so, a picture of more than 150 million pixels is refused, each image of a picture (a TIFF's frames
   too) checked before it is decoded. Two documents are read at a time, from
   every client together, each container holding 3 GiB of the unified memory: a third is a 429 with `Retry-After`.
-- **The front holds its memory and its containers when the box is tight.** A refusal (the 429, a 404, a 413) reads the body and
-  drops it as it comes, then answers (a refusal no longer costs the body's memory, and a client gets its answer); a body that
-  sends nothing for 60 s is a 408 and gives its place back; at most the pages read at a time (eight) are held drawn, the drawing waits for a
+- **The front holds its memory and its containers when the box is tight.** A refusal (the 429, a 404) reads the body and drops it
+  as it comes, 120 s at most in all, then answers (a refusal no longer costs the body's memory, and a client gets its answer); a
+  body over the limit is a 413 with nothing read and the connection closed, a request with a Transfer-Encoding is refused before
+  anything is read, and a connection stays open only when its body was read whole; a body that sends nothing for 60 s is a 408
+  and gives its place back; at most the pages read at a time (eight) are held drawn, the drawing waits for a
   place instead of piling the document up in the front; the drawing container's stderr is drained as it comes, only its last
   2000 bytes kept for the message, so its warnings cannot block it on a full pipe. On SIGTERM the front takes no new drawing,
-  ends those in progress and exits 0 at once, and the unit's ExecStartPre and ExecStopPost remove any `qwen38-ocr-pages-*` container left behind.
+  ends those in progress, lets the requests in flight send their last event (5 s at most) and exits 0, and the unit's ExecStartPre and ExecStopPost remove any `qwen38-ocr-pages-*` container left behind.
   A page the model did not read is named in `errors` only, and `pages_processed` counts the pages that came back.
 - **A text lane starts beside it.** `engine-preflight.sh` took any SGLang or vLLM process for what is left of a dead engine: the OCR
   engine, in its container, is another program now, and the OCR lane runs the guard `beside`, where no live process is a remnant but a

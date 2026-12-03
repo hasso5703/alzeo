@@ -33,7 +33,9 @@ lists, tables), built by the page node by node: never as HTML of its own, and a 
 The cockpit relays each document to the lane on loopback: two documents at once at most from every browser together (their
 bodies are held while they are read), the next one waiting its turn.
 The lane itself reads two documents at a time from every client together, the cockpit's and the API's: a third is a 429 with
-`Retry-After: 15`, answered once its body is read and dropped (none of it kept); a body that sends nothing for 60 s is a 408. A
+`Retry-After: 15`, answered once its body is read and dropped (none of it kept, 120 s at most); a body over the limit is a 413
+with nothing read and the connection closed; a request with a Transfer-Encoding is refused before anything is read; a body
+that sends nothing for 60 s is a 408. A
 container that draws a document's pages and gives nothing for 60 s
 (a call of PDFium that never returns) is stopped, and its document ends with a 500 that says so. A container ends with its
 document, and with the lane when it stops (SIGTERM), and the unit removes any `qwen38-ocr-pages-*` left at its start and stop.
