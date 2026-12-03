@@ -10,7 +10,7 @@ with Liquid AI's own DSpark draft, served by SGLang in the 27B lane's image at i
 ```
 
 The one-line install sets up its unit and its first Load prepares it (26 GB beside the 27B lane, whose image it
-runs, 74 without it). `./install.sh --with-lfm25` installs it at install and proves it.
+runs, 80 without it). `./install.sh --with-lfm25` installs it at install and proves it.
 
 ## Measured on our box (ASUS Ascent GX10, 128 GB)
 

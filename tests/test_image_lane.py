@@ -680,6 +680,17 @@ class TheOneLinerReachesIt(unittest.TestCase):
         self.assertIn("about\n                        1321 GB of disk", self.text)   # --all-weights: the whole box, the LFM2.5 lane's 26 GB,
         # the LFM3 lane's 41, the Inkling 2 Mini lane's 75, the embeddings lane's 3 and the Mistral Multimodal Embed 1B lane's 3 with it
 
+    def test_the_end_of_a_run_says_the_sizes_the_help_says(self):
+        # the 27B lane and the three lanes in its image: one size each, in the help and at the end of a run (review of
+        # v1.61.0: with SGLang 1.0.0's image the help said 80 and 57 while the end of a run still said 74 and 51)
+        for flag, label in (("lfm25", "LFM2.5     "), ("embeddings", "Embeddings "), ("clipstral", "Clipstral  ")):
+            with self.subTest(lane=flag):
+                helped = re.search(rf"--no-{flag} +leave the .*?\((?:SGLang|PyTorch), (\d+) GB\)", self.text).group(1)
+                ended = re.search(rf'lane_line "{label}" "\$\w+" {flag} \S+ "(\d+) GB"', self.text).group(1)
+                self.assertEqual(ended, helped)
+        took = re.search(r"on a new box the 27B takes (\d+) GB", self.text).group(1)
+        self.assertIn(f'lane_line "Qwen3.8 27B" "$SECOND_STATE" 27b stock "{took} GB"', self.text)
+
 
 class AnUpdateKeepsTheImageLaneAsTheBootLane(unittest.TestCase):
     """install.sh keeps the operator's choices across a re-run: the target, the context

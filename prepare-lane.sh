@@ -240,7 +240,7 @@ prepare_27b(){
   if docker image inspect "$img" >/dev/null 2>&1; then img_need=0; fi
   room_per_disk "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)|$img_need|its image" \
                 "$hf|$(ckpt_room_gb 27b "$hf" "$trepo" "$trev")|its checkpoint, its DFlash2 draft and their caches"
-  pull_image "$img" 27b 48       # its peak, as install.sh counts it (DOCKER_NEED_GB)
+  pull_image "$img" 27b 54       # its peak, as install.sh counts it (DOCKER_NEED_GB)
   if [ -n "$draft" ]; then
     section "The 27B lane's DFlash2 draft ($draft @ ${drev:-main})"
     draft_in_cache "$unit" || room_or_die 5 "$hf" "its DFlash2 draft"

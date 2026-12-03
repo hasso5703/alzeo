@@ -77,7 +77,7 @@ class TheRoomCoversAPullsPeak(unittest.TestCase):
     beside the unpacked image), in GiB as df -BG rounds them up. They asked for 40 and 35, the
     image alone, and Kolibri's installer 23 (found in review, 2026-10-15)."""
     # (GB unpacked, GB to download) of each image, from the registry and the reference box
-    PEAK = {"27b": (33.7, 14.8), "flash": (34.4, 15.3), "kolibri": (22.1, 9.6), "nemotron": (24.46, 10.30)}
+    PEAK = {"27b": (38.54, 16.82), "flash": (34.4, 15.3), "kolibri": (22.1, 9.6), "nemotron": (24.46, 10.30)}
 
     @staticmethod
     def need(unpacked, download):

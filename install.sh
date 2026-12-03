@@ -5399,11 +5399,11 @@ except Exception as e:
     lane_line "Unsloth    " "$FLASH_UNSLOTH_STATE" flash-unsloth flash-unsloth "90 GB" "$FLASH_UNSLOTH_UNIT_PATH"
     lane_line "H3-Image   " "$IMAGE_H3_STATE" image-h3 image-h3 "151 GB" /etc/systemd/system/qwen38-image-h3.service
     lane_line "Transcribe " "$TRANSCRIBE_STATE" transcribe transcribe "45 GB" "$TRANSCRIBE_UNIT_PATH"
-    lane_line "LFM2.5     " "$LFM25_STATE" lfm25 lfm25 "74 GB" "$LFM25_UNIT_PATH"
+    lane_line "LFM2.5     " "$LFM25_STATE" lfm25 lfm25 "80 GB" "$LFM25_UNIT_PATH"
     lane_line "LFM3       " "$LFM3_STATE" lfm3 lfm3 "41 GB" "$LFM3_UNIT_PATH"
     lane_line "Inkling    " "$INKLING_STATE" inkling inkling "75 GB" "$INKLING_UNIT_PATH"
-    lane_line "Embeddings " "$EMBEDDINGS_STATE" embeddings - "51 GB" "$EMBEDDINGS_UNIT_PATH"
-    lane_line "Clipstral  " "$CLIPSTRAL_STATE" clipstral - "51 GB" "$CLIPSTRAL_UNIT_PATH"
+    lane_line "Embeddings " "$EMBEDDINGS_STATE" embeddings - "57 GB" "$EMBEDDINGS_UNIT_PATH"
+    lane_line "Clipstral  " "$CLIPSTRAL_STATE" clipstral - "57 GB" "$CLIPSTRAL_UNIT_PATH"
     speech_line
     [ "$LANE" = "27b" ] && echo "  Benchmark  : ./bench.sh"
     # A 64 GB DGX Spark serves Nemotron 3.5 Bolt (Hasan, 2026-10-24): there the 27B gets two requests

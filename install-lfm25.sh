@@ -15,7 +15,7 @@
 #
 # install.sh runs this on every plain install, like the other lanes; ./install.sh --no-lfm25 leaves it out of the
 # run that passes it. It takes 25.4 GB of weights (the FP8 checkpoint and the draft) and the 27B lane's SGLang image
-# (33.7 GB unpacked, already on a box that serves the 27B); when the disk does not have the room, this refuses
+# (38.5 GB unpacked, already on a box that serves the 27B); when the disk does not have the room, this refuses
 # before downloading anything.
 #
 # WHY SGLANG, AND THE 27B LANE'S IMAGE. Liquid AI's draft card gives SGLang's command for this pair, and the 27B

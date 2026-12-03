@@ -718,7 +718,7 @@ an annual revenue of 10 million US dollars or more:
 - **LFM2.5 24B-A2B**, a mixture of experts of 24B parameters with about 2B active per token, in Liquid AI's FP8 with
   its own DSpark draft, on SGLang in the 27B lane's image, at its window of 131,072 tokens, as model
   `lfm2.5-24b-a2b`. It reasons before every answer: its template has no switch for it. It needs 26 GB beside the
-  27B lane (74 without its image): `--with-lfm25` or `--all-weights` does it at install, `--no-lfm25` leaves it out.
+  27B lane (80 without its image): `--with-lfm25` or `--all-weights` does it at install, `--no-lfm25` leaves it out.
 - **LFM3 1.7B**, which Liquid AI post-trained for agent harnesses, in its NVFP4 build, on vLLM's own nightly image
   (LFM3 is in no vLLM release yet), at its window of 262,144 tokens, as model `lfm3-1.7b`. It reasons by default and
   can be asked not to. It needs 41 GB: `--with-lfm3` or `--all-weights` does it at install, `--no-lfm3` leaves it
