@@ -519,7 +519,8 @@ def make_handler(engine, recipe, render_argv, name):
         def _drain(self, n):
             """Read and throw away, in chunks of 1 MiB that are never kept, the body an early refusal leaves unread:
             a close with data pending sends a RST, the proxy fails to write and answers a 503 "try again" instead
-            of the refusal. Bounded as the request is: MAX_BODY at most."""
+            of the refusal. Bounded as the request is: MAX_BODY at most. The connection is kept open only if the
+            whole announced body was read."""
             left = min(max(n, 0), MAX_BODY)
             try:
                 while left > 0:
@@ -531,7 +532,7 @@ def make_handler(engine, recipe, render_argv, name):
                 pass                            # the client is gone: the connection will be closed
             finally:
                 self.connection.settimeout(None)
-            self._read_whole = n >= 0 and left == 0
+            self._read_whole = 0 <= n <= MAX_BODY and left == 0
 
         def do_POST(self):
             self._t0, self._read_whole = time.time(), False
@@ -540,15 +541,15 @@ def make_handler(engine, recipe, render_argv, name):
                 n = int(self.headers.get("Content-Length") or -1)
             except ValueError:
                 n = -1
+            if n > MAX_BODY:
+                # refused before any read, with the connection closed: the unread body is never taken for a request
+                return self._err(413, f"the request is over {MAX_BODY // 2 ** 20} MiB: a document is {MAX_DOC // 2 ** 20} MiB at most")
             self.connection.settimeout(BODY_S)  # the body's read: BODY_S without a byte and the client is gone
             if path not in ("/v1/ocr", "/ocr"):
                 self._drain(n)
                 return self._err(404, f"no route {path}")
             if n < 0 or self.headers.get("Transfer-Encoding") is not None:
                 return self._err(411, "the request has no Content-Length, or not one")
-            if n > MAX_BODY:
-                self._drain(n)
-                return self._err(413, f"the request is over {MAX_BODY // 2 ** 20} MiB: a document is {MAX_DOC // 2 ** 20} MiB at most")
             if not engine.healthy():
                 self._drain(n)
                 return self._err(503, "the model is loading: try again in a few seconds", "engine_unavailable", {"Retry-After": "5"})

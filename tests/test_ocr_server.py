@@ -801,6 +801,91 @@ class TheLane(unittest.TestCase):
         self.assertEqual(d["data"][0]["modes"], ["document", "markdown", "text", "formula", "fields"])
 
 
+class TheRefusals(unittest.TestCase):
+    """The early refusals of do_POST (404, 411, 413, 429, 503): what is read before answering, what is
+    answered, and whether the connection is kept: never an octet of an unread body taken for the next
+    request (a request smuggled in a refused body)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory(prefix="ocr-refuse-")
+        cls.front, cls.eng = lane(cls.dir.name)
+        cls.port = cls.front.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        for srv in (cls.front, cls.eng):
+            srv.shutdown()
+            srv.server_close()
+        cls.dir.cleanup()
+
+    def raw(self, timeout=30):
+        return socket.create_connection(("127.0.0.1", self.port), timeout=timeout)
+
+    def read_response(self, sock):
+        """One HTTP response off the socket: (status line, headers, body); a cut connection ends the reads."""
+        got = b""
+        try:
+            while b"\r\n\r\n" not in got:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                got += chunk
+            head, _, rest = got.partition(b"\r\n\r\n")
+            n = next((int(l.split(b":", 1)[1]) for l in head.split(b"\r\n")[1:] if l.lower().startswith(b"content-length:")), 0)
+            while len(rest) < n:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                rest += chunk
+        except (socket.timeout, ConnectionError):
+            head, _, rest = got.partition(b"\r\n\r\n")
+        lines = head.split(b"\r\n")
+        headers = {}
+        for l in lines[1:]:
+            k, _, v = l.partition(b":")
+            headers[k.strip().lower()] = v.strip()
+        return (lines[0] if lines else b""), headers, rest
+
+    def after(self, sock, seconds=3):
+        """What the front sends after the first response: b"" when it closed the connection."""
+        sock.settimeout(seconds)
+        out = b""
+        try:
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                out += chunk
+        except (socket.timeout, ConnectionError):
+            pass
+        return out
+
+    def test_a_body_over_max_body_gets_a_413_without_any_read_and_the_connection_closed(self):
+        """A Content-Length over MAX_BODY is a 413 with Connection: close, nothing read, the connection
+        closed: the rest of the announced body is never taken for the next request."""
+        had, was = hasattr(S, "MAX_BODY"), getattr(S, "MAX_BODY", None)
+        S.MAX_BODY = 1024
+        try:
+            sock = self.raw()
+            try:
+                smuggled = b"GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+                body = bytes(2048)      # announced 2048, over MAX_BODY 1024; its tail smuggles a request
+                sock.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 2048\r\n\r\n"
+                             + body + smuggled)
+                line, headers, _ = self.read_response(sock)
+                self.assertIn(b" 413 ", line, line)
+                self.assertEqual(headers.get(b"connection"), b"close", headers)
+                self.assertEqual(self.after(sock), b"", "the front answered a request out of the refused body")
+            finally:
+                sock.close()
+        finally:
+            if had:
+                S.MAX_BODY = was
+            else:
+                del S.MAX_BODY
+
+
 class TheDrawingContainer(unittest.TestCase):
     def test_a_drawing_in_progress_is_registered_and_ended(self):
         """The front keeps the drawings in progress, to end them when it stops (SIGTERM): their containers go with them."""
