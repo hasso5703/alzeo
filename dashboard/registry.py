@@ -64,6 +64,8 @@ PIN_MODELS = {
     # the two embeddings lanes': Perplexity's pplx-embed and Mistral's Multimodal Embed
     "EMBED_REV": "perplexity-ai/pplx-embed-v1-0.6b",
     "CLIPSTRAL_REV": "mistralai/Mistral-Multimodal-Embed-1B",
+    # the OCR lane's: ATH-MaaS's OvisOCR3 (v1.62)
+    "OCR_REV": "ATH-MaaS/OvisOCR3",
 }
 
 # Where the pins are written: the text lanes' in the switch and the installer, every other
@@ -72,7 +74,8 @@ PIN_FILES = ("switch-model.sh", "run.sh", "install.sh",
              "install-image.sh", "install-video.sh", "install-kolibri.sh", "install-nemotron.sh",
              "install-nemotron-super.sh", "install-flash-local.sh", "install-ornith-122b.sh",
              "install-flash-unsloth.sh", "install-image-h3.sh", "install-transcribe.sh", "install-lfm25.sh",
-             "install-lfm3.sh", "install-inkling.sh", "install-embeddings.sh", "install-clipstral.sh")
+             "install-lfm3.sh", "install-inkling.sh", "install-embeddings.sh", "install-clipstral.sh",
+             "install-ocr.sh")
 
 PIN_RE = re.compile(r'^\s*([A-Z][A-Z0-9_]*REV)="?\$?\{?[A-Z0-9_:-]*?([0-9a-f]{40})',
                     re.MULTILINE)
