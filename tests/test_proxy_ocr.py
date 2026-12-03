@@ -238,20 +238,41 @@ class TheRoute(unittest.TestCase):
         self.assertEqual(Front.asked, ["/v1/ocr", "/v1/ocr"], "the front is always asked its own /v1/ocr")
 
     def test_a_document_longer_than_client_io_waits_for_the_front_when_not_streamed(self):
-        """A non-streamed /v1/ocr waits as long as the front can read the longest document it accepts, MAX_PAGES pages
-        of PAGE_S each (ocr_pages.py), not CLIENT_IO_S: at 0.22 page/s beside the 27B a 200-page document takes over
-        900 s, and was answered a 503 to try again, which sends the same document again, forever."""
+        """A /v1/ocr waits OCR_ANSWER_S (NONSTREAM_S + 120 s, the front's own bound plus a margin), not CLIENT_IO_S:
+        at 0.22 page/s beside the 27B a 200-page document takes over 900 s, and was answered a 503 to try again,
+        which sends the same document again, forever."""
         Front.hold = 4
-        port = self.spawn(active=True, CLIENT_IO_S="1", OCR_MAX_PAGES="5", OCR_PAGE_S="2")    # 10 s of reading allowed
+        port = self.spawn(active=True, CLIENT_IO_S="1", OCR_ANSWER_S="10")    # 10 s of answer allowed
         status, _, raw = self.ask(port, self.DOC, timeout=30)
         self.assertEqual(status, 200, raw[:300])
         self.assertEqual(Front.asked, ["/v1/ocr"])
+
+    def test_the_wait_for_the_fronts_answer_is_its_own_bound_plus_a_margin(self):
+        """OCR_ANSWER_S is NONSTREAM_S + 120 = 7320 s: NONSTREAM_S = 7200 s is the bound past which the front itself
+        answers a 504 that says to stream (ocr-server.py, v1.62), so the proxy waits a little past it. MAX_PAGES *
+        PAGE_S bounded nothing: PAGE_S bounds the drawing of one page, the engine's read of it goes to 600 s."""
+        was = os.environ.get("HOME")
+        os.environ["HOME"] = str(self.home)
+        try:
+            spec = importlib.util.spec_from_file_location("kproxy_ocr_bound", REPO / "keepalive-proxy.py")
+            mod = importlib.util.module_from_spec(spec)
+            err, sys.stderr = sys.stderr, io.StringIO()
+            try:
+                spec.loader.exec_module(mod)
+            finally:
+                sys.stderr = err
+        finally:
+            if was is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = was
+        self.assertEqual(mod.OCR_ANSWER_S, 7320.0)
 
     def test_no_answer_past_the_longest_document_is_a_504_that_says_stream_never_a_retry(self):
         """A delay past what the front can take is never a try-again (no Retry-After, the client would send the same
         document again): a 504 that says to send "stream": true for a long document."""
         Front.hold = 8
-        port = self.spawn(active=True, CLIENT_IO_S="1", OCR_MAX_PAGES="1", OCR_PAGE_S="2")    # 2 s of reading allowed
+        port = self.spawn(active=True, CLIENT_IO_S="1", OCR_ANSWER_S="2")    # 2 s of answer allowed
         status, headers, raw = self.ask_h(port, self.DOC, timeout=30)
         self.assertEqual(status, 504, raw[:300])
         self.assertIsNone(headers.get("Retry-After"), "a delay past the bound is never a try-again")

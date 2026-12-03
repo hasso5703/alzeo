@@ -1010,13 +1010,12 @@ OCR_UPSTREAM = os.environ.get("OCR_UPSTREAM", "").strip()
 OCR_UNIT_FILE = os.environ.get("OCR_UNIT_FILE", "/etc/systemd/system/qwen38-ocr.service")
 _OCR_UPSTREAM_SEEN = {"ts": -1e9, "url": ""}
 OCR_BODY_MAX = int(os.environ.get("OCR_BODY_MAX", str(90 * 1024 * 1024)))      # a document of 64 MiB in base64, and its fields
-# How long the front may take to begin its answer to a non-streamed /v1/ocr: it reads at most MAX_PAGES pages of one
-# document and gives up on a page after PAGE_S (ocr_pages.py: MAX_PAGES = 1000, PAGE_S = 30, read 2026-12-03), so the
-# longest document it accepts is read in at most MAX_PAGES * PAGE_S = 30000 s. A streamed answer begins at once (the
-# front sends its headers before it reads a page), so it keeps CLIENT_IO_S.
-OCR_MAX_PAGES = int(os.environ.get("OCR_MAX_PAGES", "1000"))
-OCR_PAGE_S = float(os.environ.get("OCR_PAGE_S", "30"))
-OCR_ANSWER_S = OCR_MAX_PAGES * OCR_PAGE_S
+# How long the proxy waits for the front's answer to any /v1/ocr, streamed or not. The front reads a non-streamed
+# document whole and answers its own 504 that says to stream past NONSTREAM_S = 7200 s (ocr-server.py, v1.62), so the
+# proxy waits NONSTREAM_S + 120 s = 7320 s, for every /v1/ocr: a streamed one receives its pages, and ": still
+# reading", every 15 s meanwhile. (MAX_PAGES * PAGE_S bounded nothing: PAGE_S bounds the drawing of one page, the
+# engine's read of a page goes to 600 s.)
+OCR_ANSWER_S = float(os.environ.get("OCR_ANSWER_S", str(7200 + 120)))
 
 
 def ocr_lane() -> str:
@@ -9762,8 +9761,8 @@ class H(BaseHTTPRequestHandler):
     def _ocr_relay(self, body):
         """POST /v1/ocr to the OCR lane's front (v6.69): its answer relayed as it comes, a JSON body or a stream of pages. A
         client that leaves ends its document there, its connection closed. No key is sent to the front: it has none, on
-        loopback alone. A non-streamed answer is waited for as long as the front can read the longest document it accepts
-        (OCR_ANSWER_S); past that, a 504 that says to stream, never a try-again."""
+        loopback alone. The answer is waited for OCR_ANSWER_S (NONSTREAM_S + 120 s, a little past the bound past which
+        the front answers a 504 that says to stream itself); past that, a 504 from the proxy too, never a try-again."""
         if not body or len(body) > OCR_BODY_MAX:
             why = ("takes a body, sent with its Content-Length" if not body else
                    f"is {len(body)} bytes, over {OCR_BODY_MAX // 2**20} MiB: a document is 64 MiB at most")
@@ -9797,7 +9796,7 @@ class H(BaseHTTPRequestHandler):
             resp = conn.getresponse()
         except TimeoutError:
             # the front reads a document's pages one at a time and answers a non-streamed one only when they are all
-            # read: past the longest document it accepts, no answer will come, and a try-again would send the same
+            # read: past the front's own bound (NONSTREAM_S), no answer will come, and a try-again would send the same
             # document again, forever. A 504, no Retry-After, that says to stream a long document.
             if conn is not None:
                 conn.close()
@@ -9851,8 +9850,8 @@ class H(BaseHTTPRequestHandler):
     def _embed_answers(self, sock, budget_s=CLIENT_IO_S):
         """True once the lane's answer begins, False when the client leaves before it (v6.66): one that gives up after
         a while asks again, and the lane, whose own client is this proxy, computed each job to its end for nobody, the
-        next one behind it. budget_s: how long the lane may take to begin its answer; a non-streamed /v1/ocr is given
-        OCR_ANSWER_S, the longest document its front reads."""
+        next one behind it. budget_s: how long the lane may take to begin its answer; a /v1/ocr is given
+        OCR_ANSWER_S, the front's own bound (NONSTREAM_S = 7200 s) plus a margin."""
         poller, end = select.poll(), time.monotonic() + budget_s
         poller.register(sock, select.POLLIN)
         while not poller.poll(1000):
