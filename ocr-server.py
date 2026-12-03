@@ -44,6 +44,7 @@ ENGINE_S = 600                      # one page's answer from the engine
 NONSTREAM_S = 7200                  # a document read without stream, in all: 2 h, 1000 pages at the 0.22 page/s measured beside the 27B under load take 4545 s
 BODY_S = 60                         # the body's read: this long without a byte and the client is gone, its place given back
 DRAIN_S = 120                       # a refused body is drained in at most this long in all, BODY_S without a byte at a time
+STOP_S = 5                          # at SIGTERM: this long at most to let the requests in flight end their drawings and send their error
 RENDER = {"dpi": 200, "side": 2880, "pixels": 8_294_400, "view": 1400}
 MAX_FRAME = 64 * 1024 * 1024        # one picture the drawing container hands back
 DOCS = 2                            # documents read at a time: each draws its pages in a container of 3 GiB of the unified memory
@@ -825,11 +826,17 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: on_sigterm(srv))
     log(f"{name} OCR front on {a.host}:{a.port}, engine {a.engine}, {a.parallel} pages at a time, modes {', '.join(recipe.modes)}")
     srv.serve_forever()
-    with Drawing.live_lock:
-        live = list(Drawing.live)       # no drawing can be added past the flag: it is checked under this same lock
-    for d in live:
-        d.end()                         # the drawings in progress end with the front: their containers are removed
-    os._exit(0)                         # at once, after the cleanup: the reads in flight (up to ENGINE_S) must not hold the exit
+    # past the flag, the main thread ends the drawings in progress in a loop (the list re-read each turn),
+    # until no place is taken any more (the requests in flight then send their error and give their place
+    # back) or STOP_S at most; then os._exit, so the reads in flight (up to ENGINE_S) never hold the exit
+    deadline = time.monotonic() + STOP_S
+    while handler.slots.busy > 0 and time.monotonic() < deadline:
+        with Drawing.live_lock:
+            live = list(Drawing.live)   # no drawing can be added past the flag: it is checked under this same lock
+        for d in live:
+            d.end()                     # the drawings in progress end with the front: their containers are removed
+        time.sleep(0.1)
+    os._exit(0)
 
 
 if __name__ == "__main__":

@@ -673,8 +673,9 @@ class TheLane(unittest.TestCase):
     def test_sigterm_while_a_request_reads_its_body_exits_at_once_and_leaves_no_drawing(self):
         """SIGTERM while a request still reads its body (another document's pages are being read at the engine):
         the flag set at SIGTERM refuses any drawing created after it, the drawings in progress are ended, and the
-        process exits at once after that cleanup, without waiting for the reads in flight (up to ENGINE_S), which
-        TimeoutStopSec would end a SIGKILL. No drawing container is left."""
+        process exits within STOP_S at most after that cleanup (the places still taken are given up), without
+        waiting for the reads in flight (up to ENGINE_S), which TimeoutStopSec would end a SIGKILL. No drawing
+        container is left."""
         d = tempfile.TemporaryDirectory(prefix="ocr-sigterm-body-")
         self.addCleanup(d.cleanup)
         root = pathlib.Path(d.name)
@@ -741,10 +742,10 @@ class TheLane(unittest.TestCase):
             time.sleep(0.3)
             t0 = time.monotonic()
             proc.send_signal(signal.SIGTERM)
-            rc = proc.wait(timeout=6)                   # the reads in flight must not hold the exit
+            rc = proc.wait(timeout=15)                  # the reads in flight must not hold the exit
             took = time.monotonic() - t0
             self.assertEqual(rc, 0)
-            self.assertLess(took, 5, f"the front exited {took:.1f} s after SIGTERM: it waited for the reads in flight")
+            self.assertLess(took, 10, f"the front exited {took:.1f} s after SIGTERM: it waited for the reads in flight")
             sock.close()
             alive = True
             for _ in range(50):                         # no drawing container was left behind
@@ -758,6 +759,91 @@ class TheLane(unittest.TestCase):
         finally:
             hold.set()
             Engine.hold = None
+            if proc.poll() is None:
+                proc.kill()
+            if drawer_pid is not None:
+                try:
+                    os.kill(drawer_pid, signal.SIGKILL)
+                except OSError:
+                    pass
+
+    def test_sigterm_lets_a_stream_in_progress_send_its_error_before_the_exit(self):
+        """SIGTERM: past the flag, the main thread ends the drawings in progress in a loop (the list re-read
+        each turn) until no place is taken any more, or STOP_S at most, so a request in flight sends its last
+        event (a stream's error event, or its done with its errors) before the os._exit(0): the client does
+        not see a bare cut. The process exits in less than 10 s and leaves no drawing."""
+        d = tempfile.TemporaryDirectory(prefix="ocr-sigterm-stream-")
+        self.addCleanup(d.cleanup)
+        root = pathlib.Path(d.name)
+        prompts = root / "prompts"
+        prompts.mkdir()
+        for f in ("document_structured", "document_markdown", "plain_ocr", "formula_recognition", "kie_fields"):
+            (prompts / f"{f}.txt").write_text("prompt")
+        drawer = root / "drawer.py"
+        drawer.write_text(DRAWER_HOLD)          # it draws the pages, writes its pid, then sleeps
+        pidfile = root / "drawer.pid"
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        proc = subprocess.Popen([sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(port),
+                                 "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
+                                 "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
+                                env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        drawer_pid = None
+        Engine.slow = 2.0                       # the pages drawn are read slowly: the error can only be sent after those reads
+        try:
+            for _ in range(100):                        # the front comes up
+                try:
+                    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    c.request("GET", "/health")
+                    ok = c.getresponse().status == 200
+                    c.close()
+                    if ok:
+                        break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                self.fail("the front did not come up")
+            sock = socket.create_connection(("127.0.0.1", port), timeout=30)
+            try:
+                body = json.dumps(self.doc(stream=True)).encode()   # a stream whose drawing never ends
+                sock.sendall(b"POST /v1/ocr HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: "
+                             + str(len(body)).encode() + b"\r\n\r\n" + body)
+                for _ in range(100):
+                    if pidfile.exists():
+                        break
+                    time.sleep(0.05)
+                self.assertTrue(pidfile.exists(), "the drawing container did not start")
+                drawer_pid = int(pidfile.read_text())
+                os.kill(drawer_pid, 0)                  # it runs
+                proc.send_signal(signal.SIGTERM)
+                got = b""
+                sock.settimeout(15)
+                try:
+                    while True:
+                        chunk = sock.recv(65536)
+                        if not chunk:
+                            break
+                        got += chunk
+                except (socket.timeout, ConnectionError):
+                    pass
+                self.assertEqual(proc.wait(timeout=10), 0, "the front did not exit 0 in less than 10 s on SIGTERM")
+                self.assertTrue(b'"type": "error"' in got or b'"type": "done"' in got,
+                                "the stream was cut without its last event")
+            finally:
+                sock.close()
+            alive = True
+            for _ in range(50):                         # no drawing container was left behind
+                try:
+                    os.kill(drawer_pid, 0)
+                except OSError:
+                    alive = False
+                    break
+                time.sleep(0.1)
+            self.assertFalse(alive, "the drawing container was still alive after the front's exit")
+        finally:
+            Engine.slow = 0.0
             if proc.poll() is None:
                 proc.kill()
             if drawer_pid is not None:
