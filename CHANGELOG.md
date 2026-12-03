@@ -11,10 +11,15 @@
   cell a spreadsheet would run as a formula gets a quote first in the CSV.
 - **The OvisOCR3 lane**, beside the lane that serves. ATH-MaaS's OvisOCR3 (0.8B built on Qwen3.5, Apache-2.0) on SGLang 1.0.0, on the
   GPU with a share of the memory its unit fixes: its weights, a KV cache of 131,072 tokens and one state for each page read at once
-  (no prefix cache: SGLang 1.0.0 would fit the model's linear-attention states to about half of the memory left). Beside the 27B it takes 10.7 GiB once ready and 12.4 at its peak (the box
-  kept 9.9 GiB at its lowest), reads 0.42 pages a second eight at a time, and while it reads a stream of the 27B decodes at about half
-  its speed; a 27B loaded after it has a pool of 746,927 tokens instead of 892,045 (docs/ocr-lane.md). It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
-  the box's bench: OvisOCR3 best or tied for the best on every measure but the clean invoice's character error rate (0.0062, where LightOnOCR-2's was 0), twice LightOnOCR-2's pages a second at 32 pages (1.10 against 0.58), and ahead of granite-docling measured the next day (0.01 % of characters wrong on text where docling made 2.8 %, the invoices read where docling's error rate was 1.0 and 95 % of the cells).
+  (no prefix cache: SGLang 1.0.0 would fit the model's linear-attention states to about half of the memory left). Beside the 27B as
+  v1.61.0 serves it (SGLang 1.0.0), measured on 2026-12-02 from 20:30 to 20:59 with 24 agents x 4 turns against the 27B: it takes
+  10.7 GiB once ready and 12.4 at its peak (its own share), is ready in 77 s, and the box keeps 6.50 GiB available at its lowest
+  under that load (19.05 with the 27B alone); it reads 0.22 pages a second eight at a time while the 27B goes from 103.4 to 41.7 tok/s,
+  0 errors; a 27B loaded after it is ready in 236 s with a pool of 950,869 tokens, and 92 % of that pool (874,799) is above the
+  756,000 worst case of the Claude Code settings, so the budgets hold (decision 1676) (docs/ocr-lane.md). It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
+  the box's bench: the only one with every invoice and table cell exact, the best at formulas (0.9535), 0.01 % of characters wrong on
+  clean text and 0.02 % on scans, twice LightOnOCR-2's pages a second at 32 pages at a time (1.10 against 0.58), and ahead of
+  granite-docling measured on 2026-12-03 (2.8 % of characters wrong on the text, the invoices failed).
 - **Beside the lane that serves when the box holds both, in its turn otherwise** (decisions 1662 and 1669). Its Load stops
   nothing when the box has the room it starts with. Beside a lane that leaves the box too little at its lowest (the flash lane,
   Nemotron 3.5 Super VL, Kolibri-1 in FP8), or when the box has less than that room now, its Load stops that lane first, as a step

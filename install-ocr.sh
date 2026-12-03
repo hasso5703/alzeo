@@ -107,8 +107,8 @@ PDF_WHEEL_SIZE=3887212
 # The engine's share of the memory: --mem-fraction-static high enough that SGLang starts beside a lane that leaves it what it
 # needs, and --max-total-tokens, the KV cache it allocates whatever is free: OCR_TOKENS tokens, OCR_PARALLEL pages read at
 # once, each of OCR_CONTEXT tokens at the most (a page of 8.3 million pixels is about 8,100 tokens of picture).
-# Measured beside the 27B on the reference box on 2026-12-02 (docs/ocr-lane.md): the lane took 10.7 GiB once ready beside it,
-# 11.3 alone, and 12.4 at its peak, eight pages read at once while the 27B decoded.
+# Measured on the reference box on 2026-12-02 at 12:34, beside the 27B then serving (docs/ocr-lane.md): the lane's own share,
+# whatever serves beside, 10.7 GiB once ready beside it, 11.3 alone, and 12.4 at its peak, eight pages read at once.
 OCR_FRACTION=0.88
 OCR_TOKENS=131072
 OCR_CONTEXT=32768

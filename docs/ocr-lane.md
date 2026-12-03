@@ -124,26 +124,30 @@ so in the lane's card; one stopped since the box booted, as its Load stops it, i
 
 ## Memory beside the lane that serves
 
-Measured on the reference box on 2026-12-02, beside the 27B (its unit's own flags, 1M window, nothing else running):
+Measured on the reference box on 2026-12-02 from 20:30 to 20:59 (OCR-COTE2), beside the 27B as v1.61.0 serves it (SGLang 1.0.0,
+its unit's own flags, 1M window), 24 agents x 4 turns against it, the lane reading eight pages at once beside it, nothing else running:
 
 | | measured |
 |---|---|
-| what the lane takes | 10.7 GiB once ready beside the 27B (11.3 alone), 12.4 GiB at its peak, eight pages read at once |
-| the box, at its lowest, the 27B then the lane beside it | 9.9 GiB available (20.9 with the 27B alone) |
-| its start | 150 s beside the 27B, 77 s alone; its unit asks for 16 GiB available first (OCR_ROOM_GIB) |
-| reading beside the 27B | 0.42 pages a second, eight at a time (0.67 alone), no error |
-| the 27B while it reads | one stream decodes at about half its speed (4.3 pieces a second, 9.4 before) |
-| the 27B loaded after the lane | a KV pool of 746,927 tokens instead of 892,045 |
+| what the lane takes | 10.7 GiB once ready beside the 27B (11.3 alone), 12.4 GiB at its peak, eight pages read at once (the lane's own share, same engine and image whatever serves beside: measured 2026-12-02 at 12:34, mes-20261202-1234) |
+| the box, at its lowest, the 27B under the agents then the lane reading beside it | 6.50 GiB available (19.05 with the 27B alone under the agents) |
+| its start | 77 s beside the 27B, 77 s alone; its unit asks for 16 GiB available first (OCR_ROOM_GIB) |
+| the 27B under 24 agents x 4 turns | 103.4 tok/s alone (first token p50 53.1 s), 41.7 tok/s with the lane reading beside it (first token p50 116.5 s), 0 errors in both |
+| reading beside the 27B under that load | 0.22 pages a second, eight at a time (0.67 alone), no error |
+| the 27B loaded after the lane | ready in 236 s, a KV pool of 950,869 tokens (1,093,180 alone); the box at its lowest 17.68 GiB |
 
-A 27B loaded while the lane runs has a smaller pool, and the proxy refuses a prompt past 92 % of it: 687,173 tokens for 746,927,
-below the worst cases of the Claude Code settings [clients.md](clients.md) gives for the 1M mode (709,000 with `700000`, 756,000
-with `529000` and a `max_tokens` of 250,000), which are sized on the smallest pool of sixteen boots of the 27B alone (832,993).
-Load the 27B first, or stop this lane while a long session needs the whole window.
+A 27B loaded while the lane runs has a smaller pool, and the proxy refuses a prompt past 92 % of it: 874,799 tokens for 950,869,
+above the worst cases of the Claude Code settings [clients.md](clients.md) gives for the 1M mode (709,000 with `700000`, 756,000
+with `529000` and a `max_tokens` of 250,000): the budgets hold (decision 1676). When the two work at once, though, the 27B loses
+about 60 % of its throughput under a load of agents, and the lane reads at a third of its speed alone.
 
 ## Measured on the box
 
-OvisOCR3 best or tied for the best on every measure but the clean invoice's character error rate (0.0062, where LightOnOCR-2's was 0), twice LightOnOCR-2's pages a second at 32 pages (1.10 against 0.58), and ahead of granite-docling measured the next day (0.01 % of characters wrong on text where docling made 2.8 %, the invoices read where docling's error rate was 1.0 and 95 % of the cells): the 40 pages of the bench (30 clean, 10 degraded scans) read by OvisOCR3 against the other OCR models of
-2026-12: text, numbers, table cells, formulas, pages per second.
+The 40 pages of the bench (30 clean, 10 degraded scans) read on 2026-12-02 by OvisOCR3 against the other OCR models of
+2026-12: text, numbers, table cells, formulas, pages per second. The only one with every invoice and table cell exact, the best at
+formulas (0.9535), 0.01 % of characters wrong on clean text and 0.02 % on scans (GLM-OCR and PaddleOCR-VL made 0 on the scanned text),
+and twice LightOnOCR-2's pages a second at 32 pages at a time (1.10 against 0.58). granite-docling, measured on 2026-12-03, made
+2.8 % of characters wrong on the text and failed the invoices.
 
 ## The pins
 

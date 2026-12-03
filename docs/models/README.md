@@ -23,7 +23,7 @@ from [BENCHMARKS.md](../../BENCHMARKS.md) and the lane pages it links, nothing h
 | MiniMax-H3-Image · MiniMax | SGLang Diffusion main 49f1a44 | [minimax-h3-image.md](minimax-h3-image.md) | `./switch-model.sh image-h3` | 2048x2048 in 15.6 s, 4736x3552 in 81 s |
 | NVIDIA Nemotron Transcribe 30B-A4B · NVIDIA, speech to text | llama.cpp b12316 | [nemotron-transcribe.md](nemotron-transcribe.md) | `./switch-model.sh transcribe` | French WER 2.76 % against the speech lane's 5.6 %, ready in 15 s |
 | Mistral Multimodal Embed 1B · Mistral AI, embeddings of texts and images | this repo's server, torch 2.14.1 (CPU) | [mistral-multimodal-embed-1b.md](mistral-multimodal-embed-1b.md) | `./install.sh --with-clipstral` | texts and images in one space of 1024 dimensions: 1.2 photos/s and 1,024 tokens/s on the CPU, beside every lane |
-| OvisOCR3 · ATH-MaaS, documents read | SGLang 1.0.0 | [ovisocr3.md](ovisocr3.md) | `./install.sh --with-ocr` | 0.42 pages a second eight at a time beside the 27B, 1.10 alone at 32 pages |
+| OvisOCR3 · ATH-MaaS, documents read | SGLang 1.0.0 | [ovisocr3.md](ovisocr3.md) | `./install.sh --with-ocr` | 0.22 pages a second eight at a time beside the 27B under a load of agents, 1.10 alone at 32 pages at a time |
 | pplx-embed v1 0.6B · Perplexity, embeddings | this repo's server, torch 2.14.1 (CPU) | [pplx-embed-v1-0.6b.md](pplx-embed-v1-0.6b.md) | `./install.sh --with-embeddings` | 1024 dimensions, 736 to 741 tokens/s on the CPU, beside every lane |
 
 Each engine is the version the lane's pinned image reads on the reference box (the cockpit says the same, and the
