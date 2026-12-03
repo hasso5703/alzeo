@@ -508,9 +508,11 @@ img,svg,video,canvas{display:block; max-width:100%}
 /* each link of the What's new row is short and one box, moved whole to the next line when it does not fit: a link
    broken over two lines has its middle outside its own text, where a finger then lands on the cell (the touch
    check on three phones, 2026-11-10) */
-/* links inside their sentence, as text: an inline link in a sentence is no control a finger aims at (mobile-check.mjs), and the
-   inline-block of v1.46.0 made each a 21 px target on a phone (found 2026-12-02, the check measured on the reference box) */
-#rp-new a{overflow-wrap:anywhere}
+/* and inside their sentence, as text: an inline link in a sentence is no control a finger aims at (mobile-check.mjs), where the
+   inline-block of v1.46.0 made each a 21 px target on a phone. white-space:nowrap keeps both: the link stays inline, and is never
+   broken, moved whole to the next line (overflow-wrap:anywhere let it break, and the touch check found the finger on the cell
+   again, 2026-12-03) */
+#rp-new a{white-space:nowrap}
 .facts dd.lines{white-space:pre-line}   /* one address a line (Connect a client) */
 .facts dd .code{font-size:var(--t-13)}
 
