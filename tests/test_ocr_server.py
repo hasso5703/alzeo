@@ -60,6 +60,7 @@ class Engine(BaseHTTPRequestHandler):
     """The engine's stand-in: a page in blocks, JSON cut short for the third (as a model at its length), plain text otherwise."""
     protocol_version = "HTTP/1.1"
     seen, slow = [], 0.0
+    fail, hold = set(), None      # pages it refuses with a 500, and an Event that holds every page back
 
     def log_message(self, *a):
         pass
@@ -73,7 +74,12 @@ class Engine(BaseHTTPRequestHandler):
         content = req["messages"][0]["content"]
         picture = base64.b64decode(content[0]["image_url"]["url"].split(",", 1)[1])
         page = picture[3] if len(picture) > 3 else 0
+        if Engine.hold is not None:
+            Engine.hold.wait(30)
         time.sleep(Engine.slow)
+        if page in Engine.fail:
+            self.reply(500, {"error": {"message": "the engine is on fire"}})
+            return
         text, finish = "plain text of the page", "stop"
         if len(content) > 1 and "JSON array" in content[1]["text"]:
             blocks = [{"bbox": [100, 50, 900, 90], "category": "doc_title", "content": "Invoice"},
@@ -177,6 +183,33 @@ class TheLane(unittest.TestCase):
         self.assertEqual(d["document_pages"], 3)
         self.assertTrue(d["pages"][1]["truncated"])
         self.assertEqual([b["type"] for b in d["pages"][1]["blocks"]], ["title", "header", "table", "image"])     # the blocks that parse
+
+    def test_a_page_the_model_did_not_read_is_named_in_errors_and_not_counted(self):
+        """docs/ocr-lane.md: a page that could not be read is named in errors, with its index and why, and the others come back."""
+        Engine.fail.add(2)
+        try:
+            s, raw = self.post(self.doc())
+        finally:
+            Engine.fail.clear()
+        d = json.loads(raw)
+        self.assertEqual(s, 200, raw)
+        self.assertEqual([p["index"] for p in d["pages"]], [0], raw)          # page 2 did not read: it is not a page
+        self.assertEqual(d["usage_info"]["pages_processed"], 1, raw)
+        self.assertEqual([e["index"] for e in d["errors"]], [1, 2], raw)       # 1 did not draw, 2 did not read
+        self.assertIn("the model refused this page (HTTP 500)", d["errors"][1]["error"], raw)
+        # in a stream the page that could not be read is still sent, with its error, and not counted in the done's usage
+        Engine.fail.add(2)
+        try:
+            s, raw = self.post(self.doc(stream=True))
+        finally:
+            Engine.fail.clear()
+        events = [json.loads(x[6:]) for x in raw.decode().split("\n\n") if x.startswith("data: ")]
+        pages = {e["page"]["index"]: e["page"] for e in events if e["type"] == "page"}
+        self.assertEqual(sorted(pages), [0, 1, 2])
+        self.assertNotIn("error", pages[0])
+        self.assertIn("error", pages[2])
+        self.assertEqual(events[-1]["usage_info"]["pages_processed"], 1, raw)
+        self.assertEqual([e["index"] for e in events[-1]["errors"]], [1, 2], raw)
 
     def test_the_pages_asked_in_mistrals_two_ways(self):
         for pages in ("0,2", [2, 0], "0-2"):

@@ -601,15 +601,19 @@ def make_handler(engine, recipe, render_argv, name):
                         _, head, fut, seconds = ev
                         waiting -= 1
                         try:
-                            page = page_object(head, fut.result(), opts, recipe, seconds)
+                            answer = fut.result()
                         except (Gone, CancelledError):
                             raise Gone from None
                         except Bad as e:
-                            page = {"index": head["page"], "markdown": "", "error": str(e)}
+                            # docs/ocr-lane.md: a page that could not be read is named in errors, and the others come back
                             errors.append({"index": head["page"], "error": str(e)})
-                        pages[head["page"]] = page
-                        if stream:
-                            send({"type": "page", "page": page})
+                            if stream:
+                                send({"type": "page", "page": {"index": head["page"], "markdown": "", "error": str(e)}})
+                        else:
+                            page = page_object(head, answer, opts, recipe, seconds)
+                            pages[head["page"]] = page
+                            if stream:
+                                send({"type": "page", "page": page})
                     elif ev[0] == "bad":
                         bad = ev[1]
                     elif ev[0] == "drawn-all":
