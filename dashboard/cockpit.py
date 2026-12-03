@@ -259,14 +259,15 @@ UNITS = ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-image.service"
 SPEECH_UNIT = "qwen38-speech.service"
 COCKPIT_UNIT = "qwen38-dashboard.service"           # this cockpit's own, whose journal Settings sends to
 JOURNAL_UNITS = UNITS + (AGENT_UNIT, SPEECH_UNIT, COCKPIT_UNIT)   # what the Logs tab may read (UNITS carries the image, video, Kolibri and Nemotron lanes)
-# The SGLang text engines' containers: what their scheduler lines and their abort contract
-# are read from (the Liquid AI LFM2.5 24B-A2B lane's too, SGLang on the 27B's image, and the Inkling 2 Mini lane's,
-# SGLang on its own). The Kolibri and Nemotron lanes' vLLM writes neither, so they are only in CONTAINERS, the list the
+# The SGLang engines' containers: what their scheduler lines and their abort contract
+# are read from (the Liquid AI LFM2.5 24B-A2B lane's too, SGLang on the 27B's image, the Inkling 2 Mini lane's,
+# SGLang on its own, and the OCR lane's, SGLang 1.0.0 on the GPU beside the lane that serves). The Kolibri and
+# Nemotron lanes' vLLM writes neither, so they are only in CONTAINERS, the list the
 # Logs tab, the diagnostics bundle and the container stats read.
-SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkling")
+SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkling", "qwen38-ocr")
 CONTAINERS = SGL_CONTAINERS + ("qwen38-kolibri", "qwen38-nemotron", "qwen38-nemotron-super", "qwen38-flash-local",
                                "qwen38-ornith-122b", "qwen38-flash-unsloth", "qwen38-transcribe", "qwen38-lfm3",
-                               "qwen38-embed", "qwen38-clipstral", "qwen38-ocr")
+                               "qwen38-embed", "qwen38-clipstral")
 
 UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-flash.service": "qwen38-flash",
