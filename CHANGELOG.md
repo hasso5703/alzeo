@@ -14,7 +14,7 @@
   (no prefix cache: SGLang 1.0.0 would fit the model's linear-attention states to about half of the memory left). Beside the 27B it takes 10.7 GiB once ready and 12.4 at its peak (the box
   kept 9.9 GiB at its lowest), reads 0.42 pages a second eight at a time, and while it reads a stream of the 27B decodes at about half
   its speed; a 27B loaded after it has a pool of 746,927 tokens instead of 892,045 (docs/ocr-lane.md). It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
-  the box's bench: @@OCR_BANC@@.
+  the box's bench: OvisOCR3 best or tied for the best on every measure but the clean invoice's character error rate (0.0062, where LightOnOCR-2's was 0), twice LightOnOCR-2's pages a second at 32 pages (1.10 against 0.58), and ahead of granite-docling measured the next day (0.01 % of characters wrong on text where docling made 2.8 %, the invoices read where docling's error rate was 1.0 and 95 % of the cells).
 - **Beside the lane that serves when the box holds both, in its turn otherwise** (decisions 1662 and 1669). Its Load stops
   nothing when the box has the room it starts with. Beside a lane that leaves the box too little at its lowest (the flash lane,
   Nemotron 3.5 Super VL, Kolibri-1 in FP8), or when the box has less than that room now, its Load stops that lane first, as a step
@@ -42,7 +42,7 @@
   unit, which then would not start until a Load.
 
 **What an update does.** The OvisOCR3 lane comes as its units, as every lane a box never had (`--no-ocr` leaves it out); its first Load
-from the cockpit pulls SGLang 1.0.0's image (@@OCR_PULL@@), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables it at boot
+from the cockpit pulls SGLang 1.0.0's image (16.8 GB to download, 38.5 GB on the disk, nothing on a box that has the 27B lane's image, the same digest), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables it at boot
 and starts it, while the lane that serves goes on serving (or stops first, as its steps say, when the box does not hold both). The proxy restarts on v6.69, and the cockpit on its new view.
 
 **Proved on the reference box**: @@OCR_PREUVE@@

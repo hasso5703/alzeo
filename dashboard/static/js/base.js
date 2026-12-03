@@ -1064,7 +1064,7 @@ const LANE_RUNTIME = {flash: 'its SGLang image (about 16 GB to download), its ch
   inkling: 'SGLang’s own image for it, about 16.4 GB to download (38.6 GB on disk), pulled as its cookbook names it',
   embeddings: 'the Qwen3.8 27B lane’s SGLang image (about 17 GB to download, already here on a box that has that lane) and Perplexity’s model (about 2.4 GB), into the Hugging Face cache',
   clipstral: 'the Qwen3.8 27B lane’s SGLang image (about 17 GB to download, already here on a box that has that lane) and Mistral’s model (about 2.5 GB), into the Hugging Face cache',
-  ocr: 'SGLang’s image (@@OCR_PULL@@), its model (about 1.7 GB) into the Hugging Face cache, and the PDF reader pypdfium2 (about 4 MB)'};
+  ocr: 'SGLang’s image (16.8 GB to download, 38.5 GB on the disk, nothing on a box that has the 27B lane’s image, the same digest), its model (about 1.7 GB) into the Hugging Face cache, and the PDF reader pypdfium2 (about 4 MB)'};
 const SIDE_LANE = {[IMAGE_UNIT]: 'image', [VIDEO_UNIT]: 'video', [KOLIBRI_UNIT]: 'kolibri', [NEMOTRON_UNIT]: 'nemotron',
                    [NEMOTRON_SUPER_UNIT]: 'nemotron-super', [FLASH_LOCAL_UNIT]: 'flash-local', [ORNITH_UNIT]: 'ornith-122b',
                    [FLASH_UNSLOTH_UNIT]: 'flash-unsloth', [IMAGE_H3_UNIT]: 'image-h3', [TRANSCRIBE_UNIT]: 'transcribe',

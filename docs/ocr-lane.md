@@ -98,7 +98,7 @@ Three parts, each with what it needs alone:
 ## Installing, loading, removing
 
 A plain `./install.sh` puts its unit on the box; its first Load from the cockpit (Lanes, OvisOCR3) pulls SGLang's image
-(@@OCR_PULL@@), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables the lane at boot and starts it.
+(16.8 GB to download, 38.5 GB on the disk, nothing on a box that has the 27B lane's image, the same digest), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables the lane at boot and starts it.
 `./install.sh --with-ocr` installs it whole at once and proves it reads (a page of known text, written as a PDF by
 `ocr-check.py`); `./install.sh --no-ocr` leaves it out, and `./install-ocr.sh --uninstall` removes it (the model and the image
 are kept, and said).
@@ -142,7 +142,7 @@ Load the 27B first, or stop this lane while a long session needs the whole windo
 
 ## Measured on the box
 
-@@OCR_BANC@@: the 40 pages of the bench (30 clean, 10 degraded scans) read by OvisOCR3 against the other OCR models of
+OvisOCR3 best or tied for the best on every measure but the clean invoice's character error rate (0.0062, where LightOnOCR-2's was 0), twice LightOnOCR-2's pages a second at 32 pages (1.10 against 0.58), and ahead of granite-docling measured the next day (0.01 % of characters wrong on text where docling made 2.8 %, the invoices read where docling's error rate was 1.0 and 95 % of the cells): the 40 pages of the bench (30 clean, 10 degraded scans) read by OvisOCR3 against the other OCR models of
 2026-12: text, numbers, table cells, formulas, pages per second.
 
 ## The pins
