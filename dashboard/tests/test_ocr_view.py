@@ -322,6 +322,14 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         self.assertTrue(0 <= stop < start, r)
         self.assertIn("Qwen3.8 Flash-Next leaves the box as little as 6.9 GiB", r["steps"][stop])
 
+    def test_in_its_turn_beside_the_qwen4_lane(self):
+        # its share of 0.72 left the box 13.5 GiB under 24 agents, less than the 16 this lane starts with (2026-12-04): a box
+        # that has 40 GiB available right after its start still has its Load stop it first
+        r = self.journey("ocr", 40, {"qwen38-qwen4-35b.service": "ready", "qwen38-ocr.service": "stopped"})
+        stop, start = self.at(r["steps"], "Stop Qwen4 35B-A3B"), self.at(r["steps"], "Start OvisOCR3")
+        self.assertTrue(0 <= stop < start, r)
+        self.assertIn("Qwen4 35B-A3B leaves the box as little as 13.5 GiB", r["steps"][stop])
+
     def test_beside_a_boot_lane_stopped_that_leaves_the_box_too_little_it_says_they_never_run_together(self):
         r = self.journey("ocr", 60, {"qwen38-nemotron-super.service": "stopped", "qwen38-ocr.service": "stopped"},
                          boot="qwen38-nemotron-super.service")

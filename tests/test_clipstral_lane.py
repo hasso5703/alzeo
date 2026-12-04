@@ -32,7 +32,7 @@ class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
     L = LANE
 
     def test_it_does_not_start_beside_a_lane_that_leaves_the_box_too_little(self):
-        """Three lanes leave the box 6.9 to 10.9 GiB under their longest prompts and more at rest, which is what MemAvailable says:
+        """Four lanes leave the box 6.9 to 13.5 GiB under their longest prompts and more at rest, which is what MemAvailable says:
         beside the flash lane at rest (16.6 GiB) it started, and 1.9 were left under its prompts (review of v1.60.0)."""
         unit = self.stage()
         snap = pathlib.Path(re.search(vector_lanes.PREFLIGHT, unit).group(1))
@@ -45,12 +45,14 @@ class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
         def starts(**kw):
             r = subprocess.run(["bash", "-c", self.systemctl(**kw) + "sleep(){ :; }; " + head + " exit 0"], capture_output=True, text=True)
             return r.returncode, r.stderr
-        flash, vl, kolibri, stock = ("qwen38-flash.service", "qwen38-nemotron-super.service", "qwen38-kolibri.service", "qwen38-sglang.service")
+        flash, vl, kolibri, stock, q4 = ("qwen38-flash.service", "qwen38-nemotron-super.service", "qwen38-kolibri.service", "qwen38-sglang.service",
+                                     "qwen38-qwen4-35b.service")
         (self.t / "kolibri").write_text("  --gpu-memory-utilization 0.80 --max-num-seqs 16 \\\n")
-        for kw, of in (({"up": (flash,)}, flash), ({"up": (vl,)}, vl), ({"up": (kolibri,)}, kolibri), ({"boot": (vl,)}, vl), ({"boot": (kolibri,)}, kolibri)):
+        for kw, of in (({"up": (flash,)}, flash), ({"up": (vl,)}, vl), ({"up": (kolibri,)}, kolibri), ({"boot": (vl,)}, vl), ({"boot": (kolibri,)}, kolibri),
+                       ({"up": (q4,)}, q4), ({"boot": (q4,)}, q4)):
             rc, said = starts(**kw)
             self.assertEqual(rc, 78, kw)
-            self.assertIn(f"preflight: {LANE.unit} lacks room: {of} leaves the box 6.9 to 10.9 GiB at its lowest, and this lane holds 5: ", said)
+            self.assertIn(f"preflight: {LANE.unit} lacks room: {of} leaves the box 6.9 to 13.5 GiB at its lowest, and this lane holds 5: ", said)
         # beside any other lane, before the flash lane the box boots (it sizes itself by what is left), beside Kolibri-1 in NVFP4
         for kw in ({"up": (stock,)}, {"boot": (flash,)}, {"boot": (stock,)}):
             self.assertEqual(starts(**kw)[0], 0, kw)

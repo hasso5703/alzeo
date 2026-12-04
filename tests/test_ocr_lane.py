@@ -135,7 +135,7 @@ class ItsHead(Staged):
                 self.assertEqual(lc.parse_preflight(r.stderr.splitlines())["verdict"], "lacks room", r.stderr)
 
     def test_it_does_not_start_beside_a_lane_that_leaves_the_box_too_little_unless_that_lane_stopped_for_it(self):
-        """As the Clipstral lane's head (decision 1662): beside a lane that leaves the box 6.9 to 10.9 GiB at its lowest, or while
+        """As the Clipstral lane's head (decision 1662): beside a lane that leaves the box 6.9 to 13.5 GiB at its lowest, or while
         the box boots one whose share is fixed, it does not start; one stopped since the box booted, as its Load in its turn
         stops it, is no longer on its way, and it starts."""
         unit = self.stage()
@@ -143,7 +143,8 @@ class ItsHead(Staged):
         self.meminfo(64)
         kolibri = self.t / "kolibri"
         head = self.head(unit).replace("/etc/systemd/system/qwen38-kolibri.service", str(kolibri))
-        flash, vl, kol, stock = ("qwen38-flash.service", "qwen38-nemotron-super.service", "qwen38-kolibri.service", "qwen38-sglang.service")
+        flash, vl, kol, stock, q4 = ("qwen38-flash.service", "qwen38-nemotron-super.service", "qwen38-kolibri.service", "qwen38-sglang.service",
+                                     "qwen38-qwen4-35b.service")
 
         def starts(states, enabled=(), since=(), n=0):
             """states: each unit's ActiveState; enabled: the units enabled at boot; since: those that were up since the box booted."""
@@ -159,10 +160,11 @@ class ItsHead(Staged):
         holds = int(PINS["OCR_HOLDS_GIB"])
         for states, enabled, since, of in (({flash: "active"}, (), (), flash), ({vl: "active"}, (vl,), (vl,), vl),
                                             ({kol: "active"}, (kol,), (kol,), kol), ({vl: "inactive"}, (vl,), (), vl),
-                                            ({vl: "activating"}, (vl,), (), vl), ({kol: "reloading"}, (kol,), (kol,), kol)):
+                                            ({vl: "activating"}, (vl,), (), vl), ({kol: "reloading"}, (kol,), (kol,), kol),
+                                            ({q4: "active"}, (q4,), (q4,), q4), ({q4: "inactive"}, (q4,), (), q4)):
             rc, said = starts(states, enabled, since)
             self.assertEqual(rc, 78, (states, enabled, since, said))
-            self.assertIn(f"preflight: qwen38-ocr.service lacks room: {of} leaves the box 6.9 to 10.9 GiB at its lowest, and this lane "
+            self.assertIn(f"preflight: qwen38-ocr.service lacks room: {of} leaves the box 6.9 to 13.5 GiB at its lowest, and this lane "
                           f"holds {holds}: ", said)
             self.assertEqual(lc.parse_preflight(said.splitlines())["verdict"], "lacks room", said)
         # stopped since the box booted (its Load in its turn), failed for good, the flash lane on its way (it sizes itself by what

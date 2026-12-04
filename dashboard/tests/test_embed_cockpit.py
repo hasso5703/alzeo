@@ -453,10 +453,11 @@ class ItsLoadStopsNothing(unittest.TestCase):
 
     def test_what_the_window_says_of_those_lanes_is_what_their_pages_give(self):
         for page, said in (("flash-lane.md", "(MemAvailable sampled throughout, floor 6.9 GiB)"),
-                           ("nemotron-super-lane.md", "| MemAvailable, lowest seen | 9.1 GiB "), ("kolibri-lane.md", "| MemAvailable, lowest seen | 10.9 GiB |")):
+                           ("nemotron-super-lane.md", "| MemAvailable, lowest seen | 9.1 GiB "), ("kolibri-lane.md", "| MemAvailable, lowest seen | 10.9 GiB |"),
+                           ("qwen4-35b-lane.md", "MemAvailable, lowest seen: 13.5 GiB")):
             self.assertIn(said, (REPO / "docs" / page).read_text(), page)
         js = (REPO / "dashboard" / "static" / "js" / "base.js").read_text()
-        self.assertIn("({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)", js)
+        self.assertIn("({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1, [QWEN4_35B_UNIT]: 13.5})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)", js)
 
     def test_a_start_the_box_had_too_little_memory_for_says_that(self):
         """Its card and its bay read "cannot start: a file is missing", the word of another refusal (review of v1.60.0). And a lane

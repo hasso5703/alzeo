@@ -123,17 +123,17 @@ Its Load starts it beside the lane that serves when the box has the room it star
 3 GiB under which generations are stopped). Otherwise its Load stops that lane first, as one of its steps, and says why:
 
 - the lane leaves the box too little at its lowest (the flash lane 6.9 GiB, Nemotron 3.5 Super VL 9.1, Kolibri-1 in FP8 10.9,
-  under their longest prompts: what MemAvailable says while they rest is more), or
+  the Qwen4 35B-A3B lane 13.5 under 24 agents, under their longest prompts: what MemAvailable says while they rest is more), or
 - the box has less memory available than that room now (another program, or a lane beside, holds it).
 
 In its turn its Load does not enable it at boot: the box boots its boot lane alone, as before. Nothing restarts by itself.
 Once the documents are read, the OCR view offers to load that lane again (or the boot lane, when
 no text lane serves); that Load stops the OCR lane first when the two do not fit: the lane leaves the box too little (Super VL,
-Kolibri-1 in FP8; the flash lane sizes itself by what is left instead), or this browser's Load of the OCR lane stopped it for
+Kolibri-1 in FP8, Qwen4 35B-A3B; the flash lane sizes itself by what is left instead), or this browser's Load of the OCR lane stopped it for
 want of room. Another browser does not know the last: its Load says that the OCR lane keeps its memory, and to stop it first.
 
-Its unit's head holds the same outside the cockpit (a boot, `systemctl start`): it does not start beside one of those three lanes,
-nor while the box boots one whose share of the memory is fixed (Super VL, Kolibri-1 in FP8, enabled and not yet up), and says
+Its unit's head holds the same outside the cockpit (a boot, `systemctl start`): it does not start beside one of those four lanes,
+nor while the box boots one whose share of the memory is fixed (Super VL, Kolibri-1 in FP8, Qwen4 35B-A3B, enabled and not yet up), and says
 so in the lane's card; one stopped since the box booted, as its Load stops it, is no longer on its way.
 
 ## Memory beside the lane that serves
