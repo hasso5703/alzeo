@@ -61,6 +61,9 @@ PIN_MODELS = {
     "LFM3_REV": "LiquidAI/LFM3-1.7B-NVFP4",
     # the Inkling 2 Mini lane's: Thinking Machines' checkpoint, its DSpark draft head inside
     "INKLING_REV": "thinkingmachines/Inkling-2-Mini",
+    # the Qwen4 35B-A3B lane's: RadixArk's NVFP4 (Qwen's tokenizer inside) and RadixArk's DFlash2 draft for it
+    "QWEN4_35B_REV": "RadixArk/Qwen4-35B-A3B-NVFP4",
+    "QWEN4_35B_DRAFT_REV": "RadixArk/Qwen4-35B-A3B-Dflash2",
     # the two embeddings lanes': Perplexity's pplx-embed and Mistral's Multimodal Embed
     "EMBED_REV": "perplexity-ai/pplx-embed-v1-0.6b",
     "CLIPSTRAL_REV": "mistralai/Mistral-Multimodal-Embed-1B",
@@ -74,8 +77,8 @@ PIN_FILES = ("switch-model.sh", "run.sh", "install.sh",
              "install-image.sh", "install-video.sh", "install-kolibri.sh", "install-nemotron.sh",
              "install-nemotron-super.sh", "install-flash-local.sh", "install-ornith-122b.sh",
              "install-flash-unsloth.sh", "install-image-h3.sh", "install-transcribe.sh", "install-lfm25.sh",
-             "install-lfm3.sh", "install-inkling.sh", "install-embeddings.sh", "install-clipstral.sh",
-             "install-ocr.sh")
+             "install-lfm3.sh", "install-inkling.sh", "install-qwen4-35b.sh", "install-embeddings.sh",
+             "install-clipstral.sh", "install-ocr.sh")
 
 PIN_RE = re.compile(r'^\s*([A-Z][A-Z0-9_]*REV)="?\$?\{?[A-Z0-9_:-]*?([0-9a-f]{40})',
                     re.MULTILINE)

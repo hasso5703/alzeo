@@ -22,7 +22,7 @@ INSTALL = REPO / "install.sh"
 def block() -> str:
     text = INSTALL.read_text()
     start = text.index("OC_27B=0; OC_FLASH=0; OC_KOLIBRI=0; OC_NEMOTRON=0; OC_NEMOTRON_SUPER=0; OC_FLASH_LOCAL=0; OC_ORNITH_122B=0; "
-                       "OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0\n")
+                       "OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_QWEN4_35B=0\n")
     end = text.index("\nPYEOF\n", start) + len("\nPYEOF\n")
     return text[start:end]
 
@@ -39,7 +39,7 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
              unsloth_boot=False, unsloth_slots="-c 524288 -np 2",
              unsloth_model="snapshots/" + "d" * 40 + "/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
              unsloth_want=False, unsloth_handed="", lfm25_unit=False, lfm25_boot=False, lfm3_unit=False, lfm3_boot=False,
-             inkling_unit=False, inkling_boot=False, major="1", serve_major=None):
+             inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_boot=False, major="1", serve_major=None):
     t = pathlib.Path(tempfile.mkdtemp(prefix="oc-art-"))
     kolibri = t / "qwen38-kolibri.service"
     if kolibri_unit:
@@ -69,6 +69,9 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
     inkling = t / "qwen38-inkling.service"
     if inkling_unit:
         inkling.write_text("ExecStart=... --model-path thinkingmachines/Inkling-2-Mini --revision b85c3cfa ...\n")
+    qwen4 = t / "qwen38-qwen4-35b.service"
+    if qwen4_unit:
+        qwen4.write_text("ExecStart=... --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revision 7d83fac3 ...\n")
     if flash_running:
         (t / "launch-flash.sh").write_text(
             "docker run img python3 -m sglang.launch_server --model-path RadixArk/Qwen3.8-Flash-Next-NVFP4 "
@@ -92,6 +95,7 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
               f'LFM25_UNIT_PATH="{lfm25}"; LFM25_BOOT={1 if lfm25_boot else 0}\n'
               f'LFM3_UNIT_PATH="{lfm3}"; LFM3_BOOT={1 if lfm3_boot else 0}\n'
               f'INKLING_UNIT_PATH="{inkling}"; INKLING_BOOT={1 if inkling_boot else 0}\n'
+              f'QWEN4_35B_UNIT_PATH="{qwen4}"; QWEN4_35B_BOOT={1 if qwen4_boot else 0}\n'
               # whether this run installs the Unsloth lane, and the target it hands its installer (given or moved, v1.49)
               f'WANT_FLASH_UNSLOTH={1 if unsloth_want else 0}\n'
               + (f'export FLASH_UNSLOTH_TARGET={unsloth_handed}\n' if unsloth_handed else "")
@@ -483,6 +487,38 @@ class ABoxBootingInkling(unittest.TestCase):
         self.assertNotIn("inkling", d["provider"])
 
 
+
+class ABoxBootingQwen4(unittest.TestCase):
+    """The Qwen4 35B-A3B lane, its own provider (its own served model): serving at boot it is opencode's default, its
+    compaction sized from its pair; installed beside another lane it is offered; with no unit, absent. Its tokenizer reads
+    its four levels by name: four variants, its default first; it takes images."""
+
+    def test_the_default_the_compaction_and_the_provider_are_its(self):
+        d = generate("27b", "1m", unit_ctx=1010000, flash_unit=True, pair=("551000", "160000"),
+                     qwen4_unit=True, qwen4_boot=True, doc=True)
+        self.assertEqual(d["model"], "qwen4-35b/qwen4-35b-a3b")
+        ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "qwen4-35b"], capture_output=True,
+                                      text=True, check=True).stdout.split()
+        keep = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", ctx], capture_output=True,
+                                  text=True, check=True).stdout)
+        self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
+        m = d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]
+        self.assertEqual(m["limit"], {"context": int(ctx), "input": int(ctx), "output": int(out)})
+        self.assertEqual(m["name"], "Qwen4 35B-A3B NVFP4 + DFlash2 (local, 1M)")
+        self.assertEqual(list(m["variants"]), ["high", "off", "low", "xhigh"])
+        self.assertEqual(m["variants"]["off"], {"chat_template_kwargs": {"reasoning_effort": "off"}})
+        self.assertEqual(m["modalities"], {"input": ["text", "image"], "output": ["text"]})
+        self.assertEqual(d["provider"]["qwen4-35b"]["name"], "Qwen4 35B-A3B (DGX Spark)")
+
+    def test_installed_but_not_at_boot_it_is_offered_and_the_27b_keeps_its_own(self):
+        d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), qwen4_unit=True, doc=True)
+        self.assertEqual(d["model"], "qwen38/qwen3.8-27b")
+        self.assertIn("qwen4-35b", d["provider"])
+
+    def test_without_its_unit_there_is_no_qwen4_provider(self):
+        d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), inkling_unit=True, doc=True)
+        self.assertNotIn("qwen4-35b", d["provider"])
+
 class ABoxBootingFlashUnsloth(unittest.TestCase):
     """The Qwen3.8 Flash-Next Unsloth GGUF lane (llama.cpp, v1.48), its own provider (its own served model): serving at
     boot it is opencode's default, its compaction sized from its window; installed beside another lane it is offered;
@@ -594,7 +630,7 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
             "qwen38": {"models": {"qwen3.8-27b": {"name": "x"}}},
             "flash-unsloth": {"models": {"qwen3.8-flash-next-unsloth": {"name": "y"}}}}}, indent=2) + "\n")
         off = " ".join(f"{lane}_BOOT=0 OC_{lane}=0" for lane in ("KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B",
-                                                                         "LFM25", "LFM3", "INKLING"))
+                                                                         "LFM25", "LFM3", "INKLING", "QWEN4_35B"))
         script = "\n".join(["set -euo pipefail", 'die(){ echo "DIE: $*"; exit 1; }', f'REPO_DIR="{REPO}"; CONFIG_DIR="{d}"',
                              "LANE=27b MODEL_CHOICE=stock OC_WINDOW=1010000 " + off,
                              "FLASH_UNSLOTH_BOOT=1 OC_FLASH_UNSLOTH=1 OC_FLASH_UNSLOTH_TARGET=flash-unsloth-iq3 "

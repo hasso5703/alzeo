@@ -46,7 +46,7 @@ class Box:
         for unit in ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-nemotron.service",
                      "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                      "qwen38-flash-unsloth.service", "qwen38-transcribe.service", "qwen38-lfm25.service",
-                     "qwen38-lfm3.service", "qwen38-inkling.service"):
+                     "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service"):
             old = f'"/etc/systemd/system/{unit}"'
             assert old in text, f"switch-model.sh no longer names {unit} that way"
             text = text.replace(old, f'"{units}/{unit}"')
@@ -56,7 +56,7 @@ class Box:
         for f in ("lanes.sh", "ckpt-fetch.py", "install-nemotron.sh", "install-nemotron-super.sh", "install-flash-local.sh",
                   "install-ornith-122b.sh", "vllm-lane.sh", "ple-table.py", "install-flash-unsloth.sh", "llamacpp-lane.sh",
                   "gguf-fetch.py", "install-transcribe.sh", "install-lfm25.sh", "sglang-lane.sh",
-                  "install-lfm3.sh", "install-inkling.sh"):
+                  "install-lfm3.sh", "install-inkling.sh", "install-qwen4-35b.sh"):
             (repo / f).write_text((REPO / f).read_text())
         # the Nemotron lane's unit, as install-nemotron.sh writes it: its image, its cache, the
         # checkpoint and the memory share on lines of their own
@@ -163,6 +163,17 @@ class Box:
             f"  {self.inkling_pins['INKLING_IMAGE']} \\\n"
             f"  python3 -m sglang.launch_server --model-path {self.inkling_pins['INKLING_REPO']} "
             f"--revision {self.inkling_pins['INKLING_REV']} --port 30000'\n")
+        # the Qwen4 35B-A3B lane's unit: its own SGLang image by digest, its cache, its checkpoint at its revision
+        qpins = dict(line.split("=", 1) for line in (REPO / "install-qwen4-35b.sh").read_text().splitlines()
+                     if line.startswith("QWEN4_35B_") and "=" in line)
+        self.qwen4_pins = {k: v.strip('"') for k, v in qpins.items()}
+        self.qwen4_unit = units / "qwen38-qwen4-35b.service"
+        self.qwen4_unit.write_text(
+            "[Service]\nExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-qwen4-35b \\\n"
+            f"  -v {self.home}/.cache/huggingface:/root/.cache/huggingface \\\n"
+            f"  {self.qwen4_pins['QWEN4_35B_IMAGE']} \\\n"
+            f"  python3 -m sglang.launch_server --model-path {self.qwen4_pins['QWEN4_35B_REPO']} "
+            f"--revision {self.qwen4_pins['QWEN4_35B_REV']} --trust-remote-code --port 30000'\n")
         (repo / "switch-model.sh").chmod(0o755)
         self.bin = self.t / "bin"
         self.bin.mkdir()
@@ -364,6 +375,25 @@ class FetchOnly(unittest.TestCase):
         self.assertEqual(box.lfm3_unit.read_bytes(), unit_before)
         self.assertFalse([c for c in calls if re.search(r"\b(enable|disable|daemon-reload|restart|start|stop)\b", c)], calls)
 
+    def test_the_qwen4_lane_fetches_in_its_own_image_and_stops(self):
+        box = Box()
+        unit_before = box.qwen4_unit.read_bytes()
+        rc, out, runs, calls = box.run("qwen4-35b", "--fetch")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("is in the cache; nothing else was changed", out)
+        pins = box.qwen4_pins
+        # its checkpoint, then its DFlash2 draft, each pinned as refs/main as install-qwen4-35b.sh pins them, in its own
+        # SGLang image by digest; the room asked for the two at the first, the draft's own (0.79 GB, rounded to 1) at the second
+        self.assertEqual(len(runs), 2, runs)
+        for run, repo, rev, gb in ((runs[0], pins["QWEN4_35B_REPO"], pins["QWEN4_35B_REV"], pins["QWEN4_35B_GB"]),
+                                   (runs[1], pins["QWEN4_35B_DRAFT_REPO"], pins["QWEN4_35B_DRAFT_REV"], "1")):
+            self.assertIn(f"/opt/qwen38/ckpt-fetch.py {repo} {rev} ", run)
+            self.assertIn(" --offline-first --refs-main pin ", run)
+            self.assertIn(f"--need-gb {gb} ", run)
+            self.assertIn(f" {pins['QWEN4_35B_IMAGE']} ", run, "in its own SGLang image, by digest")
+        self.assertEqual(box.qwen4_unit.read_bytes(), unit_before)
+        self.assertFalse([c for c in calls if re.search(r"\b(enable|disable|daemon-reload|restart|start|stop)\b", c)], calls)
+
     def test_the_inkling_lane_fetches_in_its_own_image_and_stops(self):
         box = Box()
         unit_before = box.inkling_unit.read_bytes()
@@ -392,14 +422,15 @@ class FetchOnly(unittest.TestCase):
         self.assertEqual((runs, calls), ([], []))
 
     def test_every_lane_stops_right_after_its_own_download(self):
-        # the twelve fetch calls of the switch: the ten branches that fetch (Kolibri, Nemotron, Flash FP4-Local, Ornith,
-        # image, video, the text lanes, Liquid AI's LFM2.5 24B-A2B and LFM3 lanes, the Inkling 2 Mini lane) and
+        # the thirteen fetch calls of the switch: the eleven branches that fetch (Kolibri, Nemotron, Flash FP4-Local, Ornith,
+        # image, video, the text lanes, Liquid AI's LFM2.5 24B-A2B and LFM3 lanes, the Inkling 2 Mini and Qwen4 35B-A3B
+        # lanes) and
         # MiniMax-H3-Image's two (its checkpoint,
         # then its text encoder), that pair ending with ONE stop (v1.50); each call is followed at once by the --fetch
         # stop, before anything it writes; the Nemotron lane's loop over its model and its drafter ends first, with
         # nothing else in it, and so does the LFM2.5 lane's over its checkpoint and its draft
         calls = [m.start() for m in re.finditer(r"ckpt-fetch\.py\"? \"\$", SWITCH)]
-        self.assertEqual(len(calls), 12)
+        self.assertEqual(len(calls), 13)
         for at in calls:
             rest = SWITCH[at:]
             die = rest.index("|| die ")

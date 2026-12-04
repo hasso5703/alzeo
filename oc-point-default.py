@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Point an opencode.json at the served lane: default model + picker name.
 
-Usage: oc-point-default.py <config.json> <lane: 27b|flash|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling> <choice> <window>
+Usage: oc-point-default.py <config.json> <lane: 27b|flash|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|qwen4-35b> <choice> <window>
 <window> is the served context window in tokens (1010000 or 262144, empty if
 unknown): it sets the "(local, 1M|262K)" suffix on the served entry's name.
 
@@ -81,7 +81,9 @@ LABEL = {"stock": "Qwen3.8-27B NVFP4 + DFlash2",
          "lfm3": "Liquid AI LFM3 1.7B NVFP4",
          # Thinking Machines' Inkling 2 Mini (mixed NVFP4 and MXFP8), a lane of its own on SGLang, with the DSpark draft
          # head of its checkpoint.
-         "inkling": "Inkling 2 Mini + DSpark"}
+         "inkling": "Inkling 2 Mini + DSpark",
+         # RadixArk's NVFP4 of Qwen's Qwen4-35B-A3B, a lane of its own on SGLang, with RadixArk's DFlash2 draft for it.
+         "qwen4-35b": "Qwen4 35B-A3B NVFP4 + DFlash2"}
 
 
 def label_for(choice: str, window: str) -> str | None:
@@ -125,7 +127,8 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
             "flash-unsloth": "flash-unsloth/qwen3.8-flash-next-unsloth",
             "lfm25": "lfm25/lfm2.5-24b-a2b",
             "lfm3": "lfm3/lfm3-1.7b",
-            "inkling": "inkling/inkling-2-mini"}.get(lane, "qwen38/qwen3.8-27b")
+            "inkling": "inkling/inkling-2-mini",
+            "qwen4-35b": "qwen4-35b/qwen4-35b-a3b"}.get(lane, "qwen38/qwen3.8-27b")
     prov, mid = want.split("/")
     try:
         text = ocm.read(path)

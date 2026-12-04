@@ -26,6 +26,7 @@ PINS = {"stock": ("install.sh", "STOCK_REPO"), "uncensored": ("install.sh", "UNC
         "video": ("install-video.sh", "VIDEO_MODEL_PIN"), "image-h3": ("install-image-h3.sh", "IMAGE_H3_MODEL_PIN"),
         "transcribe": ("install-transcribe.sh", "TRANSCRIBE_REPO"), "lfm25": ("install-lfm25.sh", "LFM25_REPO"),
         "lfm3": ("install-lfm3.sh", "LFM3_REPO"), "inkling": ("install-inkling.sh", "INKLING_REPO"),
+        "qwen4-35b": ("install-qwen4-35b.sh", "QWEN4_35B_REPO"),
         "embeddings": ("install-embeddings.sh", "EMBED_MODEL"), "clipstral": ("install-clipstral.sh", "CLIPSTRAL_MODEL"),
         "ocr": ("install-ocr.sh", "OCR_MODEL")}
 # a repository's owner on Hugging Face, written as its own pages write its name

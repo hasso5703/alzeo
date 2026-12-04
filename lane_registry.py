@@ -143,6 +143,14 @@ LANES = {
                 "targets": ("inkling",), "heavy_64": (),
                 "served": "inkling-2-mini", "provider": "inkling", "ports": (TEXT_PORT,), "fits_64": False,
                 "title": "Inkling 2 Mini"},
+    # install-qwen4-35b.sh: SGLang's own qwen4 image (by its arm64 digest), Qwen's Qwen4-35B-A3B in RadixArk's NVFP4 with the
+    # MTP head and Qwen's tokenizer of its checkpoint, on the text lanes' port behind the proxy; its unit's
+    # --served-model-name qwen4-35b-a3b
+    "qwen4-35b": {"unit": "qwen38-qwen4-35b.service", "installer": "install-qwen4-35b.sh", "flags": True, "kind": "text",
+                  "engine": "sglang", "b12x": False,
+                  "targets": ("qwen4-35b",), "heavy_64": (),
+                  "served": "qwen4-35b-a3b", "provider": "qwen4-35b", "ports": (TEXT_PORT,), "fits_64": False,
+                  "title": "Qwen4 35B-A3B"},
     # install-embeddings.sh: this repo's pplx-server.py on the CPU, in the 27B lane's SGLang image, beside any lane like the
     # speech lane, PORT 30028 (EMBED_PORT); Perplexity's pplx-embed-v1-0.6b, served under its own name on /v1/embeddings,
     # which the proxy relays to this lane for every request that names no other (no chat, no switch target, no opencode

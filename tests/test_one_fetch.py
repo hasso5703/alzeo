@@ -83,10 +83,11 @@ class EveryLaneFetchesThroughIt(unittest.TestCase):
             with self.subTest(what):
                 self.assertEqual(text(script).count(call), 1, f"{script} no longer runs it this way")
         self.assertEqual(text("switch-model.sh").count("ckpt-fetch.py\" \"$") + text("switch-model.sh").count(
-            "/opt/qwen38/ckpt-fetch.py \"$"), 12,
-            "switch-model.sh fetches for eleven lanes, each through it (the MiniMax-H3-Image lane twice: its checkpoint "
+            "/opt/qwen38/ckpt-fetch.py \"$"), 13,
+            "switch-model.sh fetches for twelve lanes, each through it (the MiniMax-H3-Image lane twice: its checkpoint "
             "and its text encoder; the Liquid AI LFM2.5 24B-A2B lane's checkpoint and draft in one loop; the Inkling 2 "
-            "Mini lane's checkpoint, its DSpark draft inside it)")
+            "Mini lane's checkpoint, its DSpark draft inside it; the Qwen4 35B-A3B lane's checkpoint, its MTP head and "
+            "Qwen's tokenizer inside it)")
 
     def test_no_script_keeps_a_fetch_of_its_own(self):
         for script in SCRIPTS:

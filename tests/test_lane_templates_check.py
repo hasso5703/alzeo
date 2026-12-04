@@ -24,13 +24,16 @@ class TheLanesItKnows(unittest.TestCase):
         self.assertEqual(sorted(specs), sorted(["stock", "uncensored", "fp8", "uncensored-fp8", "arete", "daisyrose", "flash", "flash-nvda",
                                                 "flash-uncensored", "flash-local", "ornith-122b", "kolibri",
                                                 "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-unsloth",
-                                                "flash-unsloth-iq3", "lfm25", "lfm3", "inkling"]))
+                                                "flash-unsloth-iq3", "lfm25", "lfm3", "inkling", "qwen4-35b"]))
         # the Liquid AI LFM3 lane's, on vLLM's nightly: its checkpoint's own, as published
         self.assertIsNone(specs["lfm3"])
         # the Liquid AI LFM2.5 24B-A2B lane's, on SGLang under an installer of its own: its checkpoint's own, as published
         self.assertIsNone(specs["lfm25"])
         # the Inkling 2 Mini lane's, on SGLang under an installer of its own: its checkpoint's own, as published
         self.assertIsNone(specs["inkling"])
+        # the Qwen4 35B-A3B lane's, on SGLang under an installer of its own: Qwen's tokenizer code, its encoding_qwen4.py,
+        # which renders the conversation with no Jinja template
+        self.assertEqual(specs["qwen4-35b"], {"native": "encoding_qwen4.py"})
         # the Unsloth GGUF lane's: the template its GGUF's first part carries, patched with the Qwen fixes at lean, the
         # first part of each of its two targets (v1.49)
         self.assertEqual(specs["flash-unsloth"], {"LEAN_DEFAULT": "1", "gguf": "UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"})

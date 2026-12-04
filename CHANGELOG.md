@@ -1,6 +1,65 @@
 # Changelog
 
-## v1.62.0 (2026-12-03): documents read on this box, PDFs, scans and photos, in a tab of the cockpit and on Mistral's OCR API, beside the lane that serves when the box holds both
+## v1.62.0 (2026-12-04): Qwen4 35B-A3B on SGLang the day Qwen published it, and documents read on this box, PDFs, scans and photos, in a tab of the cockpit and on Mistral's OCR API, beside the lane that serves when the box holds both
+
+- **Qwen4 35B-A3B, the day it came out** (decisions 1703, 1704, 1707 and 1709 to 1714). Qwen published its first open Qwen4
+  model on 2026-12-04 at 03:01: a mixture of experts of 35B parameters with 3B active per token (256 experts, 8 routed and one
+  shared, beside a 20B n-gram embedding table and a 2B MTP head), text and images in (video too, not measured here), a window
+  of 1,048,576 tokens, Apache-2.0. Its maker says it outperforms the dense Qwen3.8 27B and matches Qwen3.8 Flash-Next at a
+  third of its size. The `qwen4-35b` lane serves RadixArk's NVFP4 of it (its routed experts in NVFP4, the n-gram table in
+  FP8, the rest as Qwen published it) with RadixArk's DFlash2 draft for it, on SGLang in the `qwen4` image SGLang's
+  cookbook gives the model (it is in no SGLang release yet: the arm64 build, pinned by its digest, `0.5.24.dev1+gcd1dc28`),
+  with the DFlash2 arm of the cookbook's DGX Spark recipe and one flag of its own, the model's KV cache in FP8, as model
+  `qwen4-35b-a3b` on the text port, behind the same proxy and key. Its tokenizer is Qwen's own code (`--trust-remote-code`,
+  as the cookbook and the card say), read whole before it ran on the box: no network, no process, no file written while
+  it serves. Its settings were chosen on the box (decisions 1715 and 1719): RadixArk's NVFP4 over Qwen's FP8 (its
+  probabilities 0.16 % further from the BF16 reference, GSM8K equal, 10 % faster on one stream and 20 to 30 % from eight
+  on, where the FP8 held 770,304 tokens
+  of KV cache at its recipe's share, less than the window, and 15 requests), DFlash2 over the MTP head (faster from one
+  stream to eight, slower from sixteen on), the model's KV cache in FP8 (the window held whole), and a share of 0.72 over
+  the recipe's 0.65 (41 requests against 34, 1,278,336 tokens against 1,062,464, as fast, the box keeping 18.3 GiB
+  available at its lowest under 48 agents).
+- **Measured on the reference box** (2026-12-04, the GPU clock capped at 2,000 MHz: lower bounds), against the 27B lane's
+  unit by the same tools on 2026-12-02: one stream at 61.1 tok/s (the 27B 34.1), 85 to 127 tok/s on `bench.sh`'s greedy
+  probes (69 to 82), 24 agents at 105.8 tok/s in all, their first token in 2.7 s (96.4, 45.4 s), 41 requests at a time
+  (8), a prompt of 100,000 tokens prefilled in 24.8 s (92.9 s), needles found at 120,000, 300,000 and 900,000 tokens,
+  GSM8K 0.976 (0.992). The figures with the clock free and on the driver DGX OS installs come with the release's proof
+  ([docs/qwen4-35b-lane.md](docs/qwen4-35b-lane.md)).
+- **Reasoning by effort, as its tokenizer takes it (proxy v6.70).** Qwen's tokenizer takes four levels, `xhigh`, `high`, `low`
+  and `off`, `high` when a request names none, and raises on any other, `medium` included, which most clients send. The proxy
+  maps the levels clients send onto those four as SGLang's cookbook does (`none` off, `minimal` low, `medium` high, `max` and
+  `ultra` xhigh; decision 1710, where 1703 had `minimal` off), top-level or in `chat_template_kwargs`, and settles a request
+  whose `enable_thinking` disagrees with its level, which the tokenizer refuses: an `off` level turns `enable_thinking` off
+  beside it (SGLang's reasoning parser reads it, and without it took a whole answer for reasoning), and a level that keeps the
+  reasoning leaves a request's own `enable_thinking` false alone.
+- **The card's sampling for each mode (proxy v6.70, decision 1714).** With the reasoning, the checkpoint's
+  `generation_config.json` (temperature 1.0, top_p 0.95, top_k 20), which SGLang applies to a request that sets none. A chat
+  request that turns the reasoning off and sets none of its sampling now gets the card's set for that mode, temperature 0.7,
+  top_p 0.80 and presence_penalty 1.5 (top_k 20, min_p 0 and repetition_penalty 1.0 are the same in both); one that sets any
+  of them keeps its own. SGLang's Anthropic route carries no presence_penalty, so a request there gets the checkpoint's set.
+- **System One is refused on it (decision 1713)**: a 400 that names the 27B and the flash lanes. Its first token after an
+  empty thought could be a label, and still nothing of System One is measured on Qwen4, and its two levers write Qwen3.8's
+  chat format.
+- **Its clients.** opencode gets a `qwen4-35b` provider that takes images, with four variants, `high` (its default), `off`,
+  `low` and `xhigh`, and limits of 823,000 tokens of context and 200,000 of output: the fit on the least pool measured at its
+  window, the window deciding the context and the answer the room Qwen's card asks for a long one; loading the lane makes it
+  opencode's default. pi sends its level as it is, its `off` as `off`, and starts at `high`; omp offers `high`, `minimal`,
+  `low` and `xhigh`, its `minimal` sent as `off` (`pi-gen.py` left a tier named `off` out of omp's list, and no level of omp
+  turned the reasoning off on the lane).
+- **A lane like the others**: the cockpit's Lanes view (its maker's mark, its note, its Load, which pulls its image and fetches
+  its checkpoint), `./switch-model.sh qwen4-35b`, `./prepare-lane.sh qwen4-35b`, `--with-qwen4-35b` and `--no-qwen4-35b`,
+  its uninstall, the one-prompt guards and the pair's routes; a 64 GB DGX Spark leaves it out (its memory was measured on a
+  128 GB box only). The whole box now needs about 1424 GB of disk (1457 with the cache on another disk).
+- **DFlash2, which the cookbook said the published image could not serve** (decisions 1712, 1715 to 1717). Its DFlash2 arm,
+  the cookbook says, needs a change of SGLang not in the `qwen4` image, and the draft's card names a branch that is not
+  public. The image served it on the reference box: the seven checks of a lane, an acceptance of 5.35 tokens per step on
+  average over GSM8K's 250 first questions (the card: 5.80, on a GB300), and GSM8K 0.984 with the model's KV in BF16
+  (0.976 in FP8, as the MTP arm). The draft wants its own KV
+  cache in BF16 (an FP4 one fails at CUDA graph capture, its card says), and SGLang then left the model's in BF16 too:
+  612,672 tokens at the recipe's share of 0.65, less than the window. The model's KV in FP8 holds 1,062,464 tokens at the
+  same share, the window whole, its probabilities on 30 texts as close to the BF16 reference as the recipe's FP4 KV kept
+  them (a mean NLL of 1.5577 against 1.5575, the reference 1.5550). The draft's card states no license, and its repository
+  carries no LICENSE file: `docs/licenses.md` says so, as for the 27B's DSpark draft.
 
 - **The OCR view** (decisions 1653 to 1657). Drop, paste or photograph documents: PDFs and pictures (PNG, JPEG, WebP, TIFF), several at
   once. Each is read as soon as it comes, page by page, each page shown beside what was read on it, its blocks outlined on the page:
@@ -65,7 +124,7 @@
 
 **What an update does.** The OvisOCR3 lane comes as its units, as every lane a box never had (`--no-ocr` leaves it out); its first Load
 from the cockpit pulls SGLang 1.0.0's image (16.8 GB to download, 38.5 GB on the disk, nothing on a box that has the 27B lane's image, the same digest), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables it at boot
-and starts it, while the lane that serves goes on serving (or stops first, as its steps say, when the box does not hold both). The proxy restarts on v6.69, and the cockpit on its new view.
+and starts it, while the lane that serves goes on serving (or stops first, as its steps say, when the box does not hold both). The Qwen4 35B-A3B lane comes as its units too (`--no-qwen4-35b` leaves it out): its first Load pulls SGLang's `qwen4` image (16.3 GB to download, 37.8 GB on the disk) and fetches the checkpoint and its draft (47.7 GB), then starts it in place of the lane that serves. The proxy restarts on v6.70, and the cockpit on its new view.
 
 ## v1.61.0 (2026-12-03): the 27B on SGLang 1.0.0, a fifth faster for several agents, FP4-Local at 16 requests with a better draft head, text embeddings indexed twice as fast on the CPU, and the licence of everything a box installs
 

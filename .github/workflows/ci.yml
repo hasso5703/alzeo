@@ -491,10 +491,11 @@ jobs:
           # Flash-Next Unsloth GGUF lane's two quantizations (--with-flash-unsloth), and the MiniMax-H3-Image
           # lane's `image-h3` (--with-image-h3), the NVIDIA Nemotron Transcribe lane's `transcribe`
           # (--with-transcribe), the Liquid AI LFM2.5 24B-A2B lane's `lfm25` (--with-lfm25), the Liquid AI
-          # LFM3 lane's `lfm3` (--with-lfm3) and the Inkling 2 Mini lane's `inkling` (--with-inkling), each
-          # switched to like any other, and none a MODEL_CHOICE (none has a recipe; Kolibri, the Nemotron
-          # lanes, Flash FP4-Local and Ornith serve text from vLLM, the Unsloth GGUF lane from llama.cpp,
-          # and the LFM2.5 and Inkling lanes from SGLang, under their own installers). Both sets are asserted, so a
+          # LFM3 lane's `lfm3` (--with-lfm3), the Inkling 2 Mini lane's `inkling` (--with-inkling) and the
+          # Qwen4 35B-A3B lane's `qwen4-35b` (--with-qwen4-35b), each switched to like any other, and none a
+          # MODEL_CHOICE (none has a recipe; Kolibri, the Nemotron lanes, Flash FP4-Local and Ornith serve
+          # text from vLLM, the Unsloth GGUF lane from llama.cpp, and the LFM2.5, Inkling and Qwen4 lanes
+          # from SGLang, under their own installers). Both sets are asserted, so a
           # target added to the switcher and forgotten in the cockpit's enum is
           # still caught.
           # A third kind since the embeddings lane (v1.60): a target the lanes view can Load
@@ -505,7 +506,7 @@ jobs:
           PREPARE_ONLY = ["embeddings", "clipstral", "ocr"]
           FLAG_LANES = ["image", "image-turbo", "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-local",
                         "ornith-122b", "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                        "inkling"]
+                        "inkling", "qwen4-35b"]
           ref = choices
           switch_ref = sorted(ref + FLAG_LANES)
           prepare_ref = sorted(switch_ref + PREPARE_ONLY)
@@ -622,6 +623,14 @@ jobs:
           LOW=$(( 1196960 * 92 / 100 * 90 / 100 ))
           [ $(( C + O )) -le "$LOW" ] || { echo "inkling: $C + $O passes $LOW, its pool less 10 %"; exit 1; }
           [ $(( C - 20000 + 43863 + O )) -le 1048576 ] || { echo "inkling: past its 1,048,576 window"; exit 1; }
+          # The Qwen4 35B-A3B lane, at its window of 1,048,576 tokens, its pair the fit of the least pool measured (2,202,240
+          # tokens at the unit's share): the pair fits that pool less the proxy's 8 % and 10 %, and the window the prompt
+          # at opencode's compaction point, one agent step and the answer
+          [ "$(l qwen4-35b)" = "823000 200000 local, 1M" ] || { echo "qwen4-35b drifted"; exit 1; }
+          read -r C O _ <<<"$(l qwen4-35b)"
+          LOW=$(( 2202240 * 92 / 100 * 90 / 100 ))
+          [ $(( C + O )) -le "$LOW" ] || { echo "qwen4-35b: $C + $O passes $LOW, its pool less 10 %"; exit 1; }
+          [ $(( C - 20000 + 43863 + O )) -le 1048576 ] || { echo "qwen4-35b: past its 1,048,576 window"; exit 1; }
           # Nonsense is refused rather than defaulted, or a typo silently serves
           # the wrong budget.
           ! l banana native 2>/dev/null || { echo "an unknown target must be refused"; exit 1; }
@@ -894,7 +903,7 @@ jobs:
           # so the flag is a gate now, not a habit.
           for f in qwen38-sglang.service.template qwen38-sglang-1m.service.template \
                    qwen38-flash-launch.sh.template run.sh qwen38-image-h3.service.template \
-                   qwen38-lfm25.service.template qwen38-inkling.service.template; do
+                   qwen38-lfm25.service.template qwen38-inkling.service.template qwen38-qwen4-35b.service.template; do
             grep -q -- '--sleep-on-idle' "$f" || { echo "$f does not park its scheduler when idle"; exit 1; }
           done
           # The image and video lanes' runtime (v0.5.21) has no such flag: their scheduler-idle-poll
@@ -911,7 +920,7 @@ jobs:
           # whole surface already assumes a trusted network: SECURITY.md).
           for f in qwen38-sglang.service.template qwen38-sglang-1m.service.template \
                    qwen38-flash-launch.sh.template run.sh qwen38-lfm25.service.template \
-                   qwen38-inkling.service.template; do
+                   qwen38-inkling.service.template qwen38-qwen4-35b.service.template; do
             grep -q -- '--enable-metrics' "$f" || { echo "$f exports no metrics"; exit 1; }
           done
 
@@ -1066,12 +1075,12 @@ jobs:
           script = pathlib.Path("switch-model.sh").read_text()
           alw = pathlib.Path("dashboard/sudoers-cockpit.template").read_text()
           allowed = {m.strip() for m in re.findall(r"NOPASSWD:\s*(.+)$", alw, re.M)}
-          stage = dict(re.findall(r'^(STAGE_UNIT|STAGE_CEIL|IMG_STAGE|KOL_STAGE|NEM_STAGE|NSV_STAGE|FLL_STAGE|ORN_STAGE|FLU_STAGE|VID_STAGE|H3_STAGE|TRANSCRIBE_STAGE|LFM25_STAGE|LFM3_STAGE|INKLING_STAGE)="\$CONFIG_DIR/([^"]+)"', script, re.M))
+          stage = dict(re.findall(r'^(STAGE_UNIT|STAGE_CEIL|IMG_STAGE|KOL_STAGE|NEM_STAGE|NSV_STAGE|FLL_STAGE|ORN_STAGE|FLU_STAGE|VID_STAGE|H3_STAGE|TRANSCRIBE_STAGE|LFM25_STAGE|LFM3_STAGE|INKLING_STAGE|QWEN4_35B_STAGE)="\$CONFIG_DIR/([^"]+)"', script, re.M))
           units = {"qwen38-sglang.service", "qwen38-flash.service"}
           engines = units | {"qwen38-image.service", "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
                              "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                              "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
-                             "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service"}
+                             "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service"}
           values = {
               "TEXT_UNIT_NAME": engines, "TARGET_UNIT_NAME": units, "OTHER_UNIT_NAME": engines,
               "IMAGE_UNIT_NAME": {"qwen38-image.service"},
@@ -1087,6 +1096,7 @@ jobs:
               "LFM25_UNIT_NAME": {"qwen38-lfm25.service"},
               "LFM3_UNIT_NAME": {"qwen38-lfm3.service"},
               "INKLING_UNIT_NAME": {"qwen38-inkling.service"},
+              "QWEN4_35B_UNIT_NAME": {"qwen38-qwen4-35b.service"},
               "TARGET_UNIT": {re.search(r'^SGL_UNIT="([^"]+)"', script, re.M).group(1)},
               "IMAGE_UNIT": {re.search(r'^IMAGE_UNIT="([^"]+)"', script, re.M).group(1)},
               "VIDEO_UNIT": {re.search(r'^VIDEO_UNIT="([^"]+)"', script, re.M).group(1)},
@@ -1101,6 +1111,7 @@ jobs:
               "LFM25_UNIT": {re.search(r'^LFM25_UNIT="([^"]+)"', script, re.M).group(1)},
               "LFM3_UNIT": {re.search(r'^LFM3_UNIT="([^"]+)"', script, re.M).group(1)},
               "INKLING_UNIT": {re.search(r'^INKLING_UNIT="([^"]+)"', script, re.M).group(1)},
+              "QWEN4_35B_UNIT": {re.search(r'^QWEN4_35B_UNIT="([^"]+)"', script, re.M).group(1)},
               "STAGE_UNIT": {"__HOME__/.config/qwen38/" + stage["STAGE_UNIT"]},
               "STAGE_CEIL": {"__HOME__/.config/qwen38/" + stage["STAGE_CEIL"]},
               "IMG_STAGE": {"__HOME__/.config/qwen38/" + stage["IMG_STAGE"]},
@@ -1116,6 +1127,7 @@ jobs:
               "LFM25_STAGE": {"__HOME__/.config/qwen38/" + stage["LFM25_STAGE"]},
               "LFM3_STAGE": {"__HOME__/.config/qwen38/" + stage["LFM3_STAGE"]},
               "INKLING_STAGE": {"__HOME__/.config/qwen38/" + stage["INKLING_STAGE"]},
+              "QWEN4_35B_STAGE": {"__HOME__/.config/qwen38/" + stage["QWEN4_35B_STAGE"]},
           }
           seen, bad = 0, []
           for raw in script.splitlines():
@@ -1277,6 +1289,11 @@ jobs:
           m = re.search(r'^INKLING_IMAGE="([^"]+)"', pathlib.Path("install-inkling.sh").read_text(), re.M)
           if not m or m.group(1) not in un.split('BASE_IMAGES="', 1)[-1].split('"', 1)[0].split():
               bad.append("install-inkling.sh INKLING_IMAGE")
+          # and the Qwen4 35B-A3B lane's checkpoint, and its image, SGLang's own for Qwen4, by its digest
+          for var, key in (("QWEN4_35B_REPO", "HF_REPOS"), ("QWEN4_35B_IMAGE", "BASE_IMAGES")):
+              m = re.search(rf'^{var}="([^"]+)"', pathlib.Path("install-qwen4-35b.sh").read_text(), re.M)
+              if not m or m.group(1) not in un.split(f'{key}="', 1)[-1].split('"', 1)[0].split():
+                  bad.append(f"install-qwen4-35b.sh {var}")
           # and the NVIDIA Nemotron Transcribe lane's GGUF repository
           m = re.search(r'^TRANSCRIBE_REPO="([^"]+)"', pathlib.Path("install-transcribe.sh").read_text(), re.M)
           if not m or m.group(1) not in un.split('HF_REPOS="', 1)[-1].split('"', 1)[0].split():

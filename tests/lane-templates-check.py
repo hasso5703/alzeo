@@ -69,6 +69,13 @@ SGLANG_LANES = {
     "lfm25": ("install-lfm25.sh", "LFM25", None),
     "inkling": ("install-inkling.sh", "INKLING", None),
 }
+# How each SGLang target served by its model's own tokenizer code renders a conversation, with no Jinja template: the Qwen4
+# 35B-A3B lane serves Qwen's Qwen4Tokenizer (--trust-remote-code), whose chat encoding is encoding_qwen4.py in its
+# checkpoint at the pinned revision. Its Qwen4ChatEncoder renders the conversation to text with no tokenizer
+# (render_string), and raises where it refuses one. (installer, the pin prefix of the checkpoint, the encoder's file.)
+NATIVE_LANES = {
+    "qwen4-35b": ("install-qwen4-35b.sh", "QWEN4_35B", "encoding_qwen4.py"),
+}
 # switch-model.sh's targets that serve no chat template
 NOT_TEXT = {"image", "image-turbo", "video", "image-h3", "transcribe"}
 
@@ -143,10 +150,10 @@ def lane_specs(repo_dir=REPO):
     installers = sorted(f.name for f in repo_dir.glob("install-*.sh")
                         if re.search(r"^[^#\n]*\bvlane_put_unit\b", f.read_text(), re.M))
     known = sorted({f for f, _, _ in VLLM_LANES.values()} | {f for f, _, _, _ in GGUF_LANES.values()}
-                   | {f for f, _, _ in SGLANG_LANES.values()})
+                   | {f for f, _, _ in SGLANG_LANES.values()} | {f for f, _, _ in NATIVE_LANES.values()})
     if installers != known:
         raise SystemExit(f"the lanes with an installer of their own are {installers}, this check knows {known}: add the new "
-                         "lane to VLLM_LANES, GGUF_LANES or SGLANG_LANES")
+                         "lane to VLLM_LANES, GGUF_LANES, SGLANG_LANES or NATIVE_LANES")
     for name, (installer, prefix, env) in {**VLLM_LANES, **SGLANG_LANES}.items():
         text = (repo_dir / installer).read_text()
         if fixes_of(text, installer) != env:
@@ -161,6 +168,12 @@ def lane_specs(repo_dir=REPO):
         if not part:
             raise SystemExit(f"{installer} no longer pins {part_var} the way this check reads it")
         specs.append((name, *pin(text, prefix), {**env, "gguf": part.group(1)}))
+    for name, (installer, prefix, encoder) in NATIVE_LANES.items():
+        text = (repo_dir / installer).read_text()
+        # its tokenizer's code renders the conversation: a template fix would patch a file the lane does not serve
+        if fixes_of(text, installer) is not None:
+            raise SystemExit(f"{installer} patches a chat template, and {name} serves its tokenizer's own encoding")
+        specs.append((name, *pin(text, prefix), {"native": encoder}))
     switch = re.search(r'^case "\$CHOICE" in ([a-z0-9|-]+)\) ;;', (repo_dir / "switch-model.sh").read_text(), re.M)
     if not switch:
         raise SystemExit("switch-model.sh no longer lists its targets the way this check reads them")
@@ -194,6 +207,26 @@ def server_wait(headers):
 EXTRA_TEMPLATES = "additional_chat_templates"
 
 
+def get_text(url, tries=5, sleep=time.sleep):
+    """The text at this URL, None on a 404; a 429 or a brief 5xx waited out (RETRY), as the server asks."""
+    for attempt in range(tries):
+        wait = 2 ** (attempt + 1)
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                return r.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            if e.code not in RETRY or attempt == tries - 1:
+                raise
+            asked = server_wait(e.headers)
+            wait = wait if asked is None else asked
+        except (OSError, http.client.HTTPException):    # a reset, a timeout, a body cut short
+            if attempt == tries - 1:
+                raise
+        sleep(wait)
+
+
 def fetch(repo, rev, tries=5, sleep=time.sleep):
     """(the chat template the engine reads at that revision, the file it comes from), as transformers
     assembles it: chat_template.jinja as the template named default, and the named templates of
@@ -203,22 +236,7 @@ def fetch(repo, rev, tries=5, sleep=time.sleep):
         return get(f"https://huggingface.co/{repo}/resolve/{rev}/{path}")
 
     def get(url):
-        for attempt in range(tries):
-            wait = 2 ** (attempt + 1)
-            try:
-                with urllib.request.urlopen(url, timeout=60) as r:
-                    return r.read().decode("utf-8")
-            except urllib.error.HTTPError as e:
-                if e.code == 404:
-                    return None
-                if e.code not in RETRY or attempt == tries - 1:
-                    raise
-                asked = server_wait(e.headers)
-                wait = wait if asked is None else asked
-            except (OSError, http.client.HTTPException):    # a reset, a timeout, a body cut short
-                if attempt == tries - 1:
-                    raise
-            sleep(wait)
+        return get_text(url, tries, sleep)
     templates = {}
     default = resolve("chat_template.jinja")
     if default is not None:
@@ -544,6 +562,37 @@ def render(env, template, roles, tools, parts=False, hands=None):
         return f"{type(e).__name__}: {e}"
 
 
+def native_encoder(repo, rev, path, tries=5, sleep=time.sleep):
+    """The encoder module of a NATIVE_LANES target: its file at the pinned revision, loaded on its own (it imports the
+    standard library alone, which the load checks: a module that wanted the lane's tokenizer stack would fail here, not
+    pass for a refusal)."""
+    import importlib.util
+    source = get_text(f"https://huggingface.co/{repo}/resolve/{rev}/{path}", tries, sleep)
+    if source is None:
+        raise SystemExit(f"{repo}@{rev[:12]} has no {path}")
+    with tempfile.TemporaryDirectory(prefix="lane-enc-") as d:
+        f = Path(d, path)
+        f.write_text(source)
+        spec = importlib.util.spec_from_file_location(f"native_{path[:-3]}_{rev[:12]}", f)
+        mod = importlib.util.module_from_spec(spec)
+        # registered while it runs: its dataclasses read their own module from sys.modules
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+def native_render(encoder, roles, tools, parts=False, hands=None):
+    """None when the lane's own encoder renders this conversation, as the engine hands it on, else why it does not: the
+    conversation with the generation prompt, at the encoder's default effort, as SGLang asks it of the tokenizer."""
+    msgs = messages(roles, parts)
+    msgs = hands(msgs) if hands else msgs    # outside the try: a fault of the check is not the encoder's refusal
+    try:
+        encoder.Qwen4ChatEncoder(None).render_string(msgs, tools, add_generation_prompt=True)
+        return None
+    except Exception as e:  # noqa: BLE001: any refusal of the encoder is the finding
+        return f"{type(e).__name__}: {e}"
+
+
 # A template that refuses a system message past the first one, as Ornith's published one did: the
 # renderer must see its refusal, or this check would pass on anything.
 CANARY = ("{%- for m in messages %}{%- if m.role == 'system' and not loop.first %}"
@@ -561,6 +610,25 @@ def main():
                 raise SystemExit("the renderer did not see the canary's refusal: this check would pass on anything")
     failed = renders = 0
     for name, repo, rev, patch in lane_specs():
+        if patch and "native" in patch:
+            encoder = native_encoder(repo, rev, patch["native"])
+            # a role the encoder does not take must be refused, or this would pass on anything (it takes developer, as a
+            # system turn: its SUPPORTED_ROLES are system, user, assistant and tool)
+            if native_render(encoder, ["narrator", "user"], None) is None:
+                raise SystemExit(f"{name}: its encoder took a message of a role it does not know: this check would pass on anything")
+            print(f"{name}: {repo}@{rev[:12]}, its own encoding ({patch['native']}), sglang, which hands it what the client"
+                  f" sends, or its parts' text joined")
+            for shape in shapes:
+                for tools in (None, TOOLS):
+                    for parts in (False, True):
+                        for hands in (None, lambda m: sglang_hands(m, False)):
+                            renders += 1
+                            why = native_render(encoder, shape["roles"], tools, parts, hands)
+                            if why:
+                                failed += 1
+                                print(f"  REFUSED {shape['client']}{' with tools' if tools else ''}"
+                                      f"{', sent as parts' if parts else ''}: {why}")
+            continue
         template = (served_gguf(repo, rev, patch) if patch and "gguf" in patch
                     else served(repo, rev, fetch(repo, rev), patch))
         how = "as published" if patch is None else f"patched ({patch.get('patches', 'all five fixes')})"

@@ -251,8 +251,8 @@ UNITS = ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-image.service"
          "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
          "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
          "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
-         "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-embed.service",
-         "qwen38-clipstral.service", "qwen38-ocr.service", "qwen38-keepalive.service")
+         "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service",
+         "qwen38-embed.service", "qwen38-clipstral.service", "qwen38-ocr.service", "qwen38-keepalive.service")
 # The speech lane (install-speech.sh): Qwen3-ASR and Kokoro on the CPU, beside whichever engine serves. It is
 # none of the engines that take the GPU in turn (lifecycle.ENGINE_UNITS, UNITS above): no Load, no boot to
 # follow, no restart owed by an engine's inputs. The page shows it since v1.58.0 and starts or stops its unit.
@@ -260,11 +260,11 @@ SPEECH_UNIT = "qwen38-speech.service"
 COCKPIT_UNIT = "qwen38-dashboard.service"           # this cockpit's own, whose journal Settings sends to
 JOURNAL_UNITS = UNITS + (AGENT_UNIT, SPEECH_UNIT, COCKPIT_UNIT)   # what the Logs tab may read (UNITS carries the image, video, Kolibri and Nemotron lanes)
 # The SGLang engines' containers: what their scheduler lines and their abort contract
-# are read from (the Liquid AI LFM2.5 24B-A2B lane's too, SGLang on the 27B's image, the Inkling 2 Mini lane's,
-# SGLang on its own, and the OCR lane's, SGLang 1.0.0 on the GPU beside the lane that serves). The Kolibri and
+# are read from (the Liquid AI LFM2.5 24B-A2B lane's too, SGLang on the 27B's image, the Inkling 2 Mini and Qwen4
+# 35B-A3B lanes', SGLang each on its own, and the OCR lane's, SGLang 1.0.0 on the GPU beside the lane that serves). The Kolibri and
 # Nemotron lanes' vLLM writes neither, so they are only in CONTAINERS, the list the
 # Logs tab, the diagnostics bundle and the container stats read.
-SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkling", "qwen38-ocr")
+SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkling", "qwen38-qwen4-35b", "qwen38-ocr")
 # The OCR lane's engine runs BESIDE the lane that serves: its stacks are dumped with the others (pyspy-scheduler.sh), but
 # the serving lane's readouts (decode telemetry, the zombie guard) read only the text lanes' containers. With a vLLM or
 # llama.cpp lane serving and the OCR lane beside it, they took the OCR engine for the serving one and showed its figures
@@ -286,6 +286,7 @@ UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-lfm25.service": "qwen38-lfm25",
              "qwen38-lfm3.service": "qwen38-lfm3",
              "qwen38-inkling.service": "qwen38-inkling",
+             "qwen38-qwen4-35b.service": "qwen38-qwen4-35b",
              "qwen38-embed.service": "qwen38-embed",
              "qwen38-clipstral.service": "qwen38-clipstral",
              "qwen38-ocr.service": "qwen38-ocr"}
@@ -1608,6 +1609,10 @@ LFM25_UNIT_PATH = SYSTEMD_DIR / LFM25_UNIT
 # unit of lc.TEXT_UNITS as the LFM2.5 lane's, with every SGLang belt.
 INKLING_UNIT = "qwen38-inkling.service"
 INKLING_UNIT_PATH = SYSTEMD_DIR / INKLING_UNIT
+# The Qwen4 35B-A3B lane: SGLang on the image its cookbook gives Qwen4, on the text port behind the proxy, a text unit of
+# lc.TEXT_UNITS as the Inkling 2 Mini lane's, with every SGLang belt.
+QWEN4_35B_UNIT = "qwen38-qwen4-35b.service"
+QWEN4_35B_UNIT_PATH = SYSTEMD_DIR / QWEN4_35B_UNIT
 
 
 def transcribe_flag(flag: str, fallback: str) -> str:
@@ -2829,7 +2834,7 @@ def collect_opencode():
         if key == "real":
             for prov, pv in (cfg.get("provider") or {}).items():
                 if prov not in ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                                "flash-unsloth", "lfm25", "lfm3", "inkling"):
+                                "flash-unsloth", "lfm25", "lfm3", "inkling", "qwen4-35b"):
                     continue
                 for mid, mv in (pv.get("models") or {}).items():
                     lim = mv.get("limit") or {}
@@ -2852,7 +2857,7 @@ def collect_opencode():
                 "nemotron-3.5-bolt": "nemotron", "nemotron-3.5-super-vl": "nemotron-super",
                 "qwen3.8-flash-next-fp4": "flash-local", "ornith-1.5-122b": "ornith-122b",
                 "qwen3.8-flash-next-unsloth": "flash-unsloth", "lfm2.5-24b-a2b": "lfm25",
-                "lfm3-1.7b": "lfm3", "inkling-2-mini": "inkling"}.get(served)
+                "lfm3-1.7b": "lfm3", "inkling-2-mini": "inkling", "qwen4-35b-a3b": "qwen4-35b"}.get(served)
         lim = (out["real"]["limits"] or {}).get(f"{prov}/{served}") if prov else None
         if lim and lim.get("context"):
             ctx, outp = int(lim["context"]), int(lim.get("output") or 0)
@@ -3367,11 +3372,12 @@ def _guard_failed(err: str):
 VAR2TARGET = {"STOCK_REV": "stock", "UNC_REV": "uncensored", "FP8_REV": "fp8",
               "UNCFP8_REV": "uncensored-fp8", "ARETE_REV": "arete", "DAISYROSE_REV": "daisyrose", "FLASH_REV": "flash",
               "FLASH_NVDA_REV": "flash-nvda", "FLASH_UNC_REV": "flash-uncensored", "LFM25_REV": "lfm25",
-              "INKLING_REV": "inkling"}
+              "INKLING_REV": "inkling", "QWEN4_35B_REV": "qwen4-35b"}
 UNIT_PATHS = {"qwen38-sglang.service": SYSTEMD_DIR / "qwen38-sglang.service",
               "qwen38-flash.service": CONFIG_DIR / "launch-flash.sh",
               "qwen38-lfm25.service": LFM25_UNIT_PATH,
-              "qwen38-inkling.service": INKLING_UNIT_PATH}
+              "qwen38-inkling.service": INKLING_UNIT_PATH,
+              "qwen38-qwen4-35b.service": QWEN4_35B_UNIT_PATH}
 UNIT_TARGET_CACHE: dict = {}
 
 
@@ -3481,9 +3487,12 @@ def monotonic_now() -> float:
 # (the reference box's medians, as the page's READY_DEFAULT), and the grace after it
 # during which "fired up but not answering" still reads as the warm-up it usually is.
 # The Liquid AI LFM2.5 24B-A2B lane's, its one boot measured (286 s on 2026-11-14), until the box records its own; the
-# Inkling 2 Mini lane's, the middle of its five starts rounded up (median 179 s, 127 to 226 s on 2026-12-01).
+# Inkling 2 Mini lane's, the middle of its five starts rounded up (median 179 s, 127 to 226 s on 2026-12-01); the Qwen4
+# 35B-A3B lane's, the middle of its five starts with its DFlash2 draft rounded up (median 571 s, 549 to 583 s on
+# 2026-12-04, in a container of the bench's own with the unit's flags).
 TEXT_BOOT_DEFAULT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.0,
-                       "qwen38-lfm25.service": 290.0, "qwen38-inkling.service": 180.0}
+                       "qwen38-lfm25.service": 290.0, "qwen38-inkling.service": 180.0,
+                       "qwen38-qwen4-35b.service": 580.0}
 WARMUP_GRACE_S = 300.0
 # How long the other sampler tiers wait for the first health sample (start_samplers): the
 # engine is asked /v1/loads then, when idle, /health, 3 s and 4 s at most.
@@ -4355,7 +4364,7 @@ def lane_prepared(lane: str):
             "flash-local": FLASH_LOCAL_UNIT_PATH, "ornith-122b": ORNITH_122B_UNIT_PATH,
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
-            "inkling": INKLING_UNIT_PATH,
+            "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH,
             "embeddings": EMBED_UNIT_PATH, "clipstral": CLIPSTRAL_UNIT_PATH, "ocr": OCR_UNIT_PATH,
             "flash": UNIT_PATHS["qwen38-flash.service"], "27b": UNIT_PATHS["qwen38-sglang.service"]}[lane]
     try:
@@ -4395,11 +4404,11 @@ def lane_prepared(lane: str):
         # and the OCR lane's PDF reader, unpacked from its wheel into the folder its unit names
         pdf = re.search(r"--pdf-lib\s+(\S+)", text)
         return not pdf or (Path(pdf.group(1)) / "pypdfium2" / "__init__.py").is_file()
-    if lane in ("flash-local", "ornith-122b", "flash-unsloth", "transcribe", "lfm25", "lfm3", "inkling"):
+    if lane in ("flash-local", "ornith-122b", "flash-unsloth", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b"):
         # its image is pulled as published, by digest: the one digest its unit names (FP4-Local's and Ornith's one,
         # llama.cpp's for the Unsloth GGUF and NVIDIA Nemotron Transcribe lanes, the 27B's for the LFM2.5 lane, whose
         # checkpoints come with its switch, as Ornith's do; vLLM's own nightly for the LFM3 lane; SGLang's
-        # inkling-2-mini image for the Inkling 2 Mini lane)
+        # inkling-2-mini image for the Inkling 2 Mini lane, its qwen4 image for the Qwen4 35B-A3B lane)
         m = re.search(r"\S+@sha256:[0-9a-f]{64}", text)
         return bool(m) and run(["docker", "image", "inspect", "--format", "{{.Id}}", m.group(0)],
                                timeout=10).strip().startswith("sha256:")
@@ -4649,14 +4658,14 @@ def collect_lanes_ready():
     runtime first when it is not)."""
     return {lane: lane_prepared(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                                    "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
-                                                   "embeddings", "clipstral", "ocr", "flash", "27b")}
+                                                   "qwen4-35b", "embeddings", "clipstral", "ocr", "flash", "27b")}
 
 
 UNIT_OF_LANE = {"image": "qwen38-image.service", "video": "qwen38-video.service", "kolibri": KOLIBRI_UNIT,
                 "nemotron": NEMOTRON_UNIT, "nemotron-super": NEMOTRON_SUPER_UNIT, "flash-local": FLASH_LOCAL_UNIT,
                 "ornith-122b": ORNITH_UNIT, "flash-unsloth": FLASH_UNSLOTH_UNIT, "image-h3": "qwen38-image-h3.service",
                 "transcribe": TRANSCRIBE_UNIT, "lfm25": LFM25_UNIT, "lfm3": LFM3_UNIT, "inkling": INKLING_UNIT,
-                "flash": "qwen38-flash.service", "27b": "qwen38-sglang.service"}
+                "qwen4-35b": QWEN4_35B_UNIT, "flash": "qwen38-flash.service", "27b": "qwen38-sglang.service"}
 
 
 def served_snapshot(text: str, model: str, allow=None, rev: str | None = None):
@@ -4706,7 +4715,7 @@ def lane_startable(lane: str):
             "flash-local": FLASH_LOCAL_UNIT_PATH, "ornith-122b": ORNITH_122B_UNIT_PATH,
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
-            "inkling": INKLING_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
+            "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
     try:
         text = path.read_text(errors="replace")
     except OSError:
@@ -4803,11 +4812,12 @@ def lane_startable(lane: str):
     if draft and drev and not draft.group(1).startswith(("/", ".")):
         if served_snapshot(text, draft.group(1), rev=drev.group(1))[0] != "complete":
             return False
-    # and an SGLang lane its draft, named the way SGLang takes it: the Liquid AI LFM2.5 24B-A2B lane's DSpark draft,
-    # which its switch fetches with its checkpoint (the 27B's DFlash2 draft is its preparation's, lane_prepared)
+    # and an SGLang lane its draft, named the way SGLang takes it: the Liquid AI LFM2.5 24B-A2B lane's DSpark draft and
+    # the Qwen4 35B-A3B lane's DFlash2 draft, which their switch fetches with their checkpoint (the 27B's DFlash2 draft
+    # is its preparation's, lane_prepared)
     draft = re.search(r"--speculative-draft-model-path\s+(\S+)", text)
     drev = re.search(r"--speculative-draft-model-revision\s+([0-9a-f]{40})\b", text)
-    if lane == "lfm25" and draft and drev:
+    if lane in ("lfm25", "qwen4-35b") and draft and drev:
         if served_snapshot(text, draft.group(1), rev=drev.group(1))[0] != "complete":
             return False
     if lane == "27b":
@@ -4825,8 +4835,8 @@ def lane_startable(lane: str):
 def collect_lanes_startable():
     """30 s tier: which side lanes can start as installed (their Start), lane_startable."""
     return {lane: lane_startable(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                                                    "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "flash",
-                                                    "27b")}
+                                                    "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
+                                                    "qwen4-35b", "flash", "27b")}
 
 
 def engine_table() -> dict:
@@ -5052,7 +5062,8 @@ SERVING_UNITS = {"qwen38-sglang.service", "qwen38-flash.service",
                  "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
                  "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                  "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
-                 "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", EMBED_UNIT, CLIPSTRAL_UNIT,
+                 "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", QWEN4_35B_UNIT, EMBED_UNIT,
+                 CLIPSTRAL_UNIT,
                  OCR_UNIT, AGENT_UNIT}
 # enable: an embed lane's Load makes it the boot lane of its own (beside every lane), the one verb
 # the cockpit's Load of a lane with no switch target needs (the switch enables the others); disable
@@ -5070,7 +5081,8 @@ def _lane_unit_texts() -> list[str]:
     for path in (UNIT_PATHS["qwen38-sglang.service"], UNIT_PATHS["qwen38-flash.service"],
                  KOLIBRI_UNIT_PATH, NEMOTRON_UNIT_PATH, NEMOTRON_SUPER_UNIT_PATH, FLASH_LOCAL_UNIT_PATH,
                  ORNITH_122B_UNIT_PATH, FLASH_UNSLOTH_UNIT_PATH, IMAGE_UNIT_PATH, VIDEO_UNIT_PATH, IMAGE_H3_UNIT_PATH,
-                 TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, EMBED_UNIT_PATH, CLIPSTRAL_UNIT_PATH,
+                 TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, QWEN4_35B_UNIT_PATH, EMBED_UNIT_PATH,
+                 CLIPSTRAL_UNIT_PATH,
                  OCR_UNIT_PATH):
         try:
             texts.append(path.read_text(errors="replace"))
@@ -5120,7 +5132,7 @@ ACTIONS = {
                               "flash", "flash-nvda", "flash-uncensored", "flash-local", "image", "image-turbo",
                               "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "ornith-122b",
                               "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                              "inkling"]},
+                              "inkling", "qwen4-35b"]},
         "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"]],
         # A switch can download a whole checkpoint (JOB_IDLE_S). Past its deadline the job's
         # whole process group is stopped (run_job): the download went on after the job said
@@ -5225,6 +5237,8 @@ def target_lane(target: str) -> str:
         return "lfm3"
     if target == "inkling":
         return "inkling"
+    if target == "qwen4-35b":
+        return "qwen4-35b"
     if target in ("embeddings", "clipstral", "ocr"):
         return target
     if target == "video":
@@ -5270,7 +5284,7 @@ TARGET_PIN = {"stock": "STOCK_REV", "uncensored": "UNC_REV", "fp8": "FP8_REV", "
               # the Unsloth GGUF lane's two targets, two folders of one repository at one revision
               "flash-unsloth-iq3": "FLASH_UNSLOTH_REV",
               "image-h3": "IMAGE_H3_MODEL_PIN_REV", "transcribe": "TRANSCRIBE_REV", "lfm25": "LFM25_REV",
-              "lfm3": "LFM3_REV", "inkling": "INKLING_REV"}
+              "lfm3": "LFM3_REV", "inkling": "INKLING_REV", "qwen4-35b": "QWEN4_35B_REV"}
 # The Nemotron lanes load a drafter with the checkpoint, and their Download (the switch's --fetch)
 # fetches both: Library's state of such a target counts its drafter too. Bolt's read whole with its
 # drafter missing, which its Load then fetched (found on the reference box, 2026-10-15). The 27B's
@@ -5281,7 +5295,9 @@ TARGET_DRAFT_PIN = {"nemotron": "NEMOTRON_BOLT_DRAFT_REV", "nemotron-super": "NE
                     # MiniMax-H3-Image's text encoder, MiniMax-H3's text_encoder/ folder, which its Download fetches with it
                     "image-h3": "IMAGE_H3_ENCODER_PIN_REV",
                     # the Liquid AI LFM2.5 24B-A2B lane's DSpark draft, which its Download fetches with its checkpoint
-                    "lfm25": "LFM25_DRAFT_REV"}
+                    "lfm25": "LFM25_DRAFT_REV",
+                    # the Qwen4 35B-A3B lane's DFlash2 draft, which its Download fetches with its checkpoint
+                    "qwen4-35b": "QWEN4_35B_DRAFT_REV"}
 # What of a drafter's repository a target loads, when not all of it: the text encoder's folder of MiniMax-H3,
 # whose snapshot holds the video lane's partitions too
 TARGET_DRAFT_ALLOW = {"image-h3": ["text_encoder/*"]}
@@ -5404,6 +5420,8 @@ def target_unit(target: str) -> Path:
         return LFM3_UNIT_PATH
     if target == "inkling":
         return INKLING_UNIT_PATH
+    if target == "qwen4-35b":
+        return QWEN4_35B_UNIT_PATH
     if target.startswith("flash"):
         return UNIT_PATHS["qwen38-flash.service"]
     return UNIT_PATHS["qwen38-sglang.service"]
@@ -5711,6 +5729,8 @@ def served_model_name() -> str:
         return "lfm2.5-24b-a2b"
     if states.get(INKLING_UNIT) not in (None, "stopped", "failed"):
         return "inkling-2-mini"
+    if states.get(QWEN4_35B_UNIT) not in (None, "stopped", "failed"):
+        return "qwen4-35b-a3b"
     return "qwen3.8-27b"
 
 
@@ -7540,6 +7560,7 @@ def job_diag_bundle(job: Job):
         (tdp / "journal-lfm25.txt").write_text(run(["journalctl", "-u", LFM25_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-lfm3.txt").write_text(run(["journalctl", "-u", LFM3_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-inkling.txt").write_text(run(["journalctl", "-u", INKLING_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
+        (tdp / "journal-qwen4-35b.txt").write_text(run(["journalctl", "-u", QWEN4_35B_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         # the speech lane's too (v1.58.0): units.txt said it failed, and the bundle did not hold why
         (tdp / "journal-speech.txt").write_text(run(["journalctl", "-u", SPEECH_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-opencode-web.txt").write_text(run(["journalctl", "-u", AGENT_UNIT, "-n", "200", "--no-pager", "-o", "short-iso"], timeout=15))
@@ -8088,6 +8109,7 @@ ACTIONS["delete_image"] = {
 RUNTIME_ENTRIES = ("venv", "sglang", "sglang-wheel", "sglang-source", "runtime-changed")
 # each compile cache with the unit whose engine writes it (a test holds them to the folders the units mount)
 COMPILE_CACHES = {"sglang-cache": "qwen38-sglang.service", "lfm25-cache": LFM25_UNIT, "inkling-cache": INKLING_UNIT,
+                  "qwen4-35b-cache": QWEN4_35B_UNIT,
                   "kolibri-cache": KOLIBRI_UNIT, "nemotron-cache": NEMOTRON_UNIT, "nemotron-super-cache": NEMOTRON_SUPER_UNIT,
                   "flash-local-cache": FLASH_LOCAL_UNIT, "ornith-122b-cache": ORNITH_UNIT, "lfm3-cache": LFM3_UNIT,
                   "ocr-cache": OCR_UNIT}

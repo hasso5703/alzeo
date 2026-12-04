@@ -86,9 +86,10 @@ _MARGIN_FLOOR = max(0, WORST_STEP - COMPACTION_RESERVE)
 CEILING_MARGIN = int(os.environ.get("OC_CEILING_MARGIN") or
                      -(-_MARGIN_FLOOR // 5000) * 5000)
 # The SGLang lanes, by the name each serves under: the two install.sh serves, the Liquid AI LFM2.5 24B-A2B lane
-# (install-lfm25.sh) and the Inkling 2 Mini lane (install-inkling.sh), whose engines say their pool the same way.
+# (install-lfm25.sh), the Inkling 2 Mini lane (install-inkling.sh) and the Qwen4 35B-A3B lane (install-qwen4-35b.sh), whose
+# engines say their pool the same way.
 LANE_MODEL = {"qwen3.8-27b": "qwen38", "qwen3.8-flash-next": "flashnext", "lfm2.5-24b-a2b": "lfm25",
-              "inkling-2-mini": "inkling"}
+              "inkling-2-mini": "inkling", "qwen4-35b-a3b": "qwen4-35b"}
 # The lanes whose pair (oc-limits.sh) stays a ceiling whatever their window, not only on a native one: the Inkling 2
 # Mini lane, whose card recommends limits on output tokens (the model can loop in its reasoning). Its window of
 # 1,048,576 tokens would otherwise give its answer a quarter of the pool (OUTPUT_SHARE) up to OUTPUT_CAP, 200,000 tokens
@@ -111,6 +112,7 @@ NATIVE_WINDOW = 262_144
 SGL_UNIT = Path(os.environ.get("OC_SGL_UNIT", "/etc/systemd/system/qwen38-sglang.service"))
 LFM25_UNIT = Path(os.environ.get("OC_LFM25_UNIT", "/etc/systemd/system/qwen38-lfm25.service"))
 INKLING_UNIT = Path(os.environ.get("OC_INKLING_UNIT", "/etc/systemd/system/qwen38-inkling.service"))
+QWEN4_35B_UNIT = Path(os.environ.get("OC_QWEN4_35B_UNIT", "/etc/systemd/system/qwen38-qwen4-35b.service"))
 
 
 def step_margin(output: int) -> int:
@@ -132,7 +134,8 @@ def lane_cap(served: str) -> tuple[int, int] | None:
     choice, invocation = {"qwen3.8-27b": ("stock", SGL_UNIT),
                           "qwen3.8-flash-next": ("flash", CONFIG_DIR / "launch-flash.sh"),
                           "lfm2.5-24b-a2b": ("lfm25", LFM25_UNIT),
-                          "inkling-2-mini": ("inkling", INKLING_UNIT)}.get(served, (None, None))
+                          "inkling-2-mini": ("inkling", INKLING_UNIT),
+                          "qwen4-35b-a3b": ("qwen4-35b", QWEN4_35B_UNIT)}.get(served, (None, None))
     if not choice:
         return None
     r = subprocess.run(["bash", str(REPO_DIR / "oc-limits.sh"), choice, "--from", str(invocation)],

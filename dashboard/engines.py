@@ -82,6 +82,12 @@ ENGINES = {
     "qwen38-inkling.service": {
         "engine": "SGLang", "version": "nightly 03fde9cc", "reports": "0.0.0.dev1+inkling2",
         "pin": "lmsysorg/sglang@sha256:bc811ac7ac68c6fca116a49750baca817b8613a30abface8a347682b55d132e3"},
+    # install-qwen4-35b.sh QWEN4_35B_IMAGE: SGLang's qwen4 image, its arm64 build of 2026-12-04, whose engine says
+    # 0.5.24.dev1+gcd1dc28 in /server_info (the reference box, 2026-12-04): SGLang's main at commit cd1dc28, after its
+    # 1.0.0 release (its build label names commit 6df5d32 and the tag local/sglang:dev, not the version it runs)
+    "qwen38-qwen4-35b.service": {
+        "engine": "SGLang", "version": "dev cd1dc28", "reports": "0.5.24.dev1+gcd1dc28",
+        "pin": "lmsysorg/sglang@sha256:ee7b5f2e97a68a122f172f26bbb6bc76f7f3e505999f302059364fd4d44eefaf"},
     # install-embeddings.sh EMBED_IMAGE and install-clipstral.sh CLIPSTRAL_IMAGE: this repo's own servers, on the torch of the
     # 27B lane's image
     "qwen38-embed.service": {

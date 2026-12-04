@@ -366,6 +366,19 @@ case "$CHOICE" in
     #     959,000 - 20,000 + 43,863 + 32,000 = 1,014,863  <=  1,048,576
     CTX=959000; OUT=32000; LABEL="local, 1M"
     ;;
+  qwen4-35b)
+    # The Qwen4 35B-A3B lane serves the model's window, 1,048,576 tokens (its config's max_position_embeddings, which
+    # SGLang takes), and its KV cache held 1,278,336 tokens at the start of the unit's flags on 2026-12-04 (DFlash2, the
+    # model's KV in FP8, a share of 0.72), the window whole. Past a native window the pool decides at the fit (oc-fit-limits.py, the lane
+    # none of ANSWER_CAPPED): the answer a quarter of it up to 200,000 tokens, the room Qwen's card asks for a long one
+    # (262,144 of reasoning and 131,072 of answer where a client can say each), as the 27B lane's 1M pair has it, and the
+    # pair here is that fit on the least pool measured, so a boot's automatic fit finds it whole and never has to raise
+    # its answer, which it would refuse (cockpit.py, autofit_pair). Less the proxy's 8 % and 10 % for a boot that gets
+    # less, and the window holding the prompt at opencode's compaction point, one worst step and the answer:
+    #     823,000 + 200,000 = 1,023,000  <=  1,278,336 x 0.92 x 0.90 = 1,058,462
+    #     823,000 - 20,000 + 43,863 + 200,000 = 1,046,863  <=  1,048,576
+    CTX=823000; OUT=200000; LABEL="local, 1M"
+    ;;
   *) printf 'oc-limits: unknown target "%s"\n' "$CHOICE" >&2; exit 2 ;;
 esac
 

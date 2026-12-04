@@ -21,7 +21,7 @@ pi's settings.json adds the default model,
 modelThinkingLevels "off" for the Qwen models (unset sends no effort field: the
 installed template's default, lean, or xhigh on a box installed with LEAN_DEFAULT=0
 and on the Qwen3.8 Flash-Next FP4-Local lane installed with FLASH_LOCAL_EFFORT=xhigh)
-and "high" for Kolibri-1, the two Nemotron lanes, Ornith 1.5 122B and Inkling 2 Mini, which are
+and "high" for Kolibri-1, the two Nemotron lanes, Ornith 1.5 122B, Inkling 2 Mini and Qwen4 35B-A3B, which are
 sent their effort (EFFORT_FIELD); the Liquid AI LFM2.5 24B-A2B lane, whose template reasons on every
 request and reads no level, is offered "high" alone and sent none (FIXED_LEVEL),
 keepRecentTokens from the artifact's compaction block and per-lane reserveTokens =
@@ -54,7 +54,7 @@ import shlex
 import sys
 
 OURS = ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b", "flash-unsloth",
-        "lfm25", "lfm3", "inkling")
+        "lfm25", "lfm3", "inkling", "qwen4-35b")
 RESIZE = {"maxWidth": 1568, "maxHeight": 1568, "maxBytes": 524288, "jpegQuality": 75}
 
 
@@ -174,7 +174,13 @@ EFFORT_FIELD = {"kolibri": ({"off": "none", "minimal": "low", "xhigh": "high"}, 
                 # 0.2, medium 0.7, high 0.9, xhigh and max 0.99; its chat_template.jinja at the pinned revision, read
                 # 2026-11-24), and reasons at high unasked: pi sends its levels as they are, its off as none (the
                 # template's lowest, which the model's card says does not turn the reasoning off), and starts at high
-                "inkling": ({"off": "none"}, "high")}
+                "inkling": ({"off": "none"}, "high"),
+                # Qwen4's tokenizer (its encoding_qwen4.py at the pinned revision, read 2026-12-04) takes xhigh, high, low
+                # and off by name, and reasons at high unasked: pi sends its off as off and its other levels as they are,
+                # and the proxy maps those the tokenizer refuses onto its four as SGLang's cookbook does (keepalive-proxy.py,
+                # qwen4_effort: minimal low, medium high), turning enable_thinking off with off as the tokenizer asks; it
+                # starts at high
+                "qwen4-35b": ({"off": "off"}, "high")}
 # The lanes whose template reasons on every request and reads no level and no switch: the one level a client may show
 # is the one the model holds, and no field is sent, since the template reads none. The Liquid AI LFM2.5 24B-A2B lane's
 # chat_template.jinja (at the pinned revision, read 2026-11-16) ends every generation prompt with "<think>", and the
@@ -279,8 +285,10 @@ def build(artifact):
 # 2026-10-01). thinkingFormat "qwen-chat-template", omp's own dialect for
 # vLLM and SGLang, sends the kwargs alone. omp validates models.yml itself:
 # these spellings were fixed against its error output, not only the docs.
+# Qwen4's tokenizer names its lowest level off (the Qwen4 35B-A3B lane's variants): it rides on minimal too, as none does,
+# where omp left a tier it could not name out and no level of omp turned the reasoning off on that lane.
 OMP_LEVEL = {"lean": "minimal", "low": "low", "medium": "medium", "minimal": "minimal",
-             "high": "high", "xhigh": "xhigh", "max": "max", "none": "minimal"}
+             "high": "high", "xhigh": "xhigh", "max": "max", "none": "minimal", "off": "minimal"}
 
 
 # The patched template each Qwen lane reads, beside the configs this writes (patch-template.py). Its
