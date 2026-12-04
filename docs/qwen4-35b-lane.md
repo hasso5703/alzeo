@@ -172,7 +172,8 @@ The checkpoint is published under the Apache License 2.0, as Qwen's own.
   (101 GB with its image). A 64 GB DGX Spark leaves it out: its memory was measured on a 128 GB box only, and no 64 GB run
   was made. `./install-qwen4-35b.sh --uninstall` removes its unit and its image's tag: the checkpoint and the image stay,
   named, and a `docker image prune` reclaims the image.
-- Beside it, the OCR and Clipstral lanes run in their turn. Under 24 agents, in the lane's proof of 2026-12-04, the box's
-  MemAvailable, lowest seen: 13.5 GiB, less than the 16 GiB the OCR lane starts with, its share of 0.72 the reason. The
-  cockpit's Load of either lane stops this one first, as for Kolibri-1 in FP8 and Nemotron 3.5 Super VL, and their units'
-  heads refuse to start beside it.
+- **The box is its own** (decision 1725): its Load stops every lane beside first (the OCR, Clipstral and embeddings lanes),
+  and none of them starts while it serves or is the boot lane: their units' heads refuse it, the cockpit says so before the
+  click, and the OCR lane's Load stops it first, in its turn. Its KV cache then holds its whole window with nothing else in
+  memory. Under 24 agents, in the lane's proof of 2026-12-04, the box's MemAvailable, lowest seen: 13.5 GiB, less than the
+  16 GiB the OCR lane starts with.

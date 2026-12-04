@@ -97,10 +97,11 @@
   share of the memory is fixed and leaves too little, or one this browser stopped for want of room). Its unit's head holds the same
   outside the cockpit, as the Clipstral lane's does: not beside those three lanes, nor while the box boots one of the two whose
   share is fixed; one stopped since the box booted is no longer on its way.
-- **In its turn beside the Qwen4 lane.** That lane's share of 0.72 left the box 13.5 GiB of memory available under 24 agents
-  (its proof, 2026-12-04), less than the 16 GiB the OCR lane starts with: the cockpit's Load of the OCR or the Clipstral lane
-  stops it first, as for Kolibri-1 in FP8 and Nemotron 3.5 Super VL, and their units' heads refuse to start beside it. The
-  proof found it: started beside it, the OCR lane's own head refused (the box had 14 GiB).
+- **The Qwen4 lane takes the box alone** (decision 1725). Its Load stops every lane beside first, the OCR, Clipstral and
+  embeddings lanes, and none of them starts while it serves or is the boot lane: their units' heads refuse it, the cockpit says
+  so before the click, and the OCR lane's Load stops it first, in its turn. Its KV cache holds its whole window with nothing else
+  in memory, and its share of 0.72 left the box 13.5 GiB under 24 agents (its proof, 2026-12-04), less than the 16 GiB the OCR
+  lane starts with: the proof found it, the OCR lane's own head refusing a start beside it (the box had 14 GiB).
 - **Mistral's `/v1/ocr`, through the proxy (v6.69)**, with the box's key: a PDF or a picture as a `data:` URL, Mistral's shape in and out
   (pages, Markdown, tables, header and footer, dimensions, usage), and this lane's own fields: `mode`, `fields`, `stream` (the pages as
   server-sent events, each when it is read), `include_page_image`, `include_blocks`. LiteLLM's multipart form is read too. A URL of the

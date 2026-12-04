@@ -1234,10 +1234,12 @@ function laneJourneySteps(target){
   // a lane whose share of the memory is fixed and which leaves the box too little for the Clipstral lane beside it: that one stops
   // first, and does not start again while this one serves or boots (its unit's head)
   const at = steps.findIndex(s => s.name === 'unit' && s.params.unit === unit && s.params.verb !== 'stop');
-  for (const b of [CLIPSTRAL_UNIT, OCR_UNIT])
-    if (at >= 0 && unit !== UFLASH && LEAVES_LITTLE_GIB(unit, target) && besideUp(b))
+  // a lane that takes the box alone (decision 1725) stops every lane beside first, the embeddings lane too
+  for (const b of [EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT])
+    if (at >= 0 && unit !== UFLASH && besideUp(b) && (ALONE.has(unit) || (b !== EMBED_UNIT && LEAVES_LITTLE_GIB(unit, target))))
       steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: b}, title: `Stop ${LANE_NAME[b]}`,
-        desc: `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
+        desc: ALONE.has(unit) ? `${LANE_NAME[unit]} takes the box alone, its KV cache holding its whole window: this lane stops first. Start it again once another lane serves.`
+          : `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
   // the lane the OvisOCR3 lane's Load stopped for want of room: the two did not fit, and the OCR lane stops first (decision 1669)
   if (at >= 0 && ocrTurn() === unit && !steps.some(s => s.name === 'unit' && s.params.unit === OCR_UNIT && s.params.verb === 'stop'))
     steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: OCR_UNIT}, title: `Stop ${LANE_NAME[OCR_UNIT]}`,
@@ -1273,6 +1275,9 @@ const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12, [OCR_UNIT]: 16},
       BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5, [OCR_UNIT]: 13};
 const LEAVES_LITTLE_GIB = (unit, target) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1, [QWEN4_35B_UNIT]: 13.5})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0);
 const leavesLittle = u => LEAVES_LITTLE_GIB(u, laneTarget(u));
+// The lanes that take the box alone (decision 1725, Hasan: the Qwen4 35B-A3B lane with all the context it can hold): their Load
+// stops every lane beside first, and no lane beside starts while one serves or is the boot lane (their units' heads refuse it).
+const ALONE = new Set([QWEN4_35B_UNIT]);
 const besideUp = u => { const e = engines()[u]; return !!e && !UNIT_DOWN.has(e.state); };
 // The lane the OvisOCR3 lane's Load stopped for want of room (decision 1662), as this browser remembers it: the two did not fit,
 // and that lane's Load stops the OCR lane first (decision 1669). A lane stopped because it leaves the box too little needs no
@@ -1301,6 +1306,9 @@ function roomWarns(unit, target, steps){
     // the OvisOCR3 lane's Load that stops the lane that serves first: its step says why, and the start then has its room
     if (unit === OCR_UNIT && steps.some(s => s.name === 'unit' && s.params.verb === 'stop' && s.params.unit !== unit)) return [];
     const starts = does(['start']), again = does(['restart']), out = [];
+    const sv = servingEngine(), alone = [sv && sv[0], bootUnit()].find(u => u && ALONE.has(u));
+    if (starts && alone && unit !== OCR_UNIT)
+      return [`${LANE_NAME[alone]} takes the box alone, its KV cache holding its whole window: this lane does not start beside it, nor while it is the boot lane. Load another lane first.`];
     const tight = starts ? tightLane() : null, little = tight ? leavesLittle(tight) : 0, holds = BESIDE_HOLDS_GIB[unit];
     if (tight && unit === CLIPSTRAL_UNIT) out.push(`${LANE_NAME[tight]} leaves the box as little as ${little} GiB, and this lane holds ${holds}: its start would be refused. Load another lane first.`);
     // the boot lane, stopped, that leaves the box too little (the one that serves would have stopped first, above): the two

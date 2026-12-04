@@ -29,6 +29,30 @@ def flat(path):
 class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
     L = LANE
 
+    def test_it_does_not_start_beside_the_qwen4_lane_nor_while_the_box_boots_it(self):
+        """The Qwen4 35B-A3B lane takes the box alone (decision 1725, Hasan: all the context it can hold): beside it, or while
+        it is the boot lane, this lane does not start; beside another lane it does, and a start of systemd's own after a death
+        asks the room alone."""
+        unit = self.stage()
+        snap = pathlib.Path(re.search(vector_lanes.PREFLIGHT, unit).group(1))
+        snap.mkdir(parents=True)
+        for f in re.search(vector_lanes.PREFLIGHT, unit).group(2).split():
+            (snap / f).write_text("x")
+        head = re.search(r"ExecStart=/bin/bash -c '(.*?)exec /usr/bin/docker run ", unit, re.S).group(1).replace("\\\n", " ")
+        head = head.replace("/proc/meminfo", str(self.meminfo(40)))
+
+        def starts(**kw):
+            r = subprocess.run(["bash", "-c", self.systemctl(**kw) + "sleep(){ :; }; " + head + " exit 0"], capture_output=True, text=True)
+            return r.returncode, r.stderr
+        q4, stock = "qwen38-qwen4-35b.service", "qwen38-sglang.service"
+        for kw in ({"up": (q4,)}, {"boot": (q4,)}):
+            rc, said = starts(**kw)
+            self.assertEqual(rc, 78, kw)
+            self.assertIn("preflight: qwen38-embed.service lacks room: qwen38-qwen4-35b.service takes the box alone, its KV cache "
+                          "holding its whole window: load another lane, then start this one again", said)
+        for kw in ({"up": (stock,)}, {"boot": (stock,)}, {}, {"up": (q4,), "n": 1}):
+            self.assertEqual(starts(**kw)[0], 0, kw)
+
 
 class ItsCode(vector_lanes.CodeTests, unittest.TestCase):
     L = LANE

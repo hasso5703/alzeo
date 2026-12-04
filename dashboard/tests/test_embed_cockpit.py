@@ -451,6 +451,27 @@ class ItsLoadStopsNothing(unittest.TestCase):
         self.assertFalse([s for s in self.warned("nemotron-super", 112, {"qwen38-nemotron-super.service": ["stopped", "nemotron-super"],
                                                                          "qwen38-clipstral.service": "stopped"})["steps"] if "clipstral" in s])
 
+    def test_the_qwen4_lane_takes_the_box_alone(self):
+        # decision 1725 (Hasan): its Load stops every lane beside first, the embeddings lane too, and no lane beside starts while it
+        # serves or is the boot lane, which their units' heads refuse
+        runs = {"qwen38-embed.service": "ready", "qwen38-clipstral.service": "ready"}
+        r = self.warned("qwen4-35b", 108, {"qwen38-qwen4-35b.service": ["stopped", "qwen4-35b"], **runs})
+        start = [i for i, s in enumerate(r["steps"]) if "systemctl start qwen38-qwen4-35b.service" in s]
+        for b in ("qwen38-embed.service", "qwen38-clipstral.service"):
+            stop = [i for i, s in enumerate(r["steps"]) if f"systemctl stop {b}" in s]
+            self.assertTrue(stop and start and stop[0] < start[0], (b, r["steps"]))
+        self.assertEqual(r["warns"], [], "every lane beside stops first: nothing is left to keep its memory")
+        for target, unit in (("embeddings", "qwen38-embed.service"), ("clipstral", "qwen38-clipstral.service")):
+            for state in ("ready", "stopped"):
+                w = self.warned(target, 40, {"qwen38-qwen4-35b.service": [state, "qwen4-35b"], unit: "stopped"},
+                                boot="qwen38-qwen4-35b.service")["warns"]
+                self.assertEqual(len(w), 1, (target, state, w))
+                self.assertIn("Qwen4 35B-A3B takes the box alone, its KV cache holding its whole window: this lane does not start "
+                              "beside it, nor while it is the boot lane.", w[0])
+        # beside another lane the embeddings lane starts as before
+        self.assertEqual(self.warned("embeddings", 40, {"qwen38-sglang.service": ["ready", "stock"], "qwen38-embed.service": "stopped"},
+                                     boot="qwen38-sglang.service")["warns"], [])
+
     def test_what_the_window_says_of_those_lanes_is_what_their_pages_give(self):
         for page, said in (("flash-lane.md", "(MemAvailable sampled throughout, floor 6.9 GiB)"),
                            ("nemotron-super-lane.md", "| MemAvailable, lowest seen | 9.1 GiB "), ("kolibri-lane.md", "| MemAvailable, lowest seen | 10.9 GiB |"),
