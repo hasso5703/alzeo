@@ -116,6 +116,7 @@ render_unit(){
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" -e "s|__HOME__|$HOME|g" \
       -e "s|__IMAGE__|$QWEN4_35B_IMAGE|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
       -e "s|__MODEL__|$QWEN4_35B_REPO|g" -e "s|__REV__|$QWEN4_35B_REV|g" \
+      -e "s|__TOKENIZER__|/root/.cache/huggingface/hub/models--${QWEN4_35B_REPO//\//--}/snapshots/$QWEN4_35B_REV|g" \
       -e "s|__DRAFT__|$QWEN4_35B_DRAFT_REPO|g" -e "s|__DRAFT_REV__|$QWEN4_35B_DRAFT_REV|g" \
       -e "s|__ENGINE_BIND__|$ENGINE_BIND|g" -e "s|__PORT__|$PORT|g" \
       "$HERE/$UNIT.template" > "$1"

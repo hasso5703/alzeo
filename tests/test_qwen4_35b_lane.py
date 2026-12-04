@@ -77,13 +77,42 @@ class TheStagedUnit(unittest.TestCase):
         self.assertIn(f"-v {self.hf}:/root/.cache/huggingface ", cmd)
         self.assertIn("--host 127.0.0.1 --port 30000", cmd)
 
+    def test_the_lane_pages_serving_command_is_the_units(self):
+        """docs/qwen4-35b-lane.md gave the unit's command with the recipe's share of 0.65 after the unit moved to 0.72
+        (code review of v1.62.0): each flag it shows is the rendered unit's, with the unit's value."""
+        self.assertEqual(self.stage()[0], 0)
+        unit = exec_command(self.out.read_text()).split()
+        page = (REPO / "docs" / "qwen4-35b-lane.md").read_text()
+        block = page.split("## The serving command", 1)[1].split("```", 2)[1]
+        block = (block.replace("--speculative-draft-model-revision <pinned sha>",
+                               "--speculative-draft-model-revision " + PINS["QWEN4_35B_DRAFT_REV"])
+                 .replace("<pinned sha>", PINS["QWEN4_35B_REV"]))
+        shown = block.replace("\\\n", " ").split()
+        flags = [i for i, w in enumerate(shown) if w.startswith("--") and w not in ("--host", "--port")]
+        self.assertGreater(len(flags), 20)
+        for i in flags:
+            value = shown[i + 1] if i + 1 < len(shown) and not shown[i + 1].startswith("--") else None
+            self.assertIn(shown[i], unit, f"{shown[i]} is not the unit's")
+            if value is not None:
+                self.assertEqual(unit[unit.index(shown[i]) + 1], value, f"{shown[i]} has another value in the unit")
+        # and the page shows every flag the unit gives the server
+        served = unit[unit.index("sglang.launch_server") + 1:]
+        self.assertEqual(sorted({w for w in served if w.startswith("--")} - set(shown)), [])
+
     def test_it_reads_qwens_tokenizer_from_its_checkpoint(self):
         """Qwen's Qwen4Tokenizer (its code, --trust-remote-code), as RadixArk's checkpoint carries it, the cookbook's
         recipe: no tokenizer of another repository, which another fetch would have to bring."""
         self.assertEqual(self.stage()[0], 0)
         cmd = exec_command(self.out.read_text())
         self.assertIn(" --trust-remote-code ", cmd)
-        self.assertNotIn("--tokenizer-path", cmd)
+        # by its folder in the cache the unit mounts, at the pinned revision: named by repository and commit, the
+        # engine asked the Hub for the repository's tree at its start and failed offline (OfflineModeIsEnabled,
+        # 2026-12-04), where its campaigns had passed the checkpoint by its folder
+        repo, rev = PINS["QWEN4_35B_REPO"], PINS["QWEN4_35B_REV"]
+        self.assertIn(f" --tokenizer-path /root/.cache/huggingface/hub/models--{repo.replace('/', '--')}/snapshots/{rev} ", cmd)
+        self.assertIn(":/root/.cache/huggingface ", cmd, "the cache mounted where the tokenizer's folder is named")
+        self.assertNotRegex(cmd, r"-e HF_(HOME|HUB_CACHE)=", "the cache moved inside the container")
+        self.assertIn(f" --model-path {repo} --revision {rev} ", cmd, "the weights still by name and revision")
         # transformers copies the tokenizer's code into the lane's cache, not into the Hugging Face cache it mounts
         self.assertIn("-e HF_MODULES_CACHE=/cache/hf_modules ", cmd)
 
@@ -390,6 +419,20 @@ class ItsClients(unittest.TestCase):
         ctx, out = 823000, 200000
         self.assertLessEqual(ctx + out, int(POOL * 0.92 * 0.90))
         self.assertLessEqual(ctx - 20000 + 43863 + out, WINDOW)
+
+    def test_the_ci_and_oc_limits_check_it_against_the_same_pool(self):
+        """The CI's check of its pair kept the pool of the lane's MTP arm (2,202,240) after the lane moved to its DFlash2
+        draft and its pool to 1,278,336 (code review of v1.62.0): a pair past the real pool would have passed it. The
+        CI, oc-limits.sh's arithmetic and this file name one pool."""
+        ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+        block = ci.split('[ "$(l qwen4-35b)" =', 1)[1].split("\n", 4)
+        low = re.search(r"LOW=\$\(\( (\d+) \* 92 / 100 \* 90 / 100 \)\)", "\n".join(block[:4]))
+        self.assertIsNotNone(low, "the CI's check of the qwen4-35b pair is no longer where this reads it")
+        self.assertEqual(int(low.group(1)), POOL)
+        sh = (REPO / "oc-limits.sh").read_text().split("  qwen4-35b)", 1)[1].split(";;", 1)[0]
+        said = re.search(r"<=\s+([\d,]+) x 0\.92 x 0\.90", sh)
+        self.assertIsNotNone(said, "oc-limits.sh's arithmetic for the lane is no longer where this reads it")
+        self.assertEqual(int(said.group(1).replace(",", "")), POOL)
 
     def test_past_its_native_window_the_pool_decides_at_the_fit(self):
         """Qwen's card asks room for a long answer: the lane is none of ANSWER_CAPPED, so on its 1M window the fit gives

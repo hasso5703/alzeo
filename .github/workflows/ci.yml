@@ -623,12 +623,12 @@ jobs:
           LOW=$(( 1196960 * 92 / 100 * 90 / 100 ))
           [ $(( C + O )) -le "$LOW" ] || { echo "inkling: $C + $O passes $LOW, its pool less 10 %"; exit 1; }
           [ $(( C - 20000 + 43863 + O )) -le 1048576 ] || { echo "inkling: past its 1,048,576 window"; exit 1; }
-          # The Qwen4 35B-A3B lane, at its window of 1,048,576 tokens, its pair the fit of the least pool measured (2,202,240
+          # The Qwen4 35B-A3B lane, at its window of 1,048,576 tokens, its pair the fit of the least pool measured (1,278,336
           # tokens at the unit's share): the pair fits that pool less the proxy's 8 % and 10 %, and the window the prompt
           # at opencode's compaction point, one agent step and the answer
           [ "$(l qwen4-35b)" = "823000 200000 local, 1M" ] || { echo "qwen4-35b drifted"; exit 1; }
           read -r C O _ <<<"$(l qwen4-35b)"
-          LOW=$(( 2202240 * 92 / 100 * 90 / 100 ))
+          LOW=$(( 1278336 * 92 / 100 * 90 / 100 ))
           [ $(( C + O )) -le "$LOW" ] || { echo "qwen4-35b: $C + $O passes $LOW, its pool less 10 %"; exit 1; }
           [ $(( C - 20000 + 43863 + O )) -le 1048576 ] || { echo "qwen4-35b: past its 1,048,576 window"; exit 1; }
           # Nonsense is refused rather than defaulted, or a typo silently serves

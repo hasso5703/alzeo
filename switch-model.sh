@@ -2064,10 +2064,10 @@ if [ "$CHOICE" = "inkling" ]; then
 fi
 # ── The Qwen4 35B-A3B lane: Qwen's mixture of experts, on SGLang ──────────────────────────────────────────────────────
 # A text lane for the proxy, served by SGLang in the image its cookbook gives the model, under the side lanes'
-# contract: verify its checkpoint (the first switch fetches it; the MTP head and Qwen's tokenizer are inside), put the unit for it in
-# place, make it the one unit enabled at boot, never start or stop anything, print the exact commands. The unit is
-# rendered by the lane's installer (install-qwen4-35b.sh --stage, no sudo): one renderer, so a switch after the pins moved,
-# or after the cache moved, puts in the unit an install would.
+# contract: verify its checkpoint and its DFlash2 draft (the first switch fetches them; Qwen's tokenizer is inside the
+# checkpoint), put the unit for it in place, make it the one unit enabled at boot, never start or stop anything, print the
+# exact commands. The unit is rendered by the lane's installer (install-qwen4-35b.sh --stage, no sudo): one renderer, so a
+# switch after the pins moved, or after the cache moved, puts in the unit an install would.
 # Rewritten with sudo, so staged at a fixed path the cockpit's exact-argv sudoers allowlist names,
 # as the other lanes' units are.
 QWEN4_35B_STAGE="$CONFIG_DIR/qwen38-qwen4-35b.service.switch-stage"

@@ -1,7 +1,7 @@
 # Qwen4 35B-A3B on a DGX Spark
 
 Qwen's `Qwen4-35B-A3B` (Apache-2.0, released on 2026-12-04), a mixture of experts of 35B parameters with 3B active per
-token beside a 20B n-gram embedding table, Gated DeltaNet and Qwen Sparse Attention layers, text and images in, a window
+token beside a 20B n-gram embedding table, Gated DeltaNet and Qwen Sparse Attention layers, text, images and video in, a window
 of 1,048,576 tokens. Served by SGLang from the image its cookbook gives Qwen4, in RadixArk's NVFP4 build with RadixArk's
 DFlash2 draft, its KV cache in FP8 holding the whole window.
 

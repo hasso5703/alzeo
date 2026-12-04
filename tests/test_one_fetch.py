@@ -86,8 +86,8 @@ class EveryLaneFetchesThroughIt(unittest.TestCase):
             "/opt/qwen38/ckpt-fetch.py \"$"), 13,
             "switch-model.sh fetches for twelve lanes, each through it (the MiniMax-H3-Image lane twice: its checkpoint "
             "and its text encoder; the Liquid AI LFM2.5 24B-A2B lane's checkpoint and draft in one loop; the Inkling 2 "
-            "Mini lane's checkpoint, its DSpark draft inside it; the Qwen4 35B-A3B lane's checkpoint, its MTP head and "
-            "Qwen's tokenizer inside it)")
+            "Mini lane's checkpoint, its DSpark draft inside it; the Qwen4 35B-A3B lane's checkpoint and its DFlash2 draft "
+            "in one loop, Qwen's tokenizer inside the checkpoint)")
 
     def test_no_script_keeps_a_fetch_of_its_own(self):
         for script in SCRIPTS:

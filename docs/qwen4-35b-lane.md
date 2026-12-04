@@ -34,9 +34,10 @@ of its tokens accepted.
 
 ```
 python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revision <pinned sha> --tp 1 \
+  --tokenizer-path /root/.cache/huggingface/hub/models--RadixArk--Qwen4-35B-A3B-NVFP4/snapshots/<pinned sha> \
   --trust-remote-code --served-model-name qwen4-35b-a3b \
   --qsa-indexer-dtype fp8_e4m3 --linear-attn-prefill-backend flashinfer --linear-attn-decode-backend flashinfer \
-  --mamba-ssm-dtype bfloat16 --no-ple-offload-embedding --mem-fraction-static 0.65 --kv-cache-dtype fp8_e4m3 \
+  --mamba-ssm-dtype bfloat16 --no-ple-offload-embedding --mem-fraction-static 0.72 --kv-cache-dtype fp8_e4m3 \
   --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Qwen4-35B-A3B-Dflash2 \
   --speculative-draft-model-revision <pinned sha> --speculative-dflash-block-size 8 \
   --speculative-draft-kv-cache-dtype bf16 --speculative-use-block-verification \
@@ -60,6 +61,10 @@ python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revi
   KV cache holds it whole: 1,278,336 tokens at the lane's share of 0.72, 41 requests at a time. The recipe's share of
   0.65 held 1,062,464 tokens and 34 requests, as fast on one stream and on sixteen; 0.72 leaves the box 18.3 GiB
   available at its lowest under 48 agents, the 27B lane's margin (it runs at 0.76).
+- **The tokenizer is read from the checkpoint's folder** in the cache, at the same pinned revision. Named by its repository
+  and a commit, the engine asked the Hub for the repository's file tree at its start and failed, the lane running offline
+  (SGLang looks for a Jinja template beside a tokenizer that has none, and huggingface_hub 1.33.0 lists the tree of a commit
+  unless a listing of it is cached: found by starting the unit as installed, 2026-12-04).
 - **The tokenizer is Qwen's**, its own code (`--trust-remote-code`: `tokenization_qwen4.py` and `encoding_qwen4.py`), as
   the cookbook and Qwen's card recommend: it builds the prompt in token space, so text a client sends that spells a
   control token stays text. RadixArk's checkpoint carries it as RadixArk copied it from Qwen's repository: it renders a
