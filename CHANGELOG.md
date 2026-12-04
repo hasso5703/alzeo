@@ -17,9 +17,9 @@
   under that load (19.05 with the 27B alone); it reads 0.22 pages a second eight at a time while the 27B goes from 103.4 to 41.7 tok/s,
   0 errors; a 27B loaded after it is ready in 236 s with a pool of 950,869 tokens, and 92 % of that pool (874,799) is above the
   756,000 worst case of the Claude Code settings, so the budgets hold (decision 1676) (docs/ocr-lane.md). It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
-  the box's bench: the only one with every invoice and table cell exact, the best at formulas (0.9535), 0.01 % of characters wrong on
+  the box's bench: the only one with every invoice and table cell exact, the best of the six at formulas (0.9535), 0.01 % of characters wrong on
   clean text and 0.02 % on scans, twice LightOnOCR-2's pages a second at 32 pages at a time (1.10 against 0.58), and ahead of
-  granite-docling measured on 2026-12-03 (2.8 % of characters wrong on the text, the invoices failed).
+  granite-docling measured on 2026-12-03 (2.8 % of characters wrong on the text, the invoices failed, level at formulas with 0.9561).
 - **Beside the lane that serves when the box holds both, in its turn otherwise** (decisions 1662 and 1669). Its Load stops
   nothing when the box has the room it starts with. Beside a lane that leaves the box too little at its lowest (the flash lane,
   Nemotron 3.5 Super VL, Kolibri-1 in FP8), or when the box has less than that room now, its Load stops that lane first, as a step

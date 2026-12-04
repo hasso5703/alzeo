@@ -162,10 +162,10 @@ for it a minute at most, and does not start if it still does not answer; its Loa
 ## Measured on the box
 
 The 40 pages of the bench (30 clean, 10 degraded scans) read on 2026-12-02 by OvisOCR3 against the other OCR models of
-2026-12: text, numbers, table cells, formulas, pages per second. The only one with every invoice and table cell exact, the best at
-formulas (0.9535), 0.01 % of characters wrong on clean text and 0.02 % on scans (GLM-OCR and PaddleOCR-VL made 0 on the scanned text),
+2026-12: text, numbers, table cells, formulas, pages per second. The only one with every invoice and table cell exact, the best of
+them at formulas (0.9535), 0.01 % of characters wrong on clean text and 0.02 % on scans (GLM-OCR and PaddleOCR-VL made 0 on the scanned text),
 and twice LightOnOCR-2's pages a second at 32 pages at a time (1.10 against 0.58). granite-docling, measured on 2026-12-03, made
-2.8 % of characters wrong on the text and failed the invoices.
+2.8 % of characters wrong on the text and failed the invoices, and is level with it at formulas (0.9561).
 
 ## The pins
 
