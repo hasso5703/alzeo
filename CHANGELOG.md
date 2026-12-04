@@ -122,6 +122,12 @@
   (`[ -f "..." ] || { echo "preflight: ..."`): the OCR lane's PDF reader. Unseen, a new pin of the reader would have gone in place with its
   unit, which then would not start until a Load.
 
+- **The 27B's one stream, as measured.** v1.61.0's notes, the README and BENCHMARKS.md gave the 27B on SGLang 1.0.0 71.4 tok/s
+  on `./bench.sh`, "alike" on v0.5.22: that is the reference line `bench.sh` prints above its measures, the v1.14.0
+  campaign's (2026-09-17, SGLang v0.5.19). Its two runs of 2026-12-02 measured 74.1 and 77.4 tok/s, where v0.5.22 made
+  64.4 and 67.7 (the same campaign, the GPU clock capped at 2,000 MHz): the README and BENCHMARKS.md say so now, and a test
+  holds that figure of `bench.sh`'s to its campaign wherever a page quotes it.
+
 **What an update does.** The OvisOCR3 lane comes as its units, as every lane a box never had (`--no-ocr` leaves it out); its first Load
 from the cockpit pulls SGLang 1.0.0's image (16.8 GB to download, 38.5 GB on the disk, nothing on a box that has the 27B lane's image, the same digest), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables it at boot
 and starts it, while the lane that serves goes on serving (or stops first, as its steps say, when the box does not hold both). The Qwen4 35B-A3B lane comes as its units too (`--no-qwen4-35b` leaves it out): its first Load pulls SGLang's `qwen4` image (16.3 GB to download, 37.8 GB on the disk) and fetches the checkpoint and its draft (47.7 GB), then starts it in place of the lane that serves. The proxy restarts on v6.70, and the cockpit on its new view.

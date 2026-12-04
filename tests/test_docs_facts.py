@@ -265,6 +265,28 @@ class TheGsm8kCountIsTheOneRunEvalAsks(unittest.TestCase):
             self.assertNotRegex((REPO / name).read_text(), r"(?i)gsm8k[^|\n]*all 1,319", name)
 
 
+class BenchShsReferenceLineIsNoMeasure(unittest.TestCase):
+    def test_its_figure_is_quoted_with_the_campaign_that_measured_it(self):
+        """bench.sh prints a reference line above its measures: the 27B's greedy median of the v1.14.0 campaign
+        (2026-09-17, SGLang v0.5.19). v1.61.0's notes, the README and BENCHMARKS.md gave that line as the measure of
+        SGLang 1.0.0 on 2026-12-02, "alike" on v0.5.22, where bench.sh's own medians that day were 74.1 and 77.4, and
+        64.4 and 67.7 on v0.5.22 (mes-20261202-1346; found 2026-12-04). A present page that cites that figure names its
+        campaign beside it."""
+        ref = re.search(r"reference box \(official release image, v1\.14\+\): ([\d.]+) greedy median",
+                        (REPO / "bench.sh").read_text())
+        self.assertIsNotNone(ref, "bench.sh's reference line is no longer where this check reads it")
+        value = ref.group(1)
+        seen = 0
+        for page in present_pages():
+            text = page.read_text()
+            for m in re.finditer(rf"(?<![\d.]){re.escape(value)}(?![\d.]|\s*%)", text):   # tok/s, never a percentage
+                seen += 1
+                near = text[max(0, m.start() - 300):m.end() + 300]
+                with self.subTest(page=str(page.relative_to(REPO)), at=m.start()):
+                    self.assertRegex(near, r"2026-09-17|v1\.14|v0\.5\.19", f"a {value} with no word of the campaign that measured it")
+        self.assertGreater(seen, 0, "no page quotes the reference: this check reads nothing")
+
+
 NUMBERS = {w: n for n, w in enumerate(
     ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
      "seventeen eighteen nineteen twenty").split())}
