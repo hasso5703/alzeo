@@ -60,6 +60,11 @@
   same share, the window whole, its probabilities on 30 texts as close to the BF16 reference as the recipe's FP4 KV kept
   them (a mean NLL of 1.5577 against 1.5575, the reference 1.5550). The draft's card states no license, and its repository
   carries no LICENSE file: `docs/licenses.md` says so, as for the 27B's DSpark draft.
+- **Its unit starts offline.** It names the model's tokenizer by its folder in the cache, at the pinned revision. Named by
+  its repository and a commit, the engine asked the Hub for the repository's file tree at its start, the lane running
+  offline, and stopped there: SGLang looks for a Jinja template beside a tokenizer that has none, as Qwen4's builds its
+  prompts in code, and huggingface_hub 1.33.0 lists the tree of a commit unless a listing of it is cached. Starting the unit
+  as the installer writes it found that (2026-12-04): the campaigns had passed the checkpoint by its folder.
 
 - **The OCR view** (decisions 1653 to 1657). Drop, paste or photograph documents: PDFs and pictures (PNG, JPEG, WebP, TIFF), several at
   once. Each is read as soon as it comes, page by page, each page shown beside what was read on it, its blocks outlined on the page:
@@ -127,6 +132,16 @@
   campaign's (2026-09-17, SGLang v0.5.19). Its two runs of 2026-12-02 measured 74.1 and 77.4 tok/s, where v0.5.22 made
   64.4 and 67.7 (the same campaign, the GPU clock capped at 2,000 MHz): the README and BENCHMARKS.md say so now, and a test
   holds that figure of `bench.sh`'s to its campaign wherever a page quotes it.
+- **`bench.sh` keeps the 27B's ceiling for the 27B.** Under a probe past 90 tok/s it printed "almost certainly a measurement
+  artifact", a ceiling it works out for the 27B (about 11 tok/s alone, eight tokens a step): on the Qwen4 35B-A3B lane, 3B
+  active per token, three probes out of four got it under their own figure (2026-12-04). Only the 27B lane says it now.
+- **The daily pin watch reads every pin.** `check-pins.sh` read none of the Qwen4 35B-A3B lane's pins, nor the OCR lane's
+  model and image, nor the NVIDIA Nemotron Transcribe lane's image: a revision or a digest removed upstream would have gone
+  unseen. It checks them now, the OCR model's weights and tokenizer by their sha256, and a test fails when an installer pins
+  a digest or a revision the script does not read.
+- **The CI runs Qwen's encoder only as the bytes read.** The check of every lane's chat template renders the Qwen4 lane's
+  conversations with Qwen's `encoding_qwen4.py`, fetched from the Hub at the pinned revision and run in its own process: it
+  runs that file only with the sha256 of the one read whole before it ran (2026-12-04), and refuses any other.
 
 **What an update does.** The OvisOCR3 lane comes as its units, as every lane a box never had (`--no-ocr` leaves it out); its first Load
 from the cockpit pulls SGLang 1.0.0's image (16.8 GB to download, 38.5 GB on the disk, nothing on a box that has the 27B lane's image, the same digest), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables it at boot
