@@ -478,7 +478,7 @@ class ItsLoadStopsNothing(unittest.TestCase):
                            ("qwen4-35b-lane.md", "MemAvailable, lowest seen: 13.5 GiB")):
             self.assertIn(said, (REPO / "docs" / page).read_text(), page)
         js = (REPO / "dashboard" / "static" / "js" / "base.js").read_text()
-        self.assertIn("({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1, [QWEN4_35B_UNIT]: 13.5})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)", js)
+        self.assertIn("({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)\n  || (unit === QWEN4_35B_UNIT ? 13.5 : 0);", js)
 
     def test_a_start_the_box_had_too_little_memory_for_says_that(self):
         """Its card and its bay read "cannot start: a file is missing", the word of another refusal (review of v1.60.0). And a lane

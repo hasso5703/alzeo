@@ -1273,7 +1273,8 @@ function updateOwed(unit){
 // fixed (its unit's head).
 const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12, [OCR_UNIT]: 16},
       BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5, [OCR_UNIT]: 13};
-const LEAVES_LITTLE_GIB = (unit, target) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1, [QWEN4_35B_UNIT]: 13.5})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0);
+const LEAVES_LITTLE_GIB = (unit, target) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)
+  || (unit === QWEN4_35B_UNIT ? 13.5 : 0);
 const leavesLittle = u => LEAVES_LITTLE_GIB(u, laneTarget(u));
 // The lanes that take the box alone (decision 1725, Hasan: the Qwen4 35B-A3B lane with all the context it can hold): their Load
 // stops every lane beside first, and no lane beside starts while one serves or is the boot lane (their units' heads refuse it).
