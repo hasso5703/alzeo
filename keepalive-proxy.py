@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM or llama.cpp (v6.69). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM or llama.cpp (v6.70). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -61,6 +61,15 @@ Ten roles, nothing else:
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
+
+v6.70: the Qwen4 35B-A3B lane, on SGLang under the name qwen4-35b-a3b, is a lane of the pair's routes, and on a lane
+whose served name starts qwen4- a reasoning effort reaches Qwen's tokenizer as one of the four levels it takes (xhigh, high,
+low, off; it raises on any other, medium included, which most clients send): none becomes off, minimal low, medium high,
+max and ultra xhigh, as SGLang's cookbook maps them, written in chat_template_kwargs, an off level with enable_thinking false
+beside it (qwen4_effort). POST /v1/systemone is refused on a Qwen4 lane (400, the lanes it serves on named): it is not
+measured there, and its two levers write Qwen3.8's chat format (decision 1713). A chat request on a Qwen4 lane that turns
+the reasoning off and sets none of its sampling gets the card's set for that mode, temperature 0.7, top_p 0.80 and
+presence_penalty 1.5, where the checkpoint's own is the set with the reasoning (qwen4_sampling, decision 1714).
 
 v6.69: POST /v1/ocr, Mistral's route, goes to the OCR lane's front while its unit is active, its answer relayed as it comes, pages
 streamed one by one; with the lane stopped it is a 404 that says how to load it (ocr_upstream, _ocr_relay).
@@ -2067,6 +2076,104 @@ def ornith_effort(body, path):
         return rewritten(j), level
     except Exception:
         return body, None
+
+
+# The Qwen4 35B-A3B lane (decisions 1703 and 1707, 2026-12-04): Qwen's tokenizer for Qwen4 (its encoding_qwen4.py, which
+# the lane serves with, read at the pinned revision) reads reasoning_effort and takes xhigh, high, low and off alone: any
+# other level raises ("unsupported reasoning_effort value"), medium included, which most clients send by default, as the
+# family's Jinja template did on SGLang 1.0.0 (a 400, "Unexpected reasoning effort medium. Supported efforts are xhigh,
+# high, low and off.", measured 2026-12-04). The box maps the levels clients send onto those four as SGLang's cookbook for
+# Qwen4 does (its table of levels, read 2026-12-04): none off, minimal and low low, medium and high high (the tokenizer's
+# own level when none is named), xhigh, max and ultra xhigh. SGLang's qwen4 image maps them the same way itself; the
+# proxy's translation also settles a request whose enable_thinking disagrees with its level, which the tokenizer refuses.
+QWEN4_EFFORTS = {"none": "off", "off": "off", "minimal": "low", "low": "low", "medium": "high", "high": "high",
+                 "xhigh": "xhigh", "max": "xhigh", "ultra": "xhigh"}
+
+
+def qwen4_lane(names) -> bool:
+    """Whether the lane that serves is Qwen4's, by its served names (qwen4-35b-a3b)."""
+    return any(str(n).startswith("qwen4-") for n in names or ())
+
+
+def qwen4_effort(body, path):
+    """(the body to forward, the level translated or None). On the Qwen4 lane (a served name starting qwen4-), a reasoning
+    effort, top-level or in chat_template_kwargs, becomes the level its tokenizer takes, written in chat_template_kwargs:
+    SGLang's own enum has no "off" and would refuse it at the top, and its copy in chat_template_kwargs is the one the
+    tokenizer reads. enable_thinking and the level must agree, or the tokenizer raises ("conflict thinking settings"): an
+    off level wins over the request's own enable_thinking, which becomes false (SGLang's reasoning parser reads it), as
+    none wins on the Ornith lane; with a level that keeps the reasoning, a request that sends enable_thinking
+    false keeps its choice and the level goes. Any other lane, route, level or shape, any doubt: the body goes as it came."""
+    if not body or path.split("?", 1)[0] != "/v1/chat/completions" or b'"reasoning_effort"' not in body:
+        return body, None
+    if not qwen4_lane(_SERVED["names"]):
+        return body, None
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, None
+    if not isinstance(j, dict):
+        return body, None
+    kw = j.get("chat_template_kwargs")
+    if kw is None:
+        kw = {}
+    elif not isinstance(kw, dict):
+        return body, None
+    level = kw["reasoning_effort"] if kw.get("reasoning_effort") is not None else j.get("reasoning_effort")
+    if not isinstance(level, str) or level not in QWEN4_EFFORTS:
+        return body, None
+    j.pop("reasoning_effort", None)
+    if QWEN4_EFFORTS[level] == "off":
+        # enable_thinking false beside it, which the tokenizer takes with off: SGLang's reasoning parser reads
+        # enable_thinking, and without it took the whole answer for reasoning (the real Qwen4-35B-A3B, 2026-12-04)
+        kw["enable_thinking"] = False
+        kw["reasoning_effort"] = "off"
+    elif kw.get("enable_thinking") is False:
+        kw.pop("reasoning_effort", None)
+    else:
+        kw["reasoning_effort"] = QWEN4_EFFORTS[level]
+    j["chat_template_kwargs"] = kw
+    try:
+        return rewritten(j), level
+    except Exception:
+        return body, None
+
+# v6.70 (decision 1714): Qwen's card for Qwen4 gives two sampling sets, one with the reasoning (temperature 1.0, top_p 0.95,
+# top_k 20, min_p 0, presence_penalty 0, repetition_penalty 1.0: the checkpoint's generation_config.json holds the first
+# three, which SGLang applies to a request that sets none, and SGLang's own defaults the rest) and one without it
+# (temperature 0.7, top_p 0.80, top_k 20, min_p 0, presence_penalty 1.5, repetition_penalty 1.0). SGLang takes a request's
+# value first, then the checkpoint's, then its own, field by field (ChatCompletionRequest.to_sampling_params, read in the
+# lane's image on 2026-12-04), and has no fallback for presence_penalty: the three values that differ, written in a request
+# that turns the reasoning off, give the second set whole. On the chat route only: SGLang's Anthropic route carries
+# temperature, top_p and top_k alone into the request it builds, never a presence_penalty.
+QWEN4_NO_THINK_SAMPLING = {"temperature": 0.7, "top_p": 0.8, "presence_penalty": 1.5}
+QWEN4_SAMPLING_FIELDS = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "frequency_penalty",
+                         "repetition_penalty")
+
+
+def qwen4_sampling(body, path):
+    """(the body to forward, whether it was filled). On the Qwen4 lane, a /v1/chat/completions request whose
+    chat_template_kwargs turn the reasoning off (enable_thinking false, which qwen4_effort writes beside an off level, run
+    before it) and which sets none of QWEN4_SAMPLING_FIELDS (a null is none) gets QWEN4_NO_THINK_SAMPLING. A request that
+    sets any of them chose its sampling and goes as it came, as any other lane, route, shape or doubt does."""
+    if not body or path.split("?", 1)[0] != "/v1/chat/completions" or b'"enable_thinking"' not in body:
+        return body, False
+    if not qwen4_lane(_SERVED["names"]):
+        return body, False
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, False
+    if not isinstance(j, dict) or not isinstance(j.get("chat_template_kwargs"), dict):
+        return body, False
+    if j["chat_template_kwargs"].get("enable_thinking") is not False:
+        return body, False
+    if any(j.get(k) is not None for k in QWEN4_SAMPLING_FIELDS):
+        return body, False
+    j.update(QWEN4_NO_THINK_SAMPLING)
+    try:
+        return rewritten(j), True
+    except Exception:
+        return body, False
 
 # OpenAI documents top_logprobs as "an integer between 0 and 20". SGLang declares it
 # Optional[int] with no constraint at all (checked in the served image: both
@@ -4284,7 +4391,7 @@ def route_model_name(body, path):
 # the pair port takes the pair's routes only, and this box's own key admits them to its engine.
 LANE_NAMES = frozenset({"qwen3.8-27b", "qwen3.8-flash-next", "qwen3.8-flash-next-fp4", "ornith-1.5-122b",
                         "nemotron-3.5-bolt", "nemotron-3.5-super-vl", "kolibri-1", "qwen3.8-flash-next-unsloth",
-                        "lfm2.5-24b-a2b", "lfm3-1.7b", "inkling-2-mini"})
+                        "lfm2.5-24b-a2b", "lfm3-1.7b", "inkling-2-mini", "qwen4-35b-a3b"})
 PAIR_FILE = os.path.expanduser(os.environ.get("QWEN38_PAIR_FILE") or "~/.config/qwen38/pair.json")
 PAIR_DIR = os.path.join(os.path.dirname(PAIR_FILE), "pair")
 # made by pair.py, a directory renamed into place whole: a certificate never meets another key
@@ -5088,6 +5195,10 @@ SYSTEMONE_ALIASES = ("jev-latest", "jev-preview", "jev-1.13.0")
 # v6.62: the Inkling 2 Mini lane, whose card says that its lowest reasoning effort does not turn the reasoning off
 # (Thinking Machines' model card at the pinned revision): the same.
 SYSTEMONE_REFUSED_NAMES = frozenset({"lfm2.5-24b-a2b", "inkling-2-mini"})
+# v6.70: a Qwen4 lane (its served name starts qwen4-, decision 1713). Its first token after an empty thought could be a
+# label (Qwen's encoder ends a prompt with the reasoning off on "<think></think>", the answer right after it), but nothing
+# of System One is measured on it, and its two levers write Qwen3.8's format, where Qwen4's encoder writes a client's
+# text as text: the answer prefix after "\n</think>\n\n", the thought closed by it. Refused until a study measures it.
 
 
 def systemone_model(requested):
@@ -5118,6 +5229,10 @@ def systemone_model(requested):
         # the lanes it does serve on, not "a Qwen lane", which the Flash FP4-Local lane is.
         raise SystemOneUsage(f"System One serves on the 27B and the flash lanes (SGLang): this box serves "
                              f"{names[0]} on vLLM now. Load one of those lanes from the cockpit.", plain=False)
+    if qwen4_lane(names):
+        raise SystemOneUsage(f"System One serves on the 27B and the flash lanes (SGLang): this box serves "
+                             f"{names[0]} now, a Qwen4 lane on which it is not measured yet. Load one of those lanes "
+                             f"from the cockpit.", plain=False)
     if set(names) & SYSTEMONE_REFUSED_NAMES:
         raise SystemOneUsage(f"System One serves on the 27B and the flash lanes (SGLang): this box serves "
                              f"{names[0]} now, whose chat template begins every answer with its reasoning, so its first "
@@ -9625,9 +9740,9 @@ class H(BaseHTTPRequestHandler):
         return False
 
     def _served_name(self, body):
-        """The body as the engine that serves now takes it (route_model_name, thinking_display, qwen_effort_none,
-        nemotron_effort, ornith_effort), and the media its model does not read said in words (unread_media), each change
-        said once."""
+        """The body as the engine that serves now takes it (route_model_name, thinking_display, qwen4_effort,
+        qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort), and the media its model does not read said in
+        words (unread_media), each change said once."""
         body, unread = unread_media(body, self.path)
         for kind in unread:
             if _unread_logged.first(kind):
@@ -9642,6 +9757,16 @@ class H(BaseHTTPRequestHandler):
         if undisplayed and _display_logged.first("updates"):
             log(f"{self._peer} thinking.display updates is not a value SGLang takes before 1.0.0: relayed without it (its "
                 f"reasoning is sent whichever is asked)")
+        body, level = qwen4_effort(body, self.path)
+        # said once per level, and only for a level the tokenizer does not take (high, low, xhigh, off go as they are)
+        if level and QWEN4_EFFORTS[level] != level and _effort_off_logged.first("qwen4 " + level):
+            log(f"{self._peer} reasoning_effort {level} is not a level Qwen4's tokenizer takes: relayed as "
+                + ("reasoning_effort off" if QWEN4_EFFORTS[level] == "off"
+                   else f"reasoning_effort {QWEN4_EFFORTS[level]}, unless the request turns thinking off itself"))
+        body, filled = qwen4_sampling(body, self.path)
+        if filled and _effort_off_logged.first("qwen4 sampling"):
+            log(f"{self._peer} a Qwen4 request with its reasoning off and no sampling of its own: relayed with the card's "
+                f"set for that mode (temperature 0.7, top_p 0.80, presence_penalty 1.5)")
         body, off = qwen_effort_none(body, self.path)
         if off and _effort_off_logged.first("none"):
             log(f"{self._peer} reasoning_effort none is not a level the Qwen template takes: "
@@ -10551,7 +10676,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.69 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.70 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()
