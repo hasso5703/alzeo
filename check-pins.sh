@@ -82,7 +82,7 @@ uline="$(grep -E '^FLASH_UNSLOTH_(REPO|REV|PART[1-4]|IQ3_PART[1-4]|DRAFT_REPO|DR
 eval "$uline"
 # The NVIDIA Nemotron Transcribe lane's: mradermacher's GGUF at its revision, its Q8_0 and its projector each by its sha256
 # (PATH=SHA256:SIZE); its image is the Unsloth GGUF lane's, by the same digest, checked below.
-tline="$(grep -E '^TRANSCRIBE_(REPO|REV|FILE|MMPROJ)=' "$REPO_DIR/install-transcribe.sh")"
+tline="$(grep -E '^TRANSCRIBE_(REPO|REV|FILE|MMPROJ|IMAGE)=' "$REPO_DIR/install-transcribe.sh")"
 eval "$tline"
 # The Liquid AI LFM2.5 24B-A2B lane's: Liquid AI's FP8 and its DSpark draft (its image is the 27B lane's,
 # tied to it in the Images section).
@@ -94,6 +94,14 @@ eval "$l3line"
 # The Inkling 2 Mini lane's: Thinking Machines' checkpoint and SGLang's inkling-2-mini image, pulled as published.
 iline="$(grep -E '^INKLING_(REPO|REV|IMAGE)=' "$REPO_DIR/install-inkling.sh")"
 eval "$iline"
+# The Qwen4 35B-A3B lane's: RadixArk's NVFP4 and its DFlash2 draft, and SGLang's qwen4 image, pulled as published.
+qline="$(grep -E '^QWEN4_35B_(REPO|REV|DRAFT_REPO|DRAFT_REV|IMAGE)=' "$REPO_DIR/install-qwen4-35b.sh")"
+eval "$qline"
+# The OCR lane's: ATH-MaaS's OvisOCR3 at its revision, its weights and its tokenizer by the sha256 install-ocr.sh pins in
+# OCR_FILES_PINNED (an array: its two LFS files read off it), and its image, the 27B lane's, tied to it with the images below.
+oline="$(grep -E '^OCR_(MODEL|REV|IMAGE)=' "$REPO_DIR/install-ocr.sh")"
+eval "$oline"
+OCR_LFS="$(sed -n '/^OCR_FILES_PINNED=(/,/^)/p' "$REPO_DIR/install-ocr.sh" | grep -oE '"(model\.safetensors|tokenizer\.json)=[0-9a-f]{64}:[0-9]+"' | tr -d '"')"
 # The embeddings lane's: Perplexity's model at its revision, its weights and its tokenizer by the LFS pointer's sha256, the way
 # the Unsloth GGUF lane's parts are checked. Its image is the 27B lane's, checked to be it with the images below.
 eline="$(grep -E '^EMBED_(MODEL|REV|IMAGE|FILE|TOKENIZER)=' "$REPO_DIR/install-embeddings.sh")"
@@ -507,6 +515,15 @@ echo "Liquid AI LFM3 lane"
 check_model  lfm3           "$LFM3_REPO" "$LFM3_REV"
 echo "Inkling 2 Mini lane"
 check_model  inkling        "$INKLING_REPO" "$INKLING_REV"
+echo "Qwen4 35B-A3B lane"
+check_model  qwen4-35b       "$QWEN4_35B_REPO" "$QWEN4_35B_REV"
+check_model  qwen4-35b-draft "$QWEN4_35B_DRAFT_REPO" "$QWEN4_35B_DRAFT_REV"
+echo "OCR lane"
+for opin in $OCR_LFS; do  # model.safetensors -> ocr, tokenizer.json -> ocr-tokenizer
+  opath="${opin%%=*}"; osha="${opin##*=}"; osha="${osha%%:*}"; olabel=ocr
+  [ "$opath" = model.safetensors ] || olabel="ocr-${opath%%.*}"
+  check_model "$olabel" "$OCR_MODEL" "$OCR_REV" "$opath" "$osha"
+done
 echo "Embeddings lane"
 for epin in "$EMBED_FILE" "$EMBED_TOKENIZER"; do  # model.safetensors -> embed, tokenizer.json -> embed-tokenizer
   epath="${epin%%=*}"; esha="${epin##*=}"; esha="${esha%%:*}"; elabel=embed
@@ -543,6 +560,8 @@ check_same_image lfm25-image "$LFM25_IMAGE" "$IMAGE"
 # The two embeddings lanes run on its torch, the same way.
 check_same_image embed-image "$EMBED_IMAGE" "$IMAGE"
 check_same_image clipstral-image "$CLIPSTRAL_IMAGE" "$IMAGE"
+# And the OCR lane serves in it, its drawing containers too (docs/ocr-lane.md).
+check_same_image ocr-image "$OCR_IMAGE" "$IMAGE"
 check_image flash-base     "$FLASH_IMAGE"
 check_image kolibri-base   "$KOLIBRI_BASE_IMAGE"
 check_image nemotron-base  "$NEMOTRON_BASE_IMAGE"
@@ -550,6 +569,8 @@ check_image flash-local    "$FLASH_LOCAL_IMAGE"
 check_image flash-unsloth  "$FLASH_UNSLOTH_IMAGE"
 check_image lfm3           "$LFM3_IMAGE"
 check_image inkling        "$INKLING_IMAGE"
+check_image qwen4-35b-image "$QWEN4_35B_IMAGE"
+check_image transcribe-image "$TRANSCRIBE_IMAGE"
 
 echo
 if [ "$FAIL" -eq 0 ]; then
