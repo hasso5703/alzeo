@@ -828,8 +828,11 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
 .new-pill{flex:none; display:inline-flex; align-items:center; height:20px; padding:0 9px; border-radius:999px; font-size:var(--t-12);
   font-weight:700; letter-spacing:.06em; text-transform:uppercase; line-height:1; white-space:nowrap; background:var(--brand); color:var(--brand-ink);
   box-shadow:0 0 0 1px color-mix(in srgb, var(--brand-hi) 55%, transparent), 0 0 14px color-mix(in srgb, var(--brand) 60%, transparent)}
-.bay .new-pill{grid-area:1 / 3 / 2 / 4; justify-self:end; align-self:center; margin-left:var(--s-2)}
-.bay.fresh h3{grid-area:1 / 2 / 2 / 3}
+/* the pill sits in the bay's top right corner, out of the grid, and the name keeps the whole row with room left for it: in
+   a column of its own the name's box followed the width of the action under it, 8.8 px when the lane began to serve
+   (stability-check.mjs on GitHub's run of a20d73f2) */
+.bay .new-pill{position:absolute; top:13.5px; right:var(--s-4)}
+.bay.fresh h3{padding-right:64px}
 .bay.fresh, button.bay.fresh:hover{background:
   linear-gradient(90deg, var(--bay-veil-a) 0%, var(--bay-veil-b) 60%, var(--bay-veil-c) 85%, var(--bay-veil-d) 100%),
   url("/static/img/qwen4-27b.webp") right center / cover no-repeat}
