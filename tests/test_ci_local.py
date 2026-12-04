@@ -193,6 +193,26 @@ class TheJobThatNeedsTheOthers(unittest.TestCase):
         self.assertEqual(r.returncode, 1, "without the name, ci.yml, whose slow job fails here")
         self.assertIn("FAIL The slow one", r.stdout)
 
+    def test_a_pip_line_is_checked_by_the_name_its_package_is_imported_by(self):
+        # Pillow is imported as PIL: `import pillow` found no interpreter, and the two steps that install Pillow for the
+        # OCR lane's test were skipped on the box (v1.62.0, 2026-12-04); a --target line is read the same way
+        root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        asked, ran = root / "asked", root / "ran"
+        testpy = f'#!/bin/sh\necho "$1" >> {asked}\n[ "$1" = PIL ]\n'
+        flow = ("name: ci\non: push\njobs:\n  one:\n    runs-on: ubuntu-24.04-arm\n    steps:\n"
+                "      - name: Pillow then the test\n        run: |\n"
+                "          pip install 'pillow==13.0.0'\n"
+                "          pip install --target \"$RUNNER_TEMP/p\" 'pillow==13.0.0'\n"
+                f"          echo ran > {ran}\n")
+        repo, tmp = self.make_repo(flow, {"tests/testpy.sh": testpy})
+        r = subprocess.run(["bash", str(SCRIPT)], cwd=repo, env=self.env(tmp), capture_output=True, text=True,
+                           timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("CI local: 1 ok, 0 echecs, 0 sautes", r.stdout)
+        self.assertTrue(ran.exists(), "the step did not run")
+        self.assertEqual(asked.read_text().split(), ["PIL", "PIL"], "each pip line, by its import name")
+
     def test_these_cases_run_the_same_inside_the_nights_pass(self):
         # this file is a step of that pass, which runs with the variable set: each case here plants a repository
         # with a ci.yml alone, and ran its ci-local.sh on a nightly.yml that is not there (13 failures, 2026-11-10)

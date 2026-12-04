@@ -71,7 +71,10 @@ for tool in ("shellcheck", "docker", "gh"):
             f.write(f'#!/bin/sh\necho {tool} >> "$CI_LOCAL_CALLED"\n'
                     f'echo "ci-local: {tool} is not installed here" >&2\nexit 127\n')
         os.chmod(os.path.join(stubs, tool), 0o755)
-PIP = re.compile(r"pip install\s+'([A-Za-z0-9_.-]+)==")
+PIP = re.compile(r"pip install\s+(?:--target\s+\S+\s+)?'([A-Za-z0-9_.-]+)==")
+# The name a package is imported by, where it is not its own: `import pillow` found no interpreter, and the two steps
+# that install Pillow for the OCR lane's test were skipped here, where python3 has it (v1.62.0, 2026-12-04).
+IMPORT_NAME = {"pillow": "PIL"}
 # The test venvs a checkout keeps (.venv-test, .venv) are not in git, so not in a worktree of
 # HEAD, where tests/testpy.sh and property_checks.py look for them next to the tree they run
 # from: a full run names this checkout's to its steps, as QWEN38_TEST_PYTHON, unless that is
@@ -90,7 +93,7 @@ def have(pkg, env):
     find it (tests/testpy.sh, under the step's own HOME)."""
     if pkg == "ruff":
         return shutil.which("ruff") is not None
-    return subprocess.run(["./tests/testpy.sh", pkg.replace("-", "_")], env=env,
+    return subprocess.run(["./tests/testpy.sh", IMPORT_NAME.get(pkg.lower(), pkg.replace("-", "_"))], env=env,
                           capture_output=True).returncode == 0
 
 
