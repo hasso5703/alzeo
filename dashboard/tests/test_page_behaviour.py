@@ -3112,7 +3112,8 @@ class EveryVersionOfALaneIsInSight(unittest.TestCase):
 class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
     """Hasan, 2026-11-30: in Now and in Lanes, the models in an order that makes sense, the most capable first
     ("Inkling 2 Mini est supérieur ou égal à Qwen3.8 27B"). It was the order the lanes came in: Inkling last of
-    the text lanes, after a 1.7B model."""
+    the text lanes, after a 1.7B model. Since 2026-12-04 the newest lane, Qwen4 35B-A3B, opens both views (Hasan:
+    « tout en haut »)."""
 
     def test_the_same_order_in_both_views_every_lane_in_it(self):
         r = run(self, r"""
@@ -3127,18 +3128,18 @@ class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
             at = [next(i for i, s in enumerate(seen) if s.startswith(t)) for t in r["titles"]]
             self.assertEqual(at, sorted(at), seen)
         text = [u.removeprefix("qwen38-").removesuffix(".service") for u in r["units"]]
-        self.assertEqual(text[:12], ["flash-local", "flash", "flash-unsloth", "qwen4-35b", "inkling", "sglang", "ornith-122b",
+        self.assertEqual(text[:12], ["qwen4-35b", "flash-local", "flash", "flash-unsloth", "inkling", "sglang", "ornith-122b",
                                      "nemotron-super", "kolibri", "nemotron", "lfm25", "lfm3"])
         self.assertEqual(text[12:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral", "ocr"])
 
 
-class ALaneToComeOpensTheRack(unittest.TestCase):
-    """Hasan, 2026-10-25: a card says Qwen4 27B is coming. Since 2026-11-06 (Hasan: "en tout premier,
-    avant qwen3.8 27b") it opens the rack, once, before every lane however often the rack renders, says
-    no date and no architecture (Qwen published neither), and loads nothing: a click only says it is
-    not out."""
+class ALaneToComeFollowsTheNewLane(unittest.TestCase):
+    """Hasan, 2026-10-25: a card says Qwen4 27B is coming. From 2026-11-06 (Hasan: "en tout premier,
+    avant qwen3.8 27b") it opened the rack; since 2026-12-04 it follows the Qwen4 35B-A3B lane, which opens
+    it, once, however often the rack renders, says no date and no architecture (Qwen published neither),
+    and loads nothing: a click only says it is not out."""
 
-    def test_the_card_opens_the_rack_and_loads_nothing(self):
+    def test_the_card_follows_the_new_lane_and_loads_nothing(self):
         r = run(self, r"""
         const mem = {MemTotal: 121.6 * GIB, MemAvailable: 16 * GIB, Cached: 12 * GIB, SwapTotal: 0, SwapFree: 0};
         feed({config: CONFIG, units: UNITS, machine: {mem, cpu_pct: {}, disks: {}}, lifecycle: life({})});
@@ -3148,13 +3149,15 @@ class ALaneToComeOpensTheRack(unittest.TestCase):
         const before = __fetches.length;
         clear($('toasts')); card.click(); await __settle();
         report({n: soon.length, at: rack.indexOf(card), next: rack[rack.indexOf(card) + 1].querySelector('h3').textContent,
+                before: rack[0].querySelector('h3').textContent,
                 bays: rack.length, title: card.querySelector('h3').textContent, cap: card.querySelector('.cap').textContent,
                 lamp: card.querySelectorAll('.cap .lamp').length, text: card.textContent, toast: toastText(),
                 fetched: __fetches.slice(before).map(x => x.url), aria: card.getAttribute('aria-label'),
                 room: [card.querySelector('.foot .act').style.visibility, card.querySelector('.foot .act').getAttribute('aria-hidden')]});
         """)
         self.assertEqual(r["n"], 1)
-        self.assertEqual(r["at"], 0)
+        self.assertEqual(r["at"], 1)
+        self.assertTrue(r["before"].startswith("Qwen4"), r["before"])
         self.assertTrue(r["next"].startswith("Qwen3.8 Flash-Next FP4-Local"), r["next"])
         self.assertEqual(r["bays"], 20)   # the nineteen lanes and this card
         self.assertEqual((r["title"], r["cap"], r["lamp"]), ("Qwen4 27B", "coming soon", 0))
@@ -3166,6 +3169,38 @@ class ALaneToComeOpensTheRack(unittest.TestCase):
         self.assertEqual(r["aria"], "Qwen4 27B: coming soon, not released yet.")
         # the foot keeps its neighbours' height with an action nobody sees or hears
         self.assertEqual(r["room"], ["hidden", "true"])
+
+
+class TheNewLaneOpensBothViews(unittest.TestCase):
+    """Hasan, 2026-12-04: Qwen4 35B-A3B "tout en haut" of Now and of Lanes, with "New" in a pill that shows, and the
+    crystal art made for Qwen4 behind it. It came fourth, after Flash-Next's three builds, and nothing said it was new."""
+
+    def test_first_in_both_views_with_its_pill_however_often_they_render(self):
+        r = run(self, r"""
+        const mem = {MemTotal: 121.6 * GIB, MemAvailable: 16 * GIB, Cached: 12 * GIB, SwapTotal: 0, SwapFree: 0};
+        feed({config: CONFIG, units: UNITS, machine: {mem, cpu_pct: {}, disks: {}}, lifecycle: life({})});
+        feed({lifecycle: life({'qwen38-flash.service': eng('ready', {target: 'flash'})})});
+        feed({lifecycle: life({})});
+        const rack = [...$('rack').children], cards = [...$('lanes-list').children], pill = x => (x.querySelector('.new-pill') || {}).textContent;
+        report({bay: rack[0].querySelector('h3').textContent, bayFresh: rack[0].classList.contains('fresh'), bayPill: pill(rack[0]),
+                aria: rack[0].getAttribute('aria-label'), card: cards[0].querySelector('h2').textContent,
+                cardFresh: cards[0].classList.contains('fresh'), cardPill: pill(cards[0]),
+                pills: document.querySelectorAll('.new-pill').length, fresh: document.querySelectorAll('.fresh').length});
+        """)
+        self.assertTrue(r["bay"].startswith("Qwen4"), r["bay"])
+        self.assertEqual((r["bayFresh"], r["bayPill"]), (True, "New"))
+        self.assertTrue(r["aria"].startswith("Qwen4 35B-A3B, new: "), r["aria"])
+        self.assertEqual((r["card"], r["cardFresh"], r["cardPill"]), ("Qwen4 35B-A3B", True, "New"))
+        self.assertEqual((r["pills"], r["fresh"]), (2, 2), "the pill and the art are the new lane's alone")
+
+    def test_its_art_is_the_crystal_one_made_for_qwen4(self):
+        ROOT = pathlib.Path(__file__).resolve().parent.parent
+        css = (ROOT / "static" / "css" / "cockpit.css").read_text()
+        for sel in (".bay.fresh, button.bay.fresh:hover{", ".lane-panel.fresh{"):
+            block = css[css.index(sel):css.index("}", css.index(sel))]
+            self.assertIn('url("/static/img/qwen4-27b.webp")', block, sel)
+        self.assertTrue((ROOT / "static" / "img" / "qwen4-27b.webp").is_file())
+        self.assertIn(".new-pill{", css)
 
 
 class EachLaneWearsItsMakersMark(unittest.TestCase):
@@ -3191,9 +3226,9 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
                 hidden: [...document.querySelectorAll('#rack .mark, #lanes-list .mark')].map(m => m.getAttribute('aria-hidden')),
                 none, flash, video});
         """)
-        lanes = ["nvidia.svg", "qwen.svg", "unsloth.svg", "qwen.svg", "thinkingmachines.svg", "qwen.svg", "ornith.svg", "nvidia.svg",
+        lanes = ["qwen.svg", "nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg", "qwen.svg", "ornith.svg", "nvidia.svg",
                  "alephalpha.svg", "nvidia.svg", "liquid.svg", "liquid.svg", "qwen.svg", "minimax.svg", "minimax.svg",
-                 "nvidia.svg", "perplexity.svg", "mistral.svg", "ovis.svg"]   # Flash FP4-Local, flash, Unsloth GGUF, Qwen4 35B-A3B, Inkling 2 Mini, the 27B, Ornith,
+                 "nvidia.svg", "perplexity.svg", "mistral.svg", "ovis.svg"]   # Qwen4 35B-A3B, Flash FP4-Local, flash, Unsloth GGUF, Inkling 2 Mini, the 27B, Ornith,
         # Super VL, Kolibri, Bolt, Liquid AI's LFM2.5 and LFM3, the two image lanes (Qwen-Image 2.1, MiniMax-H3-Image), video, NVIDIA's
         # speech recognizer (NVIDIA Nemotron Transcribe), Perplexity's embeddings model and Mistral's (both on the CPU), OvisOCR3
         self.assertEqual(r["bays"], lanes)

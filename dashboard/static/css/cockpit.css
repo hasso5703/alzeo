@@ -822,6 +822,36 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
 }
 .bay.soon .mark img{filter:grayscale(1)}
 
+/* the newest lane (Qwen4 35B-A3B, v1.62.0; Hasan, 2026-12-04): first in the rack and in Lanes, a pill that says New beside
+   its name, and the crystal art made for Qwen4 (img/qwen4-27b.webp) under the veil of the card to come, with a solid border,
+   its mark in colour and its words at full strength; what sits over the art keeps a ground of its own */
+.new-pill{flex:none; display:inline-flex; align-items:center; height:20px; padding:0 9px; border-radius:999px; font-size:var(--t-12);
+  font-weight:700; letter-spacing:.06em; text-transform:uppercase; line-height:1; white-space:nowrap; background:var(--brand); color:var(--brand-ink);
+  box-shadow:0 0 0 1px color-mix(in srgb, var(--brand-hi) 55%, transparent), 0 0 14px color-mix(in srgb, var(--brand) 60%, transparent)}
+.bay .new-pill{grid-area:1 / 3 / 2 / 4; justify-self:end; align-self:center; margin-left:var(--s-2)}
+.bay.fresh h3{grid-area:1 / 2 / 2 / 3}
+.bay.fresh, button.bay.fresh:hover{background:
+  linear-gradient(90deg, var(--bay-veil-a) 0%, var(--bay-veil-b) 60%, var(--bay-veil-c) 85%, var(--bay-veil-d) 100%),
+  url("/static/img/qwen4-27b.webp") right center / cover no-repeat}
+button.bay.fresh:hover{border-color:var(--bay-soon-border)}
+.bay.fresh .kind{max-width:64%}
+.bay.fresh .foot :is(.faint, .act){justify-self:end; padding:0 8px; border-radius:var(--r-tag); background:var(--bay-veil-a)}
+:root[data-theme="paper"] .bay.fresh, :root[data-theme="paper"] button.bay.fresh:hover{background:
+  linear-gradient(90deg, var(--bay-veil-a) 0%, var(--bay-veil-b) 62%, var(--bay-veil-c) 88%, var(--bay-veil-d) 100%),
+  url("/static/img/qwen4-27b.webp") right center / cover no-repeat}
+@media (max-width: 640px){
+  .bay.fresh, button.bay.fresh:hover{background:
+    linear-gradient(180deg, var(--bay-veil-m-a) 0%, var(--bay-veil-m-b) 50%, var(--bay-veil-m-c) 100%),
+    url("/static/img/qwen4-27b.webp") right center / cover no-repeat}
+  :root[data-theme="paper"] .bay.fresh, :root[data-theme="paper"] button.bay.fresh:hover{background:
+    linear-gradient(180deg, var(--bay-veil-m-a) 0%, var(--bay-veil-m-b) 65%, var(--bay-veil-m-c) 100%),
+    url("/static/img/qwen4-27b.webp") right bottom / cover no-repeat}
+}
+/* on its card in Lanes, whose right column holds its facts and its buttons, the art is a glow behind the whole card */
+.lane-panel.fresh{background:
+  linear-gradient(90deg, var(--bay-veil-a) 0%, var(--bay-veil-a) 45%, var(--bay-veil-b) 100%),
+  url("/static/img/qwen4-27b.webp") right center / cover no-repeat, var(--surface)}
+
 /* a lane's own card in Lanes: every state in the same box */
 .lanes-bar{display:flex; align-items:center; gap:var(--s-2) var(--s-5); flex-wrap:wrap; margin-bottom:var(--s-4)}
 .lanes-bar .switch{font-size:var(--t-13)}

@@ -110,17 +110,22 @@ const U27 = 'qwen38-sglang.service', UFLASH = 'qwen38-flash.service', IMAGE_UNIT
       PROXY_UNIT = 'qwen38-keepalive.service', AGENT_UNIT = 'opencode-web.service',
       // the speech lane, on the CPU beside whichever lane serves: none of LANE_UNITS, which take the GPU in turn (v1.58)
       SPEECH_UNIT = 'qwen38-speech.service';
-// the order of the Now view's rack and the Lanes view's cards: the text lanes from the most capable model to the least (Hasan,
-// 2026-11-30), roughly: Flash-Next's three builds, Qwen4 35B-A3B (better than the 27B and Flash-Next's equal by its maker's own
-// comparisons, 2026-12-04), Inkling 2 Mini (the 27B's equal by its card), the 27B, Ornith, Super VL,
+// the order of the Now view's rack and the Lanes view's cards: the newest lane first, Qwen4 35B-A3B, with a pill that says New
+// (NEW_LANES; Hasan, 2026-12-04: « tout en haut »), better than the 27B and Flash-Next's equal by its maker's own comparisons;
+// then the text lanes from the most capable model to the least (Hasan, 2026-11-30), roughly: Flash-Next's three builds, Inkling 2 Mini (the 27B's equal by its card), the 27B, Ornith, Super VL,
 // Kolibri, Bolt, and Liquid AI's two small ones; then the images, the video and the speech recognizer,
 // and the two embeddings lanes, on the CPU beside every one of them (v1.60), and the OvisOCR3 lane, beside them on the GPU (v1.62), last
-const LANE_UNITS = [FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, QWEN4_35B_UNIT, INKLING_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
+const LANE_UNITS = [QWEN4_35B_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, INKLING_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
 // Among them, the lanes beside every lane, on the CPU (and the OvisOCR3 lane on the GPU, with a share of its own): a card and a bay like the others, never the lane that serves nor
 // the boot lane, which are the GPU's turn. Taken for them, the embeddings lane running alone was what "served" (a Load
 // of the 27B stopped it first, the text actions read a text engine ready on a closed :30000) and, enabled at boot,
 // the lane the box boots (code review of v1.60.0)
 const BESIDE_UNITS = new Set([EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT]);
+// the lanes a release has just brought: first in the rack and in Lanes, a pill that says New, and the crystal art the
+// reference box made for Qwen4 (img/qwen4-27b.webp, its making in img/NOTICE.md) behind the bay; a later release takes
+// a lane out of it (Hasan, 2026-12-04)
+const NEW_LANES = new Set([QWEN4_35B_UNIT]);
+const newPill = () => el('span', 'new-pill', 'New');
 // the image lanes, Qwen-Image 2.1 and MiniMax-H3-Image: one Image view addresses the one that serves (image.js, imgUnit)
 const isImageLane = u => u === IMAGE_UNIT || u === IMAGE_H3_UNIT;
 // the two Nemotron lanes, Bolt and Super VL: one vLLM image, the same routes and the same limits

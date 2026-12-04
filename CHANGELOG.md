@@ -55,6 +55,9 @@
   its checkpoint), `./switch-model.sh qwen4-35b`, `./prepare-lane.sh qwen4-35b`, `--with-qwen4-35b` and `--no-qwen4-35b`,
   its uninstall, the one-prompt guards and the pair's routes; a 64 GB DGX Spark leaves it out (its memory was measured on a
   128 GB box only). The whole box now needs about 1424 GB of disk (1457 with the cache on another disk).
+- **First in the cockpit, and said new** (Hasan, 2026-12-04). The Qwen4 35B-A3B lane opens the Now view's rack and the Lanes
+  view, with a pill that says New beside its name and, behind its bay, the crystal art the reference box made for Qwen4
+  (`img/qwen4-27b.webp`, its making in `img/NOTICE.md`); the Qwen4 27B card to come follows it.
 - **DFlash2, which the cookbook said the published image could not serve** (decisions 1712, 1715 to 1717). Its DFlash2 arm,
   the cookbook says, needs a change of SGLang not in the `qwen4` image, and the draft's card names a branch that is not
   public. The image served it on the reference box: the seven checks of a lane, an acceptance of 5.35 tokens per step on

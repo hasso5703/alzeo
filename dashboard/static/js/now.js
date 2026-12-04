@@ -105,6 +105,8 @@ function bay(unit){
   const foot = el('div', 'foot'); const act = el('span', 'act'); const note = el('span', 'faint'); note.style.fontSize = '12px';
   foot.append(note, act);
   root.append(top, h, kind, desc, boot, line, foot); root.title = LANE_META[unit].desc;
+  // the newest lane says so in a pill at its top right, beside its name (NEW_LANES)
+  if (NEW_LANES.has(unit)) root.append(newPill());
   b = {root, state, h, kind, desc, boot, line, act, note, sig: ''};
   root.addEventListener('click', () => {
     const e = engines()[unit];
@@ -121,7 +123,7 @@ function renderRack(){
     const here = seated(unit);
     const st = e ? e.state : 'absent';
     b.root.className = 'bay' + (here && (st === 'ready' || st === 'degraded') ? ' seated' : '') + (TRANSITIONAL.has(st) || st === 'stopping' ? ' booting' : '')
-      + (st === 'failed' || st === 'wedged' || st === 'orphan' ? ' broken' : '') + (!has ? ' absent' : '');
+      + (st === 'failed' || st === 'wedged' || st === 'orphan' ? ' broken' : '') + (!has ? ' absent' : '') + (NEW_LANES.has(unit) ? ' fresh' : '');
     cap(b.state, !has ? 'not installed' : stateLabel(e), !has ? '' : startKind(e) || stateKind(st), !has ? false : stateLive(st));
     const t = laneTarget(unit);
     // its version's official name once the lane says which it loads, the lane's own title before (decision 1180):
@@ -157,13 +159,13 @@ function renderRack(){
     // the view's name as the button says it: "Open the agent", "Open transcription"
     const viewOpen = v => ({agent: 'the agent', transcribe: 'transcription'})[v] || v;
     setText(b.act, !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (LANE_META[unit].view === 'lanes' ? 'Details' : `Open ${viewOpen(LANE_META[unit].view)}`) : 'Details') : 'Load this lane');
-    b.root.setAttribute('aria-label', `${LANE_META[unit].title}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.`);
+    b.root.setAttribute('aria-label', `${LANE_META[unit].title}${NEW_LANES.has(unit) ? ', new' : ''}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.`);
   });
   soonBay();
 }
 // A lane to come (2026-10-25): Qwen named a Qwen4 27B at Apsara (22/09) with no date and has not
-// published its weights. Its card opens the rack, before the 27B it will follow (Hasan, 2026-11-06),
-// says no more than that, and loads nothing; the release that serves it replaces this card with its lane.
+// published its weights. Its card opened the rack (Hasan, 2026-11-06); since the Qwen4 35B-A3B lane came it follows
+// that lane, which opens the rack (Hasan, 2026-12-04), says no more than that, and loads nothing; the release that serves it replaces this card with its lane.
 const SOON = {title: 'Qwen4 27B', kind: 'Text, not released yet',
               desc: "Qwen's next 27B. It arrives here as a lane, measured on this box, the day Qwen publishes its weights.",
               note: 'announced by Qwen, no date yet', toast: 'Qwen4 27B is not released yet. It comes in an update.'};
@@ -183,8 +185,8 @@ function soonBay(){
     root.addEventListener('click', () => toast(SOON.toast, '', 6000));
     SOON_BAY = root;
   }
-  const b27 = BAYS.get(U27), rack = $('rack');
-  if (b27 && rack.firstChild !== SOON_BAY) rack.insertBefore(SOON_BAY, rack.firstChild);
+  const first = BAYS.get(LANE_UNITS[0]), rack = $('rack');
+  if (first && first.root.nextSibling !== SOON_BAY) rack.insertBefore(SOON_BAY, first.root.nextSibling);
 }
 
 // ── the spine's serving capsule, and its line of light ────────────────────────
