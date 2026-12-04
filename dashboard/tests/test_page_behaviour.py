@@ -412,6 +412,31 @@ class TheTranscribeLaneServesNoText(unittest.TestCase):
         self.assertEqual(r, "qwen38-transcribe")
 
 
+
+class EveryLanesLogsOpenItsContainer(unittest.TestCase):
+    def test_each_lane_that_serves_opens_its_own_container(self):
+        """defaultLogSource() names each lane's container by a branch of its own, and a lane added without one fell back
+        to the 27B's container: the transcribe lane (review of 2026-11-19), then the Qwen4 35B-A3B lane (code review of
+        v1.62.0). Every lane of the rack that runs in a container, serving alone: Logs opens that container."""
+        r = run(self, r"""
+        __fetch = async () => __response(200, {lines: []});
+        const out = {};
+        for (const u of LANE_UNITS) {
+          if (isImageLane(u) || u === VIDEO_UNIT) continue;          // no container of their own: their journal
+          if (BESIDE_UNITS.has(u)) continue;                         // beside the lane that serves, never it: a branch of their own
+          const U = JSON.parse(JSON.stringify(UNITS));
+          for (const k of Object.keys(U.units)) if (k !== 'qwen38-keepalive.service') U.units[k] = {active: 'inactive', enabled: 'disabled'};
+          U.units[u] = {active: 'active', enabled: 'enabled'};
+          feed({config: CONFIG, units: U, lifecycle: life({[u]: eng('ready', {target: (LANE_TARGETS[u] || ['stock'])[0]})})});
+          out[u] = defaultLogSource();
+        }
+        report(out);
+        """)
+        self.assertGreaterEqual(len(r), 12, r)
+        for unit, src in r.items():
+            with self.subTest(unit=unit):
+                self.assertEqual(src, unit[:-len(".service")])
+
 class TheTranscribeLaneOnNow(unittest.TestCase):
     """The lane that serves speech to text was treated as a text lane by the Now view: the capsule
     said ready while the Activity panel said "Requests: 0, nothing running" and "KV pool held:
