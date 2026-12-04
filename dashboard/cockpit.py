@@ -2115,6 +2115,15 @@ def collect_engine_info():
     slim = {k: info.get(k) for k in kept}
     for f in MASKED_FIELDS:
         slim.pop(f, None)
+    # SGLang leaves context_length empty in /server_info when the unit sets no --context-length and the model's config
+    # gives the window (the Qwen4 35B-A3B lane): its /v1/models says it (max_model_len). Without it the page kept its
+    # default, 262,144, and said "One prompt, at most: about 262K tokens" for a lane that takes 1,048,576 (seen on the
+    # reference box after v1.62.0, 2026-12-04). Asked only then, and a refusal leaves it unknown, as before.
+    if not slim.get("context_length"):
+        try:
+            slim["context_length"] = (http_json(ENGINE_BASE + "/v1/models", timeout=5).get("data") or [{}])[0].get("max_model_len") or None
+        except Exception:  # noqa: BLE001 (one route that fails must not darken the panel)
+            pass
     # Which switch target these weights are: the selector must show what is serving,
     # not the first option in the list. Derived from the registry pins, so a new pin
     # is a new target with no extra table to keep in step.

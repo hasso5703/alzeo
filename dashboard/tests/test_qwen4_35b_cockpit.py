@@ -188,6 +188,53 @@ class TheTwentySevenBsFactsAreNotItsOwn(Base):
 
 
 
+class ItsWindowWhenServerInfoLeavesItEmpty(Base):
+    """After v1.62.0 the reference box's cockpit said "One prompt, at most: about 262K tokens" for the Qwen4 lane, whose
+    engine takes 1,048,576 (2026-12-04): SGLang leaves context_length empty in /server_info when the unit sets no
+    --context-length and the model's config gives the window, and the page kept its default, 262,144. The window is
+    read in the engine's /v1/models then, and only then."""
+
+    def collect(self, info, models):
+        asked = []
+
+        def http_json(url, timeout=4.0):
+            asked.append(url.split("/", 3)[-1])
+            if isinstance(models, Exception):
+                raise models
+            return models
+        names = ("kolibri_serving", "nemotron_serving", "llamacpp_serving", "engine_server_info", "http_json",
+                 "proxy_prompt_ceiling")
+        saved = {k: getattr(self.ck, k) for k in names}
+        self.ck.kolibri_serving = self.ck.nemotron_serving = self.ck.llamacpp_serving = lambda *a, **k: False
+        self.ck.engine_server_info = lambda timeout: dict(info)
+        self.ck.http_json = http_json
+        self.ck.proxy_prompt_ceiling = lambda served, window=0: 0
+        try:
+            return self.ck.collect_engine_info(), asked
+        finally:
+            for k, v in saved.items():
+                setattr(self.ck, k, v)
+
+    QWEN4 = {"model_path": PIN["QWEN4_35B_REPO"], "served_model_name": "qwen4-35b-a3b", "context_length": None,
+             "max_total_num_tokens": 1283264}
+
+    def test_its_window_is_read_in_its_models_route(self):
+        out, asked = self.collect(self.QWEN4, {"data": [{"id": "qwen4-35b-a3b", "max_model_len": 1048576}]})
+        self.assertEqual(out["info"]["context_length"], 1048576)
+        self.assertEqual(asked, ["v1/models"])
+
+    def test_a_window_server_info_gives_is_kept_and_nothing_more_is_asked(self):
+        out, asked = self.collect(dict(self.QWEN4, served_model_name="qwen3.8-27b", context_length=262144),
+                                  {"data": [{"max_model_len": 999}]})
+        self.assertEqual(out["info"]["context_length"], 262144)
+        self.assertEqual(asked, [])
+
+    def test_a_models_route_that_fails_leaves_it_unknown_and_the_panel_up(self):
+        out, asked = self.collect(self.QWEN4, OSError("refused"))
+        self.assertIsNone(out["info"]["context_length"])
+        self.assertEqual(out["info"]["max_total_num_tokens"], 1283264)
+
+
 class ItsAgentLimitsAfterABoot(Base):
     """Past its native window its pool decides its clients' answer at the fit, as Qwen's card asks room for a long answer:
     the cockpit's automatic fit and the Settings button land on one pair, from the tool's own rule (cap_for gives no

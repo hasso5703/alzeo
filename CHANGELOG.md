@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.62.1 (2026-12-04): the cockpit says the Qwen4 lane's whole window, 1,048,576 tokens, where it said 262,144
+
+- **The window of a lane whose unit sets none.** On the reference box updated to v1.62.0, the Now view said "One prompt,
+  at most: about 262K tokens" for the Qwen4 35B-A3B lane, and its engine panel in Lanes the same, while the engine and the
+  proxy take 1,048,576 (the engine's `/v1/models` says so, `max_model_len`). SGLang leaves `context_length` empty in
+  `/server_info` when the unit passes no `--context-length` and the model's config gives the window, and the page kept its
+  default, 262,144. The cockpit now reads the window in the engine's `/v1/models` then, and only then: a lane whose
+  `/server_info` gives it asks nothing more, and a route that fails leaves it unknown, as before. Nothing else was wrong:
+  the engine, the proxy, which sets no ceiling on this lane, and opencode's limits, fitted on the pool (823,000 tokens in,
+  200,000 out), all took the whole window.
+- **Tests.** `ItsWindowWhenServerInfoLeavesItEmpty` (`dashboard/tests/test_qwen4_35b_cockpit.py`): the window read in
+  `/v1/models` fails on v1.62.0 and passes; a window `/server_info` gives is kept with nothing more asked; a route that
+  fails leaves it unknown. Read on the reference box against the engine that serves: 1,048,576.
+- **What an update does**: it restarts the cockpit; the lane that serves goes on serving.
+
 ## v1.62.0 (2026-12-04): Qwen4 35B-A3B on SGLang the day Qwen published it, and documents read on this box, PDFs, scans and photos, in a tab of the cockpit and on Mistral's OCR API, beside the lane that serves when the box holds both
 
 - **Qwen4 35B-A3B, the day it came out** (decisions 1703, 1704, 1707 and 1709 to 1714). Qwen published its first open Qwen4
