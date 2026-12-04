@@ -20,6 +20,8 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+# a line's verdict, its first word: "ok" anywhere in it also matched a label that spells it (ocr-tokenizer, speech-kokoro)
+OK = re.compile(r"^\s*(?:\x1b\[[0-9;]*m)?ok(?:\x1b\[0m)?\s")
 SCRIPT = REPO / "check-pins.sh"
 OC_SHA = re.search(r'^OPENCODE_SHA256="\$\{OPENCODE_SHA256:-([0-9a-f]{64})\}"', (REPO / "install.sh").read_text(), re.M).group(1)
 OC2_SHA = re.search(r'^OPENCODE2_SHA256="\$\{OPENCODE2_SHA256:-([0-9a-f]{64})\}"', (REPO / "install.sh").read_text(), re.M).group(1)
@@ -278,7 +280,7 @@ class TheCheckPins(PinsBase):
         line = self.image_line(out, "27b-base")
         self.assertIn("FAIL", line)
         self.assertIn("no linux/arm64 image: an index of linux/amd64", line)
-        self.assertIn("ok", self.image_line(out, "flash-base"), out)
+        self.assertRegex(self.image_line(out, "flash-base"), OK, out)
         # and an index that names it passes, with no blob to fetch: amd64, its attestation, arm64
         rc, out = self.run_pins({"bodies": {"/manifests/sha256:02dea624": index("linux/amd64", "unknown/unknown", "linux/arm64")}}, None, "27b-base")
         self.assertEqual(rc, 0, out)
@@ -325,7 +327,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         rc, out = self.run_pins()
         self.assertEqual(rc, 0, out)
         for label in ("qwen-image", "qwen-image-turbo", "sglang-source", "sglang-wheel", "opencode", "opencode2"):
-            self.assertIn("ok", self.line(out, label), out)
+            self.assertRegex(self.line(out, label), OK, out)
         self.assertTrue(any("Qwen/Qwen-Image-2.1/raw/790c9263" in c["url"] and c["url"].endswith("/model_index.json")
                             for c in self.calls()), "the image checkpoint is asked for at its pinned revision")
         self.assertTrue(any("Qwen/Qwen-Image-2.1-Turbo/raw/d65dbc9a" in c["url"] and c["url"].endswith("/model_index.json")
@@ -351,7 +353,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         rc, out = self.run_pins()
         self.assertEqual(rc, 0, out)
         for label in ("qwen4-35b", "qwen4-35b-draft", "ocr", "ocr-tokenizer", "ocr-image", "qwen4-35b-image", "transcribe-image"):
-            self.assertIn("ok", self.line(out, label), out)
+            self.assertRegex(self.line(out, label), OK, out)
         q4 = (REPO / "install-qwen4-35b.sh").read_text()
         for repo, rev in ((pin(q4, "QWEN4_35B_REPO"), pin(q4, "QWEN4_35B_REV")),
                           (pin(q4, "QWEN4_35B_DRAFT_REPO"), pin(q4, "QWEN4_35B_DRAFT_REV"))):
@@ -364,7 +366,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         self.assertEqual(rc, 0, out)
         for label in ("image-h3", "image-h3-encoder", "sglang-source-image-h3", "sglang-wheel-image-h3", "image-h3-fa4",
                       "image-h3-cubin", "image-h3-jit"):
-            self.assertIn("ok", self.line(out, label), out)
+            self.assertRegex(self.line(out, label), OK, out)
         urls = [c["url"] for c in self.calls()]
         self.assertIn("https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/raw/5f90473023975e6271b0ed1dd84c4e88e4bbc6d3/model_index.json", urls)
         self.assertIn("https://huggingface.co/MiniMaxAI/MiniMax-H3/raw/42ed227ee7df40d41602854ae760620d6eb651fe/text_encoder/config.json", urls)
@@ -390,8 +392,8 @@ class ThePinsOutsideThePinBlock(PinsBase):
             urls = [c["url"] for c in self.calls()]
             for name, label in (("model.safetensors", lane), ("tokenizer.json", f"{lane}-tokenizer")):
                 self.assertIn(f"https://huggingface.co/{model}/raw/{rev}/{name}", urls)
-                self.assertIn("ok", self.line(out, label), out)
-            self.assertIn("ok", self.line(out, f"{lane}-image"), out)      # the 27B lane's, the same digest
+                self.assertRegex(self.line(out, label), OK, out)
+            self.assertRegex(self.line(out, f"{lane}-image"), OK, out)      # the 27B lane's, the same digest
             # a revision removed upstream, and a file that is not the one pinned, fail the watch, not the fresh installs alone
             rc, out = self.run_pins({f"{model}/": [404, "EntryNotFound"]}, None, lane)
             self.assertEqual(rc, 1, out)
@@ -408,7 +410,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         rc, out = self.run_pins()
         self.assertEqual(rc, 0, out)
         for label in ("kolibri-fp8", "kolibri-nvfp4", "kolibri-plugin", "kolibri-base"):
-            self.assertIn("ok", self.line(out, label), out)
+            self.assertRegex(self.line(out, label), OK, out)
         urls = [c["url"] for c in self.calls()]
         self.assertTrue(any("Aleph-Alpha/Kolibri-1/raw/258cae8ffffc" in u for u in urls), "at its pinned revision")
         self.assertTrue(any("Quantinine/Kolibri-1-NVFP4A16-FP8/raw/4a8406455c47" in u for u in urls))
@@ -423,7 +425,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         self.assertEqual(rc, 0, out)
         for label in ("unsloth-part1", "unsloth-part2", "unsloth-part3", "unsloth-part4", "unsloth-draft", "flash-unsloth",
                       "unsloth-iq3-part1", "unsloth-iq3-part2", "unsloth-iq3-part3", "unsloth-iq3-part4"):
-            self.assertIn("ok", self.line(out, label), out)
+            self.assertRegex(self.line(out, label), OK, out)
         urls = [c["url"] for c in self.calls()]
         # and its second target's, UD-IQ3_XXS, at the same revision (v1.49)
         for n in range(1, 5):
@@ -449,7 +451,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         rc, out = self.run_pins(None, None, "transcribe")
         self.assertEqual(rc, 0, out)
         for label in ("transcribe", "transcribe-mmproj"):
-            self.assertIn("ok", self.line(out, label), out)
+            self.assertRegex(self.line(out, label), OK, out)
         urls = [c["url"] for c in self.calls()]
         base = ("https://huggingface.co/mradermacher/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF/raw/"
                 "76a736c119c734a6526a37bcd6fd2c4d3b252b03/")
@@ -469,7 +471,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         rc, out = self.run_pins()
         self.assertEqual(rc, 0, out)
         for label in ("nemotron-bolt", "nemotron-draft", "nemotron-b12x", "nemotron-base"):
-            self.assertIn("ok", self.line(out, label), out)
+            self.assertRegex(self.line(out, label), OK, out)
         urls = [c["url"] for c in self.calls()]
         self.assertTrue(any("nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB/raw/c6cc2e8ffa35" in u for u in urls), "at its pinned revision")
         self.assertTrue(any("nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr/raw/4c6a5613b6d8" in u for u in urls))
@@ -481,7 +483,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         rc, out = self.run_pins()
         self.assertEqual(rc, 0, out)
         for label in ("nemotron-super", "super-draft"):
-            self.assertIn("ok", self.line(out, label), out)
+            self.assertRegex(self.line(out, label), OK, out)
         urls = [c["url"] for c in self.calls()]
         self.assertTrue(any("nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4/raw/8a115b9d966a" in u for u in urls), "at its pinned revision")
         self.assertTrue(any("nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr/raw/7c7221aeb4cb" in u for u in urls))
@@ -544,7 +546,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         rc, out = self.run_pins()
         self.assertEqual(rc, 0, out)
         for label in ("cuda-tile", "cuda-tile-video"):
-            self.assertIn("ok", self.line(out, label), out)
+            self.assertRegex(self.line(out, label), OK, out)
         urls = [c["url"] for c in self.calls()]
         wheel = "https://pypi.nvidia.com/cuda-tile/cuda_tile-1.6.0rc5-cp312-cp312-manylinux2014_aarch64.whl"
         for u in ("https://pypi.org/pypi/cuda-tile/1.6.0rc5/json", "https://pypi.nvidia.com/cuda-tile/", wheel):
@@ -600,7 +602,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         rc, out = self.run_pins()
         self.assertEqual(rc, 0, out)
         for label in self.SPEECH_LABELS:
-            self.assertIn("ok", self.line(out, label), out)
+            self.assertRegex(self.line(out, label), OK, out)
         urls = [c["url"] for c in self.calls()]
         self.assertIn(f"https://api.github.com/repos/ggml-org/llama.cpp/commits/{LLAMA_PIN}", urls)
         # every size of the script's case, each file at its revision: a size added is a size checked
