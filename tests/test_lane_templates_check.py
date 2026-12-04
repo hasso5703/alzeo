@@ -33,7 +33,8 @@ class TheLanesItKnows(unittest.TestCase):
         self.assertIsNone(specs["inkling"])
         # the Qwen4 35B-A3B lane's, on SGLang under an installer of its own: Qwen's tokenizer code, its encoding_qwen4.py,
         # which renders the conversation with no Jinja template
-        self.assertEqual(specs["qwen4-35b"], {"native": "encoding_qwen4.py"})
+        self.assertEqual(specs["qwen4-35b"]["native"], "encoding_qwen4.py")
+        self.assertRegex(specs["qwen4-35b"]["sha256"], r"^[0-9a-f]{64}$")
         # the Unsloth GGUF lane's: the template its GGUF's first part carries, patched with the Qwen fixes at lean, the
         # first part of each of its two targets (v1.49)
         self.assertEqual(specs["flash-unsloth"], {"LEAN_DEFAULT": "1", "gguf": "UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"})
@@ -46,6 +47,26 @@ class TheLanesItKnows(unittest.TestCase):
         # keeps the default of the template installed, xhigh on every box this lane served until then. The line that
         # moves it to xhigh is FLASH_LOCAL_EFFORT's, below the one this check reads.
         self.assertEqual(specs["flash-local"], {"LEAN_DEFAULT": "1"})
+
+    def test_a_native_encoder_runs_only_as_the_bytes_read_whole(self):
+        """The check fetched encoding_qwen4.py from the Hub and ran it in its own process, on the GitHub runner and on
+        the box, as the Hub served it (code review of v1.62.0): it runs only the bytes read whole, by their sha256."""
+        import hashlib
+        import sys
+        source = "import sys\nsys.modules[__name__].RAN = True\nVALUE = 42\n"
+        right = hashlib.sha256(source.encode()).hexdigest()
+        saved = ltc.get_text
+        ran = [name for name in sys.modules if name.startswith("native_enc_")]
+        try:
+            ltc.get_text = lambda url, tries=5, sleep=None: source
+            with self.assertRaises(SystemExit) as refused:
+                ltc.native_encoder("owner/repo", "a" * 40, "enc_x.py", "0" * 64)
+            self.assertIn("not run", str(refused.exception))
+            self.assertEqual([name for name in sys.modules if name.startswith("native_enc_")], ran, "it ran")
+            mod = ltc.native_encoder("owner/repo", "a" * 40, "enc_x.py", right)
+            self.assertEqual(mod.VALUE, 42)
+        finally:
+            ltc.get_text = saved
 
     def test_each_kolibri_checkpoint_at_its_own_pin(self):
         # the check read only the NVFP4's pin, while the FP8 is the lane's default (2026-10-24)

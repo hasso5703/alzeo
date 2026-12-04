@@ -21,6 +21,7 @@ below says.
 
 Network: the templates come from huggingface.co. Usage: lane-templates-check.py (no argument).
 """
+import hashlib
 import http.client
 import json
 import os
@@ -72,9 +73,13 @@ SGLANG_LANES = {
 # How each SGLang target served by its model's own tokenizer code renders a conversation, with no Jinja template: the Qwen4
 # 35B-A3B lane serves Qwen's Qwen4Tokenizer (--trust-remote-code), whose chat encoding is encoding_qwen4.py in its
 # checkpoint at the pinned revision. Its Qwen4ChatEncoder renders the conversation to text with no tokenizer
-# (render_string), and raises where it refuses one. (installer, the pin prefix of the checkpoint, the encoder's file.)
+# (render_string), and raises where it refuses one. This check runs that file in its own process: only the bytes read whole
+# before they ran, by their sha256 (2026-12-04: the standard library alone, no network, no process, no file written), so
+# a file the Hub served otherwise is refused, not run (code review of v1.62.0). (installer, the pin prefix of the
+# checkpoint, the encoder's file, its sha256.)
 NATIVE_LANES = {
-    "qwen4-35b": ("install-qwen4-35b.sh", "QWEN4_35B", "encoding_qwen4.py"),
+    "qwen4-35b": ("install-qwen4-35b.sh", "QWEN4_35B", "encoding_qwen4.py",
+                  "87779bb0f88dae1a3be428138ca02ea7d4b827fcd41005f1c24a12eac927fd32"),
 }
 # switch-model.sh's targets that serve no chat template
 NOT_TEXT = {"image", "image-turbo", "video", "image-h3", "transcribe"}
@@ -150,7 +155,7 @@ def lane_specs(repo_dir=REPO):
     installers = sorted(f.name for f in repo_dir.glob("install-*.sh")
                         if re.search(r"^[^#\n]*\bvlane_put_unit\b", f.read_text(), re.M))
     known = sorted({f for f, _, _ in VLLM_LANES.values()} | {f for f, _, _, _ in GGUF_LANES.values()}
-                   | {f for f, _, _ in SGLANG_LANES.values()} | {f for f, _, _ in NATIVE_LANES.values()})
+                   | {f for f, _, _ in SGLANG_LANES.values()} | {f for f, _, _, _ in NATIVE_LANES.values()})
     if installers != known:
         raise SystemExit(f"the lanes with an installer of their own are {installers}, this check knows {known}: add the new "
                          "lane to VLLM_LANES, GGUF_LANES, SGLANG_LANES or NATIVE_LANES")
@@ -168,12 +173,12 @@ def lane_specs(repo_dir=REPO):
         if not part:
             raise SystemExit(f"{installer} no longer pins {part_var} the way this check reads it")
         specs.append((name, *pin(text, prefix), {**env, "gguf": part.group(1)}))
-    for name, (installer, prefix, encoder) in NATIVE_LANES.items():
+    for name, (installer, prefix, encoder, sha256) in NATIVE_LANES.items():
         text = (repo_dir / installer).read_text()
         # its tokenizer's code renders the conversation: a template fix would patch a file the lane does not serve
         if fixes_of(text, installer) is not None:
             raise SystemExit(f"{installer} patches a chat template, and {name} serves its tokenizer's own encoding")
-        specs.append((name, *pin(text, prefix), {"native": encoder}))
+        specs.append((name, *pin(text, prefix), {"native": encoder, "sha256": sha256}))
     switch = re.search(r'^case "\$CHOICE" in ([a-z0-9|-]+)\) ;;', (repo_dir / "switch-model.sh").read_text(), re.M)
     if not switch:
         raise SystemExit("switch-model.sh no longer lists its targets the way this check reads them")
@@ -562,14 +567,18 @@ def render(env, template, roles, tools, parts=False, hands=None):
         return f"{type(e).__name__}: {e}"
 
 
-def native_encoder(repo, rev, path, tries=5, sleep=time.sleep):
-    """The encoder module of a NATIVE_LANES target: its file at the pinned revision, loaded on its own (it imports the
-    standard library alone, which the load checks: a module that wanted the lane's tokenizer stack would fail here, not
-    pass for a refusal)."""
+def native_encoder(repo, rev, path, sha256, tries=5, sleep=time.sleep):
+    """The encoder module of a NATIVE_LANES target: its file at the pinned revision, run only as the bytes read whole
+    (their sha256), and loaded on its own (it imports the standard library alone, which the load checks: a module that
+    wanted the lane's tokenizer stack would fail here, not pass for a refusal)."""
     import importlib.util
     source = get_text(f"https://huggingface.co/{repo}/resolve/{rev}/{path}", tries, sleep)
     if source is None:
         raise SystemExit(f"{repo}@{rev[:12]} has no {path}")
+    got = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    if got != sha256:
+        raise SystemExit(f"{repo}@{rev[:12]}'s {path} is not the file read whole before it ran (sha256 {got[:16]}, "
+                         f"{sha256[:16]} pinned): not run")
     with tempfile.TemporaryDirectory(prefix="lane-enc-") as d:
         f = Path(d, path)
         f.write_text(source)
@@ -611,7 +620,7 @@ def main():
     failed = renders = 0
     for name, repo, rev, patch in lane_specs():
         if patch and "native" in patch:
-            encoder = native_encoder(repo, rev, patch["native"])
+            encoder = native_encoder(repo, rev, patch["native"], patch["sha256"])
             # a role the encoder does not take must be refused, or this would pass on anything (it takes developer, as a
             # system turn: its SUPPORTED_ROLES are system, user, assistant and tool)
             if native_render(encoder, ["narrator", "user"], None) is None:
