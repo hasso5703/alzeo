@@ -148,7 +148,10 @@ class UnitTests(Staged):
             snap.mkdir(parents=True)
             for f in have:
                 (snap / f).write_text("x")
-            r = subprocess.run(["bash", "-c", "sleep(){ echo waited; }; " + head + " exit 0"], capture_output=True, text=True)
+            # the box's own units stay out of it: the head asks systemctl which lanes run and which boot, and on a box
+            # whose boot lane is Qwen4 it refused, as it must, and this test read 78 (CI of v1.62.1, 2026-12-04)
+            r = subprocess.run(["bash", "-c", self.systemctl() + "sleep(){ echo waited; }; " + head + " exit 0"], capture_output=True,
+                               text=True)
             self.assertEqual((r.returncode, r.stdout.count("waited")), (rc, waits), (have, r.stderr))
             if rc:
                 self.assertIn(f"preflight: {self.L.unit} lacks its model: ", r.stderr)

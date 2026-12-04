@@ -13,6 +13,10 @@
 - **Tests.** `ItsWindowWhenServerInfoLeavesItEmpty` (`dashboard/tests/test_qwen4_35b_cockpit.py`): the window read in
   `/v1/models` fails on v1.62.0 and passes; a window `/server_info` gives is kept with nothing more asked; a route that
   fails leaves it unknown. Read on the reference box against the engine that serves: 1,048,576.
+- **A test that read the box's own units.** The preflight test of the two embeddings lanes (`tests/vector_lanes.py`) ran
+  their unit's head against the box's real `systemctl`, and on a box whose boot lane is Qwen4 the head refused, as it must
+  (decision 1725): the local CI of this release read 78. It now gives the head the fake `systemctl` its neighbours use; it
+  fails on v1.62.0 on such a box and passes.
 - **What an update does**: it restarts the cockpit; the lane that serves goes on serving.
 
 ## v1.62.0 (2026-12-04): Qwen4 35B-A3B on SGLang the day Qwen published it, and documents read on this box, PDFs, scans and photos, in a tab of the cockpit and on Mistral's OCR API, beside the lane that serves when the box holds both
