@@ -23,8 +23,13 @@
   unit by the same tools on 2026-12-02: one stream at 61.1 tok/s (the 27B 34.1), 85 to 127 tok/s on `bench.sh`'s greedy
   probes (69 to 82), 24 agents at 105.8 tok/s in all, their first token in 2.7 s (96.4, 45.4 s), 41 requests at a time
   (8), a prompt of 100,000 tokens prefilled in 24.8 s (92.9 s), needles found at 120,000, 300,000 and 900,000 tokens,
-  GSM8K 0.976 (0.992). The figures with the clock free and on the driver DGX OS installs come with the release's proof
-  ([docs/qwen4-35b-lane.md](docs/qwen4-35b-lane.md)).
+  GSM8K 0.976 (0.992). With the GPU clock free, the lane's unit as installed (2026-12-04, NVIDIA driver 595.99.02): 118
+  tok/s on one stream for code and reasoning (medians of 106.5 and 127.2 over four runs of `bench.sh`'s probes), 136.7 on
+  math at temperature 0.6, 50.5 on free prose, 64.1 and 220.1 tok/s in all at 1 and 16 requests, 24 agents at 107.4 tok/s,
+  a prompt of 100,000 tokens prefilled in 24.3 s ([docs/qwen4-35b-lane.md](docs/qwen4-35b-lane.md)). On Artificial
+  Analysis's agent benchmarks it is level with Claude Opus 4.8 on Terminal-Bench 4.1 (21.2% against 21.7%) and ahead of
+  it on AA-Briefcase (Elo 1485 against 1320) and AutomationBench-AA (57.9% against 45.6%), behind it on GDP.pdf (15.6%
+  against 22.8%).
 - **Reasoning by effort, as its tokenizer takes it (proxy v6.70).** Qwen's tokenizer takes four levels, `xhigh`, `high`, `low`
   and `off`, `high` when a request names none, and raises on any other, `medium` included, which most clients send. The proxy
   maps the levels clients send onto those four as SGLang's cookbook does (`none` off, `minimal` low, `medium` high, `max` and

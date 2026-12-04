@@ -6,7 +6,16 @@
 <p align="center"><a href="#see-it-in-49-seconds">Watch the 49-second tour, with sound</a></p>
 <p align="center"><a href="https://alzeo.ai/">The website: every model measured, guides, every GB10 machine</a></p>
 
-**Qwen3.8-27B at 65.2 to 68.5 tok/s with a 1M context, Qwen3.8 Flash-Next (176B) on a single box, images,
+<p align="center"><img src="docs/img/qwen4-35b-dgx-spark.webp" width="800" alt="Qwen4-35B-A3B on one DGX Spark: 118 tok/s on one stream for code and reasoning, 136.7 on math, 50.5 on free prose, a window of 1M tokens, 41 requests at once, a prompt of 100K tokens read in 24.3 s"></p>
+
+**New, 2026-12-04: [Qwen4-35B-A3B](docs/qwen4-35b-lane.md) in one click, the day Qwen released it.** On one DGX Spark, the
+GPU clock free: 118 tok/s on one stream for code and reasoning (medians of 106.5 and 127.2), 136.7 on math, 50.5 on free
+prose, the whole window of 1,048,576 tokens and 41 requests at a time. On Artificial Analysis's agent benchmarks it is
+level with Claude Opus 4.8 on Terminal-Bench 4.1 (21.2% against 21.7%) and ahead of it on AA-Briefcase (Elo 1485 against
+1320) and AutomationBench-AA (57.9% against 45.6%); Opus 4.8 leads on GDP.pdf (22.8% against 15.6%). One command installs
+Alzeo, then **Load** on its card in the cockpit fetches it and starts it.
+
+**Qwen4-35B-A3B and Qwen3.8-27B with a 1M context, Qwen3.8 Flash-Next (176B) on a single box, images,
 video, Kolibri-1, Nemotron 3.5 Bolt, Nemotron 3.5 Super VL and Ornith 1.5 122B: installed and pinned by one command**, the lane that serves proved before it ends and every other built at its first Load, on a DGX Spark or another
 GB10 box such as the ASUS Ascent GX10. The models run on the box: no prompt, image or video leaves it, unless you pick
 one of opencode's hosted models yourself in the Agent tab ([what an agent sends](docs/agents-and-network.md)).
@@ -30,6 +39,7 @@ its folder and services keep their names, and every old address of the repositor
 
 | Model | Measured on the reference box, an ASUS Ascent GX10 |
 |---|---|
+| Qwen4 35B-A3B · RadixArk NVFP4, with its DFlash2 draft | **118 tok/s** on one stream for code and reasoning, 220.1 in all at 16 requests, the whole 1M window, the GPU clock free (2026-12-04) |
 | Qwen3.8 27B NVFP4 · RadixArk, with its DFlash2 draft | **74.1 and 77.4 tok/s** greedy median (two runs, the GPU clock capped at 2,000 MHz), 120.2 in all at 4 requests and 155.6 at 8 on 1,024-token prompts, on SGLang 1.0.0 (2026-12-02); 1M context |
 | Qwen3.8 Flash-Next (176B), on **one** box | **47.9 tok/s** on code (`FLASH_TIER=context`), 262K context |
 | Qwen-Image 2.1, 1024×1024 | **7.5 s** with its Turbo, 34 s without |
@@ -807,6 +817,14 @@ same tools, the GPU clock capped at 2,000 MHz (lower bounds):
 | 24 agents x 4 turns, in all (first token, median) | 105.8 tok/s (2.7 s) | 96.4 tok/s (45.4 s) |
 | a prompt of 100,000 tokens, prefilled | 24.8 s (at the recipe's share, 0.65) | 92.9 s |
 | GSM8K (250, reasoning, temperature 0) | 0.976 (at 0.65) | 0.992 |
+
+With the GPU clock free, the lane's unit as installed and loaded as the cockpit loads it (2026-12-04, NVIDIA driver
+595.99.02): `bench.sh`'s greedy medians 113.6 and 121.5 tok/s, by kind of text (medians of four runs) 127.2 on reasoning,
+106.5 on code, 136.7 on math at temperature 0.6 and 50.5 on free prose; 64.1, 132.1, 182.4 and 220.1 tok/s in all at 1,
+4, 8 and 16 requests; 24 agents at 107.4 tok/s in all, their first token in 2.7 s; a prompt of 100,000 tokens prefilled
+in 24.3 s; a KV cache of 1,309,760 tokens that boot. On Artificial Analysis's agent benchmarks it is level with Claude
+Opus 4.8 on Terminal-Bench 4.1 (21.2% against 21.7%) and ahead of it on AA-Briefcase (Elo 1485 against 1320) and
+AutomationBench-AA (57.9% against 45.6%), behind it on GDP.pdf (15.6% against 22.8%).
 
 From sixteen streams at once the MTP head of its checkpoint serves it faster than DFlash2 (242.7 against 223.7 tok/s;
 24 agents, 146.6 against 105.8). Every number, what is not measured yet and why: **[docs/qwen4-35b-lane.md](docs/qwen4-35b-lane.md)**.

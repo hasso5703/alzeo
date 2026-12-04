@@ -119,8 +119,32 @@ conditions (`~/qa-tools/qwen4/banc-dflash2` and `~/qa-tools/etudes/sglang-1.0.0`
 
 Against the recipe's MTP arm, the same day and by the same tools, DFlash2 is faster from one stream to eight (61.1
 against 43.3 tok/s on one, 186.7 against 174.7 on eight) and slower from sixteen on (223.7 against 242.7; 24 agents
-105.8 against 146.6): a box that serves many agents at once is where the MTP head would serve better. The figures with
-the clock free and on the driver DGX OS installs come with the release's proof.
+105.8 against 146.6): a box that serves many agents at once is where the MTP head would serve better.
+
+### With the GPU clock free
+
+The lane's unit as v1.62.0 installs it, loaded as the cockpit loads it (switch, then start), on 2026-12-04 with the NVIDIA
+driver 595.99.02, the GPU clock free (2,411 MHz at the median, the chip up to 96 °C), by the same tools
+(`~/qa-tools/qwen4/finales/mesures-finales.sh` on the reference box):
+
+| | Qwen4 35B-A3B, its unit |
+|---|---|
+| ready after its start | 219 s, a KV cache of 1,309,760 tokens, 41 requests at a time |
+| `bench.sh`, greedy median of each run | 113.6 and 121.5 tok/s |
+| `bench.sh`, by probe (median of four runs, the best in brackets) | reasoning 127.2 (135.8), code 106.5 (113.9), math at temperature 0.6 136.7 (153.3), free prose 50.5 (52.6) |
+| 1 / 4 / 8 / 16 streams at once, in all (1,024 tokens in, 512 out, median of 3) | 64.1 / 132.1 / 182.4 / 220.1 tok/s |
+| 24 agents x 4 turns, in all (first token, median) | 107.4 tok/s (2.7 s), 96 turns of 96 |
+| a prompt of 100,000 tokens, prefilled | 24.3 s (32,000 in 7.3 s) |
+| the box's memory available at its lowest | 17.35 GiB |
+
+The needles and GSM8K were not measured again: neither depends on the clock (both above, 2026-12-04).
+
+### Against Claude Opus 4.8, on Artificial Analysis's agent benchmarks
+
+Artificial Analysis runs the same benchmarks on both models (their pages, read on 2026-12-04): Terminal-Bench 4.1, 21.2%
+for Qwen4 35B-A3B (xhigh) against 21.7% for Claude Opus 4.8 (max); AA-Briefcase v1.1, Elo 1485 against 1320;
+AutomationBench-AA, 57.9% against 45.6%; GDP.pdf, 15.6% against 22.8%. Qwen's card compares the model with Qwen3.8
+Flash-Next, Qwen3.8 27B and Inkling 2 Mini, not with Claude.
 
 ## Clients
 

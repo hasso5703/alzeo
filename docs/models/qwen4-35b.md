@@ -28,7 +28,16 @@ against the 27B lane's unit measured on 2026-12-02 by the same tools:
 - **GSM8K 0.976** (250 questions, reasoning, temperature 0), against 0.992; the draft accepting 5.35 tokens per step on
   average over GSM8K.
 
-The figures with the clock free and on the driver DGX OS installs come with v1.62.0's proof.
+With the GPU clock free, the lane's unit as installed (2026-12-04, NVIDIA driver 595.99.02):
+
+- **118 tok/s** on one stream for code and reasoning (medians of 106.5 and 127.2 over four runs), **136.7** on math at
+  temperature 0.6, 50.5 on free prose; 64.1, 132.1, 182.4 and **220.1 tok/s** in all at 1, 4, 8 and 16 requests.
+- 24 agents of 4 turns at 107.4 tok/s in all, their first token in 2.7 s at the median; a prompt of 100,000 tokens
+  prefilled in 24.3 s; a KV cache of 1,309,760 tokens that boot.
+
+On Artificial Analysis's agent benchmarks it is level with Claude Opus 4.8 on Terminal-Bench 4.1 (21.2% against 21.7%) and
+ahead of it on AA-Briefcase (Elo 1485 against 1320) and AutomationBench-AA (57.9% against 45.6%), behind it on GDP.pdf
+(15.6% against 22.8%).
 
 ## What it is good at
 
