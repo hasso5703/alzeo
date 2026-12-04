@@ -222,6 +222,17 @@ def main():
     if f"{spin.pid} " not in out:
         fails.append(f"bench did not name the busy process {spin.pid}:\n{out[:400]}")
 
+    # The physical ceiling bench.sh prints under a probe past 90 tok/s is the 27B's (about 11 tok/s alone, 8 tokens a
+    # step): on the Qwen4 35B-A3B lane, 3B active per token, it called each of three probes out of four an artifact
+    # under its own figure (2026-12-04). The fake engine's rates pass any ceiling: only the 27B lane says it.
+    for model in ("qwen4-35b-a3b", "qwen3.8-flash-next", "lfm2.5-24b-a2b"):
+        out = run_bench(model)
+        if "measurement artifact" in out:
+            fails.append(f"{model} was told the 27B's physical ceiling:\n{out[:600]}")
+    out = run_bench("qwen3.8-27b")
+    if "measurement artifact" not in out:
+        fails.append(f"the 27B lane no longer says its physical ceiling:\n{out[:600]}")
+
     for f in fails:
         print("FAIL", f)
     print(f"bench lane detection: {'FAILED' if fails else 'ok'} ({len(fails)} problem(s))")

@@ -178,7 +178,10 @@ for name, temp, prompt, mt in PROBES:
         untimed += sum(1 for x in timed if x <= 0)
     print(f"  {name}: {' / '.join(f'{x:.1f}' if x > 0 else 'not timed' for x in speeds)} tok/s"
           + (" (the second one not counted)" if NGRAM_POOL else ""))
-    if max(timed) > 90:
+    # The 27B's ceiling: its dense 27B alone decodes about 11 tok/s on this box. Another lane's model has another floor:
+    # on the Qwen4 35B-A3B lane, 3B active per token, every greedy probe passed 90 (85 to 127, 2026-12-04) and each was
+    # called an artifact under its own figure (found 2026-12-04).
+    if LANE == "27b" and max(timed) > 90:
         print("    ^ above the block-8 speculative physical ceiling for this box (~9x the")
         print("      ~11 tok/s AR floor), almost certainly a measurement artifact, not")
         print("      real speed. Cross-check with bench-matrix.sh (wall-clock method).")
