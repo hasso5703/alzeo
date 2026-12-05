@@ -247,7 +247,7 @@ prepare_27b(){
     # in the lane's own image, as install.sh fetches it; a token goes by name, never on a command line
     if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; tok=(-e HF_TOKEN); fi
     # --init: a job the cockpit stops takes its container with it (switch-model.sh says why)
-    docker run --rm --init --network host --user "$(id -u):$(id -g)" --entrypoint python3 \
+    docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 ${tok[@]+"${tok[@]}"} \
       -v "$HERE/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" -v "$hf":/hf \
       "$img" /opt/qwen38/ckpt-fetch.py "$draft" "${drev:-main}" --offline-first --refs-main fill \
