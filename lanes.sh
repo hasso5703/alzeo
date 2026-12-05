@@ -12,6 +12,14 @@
 # one record there is no chain to follow, and no loop to close.
 LANES_UNIT_DIR="${LANES_UNIT_DIR:-/etc/systemd/system}"
 
+# Docker's rootless daemon maps container root to the invoking host user for bind mounts. Keep rootful and
+# unrecognized daemons on the host identity; a failed probe is deliberately indistinguishable from unknown.
+ckpt_fetch_user(){
+  local security
+  security="$(docker info --format '{{json .SecurityOptions}}' 2>/dev/null)" || security=""
+  if [[ "$security" == *'"name=rootless"'* ]]; then echo 0:0; else printf '%s:%s\n' "$(id -u)" "$(id -g)"; fi
+}
+
 # Through a company proxy (http_proxy, and no no_proxy), curl sent each local probe there, the box's key in its
 # Authorization header, and took the proxy's page for the engine's answer (found 2026-11-30): this box's own addresses
 # never go through one, for every script that sources this one.

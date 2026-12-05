@@ -2783,7 +2783,7 @@ DL_PROGRESS_ARGS=()
 dl_fetch(){  # $1 repo, $2 revision; an empty repo is a kept custom model (already in cache) or flash's drafter (none)
   [ -n "$1" ] || return 0
   echo "── $1 @ $2"
-  docker run --rm --network host --user "$(id -u):$(id -g)" \
+  docker run --rm --network host --user "$(ckpt_fetch_user)" \
     --entrypoint python3 \
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
     "${DL_TOKEN_ARGS[@]}" "${DL_PROGRESS_ARGS[@]}" \
