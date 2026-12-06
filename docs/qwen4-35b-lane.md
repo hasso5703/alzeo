@@ -64,7 +64,9 @@ python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revi
   back without its reasoning, a pruned tool result) resumes from the last one. Once a session held more than half the
   KV pool, its old branches and their states were evicted, and an opencode `/goal` session of 640,000 to 661,000 tokens
   recomputed 610,000 to 660,000 tokens every other turn, 3 min 30 s each (reference box, 2026-12-06). Level 3 keeps a
-  state at every prefill chunk and every 256 decoded tokens.
+  state at every prefill chunk and every 256 decoded tokens. At level 3 the KV pool measured 1,262,784 tokens and 203 state
+  slots (a pool moves by a few percent from one start to the next; the pair's check above holds on it:
+  1,262,784 x 0.92 x 0.90 = 1,045,585 >= 1,023,000).
 - **The window**, 1,048,576 tokens, is the model's (its config's `max_position_embeddings`), which SGLang takes, and the
   KV cache holds it whole: 1,278,336 tokens at the lane's share of 0.72, 41 requests at a time. The recipe's share of
   0.65 held 1,062,464 tokens and 34 requests, as fast on one stream and on sixteen; 0.72 leaves the box 18.3 GiB

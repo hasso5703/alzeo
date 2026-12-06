@@ -40,7 +40,14 @@ class EachUnit(unittest.TestCase):
         once it held more than half its KV pool (2026-12-06, ~/qa-tools/qwen4/h24/CONSTATS.md). Every SGLang unit of a
         hybrid model carries level 3, a state kept at every prefill chunk and every decode tracking boundary.
         Inkling is hybrid too, with sliding-window layers: SGLang keeps a state at every prefill chunk for such a model at
-        level 2 already (docs/advanced_features/hybrid_cache_checkpoints.mdx of the image), so its unit needs no flag."""
+        level 2 already (docs/advanced_features/hybrid_cache_checkpoints.mdx of the image), so its unit needs no flag.
+        The flash lane (Qwen3.8 Flash-Next, hybrid) starts through its launcher, on the nightly of 2026-10-11, older than
+        the levels (sgl-project/sglang#49886, merged 2026-11-13): its tier keeps --mamba-max-states-per-path 2, and a new
+        pin of that image is where this lesson is to be read again."""
+        install = (REPO / "install.sh").read_text()
+        self.assertIn("lmsysorg/sglang:nightly-cu134-20261011-53295c6", install,
+                      "the flash lane's image moved: does the new one take --hybrid-cache-checkpoints-level 3?")
+        self.assertIn("--mamba-max-states-per-path 2", install)
         hybrid = {"qwen38-sglang", "qwen38-sglang-1m", "qwen38-sglang-64", "qwen38-lfm25", "qwen38-qwen4-35b"}
         for name, text in UNITS.items():
             cmd = " ".join(lines(text, "ExecStart"))

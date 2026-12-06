@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.62.2 (2026-12-06): the Qwen4 lane keeps its prefix cache in long agent sessions and under many agents
+
+- **The Qwen4 35B-A3B lane keeps a state at every chunk** (`--hybrid-cache-checkpoints-level 3`, as the 27B's and LFM2.5's units
+  since v1.61.0). Qwen4's Gated DeltaNet layers carry a state instead of a KV cache, and SGLang reuses a cached prefix only up
+  to a position where it also kept that state. The lane's image keeps one per conversation by default (level 2: where a request
+  ends and where two requests part), so a request that does not extend the previous one exactly resumed from far back, and once
+  a session held more than half the KV pool, its old branches and their states were evicted: an opencode `/goal` session of
+  640,000 to 661,000 tokens recomputed 610,000 to 660,000 tokens every other turn, 3 min 30 s each (reference box,
+  2026-12-06; sgl-project/sglang#52720, #51901 and #50873 report level 2's losses). Measured on the reference box with the
+  lane's own command, level 2 against level 3, the cache flushed before each: 24 agents of 4 turns made 109.5 and 152.1 tok/s
+  in all, their first token's median 2.59 and 1.03 s, its 95th percentile 32.9 and 13.6 s, the median share of a prompt read
+  from the cache 0.694 and 0.824; one agent's first token 1.80 and 0.49 s, its share 0.347 and 0.832. At level 3, an opencode
+  session read files up to 810,156 tokens of context, Claude Code (`claude-local`) up to 808,144, and two opencode sessions
+  side by side up to 698,666: of their 377, 58 and 254 requests past 100,000 tokens, none was computed whole again; the only
+  prompts computed in full were the ones a compaction had just shortened (25,445 to 25,995 tokens on opencode, 49,554 on
+  Claude Code). The KV pool held 1,262,784 tokens and 203 state slots at level 3, 1,249,280 and 199 at level 2 (a pool moves by
+  a few percent from one start to the next).
+- **A test holds every SGLang unit of a hybrid model to level 3** (`tests/test_unit_lessons.py`): the lesson of v1.61.0 had
+  not reached the Qwen4 lane's unit in v1.62.0. Inkling keeps a state at every chunk without it (sliding-window layers), and the
+  flash lane's image predates the levels (its tier keeps `--mamba-max-states-per-path 2`); a new pin of it is checked there.
+
 ## v1.62.1 (2026-12-04): the cockpit says the Qwen4 lane's whole window, 1,048,576 tokens, where it said 262,144
 
 - **The window of a lane whose unit sets none.** On the reference box updated to v1.62.0, the Now view said "One prompt,
