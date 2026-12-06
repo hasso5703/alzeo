@@ -209,7 +209,12 @@ as chosen, moves to today's default; the list gives the variable that keeps it.
 `./install.sh --recommended` gives the box what a new one gets: every setting of the list but the
 port, the HF cache and the PLE folder moves to the recommended value, your choices too, and the
 lanes, opencode and the cockpit an earlier `--no-*` left out come back (`--plan --recommended`
-lists what it moves and changes nothing).
+lists what it moves and changes nothing). A new 128 GB box serves the Qwen4 35B-A3B lane since
+v1.63.0, so on a 128 GB box the run makes the 27B the boot lane where a lane beside it booted,
+updates and proves it, then loads the Qwen4 lane at its end as the cockpit's Load does it
+(`prepare-lane.sh`, `switch-model.sh`), the 27B its fallback when the Qwen4 lane does not come
+up; a box that boots the Qwen4 lane keeps it. A 64 GB box ends on Bolt, as a new one does.
+`MODEL_CHOICE=`, `--no-qwen4-35b`, `--no-service` and `--no-start` keep the 27B.
 
 Your choices survive the upgrade: the API key, the patched template, your own systemd drop-ins
 under `/etc/systemd/system/qwen38-sglang.service.d/`, the opencode on/off choice (v1.5.9), and (since v1.3) the installed target

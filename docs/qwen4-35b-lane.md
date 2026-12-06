@@ -9,8 +9,9 @@ else as Qwen published it, Qwen's tokenizer beside them), with RadixArk's DFlash
 `RadixArk/Qwen4-35B-A3B-Dflash2` at its pinned revision, on the same port and behind the same proxy and key as the other
 text lanes, as model `qwen4-35b-a3b`.
 
-Its maker says it outperforms the dense Qwen3.8 27B and matches Qwen3.8 Flash-Next at a third of its size. The 27B stays
-the lane a box serves by default.
+Its maker says it outperforms the dense Qwen3.8 27B and matches Qwen3.8 Flash-Next at a third of its size. Since v1.63.0
+it is the lane a new 128 GB box serves (decision 1737); a box installed before keeps the lane it serves, and a 64 GB box
+serves Nemotron 3.5 Bolt.
 
 ## Why SGLang, and this image
 
@@ -165,7 +166,10 @@ Through the proxy on `:30001`, with the box's key, as model `qwen4-35b-a3b`:
   name in `chat_template_kwargs.reasoning_effort`: `high` (its default) first, then `off`, `low` and `xhigh`. Its limits
   are 823,000 tokens of context and 200,000 of output, the room Qwen's card asks for a long answer: past a native window
   the pool decides at the fit, and the pair is that fit on the least pool measured, which a boot's own fit finds whole
-  ([docs/opencode.md](opencode.md)). Loading the lane makes it opencode's default.
+  ([docs/opencode.md](opencode.md)). That pair is opencode 1.x's. On OpenCode 2, the box's default, the lane's limits are
+  1,038,000 of context (1 % under the window) and 973,000 of input since v1.63.0, so that OpenCode 2, which compacts at
+  that input less 15 % and bounds each answer by the context itself, compacts at 827,050 where the pair put it at
+  699,550 (decision 1735; [docs/opencode.md](opencode.md)). Loading the lane makes it opencode's default.
 - **pi** sends its level as it is, its `off` as `off`, and starts at `high` ([docs/pi.md](pi.md)).
 
 ## Its licence
@@ -177,8 +181,10 @@ The checkpoint is published under the Apache License 2.0, as Qwen's own.
 - The cockpit: **Qwen4 35B-A3B** in the Lanes view, then **Load**. Its first Load pulls its image (16.3 GB to download),
   then fetches its checkpoint and its draft (47.7 GB) in that image.
 - A terminal: `./prepare-lane.sh qwen4-35b` the first time, then `./switch-model.sh qwen4-35b` and the commands it prints.
-- Installed on demand by every plain `./install.sh` on a 128 GB box (its unit, and its first Load prepares it).
-  `--with-qwen4-35b` installs it whole now and proves it, and `--no-qwen4-35b` leaves it out of the run that passes it
+- A new 128 GB box installs it whole at its first `./install.sh`, enables it at boot, starts it and proves it by one real
+  generation (since v1.63.0). On a box installed before, every plain `./install.sh` puts it on demand (its unit, and its
+  first Load prepares it), and `./install.sh --recommended` loads it at the end of the run. `--with-qwen4-35b` installs it
+  whole now and proves it, and `--no-qwen4-35b` leaves it out of the run that passes it
   (101 GB with its image). A 64 GB DGX Spark leaves it out: its memory was measured on a 128 GB box only, and no 64 GB run
   was made. `./install-qwen4-35b.sh --uninstall` removes its unit and its image's tag: the checkpoint and the image stay,
   named, and a `docker image prune` reclaims the image.

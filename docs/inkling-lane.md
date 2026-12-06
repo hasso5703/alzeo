@@ -9,7 +9,7 @@ which SGLang's DSpark speculative decoding drafts with. This lane serves `thinki
 pinned revision on the same port and behind the same proxy and key as the other text lanes, as model `inkling-2-mini`.
 
 The lane serves it at the 27B lane's memory share, 0.76, where the cookbook's recipe gives 0.45: at 0.76 its KV cache
-holds the model's whole window. The 27B stays the lane a box serves by default.
+holds the model's whole window. A new 128 GB box serves the Qwen4 35B-A3B lane since v1.63.0, and the 27B before it.
 
 What is measured of it, on the reference box (an ASUS Ascent GX10, 128 GB): the lane's own unit at its share of 0.76
 on 2026-11-24, installed by `./install.sh` and loaded as the cockpit loads it; the recipe at that share the same day,

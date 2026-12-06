@@ -1,5 +1,39 @@
 # Changelog
 
+## v1.63.0 (2026-12-06): a new 128 GB box serves Qwen4 35B-A3B, and OpenCode 2 compacts its sessions at 827,050
+
+- **A new 128 GB DGX Spark serves the Qwen4 35B-A3B lane** (decision 1737 of Hasan), where it served the 27B: its first
+  install fetches the lane whole (its image, 16.3 GB to download, its checkpoint and draft, 47.7 GB: about 11 minutes at
+  100 MB/s), enables it at boot, starts it and proves it by one real generation before the run ends, as the 27B was
+  proved; opencode's default model is that lane from the start. The 27B lane comes as its units, built and fetched at its
+  first Load. A new box is one with no API key, no `installed.json` and no text lane's unit; `MODEL_CHOICE=stock
+  ./install.sh` serves the 27B instead, and `--no-qwen4-35b`, `--no-service` and `--no-start` keep it too. A 64 GB box
+  keeps Nemotron 3.5 Bolt (no run of the Qwen4 lane was measured on one), and a box installed before keeps the lane it
+  boots.
+- **`--recommended` on a 128 GB box** gives it what a new one gets: the run goes as before (the 27B made the boot lane
+  where a lane beside it booted, updated and proved), then loads the Qwen4 lane at its end as the cockpit's Load does it,
+  and a Qwen4 lane that does not come up gives the box back to the 27B, as Bolt does on a 64 GB box. A box that boots the
+  Qwen4 lane keeps it.
+- **OpenCode 2 compacts a Qwen4 session at 827,050 tokens, where it did at 699,550** (decision 1735: as high as the window
+  lets it, never at 600,000 or 700,000). OpenCode 2 compacts at `min(limit.input, limit.context)` less 15 % and bounds
+  each answer itself by `limit.context` (`calculateCeiling` and `outputLimit` of 2.4.3), so the lane's pair, 823,000 for
+  both, sized for opencode 1.x, compacted at 699,550. On a box that serves OpenCode 2 the lane's `limit.context` is now
+  1,038,000, 1 % under its window (the compaction request asks its answer up to it, on a prompt 2.4.3 estimates at 4
+  characters a token, fewer than code and JSON hold), and its `limit.input` 973,000, the largest whose compaction point
+  leaves the whole answer of 200,000 under the 1 % 2.4.3 keeps from a main request; its summary is precomputed from
+  767,050. Every tool that writes the lane's limits writes them (`oc-qwen4-35b.py`, `oc-merge-limits.py --input`,
+  `install.sh`, `switch-model.sh`, and `oc-fit-limits.py`, which fits them to a smaller pool), the cockpit's check of
+  opencode's limits reads OpenCode 2's rule for them, and Claude Code (`claude-local`) and pi, which ask their whole
+  answer on top of any prompt, keep the prompt the pair gave them, 823,484 (Claude Code compacts at about 813,000, as
+  before). OpenCode 1.x and every other lane keep their pair. Measured on the reference box with these limits (opencode
+  2.4.3, the lane at level 3, a `/goal` session reading one file a turn with the goal's judge after each, 90 turns, 455
+  requests): three compactions, the last prompt before each 821,105 to 826,793 tokens, then about 26,000; each summary
+  precomputed in the background from a prompt of 763,956 to 769,011 tokens, 99.9 % of it read from the cache; no request
+  refused, none past `limit.context` (the largest 826,793 + 200,000 of answer room), no answer cut, and of the 408 prompts
+  past 100,000 tokens none computed whole again.
+- **OpenCode 2 stays the default for every box** (decision 1736), as since v1.56.0: a box marked `1` by
+  `./install.sh --opencode 1` stays on 1.x at every update, as it asked.
+
 ## v1.62.2 (2026-12-06): the Qwen4 lane keeps its prefix cache in long agent sessions and under many agents
 
 - **The Qwen4 35B-A3B lane keeps a state at every chunk** (`--hybrid-cache-checkpoints-level 3`, as the 27B's and LFM2.5's units
