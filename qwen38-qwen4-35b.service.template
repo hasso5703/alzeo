@@ -47,9 +47,9 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 #     one per path, where a request ends and where two requests part. A request that does not extend the previous one
 #     exactly (an opencode /goal reviewer, a reply rendered without its reasoning, a pruned tool result) then resumes
 #     from the last such state, and once a session holds more than half the KV pool its old branches and their states
-#     are evicted: an opencode /goal session of 640,000 to 661,000 tokens recomputed 610,000 to 660,000 tokens every other
-#     turn, 3 min 30 s each (reference box, 2026-12-06). Level 3 keeps a state at every prefill chunk and every 256
-#     decoded tokens (sglang#52720, #51901, #50873 for level 2's losses).
+#     are evicted: an opencode /goal session of 640,000 to 661,000 tokens recomputed 610,000 to 660,000 tokens at 8 of
+#     its 13 requests, 3 min 30 s to 3 min 45 s each (reference box, 2026-12-06). Level 3 keeps a state at every prefill
+#     chunk and every 256 decoded tokens (sglang#52720, #51901, #50873 for level 2's losses).
 #   --reasoning-parser qwen4 --tool-call-parser qwen4: the recipe's, SGLang's names for Qwen4's own reasoning and tool
 #     calls.
 #   --tokenizer-path: that checkpoint's own tokenizer at the same revision, named by its folder in the cache this unit
