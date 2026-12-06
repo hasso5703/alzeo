@@ -71,7 +71,9 @@ class UnitTests(Staged):
         self.assertIn(f"--model-id /root/.cache/huggingface/hub/models--{self.L.model.replace('/', '--')}/snapshots/{self.L.rev} --revision {self.L.rev}", cmd)
         self.assertRegex(self.L.rev, r"^[0-9a-f]{40}$")
         self.assertIn(f"--threads {self.L.pin('THREADS')} --products {self.L.pin('PRODUCTS')}", cmd)
-        self.assertNotIn("__", re.sub(r"__pycache__", "", unit))
+        # every placeholder rendered; the test's own folder is no part of the template, and its random name can hold "__"
+        # ("vector-lane-stage-___hzzq_" failed the CI of v1.62.2, 2026-12-06)
+        self.assertNotIn("__", re.sub(r"__pycache__", "", unit.replace(str(self.t), "/staged")))
 
     def test_the_code_it_runs_is_the_copy_named_by_its_content(self):
         self.assertIn(f"--mount type=bind,source={self.cfg}/{self.L.folder}/{self.L.code_id},target=/{self.L.folder},readonly", command(self.stage()))
