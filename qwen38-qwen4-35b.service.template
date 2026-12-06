@@ -42,6 +42,14 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 #     it (arg_groups/model_overrides/qwen4_exp.py: its FP4 default goes only with an FP4 draft), and at the recipe's share
 #     that held 612,672 tokens, less than the model's window; in FP8, 1,062,464 at that share, the window whole, its
 #     probabilities as close to the BF16 reference as the recipe's FP4 KV kept them (all measured 2026-12-04).
+#   --hybrid-cache-checkpoints-level 3: ours, as the 27B's and LFM2.5's units (v1.61.0). A cached prefix is reused only
+#     up to a position where SGLang also kept the Gated DeltaNet layers' state, and by default (level 2) this image keeps
+#     one per path, where a request ends and where two requests part. A request that does not extend the previous one
+#     exactly (an opencode /goal reviewer, a reply rendered without its reasoning, a pruned tool result) then resumes
+#     from the last such state, and once a session holds more than half the KV pool its old branches and their states
+#     are evicted: an opencode /goal session of 640,000 to 661,000 tokens recomputed 610,000 to 660,000 tokens every other
+#     turn, 3 min 30 s each (reference box, 2026-12-06). Level 3 keeps a state at every prefill chunk and every 256
+#     decoded tokens (sglang#52720, #51901, #50873 for level 2's losses).
 #   --reasoning-parser qwen4 --tool-call-parser qwen4: the recipe's, SGLang's names for Qwen4's own reasoning and tool
 #     calls.
 #   --tokenizer-path: that checkpoint's own tokenizer at the same revision, named by its folder in the cache this unit
@@ -105,6 +113,7 @@ ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-qwen4-35b --
     --kv-cache-dtype fp8_e4m3 \
     --speculative-algorithm DFLASH --speculative-draft-model-path __DRAFT__ --speculative-draft-model-revision __DRAFT_REV__ \
     --speculative-dflash-block-size 8 --speculative-draft-kv-cache-dtype bf16 --speculative-use-block-verification \
+    --hybrid-cache-checkpoints-level 3 \
     --sleep-on-idle --enable-metrics --enable-cache-report \
     --reasoning-parser qwen4 --tool-call-parser qwen4 \
     --config /out/engine-secrets.yaml \

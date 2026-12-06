@@ -40,7 +40,7 @@ python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revi
   --mamba-ssm-dtype bfloat16 --no-ple-offload-embedding --mem-fraction-static 0.72 --kv-cache-dtype fp8_e4m3 \
   --speculative-algorithm DFLASH --speculative-draft-model-path RadixArk/Qwen4-35B-A3B-Dflash2 \
   --speculative-draft-model-revision <pinned sha> --speculative-dflash-block-size 8 \
-  --speculative-draft-kv-cache-dtype bf16 --speculative-use-block-verification \
+  --speculative-draft-kv-cache-dtype bf16 --speculative-use-block-verification --hybrid-cache-checkpoints-level 3 \
   --sleep-on-idle --enable-metrics --enable-cache-report --reasoning-parser qwen4 --tool-call-parser qwen4 \
   --config /out/engine-secrets.yaml --host 127.0.0.1 --port 30000
 ```
@@ -57,6 +57,14 @@ python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revi
   that held 612,672 tokens, less than the window. In FP8 it holds 1,062,464 at the same share, and the model's
   probabilities on 30 texts stay as close to the BF16 reference (FP8 weights and BF16 KV) as the recipe's FP4 KV kept them:
   a mean NLL of 1.5577 against 1.5575, the reference 1.5550 (`~/qa-tools/qwen4/banc-dflash2`, 2026-12-04).
+- **A state kept at every chunk** (`--hybrid-cache-checkpoints-level 3`), as the 27B's and LFM2.5's units since v1.61.0.
+  Qwen4's Gated DeltaNet layers carry a state instead of a KV cache, and a cached prefix is reused only up to a position
+  where SGLang also kept that state. By default this image keeps one per conversation, where a request ends and where
+  two requests part, and a request that does not extend the previous one exactly (an agent's reviewer, a reply rendered
+  back without its reasoning, a pruned tool result) resumes from the last one. Once a session held more than half the
+  KV pool, its old branches and their states were evicted, and an opencode `/goal` session of 640,000 to 661,000 tokens
+  recomputed 610,000 to 660,000 tokens every other turn, 3 min 30 s each (reference box, 2026-12-06). Level 3 keeps a
+  state at every prefill chunk and every 256 decoded tokens.
 - **The window**, 1,048,576 tokens, is the model's (its config's `max_position_embeddings`), which SGLang takes, and the
   KV cache holds it whole: 1,278,336 tokens at the lane's share of 0.72, 41 requests at a time. The recipe's share of
   0.65 held 1,062,464 tokens and 34 requests, as fast on one stream and on sixteen; 0.72 leaves the box 18.3 GiB

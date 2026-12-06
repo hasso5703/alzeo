@@ -31,6 +31,26 @@ class EachUnit(unittest.TestCase):
                 if "78" in " ".join(lines(text, "RestartPreventExitStatus")):
                     self.assertRegex(" ".join(lines(text, "ExecStart")), r"exit 78|-files\.sh|launch-|engine-preflight", name)
 
+    def test_a_hybrid_model_on_sglang_keeps_a_state_at_every_chunk(self):
+        """A hybrid model (Gated DeltaNet, Mamba or short-convolution layers beside attention) reuses a cached prefix only
+        up to a position where SGLang also kept that layer's state. By default (--hybrid-cache-checkpoints-level 2,
+        sgl-project/sglang#49886) it keeps one per path, where a request ends and where two requests part: the 27B and
+        LFM2.5 lost their prefix cache at every agent turn on SGLang 1.0.0 without level 3 (v1.61.0), and the Qwen4 lane,
+        shipped without it in v1.62.0, recomputed 610,000 to 660,000 tokens every other turn of an opencode /goal session
+        once it held more than half its KV pool (2026-12-06, ~/qa-tools/qwen4/h24/CONSTATS.md). Every SGLang unit of a
+        hybrid model carries level 3, a state kept at every prefill chunk and every decode tracking boundary.
+        Inkling is hybrid too, with sliding-window layers: SGLang keeps a state at every prefill chunk for such a model at
+        level 2 already (docs/advanced_features/hybrid_cache_checkpoints.mdx of the image), so its unit needs no flag."""
+        hybrid = {"qwen38-sglang", "qwen38-sglang-1m", "qwen38-sglang-64", "qwen38-lfm25", "qwen38-qwen4-35b"}
+        for name, text in UNITS.items():
+            cmd = " ".join(lines(text, "ExecStart"))
+            if "sglang.launch_server" not in cmd or not (name in hybrid or re.search(r"--mamba-|--linear-attn-", cmd)):
+                continue
+            with self.subTest(name):
+                hybrid.discard(name)
+                self.assertIn("--hybrid-cache-checkpoints-level 3", cmd)
+        self.assertEqual(hybrid, set(), "a hybrid lane's unit is gone or no longer runs SGLang: say so here")
+
     def test_a_stop_is_no_failure(self):
         for name, text in UNITS.items():
             if "docker run" not in " ".join(lines(text, "ExecStart")):
