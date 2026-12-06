@@ -751,9 +751,10 @@ mixture of experts, on SGLang's own image for Qwen4: 101), the pplx-embed v1 0.6
 embeddings model, on the CPU beside every lane, in the 27B lane's image: 3 beside it, else 57) and the Mistral Multimodal
 Embed 1B lane (Mistral's embeddings of texts and images, on the CPU beside every lane, in the 27B lane's image: 3 beside
 it, else 57), the OvisOCR3 lane (ATH-MaaS's OvisOCR3, on SGLang, in the 27B
-lane's image: 2 beside it, else 56). The lane that serves proves it serves before the run ends; on a new box the 27B takes 63 GB
-of disk, about 41 GB of
-downloads (about 7 minutes at 100 MB/s). A lane installed whole (--all-weights, --with-<lane>)
+lane's image: 2 beside it, else 56). The lane that serves proves it serves before the run ends; on a new 128 GB box the
+Qwen4 35B-A3B lane (since v1.63.0) asks 101 GB of disk while its image is pulled, about 64 GB of downloads (about 11
+minutes at 100 MB/s), and the 27B, served with MODEL_CHOICE=stock, takes 63 GB of disk, about 41 GB of downloads
+(about 7 minutes). A lane installed whole (--all-weights, --with-<lane>)
 that does not fit on the disk is left out and named at the end, with the
 command that adds it later. When it finishes it prints the
 cockpit URL, and from there you start, stop, switch, watch and benchmark
@@ -1071,6 +1072,16 @@ SGL_READABLE=0; FLASH_READABLE=0
 FLASH_ENABLED=0; SGL_ENABLED=0
 systemctl is-enabled --quiet qwen38-flash.service 2>/dev/null && FLASH_ENABLED=1
 systemctl is-enabled --quiet qwen38-sglang.service 2>/dev/null && SGL_ENABLED=1
+# --recommended gives a box what a new one gets (v1.36.0), and a new 128 GB box serves the Qwen4 35B-A3B lane (decision
+# 1737 of Hasan, 2026-12-06; NEW_BOX_QWEN4 below). On such a box the run goes as before, the 27B lane made the boot lane
+# where a lane beside it booted, updated and proved, then loads the Qwen4 lane at its end as the cockpit's Load does it,
+# the 27B its fallback (qwen4_load, Bolt's way on a 64 GB box). A box booting the Qwen4 lane keeps it. Not for a run that
+# names a target, leaves the Qwen4 lane out, or starts nothing (--no-service, --no-start).
+REC_QWEN4=0; REC_AS=", as on a new box"
+if [ "$RECOMMENDED" -eq 1 ] && [ -z "$SECONDARY" ] && [ "$MEM_CLASS" = 128 ] && [ -z "$_ENV_MODEL_CHOICE" ] \
+   && [ "$NO_QWEN4_35B" -eq 0 ] && [ "$NO_SERVICE" -eq 0 ] && [ "$NO_START" -eq 0 ]; then
+  REC_QWEN4=1; REC_AS=""
+fi
 # The image lane is a lane too, and when it is the one enabled at boot it was switched to
 # on purpose. A plain re-run must keep that, the same promise it keeps for the target, the
 # context mode and the port: without this it fell through to "27b" below, enabled the 27B
@@ -1085,7 +1096,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-image.service 2>/d
     # answer "install flash" with "flash updated, not served", and exit 0.
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the image lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the image lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the image lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     IMAGE_BOOT=1
     echo "The image lane is this box's boot lane: this run brings the text lane up to date"
@@ -1102,7 +1113,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-video.service 2>/d
     # leaves the boot below, where the text unit is enabled.
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the video lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the video lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the video lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     VIDEO_BOOT=1
     echo "The video lane is this box's boot lane: this run brings the text lane up to date"
@@ -1117,7 +1128,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-kolibri.service 2>
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Kolibri-1 lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the Kolibri-1 lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the Kolibri-1 lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     KOLIBRI_BOOT=1
     echo "The Kolibri-1 lane is this box's boot lane: this run brings the other lanes up to date"
@@ -1131,7 +1142,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-nemotron.service 2
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Nemotron 3.5 Bolt lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ] && [ "$MEM_CLASS" != 64 ]; then
-    echo "--recommended on a box booting the Nemotron 3.5 Bolt lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the Nemotron 3.5 Bolt lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     # (a new 64 GB box serves Bolt itself, so --recommended keeps it there)
     NEMOTRON_BOOT=1
@@ -1146,7 +1157,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-nemotron-super.ser
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Nemotron 3.5 Super VL lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the Nemotron 3.5 Super VL lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the Nemotron 3.5 Super VL lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     NEMOTRON_SUPER_BOOT=1
     echo "The Nemotron 3.5 Super VL lane is this box's boot lane: this run brings the other lanes up to date"
@@ -1160,7 +1171,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-flash-local.servic
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Qwen3.8 Flash-Next FP4-Local lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the Qwen3.8 Flash-Next FP4-Local lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the Qwen3.8 Flash-Next FP4-Local lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     FLASH_LOCAL_BOOT=1
     echo "The Qwen3.8 Flash-Next FP4-Local lane is this box's boot lane: this run brings the other lanes up to date"
@@ -1174,7 +1185,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-ornith-122b.servic
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Ornith 1.5 122B lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the Ornith 1.5 122B lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the Ornith 1.5 122B lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     ORNITH_122B_BOOT=1
     echo "The Ornith 1.5 122B lane is this box's boot lane: this run brings the other lanes up to date"
@@ -1188,7 +1199,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-flash-unsloth.serv
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Qwen3.8 Flash-Next Unsloth GGUF lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the Qwen3.8 Flash-Next Unsloth GGUF lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the Qwen3.8 Flash-Next Unsloth GGUF lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     FLASH_UNSLOTH_BOOT=1
     echo "The Qwen3.8 Flash-Next Unsloth GGUF lane is this box's boot lane: this run brings the other lanes up to date"
@@ -1202,7 +1213,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-image-h3.service 2
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the MiniMax-H3-Image lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the MiniMax-H3-Image lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the MiniMax-H3-Image lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     IMAGE_H3_BOOT=1
     echo "The MiniMax-H3-Image lane is this box's boot lane: this run brings the text lane up to date"
@@ -1216,7 +1227,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-transcribe.service
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the NVIDIA Nemotron Transcribe lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the NVIDIA Nemotron Transcribe lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the NVIDIA Nemotron Transcribe lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     TRANSCRIBE_BOOT=1
     echo "The NVIDIA Nemotron Transcribe lane is this box's boot lane: this run brings the text lane up to date"
@@ -1230,7 +1241,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-lfm25.service 2>/d
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Liquid AI LFM2.5 24B-A2B lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the Liquid AI LFM2.5 24B-A2B lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the Liquid AI LFM2.5 24B-A2B lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     LFM25_BOOT=1
     echo "The Liquid AI LFM2.5 24B-A2B lane is this box's boot lane: this run brings the other lanes up to date"
@@ -1244,7 +1255,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-lfm3.service 2>/de
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Liquid AI LFM3 lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the Liquid AI LFM3 lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the Liquid AI LFM3 lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     LFM3_BOOT=1
     echo "The Liquid AI LFM3 lane is this box's boot lane: this run brings the other lanes up to date"
@@ -1258,7 +1269,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-inkling.service 2>
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Inkling 2 Mini lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ]; then
-    echo "--recommended on a box booting the Inkling 2 Mini lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the Inkling 2 Mini lane: the 27B lane becomes the boot lane again$REC_AS."
   else
     INKLING_BOOT=1
     echo "The Inkling 2 Mini lane is this box's boot lane: this run brings the other lanes up to date"
@@ -1267,17 +1278,55 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-inkling.service 2>
 fi
 # And the Qwen4 35B-A3B lane, under the same promise.
 QWEN4_35B_BOOT=0
-if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-qwen4-35b.service 2>/dev/null \
+# A new 128 GB box serves the Qwen4 35B-A3B lane from its first install (decision 1737, 2026-12-06), where it served
+# the 27B: its whole lane (image, checkpoint and draft) installed, enabled at boot and started at the end of this
+# run, and the 27B lane's units put in place, built and fetched at its first Load (its downloads are left out as for
+# any box booting a lane beside it, LEFT_OUT below). A new box: no API key yet (written once, at the first install,
+# below) and no installed.json, no text lane's unit, no MODEL_CHOICE given (a target named is the operator's), the
+# Qwen4 lane not left out, a service (--no-service prepares ./run.sh, the 27B's foreground path) that this run may start
+# (--no-start starts nothing, and the Qwen4 lane installed whole needs its start: --with-qwen4-35b refuses it). A 64 GB box keeps
+# its own default: Qwen4 was never measured on one. A box installed before keeps its boot lane.
+# A first install cut before its end (its Qwen4 lane installed and not answering, a closed terminal, a power cut) left the
+# API key, the units and the lane enabled at boot, and no installed.json: the next run read a box installed before, kept
+# that lane at boot and started nothing, and the box served nothing (review of v1.63.0 by Mistral Large 4). The mark
+# NEW_BOX_MARK, written once a run takes a box for new and taken away by record_install when a run ends whole, makes the
+# next run a new box's again, until one ends whole.
+NEW_BOX_MARK="$CONFIG_DIR/new-box-qwen4"
+NEW_BOX_QWEN4=0
+if [ -z "$SECONDARY" ] && [ "$MEM_CLASS" = 128 ] \
+   && [ -z "$_ENV_MODEL_CHOICE" ] && [ "$NO_QWEN4_35B" -eq 0 ] && [ "$NO_SERVICE" -eq 0 ] && [ "$NO_START" -eq 0 ] \
+   && [ "$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT))" -eq 0 ] \
+   && [ ! -e "$CONFIG_DIR/installed.json" ] \
+   && { { [ ! -s "$CONFIG_DIR/api-key" ] && [ ! -f "$SGL_UNIT_PATH" ] && [ ! -f "$FLASH_UNIT_PATH" ] && [ ! -f "$QWEN4_35B_UNIT_PATH" ]; } \
+        || { [ -e "$NEW_BOX_MARK" ] && [ "$SGL_ENABLED" -eq 0 ] && [ "$FLASH_ENABLED" -eq 0 ]; }; }; then
+  NEW_BOX_QWEN4=1; QWEN4_35B_BOOT=1; WITH_QWEN4_35B=1
+  if [ -e "$NEW_BOX_MARK" ]; then
+    echo "A new 128 GB DGX Spark whose first install did not end: this run installs, starts and proves its Qwen4 35B-A3B lane again;"
+  else
+    echo "A new 128 GB DGX Spark: it serves the Qwen4 35B-A3B lane, installed whole and started at the end of this run;"
+  fi
+  echo "the 27B lane comes as its units, built and fetched at its first Load (MODEL_CHOICE=stock ./install.sh serves the 27B instead)."
+  [ "$PLAN_ONLY" -eq 1 ] || { mkdir -p "$CONFIG_DIR" && : > "$NEW_BOX_MARK"; } || true
+fi
+if [ "$NEW_BOX_QWEN4" -eq 0 ] && [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-qwen4-35b.service 2>/dev/null \
    && [ "$SGL_ENABLED" -eq 0 ] && [ "$FLASH_ENABLED" -eq 0 ]; then
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Qwen4 35B-A3B lane: making that text lane the boot lane again."
-  elif [ "$RECOMMENDED" -eq 1 ]; then
+  elif [ "$RECOMMENDED" -eq 1 ] && [ "$REC_QWEN4" -eq 0 ]; then
     echo "--recommended on a box booting the Qwen4 35B-A3B lane: the 27B lane becomes the boot lane again, as on a new box."
+  elif [ "$REC_QWEN4" -eq 1 ]; then
+    QWEN4_35B_BOOT=1
+    echo "--recommended on a box booting the Qwen4 35B-A3B lane: it stays the boot lane, as on a new 128 GB box, and this"
+    echo "run brings the other lanes up to date."
   else
     QWEN4_35B_BOOT=1
     echo "The Qwen4 35B-A3B lane is this box's boot lane: this run brings the other lanes up to date"
     echo "without making one of them the boot lane again. Switch from the cockpit when you want another."
   fi
+fi
+if [ "$REC_QWEN4" -eq 1 ] && [ "$QWEN4_35B_BOOT" -eq 0 ]; then
+  echo "--recommended on a 128 GB DGX Spark: this run loads the Qwen4 35B-A3B lane at its end, as the cockpit's Load does it,"
+  echo "since a new box serves it; the 27B lane serves until then and stays its fallback."
 fi
 SIDE_BOOT=$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + QWEN4_35B_BOOT))
 # Which text lane to bring up to date on that path. Both text units can be on disk with
@@ -3482,7 +3531,8 @@ if [ "$OC_INKLING" -eq 1 ]; then
   OC_INKLING_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label inkling 1048576 || true)"
 fi
 # The Qwen4 35B-A3B lane, its own provider (its own served model) with its unit, at its one window.
-[ -f "$QWEN4_35B_UNIT_PATH" ] && OC_QWEN4_35B=1
+# a new box (NEW_BOX_QWEN4) installs its unit further down this run, and serves it: opencode points at it from the start
+{ [ -f "$QWEN4_35B_UNIT_PATH" ] || [ "$NEW_BOX_QWEN4" -eq 1 ]; } && OC_QWEN4_35B=1
 OC_QWEN4_35B_CTX=""; OC_QWEN4_35B_OUT=""; OC_QWEN4_35B_NAME=""
 if [ "$OC_QWEN4_35B" -eq 1 ]; then
   OC_QWEN4_35B_PAIR="$("$REPO_DIR/oc-limits.sh" qwen4-35b)" \
@@ -4298,6 +4348,77 @@ bolt_first_load() {  # Bolt loaded as the cockpit's Load does it; 0 when it answ
   sudo systemctl start "$UNIT_NAME" || true
   return 1
 }
+qwen4_answers() {  # $1 seconds: the Qwen4 35B-A3B lane answers on its port before then, its unit not failed
+  local end=$((SECONDS + $1))
+  while [ "$SECONDS" -lt "$end" ]; do
+    [ "$(systemctl is-active qwen38-qwen4-35b.service 2>/dev/null)" != failed ] || return 1
+    curl -sf -m 5 -o /dev/null "http://127.0.0.1:$PORT/health" && return 0
+    sleep 10
+  done
+  return 1
+}
+qwen4_load() {  # the Qwen4 35B-A3B lane loaded as the cockpit's Load does it (--recommended, REC_QWEN4); 0 when it answers,
+  # the box back on the lane this run proved else, Bolt's way (bolt_first_load)
+  bash "$REPO_DIR/prepare-lane.sh" qwen4-35b || return 1
+  QWEN4_SWITCHED=1   # from here opencode's pair is rewritten: by the Qwen4 lane's switch, then by the switch back
+  if ! bash "$REPO_DIR/switch-model.sh" qwen4-35b; then
+    bash "$REPO_DIR/switch-model.sh" "$MODEL_CHOICE" || true
+    return 1
+  fi
+  if sudo systemctl stop "$UNIT_NAME" && sudo systemctl start qwen38-qwen4-35b.service && qwen4_answers 1800; then
+    return 0
+  fi
+  sudo systemctl stop qwen38-qwen4-35b.service || true
+  bash "$REPO_DIR/switch-model.sh" "$MODEL_CHOICE" || true
+  sudo systemctl start "$UNIT_NAME" || true
+  return 1
+}
+# The same proof for a text lane started later in this run (the other text lane, new
+# beside this one, this one again after the side lanes proved themselves, and the Qwen4 35B-A3B lane a new 128 GB box
+# serves, NEW_BOX_QWEN4, on the side-boot path: hence its place here, before that path's end): start the
+# unit, wait as the loop below waits (20 min; a failed unit or a relaunch is a death),
+# then one real generation judged as the smoke below judges it. Says why and returns 1
+# instead of dying: the caller decides what a failure costs. $1 unit, $2 the name it
+# serves, $3 "stop" to stop it once it answered or failed.
+prove_text_lane(){
+  local unit="$1" model="$2" after="${3:-}" r0 n st raw verdict rc=0
+  r0="$(systemctl show -p NRestarts --value "$unit" 2>/dev/null | tr -dc '0-9')"
+  sudo systemctl start "$unit" || { echo "NOTE: $unit did not start (journalctl -u $unit -n 50)"; return 1; }
+  for n in $(seq 1 150); do
+    if curl -sf -m 2 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
+      raw="$(curl -s -m 300 "http://127.0.0.1:$PORT/v1/chat/completions" \
+        -H @<(printf 'Authorization: Bearer %s\n' "$KEY") -H 'Content-Type: application/json' \
+        -d '{"model":"'"$model"'","messages":[{"role":"user","content":"Reply with exactly: READY"}],"max_tokens":600}')" \
+        || rc=$?
+      verdict="$(printf '%s' "$raw" | python3 -c 'import json,sys
+try:
+    m=json.load(sys.stdin)["choices"][0]["message"]
+    text=(m.get("content") or "")+(m.get("reasoning_content") or "")
+    print("CORRUPT" if "!"*32 in text else "OK" if text.strip() else "EMPTY")
+except Exception as e:
+    print(f"FAIL:{e}")')"
+      [ "$after" = stop ] && sudo systemctl stop "$unit"
+      if [ "$rc" -eq 0 ] && [ "$verdict" = OK ]; then
+        echo "$unit answered a real generation, up after ~$(( (n - 1) * 8 )) s"
+        return 0
+      fi
+      echo "NOTE: $unit came up, and its generation failed (curl exit $rc, $verdict): journalctl -u $unit -n 50"
+      return 1
+    fi
+    st="$(systemctl is-active "$unit" || true)"
+    if [ "$st" = failed ] || { [ -n "$r0" ] && [ "$(systemctl show -p NRestarts --value "$unit" 2>/dev/null | tr -dc '0-9')" -gt "$r0" ]; }; then
+      journalctl -u "$unit" --no-pager | tail -25
+      sudo systemctl stop "$unit" 2>/dev/null || true
+      echo "NOTE: $unit died during startup, logs above"
+      return 1
+    fi
+    [ $((n % 15)) -eq 0 ] && echo "  still loading... ($((n * 8)) s)"
+    sleep 8
+  done
+  [ "$after" = stop ] && sudo systemctl stop "$unit"
+  echo "NOTE: $unit did not answer within 20 min: journalctl -u $unit -n 50"
+  return 1
+}
 # One quiet line, the last of a run that ended whole (Hasan, 2026-11-09): the project is found by what its users say
 # of it, and this is the only place the installer says so. No prompt, no reminder, nothing the run waits for. Not
 # from the installer started again for another lane (SECONDARY): its end is not the run's.
@@ -4307,6 +4428,7 @@ star_line() {
 }
 record_install() {  # $1 how the run ended: full, side-boot, no-start or no-service
   if [ -n "$SECONDARY" ]; then return 0; fi
+  rm -f "$CONFIG_DIR/new-box-qwen4"      # a run that ended whole: the next one is no new box's (NEW_BOX_MARK)
   local chose=()
   # --no-service writes no unit: run.sh reads the environment at every start instead
   if [ "$1" != no-service ]; then
@@ -4747,8 +4869,22 @@ else
       || echo "NOTE: the Inkling 2 Mini lane did not install or update; retry with ./install-inkling.sh --no-smoke"
   fi
   if [ "$WANT_QWEN4_35B" -eq 1 ]; then
-    side_install qwen4-35b "$(side_mode qwen4-35b "$WITH_QWEN4_35B")" "$WITH_QWEN4_35B" \
-      || echo "NOTE: the Qwen4 35B-A3B lane did not install or update; retry with ./install-qwen4-35b.sh --no-smoke"
+    if side_install qwen4-35b "$(side_mode qwen4-35b "$WITH_QWEN4_35B")" "$WITH_QWEN4_35B"; then
+      # a new 128 GB box (NEW_BOX_QWEN4): the lane it serves is enabled at boot and started here, as the 27B was
+      if [ "$NEW_BOX_QWEN4" -eq 1 ]; then
+        step "Starting the Qwen4 35B-A3B lane, this new box's serving lane (its first start builds its kernels, a few minutes)"
+        # proved as the 27B is on a new box: started, waited for (20 min; a failed unit or a relaunch is a death), then
+        # one real generation judged (prove_text_lane)
+        sudo systemctl enable qwen38-qwen4-35b.service \
+          || die "the Qwen4 35B-A3B lane could not be enabled at boot (sudo systemctl enable qwen38-qwen4-35b.service)"
+        prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b \
+          || die "the Qwen4 35B-A3B lane, this new box's serving lane, did not serve (the lines above say why); retry with ./install.sh"
+        echo "OK: the Qwen4 35B-A3B lane serves on :$PORT"
+      fi
+    else
+      [ "$NEW_BOX_QWEN4" -eq 0 ] || die "the Qwen4 35B-A3B lane, this new box's serving lane, did not install (see above); retry with ./install.sh"
+      echo "NOTE: the Qwen4 35B-A3B lane did not install or update; retry with ./install-qwen4-35b.sh --no-smoke"
+    fi
   fi
   if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
     side_install embeddings "$(side_mode embeddings "$WITH_EMBEDDINGS")" "$WITH_EMBEDDINGS" \
@@ -4787,6 +4923,7 @@ else
     stopped) STAYS="the $STOPPED_NAME lane was stopped before this run, and stays stopped" ;;
   esac
   ENDS="$STAYS"; [ -n "$ENDS" ] || ENDS="the $SERVING_LANE lane stays this box's serving lane"
+  [ "$NEW_BOX_QWEN4" -eq 0 ] || ENDS="the Qwen4 35B-A3B lane serves, enabled at boot and started by this run"
   [ "${WAITS_LOAD:-0}" -eq 0 ] || ENDS="all but what its next Load downloads and puts in place ($WAITS_WHAT); $ENDS"
   if [ -n "$ATS_CANNOT" ]; then
     step "Done: this box is up to date, and its flash lane, which this GPU cannot start, was not started"
@@ -4941,51 +5078,6 @@ SMOKE_MODEL="qwen3.8-27b"
 # count now is the baseline and one more is a crash (found in review, 2026-09-24).
 engine_restarts() { systemctl show -p NRestarts --value "$UNIT_NAME" 2>/dev/null | tr -dc '0-9'; }
 ENGINE_RESTARTS0="$(engine_restarts)"
-# The same proof for a text lane started later in this run (the other text lane, new
-# beside this one, and this one again after the side lanes proved themselves): start the
-# unit, wait as the loop below waits (20 min; a failed unit or a relaunch is a death),
-# then one real generation judged as the smoke below judges it. Says why and returns 1
-# instead of dying: the caller decides what a failure costs. $1 unit, $2 the name it
-# serves, $3 "stop" to stop it once it answered or failed.
-prove_text_lane(){
-  local unit="$1" model="$2" after="${3:-}" r0 n st raw verdict rc=0
-  r0="$(systemctl show -p NRestarts --value "$unit" 2>/dev/null | tr -dc '0-9')"
-  sudo systemctl start "$unit" || { echo "NOTE: $unit did not start (journalctl -u $unit -n 50)"; return 1; }
-  for n in $(seq 1 150); do
-    if curl -sf -m 2 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
-      raw="$(curl -s -m 300 "http://127.0.0.1:$PORT/v1/chat/completions" \
-        -H @<(printf 'Authorization: Bearer %s\n' "$KEY") -H 'Content-Type: application/json' \
-        -d '{"model":"'"$model"'","messages":[{"role":"user","content":"Reply with exactly: READY"}],"max_tokens":600}')" \
-        || rc=$?
-      verdict="$(printf '%s' "$raw" | python3 -c 'import json,sys
-try:
-    m=json.load(sys.stdin)["choices"][0]["message"]
-    text=(m.get("content") or "")+(m.get("reasoning_content") or "")
-    print("CORRUPT" if "!"*32 in text else "OK" if text.strip() else "EMPTY")
-except Exception as e:
-    print(f"FAIL:{e}")')"
-      [ "$after" = stop ] && sudo systemctl stop "$unit"
-      if [ "$rc" -eq 0 ] && [ "$verdict" = OK ]; then
-        echo "$unit answered a real generation, up after ~$(( (n - 1) * 8 )) s"
-        return 0
-      fi
-      echo "NOTE: $unit came up, and its generation failed (curl exit $rc, $verdict): journalctl -u $unit -n 50"
-      return 1
-    fi
-    st="$(systemctl is-active "$unit" || true)"
-    if [ "$st" = failed ] || { [ -n "$r0" ] && [ "$(systemctl show -p NRestarts --value "$unit" 2>/dev/null | tr -dc '0-9')" -gt "$r0" ]; }; then
-      journalctl -u "$unit" --no-pager | tail -25
-      sudo systemctl stop "$unit" 2>/dev/null || true
-      echo "NOTE: $unit died during startup, logs above"
-      return 1
-    fi
-    [ $((n % 15)) -eq 0 ] && echo "  still loading... ($((n * 8)) s)"
-    sleep 8
-  done
-  [ "$after" = stop ] && sudo systemctl stop "$unit"
-  echo "NOTE: $unit did not answer within 20 min: journalctl -u $unit -n 50"
-  return 1
-}
 # what the wait is made of: the flash lane rewrites its PLE table on every boot, and said
 # "first boot compiles kernels" through a 13-minute load that compiled nothing
 LOAD_WHY="first boot compiles kernels, be patient"
@@ -5588,6 +5680,32 @@ except Exception as e:
               || echo "  NOTE: could not fit them; run python3 oc-fit-limits.py yourself"
           else
             echo "  NOTE: the 27B does not answer yet, and opencode keeps its nominal limits, above its pool here: once it serves, run python3 oc-fit-limits.py"
+          fi
+        fi
+      fi
+    fi
+    # --recommended on a 128 GB DGX Spark (REC_QWEN4, step 1): the Qwen4 35B-A3B lane a new box serves (decision 1737,
+    # 2026-12-06), loaded as the cockpit's Load does it once the 27B has proved itself, Bolt's way above. Its opencode
+    # pair is its own (oc-limits.sh qwen4-35b, sized to its pool at level 3), written by its switch: nothing to fit. A
+    # Qwen4 lane that does not come up puts the box back on the 27B, whose pair the switch back wrote, fitted again
+    # as after Bolt's when no cockpit runs to do it.
+    if [ "$MEM_CLASS" = 128 ] && [ "$RECOMMENDED" -eq 1 ] && [ "$REC_QWEN4" -eq 1 ] && [ "$SIDE_BOOT" -eq 0 ] \
+       && [ -z "$SECONDARY" ] && [ "$WANT_QWEN4_35B" -eq 1 ]; then
+      step "--recommended on a 128 GB DGX Spark serves the Qwen4 35B-A3B lane: loading it as the cockpit does (the 27B stays installed)"
+      QWEN4_SWITCHED=0
+      if qwen4_load; then
+        echo "  The Qwen4 35B-A3B lane serves now, and at boot; the 27B is a Load away in the cockpit"
+      else
+        echo "NOTE: the Qwen4 35B-A3B lane did not come up (see above), so the 27B serves this box (if it was stopped, it"
+        echo "      starts again and answers in a few minutes). Load Qwen4 35B-A3B from the cockpit to try again."
+        if [ "$OPENCODE" -eq 1 ] && [ "$QWEN4_SWITCHED" -eq 1 ] \
+           && ! systemctl is-active --quiet qwen38-dashboard.service 2>/dev/null; then
+          echo "  opencode's limits are fitted to the 27B's pool again once it answers (20 min at most)"
+          if text_lane_answers 1200; then
+            python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" --restart-agent \
+              || echo "  NOTE: could not fit them; run python3 oc-fit-limits.py yourself"
+          else
+            echo "  NOTE: the 27B does not answer yet, and opencode keeps its nominal limits: once it serves, run python3 oc-fit-limits.py"
           fi
         fi
       fi

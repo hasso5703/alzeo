@@ -39,7 +39,8 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
              unsloth_boot=False, unsloth_slots="-c 524288 -np 2",
              unsloth_model="snapshots/" + "d" * 40 + "/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
              unsloth_want=False, unsloth_handed="", lfm25_unit=False, lfm25_boot=False, lfm3_unit=False, lfm3_boot=False,
-             inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_boot=False, major="1", serve_major=None):
+             inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_boot=False, major="1", serve_major=None,
+             new_box=False):
     t = pathlib.Path(tempfile.mkdtemp(prefix="oc-art-"))
     kolibri = t / "qwen38-kolibri.service"
     if kolibri_unit:
@@ -95,7 +96,7 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
               f'LFM25_UNIT_PATH="{lfm25}"; LFM25_BOOT={1 if lfm25_boot else 0}\n'
               f'LFM3_UNIT_PATH="{lfm3}"; LFM3_BOOT={1 if lfm3_boot else 0}\n'
               f'INKLING_UNIT_PATH="{inkling}"; INKLING_BOOT={1 if inkling_boot else 0}\n'
-              f'QWEN4_35B_UNIT_PATH="{qwen4}"; QWEN4_35B_BOOT={1 if qwen4_boot else 0}\n'
+              f'QWEN4_35B_UNIT_PATH="{qwen4}"; QWEN4_35B_BOOT={1 if qwen4_boot else 0}; NEW_BOX_QWEN4={1 if new_box else 0}\n'
               # whether this run installs the Unsloth lane, and the target it hands its installer (given or moved, v1.49)
               f'WANT_FLASH_UNSLOTH={1 if unsloth_want else 0}\n'
               + (f'export FLASH_UNSLOTH_TARGET={unsloth_handed}\n' if unsloth_handed else "")
@@ -518,6 +519,22 @@ class ABoxBootingQwen4(unittest.TestCase):
     def test_without_its_unit_there_is_no_qwen4_provider(self):
         d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), inkling_unit=True, doc=True)
         self.assertNotIn("qwen4-35b", d["provider"])
+
+    def test_a_new_box_has_it_and_its_default_before_its_unit_is_written(self):
+        # a new 128 GB box serves the Qwen4 lane (decision 1737, v1.63.0): its unit is written further down the run,
+        # opencode points at it from the start
+        d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), qwen4_boot=True, new_box=True, doc=True)
+        self.assertEqual(d["model"], "qwen4-35b/qwen4-35b-a3b")
+        self.assertIn("qwen4-35b", d["provider"])
+
+    def test_opencode_2_gets_its_window_and_its_compaction_point(self):
+        # decision 1735 (v1.63.0): limit.context 1 % under the window, limit.input the compaction's (oc-fit-limits.py)
+        for major, want in (("2", {"context": 1_038_000, "input": 973_000, "output": 200_000}),
+                            ("1", {"context": 823_000, "input": 823_000, "output": 200_000})):
+            with self.subTest(major=major):
+                d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), qwen4_unit=True, qwen4_boot=True,
+                             major=major, doc=True)
+                self.assertEqual(d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"], want)
 
 class ABoxBootingFlashUnsloth(unittest.TestCase):
     """The Qwen3.8 Flash-Next Unsloth GGUF lane (llama.cpp, v1.48), its own provider (its own served model): serving at

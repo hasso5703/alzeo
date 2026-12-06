@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""A new 128 GB box serves the Qwen4 35B-A3B lane from its first install, where it served the 27B (decision 1737 of
+2026-12-06): its whole lane installed, enabled at boot and started at the end of the run, opencode pointed at it, and the
+27B lane's units put in place, built and fetched at its first Load. Only a new box: no API key yet, no installed.json, no
+text lane's unit, no MODEL_CHOICE given, the Qwen4 lane not left out, a service the run may start. A 64 GB box keeps its
+own default (Qwen4 was never measured on one), and a box installed before keeps its boot lane.
+Each case runs install.sh itself up to step 1 (installer_wall) in a throwaway HOME, with the units of a directory the test
+owns; the rest is read in install.sh's text, where the run starts the lane."""
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import installer_wall as wall  # noqa: E402
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+TEXT = (REPO / "install.sh").read_text()
+SAYS = "A new 128 GB DGX Spark: it serves the Qwen4 35B-A3B lane, installed whole and started at the end of this run;"
+
+
+def run(*args, home=None, units=None, **env):
+    fenv, _ = wall.fenced_env(home=home, **env)
+    script = wall.walled(units=str(units or wall._tmp("units-")))
+    r = subprocess.run([script, *args], capture_output=True, text=True, env=fenv, cwd=wall.cwd(), timeout=180)
+    return r.returncode, r.stdout + r.stderr
+
+
+class ANewBox(unittest.TestCase):
+    def test_a_new_128_gb_box_serves_the_qwen4_lane(self):
+        rc, out = run()
+        self.assertIn(SAYS, out)
+        self.assertIn("the 27B lane comes as its units, built and fetched at its first Load", out)
+        self.assertIn(wall.WALL, out)
+
+    def test_a_target_named_keeps_its_lane(self):
+        rc, out = run(MODEL_CHOICE="stock")
+        self.assertNotIn(SAYS, out)
+        self.assertIn(wall.WALL, out)
+
+    def test_the_qwen4_lane_left_out_keeps_the_27b(self):
+        rc, out = run("--no-qwen4-35b")
+        self.assertNotIn(SAYS, out)
+
+    def test_a_64_gb_box_keeps_its_default(self):
+        rc, out = run(QWEN38_MEMORY_CLASS="64")
+        self.assertNotIn(SAYS, out)
+
+    def test_a_box_installed_before_keeps_its_boot_lane(self):
+        rc, out = run(home=wall.box_home(key_at="2026-11-01T10:00:00+01:00"))
+        self.assertNotIn(SAYS, out)
+
+    def test_a_run_that_starts_nothing_is_not_refused(self):
+        # --with-qwen4-35b refuses --no-start: the new box's choice must not turn a --no-start first install into that
+        # refusal, it keeps the old default instead
+        rc, out = run("--no-start")
+        self.assertNotIn(SAYS, out)
+        self.assertNotIn("--with-qwen4-35b needs the full install", out)
+
+    def test_a_box_with_a_text_lane_unit_is_not_new(self):
+        units = wall._tmp("units-")
+        (units / "qwen38-sglang.service").write_text("[Unit]\nDescription=27B\n")
+        rc, out = run(units=units)
+        self.assertNotIn(SAYS, out)
+
+
+class AFirstInstallCutShortResumes(unittest.TestCase):
+    """A first install cut before its end (its Qwen4 lane installed and not answering, a closed terminal) left the API key,
+    the units and the lane enabled at boot, and no installed.json: the next run took the box for one installed before,
+    kept the lane at boot and started nothing (review of v1.63.0 by Mistral Large 4). A mark written when a run takes the box
+    for new, and taken away when a run ends whole, makes the next run a new box's again."""
+    RESUMES = "A new 128 GB DGX Spark whose first install did not end: this run installs, starts and proves its Qwen4 35B-A3B"
+
+    def cut_box(self, mark=True):
+        home = pathlib.Path(wall.box_home(key_at=OLD_BOX))
+        if mark:
+            (home / ".config/qwen38/new-box-qwen4").write_text("")
+        units = wall._tmp("units-")
+        (units / "qwen38-qwen4-35b.service").write_text("[Unit]\nDescription=Qwen4\n")
+        (units / "qwen38-sglang.service").write_text("[Unit]\nDescription=27B\n")
+        return home, units
+
+    def test_the_next_run_is_a_new_boxs_again(self):
+        home, units = self.cut_box()
+        rc, out = run(home=str(home), units=units, enabled=("qwen38-qwen4-35b.service",))
+        self.assertIn(self.RESUMES, out)
+        self.assertNotIn("The Qwen4 35B-A3B lane is this box's boot lane", out)
+
+    def test_without_the_mark_it_is_a_box_installed_before(self):
+        home, units = self.cut_box(mark=False)
+        rc, out = run(home=str(home), units=units, enabled=("qwen38-qwen4-35b.service",))
+        self.assertNotIn(self.RESUMES, out)
+        self.assertIn("The Qwen4 35B-A3B lane is this box's boot lane", out)
+
+    def test_a_box_that_ended_whole_or_serves_a_text_lane_is_not_resumed(self):
+        home, units = self.cut_box()
+        (home / ".config/qwen38/installed.json").write_text('{"path": "side-boot"}')
+        rc, out = run(home=str(home), units=units, enabled=("qwen38-qwen4-35b.service",))
+        self.assertNotIn(self.RESUMES, out)
+        home, units = self.cut_box()
+        rc, out = run(home=str(home), units=units, enabled=("qwen38-sglang.service",))
+        self.assertNotIn(self.RESUMES, out)
+
+    def test_the_mark_is_written_by_a_new_box_and_not_by_plan(self):
+        home = pathlib.Path(wall.box_home())
+        rc, out = run("--plan", home=str(home))
+        self.assertIn(SAYS, out)
+        self.assertFalse((home / ".config/qwen38/new-box-qwen4").exists(), "--plan changes nothing")
+        home = pathlib.Path(wall.box_home())
+        rc, out = run(home=str(home))
+        self.assertTrue((home / ".config/qwen38/new-box-qwen4").exists())
+
+    def test_a_run_that_ends_whole_takes_it_away(self):
+        rec = TEXT[TEXT.index("record_install() {"):]
+        rec = rec[:rec.index("\n}\n")]
+        self.assertIn('rm -f "$CONFIG_DIR/new-box-qwen4"', rec)
+        self.assertIn('NEW_BOX_MARK="$CONFIG_DIR/new-box-qwen4"', TEXT, "one file for the mark, read and taken away")
+
+
+class TheRunStartsIt(unittest.TestCase):
+    """Past step 1 the run cannot be walled, so the lines that start the lane are read where they are."""
+
+    def block(self):
+        m = re.search(r'if side_install qwen4-35b .*?\n    else\n(.*?)\n    fi\n  fi\n', TEXT, re.S)
+        self.assertIsNotNone(m, "the side-boot run's Qwen4 install block moved")
+        return m.group(0)
+
+    def test_it_is_enabled_started_and_waited_for(self):
+        b = self.block()
+        self.assertIn('if [ "$NEW_BOX_QWEN4" -eq 1 ]; then', b)
+        self.assertIn("sudo systemctl enable qwen38-qwen4-35b.service \\\n", b)
+        # proved as the 27B is: started, waited for, one real generation judged, under the name the lane serves
+        self.assertIn("prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b \\\n", b)
+        self.assertIn("--served-model-name qwen4-35b-a3b", (REPO / "qwen38-qwen4-35b.service.template").read_text())
+        self.assertIn('die "the Qwen4 35B-A3B lane, this new box\'s serving lane, did not serve', b)
+        # defined before the side-boot path that calls it (bash reads a function where it is defined)
+        self.assertLess(TEXT.index("prove_text_lane(){"), TEXT.index(b))
+
+    def test_a_failed_install_stops_a_new_box_and_only_a_new_box(self):
+        b = self.block()
+        self.assertIn('[ "$NEW_BOX_QWEN4" -eq 0 ] || die "the Qwen4 35B-A3B lane, this new box\'s serving lane, did not install', b)
+        self.assertIn('echo "NOTE: the Qwen4 35B-A3B lane did not install or update; retry with ./install-qwen4-35b.sh --no-smoke"', b)
+
+    def run_block(self, new, installs=0, proves=0):
+        """install.sh's own block, run with side_install, sudo and prove_text_lane as stubs that write their calls."""
+        d = pathlib.Path(tempfile.mkdtemp(prefix="qwen4-new-box-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        calls = d / "calls"
+        (d / "sudo").write_text(f'#!/bin/bash\necho "sudo $*" >> "{calls}"\nexit 0\n')
+        (d / "sudo").chmod(0o755)
+        block = re.search(r'(  if \[ "\$WANT_QWEN4_35B" -eq 1 \]; then\n    if side_install qwen4-35b .*?\n    fi\n  fi\n)', TEXT, re.S)
+        self.assertIsNotNone(block, "the side-boot run's Qwen4 block moved")
+        script = ("set -euo pipefail\n"
+                  f'PATH="{d}:$PATH"; PORT=30000; WANT_QWEN4_35B=1; WITH_QWEN4_35B={new}; NEW_BOX_QWEN4={new}\n'
+                  'step(){ echo "== $*"; }\ndie(){ echo "DIE $*"; exit 1; }\n'
+                  'side_mode(){ [ "$2" -eq 1 ] && echo --no-smoke || echo --units-only; }\n'
+                  f'side_install(){{ echo "side_install $*" >> "{calls}"; return {installs}; }}\n'
+                  f'prove_text_lane(){{ echo "prove $*" >> "{calls}"; return {proves}; }}\n'
+                  + block.group(1) + 'echo "RUN ENDS"\n')
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+        return r.returncode, r.stdout + r.stderr, calls.read_text().splitlines() if calls.exists() else []
+
+    def test_a_new_box_installs_enables_and_proves_it(self):
+        rc, out, calls = self.run_block(1)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(calls, ["side_install qwen4-35b --no-smoke 1", "sudo systemctl enable qwen38-qwen4-35b.service",
+                                 "prove qwen38-qwen4-35b.service qwen4-35b-a3b"])
+        self.assertIn("OK: the Qwen4 35B-A3B lane serves on :30000", out)
+
+    def test_a_new_box_whose_lane_fails_stops_there(self):
+        for kw, said in (({"installs": 1}, "did not install"), ({"proves": 1}, "did not serve")):
+            with self.subTest(**kw):
+                rc, out, calls = self.run_block(1, **kw)
+                self.assertNotEqual(rc, 0)
+                self.assertIn(f"DIE the Qwen4 35B-A3B lane, this new box's serving lane, {said}", out)
+                self.assertNotIn("RUN ENDS", out)
+
+    def test_a_box_installed_before_neither_starts_it_nor_stops_on_it(self):
+        rc, out, calls = self.run_block(0)
+        self.assertEqual((rc, calls), (0, ["side_install qwen4-35b --units-only 0"]), out)
+        rc, out, calls = self.run_block(0, installs=1)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("NOTE: the Qwen4 35B-A3B lane did not install or update", out)
+        self.assertIn("RUN ENDS", out)
+
+    def test_opencode_points_at_it_from_the_start(self):
+        self.assertIn('{ [ -f "$QWEN4_35B_UNIT_PATH" ] || [ "$NEW_BOX_QWEN4" -eq 1 ]; } && OC_QWEN4_35B=1', TEXT)
+        self.assertIn('OC_QWEN4_35B_BOOT="$QWEN4_35B_BOOT"', TEXT)
+
+    def test_the_new_box_boots_qwen4_and_leaves_the_27b_downloads_out(self):
+        self.assertIn("NEW_BOX_QWEN4=1; QWEN4_35B_BOOT=1; WITH_QWEN4_35B=1", TEXT)
+        # QWEN4_35B_BOOT counts in SIDE_BOOT, which leaves the 27B lane's downloads out when it is not prepared
+        self.assertRegex(TEXT, r"SIDE_BOOT=\$\(\(.*QWEN4_35B_BOOT\)\)")
+        self.assertIn('LEFT_OUT=1; LEFT_WHY="not prepared on this box"', TEXT)
+
+
+OLD_BOX = "2026-11-01T10:00:00+01:00"
+LOADS = "--recommended on a 128 GB DGX Spark: this run loads the Qwen4 35B-A3B lane at its end, as the cockpit's Load does it,"
+
+
+def between(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i) + len(end)]
+
+
+class TheRecommendedRunSaysIt(unittest.TestCase):
+    """./install.sh --recommended gives a box what a new one gets (v1.36.0): on a 128 GB box the Qwen4 lane since 1737,
+    loaded at the end of the run, the 27B made the boot lane first where a lane beside it booted, as before."""
+
+    def test_a_box_booting_the_27b_is_told_the_qwen4_lane_comes_at_the_end(self):
+        rc, out = run("--recommended", home=wall.box_home(key_at=OLD_BOX), enabled=("qwen38-sglang.service",))
+        self.assertIn(LOADS, out)
+        self.assertNotIn(SAYS, out)
+        self.assertIn(wall.WALL, out)
+
+    def test_a_side_lane_booting_gives_the_boot_to_the_27b_then_qwen4_comes(self):
+        rc, out = run("--recommended", home=wall.box_home(key_at=OLD_BOX), enabled=("qwen38-image.service",))
+        self.assertIn("--recommended on a box booting the image lane: the 27B lane becomes the boot lane again.\n", out)
+        self.assertIn(LOADS, out)
+
+    def test_a_64_gb_box_keeps_its_own(self):
+        rc, out = run("--recommended", home=wall.box_home(key_at=OLD_BOX), enabled=("qwen38-image.service",),
+                      QWEN38_MEMORY_CLASS="64")
+        self.assertIn("--recommended on a box booting the image lane: the 27B lane becomes the boot lane again, "
+                      "as on a new box.", out)
+        self.assertNotIn(LOADS, out)
+
+    def test_a_box_booting_the_qwen4_lane_keeps_it(self):
+        rc, out = run("--recommended", home=wall.box_home(key_at=OLD_BOX), enabled=("qwen38-qwen4-35b.service",))
+        self.assertIn("--recommended on a box booting the Qwen4 35B-A3B lane: it stays the boot lane, as on a new 128 GB box",
+                      out)
+        self.assertNotIn(LOADS, out)
+        self.assertNotIn("the 27B lane becomes the boot lane again", out)
+
+    def test_what_names_or_leaves_out_or_starts_nothing_keeps_the_27b(self):
+        for args, env in ((("--recommended", "--no-qwen4-35b"), {}), (("--recommended",), {"MODEL_CHOICE": "stock"}),
+                          (("--recommended", "--no-start"), {})):
+            with self.subTest(args=args, env=env):
+                rc, out = run(*args, home=wall.box_home(key_at=OLD_BOX), enabled=("qwen38-image.service",), **env)
+                self.assertNotIn(LOADS, out)
+        rc, out = run("--recommended", "--no-qwen4-35b", home=wall.box_home(key_at=OLD_BOX),
+                      enabled=("qwen38-qwen4-35b.service",))
+        self.assertIn("--recommended on a box booting the Qwen4 35B-A3B lane: the 27B lane becomes the boot lane again, "
+                      "as on a new box.", out)
+
+    def test_a_plain_run_moves_nothing(self):
+        rc, out = run(home=wall.box_home(key_at=OLD_BOX), enabled=("qwen38-sglang.service",))
+        self.assertNotIn(LOADS, out)
+        self.assertNotIn("Qwen4 35B-A3B lane: it stays", out)
+
+
+class TheRecommendedRunLoadsIt(unittest.TestCase):
+    """The end of a --recommended run on a 128 GB box: install.sh's own lines (qwen4_load, the epilogue), with
+    prepare-lane.sh, switch-model.sh, sudo, systemctl, curl and oc-fit-limits.py replaced by stubs that write down
+    their calls, as the test of Bolt's first load does (test_spark_64.ANew64GBBoxServesBolt)."""
+
+    def epilogue(self, cls="128", recommended="1", rec="1", side_boot="0", secondary="", want="1", fail=(),
+                 health="ok", cockpit="active", opencode="1", unit=None):
+        d = pathlib.Path(tempfile.mkdtemp(prefix="qwen4-rec-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        calls = d / "calls"
+
+        def stub(name, body):
+            (d / name).write_text("#!/bin/bash\n" + body)
+            (d / name).chmod(0o755)
+        for name in ("prepare-lane.sh", "switch-model.sh"):
+            rc = 1 if any(f == name or f == f"{name} qwen4-35b" for f in fail) else 0
+            (d / name).write_text(f'echo "{name} $*" >> "{calls}"\n[ "$*" = qwen4-35b ] && exit {rc}\nexit 0\n')
+        (d / "oc-fit-limits.py").write_text(
+            f'import sys\nopen("{calls}", "a").write(" ".join(["oc-fit-limits.py"] + sys.argv[1:]) + "\\n")\n')
+        start_rc = 1 if "start" in fail else 0
+        stub("sudo", f'echo "sudo $*" >> "{calls}"\n[ "$2" = start ] && [ "$3" = qwen38-qwen4-35b.service ] && exit {start_rc}\nexit 0\n')
+        stub("systemctl", 'case "$*" in\n'
+                          f'  *qwen38-dashboard.service*) {"echo active" if cockpit == "active" else "echo inactive; exit 3"} ;;\n'
+                          f'  *qwen4-35b*) {"echo failed" if "failed" in (health, unit) else "echo active"} ;;\n'
+                          '  *) echo active ;;\nesac\n')
+        stub("curl", f'echo "curl $*" >> "{calls}"\n'
+                     + ("exit 0\n" if health == "ok" else
+                        f'n=$(cat "{d}/asked" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{d}/asked"\n'
+                        + ('[ "$n" -gt 30 ] && exit 0\n' if health == "late" else "") + "/bin/sleep 0.05\nexit 7\n"))
+        stub("sleep", "exit 0\n")
+        helpers = (between(TEXT, "text_lane_answers() {", "\n}\n") + between(TEXT, "qwen4_answers() {", "\n}\n")
+                   + between(TEXT, "qwen4_load() {", "\n}\n"))
+        block = between(TEXT, "    # --recommended on a 128 GB DGX Spark (REC_QWEN4, step 1)", "    record_install full\n")
+        block = block[:block.rindex("    record_install full\n")]
+        script = ("set -euo pipefail\nstep(){ echo \"== $*\"; }\n"
+                  f'PATH="{d}:$PATH"; REPO_DIR="{d}"; PORT=30000; UNIT_NAME=qwen38-sglang.service; MODEL_CHOICE=stock\n'
+                  f'MEM_CLASS={cls}; RECOMMENDED={recommended}; REC_QWEN4={rec}; SIDE_BOOT={side_boot}; SECONDARY="{secondary}"\n'
+                  f"WANT_QWEN4_35B={want}; OPENCODE={opencode}\n" + helpers + block)
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout, calls.read_text().splitlines() if calls.exists() else []
+
+    LOAD = ["prepare-lane.sh qwen4-35b", "switch-model.sh qwen4-35b", "sudo systemctl stop qwen38-sglang.service",
+            "sudo systemctl start qwen38-qwen4-35b.service"]
+    BACK = ["sudo systemctl stop qwen38-qwen4-35b.service", "switch-model.sh stock", "sudo systemctl start qwen38-sglang.service"]
+
+    def test_it_ends_on_the_qwen4_lane_serving(self):
+        out, calls = self.epilogue()
+        self.assertEqual(calls[:4], self.LOAD)
+        self.assertTrue(calls[4].startswith("curl ") and "127.0.0.1:30000/health" in calls[4], calls)
+        self.assertEqual(len(calls), 5, calls)
+        self.assertIn("The Qwen4 35B-A3B lane serves now, and at boot", out)
+
+    def test_a_lane_that_answers_late_still_serves(self):
+        out, calls = self.epilogue(health="late")
+        self.assertIn("The Qwen4 35B-A3B lane serves now, and at boot", out)
+        self.assertNotIn("switch-model.sh stock", calls)
+
+    def test_a_preparation_that_fails_moves_nothing(self):
+        out, calls = self.epilogue(fail=("prepare-lane.sh",), cockpit="inactive")
+        self.assertEqual(calls, ["prepare-lane.sh qwen4-35b"])
+        self.assertIn("NOTE: the Qwen4 35B-A3B lane did not come up", out)
+
+    def test_a_switch_that_fails_switches_back(self):
+        out, calls = self.epilogue(fail=("switch-model.sh qwen4-35b",))
+        self.assertEqual(calls, ["prepare-lane.sh qwen4-35b", "switch-model.sh qwen4-35b", "switch-model.sh stock"])
+        self.assertNotIn("serves now", out)
+
+    def test_a_lane_that_does_not_start_or_fails_gives_the_box_back_to_the_27b(self):
+        for kw in ({"fail": ("start",)}, {"health": "failed"}):
+            with self.subTest(**kw):
+                out, calls = self.epilogue(**kw)
+                self.assertEqual(calls[:4], self.LOAD)
+                self.assertEqual(calls[-3:], self.BACK, calls)
+                self.assertIn("so the 27B serves this box", out)
+
+    def test_with_no_cockpit_opencode_is_fitted_to_the_27b_again(self):
+        # the Qwen4 lane's unit fails, and the 27B, started again, answers
+        out, calls = self.epilogue(unit="failed", cockpit="inactive")
+        self.assertEqual(calls[-1], "oc-fit-limits.py --engine http://127.0.0.1:30000 --restart-agent", calls)
+        for kw in ({"opencode": "0"}, {"cockpit": "active"}):
+            with self.subTest(**kw):
+                out, calls = self.epilogue(**{"unit": "failed", "cockpit": "inactive", **kw})
+                self.assertFalse(any(c.startswith("oc-fit-limits.py") for c in calls), calls)
+        # a 27B that does not answer in time is not fitted, and the run says so
+        out, calls = self.epilogue(health="failed", cockpit="inactive")
+        self.assertFalse(any(c.startswith("oc-fit-limits.py") for c in calls), calls[-3:])
+        self.assertIn("the 27B does not answer yet", out)
+
+    def test_nothing_else_is_moved(self):
+        for kw in ({"cls": "64"}, {"recommended": "0"}, {"rec": "0"}, {"side_boot": "1"}, {"secondary": "27b"},
+                   {"want": "0"}):
+            with self.subTest(**kw):
+                out, calls = self.epilogue(**kw)
+                self.assertEqual(calls, [])
+                self.assertNotIn("Qwen4", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

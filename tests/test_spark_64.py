@@ -347,7 +347,8 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
                                 ("128", "0", "the 27B lane becomes the boot lane again")):
             with self.subTest(cls=cls):
                 script = (f'set -euo pipefail\nPATH="{d}:$PATH"\nSECONDARY=""; SGL_ENABLED=0; FLASH_ENABLED=0\n'
-                          f'_ENV_MODEL_CHOICE=""; RECOMMENDED=1; MEM_CLASS={cls}\n' + block + '\necho "BOOT=$NEMOTRON_BOOT"\n')
+                          f'_ENV_MODEL_CHOICE=""; RECOMMENDED=1; MEM_CLASS={cls}; REC_AS=", as on a new box"\n' + block
+                          + '\necho "BOOT=$NEMOTRON_BOOT"\n')
                 r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 self.assertIn(f"BOOT={boot}", r.stdout)

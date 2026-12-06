@@ -676,7 +676,10 @@ class TheOneLinerReachesIt(unittest.TestCase):
 
     def test_the_help_says_what_it_costs_before_someone_spends_it(self):
         self.assertIn("--no-image            leave the Qwen-Image 2.1 lane out of this run (46 GB).", self.text)
-        self.assertIn("about 41 GB of\ndownloads", self.text)   # a plain run: the lane that serves
+        # a new box's run: the lane that serves, the Qwen4 35B-A3B lane on a 128 GB box since v1.63.0, the 27B with
+        # MODEL_CHOICE=stock
+        self.assertIn("about 64 GB of downloads (about 11\nminutes at 100 MB/s)", self.text)
+        self.assertIn("about 41 GB of downloads\n(about 7 minutes)", self.text)
         self.assertIn("about\n                        1424 GB of disk", self.text)   # --all-weights: the whole box, the LFM2.5 lane's 26 GB,
         # the LFM3 lane's 41, the Inkling 2 Mini lane's 75, the Qwen4 35B-A3B lane's 101, the embeddings lane's 3, the Mistral
         # Multimodal Embed 1B lane's 3 and the OvisOCR3 lane's 2 with it (its image is the 27B's, counted once)
@@ -689,8 +692,11 @@ class TheOneLinerReachesIt(unittest.TestCase):
                 helped = re.search(rf"--no-{flag} +leave the .*?\((?:SGLang|PyTorch), (\d+) GB\)", self.text).group(1)
                 ended = re.search(rf'lane_line "{label}" "\$\w+" {flag} \S+ "(\d+) GB"', self.text).group(1)
                 self.assertEqual(ended, helped)
-        took = re.search(r"on a new box the 27B takes (\d+) GB", self.text).group(1)
+        took = re.search(r"and the 27B, served with MODEL_CHOICE=stock, takes (\d+) GB", self.text).group(1)
         self.assertIn(f'lane_line "Qwen3.8 27B" "$SECOND_STATE" 27b stock "{took} GB"', self.text)
+        # the lane a new 128 GB box serves since v1.63.0
+        asks = re.search(r"Qwen4 35B-A3B lane \(since v1\.63\.0\) asks (\d+) GB of disk", self.text).group(1)
+        self.assertIn(f'lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b qwen4-35b "{asks} GB"', self.text)
 
 
 class AnUpdateKeepsTheImageLaneAsTheBootLane(unittest.TestCase):

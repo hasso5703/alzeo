@@ -465,9 +465,10 @@ class ABootLaneStoppedByHand(unittest.TestCase):
         v1.60.0): a run cut once the lane served again, by the other lanes' proofs or a proxy that did not come."""
         mark, gone, stop = ': > "$CONFIG_DIR/install-starts"', 'rm -f "$CONFIG_DIR/install-starts"', 'sudo systemctl stop "$UNIT_NAME"'
         stops = [m.start() for m in re.finditer(re.escape(stop), TEXT)]
-        # every stop of the boot lane but Bolt's first load, which gives the boot to Bolt first
-        bolt = range(TEXT.index("bolt_first_load() {"), TEXT.index("\n}\n", TEXT.index("bolt_first_load() {")))
-        stops = [at for at in stops if at not in bolt]
+        # every stop of the boot lane but Bolt's first load and the Qwen4 lane's load (--recommended on a 128 GB box),
+        # which give the boot to their lane first
+        loads = [range(TEXT.index(f), TEXT.index("\n}\n", TEXT.index(f))) for f in ("bolt_first_load() {", "qwen4_load() {")]
+        stops = [at for at in stops if not any(at in r for r in loads)]
         self.assertEqual(len(stops), 2)
         for at in stops:
             before = TEXT[:TEXT.rindex("\n", 0, at)]
