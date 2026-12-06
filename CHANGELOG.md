@@ -22,6 +22,16 @@
   not reached the Qwen4 lane's unit in v1.62.0. Inkling keeps a state at every chunk without it (sliding-window layers), and the
   flash lane's image predates the levels (its tier keeps `--mamba-max-states-per-path 2`); a new pin of it is checked there.
 
+- **Proved on the reference box before the push**, the release installed from its branch: the lane restarted at level 3, its
+  KV pool 1,307,904 and 1,311,040 tokens over two starts. A request that leaves an earlier one in its middle (a prefix of
+  about 80,000 tokens, then another question) read 73,728 to 79,936 of it from the cache, in 0.3 to 1.8 s where the first
+  took 19.7 to 19.9 s; on the unit of v1.62.1, at level 2, the same request on a 40,000-token prefix read none of it. An
+  agent's turn read all of its prompt from the cache but the turn's own new tokens (40,128 of 40,196). The eight clients
+  (Claude Code, opencode, Hermes, pi, the OpenAI and Anthropic SDKs, fetch under Node and under Bun, LiteLLM) passed on the
+  Qwen4 lane and on the 27B lane, 16 of 16; the cockpit's five views showed no banner and no script error. An update
+  rewrites the lane's unit and leaves the lane serving the one it started with: a Load (or a restart) from the cockpit
+  brings level 3.
+
 ## v1.62.1 (2026-12-04): the cockpit says the Qwen4 lane's whole window, 1,048,576 tokens, where it said 262,144
 
 - **The window of a lane whose unit sets none.** On the reference box updated to v1.62.0, the Now view said "One prompt,
