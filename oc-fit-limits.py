@@ -115,6 +115,88 @@ INKLING_UNIT = Path(os.environ.get("OC_INKLING_UNIT", "/etc/systemd/system/qwen3
 QWEN4_35B_UNIT = Path(os.environ.get("OC_QWEN4_35B_UNIT", "/etc/systemd/system/qwen38-qwen4-35b.service"))
 
 
+# OpenCode 2, the box's default since v1.56.0 (decision 1546), compacts on a rule of its own (session/compaction.ts of
+# 2.4.3, calculateCeiling and inputWindow): at I - max(15 % of I, 16,000), I = min(limit.input, limit.context); and it
+# bounds each answer itself, min(limit.output, 0.99 x limit.context - the prompt) (session/model-request.ts, outputLimit,
+# WINDOW_HEADROOM). With limit.context the engine's window, no request it sends passes 0.99 of that window, whatever the
+# prompt: the rule above (the answer whole after one worst step past the threshold), which kept opencode 1.x from a 400 of
+# the engine, does not bind there. On a 1,048,576-token window the 1.x pair of the Qwen4 lane, 823,000 for both, put its
+# compaction at 699,550 in opencode 2; Hasan wants it as high as it can be, never at 600,000 or 700,000 (decision 1735,
+# 2026-12-06). The lanes of V2_WINDOW get the "v2 shape" on a box that serves OpenCode 2: limit.context 1 % under their
+# window, limit.input the largest whose compaction point leaves the whole answer under 0.99 of limit.context (v2_input),
+# limit.output theirs. The 1 % under the window is for the compaction request: opencode asks its answer up to
+# limit.context itself, without the 1 % it leaves the main requests, on a prompt whose part since the last answer it
+# estimates at 4 characters a token (packages/core/src/util/token.ts of 2.4.3, padded by 15 %), where code and JSON
+# hold fewer. input < context tells that shape from the pair (context == input) every other lane and opencode 1.x keep.
+V2_RESERVE_SHARE = 0.15
+V2_RESERVE_MIN = 16_000
+V2_HEADROOM = 0.01
+V2_WINDOW = {"qwen4-35b-a3b": 1_048_576}
+
+
+def v2_ceiling(context: int, input_: int | None = None) -> int:
+    """OpenCode 2's compaction point for these limits (calculateCeiling with no compaction.buffer set)."""
+    i = min(input_, context) if input_ and context else (input_ or context or 0)
+    if i <= 0:
+        return 0
+    return i - max(int(i * V2_RESERVE_SHARE), V2_RESERVE_MIN if i >= 2 * V2_RESERVE_MIN else 0)
+
+
+def v2_input(window: int, output: int) -> int:
+    """The largest limit.input, a multiple of 1,000, whose compaction point plus the whole answer stays within the
+    0.99 of the window opencode 2 bounds a request by (limit.context = window)."""
+    room = int(window * (1 - V2_HEADROOM))
+    i = int((room - output) / (1 - V2_RESERVE_SHARE)) // 1000 * 1000
+    while i > 0 and v2_ceiling(window, i) + output > room:
+        i -= 1000
+    return max(i, 0)
+
+
+def v2_shape(context, input_) -> bool:
+    """limit.context the engine's window and limit.input the compaction's, as v2_limits writes them."""
+    return isinstance(context, int) and isinstance(input_, int) and 0 < input_ < context
+
+
+def v2_limits(served: str, ctx: int, output: int) -> dict:
+    """The limit block of a lane for OpenCode 2: the v2 shape for a lane of V2_WINDOW, the pair else."""
+    window = V2_WINDOW.get(served)
+    if not window:
+        return {"context": ctx, "input": ctx, "output": output}
+    context = v2_context(window)
+    return {"context": context, "input": v2_input(context, output), "output": output}
+
+
+def v2_context(window: int) -> int:
+    """limit.context of the v2 shape: 1 % under the engine's window, a multiple of 1,000 (V2_WINDOW says why)."""
+    return int(window * (1 - V2_HEADROOM)) // 1000 * 1000
+
+
+def v2_fit(pool: int, ceiling: int, window: int, output: int) -> dict | None:
+    """OpenCode 2's limits of a lane of V2_WINDOW fitted to this pool, by fit()'s margins: limit.context as v2_limits
+    writes it, or less when it would not hold in the budget (opencode's compaction request stops there), limit.input
+    from it, the prompt at the compaction point plus one worst step under the lane's ceiling. None when they do not
+    hold."""
+    budget = int(pool * USABLE * (1.0 - BOOT_MARGIN))
+    context = min(v2_context(window), budget // 1000 * 1000)
+    input_ = v2_input(context, output)
+    if input_ <= 0 or v2_ceiling(context, input_) + output > int(context * (1 - V2_HEADROOM)):
+        return None
+    if ceiling > 0 and v2_ceiling(context, input_) + WORST_STEP > ceiling:
+        return None
+    return {"context": context, "input": input_, "output": output}
+
+
+def safe_prompt(context: int, input_, output: int) -> int:
+    """The longest prompt for a client that asks its whole answer on top of any prompt, as opencode 1.x does (Claude
+    Code through claude-local, pi): the pair's context, or under the v2 shape the window less the answer and the step
+    margin (CEILING_MARGIN), within limit.input. The window is read back from limit.context, 0.99 of it at most
+    (v2_context), so limit.context / 0.99 is never above it. On the Qwen4 lane: 823,484, its 1.x pair to a few hundred
+    tokens."""
+    if not v2_shape(context, input_):
+        return context
+    return min(input_, int(context / (1 - V2_HEADROOM)) - output - CEILING_MARGIN)
+
+
 def step_margin(output: int) -> int:
     """How far past limit.context one request can reach before opencode compacts: its
     threshold is limit.input - min(COMPACTION_RESERVE, output), and one worst step comes
@@ -369,6 +451,10 @@ def main(argv: list[str]) -> int:
     ceiling = ceiling_from_env(env, served, window)
     cap = cap_for(served, window)
     context, output = fit(pool, ceiling, window, cap)
+    # on a box that serves OpenCode 2, a lane of V2_WINDOW gets its v2 limits fitted to this pool (v2_fit), the pair
+    # above when they do not hold
+    v2 = (v2_fit(pool, ceiling, min(window or V2_WINDOW[served], V2_WINDOW[served]), output)
+          if OC_MERGE_ENV["OC_MAJOR"] == "2" and served in V2_WINDOW and output > 0 else None)
     # Rounding to the kilo bottoms out at zero on an implausibly small pool, and
     # writing "context": 0 into opencode's config would break it far more loudly
     # than not writing anything. No real engine gets here (the smallest pool this
@@ -384,6 +470,10 @@ def main(argv: list[str]) -> int:
           + (f", lane pair {cap[0]:,}/{cap[1]:,}" if cap else ""))
     print(f"limits that fit: context {context:,}, output {output:,} "
           f"(worst case {context + output:,} of {pool:,})")
+    if v2:
+        print(f"OpenCode 2's limits that fit: context {v2['context']:,}, input {v2['input']:,}, output {output:,} "
+              f"(compaction at {v2_ceiling(v2['context'], v2['input']):,}, a request {v2['context']:,} at most, "
+              f"of {pool:,})")
     if dry:
         print("dry run: nothing written")
         return 0
@@ -400,8 +490,9 @@ def main(argv: list[str]) -> int:
         if not target.exists():
             continue
         before = (int(target.stat().st_mtime), file_sha(target))
-        out = subprocess.run([sys.executable, str(REPO_DIR / "oc-merge-limits.py"), str(target),
-                              provider, served, str(context), str(output)],
+        out = subprocess.run([sys.executable, str(REPO_DIR / "oc-merge-limits.py"), str(target), provider, served]
+                             + ([str(v2["context"]), str(output), "--input", str(v2["input"])] if v2
+                                else [str(context), str(output)]),
                              capture_output=True, text=True, env=OC_MERGE_ENV)
         said = (out.stdout or out.stderr).strip()
         print(f"  {target}: {said.splitlines()[-1] if said else 'no output'}")

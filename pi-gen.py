@@ -198,11 +198,26 @@ HELD_LEVELS = {**{prov: (level,) for prov, level in FIXED_LEVEL.items()}, "lfm3"
 PI_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
+# On a box that serves OpenCode 2 the Qwen4 35B-A3B lane's limit.context is the engine's window and its limit.input the
+# compaction's (oc-fit-limits.py, v2_limits), and opencode 2 bounds each answer by the window itself; pi asks its whole
+# answer within contextWindow, so it keeps the window its pair gave: oc-fit-limits.py's safe_prompt, the one rule
+# (tests/test_pi_gen.py holds them equal).
+STEP_MARGIN = 25_000
+V2_HEADROOM = 0.01
+
+
+def context_window(lim):
+    context, input_, output = lim.get("context"), lim.get("input"), lim.get("output")
+    if isinstance(context, int) and isinstance(input_, int) and isinstance(output, int) and 0 < input_ < context:
+        return min(input_, int(context / (1 - V2_HEADROOM)) - output - STEP_MARGIN)
+    return context
+
+
 def model_meta(mid, m):
     lim = m.get("limit") or {}
     modal = (m.get("modalities") or {}).get("input") or ["text"]
     e = {"id": mid, "reasoning": True, "input": modal,
-         "contextWindow": lim.get("context"), "maxTokens": lim.get("output"),
+         "contextWindow": context_window(lim), "maxTokens": lim.get("output"),
          "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
          "compat": dict(PI_COMPAT)}
     if m.get("name"):

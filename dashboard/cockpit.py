@@ -2655,7 +2655,8 @@ def tool_targets_seen() -> dict:
     return seen
 
 
-def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int = 0) -> dict:
+def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int = 0, input_: int | None = None,
+                major: str | None = None) -> dict:
     """Do these declared limits fit, and if not, which pair failed?
 
     Three independent constraints: the prompt alone must pass the proxy, which
@@ -2670,12 +2671,34 @@ def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int =
     headline saying the ask was too large: two numbers that say the opposite of
     the sentence above them, which is how a true warning reads as a false alarm
     (seen on the box 2026-09-19).
+
+    Under the v2 shape (limit.context 1 % under the window, limit.input below it: oc-fit-limits.py, v2_limits) on a box
+    that serves OpenCode 2, the prompt reaches its compaction point plus one worst step, and no request it sends passes
+    limit.context, the answer bounded by opencode itself (its compaction request goes up to it; `prompt` says the first,
+    `asked` the second). opencode 1.x compacts on limit.input whatever the shape: the rule below reads it.
     """
+    f = _oc_fit()
+    if major == "2" and f.v2_shape(ctx, input_):
+        prompt = f.v2_ceiling(ctx, input_) + f.WORST_STEP
+        request = min(prompt + outp, ctx)
+        if prompt > prompt_cap:
+            return {"ok": False, "why": "the prompt alone exceeds what the proxy relays",
+                    "asked": prompt, "limit": prompt_cap, "prompt": prompt}
+        if window and max(request, ctx) > window:
+            return {"ok": False, "why": "the prompt at opencode's compaction point plus the answer "
+                                        "exceeds the engine's window",
+                    "asked": max(request, ctx), "limit": window, "prompt": prompt}
+        if request > usable:
+            return {"ok": False, "why": "prompt plus answer exceeds the pool",
+                    "asked": request, "limit": usable, "prompt": prompt}
+        return {"ok": True, "why": "", "asked": request, "limit": usable, "prompt": prompt}
+    if isinstance(input_, int) and input_ > 0:
+        ctx = input_
     if ctx > prompt_cap:
         return {"ok": False, "why": "the prompt alone exceeds what the proxy relays",
                 "asked": ctx, "limit": prompt_cap}
     if window:
-        reach = ctx + _oc_fit().step_margin(outp) + outp
+        reach = ctx + f.step_margin(outp) + outp
         if reach > window:
             return {"ok": False, "why": "the prompt at opencode's compaction point plus the answer "
                                         "exceeds the engine's window",
@@ -2716,8 +2739,15 @@ def autofit_pair(fit: dict, ceiling: int) -> tuple[int, int] | str:
         window = int(fit.get("window") or 0)
         # the tool's own rule (cap_for), the one its Settings button applies: the pair as a ceiling on a native window, and on
         # any window for a lane that keeps its answer budget (the Inkling 2 Mini lane, code review of v1.59.0, 2026-11-24)
-        cap = mod.cap_for(fit.get("served") or "", window)
+        served = fit.get("served") or ""
+        cap = mod.cap_for(served, window)
         ctx, outp = mod.fit(int(fit["pool"]), int(ceiling or 0), window, cap)
+        # on a box that serves OpenCode 2 the tool writes a lane of V2_WINDOW's v2 limits (oc-fit-limits.py, v2_fit), and
+        # limit.context is what it compares here
+        if opencode_major_choice() == "2" and served in mod.V2_WINDOW and outp > 0:
+            v2 = mod.v2_fit(int(fit["pool"]), int(ceiling or 0), min(window or mod.V2_WINDOW[served], mod.V2_WINDOW[served]), outp)
+            if v2:
+                ctx = v2["context"]
     except Exception:                               # noqa: BLE001 (the button still works)
         return "the fit formula could not be loaded"
     if ctx <= 0 or outp <= 0 or ctx > int(fit["context"]) or outp > int(fit["output"]):
@@ -2847,7 +2877,8 @@ def collect_opencode():
                     continue
                 for mid, mv in (pv.get("models") or {}).items():
                     lim = mv.get("limit") or {}
-                    out["real"]["limits"][f"{prov}/{mid}"] = {"context": lim.get("context"), "output": lim.get("output")}
+                    out["real"]["limits"][f"{prov}/{mid}"] = {"context": lim.get("context"), "input": lim.get("input"),
+                                                              "output": lim.get("output")}
     with LIFE_LOCK:
         states = dict(LIFE.get("states", {}))
     ok, why = lc.opencode_default_follows(out["real"]["default"], states)
@@ -2870,6 +2901,7 @@ def collect_opencode():
         lim = (out["real"]["limits"] or {}).get(f"{prov}/{served}") if prov else None
         if lim and lim.get("context"):
             ctx, outp = int(lim["context"]), int(lim.get("output") or 0)
+            inp = lim.get("input") if isinstance(lim.get("input"), int) else None
             usable = int(pool * USABLE_FRAC)
             # two independent constraints: the prompt alone must pass the proxy (which
             # also applies the lane's absolute ceiling), and prompt plus answer must fit
@@ -2877,8 +2909,9 @@ def collect_opencode():
             ceiling = ((STATE.get("engine_info") or {}).get("data") or {}).get("prompt_ceiling_tokens") or 0
             prompt_cap = min(usable, ceiling) if ceiling else usable
             window = int(info.get("context_length") or 0)
-            verdict = fit_verdict(ctx, outp, usable, prompt_cap, window)
-            out["fit"] = {"pool": pool, "worst": ctx + outp, "usable": usable, "served": served,
+            verdict = fit_verdict(ctx, outp, usable, prompt_cap, window, inp, opencode_major_choice())
+            out["fit"] = {"pool": pool, "worst": verdict["asked"] if "prompt" in verdict else ctx + outp,
+                          "usable": usable, "served": served, "input": inp,
                           "prompt_cap": prompt_cap, "window": window, "context": ctx, "output": outp,
                           **verdict}
             out["fit"]["autofit"] = maybe_autofit(out["fit"], states, ceiling)

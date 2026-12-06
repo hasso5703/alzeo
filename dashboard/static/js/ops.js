@@ -868,7 +868,8 @@ on('agent', d => { const o = $('log-opt-agent'); if (o) o.hidden = !d.enabled; }
 // ── Settings ──────────────────────────────────────────────────────────────────
 on('opencode', d => {
   const bad = d.real.error ? 'unknown: the config does not parse' : null;
-  const lim = l => bad || (l && l.context ? `${fmtN(l.context)} context, ${fmtN(l.output || 0)} out` : 'not declared');
+  // OpenCode 2's limits of the Qwen4 lane carry the window in context and the compaction's in input (oc-fit-limits.py, v2_limits)
+  const lim = l => bad || (l && l.context ? `${fmtN(l.context)} context, ${l.input && l.input < l.context ? `${fmtN(l.input)} input, ` : ''}${fmtN(l.output || 0)} out` : 'not declared');
   setText('oc-lim27', lim((d.real.limits || {})['qwen38/qwen3.8-27b'])); setText('oc-limflash', lim((d.real.limits || {})['flashnext/qwen3.8-flash-next']));
   // the default model's own limits as a first row, when they are not one of the two above: after a
   // Load of Kolibri, LFM3 or another lane, the two rows named lanes that do not serve (review of
@@ -895,7 +896,7 @@ on('opencode', d => {
   setText('oc-default', (bad || d.real.default || 'none') + ': ' + d.why);
   setText('oc-launcher', d.launcher.present ? (!d.launcher.ours ? 'a foreign oc, launcher not installed' : d.launcher.major === 2 ? 'oc, OpenCode 2: an answer goes up to the model’s own output limit' : d.launcher.cap ? `oc, output cap ${fmtN(d.launcher.cap)}` : 'oc') : 'missing (re-run ./install.sh)');
   const f = d.fit;
-  setText('oc-fit', !f ? 'unknown until an engine serves' : f.ok ? `fits: prompt up to ${fmtN(f.context)} of ${fmtN(f.prompt_cap)}, with the answer ${fmtN(f.worst)} of ${fmtN(f.usable)}`
+  setText('oc-fit', !f ? 'unknown until an engine serves' : f.ok ? `fits: prompt up to ${fmtN(f.prompt ?? f.context)} of ${fmtN(f.prompt_cap)}, with the answer ${fmtN(f.worst)} of ${fmtN(f.usable)}`
     : `too large, ${f.why}: ${fmtN(f.asked)} asked, ${fmtN(f.limit)} servable`);
   $('oc-fit').className = 'wrap' + (f && !f.ok ? ' warn-t' : '');
   show('oc-cmd', true);

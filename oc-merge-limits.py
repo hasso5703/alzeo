@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Merge this repo's opencode limits into an EXISTING opencode.json.
 
-Usage: oc-merge-limits.py <target opencode.json> <provider> <model id> <context> <output> [--keep-lower]
+Usage: oc-merge-limits.py <target opencode.json> <provider> <model id> <context> <output> [--keep-lower] [--input <n>]
        oc-merge-limits.py <target opencode.json> --compaction <keep tokens>   (v1 keys, or the v2
          block when OC_MAJOR=2 in the environment: install.sh exports it for the box's choice)
        oc-merge-limits.py <target opencode.json> <provider> <model id> --add-variant <level>
@@ -32,6 +32,9 @@ Rewriting the bounds over it made every 1m run write twice, the table's pair her
 the fit's at the end, with a backup and an opencode restart for each: 79 backups in the
 reference box's ~/.config/opencode by 2026-09-24, 19 of them written on the 23rd (found in
 review).
+
+--input <n> writes <n> as limit.input instead of <context>: OpenCode 2's limits of a lane whose limit.context is the
+engine's window and limit.input its compaction's (oc-fit-limits.py, v2_limits; --keep-lower does not apply to them).
 
 --compaction writes the top-level "compaction" object instead. That block is not
 per-model, which is why it has its own mode: `preserve_recent_tokens` is how much
@@ -455,7 +458,7 @@ def _reread(path: str):
         raise ValueError(f"unreadable after write: {e}")
 
 
-def _verify(path: str, provider: str, model: str, ctx: int, out: int) -> str:
+def _verify(path: str, provider: str, model: str, ctx: int, out: int, inp: int | None = None) -> str:
     """'' when the file on disk really declares these limits, else what is wrong."""
     try:
         doc = _reread(path)
@@ -464,7 +467,7 @@ def _verify(path: str, provider: str, model: str, ctx: int, out: int) -> str:
     lim = _dig(doc, "provider", provider, "models", model, "limit")
     if not isinstance(lim, dict):
         return "limit object vanished"
-    for key, want in (("context", ctx), ("input", ctx), ("output", out)):
+    for key, want in (("context", ctx), ("input", ctx if inp is None else inp), ("output", out)):
         if lim.get(key) != want:
             return f"{key} is {lim.get(key)!r}, expected {want}"
     return ""
@@ -1474,6 +1477,14 @@ def edit(argv: list[str]) -> int:
         return remove_provider(argv[1], argv[3])
     if len(argv) == 6 and argv[4] == "--add-variant":
         return add_variant(argv[1], argv[2], argv[3], argv[5])
+    inp = None
+    if len(argv) >= 8 and argv[-2] == "--input":
+        try:
+            inp = int(argv[-1])
+        except ValueError:
+            print(__doc__)
+            return 2
+        argv = argv[:-2]
     keep_lower = argv[6:] == ["--keep-lower"]
     if keep_lower:
         argv = argv[:6]
@@ -1481,6 +1492,10 @@ def edit(argv: list[str]) -> int:
         print(__doc__)
         return 2
     path, provider, model, ctx, out = argv[1], argv[2], argv[3], int(argv[4]), int(argv[5])
+    if inp is None or inp == ctx:
+        inp = ctx
+    else:
+        keep_lower = False      # a v2 block is the lane's own, never a fit to a pool kept under bounds
     opened = _open(path)
     if opened is None:
         return 1
@@ -1492,8 +1507,8 @@ def edit(argv: list[str]) -> int:
     if not isinstance(limit, dict):
         print(f"{path}: refused, the limit of {provider}/{model} is not an object; edit it by hand")
         return 1
-    if limit.get("context") == ctx and limit.get("input") == ctx and limit.get("output") == out:
-        print(f"{provider}/{model} limits already {ctx}/{out}: unchanged")
+    if limit.get("context") == ctx and limit.get("input") == inp and limit.get("output") == out:
+        print(f"{provider}/{model} limits already {ctx}/{out}" + (f" (input {inp})" if inp != ctx else "") + ": unchanged")
         return 0
     have_ctx, have_out = limit.get("context"), limit.get("output")
     if (keep_lower and isinstance(have_ctx, int) and isinstance(have_out, int)
@@ -1502,9 +1517,9 @@ def edit(argv: list[str]) -> int:
               f"(a fit to the pool, kept)")
         return 0
     want = copy.deepcopy(doc)
-    want["provider"][provider]["models"][model]["limit"].update(context=ctx, input=ctx, output=out)
+    want["provider"][provider]["models"][model]["limit"].update(context=ctx, input=inp, output=out)
     new_text = text
-    for key, val in (("output", out), ("input", ctx), ("context", ctx)):    # each goes first
+    for key, val in (("output", out), ("input", inp), ("context", ctx)):    # each goes first
         new_text = set_member(new_text, ["provider", provider, "models", model, "limit"], key, str(val))
     saved, bad = commit(path, new_text, want)
     if bad:
@@ -1514,7 +1529,7 @@ def edit(argv: list[str]) -> int:
     # leave the key untouched and still print the new value: a limit block
     # without "output" came out with only "context" rewritten, and opencode then
     # ran on its own default cap, which is the failure this tool exists to stop.
-    if not _landed(path, saved, _verify(path, provider, model, ctx, out), "the limit block"):
+    if not _landed(path, saved, _verify(path, provider, model, ctx, out, inp), "the limit block"):
         return 1
     print(f"{provider}/{model} limits: {limit.get('context')}/{limit.get('output')} -> {ctx}/{out} "
           f"(backup {saved})")

@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""OpenCode 2 compacts the Qwen4 35B-A3B lane's sessions as high as its window lets it (decision 1735 of Hasan,
+2026-12-06: as high as possible, never at 600,000 or 700,000).
+
+OpenCode 2 compacts at I - max(15 % of I, 16,000), I = min(limit.input, limit.context), and bounds each answer itself by
+limit.context (session/compaction.ts and session/model-request.ts of 2.4.3). The lane's pair, 823,000 for both, the one
+opencode 1.x needs, put that point at 699,550. On a box that serves OpenCode 2 the lane's limits carry limit.context 1 %
+under the window and limit.input the compaction's (oc-fit-limits.py, v2_limits): the point at 827,050. Every tool that
+writes them writes the same, and every client that asks its whole answer on top of a prompt (Claude Code, pi) keeps the
+prompt the pair gave it."""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+WINDOW = 1_048_576
+
+
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, REPO / file)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+FIT = load("oc_fit_limits_v2", "oc-fit-limits.py")
+Q4 = load("oc_qwen4_35b_v2", "oc-qwen4-35b.py")
+
+
+def tmpdir(test):
+    d = pathlib.Path(tempfile.mkdtemp(prefix="oc2-compaction-"))
+    test.addCleanup(shutil.rmtree, d, True)
+    return d
+
+
+class TheRule(unittest.TestCase):
+    """OpenCode 2.4.3's own constants and formulas, as this repo reads them."""
+
+    def test_opencode_2s_ceiling(self):
+        self.assertEqual((FIT.V2_RESERVE_SHARE, FIT.V2_RESERVE_MIN, FIT.V2_HEADROOM), (0.15, 16_000, 0.01))
+        self.assertEqual(FIT.v2_ceiling(823_000, 823_000), 699_550)       # the pair, on OpenCode 2
+        self.assertEqual(FIT.v2_ceiling(1_038_000, 973_000), 827_050)     # min(input, context)
+        self.assertEqual(FIT.v2_ceiling(20_000), 17_000)                  # a window under 32,000 keeps 15 % alone
+        self.assertEqual(FIT.v2_ceiling(0), 0)
+
+    def test_the_qwen4_lanes_limits_on_opencode_2(self):
+        lim = FIT.v2_limits("qwen4-35b-a3b", 823_000, 200_000)
+        self.assertEqual(lim, {"context": 1_038_000, "input": 973_000, "output": 200_000})
+        ceiling = FIT.v2_ceiling(lim["context"], lim["input"])
+        self.assertGreater(ceiling, 800_000, "decision 1735: never at 600,000 or 700,000")
+        self.assertGreater(ceiling, FIT.v2_ceiling(823_000, 823_000) + 120_000)
+        # the whole answer at the compaction point, under the 1 % opencode leaves a main request
+        self.assertLessEqual(ceiling + 200_000, int(lim["context"] * 0.99))
+        # and no request, its compaction request included, reaches the engine's window
+        self.assertLessEqual(lim["context"], WINDOW * 0.99)
+        # the largest input that does: 1,000 more and the whole answer no longer fits
+        self.assertGreater(FIT.v2_ceiling(lim["context"], lim["input"] + 1_000) + 200_000, int(lim["context"] * 0.99))
+        self.assertTrue(FIT.v2_shape(lim["context"], lim["input"]))
+
+    def test_every_other_lane_keeps_its_pair(self):
+        for served in ("qwen3.8-27b", "qwen3.8-flash-next", "inkling-2-mini", "lfm2.5-24b-a2b", ""):
+            with self.subTest(served=served):
+                self.assertEqual(FIT.v2_limits(served, 680_000, 200_000),
+                                 {"context": 680_000, "input": 680_000, "output": 200_000})
+        self.assertFalse(FIT.v2_shape(823_000, 823_000))
+        self.assertFalse(FIT.v2_shape(823_000, None))
+
+    def test_a_client_that_asks_its_whole_answer_keeps_the_pairs_prompt(self):
+        # Claude Code and pi: the window (limit.context / 0.99 at most) less the answer and the step margin
+        self.assertEqual(FIT.safe_prompt(1_038_000, 973_000, 200_000), 823_484)
+        self.assertLessEqual(FIT.safe_prompt(1_038_000, 973_000, 200_000) + 200_000 + FIT.CEILING_MARGIN, WINDOW)
+        self.assertEqual(FIT.safe_prompt(823_000, 823_000, 200_000), 823_000)
+        self.assertEqual(FIT.safe_prompt(205_000, None, 32_000), 205_000)
+
+
+class TheFitToThePool(unittest.TestCase):
+    def test_on_the_pools_the_lane_measured(self):
+        for pool, want in ((1_262_784, (1_038_000, 973_000)), (1_302_976, (1_038_000, 973_000)),
+                           (1_249_280, (1_034_000, 969_000))):
+            with self.subTest(pool=pool):
+                v = FIT.v2_fit(pool, 0, WINDOW, 200_000)
+                self.assertEqual((v["context"], v["input"], v["output"]), (*want, 200_000))
+                budget = int(pool * FIT.USABLE * (1 - FIT.BOOT_MARGIN))
+                self.assertLessEqual(v["context"], budget, "opencode's compaction request stops at limit.context")
+
+    def test_a_prompt_ceiling_it_cannot_hold_gives_none(self):
+        self.assertIsNone(FIT.v2_fit(1_262_784, 500_000, WINDOW, 200_000))
+        self.assertIsNotNone(FIT.v2_fit(1_262_784, 900_000, WINDOW, 200_000))
+
+
+class TheFitTool(unittest.TestCase):
+    """oc-fit-limits.py, the cockpit's Settings button and its fit after a boot, writes the v2 block on a box that serves
+    OpenCode 2, the pair on 1.x, into the generated config and the user's, against an engine that says its pool."""
+
+    def run_fit(self, major):
+        d = tmpdir(self)
+        cfg, home = d / "cfg", d / "home"
+        (home / ".config/opencode").mkdir(parents=True)
+        cfg.mkdir()
+        (cfg / "api-key").write_text("k\n")
+        (cfg / "opencode.major").write_text(f"{major}\n# test\n")
+        block = {"provider": {"qwen4-35b": {"models": {"qwen4-35b-a3b": {"limit": {
+            "context": 823_000, "input": 823_000, "output": 200_000}}}}}}
+        for f in (cfg / "opencode.json", home / ".config/opencode/opencode.json"):
+            f.write_text(json.dumps(block, indent=2) + "\n")
+        saved = {k: os.environ.get(k) for k in ("CONFIG_DIR", "HOME")}
+        os.environ.update(CONFIG_DIR=str(cfg), HOME=str(home))
+        try:
+            m = load("oc_fit_limits_run", "oc-fit-limits.py")
+            m.engine_info = lambda base: {"max_total_num_tokens": 1_262_784, "served_model_name": "qwen4-35b-a3b",
+                                          "context_length": WINDOW, "model_path": "RadixArk/Qwen4-35B-A3B-NVFP4"}
+            real = m.subprocess.run
+            m.subprocess.run = lambda argv, **kw: (subprocess.CompletedProcess(argv, 0, "", "") if argv[0] == "systemctl"
+                                                   else real(argv, **kw))
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                rc = m.main(["oc-fit-limits.py", "--engine", "http://127.0.0.1:9"])
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.assertEqual(rc, 0, said.getvalue())
+        return [json.loads(f.read_text())["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"]
+                for f in (cfg / "opencode.json", home / ".config/opencode/opencode.json")]
+
+    def test_opencode_2_gets_the_v2_block(self):
+        for lim in self.run_fit("2"):
+            self.assertEqual(lim, {"context": 1_038_000, "input": 973_000, "output": 200_000})
+
+    def test_opencode_1x_keeps_the_pair(self):
+        for lim in self.run_fit("1"):
+            self.assertEqual(lim, {"context": 823_000, "input": 823_000, "output": 200_000})
+
+
+class TheProvider(unittest.TestCase):
+    def provider(self, major):
+        env = {**os.environ, "OC_MAJOR": major} if major else {k: v for k, v in os.environ.items() if k != "OC_MAJOR"}
+        r = subprocess.run([sys.executable, str(REPO / "oc-qwen4-35b.py"), "http://127.0.0.1:30001/v1", "/k", "823000",
+                            "200000", "Qwen4"], capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"]
+
+    def test_opencode_2_gets_the_window_and_1x_the_pair(self):
+        self.assertEqual(self.provider("2"), {"context": 1_038_000, "input": 973_000, "output": 200_000})
+        for major in ("1", None):
+            with self.subTest(major=major):
+                self.assertEqual(self.provider(major), {"context": 823_000, "input": 823_000, "output": 200_000})
+
+    def test_the_limits_alone(self):
+        for major, want in (("2", "1038000 973000 200000"), ("1", "823000 823000 200000")):
+            with self.subTest(major=major):
+                r = subprocess.run([sys.executable, str(REPO / "oc-qwen4-35b.py"), "--limits", "823000", "200000"],
+                                   capture_output=True, text=True, env={**os.environ, "OC_MAJOR": major}, timeout=30)
+                self.assertEqual((r.returncode, r.stdout.strip()), (0, want), r.stderr)
+
+    def test_the_function_and_the_command_agree(self):
+        self.assertEqual(Q4.provider("u", "/k", 823_000, 200_000, "n", major="2")["models"]["qwen4-35b-a3b"]["limit"],
+                         FIT.v2_limits("qwen4-35b-a3b", 823_000, 200_000))
+
+
+class TheMerge(unittest.TestCase):
+    """oc-merge-limits.py <file> <provider> <model> <context> <output> --input <n>: a config that holds the lane already
+    (--add-providers never rewrites it) takes the v2 block, and gives it back."""
+
+    def merge(self, path, *args):
+        r = subprocess.run([sys.executable, str(REPO / "oc-merge-limits.py"), str(path), "qwen4-35b", "qwen4-35b-a3b",
+                            *args], capture_output=True, text=True, timeout=30)
+        return r.returncode, r.stdout + r.stderr
+
+    def limit(self, path):
+        text = re.sub(r"^\s*//.*$", "", path.read_text(), flags=re.M)
+        return json.loads(text)["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"]
+
+    def test_there_and_back_its_comments_kept(self):
+        path = tmpdir(self) / "opencode.json"
+        path.write_text('{\n  // mine\n  "provider": {"qwen4-35b": {"models": {"qwen4-35b-a3b": {"limit": '
+                        '{"context": 823000, "input": 823000, "output": 200000}}}}}\n}\n')
+        rc, out = self.merge(path, "1038000", "200000", "--input", "973000")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.limit(path), {"context": 1_038_000, "input": 973_000, "output": 200_000})
+        rc, out = self.merge(path, "1038000", "200000", "--input", "973000")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("unchanged", out)
+        self.assertIn("// mine", path.read_text())
+        rc, out = self.merge(path, "823000", "200000")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.limit(path), {"context": 823_000, "input": 823_000, "output": 200_000})
+
+    def test_keep_lower_holds_no_v2_block_back(self):
+        # --keep-lower keeps a fit under the table's bounds; a v2 block is the lane's own and goes in
+        path = tmpdir(self) / "opencode.json"
+        path.write_text('{"provider": {"qwen4-35b": {"models": {"qwen4-35b-a3b": {"limit": '
+                        '{"context": 823000, "input": 823000, "output": 200000}}}}}}\n')
+        rc, out = self.merge(path, "1038000", "200000", "--keep-lower", "--input", "973000")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.limit(path)["input"], 973_000)
+
+    def test_a_bad_input_is_refused(self):
+        path = tmpdir(self) / "opencode.json"
+        path.write_text('{"provider": {}}\n')
+        rc, out = self.merge(path, "1038000", "200000", "--input", "many")
+        self.assertEqual(rc, 2)
+
+
+class TheClients(unittest.TestCase):
+    """Claude Code (claude-local) and pi (pi-gen) ask their whole answer on top of any prompt: under the v2 shape their
+    window is oc-fit-limits.py's safe_prompt, the same rule written three times (they run alone, python3 -I)."""
+    CASES = ((1_038_000, 973_000, 200_000), (1_034_000, 969_000, 200_000), (823_000, 823_000, 200_000),
+             (205_000, None, 32_000), (700_000, 650_000, 64_000))
+
+    def test_claude_local(self):
+        cl = load("claude_local_v2", "claude-local.py")
+        for ctx, inp, out in self.CASES:
+            with self.subTest(ctx=ctx, inp=inp):
+                lim = {"context": ctx, "output": out, **({"input": inp} if inp else {})}
+                got = cl.opencode_limits({"provider": {"p": {"models": {"m": {"limit": lim}}}}}, "m")
+                self.assertEqual(got, (FIT.safe_prompt(ctx, inp, out), out))
+        self.assertEqual(cl.STEP_MARGIN, FIT.CEILING_MARGIN)
+        self.assertEqual(cl.V2_HEADROOM, FIT.V2_HEADROOM)
+        # Claude Code's window on the Qwen4 lane: the prompt and its block, as with the pair, to a few hundred tokens
+        self.assertEqual(cl.claude_pair(cl.opencode_limits({"provider": {"p": {"models": {"m": {"limit": {
+            "context": 1_038_000, "input": 973_000, "output": 200_000}}}}}}, "m"), WINDOW, 32_000)[:2], (846_484, 200_000))
+
+    def test_pi(self):
+        pg = load("pi_gen_v2", "pi-gen.py")
+        for ctx, inp, out in self.CASES:
+            with self.subTest(ctx=ctx, inp=inp):
+                lim = {"context": ctx, "output": out, **({"input": inp} if inp else {})}
+                self.assertEqual(pg.context_window(lim), FIT.safe_prompt(ctx, inp, out))
+        self.assertEqual((pg.STEP_MARGIN, pg.V2_HEADROOM), (FIT.CEILING_MARGIN, FIT.V2_HEADROOM))
+
+
+class TheRunsWriteIt(unittest.TestCase):
+    """install.sh and switch-model.sh write the lane's limits into a config that holds it already, for the OpenCode
+    the box serves; the generated config takes them from oc-qwen4-35b.py's provider, under OC_MAJOR."""
+
+    def test_install_sh(self):
+        text = (REPO / "install.sh").read_text()
+        self.assertIn('OC_MAJOR="${OC_SERVE_MAJOR:-${OPENCODE_MAJOR:-1}}" python3 "$REPO_DIR/oc-qwen4-35b.py" --limits '
+                      '"$OC_QWEN4_35B_CTX" "$OC_QWEN4_35B_OUT"', text)
+        self.assertIn('oc-merge-limits.py" "$OC_USER_CFG" qwen4-35b qwen4-35b-a3b "$_q4c" "$_q4o" --input "$_q4i"', text)
+        # the generator's environment names the OpenCode it writes for
+        gen = text[text.index('OC_QWEN4_35B="$OC_QWEN4_35B" OC_QWEN4_35B_CTX='):text.index("PYEOF", text.index('OC_QWEN4_35B="$OC_QWEN4_35B"'))]
+        self.assertIn('OC_MAJOR="${OC_SERVE_MAJOR:-${OPENCODE_MAJOR:-1}}"', gen)
+
+    def test_switch_model_sh(self):
+        text = (REPO / "switch-model.sh").read_text()
+        block = text[text.index('--add-providers "$QWEN4_35B_SRC"'):]
+        block = block[:block.index("done")]
+        self.assertIn('python3 "$REPO_DIR/oc-qwen4-35b.py" --limits', block)
+        self.assertIn('qwen4-35b qwen4-35b-a3b "$QWEN4_35B_LC" "$QWEN4_35B_LO" --input "$QWEN4_35B_LI"', block)
+        self.assertRegex(text, r'\nexport OC_MAJOR\n')
+
+
+if __name__ == "__main__":
+    unittest.main()

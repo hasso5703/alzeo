@@ -132,11 +132,22 @@ def served_model(base: str, key: str) -> tuple[str, int]:
     return first["id"], window if isinstance(window, int) and window > 0 else 0
 
 
+# On a box that serves OpenCode 2 the Qwen4 35B-A3B lane's limit.context is the engine's window and its limit.input the
+# compaction's (oc-fit-limits.py, v2_limits): opencode 2 bounds each answer by the window itself, Claude Code asks its
+# answer on top of any prompt. Its prompt is then the window (limit.context / 0.99 at most) less the answer and the step
+# margin, within limit.input: oc-fit-limits.py's safe_prompt, the one rule (tests/test_claude_local.py holds them
+# equal); 823,484 on that lane, its pair to a few hundred tokens.
+STEP_MARGIN = 25_000
+V2_HEADROOM = 0.01
+
+
 def opencode_limits(cfg: dict, model: str) -> tuple[int, int] | None:
     for prov in (cfg.get("provider") or {}).values():
         limit = (((prov or {}).get("models") or {}).get(model) or {}).get("limit") or {}
-        context, output = limit.get("context"), limit.get("output")
+        context, output, input_ = limit.get("context"), limit.get("output"), limit.get("input")
         if isinstance(context, int) and isinstance(output, int) and context > 0 and output > 0:
+            if isinstance(input_, int) and 0 < input_ < context:
+                context = min(input_, int(context / (1 - V2_HEADROOM)) - output - STEP_MARGIN)
             return context, output
     return None
 

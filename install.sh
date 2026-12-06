@@ -4024,6 +4024,17 @@ if [ -f "$OC_USER_CFG" ]; then
       "$OC_FLASH_UNSLOTH_CTX" "$OC_FLASH_UNSLOTH_OUT" >/dev/null \
       || { [ $? -eq 3 ] || echo "NOTE: could not update the Qwen3.8 Flash-Next Unsloth GGUF limits in $OC_USER_CFG; check them by hand ($OC_FLASH_UNSLOTH_CTX $OC_FLASH_UNSLOTH_OUT)"; }
   fi
+  # and the Qwen4 35B-A3B lane's follows the OpenCode the box serves (decision 1735, 2026-12-06): on OpenCode 2 its
+  # window (1 % under it) in limit.context and its compaction's in limit.input, 827,050 where its pair put it at 699,550
+  # (oc-fit-limits.py, v2_limits); on 1.x its pair. The generated config above has them already, and this one, which
+  # --add-providers never rewrites, held the pair of the run that added the lane.
+  if [ "${OC_QWEN4_35B:-0}" -eq 1 ] && [ -n "${OC_QWEN4_35B_CTX:-}" ]; then
+    if read -r _q4c _q4i _q4o < <(OC_MAJOR="${OC_SERVE_MAJOR:-${OPENCODE_MAJOR:-1}}" python3 "$REPO_DIR/oc-qwen4-35b.py" --limits "$OC_QWEN4_35B_CTX" "$OC_QWEN4_35B_OUT"); then
+      python3 "$REPO_DIR/oc-merge-limits.py" "$OC_USER_CFG" qwen4-35b qwen4-35b-a3b "$_q4c" "$_q4o" --input "$_q4i" >/dev/null \
+        || { [ $? -eq 3 ] || echo "NOTE: could not update the Qwen4 35B-A3B limits in $OC_USER_CFG; check them by hand ($_q4c $_q4i $_q4o)"; }
+    fi
+    unset _q4c _q4i _q4o
+  fi
 fi
 # The default model and the served entry's picker name follow the install, not
 # just the limits: an install that changes lane left opencode offering and

@@ -851,6 +851,47 @@ class FitVerdict(Base):
                                     self.assertGreater(v["asked"], v["limit"])
 
 
+class FitVerdictOpenCode2(Base):
+    """OpenCode 2's limits of the Qwen4 lane (decision 1735, 2026-12-06): limit.context 1 % under the window, limit.input
+    the compaction's (oc-fit-limits.py, v2_limits). On a box that serves OpenCode 2 the verdict reads opencode 2's rule:
+    the prompt reaches its compaction point plus one worst step, and no request passes limit.context. Read with the 1.x
+    rule, they asked for 1,198,000 of the window and the cockpit's automatic fit took them back to the pair."""
+    CTX, INP, OUT = 1_038_000, 973_000, 200_000
+
+    def test_they_fit_the_pools_the_lane_measured_on_opencode_2(self):
+        for pool in (1_249_280, 1_262_784, 1_302_976):
+            with self.subTest(pool=pool):
+                usable = int(pool * self.cp.USABLE_FRAC)
+                v = self.cp.fit_verdict(self.CTX, self.OUT, usable, usable, 1_048_576, self.INP, "2")
+                self.assertTrue(v["ok"], v)
+                self.assertEqual(v["prompt"], 827_050 + 43_863)        # its compaction point and one worst step
+                self.assertEqual(v["asked"], self.CTX)                 # 870,913 + 200,000 stops at limit.context
+
+    def test_read_by_opencode_1x_they_do_not(self):
+        # 1.x compacts on limit.input less 20,000 and asks its whole answer after one more step
+        v = self.cp.fit_verdict(self.CTX, self.OUT, 1_161_761, 1_161_761, 1_048_576, self.INP, "1")
+        self.assertFalse(v["ok"])
+        self.assertIn("window", v["why"])
+        self.assertEqual(v["asked"], 973_000 + 25_000 + 200_000)
+
+    def test_a_context_past_the_window_or_a_small_pool_does_not(self):
+        v = self.cp.fit_verdict(1_100_000, self.OUT, 1_161_761, 1_161_761, 1_048_576, 1_000_000, "2")
+        self.assertFalse(v["ok"])
+        self.assertIn("window", v["why"])
+        v = self.cp.fit_verdict(self.CTX, self.OUT, 1_000_000, 1_000_000, 1_048_576, self.INP, "2")
+        self.assertFalse(v["ok"])
+        self.assertEqual((v["asked"], v["limit"]), (self.CTX, 1_000_000))
+
+    def test_the_pair_reads_as_before(self):
+        # context == input: the 1.x rule, on either OpenCode, as every lane but the v2 shape
+        for major in ("1", "2", None):
+            with self.subTest(major=major):
+                v = self.cp.fit_verdict(823_000, self.OUT, 1_161_761, 1_161_761, 1_048_576, 823_000, major)
+                self.assertTrue(v["ok"], v)
+                self.assertNotIn("prompt", v)
+                self.assertEqual(v["asked"], 1_023_000)
+
+
 class TheBootBarNeverGoesBack(Base):
     """Some boots flood the log the lifecycle reads the last 300 lines of: inductor compile
     errors during the graph capture, 450 lines in six minutes on the reference box on
