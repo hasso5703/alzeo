@@ -30,7 +30,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ocr.se
 # one of them it does not start, nor while the box boots one whose share of the memory is fixed (vLLM's two and the Qwen4
 # 35B-A3B lane, enabled at boot and not yet up since; the flash lane sizes itself by what is left), as the Clipstral lane does.
 # The Qwen4 lane's share of 0.72 left 13.5 GiB under 24 agents, less than the 16 this lane starts with (2026-12-04). One stopped since the box
-# booted is no longer on its way: the cockpit's Load of this lane stops it first when the two do not fit (decision 1662), and
+# booted is no longer on its way: the cockpit's Load of this lane stops it first when the two do not fit, and
 # its Load stops this lane first in turn. What a lane that stops hands back gets 30 s to come. A start of systemd's own,
 # after a death, asks for what it holds and the 3 GiB alone (OCR_AGAIN_GIB).
 # Then the two halves, each in the background of this shell, which waits for the first to end: the front (ocr-server.py) and

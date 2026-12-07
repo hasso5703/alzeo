@@ -20,7 +20,7 @@ ExecStartPre=-/usr/bin/docker rm -f qwen38-embed
 # Then the memory it takes has to be there (EMBED_ROOM_GIB): the lane that serves may leave the box too little, and the cap
 # below protects the box from this container's growth, not from its start. What a lane that stops hands back gets 30 s to come.
 # A start of systemd's own, after a death, asks for what it holds and the 3 GiB alone (EMBED_AGAIN_GIB). The Qwen4 35B-A3B
-# lane takes the box alone (decision 1725): beside it, or while it is the boot lane, this lane does not start.
+# lane takes the box alone: beside it, or while it is the boot lane, this lane does not start.
 # This repo's own server (pplx-server.py) and module (pplx_model.py), in the 27B lane's SGLang image, whose torch and
 # tokenizers they run on: nothing of the model's repository but its weights and its tokenizer is read, and none of its
 # Python is run.

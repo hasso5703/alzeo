@@ -21,7 +21,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # Thinking Machines' Inkling 2 Mini (mixed NVFP4 and MXFP8 experts, the DSpark draft head in the checkpoint), served by
 # the image SGLang's cookbook gives it (lmsysorg/sglang:inkling-2-mini, by its arm64 digest) with the cookbook's DGX
 # Spark recipe and its DSpark draft, at the 27B lane's memory share so that its KV cache holds the model's whole window
-# (decision of Hasan, 2026-11-24). Measured on the reference box with this command on 2026-11-24
+# (decided on 2026-11-24). Measured on the reference box with this command on 2026-11-24
 # (~/qa-tools/etudes/inkling/essai-076.log): ready in 237 s (its kernels already compiled), 86,455 MiB of GPU memory once
 # ready, MemAvailable 24.37 GiB at its lowest while it loaded, a KV cache of 1,091,200 tokens (and 109,056 in its sliding
 # window), 48 requests and a window of 1,048,576 from SGLang's own server_info:

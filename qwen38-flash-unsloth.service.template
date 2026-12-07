@@ -49,8 +49,8 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-flash-
 #     the DFlash2 draft alone, 56.8 tok/s in code, 54.6 in reasoning, 29.7 in prose, against 24.6, 24.5 and 24.2
 #     without a draft. On the pinned image, the n-gram lookup before it: 51.8 tok/s in code, 56.9 in reasoning, 31.5
 #     in prose and 123.7 in a rewrite of code, each text's first pass (the installer says the numbers).
-#   --cache-ram 2048: the prompts it keeps in host memory for the requests after, beside its windows, capped at 2 GiB
-#     (decision 1349): at llama.cpp's own 8 GiB, GSM8K's eight requests on its two windows filled it with entries of 1.5
+#   --cache-ram 2048: the prompts it keeps in host memory for the requests after, beside its windows, capped at 2 GiB:
+#     at llama.cpp's own 8 GiB, GSM8K's eight requests on its two windows filled it with entries of 1.5
 #     to 5 GiB, its process held 11.9 GiB beside its 95.3 GiB of GPU memory, and the box kept 6.0 GiB available at the
 #     lowest, 14.8 at ready (2026-11-13). Each window keeps its own cache: an agent's turns on one of them computed 33 to 50
 #     tokens each again; a third long conversation resumed later is the one computed again.

@@ -27,7 +27,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-flash-
 # the NVFP4 experts and MXFP8 layers read by b12x, the n-gram embedding table read from the
 # checkpoint's own files over io_uring with no table written beside it, the KV cache in FP8, a
 # window of 262,144 tokens, MTP drafting 4 tokens, 16 requests at a time (the card says 8; 16 measured
-# better on the reference box, 2026-12-02, decision 1695), a memory share of 0.8),
+# better on the reference box, 2026-12-02), a memory share of 0.8),
 # with this box's port and key and the card's chat template patched as the other Qwen lanes' are
 # (lean as its default effort, or the card's xhigh: install-flash-local.sh), served under a name of
 # its own, and one setting the card does not give, PyTorch's allocator (below).
