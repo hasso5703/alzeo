@@ -215,6 +215,20 @@ class TheMerge(unittest.TestCase):
         rc, out = self.merge(path, "1038000", "200000", "--input", "many")
         self.assertEqual(rc, 2)
 
+    def test_an_input_out_of_its_bounds_is_refused_and_writes_nothing(self):
+        # 0 made OpenCode 2 compact on every turn, and an input above the context means nothing to it: v2_input can give 0
+        # when the answer takes the whole window (code review of v1.63.0, 2026-12-07)
+        path = tmpdir(self) / "opencode.json"
+        before = ('{"provider": {"qwen4-35b": {"models": {"qwen4-35b-a3b": {"limit": '
+                  '{"context": 823000, "input": 823000, "output": 200000}}}}}}\n')
+        path.write_text(before)
+        for bad in ("0", "-5", "1038001"):
+            with self.subTest(bad):
+                rc, out = self.merge(path, "1038000", "200000", "--input", bad)
+                self.assertEqual(rc, 2, out)
+                self.assertIn("limit.input", out)
+                self.assertEqual(path.read_text(), before)
+
 
 class TheClients(unittest.TestCase):
     """Claude Code (claude-local) and pi (pi-gen) ask their whole answer on top of any prompt: under the v2 shape their

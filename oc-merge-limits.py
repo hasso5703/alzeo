@@ -1492,6 +1492,11 @@ def edit(argv: list[str]) -> int:
         print(__doc__)
         return 2
     path, provider, model, ctx, out = argv[1], argv[2], argv[3], int(argv[4]), int(argv[5])
+    # 0 made OpenCode 2 compact on every turn, and an input above the context means nothing to it (v2_input gives 0
+    # when the answer takes the whole window): refused before the file is read (code review of v1.63.0, 2026-12-07)
+    if inp is not None and not 0 < inp <= ctx:
+        print(f"--input {inp}: limit.input is a token count above 0 and at most limit.context ({ctx}); nothing written")
+        return 2
     if inp is None or inp == ctx:
         inp = ctx
     else:
