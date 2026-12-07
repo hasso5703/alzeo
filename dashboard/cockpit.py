@@ -2232,7 +2232,7 @@ def vllm_engine_info():
 
 
 CANARY: dict = {"fails": 0, "last_ok": None, "last_err": "", "latency": None}
-# Off by default, deliberately. This repo spends a README section on the ways a
+# Off by default, deliberately. This repo spends a page (docs/gb10-memory.md) on the ways a
 # GB10 box freezes, so an engine restarting itself is never something an install
 # should decide for the operator: arm it with COCKPIT_AUTOHEAL=1 once you know
 # what a wedge looks like on your box.

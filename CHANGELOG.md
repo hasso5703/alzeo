@@ -40,7 +40,8 @@ reader. The engines and the lanes serve as before; the proxy restarts once at th
 - **A Notifications page** (discussion #86), in Maintain above Library: every notice the line at the top of the page has
   shown, kept in this browser, pinned first then newest first, each a heading with its words, when it was first seen and
   whether it still shows; Read, Star and Pin on each, the unread count on its rail entry, and the notices' panel leads to
-  it. A notice that goes and comes back is unread again.
+  it. A notice gone for 20 seconds and back is unread again; one missing from a moment only, as while the cockpit
+  restarts at an update, keeps its marks; and two tabs of the cockpit keep each other's.
 
 - **What is not text is seen.** An empty field showed its edge at 1.3 to 1.4:1 against the page in every theme: it shows
   it at 3.4:1 and more now, with a token of its own. A focused slider drew a glow of 1.6 to 2.2:1: a solid ring in the

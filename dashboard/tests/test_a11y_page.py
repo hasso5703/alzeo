@@ -268,6 +268,27 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
         """)
         self.assertEqual(r, {"text": {"src": 0, "boxes": 1}, "markdown": {"src": 1, "boxes": 0}, "json": {"src": 1, "boxes": 0}})
 
+    def test_a_reading_updates_the_list_of_documents_in_place(self):
+        """Every event of a reading drew the list of documents again, and the focus went to the new copy of its button:
+        a screen reader said that button again at each page, about forty times for twenty pages (review of v1.64.0).
+        The same documents: their words change in place, the focused button stays the one it was."""
+        r = run(self, r"""
+        const d = {id: 5, name: 'a.pdf', size: 1, mime: 'application/pdf', state: 'reading', pages: {}, order: [], of: 3, errors: [], took: null};
+        OCR.docs = [d]; OCR.current = 5; OCR.page = null; OCR.view = 'text'; ocrList();
+        const b0 = $('ocr-docs').querySelector('.ocr-doc-open'); b0.focus();
+        const words = [];
+        for (const i of [0, 1, 2]){ d.pages[i] = {page: {index: i, markdown: 'p', blocks: []}}; d.order.push(i); ocrList(); words.push($('ocr-docs').querySelector('.ocr-doc-open').textContent); }
+        const same = document.activeElement === b0 && $('ocr-docs').querySelector('.ocr-doc-open') === b0;
+        d.state = 'done'; d.took = 2; ocrList();
+        const two = {id: 6, name: 'b.pdf', size: 1, mime: 'application/pdf', state: 'waiting', pages: {}, order: [], of: null, errors: [], took: null};
+        OCR.docs.push(two); ocrList();
+        report({same, words, after: [...$('ocr-docs').querySelectorAll('.ocr-doc-open')].map(b => b.textContent), focus: document.activeElement && document.activeElement.dataset.fk});
+        """)
+        self.assertTrue(r["same"], "the focused button was replaced by a copy")
+        self.assertEqual([w.split("·")[-1].strip() for w in r["words"]], ["page 1 of 3", "page 2 of 3", "page 3 of 3"])
+        self.assertEqual(len(r["after"]), 2, "a new document draws the list again")
+        self.assertEqual(r["focus"], "doc-5", "and the focus comes back to the document it was on")
+
     def test_the_seeds_dice_says_what_it_picks(self):
         self.assertIn('<button class="btn" id="vid-dice" type="button" aria-label="Pick one, a random seed">Pick one</button>', HTML)
 
@@ -637,6 +658,21 @@ class TheNotificationsKeepEveryNotice(unittest.TestCase):
     still holds; read or unread, starred, pinned; the unread count on its rail entry; reached from the notices too
     (discussion #86, a user of the project who reads the cockpit with a screen reader)."""
 
+    def test_what_another_tab_marks_is_kept_here(self):
+        """Two tabs of the same cockpit kept their own copy of the notices and saved all of it at any change: one tab's
+        Read, Star and Pin went the moment the other saved its stale copy (review of v1.64.0)."""
+        r = run(self, r"""
+        noteNotices([['warn', 'Disk', 'almost full']]); ntRender();
+        const other = JSON.parse(localStorage.getItem('cockpit.notices.v1'));
+        other.list.forEach(n => { n.read = true; n.star = true; });            // the other tab marks it
+        localStorage.setItem('cockpit.notices.v1', JSON.stringify(other));
+        (window._listeners.storage || []).forEach(f => f({type: 'storage', key: 'cockpit.notices.v1'}));   // as the browser tells this tab
+        noteNotices([['warn', 'Disk', 'almost full'], ['err', 'Engine', 'down']]);   // this tab saves next
+        const kept = JSON.parse(localStorage.getItem('cockpit.notices.v1')).list.find(n => n.strong === 'Disk');
+        report({read: kept.read, star: kept.star, n: JSON.parse(localStorage.getItem('cockpit.notices.v1')).list.length});
+        """)
+        self.assertEqual(r, {"read": True, "star": True, "n": 2})
+
     def test_its_place_in_the_rail(self):
         rail = re.findall(r'<button class="nav" data-view="([a-z]+)"', HTML)
         self.assertEqual(rail[rail.index("notifications") + 1], "library", "above Library")
@@ -652,12 +688,16 @@ class TheNotificationsKeepEveryNotice(unittest.TestCase):
         const b = f => [...$('nt-list').querySelector('li.nt').querySelectorAll('button')].find(x => x.textContent === f);
         b('Read').focus(); b('Read').click(); b('Star').click(); b('Pin').click();
         const marked = {items: items(), badge: txt('bdg-notifications'), focus: document.activeElement && document.activeElement.textContent};
-        dry(false); await __settle(); const gone = items();
+        dry(false); await __settle(); const blink = items();          // absent from one state: a cockpit that restarts
+        // the states go on coming (a state every 5 s for 30 s: without any, the page says it lost the cockpit, a notice of
+        // its own)
+        for (let i = 0; i < 6; i++){ await __advance(5000); dry(false); await __settle(); }
+        const gone = items();
         dry(true); await __settle(); const back = {items: items(), badge: txt('bdg-notifications')};
         $('notice').click(); await __settle();
         const link = [...$('banners').querySelectorAll('button')].find(x => x.textContent === 'All notifications');
         link.click(); await __settle();
-        report({first, marked, gone, back, view: activeView});
+        report({first, marked, blink, gone, back, view: activeView});
         """)
         self.assertEqual(r["first"]["items"][0]["h"], "Dry run.")
         self.assertTrue(r["first"]["items"][0]["when"].startswith("Note, unread, first seen "), r["first"])
@@ -665,6 +705,10 @@ class TheNotificationsKeepEveryNotice(unittest.TestCase):
         self.assertEqual(r["first"]["badge"], "1 unread")
         self.assertEqual(r["marked"]["items"][0]["pressed"], ["Read:true", "Star:true", "Pin:true"])
         self.assertEqual((r["marked"]["badge"], r["marked"]["focus"]), ("", "Read"), "drawn again, the list gives the focus back to Read")
+        # absent from one state only (the first states of a cockpit that restarts, at every update): still showing, still
+        # read (review of v1.64.0: it came back unread a moment later, the person's marks lost)
+        self.assertTrue(r["blink"][0]["when"].endswith(", still showing"), r["blink"])
+        self.assertNotIn("unread", r["blink"][0]["when"])
         self.assertIn(", gone since ", r["gone"][0]["when"])
         self.assertTrue(r["back"]["items"][0]["when"].startswith("Note, unread, pinned, starred, first seen "), "back: unread again")
         self.assertEqual(r["back"]["badge"], "1 unread")

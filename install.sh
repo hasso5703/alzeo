@@ -2550,7 +2550,7 @@ FREE_DISK_GB=$({ df -BG --output=avail "$HF_CACHE" 2>/dev/null || true; } | tail
 # Fresh installs need ~45 GiB for the 27B stack (checkpoints + caches) and ~180 GiB for
 # Flash-Next (its NVFP4 checkpoint alone is 136 GB), plus ~50 GiB for the flash lane's
 # PLE table where PLE_DIR lands; what the cache already holds comes off (below). These
-# checks count GiB, as df -BG does; the README's "Requirements" gives the same numbers in
+# checks count GiB, as df -BG does; docs/install.md's requirements give the same numbers in
 # GB, rounded up (tests/test_docs_facts.py converts them): keep the two together.
 # The room a pull takes at its peak, counted for both of Docker's image stores: the classic one
 # keeps a layer's download until it is unpacked, the containerd one (the default of Docker 29

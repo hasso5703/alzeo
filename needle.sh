@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
     --no-flush) FLUSH=0; shift ;;
     --timeout) TIMEOUT="$2"; shift 2 ;;
     --reply-tokens) REPLY="$2"; shift 2 ;;
-    --mem) MEM=1; shift ;;   # sample host MemAvailable during each prompt (the flash lane's real ceiling is memory, see README)
+    --mem) MEM=1; shift ;;   # sample host MemAvailable during each prompt (the flash lane's real ceiling is memory, docs/flash-lane.md)
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done

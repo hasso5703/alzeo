@@ -1968,15 +1968,26 @@ function ntList(){
   return NT.list;
 }
 function ntSave(){ try { localStorage.setItem(NT_KEY, JSON.stringify({seq: NT.seq, list: NT.list})); } catch { /* private mode: kept for this page */ } }
+// another tab of this cockpit saved its notices: read them again, or this tab's next save took back that tab's Read, Star
+// and Pin (review of v1.64.0)
+window.addEventListener('storage', e => { if (e.key === NT_KEY){ NT.list = null; ntList(); ntRender(); } });
+// a notice absent from the states of this long is gone; absent from fewer (the first states of a cockpit that restarts,
+// at every update), it still shows, read as it was (review of v1.64.0: it came back unread a moment later)
+const NT_GONE_MS = 20000;
 function noteNotices(want){
   const list = ntList(), now = Date.now(), seen = new Set(); let changed = false;
   want.forEach(([kind, strong, text]) => {
     const k = kind + '|' + strong; seen.add(k);
     const n = list.find(x => x.k === k);
     if (!n){ list.push({id: ++NT.seq, k, kind, strong, text, first: now, last: now, on: true, read: false, star: false, pin: false}); changed = true; }
-    else if (!n.on){ Object.assign(n, {on: true, last: now, text, read: false}); delete n.gone; changed = true; }
+    else if (!n.on){ Object.assign(n, {on: true, last: now, text, read: false}); delete n.gone; delete n.missing; changed = true; }
+    else if (n.missing){ delete n.missing; changed = true; }
   });
-  list.forEach(n => { if (n.on && !seen.has(n.k)){ n.on = false; n.gone = now; changed = true; } });
+  list.forEach(n => {
+    if (!n.on || seen.has(n.k)) return;
+    if (!n.missing){ n.missing = now; changed = true; }
+    else if (now - n.missing >= NT_GONE_MS){ n.on = false; n.gone = n.missing; delete n.missing; changed = true; }
+  });
   if (!changed) return;
   while (list.length > 200){ const i = list.findIndex(n => !n.star && !n.pin && !n.on); if (i < 0) break; list.splice(i, 1); }
   ntSave(); ntRender();

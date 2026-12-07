@@ -1574,7 +1574,7 @@ CLIENT_ROUTES = SERVER_INFO_ROUTES | frozenset({
     "/tokenize", "/detokenize", "/get_model_info", "/model_info",
     "/api/tags", "/api/show", "/ping", "/",
     "/ocr"})    # the OCR lane's route in LiteLLM's shape (no /v1), relayed like /v1/ocr (v6.69)
-# Without the identity wall, the engine's key is this port's one gate (README), and since
+# Without the identity wall, the engine's key is this port's one gate (SECURITY.md), and since
 # v6.34 the proxy applies it before reading a body. The rule is the engine's own, from
 # SGLang's srt/utils/auth.py (decide_request_auth, _check_bearer_token; the same in both
 # pinned images) and measured on the live engine on 2026-10-08: a path under /health,

@@ -160,16 +160,30 @@ function ocrRemove(id){
   if (OCR.current === id){ OCR.current = OCR.docs.length ? OCR.docs[0].id : null; OCR.page = null; }
   ocrList(); ocrStage(); ocrSync();
 }
+// a document's words in the list: its size and where its reading is
+function ocrDocWords(d){
+  const read = Object.values(d.pages).filter(p => p.page).length;
+  const total = d.of == null ? null : d.want ? Math.min(d.want, d.of) : d.of;
+  return `${ocrMB(d.size)} · ${{waiting: 'waiting', reading: total ? `page ${read} of ${total}` : 'opening…',
+    done: `${read} page${read === 1 ? '' : 's'}${d.took != null ? ', ' + fmtDur(d.took) : ''}`, failed: 'not read', stopped: 'stopped'}[d.state]}`;
+}
 function ocrList(){
-  const ul = $('ocr-docs'), fk = focusKey(ul); clear(ul);
+  const ul = $('ocr-docs');
   show('ocr-docs-wrap', OCR.docs.length > 0);
+  // the same documents and the same one shown: their words change in place, and the focused button stays the one it
+  // was (review of v1.64.0: drawn again at every event of a reading, the focus went to the new copy and a screen reader
+  // said it again at each page)
+  const shape = OCR.docs.map(d => d.id).join(',') + '|' + OCR.current;
+  if (ul.dataset.shape === shape && ul.children.length === OCR.docs.length){
+    OCR.docs.forEach((d, i) => { const s = ul.children[i].querySelector('.ocr-doc-open .muted'), w = ocrDocWords(d); if (s && s.textContent !== w) s.textContent = w; });
+    return;
+  }
+  ul.dataset.shape = shape;
+  const fk = focusKey(ul); clear(ul);
   OCR.docs.forEach(d => {
     const li = el('li', 'ocr-doc' + (d.id === OCR.current ? ' on' : ''));
     const b = el('button', 'ocr-doc-open'); b.type = 'button';
-    const read = Object.values(d.pages).filter(p => p.page).length;
-    const total = d.of == null ? null : d.want ? Math.min(d.want, d.of) : d.of;
-    b.append(el('b', null, d.name), el('span', 'muted', `${ocrMB(d.size)} · ${{waiting: 'waiting', reading: total ? `page ${read} of ${total}` : 'opening…',
-      done: `${read} page${read === 1 ? '' : 's'}${d.took != null ? ', ' + fmtDur(d.took) : ''}`, failed: 'not read', stopped: 'stopped'}[d.state]}`));
+    b.append(el('b', null, d.name), el('span', 'muted', ocrDocWords(d)));
     b.addEventListener('click', () => { OCR.current = d.id; OCR.page = null; ocrList(); ocrStage(); });
     const x = el('button', 'icon-btn ocr-doc-x', '×'); x.type = 'button'; x.title = `Remove ${d.name}`; x.setAttribute('aria-label', `Remove ${d.name}`);
     x.addEventListener('click', () => ocrRemove(d.id));

@@ -40,8 +40,8 @@ PROBES = [
     ("math peak (temp 0.6, like SGLang's eval setting)", 0.6,
      "Natalia sold clips to 48 friends in April, half as many in May, and 3x May's amount in June. How many clips did she sell in total? Think step by step.", 2048),
     # Deliberate worst case, NOT in the median: free prose collapses draft
-    # acceptance (~1.5-2.2 vs 3.3-5.6); see the README's content-dependence
-    # section. If this one is slow but the others are fast, that is EXPECTED.
+    # acceptance (~1.5-2.2 vs 3.3-5.6); see BENCHMARKS.md, "Content dependence".
+    # If this one is slow but the others are fast, that is EXPECTED.
     ("free prose (greedy, worst-case, excluded from median)", 0.0,
      "Describe in detail a walk through an autumn forest: the colors of the leaves, the sounds, the smell after rain, and the thoughts that cross your mind.", 800),
 ]
