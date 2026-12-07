@@ -528,7 +528,7 @@ async function loadRecipes(){
 // what another project of the box keeps (~/.config/qwen38/library-keep): said, with no Delete
 const keptTag = who => { const k = el('span', 'muted', `kept for ${who}`); k.title = 'listed in ~/.config/qwen38/library-keep'; return k; };
 // It sits last in its row, as in every table of Library: a screen reader finds each Delete at the end of its row
-// (a blind user, 2026-12-07: it sat in the name's cell). On the first row of a repository of several revisions it says
+// (a user who reads the cockpit with a screen reader, 2026-12-07: it sat in the name's cell). On the first row of a repository of several revisions it says
 // "Delete all", the whole repository, and not the revision of that row (2026-11-30).
 function deleteRepoButton(repo, cache, revisions = 1){
   const b = el('button', 'btn sm ghost', revisions > 1 ? 'Delete all' : 'Delete'); b.type = 'button';

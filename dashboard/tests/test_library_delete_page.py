@@ -65,7 +65,7 @@ class LibraryTellsARepositorysDeleteFromAStrayRevisions(unittest.TestCase):
 
     def test_it_sits_last_on_the_repositorys_first_row_and_says_it_deletes_them_all(self):
         """It sat in the cell of the model's name, where a screen reader met it in the middle of the row, while the
-        images' and the runtimes' Delete sit last (a blind user, 2026-12-07). In its own last column it must still not
+        images' and the runtimes' Delete sit last (a user who reads the cockpit with a screen reader, 2026-12-07). In its own last column it must still not
         read as the Delete of that row's revision (2026-11-30): it says "Delete all", and its label names the repository
         and its revisions."""
         r = self.library([4574])
@@ -292,7 +292,7 @@ class LibrarySaysWhyARuntimeHasNoDelete(unittest.TestCase):
 class EveryDeleteOfLibraryIsLastInItsRow(unittest.TestCase):
     """A screen reader reads a table row by row and cell by cell: in each of Library's four tables that deletes, every
     Delete sits in the last cell of its row, under a header that names the column, each row as wide as its header (a
-    blind user, 2026-12-07: the models' and the other models' Delete sat in the name's cell, the images' and the
+    user who reads the cockpit with a screen reader, 2026-12-07: the models' and the other models' Delete sat in the name's cell, the images' and the
     runtimes' last)."""
 
     def test_every_delete_is_the_last_cell_of_its_row(self):
