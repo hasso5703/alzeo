@@ -70,7 +70,7 @@ daily since 2026-08-22:
 - **A corruption tripwire** (proxy v6.11). When a decode path loses its state on this
   hardware it does not stop: it emits runs of token id 0, which is `!` in the Qwen
   tokenizer, and the client reads a wall of exclamation marks as if it were an answer
-  (sglang [SGLang issue #36537](https://github.com/sgl-project/sglang/issues/36537),
+  ([SGLang issue #36537](https://github.com/sgl-project/sglang/issues/36537),
   [SGLang issue #36558](https://github.com/sgl-project/sglang/issues/36558),
   [SGLang pull request #36806](https://github.com/sgl-project/sglang/pull/36806),
   [SGLang pull request #36845](https://github.com/sgl-project/sglang/pull/36845)). The proxy counts those
