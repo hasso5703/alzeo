@@ -3,18 +3,19 @@
 ## v1.63.3 (2026-12-07): an update keeps opencode's Qwen4 limits fitted to the pool, and the fit reads the engine's window
 
 The last finding of the code reviews of v1.63.0 and v1.63.1, the scheduled pin check's issue #82 and pull request #84;
-each change of code fails a test on v1.63.2 and passes here.
+each change of code comes with a test that fails without it.
 
 - **An update keeps opencode's Qwen4 limits fitted to the box's pool.** On a box that serves OpenCode 2 and whose pool
   cannot hold the lane's limits, the cockpit fits them to it once the lane has booted. Every update wrote the lane's
   bounds back over that fit, and the cockpit, restarted by the update, fitted them again, which restarts the Agent tab's
   server and cuts the turn it was in. On a box that boots the lane, an update now keeps a fitted block when the box's
-  config and the user's hold the same one under the bounds, sizes the compaction from it, and fits it again to the pool
-  of this boot at its end, as it does the 27B's on its 1M window: up when this boot's pool holds more, down when it holds
-  less, and the Agent tab's server restarted only for a limit that came down. One in a single config, two that differ,
-  or one that is not whole in itself (its compaction point and answer past its own window, or too little room for a
-  prompt) get the bounds as before. A 128 GB box whose pool holds the bounds (1,310,720 tokens on the reference box)
-  sees no change.
+  config and the user's hold the same one under the bounds, sizes the compaction from it, and, once the lane answers,
+  fits it again to the pool of this boot, as it fits the 27B's on its 1M window: up when this boot's pool holds more,
+  down when it holds less, the Agent tab's server restarted only for a limit that came down (on OpenCode 1.x it fits the
+  lane's pair the same way, as the cockpit did after an update). A lane that does not run then is said, with the
+  command that fits them. One in a single config, two that differ, or one that is not whole in itself (its compaction
+  point and answer past its own `limit.context`, or too little room for a prompt) get the bounds as before. A 128 GB box
+  whose pool holds the bounds (1,310,720 tokens on the reference box) sees no change.
 - **The fit sizes OpenCode 2's compaction as every other tool does.** `oc-fit-limits.py` (the cockpit's Settings button
   and its fit after a boot) sized the compaction of the Qwen4 lane's v2 block from the pair it also computes: on a pool
   of 1,000,000 tokens it kept 152,000 where the installer, which now keeps that block, and an uninstall keep 147,000 for

@@ -251,7 +251,7 @@ class TheCheckPins(PinsBase):
         line = next(ln for ln in out.splitlines() if "Aleph-Alpha/Kolibri-1 " in ln)
         self.assertIn("FAIL", line)
         self.assertIn("HTTP 307", line)
-        self.assertFalse([c for c in self.calls() if "elsewhere.example" in c["url"]], "the other host was asked")
+        self.assertFalse([c for c in self.calls() if "elsewhere.example" in c["url"]], "the redirect was followed")
 
     def test_a_location_it_could_not_read_leaves_the_pin_not_checked(self):
         """No answer to the request that reads the Location: not checked, as no answer is, and not a dead pin that files

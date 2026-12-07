@@ -4370,6 +4370,19 @@ bolt_answers() {  # $1 seconds: Bolt's engine answers on its port before then, i
   done
   return 1
 }
+unit_answers() {  # $1 unit, $2 seconds: its engine answers on the text port before then; 1 as soon as the unit fails, stops
+                  # or restarts (a crash loop is no lane to wait for); nothing is started or stopped
+  local unit="$1" r0 r _
+  r0="$(systemctl show -p NRestarts --value "$unit" 2>/dev/null | tr -dc '0-9')"
+  for _ in $(seq 1 $(( $2 / 10 ))); do
+    curl -sf -m 5 -o /dev/null "http://127.0.0.1:$PORT/health" && return 0
+    case "$(systemctl is-active "$unit" 2>/dev/null || true)" in active|activating|reloading) ;; *) return 1 ;; esac
+    r="$(systemctl show -p NRestarts --value "$unit" 2>/dev/null | tr -dc '0-9')"
+    [ "${r:-0}" -gt "${r0:-0}" ] && return 1
+    sleep 10
+  done
+  return 1
+}
 text_lane_answers() {  # $1 seconds: an engine answers on the text port before then; nothing is started or stopped
   local end=$((SECONDS + $1)) n=0
   while [ "$SECONDS" -lt "$end" ] && [ "$n" -lt $(( $1 / 10 )) ]; do
@@ -4931,20 +4944,6 @@ else
       echo "NOTE: the Qwen4 35B-A3B lane did not install or update; retry with ./install-qwen4-35b.sh --no-smoke"
     fi
   fi
-  # opencode's limits for the Qwen4 lane fitted to the pool of this boot, as the 27B's are at the end of a 1m run: the
-  # generator above kept an earlier fit (OC_QWEN4_35B_KEPT), which this one raises again when this boot's pool holds
-  # more, or lowers. --restart-agent-if-lowered: the Agent tab's server is restarted only for a limit that came down.
-  # The lane is waited for as its first start is (QWEN4_START_MIN): active while it loads, and a unit its update
-  # restarted answers minutes later (review of v1.63.3). Nothing here starts or stops it.
-  if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OPENCODE" -eq 1 ] && systemctl is-active --quiet qwen38-qwen4-35b.service; then
-    echo "fitting opencode's Qwen4 35B-A3B limits to the KV pool this boot got, once the lane answers ($QWEN4_START_MIN min at most):"
-    if text_lane_answers $((QWEN4_START_MIN * 60)); then
-      python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" --restart-agent-if-lowered \
-        || echo "  NOTE: could not fit them; run python3 oc-fit-limits.py yourself, or the cockpit's button"
-    else
-      echo "  NOTE: the Qwen4 35B-A3B lane does not answer yet: once it serves, run python3 oc-fit-limits.py, or the cockpit's button"
-    fi
-  fi
   if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
     side_install embeddings "$(side_mode embeddings "$WITH_EMBEDDINGS")" "$WITH_EMBEDDINGS" \
       || echo "NOTE: the pplx-embed v1 0.6B lane did not install or update; retry with ./install-embeddings.sh --no-smoke"
@@ -4958,6 +4957,26 @@ else
       || echo "NOTE: the OvisOCR3 lane did not install or update; retry with ./install-ocr.sh --no-smoke"
   fi
   speech_step beside
+  # opencode's limits for the Qwen4 lane fitted to the pool of this boot, as the 27B's are at the end of a 1m run: the
+  # generator above kept an earlier fit (OC_QWEN4_35B_KEPT), which this one raises again when this boot's pool holds
+  # more, or lowers; on OpenCode 1.x it fits the lane's pair, as the cockpit did after an update. --restart-agent-if-lowered:
+  # the Agent tab's server is restarted only for a limit that came down. Here, after the other lanes' installs, which it
+  # held up behind its wait (review of v1.63.3). The lane is waited for while it loads (a new box's first start, or a unit
+  # started just before the run), as long as its first start may take, and no longer once it fails or restarts; nothing
+  # here starts or stops it, and a lane that does not run is said, not passed over.
+  if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OPENCODE" -eq 1 ]; then
+    case "$(systemctl is-active qwen38-qwen4-35b.service 2>/dev/null || true)" in
+      active|activating|reloading)
+        echo "fitting opencode's Qwen4 35B-A3B limits to the KV pool this boot got, once the lane answers ($QWEN4_START_MIN min at most):"
+        if unit_answers qwen38-qwen4-35b.service $((QWEN4_START_MIN * 60)); then
+          python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" --restart-agent-if-lowered \
+            || echo "  NOTE: could not fit them; run python3 oc-fit-limits.py yourself, or the cockpit's Settings button"
+        else
+          echo "  NOTE: the Qwen4 35B-A3B lane did not answer (it failed, restarted, or still loads): once it serves, run python3 oc-fit-limits.py, or the cockpit's Settings button"
+        fi ;;
+      *) echo "NOTE: the Qwen4 35B-A3B lane does not run: once it serves, run python3 oc-fit-limits.py, or the cockpit's Settings button, so that opencode's limits for it follow its pool" ;;
+    esac
+  fi
   SERVING_LANE=""
   [ "$IMAGE_BOOT" -eq 1 ] && SERVING_LANE="image"
   [ "$VIDEO_BOOT" -eq 1 ] && SERVING_LANE="video"

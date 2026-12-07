@@ -558,15 +558,18 @@ class TheFitIsKept(unittest.TestCase):
         only for a limit that came down."""
         text = (REPO / "install.sh").read_text()
         side = text[text.index('  if [ "$WANT_QWEN4_35B" -eq 1 ]; then'):text.index("  record_install side-boot")]
-        refit = side.index('if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OPENCODE" -eq 1 ] && systemctl is-active --quiet '
-                           'qwen38-qwen4-35b.service; then')
-        self.assertLess(side.index("prove_text_lane qwen38-qwen4-35b.service"), refit)
+        refit = side.index('  if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OPENCODE" -eq 1 ]; then\n'
+                           '    case "$(systemctl is-active qwen38-qwen4-35b.service')
+        # after every other side lane's install, which its wait held up (review of v1.63.3)
+        for before in ("prove_text_lane qwen38-qwen4-35b.service", 'if [ "$WANT_OCR" -eq 1 ]; then', "speech_step beside"):
+            self.assertLess(side.index(before), refit, before)
         block = side[refit:side.index("\n  fi\n", refit)]
-        # waited for as its first start is: active while it loads, it answers minutes later
-        wait = block.index("if text_lane_answers $((QWEN4_START_MIN * 60)); then")
-        self.assertLess(wait, block.index('python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" '
-                                          '--restart-agent-if-lowered'))
-        self.assertLess(text.index("text_lane_answers() {"), text.index('  if [ "$WANT_QWEN4_35B" -eq 1 ]; then'))
+        # waited for while it loads, and no longer once it fails or restarts (unit_answers, TheEndOfRunWait)
+        self.assertLess(block.index("if unit_answers qwen38-qwen4-35b.service $((QWEN4_START_MIN * 60)); then"),
+                        block.index('python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" '
+                                    '--restart-agent-if-lowered'))
+        self.assertIn("NOTE: the Qwen4 35B-A3B lane does not run", block)
+        self.assertLess(text.index("unit_answers() {"), text.index('  if [ "$WANT_QWEN4_35B" -eq 1 ]; then'))
         kept = text[text.index('OC_QWEN4_35B_KEPT=""\n'):]
         self.assertIn('[ "$QWEN4_35B_BOOT" -eq 1 ]', kept[:kept.index("\nfi\n")])
 
@@ -607,6 +610,53 @@ class TheFitIsKept(unittest.TestCase):
         self.assertEqual(self.user_merge(f"{c} {i} {o} {FIT.safe_prompt(c, i, o)}", self.FITTED), (True, self.FITTED))
         # with nothing kept, the bounds, as before
         self.assertEqual(self.user_merge("", self.FITTED), (False, self.BOUNDS))
+
+
+class TheEndOfRunWait(unittest.TestCase):
+    """install.sh's unit_answers, which the fit at the end of the run waits on: until the lane answers, and no longer
+    once its unit fails, stops or restarts. Polling /health alone made a crash-looping lane hold every update for the
+    whole 25 minutes (review of v1.63.3). Run with a curl, a systemctl and a sleep of the test's own."""
+
+    def wait(self, health_at=0, state="active", r0=2, r_later=2, seconds=1500):
+        text = (REPO / "install.sh").read_text()
+        start = text.index("unit_answers() {")
+        helper = text[start:text.index("\n}\n", start) + 3]
+        d = tmpdir(self)
+        stubs = {
+            # the n-th probe of /health answers from health_at on (0: never)
+            "curl": f'#!/bin/sh\nn=$(($(cat "{d}/probes" 2>/dev/null || echo 0) + 1)); echo $n > "{d}/probes"\n'
+                    f'[ {health_at} -gt 0 ] && [ $n -ge {health_at} ]\n',
+            # NRestarts r0 at the first look, r_later after; is-active says `state`
+            "systemctl": f'#!/bin/sh\ncase "$1" in\n  show) if [ -e "{d}/shown" ]; then echo {r_later}; else : > "{d}/shown"; '
+                         f'echo {r0}; fi ;;\n  is-active) echo {state}; [ {state} = active ] ;;\nesac\n',
+            "sleep": "#!/bin/sh\nexit 0\n",
+        }
+        (d / "bin").mkdir()
+        for name, body in stubs.items():
+            (d / "bin" / name).write_text(body)
+            (d / "bin" / name).chmod(0o755)
+        script = f"set -euo pipefail\nPORT=30000\n{helper}\nrc=0; unit_answers qwen38-qwen4-35b.service {seconds} || rc=$?\n" \
+                 f'echo "rc=$rc probes=$(cat {d}/probes 2>/dev/null || echo 0)"\n'
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "PATH": f"{d}/bin:/usr/bin:/bin"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout.split()[-2:]
+
+    def test_a_lane_that_answers(self):
+        self.assertEqual(self.wait(health_at=3), ["rc=0", "probes=3"])
+
+    def test_a_lane_that_loads_is_waited_for(self):
+        self.assertEqual(self.wait(health_at=40, state="activating"), ["rc=0", "probes=40"])
+
+    def test_a_failed_unit_is_not_waited_for(self):
+        self.assertEqual(self.wait(state="failed"), ["rc=1", "probes=1"])
+        self.assertEqual(self.wait(state="inactive"), ["rc=1", "probes=1"])
+
+    def test_a_unit_that_restarts_is_not_waited_for(self):
+        self.assertEqual(self.wait(r0=2, r_later=3), ["rc=1", "probes=1"])
+
+    def test_a_lane_that_never_answers_is_waited_for_its_whole_time_and_no_more(self):
+        self.assertEqual(self.wait(seconds=1500), ["rc=1", "probes=150"])
 
 
 class TheRunsWriteIt(unittest.TestCase):
