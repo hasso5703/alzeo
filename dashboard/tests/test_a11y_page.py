@@ -351,5 +351,74 @@ class AMainButtonOffSaysWhy(unittest.TestCase):
         self.assertEqual(r["sent"], 0)
 
 
+
+class AFormProblemIsTiedToItsField(unittest.TestCase):
+    """The problem lines under Image, Video, Transcription and OCR were tied to no field, and two error spans of Video were
+    never filled (accessibility audit, 2026-12-07): the field a problem is about is aria-invalid now, described by it."""
+
+    def test_the_two_spans_nothing_filled_are_gone(self):
+        self.assertNotIn('id="vid-prompt-err"', HTML)
+        self.assertNotIn('id="vid-seed-err"', HTML)
+
+    def test_each_view_marks_the_field_its_problem_is_about_and_unmarks_it_once_fixed(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        const mark = id => [$(id).getAttribute('aria-invalid'), $(id).getAttribute('aria-describedby')];
+        const out = {};
+        // Image: a custom size off the grid of 32
+        $('img-prompt').value = 'a cat'; $('img-size').value = 'custom'; $('img-w').value = '1000'; $('img-h').value = '1024'; IS.touched = true; imgSync();
+        out.img = {w: mark('img-w'), seed: mark('img-seed')};
+        $('img-w').value = '1024'; imgSync(); out.imgFixed = mark('img-w');
+        // Video: a seed that is no number
+        $('vid-prompt').value = 'a fox'; $('vid-seed').value = 'abc'; VS.touched = true; vidSync();
+        out.vid = {seed: mark('vid-seed'), prompt: mark('vid-prompt')};
+        $('vid-seed').value = ''; vidSync(); out.vidFixed = mark('vid-seed');
+        // Transcription: no audio, once touched
+        TRS.audio = null; TRS.touched = true; trSync(); out.tcr = mark('tcr-file');
+        // OCR: pages that are no range
+        $('ocr-pages').value = 'x'; ocrSync(); out.ocr = mark('ocr-pages');
+        $('ocr-pages').value = '1-3'; ocrSync(); out.ocrFixed = mark('ocr-pages');
+        report(out);
+        """)
+        self.assertEqual(r["img"]["w"], ["true", "img-problem"])
+        self.assertEqual(r["img"]["seed"], [None, None], "a field the problem is not about stays as it was")
+        self.assertEqual(r["imgFixed"], [None, None])
+        self.assertEqual(r["vid"]["seed"], ["true", "vid-problem"])
+        self.assertEqual(r["vid"]["prompt"], [None, None])
+        self.assertEqual(r["vidFixed"], [None, None])
+        self.assertEqual(r["tcr"][0], "true")
+        self.assertIn("tcr-problem", r["tcr"][1])
+        self.assertEqual(r["ocr"], ["true", "ocr-problem"])
+        self.assertEqual(r["ocrFixed"], [None, None])
+
+
+
+class ARadioGroupAnswersTheArrows(unittest.TestCase):
+    """Image's mode and Video's mode, size and speed were a Tab stop per button that the arrow keys did not move, where a
+    radio group is one Tab stop whose arrows move the choice (accessibility audit, 2026-12-07)."""
+
+    def test_one_tab_stop_on_the_choice_and_the_arrows_move_it(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        const tabs = id => [...$(id).querySelectorAll('[role="radio"]')].map(b => b.tabIndex);
+        const key = (id, k) => $(id).dispatchEvent({type: 'keydown', key: k, preventDefault(){}});
+        imgSync(); vidSync();
+        const before = {img: tabs('img-mode'), mode: tabs('vid-mode'), size: tabs('vid-size')};
+        $('img-mode').querySelector('[aria-checked="true"]').focus(); key('img-mode', 'ArrowRight');
+        const img = {mode: IS.mode, focus: document.activeElement.dataset.mode, tabs: tabs('img-mode')};
+        key('img-mode', 'ArrowLeft');
+        const back = IS.mode;
+        $('vid-size').querySelector('[aria-checked="true"]').focus(); key('vid-size', 'ArrowDown');
+        report({before, img, back, size: VS.size, sizeTabs: tabs('vid-size')});
+        """)
+        for group, got in r["before"].items():
+            with self.subTest(group=group):
+                self.assertEqual(sorted(got), [-1] * (len(got) - 1) + [0], "one Tab stop")
+        self.assertEqual((r["img"]["mode"], r["img"]["focus"], r["img"]["tabs"]), ("edit", "edit", [-1, 0]))
+        self.assertEqual(r["back"], "t2i")
+        self.assertEqual(r["size"], "1280x720", "ArrowDown moved the size from 480p to 720p")
+        self.assertEqual(sorted(r["sizeTabs"]), [-1] * (len(r["sizeTabs"]) - 1) + [0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -130,9 +130,12 @@ function ocrPages(){
 function ocrFields(){
   return ($('ocr-fields').value || '').split(',').map(x => x.trim()).filter(Boolean).slice(0, 100);
 }
+// the fields a problem is about (markInvalid), and its words
+const ocrBad = (fields, text) => { OCR.bad = fields; return text; };
 function ocrProblem(){
-  const p = ocrPages(); if (!p.ok) return p.why;
-  if (OCR.mode === 'fields' && !ocrFields().length) return 'Fields: name the values to read, such as invoice number, date, total.';
+  OCR.bad = [];
+  const p = ocrPages(); if (!p.ok) return ocrBad(['ocr-pages'], p.why);
+  if (OCR.mode === 'fields' && !ocrFields().length) return ocrBad(['ocr-fields'], 'Fields: name the values to read, such as invoice number, date, total.');
   return '';
 }
 
@@ -509,6 +512,7 @@ function ocrSync(){
   ocrModes();
   const p = ocrProblem();
   show('ocr-problem', !!p); setText('ocr-problem', p);
+  markInvalid('ocr-problem', ['ocr-pages', 'ocr-fields'], p ? OCR.bad : []);
   const waiting = OCR.docs.filter(d => d.state === 'waiting').length;
   const why = laneWorkWaits() || (!OCR.available ? ocrLaneWhy() : p) || '';
   show('ocr-why', !!why && why !== p && OCR.docs.length > 0); setText('ocr-why', why);

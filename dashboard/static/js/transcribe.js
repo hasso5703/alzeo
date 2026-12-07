@@ -105,10 +105,13 @@ async function trLane(){
   finally{ if (TRS.busy && activeView === 'transcribe' && !document.hidden) TRS.again = setTimeout(trLane, 3000); }
 }
 
+// the fields a problem is about (markInvalid), and its words
+const trBad = (fields, text) => { TRS.bad = fields; return text; };
 function trProblem(){
-  if (!TRS.audio) return 'Drop an audio file or record one first.';
+  TRS.bad = [];
+  if (!TRS.audio) return trBad(['tcr-file'], 'Drop an audio file or record one first.');
   if (TRS.audio.size > TR_MAX_AUDIO)
-    return `The file is ${(TRS.audio.size / 1048576).toFixed(1)} MiB and the cap is ${TR_MAX_AUDIO / 1048576} MiB (about 33 minutes at the 16 kHz mono this page records). Cut it or convert it first.`;
+    return trBad(['tcr-file'], `The file is ${(TRS.audio.size / 1048576).toFixed(1)} MiB and the cap is ${TR_MAX_AUDIO / 1048576} MiB (about 33 minutes at the 16 kHz mono this page records). Cut it or convert it first.`);
   return '';
 }
 
@@ -116,6 +119,7 @@ function trSync(){
   trFillLangs();
   const p = trProblem();
   show('tcr-problem', !!p && TRS.touched); setText('tcr-problem', p);
+  markInvalid('tcr-problem', ['tcr-file'], p && TRS.touched ? TRS.bad : []);
   const why = laneWorkWaits() || (!TRS.available ? trLaneWhy() : TRS.inflight ? 'Your file is being transcribed.' : TRS.busy ? 'Someone else’s file is being transcribed: one at a time on this lane.' : p);
   setOff($('tcr-run'), why);
   show('tcr-why', !!why && why !== p); setText('tcr-why', why);

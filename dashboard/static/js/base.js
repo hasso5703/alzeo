@@ -1639,6 +1639,36 @@ document.addEventListener('click', e => {
   if (!b || !b.dataset.off) return;
   e.preventDefault(); e.stopImmediatePropagation(); toast(b.dataset.off, 'warn');
 }, true);
+// A form's problem is tied to the field it is about: aria-invalid on it, and the problem's line its description (aria-
+// describedby). The lines under Image, Video, Transcription and OCR were tied to no field (accessibility audit, 2026-12-07).
+// fields: the form's fields; bad: those the problem shown is about (none while it is not shown).
+function markInvalid(problemId, fields, bad){
+  for (const id of fields){
+    const f = $(id); if (!f) continue;
+    const on = bad.includes(id);
+    if (on) f.setAttribute('aria-invalid', 'true'); else f.removeAttribute('aria-invalid');
+    const ids = (f.getAttribute('aria-describedby') || '').split(/\s+/).filter(x => x && x !== problemId);
+    if (on) ids.push(problemId);
+    if (ids.length) f.setAttribute('aria-describedby', ids.join(' ')); else f.removeAttribute('aria-describedby');
+  }
+}
+// A group of radio buttons is one Tab stop, on the one checked, and the arrow keys move the choice, as in any radio group:
+// Image's mode and Video's mode, size and speed were a Tab stop per button that the arrows did not move (accessibility
+// audit, 2026-12-07). radioGroup wires the keys once; radioTabs follows the choice after each sync.
+function radioGroup(group){
+  group.addEventListener('keydown', ev => {
+    const step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[ev.key];
+    if (!step || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    ev.preventDefault();
+    const live = [...group.querySelectorAll('[role="radio"]')].filter(b => !b.disabled && !b.hidden); if (!live.length) return;
+    const i = live.indexOf(document.activeElement), next = live[(Math.max(0, i) + step + live.length) % live.length];
+    next.click(); next.focus();
+  });
+}
+function radioTabs(group){
+  const rs = [...group.querySelectorAll('[role="radio"]')], on = rs.find(b => b.getAttribute('aria-checked') === 'true') || rs[0];
+  rs.forEach(b => { b.tabIndex = b === on ? 0 : -1; });
+}
 function focusKey(box){ const a = document.activeElement; return a && a !== box && box.contains(a) && a.dataset ? a.dataset.fk || '' : ''; }
 function refocus(box, ...keys){
   for (const k of keys){

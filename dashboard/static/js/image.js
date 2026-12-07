@@ -69,20 +69,24 @@ function imgSize(){
 const imgEditing = () => IS.mode === 'edit';
 // Height and width must be positive multiples of 32: the engine answers anything else
 // with a bare HTTP 500, so refusing here costs nothing.
+// the fields a problem is about (markInvalid), and its words
+const imgBad = (fields, text) => { IS.bad = fields; return text; };
+const imgSizeFields = () => $('img-size').value === 'custom' ? ['img-w', 'img-h'] : ['img-size'];
 function imgProblem(){
+  IS.bad = [];
   const {w, h} = imgSize();
-  if (!w || !h) return 'Set a width and a height.';
-  if (w % 32 || h % 32) return `${w} × ${h} is not a multiple of 32, ${imgH3() ? 'which is what this cockpit sends' : 'and the engine refuses it'}. Nearest: ${Math.max(32, Math.round(w / 32) * 32)} × ${Math.max(32, Math.round(h / 32) * 32)}.`;
-  const steps = imgSteps(); if (!(steps >= 1 && steps <= 100)) return 'Steps run from 1 to 100; the model default is 40.';
-  const n = imgCount(); if (!(n >= 1 && n <= 10)) return 'Between 1 and 10 images per call.';
+  if (!w || !h) return imgBad(['img-w', 'img-h'], 'Set a width and a height.');
+  if (w % 32 || h % 32) return imgBad(['img-w', 'img-h'], `${w} × ${h} is not a multiple of 32, ${imgH3() ? 'which is what this cockpit sends' : 'and the engine refuses it'}. Nearest: ${Math.max(32, Math.round(w / 32) * 32)} × ${Math.max(32, Math.round(h / 32) * 32)}.`);
+  const steps = imgSteps(); if (!(steps >= 1 && steps <= 100)) return imgBad(['img-steps'], 'Steps run from 1 to 100; the model default is 40.');
+  const n = imgCount(); if (!(n >= 1 && n <= 10)) return imgBad(['img-n'], 'Between 1 and 10 images per call.');
   const max = imgMaxPixels();
-  if (n * w * h > max) return `${n} image${n > 1 ? 's' : ''} of ${w} × ${h} is ${(n * w * h / 1e6).toFixed(1)} megapixels in one call; the largest measured here is ${(max / 1e6).toFixed(1)} (${imgH3() ? H3_PEAK_GIB + ' GiB for the engine' : '45.5 GiB'} at its peak). The images of a call run as one batch, and running out of memory hangs this machine. Ask for ${imgH3() ? 'a smaller image' : 'fewer or smaller images'}.`;
+  if (n * w * h > max) return imgBad(['img-n', ...imgSizeFields()], `${n} image${n > 1 ? 's' : ''} of ${w} × ${h} is ${(n * w * h / 1e6).toFixed(1)} megapixels in one call; the largest measured here is ${(max / 1e6).toFixed(1)} (${imgH3() ? H3_PEAK_GIB + ' GiB for the engine' : '45.5 GiB'} at its peak). The images of a call run as one batch, and running out of memory hangs this machine. Ask for ${imgH3() ? 'a smaller image' : 'fewer or smaller images'}.`);
   const cfg = Number(imgVal('img-cfg') || 1);
-  if (!imgH3() && cfg > 1 && !imgVal('img-neg')) return 'A CFG scale above 1 does nothing without a negative prompt: the engine needs both.';
-  if (!imgH3() && imgVal('img-neg') && cfg <= 1) return 'A negative prompt does nothing without a CFG scale above 1: the engine needs both.';
-  if (imgEditing() && !IS.refs.length) return 'Editing needs at least one reference image.';
-  const seed = imgVal('img-seed'); if (seed && !/^\d+$/.test(seed)) return 'The seed is a whole number, or empty for a random one.';
-  if (seed && Number(seed) > Number.MAX_SAFE_INTEGER) return `The seed goes up to ${fmtN(Number.MAX_SAFE_INTEGER)}: past that a browser rounds the number it sends.`;
+  if (!imgH3() && cfg > 1 && !imgVal('img-neg')) return imgBad(['img-cfg', 'img-neg'], 'A CFG scale above 1 does nothing without a negative prompt: the engine needs both.');
+  if (!imgH3() && imgVal('img-neg') && cfg <= 1) return imgBad(['img-cfg', 'img-neg'], 'A negative prompt does nothing without a CFG scale above 1: the engine needs both.');
+  if (imgEditing() && !IS.refs.length) return imgBad(['img-reffile'], 'Editing needs at least one reference image.');
+  const seed = imgVal('img-seed'); if (seed && !/^\d+$/.test(seed)) return imgBad(['img-seed'], 'The seed is a whole number, or empty for a random one.');
+  if (seed && Number(seed) > Number.MAX_SAFE_INTEGER) return imgBad(['img-seed'], `The seed goes up to ${fmtN(Number.MAX_SAFE_INTEGER)}: past that a browser rounds the number it sends.`);
   return '';
 }
 // Fitted to this box on the v0.5.21 runtime (2026-10-10), to the medians of both checkpoints
@@ -153,7 +157,7 @@ function imgSync(){
   const h3 = imgH3();
   const custom = $('img-size').value === 'custom'; show('img-custom', custom);
   if (!custom){ const [w, h] = $('img-size').value.split('x'); $('img-w').value = w; $('img-h').value = h; }
-  document.querySelectorAll('#img-mode button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === IS.mode)));
+  document.querySelectorAll('#img-mode button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === IS.mode))); radioTabs($('img-mode'));
   show('img-refbox', imgEditing());
   setText('img-run', imgEditing() ? 'Edit' : 'Generate');
   // Under the Turbo the slider shows the eight steps the checkpoint runs, its thumb too (it
@@ -178,8 +182,9 @@ function imgSync(){
     else lic.append('Qwen Research License: research and evaluation, ', el('b', null, 'not commercial use'), '. Nothing leaves this machine either way.');
   }
   [['img-steps', 1, 100], ['img-n', 1, 10]].forEach(([id, a, b]) => { const v = id === 'img-steps' ? imgSteps() : Number($(id).value); $(id).style.setProperty('--pct', (100 * (v - a) / (b - a)).toFixed(1) + '%'); });
-  const problem = imgProblem();
-  show('img-problem', !!problem && (IS.touched || !!imgVal('img-prompt'))); setText('img-problem', problem);
+  const problem = imgProblem(), shown = !!problem && (IS.touched || !!imgVal('img-prompt'));
+  show('img-problem', shown); setText('img-problem', problem);
+  markInvalid('img-problem', ['img-size', 'img-w', 'img-h', 'img-steps', 'img-n', 'img-cfg', 'img-neg', 'img-seed', 'img-reffile'], shown ? IS.bad : []);
   const why = laneWorkWaits() || (!IS.available ? imgLaneWhy() : IS.inflight ? 'Your image is being made.' : IS.busy ? 'Someone else’s image is being made: one at a time on this lane.' : !imgVal('img-prompt') ? 'Write a prompt first.' : problem);
   setOff($('img-run'), why);
   show('img-why', !!why && why !== problem); setText('img-why', why);
@@ -432,7 +437,7 @@ function wireImage(){
   Object.keys(IMG_EXAMPLES).forEach(name => { const b = el('button', null, name); b.type = 'button'; b.setAttribute('aria-pressed', 'false'); b.addEventListener('click', () => imgLoadExample(name)); $('img-examples').append(b); });
   ['img-size', 'img-w', 'img-h', 'img-steps', 'img-n', 'img-fmt', 'img-dev', 'img-seed', 'img-cfg', 'img-neg', 'img-prompt'].forEach(id => {
     const e = $(id); e.addEventListener('input', () => { if (id !== 'img-prompt') IS.touched = true; imgSync(); }); e.addEventListener('change', imgSync); });
-  document.querySelectorAll('#img-mode button').forEach(b => b.addEventListener('click', () => { IS.mode = b.dataset.mode; imgSync(); }));
+  document.querySelectorAll('#img-mode button').forEach(b => b.addEventListener('click', () => { IS.mode = b.dataset.mode; imgSync(); })); radioGroup($('img-mode'));
   $('img-reset').addEventListener('click', () => { IS.refs = []; imgDrawRefs(); imgReset(); toast(imgH3() ? 'Back to the model’s defaults: 2048 × 2048, its 6 steps, one image.' : `Back to the model’s defaults: 1024 × 1024, ${imgTurbo() ? 'the Turbo’s 8 steps' : '40 steps'}, one image, CFG off.`, 'ok', 2600); });
   $('img-reffile').addEventListener('change', e => { imgAddFiles(e.target.files); e.target.value = ''; });
   $('img-refsample').addEventListener('click', imgSample);

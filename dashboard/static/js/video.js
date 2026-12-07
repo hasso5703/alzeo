@@ -58,21 +58,24 @@ const vidSteps = () => vidTurbo() ? VID_TURBO_STEPS : parseInt(vidVal('vid-steps
 const PARKED_KEY = 'cockpit.video.parked';
 const parkedGet = () => { try { return localStorage.getItem(PARKED_KEY); } catch { return null; } };
 const parkedSet = id => { try { if (id) localStorage.setItem(PARKED_KEY, id); else localStorage.removeItem(PARKED_KEY); } catch { /* storage may be unavailable */ } };
+// the fields a problem is about (markInvalid), and its words
+const vidBad = (fields, text) => { VS.bad = fields; return text; };
 function vidProblem(){
+  VS.bad = [];
   const s = vidSecs(), steps = vidSteps();
-  if (!(s >= 4 && s <= 15)) return 'The length is a whole number of seconds, from 4 to 15.';
-  if (!vidVal('vid-prompt')) return 'Write a prompt: what happens, and what it sounds like.';
-  if (VS.mode === 'fl2v' && !VS.frames.first && !VS.frames.last) return 'Add a first frame, a last frame, or both.';
+  if (!(s >= 4 && s <= 15)) return vidBad(['vid-secs'], 'The length is a whole number of seconds, from 4 to 15.');
+  if (!vidVal('vid-prompt')) return vidBad(['vid-prompt'], 'Write a prompt: what happens, and what it sounds like.');
+  if (VS.mode === 'fl2v' && !VS.frames.first && !VS.frames.last) return vidBad(['vid-first', 'vid-last'], 'Add a first frame, a last frame, or both.');
   // the engine takes the number as the points of its schedule, the last one the finished picture: 1 has no step, and fails
-  if (!(steps >= 2 && steps <= 100)) return 'Steps run from 2 to 100.';
-  if (s > vidMaxSecs(VS.size)) return `720p is measured here at ${VID_LARGE_MAX_SECONDS} s only (80 GiB at its peak, of 121.6): a longer video at this size would outgrow the box's memory, which hangs it. Choose ${VID_LARGE_MAX_SECONDS} s, or 480p for up to 15 s.`;
-  if (vidTurbo() && VS.size !== '864x480') return 'The Turbo is measured at 480p only so far: choose 480p, or the base.';
-  if (vidTurbo() && s > VID_TURBO_MAX_SECONDS) return `The Turbo is measured at ${VID_TURBO_MAX_SECONDS} s only so far (its adapter adds to the memory a longer video takes): choose ${VID_TURBO_MAX_SECONDS} s, or the base.`;
+  if (!(steps >= 2 && steps <= 100)) return vidBad(['vid-steps'], 'Steps run from 2 to 100.');
+  if (s > vidMaxSecs(VS.size)) return vidBad(['vid-secs'], `720p is measured here at ${VID_LARGE_MAX_SECONDS} s only (80 GiB at its peak, of 121.6): a longer video at this size would outgrow the box's memory, which hangs it. Choose ${VID_LARGE_MAX_SECONDS} s, or 480p for up to 15 s.`);
+  if (vidTurbo() && VS.size !== '864x480') return vidBad([], 'The Turbo is measured at 480p only so far: choose 480p, or the base.');
+  if (vidTurbo() && s > VID_TURBO_MAX_SECONDS) return vidBad(['vid-secs'], `The Turbo is measured at ${VID_TURBO_MAX_SECONDS} s only so far (its adapter adds to the memory a longer video takes): choose ${VID_TURBO_MAX_SECONDS} s, or the base.`);
   const seed = vidVal('vid-seed');
-  if (seed && !/^\d+$/.test(seed)) return 'The seed is a whole number, or empty for a random one.';
-  if (seed && Number(seed) > VID_SEED_MAX) return `The seed goes up to ${fmtN(VID_SEED_MAX)}: past that a browser rounds the number it sends.`;
+  if (seed && !/^\d+$/.test(seed)) return vidBad(['vid-seed'], 'The seed is a whole number, or empty for a random one.');
+  if (seed && Number(seed) > VID_SEED_MAX) return vidBad(['vid-seed'], `The seed goes up to ${fmtN(VID_SEED_MAX)}: past that a browser rounds the number it sends.`);
   const est = vidEtaSecs(s, VS.size, steps, vidTurbo());
-  if (est * 1.1 > VID_BUDGET_S) return `About ${fmtMin(est)} at this size: no slack under the two hours the cockpit holds a call, and the next one could start beside it. Ask for fewer steps, a shorter video, or 480p.`;
+  if (est * 1.1 > VID_BUDGET_S) return vidBad(['vid-steps', 'vid-secs'], `About ${fmtMin(est)} at this size: no slack under the two hours the cockpit holds a call, and the next one could start beside it. Ask for fewer steps, a shorter video, or 480p.`);
   return '';
 }
 // What the lane receives: the cockpit forwards this body (cockpit.py video_call). The
@@ -107,11 +110,13 @@ function vidSync(){
   [['vid-secs', 4, vidMaxSecs(VS.size)], ['vid-steps', 2, 100]].forEach(([id, a, b]) => { const e = $(id); if (e) e.style.setProperty('--pct', (100 * (Number(e.value) - a) / Math.max(1, b - a)).toFixed(1) + '%'); });
   document.querySelectorAll('#vid-size button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.size === VS.size)));
   document.querySelectorAll('#vid-mode button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === VS.mode)));
+  radioTabs($('vid-size')); radioTabs($('vid-mode'));
   show('vid-framebox', VS.mode === 'fl2v');
   // the Turbo: offered when its adapter is on this box, and then its steps are its own
   const turbo = vidTurbo();
   document.querySelectorAll('#vid-turbo button').forEach(b => { b.setAttribute('aria-checked', String((b.dataset.turbo === '1') === turbo));
     if (b.dataset.turbo === '1') b.disabled = !VS.turboOk; });
+  radioTabs($('vid-turbo'));
   setText('vid-turbo-hint', VS.turboOk ? `the Turbo adapter: ${VID_TURBO_SHOWN} steps, about five times faster`
     : VS.turboWhy || 'the Turbo adapter is not on this box: ./install-video.sh fetches it');
   $('vid-steps').disabled = turbo;
@@ -128,8 +133,9 @@ function vidSync(){
   // the problem is said once the person has touched the form, never on an empty page
   const p = vidProblem();
   const touched = VS.touched || !!vidVal('vid-prompt');
-  show('vid-problem', !!p && touched && !(p.startsWith('Write a prompt') && !VS.touched)); setText('vid-problem', p);
-  $('vid-seed').setAttribute('aria-invalid', String(!!vidVal('vid-seed') && /seed/i.test(p)));
+  const shown = !!p && touched && !(p.startsWith('Write a prompt') && !VS.touched);
+  show('vid-problem', shown); setText('vid-problem', p);
+  markInvalid('vid-problem', ['vid-secs', 'vid-prompt', 'vid-first', 'vid-last', 'vid-steps', 'vid-seed'], shown ? VS.bad : []);
   // the button, and the reason when it cannot run
   const why = laneWorkWaits() || (!VS.available ? vidLaneWhy() : VS.inflight ? 'Your video is being made.' : VS.busy ? 'Someone else’s video is being made: one at a time on this lane.' : p);
   setOff($('vid-run'), why);
@@ -424,6 +430,7 @@ function vidDrawFrames(){
   });
 }
 function wireVideo(){
+  ['vid-mode', 'vid-size', 'vid-turbo'].forEach(id => radioGroup($(id)));
   document.querySelectorAll('#vid-mode button').forEach(b => b.addEventListener('click', () => { VS.mode = b.dataset.mode; vidSync(); }));
   document.querySelectorAll('#vid-size button').forEach(b => b.addEventListener('click', () => {
     VS.size = b.dataset.size;
