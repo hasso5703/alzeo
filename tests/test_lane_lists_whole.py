@@ -9,7 +9,7 @@ the unit templates that name the others in Conflicts=, and every list must name,
 them, all but its own lane, the text lanes, the vLLM lanes, or one of six narrower families, each
 read from what it is about: the lanes that keep a lane-before link, the units conformity.py reads,
 the lanes whose unit mounts the Hugging Face cache, the lanes that are not SGLang's text lanes and
-those that are, and the vLLM lanes that run b12x. A list names a lane by its unit, with or without ".service", or by the constant that holds it
+those that are, the vLLM lanes that run b12x, and the lanes a side lane gives the boot back to (lanes.sh). A list names a lane by its unit, with or without ".service", or by the constant that holds it
 (FLASH_LOCAL_UNIT, lc.KOLIBRI_UNIT): read by units alone, the lists made of names were never checked
 (found in review, 2026-10-20). A tenth lane added to the templates and missed in one list fails here,
 with the file and the line, and so does a list that lost a lane, unless what it kept is itself a
@@ -67,6 +67,10 @@ OTHER_TEXT = TEXT & NOT_SGLANG
 # SGLang's text lanes, the cockpit's lc.TEXT_UNITS: install.sh's two, and the Liquid AI LFM2.5 24B-A2B lane on the 27B's
 # image, whose unit the cockpit reads the way it reads theirs (UNIT_PATHS, TEXT_BOOT_DEFAULT_S)
 SGLANG_TEXT = TEXT - NOT_SGLANG
+# the lanes a side lane takes the boot from and gives it back to (lanes.sh TEXT_LANE_UNITS, v1.63.2): SGLang's 27B and
+# flash, and the Qwen4 35B-A3B lane a new 128 GB box serves; read where it is written, the one list switch-model.sh's
+# notes loop over, so a list elsewhere that names exactly these is that family and one that lost a lane is not
+GIVE_BACK = set(UNIT.findall(re.search(r'^TEXT_LANE_UNITS="([^"]*)"', (REPO / "lanes.sh").read_text(), re.M).group(1)))
 # the vLLM lanes whose engine runs b12x, as their installers say: the cockpit's table of that family
 B12X = {u for u in VLLM if "b12x" in (REPO / f"install-{u[len('qwen38-'):-len('.service')]}.sh").read_text()}
 # the lanes whose unit mounts the Hugging Face cache (the flash lane's launcher mounts it for its unit).
@@ -118,7 +122,7 @@ def whole(named: set, own: set, name=None) -> bool:
     fam = family_of(name)
     if fam is not None:
         return named == fam
-    if named in (ENGINE, ENGINE | BESIDE, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS):
+    if named in (ENGINE, ENGINE | BESIDE, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS, GIVE_BACK):
         return True
     return any(named == ENGINE - {o} or named == TEXT - {o} for o in own)
 
@@ -131,7 +135,7 @@ def missing(named: set, name=None, own=frozenset()) -> list:
     named = named & (ENGINE | BESIDE)
     fam = family_of(name)
     if fam is None:
-        fams = [ENGINE, ENGINE | BESIDE, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS]
+        fams = [ENGINE, ENGINE | BESIDE, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS, GIVE_BACK]
         fams += [ENGINE - {o} for o in own] + [TEXT - {o} for o in own]
         fam = min((f for f in fams if named <= f), key=len, default=ENGINE)
     return sorted(u[7:-8] for u in fam - named) or [f"no {sorted(u[7:-8] for u in named - fam)}"]

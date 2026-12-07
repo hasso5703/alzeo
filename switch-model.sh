@@ -299,7 +299,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   fi
   # Which lane this box served at boot, written down before it is disabled: removing the
   # Kolibri lane later gives the boot back to it (install-kolibri.sh --uninstall).
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi
@@ -569,7 +569,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   fi
   # Which lane this box served at boot, written down before it is disabled: removing the
   # Nemotron lane later gives the boot back to it (its installer's --uninstall).
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi
@@ -712,7 +712,7 @@ if [ "$CHOICE" = "flash-local" ]; then
     rm -f "$FLL_STAGE"
     # Which lane this box served at boot, written down before it is disabled: removing this lane
     # later gives the boot back to it (its installer's --uninstall).
-    for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+    for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
       if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
         text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
       fi
@@ -859,7 +859,7 @@ if [ "$CHOICE" = "ornith-122b" ]; then
   rm -f "$ORN_STAGE"
   # Which lane this box served at boot, written down before it is disabled: removing this lane
   # later gives the boot back to it (its installer's --uninstall).
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi
@@ -980,7 +980,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
     rm -f "$FLU_STAGE"
     # Which lane this box served at boot, written down before it is disabled: removing this lane
     # later gives the boot back to it (its installer's --uninstall).
-    for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+    for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
       if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
         text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
       fi
@@ -1253,7 +1253,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   fi
   # Which text lane this box served, written down before it is disabled: install.sh
   # updates that lane on a later run, and enablement cannot tell it once both are off.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi
@@ -1432,7 +1432,7 @@ if [ "$CHOICE" = "video" ]; then
   fi
   # Which lane this box served, written down before it is disabled: install.sh
   # updates that lane on a later run, and enablement cannot tell it once all are off.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi
@@ -1553,7 +1553,7 @@ if [ "$CHOICE" = "image-h3" ]; then
     fi
   fi
   # Which text lane this box served, written down before it is disabled.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi
@@ -1620,7 +1620,7 @@ if [ "$CHOICE" = "transcribe" ]; then
   fi
   rm -f "$TRANSCRIBE_STAGE"
   # Which text lane this box served, written down before it is disabled.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi
@@ -1723,7 +1723,7 @@ if [ "$CHOICE" = "lfm25" ]; then
   rm -f "$LFM25_STAGE"
   # Which lane this box served at boot, written down before it is disabled: removing this lane
   # later gives the boot back to it (its installer's --uninstall).
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi
@@ -1856,7 +1856,7 @@ if [ "$CHOICE" = "lfm3" ]; then
   rm -f "$LFM3_STAGE"
   # Which lane this box served at boot, written down before it is disabled: removing this lane
   # later gives the boot back to it (its installer's --uninstall).
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi
@@ -1990,7 +1990,7 @@ if [ "$CHOICE" = "inkling" ]; then
   rm -f "$INKLING_STAGE"
   # Which lane this box served at boot, written down before it is disabled: removing this lane
   # later gives the boot back to it (its installer's --uninstall).
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi
