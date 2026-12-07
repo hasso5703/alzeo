@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.63.2 (2026-12-07): a new 128 GB box gets its Qwen4 lane back after a side lane, and its limits hold any answer
+
+Findings of the code review of v1.63.1; each change of code fails a test on v1.63.1 and passes here.
+
+- **The Qwen4 35B-A3B lane is a text lane.** A new 128 GB box serves it from its first install (v1.63.0) and gets the
+  27B as units only. A side lane loaded over it (Kolibri, Bolt, the image or video lane...), then uninstalled, gave the
+  boot to no lane, the 27B being unable to start, and pointed opencode at that 27B, a model the box never downloaded.
+  Now the side lane's switch notes the Qwen4 lane, its uninstall gives it the boot back when it can start (its image,
+  checkpoint and draft on the box) and points opencode at it, with the compaction install.sh gives it (200,000 tokens
+  kept). With nothing noted, a Qwen4 lane that can start is the
+  fallback after the 27B and the flash. Its own switch still notes the lane before it, which its uninstall gives the
+  boot back to. A new box notes it as it enables it, and an update notes it on a box that boots it with no record (one
+  installed by v1.63.0 or v1.63.1), so that a person who takes its boot away is not given the 27B by the next run.
+- **A window too small for its answer** (an opencode block written by hand, say an output of 120,000 on a context of
+  100,000) gave Claude Code (`claude-local`) and pi a negative window. Claude Code now takes the pair that fits every
+  lane, bounded by the engine's window, and pi leaves that model out; both say so.
+- **`limit.input` stays under `limit.context`** whatever the answer: below about 14 % of the window it came out above,
+  and the block lost OpenCode 2's shape (not reached with the Qwen4 lane's 200,000).
+- **`./install.sh --recommended` on a 64 GB box** that cannot end on Bolt (`--no-nemotron`, `--no-start`,
+  `--no-service`) no longer says the 27B is what a new box gets: a new 64 GB box ends on Bolt.
+
+What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
+goes on serving. On a box that boots the Qwen4 lane with no record, the record is written; nothing else moves.
+
 ## v1.63.1 (2026-12-07): the cockpit fits OpenCode 2's limits in their own shape, and a few words and checks made right
 
 Findings of the code reviews of v1.63.0 and of this release; each change of code fails a test on v1.63.0 and passes here.
