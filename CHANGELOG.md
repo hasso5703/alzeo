@@ -1,5 +1,49 @@
 # Changelog
 
+## v1.64.0 (2026-12-07): the cockpit for a screen reader and the keyboard alone, and a Notifications page
+
+A user of the project works the cockpit with a screen reader (discussions #78 and #86). Every view was
+audited with Chrome's accessibility tree and the keyboard alone; each barrier found is fixed below, each fix with a test
+that fails without it (dashboard/tests/test_a11y_page.py). Nothing changes for the engines, the lanes or the proxy.
+
+- **Every task can be done from the keyboard.** The file pickers of Transcription, OCR and Image's edit mode were hidden
+  inputs, out of the Tab order: a transcription, an OCR or an edit could not be started without a mouse. They are
+  reached now, say what they take, and show the focus on their zone; Video's keyframe pickers say which frame.
+- **A switch of view is said.** The focus goes to the view's heading, the page's title names the view first ("Library ·
+  Qwen3.8 27B, ready · Alzeo"), and the rail's buttons read their badge ("Lanes", then "failed").
+- **The confirmation sheet is read whole, and safe.** Its explanation, warnings and command are its description, read as
+  it opens; what cannot be undone opens on Cancel, where one Enter confirmed what nobody had heard; the page behind the
+  sheet, the menu and the image viewer is inert.
+- **Every control says what it is and what it acts on.** Now's lane cards are buttons (a list item's role covered
+  theirs); a job's state is in words, not in its lamp's colour alone; twenty "Journal", a "Log" per job, a "Download" per
+  target, a "Download .csv" per OCR table, a "Remove" per Decide question and "Start at boot" per lane say what they act
+  on, their visible words first; Decide's questions are groups named by their number and kind.
+- **A result is reached and said.** Generate, Transcribe and Ask disabled themselves as they ran, and the focus they held
+  went to the page's top: the place where the result appears takes it, a line says the task started and another what is
+  ready ("2 images ready, 1024 by 1024, in 7.5 s."; Decide said nothing at all). The transcript and the OCR page were live
+  regions read whole at every event; OCR says a line per page read, five seconds apart at most, and draws the page shown
+  again only when it changed. Lists drawn again (Decide's questions, OCR's documents) give the focus back to the control
+  that held it.
+- **A button that cannot run says why.** Generate, Generate video, Transcribe and Ask stay in the Tab order when they
+  cannot run, their reason as their description, and a press says the reason; Library's Scan, Check and Load keep the
+  focus while they work, where Delete's sheet, opened from a button that had lost it, gave the focus back to nowhere.
+- **Forms, choices, images, the Agent and the sign-in page.** A form's problem is tied to the field it is about
+  (aria-invalid, described by the problem); Image's and Video's choices are radio groups the arrow keys move, one Tab stop
+  each; the images made are buttons named by their prompt, and the session's and the references' thumbnails say what a
+  press does; the agent's fullscreen makes the page behind it inert, its frame is named, and the way back is said; the
+  sign-in page has a heading in a main landmark, and its error is tied to the key field.
+- **Smaller ones.** An error is said once and at once, any other message once and politely (an error was read twice);
+  each lane state was said twice (the timelines were live regions too); headings no longer skip a level; drawings are
+  hidden from a screen reader, tables are named, the charts say their readings in words, a transcript carries its
+  language; on a phone, the tables keep their column names for a screen reader.
+- **A Notifications page** (discussion #86), in Maintain above Library: every notice the line at the top of the page has
+  shown, kept in this browser, pinned first then newest first, each a heading with its words, when it was first seen and
+  whether it still shows; Read, Star and Pin on each, the unread count on its rail entry, and the notices' panel leads to
+  it. A notice that goes and comes back is unread again.
+
+What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lanes, the engines and
+the proxy are not touched.
+
 ## v1.63.5 (2026-12-07): Library's Delete sits last in every row, where a screen reader finds it
 
 - **Every Delete of Library is the last cell of its row** (discussion #78). A user who reads the cockpit with a screen
