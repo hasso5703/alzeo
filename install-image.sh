@@ -238,7 +238,7 @@ install_service(){
   # 2026-10-14). The runtime's dates: runtime-changed, touched at each change since v1.30, and the notes
   # of the wheel, which said the changes before.
   LANE_FILES=("$INSTALLED" "$RUNTIME_NOTE" "$WHEEL_NOTE" "$SOURCE_NOTE" "$CONFIG_DIR/engine-preflight.sh")
-  # A serving image lane restarts to run them (Hasan, 2026-10-30, v1.40.6): about 70 s, and an image being made
+  # A serving image lane restarts to run them (2026-10-30, v1.40.6): about 70 s, and an image being made
   # then is lost. Its own sockets' filter came in with a unit, which a lane that kept serving never read. The
   # video lane, 12 to 15 min to boot, keeps its NOTE.
   if [ "$SMOKE" -eq 0 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then

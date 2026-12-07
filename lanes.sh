@@ -296,7 +296,7 @@ text_lane_prepared(){  # $1 flash|27b|qwen4-35b
 # there, the unit keeps its date, the one lane_serves_older and engine-inputs.py go by, which leaves
 # those lines out too. Prints same, deps (only those lines changed) or new.
 UNIT_DEP_KEYS='^(Description|Documentation|Wants|Requires|Requisite|BindsTo|PartOf|Conflicts|After|Before)='
-# An update downloads nothing large (decisions 1404 and 1408 to 1410 of Hasan, 2026-11-16 and 17): an installer that
+# An update downloads nothing large (2026-11-16 and 17): an installer that
 # sets PENDING_PUT=1 on an installed box puts a lane's new unit in place only when this box has everything it reads.
 # When it does not, while the unit in place has all it reads (the lane serves, or can, as it is), the new one waits in
 # $CONFIG_DIR/pending/<unit>, what it lacks beside it (<unit>.needs): the lane keeps serving what it served, at its next

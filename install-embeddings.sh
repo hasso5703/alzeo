@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install the embeddings lane: Perplexity's pplx-embed-v1-0.6b (texts, 1,024 dimensions) on the CPU, on a port of its own
 # (30028), answering /v1/embeddings in the OpenAI shape, which the keepalive proxy relays to it when this lane serves
-# (decisions 1323 and 1494 of Hasan, 2026-11; the promise of discussion #69), by this repo's own server since v1.61.0
-# (decision 1644, 2026-12-01).
+# (2026-11; the promise of discussion #69), by this repo's own server since v1.61.0
+# (2026-12-01).
 #
 #   ./install-embeddings.sh                 first install, or update in place
 #   ./install-embeddings.sh --no-smoke      skip the proof at the end

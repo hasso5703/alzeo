@@ -2,7 +2,7 @@
 # Install the NVIDIA Nemotron Transcribe lane: Nemotron-3.5-Transcribe-30B-A4B in GGUF Q8_0 with its
 # F16 projector, served by llama.cpp's own server on a port of its own (30036), answering
 # /v1/audio/transcriptions and /v1/realtime, loaded on demand like the image lane and the video lane
-# (decisions 1387 and 1388 of Hasan, 2026-11-15).
+# (2026-11-15).
 #
 #   ./install-transcribe.sh                 first install, or update in place
 #   ./install-transcribe.sh --no-smoke      skip the proof at the end
@@ -24,7 +24,7 @@
 # lanes': what it answers is audio, and the proxy does not relay it, as it relays none of the speech
 # lane's routes: programs on the box ask the engine on this port with the box's key.
 #
-# WHY llama.cpp. Decision 1388: the best engine by its sources, not an A/B of each. The model ships GGUF
+# WHY llama.cpp. The best engine by its sources, not an A/B of each. The model ships GGUF
 # (mradermacher's quantization of NVIDIA's Nemotron-3.5-Transcribe-30B-A4B), and it was measured here on
 # llama.cpp's pinned image (b12316, the Unsloth GGUF lane's): French WER 2.76 % over the 20-excerpt set
 # against 5.6 % for the speech lane's best Qwen3-ASR 1.7B and 9.7 % for its default, English 0.40 %,

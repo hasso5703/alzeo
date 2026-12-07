@@ -92,10 +92,10 @@ OC_MAJOR="$(printf '%s' "$OC_VERSION" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head
 # OpenCode 2 speaks the tab's language now (the relay probes /api/info, reads the ordered
 # "permissions" and scrubs the answers that resolve {file:...} keys, measured on 2.3.0 the
 # 2026-11-14) - but only on a box that serves it: since v1.56.0 install.sh hands
-# OPENCODE_MAJOR=2 down on any box it moved to the default (decision 1546). A stray 2.x
+# OPENCODE_MAJOR=2 down on any box it moved to the default. A stray 2.x
 # found on the PATH of a box whose marker says 1 (Homebrew Core's formula is one) is still
 # refused before anything renders, so the installed unit keeps the opencode it runs
-# (decision 455, 2026-10-22).
+# (2026-10-22).
 # The box's own choice, read from its marker when ./install.sh did not pass it down: a standalone
 # re-run (the retry hint, docs/cockpit.md) must render the profile this box actually serves
 # (independent review of the v2 migration, finding 4). No marker means a box a pre-v1.56.0

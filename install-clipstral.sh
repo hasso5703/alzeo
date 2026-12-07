@@ -2,7 +2,7 @@
 # Install the Mistral Multimodal Embed 1B lane (codename Clipstral: texts and images in one space of 1,024
 # dimensions) on the CPU, on a port of its own (30030), answering /v1/embeddings in the shape of
 # Mistral's own API, which the keepalive proxy relays to it for the requests that name this model
-# (decisions 1624, 1629 and 1630 of Hasan, 2026-12-01).
+# (2026-12-01).
 #
 #   ./install-clipstral.sh                 first install, or update in place
 #   ./install-clipstral.sh --no-smoke      skip the proof at the end

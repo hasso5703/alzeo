@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the OvisOCR3 lane: documents read on this box (PDFs, scans, photos), as text, tables and formulas, page by page, by an OCR
 # model on the GPU beside the lane that serves, on a port of its own (30032) answering Mistral's /v1/ocr, which the keepalive
-# proxy relays to it with the box's key, and the cockpit's OCR view (decisions 1653 to 1657 of Hasan, 2026-12-02).
+# proxy relays to it with the box's key, and the cockpit's OCR view (2026-12-02).
 #
 #   ./install-ocr.sh                 first install, or update in place
 #   ./install-ocr.sh --no-smoke      skip the proof at the end

@@ -108,8 +108,8 @@ FLASH_UNSLOTH_PART1="UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.ggu
 FLASH_UNSLOTH_PART2="UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00002-of-00004.gguf=45792ae869072d8229384c51c7c73dd959e191505252b41dd71852d9746f5ce4:49720539552"
 FLASH_UNSLOTH_PART3="UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00003-of-00004.gguf=8c76e79d444b16a663d9c8db54e585ed3b1da13eebd2619c37b0c355da803c82:32803030176"
 FLASH_UNSLOTH_PART4="UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00004-of-00004.gguf=5de8b5dbf89409acc39468decafd4a4a95b13c29d88a14b0356107897829ec36:28800138432"
-# The lane's second quantization, the folder UD-IQ3_XXS of the same repository at the same revision (decisions 1359,
-# 1366 and 1374): its experts in 3-bit, 51.1 GiB of weights in its second and third parts, and the same n-gram table,
+# The lane's second quantization, the folder UD-IQ3_XXS of the same repository at the same revision (since
+# v1.49.0): its experts in 3-bit, 51.1 GiB of weights in its second and third parts, and the same n-gram table,
 # its fourth part the very file of UD-Q4_K_XL's (one blob in the cache, fetched once for the two). The same way, read
 # from the cache's own blobs on the reference box, which gguf-fetch.py had checked against these sha256 and sizes as
 # they came (2026-11-13).
@@ -121,8 +121,8 @@ FLASH_UNSLOTH_IQ3_PART4="UD-IQ3_XXS/Qwen3.8-Flash-Next-UD-IQ3_XXS-00004-of-00004
 # flash-unsloth-iq3 (UD-IQ3_XXS, the four parts just above). A new install serves it, and so do an update of a unit that
 # names neither and ./install.sh --recommended; an update keeps the target its unit names, and FLASH_UNSLOTH_TARGET,
 # which ./switch-model.sh gives this installer, names another (install.sh gives it too, to move a unit that serves
-# UD-Q4_K_XL because v1.48 installed it by default: conformity.py's OLD_DEFAULTS). UD-IQ3_XXS since v1.49.0 (decision
-# 1376), UD-Q4_K_XL before it: UD-IQ3_XXS decodes about 25 % faster at a first pass (69.4 tok/s in code against 55.6,
+# UD-Q4_K_XL because v1.48 installed it by default: conformity.py's OLD_DEFAULTS). UD-IQ3_XXS since v1.49.0,
+# UD-Q4_K_XL before it: UD-IQ3_XXS decodes about 25 % faster at a first pass (69.4 tok/s in code against 55.6,
 # 2026-11-14, one measure each) and serves four requests at once where UD-Q4_K_XL serves two, with GSM8K at 98.8 % (98.4
 # for UD-Q4_K_XL on the same bench) and HumanEval at 98.2 % (99.4), as the lane page says.
 FLASH_UNSLOTH_DEFAULT="flash-unsloth-iq3"
@@ -165,7 +165,7 @@ FLASH_UNSLOTH_SPEC="ngram-mod,draft-dflash"
 # after it on the same files (variantes-20261112-0840-choisi-tiede-image-b12316).
 FLASH_UNSLOTH_LOAD="none"
 # The requests served at once (-np): 2, each with a window of its own of 262,144 tokens (SHARED below), the KV cache in
-# llama.cpp's own f16, as Hasan chose (decision 1318, 2026-11-12; FLASH_UNSLOTH_CONTEXT=1m below is the mode beside it).
+# llama.cpp's own f16, as chosen on 2026-11-12 (FLASH_UNSLOTH_CONTEXT=1m below is the mode beside it).
 # Measured on 2026-11-12 with b12291 built on the box, the weights on the internal disk and the DFlash2 head alone
 # (variantes-20261112-0850-flux-places-b12291, np2-c524): ready in 50 s, 97,552 MiB of the GPU's, 20 GiB available at
 # ready and 14.2 at the lowest under its probes (the box's telemetry); 54.2 tok/s for one request, 63.2 in all with two
@@ -177,7 +177,7 @@ FLASH_UNSLOTH_LOAD="none"
 # 53.0 tok/s for one request, 68.9 with four (18.2 each), 14 GiB at ready and 10 after, too thin a margin for the box.
 FLASH_UNSLOTH_SLOTS="2"
 # How they hold their windows: 0, a window of CTX for each, -c being then CTX times SLOTS, the lane's: no request can
-# make another fail. 1, one window of CTX they share (-kvu), is refused (decision 1318): it was meant to serve more
+# make another fail. 1, one window of CTX they share (-kvu), is refused: it was meant to serve more
 # requests at once on more context, and llama-server stopped itself under load in four of the nine runs that shared a
 # window on 2026-11-12, with b12291 built on the box and with the pinned image b12316 ("common/common.cpp:1634: failed
 # to remove sequence N with p0=..., p1=-1", an abort in common_memory::seq_rm from post_decode: nuit-20261112-1412 and
@@ -207,7 +207,7 @@ FLASH_UNSLOTH_YARN=""
 # 61.0 / 62.8 / 31.5 / 54.0 tok/s. Its answers' quality in q8_0 was measured with YaRN at four times, in the 1M mode below.
 FLASH_UNSLOTH_KV=""
 # FLASH_UNSLOTH_CONTEXT=1m: a window of 1,048,576 tokens for each request, YaRN at four times, its KV cache in q8_0
-# whatever KV says (the mode beside the default, decisions 1316 and 1318), as FLASH_LOCAL_CONTEXT=1m is the FP4-Local
+# whatever KV says (the mode beside the default), as FLASH_LOCAL_CONTEXT=1m is the FP4-Local
 # lane's, 1M_SLOTS requests at once (below): one. Measured so (variantes-20261112-1001-contexte-1m-b12291, b12291
 # built on the box, the DFlash2 head alone): ready in 51 s, 100,881 MiB of the GPU's, 16.1 GiB available at ready, 13.9
 # through a prompt of 985,296 tokens and 12.9 at the lowest, at its end (the box's telemetry); three codes of three found
@@ -221,8 +221,8 @@ CONTEXT_CHOICE="$CONFIG_DIR/flash-unsloth-context"
 # The requests at once in that mode, on both targets: UD-IQ3_XXS takes UD-Q4_K_XL's 1M form as it is, with 25.8 GiB
 # less of weights to hold beside it (2026-11-14).
 FLASH_UNSLOTH_1M_SLOTS="1"
-# UD-IQ3_XXS's native form, the values a measure of its memory at its lowest under load may still move (decision 1366:
-# the most requests and context first, then the speed; decision 1359: 10 GiB available at the lowest): four windows of
+# UD-IQ3_XXS's native form, the values a measure of its memory at its lowest under load may still move (first
+# the most requests and context, then the speed, with 10 GiB available at the lowest): four windows of
 # 262,144 tokens, the KV cache in q8_0, 1,048,576 tokens in all. Measured on 2026-11-14 (iq3-places.jeu, the pinned
 # image b12316, its n-gram lookup and its DFlash2 draft, --cache-ram 2048, the GPU capped at 2,000 MHz): 39 GiB
 # available at ready, 66.2 tok/s for one request and 71.5 in all with four. Eight windows of 262,144 in q8_0 were ready

@@ -170,7 +170,7 @@ main() {
     || echo "── NOTE: the release tags did not all come (a tag of the same name exists here?); the update goes on"
 
   # What this update installs: origin/main on the edge channel, the latest published release on
-  # the stable one. Three sources in order (DESIGN, decision 1529): GitHub's own "latest
+  # the stable one. Three sources in order (DESIGN): GitHub's own "latest
   # release", the same answer the cockpit reads; then the tags of the remote itself, which no
   # API budget limits; then what the fetch above already brought, for a box whose API call
   # and ls-remote both fail. "Latest" is GitHub's own word, and GitHub's documentation of

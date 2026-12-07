@@ -111,7 +111,7 @@ if [ -n "${FLASH_LOCAL_EFFORT+set}" ]; then
   unset FLASH_LOCAL_EFFORT
 fi
 # FLASH_UNSLOTH_CONTEXT, the Qwen3.8 Flash-Next Unsloth GGUF lane's window (262,144 tokens for each of 2 requests, or
-# 1,048,576 for one; decisions 1316 and 1318, 2026-11-12), is its own installer's to set, for FLASH_LOCAL_CONTEXT's
+# 1,048,576 for one; 2026-11-12), is its own installer's to set, for FLASH_LOCAL_CONTEXT's
 # reason: this run sizes the clients from the lane's unit before it renders that unit again. Not read, the unit rendered
 # again serves the window chosen before (its installer keeps the choice), and a Load sets the clients for it
 # (switch-model.sh).
@@ -543,7 +543,7 @@ _ENV_OPENCODE_SHA256="${OPENCODE_SHA256:-}"
 OPENCODE_VERSION="${OPENCODE_VERSION:-1.19.6}"
 OPENCODE_SHA256="${OPENCODE_SHA256:-5b68c1f4c5e75b4134e664cc8f36d634d64208d4fcfe5bcf3b48bab699c2dbac}"
 OPENCODE_PIN="${OPENCODE_PIN:-1}"
-# OpenCode 2, the default since v1.56.0 (decision 1546 of 2026-11-20, which replaced the
+# OpenCode 2, the default since v1.56.0 (2026-11-20, which replaced the
 # opt-in plan of 2026-10-22 once 2.3.2 was proven on the reference box): a plain
 # ./install.sh installs it, and so does the first update of a box installed before
 # v1.56.0, whose marker does not exist yet; ./install.sh --opencode 1 pins the box back
@@ -630,7 +630,7 @@ PLAN_ONLY=0
 # --recommended (v1.36.0): every setting the list before step 1 compares, but the site's (the
 # port, the HF cache, the PLE folder), moves to the recommended value, the operator's choices
 # too, and the lanes, opencode and the cockpit an earlier --no-* left out come back: what a new
-# box gets (Hasan, 2026-10-17). The run for the other text lane and the side lanes' installers
+# box gets (2026-10-17). The run for the other text lane and the side lanes' installers
 # read it as QWEN38_RECOMMENDED.
 RECOMMENDED="${QWEN38_RECOMMENDED:-0}"
 # The parser below consumes the arguments (while + shift, so that --opencode takes its
@@ -1683,7 +1683,7 @@ fi
 # Which OpenCode this box serves. The choice persists like the on/off one, by a marker
 # in CONFIG_DIR written when the step below actually puts a matching binary in place (a
 # failed download never opts a box in or out). OpenCode 2 is the default since v1.56.0
-# (decision 1546 of 2026-11-20, replacing the opt-in plan of 2026-10-22): a plain run
+# (2026-11-20, replacing the opt-in plan of 2026-10-22): a plain run
 # serves it, and so does the first update of a box installed before v1.56.0, whose marker
 # does not exist yet. --opencode 1 pins the box back to the tested 1.x and writes the
 # marker "1", so a later update does not move the box to 2 behind the operator's back.
@@ -1957,7 +1957,7 @@ fi
 # the other text lane is installed beside it, ready to load, and so are the side lanes.
 # --no-<lane> leaves one out of the run that passes it, and of that run only. It was kept in a
 # marker file that left the lane out of every update after it, behind and said only in a line of
-# the log (Hasan, 2026-10-22: "Personne ne doit rester silencieusement derrière"). A marker an
+# the log (2026-10-22: "Personne ne doit rester silencieusement derrière"). A marker an
 # older release wrote brings its lane back once, said, and is removed. A lane already on the box
 # that a run leaves out stays where it is, not updated by that run; the text lane a box booting a
 # side lane served last gets this release's units and none of its downloads while it is left out
@@ -2048,7 +2048,7 @@ if [ -z "$SECONDARY" ]; then
   lane_wanted speech "$NO_SPEECH" "$WITH_SPEECH"; WANT_SPEECH="$WANT"
 fi
 # The Unsloth GGUF lane's target: its installer keeps the one its unit serves, and UD-Q4_K_XL (flash-unsloth) is what
-# v1.48 installed by default. Such a unit moves to the default since v1.49.0, UD-IQ3_XXS (decision 1376), as an old
+# v1.48 installed by default. Such a unit moves to the default since v1.49.0, UD-IQ3_XXS, as an old
 # default does (old_default_moves above), handed to the installer as FLASH_UNSLOTH_TARGET; one given on the command
 # line, or ./install.sh --recommended (the installer's default whatever the unit names), decides instead.
 FLASH_UNSLOTH_DEFAULT_TARGET="$(flash_unsloth_default "$REPO_DIR/install-flash-unsloth.sh")"
@@ -2174,7 +2174,7 @@ side_begun(){  # $1 lane (image, video, kolibri, nemotron, nemotron-super, flash
   esac
 }
 # The other text lane is on demand too: text_lane_prepared (lanes.sh) says when it is prepared.
-# An update downloads nothing large (decisions 1404 and 1408 to 1410 of Hasan, 2026-11-16 and 17). A lane begun on the
+# An update downloads nothing large (2026-11-16 and 17). A lane begun on the
 # box, which a run updates whole, gets its units first (lanes.sh's unit_put, with PENDING_PUT=1): when its new unit
 # waits for its Load (it reads what the box lacks, while the unit in place has all it reads), that is all this run does
 # for it, and it says so; when nothing waits, the rest of its update follows as before, with nothing to download.
@@ -2255,7 +2255,7 @@ side_runtime_waits(){  # $1 lane: prints the runtime lines the lane's update lac
   printf '%s\n' "$lacks"
 }
 # The speech lane (speech recognition and synthesis on the CPU, docs/speech-lane.md), installed by a plain run since
-# v1.58.0 (decision 1564, 2026-11-22: what this repo ships is there for everyone, nobody left without it). It is no GPU
+# v1.58.0 (2026-11-22: what this repo ships is there for everyone, nobody left without it). It is no GPU
 # lane, so none of the machinery above applies: no Load, no switch target, no tens of gigabytes. install-speech.sh
 # does it whole (llama.cpp built for the CPU, a venv, 1.4 GB of models checked by sha256) and, on a box that has the
 # lane, changes only what moved and restarts it if it was running. Its round trip (a sentence spoken, then heard back)
@@ -2488,14 +2488,14 @@ if [ "$SIDE_BOOT" -gt 0 ] || [ -n "$STARTS_NONE" ]; then
     UNITS_ONLY=1
   fi
 fi
-# An update downloads nothing large (decisions 1404 and 1408 to 1410 of Hasan, 2026-11-16 and 17): weights, drafts,
+# An update downloads nothing large (2026-11-16 and 17): weights, drafts,
 # engine images and runtimes come at a lane's Load from the cockpit, or its Download in Library. On a box where this
 # lane's unit is in place, every unit this run writes goes through lanes.sh's unit_put with PENDING_PUT=1: a new unit
 # that reads what the box lacks waits in $CONFIG_DIR/pending while the lane can serve as it is. This lane, when it can
 # serve and its new pins are not all here (the image, the target whole at its revision, the 27B's draft), gets its
 # units only: none of its downloads, the unit in place untouched (it serves the release it served, at its next boot
 # too), its update waiting for its Load. --with-<lane> and --all-weights download now, as asked; a new box downloads its
-# lane (1410).
+# lane.
 PENDING_PUT=0; WAITS_LOAD=0; WAITS_WHAT=""
 # armed when any lane this run may update is in place: the run's text lane, the other one, or a lane beside it
 # (a box can hold side lanes alone, installed by their own installer; review of v1.52.0, 2026-11-19, GLM 5.3:
@@ -3250,7 +3250,7 @@ if [ "$OPENCODE_PIN" = "1" ] && [ -n "$OC_HAVE" ] && ver_lt "$OC_HAVE" "$OC_TARG
 fi
 # The marker records the OpenCode this box NOW serves, and only once a binary stands there:
 # a run that could not download never opts a box in, and never opts it out either. Since
-# v1.56.0 it says the major either way (decision 1546): "1" is what keeps a box on 1.x
+# v1.56.0 it says the major either way: "1" is what keeps a box on 1.x
 # across updates, "2" is the default, so a plain later run does not move the box.
 if [ "$OPENCODE_PIN" = "1" ] && [ -n "$OC_HAVE" ] && [ "${OC_HAVE%%.*}" = "${OPENCODE_MAJOR:-1}" ]; then
   OC_STATE_DIR="${CONFIG_DIR:-$HOME/.config/qwen38}"
@@ -3512,7 +3512,7 @@ fi
 OC_FLASH_UNSLOTH_CTX=""; OC_FLASH_UNSLOTH_OUT=""; OC_FLASH_UNSLOTH_NAME=""; OC_FLASH_UNSLOTH_WINDOW=""; OC_FLASH_UNSLOTH_TARGET=""
 if [ "$OC_FLASH_UNSLOTH" -eq 1 ]; then
   # its unit's window, the -c its llama-server takes, and the pair of that window: 262,144 for each request, 1,048,576
-  # with FLASH_UNSLOTH_CONTEXT=1m (decisions 1316 and 1318, 2026-11-12); and the target the unit serves, which the
+  # with FLASH_UNSLOTH_CONTEXT=1m (2026-11-12); and the target the unit serves, which the
   # entry's name says (lanes.sh), its installer's default for a unit that names neither of its two (v1.49); a target
   # the lane's installer renders later in the run is named once it has (unsloth_clients_follow)
   OC_FLASH_UNSLOTH_WINDOW="$(llamacpp_window "$FLASH_UNSLOTH_UNIT_PATH")"
@@ -3969,7 +3969,7 @@ if os.environ.get("OC_DENY_V2") is not None and os.environ.get("OC_MAJOR") == "2
     # the outside services, cut for the Agent tab: session sharing and the web search tool.
     # opencode's own hosted provider stays listed, with its free models, beside this box's,
     # as 1.x lists it: v1.56.0 to v1.59.0 denied it here ("policies", provider.use) and its
-    # free models left the Agent tab's picker (decision 1595, 2026-11-25). The default and
+    # free models left the Agent tab's picker (2026-11-25). The default and
     # the small model above stay this box's lane, so a prompt goes to the cloud only when a
     # model of it is picked; "disabled_providers": ["opencode"] in the user's own config
     # keeps it out (2.x reads it as that same deny, config/normalize.ts of 2.3.2).
@@ -4048,7 +4048,7 @@ else
   fi
 fi
 # A fresh install of v1.56.0 to v1.59.0 copied the generated config here with its deny on opencode's
-# hosted provider, which kept that provider's free models out of the Agent tab's picker (decision 1595).
+# hosted provider, which kept that provider's free models out of the Agent tab's picker.
 # That deny goes when the file is still that copy, whether it lists this box's providers or a purge took
 # them out; a deny of the user's own stays, said in a NOTE (oc-merge-limits.py --remove-provider-deny).
 # Only a file that names "policies" at all is read: on every other box nothing runs, and nothing is said.
@@ -4324,7 +4324,7 @@ fi
 # pair that fits every lane; the run for the other text lane leaves it to the run that serves.
 # Never clobbers a claude-local that is not this repo's, but for the one discussion #59's reply of
 # 2026-10-22 gave to copy to that path until this launcher came (known by its first comment and
-# its last line): it is kept beside, in case it was edited, and replaced (Hasan, 2026-10-23).
+# its last line): it is kept beside, in case it was edited, and replaced (2026-10-23).
 # None of it fails the install, as none of opencode's does: a launcher that could not be written
 # stopped a whole run before its units (found in review, 2026-10-24).
 if [ -z "$SECONDARY" ]; then
@@ -4480,7 +4480,7 @@ except Exception as e:
   echo "NOTE: $unit did not answer within $mins min: journalctl -u $unit -n 50"
   return 1
 }
-# One quiet line, the last of a run that ended whole (Hasan, 2026-11-09): the project is found by what its users say
+# One quiet line, the last of a run that ended whole (2026-11-09): the project is found by what its users say
 # of it, and this is the only place the installer says so. No prompt, no reminder, nothing the run waits for. Not
 # from the installer started again for another lane (SECONDARY): its end is not the run's.
 star_line() {
@@ -5658,13 +5658,13 @@ except Exception as e:
         echo "  opencode   : $OC_NOW (this repo tests ${OC_TARGET_VER:-$OPENCODE_VERSION}); start it with: $OC_START   (config: $OC_READS)"
       fi
       # A box that served 1.x before this run and serves OpenCode 2 now was moved by the
-      # default (decision 1546): say it plainly, with the way back. The marker now says 2.
+      # default: say it plainly, with the way back. The marker now says 2.
       if [ "${OC_START_MAJOR:-}" = "1" ] && [ "${OC_SERVE_MAJOR:-1}" = "2" ] && [ -n "$OC_NOW" ]; then
         echo "  opencode   : moved to $OC_NOW; to go back: ./install.sh --opencode 1"
       fi
     else
       # remembered, unlike a lane: an agent that runs commands, which an update must not turn back on;
-      # said at every run with the day it was asked (Hasan, 2026-10-23, option B)
+      # said at every run with the day it was asked (2026-10-23, option B)
       echo "  opencode   : integration off, as asked ($(head -1 "$OC_OFF_MARK" 2>/dev/null || echo 'by --no-opencode')), kept by every update; ./install.sh --with-opencode turns it on"
     fi
     [ "$COCKPIT" -eq 0 ] && echo "  cockpit    : off, as asked ($(head -1 "$CK_OFF_MARK" 2>/dev/null || echo 'by --no-cockpit')), kept by every update; ./install.sh --with-cockpit turns it on"
@@ -5730,7 +5730,7 @@ except Exception as e:
     lane_line "OCR        " "$OCR_STATE" ocr - "56 GB" "$OCR_UNIT_PATH"
     speech_line
     [ "$LANE" = "27b" ] && echo "  Benchmark  : ./bench.sh"
-    # A 64 GB DGX Spark serves Nemotron 3.5 Bolt (Hasan, 2026-10-24): there the 27B gets two requests
+    # A 64 GB DGX Spark serves Nemotron 3.5 Bolt (2026-10-24): there the 27B gets two requests
     # and a pool of 59,625 tokens (measured on a 64 GB budget, 2026-10-24, its Mamba cache taking much
     # of what the weights leave), where Bolt holds its 262,144-token window 2.55 times over at a
     # 110.8 tok/s greedy median. A new box has proved its 27B by now: Bolt is loaded the way the

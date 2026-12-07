@@ -98,7 +98,7 @@ VLANE=flash-local; VLANE_SHORT="Qwen3.8 Flash-Next FP4-Local"
 # the last one (checked on 2026-10-20: every revision since the weights came, on 2026-10-08, changes
 # its model card only, file by file), and the image its model card names for a DGX Spark, by the
 # digest measured (arm64, built 2026-10-15). The memory share is the card's, the requests at a time
-# are 16 since 2026-12-02 (decision 1695, below), the downloads in GB. switch-model.sh reads them here.
+# are 16 since 2026-12-02 (below), the downloads in GB. switch-model.sh reads them here.
 FLASH_LOCAL_REPO="nvidia/Qwen3.8-Flash-Next-FP4-Local"
 FLASH_LOCAL_REV="b9ce18a6887e18c089fdea8509a33e63429a3300"
 FLASH_LOCAL_IMAGE="eugr/spark-vllm-b12x@sha256:03a956544e9f9b4b7ba91690469fbe7848bdbef29a7d2e0f5788368467bb3595"
@@ -106,14 +106,14 @@ FLASH_LOCAL_GMU="0.8"
 # the checkpoint at this revision, 102.26 GB, rounded up: the room its fetch asks, here (vlane_room)
 # and in switch-model.sh (ckpt-fetch.py --need-gb)
 FLASH_LOCAL_GB="103"
-# 16 requests at a time since 2026-12-02 (decision 1695): equal to 8 alone and at 8 requests, +20 % at 16
+# 16 requests at a time since 2026-12-02: equal to 8 alone and at 8 requests, +20 % at 16
 # and +26 % at 32 against 8, measured on the reference box (reel-20261202-0513, longues-20261202-1643);
 # the card says 8
 FLASH_LOCAL_SEQS="16"
 # the seven files that hold the n-gram table at this revision, 32.31 GB, rounded up: what their copies
 # take on the disk of the home directory when the cache is on another (ple-table.py room)
 FLASH_LOCAL_TABLE_GB="33"
-# The MTP head diffbot retrained, served in place of the checkpoint's own (decision 1695, measured on the
+# The MTP head diffbot retrained, served in place of the checkpoint's own (measured on the
 # reference box 2026-12-02: acceptance 3.87 to 3.97 tokens a step against 3.59 to 3.69, +3 to +9 % of throughput at equal
 # GSM8K, reel-20261202-0513 and longues-20261202-1643). It is the checkpoint's tensors/model-00015-of-00021.safetensors
 # (blob FLASH_LOCAL_MTP_BLOB below) with only its 29 MTP tensors different: same size, 4,860,574,920 bytes,
@@ -163,7 +163,7 @@ if [ "$ACTION" = uninstall ]; then
   step "Removing the Qwen3.8 Flash-Next FP4-Local lane"
   # The folders the copies of the n-gram table can be in, read before the unit goes: the one the unit
   # mounts them from, the one chosen (FLASH_LOCAL_PLE_DIR, kept) and the default one. In each, the
-  # copies ple-table.py lists as its own go, and nothing else (Hasan's choice, 2026-10-20: they go with
+  # copies ple-table.py lists as its own go, and nothing else (the choice of 2026-10-20: they go with
   # the lane; the checkpoint they were copied from stays). Each once, read one slash at a time: a folder
   # given from a shell on a home with a trailing slash (FLASH_LOCAL_PLE_DIR=~/...) says "//".
   TABLE_DIRS="$( { { grep -hoE -- "-v [^ :]+:/root/\.cache/huggingface/hub/[^ :]+/blobs/[0-9a-f]{64}:ro" "$INSTALLED" 2>/dev/null || true; } \
@@ -244,7 +244,7 @@ else
   FLASH_LOCAL_CONTEXT=native
 fi
 # FLASH_LOCAL_EFFORT: the reasoning effort a request that names none gets. lean (or empty), the default since v1.46.4,
-# as on the other Qwen lanes; xhigh, the one the model card ships, the lane's default from v1.37.0 to v1.46.3 (Hasan's
+# as on the other Qwen lanes; xhigh, the one the model card ships, the lane's default from v1.37.0 to v1.46.3 (the
 # choice of 2026-10-19). Measured on the reference box (2026-11-11, 4 requests at a time through the proxy, the card's
 # sampling): asked for a short story of about 800 characters within 5,000 tokens, the lane answered nothing 24 times of
 # 32 at xhigh, every token spent reasoning, and 0 times of 24 at lean, medium and low; a long JSON answer took a median
@@ -350,7 +350,7 @@ lane_table(){  # $1 copy: make the copies whole first; mounts: only name the cop
   # on demand), the unit names where its Load puts it (--replace-sha256): the unit lacks it (lanes.sh's
   # unit_needs), so an update waits for the lane's Load, whose --stage fetches it and copies it. Rendered
   # without it, the unit lacked nothing and install.sh went on to the install whole, which downloaded its
-  # 4.86 GB (proof of v1.61.0 on the reference box, 2026-12-03, against decisions 1404 and 1408 to 1410).
+  # 4.86 GB (proof of v1.61.0 on the reference box, 2026-12-03, against the rule that an update downloads nothing large).
   TABLE_REPLACE=()
   if [ -n "${FLASH_LOCAL_MTP_BLOB:-}" ]; then
     mtp_snap="$HF_CACHE/hub/models--${FLASH_LOCAL_MTP_REPO//\//--}/snapshots/$FLASH_LOCAL_MTP_REV/$FLASH_LOCAL_MTP_FILE"
