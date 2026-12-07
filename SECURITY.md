@@ -46,13 +46,13 @@ a state could write the framing of the question itself and be answered instead o
 ## Reporting
 
 Report privately, not as a public issue (a public issue is a disclosure with
-no fix window). Email `basbunarhasan@gmail.com` with as much of this as you
-can: the version (`git rev-parse HEAD` or the release tag), the component
+no fix window): through GitHub's private vulnerability reporting, the "Report a
+vulnerability" button of the repository's Security tab
+([the form](https://github.com/hasso5703/alzeo/security/advisories/new)). Give as much
+of this as you can: the version (`git rev-parse HEAD` or the release tag), the component
 (proxy, cockpit, relay, installer, sudoers surface), what you sent, what came
 back, and what you believe the boundary break is. Expected first response:
 7 days, with patches landing as ordinary commits once the fix is public.
-GitHub's private vulnerability reporting tab is an acceptable channel once
-enabled for the repository.
 
 ## The trust boundaries, as they actually exist
 
