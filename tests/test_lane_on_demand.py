@@ -633,7 +633,10 @@ class TheTwentySevenBPreparation(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(heads(calls), ["docker image", "docker info",                  # the room of each part, summed first
                                         "docker image", "docker info", "docker pull", "docker image", "docker image",
-                                        "docker tag", "docker run", "patch-yarn.py " + str(b.hf), "switch-model.sh uncensored"])
+                                        "docker tag", "docker info", "docker run", "patch-yarn.py " + str(b.hf),
+                                        "switch-model.sh uncensored"])
+        # who the fetch runs as, asked of the daemon just before it (lanes.sh, ckpt_fetch_user: pull request #84)
+        self.assertIn(".SecurityOptions", calls[8])
         run = next(c for c in calls if c.startswith("docker run"))
         # the cache first (--offline-first): a draft already whole asks the Hub nothing
         self.assertIn(f"-v {b.hf}:/hf {self.IMG} /opt/qwen38/ckpt-fetch.py {self.DRAFT} {self.DREV} --offline-first --refs-main fill", run)

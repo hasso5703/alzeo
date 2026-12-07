@@ -12,6 +12,20 @@
 # one record there is no chain to follow, and no loop to close.
 LANES_UNIT_DIR="${LANES_UNIT_DIR:-/etc/systemd/system}"
 
+# Who a checkpoint fetch runs as in its container: this user's ids, so that what it writes in the Hugging Face cache is
+# this user's. Under rootless Docker those ids inside a container are a subordinate id of the host, which cannot write
+# this user's cache, and root inside is this user: a rootless daemon (docker info names "name=rootless" among its
+# security options) gets 0:0. A probe that fails, or a daemon it does not know, keeps this user's ids, as before
+# (pull request #84). Every docker run of a fetch takes its --user here (tests/test_rootless_ckpt_fetch_user.py).
+ckpt_fetch_user(){
+  local opts
+  opts="$(docker info --format '{{json .SecurityOptions}}' 2>/dev/null)" || opts=""
+  case "$opts" in
+    *'"name=rootless"'*) echo 0:0 ;;
+    *) echo "$(id -u):$(id -g)" ;;
+  esac
+}
+
 # Through a company proxy (http_proxy, and no no_proxy), curl sent each local probe there, the box's key in its
 # Authorization header, and took the proxy's page for the engine's answer (found 2026-11-30): this box's own addresses
 # never go through one, for every script that sources this one.

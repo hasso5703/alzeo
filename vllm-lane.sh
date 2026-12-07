@@ -342,7 +342,7 @@ vlane_fetch(){  # $1 the repo, $2 the revision, $3 optional: pin or fill, passed
   mkdir -p "$HF_CACHE"
   [ -f "$HERE/hf-progress.py" ] && progress_args=(-v "$HERE/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; token_args=(-e HF_TOKEN); fi
-  docker run --rm --network host --user "$(id -u):$(id -g)" --entrypoint python3 \
+  docker run --rm --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 "${token_args[@]}" \
     -v "$HERE/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" "${progress_args[@]}" \
     -v "$HF_CACHE":/hf "$LOCAL_IMAGE" /opt/qwen38/ckpt-fetch.py "$1" "$2" --offline-first "${refs_args[@]}" "${extra[@]}" \

@@ -212,7 +212,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   # In the lane's own image, as the text lanes fetch theirs in their serving image; --init
   # for the same reason as below: a cockpit job stopped past its timeout stops this too.
   # ckpt-fetch.py is the one fetch of every lane's checkpoint (it says why).
-  docker run --rm --init --network host --user "$(id -u):$(id -g)" --entrypoint python3 \
+  docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
     -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
     "${KOL_TOKEN_ARGS[@]}" "${KOL_PROGRESS_ARGS[@]}" \
@@ -439,7 +439,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   for NEM_CKPT in "$NEM_MODEL $NEM_REV" "$NEM_DRAFT $NEM_DREV"; do
     NEM_R="${NEM_CKPT%% *}"; NEM_V="${NEM_CKPT##* }"
     printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$NEM_R" "${NEM_V:0:12}"
-    docker run --rm --init --network host --user "$(id -u):$(id -g)" --entrypoint python3 \
+    docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
       -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
       "${NEM_TOKEN_ARGS[@]}" "${NEM_PROGRESS_ARGS[@]}" \
@@ -690,7 +690,7 @@ if [ "$CHOICE" = "flash-local" ]; then
     # In the lane's own image, as the other vLLM lanes fetch theirs; --init so that a cockpit job
     # stopped past its timeout stops this too. ckpt-fetch.py is the one fetch of every lane's
     # checkpoint (it says why).
-    docker run --rm --init --network host --user "$(id -u):$(id -g)" --entrypoint python3 \
+    docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
       -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
       "${FLL_TOKEN_ARGS[@]}" "${FLL_PROGRESS_ARGS[@]}" \
@@ -837,7 +837,7 @@ if [ "$CHOICE" = "ornith-122b" ]; then
   # In the lane's own image, as the other vLLM lanes fetch theirs; --init so that a cockpit job
   # stopped past its timeout stops this too. ckpt-fetch.py is the one fetch of every lane's
   # checkpoint (it says why).
-  docker run --rm --init --network host --user "$(id -u):$(id -g)" --entrypoint python3 \
+  docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
     -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
     "${ORN_TOKEN_ARGS[@]}" "${ORN_PROGRESS_ARGS[@]}" \
@@ -1694,7 +1694,7 @@ if [ "$CHOICE" = "lfm25" ]; then
   # download by commit never writes.
   for LFM25_PAIR in "$LFM25_REPO $LFM25_REV $LFM25_GB" "$LFM25_DRAFT_REPO $LFM25_DRAFT_REV 1"; do
     read -r LFM25_R LFM25_V LFM25_N <<< "$LFM25_PAIR"
-    docker run --rm --init --network host --user "$(id -u):$(id -g)" --entrypoint python3 \
+    docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
       -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
       "${LFM25_TOKEN_ARGS[@]}" "${LFM25_PROGRESS_ARGS[@]}" \
@@ -1829,7 +1829,7 @@ if [ "$CHOICE" = "lfm3" ]; then
   # timeout stops this too. ckpt-fetch.py is the one fetch of every lane's checkpoint (it says why). Pinned as
   # refs/main, as install-lfm3.sh pins it: the unit runs with HF_HUB_OFFLINE=1, and a read of the repo by its name
   # then finds the pinned commit. None is known in this image (vLLM reads the tokenizer at --revision).
-  docker run --rm --init --network host --user "$(id -u):$(id -g)" --entrypoint python3 \
+  docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
     -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
     "${LFM3_TOKEN_ARGS[@]}" "${LFM3_PROGRESS_ARGS[@]}" \
@@ -1963,7 +1963,7 @@ if [ "$CHOICE" = "inkling" ]; then
   # stops this too. ckpt-fetch.py is the one fetch of every lane's checkpoint (it says why). Pinned as refs/main, as
   # install-inkling.sh pins it: the unit runs with HF_HUB_OFFLINE=1 and SGLang takes the DSpark draft from the
   # checkpoint by its name with no revision, through refs/main, which a download by commit never writes.
-  docker run --rm --init --network host --user "$(id -u):$(id -g)" --entrypoint python3 \
+  docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
     -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
     "${INKLING_TOKEN_ARGS[@]}" "${INKLING_PROGRESS_ARGS[@]}" \
@@ -2099,7 +2099,7 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
   # draft's config by its name, through refs/main, which a download by commit never writes.
   for QWEN4_35B_PAIR in "$QWEN4_35B_REPO $QWEN4_35B_REV $QWEN4_35B_GB" "$QWEN4_35B_DRAFT_REPO $QWEN4_35B_DRAFT_REV 1"; do
     read -r QWEN4_35B_R QWEN4_35B_V QWEN4_35B_N <<< "$QWEN4_35B_PAIR"
-    docker run --rm --init --network host --user "$(id -u):$(id -g)" --entrypoint python3 \
+    docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
       -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
       "${QWEN4_35B_TOKEN_ARGS[@]}" "${QWEN4_35B_PROGRESS_ARGS[@]}" \
@@ -2396,7 +2396,7 @@ fi
 # (until v1.31 it asked the Hub every time, and died without it). Offline serving resolves
 # "main" via refs/main, which a pinned-sha download never writes: --refs-main fill writes it
 # where it is missing and never moves one the box serves.
-docker run --rm --init --network host --user "$(id -u):$(id -g)" \
+docker run --rm --init --network host --user "$(ckpt_fetch_user)" \
   --entrypoint python3 \
   -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
   -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
