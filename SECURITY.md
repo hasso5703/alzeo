@@ -26,8 +26,7 @@ calls no address but its upstream.
 
 The cockpit's Agent tab and `oc` run opencode, which lists its own hosted provider
 (opencode.ai) and that provider's free models beside this box's lanes, as opencode does
-by default (v1.56.0 to v1.59.0 hid them on OpenCode 2; v1.59.1 lists them again, decision
-1595). The box's lane is every session's default model and the model of its titles, so
+by default (v1.56.0 to v1.59.0 hid them on OpenCode 2; v1.59.1 lists them again, as decided on 2026-11-25). The box's lane is every session's default model and the model of its titles, so
 no request of a session goes to opencode.ai until you pick one of its models; a session
 on one of them sends its prompts there, and whatever its agent reads. Measured on
 OpenCode 2.3.2 (2026-11-25): its server opened no connection off the box in the first 40

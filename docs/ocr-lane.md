@@ -152,7 +152,7 @@ its unit's own flags, 1M window), 24 agents x 4 turns against it, the lane readi
 
 A 27B loaded while the lane runs has a smaller pool, and the proxy refuses a prompt past 92 % of it: 874,799 tokens for 950,869,
 above the worst cases of the Claude Code settings [clients.md](clients.md) gives for the 1M mode (709,000 with `700000`, 756,000
-with `529000` and a `max_tokens` of 250,000): the budgets hold (decision 1676). When the two work at once, though, the 27B loses
+with `529000` and a `max_tokens` of 250,000): the budgets hold. When the two work at once, though, the 27B loses
 about 60 % of its throughput under a load of agents, and the lane reads at a third of its speed alone.
 
 A text lane started while the OCR lane runs passes the box's start guard (`engine-preflight.sh`), which tells the OCR

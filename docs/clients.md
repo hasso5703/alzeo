@@ -180,7 +180,7 @@ takes text and images, and reasons at the effort a request asks. Qwen's tokenize
 map the levels clients send onto those four as SGLang's cookbook does (`none` off, `minimal` low, `medium` high, `max`
 and `ultra` xhigh), top-level or in `chat_template_kwargs`, and `enable_thinking` false turns the reasoning off. SGLang's
 `qwen4` parsers take its reasoning apart from the answer (`reasoning_content`) and turn its tool calls into OpenAI
-`tool_calls`. `/v1/systemone` is not served on it (decision 1713): System One is not measured on Qwen4 yet. Its window
+`tool_calls`. `/v1/systemone` is not served on it: System One is not measured on Qwen4 yet. Its window
 is 1,048,576 tokens, and its KV cache holds it whole (1,278,336 tokens at its share of 0.72).
 
 The Nemotron lanes (vLLM, [docs/nemotron-lane.md](nemotron-lane.md) and

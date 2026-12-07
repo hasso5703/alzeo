@@ -5,7 +5,7 @@ vector of 1,024 dimensions, the int8 one its card publishes, of norm 1: the dot 
 CPU, on a port of its own (30028) and on 127.0.0.1 alone, answering `/v1/embeddings` in the OpenAI shape, by this repo's own server
 since v1.61.0. It is a lane beside every lane, like the [speech lane](speech-lane.md) and the [Clipstral lane](clipstral-lane.md):
 its engine never touches the GPU, so it runs beside whichever lane serves, its Load stops nothing, and nothing stops for it,
-but for the Qwen4 35B-A3B lane, which takes the box alone (decision 1725): its Load stops this lane first, and this lane does not
+but for the Qwen4 35B-A3B lane, which takes the box alone: its Load stops this lane first, and this lane does not
 start beside it, nor while it is the boot lane. The
 need it serves is an indexing service (discussion #69: one embedding at the start of a task, the queries of an agent beside it),
 for which the CPU's throughput is enough, and a GPU engine would contend with generation.

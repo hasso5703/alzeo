@@ -108,14 +108,14 @@ text ignored), 4 requests one at a time, and from 8 at once up, twice as many re
 The total stops growing past 128 requests at once. One prompt alone, 64 tokens out: 32,768 tokens computed in
 1.68 s to the first token, 131,072 in 10.24 s, 250,000 in 22.86 s (medians of two).
 
-**At the box's maximum, with no GPU clock cap (2026-11-19, decision 1523).** Method: `vllm bench serve` inside
+**At the box's maximum, with no GPU clock cap (2026-11-19).** Method: `vllm bench serve` inside
 the lane's own container (arm "lane": the lane as the cockpit serves it, port 30000, key required) and inside a
 trial container of the same image (arm "debit": 127.0.0.1:30099, no key, loopback only) tuned for throughput,
 `--max-num-seqs 1024 --max-num-batched-tokens 16384 --max-model-len 4096 --gpu-memory-utilization 0.75`
 (0.90 buys nothing for a 1.7B model and comes close to the unified-memory livelock). `--ignore-eos`, random
 prompts, two shapes, 1,024 tokens in / 512 out and 128 / 128, concurrency tiers from 1 to 1,024, four requests
 per tier of concurrency capped at 2,048, three passes (seeds 0, 1, 2), the median of the three kept. No GPU
-clock cap and no thermal guard during the load (decision 1345), one engine at a time on the GPU, a probe every
+clock cap and no thermal guard during the load, one engine at a time on the GPU, a probe every
 2 s (MemAvailable, GPU temperature, clock, power). Results, medians of the three passes, 2026-11-19:
 
 - one stream alone: 90.8 tokens/s out on the lane arm, 90.7 on the tuned one (1,024 in / 512 out);

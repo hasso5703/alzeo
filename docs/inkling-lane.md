@@ -45,7 +45,7 @@ environment.
 
 - **The recipe's own**: tensor and expert parallelism of one, the FA4 attention backend, bfloat16, xgrammar, the 8 draft
   tokens DSpark verifies per step, and `MAX_JOBS=4`, the cap on the kernels the engine compiles at its start.
-- **The memory share, 0.76**, the 27B lane's (decision of Hasan, 2026-11-24: the most context and speed the box
+- **The memory share, 0.76**, the 27B lane's (chosen on 2026-11-24: the most context and speed the box
   gives), where the recipe gives 0.45. At 0.45 the KV cache held 490,496 tokens (2026-11-22), under half the window; at
   0.76 it held 1,091,200 (2026-11-24), and 1,196,960 to 1,203,664 with the lane's own flags (five starts, 2026-12-01), the window
   whole, which decides the clients' limits below.

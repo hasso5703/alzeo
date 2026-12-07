@@ -42,8 +42,7 @@ its environment, to the Hub only, never past its redirect to the CDN.
 
 ## Its second target: UD-IQ3_XXS (flash-unsloth-iq3)
 
-The same repository at the same revision holds UD-IQ3_XXS, the model's experts in 3-bit, which the lane serves as a
-second target (decisions 1359, 1366 and 1374), the way the Kolibri lane serves two checkpoints: one unit, one served
+The same repository at the same revision holds UD-IQ3_XXS, the model's experts in 3-bit, which the lane serves as a second target, the way the Kolibri lane serves two checkpoints: one unit, one served
 name, `qwen3.8-flash-next-unsloth`, and the Lanes view and opencode's entry name the one that serves
 (`Qwen3.8-Flash-Next Unsloth UD-IQ3_XXS + DFlash2`). Its four files, pinned the same way:
 
@@ -54,7 +53,7 @@ name, `qwen3.8-flash-next-unsloth`, and the Lanes view and opencode's entry name
 | `UD-IQ3_XXS/...-00004-of-00004.gguf` | the n-gram table, UD-Q4_K_XL's very file (one blob in the cache) | 28.8 GB |
 
 85 GB of files with the draft, 55 more on a box that holds UD-Q4_K_XL. The room its smaller weights leave goes to more
-requests at once (decision 1366: the most requests and context first, then the speed): four windows of 262,144 tokens,
+requests at once (the most requests and context first, then the speed): four windows of 262,144 tokens,
 its KV cache in q8_0 (`-c 1048576 -np 4 -ctk q8_0 -ctv q8_0`), 39 GiB available at ready, 66.2 tok/s for one request and
 71.5 in all with four (2026-11-14, the pinned image b12316, the GPU capped at 2,000 MHz). Eight windows were ready with
 17 to 18 GiB available and did not hold: under GSM8K's eight requests the memory available fell from 26 to 15 GiB in the
@@ -78,8 +77,7 @@ on the box, its four windows in q8_0, four requests at once, the medium effort, 
 | HumanEval, 164 problems | 98.2 % | 99.4 % |
 | memory available under GSM8K's four requests | 28.7 GiB at the lowest, 37 at ready | |
 
-MMLU and `bench.sh`'s median were not measured. On these numbers it is the lane's default since v1.49.0 (decision
-1376): one line of the installer, `FLASH_UNSLOTH_DEFAULT`, which a new install serves. An update keeps the target the
+MMLU and `bench.sh`'s median were not measured. On these numbers it is the lane's default since v1.49.0: one line of the installer, `FLASH_UNSLOTH_DEFAULT`, which a new install serves. An update keeps the target the
 unit serves, but for a unit that serves UD-Q4_K_XL only because v1.48 installed it by default, which moves to UD-IQ3_XXS
 (`conformity.py`, as the other old defaults move); `FLASH_UNSLOTH_TARGET=flash-unsloth ./install.sh`, or a switch to
 `flash-unsloth`, records UD-Q4_K_XL as your choice, and `./install.sh --recommended` brings the default back. Its forms
@@ -276,7 +274,7 @@ the `lean` level, its default (`LEAN.md`). Its four levels are offered to openco
 ## Several requests at once
 
 Two requests at once, each with a window of its own of 262,144 tokens (`-c 524288 -np 2`, `FLASH_UNSLOTH_SLOTS=2` and
-`FLASH_UNSLOTH_SHARED=0` in the installer; Hasan's decision 1318, 2026-11-12): llama-server decodes the tokens of both
+`FLASH_UNSLOTH_SHARED=0` in the installer; chosen on 2026-11-12): llama-server decodes the tokens of both
 in one batch at each step (its `update_slots`), a third request waits until one of them ends (the cockpit shows the
 requests waiting, read off its `/metrics`), and no request can make the other fail. A request of 262,144 tokens or
 more is refused at once ("exceeds the available context size"). Measured on 2026-11-12 before 12:23 (b12291 built on
@@ -301,7 +299,7 @@ computed again, and the box kept 24 GiB at ready and 16.1 at the lowest (variant
 ### One window shared by several requests: refused for now
 
 It was meant to serve more requests at once on more context: up to four requests sharing one window (`-kvu`) of
-524,288 or 1,048,576 tokens by YaRN (Hasan's decisions 1313 to 1317, 2026-11-12). Of the nine runs where requests
+524,288 or 1,048,576 tokens by YaRN (2026-11-12). Of the nine runs where requests
 shared a window that day, llama-server stopped itself under load in four, with b12291 built on the box and with the
 pinned image b12316: "common/common.cpp:1634: failed to remove sequence N with p0=..., p1=-1", an abort in
 `common_memory::seq_rm` called from `post_decode`, after 4 minutes of GSM8K at 8 requests, at a salvo of 8 requests,
@@ -372,7 +370,7 @@ session of the proof's own clients each took their second request from the cache
 ## A window of 1,048,576 tokens for one request: FLASH_UNSLOTH_CONTEXT=1m
 
 One request at a time with a window of 1,048,576 tokens, YaRN at four times and the KV cache in q8_0, `-c 1048576 -np
-1`: the mode chosen beside the default on 2026-11-12 (decisions 1316 and 1318), as `FLASH_LOCAL_CONTEXT=1m` is the
+1`: the mode chosen beside the default on 2026-11-12, as `FLASH_LOCAL_CONTEXT=1m` is the
 FP4-Local lane's, on either target (UD-IQ3_XXS with 25.8 GiB less of weights beside it). Measured that day before
 12:23, with no clock cap (b12291 built on the box, the DFlash2 draft alone):
 

@@ -108,10 +108,10 @@ python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revi
   checkpoint's `generation_config.json`, which SGLang applies to a request that sets none (min_p 0, presence_penalty 0
   and repetition_penalty 1.0 are SGLang's own defaults). Without it, the card asks temperature 0.7, top_p 0.80 and
   presence_penalty 1.5, the rest the same: a chat request that turns the reasoning off and sets none of its sampling gets
-  those three from the proxy (v6.70, decision 1714), and one that sets any of them keeps its own. On the Anthropic route
+  those three from the proxy (v6.70), and one that sets any of them keeps its own. On the Anthropic route
   the checkpoint's set applies to a request that sends none, whatever its thinking: SGLang's conversion carries
   temperature, top_p and top_k alone, never a presence_penalty.
-- **No System One**: `/v1/systemone` is refused on the lane (400, decision 1713). It is measured on the 27B and the flash
+- **No System One**: `/v1/systemone` is refused on the lane (400). It is measured on the 27B and the flash
   lanes; on Qwen4 nothing of it is measured yet, and its two levers write Qwen3.8's chat format.
 - **Its caches, kept**: the lane mounts a folder of its own for the kernels SGLang, FlashInfer and Triton compile and tune
   at the engine's first start, and for the tokenizer's code.
@@ -201,7 +201,7 @@ The checkpoint is published under the Apache License 2.0, as Qwen's own.
   (101 GB with its image). A 64 GB DGX Spark leaves it out: its memory was measured on a 128 GB box only, and no 64 GB run
   was made. `./install-qwen4-35b.sh --uninstall` removes its unit and its image's tag: the checkpoint and the image stay,
   named, and a `docker image prune` reclaims the image.
-- **The box is its own** (decision 1725): its Load stops every lane beside first (the OCR, Clipstral and embeddings lanes),
+- **The box is its own**: its Load stops every lane beside first (the OCR, Clipstral and embeddings lanes),
   and none of them starts while it serves or is the boot lane: their units' heads refuse it, the cockpit says so before the
   click, and the OCR lane's Load stops it first, in its turn. Its KV cache then holds its whole window with nothing else in
   memory. Under 24 agents, in the lane's proof of 2026-12-04, the box's MemAvailable, lowest seen: 13.5 GiB, less than the
