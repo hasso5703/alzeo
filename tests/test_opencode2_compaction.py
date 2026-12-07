@@ -292,6 +292,18 @@ class TheClients(unittest.TestCase):
         self.assertIn("qwen38", pg.build(art)[0]["providers"])
 
 
+class TheV2Input(unittest.TestCase):
+    def test_limit_input_stays_under_limit_context_whatever_the_answer(self):
+        # an answer under about 14 % of the window gave an input above limit.context, and the block lost its v2 shape
+        # (code review of v1.63.1)
+        for out in (1_000, 10_000, 64_000, 145_000, 200_000):
+            with self.subTest(out=out):
+                lim = FIT.v2_limits("qwen4-35b-a3b", 0, out)
+                self.assertTrue(FIT.v2_shape(lim["context"], lim["input"]), lim)
+                self.assertLessEqual(FIT.v2_ceiling(lim["context"], lim["input"]) + out, int(lim["context"] / (1 - FIT.V2_HEADROOM)))
+        self.assertEqual(FIT.v2_limits("qwen4-35b-a3b", 0, 200_000), {"context": 1_038_000, "input": 973_000, "output": 200_000})
+
+
 class TheVllmUninstall(unittest.TestCase):
     """vllm-lane.sh, a vLLM lane uninstalled while opencode's default: the default goes back to the boot lane and the
     compaction is sized from it. Under OpenCode 2's shape the Qwen4 lane's limit.context is the window (1,038,000:

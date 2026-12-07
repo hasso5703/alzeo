@@ -149,7 +149,9 @@ def v2_input(window: int, output: int) -> int:
     i = int((room - output) / (1 - V2_RESERVE_SHARE)) // 1000 * 1000
     while i > 0 and v2_ceiling(window, i) + output > room:
         i -= 1000
-    return max(i, 0)
+    # under limit.context, or the block is no v2 shape at all: an answer under about 14 % of the window gave an input
+    # above it (unreachable with the Qwen4 lane's 200,000; code review of v1.63.1)
+    return max(min(i, (window - 1) // 1000 * 1000), 0)
 
 
 def v2_shape(context, input_) -> bool:
