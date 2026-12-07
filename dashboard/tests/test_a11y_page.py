@@ -96,5 +96,56 @@ class ASwitchOfViewIsSaid(unittest.TestCase):
                 self.assertIn('id="bdg-%s"' % view, HTML)
 
 
+
+class TheSheetIsReadAndSafe(unittest.TestCase):
+    """The confirmation sheet read its title alone, opened on its confirming button even for a Delete or a Stop (one
+    Enter confirmed what nobody heard), and left the page behind it readable (accessibility audit, 2026-12-07)."""
+
+    def test_it_is_described_by_what_it_explains_warns_and_runs(self):
+        self.assertIn('<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-title" '
+                      'aria-describedby="sh-lede sh-warns sh-cmd-lbl sh-cmd">', HTML)
+
+    def test_what_cannot_be_undone_opens_on_cancel_and_the_page_behind_is_inert(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('library'); await __settle();
+        const shell = document.querySelector('.shell'), focus = () => document.activeElement && document.activeElement.id;
+        askAction('delete_repo', {repo: 'a/b', cache: '/c', lose: 'no'}, [], {danger: true}); await __settle(); await __advance(10);
+        const danger = {focus: focus(), inert: shell.inert, open: !$('scrim').hidden};
+        closeSheet(); await __settle();
+        const after = {inert: shell.inert, open: !$('scrim').hidden};
+        askAction('fetch', {target: 'stock'}); await __settle(); await __advance(10);
+        const safe = {focus: focus(), danger: $('sh-go').classList.contains('danger')};
+        closeSheet(); await __settle();
+        report({danger, after, safe});
+        """)
+        self.assertEqual(r["danger"], {"focus": "sh-cancel", "inert": True, "open": True})
+        self.assertEqual(r["after"], {"inert": False, "open": False})
+        self.assertEqual(r["safe"], {"focus": "sh-go", "danger": False})
+
+    def test_each_dialog_makes_the_page_behind_inert_and_the_announcer_speaks_over_it(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('now'); await __settle();
+        // an element is inert under an inert ancestor (the page's harness reflects no inert attribute: its ancestors' own)
+        const inertUp = n => { for (; n; n = n.parentElement) if (n.inert) return true; return false; };
+        const behind = () => ['spine', 'rail', 'stage'].map(id => inertUp(document.getElementById(id)));
+        const speaks = () => !inertUp($('sayer')) && !inertUp($('toasts'));
+        const out = {};
+        askAction('fetch', {target: 'stock'}); await __settle(); await __advance(10);
+        out.sheet = {behind: behind(), speaks: speaks()}; closeSheet(); await __settle();
+        openMenu(); await __settle(); await __advance(10);
+        out.menu = {behind: behind(), speaks: speaks()}; closeMenu(); await __settle();
+        openViewer('data:,', 8, 8, 'x.png'); await __settle(); await __advance(10);
+        out.viewer = {behind: behind(), speaks: speaks()}; closeViewer(); await __settle();
+        out.none = {behind: behind(), speaks: speaks()};
+        report(out);
+        """)
+        for dialog in ("sheet", "menu", "viewer"):
+            with self.subTest(dialog=dialog):
+                self.assertEqual(r[dialog], {"behind": [True, True, True], "speaks": True})
+        self.assertEqual(r["none"], {"behind": [False, False, False], "speaks": True})
+
+
 if __name__ == "__main__":
     unittest.main()

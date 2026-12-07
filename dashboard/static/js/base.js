@@ -950,9 +950,16 @@ let SHEET = null;   // {mode: 'one'|'journey', ...}
 // keyboard had to start again from the top of the page.
 const OPENER = {sheet: null, menu: null, viewer: null};
 const giveBack = k => { const e = OPENER[k]; OPENER[k] = null; if (e && e.isConnected && typeof e.focus === 'function') e.focus(); };
+// While a dialog is open (the sheet, the menu, the viewer) the page behind it is inert, out of Tab and of a screen
+// reader's reach: aria-modal alone left the rail and the page read through it in Chrome (accessibility audit,
+// 2026-12-07). The announcer (#sayer) and the toasts are outside it: they speak over a dialog too.
+function syncInert(){
+  const on = !$('scrim').hidden || !$('menu').hidden || !$('viewer').hidden;
+  document.querySelectorAll('.skip, #spine, .shell, #dock').forEach(x => { x.inert = on; });
+}
 function openSheet(focusId = 'sh-go'){
   const a = document.activeElement; OPENER.sheet = a && !a.closest('#scrim') ? a : OPENER.sheet;
-  $('scrim').hidden = false; setTimeout(() => $(focusId).focus(), 0);
+  $('scrim').hidden = false; syncInert(); setTimeout(() => $(focusId).focus(), 0);
 }
 // A result's screen takes the shape of what it shows: its own proportions, as wide as the
 // column allows and no taller than most of the window (78vh, through a max-width derived
@@ -972,14 +979,14 @@ function openViewer(src, w, h, name){
   const v = $('viewer-img'); v.src = src; v.alt = `The image at full size, ${w} by ${h}`; v.style.width = '';
   $('viewer-pane').classList.remove('actual'); $('viewer-actual').setAttribute('aria-pressed', 'false');
   setText('viewer-size', `${w} × ${h}`); $('viewer-dl').href = src; $('viewer-dl').setAttribute('download', name);
-  $('viewer').hidden = false; setTimeout(() => { if (!$('viewer').hidden) $('viewer-close').focus(); }, 0);
+  $('viewer').hidden = false; syncInert(); setTimeout(() => { if (!$('viewer').hidden) $('viewer-close').focus(); }, 0);
 }
 function viewerActual(){
   const pane = $('viewer-pane'), v = $('viewer-img'), on = !pane.classList.contains('actual');
   pane.classList.toggle('actual', on); $('viewer-actual').setAttribute('aria-pressed', String(on));
   v.style.width = on && v.naturalWidth ? `${Math.round(v.naturalWidth / (window.devicePixelRatio || 1))}px` : '';
 }
-function closeViewer(){ $('viewer').hidden = true; giveBack('viewer'); }
+function closeViewer(){ $('viewer').hidden = true; syncInert(); giveBack('viewer'); }
 // A load whose steps are running is put away, not closed: its steps go on, the dock follows the step that
 // runs, and the job button brings the window back. The window held the whole page through a 20-minute
 // download, and reloading the page to get it back stopped the chain (Hasan, 2026-10-12).
@@ -999,7 +1006,7 @@ function closeSheet(){
   if (loadRunning()) SHEET.hidden = true;           // put away: its steps go on
   else if (SHEET && SHEET.running) return;         // one action closes its window once the job is accepted
   else { const s = SHEET; SHEET = null; if (s && s.onClose) s.onClose(); }
-  $('scrim').hidden = true; giveBack('sheet'); journeyChanged();
+  $('scrim').hidden = true; syncInert(); giveBack('sheet'); journeyChanged();
 }
 // Brought back by the job button while the steps run: the focus goes to Hide (Go is disabled then).
 function reopenJourney(){
@@ -1046,7 +1053,9 @@ function askAction(name, params, warns, opts = {}){
   // the boot of a lane, enabled or not, stops nothing: no danger in it
   go.className = 'btn ' + (opts.danger || (name === 'unit' && !['start', 'enable', 'disable'].includes(p.verb)) || name === 'abort_all' ? 'danger solid' : 'primary');
   SHEET = {mode: 'one', name, params: p, onClose: opts.onClose};
-  openSheet();
+  // what cannot be undone opens on Cancel: one Enter confirmed a Delete or a Stop before its warnings were heard
+  // (accessibility audit, 2026-12-07); its explanation, warnings and command are the dialog's description
+  openSheet(go.classList.contains('danger') ? 'sh-cancel' : 'sh-go');
 }
 // Run one action; resolves {ok, status, out}. The sheet shows refusals where they happened.
 async function runAction(name, params){
@@ -2087,7 +2096,7 @@ function openMenu(){
     box.append(b);
   });
   const a = document.activeElement; OPENER.menu = a && !a.closest('#menu') ? a : OPENER.menu;
-  $('menu').hidden = false; applyBusy();
+  $('menu').hidden = false; syncInert(); applyBusy();
   setTimeout(() => { const f = [...$('menu-list').querySelectorAll('button')].find(b => !b.disabled) || $('menu-close'); if (f) f.focus(); }, 0);
 }
-function closeMenu(){ if ($('menu').hidden) return; $('menu').hidden = true; giveBack('menu'); }
+function closeMenu(){ if ($('menu').hidden) return; $('menu').hidden = true; syncInert(); giveBack('menu'); }
