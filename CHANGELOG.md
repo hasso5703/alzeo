@@ -38,6 +38,21 @@ each change of code comes with a test that fails without it.
   runs as root in its container, which is this user on the host. All twelve fetches do, the nine of a Load from the
   cockpit included. A rootful daemon (the reference box's) sees no change. Not proven: the rest of a box on
   rootless Docker, whose engines listen on the host network, which Docker keeps inside its own namespace in that mode.
+- **Proved on the reference box before the push**, the release installed from its branch on the box that served the
+  Qwen4 lane on v1.63.2. With both opencode configs fitted to a pool of 1,000,000 tokens (`oc-fit-limits.py` against a
+  stand-in engine: 828,000, input 729,000, answer 200,000, 147,000 kept), v1.63.2's install wrote the bounds back over
+  the fit in both, and this release's kept it in both, then fitted them at its end to the pool this boot got (1,291,904
+  tokens, which holds the bounds: 1,038,000, input 973,000, 200,000 kept), restarting neither the lane nor the Agent
+  tab's server; the cockpit fitted nothing afterwards. The fit run dry against the lane gave 823,000 + 200,000, where
+  v1.63.2 gave 869,000 + 200,000, past the 1,048,576-token window. `check-pins.sh` said the Kolibri pin ok with its
+  rename, where v1.63.2 failed it on the redirect. Docker runs as root on that box: the fetches run as this user, as
+  before. The eight clients passed on the Qwen4 lane, and the matrix, the eight on the Qwen4 lane and on the 27B lane,
+  16 of 16 at the first try. The cockpit's five views showed no banner and no script error, and the engine's log no
+  error.
+
+What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
+goes on serving. On a box that boots the Qwen4 lane, opencode's limits for it are fitted to this boot's pool at the end
+of the run.
 
 ## v1.63.2 (2026-12-07): a new 128 GB box gets its Qwen4 lane back after a side lane, and its limits hold any answer
 
