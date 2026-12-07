@@ -42,10 +42,12 @@ def side_note(lane):
             "nemotron": 'if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then',
             "nemotron-super": 'if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then'}[lane]
     at = SWITCH.index(head)
-    m = re.compile(r"\n  for TEXT_UNIT_NAME in [^\n]*; do\n    if systemctl is-enabled --quiet \"\$TEXT_UNIT_NAME\" "
+    m = re.compile(r"\n  for TEXT_UNIT_NAME in [^\n]*; do\n(    \[[^\n]*&& continue\n)?"
+                   r"    if systemctl is-enabled --quiet \"\$TEXT_UNIT_NAME\" "
                    r"2>/dev/null; then\n      text_lane_note \"\$TEXT_UNIT_NAME\"(; break[^\n]*)?\n    fi\n  done\n").search(SWITCH, at)
     assert m, f"switch-model.sh's note for the {lane} lane moved"
-    return m.group(0)
+    # run with the target the switch has: the Nemotron block's note leaves Bolt out of its own (v1.63.4)
+    return f'CHOICE="{lane}"\n' + m.group(0)
 
 
 NOTES = {lane: side_note(lane) for lane in SIDES}
@@ -64,7 +66,7 @@ class Box:
         self.cfg, self.units, self.bin = self.d / "cfg", self.d / "units", self.d / "bin"
         for p in (self.cfg, self.units, self.bin):
             p.mkdir()
-        ready = [lane for lane in units if lane in ("27b", "flash", "qwen4-35b") and lane not in unready]
+        ready = [lane for lane in units if lane in ("27b", "flash", "qwen4-35b", "nemotron") and lane not in unready]
         for lane in units:
             if lane not in ready:
                 (self.units / UNIT[lane]).write_text("[Service]\n")
@@ -171,15 +173,89 @@ class TheQwen4Lane(unittest.TestCase):
         self.assertIn("or: ./prepare-lane.sh qwen4-35b, then ./switch-model.sh qwen4-35b", out)
 
 
+class TheBoltLane(unittest.TestCase):
+    """Nemotron 3.5 Bolt is a 64 GB box's own lane (v1.40.0), and any box's boot lane once it is loaded: a side lane
+    loaded over it, then uninstalled, gave the boot to the 27B, since only SGLang's lanes and the Qwen4 lane were text
+    lanes (v1.63.4). It is one now: noted, given back when it can start (its unit read by unit_needs), and loaded."""
+
+    def test_its_unit_is_noted_and_read_back(self):
+        b = Box(units=("27b", "nemotron"))
+        b.run("text_lane_note qwen38-nemotron.service")
+        self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-nemotron.service\n")
+        self.assertEqual(b.run("text_lane_last image"), "qwen38-nemotron.service")
+
+    def test_a_side_lane_loaded_over_it_gives_it_the_boot_back(self):
+        for lane in ("image", "video", "kolibri", "nemotron-super"):
+            with self.subTest(lane=lane):
+                b = Box(units=("27b", "nemotron", lane))
+                b.boot("nemotron")
+                b.run(NOTES[lane])
+                self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-nemotron.service\n")
+                out = b.run(f'text_lane_give_back {lane} "the {lane} lane"')
+                self.assertIn("qwen38-nemotron.service is enabled at boot again, as it was before", out)
+                self.assertEqual((b.d / "sudo").read_text(), "sudo systemctl enable qwen38-nemotron.service\n")
+
+    def test_its_own_switch_notes_the_lane_before_it(self):
+        # removing Bolt gives the boot back to the lane it took it from, as the Qwen4 lane's switch does; Bolt loaded
+        # again over itself notes nothing, and the lane before it stays noted
+        b = Box(units=("27b", "nemotron"))
+        b.boot("27b")
+        b.run(NOTES["nemotron"])
+        self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-sglang.service\n")
+        b.boot("nemotron")
+        b.run(NOTES["nemotron"])
+        self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-sglang.service\n")
+
+    def test_with_nothing_noted_a_bolt_that_can_start_gets_the_boot(self):
+        b = Box(units=("27b", "nemotron", "image"), unready=("27b",))
+        self.assertEqual(b.run("text_lane_back image"), "qwen38-nemotron.service")
+
+    def test_a_bolt_that_cannot_start_does_not(self):
+        # its unit names nothing (an install cut short): it lacks nothing, and is no lane that can start
+        self.assertEqual(Box(units=("nemotron", "image"), unready=("nemotron",)).run("text_lane_back image"), "")
+        # its checkpoint gone from the cache
+        b = Box(units=("nemotron", "image"))
+        for p in sorted((b.d / "hf" / "hub").glob("models--org--text-bolt/snapshots/main/*")):
+            p.unlink()
+        self.assertEqual(b.run("text_lane_back image"), "")
+
+    def test_an_update_notes_it_on_a_box_that_boots_it_with_no_record(self):
+        # a 64 GB box that boots Bolt noted nothing before v1.63.4: install.sh's own lines note it, never over a record
+        # (the lane before it, its uninstall's) and never for a plan or a run for the other text lane
+        at = INSTALL.index("text_lane_migrate\nTEXT_LANE_LAST=")
+        block = INSTALL[at:INSTALL.index("\nfi\n", INSTALL.index('text_lane_note qwen38-nemotron.service; TEXT_LANE_LAST=', at)) + 4]
+        run = lambda b, **v: b.run("".join(f"{k}={x}; " for k, x in v.items()) + "\n" + block + 'echo "$TEXT_LANE_LAST"')
+        base = {"NEW_BOX_QWEN4": 0, "QWEN4_35B_BOOT": 0, "SECONDARY": '""', "NEMOTRON_BOOT": 1, "PLAN_ONLY": 0}
+        b = Box(units=("27b", "nemotron"))
+        b.boot("nemotron")
+        self.assertEqual(run(b, **base), "qwen38-nemotron.service")
+        self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-nemotron.service\n")
+        b = Box(units=("27b", "nemotron")).files(text_lane="qwen38-sglang.service")
+        b.boot("nemotron")
+        self.assertEqual(run(b, **base), "qwen38-sglang.service")
+        for v in ({"PLAN_ONLY": 1}, {"NEMOTRON_BOOT": 0}, {"SECONDARY": "27b"}):
+            with self.subTest(**v):
+                b = Box(units=("27b", "nemotron"))
+                b.boot("nemotron")
+                run(b, **{**base, **v})
+                self.assertFalse((b.cfg / "text-lane").exists())
+
+    def test_its_way_back_when_it_cannot_start_is_its_own_load(self):
+        b = Box(units=("nemotron", "image"), unready=("nemotron",)).files(text_lane="qwen38-nemotron.service")
+        out = b.run('text_lane_give_back image "the image lane"')
+        self.assertIn("or: ./prepare-lane.sh nemotron, then ./switch-model.sh nemotron", out)
+
+
 class TheLibrary(unittest.TestCase):
-    def test_only_an_sglang_text_unit_is_noted(self):
+    def test_only_a_text_lane_unit_is_noted(self):
         b = Box()
-        for unit in ("qwen38-image.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
-                     "qwen38-nemotron-super.service", "qwen38-video.service", "x"):
+        for unit in ("qwen38-image.service", "qwen38-kolibri.service", "qwen38-nemotron-super.service",
+                     "qwen38-video.service", "x"):
             b.run(f'text_lane_note "{unit}"')
             self.assertFalse((b.cfg / "text-lane").exists(), unit)
-        b.run('text_lane_note qwen38-flash.service')
-        self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-flash.service\n")
+        for unit in ("qwen38-flash.service", "qwen38-nemotron.service"):      # Bolt is a text lane since v1.63.4
+            b.run(f'text_lane_note {unit}')
+            self.assertEqual((b.cfg / "text-lane").read_text(), unit + "\n")
 
     def test_the_record_wins_over_any_link(self):
         b = Box().files(text_lane="qwen38-flash.service", lane_before_video="qwen38-sglang.service")
@@ -446,6 +522,19 @@ class EverySequenceOfSwitches(unittest.TestCase):
                 out[cur][k] = v
         return [(out[i]["R"], out[i].get("B")) for i in range(len(seqs))]
 
+    @staticmethod
+    def truth(seq):
+        """The text lane the box comes back to once the sequence is played: a switch to the 27B or the flash is that
+        lane; one to Bolt, a text lane whose uninstall gives the boot back (v1.63.4), notes the text lane it leaves, as
+        the Qwen4 lane's switch does; one to a side lane notes the text lane at boot, Bolt among them."""
+        record = seq[0]
+        for boot, nxt in zip(seq, seq[1:]):
+            if nxt in ("27b", "flash"):
+                record = nxt
+            elif boot in ("27b", "flash", "nemotron"):
+                record = boot
+        return UNIT[record]
+
     def test_every_sequence(self):
         seqs = []
         for length in range(2, 7):
@@ -461,7 +550,7 @@ class EverySequenceOfSwitches(unittest.TestCase):
         bad = []
         for chunk, res in zip(chunks, results):
             for seq, (resolved, back) in zip(chunk, res):
-                truth = UNIT[[lane for lane in seq if lane not in SIDES][-1]]
+                truth = self.truth(seq)
                 if resolved != truth or back not in (None, truth):
                     bad.append((seq, resolved, back, truth))
         self.assertEqual(len(seqs), 9330)

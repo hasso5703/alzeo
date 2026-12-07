@@ -1500,7 +1500,10 @@ def edit(argv: list[str]) -> int:
     if inp is None or inp == ctx:
         inp = ctx
     else:
-        keep_lower = False      # a v2 block is the lane's own, never a fit to a pool kept under bounds
+        # --keep-lower is for a pair: a v2 block fitted to a pool (oc-fit-limits.py, v2_fit) is kept by install.sh itself,
+        # the same in both configs or not at all (oc-qwen4-35b.py --kept), and a switch writes the lane's bounds, which
+        # the cockpit fits once the engine is up (code review of v1.63.0, finding 5)
+        keep_lower = False
     opened = _open(path)
     if opened is None:
         return 1

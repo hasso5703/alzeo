@@ -1349,6 +1349,12 @@ if [ "$NEW_BOX_QWEN4" -eq 0 ] && [ -z "$TEXT_LANE_LAST" ] && [ -z "$SECONDARY" ]
    && [ "$PLAN_ONLY" -eq 0 ] && systemctl is-enabled --quiet qwen38-qwen4-35b.service 2>/dev/null; then
   text_lane_note qwen38-qwen4-35b.service; TEXT_LANE_LAST=qwen38-qwen4-35b.service
 fi
+# and Bolt, a text lane since v1.63.4: a 64 GB box that boots it (its first install loads it, bolt_first_load) noted
+# nothing before, and the next run took the person's choice for no record
+if [ -z "$TEXT_LANE_LAST" ] && [ -z "$SECONDARY" ] && [ "$NEMOTRON_BOOT" -eq 1 ] && [ "$PLAN_ONLY" -eq 0 ] \
+   && systemctl is-enabled --quiet qwen38-nemotron.service 2>/dev/null; then
+  text_lane_note qwen38-nemotron.service; TEXT_LANE_LAST=qwen38-nemotron.service
+fi
 # A plain run starts no lane and gives the boot to none (STARTS_NONE, why) where that is a person's to do (2026-11-30):
 #   boot    no lane starts at boot, as the cockpit says it ("no lane starts at boot; load one from Lanes"). The record
 #           just read tells it from an install cut before its unit was enabled: it is written right after that enable,
@@ -5737,6 +5743,7 @@ except Exception as e:
       step "A 64 GB DGX Spark serves Nemotron 3.5 Bolt: loading it as the cockpit does (the 27B stays installed)"
       BOLT_SWITCHED=0
       if bolt_first_load; then
+        text_lane_note qwen38-nemotron.service      # this box's text lane (lanes.sh, v1.63.4)
         # Nothing is fitted here. Bolt's opencode limits are its own pair (oc-limits.sh nemotron), written with its
         # provider at step 7 or by the switch above, which points opencode at Bolt and restarts the Agent tab's server
         # when its configs changed. The fit that stood here reads SGLang's /server_info, which vLLM does not have: on

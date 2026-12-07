@@ -222,6 +222,8 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
         helpers = helpers[:helpers.rindex("record_install() {")]
         block = between(INSTALL, '    [ "$LANE" = "27b" ] && echo "  Benchmark  : ./bench.sh"\n', "    record_install full\n")
         script = ("set -euo pipefail\nstep(){ echo \"== $*\"; }\nrecord_install(){ :; }\n"
+                  # lanes.sh's, which install.sh sources: written down as a call
+                  f'text_lane_note(){{ echo "text_lane_note $*" >> "{calls}"; }}\n'
                   f'PATH="{d}:$PATH"; REPO_DIR="{d}"; CONFIG_DIR="{cfg}"; PORT=30000; KEY=k; UNIT_NAME=qwen38-sglang.service\n'
                   f'MODEL_CHOICE=stock; LANE=27b; MEM_CLASS={cls}; SIDE_BOOT={side_boot}; SECONDARY="{secondary}"\n'
                   f'_ENV_MODEL_CHOICE="{env_choice}"; WANT_NEMOTRON={want}; RECOMMENDED={recommended}\n'
@@ -243,8 +245,15 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
         # one real generation under the name Bolt serves, as on a new box (prove_text_lane)
         self.assertIn("127.0.0.1:30000/v1/chat/completions", calls[5])
         self.assertIn('"model":"nemotron-3.5-bolt"', calls[5])
-        self.assertEqual(len(calls), 6, calls)
+        # this box's text lane, given the boot back after a side lane's uninstall (lanes.sh, v1.63.4)
+        self.assertEqual(calls[6:], ["text_lane_note qwen38-nemotron.service"], calls)
         self.assertIn("Nemotron 3.5 Bolt serves now, and at boot", out)
+
+    def test_its_first_start_gets_its_installers_wait(self):
+        lane = re.search(r"VLANE_WAIT_MIN=(\d+)", (REPO / "install-nemotron.sh").read_text()).group(1)
+        self.assertRegex(INSTALL, rf"(?m)^BOLT_START_MIN={lane}$")
+        self.assertLess(INSTALL.index("BOLT_START_MIN="), INSTALL.index("bolt_first_load() {"))
+        self.assertIn('prove_text_lane qwen38-nemotron.service nemotron-3.5-bolt "" "$BOLT_START_MIN"', INSTALL)
 
     def test_a_bolt_that_thinks_through_its_600_tokens_serves(self):
         """vLLM gives Bolt's thinking as "reasoning", SGLang's lanes as "reasoning_content" (keepalive-proxy.py, v6.44): a
@@ -285,7 +294,8 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
             with self.subTest(cockpit=cockpit):
                 out, calls = self.epilogue(cockpit=cockpit)
                 self.assertEqual(calls[:4], self.LOAD)
-                self.assertEqual(calls[6:], [], "nothing runs after the generation that found Bolt serving")
+                self.assertEqual(calls[6:], ["text_lane_note qwen38-nemotron.service"],
+                                 "nothing runs after the generation that found Bolt serving but its note")
                 self.assertNotIn("is not SGLang", out)
                 self.assertNotIn("NOTE", out)
                 self.assertNotIn("not fitted", out)
@@ -299,6 +309,7 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
                 self.assertEqual(calls[-3:], self.BACK, calls)
                 self.assertIn("so the 27B serves this box", out)
                 self.assertNotIn("Bolt serves now", out)
+                self.assertNotIn("text_lane_note qwen38-nemotron.service", calls, "a Bolt that did not serve is not noted")
 
     FIT = "oc-fit-limits.py --engine http://127.0.0.1:30000 --restart-agent"
 

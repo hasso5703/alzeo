@@ -568,8 +568,10 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
     [ -n "$NEM_POSE" ] && unit_pending_clear "$NEM_UNIT"
   fi
   # Which lane this box served at boot, written down before it is disabled: removing the
-  # Nemotron lane later gives the boot back to it (its installer's --uninstall).
+  # Nemotron lane later gives the boot back to it (its installer's --uninstall). Bolt is a text lane itself (v1.63.4): the
+  # Super VL lane notes it, and its own switch the lane before it, as the Qwen4 lane's does.
   for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
+    [ "$CHOICE" = nemotron ] && [ "$TEXT_UNIT_NAME" = qwen38-nemotron.service ] && continue
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi

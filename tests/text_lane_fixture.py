@@ -22,7 +22,7 @@ def _snapshot(hf, repo):
 
 
 def put_ready(units, cfg, hf, lanes):
-    """The units of these text lanes ("27b", "flash", "qwen4-35b"), each one able to start: the 27B unit names the
+    """The units of these text lanes ("27b", "flash", "qwen4-35b", "nemotron"), each one able to start: the 27B unit names the
     image and its checkpoint, the flash unit runs a launcher in cfg that does, and both checkpoints are
     whole in hf."""
     units, cfg = pathlib.Path(units), pathlib.Path(cfg)
@@ -39,3 +39,10 @@ def put_ready(units, cfg, hf, lanes):
         (units / "qwen38-qwen4-35b.service").write_text(
             "[Service]\nExecStart=/usr/bin/docker run --rm \\\n" + _engine(hf, "org/text-qwen4"))
         _snapshot(hf, "org/text-qwen4")
+    if "nemotron" in lanes:
+        # Nemotron 3.5 Bolt, a text lane since v1.63.4: a vLLM unit, read by unit_needs (its image, the checkpoint vllm
+        # serve names with its revision, in the cache it mounts)
+        (units / "qwen38-nemotron.service").write_text(
+            "[Service]\nExecStart=/usr/bin/docker run --rm \\\n"
+            f"  -v {hf}:/root/.cache/huggingface \\\n  {IMAGE} \\\n  vllm serve org/text-bolt --revision main\n")
+        _snapshot(hf, "org/text-bolt")

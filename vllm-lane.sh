@@ -76,6 +76,8 @@ vlane_uninstall_clients(){
     # the Qwen4 35B-A3B lane a new 128 GB box serves (lanes.sh, text lanes): its default followed the 27B, a lane such a
     # box never downloaded (code review of v1.63.1)
     qwen38-qwen4-35b.service) oc_lane=qwen4-35b ;;
+    # Bolt, a 64 GB box's lane, given the boot back after a side lane (lanes.sh, text lanes, v1.63.4)
+    qwen38-nemotron.service) oc_lane=nemotron ;;
     *) oc_lane=27b ;;
   esac
   oc_sum_before="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"

@@ -54,13 +54,16 @@ fitting_lanes(){ python3 -I "$(_lanes_dir)/boxmem.py" fitting ${MEM_CLASS:+--cla
 lane_fits(){ python3 -I "$(_lanes_dir)/boxmem.py" fits "$1" ${MEM_CLASS:+--class "$MEM_CLASS"}; }
 target_fits(){ python3 -I "$(_lanes_dir)/boxmem.py" fits-target "$1" ${MEM_CLASS:+--class "$MEM_CLASS"}; }   # $1 a target
 
-# The text lanes a side lane takes the boot from and gives it back to: SGLang's 27B and flash, and the Qwen4 35B-A3B lane,
-# which a new 128 GB box serves from its first install since v1.63.0. Without it, a box that loaded Kolibri over Qwen4 and
-# uninstalled Kolibri got no lane at boot and an opencode pointed at a 27B it never downloaded (code review of v1.63.1).
-TEXT_LANE_UNITS="qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service"
+# The text lanes a side lane takes the boot from and gives it back to: SGLang's 27B and flash, the Qwen4 35B-A3B lane,
+# which a new 128 GB box serves from its first install since v1.63.0, and Nemotron 3.5 Bolt, which a new 64 GB box serves
+# (v1.40.0) and any box may boot once it is loaded. Without the Qwen4 lane, a box that loaded Kolibri over it and
+# uninstalled Kolibri got no lane at boot and an opencode pointed at a 27B it never downloaded (code review of v1.63.1);
+# without Bolt, a 64 GB box that loaded the image lane over it got the 27B back at that lane's uninstall (v1.63.4). In
+# this order, the fallback when nothing noted can start (text_lane_back).
+TEXT_LANE_UNITS="qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service qwen38-nemotron.service"
 text_lane_note(){  # $1 unit: the box's text lane is this one; anything but a text lane's unit is ignored
   case "$1" in
-    qwen38-sglang.service|qwen38-flash.service|qwen38-qwen4-35b.service)
+    qwen38-sglang.service|qwen38-flash.service|qwen38-qwen4-35b.service|qwen38-nemotron.service)
       mkdir -p "$CONFIG_DIR"; printf '%s\n' "$1" > "$CONFIG_DIR/text-lane" ;;
   esac
 }
@@ -71,7 +74,9 @@ text_lane_last(){  # [$1 the side lane at boot] [$2 a file]: the text lane noted
   local noted cur side ref="${2:-}"
   if [ -z "$ref" ]; then
     noted="$(cat "$CONFIG_DIR/text-lane" 2>/dev/null || true)"
-    case "$noted" in qwen38-sglang.service|qwen38-flash.service|qwen38-qwen4-35b.service) echo "$noted"; return 0 ;; esac
+    case "$noted" in
+      qwen38-sglang.service|qwen38-flash.service|qwen38-qwen4-35b.service|qwen38-nemotron.service) echo "$noted"; return 0 ;;
+    esac
   fi
   # A box switched before v1.30 has only the links: they are followed from the side lane at boot
   # first (the others may be older than its switch), at most once through each side lane.
@@ -151,6 +156,7 @@ text_unit_ready(){  # $1 a text unit
     qwen38-flash.service) text_lane_prepared flash ;;
     qwen38-sglang.service) text_lane_prepared 27b ;;
     qwen38-qwen4-35b.service) text_lane_prepared qwen4-35b ;;
+    qwen38-nemotron.service) bolt_ready ;;
     *) return 1 ;;
   esac
 }
@@ -169,6 +175,7 @@ text_lane_give_back(){  # $1 the side lane (text_lane_back's argument), $2 that 
       qwen38-sglang.service) how="./prepare-lane.sh 27b stock, then ./switch-model.sh stock" ;;
       qwen38-flash.service) how="./prepare-lane.sh flash flash, then ./switch-model.sh flash" ;;
       qwen38-qwen4-35b.service) how="./prepare-lane.sh qwen4-35b, then ./switch-model.sh qwen4-35b" ;;
+      qwen38-nemotron.service) how="./prepare-lane.sh nemotron, then ./switch-model.sh nemotron" ;;
     esac
     echo "NOTE: no engine is enabled at boot any more: no text lane on this box can start (its image and its checkpoint)."
     echo "      Load one from the cockpit's Lanes view, or: $how"
@@ -191,6 +198,17 @@ text_lane_give_back(){  # $1 the side lane (text_lane_back's argument), $2 that 
 # with the vocabulary, a Load stopped before its switch (the page closed, then an update) still
 # was, a checkpoint of 135 GB nobody chose, and a 27B Load of fp8 stopped in its download was
 # finished on stock (found in review, 2026-10-15).
+# Nemotron 3.5 Bolt's unit, a vLLM one (a text lane since v1.63.4): ready when it names its image and its checkpoint's
+# revision and the box has all it reads, its drafter included (unit_needs: a line for each thing it lacks, or for a
+# docker or a cache that cannot be asked). An empty unit, or one an install cut short left, names nothing and so lacks
+# nothing: it is no lane that can start.
+bolt_ready(){
+  local f="$LANES_UNIT_DIR/qwen38-nemotron.service"
+  grep -qE 'qwen38-nemotron:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64}' "$f" 2>/dev/null \
+    && grep -qE -- '--revision [^ ]+' "$f" 2>/dev/null \
+    && [ -z "$(unit_needs "$f")" ]
+}
+
 text_lane_prepared(){  # $1 flash|27b|qwen4-35b
   local f img map model rev hf
   case "$1" in
