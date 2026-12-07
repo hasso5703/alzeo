@@ -12,8 +12,9 @@ each change of code fails a test on v1.63.2 and passes here.
   config and the user's hold the same one under the bounds, sizes the compaction from it, and fits it again to the pool
   of this boot at its end, as it does the 27B's on its 1M window: up when this boot's pool holds more, down when it holds
   less, and the Agent tab's server restarted only for a limit that came down. One in a single config, two that differ,
-  or one whose compaction point and answer do not fit its own window get the bounds as before. A 128 GB box whose pool
-  holds the bounds (1,310,720 tokens on the reference box) sees no change.
+  or one that is not whole in itself (its compaction point and answer past its own window, or too little room for a
+  prompt) get the bounds as before. A 128 GB box whose pool holds the bounds (1,310,720 tokens on the reference box)
+  sees no change.
 - **The fit sizes OpenCode 2's compaction as every other tool does.** `oc-fit-limits.py` (the cockpit's Settings button
   and its fit after a boot) sized the compaction of the Qwen4 lane's v2 block from the pair it also computes: on a pool
   of 1,000,000 tokens it kept 152,000 where the installer, which now keeps that block, and an uninstall keep 147,000 for

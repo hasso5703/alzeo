@@ -469,6 +469,8 @@ class TheFitIsKept(unittest.TestCase):
             # under the bounds and of the v2 shape, but its compaction point (586,500) and its answer run past the 693,000
             # opencode 2 bounds a request by: written by hand, or by an older formula
             "a block that cuts its answers": ({"context": 700_000, "input": 690_000, "output": 200_000},) * 2,
+            # whole in itself, and no room for a prompt beside its answer and the step margin: install.sh died on it
+            "no room for a prompt": ({"context": 25_000, "input": 20_000, "output": 5_000},) * 2,
         }
         for why, limits in cases.items():
             with self.subTest(why):
@@ -539,6 +541,14 @@ class TheFitIsKept(unittest.TestCase):
         # block keeps the compaction, OC_KEEP as it was)
         self.assertEqual(self.keep_after(self.FITTED, self.FITTED, boot=0), ("", 1))
 
+    def test_a_kept_block_that_gives_no_compaction_gets_the_bounds(self):
+        """Whole in itself and with a prompt beside its answer, but too little of one for any compaction: oc-limits.sh
+        --preserve gives 0, which install.sh wrote as keep.tokens (review of v1.63.3). It gets the bounds."""
+        small = {"context": 30_000, "input": 20_000, "output": 5_000}
+        self.assertEqual(Q4.kept(self.configs(small, small), 823_000, 200_000, "2"), small)
+        self.assertEqual(preserve(FIT.safe_prompt(30_000, 20_000, 5_000)), 0)
+        self.assertEqual(self.keep_after(small, small), ("", preserve(823_000)))
+
     def test_the_run_fits_them_again_at_its_end(self):
         """Kept with nothing after, a block lowered by one boot's smaller pool stayed low on every later boot whose pool
         held more: the cockpit's automatic fit only lowers (code review of v1.63.3). A box that boots the lane fits them
@@ -549,8 +559,12 @@ class TheFitIsKept(unittest.TestCase):
         refit = side.index('if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OPENCODE" -eq 1 ] && systemctl is-active --quiet '
                            'qwen38-qwen4-35b.service; then')
         self.assertLess(side.index("prove_text_lane qwen38-qwen4-35b.service"), refit)
-        self.assertIn('python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" --restart-agent-if-lowered',
-                      side[refit:refit + 600])
+        block = side[refit:side.index("\n  fi\n", refit)]
+        # waited for as its first start is: active while it loads, it answers minutes later
+        wait = block.index("if text_lane_answers $((QWEN4_START_MIN * 60)); then")
+        self.assertLess(wait, block.index('python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" '
+                                          '--restart-agent-if-lowered'))
+        self.assertLess(text.index("text_lane_answers() {"), text.index('  if [ "$WANT_QWEN4_35B" -eq 1 ]; then'))
         kept = text[text.index('OC_QWEN4_35B_KEPT=""\n'):]
         self.assertIn('[ "$QWEN4_35B_BOOT" -eq 1 ]', kept[:kept.index("\nfi\n")])
 

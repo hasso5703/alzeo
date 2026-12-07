@@ -92,14 +92,15 @@ class EveryFetch(unittest.TestCase):
         seen = 0
         for installer in sorted(REPO.glob("install-*.sh")):
             text = installer.read_text()
-            lib = sourced(text, "vllm-lane.sh") or sourced(text, "llamacpp-lane.sh")
+            lib = sourced(text, "vllm-lane.sh") or sourced(text, "llamacpp-lane.sh") or sourced(text, "sglang-lane.sh")
             if lib:
                 seen += 1
                 with self.subTest(installer.name):
                     self.assertTrue(sourced(text, "lanes.sh"))
                     self.assertLess(sourced(text, "lanes.sh").start(), lib.start())
-        self.assertGreaterEqual(seen, 8)
-        self.assertTrue(sourced((REPO / "llamacpp-lane.sh").read_text(), "vllm-lane.sh"))
+        self.assertGreaterEqual(seen, 11)
+        for lib in ("llamacpp-lane.sh", "sglang-lane.sh"):          # each reaches vlane_fetch through vllm-lane.sh
+            self.assertTrue(sourced((REPO / lib).read_text(), "vllm-lane.sh"), lib)
 
 
 if __name__ == "__main__":

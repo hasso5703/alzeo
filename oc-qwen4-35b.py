@@ -76,7 +76,7 @@ def kept(paths, ctx, out, major):
     # opencode 2 bounds a request by (v2_fit). A block written by hand, or by an older formula, that cuts its answers was
     # kept by every update where the bounds replaced it before (code review of v1.63.3)
     fit = _module("oc_fit_limits", "oc-fit-limits.py")
-    if fit.v2_ceiling(c, i) + o > int(c * (1 - fit.V2_HEADROOM)):
+    if fit.v2_ceiling(c, i) + o > int(c * (1 - fit.V2_HEADROOM)) or fit.safe_prompt(c, i, o) <= 0:
         return None
     return {"context": c, "input": i, "output": o}
 

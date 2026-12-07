@@ -3647,9 +3647,12 @@ if [ "$INKLING_BOOT" -eq 1 ] && [ "$OC_INKLING" -eq 1 ] && [ -n "$OC_INKLING_CTX
 fi
 if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ] && [ -n "$OC_QWEN4_35B_CTX" ]; then
   if [ -n "$OC_QWEN4_35B_KEPT" ]; then
-    OC_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "${OC_QWEN4_35B_KEPT##* }")" \
-      || die "oc-limits.sh --preserve failed for ${OC_QWEN4_35B_KEPT##* } (repo bug: please open an issue)"
-  else
+    # the compaction the kept block gives; none (a block written by hand with too little room for a prompt) is no fit to
+    # keep: the update died on it, or wrote keep.tokens 0, where it wrote the bounds before (review of v1.63.3)
+    OC_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "${OC_QWEN4_35B_KEPT##* }" 2>/dev/null || true)"
+    case "$OC_KEEP" in ''|0|*[!0-9]*) OC_QWEN4_35B_KEPT="" ;; esac
+  fi
+  if [ -z "$OC_QWEN4_35B_KEPT" ]; then
     OC_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "$OC_QWEN4_35B_CTX")" \
       || die "oc-limits.sh --preserve failed for $OC_QWEN4_35B_CTX (repo bug: please open an issue)"
   fi
@@ -4931,10 +4934,16 @@ else
   # opencode's limits for the Qwen4 lane fitted to the pool of this boot, as the 27B's are at the end of a 1m run: the
   # generator above kept an earlier fit (OC_QWEN4_35B_KEPT), which this one raises again when this boot's pool holds
   # more, or lowers. --restart-agent-if-lowered: the Agent tab's server is restarted only for a limit that came down.
+  # The lane is waited for as its first start is (QWEN4_START_MIN): active while it loads, and a unit its update
+  # restarted answers minutes later (review of v1.63.3). Nothing here starts or stops it.
   if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OPENCODE" -eq 1 ] && systemctl is-active --quiet qwen38-qwen4-35b.service; then
-    echo "fitting opencode's Qwen4 35B-A3B limits to the KV pool this boot got:"
-    python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" --restart-agent-if-lowered \
-      || echo "  NOTE: could not fit them; run python3 oc-fit-limits.py yourself, or the cockpit's button"
+    echo "fitting opencode's Qwen4 35B-A3B limits to the KV pool this boot got, once the lane answers ($QWEN4_START_MIN min at most):"
+    if text_lane_answers $((QWEN4_START_MIN * 60)); then
+      python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" --restart-agent-if-lowered \
+        || echo "  NOTE: could not fit them; run python3 oc-fit-limits.py yourself, or the cockpit's button"
+    else
+      echo "  NOTE: the Qwen4 35B-A3B lane does not answer yet: once it serves, run python3 oc-fit-limits.py, or the cockpit's button"
+    fi
   fi
   if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
     side_install embeddings "$(side_mode embeddings "$WITH_EMBEDDINGS")" "$WITH_EMBEDDINGS" \
