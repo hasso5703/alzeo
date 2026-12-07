@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.63.5 (2026-12-07): Library's Delete sits last in every row, where a screen reader finds it
+
+- **Every Delete of Library is the last cell of its row** (discussion #78). A user who reads the cockpit with a screen
+  reader asked for it at the end of the row, as elsewhere in the interface. The images' and the runtimes' Delete already
+  sat in a last column of their own, under a header a screen reader reads; the models' and the other models' sat in the
+  cell of the model's name, met in the middle of the row. They sit last now, under the same header. A repository of
+  several revisions has its Delete on its first row: it says "Delete all", and its label names the repository and its
+  revisions, so that it does not read as the Delete of that row's revision. A test holds it for the four tables.
+
+What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lane that serves
+goes on serving.
+
 ## v1.63.4 (2026-12-07): Bolt's first load is proved by a real generation, and Bolt is a text lane
 
 A 64 GB DGX Spark serves Nemotron 3.5 Bolt (v1.40.0): its first load and its place among the text lanes, as the Qwen4
