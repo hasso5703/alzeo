@@ -11,8 +11,8 @@ audio_flow_shift, seed) and the OpenAI videos endpoints (POST /v1/videos, GET
 /v1/videos, GET /v1/videos/{id}/content).
 
 The lane serves that recipe as upstream wrote it at the pinned commit, with one local
-change: the image lane's scheduler-idle-poll. Hasan, 2026-09-25: the official SGLang
-and MiniMax recommendations, nothing added. Hasan, 2026-10-06: except the idle wait,
+change: the image lane's scheduler-idle-poll. Asked on 2026-09-25: the official SGLang
+and MiniMax recommendations, nothing added. On 2026-10-06: except the idle wait,
 once an idle lane was measured holding one CPU core at 100% (1.04 cores, 0.05 with the
 patch) and keeping the box hot and loud. The image lane's other patch, the HTTP
 shutdown bound, stays out: what that costs is stated, not patched around: a stop
@@ -288,8 +288,8 @@ class TheInstaller(unittest.TestCase):
         self.assertIn("SGLANG_BUILD_RUST_EXTS=none", self.text)
 
     def test_it_carries_the_image_lanes_idle_and_loopback_patches_and_nothing_else(self):
-        """Hasan, 2026-09-25: the official recommendations, nothing added on top. Hasan,
-        2026-10-06: except the idle wait, measured holding one core at rest. Hasan,
+        """Asked on 2026-09-25: the official recommendations, nothing added on top. Then,
+        2026-10-06: except the idle wait, measured holding one core at rest. Then,
         2026-10-24: and the scheduler's channel kept on loopback, a security fix (D01). The
         patches are the image lane's own files: one copy for both lanes, so no video-sglang
         directory."""
@@ -692,7 +692,7 @@ class ThePageShowsVideoTruthfully(unittest.TestCase):
         targets = re.search(r"const LANE_TARGETS = \{(.*?)\};", js, re.S).group(1)
         self.assertIn("[VIDEO_UNIT]: ['video']", targets)
         names = re.search(r"const TARGET_NAME = \{(.*?)\};", js, re.S).group(1)
-        self.assertIn("video: 'MiniMax-H3 · MiniMax'", names)   # its official name and its publisher (1180)
+        self.assertIn("video: 'MiniMax-H3 · MiniMax'", names)   # its official name and its publisher
 
     def test_the_video_tab_is_a_panel_not_a_promise(self):
         body = INDEX.read_text()

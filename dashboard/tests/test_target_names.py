@@ -1,4 +1,4 @@
-"""Each version's name in the cockpit is its official one (decisions 1180 and 1185 of Hasan, 2026-11-07): the model,
+"""Each version's name in the cockpit is its official one (2026-11-07): the model,
 its precision and who publishes it, read off the repository its installer pins, "abliterated" where those builds'
 makers say so, and never "stock", "uncensored" nor "Flash 176B". A pin that moves to another publisher, another
 precision or another model fails here until the name follows it. The targets' ids, which commands take, do not change."""

@@ -137,7 +137,7 @@ class TheInstalledRelease(unittest.TestCase):
         self.assertFalse(self.update("v1.35.0")["behind"], "before v1.36.0 may be v1.35.0: no claim")
 
     def test_the_same_release_on_both_sides_says_the_commits_between(self):
-        # "v1.40.4" on both sides said nothing of what moved (Hasan's capture, 2026-10-29): the banner
+        # "v1.40.4" on both sides said nothing of what moved (a capture of 2026-10-29): the banner
         # names the two commits and the clone's commits past the recorded one, newest first
         self.record(release="v1.36.1")
         argvs, real = [], self.cp.run
@@ -208,7 +208,7 @@ class TheInstalledRelease(unittest.TestCase):
 
     def test_a_clone_get_sh_refuses_says_so(self):
         # get.sh updates a clone on its channel's branch (main, or stable at a published tag, which
-        # no commit past origin/main precedes: decision 1529, 2026-11-19) with no commit of its own
+        # no commit past origin/main precedes, since 2026-11-19) with no commit of its own
         # past origin/main, and refuses any other (a worktree a developer installs from): the
         # banner that asks for the update gave such a clone get.sh all the same (review
         # of v1.48.0, 2026-11-13). Its branch and its commits past origin/main, read from git when a banner shows
@@ -245,7 +245,7 @@ class TheInstalledRelease(unittest.TestCase):
                 self.assertEqual([a for a in argvs if "rev-parse" not in a], [])
 
     def test_the_channel_is_stable_unless_the_file_says_edge(self):
-        # get.sh keeps the choice in ~/.config/qwen38/channel (decision 1529): stable, the latest
+        # get.sh keeps the choice in ~/.config/qwen38/channel: stable, the latest
         # published release, unless the file says edge; anything unreadable or unknown is stable,
         # which is also what a box that never chose follows
         self.assertEqual(self.cp.channel(), "stable")

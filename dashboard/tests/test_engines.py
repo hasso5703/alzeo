@@ -1,4 +1,4 @@
-"""dashboard/engines.py names each lane's engine and its version everywhere in the cockpit (decision 1178): a
+"""dashboard/engines.py names each lane's engine and its version everywhere in the cockpit: a
 version said there must be the one the box installs. Each entry's pin is read back in the lane's installer; a pin
 that moves without the table fails here."""
 import importlib.util
@@ -47,7 +47,7 @@ class EachLaneHasItsEngine(unittest.TestCase):
 
 class WhatEachEngineReports(unittest.TestCase):
     def test_it_says_the_pinned_version(self):
-        # the page tells the pin's version from an image of the operator's by this string (decision 1178): it says
+        # the page tells the pin's version from an image of the operator's by this string: it says
         # the same version, or the serving lane would read as another image
         # The Inkling 2 Mini lane's image says a version that names no commit, 0.0.0.dev1+inkling2 in /server_info (read
         # from its unit on the reference box, 2026-11-24), where its pin is named by the image's build label (nightly
@@ -68,7 +68,7 @@ class WhatEachEngineReports(unittest.TestCase):
 
 class WhetherAUnitRunsThePin(unittest.TestCase):
     def test_the_pin_by_its_digest_or_the_exact_tag_its_installer_builds_on_it(self):
-        # decision 1178: a lane is given its pin's version only when its unit starts that image (code review of v1.45.0)
+        # a lane is given its pin's version only when its unit starts that image (code review of v1.45.0)
         pin = EN.ENGINES["qwen38-sglang.service"]["pin"]
         self.assertTrue(EN.runs_pin("qwen38-sglang.service", [pin]))
         self.assertFalse(EN.runs_pin("qwen38-sglang.service", ["lmsysorg/sglang@sha256:" + "a" * 64]))

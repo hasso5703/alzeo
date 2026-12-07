@@ -290,7 +290,7 @@ class TheJobThatNeedsTheOthers(unittest.TestCase):
 
 
     def test_a_checkout_with_its_test_venv_is_clean_enough_to_run(self):
-        # review of PR #60 (2026-10-29, decision 780): a full run looks for .venv-test and .venv and refuses a tree
+        # review of PR #60 (2026-10-29): a full run looks for .venv-test and .venv and refuses a tree
         # with changes, and .gitignore had .venv-test alone: a checkout with a .venv was refused for it
         repo, tmp = self.make_repo(WORKFLOW.format(slow="true"),
                                    files={".gitignore": (REPO / ".gitignore").read_text()})
@@ -305,7 +305,7 @@ class TheJobThatNeedsTheOthers(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_a_stop_of_python_alone_ends_a_step_whose_bash_has_a_child(self):
-        # review of PR #60 (2026-10-29, decision 780): stop() killed the step's bash by its pid alone; a child that
+        # review of PR #60 (2026-10-29): stop() killed the step's bash by its pid alone; a child that
         # bash had started kept the pipes open and communicate() waited for it, so a SIGTERM to python (not to its
         # group) ended the run only when that child ended. Here bash has a child: "sleep 30; true" is no exec.
         workflow = ("name: ci\non: push\njobs:\n"

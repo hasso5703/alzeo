@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""An update that waits for a lane's Load, on the page as it runs (decisions 1408 and 1409 of Hasan, 2026-11-17): the
+"""An update that waits for a lane's Load, on the page as it runs (2026-11-17): the
 lane keeps serving the release it served, its card says an update waits and what its Load downloads, the Lanes view's
 badge is orange, and its Load prepares what the waiting unit lacks, puts that unit in place, then restarts the lane.
 Same harness as test_page_behaviour.py."""

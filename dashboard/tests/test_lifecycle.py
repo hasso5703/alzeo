@@ -984,8 +984,8 @@ class FeedOutcomes(unittest.TestCase):
         "415 body not in UTF-8": "fail",     # v6.51: JSON in UTF-16 or UTF-32 hid every field from the guards
         "400 body unreadable": "fail",       # v6.51: a body of a listed key or the other box whose id cannot be dropped
         "502 engine closed a hop": "fail",   # role 10 (v6.52): the engine closed a request the other box sent on
-        "503 pair request lost": "fail",     # role 10 (v6.52, decision 1017): the other box had it and gave no answer
-        "503 pair request bound elsewhere": "fail",  # role 10 (v6.52, 1018 and 1019): bound to a box of another checkpoint
+        "503 pair request lost": "fail",     # role 10 (v6.52): the other box had it and gave no answer
+        "503 pair request bound elsewhere": "fail",  # role 10 (v6.52): bound to a box of another checkpoint
         "503 engine unreachable (upstream 502)": "fail",
         "502 upstream": "fail",
         # v6.20: the two fields SGLang leaves unbounded and dies on rather than
@@ -1023,21 +1023,21 @@ class FeedOutcomes(unittest.TestCase):
         # v6.50, role 10 (two boxes behind one endpoint): the answer came from the peer's proxy; the caller
         # left while the peer worked; the peer cannot be reached; a request a peer
         # sent on for a model this box does not serve; the peer's own error relayed (its status is the hole);
-        # the peer's stream cut before its end; on the pair port, a route the pair does not take (decision
-        # 978); a peer's answer not streamed past the cap (review, 2026-11-03)
+        # the peer's stream cut before its end; on the pair port, a route the pair does not take;
+        # a peer's answer not streamed past the cap (review, 2026-11-03)
         "ok pair": "ok",
         "CLIENT GONE during pair": "gone",
         "503 pair peer unreachable": "fail",
         "503 pair own key unreadable": "fail",   # this box cannot check a key, so it sends nothing on (review, 2026-11-02)
         "409 pair another model here": "fail",
-        "409 pair another checkpoint here": "fail",  # role 10 (v6.52, 1018): a hop for another checkpoint than this box's
-        "503 pair stopped there": "fail",  # role 10 (v6.52, 1031): the other box ended it by order, not run here too
-        "503 pair stopped here": "fail",   # role 10 (v6.52, 1031): its lane stopped by order with a hop in it, no answer
+        "409 pair another checkpoint here": "fail",  # role 10 (v6.52): a hop for another checkpoint than this box's
+        "503 pair stopped there": "fail",  # role 10 (v6.52): the other box ended it by order, not run here too
+        "503 pair stopped here": "fail",   # role 10 (v6.52): its lane stopped by order with a hop in it, no answer
         "502 pair upstream": "fail",
         "UPSTREAM CUT pair": "fail",
         "403 pair route refused": "fail",
         "502 pair answer too large": "fail",
-        # the other box's tile (decision 975): this box summed up for the other box, on the pair port, or its
+        # the other box's tile: this box summed up for the other box, on the pair port, or its
         # cockpit silent; the other box's summary relayed to this box's cockpit, or that route refused
         "ok pair cockpit": "ok",
         "503 pair cockpit unreachable": "fail",

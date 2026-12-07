@@ -94,7 +94,7 @@ def exec_command(unit: str) -> str:
 
 
 class TheStagedUnit(unittest.TestCase):
-    # UD-Q4_K_XL's unit, named by its target: the lane's default is UD-IQ3_XXS since v1.49.0 (decision 1376), whose
+    # UD-Q4_K_XL's unit, named by its target: the lane's default is UD-IQ3_XXS since v1.49.0, whose
     # own forms TheSecondTarget holds; a stage that names a target of its own keeps it, and None names none
     TARGET = "flash-unsloth"
 
@@ -137,7 +137,7 @@ class TheStagedUnit(unittest.TestCase):
                       f"{DRAFT_PATH} ", unit)
         self.assertIn(f"-v {self.hf}:/root/.cache/huggingface:ro", unit)
         self.assertIn("--alias qwen3.8-flash-next-unsloth", unit)
-        # -c holds a window for each request (a window the requests share is refused, decision 1318)
+        # -c holds a window for each request (a window the requests share is refused)
         slots, ctx = int(PINS["FLASH_UNSLOTH_SLOTS"]), int(PINS["FLASH_UNSLOTH_CTX"])
         whole = ctx * slots
         self.assertIn(f"-c {whole} -np {slots} ", unit)
@@ -180,7 +180,7 @@ class TheStagedUnit(unittest.TestCase):
         """llama-server keeps the prompts it served in host memory (--cache-ram, 8 GiB by default): under GSM8K's eight
         requests on its two windows it filled it with entries of 1.5 to 5 GiB, its process held 11.9 GiB beside its 95.3
         GiB of GPU memory, and the box kept 6.0 GiB available at the lowest, 20 at ready (2026-11-13). Capped at 2 GiB
-        (decision 1349), in its native mode and its 1M mode alike."""
+        in its native mode and its 1M mode alike."""
         for mode in ("native", "1m"):
             with self.subTest(mode=mode):
                 rc, out = self.stage(FLASH_UNSLOTH_CONTEXT=mode)
@@ -230,8 +230,8 @@ class TheStagedUnit(unittest.TestCase):
     def test_the_two_quantizations_of_one_revision_are_two_checkpoints_to_the_proxy(self):
         """One revision of Unsloth's repository holds every quantization of the model, and the lane serves two of them
         under one name (v1.49.0): told apart by the revision alone, a box on UD-Q4_K_XL and one on UD-IQ3_XXS shared their
-        requests as one checkpoint (decision 1018), and a Load from one to the other was no change of checkpoint (decision
-        1041). The checkpoint of llama-server's -m is the file in the snapshot, said in the 40 hexadecimal characters the
+        requests as one checkpoint, and a Load from one to the other was no change of checkpoint.
+        The checkpoint of llama-server's -m is the file in the snapshot, said in the 40 hexadecimal characters the
         pair carries; the other engines' --revision is read as it was."""
         kp = proxy()
         snap = f"/root/.cache/huggingface/hub/models--unsloth--Qwen3.8-Flash-Next-GGUF/snapshots/{PINS['FLASH_UNSLOTH_REV']}"
@@ -250,15 +250,15 @@ class TheStagedUnit(unittest.TestCase):
         tok/s where mmap gave 24.9 side by side, b12291), two requests at once with a window of 262,144 tokens each, so
         that none can make the other fail (63.2 tok/s in all with two, against 54.2 for one, 20 GiB available at ready,
         b12291), the trained window with no YaRN, llama.cpp's own KV cache type, in which its GSM8K and HumanEval ran
-        (Hasan's decision 1318, 2026-11-12), and the n-gram lookup before the DFlash2 draft (on the pinned image b12316:
+        (chosen on 2026-11-12), and the n-gram lookup before the DFlash2 draft (on the pinned image b12316:
         51.8 tok/s in code, 123.7 in a rewrite of code)."""
         rc, out = self.stage()
         self.assertEqual(rc, 0, out)
         cmd = exec_command(self.out.read_text())
         self.assertIn("--load-mode none --lazy-mode on", cmd)
         self.assertRegex(cmd, r"-c 524288 -np 2\s+-md ")
-        # no window shared, and none of the prompt cache's options that went with it (decisions 1316 to 1318); its cache
-        # in host memory is capped on its own (decision 1349, test_its_prompt_cache_in_host_memory_is_capped_in_both_modes)
+        # no window shared, and none of the prompt cache's options that went with it; its cache
+        # in host memory is capped on its own (test_its_prompt_cache_in_host_memory_is_capped_in_both_modes)
         self.assertFalse({"-kvu", "--no-cache-idle-slots"} & set(cmd.split()), cmd)
         self.assertNotIn("--rope-scaling", cmd)
         self.assertNotRegex(cmd, r"(?<![\w-])-ct[kv](?![\w-])")
@@ -323,7 +323,7 @@ class TheStagedUnit(unittest.TestCase):
                 said = subprocess.run(["bash", "-c", '. "$1"; llamacpp_window "$2"', "_", str(REPO / "lanes.sh"), str(self.out)],
                                       capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(self.home)})
                 self.assertEqual(said.stdout.strip(), "262144", said.stderr)
-        # the lane's own: two windows of 262,144, the KV cache in f16 (decision 1318, 2026-11-12)
+        # the lane's own: two windows of 262,144, the KV cache in f16 (2026-11-12)
         self.assertEqual((PINS["FLASH_UNSLOTH_SHARED"], PINS["FLASH_UNSLOTH_SLOTS"], PINS["FLASH_UNSLOTH_CTX"],
                           PINS["FLASH_UNSLOTH_YARN"], PINS["FLASH_UNSLOTH_KV"]), ("0", "2", "262144", "", ""))
 
@@ -350,7 +350,7 @@ class TheStagedUnit(unittest.TestCase):
 
 
 class TheWindowChosenAtInstall(unittest.TestCase):
-    """Decisions 1316 and 1318 (2026-11-12): 262,144 tokens for each of two requests by default, and, chosen at install
+    """Decided on 2026-11-12: 262,144 tokens for each of two requests by default, and, chosen at install
     as FLASH_LOCAL_CONTEXT=1m is the FP4-Local lane's, FLASH_UNSLOTH_CONTEXT=1m for one request at a time with
     1,048,576 (YaRN at four times, the KV cache in q8_0: three codes of three found in 985,296 tokens, 12.9 GiB
     available at the lowest). The choice is kept for the Loads after, which stage the unit with none of the user's
@@ -445,7 +445,7 @@ class TheWindowChosenAtInstall(unittest.TestCase):
 
 
 class TheSecondTarget(unittest.TestCase):
-    """UD-IQ3_XXS (decisions 1359, 1366 and 1374, v1.49), the lane's second target: Unsloth's 3-bit quantization of the
+    """UD-IQ3_XXS (v1.49), the lane's second target: Unsloth's 3-bit quantization of the
     same model in the same repository at the same revision, under the same served name, as Kolibri's two checkpoints
     are. Its own four parts (the fourth the very file of UD-Q4_K_XL's), its own template from its first part, its own
     native form: four windows of 262,144 tokens in q8_0, eight having let the box's guard stop the engine under
@@ -511,7 +511,7 @@ class TheSecondTarget(unittest.TestCase):
     def test_its_forms_are_the_ones_measured(self):
         """Four windows of 262,144 tokens in q8_0, 39 GiB available at ready, 66.2 tok/s for one request and 71.5 in all
         with four; eight were ready with 17 to 18 GiB and the box's guard stopped the engine at 5 GiB under GSM8K's eight
-        requests (2026-11-14). Its 1M mode is UD-Q4_K_XL's, one request (decision 1316), with 25.8 GiB less of weights."""
+        requests (2026-11-14). Its 1M mode is UD-Q4_K_XL's, one request, with 25.8 GiB less of weights."""
         self.assertEqual((PINS["FLASH_UNSLOTH_IQ3_SLOTS"], PINS["FLASH_UNSLOTH_IQ3_KV"], PINS["FLASH_UNSLOTH_1M_SLOTS"]),
                          ("4", "q8_0", "1"))
         self.assertNotIn("FLASH_UNSLOTH_IQ3_1M_SLOTS", PINS)
@@ -535,7 +535,7 @@ class TheSecondTarget(unittest.TestCase):
         self.assertEqual((rc, self.read("flash_unsloth_target")), (0, PINS["FLASH_UNSLOTH_DEFAULT"]), out)
 
     def test_the_default_is_one_line_of_the_installer(self):
-        # UD-IQ3_XXS since v1.49.0 (decision 1376: GSM8K 98.8 % and HumanEval 98.2 % on UD-Q4_K_XL's bench, four requests
+        # UD-IQ3_XXS since v1.49.0 (GSM8K 98.8 % and HumanEval 98.2 % on UD-Q4_K_XL's bench, four requests
         # at once): FLASH_UNSLOTH_DEFAULT alone sets it, and a stage that names no target and finds no unit serves it
         self.assertEqual(PINS["FLASH_UNSLOTH_DEFAULT"], "flash-unsloth-iq3")
         self.assertEqual(len(re.findall(r"^FLASH_UNSLOTH_DEFAULT=", TEXT, re.M)), 1)
@@ -880,7 +880,7 @@ class TheSwitchAndThePins(unittest.TestCase):
 
 class TheLoadSetsOpencodeForTheWindow(unittest.TestCase):
     """A Load of the lane gives opencode the pair of the window its unit runs: 262,144 tokens for each of its two
-    requests by default, 1,048,576 for one request in its 1M mode (decisions 1316 and 1318, 2026-11-12).
+    requests by default, 1,048,576 for one request in its 1M mode (2026-11-12).
     --add-providers adds a missing provider only, so the entry already there takes the pair too, as on the FP4-Local
     lane (second review of v1.45.2): the switch kept 205,000 before, a window of 262,144's, whatever its unit ran.
     switch-model.sh's own block runs here, on copies of the two configs, with a systemctl that answers nothing and a

@@ -299,7 +299,7 @@ class TheOpencodePin(unittest.TestCase):
 
 
 class TheDefaultIsTwo(unittest.TestCase):
-    """Since v1.56.0 (decision 1546 of 2026-11-20, replacing the opt-in plan of 2026-10-22) a
+    """Since v1.56.0 (2026-11-20, replacing the opt-in plan of 2026-10-22) a
     ./install.sh without --opencode serves OpenCode 2: the pinned 2.x asset is downloaded and
     the marker says 2. --opencode 2 is still accepted. --opencode 1 writes the marker "1", so a
     later plain run keeps the box on 1.x; the first update of a pre-v1.56.0 1.x box, which has
@@ -781,7 +781,7 @@ class TheRollbackTakesTheV2CompactionKeysOut(unittest.TestCase):
                 sorted(p.name for p in (home / ".config" / "opencode").iterdir()))
 
     def test_the_marker_and_the_flag_resolve_the_major(self):
-        # Since v1.56.0 (decision 1546) OpenCode 2 is the default: no flag and no marker means
+        # Since v1.56.0 OpenCode 2 is the default: no flag and no marker means
         # 2 (that is also what the first update of a pre-v1.56.0 1.x box gets), a marker "1"
         # keeps the box on 1.x across updates, and an explicit flag always wins.
         t = pathlib.Path(tempfile.mkdtemp(prefix="oc-mj-"))
@@ -905,7 +905,7 @@ class TheCockpitNamesThePin(Scratch, unittest.TestCase):
     and reads that version out of install.sh, so the two can never name different ones."""
 
     def test_the_cockpit_reads_the_installers_pin(self):
-        # Since v1.56.0 (decision 1546) the pin a box with no marker is told is the 2.x one,
+        # Since v1.56.0 the pin a box with no marker is told is the 2.x one,
         # because that is what a plain ./install.sh installs by default; a box whose marker
         # says 1 is told the 1.x pin, so its Agent tab does not nag it to move.
         code = ("import importlib.util, os, sys\n"
@@ -1390,8 +1390,8 @@ class TheOpencodeMajorFlag(unittest.TestCase):
 
 
 class TheNoFlagRunIsTheV2Run(unittest.TestCase):
-    """A ./install.sh without --opencode is the v2 run since v1.56.0 (decision 1546, which
-    replaced decision 445: the v2 choice is the default now, not an option). The opencode
+    """A ./install.sh without --opencode is the v2 run since v1.56.0 (2026-11-20, which
+    replaced the opt-in plan of 2026-10-22: the v2 choice is the default now, not an option). The opencode
     block runs whole in a throwaway HOME against a fake curl that serves either asset by
     the version its URL names: no flag, no marker, no binary: CHOICE=2, the 2.x asset
     downloaded, the marker 2. TheDefaultIsTwo above pins the same facts per scenario."""

@@ -3,11 +3,11 @@
 
 The Kolibri, image and video lanes keep the checkpoint their unit names across updates (an
 operator switched to kolibri-nvfp4 or image-turbo, or installed another video variant), and
-the list said nothing of them (Hasan, 2026-10-17: record them from v1.36.0). They are compared
+the list said nothing of them (2026-10-17: record them from v1.36.0). They are compared
 like the text lanes' targets: read back from their units the way their installers read them,
 recommended as each installer installs a new box, and, since no release installed another one
 by default, a different one is always a choice. ./install.sh --recommended moves every setting
-but the site's to the recommended value, choices included (Hasan, 2026-10-17: "Tout comme une
+but the site's to the recommended value, choices included (2026-10-17: "Tout comme une
 box neuve", the site's port, cache and folders kept); a value set on its command line stays.
 """
 import os

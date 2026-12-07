@@ -209,7 +209,7 @@ class OfflineFirst(unittest.TestCase):
 
 
 class PinnedBySha256(unittest.TestCase):
-    """--sha256 PATH=SHA256 (2026-12-02, decision 1695): the FP4-Local lane serves one file of another repository, the MTP
+    """--sha256 PATH=SHA256 (2026-12-02): the FP4-Local lane serves one file of another repository, the MTP
     head diffbot retrained, pinned by its content. Verified on the snapshot as it stands, fetched or whole in the cache
     already: a file that does not hash to its pin is refused, whatever put it there."""
 

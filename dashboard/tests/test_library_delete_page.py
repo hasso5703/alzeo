@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Library's Delete of a whole repository, on the page as it runs (decisions 1402 and 1404 of Hasan, 2026-11-16): a
+"""Library's Delete of a whole repository, on the page as it runs (2026-11-16): a
 Delete on each repository's first row and on each other model; its click asks the server's plan first, and opens the
 sheet with it (what it frees on which disk, what it keeps and why, the lanes whose next Load downloads it again), its
 button "Delete it", or "Delete it anyway" (lose=yes) with what the Hub would not give back; a repository read now gets

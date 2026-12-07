@@ -1,4 +1,4 @@
-// Stability check: nothing on the page moves because a value, a state or a duration changed. Hasan, 2026-11-30: "il y a des
+// Stability check: nothing on the page moves because a value, a state or a duration changed. Asked on 2026-11-30: "il y a des
 // textes qui changent et font changer la taille des éléments [...] ça bouge et ça fait cheap". A headless Chromium is fed
 // the life of a box, snapshot after snapshot (every reading at both ends of its range, a Load and each stage of its boot, a
 // lane that serves 0 then 1,248 requests, the longest names, notices that come and go, a failure, a stop), and after each one

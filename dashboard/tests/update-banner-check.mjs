@@ -146,7 +146,7 @@ try {
   ok('and gives the command, apart, with a copy icon', /^cd \S+ && /.test(blk.cmd || '') && (blk.cmd || '').endsWith(` && ${ONE}`)
      && blk.label === 'Copy the command' && blk.icon && blk.text === '' && !/git pull/.test(s), block);
   // every copy control of the page, the banner's included, is an icon with its border seen at rest,
-  // and no button still spends a line on the word Copy (Hasan, 2026-11-12)
+  // and no button still spends a line on the word Copy (2026-11-12)
   const looks = await onBehind(`return JSON.stringify({ icons: [...document.querySelectorAll('button.copy-icon')]
     .map(x => ({ id: x.id || 'banner', ghost: x.classList.contains('ghost'), border: getComputedStyle(x).borderTopColor,
                  svg: !!x.querySelector('svg') })), words: [...document.querySelectorAll('button')].filter(x => x.textContent.trim() === 'Copy').length });`);

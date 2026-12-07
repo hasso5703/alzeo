@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The 27B lane starts SGLang without torch.compile (decision 1102, v1.44.0).
+"""The 27B lane starts SGLang without torch.compile (v1.44.0).
 
 Measured on the reference box on 2026-11-05, the official 27B checkpoint and its DFlash2 draft behind the same SGLang
 image (v0.5.22), the lane's flags otherwise as they ship, the engine alone on the box, one after the other within the

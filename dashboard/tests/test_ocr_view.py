@@ -264,7 +264,7 @@ class WhatAReadingEndsOn(unittest.TestCase):
 
 
 class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
-    """Decisions 1662 and 1669: the OCR lane beside the lane that serves when the box holds both, else in its turn (that lane stops
+    """The OCR lane beside the lane that serves when the box holds both, else in its turn (that lane stops
     first), a fixed-share lane that leaves the box too little stops the OCR lane first, and the OCR view offers to load the boot
     lane again, nothing restarting by itself."""
 

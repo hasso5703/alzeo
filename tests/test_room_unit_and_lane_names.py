@@ -8,7 +8,7 @@ messages; found on 2026-11-10 by the review of that version). They say GiB now. 
 10^9 and keeps its GB.
 
 The vLLM lanes' installers named their lane in a sentence by a short name (VLANE_SHORT: "Kolibri", "Nemotron",
-"Super VL") where every other line of a run says the official one (decision 1180 of 2026-11-07, lane_title),
+"Super VL") where every other line of a run says the official one (2026-11-07, lane_title),
 and check-pins.sh headed their pins "Kolibri lane", "Nemotron lane" and "Nemotron Super lane".
 
 Run: python3 tests/test_room_unit_and_lane_names.py

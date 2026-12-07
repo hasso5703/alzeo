@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The speech lane in the cockpit (v1.58.0, decision 1564: what the repo ships is in sight for everyone).
+"""The speech lane in the cockpit (v1.58.0: what the repo ships is in sight for everyone).
 
 It is no lane of the GPU's turn: the cockpit reads its unit's state and its launcher, starts and stops the unit,
 and sets whether it starts with the box. Nothing here reaches the box: the cockpit is loaded on a throwaway

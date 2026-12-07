@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A run of the installer that ends whole says once, in its last line, that a star helps (v1.46.0).
 
-Hasan, 2026-11-09: the project is found by what its users say of it, and nothing in it said so. The installer now
+Why (2026-11-09): the project is found by what its users say of it, and nothing in it said so. The installer now
 prints one line at the end of an install and of every update, and that is all: no prompt, no reminder, nothing the
 run waits for. The run started again for another lane (QWEN38_SECONDARY) is not the end of the run and says nothing.
 The function runs here as install.sh has it, and each of the four endings of a run is read in the script itself.

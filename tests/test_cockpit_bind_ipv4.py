@@ -40,7 +40,7 @@ class OnlyIPv4(unittest.TestCase):
         self.assertIn("BIND=127.0.0.1", run(DASH_AGENT_BIND="tailscale"))
 
     def test_the_relay_takes_several_addresses(self):
-        # the tailnet's and a LAN's (decision 1623): each is checked
+        # the tailnet's and a LAN's: each is checked
         for good in ("tailscale,192.168.1.10", "192.168.1.10,10.0.0.4", "192.168.1.10"):
             self.assertIn("BIND=127.0.0.1", run(DASH_AGENT_BIND=good), good)
         for bad in ("tailscale,", "tailscale,::1", "tailscale,300.1.1.1", ",192.168.1.10", "tailscale,192.168.1.10,x"):

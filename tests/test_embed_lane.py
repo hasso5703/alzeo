@@ -33,7 +33,7 @@ class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
     L = LANE
 
     def test_it_does_not_start_beside_the_qwen4_lane_nor_while_the_box_boots_it(self):
-        """The Qwen4 35B-A3B lane takes the box alone (decision 1725, Hasan: all the context it can hold): beside it, or while
+        """The Qwen4 35B-A3B lane takes the box alone (all the context it can hold): beside it, or while
         it is the boot lane, this lane does not start; beside another lane it does, and a start of systemd's own after a death
         asks the room alone."""
         unit = self.stage()

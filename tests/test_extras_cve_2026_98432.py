@@ -1,4 +1,4 @@
-"""extras/cve-2026-98432 (decision 1040, 2026-11-04): the table drops IPv4 TCP with IP options and nothing else, the unit
+"""extras/cve-2026-98432 (2026-11-04): the table drops IPv4 TCP with IP options and nothing else, the unit
 loads the file the script installs, before the network, the sysctls are the two of the mitigation, and the script
 refuses what it does not know and dry-runs without changing anything (sudo, sysctl, systemctl and nft stubbed: the test
 never touches the machine)."""
@@ -40,7 +40,7 @@ class TheCveExtra(unittest.TestCase):
     def test_a_stop_of_nftables_service_never_stops_the_mitigation_and_its_flushes_are_undone(self):
         # PartOf=nftables.service propagated every stop of nftables.service, already inactive too (systemd 255, measured
         # with two units), and this unit's stop deleted the table; its start and reload flushed it with nothing to load
-        # it again (the 5th review of v1.43.0, 2026-11-04). A drop-in on nftables.service loads it after each (1053)
+        # it again (the 5th review of v1.43.0, 2026-11-04). A drop-in on nftables.service loads it after each
         u = (D / "cve-2026-98432-nft.service").read_text().splitlines()
         self.assertFalse([ln for ln in u if ln.startswith(("PartOf=", "ReloadPropagatedFrom=", "BindsTo=", "Requires="))],
                          "a stop of nftables.service would stop the mitigation")

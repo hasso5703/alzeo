@@ -65,7 +65,7 @@ class EveryActionButtonIsWired(unittest.TestCase):
 class TheEngineActionsAreTilesNotPills(unittest.TestCase):
     """Each engine action is told in two or three lines. They were built as pills with their
     geometry written in script (a radius of 999 px and 14 px of padding), and their text ran
-    against the curves on a phone and on a desktop (Hasan, 2026-10-17, from a screenshot). They
+    against the curves on a phone and on a desktop (2026-10-17, from a screenshot). They
     are tiles now, the class `act` with a radius of a control, its geometry in the stylesheet.
     The look itself is measured in a real browser by mobile-check.mjs ("no text block in a pill")."""
 

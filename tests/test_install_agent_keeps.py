@@ -127,7 +127,7 @@ class TheRelayIsProvedWhereItAnswers(unittest.TestCase):
         self.assertIn("once tailscale is up", out)
 
     def test_the_tailnet_and_a_lan(self):
-        # each address it was given is asked, and named where the cockpit answers on it too (decision 1623)
+        # each address it was given is asked, and named where the cockpit answers on it too
         rc, out = self.proof(["127.0.0.1", "100.64.0.7", "192.168.1.10"], bind="tailscale,192.168.1.10")
         self.assertEqual(rc, 0, out)
         for a in ("127.0.0.1", "100.64.0.7", "192.168.1.10"):
@@ -168,7 +168,7 @@ class OpenCode2IsServedOnlyByTheChosenBox(unittest.TestCase):
     The tab speaks 2.x since the 2026-11-14 (relay on /api/info, ordered permissions, the
     {file:...} answers scrubbed), but a stray 2.x on the PATH (Homebrew Core's formula is
     one) must not hijack the unit of a box that never chose it: without OPENCODE_MAJOR=2 the
-    script stops before the render, so the installed unit is never touched (decision 455);
+    script stops before the render, so the installed unit is never touched;
     with the choice it renders."""
     def run_with(self, version_line, **extra_env):
         with tempfile.TemporaryDirectory(prefix="agent-oc2-") as d:

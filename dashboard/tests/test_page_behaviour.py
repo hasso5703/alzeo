@@ -276,7 +276,7 @@ class EachVllmLaneIsSaidByItsOwnName(unittest.TestCase):
     """The page said "the Nemotron lanes" and "The Nemotron lane" for Bolt and for Super VL, one sentence for the two,
     and "the Kolibri lane" and "the Ornith lane" beside the official names of every other view: the probe's lines, the
     request id override, the pool guard and the actions their vLLM has no route for (found 2026-11-10). Each says the
-    lane that serves, by its official name (Hasan, 2026-11-10), and its engine: the llama.cpp lane's pool guard read
+    lane that serves, by its official name (2026-11-10), and its engine: the llama.cpp lane's pool guard read
     "armed at 60 % held" while that guard cannot flush it (v1.48, found by this test)."""
 
     SERVES = r"""
@@ -1378,7 +1378,7 @@ class ALongPromptIsSaidWhileItIsComputed(unittest.TestCase):
         r = run(self, self.BODY % self.PROMPT)
         progress = "63 % of 494,089 tokens after 12 min 40, at least 6 min left"
         said = "computing its prompt: " + progress
-        # on Now, the Activity panel says it: the view's lede, which said it first, is gone (Hasan, 2026-11-08)
+        # on Now, the Activity panel says it: the view's lede, which said it first, is gone (2026-11-08)
         self.assertIn("Computing its prompt" + progress, r["act"])
         self.assertEqual(r["cap"], "1 running, computing a prompt")
         self.assertEqual(r["took"], "12 min 40", "the request in flight says how long it has been so")
@@ -1539,7 +1539,7 @@ class RunningIsWhatTheEngineRuns(unittest.TestCase):
 
 
 class TheNowViewStartsWithThePool(unittest.TestCase):
-    """Hasan, 2026-11-08 (capture, MacBook): "Now" in 40 px over a sentence that said the capsule again (« 27B stock
+    """A capture of 2026-11-08 (MacBook): "Now" in 40 px over a sentence that said the capsule again (« 27B stock
     holds the box and has served for 22 h 22. No request is running. ») took 100 px above the memory pool for
     nothing: the rail already says Now, the capsule says what serves, its state, its load and how long it has been up.
     The machine vitals then moved to the top (2026-11-12): the box's own numbers answer before the pool does."""
@@ -1599,7 +1599,7 @@ class TheStreamSendsWhatChanged(unittest.TestCase):
 
 
 class NowSaysTheGpusUse(unittest.TestCase):
-    """Hasan, 2026-11-30: the GPU's use in Now, in percent, with something that fills."""
+    """Asked on 2026-11-30: the GPU's use in Now, in percent, with something that fills."""
 
     def test_the_percent_its_glyph_and_the_clock(self):
         r = run(self, r"""
@@ -1698,7 +1698,7 @@ class TheLaneCalloutKeepsItsDistance(unittest.TestCase):
 
 
 class EachVersionIsNamedOnce(unittest.TestCase):
-    """The Now view's card of a lane says the official name of the version it loads (decision 1180), its model said
+    """The Now view's card of a lane says the official name of the version it loads, its model said
     once: the lane's name with a version after it read "Nemotron 3.5 Bolt Bolt" on the reference box (2026-10-16),
     and the FP4-Local lane's "Flash FP4-Local (NVIDIA) FP4-Local" (2026-10-20). Who publishes the build comes after
     " · " and may share a word with the model (Ornith 1.5 122B NVFP4 · Ornith AI)."""
@@ -2560,7 +2560,7 @@ class ALoadThatEndsOnARestartEndsWithIt(unittest.TestCase):
 class TheLoadWindowCanBeHiddenWhileItsStepsRun(unittest.TestCase):
     """While a step ran, the load window could not be closed: Cancel was disabled, a click
     outside it and Escape did nothing, and a 20-minute download held the whole page until it
-    was reloaded, which also stopped the chain (Hasan, 2026-10-12). Now Hide puts the window
+    was reloaded, which also stopped the chain (2026-10-12). Now Hide puts the window
     away, the steps go on, the job button brings it back, a failure brings it back on its own,
     and nothing else starts while the hidden chain runs."""
 
@@ -3112,10 +3112,10 @@ class EveryVersionOfALaneIsInSight(unittest.TestCase):
 
 
 class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
-    """Hasan, 2026-11-30: in Now and in Lanes, the models in an order that makes sense, the most capable first
+    """Asked on 2026-11-30: in Now and in Lanes, the models in an order that makes sense, the most capable first
     ("Inkling 2 Mini est supérieur ou égal à Qwen3.8 27B"). It was the order the lanes came in: Inkling last of
-    the text lanes, after a 1.7B model. Since 2026-12-04 the newest lane, Qwen4 35B-A3B, opens both views (Hasan:
-    « tout en haut »)."""
+    the text lanes, after a 1.7B model. Since 2026-12-04 the newest lane, Qwen4 35B-A3B, opens both views
+    (« tout en haut »)."""
 
     def test_the_same_order_in_both_views_every_lane_in_it(self):
         r = run(self, r"""
@@ -3136,7 +3136,7 @@ class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
 
 
 class ALaneToComeFollowsTheNewLane(unittest.TestCase):
-    """Hasan, 2026-10-25: a card says Qwen4 27B is coming. From 2026-11-06 (Hasan: "en tout premier,
+    """Asked on 2026-10-25: a card says Qwen4 27B is coming. From 2026-11-06 ("en tout premier,
     avant qwen3.8 27b") it opened the rack; since 2026-12-04 it follows the Qwen4 35B-A3B lane, which opens
     it, once, however often the rack renders, says no date and no architecture (Qwen published neither),
     and loads nothing: a click only says it is not out."""
@@ -3174,7 +3174,7 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
 
 
 class TheNewLaneOpensBothViews(unittest.TestCase):
-    """Hasan, 2026-12-04: Qwen4 35B-A3B "tout en haut" of Now and of Lanes, with "New" in a pill that shows, and the
+    """Asked on 2026-12-04: Qwen4 35B-A3B "tout en haut" of Now and of Lanes, with "New" in a pill that shows, and the
     crystal art made for Qwen4 behind it. It came fourth, after Flash-Next's three builds, and nothing said it was new."""
 
     def test_first_in_both_views_with_its_pill_however_often_they_render(self):
@@ -3562,7 +3562,7 @@ class AnEmptyTimelineReadsAsOneLine(unittest.TestCase):
 
 
 class TheOtherBoxOfAPairIsShownInNow(unittest.TestCase):
-    """The tile of the other box of a pair (docs/pair.md, decision 975), as the captures of 2026-11-03 read
+    """The tile of the other box of a pair (docs/pair.md), as the captures of 2026-11-03 read
     it: hidden on a box alone, the other box's figures as this box says its own, its words as text only."""
 
     BODY = r"""
@@ -3640,7 +3640,7 @@ class TheOtherBoxOfAPairIsShownInNow(unittest.TestCase):
 
 
 class EachLaneSaysItsEngine(unittest.TestCase):
-    """Decision 1178 (Hasan, 2026-11-07): the engine each lane runs, and its version, said everywhere a lane is: the
+    """Decided on 2026-11-07: the engine each lane runs, and its version, said everywhere a lane is: the
     spine's capsule, the rack's bays, the Lanes cards and the Library's recipes. The page named none of them."""
 
     BODY = r"""
@@ -3690,7 +3690,7 @@ class EachLaneSaysItsEngine(unittest.TestCase):
     """
 
     def test_the_lane_that_serves_says_the_version_its_engine_reports(self):
-        # decision 1178: the serving lane's version is read on its engine. The pinned image's: the table's words
+        # the serving lane's version is read on its engine. The pinned image's: the table's words
         # (the nightly's own string, "0.0.0.dev1+g53295c697", read "SGLang 0.0.0.dev1" in the engine facts)
         r = run(self, self.LIVE % "'0.0.0.dev1+g53295c697'")
         self.assertTrue(r["sub"].startswith("SGLang nightly 53295c6 · "), r["sub"])
@@ -4214,7 +4214,7 @@ class TheTranscriptionTab(unittest.TestCase):
 
     def test_a_microphone_given_once_it_is_not_wanted_any_more_is_closed(self):
         # asked for, then a file was chosen, the view left or the page reset: given after that, it recorded over the file, or
-        # on a view where nothing shows that it records (decision 1626)
+        # on a view where nothing shows that it records
         r = run(self, self.LANE_UP + self.MIC + r"""
         const out = {};
         for (const [k, meanwhile] of [['file', () => pick('a.wav')], ['view', async () => { showView('now'); }], ['reset', async () => { $('tcr-reset').click(); }]]){

@@ -82,7 +82,7 @@ class OneListenerPerAddress(unittest.TestCase):
             for given, want in (("tailscale", ["127.0.0.1", "tailscale"]), ("100.64.0.7", ["127.0.0.1", "100.64.0.7"]),
                                 ("192.168.1.10", ["127.0.0.1", "192.168.1.10"]), ("127.0.0.1", ["127.0.0.1"]),
                                 ("localhost", ["127.0.0.1"]), ("0.0.0.0", ["0.0.0.0"]), ("", [""]),
-                                # the tailnet and a LAN, the relay's two (decision 1623)
+                                # the tailnet and a LAN, the relay's two
                                 ("tailscale,192.168.1.10", ["127.0.0.1", "tailscale", "192.168.1.10"]),
                                 ("tailscale, 192.168.1.10,tailscale", ["127.0.0.1", "tailscale", "192.168.1.10"]),
                                 ("127.0.0.1,192.168.1.10", ["127.0.0.1", "192.168.1.10"]), ("localhost,tailscale", ["127.0.0.1", "tailscale"]),

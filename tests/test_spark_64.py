@@ -150,7 +150,7 @@ PREPARE_SIDE = '    exec bash "$HERE/install-$1.sh" --prepare ;;\n'
 
 
 class ANew64GBBoxServesBolt(unittest.TestCase):
-    """A 64 GB DGX Spark serves Nemotron 3.5 Bolt (Hasan, 2026-10-24): the 27B gets 2 requests and a
+    """A 64 GB DGX Spark serves Nemotron 3.5 Bolt (2026-10-24): the 27B gets 2 requests and a
     small pool on that budget. A new box ends its install on Bolt, loaded as the cockpit's Load
     does it: prepare-lane.sh, switch-model.sh (which only points the boot and opencode at it), the
     27B stopped, Bolt started and answering; anything that fails puts the box back on the 27B.

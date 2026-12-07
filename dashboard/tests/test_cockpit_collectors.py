@@ -140,7 +140,7 @@ class Base(unittest.TestCase):
 
 
 class TheOpencodeChoiceIsRead(Base):
-    """The major a box chose, from install.sh's marker, for the page's orange banner (decision 1564)."""
+    """The major a box chose, from install.sh's marker, for the page's orange banner."""
 
     def test_the_marker_names_the_choice_and_anything_else_names_none(self):
         marker = self.cp.CONFIG_DIR / "opencode.major"
@@ -562,7 +562,7 @@ class Parse(Base):
 
 
 class TheOtherBoxOfAPair(Base):
-    """collect_pair (decision 975): each box of pair.json read through this box's own proxy, this box's key sent
+    """collect_pair: each box of pair.json read through this box's own proxy, this box's key sent
     there and nowhere else, a box that does not answer said on its row while the others still read, a name that is
     no box's never put in a URL; nothing read on a box alone."""
 
@@ -1125,7 +1125,7 @@ class AServerWithoutItsSchedulerIsRestartedOnce(Base):
 
 
 class AWedgedEngineTheAutohealRestartsIsARecovery(Base):
-    """Decision 1049: the autoheal's restart of a wedged engine is the restart the proxy took for an order when an update
+    """The autoheal's restart of a wedged engine is the restart the proxy took for an order when an update
     had staged another checkpoint (the 4th review of v1.43.0, 2026-11-04). Its decision to restart is given here (the
     wedge's own tests are lifecycle.py's); what is checked is the action it asks, origin autoheal."""
     U = "qwen38-sglang.service"
@@ -1178,7 +1178,7 @@ class TheLifecycleTickKeepsTheRunItRead(Base):
 
 
 class ARecoveryRestartIsMarkedByItsOwnJob(Base):
-    """Decisions 1049 and 1058: the job that runs a recovery restart (autoheal, zombie) marks it for the proxy just before
+    """The job that runs a recovery restart (autoheal, zombie) marks it for the proxy just before
     its systemctl, under JOB_LOCK, and removes the mark when that fails. Marked where the action was asked, a duplicate
     refused busy erased the running restart's mark, a refused sudo left it, and two threads wrote the file at once (the
     6th review of v1.43.0, 2026-11-04). The job's command is this test's: a shell that says whether the mark was there
@@ -2103,7 +2103,7 @@ class TheVllmLanesCountersAreReadToo(Base):
 
 
 class WhereAClientSendsItsRequests(Base):
-    """Hasan (2026-10-18): the address to give a client, plain and in sight. collect_api reads the keepalive unit as
+    """Asked on 2026-10-18: the address to give a client, plain and in sight. collect_api reads the keepalive unit as
     systemd runs it, whose environment holds keys: four fields leave it, nothing else."""
 
     SHOW = ("ExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 /home/u/.config/qwen38/keepalive-proxy.py 30001 ; "
@@ -2140,7 +2140,7 @@ class WhereAClientSendsItsRequests(Base):
 
     def test_the_cockpits_own_key_to_the_proxy(self):
         # on a box whose proxy knows its clients by their keys, Smoke and Decide went with the box's, which it lists no more
-        # than another's: a 401 that said nothing of it (decision 1623)
+        # than another's: a 401 that said nothing of it
         self.box({"show qwen38-keepalive.service": "ExecStart={ argv[]=/usr/bin/python3 /x/keepalive-proxy.py 30001 ; }\nEnvironment=\n"})
         self.assertEqual(self.cp.proxy_bearer(), "k", "the box's key, where the proxy knows no client by its own")
         for label in ("cockpit", "Cockpit", " cockpit "):

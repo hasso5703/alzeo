@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A plain install installs the speech lane too (v1.58.0, decision 1564: what the repo ships is there for
+"""A plain install installs the speech lane too (v1.58.0: what the repo ships is there for
 everyone). It is no GPU lane: install.sh hands it whole to install-speech.sh, proves it when it is new or
 named, and goes on when it fails. --no-speech counts for its run only, like every --no-<lane>.
 

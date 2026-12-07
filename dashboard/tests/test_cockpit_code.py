@@ -115,7 +115,7 @@ class Fingerprint(unittest.TestCase):
             self.assertIn(f"{m}.py", self.ck.CODE_FILES, m)
 
     def test_the_page_gets_each_lanes_engine_from_its_collector(self):
-        # decision 1178: the page names each lane's engine from engine_table, read every 30 s (the config's copy, read
+        # the page names each lane's engine from engine_table, read every 30 s (the config's copy, read
         # once, missed a lane installed on its own afterwards: code review of v1.45.0)
         self.assertNotIn("engines", self.ck.STATE["config"]["data"])
         self.assertIn("engine_table", self.ck.PERIODS)

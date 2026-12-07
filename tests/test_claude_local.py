@@ -147,7 +147,7 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(Fake.seen, [("/v1/models", f"Bearer {KEY}")])
 
     def test_nothing_of_the_session_goes_to_anthropic(self):
-        """Hasan, 2026-10-24: claude-local sends nothing to Anthropic and costs nothing. The model's
+        """Asked on 2026-10-24: claude-local sends nothing to Anthropic and costs nothing. The model's
         requests go to the box; these cut what CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC leaves on: the
         claude.ai connectors, the official marketplace's registration, auto mode's wait for the
         server's checks, and WebFetch's hostname check at api.anthropic.com. A shell that says

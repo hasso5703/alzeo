@@ -1185,7 +1185,7 @@ class PureHelpers(unittest.TestCase):
                                            "info": {"permissions": perms}}
         guard = [{"action": "shell", "resource": "*a.example*", "effect": "deny"},
                  {"action": "webfetch", "resource": "*a.example*", "effect": "deny"}]
-        # the guard covers the shell AND webfetch since v1.57.0 (decision 1561: the fetches of 2026-11-21 left
+        # the guard covers the shell AND webfetch since v1.57.0 (the fetches of 2026-11-21 left
         # through webfetch): shell rules alone, the shape of v1.56.0, no longer read as "in force"
         self.assertEqual(ar.config_docs_auto_state(
             [d([{"action": "*", "resource": "*", "effect": "allow"}] + guard[:1], path=None)],

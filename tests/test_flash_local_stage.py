@@ -844,7 +844,7 @@ class CopiesDeletedAreTheLoadsToMakeAgain(unittest.TestCase):
 class TheHeadNotFetchedYetWaitsForTheLoad(unittest.TestCase):
     """An update from v1.60.0 renders the unit with --units-only before diffbot's file is in the cache. Rendered without
     it, the unit lacked nothing, and install.sh went on to the install whole, which downloaded its 4.86 GB (proof of
-    v1.61.0 on the reference box, 2026-12-03, against decisions 1404 and 1408 to 1410: an update downloads nothing
+    v1.61.0 on the reference box, 2026-12-03, against the rule that an update downloads nothing
     large). The unit names where the Load puts it, lanes.sh's unit_needs says it is missing, so the update waits for the
     lane's Load, and that Load's --stage fetches it, copies it and renders the same unit."""
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two boxes that serve one model (keepalive-proxy role 10, decisions 996 to 998): where a conversation goes and
+"""Two boxes that serve one model (keepalive-proxy role 10): where a conversation goes and
 stays, the two boxes as processes.
 
 The pair's tests are four files since 2026-11-10, so that CI runs them side by side: this one,
@@ -26,7 +26,7 @@ from pairbox import (client_ctx, Engine, fake_engine, fake_peer, HOP_ENDED_NDJSO
 
 
 class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
-    """Role 10, a model both boxes serve (decisions 996 to 998 of 2026-11-03): a conversation stays on the box that
+    """Role 10, a model both boxes serve (2026-11-03): a conversation stays on the box that
     holds its prefix, a new one goes to the box with the fewest requests in flight, boxes far apart share even a
     conversation, and a box that refuses hands its request back to the entry before any byte of an answer. Both
     serve the 27B from their start, as two boxes that loaded it do (a proxy learns what its engine serves at a
@@ -167,7 +167,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.mod._PAIR_MODELS["spark2"] = {"ts": time.monotonic(), "models": ("qwen3.8-27b",), "rows": [],
                                            "error": None, "answered": True, "known": ("qwen3.8-27b",),
                                            "known_ts": time.monotonic(), "read_s": 0.01, "running": 0,
-                                           "revision": TEST_REV}         # the same checkpoint: it is shared (1018)
+                                           "revision": TEST_REV}         # the same checkpoint: it is shared
         self.busy(self.E1, self.port1, KEY_1, "local-only", 1, 9.0)         # one here, none there: it goes there
         t0 = time.monotonic()
         st, out, _ = self.call("/v1/chat/completions", self.chat("qwen3.8-27b"))
@@ -296,7 +296,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertIn(b"from spark2", out, "5 apart kept a conversation on the busier box")
 
     def test_a_lane_of_16_keeps_a_conversation_5_ahead(self):
-        # decision 1014: a box may run half its lane's slots ahead, 8 of 16. 5 ahead moved a conversation off a box
+        # a box may run half its lane's slots ahead, 8 of 16. 5 ahead moved a conversation off a box
         # with 11 places free, its prefix computed again on the other one
         if not self.INPROC:
             self.skipTest("this box's slots are set in this test's process")
@@ -318,7 +318,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.E1.users.clear()
 
     def test_the_gap_is_half_the_slots_the_other_box_says(self):
-        # decision 1014, the other box's side: a conversation it holds stays there 5 ahead when its lane runs 16 at
+        # the gap, the other box's side: a conversation it holds stays there 5 ahead when its lane runs 16 at
         # once, and comes here when it says nothing of its slots (the 27B's 8, a gap of 4)
         for slots in (16, None):
             with self.subTest(slots=slots):
@@ -345,7 +345,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
                     self.assertEqual(len(Peer.seen), 1)
 
     def test_a_lane_whose_port_refuses_hands_its_request_to_the_other_box(self):
-        # decision 998's first case: this box's engine refuses the connection (its lane stops or starts), and the
+        # the hand-over's first case: this box's engine refuses the connection (its lane stops or starts), and the
         # other box that serves the model answers at once. Every test passed with a refusal never handed over (review,
         # 2026-11-03)
         h = fake_engine("spark1-refuses", "qwen3.8-27b")
@@ -432,7 +432,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertFalse(self.until_in_journal("spark1", "UPSTREAM CUT pair", within=1.0),
                          "the relay of the other box's stream broke")
         self.assert_said("spark1", "502 pair upstream")                       # not "ok pair" (review, 2026-11-04)
-        # sent again: its engine closed on it, so that box or nowhere (decision 1019), its engine away now (503)
+        # sent again: its engine closed on it, so that box or nowhere, its engine away now (503)
         self.E2.mode = "busy"
         st, out, _ = self.call("/v1/chat/completions", body)       # the same body: its engine says 503 first
         self.assertNotIn("conv-held-0", self.E1.users, "sent again, the request reached this box's engine")
@@ -457,14 +457,14 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertEqual(self.E2.users, [])
 
     def test_a_request_this_boxs_engine_died_on_stays_here_when_sent_again(self):
-        # decision 1019: a client sends a 5xx's request again within seconds. This box's engine died on it: sent again,
+        # a client sends a 5xx's request again within seconds. This box's engine died on it: sent again,
         # it may take that engine down again, never the other box's (review, 2026-11-03)
         r = self.turns("conv-killer-here", 1)[0]
         self.E1.mode = "die"
         st, out, _ = self.call("/v1/chat/completions", r)
         self.assertEqual(st, 503, out[:300])
         self.E1.mode = "ok"
-        # 5 here, none there: far apart, its next turn would go there whatever its prefix (decision 1014: 4 of 8)
+        # 5 here, none there: far apart, its next turn would go there whatever its prefix (4 of 8)
         held = self.busy(self.E1, self.port1, KEY_1, "local-only", 5, 4.0)
         st, out, _ = self.call("/v1/chat/completions", r)
         self.assertEqual(st, 200, out[:300])
@@ -474,7 +474,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_a_request_the_other_boxs_engine_died_on_goes_there_or_nowhere_when_sent_again(self):
-        # decision 1019: the other box's engine died on it (its 502); sent again while that engine is away (503), the
+        # the other box's engine died on it (its 502); sent again while that engine is away (503), the
         # entry served it on its own engine, which it could take down too (review, 2026-11-03)
         r = self.turns("conv-killer-there", 1)[0]
         held = self.busy(self.E1, self.port1, KEY_1, "local-only", 1, 6.0)     # one here, none there: it goes there
@@ -489,7 +489,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_a_box_serving_another_checkpoint_gets_nothing_shared(self):
-        # decision 1018: switch-model.sh serves the 27B's stock, uncensored and fp8 checkpoints under one name. Shared
+        # switch-model.sh serves the 27B's stock, uncensored and fp8 checkpoints under one name. Shared
         # as one model, a client of the stock box got the uncensored one (review, 2026-11-03)
         for said in ("9f8e7d6c5b" * 4, None):
             with self.subTest(revision=said):
@@ -506,7 +506,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
                 self.E1.users.clear()
 
     def test_a_stream_the_other_box_ends_by_order_binds_nothing(self):
-        # decision 1031: the other box's Load, Abort all or floor cut a stream it served: the entry bound the request to
+        # the other box's Load, Abort all or floor cut a stream it served: the entry bound the request to
         # it for 10 minutes, and its retries got 503s while that box was away (review, 2026-11-04)
         Base = fake_peer(["qwen3.8-27b", "marker-ended"], PEER_ANSWER)
 
@@ -545,7 +545,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_a_503_the_other_box_says_is_an_order_is_not_run_here_nor_bound(self):
-        # decision 1031 with 1017: the other box's Abort all ended it before any answer; not run here too, nor bound
+        # an ordered end of a lost request: the other box's Abort all ended it before any answer; not run here too, nor bound
         Base = fake_peer(["qwen3.8-27b", "marker-ended-503"], PEER_ANSWER)
 
         class Ends503(Base):
@@ -643,7 +643,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_a_box_that_refuses_this_boxs_certificate_never_had_the_request(self):
-        # decision 1017: under TLS 1.3 the other box refuses this box's certificate (re-paired, its entry of this box
+        # under TLS 1.3 the other box refuses this box's certificate (re-paired, its entry of this box
         # replaced) at the first read, the request sent: it was said lost, bound there and that box paused, where its
         # proxy never read it (review, 2026-11-04). Its list was read before, so the entry still lists the model there
         Peer = fake_peer(["qwen3.8-27b", "marker-tls"], PEER_ANSWER)
@@ -694,7 +694,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
                 if Base.state.get("fast"):
                     return Base.do_POST(self)
                 # it reads nothing of the body yet, past the seconds this box's watch keeps the connection once its
-                # client left (decision 1112): ended sooner, its own close cut the upload, a box that does not answer
+                # client left: ended sooner, its own close cut the upload, a box that does not answer
                 time.sleep(14)
         entry = self.spare_proxy("spark1-slow-read", KEY_1, peers=(("spark2", tls_peer(self, Slow)),))
         self.until_listed("marker-slow-read", port=entry)
@@ -721,7 +721,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertIn(b"from spark1", out, "the conversation was kept on the box that never read it")
 
     def test_a_shared_request_carries_this_boxs_checkpoint_and_never_the_clients(self):
-        # decision 1018: the checkpoint the other box must serve a shared request from comes with it, set by the entry
+        # the checkpoint the other box must serve a shared request from comes with it, set by the entry
         # alone (review, 2026-11-04)
         Peer = fake_peer(["qwen3.8-27b", "marker-carries"], PEER_ANSWER)
         entry = self.spare_proxy("spark1-carries", KEY_1, peers=(("spark2", tls_peer(self, Peer)),))
@@ -784,7 +784,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertLessEqual(lines.count("engine unreachable"), 1, lines[-1500:])
 
     def test_a_request_bound_to_a_box_now_serving_another_checkpoint_goes_nowhere(self):
-        # decisions 1018 and 1019 together: bound to the other box by its engine dying on it, a request went there
+        # the checkpoint rule and the binding together: bound to the other box by its engine dying on it, a request went there
         # even once that box served another checkpoint of the model, the uncensored 27B for a client of the stock one
         if not self.INPROC:
             self.skipTest("this box's checkpoint is set in this test's process")
@@ -802,7 +802,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertNotIn("conv-bound-rev-0", self.E1.users, "it was served here, where an engine never closed on it")
 
     def test_a_request_bound_to_a_box_that_serves_another_model_now_gets_an_answer(self):
-        # decision 1019: bound to the other box, which said 409 (it serves another model now): the client got no answer
+        # bound to the other box, which said 409 (it serves another model now): the client got no answer
         # at all, the 409 written nowhere (review, 2026-11-04)
         class DropsThen409(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -839,7 +839,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         r = self.turns("conv-bound-409", 1)[0]
         held = self.busy(self.E1, entry, KEY_1, "local-only", 1, 4.0)          # one here, none there: it goes there
         st, out, _ = self.call("/v1/chat/completions", r, port=entry)
-        self.assertEqual(st, 503, out[:300])                                    # lost (decision 1017), and bound
+        self.assertEqual(st, 503, out[:300])                                    # lost, and bound
         DropsThen409.state["drop"] = False                                      # now it serves another model
         c = http.client.HTTPConnection("127.0.0.1", entry, timeout=10)
         try:
@@ -858,7 +858,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_a_request_the_proxy_rewrites_is_bound_as_its_client_sends_it(self):
-        # decision 1019: the binding was noted on the body this proxy rewrote (a reasoning effort it maps, a tool schema
+        # the binding was noted on the body this proxy rewrote (a reasoning effort it maps, a tool schema
         # it fixes), the retry looked up with the body as sent: they never matched (review, 2026-11-04)
         r = dict(self.turns("conv-killer-lean", 1)[0], reasoning_effort="lean")
         self.E1.mode = "die"
@@ -873,7 +873,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_an_engine_that_dies_during_its_answer_binds_the_request(self):
-        # decision 1019: this box's engine died in the middle of the stream; sent again, the request went to the other
+        # this box's engine died in the middle of the stream; sent again, the request went to the other
         # engine (review, 2026-11-04)
         r = dict(self.turns("conv-killer-cut", 1)[0], stream=True)
         self.E1.mode = "cut"                                                    # its stream dies after two chunks
@@ -894,7 +894,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_this_engine_away_a_model_its_lane_served_goes_to_no_other_checkpoint(self):
-        # decision 1018, this box's engine away (a crash, a restart): the model its lane served went to the other box
+        # the checkpoint rule, this box's engine away (a crash, a restart): the model its lane served went to the other box
         # whatever its checkpoint, the uncensored 27B for a client of the stock one (review, 2026-11-04)
         if not self.INPROC:
             self.skipTest("this box's engine is said away in this test's process")
@@ -920,7 +920,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertIn(b"from spark2", out)
 
     def test_a_request_a_dead_vllm_engine_answered_stays_here_when_sent_again(self):
-        # decision 1019: vLLM answers the requests in flight when its EngineCore died with a 500, relayed and bound to
+        # vLLM answers the requests in flight when its EngineCore died with a 500, relayed and bound to
         # nothing: the SDKs' retry went to the other box, which the same request could take down (review, 2026-11-04)
         r = self.turns("conv-vllm-dead", 1)[0]
         self.E1.mode = "vllm_dead"
@@ -965,7 +965,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_an_engine_that_closes_the_connection_on_the_count_closed_it_on_the_request(self):
-        # decision 1019: the size guard's count is this request's prompt; an engine that closed the connection on it
+        # the size guard's count is this request's prompt; an engine that closed the connection on it
         # was said a failed count, which a hop answers 503 and the other box serves (review, 2026-11-04)
         if not self.INPROC:
             self.skipTest("this box's pool is set in this test's process")
@@ -996,7 +996,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_a_request_bound_here_for_a_name_no_box_serves_is_this_boxs_lanes(self):
-        # decision 986: a lane name no box serves is answered by this box's lane; bound here, it was refused "this box
+        # a lane name no box serves is answered by this box's lane; bound here, it was refused "this box
         # serves another model now" for 10 minutes though nothing switched (the delta's review, 2026-11-04)
         if not self.INPROC:
             self.skipTest("the binding is set in this test's process")
@@ -1009,8 +1009,8 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertIn(b"from spark1", out)
 
     def test_a_request_bound_to_the_other_box_on_a_box_that_reads_no_key_runs_nowhere(self):
-        # decision 1019 and the key rule: bound to the other box, a box that reads no key ran it on its own engine, the
-        # fallback 1019 rules out (the delta's review, 2026-11-04)
+        # the binding and the key rule: bound to the other box, a box that reads no key ran it on its own engine, the
+        # fallback the binding rules out (the delta's review, 2026-11-04)
         if not self.INPROC:
             self.skipTest("the key is read in this test's process")
         m = self.mod
@@ -1026,7 +1026,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertNotIn("conv-bound-nokey-0", self.E1.users + self.E2.users)
 
     def test_a_request_bound_to_a_box_of_a_pair_dissolved_since_goes_nowhere(self):
-        # decision 1019: the pair dissolved, a request bound to the box that left ran on this box's engine (the delta's
+        # the pair dissolved, a request bound to the box that left ran on this box's engine (the delta's
         # review, 2026-11-04)
         if not self.INPROC:
             self.skipTest("the pair is read in this test's process")
@@ -1053,7 +1053,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertEqual(m.PAIR_PORT_KEEPER.srv.server_address[1], port, "the pair port moved under the next tests")
 
     def test_a_request_bound_to_a_box_that_left_the_pair_goes_nowhere(self):
-        # decision 1019: bound to a box no longer in pair.json, it was served here, the fallback 1019 rules out
+        # bound to a box no longer in pair.json, it was served here, the fallback the binding rules out
         # (review, 2026-11-04)
         if not self.INPROC:
             self.skipTest("the binding is set in this test's process")
@@ -1067,8 +1067,8 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertNotIn("conv-bound-left-0", self.E1.users + self.E2.users)
 
     def test_a_hop_this_box_stops_by_order_before_any_answer_gets_a_503_that_says_so(self):
-        # decision 1031: this box's Abort all cut a request the other box sent on, with no answer: the other box took
-        # it for a request it lost (1017) and bound it to this box for 10 minutes (review, 2026-11-04)
+        # this box's Abort all cut a request the other box sent on, with no answer: the other box took
+        # it for a request it lost and bound it to this box for 10 minutes (review, 2026-11-04)
         if not self.INPROC:
             self.skipTest("the Abort all runs in this test's process")
         got = {}
@@ -1096,7 +1096,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertEqual(got["headers"].get("X-Alzeo-Pair-Ended"), "order")
 
     def test_a_hop_this_box_stops_by_order_in_its_open_stream_says_so_before_the_cut(self):
-        # decision 1031, in a stream the hold opened: the other box read a cut and bound the request (review, 2026-11-04)
+        # an end by order, in a stream the hold opened: the other box read a cut and bound the request (review, 2026-11-04)
         if not self.INPROC:
             self.skipTest("the Abort all runs in this test's process")
         hop = dict(self.chat("qwen3.8-27b"), user="hop-abort-stream", stream=True, x_delay=16.0)
@@ -1152,7 +1152,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertEqual(json.loads(got["body"]).get("type"), "error", "not the Anthropic dialect")
 
     def test_a_dead_vllm_engine_under_an_ordered_stop_is_said_to_be_one(self):
-        # decision 1031: vLLM answers the requests in flight with its EngineDeadError while its lane stops by order, and
+        # vLLM answers the requests in flight with its EngineDeadError while its lane stops by order, and
         # the other box bound them (the delta's 3rd review, 2026-11-04)
         if not self.INPROC:
             self.skipTest("the unit's job is said in this test's process")
@@ -1190,7 +1190,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertNotIn("conv-bound-failed-read-0", self.E1.users)
 
     def test_a_hop_whose_engine_closes_as_its_lane_stops_by_order_gets_a_503_that_says_so(self):
-        # decision 1031: a hop queued or in prefill here when this box's cockpit loads another lane, its engine closing
+        # a hop queued or in prefill here when this box's cockpit loads another lane, its engine closing
         # before any byte: a plain 503, which the other box took for an engine away, served the request itself, paused
         # this box 30 s and counted a failover (the 4th review of v1.43.0, 2026-11-04)
         if not self.INPROC:
@@ -1208,7 +1208,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertEqual(len(m._KILLERS), 0, "an ordered stop bound the request")
 
     def test_an_ordered_death_in_a_stream_the_keeper_opened_is_said_in_it(self):
-        # decision 1031: vLLM's 500 under an ordered stop, once the keeper had opened the stream: no header goes then,
+        # vLLM's 500 under an ordered stop, once the keeper had opened the stream: no header goes then,
         # and the other box bound the request for 10 minutes (the 4th review of v1.43.0, 2026-11-04)
         if not self.INPROC:
             self.skipTest("the unit's job is said in this test's process")
@@ -1224,7 +1224,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertIn(b'"x_alzeo_ended":"order"', out, out[-400:])
 
     def test_a_death_the_other_box_relayed_before_its_client_left_is_bound(self):
-        # decision 1019: a death the other box relayed in its stream was bound at the stream's end, once an order said
+        # a death the other box relayed in its stream was bound at the stream's end, once an order said
         # after it would have come; a client that left first (the SDKs raise on that event) left it unbound, and its
         # resend could take this box's engine down too (the 4th review of v1.43.0, 2026-11-04)
         if not self.INPROC:
@@ -1259,7 +1259,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
     def test_a_request_bound_here_is_answered_here_once_the_other_box_said_nothing_for_long(self):
         # bound to this box, which serves another model now: the other box's last good list named the model long ago,
         # every read failing since (it is off): refused for the binding's 10 minutes, where the same request unbound got
-        # this box's lane's answer (decision 986; the 4th review of v1.43.0, 2026-11-04)
+        # this box's lane's answer (the 4th review of v1.43.0, 2026-11-04)
         if not self.INPROC:
             self.skipTest("the binding and the lists are set in this test's process")
         m = self.mod
@@ -1300,7 +1300,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertIn(b"from spark1", out)
 
     def test_a_death_relayed_then_an_order_said_after_it_binds_nothing(self):
-        # decision 1054: the other box relays its engine's death, its client leaves at once (the SDKs raise on that
+        # the other box relays its engine's death, its client leaves at once (the SDKs raise on that
         # event), and the other box says only then that it ended the request by order (its read of systemd was late):
         # bound 10 minutes at the client's leaving, where the order said otherwise (the 5th review of v1.43.0)
         self._death_then_order(between=10, silence=1.0)
@@ -1369,7 +1369,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_a_death_relayed_is_bound_at_once_when_its_client_leaves_and_that_box_goes_quiet(self):
-        # decision 1061: the wait for an order after the death had no bound once the death was relayed: the other box
+        # the wait for an order after the death had no bound once the death was relayed: the other box
         # quiet (no FIN), the request was bound 60 s after its client left, its retry running unbound on this box's engine
         # meanwhile (the 7th review of v1.43.0, 2026-11-04). Bound at once now; an order said in 5 s would undo it
         if not self.INPROC:
@@ -1566,7 +1566,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_a_cut_is_bound_before_its_client_sees_it(self):
         # an engine that dies with no death event (a crash): its connection was shut, then systemd read again and the
-        # request bound, a quick retry arriving unbound meanwhile, free to reach the other box (decision 1019; the 9th
+        # request bound, a quick retry arriving unbound meanwhile, free to reach the other box (the 9th
         # review of v1.43.0, 2026-11-05). systemd is slow here, as under the memory pressure that ends engines
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
@@ -1614,7 +1614,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_a_retry_that_bound_nothing_keeps_the_binding_a_death_before_it_made(self):
         # a retry whose death read saw its lane's stop bound nothing, and at its ordered end undid the binding an earlier
-        # real death of the same body had made, the next retry free to reach the other box (decision 1019; the 12th
+        # real death of the same body had made, the next retry free to reach the other box (the 12th
         # review of v1.43.0, 2026-11-05)
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
@@ -1635,7 +1635,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_a_try_ended_by_order_keeps_the_binding_its_first_try_made(self):
         # its first try closed by its engine (a real death: bound), the request held and sent again: the second try's
-        # ordered end undid the first try's binding, the binding state kept for the whole request (decision 1019; the
+        # ordered end undid the first try's binding, the binding state kept for the whole request (the
         # 12th review of v1.43.0, 2026-11-05)
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
@@ -1699,7 +1699,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
     def test_a_hops_death_relayed_is_never_said_an_order_by_a_stop_after_it(self):
         # this box's engine died on a request the other box sent, the death relayed to it, and a floor stop here before
         # the stream's end counted the dead stream and cut it as stopped, telling that box the request ended by order,
-        # which undid the binding its real death had made there (decision 1019; the 12th review of v1.43.0, 2026-11-05)
+        # which undid the binding its real death had made there (the 12th review of v1.43.0, 2026-11-05)
         if not self.INPROC:
             self.skipTest("the stop is made in this test's process")
         m = self.mod
@@ -2072,7 +2072,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
     def test_a_death_the_other_box_answers_after_this_boxs_client_left_is_bound(self):
         # an answer not streamed, its client gone: the other box's engine died on it a second later, which that box
         # answered 502 within the seconds the watch keeps the connection; read after its client left, it bound nothing,
-        # and its client's retry ran on this box's engine too (decision 1112)
+        # and its client's retry ran on this box's engine too
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
         self.E2.mode = "die"
@@ -2085,7 +2085,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_a_stream_the_other_box_begins_after_this_boxs_client_left_is_read_for_a_death(self):
         # its client gone before the other box's stream began: the entry left at its head, unread, the death that
-        # stream carried a second later (decision 1112)
+        # stream carried a second later
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
         self.E2.mode = "vllm_dead_after_1s"
@@ -2098,7 +2098,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_a_stream_whose_head_this_box_could_not_write_is_read_for_a_death(self):
         # its client reset before the watch saw it go: the stream's head failed to reach it, and the entry left there,
-        # unread, the death the stream carried a second later (decision 1112)
+        # unread, the death the stream carried a second later
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
         self.E2.mode = "vllm_dead_after_1s"
@@ -2111,8 +2111,8 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_a_box_that_closes_on_a_request_after_its_client_left_is_bound(self):
         # its client gone, the other box closed the connection on the request with no answer a second later (its power,
-        # a restart of its proxy): bound as when its client stays (decision 1017), its retry otherwise free to run on
-        # this box's engine (decision 1112)
+        # a restart of its proxy): bound as when its client stays, its retry otherwise free to run on
+        # this box's engine
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
         late = self._the_other_box_is("close")
@@ -2126,7 +2126,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_an_answer_cut_after_its_client_left_is_bound(self):
         # an answer not streamed whose head came, its client gone, then cut by the other box a second later: a death, as
-        # when its client stays (decision 1112)
+        # when its client stays
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
         late = self._the_other_box_is("cut")
@@ -2139,7 +2139,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def _the_watch_ends_it(self, how):
         # the other box silent past the seconds the watch keeps the connection, then ended by the watch: that end is this
-        # box's, no death (decision 1112)
+        # box's, no death
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
         late = self._the_other_box_is(how)
@@ -2159,7 +2159,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
     def test_a_death_the_other_box_sends_after_this_boxs_client_left_is_bound(self):
         # the other box's engine died on the request just after this box's client left, the death unrelayed: the watch
         # shut the connection at once, the death went unread, and the request unbound, its retry free to run on this
-        # box's engine too (decision 1019; the 14th review of v1.43.0, decision 1112)
+        # box's engine too (the 14th review of v1.43.0)
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
         m = self.mod
@@ -2174,7 +2174,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_a_stream_that_ends_after_this_boxs_client_left_binds_nothing(self):
-        # read on after its client left (decision 1112), a stream that ends as streams do binds nothing
+        # read on after its client left, a stream that ends as streams do binds nothing
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
         m = self.mod
@@ -2188,7 +2188,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_this_boxs_own_end_of_the_connection_is_no_death_of_the_other_boxs_engine(self):
         # its client gone, seen first by the watch, which ends the connection once its grace is over: the read under way
-        # then fails, which read as the other box's engine cutting its stream, and bound the request (decision 1112)
+        # then fails, which read as the other box's engine cutting its stream, and bound the request
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
         m = self.mod
@@ -2203,7 +2203,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
     def test_a_cut_during_a_floor_stop_is_bound_and_no_stop_counts_it(self):
         # the cockpit's floor stop landed during the systemd read of an engine's cut: it counted the stream, cut by its
         # engine, as stopped, started the floor's episode for nothing, and the stream was left unbound, its retry free to
-        # reach the other box's engine (decision 1019; the 11th review of v1.43.0, 2026-11-05)
+        # reach the other box's engine (the 11th review of v1.43.0, 2026-11-05)
         if not self.INPROC:
             self.skipTest("the stop is made in this test's process")
         m = self.mod
@@ -2238,8 +2238,8 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_a_cut_under_an_order_binds_nothing_and_tells_the_hops_box(self):
         # the two ordered outcomes of an engine's cut with no death before it had no test (the 11th review of v1.43.0,
-        # 2026-11-05): this box's own client's request stays unbound (decisions 1030 and 1041), and a request the other
-        # box sent is said ended by order in its stream (decision 1031)
+        # 2026-11-05): this box's own client's request stays unbound, and a request the other
+        # box sent is said ended by order in its stream
         if not self.INPROC:
             self.skipTest("the unit's job is said in this test's process")
         m = self.mod
@@ -2264,7 +2264,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_an_ndjson_cut_is_bound_before_its_client_sees_it(self):
         # the 9th review's fix reached SSE streams alone: an Ollama stream, or a non-streamed answer, was cut to its client
-        # before its request was bound, and its retry went to the other box (decision 1019; the 10th review of v1.43.0,
+        # before its request was bound, and its retry went to the other box (the 10th review of v1.43.0,
         # 2026-11-05)
         if not self.INPROC:
             self.skipTest("the binding is read in this test's process")
@@ -2493,7 +2493,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertIn(b"from spark1", out)
 
     def test_a_recovery_restart_to_a_staged_checkpoint_binds_what_its_engine_closed_on(self):
-        # decision 1049: an update staged another checkpoint, and the cockpit restarts a wedged engine; 1041 took that
+        # an update staged another checkpoint, and the cockpit restarts a wedged engine; the proxy took that
         # restart for the Load of the staged checkpoint, an order, and the request that wedged the engine went unbound
         # (the 4th review of v1.43.0, 2026-11-04)
         if not self.INPROC:
@@ -2507,7 +2507,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.addCleanup(m._KILLERS.clear)
         m.unit_jobs = lambda: [("qwen38-sglang.service", "restart")]
         m.unit_start_texts = lambda unit: [f"docker run x --served-model-name qwen3.8-27b --revision {'ab' * 20}"]
-        m.recovery_runs = lambda: {"qwen38-sglang.service": True}             # the cockpit's mark (decision 1049)
+        m.recovery_runs = lambda: {"qwen38-sglang.service": True}             # the cockpit's mark
         r = self.turns("conv-recovery", 1)[0]
         self.E1.mode = "die"
         st, out, _ = self.call("/v1/chat/completions", r)
@@ -2539,7 +2539,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertIn(b"from spark1", out)
 
     def test_a_restart_binds_what_its_engine_closed_on(self):
-        # decision 1030: only a stop is an order. The cockpit restarts an engine a request may have wedged (autoheal,
+        # only a stop is an order. The cockpit restarts an engine a request may have wedged (autoheal,
         # zombie): counted as an order, that request was bound to nothing and its retry went to the other box, where it
         # could wedge the other engine too (review, 2026-11-04)
         if not self.INPROC:
@@ -2547,7 +2547,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         m = self.mod
         saved = (m.unit_jobs, m.unit_start_texts)
         m.unit_jobs = lambda: [("qwen38-sglang.service", "restart")]          # the cockpit's restart of a wedged engine
-        # to the checkpoint it serves: this proxy names no unit, and the comparison of decision 1041 was never reached
+        # to the checkpoint it serves: this proxy names no unit, and the comparison of a Load of another checkpoint was never reached
         # (the 4th review of v1.43.0, 2026-11-04)
         m.unit_start_texts = lambda unit: [f"docker run x --served-model-name qwen3.8-27b --revision {TEST_REV}"]
         self.addCleanup(lambda: (setattr(m, "unit_jobs", saved[0]), setattr(m, "unit_start_texts", saved[1])))
@@ -2568,7 +2568,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
             th.join(30)
 
     def test_this_engine_starting_its_lane_goes_to_no_other_checkpoint(self):
-        # decision 1018: an update restarts this proxy and the engine together, and the 27B loads for minutes. This
+        # an update restarts this proxy and the engine together, and the 27B loads for minutes. This
         # proxy, new, had never seen its engine answer, and sent the 27B's clients to the other box whatever its
         # checkpoint (review, 2026-11-04): the command of the engine starting names its model and checkpoint
         if not self.INPROC:
@@ -2642,7 +2642,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertEqual(m._LAST_LANE["lane"], (here, TEST_REV))
 
     def test_a_box_that_serves_no_text_lane_now_sends_the_others_model_there(self):
-        # decision 1018 holds for a model this box's lane serves: a box switched to images (or stopped) kept the 27B it
+        # the checkpoint rule holds for a model this box's lane serves: a box switched to images (or stopped) kept the 27B it
         # served last as its own, and refused its clients the other box's 27B of another checkpoint (found re-reading
         # the rule, 2026-11-04). A crash on its way back keeps it
         if not self.INPROC:
@@ -2677,7 +2677,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertEqual(len(self.E2.users), before, "a client of this box got the other checkpoint")
 
     def test_a_request_sent_on_for_another_checkpoint_than_this_boxs_is_refused(self):
-        # decision 1018, the receiving side: the other box's row of this one, read minutes ago, said the checkpoint this
+        # the checkpoint rule, the receiving side: the other box's row of this one, read minutes ago, said the checkpoint this
         # box served before a switch under the same name, and the hop said nothing this box could check (review,
         # 2026-11-04). The entry's checkpoint comes with the request now, and another one gets a 409
         hop = dict(self.chat("qwen3.8-27b"), user="hop-checkpoint")
@@ -2693,7 +2693,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertEqual(st, 200, out[:300])                                    # a hop that carries none: no check
 
     def test_an_ordered_stop_binds_no_request(self):
-        # decision 1019 binds a request that may have killed an engine: a stop ordered to the lane's unit (a Load, an
+        # a request that may have killed an engine is bound: a stop ordered to the lane's unit (a Load, an
         # update) closed every request in flight and bound each one for 10 minutes, and its hop got the 502 no box takes
         # back (review, 2026-11-04)
         if not self.INPROC:
@@ -2776,7 +2776,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertEqual(self.moved(before, self.sent()), {"failover": 1})
 
     def test_a_request_the_other_box_drops_runs_nowhere_else(self):
-        # decision 1017: the other box had it whole and closed the connection with no answer (an Abort all there, its
+        # the other box had it whole and closed the connection with no answer (an Abort all there, its
         # floor, a restart, its power). It was run here again: an abort there undone, and a request that took that box
         # down sent to this one (review, 2026-11-03)
         class Drops(http.server.BaseHTTPRequestHandler):
@@ -2809,7 +2809,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertNotIn("conv-e-0", self.E1.users, "a request the other box had was run on this box's engine too")
         self.assert_said("spark1-drop", "spark2 closed the connection on a request of qwen3.8-27b: its client is told "
                                         "503, and spark2 gets nothing of a model both serve")
-        # sent again, as a client does after a 5xx: that box or nowhere, though it is paused (decision 1019)
+        # sent again, as a client does after a 5xx: that box or nowhere, though it is paused
         st, out, _ = self.call("/v1/chat/completions", self.turns("conv-e", 1)[0], port=entry)
         self.assertEqual(st, 503, out[:300])
         self.assertNotIn("conv-e-0", self.E1.users, "sent again, the request reached this box's engine")
@@ -2831,7 +2831,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
 
     def test_a_request_this_boxs_engine_died_on_goes_to_no_other_engine(self):
         # the request may be what took the engine down: sent on, it could take the other box's down too (security
-        # review of v1.43.0, 2026-11-03). Decision 998 hands over a refused connection or a 502, 503 or 504 only
+        # review of v1.43.0, 2026-11-03). The hand-over is for a refused connection or a 502, 503 or 504 only
         self.E1.mode = "die"
         st, out, _ = self.call("/v1/chat/completions", self.turns("conv-m", 1)[0])
         self.assertEqual(st, 503, out[:300])

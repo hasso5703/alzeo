@@ -56,7 +56,7 @@ class AgentAutoKeepsTheDenyRules(unittest.TestCase):
                                   capture_output=True, text=True, check=True).stdout
         value = re.search(r"^Environment='OPENCODE_PERMISSION=(.*)'$", rendered, re.M).group(1)
         env = json.loads(value)
-        # decision 1561: the webfetch rules ride after the "*" too, under their own key
+        # the webfetch rules ride after the "*" too, under their own key
         self.assertEqual(list(env), ["*", "*bash", "*webfetch"])
         m = ocm()
         rules = dict.fromkeys(m.DENY_BASH, "deny")

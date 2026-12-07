@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A box that chose ./install.sh --opencode 1 is told it is behind (decision 1564 of Hasan, 2026-11-22): since
+"""A box that chose ./install.sh --opencode 1 is told it is behind (2026-11-22): since
 v1.56.0 every box serves OpenCode 2 by default, and the marker "1" keeps one on OpenCode 1 at every update; the
 cockpit says so in an orange banner, with the command that moves it, so nobody stays behind without knowing it.
 Same harness as test_page_behaviour.py."""

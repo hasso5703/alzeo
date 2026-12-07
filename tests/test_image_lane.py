@@ -467,7 +467,7 @@ class TheLocalPatches(unittest.TestCase):
         return r.returncode, r.stdout + r.stderr
 
     def test_the_image_lane_still_takes_every_interface_when_asked(self):
-        """Hasan, 2026-10-24: no refusal of 0.0.0.0 here. The proxy relays no image route, so a
+        """Decided on 2026-10-24: no refusal of 0.0.0.0 here. The proxy relays no image route, so a
         client on another machine or in a container (Open WebUI) reaches this lane by its bind,
         and with the scheduler on loopback what 0.0.0.0 still costs is what the warning says."""
         rc, out = self._bind("0.0.0.0")
@@ -505,7 +505,7 @@ class TheLocalPatches(unittest.TestCase):
         self.assertIn("30005", out)
 
     def test_an_update_restarts_a_serving_image_lane_that_runs_older_files(self):
-        """Hasan, 2026-10-30 (v1.40.6): its own sockets' filter comes in with a unit, which a lane that
+        """Decided on 2026-10-30 (v1.40.6): its own sockets' filter comes in with a unit, which a lane that
         kept serving never read. About 70 s; the video lane, 12 to 15 min to boot, keeps its NOTE."""
         t = INSTALLER.read_text()
         start = t.index('  if [ "$SMOKE" -eq 0 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then')
@@ -860,7 +860,7 @@ class TheImageLaneIsALaneLikeTheOthers(unittest.TestCase):
         self.assertIn("[IMAGE_UNIT]: ['image', 'image-turbo']", targets)
         # and named apart: it is not one more LLM checkpoint
         names = re.search(r"const TARGET_NAME = \{(.*?)\};", js, re.S).group(1)
-        # its official name and who publishes it, as every version since v1.45.0 (decision 1180)
+        # its official name and who publishes it, as every version since v1.45.0
         self.assertIn("image: 'Qwen-Image 2.1 · Qwen'", names)
         self.assertIn("'image-turbo': 'Qwen-Image 2.1 Turbo · Qwen'", names)
         # reached through the one journey, never its own start path, on the checkpoint

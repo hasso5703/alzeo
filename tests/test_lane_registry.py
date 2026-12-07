@@ -121,7 +121,7 @@ def units_of(lanes):
 # Drifts this test finds and step 1 of the lane factory leaves as they are (2026-11-10), each to
 # decide: (file, construct, key) -> the exact value found there. Any other value there still fails.
 # None today: the last six, the b12x lanes in a sentence in the cockpit and its page (the two Nemotron
-# lanes under their family's name, Ornith under a short one), were decided on 2026-11-10 by Hasan, the
+# lanes under their family's name, Ornith under a short one), were decided on 2026-11-10, the
 # official names there as everywhere.
 
 TO_DECIDE = {}
@@ -1648,7 +1648,7 @@ class TheCiAndTheTestsSayTheSame(unittest.TestCase):
 
 
 class TheNamesAreTheOfficialOnes(unittest.TestCase):
-    """A lane's name in install.sh's messages is its official one (decision 1180), or for the image and
+    """A lane's name in install.sh's messages is its official one, or for the image and
     video lanes their kind, the way install.sh names them ("the image lane"), their model after it: in
     lane_title, SERVING_LANE, the notes and the steps of the side lanes' installs, the 64 GB guards, and
     in every message that names a lane by a proper name, in install.sh and in every other script of the

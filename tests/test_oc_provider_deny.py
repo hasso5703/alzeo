@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OpenCode's hosted provider and its free models stay listed beside this box's (decision 1595, 2026-11-25).
+"""OpenCode's hosted provider and its free models stay listed beside this box's (2026-11-25).
 
 1.x lists opencode's own provider and its free models (big-pickle and the others) in the Agent tab's
 picker, beside this box's lanes. From v1.56.0 to v1.59.0 the config install.sh generates for OpenCode 2

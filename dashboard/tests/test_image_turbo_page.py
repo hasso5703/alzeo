@@ -28,7 +28,7 @@ class TheTargetIsALaneVariant(unittest.TestCase):
         self.assertEqual(r["unit"], "qwen38-image.service")
         self.assertEqual(r["base"], "qwen38-image.service")
         self.assertEqual(r["list"], ["image", "image-turbo"])
-        self.assertEqual(r["name"], "Qwen-Image 2.1 Turbo · Qwen")         # its official name (decision 1180)
+        self.assertEqual(r["name"], "Qwen-Image 2.1 Turbo · Qwen")         # its official name
         self.assertEqual(r["button"], "Turbo")
         self.assertIn("eight", r["note"])
 

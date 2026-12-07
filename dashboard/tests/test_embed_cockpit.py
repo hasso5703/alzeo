@@ -332,7 +332,7 @@ const eng = (state, extra) => Object.assign({state, target: 'stock', elapsed: 60
 class ItsLoadStopsNothing(unittest.TestCase):
     """The lane's Load (its card's Load, the page's journey): prepare what it lacks, enable it at
     boot, start it. No switch drives it and no unit stops: the lane that serves serves throughout,
-    which is the point of a lane on the CPU beside every lane (decisions 1323 and 1494)."""
+    which is the point of a lane on the CPU beside every lane."""
 
     def journey(self, ready, pending=None):
         return pagejs.run(self, HELPERS + r"""
@@ -452,7 +452,7 @@ class ItsLoadStopsNothing(unittest.TestCase):
                                                                          "qwen38-clipstral.service": "stopped"})["steps"] if "clipstral" in s])
 
     def test_the_qwen4_lane_takes_the_box_alone(self):
-        # decision 1725 (Hasan): its Load stops every lane beside first, the embeddings lane too, and no lane beside starts while it
+        # its Load stops every lane beside first, the embeddings lane too, and no lane beside starts while it
         # serves or is the boot lane, which their units' heads refuse
         runs = {"qwen38-embed.service": "ready", "qwen38-clipstral.service": "ready"}
         r = self.warned("qwen4-35b", 108, {"qwen38-qwen4-35b.service": ["stopped", "qwen4-35b"], **runs})

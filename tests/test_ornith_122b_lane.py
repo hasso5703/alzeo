@@ -180,7 +180,7 @@ class TheStagedUnit(unittest.TestCase):
     def test_the_engine_sees_its_key_and_its_template_alone_and_runs_no_code_of_the_checkpoint(self):
         # the image is a community build: of the config directory, the key and the chat template,
         # each read-only, and nothing else; no remote code. The template is the checkpoint's with
-        # one fix (Hasan, 2026-10-24, where 2026-10-21 had chosen it as published: opencode 1.19.4
+        # one fix (2026-10-24, where 2026-10-21 had chosen it as published: opencode 1.19.4
         # sends a second system message, which the published one refuses)
         rc, out = self.stage()
         self.assertEqual(rc, 0, out)

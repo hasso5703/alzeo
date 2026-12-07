@@ -42,8 +42,8 @@ def stub(path, body):
 
 class EachLaneIsWantedUnlessLeftOut(unittest.TestCase):
     """lane_wanted, run as written: on by default, --no-<lane> turns it off for its run and writes
-    nothing (a choice kept in a marker left the lane out of every later update, behind and unsaid:
-    Hasan, 2026-10-22), an older release's marker brings it back once, said, and is removed (but by
+    nothing (a choice kept in a marker left the lane out of every later update, behind and unsaid,
+    2026-10-22), an older release's marker brings it back once, said, and is removed (but by
     --plan), --with-<lane> wants it."""
     FUNC = (between("lane_title(){", "\n}\n") + "\n}\n"
             + between("lane_wanted(){", "\n}\n") + "\n}\n")
@@ -1258,7 +1258,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
         self.assertIn("STATES second=installed image=installed video=installed kolibri=installed nemotron=installed super=installed", out)
 
     def test_an_update_of_a_lane_whose_new_unit_lacks_what_the_box_has_waits_for_its_load(self):
-        # decisions 1404 and 1408 to 1410: its units first; its new unit waits, so nothing more for it this run; the
+        # its units first; its new unit waits, so nothing more for it this run; the
         # others, nothing waiting, are updated whole as before (nothing to download)
         rc, out, calls = self.end(units=("qwen38-image.service", "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service", "qwen38-nemotron-super.service"),
                                   second_fresh=0, prepared=("image", "video", "kolibri", "nemotron", "nemotron-super"),
@@ -1627,7 +1627,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
 
     def test_an_embed_lane_is_installed_on_demand_beside_every_lane(self):
         # its units only, like any lane on demand: its first Load from the cockpit fetches its
-        # model and starts it (decisions 1323 and 1494; 1624 for the second)
+        # model and starts it (the second since 2026-12-01)
         for short, lane, _ in self.BESIDE:
             with self.subTest(lane):
                 rc, out, calls = self.end(**{f"want_{short}": 1})

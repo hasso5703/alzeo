@@ -91,7 +91,7 @@ class UninstallLeavesOpencodeStartable(unittest.TestCase):
         spec.loader.exec_module(ocm)
         # the values the purge counts as ours are the ones install.sh writes in the generated v2 config,
         # and the deny on opencode's hosted provider that v1.56.0 to v1.59.0 wrote there too: a copy made
-        # then still holds it (decision 1595, 2026-11-25: no release writes it any more)
+        # then still holds it (2026-11-25: no release writes it any more)
         install = (REPO / "install.sh").read_text()
         for line in ('doc["share"] = "disabled"', 'doc["websearch"] = False', 'doc["update"] = "disable"'):
             self.assertIn(line, install, "install.sh and the purge must agree on the v2 keys")

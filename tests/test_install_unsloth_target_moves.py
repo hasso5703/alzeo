@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A box whose Unsloth GGUF lane serves UD-Q4_K_XL because v1.48 installed it by default moves to
-UD-IQ3_XXS, the default since v1.49.0 (decision 1376), at its update; chosen, it stays.
+UD-IQ3_XXS, the default since v1.49.0, at its update; chosen, it stays.
 
 The lane's installer keeps the target its unit names (install-flash-unsloth.sh), so install.sh
 hands it FLASH_UNSLOTH_TARGET when conformity.py classes the unit's UD-Q4_K_XL as an old default:

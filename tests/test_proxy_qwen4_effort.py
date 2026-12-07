@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Qwen4 35B-A3B lane (decisions 1703 and 1707, 2026-12-04): Qwen's tokenizer for Qwen4 (encoding_qwen4.py, the one
+"""The Qwen4 35B-A3B lane (2026-12-04): Qwen's tokenizer for Qwen4 (encoding_qwen4.py, the one
 the lane serves with) takes the reasoning efforts xhigh, high, low and off alone, and raises on any other ("unsupported
 reasoning_effort value"), medium included, which most clients send, as the family's Jinja template did on SGLang 1.0.0 (a
 400, "Unexpected reasoning effort medium. Supported efforts are xhigh, high, low and off.", measured 2026-12-04). The box
@@ -8,7 +8,7 @@ high, xhigh, max and ultra xhigh),
 written in chat_template_kwargs (SGLang's enum has no "off"); an off level sets enable_thinking false beside it, over the
 request's own, and a level that keeps the reasoning leaves a request's enable_thinking false alone (the tokenizer raises on
 the two disagreeing). Every other lane, route or doubt goes as it came. And POST /v1/systemone is refused on a Qwen4 lane
-(decision 1713): nothing of it is measured there, and its levers write Qwen3.8's chat format."""
+(2026-12-04): nothing of it is measured there, and its levers write Qwen3.8's chat format."""
 import http.server
 import io
 import json
@@ -123,7 +123,7 @@ class TheTranslation(unittest.TestCase):
 
 
 class TheCardsSamplingWithoutTheReasoning(unittest.TestCase):
-    """Decision 1714 (Hasan, 2026-12-04): Qwen's card for Qwen4 gives a sampling set with the reasoning (temperature 1.0,
+    """Decided on 2026-12-04: Qwen's card for Qwen4 gives a sampling set with the reasoning (temperature 1.0,
     top_p 0.95, top_k 20: the checkpoint's generation_config.json, which SGLang applies to a request that sets none) and
     one without it (temperature 0.7, top_p 0.80, top_k 20, min_p 0, presence_penalty 1.5, repetition_penalty 1.0). A
     Qwen4 chat request that turns the reasoning off and sets none of its sampling gets the three values that differ, as
@@ -194,7 +194,7 @@ class TheCardsSamplingWithoutTheReasoning(unittest.TestCase):
 
 
 class SystemOneIsRefusedThere(unittest.TestCase):
-    """Decision 1713 (Hasan, 2026-12-04): System One is measured on the 27B and the flash lanes. On a Qwen4 lane its one
+    """Decided on 2026-12-04: System One is measured on the 27B and the flash lanes. On a Qwen4 lane its one
     token could be a label, and still nothing of it is measured there, and its answer prefix and thinking lever write
     Qwen3.8's format: a 400 that names the lanes it serves on, never an answer that says a decision."""
 

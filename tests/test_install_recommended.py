@@ -4,7 +4,7 @@
 A run keeps the operator's choices from one update to the next: each lane's target, the drafter,
 the context mode, the binds, the flash tier, the side lanes' checkpoints, and opencode and the
 cockpit an earlier --no-opencode or --no-cockpit left out (a lane left out is not kept: its
---no-<lane> counts for its run only, Hasan, 2026-10-22). Hasan asked for one command that brings a box to the
+--no-<lane> counts for its run only, 2026-10-22). One command was asked for that brings a box to the
 recommended state, "tout comme une box neuve", the site's port, cache and folders kept
 (2026-10-17). --recommended keeps none of those choices: each setting the list compares, but the
 site's, takes the value a new box gets, and what was left out comes back. --plan --recommended

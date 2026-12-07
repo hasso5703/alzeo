@@ -420,7 +420,7 @@ class ThePrivilegedPathNamesWhatSudoRuns(unittest.TestCase):
 
 class TheOpencode2DefaultInOpencodeMdIsComplete(unittest.TestCase):
     """docs/opencode.md's OpenCode 2 section says the new default and the whole way back
-    (decision 1546, 2026-11-20, replacing the opt-in): 2 is the default since v1.56.0, the
+    (2026-11-20, replacing the opt-in): 2 is the default since v1.56.0, the
     first update of a pre-v1.56.0 1.x box moves to 2 and the install says so with the way
     back, --opencode 1 is remembered in the marker so later updates keep 1.x, the plugin is
     swapped on a crossing, and a run whose download fails keeps serving the OpenCode already

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""get.sh's channels, offline, against a real git fixture (decision 1529, 2026-11-19).
+"""get.sh's channels, offline, against a real git fixture (2026-11-19).
 
 The one command installs and updates the stable channel: the latest published release,
 not main anymore. --edge opts a box into main, --stable back, and the choice is kept in
@@ -176,7 +176,7 @@ def main() -> None:
         assert r.returncode == 0 and "INSTALL_RAN" in r.stdout, f"the ls-remote fallback failed: {r.stderr}"
         assert state(box, "rev-parse", "HEAD") == n2, "the fallback did not find the newest tag"
 
-        # 6b. A tag pushed but not published as a release (Hasan tags, the release comes
+        # 6b. A tag pushed but not published as a release (the maintainer tags, the release comes
         #     later): the API's answer still wins when it comes, and when it does not, the
         #     fallback says what it took, the highest tag, not "the latest published release"
         #     (M1 of the review, 2026-11-20).

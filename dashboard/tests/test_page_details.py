@@ -334,7 +334,7 @@ class AStopSaysItStops(unittest.TestCase):
 
 
 class ThePageFitsEveryScreen(unittest.TestCase):
-    """Hasan, 2026-11-08: "que le cockpit s'affiche bien partout, mobile, énorme écran, tablette, pc". A user's capture at
+    """Asked on 2026-11-08: "que le cockpit s'affiche bien partout, mobile, énorme écran, tablette, pc". A user's capture at
     2563 px (issue #64) showed the page held at 1560 px on the left of the screen and nothing on the rest, and every
     view's head took about 100 px, a 40 px title over its sentence (captures at ten sizes, from 3440 px to 375 px)."""
 
@@ -797,7 +797,7 @@ class TheEditEstimateCountsItsReferences(unittest.TestCase):
 
 
 class SettingsLinksTheNotesAndSaysAStarHelps(unittest.TestCase):
-    """v1.46.0 (Hasan, 2026-11-09): the Repo panel of Settings links the release notes and says, once and only
+    """v1.46.0 (2026-11-09): the Repo panel of Settings links the release notes and says, once and only
     there, that a star helps other owners find the project. Two links in the page, which the user opens or not: the
     page itself asks GitHub nothing. The notes of the version that runs are linked only once the latest release
     GitHub gave the cockpit's check is that version or a later one (a release is published after its code), and
@@ -1096,7 +1096,7 @@ class TheExampleShowsWhichIsLoaded(unittest.TestCase):
 
 class TheModeControlsSayWhichIsChosen(unittest.TestCase):
     """The Video tab's "Text only" and "First + last frames" were two grey buttons: which one
-    was on could not be seen (Hasan's screenshot, 2026-09-29). Each mode is a radio in a
+    was on could not be seen (a screenshot, 2026-09-29). Each mode is a radio in a
     group, and exactly one is checked."""
 
     def test_one_checked_radio_per_group(self):
@@ -1162,7 +1162,7 @@ class AVideoLaneIsNotNamedAfterItsOwnModel(unittest.TestCase):
         feed({lifecycle: life({'qwen38-video.service': eng('ready', {target: 'video'}), 'qwen38-image.service': eng('ready', {target: 'image'})})});
         report([laneLabel('qwen38-video.service'), laneLabel('qwen38-image.service')]);
         """)
-        # their official names (decision 1180): the model once, then who publishes it
+        # their official names: the model once, then who publishes it
         self.assertEqual(r, ["MiniMax-H3 · MiniMax", "Qwen-Image 2.1 · Qwen"])
 
 
@@ -1216,7 +1216,7 @@ class LoadingALaneIsOneJourney(unittest.TestCase):
 
 
 class AClientIsToldWhereToSendItsRequests(unittest.TestCase):
-    """Hasan (2026-10-18): the address to give a client, plain and in sight, for whoever reads nothing else. The Now
+    """Asked on 2026-10-18: the address to give a client, plain and in sight, for whoever reads nothing else. The Now
     view says it with the model that serves and where the key is, ready to copy, and never shows the key."""
 
     BODY = r"""
@@ -1314,7 +1314,7 @@ class ALaneSaysTheWindowItsUnitRuns(unittest.TestCase):
         self.assertEqual(r["wide"], "Text and images, 1M tokens of context")
 
     def test_the_unsloth_lane_says_262k_by_default_and_1m_in_its_1m_mode(self):
-        # FLASH_UNSLOTH_CONTEXT=1m (decisions 1316 and 1318, 2026-11-12): one request at 1,048,576 tokens, where each of
+        # FLASH_UNSLOTH_CONTEXT=1m (2026-11-12): one request at 1,048,576 tokens, where each of
         # the two requests of its default has 262,144
         r = run(self, r"""
         const row = (window) => ({engine: 'llama.cpp', version: 'b12316', label: 'llama.cpp b12316', pin: 'p',

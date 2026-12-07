@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Load of an update that waits (decision 1408), as prepare-lane.sh runs it for the two text
+"""The Load of an update that waits, as prepare-lane.sh runs it for the two text
 lanes, on a fabricated cache.
 
 Sixth review of v1.52.0 (2026-11-19, GLM 5.3), two defects of the Load's prepare:

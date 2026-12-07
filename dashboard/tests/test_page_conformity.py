@@ -5,7 +5,7 @@ a box for good, said once in an update's output, and the cockpit, the one place 
 looks, said nothing. The update tier carries the list install.sh prints before its first step;
 the banner strip says in orange what the next update moves, Settings lists each difference with
 why it stays or the variable that keeps it, and neither a box as recommended nor one that
-differs by its operator's choices alone gets a banner (Hasan, 2026-10-17: a choice is not a
+differs by its operator's choices alone gets a banner (2026-10-17: a choice is not a
 delay, and a box that keeps one wore the banner for good). The update banner no longer promises
 that an update keeps the context mode: an old default moves.
 """
@@ -100,7 +100,7 @@ class TheServicesBehindTheirClone(unittest.TestCase):
         self.assertIn("A git pull changes the files, not what runs.", b[0]["text"])
 
     def test_the_same_release_says_the_commits_that_moved(self):
-        # Hasan's capture, 2026-10-29: "the services run v1.40.4, the clone is v1.40.4" said nothing of what moved
+        # a capture of 2026-10-29: "the services run v1.40.4, the clone is v1.40.4" said nothing of what moved
         b = self.banner("{installed: 'v1.40.4', clone: 'v1.40.4', behind_clone: true, behind_clone_why: 'commit', "
                         "installed_commit: '90bb772', clone_commit: 'd120eae', commits_count: 1, "
                         "commits: ['d120eae v1.40.4: the notes say what the box proved after the push']}")

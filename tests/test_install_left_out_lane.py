@@ -118,7 +118,7 @@ def resolved(case, out):
 class ALaneLeftOutGetsItsUnitsOnly(unittest.TestCase):
 
     def test_the_issue_an_old_marker_no_longer_leaves_the_flash_out_and_still_fetches_nothing(self):
-        # a --no-flash counts for its run only (Hasan, 2026-10-22): the marker an older release wrote is
+        # a --no-flash counts for its run only (2026-10-22): the marker an older release wrote is
         # said and dropped, and the lane, not prepared on this box, still gets none of its downloads
         rc, out = box_run("qwen38-flash.service", off=("flash",))
         self.assertEqual(rc, 97, out[-1500:])

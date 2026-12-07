@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Two boxes behind one endpoint (keepalive-proxy role 10, discussion #45, decisions 961-976).
+"""Two boxes behind one endpoint (keepalive-proxy role 10, discussion #45).
 
 Two real proxies, each in front of a fake engine of its own: spark1 serves the 27B, spark2 serves Flash
-FP4-Local, and each names the other in its pair.json with the other's key and certificate (a pair is mutual,
-decision 973), the two talking over TLS both ways on their pair ports (decision 971). A generation that
+FP4-Local, and each names the other in its pair.json with the other's key and certificate (a pair is mutual),
+the two talking over TLS both ways on their pair ports. A generation that
 names one of this repo's lanes' models goes to the box that serves it; a lane name no box serves is refused
 with what each box serves; any other name stays on the box it was sent to, as on a box alone; a peer that
 switched since its list was read answers 409 and is never made to serve the wrong model; a request a peer
@@ -108,7 +108,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         self.assertEqual(self.E2.seen, [])
 
     def test_either_box_is_an_entry(self):
-        # decision 973: a pair is mutual, and a client of spark2 that asks for the 27B gets it from spark1
+        # a pair is mutual, and a client of spark2 that asks for the 27B gets it from spark1
         st, out, _ = self.call("/v1/chat/completions", self.chat("qwen3.8-27b"), port=self.port2, key=KEY_2)
         self.assertEqual(st, 200, out[:300])
         self.assertIn(b"from spark1", out)
@@ -119,8 +119,8 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
 
     # ---- a lane no box serves ---------------------------------------------------------------------
     def test_a_lane_no_box_serves_is_answered_here_as_on_a_box_alone(self):
-        # decision 986 (2026-11-03): Claude Code, pi and Hermes as installed name lanes that are often not loaded,
-        # and a box alone answers any name with its lane; the 404 of 961 made them fail once the boxes were paired
+        # decided on 2026-11-03: Claude Code, pi and Hermes as installed name lanes that are often not loaded,
+        # and a box alone answers any name with its lane; the 404 of v6.50 made them fail once the boxes were paired
         st, out, _ = self.call("/v1/chat/completions", self.chat("kolibri-1"))
         self.assertEqual(st, 200, out[:300])
         self.assertIn(b"from spark1", out)
@@ -147,7 +147,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         self.write_pair(cfg2b, "spark2b", {"name": "spark2", "peers": [peer_entry(cfg2b, "spark1", self.pport1)]})
         self.repoint(self.pair_port("spark2b"))
         st, out, _ = self.call("/v1/chat/completions", self.chat("qwen3.8-flash-next-fp4"))
-        self.assertEqual(st, 200, out[:300])           # served by no box now: this box's lane answers it (986)
+        self.assertEqual(st, 200, out[:300])           # served by no box now: this box's lane answers it
         self.assertIn(b"from spark1", out)
         self.assertEqual(self.E2.seen, [], "the peer's engine is never handed the old model's request")
         st, out, _ = self.call("/v1/chat/completions", self.chat("ornith-1.5-122b"))
@@ -218,7 +218,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         self.assertIn("-> pair spark1 for qwen3.8-27b", self.journal("spark2"))
 
     def test_no_key_or_cookie_crosses_the_pair(self):
-        # the certificate is the pair's only credential (decision 978): the client's key never goes to the other
+        # the certificate is the pair's only credential: the client's key never goes to the other
         # box, nor a cookie either way (cookies know no port: this box's cockpit cookie would have gone)
         class Recording(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -290,7 +290,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         self.assertEqual(st, 200, out[:300])
         self.assertRegex(self.journal("broken"), r"pair: .*pair\.json is not used: peer 0 needs")
 
-    # ---- the pair port: TLS both ways (decision 971) --------------------------------------------
+    # ---- the pair port: TLS both ways --------------------------------------------
     def test_a_request_on_the_pair_port_is_a_hop_from_the_box_of_its_certificate(self):
         # no X-Alzeo-Pair-Hop: the certificate says spark2 sent it, so it is served here or refused, never sent on
         st, out, _ = self.tls_call(self.pport1, "/v1/chat/completions", self.chat("qwen3.8-flash-next-fp4"))
@@ -406,7 +406,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         self.assertIn(b'"two"', body, "cut during its prefill")
 
     def test_the_other_boxs_end_by_order_line_never_reaches_an_ollama_client(self):
-        # decision 1031's line on the Ollama routes is the entry's to read: relayed, ollama-python's ChatResponse(**part)
+        # the end-by-order line on the Ollama routes is the entry's to read: relayed, ollama-python's ChatResponse(**part)
         # failed on a line with no message (the 4th review of v1.43.0, 2026-11-04)
         class EndsByOrder(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -577,7 +577,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
                           {"Content-Type": "application/json", "Authorization": f"Bearer {KEY_1}"})
                 time.sleep(1.5)
                 c.close()                           # the client leaves before the answer
-                # once the seconds the entry reads on for a death are over (decision 1112)
+                # once the seconds the entry reads on for a death are over
                 deadline = time.monotonic() + 5.5 + PAIR_GRACE_READ_S
                 while self.journal("spark2").count("CLIENT GONE") <= gone and time.monotonic() < deadline:
                     time.sleep(0.1)
@@ -716,7 +716,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         self.assertIn(b"qwen3.8-flash-next-fp4", out, "the other box's list read: its certificate taken")
 
     def test_the_tile_reads_the_other_box_through_the_pair(self):
-        # decision 975: this box's cockpit asks its own proxy; the other box's proxy sums its own cockpit up, logged
+        # this box's cockpit asks its own proxy; the other box's proxy sums its own cockpit up, logged
         # in with its own key, never relayed whole
         FakeCockpit.logins.clear()
         time.sleep(2.2)                     # past the summary another test may have had kept (PAIR_SUMMARY_KEEP_S)
@@ -767,7 +767,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
 
     def test_a_box_never_read_holds_no_lane_past_its_first_read(self):
         # the entry restarted while the other box stays off (a power cut): every lane it does not load got a 503
-        # for as long as that box was off (review, 2026-11-03); past its first read, it holds nothing up (986)
+        # for as long as that box was off (review, 2026-11-03); past its first read, it holds nothing up
         port = self.spare_proxy("first-read", KEY_1, peers=[("spark2", localports.held(self))],
                                 extra={"PAIR_FIRST_READ_S": "1"})
         time.sleep(1.5)
@@ -839,7 +839,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         self.assertEqual(len(Lagging.posts), 2)
 
     def test_a_lane_the_box_that_does_not_answer_never_served_is_answered_here(self):
-        # decision 986 holds while the other box is off: only a model it served at its last good read waits
+        # the rule for a lane name no box serves holds while the other box is off: only a model it served at its last good read waits
         # for it (503 above); a client set up for a lane loaded nowhere is answered here, as on a box alone
         self.E2.mode = "down"
         try:
@@ -952,7 +952,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         self.assertEqual((count("sym-a"), count("sym-b")), before, "no GET goes on once the client stopped")
         self.assertLessEqual(before[1], before[0], "each GET of the client reads the peer's own list once at most")
         st, out, _ = self.call("/v1/chat/completions", self.chat("kolibri-1"), port=pa)
-        self.assertEqual(st, 200, out[:300])           # served by no box: sym-a's own lane answers it (986)
+        self.assertEqual(st, 200, out[:300])           # served by no box: sym-a's own lane answers it
         st, out, _ = self.tls_call(self.pair_port("sym-b"), "/v1/models", me="sym-a", server="sym-b", method="GET")
         self.assertEqual([r["id"] for r in json.loads(out)["data"]], ["qwen3.8-flash-next-fp4"],
                          "a box asked over the pair says what it serves itself, not the union it shows its clients")
@@ -1022,7 +1022,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         Switched.models = ["ornith-1.5-122b"]         # the peer switches; the entry's list is the old one
         st, out, _ = self.call("/v1/chat/completions", self.chat("qwen3.8-flash-next-fp4"), port=port)
         self.assertEqual(st, 200, out[:300])          # its 409 had every list read again: served by no box now,
-        self.assertIn(b"from spark1", out)            # so this box's lane answers it, as on a box alone (986)
+        self.assertIn(b"from spark1", out)            # so this box's lane answers it, as on a box alone
         self.assertEqual(Switched.posts, ["qwen3.8-flash-next-fp4", "qwen3.8-flash-next-fp4"])
         self.assertIn("serves another model now; the lists are read again", self.journal("switch-409"))
         st, out, _ = self.call("/v1/chat/completions", self.chat("ornith-1.5-122b"), port=port)
@@ -1299,7 +1299,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_an_engines_cut_waiting_behind_a_slow_client_is_no_stop_target(self):
         # cut by its engine while its relay wrote the events before the cut to a slow client: a stop then counted it and
-        # cut it as stopped, and the cut was left unbound, its retry free to reach the other box (decision 1019; the 12th
+        # cut it as stopped, and the cut was left unbound, its retry free to reach the other box (the 12th
         # review of v1.43.0, 2026-11-05)
         m = self.mod
         self._bindings_read_here()
@@ -1321,7 +1321,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_a_death_read_behind_a_client_that_reads_nothing_is_no_stop_target_and_is_bound(self):
         # vLLM's death read by the pump behind a client that read nothing: out of a stop's reach only once the relay took
-        # it, the stop counted the dead stream, cut its client as stopped and left the death unbound (decision 1019; the
+        # it, the stop counted the dead stream, cut its client as stopped and left the death unbound (the
         # 13th review of v1.43.0, 2026-11-05)
         m = self.mod
         self._bindings_read_here()
@@ -1347,7 +1347,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_a_death_whose_client_leaves_before_its_relay_gets_there_is_bound(self):
         # vLLM's death read, its client gone before the relay reached it: bound only by the relay, it was left unbound,
-        # the client's retry free to take the other box's engine down too (decision 1019; the 13th review of v1.43.0)
+        # the client's retry free to take the other box's engine down too (the 13th review of v1.43.0)
         m = self.mod
         self._bindings_read_here()
 
@@ -1360,7 +1360,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_an_order_read_at_the_death_binds_nothing_however_late_its_relay_gets_there(self):
         # the lane's stop job ran as vLLM's engine died, and was over when the relay reached the death behind a slow
-        # client: systemd read then said no order, and an ordered end was bound 10 minutes (decisions 1030 and 1041; the
+        # client: systemd read then said no order, and an ordered end was bound 10 minutes (the
         # 14th review of v1.43.0, 2026-11-05)
         m = self.mod
         ordered = self._bindings_read_here(ordered=True)
@@ -1379,7 +1379,7 @@ class ThePairsPieces(unittest.TestCase):
         # vLLM's engine died with no stop job, one started once its stream was over, before the relay reached the death
         # behind a slow client: systemd read then took the real death for the order's (the 14th review of v1.43.0,
         # 2026-11-05). Read as the death comes and at the stream's end now; a stop job within 3 s of the binding still
-        # undoes it, by the deferred reads it starts (decision 1061)
+        # undoes it, by the deferred reads it starts
         m = self.mod
         ordered = self._bindings_read_here(ordered=False)
 
@@ -1398,7 +1398,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_a_client_too_slow_is_cut_and_its_generation_stopped(self):
         # a client that reads nothing: the queue held 1,024 events and the pump waited, its engine generating on; now
-        # the spool holds up to SPOOL_MAX_BYTES, past which the generation stops and the client is cut (decision 1108)
+        # the spool holds up to SPOOL_MAX_BYTES, past which the generation stops and the client is cut
         m = self.mod
         cap = m.SPOOL_MAX_BYTES
         m.SPOOL_MAX_BYTES = 4096
@@ -1640,7 +1640,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_a_hop_too_slow_is_told_the_order_however_long_its_box_reads_nothing(self):
         # the other box read nothing a while (its own client paused): cut at SPOOL_CUT_WAIT_S, the order this box decided
-        # could not be written, and that box read a bare cut, bound 10 minutes (decisions 1019 and 1031, the 2nd review
+        # could not be written, and that box read a bare cut, bound 10 minutes (the 2nd review
         # of v1.44.0)
         m = self.mod
         cap, wait = m.SPOOL_MAX_BYTES, m.SPOOL_CUT_WAIT_S
@@ -1981,7 +1981,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_a_vllm_client_that_leaves_is_no_death_of_its_engine(self):
         # vLLM: its client gone, the proxy shuts the upstream (closing is vLLM's abort), and the pump read the read that
-        # fails then as its engine cutting the stream, before stop was set: bound 10 minutes (decision 1019; the review
+        # fails then as its engine cutting the stream, before stop was set: bound 10 minutes (the review
         # of v1.44.0, 18 of 60 on loopback)
         m = self.mod
         self._bindings_read_here()
@@ -2222,7 +2222,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_a_hops_order_read_at_its_death_goes_before_the_death_behind_a_slow_client(self):
         # a hop: its lane's stop read at its engine's death, the order put before the death, written so behind a
-        # client that read nothing meanwhile (decisions 1031 and 1061); no test drove a hop behind a slow client (the
+        # client that read nothing meanwhile; no test drove a hop behind a slow client (the
         # review of v1.44.0)
         self._bindings_read_here(ordered=True)
         got = self._relayed_behind_a_frozen_client(300, hop="spark1", cut=False,
@@ -2234,7 +2234,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_a_hops_order_seen_at_its_streams_end_is_said_before_its_end(self):
         # a hop: no stop job at its engine's death, one at its stream's end: said before the end, behind a client that
-        # read nothing meanwhile (decision 1061, _engine_end_late)
+        # read nothing meanwhile (_engine_end_late)
         ordered = self._bindings_read_here(ordered=False)
         m = self.mod
         saved = m.unit_stopping_by_order
@@ -2542,7 +2542,7 @@ class ThePairsPieces(unittest.TestCase):
         self.assertTrue(self.mod.PairServer.from_network and not self.mod.Server.from_network)
 
     def test_a_request_of_the_pair_is_admitted_by_this_boxs_own_key(self):
-        # the other box holds no key of this one (decision 978): its certificate admits it on the pair port, and
+        # the other box holds no key of this one: its certificate admits it on the pair port, and
         # this box's own key admits it to the engine, whatever key it sent (none, or another)
         class Fake:
             pass
@@ -2723,7 +2723,7 @@ class ThePairsPieces(unittest.TestCase):
         self.assertIsNone(self.mod._pair_box_of(None))
 
 
-    # Role 10, a model both boxes serve (decisions 996 to 998): the pieces of the decision
+    # Role 10, a model both boxes serve: the pieces of the decision
 
     def conversation(self, turns, max_tokens=8, stream=False):
         msgs = [{"role": "system", "content": "a system prompt " * 600}]
@@ -2775,7 +2775,7 @@ class ThePairsPieces(unittest.TestCase):
         self.assertIsNone(slots(["x_alzeo_slots"]))
 
     def test_the_gap_a_box_may_run_ahead_is_half_its_lanes_slots(self):
-        # decision 1014: the 64 of SGLang's router brought to each lane
+        # the 64 of SGLang's router brought to each lane
         gap = self.mod.pair_spread_gap
         for slots, want in ((8, 4), (16, 8), (24, 12), (4, 2), (5, 2), (3, 1), (2, 1), (1, 1)):
             self.assertEqual(gap(slots), want, slots)
@@ -2904,7 +2904,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def _systemd_answers(self, jobs, shown, starts, run=None, changed=None, left=None):
         """systemctl stubbed: list-jobs says jobs, show -p ExecStart --value says starts, show -p InvocationID says run
-        (the unit's run, decision 1049), changed (its last state change, unix time; now by default) and left (when it
+        (the unit's run), changed (its last state change, unix time; now by default) and left (when it
         left active, unix time; not said by default), any other show says shown."""
         m = self.mod
 
@@ -2948,8 +2948,8 @@ class ThePairsPieces(unittest.TestCase):
         self.assertEqual(m.lane_away(), (frozenset({"qwen3.8-27b"}), "ab" * 20))
 
     def test_a_restart_to_another_checkpoint_is_an_order_and_to_the_same_one_is_not(self):
-        # decision 1041: the cockpit's Load of another checkpoint of the same lane is a restart; a recovery or an update
-        # restarts on the same one (decision 1030)
+        # the cockpit's Load of another checkpoint of the same lane is a restart; a recovery or an update
+        # restarts on the same one
         m = self.mod
         jobs = {"out": "8 qwen38-sglang.service restart running\n"}
         starts = {"out": f"{{ path=/usr/bin/docker ; argv[]=docker run x --served-model-name qwen3.8-27b --revision "
@@ -2965,8 +2965,8 @@ class ThePairsPieces(unittest.TestCase):
         self.assertFalse(m.unit_stopping_by_order())
 
     def test_a_restart_the_cockpit_makes_to_recover_its_engine_is_no_order_whatever_it_loads(self):
-        # decision 1049: the cockpit marks its restarts of a wedged or zombie engine with the run they restart. A restart
-        # to another checkpoint than the one served is an order (1041) without that mark, and a mark of another run (a
+        # the cockpit marks its restarts of a wedged or zombie engine with the run they restart. A restart
+        # to another checkpoint than the one served is an order without that mark, and a mark of another run (a
         # Load since) is none (the 4th review of v1.43.0, 2026-11-04)
         m = self.mod
         jobs = {"out": "8 qwen38-sglang.service restart running\n"}
@@ -3038,7 +3038,7 @@ class ThePairsPieces(unittest.TestCase):
         self.assertFalse(m.unit_stopping_by_order(), f"the cockpit's recovery read as an order ({asked})")
 
     def test_a_stop_is_an_order_whatever_the_marks(self):
-        # decision 1059: the operator's stop was marked as a recovery (1055), and the Load journey's own stop of a stuck
+        # the operator's stop was marked as a recovery, and the Load journey's own stop of a stuck
         # engine with it, its requests bound 10 minutes and refused (the 6th review of v1.43.0, 2026-11-04): withdrawn
         m = self.mod
         jobs = {"out": "9 qwen38-sglang.service stop running\n"}
@@ -3109,7 +3109,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_undoing_a_requests_binding_gives_back_the_one_before(self):
         # an order that ended a retry erased the binding an earlier real death of the same body had made, and the next
-        # retry could take this box's engine down too (decision 1019; the 8th review of v1.43.0, 2026-11-05)
+        # retry could take this box's engine down too (the 8th review of v1.43.0, 2026-11-05)
         m = self.mod
         self.addCleanup(m._KILLERS.clear)
 
@@ -3181,7 +3181,7 @@ class ThePairsPieces(unittest.TestCase):
         self.assertEqual(h._end_after(Stream([b'data: {"choices": []}\n\n']), None, b""), (False, False))
 
     def test_a_death_split_where_its_client_leaves_is_read_whole(self):
-        # read after its client left (decision 1112), a death whose first half came in the last read relayed: its SSE
+        # read after its client left, a death whose first half came in the last read relayed: its SSE
         # event, and an NDJSON line held back there
         m = self.mod
 
@@ -3237,7 +3237,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_a_read_of_systemd_that_failed_decides_nothing(self):
         # a systemctl that failed stored no state, which lane_away read as no text lane: the lane's model went to the
-        # other box whatever its checkpoint (decision 1018), and the failure was kept 10 s (the 4th review of v1.43.0)
+        # other box whatever its checkpoint, and the failure was kept 10 s (the 4th review of v1.43.0)
         m = self.mod
         self._systemd_says({"out": ""})
 
@@ -3654,7 +3654,7 @@ class ThePairsPieces(unittest.TestCase):
 
     def test_a_request_whose_answer_began_is_never_taken_over(self):
         # a hold that holds it, or opened its stream with keepalives: bytes may have gone out, and the other box would
-        # start an answer over them (decision 998: never a request whose answer began; review, 2026-11-03)
+        # start an answer over them (never a request whose answer began; review, 2026-11-03)
         m = self.mod
         h = object.__new__(m.H)
         h._peer, tried = "test", []
@@ -3699,7 +3699,7 @@ class TheLaneNamesAreThoseTheUnitsServe(unittest.TestCase):
             # llama-server's --alias, the name of a llama.cpp lane (v1.48)
             served |= set(re.findall(r"--(?:served-model-name|alias)[ =]([A-Za-z0-9._/-]+)", t.read_text()))
         # the embed lane's name is not one of the pair's: /v1/embeddings is no pair route, and a
-        # request for it never leaves the box it reached (decision 966, any other name stays here)
+        # request for it never leaves the box it reached (any other name stays here)
         served -= {"pplx-embed-v1-0.6b"}
         # nor is the ocr lane's: /v1/ocr is no pair route either (PAIR_ROUTES), so a request for it
         # never leaves the box it reached. Its unit says its name as a placeholder, install-ocr.sh

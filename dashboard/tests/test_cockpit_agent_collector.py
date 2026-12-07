@@ -150,7 +150,7 @@ class TheV1PanelStillWorks(unittest.TestCase):
         self.assertEqual(out["pinned"], PIN_V1)
 
     def test_a_1_x_server_on_a_box_with_no_marker_is_told_the_default_2_x_pin(self):
-        # Since v1.56.0 a plain ./install.sh brings OpenCode 2 (decision 1546), so a box with
+        # Since v1.56.0 a plain ./install.sh brings OpenCode 2, so a box with
         # no marker yet (installed before v1.56.0) is told the 2.x pin beside its 1.x server:
         # the Agent tab says ./install.sh brings it in line, which now means moving to 2.
         cp = load("panel_v1_nomarker", UNIT_V1)

@@ -547,7 +547,7 @@ def main() -> None:
     assert r.returncode == 0 and list(env) == ["*", "*bash", "*webfetch"] and env["*"] == "allow", r.stdout
     merged = {"bash*": rules} | env                          # the config's rules, then the unit's
     assert [m._bash_action(merged, c) for c in (oss, meta, other)] == ["deny", "deny", "allow"], merged
-    # v1.57 (decision 1561): the same three hosts are denied to opencode's webfetch too, not just to
+    # v1.57: the same three hosts are denied to opencode's webfetch too, not just to
     # its shell. The request of 2026-11-21 left as a webfetch tool call, twice (an aliyuncs.com bucket,
     # on the FP4-Local lane), which no shell rule sees: the proxy's TOOL_TARGETS alone named it.
     # opencode leaves webfetch's own permission untouched, so we deny it in the generated config.

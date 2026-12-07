@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The Image view's result, shown at its own size and opened at full size, and the Video view's
-at its own size (Hasan, 2026-10-10: the generated image did not show at its dimensions in the
+at its own size (2026-10-10: the generated image did not show at its dimensions in the
 cockpit, and could not be seen large). Same harness as test_page_behaviour.py: the page's scripts on a DOM built from its
 own markup, so these hold what the scripts set; what a browser then lays out is measured on
 the reference box (docs/image-lane.md).

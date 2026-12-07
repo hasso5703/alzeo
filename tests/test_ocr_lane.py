@@ -135,7 +135,7 @@ class ItsHead(Staged):
                 self.assertEqual(lc.parse_preflight(r.stderr.splitlines())["verdict"], "lacks room", r.stderr)
 
     def test_it_does_not_start_beside_a_lane_that_leaves_the_box_too_little_unless_that_lane_stopped_for_it(self):
-        """As the Clipstral lane's head (decision 1662): beside a lane that leaves the box 6.9 to 13.5 GiB at its lowest, or while
+        """As the Clipstral lane's head: beside a lane that leaves the box 6.9 to 13.5 GiB at its lowest, or while
         the box boots one whose share is fixed, it does not start; one stopped since the box booted, as its Load in its turn
         stops it, is no longer on its way, and it starts."""
         unit = self.stage()
@@ -249,7 +249,7 @@ class ItsTwoHalves(Staged):
 class AnUpdateSeesWhatItLacks(Staged):
     def test_the_pdf_reader_is_named_with_the_model(self):
         """lanes.sh's unit_needs: what a new unit of the lane reads and the box lacks, so that it waits for the lane's Load
-        (decision 1408) rather than going in place and failing at the next start."""
+        rather than going in place and failing at the next start."""
         bin_ = self.t / "bin"
         bin_.mkdir()
         (bin_ / "docker").write_text("#!/bin/sh\nexit 0\n")

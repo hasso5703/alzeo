@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""An update that waits for its Load (decisions 1404 and 1408 to 1410 of Hasan, 2026-11-16 and 17): the cockpit reads
+"""An update that waits for its Load (2026-11-16 and 17): the cockpit reads
 the lane units waiting in $CONFIG_DIR/pending (what each lacks beside it), calls such a lane not prepared so that its
 Load prepares it first, and apply_pending puts the waiting unit in place once the box has all it reads (lanes.sh's
 unit_needs, asked again), through the fixed staging path its exact sudoers line allows. The cockpit runs live here,

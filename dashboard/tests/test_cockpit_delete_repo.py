@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Library's Delete of a whole repository (decisions 1402 and 1404 of Hasan, 2026-11-16): planned again by the job;
+"""Library's Delete of a whole repository (2026-11-16): planned again by the job;
 refused while a lane unit that serves, a running container or a process reads it; refused when the Hub does not serve
 every cached revision as it is here, unless the page showed that loss and it was confirmed (lose=yes); the part a lane
 loads alone kept (MiniMax-H3's text_encoder/). Its parameters are a closed set read from the scan. The cockpit runs live

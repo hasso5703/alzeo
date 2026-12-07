@@ -6,7 +6,7 @@ passes them, and the CI's gate holds --sleep-on-idle there. The lane binds loopb
 and at this commit its scheduler's socket follows an explicit address. Its weights are its checkpoint, by an allowlist
 that leaves the repository's diffusers copies and its own copy of the text encoder out, and MiniMax-H3's text encoder,
 the video lane's, named by its path at the revision both pin. Its licence and MiniMax-H3's are not granted in four
-territories (decision 1375 of Hasan, 2026-11-14: said plainly wherever the licence is said, nothing refused)."""
+territories (2026-11-14: said plainly wherever the licence is said, nothing refused)."""
 import pathlib
 import re
 import subprocess

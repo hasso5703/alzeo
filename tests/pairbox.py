@@ -31,8 +31,8 @@ import localports  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 KEY_1, KEY_2 = "k-entry-111", "k-peer-222"
-TEST_REV = "1a2b3c4d5e" * 4            # the checkpoint every test box says it serves (PAIR_CHECKPOINT, decision 1018)
-# What a box says before it cuts a request the other box sent on, which it ends by order (decision 1031)
+TEST_REV = "1a2b3c4d5e" * 4            # the checkpoint every test box says it serves (PAIR_CHECKPOINT)
+# What a box says before it cuts a request the other box sent on, which it ends by order
 HOP_ENDED_OPENAI = (b'data: {"id":"keepalive","object":"chat.completion.chunk","created":0,"model":"keepalive",'
                     b'"choices":[],"x_alzeo_ended":"order"}\n\n')
 HOP_ENDED_NDJSON = b'{"x_alzeo_ended": "order"}\n'      # on the Ollama routes' NDJSON
@@ -137,7 +137,7 @@ def install_identity(cfg, who):
 
 def peer_entry(cfg, name, port, who=None, host="127.0.0.1"):
     """A pair.json entry for the peer `name` at https://host:port, the certificate of `who` (by default its
-    own) written beside it, as pair.py writes it: a certificate, the pair's only credential (decision 978)."""
+    own) written beside it, as pair.py writes it: a certificate, the pair's only credential."""
     pem, sha, _ = ident(who or name)
     (cfg / "pair").mkdir(exist_ok=True)
     (cfg / f"pair/{name}@t.crt").write_text(pem)
@@ -178,7 +178,7 @@ def fake_engine(name, model):
         gets: list = []             # the path of every GET
         delay = 0.0
         # set by a test's cleanup: every generation its x_delay (or delay) still holds answers now. A request
-        # held for the whole test (busy) ends with it, not seconds later (the CI's time, decision 1137)
+        # held for the whole test (busy) ends with it, not seconds later (the CI's time)
         release = threading.Event()
         count_delay = 0.0           # seconds the size guard's count waits before its answer
         ordered_now = False         # "vllm_dead_late_order(_cut)": its lane's stop job, seen only once it is set
@@ -320,14 +320,14 @@ def fake_engine(name, model):
                 part = f"data: {ev}\n\n".encode()
                 self.wfile.write(b"%x\r\n%s\r\n" % (len(part), part)); self.wfile.flush()
                 time.sleep(0.05)
-                if Handler.mode == "slow_10s":          # five events two seconds apart, no death (1112)
+                if Handler.mode == "slow_10s":          # five events two seconds apart, no death
                     for _ in range(5):
                         time.sleep(2.0)
                         more = b'data: {"choices":[{"index":0,"delta":{"content":"x"}}]}\n\n'
                         self.wfile.write(b"%x\r\n%s\r\n" % (len(more), more)); self.wfile.flush()
                     self.wfile.write(b"%x\r\n%s\r\n0\r\n\r\n" % (14, b"data: [DONE]\n\n")); self.wfile.flush()
                     return
-                if Handler.mode == "vllm_dead_after_1s":    # an event a second on, then its death (1112)
+                if Handler.mode == "vllm_dead_after_1s":    # an event a second on, then its death
                     time.sleep(1.0)
                     more = b'data: {"choices":[{"index":0,"delta":{"content":"x"}}]}\n\n'
                     self.wfile.write(b"%x\r\n%s\r\n" % (len(more), more)); self.wfile.flush()
@@ -454,7 +454,7 @@ class FakeCockpit(http.server.BaseHTTPRequestHandler):
 class LateBox(http.server.BaseHTTPRequestHandler):
     """A box that lists the 27B and reads a request, then: "close", closes the connection 1.5 s later with no answer (its
     power, a restart of its proxy); "cut", writes the head of its answer and cuts it 1.5 s later; "silent" and
-    "cut_silent", the same but 8 s later, past the seconds an entry keeps a connection whose client left (1112);
+    "cut_silent", the same but 8 s later, past the seconds an entry keeps a connection whose client left;
     "away", answers 503 1.5 s later (its engine away); "away_soon", the same once the test sets answer_now, right
     after its client left, well before an entry's watch first looks at its client; "close_soon", "moved_soon",
     "error_soon", "answer_soon" and "cut_soon" then: the connection closed with no answer, a 409 model_not_served, a 500
@@ -832,7 +832,7 @@ class PairFixture:
             c.close()
 
     def tls_call(self, port, path, body=None, me="spark2", server="spark1", headers=None, method="POST"):
-        """A request to a box's pair port as the box `me`: its certificate, no key (decision 978)."""
+        """A request to a box's pair port as the box `me`: its certificate, no key."""
         c = http.client.HTTPSConnection("127.0.0.1", port, timeout=60, context=client_ctx(me, server))
         try:
             h = {"Content-Type": "application/json", **(headers or {})}

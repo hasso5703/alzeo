@@ -203,7 +203,7 @@ class ABoxBootingKolibri(unittest.TestCase):
     def test_kolibris_pair_compacts_late_and_still_fits_its_window(self):
         # 173,000 + 64,000 compacted at 153,000 tokens, its 64,000 of answer unused (the longest
         # reply of a session on the reference box was 1,742 tokens): 205,000 + 32,000, the same
-        # rule, compacts at 185,000 (Hasan, 2026-10-14)
+        # rule, compacts at 185,000 (2026-10-14)
         for target in ("kolibri", "kolibri-nvfp4"):
             ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), target], capture_output=True,
                                           text=True, check=True).stdout.split()
@@ -544,7 +544,7 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
 
     def test_the_default_the_compaction_and_the_provider_are_its(self):
         # its window: by default 262,144 for each of its two requests, the native pair, and one request's 1,048,576 in
-        # its 1M mode, the 1m pair (decisions 1316 and 1318, 2026-11-12)
+        # its 1M mode, the 1m pair (2026-11-12)
         for slots, mode, said in (("-c 524288 -np 2", "native", "262K"),
                                   ("-c 1048576 -np 1 -ctk q8_0 -ctv q8_0", "1m", "1M")):
             with self.subTest(mode=mode):
@@ -573,7 +573,7 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
         self.assertEqual((int(ctx), int(out)), (int(fctx), int(fout)), "the same model and window as the flash lane")
         self.assertLessEqual(int(ctx) - 20000 + 43863 + int(out), 262144, "threshold + worst step + answer fit the window")
         self.assertEqual(label.strip(), "local, 262K")
-        # its 1M mode's 1,048,576 for one request by YaRN (decisions 1316 and 1318, 2026-11-12), the pool there (no
+        # its 1M mode's 1,048,576 for one request by YaRN (2026-11-12), the pool there (no
         # flash ceiling), the pair sized by the FP4-Local lane's rule at its 1M: its pool less 10 % holds context and
         # answer, and its window the worst step too; the lane's answer budget kept
         ctx, out, label = subprocess.run([str(REPO / "oc-limits.sh"), "flash-unsloth", "1m"], capture_output=True,
@@ -723,7 +723,7 @@ class TheGeneratedConfigFollowsTheBinaryThatStands(unittest.TestCase):
         self.assertEqual([(p["action"], p["resource"]) for p in d["permissions"]],
                          [(a, r) for a in ("shell", "webfetch")
                           for r in ("*aliyuncs.com*", "*169.254.169.254*", "*100.100.100.200*")])
-        # no provider is denied: opencode's hosted one stays listed with its free models (decision 1595)
+        # no provider is denied: opencode's hosted one stays listed with its free models
         self.assertNotIn("policies", d)
         self.assertEqual(d["share"], "disabled")
 
@@ -745,7 +745,7 @@ class TheGeneratedConfigDeniesNoProvider(unittest.TestCase):
     """opencode's hosted provider stays listed with its free models beside the box's, on both
     majors, as 1.x always listed it: from v1.56.0 to v1.59.0 the v2 config denied it ("policies",
     provider.use on "opencode") and the free models left the Agent tab's picker, which nobody had
-    decided (decision 1595, 2026-11-25). The default and the small model stay this box's lane, so
+    decided (2026-11-25). The default and the small model stay this box's lane, so
     a prompt goes to the cloud only when a model of it is picked."""
 
     def test_no_major_denies_or_narrows_the_providers(self):

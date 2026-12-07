@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Library's Delete of an engine image (decisions 1402 and 1404 of Hasan, 2026-11-16), against a docker of the test's
+"""Library's Delete of an engine image (2026-11-16), against a docker of the test's
 own: every name of the image goes (two lanes can run one image: FP4-Local and Ornith), by docker rmi and never -f;
 refused while a container starts from it, a stopped one too (the side session's side-vlm runs the 27B's image,
 2026-11-17), or while a lane that runs it serves; refused when no registry serves it and no lane builds it, unless the

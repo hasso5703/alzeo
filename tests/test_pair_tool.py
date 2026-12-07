@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pair.py, the tool that pairs two boxes (proxy role 10, discussion #45, decisions 971-978).
+"""pair.py, the tool that pairs two boxes (proxy role 10, discussion #45).
 
 Two boxes on this machine, each a home of its own (its API key, its installed proxy), a fake engine and its
 proxy run in this process, its client port and its pair port each on a held port. A fake ssh stands for SSH
@@ -262,7 +262,7 @@ class PairTool(unittest.TestCase):
         self.assertEqual([(q["name"], q["proxy"], q["ssh"]) for q in p1["peers"]],
                          [("box2", f"https://127.0.0.1:{self.b2.pair_port}", "box2")])
         self.assertEqual([(q["name"], q["proxy"]) for q in p2["peers"]], [("box1", f"https://127.0.0.1:{self.b1.pair_port}")])
-        # each pins the other's certificate, made on its own box; neither holds the other's API key (decision 978)
+        # each pins the other's certificate, made on its own box; neither holds the other's API key
         for here, there, p in ((self.b1, self.b2, p1), (self.b2, self.b1, p2)):
             entry = p["peers"][0]
             self.assertEqual(entry["sha256"].replace(":", "").lower(), self.sha(there.cfg / "pair/identity/cert.pem"))
@@ -335,7 +335,7 @@ class PairTool(unittest.TestCase):
             self.assertEqual(b.peer_files(), [], "no key or certificate of the other box left")
 
     def test_a_failed_add_on_a_working_pair_leaves_it_working_both_ways(self):
-        # decision 988: add run again on a pair that worked, and its answer cut once the other box wrote, left the
+        # add run again on a pair that worked, and its answer cut once the other box wrote, left the
         # pair one way (this box's entry forgotten there, the other kept here; review, 2026-11-03)
         rc, out = self.add()
         self.assertEqual(rc, 0, out)
@@ -347,7 +347,7 @@ class PairTool(unittest.TestCase):
         self.assertEqual(([p["name"] for p in self.b1.pair()["peers"]], [p["name"] for p in self.b2.pair()["peers"]]),
                          (["box2"], ["box1"]), "the pair as it was, on both boxes")
         self.assertEqual((len(self.b1.peer_files()), len(self.b2.peer_files())), (1, 1), "each certificate back")
-        # each box's request for the other box's model is answered by that box: since decision 986 a box alone
+        # each box's request for the other box's model is answered by that box: since 2026-11-03 a box alone
         # answers 200 too, from its own lane (review, 2026-11-03: these calls could not fail)
         for here, model, there in ((self.b1, "qwen3.8-flash-next-fp4", "box2"), (self.b2, "qwen3.8-27b", "box1")):
             st, body = self.call_until_from(here, model, there)
@@ -362,7 +362,7 @@ class PairTool(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertIn("Both boxes are as they were before this run", out)
         self.ssh_boxes({})
-        # each box's request for the other box's model is answered by that box: since decision 986 a box alone
+        # each box's request for the other box's model is answered by that box: since 2026-11-03 a box alone
         # answers 200 too, from its own lane (review, 2026-11-03: these calls could not fail)
         for here, model, there in ((self.b1, "qwen3.8-flash-next-fp4", "box2"), (self.b2, "qwen3.8-27b", "box1")):
             st, body = self.call_until_from(here, model, there)
