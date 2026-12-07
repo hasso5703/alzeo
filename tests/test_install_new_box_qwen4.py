@@ -279,10 +279,13 @@ class TheRecommendedRunSaysIt(unittest.TestCase):
             with self.subTest(args=args, env=env):
                 rc, out = run(*args, home=wall.box_home(key_at=OLD_BOX), enabled=("qwen38-image.service",), **env)
                 self.assertNotIn(LOADS, out)
+                # a new 128 GB box serves the Qwen4 lane since v1.63.0: the 27B made the boot lane is not what it gets
+                # (code review of v1.63.0, 2026-12-07)
+                self.assertNotIn("as on a new box", out)
         rc, out = run("--recommended", "--no-qwen4-35b", home=wall.box_home(key_at=OLD_BOX),
                       enabled=("qwen38-qwen4-35b.service",))
-        self.assertIn("--recommended on a box booting the Qwen4 35B-A3B lane: the 27B lane becomes the boot lane again, "
-                      "as on a new box.", out)
+        self.assertIn("--recommended on a box booting the Qwen4 35B-A3B lane: the 27B lane becomes the boot lane again.\n",
+                      out)
 
     def test_a_plain_run_moves_nothing(self):
         rc, out = run(home=wall.box_home(key_at=OLD_BOX), enabled=("qwen38-sglang.service",))

@@ -119,16 +119,17 @@ class ARecommendedRunKeepsNoChoice(Base):
         self.assertFalse((cfg / "installed.json").exists())
 
     def test_a_side_lane_booting_gives_the_boot_back_to_the_27b_lane(self):
-        # on a 128 GB box (the walled run's) the Qwen4 35B-A3B lane a new box serves (1737) is loaded at the end of the
-        # run, the 27B its fallback (test_install_new_box_qwen4.TheRecommendedRunSaysIt)
+        # on a 128 GB box (the walled run's) the Qwen4 35B-A3B lane a new box serves (since v1.63.0) is loaded at the
+        # end of the run, the 27B its fallback (test_install_new_box_qwen4.TheRecommendedRunSaysIt)
         rc, out, cfg = self.run_install("--recommended", enabled=("qwen38-nemotron.service",))
         self.assertIn("--recommended on a box booting the Nemotron 3.5 Bolt lane: the 27B lane becomes the boot lane "
                       "again.\n", out)
         self.assertIn("--recommended on a 128 GB DGX Spark: this run loads the Qwen4 35B-A3B lane at its end", out)
         self.assertNotIn("The Nemotron 3.5 Bolt lane is this box's boot lane", out)
         rc, out, cfg = self.run_install("--recommended", "--no-qwen4-35b", enabled=("qwen38-nemotron.service",))
+        # a new 128 GB box serves the Qwen4 lane: the 27B made the boot lane is not what it gets (review of v1.63.0)
         self.assertIn("--recommended on a box booting the Nemotron 3.5 Bolt lane: the 27B lane becomes the boot lane "
-                      "again, as on a new box.", out)
+                      "again.\n", out)
 
     def test_qwen38_recommended_takes_0_or_1(self):
         rc, out, cfg = self.run_install(env={"QWEN38_RECOMMENDED": "yes"})

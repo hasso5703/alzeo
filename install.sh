@@ -1078,6 +1078,9 @@ systemctl is-enabled --quiet qwen38-sglang.service 2>/dev/null && SGL_ENABLED=1
 # the 27B its fallback (qwen4_load, Bolt's way on a 64 GB box). A box booting the Qwen4 lane keeps it. Not for a run that
 # names a target, leaves the Qwen4 lane out, or starts nothing (--no-service, --no-start).
 REC_QWEN4=0; REC_AS=", as on a new box"
+# a new 128 GB box serves the Qwen4 lane since v1.63.0: on one, the 27B made the boot lane is not what a new box gets,
+# even when this run leaves the Qwen4 lane out (code review of v1.63.0, 2026-12-07)
+if [ "$MEM_CLASS" = 128 ]; then REC_AS=""; fi
 if [ "$RECOMMENDED" -eq 1 ] && [ -z "$SECONDARY" ] && [ "$MEM_CLASS" = 128 ] && [ -z "$_ENV_MODEL_CHOICE" ] \
    && [ "$NO_QWEN4_35B" -eq 0 ] && [ "$NO_SERVICE" -eq 0 ] && [ "$NO_START" -eq 0 ]; then
   REC_QWEN4=1; REC_AS=""
@@ -1313,7 +1316,7 @@ if [ "$NEW_BOX_QWEN4" -eq 0 ] && [ -z "$SECONDARY" ] && systemctl is-enabled --q
   if [ -n "$_ENV_MODEL_CHOICE" ]; then
     echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Qwen4 35B-A3B lane: making that text lane the boot lane again."
   elif [ "$RECOMMENDED" -eq 1 ] && [ "$REC_QWEN4" -eq 0 ]; then
-    echo "--recommended on a box booting the Qwen4 35B-A3B lane: the 27B lane becomes the boot lane again, as on a new box."
+    echo "--recommended on a box booting the Qwen4 35B-A3B lane: the 27B lane becomes the boot lane again$REC_AS."
   elif [ "$REC_QWEN4" -eq 1 ]; then
     QWEN4_35B_BOOT=1
     echo "--recommended on a box booting the Qwen4 35B-A3B lane: it stays the boot lane, as on a new 128 GB box, and this"
