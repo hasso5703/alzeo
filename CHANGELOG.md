@@ -12,6 +12,14 @@
   becomes one block per row and each cell shows its column's name before it, a column of Delete buttons showed "Delete"
   before each button, which a screen reader read twice: a column whose header is said to a screen reader alone shows no
   name. Tests hold it for the four tables.
+- **Proved on the reference box before the push**, the release installed from its branch on the box that served the
+  Qwen4 lane on v1.63.4, the lane neither restarted nor taken off the boot. Library read on the cockpit itself, at a
+  desktop's width and a phone's: every Delete the last cell of its row in the models' table (25 rows with one), the
+  other models' (35) and the runtimes' (2), no name drawn before them on the phone, and each of the 4 "Delete all"
+  buttons named by its words first ("Delete all 2 revisions of ..."). The same reading on v1.63.4 found 25 and 35
+  Deletes elsewhere than in the last cell, and "Delete" drawn before the runtimes' button. The cockpit's five views
+  showed no banner and no script error, and the eight clients passed on the Qwen4 lane. No matrix: nothing of a lane,
+  an engine or the proxy changes.
 
 What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lane that serves
 goes on serving.
