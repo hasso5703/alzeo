@@ -89,7 +89,7 @@ class ASwitchOfViewIsSaid(unittest.TestCase):
     def test_each_rail_button_reads_its_badge(self):
         """Its aria-label covered the badge: "Lanes" where the page showed "Lanes, failed"."""
         buttons = re.findall(r'<button class="nav" data-view="([a-z]+)"[^>]*>', HTML)
-        self.assertEqual(len(buttons), 13)
+        self.assertEqual(len(buttons), 14)
         for view in buttons:
             with self.subTest(view=view):
                 self.assertRegex(HTML, r'<button class="nav" data-view="%s"[^>]*aria-describedby="bdg-%s"' % (view, view))
@@ -418,6 +418,204 @@ class ARadioGroupAnswersTheArrows(unittest.TestCase):
         self.assertEqual(r["back"], "t2i")
         self.assertEqual(r["size"], "1280x720", "ArrowDown moved the size from 480p to 720p")
         self.assertEqual(sorted(r["sizeTabs"]), [-1] * (len(r["sizeTabs"]) - 1) + [0])
+
+
+
+class AnImageSaysWhatItShowsAndOpensFromTheKeyboard(unittest.TestCase):
+    """The images made took the mouse alone and their alt said "click" and not what they were made from; Enlarge opened
+    the first of several without saying so; the session's thumbnails were empty buttons; and a reference's thumbnail,
+    read "holiday.jpg Picture 1", removed it when pressed (accessibility audit, 2026-12-07)."""
+
+    def test_results_thumbnails_and_references(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        imgShow({data: [{b64_json: 'AAAA'}, {b64_json: 'AAAA'}], prompt: 'a red fox in the snow'}, 'png');
+        const imgs = [...$('img-screen').querySelectorAll('img')];
+        const res = imgs.map(im => [im.tabIndex, im.getAttribute('role'), im.getAttribute('aria-label')]);
+        imgs[1].dispatchEvent({type: 'keydown', key: 'Enter', preventDefault(){}});
+        const opened = !$('viewer').hidden; closeViewer();
+        const enlarge = [...$('img-meta').querySelectorAll('button')].find(b => b.textContent === 'Enlarge');
+        const history = [...$('img-history').querySelectorAll('button')].map(b => b.getAttribute('aria-label'));
+        IS.refs = [{name: 'holiday.jpg', dataUrl: 'data:,', w: 1, h: 1}]; imgDrawRefs();
+        const ref = $('img-refs').querySelector('button');
+        report({res, opened, enlarge: enlarge.getAttribute('aria-label'), history, ref: [ref.getAttribute('aria-label'), ref.querySelector('img').alt]});
+        """)
+        self.assertEqual(r["res"], [[0, "button", "Image 1 of 2, made from: a red fox in the snow. Open it at full size"],
+                                    [0, "button", "Image 2 of 2, made from: a red fox in the snow. Open it at full size"]])
+        self.assertTrue(r["opened"], "Enter on an image opens it at full size")
+        self.assertEqual(r["enlarge"], "Enlarge image 1 of 2")
+        self.assertEqual(r["history"], ["Show again: a red fox in the snow"])
+        self.assertEqual(r["ref"], ["Remove holiday.jpg, Picture 1", ""])
+
+
+
+class TheAgentsFullscreenHidesThePageFromTheKeyboardToo(unittest.TestCase):
+    """The agent's fullscreen covered the page, which stayed in the Tab order behind it (the head, the rail, the agent's
+    bar); its frame was named "opencode" alone; and nothing said the way back, Escape reaching the page only from the page
+    (accessibility audit, 2026-12-07)."""
+
+    def test_the_page_behind_is_inert_the_agent_and_its_way_back_are_not_and_the_way_back_is_said(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('agent'); await __settle();
+        const inertUp = n => { for (; n; n = n.parentElement) if (n.inert) return true; return false; };
+        const look = () => ({spine: inertUp($('spine')), rail: inertUp($('rail')), bar: inertUp(document.querySelector('.agentbar')),
+                             frame: inertUp($('ag-frame')), exit: inertUp($('ag-exit'))});
+        setAgentMax(true); const on = look(), said = $('sayer').textContent;
+        setAgentMax(false); const off = look();
+        report({on, off, said});
+        """)
+        self.assertEqual(r["on"], {"spine": True, "rail": True, "bar": True, "frame": False, "exit": False})
+        self.assertEqual(r["off"], {"spine": False, "rail": False, "bar": False, "frame": False, "exit": False})
+        self.assertIn("Back to the cockpit is just before it", r["said"])
+
+    def test_its_frame_says_what_it_holds(self):
+        self.assertIn("f.title = 'opencode, the coding agent on this box'", (STATIC / "js" / "agent.js").read_text())
+
+
+
+class TheSmallBarriersAreGone(unittest.TestCase):
+    """The audit's minor barriers (2026-12-07): an error read twice, each lane state said twice, headings that skipped a
+    level, drawings read as graphics, tables with no name, an empty first cell, column names gone on a phone."""
+
+    def test_a_toast_is_said_once_an_error_at_once(self):
+        self.assertIn('<div class="toasts" id="toasts"></div>', HTML, "the stack is no live region")
+        self.assertIn('<p class="sr" id="alerter" role="alert"></p>', HTML)
+        self.assertIn('<p class="sr" id="toast-say" aria-live="polite"></p>', HTML)
+        r = run(self, r"""
+        toast('it broke', 'err'); toast('done', 'ok');
+        report({alert: $('alerter').textContent.trim(), polite: $('toast-say').textContent.trim(), role: $('toasts').children[0].getAttribute('role')});
+        """)
+        self.assertEqual(r, {"alert": "it broke", "polite": "done", "role": None})
+
+    def test_the_timelines_are_no_live_region(self):
+        for i in ("now-timeline", "log-events"):
+            with self.subTest(timeline=i):
+                tag = re.search(r'<ol[^>]*id="%s"[^>]*>' % i, HTML).group(0)
+                self.assertNotIn('role="log"', tag)
+                self.assertIn('aria-label=', tag)
+
+    def test_no_view_skips_a_heading_level(self):
+        for view in re.findall(r'<section class="view" id="(view-[a-z]+)"', HTML):
+            body = HTML[HTML.index('id="%s"' % view):]
+            nxt = re.search(r'<section class="view" id="view-', body[10:])
+            body = body[:nxt.start() + 10] if nxt else body
+            levels = [int(x) for x in re.findall(r"<h([1-6])\b", body)]
+            with self.subTest(view=view):
+                self.assertEqual(levels[:1], [1])
+                for a, b in zip(levels, levels[1:]):
+                    self.assertLessEqual(b - a, 1, (view, levels))
+        self.assertIn("wrap.append(el('h3', null, id));", (STATIC / "js" / "decide.js").read_text(), "an answer under the h2 Answers")
+
+    def test_drawings_are_hidden_and_tables_named(self):
+        for tag in re.findall(r"<svg\b[^>]*>", HTML):
+            with self.subTest(svg=tag[:60]):
+                self.assertRegex(tag, r'aria-hidden="true"|aria-label|role=|aria-labelledby')
+        for tag in re.findall(r"<table\b[^>]*>", HTML):
+            with self.subTest(table=tag[:60]):
+                self.assertIn("aria-label=", tag)
+
+    def test_a_phone_keeps_the_column_names_for_a_screen_reader(self):
+        self.assertNotRegex(CSS, r"\.tbl\.(stack|feed) thead\{display:none\}")
+        self.assertRegex(CSS, r"\.tbl\.stack thead\{position:absolute; width:1px; height:1px; overflow:hidden")
+
+    def test_a_revision_after_the_first_says_its_model(self):
+        r = run(self, r"""
+        __fetch = async url => url.startsWith('/api/registry') ? __response(200, {models: [{repo_id: 'org/Model-A', cache: '/c', disk_bytes: 2e9,
+            revisions: [{rev: 'a'.repeat(40), bytes: 1e9, status: 'pinned'}, {rev: 'b'.repeat(40), bytes: 1e9, status: 'stray'}]}]})
+          : url === '/api/csrf' ? __response(200, {token: 't'}) : new Promise(() => {});
+        await scanRegistry();
+        report([...$('reg-models').tBodies[0].rows].map(tr => tr.cells[0].textContent));
+        """)
+        self.assertEqual(r, ["Model-A", "Model-A, another revision"])
+
+
+
+class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
+    """Library's Scan, Check, Load and each Delete's "Checking…" disabled their button while they worked: the focus went to
+    the page's top, and a Delete's sheet, opened from nowhere, gave it back to nowhere (accessibility audit, 2026-12-07)."""
+
+    def test_scan_keeps_the_focus_says_it_works_and_comes_back(self):
+        r = run(self, r"""
+        let answer; __fetch = url => url.startsWith('/api/registry') ? new Promise(res => { answer = () => res(__response(200, {models: []})); })
+          : url === '/api/csrf' ? __response(200, {token: 't'}) : new Promise(() => {});
+        const b = $('reg-btn'); b.focus();
+        const going = scanRegistry(); await __settle();
+        const during = {aria: b.getAttribute('aria-disabled'), disabled: b.disabled, focused: document.activeElement === b, text: b.textContent};
+        b.click(); await __settle(); const toast = toastText();
+        answer(); await going; await __settle();
+        report({during, toast, after: {aria: b.getAttribute('aria-disabled'), focused: document.activeElement === b}});
+        """)
+        self.assertEqual(r["during"], {"aria": "true", "disabled": False, "focused": True, "text": "Scanning…"})
+        self.assertIn("Scanning: wait for it to finish.", r["toast"])
+        self.assertEqual(r["after"], {"aria": None, "focused": True})
+
+
+
+class WhatIsDrawnOrInAnotherTongueIsSaid(unittest.TestCase):
+    """The charts said their readings by drawing and colour alone, and a transcript in French was read by the page's English
+    voice (accessibility audit, 2026-12-07)."""
+
+    def test_the_charts_say_their_readings(self):
+        r = run(self, r"""
+        SERIES.cpu = [10, 50, 30]; drawSpark($('cpu-spark'), 'cpu', 'red', 100, {what: 'CPU', unit: v => `${Math.round(v)} %`});
+        SERIES.none = []; const c = document.createElement('canvas'); drawSpark(c, 'none', 'red', 1, {what: 'GPU power', empty: 'no reading'});
+        report({cpu: [$('cpu-spark').getAttribute('role'), $('cpu-spark').getAttribute('aria-label')], none: c.getAttribute('aria-label')});
+        """)
+        self.assertEqual(r["cpu"], ["img", "CPU, the last 3 readings: now 30 %, from 10 % to 50 %"])
+        self.assertEqual(r["none"], "GPU power: no reading")
+        src = (STATIC / "js" / "ops.js").read_text()
+        self.assertIn("box.setAttribute('aria-label', vs.length ? `Each core's load: the busiest,", src)
+
+    def test_a_transcript_has_its_language(self):
+        r = run(self, r"""
+        const lang = () => $('tcr-screen').querySelector('pre').getAttribute('lang');
+        $('tcr-lang').value = 'fr'; trShow({text: 'Bonjour', seconds: 1}); const chosen = lang();
+        $('tcr-lang').value = ''; trShow({text: 'Hallo', seconds: 1, language: 'de'}); const given = lang();
+        trShow({text: 'Hello', seconds: 1}); const none = lang();
+        report({chosen, given, none});
+        """)
+        self.assertEqual(r, {"chosen": "fr", "given": "de", "none": None})
+
+
+
+class TheNotificationsKeepEveryNotice(unittest.TestCase):
+    """A page in Maintain, above Library, for every notice the line at the top has shown: when, what it said, whether it
+    still holds; read or unread, starred, pinned; the unread count on its rail entry; reached from the notices too
+    (discussion #86, a user of the project who reads the cockpit with a screen reader)."""
+
+    def test_its_place_in_the_rail(self):
+        rail = re.findall(r'<button class="nav" data-view="([a-z]+)"', HTML)
+        self.assertEqual(rail[rail.index("notifications") + 1], "library", "above Library")
+        self.assertIn('<h1 id="h-notifications">Notifications</h1>', HTML)
+
+    def test_a_notice_is_kept_read_starred_pinned_gone_and_back(self):
+        r = run(self, r"""
+        const dry = on => feed({config: Object.assign({}, CONFIG, {dry_run: on}), units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        const items = () => [...$('nt-list').querySelectorAll('li.nt')].map(li => ({h: li.querySelector('h3').textContent,
+          when: li.querySelector('.nt-when').textContent, pressed: [...li.querySelectorAll('button')].map(b => b.textContent + ':' + b.getAttribute('aria-pressed'))}));
+        dry(true); await __settle();
+        const first = {items: items(), badge: txt('bdg-notifications')};
+        const b = f => [...$('nt-list').querySelector('li.nt').querySelectorAll('button')].find(x => x.textContent === f);
+        b('Read').focus(); b('Read').click(); b('Star').click(); b('Pin').click();
+        const marked = {items: items(), badge: txt('bdg-notifications'), focus: document.activeElement && document.activeElement.textContent};
+        dry(false); await __settle(); const gone = items();
+        dry(true); await __settle(); const back = {items: items(), badge: txt('bdg-notifications')};
+        $('notice').click(); await __settle();
+        const link = [...$('banners').querySelectorAll('button')].find(x => x.textContent === 'All notifications');
+        link.click(); await __settle();
+        report({first, marked, gone, back, view: activeView});
+        """)
+        self.assertEqual(r["first"]["items"][0]["h"], "Dry run.")
+        self.assertTrue(r["first"]["items"][0]["when"].startswith("Note, unread, first seen "), r["first"])
+        self.assertTrue(r["first"]["items"][0]["when"].endswith(", still showing"))
+        self.assertEqual(r["first"]["badge"], "1 unread")
+        self.assertEqual(r["marked"]["items"][0]["pressed"], ["Read:true", "Star:true", "Pin:true"])
+        self.assertEqual((r["marked"]["badge"], r["marked"]["focus"]), ("", "Read"), "drawn again, the list gives the focus back to Read")
+        self.assertIn(", gone since ", r["gone"][0]["when"])
+        self.assertTrue(r["back"]["items"][0]["when"].startswith("Note, unread, pinned, starred, first seen "), "back: unread again")
+        self.assertEqual(r["back"]["badge"], "1 unread")
+        self.assertEqual(r["view"], "notifications")
 
 
 if __name__ == "__main__":

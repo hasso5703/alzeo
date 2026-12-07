@@ -304,5 +304,26 @@ class TheSignInComesBackToTheView(unittest.TestCase):
         self.assertEqual(self.signs_in("/login", ""), {"reloaded": 0, "href": "/"})
 
 
+class TheSignInPageIsReadAsAPage(unittest.TestCase):
+    """The sign-in page had no main landmark and no heading, and its error was tied to no field (accessibility audit,
+    2026-12-07): a heading in a main, and the key field invalid while the error under it, its description, says why."""
+
+    def test_its_landmark_heading_and_a_wrong_key(self):
+        markup = (pagejs.STATIC / "login.html").read_text()
+        self.assertRegex(markup, r'<main>\s*<h1 class="sr">Sign in to the Alzeo cockpit</h1>\s*<form class="gate" id="f">')
+        self.assertRegex(markup, r'<input class="input code" id="k" [^>]*aria-describedby="e">')
+        self.assertRegex(markup, r'</form>\s*</main>')
+        r = pagejs.run(self, r"""
+        __fetch = async () => __response(403, {error: 'wrong key'});
+        $$('k').value = 'nope'; $$('f').dispatchEvent({type: 'submit'}); for (let i = 0; i < 6; i++) await __settle();
+        const wrong = {invalid: $$('k').getAttribute('aria-invalid'), said: $$('e').textContent};
+        __fetch = async () => new Promise(() => {});
+        $$('f').dispatchEvent({type: 'submit'}); await __settle();
+        report({wrong, again: $$('k').getAttribute('aria-invalid')});
+        """.replace("$$", "document.getElementById"), scripts=("login.js",), markup=markup)
+        self.assertEqual(r["wrong"], {"invalid": "true", "said": "Wrong key."})
+        self.assertIsNone(r["again"], "a new attempt clears it")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

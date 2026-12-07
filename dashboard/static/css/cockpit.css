@@ -441,6 +441,16 @@ img,svg,video,canvas{display:block; max-width:100%}
 .banners{position:absolute; top:calc(100% + 8px); left:0; right:0; max-height:min(64vh, 620px); overflow:auto; display:none; flex-direction:column; gap:var(--s-2);
   padding:var(--s-3); border:1px solid var(--rule-2); border-radius:var(--r-panel); background:var(--raised); box-shadow:var(--shadow-sheet)}
 .notices.open .banners{display:flex}
+.banners .notice-all{align-self:flex-end}
+/* the notifications (discussion #86): a notice per item, its heading bold while unread */
+.nt-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column}
+.nt{padding:var(--s-3) 0; border-top:1px solid var(--rule-1); display:flex; flex-direction:column; gap:var(--s-1)}
+.nt:first-child{border-top:0}
+.nt-head{display:flex; align-items:center; gap:var(--s-2)}
+.nt h3{font-size:var(--t-15); font-weight:500}
+.nt.unread h3{font-weight:700}
+.nt-when{font-size:var(--t-12)}
+.nt-text{color:var(--fg-2); font-size:var(--t-14); overflow-wrap:anywhere}
 .banner{display:grid; grid-template-columns:auto 1fr; gap:var(--s-3); align-items:start; padding:var(--s-3) var(--s-4);
   border-radius:var(--r-ctl); border:1px solid color-mix(in srgb, var(--warn) 45%, transparent);
   background:color-mix(in srgb, var(--warn) 9%, var(--ink-1)); font-size:var(--t-14)}
@@ -1107,7 +1117,8 @@ button.bay.fresh:hover{border-color:var(--bay-soon-border)}
 .composer{display:flex; flex-direction:column; gap:var(--s-5)}
 .composer .group{display:flex; flex-direction:column; gap:var(--s-4); padding-top:var(--s-4); border-top:1px solid var(--rule-1)}
 .composer .group:first-child, .composer > h2 + .group{border-top:0; padding-top:0}
-.composer .group > h3{font-size:var(--t-13); font-weight:600; color:var(--fg-2)}
+/* the composer's own headings are h2 under the view's h1: they were h3, a level skipped (accessibility audit, 2026-12-07) */
+.composer .group > h2{font-size:var(--t-13); font-weight:600; color:var(--fg-2)}
 .examples{display:flex; flex-wrap:wrap; gap:var(--s-2)}
 .examples button{border:1px solid var(--rule-2); background:var(--tint-1); color:var(--fg-2); border-radius:var(--r-chip);
   padding:5px 12px; font-size:var(--t-13); transition:border-color .15s, color .15s}
@@ -1182,7 +1193,7 @@ button.bay.fresh:hover{border-color:var(--bay-soon-border)}
 /* System One answers */
 .answer{padding:var(--s-4) 0; border-top:1px solid var(--rule-1)}
 .answer:first-child{border-top:0}
-.answer h4{font-size:var(--t-13); color:var(--fg-3); font-weight:560}
+.answer h3{font-size:var(--t-13); color:var(--fg-3); font-weight:560}
 .answer .verdict{font-size:var(--t-30); font-weight:640; margin:2px 0 var(--s-3)}
 .answer .verdict small{font-size:var(--t-14); color:var(--fg-2); font-weight:500; margin-left:var(--s-3)}
 .prob{display:grid; grid-template-columns:minmax(80px, 180px) 1fr 58px; gap:var(--s-3); align-items:center; font-size:var(--t-14); padding:4px 0}
@@ -1400,7 +1411,8 @@ body.agentmax .view{animation:none}
   /* the request log, one card per request: the outcome is what you look for, so it sits
      beside the time instead of three columns past the edge of the screen */
   .tbl.feed, .tbl.feed tbody{display:block}
-  .tbl.feed thead{display:none}
+  /* hidden to the eye only: display:none took the column names from a screen reader too (accessibility audit, 2026-12-07) */
+  .tbl.feed thead{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
   .tbl.feed tr{display:grid; grid-template-columns:auto minmax(0,1fr) auto; column-gap:var(--s-3); row-gap:2px;
     grid-template-areas:"time outcome took" "route route size" "peer peer peer"; padding:10px 0; border-top:1px solid var(--rule-1)}
   .tbl.feed tr:first-child{border-top:0}
@@ -1416,7 +1428,7 @@ body.agentmax .view{animation:none}
   /* a wide table, one card per row: the first cell is the card's title and every other
      line carries its column's name (set on each cell by labelCells) */
   .tbl.stack, .tbl.stack tbody, .tbl.stack tr{display:block}
-  .tbl.stack thead{display:none}
+  .tbl.stack thead{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
   .tbl.stack tr{padding:var(--s-3) 0; border-top:1px solid var(--rule-1)}
   .tbl.stack tr:first-child{border-top:0}
   .tbl.stack td{display:block; position:relative; padding:3px 0 3px 104px; border:0; text-align:left; overflow-wrap:anywhere}

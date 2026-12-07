@@ -248,7 +248,9 @@ function imgDrawRefs(){
   const box = $('img-refs'); clear(box);
   IS.refs.forEach((r, i) => {
     const b = el('button'); b.type = 'button'; b.title = `${r.name}: click to remove`;
-    const im = el('img'); im.src = r.dataUrl; im.alt = r.name; b.append(im, el('span', null, 'Picture ' + (i + 1)));
+    // what a press does: it removes the reference, where its name read "holiday.jpg Picture 1" (accessibility audit)
+    b.setAttribute('aria-label', `Remove ${r.name}, Picture ${i + 1}`);
+    const im = el('img'); im.src = r.dataUrl; im.alt = ''; b.append(im, el('span', null, 'Picture ' + (i + 1)));
     b.addEventListener('click', () => { IS.refs.splice(i, 1); imgDrawRefs(); });
     box.append(b);
   });
@@ -259,8 +261,17 @@ function imgShow(out, fmt){
   const imgs = out.data || [];
   const {w, h} = imgSize(), kind = fmt === 'webp' ? 'webp' : 'png', stamp = Date.now();
   const name = i => `${imgH3() ? 'minimax-h3-image' : 'qwen-image'}-${stamp}${imgs.length > 1 ? '-' + (i + 1) : ''}.${fmt}`;
-  // each image opens at full size, the size it says once decoded or the one asked for
-  const zoomable = (im, i) => { im.addEventListener('click', () => openViewer(im.src, im.naturalWidth || w, im.naturalHeight || h, name(i))); return im; };
+  // each image opens at full size, the size it says once decoded or the one asked for. A button to the keyboard and a
+  // screen reader too, named by what it shows: the results took the mouse alone, and their alt said "click" and not
+  // what they were made from (accessibility audit, 2026-12-07)
+  const from = out.prompt ? `, made from: ${out.prompt.length > 160 ? out.prompt.slice(0, 157) + '...' : out.prompt}` : '';
+  const zoomable = (im, i) => {
+    im.addEventListener('click', () => openViewer(im.src, im.naturalWidth || w, im.naturalHeight || h, name(i)));
+    im.tabIndex = 0; im.setAttribute('role', 'button');
+    im.setAttribute('aria-label', `${imgs.length > 1 ? `Image ${i + 1} of ${imgs.length}` : 'The image'}${from}. Open it at full size`);
+    im.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); im.click(); } });
+    return im;
+  };
   if (imgs.length === 1){ const im = zoomable(el('img'), 0); im.src = `data:image/${kind};base64,${imgs[0].b64_json}`;
     im.alt = 'The generated image: click to see it at full size';
     fitScreen(sc, w, h);   // the size asked for, until the image says its own
@@ -278,6 +289,7 @@ function imgShow(out, fmt){
     a.download = name(i); a.click(); }));
   meta.append(dl);
   if (imgs.length){ const big = el('button', 'btn', 'Enlarge'); big.type = 'button';
+    if (imgs.length > 1) big.setAttribute('aria-label', `Enlarge image 1 of ${imgs.length}`);   // it opens the first
     big.addEventListener('click', () => { const first = sc.querySelector('img'); if (first) first.click(); });
     meta.append(big); }
   if (imgs.length){ const again = el('button', 'btn', 'Edit this one'); again.type = 'button';
@@ -294,7 +306,10 @@ function imgShow(out, fmt){
 }
 function imgHistory(){
   const box = $('img-history'); clear(box); $('img-history-box').hidden = !IS.history.length;
-  IS.history.forEach(h => { const b = el('button'); b.type = 'button'; b.style.aspectRatio = '1 / 1';
+  IS.history.forEach((h, i) => { const b = el('button'); b.type = 'button'; b.style.aspectRatio = '1 / 1';
+    // named, where a screen reader read an empty button twelve times (accessibility audit, 2026-12-07)
+    const p = (h.out && h.out.prompt) || '';
+    b.setAttribute('aria-label', `Show again: ${p ? (p.length > 80 ? p.slice(0, 77) + '...' : p) : `image ${i + 1} of this session`}`);
     // whole, not cut to the square tile: a portrait cut to a square hid most of it
     const im = el('img'); im.src = 'data:image/' + (h.fmt === 'webp' ? 'webp' : 'png') + ';base64,' + h.b64; im.alt = ''; im.style.objectFit = 'contain'; b.append(im);
     b.addEventListener('click', () => imgShow(h.out, h.fmt)); box.append(b); });
@@ -393,7 +408,7 @@ async function imgRun(){
         sc.style.aspectRatio = beforeFit[0]; sc.style.maxWidth = beforeFit[1]; sc.classList.toggle('fit', beforeFit[2]); toast(why, 'warn', 7000); return; }
       toast((status === 504 ? '' : `Refused (${status}): `) + why, status === 504 ? 'warn' : 'err', 8000); return;
     }
-    imgShow({...(out.image || out), seed: out.seed}, body.output_format);
+    imgShow({...(out.image || out), seed: out.seed, prompt: body.prompt}, body.output_format);
     // what is ready, said: "Done in 7.5 s." said nothing of it (accessibility audit, 2026-12-07)
     const made = ((out.image || out).data || []).length;
     toast(`${made > 1 ? made + ' images' : 'Image'} ready, ${body.width} by ${body.height}, in ${out.seconds != null ? out.seconds.toFixed(1) + ' s' : fmtDur((Date.now() - t0) / 1000)}.`, 'ok', 3000);

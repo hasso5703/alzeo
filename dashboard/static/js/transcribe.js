@@ -299,6 +299,10 @@ function trShow(out){
   const pre = el('pre'); pre.className = 'cmd';
   pre.style.cssText = 'white-space:pre-wrap; word-break:break-word; margin:0; max-height:440px; overflow:auto; font-size:var(--t-14)';
   pre.textContent = TRS.result.text;
+  // its language, for a screen reader's voice: the one chosen, else the code the lane gives, else none (accessibility
+  // audit, 2026-12-07: a French transcript was read by the page's English voice)
+  const lang = trVal('tcr-lang') || (/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(out.language || '') ? out.language : '');
+  if (lang) pre.setAttribute('lang', lang);
   sc.append(pre);
   setText('tcr-time', out.seconds != null ? out.seconds.toFixed(1) + ' s' : '');
   show('tcr-copy', true); show('tcr-dl', true);

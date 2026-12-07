@@ -359,7 +359,7 @@ function renderActivity(){
     facts(fx, [['Left, about', r.left_s != null ? fmtDur(r.left_s + (r.phase === 'denoise' ? 25 : 0)) : null], ['Up', e.elapsed ? fmtDur(e.elapsed) : null],
                ['Listens on', `127.0.0.1:${VID_NOW.port || 30022}, behind this cockpit`]]);
     if (r.phase === 'denoise' && r.steps) push('act', 100 * r.step / r.steps, 120);
-    drawSpark($('act-spark'), 'act', cssVar('--brand'), 100, {empty: 'no video yet in this window'});
+    drawSpark($('act-spark'), 'act', cssVar('--brand'), 100, {what: 'Activity', empty: 'no video yet in this window'});
     return;
   }
   if (isImageLane(unit)){
@@ -377,13 +377,13 @@ function renderActivity(){
     setText('act-v', 'on its own port');
     setText('act-k', `the proxy on ${proxyPort()} is a text client and does not relay it`);
     facts(fx, [['Listens on', tr.base || 'http://127.0.0.1:30036', 'wrap'], ['Up', e.elapsed ? fmtDur(e.elapsed) : null]]);
-    SERIES.act = []; drawSpark($('act-spark'), 'act', cssVar('--brand'), 4, {empty: 'not counted on this page'});
+    SERIES.act = []; drawSpark($('act-spark'), 'act', cssVar('--brand'), 4, {what: 'Activity', empty: 'not counted on this page'});
     return;
   }
   // a text lane
   const n = runningReqs(l), w = waitingReqs(l);
   setText('act-title', 'Requests'); setText('act-v', String(n)); setText('act-k', (n ? 'running' : 'nothing running') + (n || w ? `, ${w} waiting` : ''));
-  push('act', n, 180); drawSpark($('act-spark'), 'act', cssVar('--brand'), Math.max(4, F.maxRun || 4), {empty: 'quiet so far'});
+  push('act', n, 180); drawSpark($('act-spark'), 'act', cssVar('--brand'), Math.max(4, F.maxRun || 4), {what: 'Requests running', empty: 'quiet so far'});
   const held = physTokens(l);
   // a long prompt the cache could not serve, with how far it has got, so a wait is not taken for a hang (issue #61;
   // said by the Now view's lede before, gone with it on 2026-11-08)

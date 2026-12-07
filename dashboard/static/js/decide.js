@@ -148,7 +148,7 @@ function s1Load(name){
   s1Render(); s1Curl();
 }
 function s1Answer(id, ans){
-  const wrap = el('div', 'answer'); wrap.append(el('h4', null, id));
+  const wrap = el('div', 'answer'); wrap.append(el('h3', null, id));   // under the h2 Answers (it was an h4)
   const verdict = el('div', 'verdict'); let rows = [];
   if (ans.type === 'noul'){ const p = ans.noul; verdict.textContent = p >= 0.5 ? 'Yes' : 'No'; verdict.append(el('small', null, (p * 100).toFixed(1) + ' % yes')); rows = [['yes', p], ['no', 1 - p]]; }
   else if (ans.type === 'choice'){ verdict.textContent = ans.choice; verdict.append(el('small', null, 'confidence ' + (ans.confidence * 100).toFixed(0) + ' %')); rows = Object.entries(ans.probabilities || {}); }

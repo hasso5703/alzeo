@@ -33,7 +33,7 @@ def page(test, items, extra="{}"):
            update: {data: Object.assign({installed: 'v1.36.0'}, %s === null ? {} : {conformity: %s}, %s), ts: now},
            lifecycle: {data: life({'qwen38-sglang.service': eng('ready')}), ts: now}});
     showView('settings');
-    const banner = [...$('banners').children].map(b => ({cls: b.className, lamp: b.querySelector('.lamp').className, text: b.textContent,
+    const banner = [...$('banners').querySelectorAll('.banner')].map(b => ({cls: b.className, lamp: b.querySelector('.lamp').className, text: b.textContent,
                                                         items: [...b.querySelectorAll('li')].map(li => li.textContent)}));
     report({banners: banner, cap: txt('cf-cap'), capCls: $('cf-cap').className, head: txt('cf-head'),
             list: [...$('cf-list').children].map(li => ({cls: li.className, text: li.textContent})),

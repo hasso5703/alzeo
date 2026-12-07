@@ -582,7 +582,7 @@ async function postJSON(path, body){
 }
 
 // ── router: views, the rail, the phone menu ───────────────────────────────────
-const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'agent', 'decide', 'image', 'video', 'transcribe', 'ocr', 'library', 'logs', 'settings'];
+const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'agent', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'logs', 'settings'];
 // the old tab names still land: links in the docs and bookmarks say #agent, #engines
 const ALIAS = {overview: 'now', engines: 'lanes', requests: 'traffic', systemone: 'decide', models: 'library', setup: 'settings'};
 const ON_SHOW = {};
@@ -645,7 +645,6 @@ function toast(text, kind, ms = 4200){
   t.said = `${kind || ''}:${text}`;
   [...box.children].filter(c => c.said === t.said).forEach(c => c.remove());
   if (err){
-    t.setAttribute('role', 'alert');
     const x = el('button', 'toast-x'); x.type = 'button'; x.setAttribute('aria-label', 'Close this message');
     x.addEventListener('click', () => t.remove()); t.append(x);
   }
@@ -658,6 +657,10 @@ function toast(text, kind, ms = 4200){
     old.remove();
   }
   if (!err) setTimeout(() => t.remove(), kind === 'warn' ? Math.max(ms, 8000) : ms);
+  // said once, by the announcer of its kind: an error at once (#alerter, an alert), anything else politely (#toast-say),
+  // beside #sayer's states, which it does not overwrite. The stack itself is no live region: an error, an alert inside the
+  // polite stack, was read twice (accessibility audit, 2026-12-07)
+  const a = $(err ? 'alerter' : 'toast-say'); if (a) a.textContent = a.textContent === text ? text + '\u00a0' : text;
 }
 // The update: the README's one command in its long form, get.sh from GitHub itself (v1.41.0),
 // run from this checkout so that get.sh updates this clone. The server sends it; a page newer
@@ -956,6 +959,10 @@ const giveBack = k => { const e = OPENER[k]; OPENER[k] = null; if (e && e.isConn
 function syncInert(){
   const on = !$('scrim').hidden || !$('menu').hidden || !$('viewer').hidden;
   document.querySelectorAll('.skip, #spine, .shell, #dock').forEach(x => { x.inert = on; });
+  // the agent's fullscreen covers the page too: what it hides is inert, the agent and its way back stay (accessibility
+  // audit, 2026-12-07: the head, the rail and the agent's bar were still in the Tab order behind it)
+  if (!on){ const max = document.body.classList.contains('agentmax');
+    document.querySelectorAll('.skip, #spine, #rail, #dock, .agentbar').forEach(x => { x.inert = max; }); }
 }
 function openSheet(focusId = 'sh-go'){
   const a = document.activeElement; OPENER.sheet = a && !a.closest('#scrim') ? a : OPENER.sheet;
@@ -1877,11 +1884,12 @@ function renderBanners(state, errors){
   ((F.life || {}).orphans || []).forEach(o => add('warn', `${LANE_NAME[o.unit] || o.unit} is running outside systemd.`,
     `The container ${o.container} serves, but its unit is not running, so no other engine may start and a reboot will not bring it back. Start it from Lanes to replace it, or remove it:`, `docker rm -f ${o.container}`));
   if (errors.lifecycle) add('warn', 'Engine state unknown.', 'The lifecycle collector failed: ' + String(errors.lifecycle).slice(0, 120));
+  noteNotices(want);
   // drawn only when it changed: a live region re-read twice a second is noise
   // (and of a list, how many: its words hold watts and MHz, and a button drawn again at each reading is one nobody presses)
   const sig = JSON.stringify(want.map(w => [w[0], w[1], !!w[3], (w[4] || []).length, (w[5] || []).map(a => a[0])]));
   if (box.dataset.sig === sig){
-    [...box.children].forEach((b, i) => {
+    [...box.children].filter(b => b.classList.contains('banner')).forEach((b, i) => {
       const t = b.querySelector('.t'); if (t) setText(t, want[i][2]);
       const c = b.querySelector('.bcmd .cmd'); if (c) setText(c, want[i][3]);
       b.querySelectorAll('.blist li').forEach((li, k) => setText(li, want[i][4][k]));
@@ -1907,6 +1915,13 @@ function renderBanners(state, errors){
     }
     b.append(p); box.append(b);
   });
+  // the way to every notice, read or not, and to what each said when it came (discussion #86): under the notices, which
+  // open only when there is one
+  if (want.length){
+    const all = el('button', 'btn sm ghost notice-all', 'All notifications'); all.type = 'button';
+    all.addEventListener('click', () => { setNotices(false); showView('notifications'); });
+    box.append(all);
+  }
 }
 afterApply(renderBanners);
 
@@ -1917,7 +1932,7 @@ const NOTICE_RANK = ['err', 'warn', 'orange', 'info'];
 const noticeKind = b => NOTICE_RANK.find(k => b.classList.contains(k)) || 'info';
 function renderNotices(){
   const box = $('notices'), bar = $('notice'); if (!box) return;
-  const all = [...$('banners').children];
+  const all = [...$('banners').children].filter(b => b.classList.contains('banner'));
   const ranked = all.slice().sort((a, b) => NOTICE_RANK.indexOf(noticeKind(a)) - NOTICE_RANK.indexOf(noticeKind(b))), top = ranked[0];
   if (!top) setNotices(false);
   NOTICE_RANK.forEach(k => box.classList.toggle(k, !!top && noticeKind(top) === k));
@@ -1936,11 +1951,81 @@ function setNotices(open){
 }
 afterApply(renderNotices);
 
+// ── the notifications: every notice the line has shown, kept in this browser (discussion #86) ──
+// A notice is kept by its kind and its words from the first time it shows: when, its words then, whether it still shows,
+// and the person's read, star and pin. One that goes and comes back is unread again, first again. 200 at most: the oldest
+// that is neither starred, pinned nor showing goes first.
+const NT_KEY = 'cockpit.notices.v1', NT_KIND = {err: 'error', warn: 'warning', orange: 'behind', info: 'note'};
+const NT = {list: null, seq: 0};
+function ntList(){
+  if (NT.list) return NT.list;
+  try { const d = JSON.parse(localStorage.getItem(NT_KEY) || 'null'); NT.list = Array.isArray(d && d.list) ? d.list : []; NT.seq = (d && d.seq) || 0; }
+  catch { NT.list = []; }
+  return NT.list;
+}
+function ntSave(){ try { localStorage.setItem(NT_KEY, JSON.stringify({seq: NT.seq, list: NT.list})); } catch { /* private mode: kept for this page */ } }
+function noteNotices(want){
+  const list = ntList(), now = Date.now(), seen = new Set(); let changed = false;
+  want.forEach(([kind, strong, text]) => {
+    const k = kind + '|' + strong; seen.add(k);
+    const n = list.find(x => x.k === k);
+    if (!n){ list.push({id: ++NT.seq, k, kind, strong, text, first: now, last: now, on: true, read: false, star: false, pin: false}); changed = true; }
+    else if (!n.on){ Object.assign(n, {on: true, last: now, text, read: false}); delete n.gone; changed = true; }
+  });
+  list.forEach(n => { if (n.on && !seen.has(n.k)){ n.on = false; n.gone = now; changed = true; } });
+  if (!changed) return;
+  while (list.length > 200){ const i = list.findIndex(n => !n.star && !n.pin && !n.on); if (i < 0) break; list.splice(i, 1); }
+  ntSave(); ntRender();
+}
+function ntStamp(t){
+  const d = new Date(t);
+  return `${d.toLocaleDateString([], {day: 'numeric', month: 'short'})} ${d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false})}`;
+}
+// pinned first, then the newest; a heading per notice; Read, Star and Pin are toggles (aria-pressed) that keep the focus
+function ntRender(){
+  const box = $('nt-list'); if (!box) return;
+  const list = ntList(), fk = focusKey(box); clear(box);
+  const order = list.slice().sort((a, b) => (b.pin - a.pin) || (b.last - a.last));
+  order.forEach(n => {
+    const li = el('li', 'nt' + (n.read ? '' : ' unread')), hid = 'nt-h-' + n.id;
+    const head = el('div', 'nt-head'), h = el('h3', null, n.strong.trim()); h.id = hid;
+    head.append(el('span', 'lamp ' + (n.kind === 'info' ? '' : n.kind)), h);
+    const said = [NT_KIND[n.kind] || n.kind, n.read ? 'read' : 'unread', n.pin ? 'pinned' : '', n.star ? 'starred' : '',
+                  `first seen ${ntStamp(n.first)}`, n.on ? 'still showing' : `gone since ${ntStamp(n.gone || n.last)}`].filter(Boolean).join(', ');
+    li.append(head, el('p', 'muted nt-when', cap1(said)), el('p', 'nt-text', n.text));
+    const row = el('div', 'btn-row');
+    [['read', 'Read'], ['star', 'Star'], ['pin', 'Pin']].forEach(([f, words]) => {
+      const b = el('button', 'btn sm ghost', words); b.type = 'button';
+      b.setAttribute('aria-pressed', String(!!n[f])); b.setAttribute('aria-describedby', hid); b.dataset.fk = f + '-' + n.id;
+      b.addEventListener('click', () => { n[f] = !n[f]; ntSave(); ntRender(); });
+      row.append(b);
+    });
+    li.append(row); box.append(li);
+  });
+  if (!order.length) box.append(el('li', 'faint', 'No notice yet: each one the line at the top of the page shows is kept here.'));
+  refocus(box, fk);
+  const unread = list.filter(n => !n.read).length;
+  setText('nt-count', list.length ? `${list.length} kept, ${unread} unread` : '');
+  badge('notifications', unread ? `${unread} unread` : '', list.some(n => !n.read && (n.kind === 'err' || n.kind === 'warn')) ? 'warn' : '');
+}
+if ($('nt-read-all')) $('nt-read-all').addEventListener('click', () => {
+  ntList().forEach(n => { n.read = true; }); ntSave(); ntRender(); sayNow('Every notice is marked read.');
+});
+ntRender();
+
 // ── sparklines: canvas, bounded series, device resolution ─────────────────────
 const SERIES = {};
 function push(name, v, max = 180){ (SERIES[name] = SERIES[name] || []).push(v); if (SERIES[name].length > max) SERIES[name].shift(); }
 function drawSpark(canvas, name, color, yMax, opts = {}){
   if (!canvas || !canvas.getContext) return;
+  // the line in words, to a screen reader: the drawing alone said nothing (accessibility audit, 2026-12-07). opts.what
+  // names it, opts.unit writes a reading
+  if (opts.what){
+    const s = SERIES[name] || [], f = opts.unit || (v => String(Math.round(v)));
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', s.length ? `${opts.what}, the last ${s.length} readings: now ${f(s[s.length - 1])}, from ${f(Math.min(...s))} to ${f(Math.max(...s))}`
+      : `${opts.what}: ${opts.empty || 'nothing yet'}`);
+  }
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = canvas.clientWidth || 600, h = canvas.clientHeight || 64;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)){ canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }

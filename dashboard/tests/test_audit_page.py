@@ -28,13 +28,15 @@ class AnErrorStaysUntilItIsClosed(unittest.TestCase):
         r = run(self, r"""
         toast('it broke', 'err'); toast('refused', 'warn'); toast('done', 'ok');
         const left = () => [...$('toasts').children].map(t => t.textContent);
-        const e = $('toasts').children[0], first = {role: e.getAttribute('role'), btn: e.querySelector('button').getAttribute('aria-label')};
+        const e = $('toasts').children[0], first = {role: e.getAttribute('role'), btn: e.querySelector('button').getAttribute('aria-label'),
+                                                    said: $('alerter').textContent.trim()};
         await __advance(5000); const at5 = left(); await __advance(60000); const at65 = left();
         for (let i = 0; i < 5; i++) toast('news ' + i, '');
         const crowd = left(); e.querySelector('button').click();
         report({first, at5, at65, crowd, closed: left().includes('it broke')});
         """)
-        self.assertEqual(r["first"], {"role": "alert", "btn": "Close this message"})
+        # said at once by the alert announcer, not by the toast inside a polite stack, which read it twice (audit, 2026-12-07)
+        self.assertEqual(r["first"], {"role": None, "btn": "Close this message", "said": "it broke"})
         self.assertEqual((r["at5"], r["at65"]), (["it broke", "refused"], ["it broke"]))
         self.assertIn("it broke", r["crowd"], "other words never push an error out")
         self.assertFalse(r["closed"])

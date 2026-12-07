@@ -119,7 +119,7 @@ class AStartThatBarelyMoves(unittest.TestCase):
     def test_every_place_says_it_and_the_banner_says_what_to_do(self):
         r = run(self, r"""box(start('loading-weights', 453, STILL));
         report(Object.assign(said(), {label: card().querySelector('.cap').className, meter: card().querySelector('.meter').className,
-          lis: [...$('banners').querySelectorAll('li')].map(x => x.textContent), buttons: [...$('banners').querySelectorAll('button')].map(b => b.textContent)}));""")
+          lis: [...$('banners').querySelectorAll('li')].map(x => x.textContent), buttons: [...$('banners').querySelectorAll('.banner button')].map(b => b.textContent)}));""")
         self.assertIn("Inkling 2 Mini barely moves.", r["banners"])
         self.assertIn("6 min of loading weights with no log line, next to no disk and memory, the GPU at rest. At this pace its 20.4 GB take 1 h 50. Read its journal",
                       r["banners"])
@@ -182,7 +182,7 @@ class TheGpusClockIsHeld(unittest.TestCase):
         self.assertEqual(r["lim"], "held at 942 MHz of 3,003: the driver gives no reason")
 
     def test_one_banner_for_a_start_that_barely_moves(self):
-        r = run(self, self.GPU + "box(start('loading-weights', 453, STILL)); feed({gpu: gpu({held: HELD})}); report($('banners').children.length);")
+        r = run(self, self.GPU + "box(start('loading-weights', 453, STILL)); feed({gpu: gpu({held: HELD})}); report($('banners').querySelectorAll('.banner').length);")
         self.assertEqual(r, 1)
 
     def test_what_the_machine_view_says_otherwise(self):

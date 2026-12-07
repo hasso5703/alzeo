@@ -17,7 +17,7 @@
 <!-- ── the spine: brand, what serves, the job, the pool and the GPU at a glance, the line ── -->
 <header class="spine" id="spine">
   <button class="menu-btn" id="menubtn" aria-label="Open the navigation" aria-expanded="false" aria-controls="rail">
-    <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
   </button>
   <a class="brand" href="#now" aria-label="Alzeo cockpit, back to Now">
     <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
@@ -50,10 +50,10 @@
     <span class="conn" id="conn"><span class="lbl" id="conn-lbl">connecting</span><span class="lamp" id="conn-lamp"></span></span>
     <button class="btn sm lanebtn" id="lanebtn" type="button">Change lane</button>
     <button class="icon-btn" id="actbtn" type="button" aria-label="Tools: engine actions and the diagnostics bundle" title="Tools: engine actions and the diagnostics bundle">
-      <svg viewBox="0 0 24 24"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg>
     </button>
     <button class="icon-btn danger" id="logoutbtn" type="button" aria-label="Sign out" title="Sign out" data-busy data-title="Sign out">
-      <svg viewBox="0 0 24 24"><path d="M10 3.5H6A2.5 2.5 0 0 0 3.5 6v12A2.5 2.5 0 0 0 6 20.5h4"/><path d="M15 7.5 19.5 12 15 16.5"/><path d="M19.5 12H9.5"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 3.5H6A2.5 2.5 0 0 0 3.5 6v12A2.5 2.5 0 0 0 6 20.5h4"/><path d="M15 7.5 19.5 12 15 16.5"/><path d="M19.5 12H9.5"/></svg>
     </button>
   </div>
   <!-- the head's one line of light: the state of the lane that holds the box, from any view -->
@@ -67,29 +67,30 @@
   <nav class="rail" id="rail" aria-label="Sections">
     <div class="grp">
       <h2>Operate</h2>
-      <button class="nav" data-view="now" aria-label="Now" aria-describedby="bdg-now"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="lab">Now</span><span class="bdg" id="bdg-now"></span></button>
-      <button class="nav" data-view="lanes" aria-label="Lanes" aria-describedby="bdg-lanes"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg><span class="lab">Lanes</span><span class="bdg" id="bdg-lanes"></span></button>
-      <button class="nav" data-view="traffic" aria-label="Traffic" aria-describedby="bdg-traffic"><svg viewBox="0 0 24 24"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg><span class="lab">Traffic</span><span class="bdg" id="bdg-traffic"></span></button>
-      <button class="nav" data-view="machine" aria-label="Machine" aria-describedby="bdg-machine"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><span class="lab">Machine</span><span class="bdg" id="bdg-machine"></span></button>
+      <button class="nav" data-view="now" aria-label="Now" aria-describedby="bdg-now"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="lab">Now</span><span class="bdg" id="bdg-now"></span></button>
+      <button class="nav" data-view="lanes" aria-label="Lanes" aria-describedby="bdg-lanes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg><span class="lab">Lanes</span><span class="bdg" id="bdg-lanes"></span></button>
+      <button class="nav" data-view="traffic" aria-label="Traffic" aria-describedby="bdg-traffic"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg><span class="lab">Traffic</span><span class="bdg" id="bdg-traffic"></span></button>
+      <button class="nav" data-view="machine" aria-label="Machine" aria-describedby="bdg-machine"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><span class="lab">Machine</span><span class="bdg" id="bdg-machine"></span></button>
     </div>
     <div class="grp">
       <h2>Create</h2>
-      <button class="nav" data-view="agent" aria-label="Agent" aria-describedby="bdg-agent"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><span class="lab">Agent</span><span class="bdg" id="bdg-agent"></span></button>
-      <button class="nav" data-view="decide" aria-label="Decide" aria-describedby="bdg-decide"><svg viewBox="0 0 24 24"><path d="M12 3v18M6 21h12M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg><span class="lab">Decide</span><span class="bdg" id="bdg-decide"></span></button>
-      <button class="nav" data-view="image" aria-label="Image" aria-describedby="bdg-image"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-6 6-3-3-4 4"/></svg><span class="lab">Image</span><span class="bdg" id="bdg-image"></span></button>
-      <button class="nav" data-view="video" aria-label="Video" aria-describedby="bdg-video"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg><span class="lab">Video</span><span class="bdg" id="bdg-video"></span></button>
-      <button class="nav" data-view="transcribe" aria-label="Transcription" aria-describedby="bdg-transcribe"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg><span class="lab">Transcription</span><span class="bdg" id="bdg-transcribe"></span></button>
-      <button class="nav" data-view="ocr" aria-label="OCR" aria-describedby="bdg-ocr"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span class="lab">OCR</span><span class="bdg" id="bdg-ocr"></span></button>
+      <button class="nav" data-view="agent" aria-label="Agent" aria-describedby="bdg-agent"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><span class="lab">Agent</span><span class="bdg" id="bdg-agent"></span></button>
+      <button class="nav" data-view="decide" aria-label="Decide" aria-describedby="bdg-decide"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M6 21h12M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg><span class="lab">Decide</span><span class="bdg" id="bdg-decide"></span></button>
+      <button class="nav" data-view="image" aria-label="Image" aria-describedby="bdg-image"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-6 6-3-3-4 4"/></svg><span class="lab">Image</span><span class="bdg" id="bdg-image"></span></button>
+      <button class="nav" data-view="video" aria-label="Video" aria-describedby="bdg-video"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg><span class="lab">Video</span><span class="bdg" id="bdg-video"></span></button>
+      <button class="nav" data-view="transcribe" aria-label="Transcription" aria-describedby="bdg-transcribe"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg><span class="lab">Transcription</span><span class="bdg" id="bdg-transcribe"></span></button>
+      <button class="nav" data-view="ocr" aria-label="OCR" aria-describedby="bdg-ocr"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span class="lab">OCR</span><span class="bdg" id="bdg-ocr"></span></button>
     </div>
     <div class="grp">
       <h2>Maintain</h2>
-      <button class="nav" data-view="library" aria-label="Library" aria-describedby="bdg-library"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17l9 5 9-5"/></svg><span class="lab">Library</span><span class="bdg" id="bdg-library"></span></button>
-      <button class="nav" data-view="logs" aria-label="Logs" aria-describedby="bdg-logs"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span class="lab">Logs</span><span class="bdg" id="bdg-logs"></span></button>
-      <button class="nav" data-view="settings" aria-label="Settings" aria-describedby="bdg-settings"><svg viewBox="0 0 24 24"><path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/></svg><span class="lab">Settings</span><span class="bdg" id="bdg-settings"></span></button>
+      <button class="nav" data-view="notifications" aria-label="Notifications" aria-describedby="bdg-notifications"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg><span class="lab">Notifications</span><span class="bdg" id="bdg-notifications"></span></button>
+      <button class="nav" data-view="library" aria-label="Library" aria-describedby="bdg-library"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17l9 5 9-5"/></svg><span class="lab">Library</span><span class="bdg" id="bdg-library"></span></button>
+      <button class="nav" data-view="logs" aria-label="Logs" aria-describedby="bdg-logs"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span class="lab">Logs</span><span class="bdg" id="bdg-logs"></span></button>
+      <button class="nav" data-view="settings" aria-label="Settings" aria-describedby="bdg-settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/></svg><span class="lab">Settings</span><span class="bdg" id="bdg-settings"></span></button>
     </div>
     <div class="foot">
       <p>Every action asks first and shows the exact command it runs, when it runs one. One at a time, from any view or browser.</p>
-      <button class="collapse" id="railbtn" type="button" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span></button>
+      <button class="collapse" id="railbtn" type="button" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span></button>
     </div>
   </nav>
 
@@ -120,7 +121,7 @@
         <div class="vital" id="vt-use">
           <span class="k">GPU use</span><span class="v">…</span><span class="s"></span>
           <span class="vital-glyph" id="vt-use-glyph" aria-hidden="true" data-fill-top="7" data-fill-bottom="17">
-            <svg viewBox="0 0 24 24">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <defs><clipPath id="vt-use-clip"><rect class="gauge-fill-rect" x="0" y="24" width="24" height="0"/></clipPath></defs>
               <path class="glyph-base" d="M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Z"/>
               <path class="glyph-base" d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>
@@ -131,7 +132,7 @@
         <div class="vital" id="vt-gpu">
           <span class="k">GPU power</span><span class="v">…</span><span class="s"></span>
           <span class="vital-glyph" id="vt-gpu-glyph" aria-hidden="true" data-fill-top="2" data-fill-bottom="22">
-            <svg viewBox="0 0 24 24">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <defs><clipPath id="vt-gpu-clip"><rect class="gauge-fill-rect" x="0" y="24" width="24" height="0"/></clipPath></defs>
               <path class="glyph-base" d="M13.5 2 4.5 13.5H11L9.5 22 19.5 10.5H13L13.5 2Z"/>
               <path class="glyph-fill" clip-path="url(#vt-gpu-clip)" d="M13.5 2 4.5 13.5H11L9.5 22 19.5 10.5H13L13.5 2Z"/>
@@ -141,7 +142,7 @@
         <div class="vital" id="vt-temp">
           <span class="k">GPU temperature</span><span class="v">…</span><span class="s"></span>
           <span class="vital-glyph" id="vt-temp-glyph" aria-hidden="true" data-fill-top="2" data-fill-bottom="22">
-            <svg viewBox="0 0 24 24">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <defs><clipPath id="vt-temp-clip"><rect class="gauge-fill-rect" x="0" y="24" width="24" height="0"/></clipPath></defs>
               <path class="glyph-base" d="M13.6 3.6v10.7a4 4 0 1 1-3.2 0V3.6a1.6 1.6 0 0 1 3.2 0Z"/>
               <path class="glyph-fill" clip-path="url(#vt-temp-clip)" d="M13.6 3.6v10.7a4 4 0 1 1-3.2 0V3.6a1.6 1.6 0 0 1 3.2 0Z"/>
@@ -151,7 +152,7 @@
         <div class="vital" id="vt-disk">
           <span class="k">Disk free</span><span class="v">…</span><span class="s"></span>
           <span class="vital-glyph" id="vt-disk-glyph" aria-hidden="true" data-fill-top="5.5" data-fill-bottom="21">
-            <svg viewBox="0 0 24 24">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <defs><clipPath id="vt-disk-clip"><rect class="gauge-fill-rect" x="0" y="24" width="24" height="0"/></clipPath></defs>
               <ellipse class="glyph-base" cx="12" cy="5.5" rx="8" ry="2.5"/>
               <path class="glyph-base" d="M4 5.5v13c0 1.38 3.58 2.5 8 2.5s8-1.12 8-2.5v-13"/>
@@ -163,7 +164,7 @@
         <div class="vital" id="vt-swap">
           <span class="k">Swap in use</span><span class="v">…</span><span class="s"></span>
           <span class="vital-glyph" id="vt-swap-glyph" aria-hidden="true" data-fill-top="5" data-fill-bottom="13">
-            <svg viewBox="0 0 24 24">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <defs><clipPath id="vt-swap-clip"><rect class="gauge-fill-rect" x="0" y="24" width="24" height="0"/></clipPath></defs>
               <path class="glyph-base" d="M2.5 6.5A1.5 1.5 0 0 1 4 5h16a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 20 13H4a1.5 1.5 0 0 1-1.5-1.5Z"/>
               <path class="glyph-base" d="M7 8.5h2.5M10.75 8.5h2.5M14.5 8.5h2.5M6 15.5V19M10 15.5V19M14 15.5V19M18 15.5V19"/>
@@ -175,7 +176,7 @@
         <div class="vital" id="vt-nvrm">
           <span class="k">Driver refusals, 1 h</span><span class="v">…</span><span class="s"></span>
           <span class="vital-glyph" id="vt-nvrm-glyph" aria-hidden="true" data-fill-top="3.5" data-fill-bottom="20">
-            <svg viewBox="0 0 24 24">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <defs><clipPath id="vt-nvrm-clip"><rect class="gauge-fill-rect" x="0" y="24" width="24" height="0"/></clipPath></defs>
               <path class="glyph-base" d="M10.6 4.3 3 17.6A1.6 1.6 0 0 0 4.4 20h15.2a1.6 1.6 0 0 0 1.4-2.4L13.4 4.3a1.6 1.6 0 0 0-2.8 0Z"/>
               <path class="glyph-base" d="M12 9.5v4.5M12 17.25h.01"/>
@@ -223,7 +224,7 @@
         </section>
         <section class="panel" data-src="lifecycle">
           <header><h2>Timeline</h2><span class="aside age"></span></header>
-          <ol class="timeline" id="now-timeline" role="log" aria-label="Recent events"></ol>
+          <ol class="timeline" id="now-timeline" aria-label="Recent events"></ol>
         </section>
         <!-- the other box of a pair (docs/pair.md): what its own proxy says of it, through the pair -->
         <section class="panel" data-src="pair" id="now-pair" hidden>
@@ -307,7 +308,7 @@
           <header><h2>Requests</h2><span class="aside age"></span></header>
           <p class="help keep" id="feed-note" hidden></p>
           <div class="scroll-x feed-box">
-            <table class="tbl dense feed" id="feed">
+            <table class="tbl dense feed" id="feed" aria-label="Requests">
               <thead><tr><th>Time</th><th>Client</th><th>Route</th><th class="r">Size</th><th class="r">Took</th><th>Outcome</th></tr></thead>
               <tbody></tbody>
             </table>
@@ -329,7 +330,7 @@
               <dt>Orphan log lines</dt><dd id="zg-flood">…</dd>
             </dl>
             <p class="help warn-t" id="zg-note" hidden style="margin-top:var(--s-3)"></p>
-            <table class="tbl dense" id="zg-table" hidden style="margin-top:var(--s-3)">
+            <table class="tbl dense" id="zg-table" hidden style="margin-top:var(--s-3)" aria-label="Abandoned requests">
               <thead><tr><th>Request</th><th class="r">Lines</th><th class="r">For</th></tr></thead><tbody></tbody>
             </table>
           </section>
@@ -374,7 +375,7 @@
             <dt>Limits its clock</dt><dd class="wrap" id="gpu-lim">…</dd>
             <dt>Driver</dt><dd class="wrap" id="gpu-drv">…</dd>
           </dl>
-          <div class="proc-box"><table class="tbl dense stack" id="gpu-procs">
+          <div class="proc-box"><table class="tbl dense stack" id="gpu-procs" aria-label="GPU processes">
             <thead><tr><th>Process</th><th class="r">PID</th><th class="r">Memory</th></tr></thead><tbody></tbody>
           </table></div>
         </section>
@@ -415,7 +416,7 @@
               <p class="why-off" id="gc-why" hidden></p>
             </div>
             <div>
-              <div class="scroll-x"><table class="tbl dense stack" id="gc-table">
+              <div class="scroll-x"><table class="tbl dense stack" id="gc-table" aria-label="GPU clock caps">
                 <thead><tr><th>Cap</th><th class="r">Clock read</th><th class="r">4 streams</th><th class="r">GPU</th><th class="r">Hottest zone</th></tr></thead><tbody></tbody></table></div>
               <p class="faint" id="gc-note" style="margin-top:var(--s-3); font-size:var(--t-13)"></p>
             </div>
@@ -457,7 +458,7 @@
               <textarea class="input" id="s1-state" rows="5"></textarea></div>
           </div>
           <div class="group">
-            <h3>Questions</h3>
+            <h2>Questions</h2>
             <div class="stack" id="s1-questions" style="gap:var(--s-3)"></div>
             <div class="btn-row"><button class="btn sm" type="button" data-addq="noul">Add yes or no</button><button class="btn sm" type="button" data-addq="choice">Add a choice</button><button class="btn sm" type="button" data-addq="score">Add a score</button></div>
           </div>
@@ -500,7 +501,7 @@
               <textarea class="input" id="img-prompt" rows="4" placeholder="A capybara reading a book by candlelight"></textarea></div>
           </div>
           <div class="group" id="img-refbox" hidden>
-            <h3>References <span class="faint" id="img-refcount">0 of 10</span></h3>
+            <h2>References <span class="faint" id="img-refcount">0 of 10</span></h2>
             <div class="gallery" id="img-refs"></div>
             <div class="btn-row">
               <label class="btn sm" for="img-reffile">Add images<input type="file" id="img-reffile" class="sr" accept="image/*" multiple></label>
@@ -546,7 +547,7 @@
         </div>
         <div class="stagebox">
           <h2 class="sr">The result</h2>
-          <div class="screen" id="img-screen" tabindex="-1" role="region" aria-label="Image result"><div class="empty"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-6 6-3-3-4 4"/></svg><b>Your image appears here</b><span>Pick an example or write a prompt, then generate.</span></div></div>
+          <div class="screen" id="img-screen" tabindex="-1" role="region" aria-label="Image result"><div class="empty"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-6 6-3-3-4 4"/></svg><b>Your image appears here</b><span>Pick an example or write a prompt, then generate.</span></div></div>
           <div class="progress-card" id="img-prog" hidden>
             <div class="top"><b id="img-prog-lab">…</b><span class="eta" id="img-prog-eta"></span></div>
             <div class="meter" id="img-prog-bar"><i style="width:0%"></i></div>
@@ -584,7 +585,7 @@
               </div>
           </div>
           <div class="group" id="vid-framebox" hidden>
-            <h3>Keyframes</h3>
+            <h2>Keyframes</h2>
             <div class="pairs">
               <div class="field"><span class="lbl">First frame</span><label class="dropzone" id="vid-first-drop"><span>Drop or pick an image</span><input type="file" id="vid-first" accept="image/*" aria-label="First frame: pick an image"></label><span class="hint" id="vid-first-cut"></span></div>
               <div class="field"><span class="lbl">Last frame</span><label class="dropzone" id="vid-last-drop"><span>Drop or pick an image</span><input type="file" id="vid-last" accept="image/*" aria-label="Last frame: pick an image"></label><span class="hint" id="vid-last-cut"></span></div>
@@ -626,7 +627,7 @@
         </div>
         <div class="stagebox">
           <h2 class="sr">The result</h2>
-          <div class="screen" id="vid-screen" tabindex="-1" role="region" aria-label="Video result"><div class="empty"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg><b>Your video appears here</b><span>A 4 s clip at 480p takes 10 to 13 minutes on this box.</span></div></div>
+          <div class="screen" id="vid-screen" tabindex="-1" role="region" aria-label="Video result"><div class="empty"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg><b>Your video appears here</b><span>A 4 s clip at 480p takes 10 to 13 minutes on this box.</span></div></div>
           <div class="progress-card" id="vid-prog" hidden>
             <div class="top"><b id="vid-prog-lab">…</b><span class="eta" id="vid-prog-eta"></span></div>
             <div class="meter" id="vid-prog-bar"><i style="width:0%"></i></div>
@@ -644,7 +645,7 @@
           </details>
           <details class="why"><summary>What each setting costs on this box</summary>
             <div>
-              <table class="tbl dense"><thead><tr><th>Request</th><th class="r">Time</th><th>Measured</th></tr></thead>
+              <table class="tbl dense" aria-label="What each setting costs on this box"><thead><tr><th>Request</th><th class="r">Time</th><th>Measured</th></tr></thead>
                 <tbody>
                   <tr><td>4 s, 480p, 50 steps</td><td class="r num">9:52 to 12:40</td><td>2026-09-25 and 29; the spread is the NVMe's temperature</td></tr>
                   <tr><td>Keyframe, 4 s, 480p</td><td class="r num">about 11 min</td><td>2026-09-25, scene continued between frames</td></tr>
@@ -695,7 +696,7 @@
         <div class="stagebox">
           <section class="panel">
             <header><h2>Transcript</h2><span class="tag" id="tcr-time"></span></header>
-            <div class="screen" id="tcr-screen" tabindex="-1" role="region" aria-label="Transcript" style="min-height:180px"><div class="empty"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg><b>Your transcript appears here</b><span>Drop an audio file or record one, then transcribe.</span></div></div>
+            <div class="screen" id="tcr-screen" tabindex="-1" role="region" aria-label="Transcript" style="min-height:180px"><div class="empty"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg><b>Your transcript appears here</b><span>Drop an audio file or record one, then transcribe.</span></div></div>
             <div class="btn-row" id="tcr-meta" style="margin-top:var(--s-4)">
               <button class="icon-btn copy-icon copy-inline" id="tcr-copy" type="button" aria-label="Copy the transcript" title="Copy the transcript"></button>
               <button class="btn sm" id="tcr-dl" type="button">Download .txt</button>
@@ -735,7 +736,7 @@
               <input class="input" id="ocr-pages" type="text" placeholder="1-3, 7" inputmode="numeric" autocomplete="off"></div>
           </div>
           <div class="group" id="ocr-docs-wrap" hidden>
-            <h3>In this session</h3>
+            <h2>In this session</h2>
             <ul class="ocr-docs" id="ocr-docs"></ul>
           </div>
           <div class="group">
@@ -774,6 +775,18 @@
       </div>
     </section>
 
+    <!-- ══ NOTIFICATIONS ════════════════════════════════════════════════════ -->
+    <!-- every notice the line at the top showed, kept in this browser: read or unread, starred, pinned (discussion #86) -->
+    <section class="view" id="view-notifications" aria-labelledby="h-notifications">
+      <div class="vhead">
+        <div class="vhead-title"><h1 id="h-notifications">Notifications</h1><p>Every notice the line at the top of the page has shown in this browser, newest first: what it said, when, and whether it still holds. Read or unread, starred and pinned are kept in this browser.</p></div>
+      </div>
+      <section class="panel">
+        <header><h2>Notices</h2><div class="btn-row"><span class="aside" id="nt-count"></span><button class="btn sm" id="nt-read-all" type="button">Mark all read</button></div></header>
+        <ol class="nt-list" id="nt-list" aria-label="Notices, pinned first, then newest first"></ol>
+      </section>
+    </section>
+
     <!-- ══ LIBRARY ══════════════════════════════════════════════════════════ -->
     <section class="view" id="view-library" aria-labelledby="h-library">
       <div class="vhead">
@@ -783,22 +796,22 @@
         <section class="panel">
           <header><h2>Recipes</h2><div class="btn-row"><span class="aside" id="rcp-age"></span><button class="btn sm" id="rcp-btn" type="button">Load</button></div></header>
           <p class="muted" id="rcp-line">A recipe is a lane's full serving setup: engine image, checkpoint, drafter, flags. The built-in recipes are the 27B and flash lanes'.</p>
-          <div class="scroll-x" style="margin-top:var(--s-3)"><table class="tbl dense stack" id="rcp-table">
+          <div class="scroll-x" style="margin-top:var(--s-3)"><table class="tbl dense stack" id="rcp-table" aria-label="Recipes">
             <thead><tr><th>Recipe</th><th>Engine</th><th>Checkpoint</th><th>Drafter</th><th>Serving</th><th>On disk</th><th>Against the lane</th></tr></thead><tbody><tr class="empty"><td colspan="7">Reading the recipes…</td></tr></tbody></table></div>
           <p class="help" id="rcp-dir"></p>
         </section>
           <section class="panel">
             <header><h2>Checkpoints on disk</h2><div class="btn-row"><span class="aside" id="reg-age"></span><button class="btn sm danger" id="reg-del" type="button" hidden>Delete the stray revisions</button><button class="btn sm" id="reg-btn" type="button">Scan</button></div></header>
 <p class="muted" id="reg-disks" style="margin-bottom:var(--s-3)"></p>
-            <div class="scroll-x"><table class="tbl dense stack" id="reg-models"><thead><tr><th>Model</th><th>Revision</th><th class="r">Size</th><th class="r">On disk</th><th>Status</th><th><span class="sr">Delete</span></th></tr></thead><tbody><tr class="empty"><td colspan="6">Scan lists the checkpoints in the Hugging Face cache.</td></tr></tbody></table></div>
+            <div class="scroll-x"><table class="tbl dense stack" id="reg-models" aria-label="Checkpoints on disk"><thead><tr><th>Model</th><th>Revision</th><th class="r">Size</th><th class="r">On disk</th><th>Status</th><th><span class="sr">Delete</span></th></tr></thead><tbody><tr class="empty"><td colspan="6">Scan lists the checkpoints in the Hugging Face cache.</td></tr></tbody></table></div>
             <h3 style="font-size:var(--t-14); margin:var(--s-5) 0 var(--s-2)">What each lane can load</h3>
-            <div class="scroll-x"><table class="tbl dense stack" id="reg-targets"><thead><tr><th>Target</th><th>Checkpoint</th><th>On disk</th></tr></thead><tbody><tr class="empty"><td colspan="3">Scan says, for each target a Load can switch to, whether its checkpoint is here.</td></tr></tbody></table></div>
+            <div class="scroll-x"><table class="tbl dense stack" id="reg-targets" aria-label="What each lane can load"><thead><tr><th>Target</th><th>Checkpoint</th><th>On disk</th></tr></thead><tbody><tr class="empty"><td colspan="3">Scan says, for each target a Load can switch to, whether its checkpoint is here.</td></tr></tbody></table></div>
             <h3 style="font-size:var(--t-14); margin:var(--s-5) 0 var(--s-2)">Engine images</h3>
-            <div class="scroll-x"><table class="tbl dense stack" id="reg-images"><thead><tr><th>Image</th><th class="r">Size</th><th class="r">ID</th><th><span class="sr">Delete</span></th></tr></thead><tbody><tr class="empty"><td colspan="4">Scan lists the engine images Docker holds.</td></tr></tbody></table></div>
+            <div class="scroll-x"><table class="tbl dense stack" id="reg-images" aria-label="Engine images"><thead><tr><th>Image</th><th class="r">Size</th><th class="r">ID</th><th><span class="sr">Delete</span></th></tr></thead><tbody><tr class="empty"><td colspan="4">Scan lists the engine images Docker holds.</td></tr></tbody></table></div>
             <h3 style="font-size:var(--t-14); margin:var(--s-5) 0 var(--s-2)">Runtimes and caches</h3>
-<div class="scroll-x"><table class="tbl dense stack" id="reg-runtimes"><thead><tr><th>What</th><th class="r">On disk</th><th><span class="sr">Delete</span></th></tr></thead><tbody><tr class="empty"><td colspan="3">Scan lists the lanes' runtimes, the flash lanes' tables and the caches.</td></tr></tbody></table></div>
+<div class="scroll-x"><table class="tbl dense stack" id="reg-runtimes" aria-label="Runtimes and caches"><thead><tr><th>What</th><th class="r">On disk</th><th><span class="sr">Delete</span></th></tr></thead><tbody><tr class="empty"><td colspan="3">Scan lists the lanes' runtimes, the flash lanes' tables and the caches.</td></tr></tbody></table></div>
 <h3 style="font-size:var(--t-14); margin:var(--s-5) 0 var(--s-2)">Other models in the cache <span class="tag" id="reg-other-tag"></span></h3>
-            <div class="scroll-x"><table class="tbl dense" id="reg-other"><thead><tr><th>Model</th><th class="r">On disk</th><th><span class="sr">Delete</span></th></tr></thead><tbody><tr class="empty"><td colspan="3">Scan lists the other models in the cache.</td></tr></tbody></table></div>
+            <div class="scroll-x"><table class="tbl dense" id="reg-other" aria-label="Other models in the cache"><thead><tr><th>Model</th><th class="r">On disk</th><th><span class="sr">Delete</span></th></tr></thead><tbody><tr class="empty"><td colspan="3">Scan lists the other models in the cache.</td></tr></tbody></table></div>
           </section>
           <!-- the five tables above have the page's width (audit of 2026-11-30: in a column of 584 px, a model's name took
                four lines beside a column that ended after 460 px of 8,000) -->
@@ -806,12 +819,12 @@
             <section class="panel">
               <header><h2>Pins against upstream</h2><button class="btn sm" id="up-btn" type="button">Check</button></header>
               <p class="muted" id="up-line">Compares each pinned revision with the tip of its repository.</p>
-              <div class="scroll-x" style="margin-top:var(--s-3)"><table class="tbl dense stack" id="up-table"><thead><tr><th>Model</th><th>Pinned</th><th>Upstream</th><th>Status</th></tr></thead><tbody><tr class="empty"><td colspan="4">Check compares each pin with the tip of its repository.</td></tr></tbody></table></div>
+              <div class="scroll-x" style="margin-top:var(--s-3)"><table class="tbl dense stack" id="up-table" aria-label="Pins against upstream"><thead><tr><th>Model</th><th>Pinned</th><th>Upstream</th><th>Status</th></tr></thead><tbody><tr class="empty"><td colspan="4">Check compares each pin with the tip of its repository.</td></tr></tbody></table></div>
             </section>
             <section class="panel">
               <header><h2>What this repo installed</h2><button class="btn sm" id="inv-btn" type="button">Scan</button></header>
               <p class="muted" id="inv-line">The read-only inventory uninstall.sh would work from.</p>
-              <div class="scroll-x" style="margin-top:var(--s-3)"><table class="tbl dense" id="inv-table"><thead><tr><th>Kind</th><th>What</th></tr></thead><tbody><tr class="empty"><td colspan="2">Scan reads what this repo put on the box.</td></tr></tbody></table></div>
+              <div class="scroll-x" style="margin-top:var(--s-3)"><table class="tbl dense" id="inv-table" aria-label="What this repo installed"><thead><tr><th>Kind</th><th>What</th></tr></thead><tbody><tr class="empty"><td colspan="2">Scan reads what this repo put on the box.</td></tr></tbody></table></div>
             </section>
           </div>
       </div>
@@ -844,7 +857,7 @@
         </section>
         <section class="panel" data-src="lifecycle">
           <header><h2>Events</h2><span class="aside age"></span></header>
-          <ol class="timeline" id="log-events" role="log" aria-label="All events"></ol>
+          <ol class="timeline" id="log-events" aria-label="All events"></ol>
         </section>
       </div>
     </section>
@@ -968,13 +981,16 @@
     <span class="tag num" id="dock-time"></span>
     <button class="btn sm ghost" id="dock-stop" type="button" hidden title="Ends this download: what came is kept, and starting it again goes on from there">Stop</button>
     <button class="btn sm ghost" id="dock-log" type="button" aria-expanded="false">Log</button>
-    <button class="icon-btn close" id="dock-close" type="button" aria-label="Hide"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <button class="icon-btn close" id="dock-close" type="button" aria-label="Hide"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <div class="meter indet" id="dock-bar"><i></i></div>
   <pre class="cmd" id="dock-pre" hidden></pre>
 </aside>
 
-<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<div class="toasts" id="toasts"></div>
+<!-- an error toast is said by this alert, any other toast politely by the next line: the stack is no live region (it read an error twice) -->
+<p class="sr" id="alerter" role="alert"></p>
+<p class="sr" id="toast-say" aria-live="polite"></p>
 
 <script src="/static/js/backdrop.js" defer></script>
 <script src="/static/js/base.js" defer></script>

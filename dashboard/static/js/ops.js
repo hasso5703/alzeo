@@ -11,7 +11,7 @@ on('engine_fast', d => {
   setText('tr-wait', none ? 'none' : String(waitingReqs(l)));
   setText('tr-tok', none ? 'none' : fmtN(physTokens(l)));
   if (none){ SERIES.req = []; } else push('req', runningReqs(l));
-  drawSpark($('tr-spark'), 'req', cssVar('--brand'), Math.max(4, F.maxRun || 4), {empty: none ? 'no text engine' : 'quiet so far'});
+  drawSpark($('tr-spark'), 'req', cssVar('--brand'), Math.max(4, F.maxRun || 4), {what: 'Requests running', empty: none ? 'no text engine' : 'quiet so far'});
 });
 // a readout that holds words ("none", "no draft model") is no figure: it wears the words' size, in the same box
 afterApply(() => document.querySelectorAll('.readout .v').forEach(v => v.classList.toggle('word', /[a-z]{4}/.test(v.textContent))));
@@ -268,17 +268,22 @@ on('machine', d => {
     cap('mm-cap', fmtGiB(m.MemAvailable) + ' available', kind);
     setText('mm-used', fmtGiB(used) + ' of ' + fmtGiB(m.MemTotal)); setText('mm-avail', fmtGiB(m.MemAvailable));
     setText('mm-cache', fmtGiB(m.Cached)); setText('mm-swap', fmtGiB((m.SwapTotal || 0) - (m.SwapFree || 0)));
-    push('mem', used / GIB); drawSpark($('mm-spark'), 'mem', cssVar('--brand'), m.MemTotal / GIB);
+    push('mem', used / GIB); drawSpark($('mm-spark'), 'mem', cssVar('--brand'), m.MemTotal / GIB, {what: 'Memory used', unit: v => `${v.toFixed(1)} GiB`});
     badge('machine', m.MemAvailable < 4 * GIB ? fmtGiB(m.MemAvailable, 0) : '', m.MemAvailable < 4 * GIB ? 'err' : '');
   }
   const cpu = d.cpu_pct || {};
   cap('cpu-cap', (cpu.cpu ?? 0).toFixed(0) + ' %', (cpu.cpu || 0) > 85 ? 'warn' : 'ok');
-  push('cpu', cpu.cpu || 0); drawSpark($('cpu-spark'), 'cpu', cssVar('--mem'), 100);
+  push('cpu', cpu.cpu || 0); drawSpark($('cpu-spark'), 'cpu', cssVar('--mem'), 100, {what: 'CPU', unit: v => `${Math.round(v)} %`});
   const cores = Object.keys(cpu).filter(k => k !== 'cpu').sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)));
   setText('cpu-n', String(cores.length)); setText('cpu-load', (d.load || []).map(x => x.toFixed(2)).join(', '));
   const box = $('cpu-cores');
   if (box.children.length !== cores.length){ clear(box); cores.forEach(() => { const c = el('span'); c.style.cssText = 'height:26px; border-radius:5px; background:var(--ink-3); transition:background .6s'; box.append(c); }); }
   cores.forEach((k, i) => { const v = Math.min(100, cpu[k] || 0); box.children[i].style.background = `color-mix(in srgb, var(--mem) ${Math.round(v)}%, var(--ink-3))`; box.children[i].title = `${k}: ${v.toFixed(0)} %`; });
+  // the cores in words, to a screen reader: the drawing says them by colour alone (accessibility audit, 2026-12-07)
+  const vs = cores.map(k => Math.min(100, cpu[k] || 0)), hi = vs.length ? Math.max(...vs) : 0;
+  const med = vs.length ? [...vs].sort((a, b) => a - b)[Math.floor(vs.length / 2)] : 0;
+  box.setAttribute('role', 'img');
+  box.setAttribute('aria-label', vs.length ? `Each core's load: the busiest, ${cores[vs.indexOf(hi)]}, at ${hi.toFixed(0)} %; ${vs.filter(v => v >= 50).length} of ${vs.length} at 50 % or more; median ${med.toFixed(0)} %` : 'No core read yet');
   const dk = d.disks || {};
   setText('dk-home', dk.home ? fmtGiB(dk.home.free) + ' free of ' + fmtGiB(dk.home.total) : 'n/a');
   setText('dk-docker', dk.docker ? fmtGiB(dk.docker.free) + ' free of ' + fmtGiB(dk.docker.total) : 'n/a');
@@ -327,7 +332,7 @@ on('gpu', d => {
     : gl == null ? 'n/a' : gl.length ? gl.join(', ') : 'nothing');
   $('gpu-lim').className = 'wrap' + (d.held ? ' err-t' : '');
   if (d.power_w != null) push('pow', d.power_w);
-  drawSpark($('gpu-spark'), 'pow', cssVar('--warn'), undefined, {empty: d.power_w == null ? 'no reading' : 'collecting…'});
+  drawSpark($('gpu-spark'), 'pow', cssVar('--warn'), undefined, {what: 'GPU power', unit: v => `${Math.round(v)} W`, empty: d.power_w == null ? 'no reading' : 'collecting…'});
   const tb = $('gpu-procs').tBodies[0]; clear(tb);
   (d.procs || []).slice(0, 6).forEach(p => { const tr = tb.insertRow(); tr.insertCell().textContent = p.name || '?';
     const a = tr.insertCell(); a.className = 'r num'; a.textContent = p.pid; const b = tr.insertCell(); b.className = 'r num'; b.textContent = p.mem; });
@@ -505,7 +510,8 @@ function recipeRow(tb, row){
 }
 const LOADED = {recipes: false, registry: false};
 async function loadRecipes(){
-  const b = $('rcp-btn'); setText(b, 'Loading…'); b.disabled = true;
+  // busy, it keeps the focus (setOff): disabled, it gave it to the page's top (accessibility audit, 2026-12-07)
+  const b = $('rcp-btn'); setText(b, 'Loading…'); setOff(b, 'Loading the recipes: wait for it to finish.');
   try{
     const r = await fetch('/api/recipes?refresh=1'); if (r.status === 401) return login(); if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json(); LOADED.recipes = true;
@@ -520,7 +526,7 @@ async function loadRecipes(){
     setText('rcp-age', 'read ' + new Date().toLocaleTimeString([], {hour12: false}));
     badge('library', drift ? `${drift} drift` : '', 'warn'); setText(b, 'Reload');
   }catch(e){ setText('rcp-line', 'Could not load the recipes: ' + e.message); setText(b, 'Retry'); }
-  finally{ b.disabled = false; }
+  finally{ setOff(b, ''); }
 }
 // Library's Delete of one repository: the server's plan first (what it frees on which disk, what it keeps and why,
 // who reads it now, the Hub's verdict per revision), then the sheet. Read now by anything: said, and no sheet. Not
@@ -539,7 +545,7 @@ function deleteRepoButton(repo, cache, revisions = 1){
   return b;
 }
 async function askDeleteRepo(repo, cache, b){
-  const was = b.textContent; b.disabled = true; setText(b, 'Checking…');
+  const was = b.textContent; setOff(b, 'Checking what this deletes: wait for it.'); setText(b, 'Checking…');
   try{
     const r = await fetch('/api/registry/plan?repo=' + encodeURIComponent(repo) + '&cache=' + encodeURIComponent(cache)); if (r.status === 401) return login();
     const d = await r.json();
@@ -555,7 +561,7 @@ async function askDeleteRepo(repo, cache, b){
     if ((d.reloads || []).length) warns.push(`The next Load of ${d.reloads.map(t => TARGET_NAME[t] || t).join(', ')} downloads it again.`);
     askAction('delete_repo', {repo, cache, lose: d.identical ? 'no' : 'yes'}, warns, {danger: true});
   }catch(e){ toast('Could not plan the delete: ' + e.message, 'err'); }
-  finally{ b.disabled = false; setText(b, was); }
+  finally{ setOff(b, ''); setText(b, was); }
 }
 // Library's Delete of an engine image: the server's plan first (its names, the bytes only it holds, the containers
 // and the serving lanes that keep it, whether its registry still serves it or its lane builds it), then the sheet
@@ -566,7 +572,7 @@ function deleteImageButton(id){
   return b;
 }
 async function askDeleteImage(id, b){
-  const was = b.textContent; b.disabled = true; setText(b, 'Checking…');
+  const was = b.textContent; setOff(b, 'Checking what this deletes: wait for it.'); setText(b, 'Checking…');
   try{
     const r = await fetch('/api/registry/image-plan?id=' + encodeURIComponent(id)); if (r.status === 401) return login();
     const d = await r.json();
@@ -580,7 +586,7 @@ async function askDeleteImage(id, b){
     if ((d.reloads || []).length) warns.push(`The next Load of ${d.reloads.map(u => LANE_NAME[u] || laneLabel(u)).join(', ')} pulls or builds it again.`);
     askAction('delete_image', {image: id, lose: d.obtainable ? 'no' : 'yes'}, warns, {danger: true});
   }catch(e){ toast('Could not plan the delete: ' + e.message, 'err'); }
-  finally{ b.disabled = false; setText(b, was); }
+  finally{ setOff(b, ''); setText(b, was); }
 }
 // Library's Delete of a runtime or of the caches: the server's plan first (what it frees on which disk, what uses it
 // now, what brings it back), then the sheet, as for a repository and an image. Its sheet opened at once, and what used
@@ -592,7 +598,7 @@ function deleteRuntimeButton(item){
   return b;
 }
 async function askDeleteRuntime(item, b){
-  const was = b.textContent, name = cap1(runtimeName(item)); b.disabled = true; setText(b, 'Checking…');
+  const was = b.textContent, name = cap1(runtimeName(item)); setOff(b, 'Checking what this deletes: wait for it.'); setText(b, 'Checking…');
   try{
     const r = await fetch('/api/registry/runtime-plan?item=' + encodeURIComponent(item)); if (r.status === 401) return login();
     const d = await r.json();
@@ -604,12 +610,12 @@ async function askDeleteRuntime(item, b){
     const warns = (d.boot || []).map(u => `${LANE_NAME[u] || laneLabel(u)} starts with this box: it will not start again until its Load.`);
     askAction('delete_runtime', {item}, warns, {danger: true});
   }catch(e){ toast('Could not plan the delete: ' + e.message, 'err'); }
-  finally{ b.disabled = false; setText(b, was); }
+  finally{ setOff(b, ''); setText(b, was); }
 }
 // fresh: Scan reads the cache again; opening the view shows the server's own read, which the
 // recipes' load has just refreshed
 async function scanRegistry(fresh = true){
-  const b = $('reg-btn'); setText(b, 'Scanning…'); b.disabled = true;
+  const b = $('reg-btn'); setText(b, 'Scanning…'); setOff(b, 'Scanning: wait for it to finish.');
   try{
     const r = await fetch(fresh ? '/api/registry?refresh=1' : '/api/registry'); if (r.status === 401) return login(); if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json(); LOADED.registry = true;
@@ -624,6 +630,8 @@ async function scanRegistry(fresh = true){
       // "Delete all": in the status column, beside a revision's "stray, frees 0.0 GiB", it read as that revision's and took
       // the pinned one too (2026-11-30)
       const tr = tb.insertRow(), n = tr.insertCell(); n.textContent = i ? '' : m.repo_id.split('/').pop();
+      // a revision after the first says its model to a screen reader, where its first cell read empty (accessibility audit)
+      if (i) n.append(el('span', 'sr', `${m.repo_id.split('/').pop()}, another revision`));
       const a = tr.insertCell(); a.className = 'num'; a.textContent = rv.rev.slice(0, 10);
       const b2 = tr.insertCell(); b2.className = 'r num sz'; b2.textContent = fmtRoom(rv.bytes);
       const c = tr.insertCell(); c.className = 'r num sz'; c.textContent = i ? '' : fmtRoom(m.disk_bytes);
@@ -696,10 +704,10 @@ async function scanRegistry(fresh = true){
     const strays = (d.models || []).flatMap(m => m.revisions).filter(rv => rv.status === 'stray');
     setText(b, strays.length ? `Rescan (${strays.length} stray)` : 'Rescan'); setText('reg-age', (d.partial || []).length ? 'scan incomplete, nothing deleted and nothing offered for what it missed: ' + d.partial.join(', ') : 'scanned ' + new Date().toLocaleTimeString([], {hour12: false}));
   }catch(e){ setText(b, 'Retry'); setText('reg-age', 'scan failed: ' + e.message); }
-  finally{ b.disabled = false; }
+  finally{ setOff(b, ''); }
 }
 async function checkUpstream(){
-  const b = $('up-btn'); setText(b, 'Checking…'); b.disabled = true;
+  const b = $('up-btn'); setText(b, 'Checking…'); setOff(b, 'Checking the pins: wait for it to finish.');
   try{
     const r = await fetch('/api/upstream?refresh=1'); if (r.status === 401) return login(); if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json(), tb = $('up-table').tBodies[0]; clear(tb);
@@ -715,10 +723,10 @@ async function checkUpstream(){
     const moved = (d.models || []).filter(m => m.status === 'moved').length;
     setText(b, moved ? `Recheck (${moved} moved)` : 'Recheck');
   }catch(e){ setText(b, 'Retry'); setText('up-line', 'The check failed: ' + e.message); }
-  finally{ b.disabled = false; }
+  finally{ setOff(b, ''); }
 }
 async function scanInventory(){
-  const b = $('inv-btn'); setText(b, 'Scanning…'); b.disabled = true;
+  const b = $('inv-btn'); setText(b, 'Scanning…'); setOff(b, 'Scanning: wait for it to finish.');
   try{
     const r = await fetch('/api/inventory'); if (r.status === 401) return login(); if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json(), tb = $('inv-table').tBodies[0]; clear(tb);
@@ -727,7 +735,7 @@ async function scanInventory(){
     if (!(d.items || []).length) emptyRow(tb, 2, 'Nothing found. Is the repo installed on this box?');
     setText(b, 'Rescan'); setText('inv-line', `${(d.items || []).length} items, scanned ${new Date().toLocaleTimeString([], {hour12: false})}.`);
   }catch(e){ setText(b, 'Retry'); setText('inv-line', 'The scan failed: ' + e.message); }
-  finally{ b.disabled = false; }
+  finally{ setOff(b, ''); }
 }
 // A job that changes the lanes or the caches: Library reads them again, at once when it is open,
 // else at its next opening. The checkpoints were read once per page, so a Load or a Download

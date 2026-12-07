@@ -213,7 +213,7 @@ function vidScreenEmpty(){
 // number of the step, and the phase in words. The lane cannot show a frame before the end.
 function ringInto(sc){
   const ring = el('div', 'ring');
-  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 100 100');
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('aria-hidden', 'true');   // the ring is drawn: its words say the progress
   const defs = document.createElementNS(NS, 'defs'), g = document.createElementNS(NS, 'linearGradient'); g.setAttribute('id', 'ringg');
   [['0', cssVar('--brand-hi')], ['1', cssVar('--brand')]].forEach(([o, c]) => { const st = document.createElementNS(NS, 'stop'); st.setAttribute('offset', o); st.setAttribute('stop-color', c); g.append(st); });
   defs.append(g); svg.append(defs);

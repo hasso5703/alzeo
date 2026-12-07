@@ -138,7 +138,8 @@ function mountAgent(){
   if (!agentReady()) return;
   if (!AG.mounted){
     const f = document.createElement('iframe');
-    f.id = 'ag-iframe'; f.title = 'opencode'; f.src = AG.url || agentUrls()[0];
+    // named by what it is: a screen reader read "opencode", a frame, and nothing of what it holds (accessibility audit)
+    f.id = 'ag-iframe'; f.title = 'opencode, the coding agent on this box'; f.src = AG.url || agentUrls()[0];
     f.setAttribute('allow', 'clipboard-read; clipboard-write'); f.setAttribute('referrerpolicy', 'no-referrer');
     $('ag-frame').append(f); $('ag-frame').classList.add('mounted'); AG.mounted = true;
     if (activeView === 'agent') fitAgentFrame();   // once, when the frame first exists: never on a refresh
@@ -180,6 +181,10 @@ function setAgentMax(on, persist = true){
   document.body.classList.toggle('agentmax', on);
   const b = $('ag-max'); if (b){ setText(b, on ? 'Exit fullscreen' : 'Fullscreen'); b.setAttribute('aria-pressed', String(on)); }
   if (on) agexitPlace(); else if (activeView === 'agent') fitAgentFrame();
+  syncInert();
+  // the way back, said: Escape reaches the page only from the page, and the agent's frame keeps its keys; the button
+  // before the frame is one Shift+Tab away from it (accessibility audit, 2026-12-07)
+  if (on && persist) sayNow('The agent fills the window. Back to the cockpit is just before it: Shift and Tab from the agent.');
   if (persist){ agentMaxChoice = on; try { localStorage.setItem('cockpit.agent.max', on ? '1' : '0'); } catch { /* private mode */ } }
 }
 function agentRender(d){
