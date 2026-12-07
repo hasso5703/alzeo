@@ -278,14 +278,15 @@ class ItsEndSaysSo(unittest.TestCase):
     way back through ./install.sh --with-<lane>, a run that fetches it whole at once, and said nothing
     of the other text lane (review of 2026-10-21)."""
 
-    def ending(self, lane, second="units", cockpit=1, choice=None, why=None):
+    def ending(self, lane, second="units", cockpit=1, choice=None, why=None, new_box=0, serving="Qwen3.8 Flash-Next FP4-Local"):
         text = (REPO / "install.sh").read_text()
         start = text.index('  elif [ "$LEFT_OUT" -eq 1 ]; then\n')
         end = text.index('  else\n    step "Done: the text lane is up to date', start)
         other = "27b" if lane == "flash" else "flash"
         why = why or f"left out (--no-{lane})"
         script = ('step(){ echo "STEP $*"; }\n'
-                  f'LANE={lane}; SERVING_LANE="Qwen3.8 Flash-Next FP4-Local"; LEFT_OUT=1; LEFT_WHY="{why}"; COCKPIT={cockpit}; '
+                  f'LANE={lane}; SERVING_LANE="{serving}"; LEFT_OUT=1; LEFT_WHY="{why}"; COCKPIT={cockpit}; NEW_BOX_QWEN4={new_box}; '
+                  'ENDS="the Qwen4 35B-A3B lane serves, enabled at boot and started by this run"; '
                   f'MODEL_CHOICE={choice or ("stock" if lane == "27b" else "flash")}\n'
                   f'SECOND_LANE={other}; SECOND_STATE={second}; SECOND_CANNOT="the GPU\'s addressing mode is None"\n'
                   'if false; then :\n' + text[start:end] + "fi\n")
@@ -311,6 +312,25 @@ class ItsEndSaysSo(unittest.TestCase):
     def test_a_lane_not_prepared_is_said_so(self):
         out = self.ending("flash", why="not prepared on this box")
         self.assertIn("STEP Done: the flash lane is not prepared on this box, so it got its units only, none of its downloads", out)
+
+    def test_a_new_box_ends_on_the_qwen4_lane_it_serves(self):
+        """A new 128 GB box comes here, its 27B not prepared: the end said the Qwen4 lane \"stays\" and sent the 27B,
+        which never served the box, \"back to\" a Load, and never that the Qwen4 lane serves (code review of v1.63.0,
+        2026-12-07)."""
+        out = self.ending("27b", second="installed", why="not prepared on this box", new_box=1, serving="Qwen4 35B-A3B")
+        self.assertIn("STEP Done: the Qwen4 35B-A3B lane serves, enabled at boot and started by this run; the 27B lane "
+                      "got its units only, none of its downloads\n", out)
+        self.assertIn("  the 27B lane: Load it from the cockpit's Lanes view, which fetches what it lacks", out)
+        self.assertIn("./install.sh --with-27b prepares it whole instead", out)
+        for wrong in ("stays this box's serving lane", "back to it", "not prepared on this box"):
+            self.assertNotIn(wrong, out)
+        out = self.ending("27b", second="failed", why="not prepared on this box", new_box=1, serving="Qwen4 35B-A3B")
+        self.assertIn("STEP Done, but the flash lane did not install (see its NOTE above); the Qwen4 35B-A3B lane serves", out)
+        # a box installed before keeps its words
+        out = self.ending("27b", why="not prepared on this box", serving="Qwen4 35B-A3B")
+        self.assertIn("STEP Done: the 27B lane is not prepared on this box, so it got its units only", out)
+        self.assertIn("the Qwen4 35B-A3B lane stays this box's serving lane", out)
+        self.assertIn("back to it: Load it from the cockpit's Lanes view", out)
 
     def test_a_custom_model_kept_goes_back_through_the_installer(self):
         """A custom model has no switch target and no Load prepares it: ./prepare-lane.sh 27b custom is refused."""

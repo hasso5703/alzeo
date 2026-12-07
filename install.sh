@@ -2464,7 +2464,10 @@ if [ "$SIDE_BOOT" -gt 0 ] || [ -n "$STARTS_NONE" ]; then
     LEFT_OUT=1; LEFT_WHY="not prepared on this box"
   fi
   if [ "$LEFT_OUT" -eq 1 ] && [ "$UNITS_ONLY" -eq 0 ]; then
-    echo "NOTE: the ${LANE/27b/27B} lane is $LEFT_WHY: its units only, none of its downloads, and this run starts nothing."
+    # a new 128 GB box said so above, and this run starts its Qwen4 lane: "starts nothing" was false there (code review
+    # of v1.63.0, 2026-12-07)
+    [ "$NEW_BOX_QWEN4" -eq 1 ] \
+      || echo "NOTE: the ${LANE/27b/27B} lane is $LEFT_WHY: its units only, none of its downloads, and this run starts nothing."
     UNITS_ONLY=1
   fi
 fi
@@ -4947,23 +4950,32 @@ else
     # flash), and on a disk too small dies at its step 1 with the marker already gone, as every
     # update after it then does (found in review, 2026-10-21). The other text lane is said as on
     # the path above.
-    if [ "$SECOND_STATE" = failed ]; then
-      step "Done, but the ${SECOND_LANE/27b/27B} lane did not install (see its NOTE above); the ${LANE/27b/27B} lane is $LEFT_WHY, so it got its units only, none of its downloads"
-    else
-      step "Done: the ${LANE/27b/27B} lane is $LEFT_WHY, so it got its units only, none of its downloads"
+    # A new 128 GB box (decision 1737) comes here, its 27B not prepared: the Qwen4 lane it serves was started and proved
+    # above, and the 27B never served it. This said the Qwen4 lane "stays" and sent the 27B "back to" a Load, and never
+    # that the Qwen4 lane serves (code review of v1.63.0, 2026-12-07).
+    DONE="the ${LANE/27b/27B} lane is $LEFT_WHY, so it got its units only, none of its downloads"
+    BACK="back to it"
+    if [ "$NEW_BOX_QWEN4" -eq 1 ]; then
+      DONE="$ENDS; the ${LANE/27b/27B} lane got its units only, none of its downloads"
+      BACK="the ${LANE/27b/27B} lane"
     fi
-    [ -z "$SERVING_LANE" ] || echo "  the $SERVING_LANE lane stays this box's serving lane"
+    if [ "$SECOND_STATE" = failed ]; then
+      step "Done, but the ${SECOND_LANE/27b/27B} lane did not install (see its NOTE above); $DONE"
+    else
+      step "Done: $DONE"
+    fi
+    [ -z "$SERVING_LANE" ] || [ "$NEW_BOX_QWEN4" -eq 1 ] || echo "  the $SERVING_LANE lane stays this box's serving lane"
     [ -z "${STAYS:-}" ] || echo "  $STAYS"
     # its way back is said below: a start by hand would pull its image with no check of the room, or die without its weights
     [ "$STARTS_NONE" != stopped ] || HOW_TO_LOAD=""
     if [ "$MODEL_CHOICE" = custom ]; then
       # a kept custom model has no switch target, and no Load prepares it: the installer is the way back
-      echo "  back to it: ./install.sh --with-$LANE, which installs it whole with the custom model it keeps"
+      echo "  $BACK: ./install.sh --with-$LANE, which installs it whole with the custom model it keeps"
     else
       if [ "$COCKPIT" -eq 1 ]; then
-        echo "  back to it: Load it from the cockpit's Lanes view, which fetches what it lacks; it then serves, and runs bring it up to date until another lane serves"
+        echo "  $BACK: Load it from the cockpit's Lanes view, which fetches what it lacks; it then serves, and runs bring it up to date until another lane serves"
       else
-        echo "  back to it: ./prepare-lane.sh $LANE $MODEL_CHOICE fetches what it lacks, then ./switch-model.sh $MODEL_CHOICE switches to it"
+        echo "  $BACK: ./prepare-lane.sh $LANE $MODEL_CHOICE fetches what it lacks, then ./switch-model.sh $MODEL_CHOICE switches to it"
       fi
       echo "  ./install.sh --with-$LANE prepares it whole instead: that run fetches it all at once"
     fi

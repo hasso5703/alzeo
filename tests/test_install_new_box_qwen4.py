@@ -209,6 +209,32 @@ class TheRunStartsIt(unittest.TestCase):
         self.assertIn('LEFT_OUT=1; LEFT_WHY="not prepared on this box"', TEXT)
 
 
+class ANewBoxIsNotToldItStartsNothing(unittest.TestCase):
+    """The 27B lane is not prepared on a new box, and its NOTE said "this run starts nothing" on a run that starts the
+    Qwen4 lane (code review of v1.63.0, 2026-12-07). install.sh's own lines, run with text_lane_prepared as a stub."""
+
+    def left_out(self, new):
+        block = between(TEXT, 'LEFT_OUT=0; LEFT_WHY=""\n', "\n# An update downloads nothing large")
+        script = ("set -euo pipefail\ndie(){ echo \"DIE $*\"; exit 1; }\ntext_lane_prepared(){ return 1; }\n"
+                  "SIDE_BOOT=1; STARTS_NONE=''; LANE=27b; WANT_27B=1; WANT_FLASH=1; WITH_27B=0; WITH_FLASH=0\n"
+                  f"NO_SERVICE=0; ALL_WEIGHTS=0; UNITS_ONLY=0; NEW_BOX_QWEN4={new}\n" + block
+                  + '\necho "LEFT_OUT=$LEFT_OUT UNITS_ONLY=$UNITS_ONLY"\n')
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
+    def test_a_new_box_gets_the_27b_units_without_the_note(self):
+        out = self.left_out(1)
+        self.assertIn("LEFT_OUT=1 UNITS_ONLY=1", out)
+        self.assertNotIn("starts nothing", out)
+
+    def test_a_box_installed_before_is_still_told(self):
+        out = self.left_out(0)
+        self.assertIn("LEFT_OUT=1 UNITS_ONLY=1", out)
+        self.assertIn("NOTE: the 27B lane is not prepared on this box: its units only, none of its downloads, and this "
+                      "run starts nothing.", out)
+
+
 OLD_BOX = "2026-11-01T10:00:00+01:00"
 LOADS = "--recommended on a 128 GB DGX Spark: this run loads the Qwen4 35B-A3B lane at its end, as the cockpit's Load does it,"
 
