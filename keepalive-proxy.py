@@ -57,7 +57,7 @@ Ten roles, nothing else:
 10. on a box with pair.json (discussion #45), send each generation that names one of this
    repo's lanes' models to the box of the pair that serves it, a peer's own proxy with that
    over TLS both ways (each box's certificate pinned by the other, PAIR_PORT). A lane name no box
-   serves, and any other name, stays on this box, as on a box alone (decision 986). GET /v1/models
+   serves, and any other name, stays on this box, as on a box alone. GET /v1/models
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
@@ -67,9 +67,9 @@ whose served name starts qwen4- a reasoning effort reaches Qwen's tokenizer as o
 low, off; it raises on any other, medium included, which most clients send): none becomes off, minimal low, medium high,
 max and ultra xhigh, as SGLang's cookbook maps them, written in chat_template_kwargs, an off level with enable_thinking false
 beside it (qwen4_effort). POST /v1/systemone is refused on a Qwen4 lane (400, the lanes it serves on named): it is not
-measured there, and its two levers write Qwen3.8's chat format (decision 1713). A chat request on a Qwen4 lane that turns
+measured there, and its two levers write Qwen3.8's chat format. A chat request on a Qwen4 lane that turns
 the reasoning off and sets none of its sampling gets the card's set for that mode, temperature 0.7, top_p 0.80 and
-presence_penalty 1.5, where the checkpoint's own is the set with the reasoning (qwen4_sampling, decision 1714).
+presence_penalty 1.5, where the checkpoint's own is the set with the reasoning (qwen4_sampling).
 
 v6.69: POST /v1/ocr, Mistral's route, goes to the OCR lane's front while its unit is active, its answer relayed as it comes, pages
 streamed one by one; with the lane stopped it is a 404 that says how to load it (ocr_upstream, _ocr_relay).
@@ -150,8 +150,8 @@ names the image lane's unit that serves.
 
 v6.57: a GGUF lane's checkpoint is its file. One revision of Unsloth's repository holds every quantization of the
 model, and the Unsloth lane serves two of them under one name (v1.49.0): read as the revision alone, a box on
-UD-Q4_K_XL and one on UD-IQ3_XXS shared their requests as one checkpoint (decision 1018), and a Load from one to the
-other was no change of checkpoint (decision 1041). llama-server's -m names a file of the snapshot: its checkpoint is
+UD-Q4_K_XL and one on UD-IQ3_XXS shared their requests as one checkpoint, and a Load from one to the
+other was no change of checkpoint. llama-server's -m names a file of the snapshot: its checkpoint is
 the SHA-1 of the revision and that file's path, 40 hexadecimal characters as the pair carries a revision. A box on
 v6.56 or older serving that lane says the revision alone, and shares nothing with this one: two boxes of one pair
 update together. The other engines' --revision is read as before.
@@ -181,38 +181,38 @@ v6.54: the Qwen3.8 Flash-Next FP4-Local lane at its 1M window (FLASH_LOCAL_CONTE
 its engine's window, read on /v1/models with the names it serves (served_window), says so, and its prompts are bounded
 by the pool's share (wide_flash).
 
-v6.53: an SSE answer's end is read as its engine sends it, whatever its client's pace (v1.44.0, decisions 1106 to
-1109). The thread that reads the engine never waits for the one that writes the client: the answer waits in a spool
+v6.53: an SSE answer's end is read as its engine sends it, whatever its client's pace (v1.44.0).
+The thread that reads the engine never waits for the one that writes the client: the answer waits in a spool
 bounded at PROXY_SPOOL_MAX_MIB (32), past which the generation stops and the client is cut (CLIENT TOO SLOW). The
 engine's death, cut or end is decided as it is read: out of every stop's reach, the order read once in systemd, the
 request bound or the other box told, the relay only writing what was decided. A stop counts a generation once, ends a
 running vLLM answer's upstream at once, and takes the generations that go out while it is under way. The entry of a
-pair reads what the other box sends PAIR_ORDER_GRACE_S after every client that leaves, for a death and an order
-(decision 1112).
+pair reads what the other box sends PAIR_ORDER_GRACE_S after every client that leaves, for a death and an
+order.
 
-v6.52: two boxes that serve one model share its requests (role 10, decisions 996 to 998). A request
+v6.52: two boxes that serve one model share its requests (role 10). A request
 for a model this box serves, which the other box of its pair serves too, goes to the box it shares its
 longest known prefix with (fingerprints of its first 4 KiB, 8 KiB, 16 KiB and so on, kept 10 minutes
 per box) when that covers 30 % of it or 32 KiB, else to the box with the fewest requests in flight
 (each box says in the list it gives the other how many generations it runs, x_alzeo_running, how
 many of them the other box sent, x_alzeo_running_yours, and how many its lane runs at once, read in
 its unit, x_alzeo_slots), and to that one whenever the box it would go to runs more than half its
-lane's slots ahead of the other, and 1.5 times as many (decision 1014). A box that refuses it before
+lane's slots ahead of the other, and 1.5 times as many. A box that refuses it before
 a byte went out hands it back. One that does not answer (PAIR_SHARE_CONNECT_S for its connection) or
 says 503 or 529 then gets no shared request for PAIR_SPREAD_COOL_S, one that finds the prompt too long
 for its pool still gets the shorter ones. What this box refuses before it sends (its memory floor, a
 prompt too long for its pool, a long prompt its warming engine cannot measure), and what its engine
 refuses at the first try (connection refused, 502, 503, 504), goes to the other box. A request whose
 answer began, a token count, and a request with X-Alzeo-Here: 1 stay on the box they were sent to.
-Only a box that serves a model from the same checkpoint shares it (decision 1018): each box says the
+Only a box that serves a model from the same checkpoint shares it: each box says the
 one its engine runs, read in the command its engine was started with (x_alzeo_revision; PAIR_CHECKPOINT
 when no unit says it), and a request sent on carries the entry's (X-Alzeo-Pair-Checkpoint), which the
 other box refuses with a 409 when it serves another. A request the other box had whole and closed the
-connection on runs nowhere else, its client told 503 (decision 1017). One an engine closed the
-connection on, or died with, goes to that engine's box or nowhere for PAIR_KILLER_KEEP_S (decision
-1019); a stop ordered to the lane's unit, an Abort all or the memory floor binds nothing, and a box
-that ends so a request the other box sent tells it before the cut (X-Alzeo-Pair-Ended, decision 1031); a
-restart binds as an engine's death (decision 1030).
+connection on runs nowhere else, its client told 503. One an engine closed the
+connection on, or died with, goes to that engine's box or nowhere for PAIR_KILLER_KEEP_S;
+a stop ordered to the lane's unit, an Abort all or the memory floor binds nothing, and a box
+that ends so a request the other box sent tells it before the cut (X-Alzeo-Pair-Ended); a
+restart binds as an engine's death.
 
 v6.51: a request body is JSON in UTF-8, or a 415: in UTF-16 or UTF-32, which the vLLM lanes read too
 (FastAPI's json, where the SGLang lanes' orjson refuses it), the guards here found none of the fields
@@ -223,11 +223,11 @@ batch's list too), "request_id", the Vertex route's "parameters". A body that ma
 cannot be read whole gets a 400. SGLang aborts every request whose id starts with one it aborts,
 when its client leaves too: ids "0" to "f" in any of them ended every generation of the box.
 
-v6.50: two boxes behind one endpoint (role 10, discussion #45, decisions 961-966). A box whose
+v6.50: two boxes behind one endpoint (role 10, discussion #45). A box whose
 config directory holds pair.json reads its peers' /v1/models (every PAIR_TTL_S seconds, and again
 when a peer answers 409 that it serves another model now), sends a generation that names a model
 of one of this repo's lanes to the box that serves it, and answers a lane name no box serves with its
-own lane, as a box alone does (decision 986). The boxes talk over TLS both ways (decisions 971-978, as NVIDIA
+own lane, as a box alone does. The boxes talk over TLS both ways (as NVIDIA
 PAIR's nodes do): each has a certificate of its own, made by pair.py, which the other pins in its
 pair.json, and a box of a pair listens on PAIR_PORT (30002) for its peers only, a connection
 without a pinned certificate refused right after its handshake. A request that comes in there is a
@@ -804,12 +804,12 @@ def unit_jobs():
 def unit_stopping_by_order():
     """True while systemd stops a unit named in PROXY_HOLD_UNITS by order: a job of type stop (the cockpit's Load of
     another lane, its Stop button, an operator's systemctl stop). The engine closing a request then is that order, not
-    what the request did: an ordered stop bound every request in flight to its box for 10 minutes (decision 1019, found
-    in review, 2026-11-04). A restart is no such order, whoever asked for it (decision 1030, 2026-11-04): the cockpit
+    what the request did: an ordered stop bound every request in flight to its box for 10 minutes (found
+    in review, 2026-11-04). A restart is no such order, whoever asked for it (2026-11-04): the cockpit
     restarts an engine a request may have wedged (autoheal, zombie), and a request bound then waits here for its engine
     to come back. But a restart whose unit starts another checkpoint than the one this box served last is the cockpit's
-    Load of another checkpoint of the same lane, an order too (decision 1041, 2026-11-04), unless the cockpit makes it to
-    recover the engine (recovery_runs): its autoheal and zombie restarts (decision 1049). A crash has no job until its
+    Load of another checkpoint of the same lane, an order too (2026-11-04), unless the cockpit makes it to
+    recover the engine (recovery_runs): its autoheal and zombie restarts. A crash has no job until its
     restart is due. False when systemd does not say."""
     marked = recovery_runs()            # before the jobs: a run read after them may be the restart's next one
     jobs = unit_jobs()
@@ -824,7 +824,7 @@ def unit_stopping_by_order():
     return False
 
 
-# Decision 1049 (2026-11-04): the cockpit says which restarts it makes to recover an engine, each with the run it restarts
+# Decided on 2026-11-04: the cockpit says which restarts it makes to recover an engine, each with the run it restarts
 # (the unit's InvocationID) and when, from the job that runs it (cockpit.py, run_job): such a restart is never an order,
 # whatever checkpoint it loads.
 RECOVERY_FILE = os.path.expanduser(os.environ.get("QWEN38_RECOVERY_FILE") or "~/.config/qwen38/recovery-restarts.json")
@@ -1317,8 +1317,8 @@ def body_fingerprint(body, route):
     return h.hexdigest()[:16]
 
 
-# Decision 1019 (2026-11-03): a request an engine closed the connection on while it had it may be what took that
-# engine down, and so may one the other box of a pair had whole and closed the connection on (decision 1017). A
+# Decided on 2026-11-03: a request an engine closed the connection on while it had it may be what took that
+# engine down, and so may one the other box of a pair had whole and closed the connection on. A
 # client sends a 5xx's request again within seconds (Claude Code, opencode, the SDKs), and that retry reached the
 # other box's engine by the sharing's fallback: one request and its retry took both boxes down (code review of
 # v1.43.0). Such a request is kept by its fingerprint, with the box it happened on, PAIR_KILLER_KEEP_S: until then it
@@ -1328,7 +1328,7 @@ PAIR_KILLER_KEEP_S = PAIR_KILLER_KEEP_S if math.isfinite(PAIR_KILLER_KEEP_S) and
 PAIR_KILLER_MAX = 1024                  # the fingerprints kept, the oldest dropped first
 _KILLERS: "collections.OrderedDict[str, tuple]" = collections.OrderedDict()    # fingerprint -> (box, until)
 _KILLERS_LOCK = threading.Lock()
-# The lane this box's engine served at its last answer: (its names, its checkpoint), one tuple set at once (1018)
+# The lane this box's engine served at its last answer: (its names, its checkpoint), one tuple set at once
 _LAST_LANE = {"lane": (frozenset(), None)}
 
 
@@ -1352,11 +1352,11 @@ def killer_note(fp, box):
 
 
 def killer_forget(fp, box, before=None):
-    """The binding of fingerprint fp to box undone: an order said after the death that made it (decisions 1054 and 1061),
+    """The binding of fingerprint fp to box undone: an order said after the death that made it,
     an order a clean end or a cut showed after a death here (_relay_inner). before: the binding fp had before the
     request undone now first bound it (killer_note), given back while it lasts: an order that ended a retry erased the
     binding an earlier real death of the same body had made, and the next retry could take this box's engine down too
-    (decision 1019; the 8th review of v1.43.0, 2026-11-05)."""
+    (the 8th review of v1.43.0, 2026-11-05)."""
     if not fp:
         return
     with _KILLERS_LOCK:
@@ -1372,7 +1372,7 @@ def peer_may_serve(conf, name):
     current list counted, and a box whose read failed, or a pair.json read again, let this box answer with the other
     model it serves now (the delta's 3rd review, 2026-11-04). Those are _pair_served_nowhere's bounds: without them, a
     box off for an hour had a request bound here refused for 10 minutes, where the same request unbound got this box's
-    lane's answer after 30 s (decision 986; the 4th review of v1.43.0, 2026-11-04)."""
+    lane's answer after 30 s (the 4th review of v1.43.0, 2026-11-04)."""
     for p in conf.get("peers") or ():
         row = _PAIR_MODELS.get(p["name"])
         if name in ((row or {}).get("models") or ()) or peer_row_may_serve(row, name):
@@ -1398,7 +1398,7 @@ def peer_row_may_serve(row, name):
 
 def refusal_serves(data, name):
     """True when a refusal of the pair (409 model_not_served, either dialect) says its box serves name still: from
-    another checkpoint (decision 1018). Its "served" lists what each box serves."""
+    another checkpoint. Its "served" lists what each box serves."""
     try:
         served = (json.loads(data).get("error") or {}).get("served") or {}
         return any(isinstance(v, list) and name in v for v in served.values())
@@ -1528,7 +1528,7 @@ def _upstream_auth(handler):
     """
     if getattr(handler, "_pair_box", None):
         # the other box of a pair, admitted by its certificate on the pair port: this box's own key admits
-        # it to the engine, a key the other box never holds (decision 978)
+        # it to the engine, a key the other box never holds
         key = _door_key()
         return "Bearer " + key if key else None
     if CLIENT_KEYS and UPSTREAM_API_KEY:
@@ -2078,7 +2078,7 @@ def ornith_effort(body, path):
         return body, None
 
 
-# The Qwen4 35B-A3B lane (decisions 1703 and 1707, 2026-12-04): Qwen's tokenizer for Qwen4 (its encoding_qwen4.py, which
+# The Qwen4 35B-A3B lane (2026-12-04): Qwen's tokenizer for Qwen4 (its encoding_qwen4.py, which
 # the lane serves with, read at the pinned revision) reads reasoning_effort and takes xhigh, high, low and off alone: any
 # other level raises ("unsupported reasoning_effort value"), medium included, which most clients send by default, as the
 # family's Jinja template did on SGLang 1.0.0 (a 400, "Unexpected reasoning effort medium. Supported efforts are xhigh,
@@ -2137,7 +2137,7 @@ def qwen4_effort(body, path):
     except Exception:
         return body, None
 
-# v6.70 (decision 1714): Qwen's card for Qwen4 gives two sampling sets, one with the reasoning (temperature 1.0, top_p 0.95,
+# v6.70: Qwen's card for Qwen4 gives two sampling sets, one with the reasoning (temperature 1.0, top_p 0.95,
 # top_k 20, min_p 0, presence_penalty 0, repetition_penalty 1.0: the checkpoint's generation_config.json holds the first
 # three, which SGLang applies to a request that sets none, and SGLang's own defaults the rest) and one without it
 # (temperature 0.7, top_p 0.80, top_k 20, min_p 0, presence_penalty 1.5, repetition_penalty 1.0). SGLang takes a request's
@@ -4198,8 +4198,8 @@ HOP_CLOSED = "this box's engine closed the connection while it had the request"
 HOP_CLOSED_B = b'"message": "keepalive-proxy: ' + HOP_CLOSED.encode() + b'"'   # as its error event writes it
 # vLLM's answer to the requests in flight when its EngineCore died (EngineDeadError, vllm 0.29.0 as pinned: an HTTP 500
 # '{"error":{"message":"EngineCore encountered an issue. ..."', or an error event of a stream begun, json.dumps' spaces),
-# after which its server stops: an engine that went down with the request, as one that closed the connection (decision
-# 1019). Matched as JSON only: model output that quotes the sentence has its quotes escaped (review, 2026-11-04).
+# after which its server stops: an engine that went down with the request, as one that closed the connection.
+# Matched as JSON only: model output that quotes the sentence has its quotes escaped (review, 2026-11-04).
 ENGINE_DIED_RE = re.compile(rb'"message":\s?"(?:keepalive-proxy: )?EngineCore encountered an issue\.')
 # A fatal alert of the handshake at the first read of a request sent on: under TLS 1.3 the other box checks this box's
 # certificate after this box's side of the handshake ended and the request went out, and refuses it there (re-paired,
@@ -4370,15 +4370,15 @@ def route_model_name(body, path):
 
 
 
-# ── Two boxes behind one endpoint (v6.50, role 10, discussion #45, decisions 961-978) ──────────
+# ── Two boxes behind one endpoint (v6.50, role 10, discussion #45) ──────────
 # A box whose config directory holds pair.json routes each generation that names one of OUR lanes'
 # models to the box that serves it: this one, or a peer's own proxy, over the pair's TLS. A lane
 # name no box serves, and any other name (claude-*, gpt-*, none), stays on this box, as on a box alone
-# ("any name reaches the lane that serves", claude-local.py; decision 986). A request a peer sends on comes in on
+# ("any name reaches the lane that serves", claude-local.py). A request a peer sends on comes in on
 # the pair port: it is served here or refused (409), never sent on again, so two boxes that name each
 # other cannot bounce it. The peer runs every guard of its own on it (sizes, tools, efforts; never a hold),
 # so it goes there as the client wrote it. pair.json is read again when it changes: no restart.
-# The boxes talk over TLS both ways (decisions 971-978, the model of NVIDIA PAIR's nodes: a
+# The boxes talk over TLS both ways (the model of NVIDIA PAIR's nodes: a
 # certificate of its own per box, pinned by the other, a client certificate demanded). pair.py makes
 # this box's certificate once (PAIR_IDENTITY, 100 years: a pair must not break on a date) and swaps
 # certificates and keys with the other box over SSH; pair.json pins each peer's certificate by its
@@ -4386,7 +4386,7 @@ def route_model_name(body, path):
 # certificate, the peer's demanded and checked against the pinned ones, by the chain and then by the
 # fingerprint itself; and it sends to a peer's PAIR_PORT with its own certificate, the peer's checked
 # the same way. No host name is checked: the pin is the certificate, and the address can be an IP of
-# the ConnectX-7 cable. The certificate is the pair's one credential (decision 978, after review: the API
+# the ConnectX-7 cable. The certificate is the pair's one credential (after review: the API
 # key it once carried as a second lock is also the cockpit's login, which is root on a box, SECURITY.md):
 # the pair port takes the pair's routes only, and this box's own key admits them to its engine.
 LANE_NAMES = frozenset({"qwen3.8-27b", "qwen3.8-flash-next", "qwen3.8-flash-next-fp4", "ornith-1.5-122b",
@@ -4407,7 +4407,7 @@ _NO_CHECK_TIME = 0x200000
 # what of a peer's /v1/models this box keeps and says: printable, no space, no control character that
 # could forge a journal line or a terminal's escape (found in review, 2026-11-03)
 _PAIR_SAFE_ID = re.compile(r"[\x21-\x7e]{1,200}")
-# The other box's tile in this box's cockpit (decision 975): the other box's cockpit summed up by its own
+# The other box's tile in this box's cockpit: the other box's cockpit summed up by its own
 # proxy (PAIR_COCKPIT_STATE, on its pair port), asked by this box's cockpit through this proxy
 # (PAIR_PEER_STATE, from this machine only, with the key the engine checks, as /proxy/stop).
 PAIR_COCKPIT_STATE = "/pair/cockpit/state"
@@ -4418,7 +4418,7 @@ COCKPIT_UNIT_FILE = "/etc/systemd/system/qwen38-dashboard.service"
 PAIR_ROUTES = frozenset({"/v1/chat/completions", "/v1/completions", "/v1/messages",
                          "/v1/messages/count_tokens", "/v1/responses", "/api/chat", "/api/generate", "/invocations"})
 PAIR_HOP = "X-Alzeo-Pair-Hop"
-# A request with this header at "1" is served by the box it was sent to, never shared nor handed over (decision 996's
+# A request with this header at "1" is served by the box it was sent to, never shared nor handed over (the pair's
 # sharing): the cockpit's smoke test sends it, which says whether THIS box's engine answers, and which the other box
 # answered on a pair that shares a model (found in review of v1.43.0, 2026-11-03).
 PAIR_HERE = "X-Alzeo-Here"
@@ -4436,16 +4436,16 @@ PAIR_SHARE_CONNECT_S = PAIR_SHARE_CONNECT_S if math.isfinite(PAIR_SHARE_CONNECT_
 # silence is a box that went (a power cut sends no FIN), and the client's stream is cut instead of waiting
 # MAX_SILENCE_S with nothing (found in review, 2026-11-02)
 PAIR_STREAM_SILENCE_S = float(os.environ.get("PAIR_STREAM_SILENCE_S") or 0) or max(4 * KEEPALIVE_S, 60.0)
-# The other box serves another model now (409), or the same one from another checkpoint (decision 1018)
+# The other box serves another model now (409), or the same one from another checkpoint
 PAIR_MOVED = ("moved", "moved checkpoint")
-# Decisions 1054, 1061 and 1112: how long the other box is read after a request's client left, for a death on its way,
-# which binds the request (1019), and an order, which binds nothing and undoes a binding made at a death relayed. Read
-# after every client that leaves since v1.44.0 (1112): the other box generates up to that long for nobody
+# How long the other box is read after a request's client left, for a death on its way,
+# which binds the request, and an order, which binds nothing and undoes a binding made at a death relayed. Read
+# after every client that leaves since v1.44.0: the other box generates up to that long for nobody
 PAIR_ORDER_GRACE_S = float(os.environ.get("PAIR_ORDER_GRACE_S") or 5)
 PAIR_ORDER_GRACE_S = PAIR_ORDER_GRACE_S if math.isfinite(PAIR_ORDER_GRACE_S) and PAIR_ORDER_GRACE_S >= 0 else 5.0
 PAIR_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 _PAIR = {"stamp": None, "conf": None, "error": None, "seen": 0.0, "loaded": 0.0}
-# decision 986 and what a review of it found (2026-11-03): a lane name no box lists waits (503) only for a box
+# what a review of the rule for a lane name no box lists found (2026-11-03): such a name waits (503) only for a box
 # that may serve it and does not answer, and for a while: one that served it at its last good read, for
 # PAIR_KNOWN_WAIT_S from that read (a lane switch, a reboot), and one never read, for PAIR_FIRST_READ_S from the
 # pair's load (its first read). Past that, this box's lane answers it, as on a box alone: a box restarted while
@@ -4516,7 +4516,7 @@ def _pem_der(text, where):
 
 
 def _pair_tls(conf):
-    """The TLS of a pair (decision 971), into conf and its peers: this box's certificate, each peer's
+    """The TLS of a pair, into conf and its peers: this box's certificate, each peer's
     checked against its pin, the server's context for PairServer ("tls") and each peer's openers
     ("opener" to send a request on, "list_opener" to read its list). Raises ValueError (or OSError,
     ssl.SSLError) with what is wrong: the pair is then not used, as a pair.json that does not parse."""
@@ -4739,7 +4739,7 @@ def _peer_models_read(peer):
     # known: what it served at its last good read, kept through a failed one, None before any: a box that does
     # not answer now may still serve those, and a request for one of them waits for it (503); a box never read
     # may serve any (another certificate at its address, a box not reached yet: the 503 says why); any other
-    # name is this box's own (decision 986), even while that box is off
+    # name is this box's own, even while that box is off
     prev = _PAIR_MODELS.get(peer["name"]) or {}
     now = time.monotonic()
     known, known_ts = (models, now) if err is None else (prev.get("known"), prev.get("known_ts"))
@@ -4919,7 +4919,7 @@ def pair_models_body(data):
 def running_said(data, box):
     """This box's list as the other box of a pair (box) reads it: its engine's, "x_alzeo_running", the generations
     this box runs now, and "x_alzeo_running_yours", how many of them that box sent: it weighs the others before it
-    sends a request of a model both serve here (decision 997), its own being counted on its side as they go and
+    sends a request of a model both serve here, its own being counted on its side as they go and
     end. A count of all of them, which that box corrected by what it sent since, missed those still on their way
     when it was read, and counted the ones that ended twice (found in review, 2026-11-03)."""
     try:
@@ -4930,9 +4930,9 @@ def running_said(data, box):
         return data
     slots, revision = unit_slots(), unit_revision()
     if slots is not None:
-        j["x_alzeo_slots"] = slots          # what its lane runs at once: the gap that box allows here (decision 1014)
+        j["x_alzeo_slots"] = slots          # what its lane runs at once: the gap that box allows here
     if revision is not None:
-        j["x_alzeo_revision"] = revision    # the checkpoint it serves: shared with the same one only (decision 1018)
+        j["x_alzeo_revision"] = revision    # the checkpoint it serves: shared with the same one only
     with _GEN_LOCK:                     # one read: a hop between two said more of the other box's than of all
         total = _busy_locked()
         yours = sum(1 for h in _GENERATIONS if getattr(h, "_pair_box", None) == box)
@@ -4960,7 +4960,7 @@ def pair_served_map(conf, local):
     return out
 
 
-# Role 10, a model both boxes serve (decisions 976 and 996 to 998, 2026-11-02 and 03): the entry served every model
+# Role 10, a model both boxes serve (2026-11-02 and 03): the entry served every model
 # it loads itself, and the other box got none of its requests. An agent sends its whole conversation again at each
 # turn, and the box that served the turn before holds all of it in its prefix cache but the new turn: sent to the
 # other box, all of it is computed again (100,000 tokens: tens of seconds on the 27B). So a request goes to the box
@@ -4968,7 +4968,7 @@ def pair_served_map(conf, local):
 # SGLang's router), any other one to the box with the fewest requests in flight (this one when they tie), and any
 # one while the boxes are far apart to the one with the fewest: more than half the requests its lane runs at once
 # ahead (pair_spread_gap) AND PAIR_SPREAD_REL times as many, the thresholds of SGLang's router (64 and 1.5) brought
-# to each lane (decision 1014).
+# to each lane.
 PAIR_AFFINITY_MIN = 0.30
 # or that much shared, whatever the body's size: Claude Code writes its system prompt and its tools after the conversation
 # ({model, messages, system, tools, ...}), so its bodies share no more than their messages, and 30 % of the whole body
@@ -5115,8 +5115,8 @@ def pair_revision(data):
 
 
 def pair_spread_gap(slots):
-    """How many more requests in flight than the least loaded box a box may run before a conversation leaves it
-    (decision 1014): half the requests its lane runs at once, the 64 of SGLang's router brought to each lane. 4 of the
+    """How many more requests in flight than the least loaded box a box may run before a conversation leaves it:
+    half the requests its lane runs at once, the 64 of SGLang's router brought to each lane. 4 of the
     27B's 8 as before, 8 of a lane of 16 (Kolibri, Bolt), 12 of Flash's 24, 2 of Nemotron Super's 4: on a lane of 16,
     5 ahead moved a conversation off a box with room to spare, its prefix computed again elsewhere. A box whose slots
     are not known counts PAIR_SLOTS_DEFAULT."""
@@ -5141,7 +5141,7 @@ def pair_sent(peer, n):
 
 
 def _pair_refused_here(code, data):
-    """A refusal of the other box this box serves instead (decision 998), or None: "away" for its engine away or its
+    """A refusal of the other box this box serves instead, or None: "away" for its engine away or its
     proxy's memory floor (503, and 529 on /v1/messages, the floor's word in the Anthropic dialect: a box whose cockpit
     hit the floor said its 529 to every Claude Code request for minutes while this one idled, found in review,
     2026-11-03), "too long" for a prompt too long for its pool (400 context_length_exceeded: a 64 GB box paired with a
@@ -5179,7 +5179,7 @@ def pair_spread_count(peer, why):
 
 
 def pair_spread_of(peer):
-    """What this box sent peer of a model both serve, and why, for the tile (decision 996): a copy."""
+    """What this box sent peer of a model both serve, and why, for the tile: a copy."""
     with _PAIR_LOCK:
         return dict(_PAIR_SPREAD.get(peer) or dict.fromkeys(PAIR_SPREAD_WHYS, 0))
 
@@ -5195,7 +5195,7 @@ SYSTEMONE_ALIASES = ("jev-latest", "jev-preview", "jev-1.13.0")
 # v6.62: the Inkling 2 Mini lane, whose card says that its lowest reasoning effort does not turn the reasoning off
 # (Thinking Machines' model card at the pinned revision): the same.
 SYSTEMONE_REFUSED_NAMES = frozenset({"lfm2.5-24b-a2b", "inkling-2-mini"})
-# v6.70: a Qwen4 lane (its served name starts qwen4-, decision 1713). Its first token after an empty thought could be a
+# v6.70: a Qwen4 lane (its served name starts qwen4-). Its first token after an empty thought could be a
 # label (Qwen's encoder ends a prompt with the reasoning off on "<think></think>", the answer right after it), but nothing
 # of System One is measured on it, and its two levers write Qwen3.8's format, where Qwen4's encoder writes a client's
 # text as text: the answer prefix after "\n</think>\n\n", the thought closed by it. Refused until a study measures it.
@@ -5609,7 +5609,7 @@ class _PeerHTTPS(urllib.request.HTTPSHandler):
 # What never crosses the pair: the client's credentials on the way out (the certificate is the pair's),
 # a cookie either way (cookies know no port: a browser's cookie for this box's cockpit went to the other
 # box, and the other box's could be set here; found in review, 2026-11-03)
-# The checkpoint a request sent on must be served from, when the entry serves its model too (decision 1018): the
+# The checkpoint a request sent on must be served from, when the entry serves its model too: the
 # other box refuses it with a 409 if it serves another one now. A box that switched checkpoints under the same name
 # was sent shared requests until its list was read again, minutes later for a box left idle (found in review,
 # 2026-11-04). Set by the entry alone: a client's is dropped with its credentials.
@@ -5876,7 +5876,7 @@ def _stop_engines(targets):
     return all_sent, (0.0 if all_sent or abort_404 or refused else COCKPIT_ABORT_GRACE_S)
 
 
-# Bytes one SSE answer may hold between the engine and its client (v1.44.0, decision 1108): the thread that reads the
+# Bytes one SSE answer may hold between the engine and its client (v1.44.0): the thread that reads the
 # engine never waits for the client, so it reads the engine at the engine's pace and sees its end, a death or a cut as
 # they come; past this many bytes waiting for a client that reads nothing, the generation is stopped and the client cut.
 # PROXY_SPOOL_MAX_MIB=0: no bound.
@@ -5900,7 +5900,7 @@ _FINISHING = set()                  # streams whose end was read, their last eve
 
 class _Spool:
     """The events of one SSE answer between the thread that reads the engine and the one that writes the client
-    (v1.44.0, decision 1106). put never waits: until v1.43.0 a queue of 1024 events did, and behind a client that read
+    (v1.44.0). put never waits: until v1.43.0 a queue of 1024 events did, and behind a client that read
     nothing the reader stopped reading the engine, its end, a death or a cut seen only once the client took some
     (the 12th to 14th reviews of v1.43.0). Bounded in bytes: over SPOOL_MAX_BYTES, `over` says the client is too slow."""
 
@@ -6031,7 +6031,7 @@ _REVISION_FLAG = re.compile(r"(?<![\w-])--revision(?:=|[ \t]+)([0-9a-f]{40})(?![
 # hexadecimal characters the pair carries, the SHA-1 of the revision and the file's path in it
 _GGUF_FLAG = re.compile(r"(?<![\w-])-m[ \t]+\S*?/snapshots/([0-9a-f]{40})/([^\s'\"]+)")
 # What this box says it serves when no unit says it (a proxy run by hand, the tests): a checkpoint's revision, 40
-# hexadecimal characters, or nothing, and a box that says nothing shares no model with the other (decision 1018).
+# hexadecimal characters, or nothing, and a box that says nothing shares no model with the other.
 PAIR_CHECKPOINT = (os.environ.get("PAIR_CHECKPOINT") or "").strip().lower()
 PAIR_CHECKPOINT = PAIR_CHECKPOINT if re.fullmatch(r"[0-9a-f]{40}", PAIR_CHECKPOINT) else None
 
@@ -6107,7 +6107,7 @@ def slots_in(texts):
 
 
 def unit_slots():
-    """The requests the lane this box serves runs at once (decision 1014), as its active unit starts its engine, or
+    """The requests the lane this box serves runs at once, as its active unit starts its engine, or
     None (no unit named, as for a proxy run by hand or by a test, or none set)."""
     texts = unit_texts()
     return slots_in(texts) if texts else None
@@ -6191,7 +6191,7 @@ def _lane_away_read():
 
 
 def unit_revision():
-    """The checkpoint this box's lane serves (decision 1018): the revision the command of its engine names, which every
+    """The checkpoint this box's lane serves: the revision the command of its engine names, which every
     lane's unit carries, else PAIR_CHECKPOINT, else None. switch-model.sh serves four checkpoints of the 27B (stock,
     uncensored, fp8, uncensored-fp8) and three of Flash under one name each: two boxes shared them as one model, and a
     client of the stock box got the uncensored one (code review of 2026-11-03)."""
@@ -6380,9 +6380,9 @@ def keepalive_for(route, model="keepalive", begun=False, agent=""):
     return KA_COMMENT
 
 
-# Decision 1031 (2026-11-04): a request the other box of a pair sent on, ended here by order (this box's Abort all, its
-# memory floor, a stop of its lane's unit), is said so to that box before the cut, and it binds nothing (decision
-# 1019): a 503 with PAIR_ENDED when no byte of an answer went out, else, in a stream already open, that stream's own
+# Decided on 2026-11-04: a request the other box of a pair sent on, ended here by order (this box's Abort all, its
+# memory floor, a stop of its lane's unit), is said so to that box before the cut, and it binds nothing:
+# a 503 with PAIR_ENDED when no byte of an answer went out, else, in a stream already open, that stream's own
 # keepalive event with one field more. A comment would kill the Claude-family parsers (role 1), and an event every
 # client takes is relayed as it is. The other box bound such a request for 10 minutes: after a Load of another model
 # here, its retries got 503s that long (found in the delta's review, 2026-11-04).
@@ -6676,7 +6676,7 @@ def _say_once_a_minute(kind, line):
 
 
 class PairServer(Server):
-    """The pair port (role 10, decision 971): this proxy, for the boxes of its pair only. Each
+    """The pair port (role 10): this proxy, for the boxes of its pair only. Each
     connection is wrapped with the pair as it is now, so a box taken out of pair.json is refused at its
     next connection, and its handshake runs in H.setup, on the connection's own thread (S6): a box that
     connects and says nothing costs one thread for TLS_HANDSHAKE_S, not the accept loop. Every
@@ -7027,8 +7027,8 @@ class H(BaseHTTPRequestHandler):
         except Exception: pass
         died_by_order = False
         if herr.code == 500 and ENGINE_DIED_RE.search(raw):
-            self._killed_here()             # vLLM's engine died with this request (decision 1019)
-            # ...or its lane was stopped by order: the other box is told, and binds nothing (decision 1031)
+            self._killed_here()             # vLLM's engine died with this request
+            # ...or its lane was stopped by order: the other box is told, and binds nothing
             died_by_order = bool(self._pair_hop()) and unit_stopping_by_order()
         if herr.code in (502, 503, 504):
             self._unavailable(answered_status(herr.code, raw), quiet)
@@ -7091,7 +7091,7 @@ class H(BaseHTTPRequestHandler):
     def _begin(self, status, headers):
         if getattr(self, "_held_sse", False):
             return                      # the hold already sent this stream's 200 and headers
-        self._out_begun = True          # decision 1031: what an ordered end can still say (_say_ended_by_order)
+        self._out_begun = True          # what an ordered end can still say (_say_ended_by_order)
         self._out_sse = any(k.lower() == "content-type" and "text/event-stream" in str(v) for k, v in headers.items())
         self._out_ndjson = any(k.lower() == "content-type" and "application/x-ndjson" in str(v) for k, v in headers.items())
         self.close_connection = True
@@ -7483,7 +7483,7 @@ class H(BaseHTTPRequestHandler):
                 self._relaying_whole = True
 
     def _say_ended_by_order(self):
-        """Decision 1031: this request, which the other box of a pair sent on, ends here by order; that box is told
+        """This request, which the other box of a pair sent on, ends here by order; that box is told
         before the cut, and binds nothing. A 503 with PAIR_ENDED when no byte of an answer went out, the stream's own
         keepalive event with "x_alzeo_ended" in a stream open, nothing in an answer begun that is not a stream."""
         if not self._pair_hop() or getattr(self, "_said_ended", False):
@@ -7511,7 +7511,7 @@ class H(BaseHTTPRequestHandler):
         floor = getattr(self, "_stop_floor", True)
         log(f"{self._peer} stopped by the {'memory floor' if floor else 'cockpit'} ({self._stop_why}): "
             f"the client's connection is cut, not ended, so it does not take what it got for an answer")
-        self._say_ended_by_order()          # a request the other box sent on: it is told (decision 1031)
+        self._say_ended_by_order()          # a request the other box sent on: it is told
         self.close_connection = True
         try: self.connection.shutdown(socket.SHUT_RDWR)
         except Exception: pass
@@ -7978,7 +7978,7 @@ class H(BaseHTTPRequestHandler):
                 # incomplete transfer it is, as it would talking to the engine directly.
                 log(f"{self._peer} the engine cut a non-streamed answer short "
                     f"({type(cut).__name__}); relayed without its end")
-                self._engine_cut()              # before the cut its client sees (decisions 1019 and 1031)
+                self._engine_cut()              # before the cut its client sees
                 try: self.connection.shutdown(socket.SHUT_RDWR)
                 except Exception: pass
                 self._done("UPSTREAM CUT non-sse"); return
@@ -8030,7 +8030,7 @@ class H(BaseHTTPRequestHandler):
                     try: socket.socket.shutdown(self.connection, socket.SHUT_RDWR)
                     except Exception: pass
             # Not for the other box of a pair: it reads again once its own client does, and is told the order then;
-            # cut at 5 s, it read a cut and bound the request 10 minutes (decisions 1019 and 1031, the 2nd review)
+            # cut at 5 s, it read a cut and bound the request 10 minutes (the 2nd review)
             if not self._pair_hop():
                 cut = threading.Timer(SPOOL_CUT_WAIT_S, unblock)
                 cut.daemon = True
@@ -8089,8 +8089,8 @@ class H(BaseHTTPRequestHandler):
                         if i < 0: break
                         rec = buf[:i+2]; buf = buf[i+2:]
                         if not died and engine_died_in(rec, self._generates_no_more):
-                            # vLLM's engine died during this answer: decided as it is read (decision 1019), the
-                            # hop's order put before the death it relays (decision 1031)
+                            # vLLM's engine died during this answer: decided as it is read, the
+                            # hop's order put before the death it relays
                             decide(self._engine_end, put)
                             died = True
                             self._pump_death = True
@@ -8148,7 +8148,7 @@ class H(BaseHTTPRequestHandler):
                 spool.clear()               # drained, never written: what waited freed (the 4th review of v1.44.0)
 
         def cut_too_slow():
-            # its client read nothing while SPOOL_MAX_BYTES of its answer waited (decision 1108): the pump stopped the
+            # its client read nothing while SPOOL_MAX_BYTES of its answer waited: the pump stopped the
             # generation (too_slow, the upstream its own to end), and the client is cut with no end, as an answer it can
             # retry. A hop's box is told an order, unless the pump read its engine's death or its cut: told then, it
             # undid the binding of a real death (the review of v1.44.0)
@@ -8192,7 +8192,7 @@ class H(BaseHTTPRequestHandler):
             if kind == "f":
                 break
             if kind == "o":
-                self._say_ended_by_order()  # the pump read its lane's stop: said before the death or the cut (1031)
+                self._say_ended_by_order()  # the pump read its lane's stop: said before the death or the cut
                 continue
             if kind == "e":
                 log(f"upstream cut mid-stream: {val.decode(errors='replace')[:120]}")
@@ -8263,8 +8263,8 @@ class H(BaseHTTPRequestHandler):
         self._bytes = 0; self._first = None; self._last = None
         self._tool_calls = {}; self._tool_bytes = 0; self._answer_body = bytearray()   # role 8
         self._prompt_fp = None                                                         # role 9
-        self._pair_alt = None                                                          # role 10, decision 998
-        self._killer_fp = None                                                         # role 10, decision 1019
+        self._pair_alt = None                                                          # role 10, the hand-over
+        self._killer_fp = None                                                         # role 10, the binding
         self._killer_bound, self._killer_before = False, None                         # and what it was bound to before
         self._pair_here_count = None                                                   # role 10, the tile
         self._answer_hit = False; self._answer_tail = b""; self._tool_last = {}; self._tool_seq = 0
@@ -8527,8 +8527,8 @@ class H(BaseHTTPRequestHandler):
                 return
             if kind == "unreachable" and detail is None:
                 # the engine closed the connection while it had this request, which may be what took it down
-                self._killed_here()             # decision 1019
-            # decision 998, as Hasan worded it: a box that does not answer, its connection refused or its lane's 502, 503
+                self._killed_here()             # bound to this box
+            # the hand-over, as it was worded: a box that does not answer, its connection refused or its lane's 502, 503
             # or 504; never an engine that closed the connection while it had the request
             if (kind == "upstream" or (kind == "unreachable" and detail in ("refused", "count"))) \
                     and self._pair_take_over(asked):
@@ -8536,8 +8536,8 @@ class H(BaseHTTPRequestHandler):
             if kind == "warming" and self._pair_take_over(asked, "this box's engine is warming up"):
                 return                      # its pool not measured yet: the other box's is (v6.52)
             if self._pair_hop() and kind == "unreachable" and detail is None and unit_stopping_by_order():
-                # its lane stopped by order with the request in it, before a byte of its answer: the other box is told
-                # (decision 1031). A plain 503 had it serve the request itself, pause this box 30 s and count a failover
+                # its lane stopped by order with the request in it, before a byte of its answer: the other box is told.
+                # A plain 503 had it serve the request itself, pause this box 30 s and count a failover
                 # (the 4th review of v1.43.0, 2026-11-04)
                 log(f"{self._peer} the engine closed the connection as its lane stopped by order ({why[:120]}): the "
                     f"other box is told, and binds nothing")
@@ -8604,7 +8604,7 @@ class H(BaseHTTPRequestHandler):
         """On the pair port, the other box of the pair has the pair's routes and nothing else: a generation
         (PAIR_ROUTES) or GET /v1/models. Its certificate admits it, never a key: this box's own admits it to
         the engine (_upstream_auth), a key the other box never holds, which is also the cockpit's login, root
-        on a box (decision 978, after review, 2026-11-03). True when this request was refused, 403."""
+        on a box (after review, 2026-11-03). True when this request was refused, 403."""
         if self._pair_box is None:
             return False
         route = self.path.split("?")[0]
@@ -8620,7 +8620,7 @@ class H(BaseHTTPRequestHandler):
         return True
 
     def _pair_cockpit_state(self):
-        """GET PAIR_COCKPIT_STATE on the pair port: this box summed up for the other box's tile (decision 975). Kept
+        """GET PAIR_COCKPIT_STATE on the pair port: this box summed up for the other box's tile. Kept
         PAIR_SUMMARY_KEEP_S: each summary reads this box's cockpit, and the other box could ask for it as fast as
         it liked, unseen, its reads being quiet in the journal (found in review, 2026-11-03)."""
         with _PAIR_LOCK:
@@ -8646,8 +8646,8 @@ class H(BaseHTTPRequestHandler):
         self._done("ok pair cockpit", quiet=True)
 
     def _pair_peer_state(self, name):
-        """GET /proxy/pair/<box>/state: the other box summed up by its own proxy, for this box's cockpit's tile
-        (decision 975). This machine's route: from loopback, never from the pair port, with the key the engine
+        """GET /proxy/pair/<box>/state: the other box summed up by its own proxy, for this box's cockpit's tile.
+        This machine's route: from loopback, never from the pair port, with the key the engine
         checks, as POST /proxy/stop; read over the pair's TLS, its answer bounded and relayed as it came."""
         refuse = None
         if getattr(self.server, "from_network", False) or str(self.client_address[0]) not in STOP_PEERS:
@@ -8677,7 +8677,7 @@ class H(BaseHTTPRequestHandler):
                 why = "its summary is no JSON object of 1 MiB at most"
             else:
                 clean = _pair_summary_clean(summary)                        # its fields alone, rebuilt
-                clean["sent"] = pair_spread_of(name)    # and what this box sent it of a model both serve (decision 996)
+                clean["sent"] = pair_spread_of(name)    # and what this box sent it of a model both serve
                 data = json.dumps(clean).encode()
         except urllib.error.HTTPError as e:
             why = f"HTTP {e.code}"
@@ -8713,7 +8713,7 @@ class H(BaseHTTPRequestHandler):
         if (not (conf and conf["peers"]) and not hop) or route not in PAIR_ROUTES or not body:
             if not hop and route in PAIR_ROUTES and body and killers_live():
                 # the pair dissolved since: a request bound to the box that left goes nowhere for its time, never to
-                # this box's engine (decision 1019; it ran here, found in the delta's review, 2026-11-04). Its
+                # this box's engine (it ran here, found in the delta's review, 2026-11-04). Its
                 # fingerprint stays here: a box alone binds nothing
                 bound = killer_box(body_fingerprint(body, route))
                 if bound not in (None, ""):
@@ -8722,7 +8722,7 @@ class H(BaseHTTPRequestHandler):
             return False
         name = body_model(body)
         if name not in LANE_NAMES:
-            return False                    # any other name stays here (decision 966)
+            return False                    # any other name stays here
         if not hop and (self.headers.get(PAIR_HERE) or "").strip() == "1":
             # asked of this box itself (the cockpit's smoke test): never another box, this box's engine away too,
             # where the smoke test got the other box's answer for an engine that was not there (found in review of
@@ -8748,7 +8748,7 @@ class H(BaseHTTPRequestHandler):
             if bound is not None:
                 peer = next((p for p in conf["peers"] if p["name"] == bound), None)
                 if peer is None and bound != "":
-                    # bound to a box that left the pair since: served here, it was the fallback 1019 rules out (found
+                    # bound to a box that left the pair since: served here, it was the fallback the binding rules out (found
                     # in review, 2026-11-04). "" is this box (_killed_here)
                     return self._bound_refused(f"box {bound}, whose engine or connection closed on this request moments "
                                                f"ago, is no longer in this pair", conf, local)
@@ -8757,29 +8757,29 @@ class H(BaseHTTPRequestHandler):
                     if local is not None and name not in local and peer_may_serve(conf, name):
                         # this box serves another model now, the other box this one: never that model for this one
                         # (docs/pair.md), and never the other box (found in review, 2026-11-04). A name no box serves
-                        # is this box's lane's to answer (decision 986), and was refused 10 minutes (the delta's review)
+                        # is this box's lane's to answer, and was refused 10 minutes (the delta's review)
                         return self._bound_refused("an engine closed on this request moments ago, and this box serves "
                                                    "another model now", conf, local)
                     _say_once_a_minute("killer here", f"{self._peer} pair: a request an engine closed on moments ago "
                                                       f"stays on this box, no other box gets it (decision 1019)")
                     return False
                 names, mine = (frozenset(local), unit_revision()) if local is not None else lane_away()
-                ours = name in names        # this box's lane serves it too: from the same checkpoint only (1018)
+                ours = name in names        # this box's lane serves it too: from the same checkpoint only
                 theirs = (_PAIR_MODELS.get(bound) or {}).get("revision")
                 if theirs is None:
                     # its list not read, or read while it restarted: that box is tried, and its list read again; a
                     # list read that failed said "another checkpoint" to each retry for 10 minutes (review, 2026-11-04)
                     _peer_models_soon(peer)
                 if ours and (not mine or (theirs and theirs != mine)):
-                    # a model both serve, that box from another checkpoint now (or saying none): it is not sent there
-                    # (decision 1018), nor served here (1019): nowhere, until it is forgotten
+                    # a model both serve, that box from another checkpoint now (or saying none): it is not sent there,
+                    # nor served here: nowhere, until it is forgotten
                     log(f"{self._peer} pair: {bound}'s engine or connection closed on this request moments ago, and "
                         f"{bound} serves {name} from another checkpoint now: nowhere (decisions 1018 and 1019)")
                     return self._bound_refused(f"box {bound}, whose engine or connection closed on this request "
                                                f"moments ago, serves {name} from another checkpoint now", conf, local)
                 if not CLIENT_KEYS and not _door_key():
                     # nothing goes to another box on the say of a box that reads no key, and a request bound there is
-                    # not this box's either (decision 1019): it ran here (found in the delta's review, 2026-11-04)
+                    # not this box's either: it ran here (found in the delta's review, 2026-11-04)
                     return self._own_key_refused(name)
                 log(f"{self._peer} pair: {bound}'s engine or connection closed on this request moments ago: "
                     f"{bound} or nowhere (decision 1019)")
@@ -8796,7 +8796,7 @@ class H(BaseHTTPRequestHandler):
             if not hop:
                 return self._pair_spread(body, route, name, conf, local)
             # a request the other box sent on is this box's to serve: sent back, two boxes would hand it to each other.
-            # Unless that box serves the model too and from another checkpoint than this one now (decision 1018): it
+            # Unless that box serves the model too and from another checkpoint than this one now: it
             # is told so, reads this box's list again and serves it itself
             want = (self.headers.get(PAIR_CKPT) or "").strip().lower()
             if want and want != unit_revision():
@@ -8828,7 +8828,7 @@ class H(BaseHTTPRequestHandler):
         # in no list had each peer read twice, a frozen one doubling the wait)
         since = None
         names, mine = lane_away() if local is None else (frozenset(), None)
-        ours = name in names                # this box's engine away, a model its lane serves (decision 1018)
+        ours = name in names                # this box's engine away, a model its lane serves
         for attempt in (0, 1, 2):
             peer = next((p for p in conf["peers"] if name in peer_models(p, fresh=attempt > 0, since=since)), None)
             if peer is None:
@@ -8839,7 +8839,7 @@ class H(BaseHTTPRequestHandler):
             theirs = (_PAIR_MODELS.get(peer["name"]) or {}).get("revision")
             if ours and (not mine or theirs != mine):
                 # this box's engine away (a crash, a restart), the model its lane serves: never to the other box from
-                # another checkpoint (decision 1018), where a client of the stock 27B got the uncensored one while this box
+                # another checkpoint, where a client of the stock 27B got the uncensored one while this box
                 # restarted (found in review, 2026-11-04). It goes on to this box's own path, which holds it while its
                 # engine comes back (role 6) or says 503, as for a model no other box serves: a 503 at once cut a
                 # restart's clients off (the delta's review, 2026-11-04)
@@ -8860,7 +8860,7 @@ class H(BaseHTTPRequestHandler):
                                   f"twice (it is switching lanes): try again", pair_served_map(conf, local))
                 self._done("503 pair peer unreachable")
                 return True
-            # counted on the tile as served there while this box's engine was away, a model both serve (996)
+            # counted on the tile as served there while this box's engine was away, a model both serve
             if self._forward_peer(body, peer, name, conf, local, checkpoint=mine if ours else None,
                                   count="rescued" if ours else None) not in PAIR_MOVED:
                 return True
@@ -8870,7 +8870,7 @@ class H(BaseHTTPRequestHandler):
         return self._pair_served_nowhere(name, conf, local)
 
     def _pair_spread(self, body, route, name, conf, local):
-        """A model this box serves, which a peer may serve too (decisions 996 to 998): False when this box serves the
+        """A model this box serves, which a peer may serve too: False when this box serves the
         request, True once a peer answered it. Only the lists as kept are read, never waited for: this box serves the
         model, and its own requests do not wait for a slow box."""
         if route in COUNT_ONLY_PATHS:
@@ -8896,7 +8896,7 @@ class H(BaseHTTPRequestHandler):
                 # this box's checkpoint (unit_texts' reading, kept 10 s), read once a box is a candidate
                 mine = mine or unit_revision()
                 if mine is None or row.get("revision") != mine:
-                    # another checkpoint under the same name, or one not said: each box keeps its own (decision 1018)
+                    # another checkpoint under the same name, or one not said: each box keeps its own
                     _say_once_a_minute(f"checkpoint {p['name']}", f"{self._peer} pair: {p['name']} serves {name} from "
                                        f"checkpoint {str(row.get('revision') or 'not said')[:12]}, this box from "
                                        f"{str(mine or 'not said')[:12]}: each keeps its own requests (decision 1018)")
@@ -8944,7 +8944,7 @@ class H(BaseHTTPRequestHandler):
                                  checkpoint=mine)
         if res is None:
             return True
-        if res == "lost":                   # it had it whole (decision 1017): its client is told so, nothing runs here
+        if res == "lost":                   # it had it whole: its client is told so, nothing runs here
             self._pair_refused(pick, name, res, "its client is told 503")
             self._pair_lost(pick, name, conf, local)
             return True
@@ -8954,7 +8954,7 @@ class H(BaseHTTPRequestHandler):
                 self._pair_refused(pick, name, "fallback", "its client left")
             return True
         # the peer did not answer, or serves another model now: this box serves it, no byte of an answer having gone
-        # out (decision 998: never a request whose answer began), and the conversation is this box's from now on
+        # out (never a request whose answer began), and the conversation is this box's from now on
         affinity_forget(pick, blocks)
         self._pair_refused(pick, name, res, "this box serves it")
         if res in ("fallback", "too long"):     # counted apart: a pool too small says nothing of the box's health
@@ -8990,7 +8990,7 @@ class H(BaseHTTPRequestHandler):
                     _PAIR_MODELS[pick] = dict(row, models=tuple(m for m in row["models"] if m != name), ts=0.0)
 
     def _bound_refused(self, why, conf, local):
-        """Decision 1019: a request an engine closed on moments ago that goes nowhere now: a 503 to send it again later."""
+        """A request an engine closed on moments ago that goes nowhere now: a 503 to send it again later."""
         self._pair_refuse(503, "engine_unavailable", f"{why}: this request is served nowhere for a while; send it "
                           f"again later", pair_served_map(conf, local) if conf else {})
         self._done("503 pair request bound elsewhere")
@@ -9008,7 +9008,7 @@ class H(BaseHTTPRequestHandler):
         return True
 
     def _engine_cut(self, died=False):
-        """This box's engine cut this request's answer: what decisions 1019 and 1031 make of it, before the cut its client
+        """This box's engine cut this request's answer: what its binding and an ordered end make of it, before the cut its client
         sees and retries on at once. systemd is read once, and only where the read says something: a hop whose box was
         not told yet, a request this box routed with bindings on. A hop's box is told an order; this box's own client's
         request is bound, or, bound at a death here by a read that saw no stop yet, unbound when the stop shows now; a
@@ -9019,17 +9019,17 @@ class H(BaseHTTPRequestHandler):
         floor stop that landed during the read below counted it as stopped, started its episode for nothing, and left
         it unbound; a stop of this proxy's that marked it first is an order, which binds nothing (the 11th review)."""
         if self._generates_no_more():
-            self._say_ended_by_order()      # a hop's box is told, as _cut_stopped tells it (decision 1031)
+            self._say_ended_by_order()      # a hop's box is told, as _cut_stopped tells it
             return
         hop = self._pair_hop()
         fp = getattr(self, "_killer_fp", None) if PAIR_KILLER_KEEP_S > 0 else None
         ordered = bool((hop and not getattr(self, "_said_ended", False)) or fp) and unit_stopping_by_order()
         if ordered and hop:
-            self._say_ended_by_order()      # its lane stopped by order: the other box binds nothing (1031)
+            self._say_ended_by_order()      # its lane stopped by order: the other box binds nothing
         elif ordered and died:
-            self._unbind_killer("")         # the binding before it given back (decision 1019)
+            self._unbind_killer("")         # the binding before it given back
         elif not died:
-            self._killed_here(ordered)      # it died during its answer (decision 1019)
+            self._killed_here(ordered)      # it died during its answer
 
     def _now_a_generation(self):
         """This try is a generation a stop reaches (v6.47), until its answer: the flag an error of the try before set
@@ -9079,14 +9079,14 @@ class H(BaseHTTPRequestHandler):
 
     def _engine_end(self, put, died=False):
         """vLLM's death or the engine's cut, decided as the SSE pump reads it, never once the relay reaches it behind a
-        slow client (v1.44.0, decision 1106): out of every stop's reach, then, with a pair, its order read once in
-        systemd, and the request bound (decision 1019) or a hop's box told (put("o"), before the death or the cut,
-        decision 1031). Its relay only writes what this put. Decided at the relay until v1.43.0: behind a client
+        slow client (v1.44.0): out of every stop's reach, then, with a pair, its order read once in
+        systemd, and the request bound or a hop's box told (put("o"), before the death or the cut).
+        Its relay only writes what this put. Decided at the relay until v1.43.0: behind a client
         more than 1024 events late, an order read long after bound an ordered end 10 minutes, a death read late
         reached its client as a stop, and a client that left first left a real death unbound (the 12th to 15th
         reviews of v1.43.0). died: a cut after the death the pump read, whose order now undoes that binding."""
         if self._generates_no_more():
-            return                          # a stop of this proxy's came first: an order, which its relay tells (1031)
+            return                          # a stop of this proxy's came first: an order, which its relay tells
         hop = self._pair_hop()
         fp = getattr(self, "_killer_fp", None) if PAIR_KILLER_KEEP_S > 0 else None
         if not hop and not fp:
@@ -9101,7 +9101,7 @@ class H(BaseHTTPRequestHandler):
             return
         if died:
             if ordered:
-                self._unbind_killer("")     # the binding before it given back (decision 1019)
+                self._unbind_killer("")     # the binding before it given back
             return
         if not ordered:
             self._bind_killer("")           # "" is this box (the delta's 3rd review)
@@ -9109,7 +9109,7 @@ class H(BaseHTTPRequestHandler):
 
     def _engine_end_late(self, put):
         """The clean end of a stream whose engine died: vLLM ends it so ([DONE]), and a stop job not seen yet at the
-        death is read again here, in the pump: a hop's box told before the end (decision 1061), this box's own
+        death is read again here, in the pump: a hop's box told before the end, this box's own
         request unbound (the 6th and 7th reviews of v1.43.0)."""
         hop = self._pair_hop()
         fp = getattr(self, "_killer_fp", None) if PAIR_KILLER_KEEP_S > 0 else None
@@ -9122,7 +9122,7 @@ class H(BaseHTTPRequestHandler):
                     self._unbind_killer("")
 
     def _killed_here(self, ordered=None):
-        """This box's engine closed the connection on this request, before its answer or during it (decision 1019):
+        """This box's engine closed the connection on this request, before its answer or during it:
         a request that took it down, sent again, goes nowhere else for PAIR_KILLER_KEEP_S. Its death during the
         answer bound nothing, and the client's retry went to the other engine (found in review, 2026-11-04). ordered:
         what the caller read of systemd just before (unit_stopping_by_order), read here when not given."""
@@ -9130,20 +9130,20 @@ class H(BaseHTTPRequestHandler):
         if not fp or PAIR_KILLER_KEEP_S <= 0 or getattr(self, "_stop_why", None):
             return                          # nothing to note (a hop, a box alone), or stopped by this proxy (Abort all, the floor)
         if unit_stopping_by_order() if ordered is None else ordered:
-            return                          # stopped by an order to its unit (decisions 1030 and 1041)
+            return                          # stopped by an order to its unit
         # "" is this box, whatever its pair.json says: its name, read here, made a binding of its own a box that left
         # the pair once pair.json was gone (the delta's 3rd review, 2026-11-04)
         self._bind_killer("")
 
     def _bind_killer(self, box):
-        """Decision 1019 for this request: its fingerprint bound to box, and what it was bound to before this request's
+        """The binding of this request: its fingerprint bound to box, and what it was bound to before this request's
         first binding kept, which _unbind_killer gives back (the 8th review of v1.43.0, 2026-11-05)."""
         before = killer_note(self._killer_fp, box)
         if not getattr(self, "_killer_bound", False):    # set per request (_handle_inner); a handler made otherwise has none
             self._killer_bound, self._killer_before = True, before
 
     def _unbind_if_ordered_later(self):
-        """A request of this box's own client, bound at a death or a cut of its engine (decision 1019): systemd is read
+        """A request of this box's own client, bound at a death or a cut of its engine: systemd is read
         again three times over 3 s, off this request's threads, the binding it had before given back at the first order
         seen, a stop job seen late being the death's cause. Started when its client left before the stream's end until
         v1.43.0 (the 9th review), at the binding now (_engine_end, v1.44.0): a client that read to the end had only the
@@ -9172,14 +9172,14 @@ class H(BaseHTTPRequestHandler):
 
     def _pair_lost(self, pick, name, conf, local):
         """A 503 for a request box pick had whole and closed the connection on with no answer: it is not run here
-        too (decision 1017)."""
+        too."""
         self._pair_refuse(503, "engine_unavailable", f"box {pick}, which serves {name}, had this request and closed "
                           "the connection without an answer (a restart of its proxy, its power): it is not run on this "
                           "box too; send it again", pair_served_map(conf, local))
         self._done("503 pair request lost")
 
     def _pair_take_over(self, asked, why="this box's engine does not answer"):
-        """Decision 998, this box's side: its engine did not answer (connection refused, or an HTTP error while it
+        """The hand-over, this box's side: its engine did not answer (connection refused, or an HTTP error while it
         starts or stops) a request of a model the other box serves too, at its first try: no byte went out, no hold
         opened a stream. True once the other box answered it; False when none could (this box then holds it, or says
         503, as before). A request a stop marked is answered here, refused or cut, never handed on: read under the lock
@@ -9211,7 +9211,7 @@ class H(BaseHTTPRequestHandler):
                 affinity_forget(conf["name"], blocks)
                 affinity_note(peer["name"], blocks, time.monotonic())
                 return True
-            if res == "lost":               # it had it whole (decision 1017): no other box, its client is told so
+            if res == "lost":               # it had it whole: no other box, its client is told so
                 self._pair_refused(peer["name"], name, res, "its client is told 503")
                 self._pair_lost(peer["name"], name, conf, local)
                 return True
@@ -9231,7 +9231,7 @@ class H(BaseHTTPRequestHandler):
         (it served it at its last good read, or it was never read: it may be restarting, or another box holds
         its address), and otherwise False: this box's own lane answers it, as on a box alone, so a client set up
         for a lane that is not loaded keeps working once its box is paired, and while the other box is off
-        (decision 986 of 2026-11-03, where 961 refused it with a 404: Claude Code, pi and Hermes as installed
+        (2026-11-03, where v6.50 refused it with a 404: Claude Code, pi and Hermes as installed
         name lanes that are often not loaded)."""
         served = pair_served_map(conf, local)
         said = "; ".join(f"{b}: {v if isinstance(v, str) else (', '.join(v) or 'nothing')}" for b, v in served.items())
@@ -9256,7 +9256,7 @@ class H(BaseHTTPRequestHandler):
         names. On a box of a pair it is refused then, with a 503 the client tries again, never answered by that
         other lane on the spot (found in review, 2026-11-02: a peer in the middle of a switch held a request for
         Flash, and Ornith answered it); sent again, it goes to the box that serves it, or, served by no box, to
-        this box's lane (decision 986). A request the other box sent on is never held (_hold)."""
+        this box's lane. A request the other box sent on is never held (_hold)."""
         conf = pair_conf()
         if not (conf and conf["peers"]) or route not in PAIR_ROUTES or not body:
             return False
@@ -9284,16 +9284,16 @@ class H(BaseHTTPRequestHandler):
         (the certificate is the pair's: the peer admits it with its own key); its answer relayed as it
         comes. "moved" when the peer answers that it serves another model now (409 model_not_served), "moved
         checkpoint" when it serves the model still, from another checkpoint (PAIR_MOVED holds both), None once the
-        caller has its answer. With fallback (this box serves the model too, decision 998),
-        "lost" when the peer had it whole and closed the connection with no answer (decision 1017), "gone" when its
+        caller has its answer. With fallback (this box serves the model too),
+        "lost" when the peer had it whole and closed the connection with no answer, "gone" when its
         client left before the peer took the connection, or once it left the peer closed on it, cut its upload or refused
         it as away (503, 529, v1.44.0), "left" when this request's watch cut its upload once it left, or the peer said it
         could not serve it (409, too long),
         "fallback" when the peer does not answer, or refuses it as away (503, 529), and "too long" when its pool is too
         small for the prompt, before a byte went to the caller. reserved: the caller counted it in flight already
-        (_pair_spread). count: what the tile counts it as (decision 996), once the other box's answer came, never for one
+        (_pair_spread). count: what the tile counts it as, once the other box's answer came, never for one
         that came back here (the tile said "sent there" of requests that bounced, found in review, 2026-11-03).
-        checkpoint: the one the other box must serve the model from (PAIR_CKPT, decision 1018), when this box serves it
+        checkpoint: the one the other box must serve the model from (PAIR_CKPT), when this box serves it
         too; it answers 409 otherwise, which is "moved checkpoint" here."""
         if not reserved:
             pair_sent(peer["name"], 1)
@@ -9304,7 +9304,7 @@ class H(BaseHTTPRequestHandler):
             pair_sent(peer["name"], -1)
 
     def _pair_took(self):
-        """The other box answered this request: the tile's count, once (decision 996)."""
+        """The other box answered this request: the tile's count, once."""
         c, self._pair_count = getattr(self, "_pair_count", None), None
         if c:
             pair_spread_count(*c)
@@ -9338,11 +9338,11 @@ class H(BaseHTTPRequestHandler):
             while not done.wait(1.0):
                 if gone_now():
                     # its client gone: the relay reads on up to PAIR_ORDER_GRACE_S what the other box still sends, for
-                    # a death on its way, which binds the request (1019), and an order, which binds nothing (decisions
-                    # 1054 and 1061). Shut at once, the order was never read (the 6th review); left open with no bound,
+                    # a death on its way, which binds the request, and an order, which binds nothing.
+                    # Shut at once, the order was never read (the 6th review); left open with no bound,
                     # a box gone silent kept it 60 s (the 7th review of v1.43.0). Kept only after a death relayed until
                     # v1.44.0: a death the other box sent while this box's client read behind went unread when that
-                    # client left first, and unbound (the 14th review of v1.43.0, decision 1112). The other box
+                    # client left first, and unbound (the 14th review of v1.43.0). The other box
                     # generates for nobody up to that long, the cost of reading it
                     if seen_gone is None:
                         seen_gone = time.monotonic()
@@ -9374,14 +9374,14 @@ class H(BaseHTTPRequestHandler):
                     try: e.close()
                     except Exception: pass
                 ordered = (e.headers.get(PAIR_ENDED) or "").strip().lower() == "order"
-                # its engine died on it there, which it said whole: the request is bound to it (decision 1019)
+                # its engine died on it there, which it said whole: the request is bound to it
                 engine_died = not ordered and data is not None and len(data) <= PAIR_ANSWER_MAX and (
                     (e.code == 502 and b'"upstream_closed"' in data) or (e.code == 500 and bool(ENGINE_DIED_RE.search(data))))
                 if gone_now():
                     # the client left while the other box said no: nothing to serve here either (found in review,
                     # 2026-11-03: a refusal brought the request back to this box's engine, which computed it for nobody).
                     # Its engine's death, said in the seconds the watch keeps the connection, binds it as when its client
-                    # stays: unbound, its client's retry ran on this box's engine too (decision 1112)
+                    # stays: unbound, its client's retry ran on this box's engine too
                     if engine_died:
                         self._pair_left_death(peer, f"answered {e.code}, its engine dead on it")
                     self._done("CLIENT GONE during pair")
@@ -9394,8 +9394,8 @@ class H(BaseHTTPRequestHandler):
                         return "left"
                     return None
                 if ordered and e.code == 503:
-                    # it ended it there by order (its Abort all, its floor, a stop of its lane): not run here too (decision
-                    # 1017), not bound to it (1031), and that box is no box that fails: no pause, nothing on the tile.
+                    # it ended it there by order (its Abort all, its floor, a stop of its lane): not run here too,
+                    # not bound to it, and that box is no box that fails: no pause, nothing on the tile.
                     # Read before its body, which a cut made a refusal run here (the delta's 3rd review, 2026-11-04)
                     log(f"{self._peer} pair: {peer['name']} ended this request by order: its client is told 503")
                     self._pair_refuse(503, "engine_unavailable", f"box {peer['name']} ended this request by order (its "
@@ -9416,9 +9416,9 @@ class H(BaseHTTPRequestHandler):
                                       f"{PAIR_ANSWER_MAX} bytes", pair_served_map(conf, local))
                     self._done("502 pair answer too large"); return None
                 if engine_died:
-                    self._bind_killer(peer["name"])                                     # decision 1019
+                    self._bind_killer(peer["name"])                                     # its engine died on it
                 if e.code == 409 and b'"model_not_served"' in data:
-                    # another model, or the same one from another checkpoint (1018), which it still serves: its row
+                    # another model, or the same one from another checkpoint, which it still serves: its row
                     # keeps the name then; dropped, peer_may_serve said no box served it (the 6th review of v1.43.0)
                     if refusal_serves(data, name):
                         log(f"{self._peer} pair: {peer['name']} serves {name} from another checkpoint now; the lists "
@@ -9438,7 +9438,7 @@ class H(BaseHTTPRequestHandler):
                 # never had the request whole. What getresponse raised comes bare: it had it, and closed the
                 # connection with no answer (an Abort all there, its memory floor, a restart of its proxy, its power).
                 # That one runs nowhere else: an abort there is not undone here, and a request that took that box down
-                # does not take this one down too (decision 1017, review of v1.43.0, 2026-11-03)
+                # does not take this one down too (review of v1.43.0, 2026-11-03)
                 why = _pair_why(e)
                 refused = isinstance(e, ssl.SSLError) and bool(_TLS_REFUSED.search(str(getattr(e, "reason", "") or "")))
                 had = not isinstance(e, urllib.error.URLError) and not refused
@@ -9446,7 +9446,7 @@ class H(BaseHTTPRequestHandler):
                     closed = had and not shut.is_set()
                     if closed:
                         # closed by that box in the seconds the watch keeps the connection after its client left: bound
-                        # as when its client stays (decision 1112); the watch's own end of it binds nothing
+                        # as when its client stays; the watch's own end of it binds nothing
                         self._pair_left_death(peer, f"had the request and closed the connection with no answer ({why})")
                     self._done("CLIENT GONE during pair")
                     # its client left while that box did not answer: still a box that does not answer, paused and its
@@ -9464,7 +9464,7 @@ class H(BaseHTTPRequestHandler):
                         return "gone"           # paused as a box that does not answer, its conversation forgotten there
                     return None
                 if had:
-                    self._bind_killer(peer["name"])                                     # decision 1019
+                    self._bind_killer(peer["name"])                                     # it closed on it
                 log(f"{self._peer} pair: {peer['name']} "
                     + (f"had the request and closed the connection with no answer ({why})" if had
                        else f"refused this box's certificate: is this box still in its pair.json? ({why})" if refused
@@ -9481,7 +9481,7 @@ class H(BaseHTTPRequestHandler):
             # at its end (found in review, 2026-11-03)
             streamed = "text/event-stream" in ctype or "application/x-ndjson" in ctype
             if left.is_set():
-                if streamed:                        # begun after its client left: read for a death (decision 1112)
+                if streamed:                        # begun after its client left: read for a death
                     self._pair_read_left(resp, req, peer, "text/event-stream" in ctype, shut)
                 self._done("CLIENT GONE during pair"); return None
             headers = {k: v for k, v in resp.headers.items() if k.lower() not in PAIR_DROP_IN}
@@ -9493,17 +9493,17 @@ class H(BaseHTTPRequestHandler):
                         if gone_now():
                             if not shut.is_set():
                                 # cut by that box in the seconds the watch keeps the connection after its client left: a
-                                # death, as when its client stays (decision 1112); the watch's own end of it is none
+                                # death, as when its client stays; the watch's own end of it is none
                                 self._pair_left_death(peer, f"cut its answer short ({type(e).__name__})")
                             self._done("CLIENT GONE during pair"); return None
                         log(f"{self._peer} pair: {peer['name']} cut its answer short ({type(e).__name__})")
-                        self._bind_killer(peer["name"])                     # it died during its answer (1019)
+                        self._bind_killer(peer["name"])                     # it died during its answer
                         self._pair_refuse(502, "upstream_cut", f"box {peer['name']} cut its answer short",
                                           pair_served_map(conf, local))
                         self._done("UPSTREAM CUT pair"); return None
                     if gone_now():
-                        # its client left while it came, within the seconds the watch keeps the connection (decision
-                        # 1112): written to nobody, it was said served (the 2nd review of v1.44.0)
+                        # its client left while it came, within the seconds the watch keeps the connection:
+                        # written to nobody, it was said served (the 2nd review of v1.44.0)
                         self._done("CLIENT GONE during pair"); return None
                     if len(data) > PAIR_ANSWER_MAX:
                         log(f"{self._peer} pair: the answer of {peer['name']} is over {PAIR_ANSWER_MAX} bytes: refused")
@@ -9522,7 +9522,7 @@ class H(BaseHTTPRequestHandler):
                 try:
                     self._begin(resp.status, headers)
                 except OSError:
-                    # its client gone before the watch saw it: what that box sends is read for a death (decision 1112)
+                    # its client gone before the watch saw it: what that box sends is read for a death
                     self._pair_read_left(resp, req, peer, "text/event-stream" in ctype, shut)
                     self._done("CLIENT GONE during pair"); return None
                 sock = getattr(getattr(req, "upstream", None), "kept_sock", None)
@@ -9534,7 +9534,7 @@ class H(BaseHTTPRequestHandler):
                     except OSError: pass
                 sse, tail, anthropic = "text/event-stream" in ctype, b"", self.path.startswith("/v1/messages")
                 died = False                # its engine closed on it or died during it: no "ok pair" (review, 2026-11-04)
-                ordered = False             # it said it ends the request by order: nothing is bound (decision 1031)
+                ordered = False             # it said it ends the request by order: nothing is bound
                 part = b""                  # NDJSON: a line not whole yet, relayed once it is
                 recent = b""                # the last bytes read: an order split across two reads is read whole
 
@@ -9548,16 +9548,16 @@ class H(BaseHTTPRequestHandler):
                     if not ordered:
                         ordered = True
                         if died:
-                            undone()        # bound as the death was relayed (decision 1061)
+                            undone()        # bound as the death was relayed
 
                 def gone(read=True):
                     nonlocal ordered, died
                     if read and not ordered:
                         # its client gone (the SDKs raise at a death's event; a client gives up): what the other box
                         # still sends is read, never relayed, up to PAIR_ORDER_GRACE_S. An order there binds nothing,
-                        # and undoes the binding of a death relayed before it (decisions 1054 and 1061); a death on its
-                        # way, unrelayed, binds the request as a relayed one does (1019; the 14th review of v1.43.0,
-                        # decision 1112). An NDJSON line held back (part) is read with it: an order line split there
+                        # and undoes the binding of a death relayed before it; a death on its
+                        # way, unrelayed, binds the request as a relayed one does (the 14th review of v1.43.0).
+                        # An NDJSON line held back (part) is read with it: an order line split there
                         # went unread (the 8th review of v1.43.0, 2026-11-05)
                         death, order = self._end_after(resp, sock, recent + part, sse, shut)
                         if order:
@@ -9582,7 +9582,7 @@ class H(BaseHTTPRequestHandler):
                             f"the client's is cut too, not ended"
                             + (f"; {peer['name']} ended it by order, nothing is bound (decision 1031)" if ordered else ""))
                         if not ordered:
-                            self._bind_killer(peer["name"])                 # it died during its answer (1019)
+                            self._bind_killer(peer["name"])                 # it died during its answer
                         self.close_connection = True
                         try: self.connection.shutdown(socket.SHUT_RDWR)
                         except Exception: pass
@@ -9616,7 +9616,7 @@ class H(BaseHTTPRequestHandler):
                     if (HOP_CLOSED_B in seen or (b"EngineCore" in seen and ENGINE_DIED_RE.search(seen))) if sse \
                             else ndjson_death(b):
                         if not died and not ordered:
-                            # bound as it is relayed (1019): bound when its client's leaving was seen, a retry within the
+                            # bound as it is relayed: bound when its client's leaving was seen, a retry within the
                             # second of the watch went unbound (the 8th review of v1.43.0, 2026-11-05); an order the
                             # other box says after the death undoes it (said_order, gone)
                             self._bind_killer(peer["name"])
@@ -9642,8 +9642,8 @@ class H(BaseHTTPRequestHandler):
                         # read as a cut, bound 10 minutes (the 2nd review of v1.44.0)
                         gone(read=False); return None
                 if died and not ordered:
-                    # bound again at the stream's end, once an order said before or after the death would have come
-                    # (1019, 1031): its binding lasts PAIR_KILLER_KEEP_S from there
+                    # bound again at the stream's end, once an order said before or after the death would have come:
+                    # its binding lasts PAIR_KILLER_KEEP_S from there
                     self._bind_killer(peer["name"])
                 self._finish()
                 self._done("502 pair upstream" if died else "ok pair")
@@ -9657,10 +9657,10 @@ class H(BaseHTTPRequestHandler):
     def _end_after(self, resp, sock, recent=b"", sse=True, shut=None):
         """(death, order): what the other box sends within PAIR_ORDER_GRACE_S of this request's client leaving, read up
         to that or its end, never relayed: its engine's death (its error event, or its stream cut before its end), and
-        its saying it ended the request by order (decisions 1031 and 1054), which binds nothing whatever came before.
+        its saying it ended the request by order, which binds nothing whatever came before.
         recent: the bytes read just before, where an event or an NDJSON line split across two reads began (the 7th
         review of v1.43.0); shut: set once this box's watch ended the connection, which is no death. Read for an order
-        alone until v1.44.0, and only after a death relayed (decision 1112)."""
+        alone until v1.44.0, and only after a death relayed."""
         deadline, tail, death = time.monotonic() + PAIR_ORDER_GRACE_S, recent[-4096:], False
         part = b"" if sse else recent[recent.rfind(b"\n") + 1:]   # an NDJSON line begun there, read whole
         try:
@@ -9689,8 +9689,8 @@ class H(BaseHTTPRequestHandler):
             return death or not over, False
 
     def _pair_read_left(self, resp, req, peer, sse, shut):
-        """A stream of the other box's whose client left before this box relayed a byte of it (decision 1112): read up
-        to PAIR_ORDER_GRACE_S, never relayed; its engine's death there binds the request (1019), its end by order
+        """A stream of the other box's whose client left before this box relayed a byte of it: read up
+        to PAIR_ORDER_GRACE_S, never relayed; its engine's death there binds the request, its end by order
         nothing."""
         sock = getattr(getattr(req, "upstream", None), "kept_sock", None)
         death, order = self._end_after(resp, sock, b"", sse, shut)
@@ -9699,7 +9699,7 @@ class H(BaseHTTPRequestHandler):
 
     def _pair_left_death(self, peer, how):
         """The other box's engine died on a request whose client had left this box, in the seconds the watch keeps the
-        connection (decision 1112): bound as a death its client saw is (1019), its retry kept off this box's engine."""
+        connection: bound as a death its client saw is, its retry kept off this box's engine."""
         self._bind_killer(peer["name"])
         log(f"{self._peer} pair: its client gone, {peer['name']} {how}: bound (decision 1019)")
 
@@ -9990,7 +9990,7 @@ class H(BaseHTTPRequestHandler):
         # slip through unmeasured; _is_prompt_route adds them without changing the
         # /v1/ behavior that was already correct.
         gen = bool(body) and _is_prompt_route(self.path.split("?", 1)[0]) and not count_only
-        # what this try binds, and what that replaced, are its own (decision 1019): kept for the whole request, a try
+        # what this try binds, and what that replaced, are its own: kept for the whole request, a try
         # held and sent again that ended by order undid the binding the try before it had made at a real death, and
         # so did the 3 s reads once its client left (the 12th review of v1.43.0, 2026-11-05)
         self._killer_bound, self._killer_before = False, None
@@ -10034,7 +10034,7 @@ class H(BaseHTTPRequestHandler):
                     # "count": the size guard's own count failed (a 5xx, a timeout), the generation never went: not an
                     # engine that closed the connection while it had it, which a hop answers 502 and no box takes over
                     # (found in review of v1.43.0, 2026-11-03: a count's 5xx or timeout gave the other box a 502). An
-                    # engine that closed the connection on the count closed it on this request (decision 1019, found
+                    # engine that closed the connection on the count closed it on this request (found
                     # in review, 2026-11-04)
                     cause = getattr(e.__cause__, "reason", e.__cause__)
                     if isinstance(cause, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
@@ -10557,7 +10557,7 @@ class H(BaseHTTPRequestHandler):
         if resp.status == 200 and models_route and not self._pair_hop():
             data = pair_models_body(data) or data      # role 10: every box's models; a peer asking gets ours
         elif resp.status == 200 and models_route:
-            data = running_said(data, self._pair_box)  # role 10: and what this box runs now (decision 997)
+            data = running_said(data, self._pair_box)  # role 10: and what this box runs now
         # 2026-10-16: whatever trailing slash the caller wrote, which the engine may serve too
         if resp.status == 200 and self.path.split("?")[0].rstrip("/") in SERVER_INFO_ROUTES:
             data = strip_key_fields(data)
