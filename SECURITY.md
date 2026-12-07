@@ -46,10 +46,7 @@ a state could write the framing of the question itself and be answered instead o
 ## Reporting
 
 Report privately, not as a public issue (a public issue is a disclosure with
-no fix window): through GitHub's private vulnerability reporting, the "Report a
-vulnerability" button of the repository's Security tab
-([the form](https://github.com/hasso5703/alzeo/security/advisories/new)), or, without a GitHub account,
-an e-mail to contact@alzeo.ai. Give as much
+no fix window): by e-mail to contact@alzeo.ai. Give as much
 of this as you can: the version (`git rev-parse HEAD` or the release tag), the component
 (proxy, cockpit, relay, installer, sudoers surface), what you sent, what came
 back, and what you believe the boundary break is. Expected first response:

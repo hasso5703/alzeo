@@ -202,7 +202,7 @@ fi
 # says 1.0.0 and whose torch stays 2.14.1+cu130. The unit carries two new flags, --enable-linear-replayssm-spec
 # and --hybrid-cache-checkpoints-level 3 (the ReplaySSM ring for the DFlash draft, and checkpoints kept at every
 # prefix): measured on the box against v0.5.22, both started from this unit's own command line
-# (mes-20261202-1346): pool 905,273 to 1,102,114 tokens; 91.6 to 120.2 tok/s at 4 streams and 126.2 to 155.6 at
+# (2026-12-02): pool 905,273 to 1,102,114 tokens; 91.6 to 120.2 tok/s at 4 streams and 126.2 to 155.6 at
 # 8; 24 agents x 4 turns 81.0 to 96.4 tok/s with the first token's p50 65.2 to 45.4 s; GSM8K 250 0.988 to 0.992.
 # IMAGE= with the v0.5.22 digest does NOT roll back alone: v0.5.22 does not know --hybrid-cache-checkpoints-level
 # (read in both images, 2026-12-02) and refuses to start with it: a rollback to it also takes the two flags out of

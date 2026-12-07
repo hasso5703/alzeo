@@ -335,11 +335,13 @@ function ocrStage(){
   else {
     const pg = p.page;
     if (pg.truncated) right.append(el('p', 'why-off', 'The model stopped at its length on this page: what follows may be missing.'));
+    // one count of the page's tables, across its blocks: each block's own count said "table 1" again (review of v1.64.0)
+    const tables = {n: 0};
     if (OCR.view === 'markdown'){ const pre = el('pre', 'cmd ocr-src'); pre.textContent = pg.markdown || ''; right.append(pre); }
     else if (OCR.view === 'json'){ const pre = el('pre', 'cmd ocr-src'); pre.textContent = JSON.stringify(pg.fields !== undefined ? pg.fields : pg, null, 2); right.append(pre); }
     else if (pg.fields !== undefined) right.append(ocrFieldsTable(pg.fields));
-    else if (pg.blocks && pg.blocks.length) pg.blocks.forEach((b, i) => { const n = ocrBlock(b, i); if (n) right.append(n); });
-    else right.append(...ocrMarkdown(pg.markdown || ''));
+    else if (pg.blocks && pg.blocks.length) pg.blocks.forEach((b, i) => { const n = ocrBlock(b, i, tables); if (n) right.append(n); });
+    else right.append(...ocrMarkdown(pg.markdown || '', 0, tables));
     setText('ocr-time', pg.seconds != null ? `${pg.seconds.toFixed(1)} s` : '');
   }
   split.append(left, right); sc.append(split);
@@ -352,13 +354,13 @@ function ocrEmpty(){
 function ocrHi(i, on){
   document.querySelectorAll(`#ocr-screen [data-i="${i}"]`).forEach(n => n.classList.toggle('hi', on));
 }
-function ocrBlock(b, i){
+function ocrBlock(b, i, tables = {n: 0}){
   const n = el('div', 'ocr-block ' + b.type); n.dataset.i = i;
   n.addEventListener('mouseenter', () => ocrHi(i, true)); n.addEventListener('mouseleave', () => ocrHi(i, false));
   if (b.type === 'image'){ n.append(el('span', 'muted', b.category === 'chart' ? '[a chart]' : b.category === 'seal' ? '[a seal]' : '[a picture]')); return n; }
   if (b.type === 'equation'){ const m = el('pre', 'ocr-math'); m.textContent = (b.content || '').replace(/^\$\$\s*|\s*\$\$$/g, ''); n.append(m); return n; }
   if (b.type === 'header' || b.type === 'footer') n.classList.add('muted');
-  n.append(...ocrMarkdown(b.content || '', b.category === 'doc_title' ? 1 : b.category === 'paragraph_title' ? 2 : 0));
+  n.append(...ocrMarkdown(b.content || '', b.category === 'doc_title' ? 1 : b.category === 'paragraph_title' ? 2 : 0, tables));
   return n;
 }
 function ocrFieldsTable(fields){
@@ -446,9 +448,9 @@ function ocrCsv(t){
   });
   return grid.map(r => Array.from(r, x => `"${ocrCell(x).replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
 }
-function ocrMarkdown(md, heading = 0){
+function ocrMarkdown(md, heading = 0, tables = {n: 0}){
   const f = [], lines = String(md).replace(/\r/g, '').split('\n');
-  let i = 0, tables = 0;
+  let i = 0;
   const para = [];
   const flush = () => { if (para.length){ const p = el(heading ? 'h' + (heading + 2) : 'p'); p.append(...ocrInline(para.join(' '))); f.push(p); para.length = 0; heading = 0; } };
   while (i < lines.length){
@@ -456,7 +458,7 @@ function ocrMarkdown(md, heading = 0){
     if (!s){ flush(); i++; continue; }
     if (/^<table/i.test(s)){
       flush(); let html = ln; while (!/<\/table>/i.test(html) && i + 1 < lines.length) html += '\n' + lines[++i];
-      const t = ocrHtmlTable(html); f.push(t ? ocrTableBox(t, ++tables) : el('p', null, ocrText(html))); i++; continue;
+      const t = ocrHtmlTable(html); f.push(t ? ocrTableBox(t, ++tables.n) : el('p', null, ocrText(html))); i++; continue;
     }
     if (s.startsWith('```')){
       flush(); const pre = el('pre', 'cmd'); const buf = []; i++;
@@ -476,7 +478,7 @@ function ocrMarkdown(md, heading = 0){
       const head = el('tr'); cells(s).forEach(c => { const th = el('th'); th.append(...ocrInline(c)); head.append(th); }); t.append(head);
       i += 2;
       while (i < lines.length && lines[i].trim().startsWith('|')){ const tr = el('tr'); cells(lines[i]).forEach(c => { const td = el('td'); td.append(...ocrInline(c)); tr.append(td); }); t.append(tr); i++; }
-      f.push(ocrTableBox(t, ++tables)); continue;
+      f.push(ocrTableBox(t, ++tables.n)); continue;
     }
     if (/^([-*+]|\d+[.)])\s+/.test(s)){
       flush(); const ordered = /^\d/.test(s), list = el(ordered ? 'ol' : 'ul');

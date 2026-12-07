@@ -45,13 +45,17 @@ NOT_INPUTS = {"engine-preflight.sh", "flash-ats-check.sh", "flash-local-files.sh
 # its daemon-reload: the engine reads none of them. A lane added to the box changes them in every
 # other unit, and the update that brought it restarted the text lane that served, 5 to 15 min, for
 # nothing it runs (found in review, 2026-10-15). They are left out of the unit's content here, and
-# lanes.sh's unit_put keeps the unit's date when only they change (its UNIT_DEP_KEYS, the same keys).
+# lanes.sh's unit_put keeps the unit's date when only they change (its UNIT_DEP_KEYS, the same keys). Comments too
+# (a line that begins with # or ;, as systemd reads it), as unit_put since v1.64.0: a comment edited in the 27B's or
+# the flash's template restarted the lane that serves (review of v1.64.0).
 UNIT_DEP_KEYS = re.compile(r"^(Description|Documentation|Wants|Requires|Requisite|BindsTo|PartOf|Conflicts|After|Before)=")
+UNIT_COMMENT = re.compile(r"^[ \t]*[#;]")
 
 
 def _unit_text(raw):
-    """A unit's or a drop-in's bytes, without the lines that only order and exclude other units."""
-    return b"".join(ln for ln in raw.splitlines(keepends=True) if not UNIT_DEP_KEYS.match(ln.decode("utf-8", "replace")))
+    """A unit's or a drop-in's bytes, without the lines that only order and exclude other units, nor its comments."""
+    return b"".join(ln for ln in raw.splitlines(keepends=True)
+                    if not (UNIT_DEP_KEYS.match(ln.decode("utf-8", "replace")) or UNIT_COMMENT.match(ln.decode("utf-8", "replace"))))
 
 
 def inputs(unit, config_dir, hf_cache, ckpts, text=None):

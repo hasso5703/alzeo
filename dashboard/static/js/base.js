@@ -1051,6 +1051,7 @@ function askAction(name, params, warns, opts = {}){
   setText('sh-lede', (EXPLAIN[name] ? EXPLAIN[name](p) : '') + (F.config.dry_run ? '\n\nDry run: nothing will really be executed.' : ''));
   const w = $('sh-warns'); clear(w); (warns || []).forEach(x => w.append(el('p', null, x))); w.hidden = !(warns && warns.length);
   $('sh-journey').hidden = true; show('sh-cmd-lbl', true); show('sh-cmd', true);
+  $('sheet').setAttribute('aria-describedby', 'sh-lede sh-warns sh-cmd-lbl sh-cmd');   // a Load's sheet says other things (askJourney)
   // a job of the cockpit's own runs no command: the sheet showed "cockpit diag_bundle", which is none (found 2026-11-30)
   const argv = argvFor(name, p), own = argv[0] === 'cockpit';
   setText('sh-cmd-lbl', own ? 'A job of this cockpit, which runs no command of its own' : 'The exact command');
@@ -1398,7 +1399,10 @@ function askJourney(target, opts = {}){
     const c = el('pre', 'cmd', argvFor(s.name, s.params).join(' ')); body.append(c);
     li.append(n, body); j.append(li);
   });
-  show('sh-cmd-lbl', false); show('sh-cmd', false);
+  // the command of a sheet before this one stays in its fields: hidden, but a description reads it all the same (review
+  // of v1.64.0): emptied, and the Load's sheet described by its own lede, warnings and length
+  show('sh-cmd-lbl', false); show('sh-cmd', false); setText('sh-cmd-lbl', ''); setText('sh-cmd', '');
+  $('sheet').setAttribute('aria-describedby', 'sh-lede sh-warns sh-status');
   setText('sh-status', journeyTime(steps, unit, target)); $('sh-status').className = 'status';
   const go = $('sh-go'); go.disabled = false; go.className = 'btn primary'; setText(go, `Load ${LANE_NAME[unit]}`);
   SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose};
@@ -2022,7 +2026,9 @@ function drawSpark(canvas, name, color, yMax, opts = {}){
   // names it, opts.unit writes a reading
   if (opts.what){
     const s = SERIES[name] || [], f = opts.unit || (v => String(Math.round(v)));
-    canvas.setAttribute('role', 'img');
+    // the page marks every chart's canvas aria-hidden, a drawing: one that says its line is shown to a screen reader
+    // (review of v1.64.0: aria-hidden hid its label too)
+    canvas.removeAttribute('aria-hidden'); canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', s.length ? `${opts.what}, the last ${s.length} readings: now ${f(s[s.length - 1])}, from ${f(Math.min(...s))} to ${f(Math.max(...s))}`
       : `${opts.what}: ${opts.empty || 'nothing yet'}`);
   }

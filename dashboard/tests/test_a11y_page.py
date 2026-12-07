@@ -105,6 +105,26 @@ class TheSheetIsReadAndSafe(unittest.TestCase):
         self.assertIn('<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-title" '
                       'aria-describedby="sh-lede sh-warns sh-cmd-lbl sh-cmd">', HTML)
 
+    def test_a_loads_sheet_is_not_described_by_the_command_of_the_sheet_before(self):
+        """A Load's sheet hid the command fields of the sheet before it, but they stayed in its description, which a
+        screen reader reads hidden or not: "The exact command" and another command than the Load's (review of v1.64.0)."""
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('lanes'); await __settle();
+        const said = () => ($('sheet').getAttribute('aria-describedby') || '').split(' ').filter(Boolean)
+          .map(id => document.getElementById(id)).filter(e => e).map(e => e.textContent).join(' | ');
+        askAction('fetch', {target: 'stock'}); await __settle(); await __advance(10);
+        const cmd = $('sh-cmd').textContent, before = said(); closeSheet(); await __settle();
+        askJourney('flash'); await __settle(); await __advance(10);   // a lane installed and not serving
+        report({cmd, before, load: said(), open: !$('scrim').hidden});
+        """)
+        self.assertTrue(r["open"])
+        self.assertTrue(r["cmd"])
+        self.assertIn(r["cmd"], r["before"])
+        self.assertNotIn(r["cmd"], r["load"])
+        self.assertNotIn("The exact command", r["load"])
+        self.assertIn("The page runs these steps", r["load"])
+
     def test_what_cannot_be_undone_opens_on_cancel_and_the_page_behind_is_inert(self):
         r = run(self, r"""
         feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
@@ -216,6 +236,37 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
         report(f.filter(x => x.className === 'ocr-tablebox').map(x => x.querySelector('button').getAttribute('aria-label')));
         """)
         self.assertEqual(r, ["Download .csv of table 1, page 2", "Download .csv of table 2, page 2"])
+
+    def test_each_table_of_a_page_drawn_in_blocks_has_its_own_number(self):
+        """Blocks are drawn one by one, each by its own markdown, so each counted its tables from one: a page of three
+        tables in its blocks said "table 1" three times, with the same focus key (review of v1.64.0)."""
+        r = run(self, r"""
+        const t = k => ({type: 'table', category: 'table', content: `<table><tr><td>${k}</td></tr></table>`, bbox: [0, 0, 1, 1]});
+        const d = {id: 9, name: 'd.pdf', size: 1, mime: 'application/pdf', state: 'done', pages: {}, order: [0], of: 1, errors: [], took: 1};
+        d.pages[0] = {page: {index: 0, markdown: '', blocks: [t(1), t(2), t(3)]}};
+        OCR.docs = [d]; OCR.current = 9; OCR.page = 0; OCR.view = 'text'; ocrList(); ocrStage();
+        const bs = [...$('ocr-screen').querySelectorAll('.ocr-tablebox button')];
+        report({labels: bs.map(b => b.getAttribute('aria-label')), keys: bs.map(b => b.dataset.fk)});
+        """)
+        self.assertEqual(r["labels"], ["Download .csv of table 1, page 1", "Download .csv of table 2, page 1",
+                                       "Download .csv of table 3, page 1"])
+        self.assertEqual(len(set(r["keys"])), 3, r["keys"])
+
+    def test_a_page_shows_one_of_its_views_alone(self):
+        """The Markdown view shows the page's source, the JSON view its data, and neither draws the page's blocks under
+        them (a chain of views, one at a time: held when the table count moved, review of v1.64.0)."""
+        r = run(self, r"""
+        const d = {id: 9, name: 'd.pdf', size: 1, mime: 'application/pdf', state: 'done', pages: {}, order: [0], of: 1, errors: [], took: 1};
+        d.pages[0] = {page: {index: 0, markdown: '<table><tr><td>1</td></tr></table>',
+                             blocks: [{type: 'table', category: 'table', content: '<table><tr><td>1</td></tr></table>', bbox: [0, 0, 1, 1]}]}};
+        const out = {};
+        for (const v of ['text', 'markdown', 'json']){
+          OCR.docs = [d]; OCR.current = 9; OCR.page = 0; OCR.view = v; OCR.drawn = null; ocrList(); ocrStage();
+          out[v] = {src: $('ocr-screen').querySelectorAll('.ocr-src').length, boxes: $('ocr-screen').querySelectorAll('.ocr-tablebox').length};
+        }
+        report(out);
+        """)
+        self.assertEqual(r, {"text": {"src": 0, "boxes": 1}, "markdown": {"src": 1, "boxes": 0}, "json": {"src": 1, "boxes": 0}})
 
     def test_the_seeds_dice_says_what_it_picks(self):
         self.assertIn('<button class="btn" id="vid-dice" type="button" aria-label="Pick one, a random seed">Pick one</button>', HTML)
@@ -560,9 +611,11 @@ class WhatIsDrawnOrInAnotherTongueIsSaid(unittest.TestCase):
         r = run(self, r"""
         SERIES.cpu = [10, 50, 30]; drawSpark($('cpu-spark'), 'cpu', 'red', 100, {what: 'CPU', unit: v => `${Math.round(v)} %`});
         SERIES.none = []; const c = document.createElement('canvas'); drawSpark(c, 'none', 'red', 1, {what: 'GPU power', empty: 'no reading'});
-        report({cpu: [$('cpu-spark').getAttribute('role'), $('cpu-spark').getAttribute('aria-label')], none: c.getAttribute('aria-label')});
+        report({cpu: [$('cpu-spark').getAttribute('role'), $('cpu-spark').getAttribute('aria-label'), $('cpu-spark').getAttribute('aria-hidden')],
+                none: c.getAttribute('aria-label')});
         """)
-        self.assertEqual(r["cpu"], ["img", "CPU, the last 3 readings: now 30 %, from 10 % to 50 %"])
+        # its words reach a screen reader: the canvas was aria-hidden in the page, which hid its label too (review of v1.64.0)
+        self.assertEqual(r["cpu"], ["img", "CPU, the last 3 readings: now 30 %, from 10 % to 50 %", None])
         self.assertEqual(r["none"], "GPU power: no reading")
         src = (STATIC / "js" / "ops.js").read_text()
         self.assertIn("box.setAttribute('aria-label', vs.length ? `Each core's load: the busiest,", src)

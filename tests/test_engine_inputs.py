@@ -243,6 +243,19 @@ class TheFingerprintIsByContent(unittest.TestCase):
         box.unit.write_text(box.unit.read_text().replace("--chat-template", "--chat-template-x"))
         self.assertNotEqual(box.run("fingerprint"), fp, "the command the unit runs is read")
 
+    def test_a_comment_does_not(self):
+        """lanes.sh's unit_put keeps a unit's date when its comments alone change (v1.64.0): the fingerprint install.sh
+        reads to restart the 27B or the flash lane must not see them either, or a comment edited in their templates
+        restarts the lane that serves for nothing it runs (review of v1.64.0). A line systemd reads still counts."""
+        box = Box()
+        box.unit.write_text("# the lane, measured on 2026-12-02\n" + box.unit.read_text())
+        fp = box.run("fingerprint")
+        box.unit.write_text(box.unit.read_text().replace("# the lane, measured on 2026-12-02\n",
+                                                         "# the lane, measured on the reference box\n  ; and a second note\n"))
+        self.assertEqual(box.run("fingerprint"), fp)
+        box.unit.write_text(box.unit.read_text().replace("--chat-template", "--chat-template-x"))
+        self.assertNotEqual(box.run("fingerprint"), fp, "the command the unit runs is read")
+
     def test_an_image_that_moved_under_its_name_changes_it(self):
         box = Box()
         fp = box.run("fingerprint")

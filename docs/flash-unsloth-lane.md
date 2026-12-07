@@ -294,7 +294,7 @@ cache, and the box kept 14.2 GiB at the lowest (its telemetry). Four windows in 
 left 10 GiB available after the probes: too thin a margin for this box. On the pinned image b12316 the two windows in
 q8_0 took four salvoes of 4 and 8 requests and none stopped (63.2 to 65.3 tok/s in all, under the GPU clock cap of
 2,200 MHz set from the cockpit at 12:23 that day), two conversations taking turns came back with 19 and 20 tokens
-computed again, and the box kept 24 GiB at ready and 16.1 at the lowest (variantes-20261112-1501-kvu-image-image-b12316).
+computed again, and the box kept 24 GiB at ready and 16.1 at the lowest (2026-11-12, image b12316).
 
 ### One window shared by several requests: refused for now
 

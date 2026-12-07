@@ -65,22 +65,23 @@ reader. The engines and the lanes serve as before; the proxy restarts once at th
   (tests/test_docs_access.py). docs/accessibility.md says what works with a screen reader and the keyboard, what does not
   yet, and how to report a barrier; an Accessibility issue template asks for the page or view, the screen reader, the
   browser and the system; CONTRIBUTING asks each change of the cockpit or the docs to keep them usable so.
-- **Security reports go through GitHub's private vulnerability reporting**, or to contact@alzeo.ai without a GitHub
-  account; the code of conduct gives contact@alzeo.ai too.
+- **Security reports and conduct reports go to contact@alzeo.ai**, the project's address, in SECURITY.md and the code of
+  conduct.
 - **No internal reference in the code and the docs.** Comments, docstrings, a few printed messages and eight log lines of
   the proxy cited internal decision numbers and paths of the maintainer's own tools, which meant nothing to a reader: they
   are gone, the dates and reasons kept. Proved to change nothing else: every Python file's syntax tree is the same once
   its docstrings are set aside, every script the same once its comments are, and every test passes.
-- **A unit whose comments alone changed goes in place at its date.** Eight unit templates changed in their comments only
-  (the embeddings, FP4-Local, Unsloth GGUF, Inkling, LFM2.5, LFM3, OCR and Transcribe lanes). unit_put read any change as
-  a new unit, written with a new date, and a lane that serves from it would have been told to restart, its unit newer
-  than its start. Comments (a line that begins with # or ;) count now as the lines naming the other lanes already did: the
-  unit goes in place at the date of the one it replaces, and systemd is reloaded, nothing more
-  (tests/test_unit_pending.py, red before).
+- **A unit whose comments alone changed goes in place at its date.** Ten unit templates changed in their comments only
+  (the 27B lane's two, and the embeddings, FP4-Local, Unsloth GGUF, Inkling, LFM2.5, LFM3, OCR and Transcribe lanes').
+  unit_put read any change as a new unit, written with a new date, and a lane that serves from it would have been told to
+  restart, its unit newer than its start; the fingerprint by which an update decides to restart the 27B or the flash lane
+  read comments too. Comments (a line that begins with # or ;) count now as the lines naming the other lanes already did:
+  the unit goes in place at the date of the one it replaces, systemd is reloaded, nothing more, and the fingerprint does
+  not see them (tests/test_unit_pending.py and tests/test_engine_inputs.py, red before).
 
 What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update) and the keepalive proxy,
 whose comments and log lines changed: it restarts once, which cuts a request in flight at that moment, as at every release
-that changed it. The eight units above go in place at their date with a reload of systemd only: no lane restarts, and
+that changed it. The ten units above go in place at their date with a reload of systemd only: no lane restarts, and
 none is said to run older files. The engines and the lanes are not touched otherwise.
 
 ## v1.63.5 (2026-12-07): Library's Delete sits last in every row, where a screen reader finds it

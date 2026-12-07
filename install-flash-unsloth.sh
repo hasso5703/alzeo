@@ -144,11 +144,11 @@ FLASH_UNSLOTH_IQ3_GB="85"
 # What drafts (--spec-type): llama.cpp's n-gram lookup (ngram-mod) before ggml-org's DFlash2 head. On the pinned image,
 # at the model card's sampling, one request, the weights copied into the GPU's memory from the USB SSD, each text's first
 # pass (the lookup's pool keeps what a pass wrote, so a second pass of the same text is no measure of it): code 51.8
-# tok/s, reasoning 56.9, prose 31.5, a rewrite of code 123.7 (variantes-20261112-0840-choisi-tiede-image-b12316). On
-# b12282's image, the same way the same morning (variantes-20261112-0727-choisi-image-ssd), the pair gave 46.9, 43.9,
+# tok/s, reasoning 56.9, prose 31.5, a rewrite of code 123.7 (2026-11-12, image b12316). On
+# b12282's image, the same way the same morning, the pair gave 46.9, 43.9,
 # 22.9 and 116.2, and the DFlash2 head alone 53.8, 58.8, 31.3 and 52.0 (the median of three passes): hence b12316.
 # The head alone on b12316 came after a slow start (261 s) and its first passes were slow (34.2 tok/s in code): no
-# witness. b12291 built on the box paired them as well (variantes-20261112-0056-choisi-b12291, in mmap: 62.4, 52.0,
+# witness. b12291 built on the box paired them as well (in mmap: 62.4, 52.0,
 # 29.6 and 121.0, against 56.1, 54.7, 29.4 and 48.2 with the head alone). draft-dflash alone is the head without the
 # lookup.
 FLASH_UNSLOTH_SPEC="ngram-mod,draft-dflash"
@@ -159,30 +159,29 @@ FLASH_UNSLOTH_SPEC="ngram-mod,draft-dflash"
 # 25 commits after it, none in the loader). With mmap the GPU reads the weights in place in the page cache: from the
 # same files it decoded at 27.9 tok/s in the evening's runs and at about 25 in the night's; with none they are copied
 # into its memory. Side by side, the weights on the internal disk, no draft, temperature 0, the mean of four probes
-# (variantes-20261112-0351-modes-chargement-poids-nvme): mmap 24.9 tok/s, ready in 273 s; auto 27.3, 40 s; none 27.6,
+# (2026-11-12): mmap 24.9 tok/s, ready in 273 s; auto 27.3, 40 s; none 27.6,
 # 35 s; dio 27.5, 25 s (the three after mmap with its weights in the page cache, dio past it); 30 to 32 GiB available
 # at ready in all four. The pinned image serves in none: from the USB SSD it was ready in 261 s, then 50 s for the start
-# after it on the same files (variantes-20261112-0840-choisi-tiede-image-b12316).
+# after it on the same files.
 FLASH_UNSLOTH_LOAD="none"
 # The requests served at once (-np): 2, each with a window of its own of 262,144 tokens (SHARED below), the KV cache in
 # llama.cpp's own f16, as chosen on 2026-11-12 (FLASH_UNSLOTH_CONTEXT=1m below is the mode beside it).
 # Measured on 2026-11-12 with b12291 built on the box, the weights on the internal disk and the DFlash2 head alone
-# (variantes-20261112-0850-flux-places-b12291, np2-c524): ready in 50 s, 97,552 MiB of the GPU's, 20 GiB available at
+# (-np 2 -c 524288): ready in 50 s, 97,552 MiB of the GPU's, 20 GiB available at
 # ready and 14.2 at the lowest under its probes (the box's telemetry); 54.2 tok/s for one request, 63.2 in all with two
 # (34.2 each), 66.9 with four (two served, two waiting); an agent's five turns back from the cache with 61 to 77 tokens
-# computed again after the first. In q8_0 on the pinned image b12316 (variantes-20261112-1501-kvu-image-image-b12316,
-# np2-c524-q8-image): four salvoes of 4 and 8 requests, none stopped (63.2 to 65.3 tok/s in all under a GPU clock cap of
+# computed again after the first. In q8_0 on the pinned image b12316 (-np 2
+# -c 524288): four salvoes of 4 and 8 requests, none stopped (63.2 to 65.3 tok/s in all under a GPU clock cap of
 # 2,200 MHz, which every measure of that afternoon ran under), two conversations taking turns with 19 and 20 tokens
-# computed again, 24 GiB available at ready and 16.1 at the lowest. Four windows in q8_0 (-c 1048576 -np 4, -0850-):
+# computed again, 24 GiB available at ready and 16.1 at the lowest. Four windows in q8_0 (-c 1048576 -np 4):
 # 53.0 tok/s for one request, 68.9 with four (18.2 each), 14 GiB at ready and 10 after, too thin a margin for the box.
 FLASH_UNSLOTH_SLOTS="2"
 # How they hold their windows: 0, a window of CTX for each, -c being then CTX times SLOTS, the lane's: no request can
 # make another fail. 1, one window of CTX they share (-kvu), is refused: it was meant to serve more
 # requests at once on more context, and llama-server stopped itself under load in four of the nine runs that shared a
 # window on 2026-11-12, with b12291 built on the box and with the pinned image b12316 ("common/common.cpp:1634: failed
-# to remove sequence N with p0=..., p1=-1", an abort in common_memory::seq_rm from post_decode: nuit-20261112-1412 and
-# -1454, variantes-20261112-1448-places-524-cram4-b12291 and -1501-kvu-image-image-b12316). The five others, salvos of
-# 1, 4 and 8 short requests (variantes-20261112-0415-flux, -1304 and -1327), ended well: the abort is intermittent. It
+# to remove sequence N with p0=..., p1=-1", an abort in common_memory::seq_rm from post_decode, in four runs of
+# that day). The five others, salvos of 1, 4 and 8 short requests, ended well: the abort is intermittent. It
 # is llama.cpp's open issue 31656: a draft's rejected tokens are rolled back from this hybrid model's recurrent snapshots,
 # which a sequence loses when find_slot moves its cell between the parts of a batch that a shared window splits out of
 # the sequences' order. Before they stopped: four sharing 524,288 by YaRN at twice, 22 GiB available at ready, 53.2
@@ -193,7 +192,7 @@ FLASH_UNSLOTH_SHARED="0"
 # A request's window, the context the model was trained for (qwen4exp.context_length in the GGUF): past it the server
 # caps a slot at 262,144 without YaRN. YARN, YaRN's factor over it, empty for none: with 2 (CTX 524288) three codes of
 # three were found at 250,000 and at 500,000 tokens, the 513,367-token prompt computed at 584.6 tok/s
-# (variantes-20261112-0429-contexte-b12291), one request alone, the KV cache in f16, 19 GiB available at ready. -c holds
+# (b12291), one request alone, the KV cache in f16, 19 GiB available at ready. -c holds
 # CTX for each request: with a CTX past 262,144 set SLOTS to 1, since a second window of 262,144 tokens took 8.7 GiB
 # more of the GPU's memory (88,693 MiB with one, 97,552 with two, b12291) and two of 524,288 were not measured.
 # FLASH_UNSLOTH_CONTEXT=1m (below) gives one request 1,048,576.
@@ -201,18 +200,18 @@ FLASH_UNSLOTH_CTX="262144"
 FLASH_UNSLOTH_YARN=""
 # The KV cache's type (-ctk and -ctv): empty for llama.cpp's own f16, the lane's (its GSM8K and HumanEval were measured
 # in f16: the lane's page, Quality), or q8_0, which the 1M mode takes; FP8 is refused for this architecture ("FP8 cache
-# is not supported for architecture 'qwen4exp'", variantes-20261112-0429-contexte-b12291). q8_0 at 262,144, one request
-# (variantes-20261112-0704-contexte-q8-b12291): three codes of three at 250,000 tokens, that prompt computed at 659.8
+# is not supported for architecture 'qwen4exp'"). q8_0 at 262,144, one request
+# (b12291): three codes of three at 250,000 tokens, that prompt computed at 659.8
 # tok/s against 676.0 in f16 (2.4 % less), 31 GiB available at ready against 27, its short decodes at temperature 0 at
 # 61.0 / 62.8 / 31.5 / 54.0 tok/s. Its answers' quality in q8_0 was measured with YaRN at four times, in the 1M mode below.
 FLASH_UNSLOTH_KV=""
 # FLASH_UNSLOTH_CONTEXT=1m: a window of 1,048,576 tokens for each request, YaRN at four times, its KV cache in q8_0
 # whatever KV says (the mode beside the default), as FLASH_LOCAL_CONTEXT=1m is the FP4-Local
-# lane's, 1M_SLOTS requests at once (below): one. Measured so (variantes-20261112-1001-contexte-1m-b12291, b12291
+# lane's, 1M_SLOTS requests at once (below): one. Measured so (b12291
 # built on the box, the DFlash2 head alone): ready in 51 s, 100,881 MiB of the GPU's, 16.1 GiB available at ready, 13.9
 # through a prompt of 985,296 tokens and 12.9 at the lowest, at its end (the box's telemetry); three codes of three found
 # in it, computed at 440.2 tok/s; short texts decoded at temperature 0 at 58.2 / 62.1 / 31.4 / 51.6 tok/s, where one
-# request at 262,144 in q8_0 gave 61.0 / 62.8 / 31.5 / 54.0 (variantes-20261112-0704-contexte-q8-b12291). Its answers
+# request at 262,144 in q8_0 gave 61.0 / 62.8 / 31.5 / 54.0 (b12291). Its answers
 # through the proxy: GSM8K 98.0 % and HumanEval 98.2 % (the lane's second proof, 2026-11-13; at the native window GSM8K
 # 98.8 % in that proof, HumanEval 99.4 % in the study). Kept for the runs after in a file of its own: a Load from the
 # cockpit stages the unit with none of the user's environment. native (or empty) brings the default back. The choice is

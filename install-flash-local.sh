@@ -107,7 +107,7 @@ FLASH_LOCAL_GMU="0.8"
 # and in switch-model.sh (ckpt-fetch.py --need-gb)
 FLASH_LOCAL_GB="103"
 # 16 requests at a time since 2026-12-02: equal to 8 alone and at 8 requests, +20 % at 16
-# and +26 % at 32 against 8, measured on the reference box (reel-20261202-0513, longues-20261202-1643);
+# and +26 % at 32 against 8, measured on the reference box (2026-12-02);
 # the card says 8
 FLASH_LOCAL_SEQS="16"
 # the seven files that hold the n-gram table at this revision, 32.31 GB, rounded up: what their copies
@@ -115,7 +115,7 @@ FLASH_LOCAL_SEQS="16"
 FLASH_LOCAL_TABLE_GB="33"
 # The MTP head diffbot retrained, served in place of the checkpoint's own (measured on the
 # reference box 2026-12-02: acceptance 3.87 to 3.97 tokens a step against 3.59 to 3.69, +3 to +9 % of throughput at equal
-# GSM8K, reel-20261202-0513 and longues-20261202-1643). It is the checkpoint's tensors/model-00015-of-00021.safetensors
+# GSM8K). It is the checkpoint's tensors/model-00015-of-00021.safetensors
 # (blob FLASH_LOCAL_MTP_BLOB below) with only its 29 MTP tensors different: same size, 4,860,574,920 bytes,
 # same header, licence nvidia-open-model-agreement. Its one file of diffbot's repository, fetched with the
 # checkpoint by ckpt-fetch.py (--allow) and pinned by its sha256, which the fetch verifies and refuses when

@@ -277,7 +277,7 @@ class BenchShsReferenceLineIsNoMeasure(unittest.TestCase):
         """bench.sh prints a reference line above its measures: the 27B's greedy median of the v1.14.0 campaign
         (2026-09-17, SGLang v0.5.19). v1.61.0's notes, the README and BENCHMARKS.md gave that line as the measure of
         SGLang 1.0.0 on 2026-12-02, "alike" on v0.5.22, where bench.sh's own medians that day were 74.1 and 77.4, and
-        64.4 and 67.7 on v0.5.22 (mes-20261202-1346; found 2026-12-04). A present page that cites that figure names its
+        64.4 and 67.7 on v0.5.22 (found 2026-12-04). A present page that cites that figure names its
         campaign beside it."""
         ref = re.search(r"reference box \(official release image, v1\.14\+\): ([\d.]+) greedy median",
                         (REPO / "bench.sh").read_text())
