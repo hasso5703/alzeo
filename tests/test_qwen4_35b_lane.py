@@ -130,7 +130,7 @@ class TheStagedUnit(unittest.TestCase):
         """The DFlash2 arm of the cookbook's DGX Spark recipe for the NVFP4 checkpoint (SGLang's
         docs/src/snippets/configs/Qwen/qwen4.jsx, read 2026-12-04), the draft named by its pinned repository and revision,
         and the target's KV cache in FP8: with the draft's in BF16, SGLang left the target's in BF16 too, 612,672 tokens
-        at the recipe's share, less than the window; in FP8, 1,062,464 (~/qa-tools/qwen4/banc-dflash2, 2026-12-04)."""
+        at the recipe's share, less than the window; in FP8, 1,062,464 (2026-12-04)."""
         self.assertEqual(self.stage()[0], 0)
         cmd = re.sub(r"\s+", " ", exec_command(self.out.read_text()))
         for flag in ("--tp 1", "--qsa-indexer-dtype fp8_e4m3", "--linear-attn-prefill-backend flashinfer",

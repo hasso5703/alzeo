@@ -23,7 +23,7 @@
 # 2026-12-02) served it on the reference box on 2026-11-14: ready in 286 s, 17 x 23
 # answered right, GSM8K 250 at 0.912 (the 27B scores 0.99 there), a generation of 362 tokens/s in all at the median
 # under 8 requests, the draft accepting 5.28 tokens at the median, a KV cache of 1,667,049 tokens and MemAvailable
-# 24 GiB at its lowest (~/qa-tools/etudes/nouvelles-lanes/RESULTATS.md, essai-20261114-1436). One image for the
+# 24 GiB at its lowest (2026-11-14). One image for the
 # SGLang lanes: nothing is built, nothing more is pulled on a box that has the 27B.
 #
 # ONE ENGINE AT A TIME. The unit says so with Conflicts=: starting it stops whichever lane serves, and starting

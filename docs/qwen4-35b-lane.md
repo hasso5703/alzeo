@@ -71,7 +71,7 @@ python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revi
   too when nothing sets it (its FP4 default for Qwen4 on Blackwell goes with an FP4 draft only), and at the recipe's share
   that held 612,672 tokens, less than the window. In FP8 it holds 1,062,464 at the same share, and the model's
   probabilities on 30 texts stay as close to the BF16 reference (FP8 weights and BF16 KV) as the recipe's FP4 KV kept them:
-  a mean NLL of 1.5577 against 1.5575, the reference 1.5550 (`~/qa-tools/qwen4/banc-dflash2`, 2026-12-04).
+  a mean NLL of 1.5577 against 1.5575, the reference 1.5550 (2026-12-04).
 - **A state kept at every chunk** (`--hybrid-cache-checkpoints-level 3`), as the 27B's and LFM2.5's units since v1.61.0.
   Qwen4's Gated DeltaNet layers carry a state instead of a KV cache, and a cached prefix is reused only up to a position
   where SGLang also kept that state. By default this image keeps one per conversation, where a request ends and where two
@@ -125,7 +125,7 @@ python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revi
 
 On 2026-12-04, from a container of the bench's own with the lane's flags, the GPU clock capped at 2,000 MHz (lower
 bounds) and the NVIDIA driver 595.99.02, against the 27B lane's unit measured on 2026-12-02 by the same tools in the same
-conditions (`~/qa-tools/qwen4/banc-dflash2` and `~/qa-tools/etudes/sglang-1.0.0` on the reference box). The rows marked
+conditions, on the reference box. The rows marked
 0.65 were measured at the recipe's share, which changes neither one stream's speed nor the answers:
 
 | Measure | Qwen4 35B-A3B, the lane's flags | Qwen3.8 27B, its unit |
@@ -150,7 +150,7 @@ against 43.3 tok/s on one, 186.7 against 174.7 on eight) and slower from sixteen
 
 The lane's unit as v1.62.0 installs it, loaded as the cockpit loads it (switch, then start), on 2026-12-04 with the NVIDIA
 driver 595.99.02, the GPU clock free (2,411 MHz at the median, the chip up to 96 °C), by the same tools
-(`~/qa-tools/qwen4/finales/mesures-finales.sh` on the reference box):
+on the reference box:
 
 | Measure | Qwen4 35B-A3B, its unit |
 |---|---|

@@ -209,10 +209,10 @@ install_service(){
   render_unit "$RENDER"
   put="$(unit_put "$RENDER" "$INSTALLED")"
   case "$put" in
-    pending) echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "$INSTALLED") (decision 1408)" ;;
+    pending) echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "$INSTALLED")" ;;
     same) echo "unit unchanged" ;;
     deps) sudo systemctl daemon-reload
-          echo "unit updated: only the lines naming the other lanes changed, which the lane does not read" ;;
+          echo "unit updated: only its comments or the lines naming the other lanes changed, which the lane does not read" ;;
     *)    sudo systemctl daemon-reload
           echo "unit installed at $INSTALLED" ;;
   esac

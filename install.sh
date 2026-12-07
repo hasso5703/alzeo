@@ -2756,7 +2756,7 @@ if [ "$UNITS_ONLY" -eq 1 ]; then
   if [ -n "$ATS_CANNOT" ]; then step "2/10 The Flash-Next image: not pulled, as this GPU cannot start the flash lane"
   elif [ "$LEFT_OUT" -eq 1 ] && [ "$LANE" = "flash" ]; then step "2/10 The Flash-Next image: not pulled, as the flash lane is $LEFT_WHY (its next Load pulls what it lacks)"
   elif [ "$LEFT_OUT" -eq 1 ]; then step "2/10 The SGLang image: not pulled, as the 27B lane is $LEFT_WHY (its next Load pulls what it lacks)"
-  elif [ "$WAITS_LOAD" -eq 1 ]; then step "2/10 The image: not pulled now, as the ${LANE/27b/27B} lane's update waits for its next Load (decision 1408)"
+  elif [ "$WAITS_LOAD" -eq 1 ]; then step "2/10 The image: not pulled now, as the ${LANE/27b/27B} lane's update waits for its next Load"
   elif [ "$LANE" = "flash" ]; then step "2/10 The Flash-Next image: pulled at the lane's first Load (~16 GB to download, 35 GB on disk)"
   else step "2/10 The SGLang image: pulled at the lane's first Load (~17 GB to download)"; fi
   PULLED_IMAGE="$PULL_TARGET"
@@ -4654,7 +4654,7 @@ if [ "$LANE" = "flash" ]; then
     sha256sum "$CONFIG_DIR/launch-flash.sh" | cut -d' ' -f1 > "$CONFIG_DIR/pending/qwen38-flash.service.base"
     cp "/etc/systemd/system/qwen38-flash.service" "$CONFIG_DIR/pending/qwen38-flash.service" 2>/dev/null \
       || cp "$TMP_LAUNCH" "$CONFIG_DIR/pending/qwen38-flash.service"
-    echo "its new launch script waits for its Load, the one in place kept: it lacks $(unit_pending_says qwen38-flash.service) (decision 1408)"
+    echo "its new launch script waits for its Load, the one in place kept: it lacks $(unit_pending_says qwen38-flash.service)"
   else
     put_whole "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh"
     # the new launcher is in place and reads what the box has: a wait of an earlier run (rendered against
@@ -4673,8 +4673,8 @@ apply_context_configs              # the configs, then at once the unit that rea
 # the same rule for the unit: an identical one is left as it is, mtime included, and one changed
 # only in the lines naming the other lanes keeps its date (lanes.sh unit_put)
 UNIT_PUT="$(unit_put "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME")"
-[ "$UNIT_PUT" != deps ] || echo "unit updated: only the lines naming the other lanes changed, which the engine does not read"
-[ "$UNIT_PUT" != pending ] || echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "/etc/systemd/system/$UNIT_NAME") (decision 1408)"
+[ "$UNIT_PUT" != deps ] || echo "unit updated: only its comments or the lines naming the other lanes changed, which the engine does not read"
+[ "$UNIT_PUT" != pending ] || echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "/etc/systemd/system/$UNIT_NAME")"
 rm -f "$TMP_UNIT"
 # Cross-engine switch: exactly one serving unit may start at boot. The other
 # engine's unit (if present) is disabled now and stopped at step 9, right

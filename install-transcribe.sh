@@ -17,7 +17,7 @@
 #
 # WHY IT IS A LANE OF ITS OWN, LOADED ON DEMAND. Its 35 GB of weights do not hold beside the 27B (the
 # box kept 81 GiB available at ready and 76 at the lowest with nothing else serving, and the 27B takes
-# about 100, essai-20261114-1436): so this lane comes up when no engine serves, and its unit says that
+# about 100, 2026-11-14): so this lane comes up when no engine serves, and its unit says that
 # to systemd with Conflicts=, like every engine lane's. It is installed by default and prepared at its
 # first Load, as the image lane and the video lane are; ./install.sh --no-transcribe leaves it out of
 # the run that passes it. Its port is its own (30036, beside the speech lane's 30024), not the text
@@ -28,10 +28,10 @@
 # (mradermacher's quantization of NVIDIA's Nemotron-3.5-Transcribe-30B-A4B), and it was measured here on
 # llama.cpp's pinned image (b12316, the Unsloth GGUF lane's): French WER 2.76 % over the 20-excerpt set
 # against 5.6 % for the speech lane's best Qwen3-ASR 1.7B and 9.7 % for its default, English 0.40 %,
-# ready in 15 s, real time factor 0.096 (~/qa-tools/etudes/nouvelles-lanes/RESULTATS.md, 2026-11-14).
+# ready in 15 s, real time factor 0.096 (2026-11-14).
 #
-# The pins are sha256 and size read from the cache's own blobs on the reference box on 2026-11-15
-# (~/qa-tools/etudes/nouvelles-lanes/EPINGLES.md); check-pins.sh asks the Hub's LFS pointers every day.
+# The pins are sha256 and size read from the cache's own blobs on the reference box on 2026-11-15;
+# check-pins.sh asks the Hub's LFS pointers every day.
 # The engine flags are the ones that measure ran with (--reasoning off -c 65536, essai.log); the model's
 # name in its answers is what llama-server derives from the file, the run's --alias of no consequence to
 # a single-model server (its README: "model" is ignored in single model mode).
@@ -85,7 +85,7 @@ VLANE=transcribe; VLANE_SHORT="NVIDIA Nemotron Transcribe"
 # The pins, at column 0 like install.sh's. switch-model.sh, check-pins.sh and the cockpit read them here.
 # mradermacher's GGUF of NVIDIA's Nemotron-3.5-Transcribe-30B-A4B, the quantization the box measured
 # (Q8_0, 35,004,647,040 bytes, and its F16 projector, 1,468,544,320), read from the cache's own blobs
-# (~/qa-tools/etudes/nouvelles-lanes/EPINGLES.md, 2026-11-15).
+# (2026-11-15).
 TRANSCRIBE_REPO="mradermacher/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF"
 TRANSCRIBE_REV="76a736c119c734a6526a37bcd6fd2c4d3b252b03"
 TRANSCRIBE_FILE="NVIDIA-Nemotron-3.5-Transcribe-30B-A4B.Q8_0.gguf=4d2112abcf4a9edd14bf451696fdc647ad620163dd2e0a0fe86bd800fce55949:35004647040"
@@ -168,10 +168,10 @@ install_service(){
   render_unit "$RENDER"
   put="$(unit_put "$RENDER" "$INSTALLED")"
   case "$put" in
-    pending) echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "$INSTALLED") (decision 1408)" ;;
+    pending) echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "$INSTALLED")" ;;
     same) echo "unit unchanged" ;;
     deps) sudo systemctl daemon-reload
-          echo "unit updated: only the lines naming the other lanes changed, which the lane does not read" ;;
+          echo "unit updated: only its comments or the lines naming the other lanes changed, which the lane does not read" ;;
     *)    sudo systemctl daemon-reload
           echo "unit installed at $INSTALLED" ;;
   esac

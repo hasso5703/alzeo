@@ -442,6 +442,28 @@ class UnitPutOnAnUpdate(unittest.TestCase):
         self.assertEqual(sorted(x.name for x in pend.iterdir()),
                          ["launch-flash.sh", "qwen38-flash.service", "qwen38-flash.service.needs"])
 
+    def test_a_unit_whose_comments_alone_changed_goes_in_place_at_its_date(self):
+        """Comments are for whoever reads the file, never for systemd: a unit whose comments alone changed (the
+        private references taken out of five templates in v1.64.0) goes in place at the date of the one it
+        replaces, as one whose lines naming the other lanes alone changed does, so that a lane that serves is
+        neither restarted nor said to serve older files (lane_serves_older); its installer reloads systemd only."""
+        old = "# the lane, measured on 2026-11-24 (a note for the reader)\n" + self.b.text()
+        new = "# the lane, measured\n  ; one more comment\n" + self.b.text()
+        for pending in (True, False):
+            with self.subTest(pending=pending):
+                self.b.unit.write_text(old)
+                os.utime(self.b.unit, (1_700_000_000, 1_700_000_000))
+                self.assertEqual(self.b.put(new, pending=pending), "PUT=deps")
+                self.assertEqual(self.b.unit.read_text(), new, "the new comments are in place")
+                self.assertEqual(int(self.b.unit.stat().st_mtime), 1_700_000_000, "at the date of the one replaced")
+                self.assertFalse(self.pending.exists())
+        # a comment changed with a line systemd reads is a new unit, as before
+        self.b.unit.write_text(old)
+        os.utime(self.b.unit, (1_700_000_000, 1_700_000_000))
+        self.assertEqual(self.b.put(new.replace("--speculative-num-draft-tokens 16", "--speculative-num-draft-tokens 8"),
+                                    pending=False), "PUT=new")
+        self.assertNotEqual(int(self.b.unit.stat().st_mtime), 1_700_000_000)
+
     def test_the_same_unit_again_clears_what_waited(self):
         self.assertEqual(self.b.put(self.b.text(img=NEW_IMG)), "PUT=pending")
         self.assertEqual(self.b.put(self.b.text()), "PUT=same")

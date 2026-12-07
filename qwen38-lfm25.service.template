@@ -21,7 +21,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # Liquid AI's official FP8 of LFM2.5 24B-A2B (compressed-tensors) and its official DSpark draft, served by the 27B
 # lane's own SGLang image (v0.5.22, the same digest) with the command the draft's card gives, as the reference box
 # measured it on 2026-11-14 (ready in 286 s, GSM8K 250 at 0.912, a KV cache of 1,667,049 tokens, MemAvailable 24
-# GiB at its lowest; ~/qa-tools/etudes/nouvelles-lanes/essai-20261114-1436):
+# GiB at its lowest):
 #   --context-length 131072 and --mem-fraction-static 0.7: the run's two numbers. --max-running-requests 48: the
 #     number SGLang set itself with a speculative draft at that run ("Max running requests is reset to 48 for
 #     speculative decoding"), said here so that no later default moves it.

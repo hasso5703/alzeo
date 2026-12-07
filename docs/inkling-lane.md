@@ -106,7 +106,7 @@ same flags read them in 21 to 30.
 
 ## Measured on the reference box
 
-With the recipe's flags at the lane's share of 0.76, on 2026-11-24 (`essai-076.log`): ready in 237 s, its kernels already compiled; 86,455
+With the recipe's flags at the lane's share of 0.76, on 2026-11-24: ready in 237 s, its kernels already compiled; 86,455
 MiB (84.4 GiB) of GPU memory once ready; MemAvailable 24.37 GiB at its lowest while it loaded; a KV cache of 1,091,200
 tokens, and 109,056 in its sliding window; 48 requests and a window of 1,048,576 in SGLang's own `server_info`.
 

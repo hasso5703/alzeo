@@ -1362,7 +1362,7 @@ class TwoBoxesServeOneModel(PairFixture, unittest.TestCase):
         self.assertIn(b"EngineCore", got)
         resp.close()                                                            # it raises on that event, and leaves
         c.close()
-        self.assert_said("spark1", "said it ended by order: its binding is undone (decision 1054)")
+        self.assert_said("spark1", "said it ended by order: its binding is undone")
         self.assertIsNone(m.killer_box(m.body_fingerprint(raw, "/v1/chat/completions")),
                           "an order said after the death was bound 10 minutes")
         for th in held:

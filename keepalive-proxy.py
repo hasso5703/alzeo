@@ -8761,7 +8761,7 @@ class H(BaseHTTPRequestHandler):
                         return self._bound_refused("an engine closed on this request moments ago, and this box serves "
                                                    "another model now", conf, local)
                     _say_once_a_minute("killer here", f"{self._peer} pair: a request an engine closed on moments ago "
-                                                      f"stays on this box, no other box gets it (decision 1019)")
+                                                      f"stays on this box, no other box gets it")
                     return False
                 names, mine = (frozenset(local), unit_revision()) if local is not None else lane_away()
                 ours = name in names        # this box's lane serves it too: from the same checkpoint only
@@ -8774,7 +8774,7 @@ class H(BaseHTTPRequestHandler):
                     # a model both serve, that box from another checkpoint now (or saying none): it is not sent there,
                     # nor served here: nowhere, until it is forgotten
                     log(f"{self._peer} pair: {bound}'s engine or connection closed on this request moments ago, and "
-                        f"{bound} serves {name} from another checkpoint now: nowhere (decisions 1018 and 1019)")
+                        f"{bound} serves {name} from another checkpoint now: nowhere")
                     return self._bound_refused(f"box {bound}, whose engine or connection closed on this request "
                                                f"moments ago, serves {name} from another checkpoint now", conf, local)
                 if not CLIENT_KEYS and not _door_key():
@@ -8782,7 +8782,7 @@ class H(BaseHTTPRequestHandler):
                     # not this box's either: it ran here (found in the delta's review, 2026-11-04)
                     return self._own_key_refused(name)
                 log(f"{self._peer} pair: {bound}'s engine or connection closed on this request moments ago: "
-                    f"{bound} or nowhere (decision 1019)")
+                    f"{bound} or nowhere")
                 moved = self._forward_peer(body, peer, name, conf, local, fallback=False,
                                            checkpoint=mine if ours else None)
                 if moved in PAIR_MOVED:
@@ -8845,7 +8845,7 @@ class H(BaseHTTPRequestHandler):
                 # restart's clients off (the delta's review, 2026-11-04)
                 _say_once_a_minute(f"away {name}", f"{self._peer} pair: this box's engine does not answer, and "
                                                    f"{peer['name']} serves {name} from another checkpoint: not sent "
-                                                   f"there, this box's own path takes it (decision 1018)")
+                                                   f"there, this box's own path takes it")
                 return False
             if not CLIENT_KEYS and not _door_key():
                 # after the other checkpoint, which sends nothing on: refused before, a box reading no key turned away
@@ -8899,7 +8899,7 @@ class H(BaseHTTPRequestHandler):
                     # another checkpoint under the same name, or one not said: each box keeps its own
                     _say_once_a_minute(f"checkpoint {p['name']}", f"{self._peer} pair: {p['name']} serves {name} from "
                                        f"checkpoint {str(row.get('revision') or 'not said')[:12]}, this box from "
-                                       f"{str(mine or 'not said')[:12]}: each keeps its own requests (decision 1018)")
+                                       f"{str(mine or 'not said')[:12]}: each keeps its own requests")
                     continue
                 peers.append(p)
         if not peers or (not CLIENT_KEYS and not _door_key()):
@@ -9541,7 +9541,7 @@ class H(BaseHTTPRequestHandler):
                 def undone():
                     self._unbind_killer(peer["name"])
                     log(f"{self._peer} pair: a death {peer['name']} relayed, which {peer['name']} said it ended by "
-                        f"order: its binding is undone (decision 1054)")
+                        f"order: its binding is undone")
 
                 def said_order():
                     nonlocal ordered
@@ -9580,7 +9580,7 @@ class H(BaseHTTPRequestHandler):
                         # review, 2026-11-02: a closing chunk here made a cut answer look whole)
                         log(f"{self._peer} pair: the stream from {peer['name']} was cut ({type(e).__name__}); "
                             f"the client's is cut too, not ended"
-                            + (f"; {peer['name']} ended it by order, nothing is bound (decision 1031)" if ordered else ""))
+                            + (f"; {peer['name']} ended it by order, nothing is bound" if ordered else ""))
                         if not ordered:
                             self._bind_killer(peer["name"])                 # it died during its answer
                         self.close_connection = True
@@ -9701,7 +9701,7 @@ class H(BaseHTTPRequestHandler):
         """The other box's engine died on a request whose client had left this box, in the seconds the watch keeps the
         connection: bound as a death its client saw is, its retry kept off this box's engine."""
         self._bind_killer(peer["name"])
-        log(f"{self._peer} pair: its client gone, {peer['name']} {how}: bound (decision 1019)")
+        log(f"{self._peer} pair: its client gone, {peer['name']} {how}: bound")
 
     def _sampling_refused(self, body):
         """True when the sampling guard answered this body: a 400 for a field the engine dies on,

@@ -105,7 +105,7 @@ the template patched as the other Qwen lanes' are (`patch-template.py`, with the
 `lean`, since v1.46.4: below), its own caches, so that only the first boot compiles and tunes, and one setting
 of PyTorch's allocator that the card does not give, for its boot (Memory, below). Then each
 setting that could do better was measured against it, one at a time, on the same boot recipe
-(`~/qa-tools/pr55/recipe/`: a drop-in per variant, the engine restarted, the same probes in the
+(a drop-in per variant, the engine restarted, the same probes in the
 same order, the SoC under 70 °C before a start and under 75 °C before a run):
 
 The first series, at temperature 0 (`vllm bench serve` with random prompts of 1,024 tokens and 512

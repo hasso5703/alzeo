@@ -26,7 +26,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-transc
 # mradermacher's GGUF Q8_0 of NVIDIA's Nemotron-3.5-Transcribe-30B-A4B (35 GB, its F16 projector beside
 # it, 1.4 GB) served by llama.cpp's own server, from the image its project publishes for arm64 with
 # CUDA 13 (pinned by digest, b12316, the Qwen3.8 Flash-Next Unsloth GGUF lane's image), with the options
-# the reference box measured it with (~/qa-tools/etudes/nouvelles-lanes/essai-20261114-1436, 2026-11-14:
+# the reference box measured it with (2026-11-14:
 # French WER 2.76 % over 20 excerpts, English 0.40 %, ready in 15 s, real time factor 0.096):
 #   --reasoning off: what the measured run passed. The model answers the transcription prompt directly;
 #     left on, its thinking tokens would be billed into the transcription (its card and the run agree).

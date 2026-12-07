@@ -4,7 +4,7 @@
 opencode merges OPENCODE_PERMISSION into the config after every rule of its files, and its
 last matching rule wins. With the unit's bare {"*":"allow"}, the deny rules install.sh puts in
 the config lost to that "*": on the box, on 2026-10-28, an echo naming an aliyuncs.com host ran
-under it (opencode 1.19.4, ~/qa-tools/v1404/NOTES.md). These run install-agent.sh's own lines,
+under it (opencode 1.19.4). These run install-agent.sh's own lines,
 as written, and read the result the way opencode does."""
 import importlib.util
 import json

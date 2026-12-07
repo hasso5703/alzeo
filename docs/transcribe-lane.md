@@ -74,7 +74,7 @@ boot; switching back to any text target gives the boot back.
 
 ## Measured on the reference box
 
-The trial of 2026-11-14 (`~/qa-tools/etudes/nouvelles-lanes/`, run `essai-20261114-1436`): the model
+The trial of 2026-11-14: the model
 loaded once, by the engine its lane would run (the pinned image, b12316), the 27B stopped, the GPU clock
 capped at 2,000 MHz, a pause under 70 °C before each step, `--reasoning off` and a context of 65,536
 tokens.

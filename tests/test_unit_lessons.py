@@ -37,7 +37,7 @@ class EachUnit(unittest.TestCase):
         sgl-project/sglang#49886) it keeps one per path, where a request ends and where two requests part: the 27B and
         LFM2.5 lost their prefix cache at every agent turn on SGLang 1.0.0 without level 3 (v1.61.0), and the Qwen4 lane,
         shipped without it in v1.62.0, recomputed 610,000 to 660,000 tokens at 8 of the 13 requests of an opencode /goal
-        session once it held more than half its KV pool (2026-12-06, ~/qa-tools/qwen4/h24/CONSTATS.md). Every SGLang unit of a
+        session once it held more than half its KV pool (2026-12-06). Every SGLang unit of a
         hybrid model carries level 3, a state kept at every prefill chunk and every decode tracking boundary.
         Inkling is hybrid too, with sliding-window layers: SGLang keeps a state at every prefill chunk for such a model at
         level 2 already (docs/advanced_features/hybrid_cache_checkpoints.mdx of the image), so its unit needs no flag.

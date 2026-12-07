@@ -88,9 +88,9 @@ class TheStagedUnit(unittest.TestCase):
             self.assertTrue((self.cfg / "inkling-cache" / d).is_dir(), d)
 
     def test_it_serves_the_cookbooks_dgx_spark_recipe_with_dspark_at_the_27b_lanes_share(self):
-        """The recipe the reference box measured on 2026-11-22 (~/qa-tools/etudes/inkling/banc-inkling.sh, its sg-dspark
+        """The recipe the reference box measured on 2026-11-22 (its sg-dspark
         arm), at the 27B lane's share of 0.76 instead of its 0.45, so that the KV cache holds the whole window (1,091,200
-        tokens on 2026-11-24, essai-076.log), and the window and the 48 requests SGLang sets itself."""
+        tokens on 2026-11-24), and the window and the 48 requests SGLang sets itself."""
         self.assertEqual(self.stage()[0], 0)
         cmd = re.sub(r"\s+", " ", exec_command(self.out.read_text()))
         for flag in ("--tp 1", "--ep 1", "--attention-backend fa4", "--dtype bfloat16", "--page-size 16", "--weight-loader-disable-mmap",
