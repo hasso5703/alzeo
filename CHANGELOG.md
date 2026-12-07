@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.63.1 (2026-12-07): opencode's limits for the Qwen4 lane hold their shape everywhere, and a fit to the pool stays
+
+Seven findings of the code review of v1.63.0, each kept for this release because the paths of v1.63.0 that users
+run do not reach them; each fails a test on v1.63.0 and passes here.
+
+- **An install keeps the Qwen4 lane's OpenCode 2 limits fitted to the pool.** On a pool near 1.25M the fit sets
+  1,034,000/969,000; every install wrote 1,038,000/973,000 back over it and the cockpit fitted it again, a write and a
+  backup each round. `oc-merge-limits.py --keep-lower` keeps a v2 block already under the bounds, as it keeps a fitted
+  pair, and the install asks for it; a switch still writes the bounds until the engine says its pool.
+- **The cockpit's automatic fit compares OpenCode 2's limits in their own shape.** A pair left on a box that serves
+  OpenCode 2 (written before the update, or by hand) that its pool did not fit read as a raise, and the warning stayed
+  up; the fit now gives it the v2 block. A v2 block is compared by its context and its input.
+- **The worst case of the Settings view is the request OpenCode 2 sends**, whatever limit failed: with a proxy ceiling
+  under the prompt at the compaction point, it showed the prompt alone (870,913) where the request is 1,038,000.
+- **Uninstalling a vLLM lane that was opencode's default** sizes the compaction of the lane it puts back as install.sh
+  and switch-model.sh do: on the Qwen4 lane it kept 254,000 tokens where they keep 200,000.
+- **`oc-merge-limits.py --input` refuses 0, a negative number or one above limit.context**, and writes nothing: 0 made
+  OpenCode 2 compact on every turn.
+- **Claude Code (claude-local) and pi keep a positive window** for a config written by hand whose window cannot hold its
+  answer: limit.input then, where the formula gave a window of nothing or below it.
+- **`./install.sh --recommended` on a 128 GB box** no longer says the 27B is what a new box gets, when it leaves the Qwen4
+  lane out (a new 128 GB box serves the Qwen4 lane since v1.63.0); a 64 GB box keeps its words.
+- **docs/qwen4-35b-lane.md** says that RadixArk's DFlash2 draft declares no license yet: the lane fetches it as published,
+  and Alzeo ships none of its files.
+
+What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
+goes on serving, and opencode's limits change only where a fit or a merge writes them.
+
 ## v1.63.0 (2026-12-07): a new 128 GB box serves Qwen4 35B-A3B, and OpenCode 2 compacts its sessions at 827,050
 
 - **A new 128 GB DGX Spark serves the Qwen4 35B-A3B lane**, where it served the 27B: its first

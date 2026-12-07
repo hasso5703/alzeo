@@ -53,6 +53,8 @@ python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revi
   FP4 one fails at CUDA graph capture), checked as a block. The checkpoint's MTP head is left unused: on the same box and
   probes, the MTP arm of the recipe decoded 50 to 58 tok/s on `bench.sh`, this one 85 to 127 on its greedy probes
   and up to 151 on its sampled one, and one stream of 1,024 tokens in and 512 out at 61.1 tok/s against 43.3.
+  The draft's repository declares no license yet (no metadata, no LICENSE file, nothing on its card, at its pinned
+  revision, checked on 2026-12-07): the lane fetches it from RadixArk as published, and Alzeo ships none of its files.
 - **The KV cache in FP8**, the lane's one flag of its own. With the draft's KV in BF16, SGLang keeps the model's in BF16
   too when nothing sets it (its FP4 default for Qwen4 on Blackwell goes with an FP4 draft only), and at the recipe's share
   that held 612,672 tokens, less than the window. In FP8 it holds 1,062,464 at the same share, and the model's

@@ -5700,7 +5700,8 @@ except Exception as e:
     fi
     # --recommended on a 128 GB DGX Spark (REC_QWEN4, step 1): the Qwen4 35B-A3B lane a new box serves (v1.63.0,
     # 2026-12-06), loaded as the cockpit's Load does it once the 27B has proved itself, Bolt's way above. Its opencode
-    # pair is its own (oc-limits.sh qwen4-35b, sized to its pool at level 3), written by its switch: nothing to fit. A
+    # limits are its own (oc-limits.sh qwen4-35b, sized to its pool at level 3; on OpenCode 2 the v2 block of
+    # oc-qwen4-35b.py), written by its switch: nothing to fit. A
     # Qwen4 lane that does not come up puts the box back on the 27B, whose pair the switch back wrote, fitted again
     # as after Bolt's when no cockpit runs to do it.
     if [ "$MEM_CLASS" = 128 ] && [ "$RECOMMENDED" -eq 1 ] && [ "$REC_QWEN4" -eq 1 ] && [ "$SIDE_BOOT" -eq 0 ] \
