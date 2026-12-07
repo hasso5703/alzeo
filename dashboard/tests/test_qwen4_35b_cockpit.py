@@ -257,6 +257,34 @@ class ItsAgentLimitsAfterABoot(Base):
             self.ck._OC_FIT.clear()
 
 
+class ItsAutofitOnOpenCode2(Base):
+    """On a box that serves OpenCode 2 the tool writes the Qwen4 lane's v2 block (oc-fit-limits.py v2_fit): the automatic
+    fit compares it with the declared limits in the same shape. It compared the v2 block's limit.context with a pair's,
+    took a fit to a pool the pair did not fit for a raise, and left the warning up (code review of v1.63.0, 2026-12-07)."""
+
+    def setUp(self):
+        marker = self.box / "opencode.major"
+        marker.write_text("2\n")
+        self.addCleanup(marker.unlink)
+        os.environ["OC_QWEN4_35B_UNIT"] = str(self.unit)
+        self.addCleanup(os.environ.pop, "OC_QWEN4_35B_UNIT", None)
+        self.ck._OC_FIT.clear()
+        self.addCleanup(self.ck._OC_FIT.clear)
+
+    def fit(self, **declared):
+        return {"pool": 1_100_000, "ok": False, "served": "qwen4-35b-a3b", "window": 1_048_576, **declared}
+
+    def test_a_pair_left_on_opencode_2_is_fitted_to_the_v2_shape(self):
+        # a pair written before the update or by hand: a change of shape, not a raise
+        got = self.ck.autofit_pair(self.fit(context=823_000, output=200_000, input=None), 0)
+        self.assertIsInstance(got, tuple, got)
+
+    def test_a_v2_block_above_the_pool_is_brought_down_and_one_under_it_left_alone(self):
+        self.assertIsInstance(self.ck.autofit_pair(self.fit(context=1_038_000, input=973_000, output=200_000), 0), tuple)
+        lower = self.fit(context=900_000, input=800_000, output=200_000)
+        self.assertEqual(self.ck.autofit_pair(lower, 0), self.ck.AUTOFIT_RAISES)
+
+
 class ItsLoadPlan(unittest.TestCase):
     def test_the_plan_of_a_load_says_it_fetches_its_draft_too(self):
         """The plan the page shows before a Load said the lane fetches what its checkpoint lacks, where a Load fetches its

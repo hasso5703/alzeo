@@ -2755,14 +2755,23 @@ def autofit_pair(fit: dict, ceiling: int) -> tuple[int, int] | str:
         cap = mod.cap_for(served, window)
         ctx, outp = mod.fit(int(fit["pool"]), int(ceiling or 0), window, cap)
         # on a box that serves OpenCode 2 the tool writes a lane of V2_WINDOW's v2 limits (oc-fit-limits.py, v2_fit), and
-        # limit.context is what it compares here
+        # they are compared with the declared ones in the same shape
+        v2 = None
         if opencode_major_choice() == "2" and served in mod.V2_WINDOW and outp > 0:
             v2 = mod.v2_fit(int(fit["pool"]), int(ceiling or 0), min(window or mod.V2_WINDOW[served], mod.V2_WINDOW[served]), outp)
             if v2:
                 ctx = v2["context"]
+        declared_v2 = mod.v2_shape(int(fit["context"]), fit.get("input"))
     except Exception:                               # noqa: BLE001 (the button still works)
         return "the fit formula could not be loaded"
-    if ctx <= 0 or outp <= 0 or ctx > int(fit["context"]) or outp > int(fit["output"]):
+    if ctx <= 0 or outp <= 0 or outp > int(fit["output"]):
+        return AUTOFIT_RAISES
+    if v2 and not declared_v2:
+        # a pair left on a box that serves OpenCode 2 (written before the update, or by hand) that its pool does not fit:
+        # the v2 block is a change of shape, not a raise. Its limit.context compared with the pair's read as one, and the
+        # warning stayed up (code review of v1.63.0, 2026-12-07)
+        return ctx, outp
+    if ctx > int(fit["context"]) or (v2 and declared_v2 and v2["input"] > int(fit["input"])):
         return AUTOFIT_RAISES
     return ctx, outp
 
