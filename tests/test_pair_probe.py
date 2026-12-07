@@ -110,8 +110,8 @@ class Masking(unittest.TestCase):
                          "fw 1.2.3.4.5, build 7.6.0.1.2, at <private>., net <private>")
 
     def test_a_name_in_another_case_and_the_users_go(self):
-        facts = {"box": {"kernel": "6.17.0-GX10-EFF9", "machine": "ASUSTeK GX10"}, "repo": {"branch": "Someone/pairs"}}
-        out = P.masked_facts(facts, host="gx10-eff9", user="someone")
+        facts = {"box": {"kernel": "6.17.0-GX10-A1B2", "machine": "ASUSTeK GX10"}, "repo": {"branch": "Someone/pairs"}}
+        out = P.masked_facts(facts, host="gx10-a1b2", user="someone")
         self.assertEqual((out["box"]["kernel"], out["repo"]["branch"]), ("6.17.0-<host>", "<user>/pairs"))
         self.assertEqual(out["box"]["machine"], "ASUSTeK GX10", "a word of the name is not the name")
 

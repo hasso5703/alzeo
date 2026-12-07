@@ -113,7 +113,7 @@ def masked(text, host=None, user=None, names=True):
     text = text.replace(HOME, "~")
     if names:
         # a name is a word between anything but letters, digits and "_": a kernel 6.17.0-atlas-b, a branch
-        # fix-someone, an FQDN gx10-eff9.local. This repo's name is set aside first, the one place a word of
+        # fix-someone, an FQDN gx10-a1b2.local. This repo's name is set aside first, the one place a word of
         # a host's name is expected (review, 2026-10-29: the first rule kept "spark" next to a dash)
         kept = re.findall(r"dgx-spark-qwen38", text, flags=re.I)
         text = re.sub(r"dgx-spark-qwen38", "\0", text, flags=re.I)
