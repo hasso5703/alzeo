@@ -40,9 +40,9 @@ function ocrRenderLane(){
       el('span', null, sig === 'absent' ? 'On the box: ./install.sh --with-ocr.' : `It ${NEEDS_128}, and this box is a 64 GB one.`));
     b.append(d); box.append(b); }; }
   else if (ready){
-    // no text lane serves (its Load stopped the one that served, decision 1662): this view offers to load again the lane its Load
-    // stopped for want of room (ocrTurn), or else the boot lane, whose Load stops the OCR lane first when the two do not fit
-    // (decision 1669); nothing restarts by itself
+    // no text lane serves (its Load stopped the one that served): this view offers to load again the lane its Load
+    // stopped for want of room (ocrTurn), or else the boot lane, whose Load stops the OCR lane first when the two do not fit;
+    // nothing restarts by itself
     const turn = !servingEngine() ? ocrTurn() : null, b = !servingEngine() ? bootUnit() : null;
     const back = turn || (b && (!engines()[b] || UNIT_DOWN.has(engines()[b].state)) ? b : null);
     sig = 'ready' + (back ? ':' + back + (turn ? ':turn' : '') : '');

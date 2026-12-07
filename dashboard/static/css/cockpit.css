@@ -13,7 +13,7 @@
    the accent is the controls. A reading that is fine wears no colour. Each lane has an identity of its own: its maker's
    mark and a hue for its share of the pool. The main action is the one solid button.
 
-   Stillness (Hasan, 2026-11-30: "il y a des textes qui changent et font changer la taille des éléments"): nothing on the
+   Stillness (2026-11-30: "il y a des textes qui changent et font changer la taille des éléments"): nothing on the
    page moves because a value, a state or a duration changed. A value has a place of its own, sized for the longest it
    takes; its figures are tabular; a text too long for its place is cut, and says the whole of itself under the mouse;
    what comes and goes (a boot, a reason, a notice) has a slot that waits for it. dashboard/tests/stability-check.mjs
@@ -292,8 +292,8 @@ img,svg,video,canvas{display:block; max-width:100%}
 .brand .word small{font-size:var(--t-12); color:var(--fg-3); margin-top:4px; white-space:nowrap}
 .spine .dry{position:absolute; left:128px; top:calc(var(--sa-t) + 11px); padding:1px 7px; pointer-events:none}
 /* what serves, with no box of its own and the width the rest of the head leaves it: sized to its text it grew by 161 px
-   with a lane's name, and everything on its right moved (Hasan, 2026-11-30); boxed at a fixed width it showed a gap
-   (2026-11-07, decision 1181) */
+   with a lane's name, and everything on its right moved (2026-11-30); boxed at a fixed width it showed a gap
+   (2026-11-07) */
 .serving{display:flex; align-items:center; gap:var(--s-3); flex:1 1 0; min-width:0; padding:6px 10px 6px 6px; border:0;
   border-radius:var(--r-ctl); background:none; color:var(--fg-1); text-align:left; transition:background .15s}
 .serving:hover{background:var(--ink-1)}
@@ -399,7 +399,7 @@ img,svg,video,canvas{display:block; max-width:100%}
   body.railmin .shell{grid-template-columns:var(--rail-min) minmax(0,1fr)}
 }
 /* up to 3200 px, then centred: held at 1560 px, a 2560 px screen showed the page on its left half and nothing on the
-   rest (a user's capture, issue #64; Hasan, 2026-11-08: "que le cockpit s'affiche bien partout") */
+   rest (a user's capture, issue #64; 2026-11-08: "que le cockpit s'affiche bien partout") */
 .stage{min-width:0; max-width:3200px; width:100%; margin-inline:auto;
   padding:var(--s-4) max(clamp(16px, 3vw, 40px), var(--sa-r)) calc(var(--s-9) + var(--sa-b)) max(clamp(16px, 3vw, 40px), var(--sa-l))}
 
@@ -412,7 +412,7 @@ img,svg,video,canvas{display:block; max-width:100%}
    stacking context after it ends, which held the fullscreen frame under the head */
 @keyframes rise{from{opacity:0}}
 /* one line: the view's name, and beside it, small, the sentence that says what it is for. A 40 px title over its
-   sentence took 100 px above every view, the rail saying its name already (Hasan, 2026-11-08) */
+   sentence took 100 px above every view, the rail saying its name already (2026-11-08) */
 .vhead{display:grid; grid-template-columns:minmax(0,1fr) minmax(0, 300px); align-items:baseline; gap:var(--s-2) var(--s-5); margin-bottom:var(--s-4)}
 .vhead > :only-child{grid-column:1 / -1}
 .vhead-title{display:flex; align-items:baseline; flex-wrap:wrap; gap:2px var(--s-4); flex:1 1 520px; min-width:0}
@@ -506,7 +506,7 @@ img,svg,video,canvas{display:block; max-width:100%}
 .stack{display:flex; flex-direction:column; gap:var(--s-5)}
 
 /* ── facts: a definition list that stays a definition list ── */
-/* one pitch: stretched to its neighbour's height, a card's facts were 40 px apart and the next one's 65 (Hasan, 2026-11-30) */
+/* one pitch: stretched to its neighbour's height, a card's facts were 40 px apart and the next one's 65 (2026-11-30) */
 .facts{display:grid; grid-template-columns:minmax(0,auto) minmax(0,1fr); gap:0; align-content:start; font-size:var(--t-14)}
 .facts dt, .facts dd{padding:7px 0; border-top:1px solid var(--rule-1)}
 .facts dt:first-of-type, .facts dt:first-of-type + dd{border-top:0}
@@ -574,7 +574,7 @@ img,svg,video,canvas{display:block; max-width:100%}
 .btn.lg{min-height:48px; padding:0 var(--s-5); font-size:var(--t-15)}
 .btn.block{width:100%}
 /* an action told in two lines (the engine actions menu): a tile, not a pill, so that a text of two or
-   three lines keeps clear of the curves (Hasan, 2026-10-17) */
+   three lines keeps clear of the curves (2026-10-17) */
 .btn.act{flex-direction:column; align-items:flex-start; justify-content:center; gap:3px; min-height:62px;
   padding:12px 16px; border-radius:11px; white-space:normal; text-align:left}
 .btn.act .faint{font-weight:450; font-size:var(--t-13); line-height:1.4}
@@ -832,7 +832,7 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
 }
 .bay.soon .mark img{filter:grayscale(1)}
 
-/* the newest lane (Qwen4 35B-A3B, v1.62.0; Hasan, 2026-12-04): first in the rack and in Lanes, a pill that says New beside
+/* the newest lane (Qwen4 35B-A3B, v1.62.0; 2026-12-04): first in the rack and in Lanes, a pill that says New beside
    its name, and the crystal art made for Qwen4 (img/qwen4-27b.webp) under the veil of the card to come, with a solid border,
    its mark in colour and its words at full strength; what sits over the art keeps a ground of its own */
 .new-pill{flex:none; display:inline-flex; align-items:center; height:20px; padding:0 9px; border-radius:999px; font-size:var(--t-12);

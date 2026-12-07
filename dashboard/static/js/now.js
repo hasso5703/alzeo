@@ -127,7 +127,7 @@ function renderRack(){
       + (st === 'failed' || st === 'wedged' || st === 'orphan' ? ' broken' : '') + (!has ? ' absent' : '') + (NEW_LANES.has(unit) ? ' fresh' : '');
     cap(b.state, !has ? 'not installed' : stateLabel(e), !has ? '' : startKind(e) || stateKind(st), !has ? false : stateLive(st));
     const t = laneTarget(unit);
-    // its version's official name once the lane says which it loads, the lane's own title before (decision 1180):
+    // its version's official name once the lane says which it loads, the lane's own title before:
     // the title and a short version after it read "Nemotron 3.5 Bolt Bolt", and named the 27B's default by its id
     const full = (t && TARGET_NAME[t]) || LANE_META[unit].title, [fam, rest] = nameParts(full, unit);
     if (b.h.textContent !== full){ clear(b.h); b.h.append(fam); if (rest) b.h.append(' ', el('span', 'ver', rest)); }
@@ -142,7 +142,7 @@ function renderRack(){
       b.boot.hidden = false; clear(b.boot);
       const m = el('div', 'meter indet'); m.append(el('i')); b.boot.append(m);
     } else b.boot.hidden = true;
-    // facts: the engine it runs (decision 1178), then what this lane costs, measured on this box
+    // facts: the engine it runs, then what this lane costs, measured on this box
     clear(b.line);
     const fact = (k, v) => { const sp = el('span'); sp.append(k + ' '); sp.append(el('b', null, v)); b.line.append(sp); };
     if (engineLabel(unit)) fact('engine', engineLabel(unit));
@@ -165,8 +165,8 @@ function renderRack(){
   soonBay();
 }
 // A lane to come (2026-10-25): Qwen named a Qwen4 27B at Apsara (22/09) with no date and has not
-// published its weights. Its card opened the rack (Hasan, 2026-11-06); since the Qwen4 35B-A3B lane came it follows
-// that lane, which opens the rack (Hasan, 2026-12-04), says no more than that, and loads nothing; the release that serves it replaces this card with its lane.
+// published its weights. Its card opened the rack (2026-11-06); since the Qwen4 35B-A3B lane came it follows
+// that lane, which opens the rack (2026-12-04), says no more than that, and loads nothing; the release that serves it replaces this card with its lane.
 const SOON = {title: 'Qwen4 27B', kind: 'Text, not released yet',
               desc: "Qwen's next 27B. It arrives here as a lane, measured on this box, the day Qwen publishes its weights.",
               note: 'announced by Qwen, no date yet', toast: 'Qwen4 27B is not released yet. It comes in an update.'};
@@ -239,14 +239,14 @@ function renderServing(){
   else if (st === 'ready' || st === 'degraded') sub = (loadWords(l) || 'idle') + (F.pool ? `, KV pool ${Math.round(100 * physTokens(l) / F.pool)} %` : '') + (e.elapsed ? `, up ${fmtDur(e.elapsed)}` : '');
   else if (TRANSITIONAL.has(st)) sub = [e.elapsed ? `${fmtDur(e.elapsed)} elapsed` : '', startLeft(unit, e)].filter(Boolean).join(', ');
   else if (st === 'stopping') sub = `${e.state_elapsed != null ? fmtDur(e.state_elapsed) : ''} elapsed`;
-  // the engine first, what it does after: « SGLang 1.0.0 · idle, KV pool 3 %, up 2 h » (decision 1178)
+  // the engine first, what it does after: « SGLang 1.0.0 · idle, KV pool 3 %, up 2 h »
   setText('serving-sub', [engineLabel(unit), sub].filter(Boolean).join(' · '));
   const whole = `${nm.textContent}\n${$('serving-sub').textContent}`; if ($('serving').title !== whole) $('serving').title = whole;
   sayOnce('lane', `${laneLabel(unit)}: ${stateLabel(e)}`);
 }
 
 // ── connect a client: the address, the model and the key, ready to copy ───────
-// Hasan (2026-10-18): the address to give a client, plain and in sight, for whoever reads nothing else. The proxy
+// Asked on 2026-10-18: the address to give a client, plain and in sight, for whoever reads nothing else. The proxy
 // listens where its unit says (api, read every 30 s); everywhere, it answers on the address this page was reached by.
 const API = {d: null, model: '', target: null, said: ''};
 on('api', d => { API.d = d; renderApi(); });
@@ -516,10 +516,10 @@ function renderVitals(){
 }
 on('kernel', d => { F.kernel = d; });
 
-// ── the other box of a pair (docs/pair.md, decision 975): what its own proxy says of it, read through the
+// ── the other box of a pair (docs/pair.md): what its own proxy says of it, read through the
 // pair's TLS by this box's proxy. Its words are set as text, never as markup: they come from another box.
 on('pair', d => { F.pair = d; });
-// a model both boxes serve: what this box sent there, and why (docs/pair.md, decisions 996 to 998), or null
+// a model both boxes serve: what this box sent there, and why (docs/pair.md), or null
 function sharedRow(sent){
   sent = sent && typeof sent === 'object' ? sent : {};
   const num = v => Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
@@ -594,7 +594,7 @@ afterApply(() => {
   const bad = Object.values(engines()).find(e => ['wedged', 'failed', 'degraded', 'orphan'].includes(e.state));
   const trans = Object.values(engines()).find(e => TRANSITIONAL.has(e.state) || e.state === 'stopping');
   badge('now', bad ? '!' : '', bad ? 'err' : '');
-  // an update that waits for a lane's Load (decision 1409): orange until its Load
+  // an update that waits for a lane's Load: orange until its Load
   const waits = Object.keys(F.pending || {}).length;
   badge('lanes', bad ? bad.state : trans ? (trans.state === 'stopping' ? 'stopping' : 'booting') : waits ? 'update' : '',
         bad ? 'err' : trans || waits ? 'warn' : '');

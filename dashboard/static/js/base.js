@@ -114,8 +114,8 @@ const U27 = 'qwen38-sglang.service', UFLASH = 'qwen38-flash.service', IMAGE_UNIT
       // the speech lane, on the CPU beside whichever lane serves: none of LANE_UNITS, which take the GPU in turn (v1.58)
       SPEECH_UNIT = 'qwen38-speech.service';
 // the order of the Now view's rack and the Lanes view's cards: the newest lane first, Qwen4 35B-A3B, with a pill that says New
-// (NEW_LANES; Hasan, 2026-12-04: « tout en haut »), better than the 27B and Flash-Next's equal by its maker's own comparisons;
-// then the text lanes from the most capable model to the least (Hasan, 2026-11-30), roughly: Flash-Next's three builds, Inkling 2 Mini (the 27B's equal by its card), the 27B, Ornith, Super VL,
+// (NEW_LANES; 2026-12-04: « tout en haut »), better than the 27B and Flash-Next's equal by its maker's own comparisons;
+// then the text lanes from the most capable model to the least (2026-11-30), roughly: Flash-Next's three builds, Inkling 2 Mini (the 27B's equal by its card), the 27B, Ornith, Super VL,
 // Kolibri, Bolt, and Liquid AI's two small ones; then the images, the video and the speech recognizer,
 // and the two embeddings lanes, on the CPU beside every one of them (v1.60), and the OvisOCR3 lane, beside them on the GPU (v1.62), last
 const LANE_UNITS = [QWEN4_35B_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, INKLING_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
@@ -126,7 +126,7 @@ const LANE_UNITS = [QWEN4_35B_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT
 const BESIDE_UNITS = new Set([EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT]);
 // the lanes a release has just brought: first in the rack and in Lanes, a pill that says New, and the crystal art the
 // reference box made for Qwen4 (img/qwen4-27b.webp, its making in img/NOTICE.md) behind the bay; a later release takes
-// a lane out of it (Hasan, 2026-12-04)
+// a lane out of it (2026-12-04)
 const NEW_LANES = new Set([QWEN4_35B_UNIT]);
 const newPill = () => el('span', 'new-pill', 'New');
 // the image lanes, Qwen-Image 2.1 and MiniMax-H3-Image: one Image view addresses the one that serves (image.js, imgUnit)
@@ -143,7 +143,7 @@ const isVllmTable = u => isB12x(u) || u === LFM3_UNIT;
 // the llama.cpp lanes (the Unsloth GGUF lane, v1.48): none of SGLang's routes either, its own counters, its own name
 const isLlamacpp = u => u === FLASH_UNSLOTH_UNIT;
 const llamacppName = u => `the ${LANE_NAME[u]} lane`;
-// The lanes' names in sentences, each its family's official name (decision 1180 of Hasan, 2026-11-07: no name of
+// The lanes' names in sentences, each its family's official name (2026-11-07: no name of
 // our own, neither for a lane nor for its default version)
 const LANE_NAME = {[U27]: 'Qwen3.8 27B', [UFLASH]: 'Qwen3.8 Flash-Next', [FLASH_LOCAL_UNIT]: 'Qwen3.8 Flash-Next FP4-Local',
                    [KOLIBRI_UNIT]: 'Kolibri-1', [NEMOTRON_UNIT]: 'Nemotron 3.5 Bolt', [NEMOTRON_SUPER_UNIT]: 'Nemotron 3.5 Super VL',
@@ -200,7 +200,7 @@ const LANE_TARGETS = {[U27]: ['stock', 'uncensored', 'fp8', 'uncensored-fp8', 'a
                       [LFM3_UNIT]: ['lfm3'], [INKLING_UNIT]: ['inkling'], [QWEN4_35B_UNIT]: ['qwen4-35b'], [EMBED_UNIT]: ['embeddings'],
                       [CLIPSTRAL_UNIT]: ['clipstral'], [OCR_UNIT]: ['ocr']};
 // Each version's official name: the model, its precision, and who publishes it, read off the repository its
-// installer pins (decisions 1180 and 1185: "abliterated", the word of those builds' own makers, never "uncensored"
+// installer pins ("abliterated", the word of those builds' own makers, never "uncensored"
 // nor "stock"; the targets' ids, in commands, do not change). dashboard/tests/test_target_names.py reads each
 // repository back from the installers.
 const TARGET_NAME = {stock: 'Qwen3.8 27B NVFP4 · RadixArk', uncensored: 'Qwen3.8 27B abliterated NVFP4 · edp1096',
@@ -425,7 +425,7 @@ function nameParts(full, unit){
   const fam = LANE_NAME[unit] || '';
   return fam && full.startsWith(fam + ' ') ? [fam, full.slice(fam.length + 1)] : [full, ''];
 }
-// The engine a lane runs and its version, the one way the page says them (decision 1178): dashboard/engines.py's
+// The engine a lane runs and its version, the one way the page says them: dashboard/engines.py's
 // table, which its tests check against the installers' pins. 'SGLang 1.0.0'; '' for a unit with none. The lane that
 // serves says the version its engine reports (engine_info): when that is not the one the pinned image reports (an
 // image of the operator's), the engine's own word is said, never the pin's.
@@ -972,7 +972,7 @@ function openSheet(focusId = 'sh-go'){
 // column allows and no taller than most of the window (78vh, through a max-width derived
 // from the ratio), centred. Both result screens went back to their 16:9 box when the result
 // arrived, so a portrait sat small in the middle of it and a gallery of images was cut at
-// its bottom (Hasan, 2026-10-10). A size of 0 lets the box follow what it holds (a gallery);
+// its bottom (2026-10-10). A size of 0 lets the box follow what it holds (a gallery);
 // no size at all gives the screen its default back.
 function fitScreen(sc, w, h){
   if (w > 0 && h > 0){ sc.style.aspectRatio = `${w} / ${h}`; sc.style.maxWidth = `calc(78vh * ${(w / h).toFixed(4)})`; sc.classList.add('fit'); return; }
@@ -996,7 +996,7 @@ function viewerActual(){
 function closeViewer(){ $('viewer').hidden = true; syncInert(); giveBack('viewer'); }
 // A load whose steps are running is put away, not closed: its steps go on, the dock follows the step that
 // runs, and the job button brings the window back. The window held the whole page through a 20-minute
-// download, and reloading the page to get it back stopped the chain (Hasan, 2026-10-12).
+// download, and reloading the page to get it back stopped the chain (2026-10-12).
 // Nothing else starts while a load runs, its window shown or put away: its next step could stop the lane
 // that work would run on (one engine at a time), and two chains would race on the same lanes. A window is
 // put away only while its steps run: a step that fails always brings it back.
@@ -1160,9 +1160,9 @@ function besideJourneySteps(unit){
     steps.push({name: 'apply_pending', params: {unit}, title: `Put in place the update ${LANE_NAME[unit]} waited for`,
       desc: `Its new unit replaces the one it served with${pend.length ? ', now that the box has what it lacked: ' + pend.join('; ') : ''}. Nothing restarts yet.`});
   const up = !!e && !UNIT_DOWN.has(e.state);
-  // The OvisOCR3 lane, on the GPU, beside the lane that serves when the box holds both, else in its turn (decision 1662): a lane
-  // that leaves the box too little, or a box that has too little now, stops first, and the OCR view offers to load it again
-  // (decision 1669). In its turn it is not enabled at boot: the box boots its boot lane alone, as before. The lanes beside on
+  // The OvisOCR3 lane, on the GPU, beside the lane that serves when the box holds both, else in its turn: a lane
+  // that leaves the box too little, or a box that has too little now, stops first, and the OCR view offers to load it again.
+  // In its turn it is not enabled at boot: the box boots its boot lane alone, as before. The lanes beside on
   // the CPU are refused there instead (roomWarns).
   const s = unit === OCR_UNIT && !up ? servingEngine() : null;
   const avail = ((F.machine || {}).mem || {}).MemAvailable, room = BESIDE_ROOM_GIB[unit], little = s ? leavesLittle(s[0]) : 0;
@@ -1196,7 +1196,7 @@ function laneJourneySteps(target){
   const steps = [];
   // installed on demand: a lane whose runtime is not built yet builds it first, as the user
   const lane = SIDE_LANE[unit];
-  // an update that waits for this Load (decision 1408): its preparation fetches what the new unit lacks, the step after
+  // an update that waits for this Load: its preparation fetches what the new unit lacks, the step after
   // puts the unit in place; the restart below applies it
   const pendAll = (F.pending || {})[unit];
   // a wait the unit in place changed since (a switch) is marked stale by the cockpit: said before the Load, which
@@ -1274,13 +1274,13 @@ function laneJourneySteps(target){
   // a lane whose share of the memory is fixed and which leaves the box too little for the Clipstral lane beside it: that one stops
   // first, and does not start again while this one serves or boots (its unit's head)
   const at = steps.findIndex(s => s.name === 'unit' && s.params.unit === unit && s.params.verb !== 'stop');
-  // a lane that takes the box alone (decision 1725) stops every lane beside first, the embeddings lane too
+  // a lane that takes the box alone stops every lane beside first, the embeddings lane too
   for (const b of [EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT])
     if (at >= 0 && unit !== UFLASH && besideUp(b) && (ALONE.has(unit) || (b !== EMBED_UNIT && LEAVES_LITTLE_GIB(unit, target))))
       steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: b}, title: `Stop ${LANE_NAME[b]}`,
         desc: ALONE.has(unit) ? `${LANE_NAME[unit]} takes the box alone, its KV cache holding its whole window: this lane stops first. Start it again once another lane serves.`
           : `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
-  // the lane the OvisOCR3 lane's Load stopped for want of room: the two did not fit, and the OCR lane stops first (decision 1669)
+  // the lane the OvisOCR3 lane's Load stopped for want of room: the two did not fit, and the OCR lane stops first
   if (at >= 0 && ocrTurn() === unit && !steps.some(s => s.name === 'unit' && s.params.unit === OCR_UNIT && s.params.verb === 'stop'))
     steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: OCR_UNIT}, title: `Stop ${LANE_NAME[OCR_UNIT]}`,
       desc: `It started in its turn, once ${LANE_NAME[unit]} had stopped: the box had too little memory for both. ${BESIDE_WORK[OCR_UNIT][0].toUpperCase() + BESIDE_WORK[OCR_UNIT].slice(1)} `
@@ -1316,12 +1316,12 @@ const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12, [OCR_UNIT]: 16},
 const LEAVES_LITTLE_GIB = (unit, target) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)
   || (unit === QWEN4_35B_UNIT ? 13.5 : 0);
 const leavesLittle = u => LEAVES_LITTLE_GIB(u, laneTarget(u));
-// The lanes that take the box alone (decision 1725, Hasan: the Qwen4 35B-A3B lane with all the context it can hold): their Load
+// The lanes that take the box alone (the Qwen4 35B-A3B lane with all the context it can hold): their Load
 // stops every lane beside first, and no lane beside starts while one serves or is the boot lane (their units' heads refuse it).
 const ALONE = new Set([QWEN4_35B_UNIT]);
 const besideUp = u => { const e = engines()[u]; return !!e && !UNIT_DOWN.has(e.state); };
-// The lane the OvisOCR3 lane's Load stopped for want of room (decision 1662), as this browser remembers it: the two did not fit,
-// and that lane's Load stops the OCR lane first (decision 1669). A lane stopped because it leaves the box too little needs no
+// The lane the OvisOCR3 lane's Load stopped for want of room, as this browser remembers it: the two did not fit,
+// and that lane's Load stops the OCR lane first. A lane stopped because it leaves the box too little needs no
 // memory: its own Load stops the OCR lane for that, or sizes itself by what is left (the flash lane). Another browser does not
 // know it, and its Load of that lane warns that the OCR lane keeps its memory instead (roomWarns). Forgotten once that lane
 // serves again, and set anew at each start of the OCR lane.
@@ -1714,7 +1714,7 @@ function wedgeNext(){
 function renderBanners(state, errors){
   const box = $('banners'); if (!box) return;
   const want = [];
-  // cmd: a command the banner asks to run, shown apart with its copy icon (Hasan, 2026-10-21:
+  // cmd: a command the banner asks to run, shown apart with its copy icon (2026-10-21:
   // selecting it by hand out of a sentence was the only way)
   // list: lines a banner shows one under the other, between its title and its sentence (the commits of the clone)
   // acts: what can be done about it from here, a button each ([words, what it does])
@@ -1817,7 +1817,7 @@ function renderBanners(state, errors){
   // nor the proxy, nor the cockpit; a box no run of v1.36.0 or later recorded is said once.
   if (upd.behind_clone && !run){
     const why = upd.behind_clone_why;
-    // the same release on both sides names the commits (Hasan's capture, 2026-10-29: "the services run
+    // the same release on both sides names the commits (a capture of 2026-10-29: "the services run
     // v1.40.4, the clone is v1.40.4" said nothing of what moved); "past it" only with the commits the server found
     // past the recorded one, which it looks for only in a clone that descends from it (review, 2026-10-30). The
     // server names the two commits only for the same release on both sides: it alone decides that case here.
@@ -1840,7 +1840,7 @@ function renderBanners(state, errors){
   }
   // This box against what its clone recommends (v1.36.0, 2026-10-17): an orange banner when the
   // next update moves something, so that nobody runs behind in silence. The operator's own
-  // choices make none (Hasan, 2026-10-17: a choice is not a delay, and a box that keeps one wore
+  // choices make none (2026-10-17: a choice is not a delay, and a box that keeps one wore
   // the banner for good); Settings lists each difference.
   const cf = (upd.conformity || {}).items || [];
   const moves = cf.filter(i => i.group === 'moves');
@@ -1851,7 +1851,7 @@ function renderBanners(state, errors){
       + (kept ? `, and keeps ${kept === 1 ? 'one setting' : kept + ' settings'} of yours` : '') + '. Settings lists each difference, and the variable that keeps it.');
   }
   if ((upd.stale_code || []).length && !run) add('warn', 'This cockpit runs older code than the files on disk.', `${upd.stale_code.join(', ')} changed under it. Restart it:`, 'sudo systemctl restart qwen38-dashboard.service');
-  // An update staged a new unit that waits for its lane's Load (decision 1408): until then the lane
+  // An update staged a new unit that waits for its lane's Load: until then the lane
   // serves the release it served, and the only trace on the main screen was the Lanes tab's small
   // badge, invisible on a phone with the rail closed (review of v1.53.0, 2026-11-19). A wait marked
   // stale is dropped by its Load, not applied, so it gets no banner.
@@ -1876,7 +1876,7 @@ function renderBanners(state, errors){
     `${cap1(deaf.error || '')}. It tries again by itself. If that address changed for good, give the cockpit the new one, on the box:`,
     `cd ${(F.config || {}).repo_dir || '~/dgx-spark-qwen38'} && DASH_BIND="$(${isTailnet(deaf.addr) ? 'tailscale ip -4 | head -1' : "hostname -I | awk '{print $1}'"})" dashboard/install-dashboard.sh`);
   // A box that chose ./install.sh --opencode 1 stays on OpenCode 1 at every update while every other box
-  // serves OpenCode 2, the default since v1.56.0: nobody stays behind without knowing it (decision 1564)
+  // serves OpenCode 2, the default since v1.56.0: nobody stays behind without knowing it
   if ((F.agent || {}).major_choice === '1')
     add('orange', 'opencode 1 on this box: behind.',
       'This box chose ./install.sh --opencode 1, so every update keeps it on OpenCode 1 while the others serve OpenCode 2, '
@@ -1926,7 +1926,7 @@ function renderBanners(state, errors){
 afterApply(renderBanners);
 
 // ── the notices line: one line of the page, always there, for what the banners say ──
-// A banner in the page's flow pushed everything under it by 120 to 420 px as it came and went (Hasan, 2026-11-30). The
+// A banner in the page's flow pushed everything under it by 120 to 420 px as it came and went (2026-11-30). The
 // line has the gravest one's words and their number; a press, the keyboard included, opens the whole of each over the page.
 const NOTICE_RANK = ['err', 'warn', 'orange', 'info'];
 const noticeKind = b => NOTICE_RANK.find(k => b.classList.contains(k)) || 'info';
@@ -2061,7 +2061,7 @@ on('update', d => { F.update = d || {}; });
 // runtime at the first Load): true, false, or null for a lane not installed
 on('lanes_ready', d => { F.lanesReady = d || {}; });
 on('lanes_startable', d => { F.lanesStartable = d || {}; });
-// an update that waits for a lane's Load (decision 1408): {unit: [what its new unit lacks]} (cockpit.py, pending_units)
+// an update that waits for a lane's Load: {unit: [what its new unit lacks]} (cockpit.py, pending_units)
 on('pending', d => { F.pending = d || {}; });
 // the target each waiting unit serves (cockpit.py, pending_target): a Load toward another target neither
 // prepares nor poses the wait, the switch renders the unit in place for the asked target and clears it

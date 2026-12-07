@@ -6,7 +6,7 @@
 const LCARDS = new Map();
 function laneCard(unit){
   let c = LCARDS.get(unit); if (c) return c;
-  // a short card, whose box no state changes (Hasan, 2026-11-30): the name and what the lane is for, a slot that says the
+  // a short card, whose box no state changes (2026-11-30): the name and what the lane is for, a slot that says the
   // boot or what is wrong in the description's own place, three facts at one pitch, the versions, one action; the rest of
   // the facts, its boots and its other actions are a press away
   const root = el('section', 'panel lane-panel'); root.dataset.src = 'lifecycle,units'; root.dataset.kind = laneSort(unit);
@@ -138,7 +138,7 @@ function renderLanes(){
       b.setAttribute('aria-checked', String(t === target)); b.tabIndex = t === target ? 0 : -1;
       b.classList.toggle('served', live && t === served);
     });
-    // an update that waits for this lane's Load (decision 1409): what its Load downloads, said on the card
+    // an update that waits for this lane's Load: what its Load downloads, said on the card
     const pendAll = (F.pending || {})[unit];
     // a wait the unit in place changed since (a switch) is marked stale by the cockpit: said here, and no Load
     // is proposed for it, one that would download what it lacks and then drop it (review of v1.52.0, 2026-11-19)
@@ -221,7 +221,7 @@ function renderLanes(){
       // check, 2026-10-02)
       ['Checkpoint', pending ? F.model.split('/').pop() : e && e.model ? e.model.split('/').pop() : !has ? 'not installed' : e || F.life ? 'unknown' : '…'],
       ['Target', laneTarget(unit) ? TARGET_NAME[laneTarget(unit)] : null],
-      // the engine and its version the lane's installer pins (decision 1178)
+      // the engine and its version the lane's installer pins
       ['Engine', engineLabel(unit) || null],
       ['Next start loads', pending ? TARGET_NAME[e.target] : null],
       ['At boot', has ? (en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start') : null],
@@ -307,7 +307,7 @@ on('engine_info', d => {
     : i.speculative_num_draft_tokens != null ? `${i.speculative_algorithm}, ${i.speculative_num_draft_tokens} draft tokens` : i.speculative_algorithm);
   setText('eng-attn', i.prefill_attention_backend ? `${i.prefill_attention_backend} / ${i.decode_attention_backend}` : (i.attention_backend ?? 'n/a'));
   setText('eng-radix', i.mamba_radix_cache_strategy ?? 'n/a');
-  // the version the serving engine reports, which engineLabel says for its lane (decision 1178)
+  // the version the serving engine reports, which engineLabel says for its lane
   // its unit: the target it names, or the lane that serves when it names none (a checkpoint no pin names)
   const liveUnit = d.served_target ? TARGET_UNIT(d.served_target) : (servingEngine() || [])[0];
   F.liveEngine = liveUnit && i.version ? {unit: liveUnit, version: i.version, window: i.context_length || 0} : null;

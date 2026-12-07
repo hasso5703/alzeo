@@ -487,7 +487,7 @@ function recipeRow(tb, row){
   if (r){ c0.append(tag(r.lane === 'flash' ? 'flash' : '27B', 'gold'), ' ', el('strong', null, r.id)); if (row.installed) c0.append(' ', tag('installed', 'cool')); if (!r.builtin) c0.append(' ', tag(row.file || 'custom')); }
   else c0.append(tag(row.file || '?', 'err'));
   if (row.errors && row.errors.length){ const td = tr.insertCell(); td.colSpan = 6; td.append(tag('invalid', 'err'), ' ', row.errors.join('; ')); return; }
-  // the engine and its version when the recipe runs the image its lane pins (decision 1178); an image of the
+  // the engine and its version when the recipe runs the image its lane pins; an image of the
   // operator's is named by itself, as before
   const img = r.engine.image.replace(/@sha256:([0-9a-f]{12})[0-9a-f]+/, '@$1…');
   const pinned = (F.engineTable || {})[r.lane === 'flash' ? UFLASH : U27];
@@ -937,7 +937,7 @@ afterApply(() => {
 });
 on('repo', d => {
   setText('rp-tag', d.tag || 'n/a'); setText('rp-branch', d.branch || 'n/a');
-  // the update channel this box follows (get.sh, decision 1529), beside the version and the
+  // the update channel this box follows (get.sh), beside the version and the
   // update it names: the config payload names it, and the switch is the same one command
   const ch = (F.config || {}).channel;
   setText('rp-channel', ch === 'edge' ? 'edge (main)' : 'stable (the latest published release)');
@@ -964,7 +964,7 @@ function renderConformity(d){
   if (!c){ cap('cf-cap', 'unknown', ''); setText('cf-head', 'The cockpit could not compare this box with its release (its journal says why).'); return; }
   const items = c.items || [], rel = c.release || 'this release';
   if (!items.length){ cap('cf-cap', 'as recommended', 'ok'); setText('cf-head', `Every setting this box serves is what ${rel} recommends.`); return; }
-  // orange only for what the next update moves: a choice among the options is no alert (Hasan, 2026-10-17)
+  // orange only for what the next update moves: a choice among the options is no alert (2026-10-17)
   cap('cf-cap', items.length === 1 ? 'one differs' : `${items.length} differ`, items.some(i => i.group === 'moves') ? 'orange' : '');
   setText('cf-head', `What this box serves, the ${c.lane === 'flash' ? 'flash' : '27B'} lane's units read, against what ${rel} recommends:`);
   ['moves', 'yours', 'site'].forEach(g => items.filter(i => i.group === g).forEach(i => {
@@ -988,7 +988,7 @@ on('update', d => {
   else parts.push('up to date');
   setText('rp-upd', parts.join(', '));
 });
-// What the version this box runs changed, and the one place the cockpit says a star helps (Hasan, 2026-11-09):
+// What the version this box runs changed, and the one place the cockpit says a star helps (2026-11-09):
 // two links in the page, which the user opens or not. The page itself asks GitHub nothing, and nothing reminds or
 // pops up. The release is published after its code, the reference box being updated in between: the link names
 // this version's notes only once the latest release GitHub gave the cockpit's check is this version or a later
