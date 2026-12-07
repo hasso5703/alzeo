@@ -852,7 +852,7 @@ class FitVerdict(Base):
 
 
 class FitVerdictOpenCode2(Base):
-    """OpenCode 2's limits of the Qwen4 lane (decision 1735, 2026-12-06): limit.context 1 % under the window, limit.input
+    """OpenCode 2's limits of the Qwen4 lane (2026-12-06): limit.context 1 % under the window, limit.input
     the compaction's (oc-fit-limits.py, v2_limits). On a box that serves OpenCode 2 the verdict reads opencode 2's rule:
     the prompt reaches its compaction point plus one worst step, and no request passes limit.context. Read with the 1.x
     rule, they asked for 1,198,000 of the window and the cockpit's automatic fit took them back to the pair."""

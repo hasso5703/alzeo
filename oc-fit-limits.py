@@ -115,14 +115,14 @@ INKLING_UNIT = Path(os.environ.get("OC_INKLING_UNIT", "/etc/systemd/system/qwen3
 QWEN4_35B_UNIT = Path(os.environ.get("OC_QWEN4_35B_UNIT", "/etc/systemd/system/qwen38-qwen4-35b.service"))
 
 
-# OpenCode 2, the box's default since v1.56.0 (decision 1546), compacts on a rule of its own (session/compaction.ts of
+# OpenCode 2, the box's default since v1.56.0, compacts on a rule of its own (session/compaction.ts of
 # 2.4.3, calculateCeiling and inputWindow): at I - max(15 % of I, 16,000), I = min(limit.input, limit.context); and it
 # bounds each answer itself, min(limit.output, 0.99 x limit.context - the prompt) (session/model-request.ts, outputLimit,
 # WINDOW_HEADROOM). With limit.context the engine's window, no request it sends passes 0.99 of that window, whatever the
 # prompt: the rule above (the answer whole after one worst step past the threshold), which kept opencode 1.x from a 400 of
 # the engine, does not bind there. On a 1,048,576-token window the 1.x pair of the Qwen4 lane, 823,000 for both, put its
-# compaction at 699,550 in opencode 2; Hasan wants it as high as it can be, never at 600,000 or 700,000 (decision 1735,
-# 2026-12-06). The lanes of V2_WINDOW get the "v2 shape" on a box that serves OpenCode 2: limit.context 1 % under their
+# compaction at 699,550 in opencode 2; it is to be as high as it can be, never at 600,000 or 700,000
+# (2026-12-06). The lanes of V2_WINDOW get the "v2 shape" on a box that serves OpenCode 2: limit.context 1 % under their
 # window, limit.input the largest whose compaction point leaves the whole answer under 0.99 of limit.context (v2_input),
 # limit.output theirs. The 1 % under the window is for the compaction request: opencode asks its answer up to
 # limit.context itself, without the 1 % it leaves the main requests, on a prompt whose part since the last answer it

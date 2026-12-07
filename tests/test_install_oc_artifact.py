@@ -521,14 +521,14 @@ class ABoxBootingQwen4(unittest.TestCase):
         self.assertNotIn("qwen4-35b", d["provider"])
 
     def test_a_new_box_has_it_and_its_default_before_its_unit_is_written(self):
-        # a new 128 GB box serves the Qwen4 lane (decision 1737, v1.63.0): its unit is written further down the run,
+        # a new 128 GB box serves the Qwen4 lane (v1.63.0): its unit is written further down the run,
         # opencode points at it from the start
         d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), qwen4_boot=True, new_box=True, doc=True)
         self.assertEqual(d["model"], "qwen4-35b/qwen4-35b-a3b")
         self.assertIn("qwen4-35b", d["provider"])
 
     def test_opencode_2_gets_its_window_and_its_compaction_point(self):
-        # decision 1735 (v1.63.0): limit.context 1 % under the window, limit.input the compaction's (oc-fit-limits.py)
+        # v1.63.0: limit.context 1 % under the window, limit.input the compaction's (oc-fit-limits.py)
         for major, want in (("2", {"context": 1_038_000, "input": 973_000, "output": 200_000}),
                             ("1", {"context": 823_000, "input": 823_000, "output": 200_000})):
             with self.subTest(major=major):

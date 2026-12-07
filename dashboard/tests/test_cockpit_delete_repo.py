@@ -373,11 +373,11 @@ class DeleteRepo(unittest.TestCase):
 
         def fake_run2(argv, timeout=5.0, merge_err=False, errors="strict"):
             if argv[:3] == ["docker", "ps", "-q"]:
-                return "gta-diff\n"
+                return "side-diff\n"
             if argv[:2] == ["docker", "inspect"]:
                 mounts = json.dumps([{"Source": str(self.tmp / ".cache" / "sglang"),
                                       "Destination": "/root/.cache/sglang", "Type": "bind"}])
-                return f"/gta-diff {mounts}\n"
+                return f"/side-diff {mounts}\n"
             return self.fake_run(argv, timeout, merge_err, errors)
 
         self.cp.run = fake_run2
@@ -385,13 +385,13 @@ class DeleteRepo(unittest.TestCase):
         code, body = self.runtime("diffusion-caches")
         self.assertEqual(body["status"], "failed", body)
         self.assertTrue(spill.exists())
-        self.assertTrue(any("mounted by" in ln and "gta-diff" in ln for ln in body["lines"]), body["lines"])
+        self.assertTrue(any("mounted by" in ln and "side-diff" in ln for ln in body["lines"]), body["lines"])
         # nothing mounted: the Delete goes on
         def fake_run3(argv, timeout=5.0, merge_err=False, errors="strict"):
             if argv[:3] == ["docker", "ps", "-q"]:
-                return "gta-diff\n"
+                return "side-diff\n"
             if argv[:2] == ["docker", "inspect"]:
-                return "/gta-diff []\n"
+                return "/side-diff []\n"
             return self.fake_run(argv, timeout, merge_err, errors)
 
         self.cp.run = fake_run3
@@ -591,16 +591,16 @@ class DeleteRepo(unittest.TestCase):
 
     def test_what_another_project_keeps_has_no_delete(self):
         keep = self.tmp / "config" / "library-keep"
-        keep.write_text(f"{DSPARK}  # GTA, brouillon de gta-vlm\n# a comment line\n\n")
+        keep.write_text(f"{DSPARK}  # side, brouillon de side-vlm\n# a comment line\n\n")
         self.addCleanup(keep.unlink)
         code, body = self.act(self.params())
         self.assertEqual(body["status"], "failed", body)
         self.assertTrue(self.repo.exists())
-        self.assertTrue(any("kept for GTA, brouillon de gta-vlm (library-keep)" in ln for ln in body["lines"]),
+        self.assertTrue(any("kept for side, brouillon de side-vlm (library-keep)" in ln for ln in body["lines"]),
                         body["lines"])
         view = self.cp.registry_view(True)
         mine = next(m for m in view["models"] if m["repo_id"] == DSPARK)
-        self.assertEqual(mine["keep"], "GTA, brouillon de gta-vlm")
+        self.assertEqual(mine["keep"], "side, brouillon de side-vlm")
         self.assertIsNone(self.cp.registry_snapshot().get("models")[0].get("keep"), "the scan's cache is not changed")
 
 if __name__ == "__main__":

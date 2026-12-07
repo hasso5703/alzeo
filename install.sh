@@ -1072,8 +1072,8 @@ SGL_READABLE=0; FLASH_READABLE=0
 FLASH_ENABLED=0; SGL_ENABLED=0
 systemctl is-enabled --quiet qwen38-flash.service 2>/dev/null && FLASH_ENABLED=1
 systemctl is-enabled --quiet qwen38-sglang.service 2>/dev/null && SGL_ENABLED=1
-# --recommended gives a box what a new one gets (v1.36.0), and a new 128 GB box serves the Qwen4 35B-A3B lane (decision
-# 1737 of Hasan, 2026-12-06; NEW_BOX_QWEN4 below). On such a box the run goes as before, the 27B lane made the boot lane
+# --recommended gives a box what a new one gets (v1.36.0), and a new 128 GB box serves the Qwen4 35B-A3B lane (since
+# v1.63.0, 2026-12-06; NEW_BOX_QWEN4 below). On such a box the run goes as before, the 27B lane made the boot lane
 # where a lane beside it booted, updated and proved, then loads the Qwen4 lane at its end as the cockpit's Load does it,
 # the 27B its fallback (qwen4_load, Bolt's way on a 64 GB box). A box booting the Qwen4 lane keeps it. Not for a run that
 # names a target, leaves the Qwen4 lane out, or starts nothing (--no-service, --no-start).
@@ -1278,7 +1278,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-inkling.service 2>
 fi
 # And the Qwen4 35B-A3B lane, under the same promise.
 QWEN4_35B_BOOT=0
-# A new 128 GB box serves the Qwen4 35B-A3B lane from its first install (decision 1737, 2026-12-06), where it served
+# A new 128 GB box serves the Qwen4 35B-A3B lane from its first install (since v1.63.0, 2026-12-06), where it served
 # the 27B: its whole lane (image, checkpoint and draft) installed, enabled at boot and started at the end of this
 # run, and the 27B lane's units put in place, built and fetched at its first Load (its downloads are left out as for
 # any box booting a lane beside it, LEFT_OUT below). A new box: no API key yet (written once, at the first install,
@@ -4077,7 +4077,7 @@ if [ -f "$OC_USER_CFG" ]; then
       "$OC_FLASH_UNSLOTH_CTX" "$OC_FLASH_UNSLOTH_OUT" >/dev/null \
       || { [ $? -eq 3 ] || echo "NOTE: could not update the Qwen3.8 Flash-Next Unsloth GGUF limits in $OC_USER_CFG; check them by hand ($OC_FLASH_UNSLOTH_CTX $OC_FLASH_UNSLOTH_OUT)"; }
   fi
-  # and the Qwen4 35B-A3B lane's follows the OpenCode the box serves (decision 1735, 2026-12-06): on OpenCode 2 its
+  # and the Qwen4 35B-A3B lane's follows the OpenCode the box serves (2026-12-06): on OpenCode 2 its
   # window (1 % under it) in limit.context and its compaction's in limit.input, 827,050 where its pair put it at 699,550
   # (oc-fit-limits.py, v2_limits); on 1.x its pair. The generated config above has them already, and this one, which
   # --add-providers never rewrites, held the pair of the run that added the lane.
@@ -4927,7 +4927,7 @@ else
   ENDS="$STAYS"; [ -n "$ENDS" ] || ENDS="the $SERVING_LANE lane stays this box's serving lane"
   [ "$NEW_BOX_QWEN4" -eq 0 ] || ENDS="the Qwen4 35B-A3B lane serves, enabled at boot and started by this run"
   [ "${WAITS_LOAD:-0}" -eq 0 ] || ENDS="all but what its next Load downloads and puts in place ($WAITS_WHAT); $ENDS"
-  # the text lane's way back, "back to it" where it served this box: a new 128 GB box (decision 1737) serves its Qwen4
+  # the text lane's way back, "back to it" where it served this box: a new 128 GB box (v1.63.0) serves its Qwen4
   # lane, and its 27B, left out or prepared whole (--with-27b, --all-weights), never served it (code review of v1.63.0,
   # 2026-12-07)
   BACK="back to it"; [ "$NEW_BOX_QWEN4" -eq 0 ] || BACK="the ${LANE/27b/27B} lane"
@@ -4954,7 +4954,7 @@ else
     # flash), and on a disk too small dies at its step 1 with the marker already gone, as every
     # update after it then does (found in review, 2026-10-21). The other text lane is said as on
     # the path above.
-    # A new 128 GB box (decision 1737) comes here, its 27B not prepared: the Qwen4 lane it serves was started and proved
+    # A new 128 GB box (v1.63.0) comes here, its 27B not prepared: the Qwen4 lane it serves was started and proved
     # above, and the 27B never served it. This said the Qwen4 lane "stays" and sent the 27B "back to" a Load (BACK above),
     # and never that the Qwen4 lane serves (code review of v1.63.0, 2026-12-07).
     DONE="the ${LANE/27b/27B} lane is $LEFT_WHY, so it got its units only, none of its downloads"
@@ -5695,7 +5695,7 @@ except Exception as e:
         fi
       fi
     fi
-    # --recommended on a 128 GB DGX Spark (REC_QWEN4, step 1): the Qwen4 35B-A3B lane a new box serves (decision 1737,
+    # --recommended on a 128 GB DGX Spark (REC_QWEN4, step 1): the Qwen4 35B-A3B lane a new box serves (v1.63.0,
     # 2026-12-06), loaded as the cockpit's Load does it once the 27B has proved itself, Bolt's way above. Its opencode
     # pair is its own (oc-limits.sh qwen4-35b, sized to its pool at level 3), written by its switch: nothing to fit. A
     # Qwen4 lane that does not come up puts the box back on the 27B, whose pair the switch back wrote, fitted again

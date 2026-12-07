@@ -2178,7 +2178,7 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --add-providers "$QWEN4_35B_SRC" >/dev/null || true
-        # and an entry already there takes the limits of the OpenCode this box serves (decision 1735, 2026-12-06: on
+        # and an entry already there takes the limits of the OpenCode this box serves (2026-12-06: on
         # OpenCode 2 the window in limit.context and the compaction's in limit.input, oc-fit-limits.py v2_limits): an
         # entry added under the pair kept it, its compaction at 699,550
         if read -r QWEN4_35B_LC QWEN4_35B_LI QWEN4_35B_LO < <(python3 "$REPO_DIR/oc-qwen4-35b.py" --limits "${QWEN4_35B_LIMITS%% *}" "$(echo "$QWEN4_35B_LIMITS" | cut -d' ' -f2)"); then

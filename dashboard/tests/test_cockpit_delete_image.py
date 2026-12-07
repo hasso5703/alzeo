@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Library's Delete of an engine image (decisions 1402 and 1404 of Hasan, 2026-11-16), against a docker of the test's
 own: every name of the image goes (two lanes can run one image: FP4-Local and Ornith), by docker rmi and never -f;
-refused while a container starts from it, a stopped one too (the GTA session's gta-vlm runs the 27B's image,
+refused while a container starts from it, a stopped one too (the side session's side-vlm runs the 27B's image,
 2026-11-17), or while a lane that runs it serves; refused when no registry serves it and no lane builds it, unless the
 loss was shown and confirmed (lose=yes); what it frees is docker's own count of the bytes only it holds."""
 import importlib.util
@@ -136,11 +136,11 @@ class DeleteImage(unittest.TestCase):
                             for ln in body["lines"]), body["lines"])
 
     def test_a_container_even_stopped_keeps_it(self):
-        self.containers = ["gta-vlm (exited)"]
+        self.containers = ["side-vlm (exited)"]
         code, body = self.act()
         self.assertEqual(body["status"], "failed", body)
         self.assertEqual(self.rmi, [])
-        self.assertTrue(any("gta-vlm" in ln for ln in body["lines"]), body["lines"])
+        self.assertTrue(any("side-vlm" in ln for ln in body["lines"]), body["lines"])
 
     def test_a_lane_that_serves_with_it_keeps_it(self):
         self.active.add("qwen38-flash-local.service")
@@ -176,7 +176,7 @@ class DeleteImage(unittest.TestCase):
         code, body = self.act(image="b6a1428a9d48")
         self.assertEqual(code, 400, body)
         # listed by mistake, served by its registry, the loss even confirmed: still not an image of this stack
-        self.names = ["gta-relais:1", "gta-relais@sha256:" + "2" * 64]
+        self.names = ["side-relay:1", "side-relay@sha256:" + "2" * 64]
         code, body = self.act(lose="yes")
         self.assertEqual(body["status"], "failed", body)
         self.assertEqual(self.rmi, [])
@@ -213,15 +213,15 @@ class DeleteImage(unittest.TestCase):
     def test_what_another_project_keeps_has_no_delete(self):
         keep = self.tmp / "config" / "library-keep"
         self.addCleanup(lambda: keep.exists() and keep.unlink())
-        for line in (DIGEST + "  # GTA", DIGEST[:len("eugr/spark-vllm-b12x@sha256:") + 12] + " # GTA",
-                     "a7f76ae9f18c # GTA", FULL + "  # GTA"):
+        for line in (DIGEST + "  # side", DIGEST[:len("eugr/spark-vllm-b12x@sha256:") + 12] + " # side",
+                     "a7f76ae9f18c # side", FULL + "  # side"):
             keep.write_text(line + "\n")
             code, body = self.act()
             self.assertEqual(body["status"], "failed", (line, body))
-            self.assertTrue(any("kept for GTA (library-keep)" in ln for ln in body["lines"]), body["lines"])
+            self.assertTrue(any("kept for side (library-keep)" in ln for ln in body["lines"]), body["lines"])
         self.assertEqual(self.rmi, [])
         # a digest by fewer than 12 characters names no image
-        keep.write_text(DIGEST[:len("eugr/spark-vllm-b12x@sha256:") + 6] + " # GTA\n")
+        keep.write_text(DIGEST[:len("eugr/spark-vllm-b12x@sha256:") + 6] + " # side\n")
         code, body = self.act()
         self.assertEqual(body["status"], "done", body)
 

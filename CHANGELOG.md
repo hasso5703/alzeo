@@ -2,7 +2,7 @@
 
 ## v1.63.0 (2026-12-06): a new 128 GB box serves Qwen4 35B-A3B, and OpenCode 2 compacts its sessions at 827,050
 
-- **A new 128 GB DGX Spark serves the Qwen4 35B-A3B lane** (decision 1737 of Hasan), where it served the 27B: its first
+- **A new 128 GB DGX Spark serves the Qwen4 35B-A3B lane**, where it served the 27B: its first
   install fetches the lane whole (its image, 16.3 GB to download, its checkpoint and draft, 47.7 GB: about 11 minutes at
   100 MB/s), enables it at boot, starts it and proves it by one real generation before the run ends, as the 27B was
   proved (its first start, which builds its kernels, gets the 25 minutes the lane's own installer gives it); opencode's
@@ -16,8 +16,8 @@
   and proves it as a new box does (one real generation; a unit that relaunches is a death, not a start still under way),
   and a Qwen4 lane that does not come up gives the box back to the 27B, as Bolt does on a 64 GB box. A box that boots the
   Qwen4 lane keeps it.
-- **OpenCode 2 compacts a Qwen4 session at 827,050 tokens, where it did at 699,550** (decision 1735: as high as the window
-  lets it, never at 600,000 or 700,000). OpenCode 2 compacts at `min(limit.input, limit.context)` less 15 % and bounds
+- **OpenCode 2 compacts a Qwen4 session at 827,050 tokens, where it did at 699,550** (as high as the window lets it,
+  never at 600,000 or 700,000). OpenCode 2 compacts at `min(limit.input, limit.context)` less 15 % and bounds
   each answer itself by `limit.context` (`calculateCeiling` and `outputLimit` of 2.4.3), so the lane's pair, 823,000 for
   both, sized for opencode 1.x, compacted at 699,550. On a box that serves OpenCode 2 the lane's `limit.context` is now
   1,038,000, 1 % under its window (the compaction request asks its answer up to it, on a prompt 2.4.3 estimates at 4
@@ -33,7 +33,7 @@
   precomputed in the background from a prompt of 763,956 to 769,011 tokens, 99.9 % of it read from the cache; no request
   refused, none past `limit.context` (the largest 826,793 + 200,000 of answer room), no answer cut, and of the 408 prompts
   past 100,000 tokens none computed whole again.
-- **OpenCode 2 stays the default for every box** (decision 1736), as since v1.56.0: a box marked `1` by
+- **OpenCode 2 stays the default for every box**, as since v1.56.0: a box marked `1` by
   `./install.sh --opencode 1` stays on 1.x at every update, as it asked.
 
 ## v1.62.2 (2026-12-06): the Qwen4 lane keeps its prefix cache in long agent sessions and under many agents
@@ -1752,16 +1752,16 @@ planned again when it is confirmed:
   again, the next start writes them again.
 
 A Delete is refused while anything reads what it would remove: a lane that serves or starts with it, a running
-container, another project's too (on the reference box another project's `gta-vlm` served the 27B's checkpoint from
+container, another project's too (on the reference box another project's container served the 27B's checkpoint from
 the same cache, with the 27B's image), a process whose command line names it or that holds or maps one of its files,
 and for an image a container that starts from it, a stopped one too. It is refused too, before anything goes, when a folder it
 would touch is one this user may not change (an engine that runs as root can leave root's folders in a cache). Its
 job says the disk's free space after.
 
-**What another project of the box keeps (decision 1414).** `~/.config/qwen38/library-keep` names, one per line, a
+**What another project of the box keeps.** `~/.config/qwen38/library-keep` names, one per line, a
 repository or an image (a name, a digest reference by 12 characters of its digest or more, an id), then `# who uses
-it`: Library shows it kept, with no Delete, and the server refuses its Delete. On the reference box another project's
-live streams ran RadixArk's 27B, its draft and the 27B lane's image in a container of their own.
+it`: Library shows it kept, with no Delete, and the server refuses its Delete. On the reference box another project
+ran RadixArk's 27B, its draft and the 27B lane's image in a container of its own.
 
 **What the code review found before this release.** A runtime's Delete took the whole lane folder but `outputs/`,
 which can be shared with other work: it removes only what the installer put there, as `uninstall.sh` does. A process

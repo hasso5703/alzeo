@@ -7704,9 +7704,9 @@ def _repo_dir(cache: str, repo_id: str) -> Path:
     return Path(cache) / "hub" / ("models--" + repo_id.replace("/", "--"))
 
 
-# What other work on the box keeps (decision 1414 of Hasan, 2026-11-17): CONFIG_DIR/library-keep, one repository
+# What other work on the box keeps (2026-11-17): CONFIG_DIR/library-keep, one repository
 # (owner/name) or image (a name, a digest reference, an id) per line, then "# who uses it". Any project of the box writes
-# its own lines: the GTA session's gta-vlm serves RadixArk's 27B, its draft and the 27B lane's image even when no lane
+# its own lines: another project's container serves RadixArk's 27B, its draft and the 27B lane's image even when no lane
 # of this stack loads them. Library shows them kept, with no Delete, and the server refuses their Delete.
 def library_keep() -> dict:
     """{name: who keeps it} of CONFIG_DIR/library-keep; empty when there is none."""
@@ -7817,7 +7817,7 @@ def docker_unanswered(ran) -> bool:
 
 def repo_readers(repo_id: str, real: str | None = None, shared=()) -> list[str]:
     """Who reads a repository now, each said once: a lane unit active or starting that names it; a running
-    container whose command, arguments or environment name it (another project's too: the GTA session's gta-vlm
+    container whose command, arguments or environment name it (another project's too: on the reference box one
     serves RadixArk's 27B from this cache, 2026-11-17); a process whose command line names it, or that holds or maps
     one of its files: by its folder's name, by its real folder when the cache links it from another disk, or by a
     blob of the shared store the Delete would remove (a mapping shows the file it reached)."""

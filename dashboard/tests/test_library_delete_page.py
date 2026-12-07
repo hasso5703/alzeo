@@ -109,9 +109,9 @@ class LibraryDeletesARepository(unittest.TestCase):
         self.assertNotIn("a download gets it back", r["lede"])
 
     def test_what_reads_it_now_gets_no_sheet(self):
-        r = click_delete(self, dict(PLAN, readers=["the container gta-vlm"]))
+        r = click_delete(self, dict(PLAN, readers=["the container side-vlm"]))
         self.assertFalse(r["open"])
-        self.assertIn("read now by the container gta-vlm", r["toast"])
+        self.assertIn("read now by the container side-vlm", r["toast"])
 
     def test_a_refusal_of_the_server_gets_no_sheet(self):
         r = click_delete(self, {"refused": "a download is writing to it now"})
@@ -161,9 +161,9 @@ class LibraryDeletesAnEngineImage(unittest.TestCase):
         self.assertIn("pulls or builds it again", r["warns"])
 
     def test_a_container_or_a_serving_lane_gets_no_sheet(self):
-        r = click_image(self, dict(IPLAN, containers=["gta-vlm (running)"]))
+        r = click_image(self, dict(IPLAN, containers=["side-vlm (running)"]))
         self.assertFalse(r["open"])
-        self.assertIn("the container gta-vlm (running)", r["toast"])
+        self.assertIn("the container side-vlm (running)", r["toast"])
 
     def test_an_image_no_registry_serves_is_deleted_anyway_only_said_so(self):
         r = click_image(self, dict(IPLAN, obtainable=False, registry=[{"name": IMAGES[0]["ref"], "served": False}]))
@@ -228,10 +228,10 @@ class LibraryDeletesARuntime(unittest.TestCase):
 
     def test_what_uses_it_now_gets_no_sheet(self):
         r = click_runtime(self, dict(RPLAN, users=["qwen38-image-h3.service, which serves or starts"],
-                                     mounted=["the container gta-diff"]))
+                                     mounted=["the container side-diff"]))
         self.assertFalse(r["open"])
         self.assertIn("MiniMax-H3-Image runtime: used now by qwen38-image-h3.service, which serves or starts; the container "
-                      "gta-diff. Stop that first.", r["toast"])
+                      "side-diff. Stop that first.", r["toast"])
 
     def test_a_refusal_of_the_server_gets_no_sheet(self):
         r = click_runtime(self, dict(RPLAN, refused="this user may not change /h/venv (another user's, root's?)"), 409)
@@ -284,9 +284,9 @@ class LibrarySaysWhyARuntimeHasNoDelete(unittest.TestCase):
 
 class LibraryShowsWhatAnotherProjectKeeps(unittest.TestCase):
     def test_a_kept_repository_and_image_say_who_keeps_them_and_offer_no_delete(self):
-        reg = dict(REG, models=[dict(REG["models"][0], keep="GTA, brouillon de gta-vlm")],
+        reg = dict(REG, models=[dict(REG["models"][0], keep="side, brouillon de side-vlm")],
                    other_models=[dict(REG["other_models"][0], keep=None)],
-                   images=[dict(IMAGES[1], keep="GTA, image de gta-vlm"), dict(IMAGES[0], keep=None)])
+                   images=[dict(IMAGES[1], keep="side, image de side-vlm"), dict(IMAGES[0], keep=None)])
         r = run(self, r"""
         __fetch = async (url, init) => url.startsWith('/api/recipes') ? __response(200, {builtin: [], custom: [], custom_dir: ''})
           : url.startsWith('/api/registry') ? __response(200, %s) : new Promise(() => {});
@@ -295,10 +295,10 @@ class LibraryShowsWhatAnotherProjectKeeps(unittest.TestCase):
         const rows = id => [...$(id).tBodies[0].rows].map(r => ({text: r.textContent, buttons: r.querySelectorAll('button').length}));
         report({models: rows('reg-models'), other: rows('reg-other'), images: rows('reg-images')});
         """ % json.dumps(reg))
-        self.assertIn("kept for GTA, brouillon de gta-vlm", r["models"][0]["text"])
+        self.assertIn("kept for side, brouillon de side-vlm", r["models"][0]["text"])
         self.assertEqual([x["buttons"] for x in r["models"]], [0, 0])
         self.assertEqual(r["other"][0]["buttons"], 1)
-        self.assertIn("kept for GTA, image de gta-vlm", r["images"][0]["text"])
+        self.assertIn("kept for side, image de side-vlm", r["images"][0]["text"])
         self.assertEqual([x["buttons"] for x in r["images"]], [0, 1])
 
 if __name__ == "__main__":

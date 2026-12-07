@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""OpenCode 2 compacts the Qwen4 35B-A3B lane's sessions as high as its window lets it (decision 1735 of Hasan,
-2026-12-06: as high as possible, never at 600,000 or 700,000).
+"""OpenCode 2 compacts the Qwen4 35B-A3B lane's sessions as high as its window lets it (2026-12-06:
+as high as possible, never at 600,000 or 700,000).
 
 OpenCode 2 compacts at I - max(15 % of I, 16,000), I = min(limit.input, limit.context), and bounds each answer itself by
 limit.context (session/compaction.ts and session/model-request.ts of 2.4.3). The lane's pair, 823,000 for both, the one
@@ -57,7 +57,7 @@ class TheRule(unittest.TestCase):
         lim = FIT.v2_limits("qwen4-35b-a3b", 823_000, 200_000)
         self.assertEqual(lim, {"context": 1_038_000, "input": 973_000, "output": 200_000})
         ceiling = FIT.v2_ceiling(lim["context"], lim["input"])
-        self.assertGreater(ceiling, 800_000, "decision 1735: never at 600,000 or 700,000")
+        self.assertGreater(ceiling, 800_000, "never at 600,000 or 700,000 (2026-12-06)")
         self.assertGreater(ceiling, FIT.v2_ceiling(823_000, 823_000) + 120_000)
         # the whole answer at the compaction point, under the 1 % opencode leaves a main request
         self.assertLessEqual(ceiling + 200_000, int(lim["context"] * 0.99))

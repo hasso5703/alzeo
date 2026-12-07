@@ -284,8 +284,8 @@ themes.
   project that shares the box writes its own lines:
 
   ```
-  RadixArk/Qwen3.8-27B-NVFP4  # GTA, the live streams' brain
-  lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97  # GTA
+  RadixArk/Qwen3.8-27B-NVFP4  # my other project
+  lmsysorg/sglang@sha256:02dea624d027bf1ecd8bbab4638b7c8481f8bb90a882c5b187e609c6b7110c97  # my other project
   ```
 
 On a phone the rail is a drawer behind the menu button, controls are 44 px

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A new 128 GB box serves the Qwen4 35B-A3B lane from its first install, where it served the 27B (decision 1737 of
+"""A new 128 GB box serves the Qwen4 35B-A3B lane from its first install, where it served the 27B (v1.63.0,
 2026-12-06): its whole lane installed, enabled at boot and started at the end of the run, opencode pointed at it, and the
 27B lane's units put in place, built and fetched at its first Load. Only a new box: no API key yet, no installed.json, no
 text lane's unit, no MODEL_CHOICE given, the Qwen4 lane not left out, a service the run may start. A 64 GB box keeps its

@@ -10,7 +10,7 @@ else as Qwen published it, Qwen's tokenizer beside them), with RadixArk's DFlash
 text lanes, as model `qwen4-35b-a3b`.
 
 Its maker says it outperforms the dense Qwen3.8 27B and matches Qwen3.8 Flash-Next at a third of its size. Since v1.63.0
-it is the lane a new 128 GB box serves (decision 1737); a box installed before keeps the lane it serves, and a 64 GB box
+it is the lane a new 128 GB box serves; a box installed before keeps the lane it serves, and a 64 GB box
 serves Nemotron 3.5 Bolt.
 
 ## Why SGLang, and this image
@@ -169,7 +169,7 @@ Through the proxy on `:30001`, with the box's key, as model `qwen4-35b-a3b`:
   ([docs/opencode.md](opencode.md)). That pair is opencode 1.x's. On OpenCode 2, the box's default, the lane's limits are
   1,038,000 of context (1 % under the window) and 973,000 of input since v1.63.0, so that OpenCode 2, which compacts at
   that input less 15 % and bounds each answer by the context itself, compacts at 827,050 where the pair put it at
-  699,550 (decision 1735; [docs/opencode.md](opencode.md)). Loading the lane makes it opencode's default.
+  699,550 ([docs/opencode.md](opencode.md)). Loading the lane makes it opencode's default.
 - **pi** sends its level as it is, its `off` as `off`, and starts at `high` ([docs/pi.md](pi.md)).
 
 ## Its licence
