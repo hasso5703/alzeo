@@ -70,7 +70,7 @@
   --primary-bg:#f0ecfb; --primary-bg-hover:#ffffff; --primary-ink:var(--brand-ink);
   --primary-ink-soft:color-mix(in srgb, var(--brand-ink) 76%, transparent);
   --primary-border:#f0ecfb; --primary-border-hover:#ffffff;
-  --field-bg:var(--ink-0); --placeholder:rgba(208,198,255,.55);
+  --field-bg:var(--ink-0); --placeholder:rgba(208,198,255,.62); --field-edge:rgba(208,198,255,.50);
   --mark-tile:#ffffff; --overlay-ink:#ffffff;
   --stage-1:var(--fg-1); --stage-2:var(--fg-2); --stage-3:var(--fg-3); --stage-track:var(--ink-3);
   --code-bg:#0d0820; --code-ink:#e0daf1; --log-ink:#cfc8e2; --log-err:#ffa39b; --log-warn:#fbe0a6;
@@ -149,7 +149,7 @@
   --control-border:rgba(255,255,255,.10); --control-border-hover:rgba(255,255,255,.18); --control-border-soft:rgba(255,255,255,.08);
   --primary-bg:#fafafa; --primary-bg-hover:#e4e4e7;
   --primary-ink:#09090b; --primary-ink-soft:#09090b; --primary-border:#fafafa; --primary-border-hover:#e4e4e7;
-  --field-bg:#0c0c0e; --placeholder:#82828b;
+  --field-bg:#0c0c0e; --placeholder:#82828b; --field-edge:rgba(255,255,255,.40);
   --mark-tile:#ffffff; --overlay-ink:#ffffff;
   --stage-1:var(--fg-1); --stage-2:var(--fg-2); --stage-3:var(--fg-3); --stage-track:var(--ink-3);
   --code-bg:#0c0c0e; --code-ink:#d4d4d8; --log-ink:#d4d4d8; --log-err:#fca5a5; --log-warn:#fde68a;
@@ -204,7 +204,7 @@
   --control-border:rgba(9,9,11,.14); --control-border-hover:rgba(9,9,11,.24); --control-border-soft:rgba(9,9,11,.10);
   --primary-bg:#18181b; --primary-bg-hover:#27272a;
   --primary-ink:#ffffff; --primary-ink-soft:#ffffff; --primary-border:#18181b; --primary-border-hover:#27272a;
-  --field-bg:#ffffff; --placeholder:#71717a;
+  --field-bg:#ffffff; --placeholder:#71717a; --field-edge:#85858e;
   --mark-tile:#ffffff; --overlay-ink:#ffffff;
   --stage-1:#fafafa; --stage-2:#a1a1aa; --stage-3:#82828b; --stage-track:rgba(255,255,255,.14);
   --code-bg:#f4f4f5; --code-ink:#27272a; --log-ink:#3f3f46; --log-err:#b91c1c; --log-warn:#92400e;
@@ -226,7 +226,7 @@
   --journey-fail-bg:#f87171; --journey-fail-ink:#2a0b08;
   --scrim:rgba(24,24,27,.42); --viewer-scrim:rgba(9,9,11,.92); --viewer-bar:rgba(255,255,255,.90); --drawer-veil:rgba(24,24,27,.35);
   --warn-ink:#92400e; --err-ink:#991b1b; --danger-ink:#991b1b; --danger-solid-bg:#dc2626; --danger-solid-ink:#ffffff;
-  --cool-ink:#1e40af; --gold-tag-ink:#155e75; --warn-tag-ink:#92400e; --err-tag-ink:#991b1b;
+  --cool-ink:#1e40af; --gold-tag-ink:#164e63; --warn-tag-ink:#78350f; --err-tag-ink:#991b1b;
   --spark-grid:rgba(9,9,11,.08);
   --shadow-sheet:0 40px 120px -30px rgba(24,24,27,.22); --shadow-dock:0 30px 80px -30px rgba(24,24,27,.20);
   --shadow-toast:0 18px 50px -18px rgba(24,24,27,.18); --shadow-drawer:30px 0 80px -30px rgba(24,24,27,.20);
@@ -589,11 +589,11 @@ img,svg,video,canvas{display:block; max-width:100%}
 .field .help{font-size:var(--t-12); color:var(--fg-3)}
 .field .err{font-size:var(--t-13); color:var(--bad-hi)}
 .input, textarea.input, select.input{width:100%; min-height:42px; padding:9px 12px; border-radius:var(--r-ctl);
-  border:1px solid var(--rule-2); background:var(--field-bg); color:var(--fg-1); font-size:var(--t-15);
+  border:1px solid var(--field-edge); background:var(--field-bg); color:var(--fg-1); font-size:var(--t-15);
   transition:border-color .15s, box-shadow .15s}
 textarea.input{min-height:132px; resize:vertical; line-height:1.55}
 .input::placeholder{color:var(--placeholder)}
-.input:hover{border-color:var(--rule-3)}
+.input:hover{border-color:var(--fg-3)}
 .input:focus{outline:none; border-color:color-mix(in srgb, var(--brand) 70%, transparent);
   box-shadow:0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent)}
 .input[aria-invalid="true"]{border-color:color-mix(in srgb, var(--bad) 70%, transparent)}
@@ -630,7 +630,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:20px; hei
   background:var(--brand); border:2px solid var(--field-bg); box-shadow:0 0 0 1px var(--brand-lo), var(--shadow-slider)}
 input[type=range]::-moz-range-thumb{width:18px; height:18px; border-radius:50%; background:var(--brand); border:2px solid var(--ink-0)}
 input[type=range]:focus-visible{outline:none}
-input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px color-mix(in srgb, var(--brand) 35%, transparent)}
+/* a solid ring in the focus colour, 3:1 and more on every ground (audit of 2026-12-07: a glow of 1.6 to 2.2:1) */
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--brand-hi)}
+input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 3px var(--brand-hi)}
 
 /* toggles */
 .switch{display:inline-flex; align-items:center; gap:var(--s-2); font-size:var(--t-14); color:var(--fg-2); cursor:pointer; user-select:none}
@@ -1162,6 +1164,8 @@ button.bay.fresh:hover{border-color:var(--bay-soon-border)}
 .gallery button{padding:0; border:1px solid var(--rule-2); border-radius:12px; overflow:hidden; background:#050506; aspect-ratio:16 / 9; position:relative}
 .gallery button img{width:100%; height:100%; object-fit:cover}
 .gallery button span{position:absolute; left:6px; bottom:6px; font-size:var(--t-12); padding:1px 7px; border-radius:var(--r-chip); background:rgba(0,0,0,.65)}
+/* Paper's words are dark: on the label's dark shade they read 1.17:1 (audit of 2026-12-07); white there, as the dark themes' are */
+:root[data-theme="paper"] .gallery button span{color:#fff}
 .gallery button[aria-pressed="true"]{border-color:var(--badge-sel-edge)}
 .dropzone{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--s-2); min-height:120px;
   border:1.5px dashed var(--rule-3); border-radius:var(--r-ctl); background:var(--ink-0); color:var(--fg-3); font-size:var(--t-13);

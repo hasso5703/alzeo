@@ -26,7 +26,7 @@ ROLES = ("--ink-0", "--rule-1", "--fg-1", "--brand", "--ok", "--warn", "--bad",
          "--field-bg", "--code-bg", "--reservoir-bg", "--mark-tile", "--overlay-ink", "--brand-lane", "--seg-ink", "--stage-1", "--stage-2", "--stage-3", "--scrim",
          "--backdrop-ground", "--backdrop-a", "--backdrop-b", "--bootbar-top", "--bootbar-bottom",
          "--screen-bg", "--badge-sel-ink", "--badge-sel-border", "--badge-sel-edge",
-         "--tick-ink", "--spark-grid", "--r-panel")
+         "--tick-ink", "--spark-grid", "--r-panel", "--field-edge")
 
 
 def run(test, body, **kw):
@@ -201,6 +201,94 @@ class EveryThemeAnswersWithItsWholePalette(unittest.TestCase):
                 for stop in stops:
                     with self.subTest(theme=theme, ink=name, stop=stop):
                         self.assertGreaterEqual(contrast(ink, stop), 4.5, "%s on %s" % (ink, stop))
+
+
+def rgb_of(value):
+    """A colour of the palette as (r, g, b, a) on 0..255, a on 0..1: #rrggbb or rgba()."""
+    value = value.strip()
+    if value.startswith("#"):
+        return tuple(int(c * 255) for c in hex_rgb(value)) + (1.0,)
+    return rgba(value)
+
+
+def over(top, bottom):
+    """top laid on an opaque bottom, as the page paints it."""
+    a = top[3]
+    return tuple(round(top[i] * a + bottom[i] * (1 - a)) for i in range(3)) + (1.0,)
+
+
+def mix(a, b, p):
+    """color-mix(in srgb, a p, b): premultiplied, as CSS Color 5 mixes colours that are not opaque."""
+    alpha = a[3] * p + b[3] * (1 - p)
+    return tuple((a[i] * a[3] * p + b[i] * b[3] * (1 - p)) / alpha for i in range(3)) + (alpha,)
+
+
+def hexof(c):
+    return "#%02x%02x%02x" % tuple(int(round(v)) for v in c[:3])
+
+
+def grounds(theme):
+    """The two grounds a control sits on: the page's and a panel's."""
+    ground = rgb_of(token(theme, "--ground"))
+    return ground, over(rgb_of(token(theme, "--surface")), ground)
+
+
+def field_of(theme):
+    bg = token(theme, "--field-bg")
+    bg = token(theme, bg[4:-1]) if bg.startswith("var(") else bg
+    return over(rgb_of(bg), grounds(theme)[1])
+
+
+class ThePartsThatAreNotTextAreSeen(unittest.TestCase):
+    """The audit of 2026-12-07 (item 17): an empty field showed its edge at 1.3 to 1.4:1, the Indigo theme's placeholders
+    were 4.29:1, the Paper theme's gold and warning tags 4.33 and 4.35:1, a gallery's labels 1.17:1 in Paper (dark words on
+    their dark shade), and a slider's focus a glow of 1.6 to 2.2:1. WCAG asks 4.5:1 of text and 3:1 of what tells a
+    control apart or shows its focus."""
+
+    def test_a_field_at_rest_shows_its_edge(self):
+        for theme in THEMES:
+            field = field_of(theme)
+            for name, ground in (("the field", field), ("the panel", grounds(theme)[1]), ("the page", grounds(theme)[0])):
+                with self.subTest(theme=theme, against=name):
+                    edge = over(rgb_of(token(theme, "--field-edge")), ground)
+                    self.assertGreaterEqual(contrast(hexof(edge), hexof(ground)), 3.0)
+        self.assertRegex(CSS, r"\.input, textarea\.input, select\.input\{[^}]*border:1px solid var\(--field-edge\)")
+
+    def test_a_placeholder_is_read_on_its_field(self):
+        for theme in THEMES:
+            with self.subTest(theme=theme):
+                field = field_of(theme)
+                words = over(rgb_of(token(theme, "--placeholder")), field)
+                self.assertGreaterEqual(contrast(hexof(words), hexof(field)), 4.5)
+
+    def test_each_tag_is_read_on_its_tint(self):
+        tints = {"gold": ("--brand", .22, "--gold-tag-ink"), "cool": ("--mem", .20, "--cool-ink"),
+                 "warn": ("--warn", .20, "--warn-tag-ink"), "err": ("--bad", .20, "--err-tag-ink")}
+        for theme in THEMES:
+            for tag, (hue, p, ink) in tints.items():
+                for name, ground in zip(("the page", "a panel"), grounds(theme)):
+                    with self.subTest(theme=theme, tag=tag, on=name):
+                        tint = over(mix(rgb_of(token(theme, hue)), rgb_of(token(theme, "--tint-4")), p), ground)
+                        self.assertGreaterEqual(contrast(token(theme, ink), hexof(tint)), 4.5)
+
+    def test_a_gallerys_label_is_light_on_its_shade_in_every_theme(self):
+        rule = re.search(r"\.gallery button span\{([^}]*)\}", CSS).group(1)
+        shade = over(rgba(re.search(r"background:(rgba\([^)]*\))", rule).group(1)), (255, 255, 255, 1.0))  # the brightest picture
+        self.assertRegex(CSS, r':root\[data-theme="paper"\] \.gallery button span\{color:#fff\}')
+        for theme in THEMES:
+            with self.subTest(theme=theme):
+                words = "#ffffff" if theme == "paper" else token(theme, "--fg-1")
+                self.assertGreaterEqual(contrast(words, hexof(shade)), 4.5)
+
+    def test_a_focused_slider_shows_a_solid_ring(self):
+        rule = re.search(r"input\[type=range\]:focus-visible::-webkit-slider-thumb\{([^}]*)\}", CSS).group(1)
+        self.assertIn("var(--brand-hi)", rule)
+        self.assertNotIn("color-mix", rule)
+        self.assertRegex(CSS, r"input\[type=range\]:focus-visible::-moz-range-thumb\{[^}]*var\(--brand-hi\)")
+        for theme in THEMES:
+            for name, ground in zip(("the page", "a panel"), grounds(theme)):
+                with self.subTest(theme=theme, on=name):
+                    self.assertGreaterEqual(contrast(token(theme, "--brand-hi"), hexof(ground)), 3.0)
 
 
 class TheLogoIsIndigoInEveryTheme(unittest.TestCase):
