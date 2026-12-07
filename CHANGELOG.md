@@ -20,6 +20,16 @@ Findings of the code review of v1.63.1; each change of code fails a test on v1.6
   and the block lost OpenCode 2's shape (not reached with the Qwen4 lane's 200,000).
 - **`./install.sh --recommended` on a 64 GB box** that cannot end on Bolt (`--no-nemotron`, `--no-start`,
   `--no-service`) no longer says the 27B is what a new box gets: a new 64 GB box ends on Bolt.
+- **Proved on the reference box before the push**, the release installed from its branch on the box that served the
+  Qwen4 lane on v1.63.1: the install ended whole, did not restart the lane, and left the box's record of its text lane
+  as it was (the 27B, from an older switch). Its lanes.sh, run read-only on the box's own files, read the Qwen4 lane as
+  able to start (its image, checkpoint and draft) and gave a record naming it the boot back, where v1.63.1 read it as
+  unable and gave the 27B. On a block written by hand whose window cannot hold its answer, Claude Code got the pair
+  that fits every lane (205,000 + 32,000) and said why, and pi left the model out, where v1.63.1 gave Claude Code a
+  window of -20,990 and pi kept it. The eight clients passed on the Qwen4 lane and on the 27B lane, 15 of 16 at the
+  first try: Hermes on the Qwen4 lane answered "17351" for "7351" once, just after the proof's probes, then passed its
+  four replays and ten more, and nothing that Hermes or the lane runs changed since v1.63.1. The cockpit's five views
+  showed no banner and no script error, and the engine's log no error.
 
 What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
 goes on serving. On a box that boots the Qwen4 lane with no record, the record is written; nothing else moves.
