@@ -219,7 +219,8 @@ class ItsTwoHalves(Staged):
         # it: docker stop waits for it to be there, as the unit's ExecStopPost stops a container started late. Without
         # that wait the engine slept its 30 s past the test's 20 on a loaded runner (GitHub CI of v1.63.0, 2026-12-07).
         pid = self.t / "engine.pid"
-        stop = (f'for i in $(seq 1 200); do [ -f {pid} ] && break; /bin/sleep 0.05; done; kill "$(cat {pid})"'
+        # -s, not -f: bash creates the file before it writes the pid, and an empty one gave kill nothing (review of v1.63.1)
+        stop = (f'for i in $(seq 1 200); do [ -s {pid} ] && break; /bin/sleep 0.05; done; kill "$(cat {pid})"'
                 if ends == "front" else f'[ -f {pid} ] && kill "$(cat {pid})"')
         (bin_ / "docker").write_text(f'#!/bin/bash\necho "docker $1" >> {log}\ncase "$1" in run) '
                                      + ("exit 137 ;;" if ends == "engine" else f"/bin/sleep 0.3; echo $$ > {pid}; exec sleep 30 ;;")

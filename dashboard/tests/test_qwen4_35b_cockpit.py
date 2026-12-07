@@ -279,6 +279,15 @@ class ItsAutofitOnOpenCode2(Base):
         got = self.ck.autofit_pair(self.fit(context=823_000, output=200_000, input=None), 0)
         self.assertIsInstance(got, tuple, got)
 
+    def test_its_event_says_the_v2_limit_for_what_it_is(self):
+        # limit.context bounds prompt and answer together: "910,000 + 200,000, where they asked for 1,038,000" read as a
+        # raise of the worst case the fit lowered (code review of v1.63.1, 2026-12-07)
+        said = self.ck.autofit_said(self.fit(worst=1_038_000), 910_000, 200_000)
+        self.assertIn("limit.context 910,000, prompt and answer together, where they asked for 1,038,000", said)
+        self.assertNotIn("910,000 + 200,000", said)
+        pair = self.ck.autofit_said({"pool": 900_000, "worst": 1_023_000, "served": "qwen3.8-27b"}, 700_000, 64_000)
+        self.assertIn("700,000 + 64,000, where they asked for 1,023,000", pair)
+
     def test_a_v2_block_above_the_pool_is_brought_down_and_one_under_it_left_alone(self):
         self.assertIsInstance(self.ck.autofit_pair(self.fit(context=1_038_000, input=973_000, output=200_000), 0), tuple)
         lower = self.fit(context=900_000, input=800_000, output=200_000)

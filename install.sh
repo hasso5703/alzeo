@@ -1073,7 +1073,7 @@ FLASH_ENABLED=0; SGL_ENABLED=0
 systemctl is-enabled --quiet qwen38-flash.service 2>/dev/null && FLASH_ENABLED=1
 systemctl is-enabled --quiet qwen38-sglang.service 2>/dev/null && SGL_ENABLED=1
 # --recommended gives a box what a new one gets (v1.36.0), and a new 128 GB box serves the Qwen4 35B-A3B lane (since
-# v1.63.0, 2026-12-06; NEW_BOX_QWEN4 below). On such a box the run goes as before, the 27B lane made the boot lane
+# v1.63.0; NEW_BOX_QWEN4 below). On such a box the run goes as before, the 27B lane made the boot lane
 # where a lane beside it booted, updated and proved, then loads the Qwen4 lane at its end as the cockpit's Load does it,
 # the 27B its fallback (qwen4_load, Bolt's way on a 64 GB box). A box booting the Qwen4 lane keeps it. Not for a run that
 # names a target, leaves the Qwen4 lane out, or starts nothing (--no-service, --no-start).
@@ -1281,7 +1281,7 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-inkling.service 2>
 fi
 # And the Qwen4 35B-A3B lane, under the same promise.
 QWEN4_35B_BOOT=0
-# A new 128 GB box serves the Qwen4 35B-A3B lane from its first install (since v1.63.0, 2026-12-06), where it served
+# A new 128 GB box serves the Qwen4 35B-A3B lane from its first install (since v1.63.0), where it served
 # the 27B: its whole lane (image, checkpoint and draft) installed, enabled at boot and started at the end of this
 # run, and the 27B lane's units put in place, built and fetched at its first Load (its downloads are left out as for
 # any box booting a lane beside it, LEFT_OUT below). A new box: no API key yet (written once, at the first install,
@@ -5698,8 +5698,8 @@ except Exception as e:
         fi
       fi
     fi
-    # --recommended on a 128 GB DGX Spark (REC_QWEN4, step 1): the Qwen4 35B-A3B lane a new box serves (v1.63.0,
-    # 2026-12-06), loaded as the cockpit's Load does it once the 27B has proved itself, Bolt's way above. Its opencode
+    # --recommended on a 128 GB DGX Spark (REC_QWEN4, step 1): the Qwen4 35B-A3B lane a new box serves (since
+    # v1.63.0), loaded as the cockpit's Load does it once the 27B has proved itself, Bolt's way above. Its opencode
     # limits are its own (oc-limits.sh qwen4-35b, sized to its pool at level 3; on OpenCode 2 the v2 block of
     # oc-qwen4-35b.py), written by its switch: nothing to fit. A
     # Qwen4 lane that does not come up puts the box back on the 27B, whose pair the switch back wrote, fitted again

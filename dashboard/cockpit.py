@@ -2681,8 +2681,8 @@ def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int =
     if major == "2" and f.v2_shape(ctx, input_):
         prompt = f.v2_ceiling(ctx, input_) + f.WORST_STEP
         request = min(prompt + outp, ctx)
-        # "request" in every case: the largest request opencode 2 sends, which the page and the automatic fit call the
-        # worst case even when the pair that failed is the prompt alone (code review of v1.63.0, 2026-12-07)
+        # "request" in every case: the largest request opencode 2 sends, the worst case the automatic fit's event says
+        # even when the pair that failed is the prompt alone (code review of v1.63.0, 2026-12-07)
         if prompt > prompt_cap:
             return {"ok": False, "why": "the prompt alone exceeds what the proxy relays",
                     "asked": prompt, "limit": prompt_cap, "prompt": prompt, "request": request}
@@ -2712,10 +2712,10 @@ def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int =
 
 
 def fit_worst(verdict: dict, ctx: int, outp: int) -> int:
-    """The worst case the page shows and the automatic fit compares with: under OpenCode 2's rule its largest request
-    (prompt plus answer, bounded by limit.context), whatever pair failed; the pair's context plus answer else. It took
-    the prompt alone when the proxy's ceiling was what failed, and the fit's event then compared a prompt plus answer
-    with a prompt (code review of v1.63.0, 2026-12-07)."""
+    """The worst case the Settings view shows when the limits fit, and the automatic fit's event says: under OpenCode
+    2's rule its largest request (prompt plus answer, bounded by limit.context), whatever pair failed; the pair's context
+    plus answer else. It took the prompt alone when the proxy's ceiling was what failed, and the fit's event then compared
+    a prompt plus answer with a prompt (code review of v1.63.0, 2026-12-07)."""
     if "prompt" in verdict:
         return int(verdict.get("request", verdict["asked"]))
     return ctx + outp
@@ -2776,6 +2776,19 @@ def autofit_pair(fit: dict, ceiling: int) -> tuple[int, int] | str:
     return ctx, outp
 
 
+def autofit_said(fit: dict, ctx: int, outp: int) -> str:
+    """The event of an automatic fit. On a box that serves OpenCode 2 the Qwen4 lane's fit writes its v2 block, whose
+    limit.context bounds prompt and answer together: "ctx + outp" read as a raise of the worst case it lowered
+    (code review of v1.63.1, 2026-12-07)."""
+    try:
+        v2 = opencode_major_choice() == "2" and (fit.get("served") or "") in _oc_fit().V2_WINDOW
+    except Exception:                               # noqa: BLE001 (the words only)
+        v2 = False
+    got = f"limit.context {ctx:,}, prompt and answer together" if v2 else f"{ctx:,} + {outp:,}"
+    return (f"opencode limits fitted to the {int(fit['pool']):,}-token pool this boot got: {got}, where they asked "
+            f"for {int(fit['worst']):,}; the Agent view's server restarts to read them")
+
+
 def maybe_autofit(fit: dict | None, states: dict, ceiling: int) -> str:
     """Fit opencode's limits to the pool of the engine that has just booted, when the ones
     declared do not fit it, through the same action as the Settings tab's button.
@@ -2833,9 +2846,7 @@ def maybe_autofit(fit: dict | None, states: dict, ceiling: int) -> str:
     if code != 202:
         return f"not started yet ({code}): another job runs, the next tick tries again"
     AUTOFIT_DONE[unit] = enter
-    add_event("guard", f"opencode limits fitted to the {int(fit['pool']):,}-token pool this boot got: "
-                       f"{ctx:,} + {outp:,}, where they asked for {int(fit['worst']):,}; "
-                       f"the Agent view's server restarts to read them")
+    add_event("guard", autofit_said(fit, ctx, outp))
     return "started"
 
 
