@@ -68,7 +68,11 @@ class TheSwitchBackLine(unittest.TestCase):
 class TheInstallersLineOnABoxThatBootsImagesOrVideo(unittest.TestCase):
     # the hint ends the run of a box booting a side lane, inside its "else" since a flash lane
     # its GPU cannot start ends that run too (issue #54)
-    LINES = block(INSTALL, '    case "$MODEL_CHOICE" in\n      custom)', "    esac")
+    # the way back is named once, before the ending's branches (BACK, review of the v1.63.0 fixes): "back to it" on a box
+    # installed before, which these runs are
+    LINES = ("NEW_BOX_QWEN4=0; LANE=27b\n"
+             + next(ln for ln in INSTALL.splitlines() if ln.startswith('  BACK="back to it"; ')) + "\n"
+             + block(INSTALL, '    case "$MODEL_CHOICE" in\n      custom)', "    esac"))
 
     def test_an_abliterated_lane_names_its_standard_target_first(self):
         for choice, standard in (("uncensored", "stock"), ("uncensored-fp8", "fp8"),
