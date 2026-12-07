@@ -205,7 +205,7 @@
         <div class="pool-scale" id="pool-scale" aria-hidden="true"></div>
         <div class="pool-legend" id="pool-legend"></div>
         </div>
-        <div class="rack" id="rack" role="list" aria-label="The lanes"></div>
+        <div class="rack" id="rack" role="group" aria-label="The lanes"></div>
       </section>
       <!-- beside the pool and its rack: what the lane that serves does, where a client reaches it, what happened -->
       <div class="now-side">
@@ -609,7 +609,7 @@
               <div class="slider"><input type="range" id="vid-steps" min="2" max="100" step="1" value="50" aria-label="Steps"><output id="vid-steps-o" for="vid-steps">50</output>
                 <div class="ends"><span>2, a quick look</span><span>100, slowest</span></div></div></div>
             <div class="field"><label for="vid-seed">Seed <span class="hint">empty is random, the same seed repeats a video</span></label>
-              <div class="with-btn"><input class="input num" id="vid-seed" inputmode="numeric" placeholder="random"><button class="btn" id="vid-dice" type="button" title="Pick a seed">Pick one</button></div>
+              <div class="with-btn"><input class="input num" id="vid-seed" inputmode="numeric" placeholder="random"><button class="btn" id="vid-dice" type="button" aria-label="Pick one, a random seed">Pick one</button></div>
               <span class="err" id="vid-seed-err" hidden></span></div>
           </div>
           <div class="group">

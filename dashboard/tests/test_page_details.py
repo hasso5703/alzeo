@@ -1031,12 +1031,16 @@ class TheModelsViewDownloadsWhatALaneCanLoad(unittest.TestCase):
         const sheet = {title: txt('sh-title'), lede: txt('sh-lede'), cmd: txt('sh-cmd'), open: !$('scrim').hidden};
         $('sh-go').click(); await __settle();
         const post = __fetches.find(f => f.url === '/api/action');
-        report({rows, labels: btns.map(b => b.textContent), sheet, sent: post ? JSON.parse(post.init.body) : null});
+        report({rows, labels: btns.map(b => b.textContent), names: btns.map(b => b.getAttribute('aria-label')), sheet,
+                sent: post ? JSON.parse(post.init.body) : null});
         """ % json.dumps(self.REG))
         self.assertEqual(len(r["rows"]), 4)
         self.assertIn("on disk", r["rows"][0])
         self.assertIn("its lane is not installed", r["rows"][3])
         self.assertEqual(r["labels"], ["Download", "Finish the download"])
+        # each says which target it downloads, where a screen reader read "Download" in every row (accessibility audit)
+        for label, name in zip(r["labels"], r["names"]):
+            self.assertRegex(name or "", "^%s of \\S" % label)
         self.assertTrue(r["sheet"]["open"])
         self.assertIn("nothing else", r["sheet"]["lede"])
         self.assertEqual(r["sheet"]["cmd"], "bash switch-model.sh kolibri-nvfp4 --fetch")

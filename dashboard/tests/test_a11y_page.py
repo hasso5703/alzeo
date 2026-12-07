@@ -147,5 +147,79 @@ class TheSheetIsReadAndSafe(unittest.TestCase):
         self.assertEqual(r["none"], {"behind": [False, False, False], "speaks": True})
 
 
+
+class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
+    """Now's lane cards read as list items, not buttons; a job's state was its lamp's colour alone; and twenty Journal, a
+    Log per job, a Remove per question and a Download .csv per table read the same (accessibility audit, 2026-12-07)."""
+
+    def test_the_lane_cards_are_buttons(self):
+        self.assertIn('<div class="rack" id="rack" role="group" aria-label="The lanes"></div>', HTML)
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('now'); await __settle();
+        const bays = [...$('rack').children];
+        report({n: bays.length, roles: [...new Set(bays.map(b => b.tagName + ':' + (b.getAttribute('role') || '')))]});
+        """)
+        self.assertGreater(r["n"], 10)
+        self.assertEqual(r["roles"], ["BUTTON:"])
+
+    def test_a_jobs_state_is_in_words_and_its_log_says_whose(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        const job = (id, status, rc) => ({id, action: 'smoke', params: {}, status, rc, started: Date.now() / 1000 - 60, elapsed: 30, lines: []});
+        feed({job: {current: job('j3', 'running', null), recent: [job('j2', 'failed', 1), job('j1', 'done', 0)]}});
+        showView('logs'); await __settle();
+        const rows = [...$('job-hist').children].filter(x => x.children.length === 4);
+        report(rows.map(x => ({what: x.children[1].textContent, when: x.children[2].textContent, log: x.children[3].getAttribute('aria-label')})));
+        """)
+        self.assertEqual([x["when"].split(",")[0] for x in r], ["running", "failed", "done"])
+        for x in r:
+            with self.subTest(job=x["when"]):
+                self.assertTrue(x["log"].startswith("Log of %s, %s, started " % (x["what"], x["when"].split(",")[0])), x)
+
+    def test_each_lanes_journal_and_boot_button_say_which_lane(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('lanes'); await __settle();
+        const list = $('lanes-list');
+        report({logs: [...list.querySelectorAll('.l-logs')].map(b => b.getAttribute('aria-label')),
+                boot: [...list.querySelectorAll('.l-boot')].filter(b => !b.hidden).map(b => [b.textContent, b.getAttribute('aria-label')])});
+        """)
+        self.assertGreater(len(r["logs"]), 10)
+        self.assertTrue(all(n and n.startswith("Journal of ") for n in r["logs"]), r["logs"])
+        self.assertEqual(len(set(r["logs"])), len(r["logs"]), "one name per lane")
+        self.assertTrue(r["boot"])
+        for text, name in r["boot"]:
+            self.assertTrue(name.startswith(text + ": "), (text, name))
+
+    def test_decides_questions_are_groups_and_their_controls_say_which(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('decide'); await __settle();
+        s1Questions = [{id: 'a', type: 'noul', instructions: 'x'}, {id: 'b', type: 'choice', instructions: 'y', criteria: [['red', ''], ['blue', '']]}];
+        s1Render(); await __settle();
+        const cards = [...$('s1-questions').children].filter(c => c.getAttribute('role') === 'group');
+        const names = (c, s) => [...c.querySelectorAll(s)].map(x => x.getAttribute('aria-label'));
+        report(cards.map(c => ({name: c.getAttribute('aria-label'), buttons: names(c, 'button'), inputs: names(c, 'input')})));
+        """)
+        self.assertEqual([c["name"] for c in r], ["Question 1, Yes or no", "Question 2, Choice"])
+        self.assertEqual(r[0]["buttons"], ["Remove question 1"])
+        self.assertEqual(r[1]["buttons"][0], "Remove question 2")
+        self.assertEqual([x for x in r[1]["buttons"] if x and x.startswith("Remove option")], ["Remove option 1", "Remove option 2"])
+        self.assertEqual([x for x in r[1]["inputs"] if x and x.startswith("Option")],
+                         ["Option 1 name", "Option 1 description", "Option 2 name", "Option 2 description"])
+
+    def test_each_ocr_tables_csv_says_which_table(self):
+        r = run(self, r"""
+        OCR.page = 1;
+        const f = ocrMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n\ntext\n\n<table><tr><td>3</td></tr></table>');
+        report(f.filter(x => x.className === 'ocr-tablebox').map(x => x.querySelector('button').getAttribute('aria-label')));
+        """)
+        self.assertEqual(r, ["Download .csv of table 1, page 2", "Download .csv of table 2, page 2"])
+
+    def test_the_seeds_dice_says_what_it_picks(self):
+        self.assertIn('<button class="btn" id="vid-dice" type="button" aria-label="Pick one, a random seed">Pick one</button>', HTML)
+
+
 if __name__ == "__main__":
     unittest.main()

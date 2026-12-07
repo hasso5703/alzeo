@@ -659,6 +659,7 @@ async function scanRegistry(fresh = true){
       if (t.state !== 'complete' && !targetFits(t.target)) st.append(' ', el('span', 'muted', `it ${NEEDS_128}`));
       else if (t.state !== 'complete' && t.installed && !unbuilt){
         const b4 = el('button', 'btn sm ghost', t.state === 'incomplete' ? 'Finish the download' : 'Download'); b4.type = 'button';
+        b4.setAttribute('aria-label', `${b4.textContent} of ${TARGET_NAME[t.target] || t.target}`);
         b4.addEventListener('click', () => askAction('fetch', {target: t.target}));
         st.append(' ', b4);
       } else if (t.state !== 'complete') st.append(' ', el('span', 'muted', t.installed ? 'its first Load downloads it' : 'its lane is not installed'));
@@ -858,7 +859,10 @@ on('job', d => {
       r.row.append(r.lamp, r.what, r.when, r.btn); JOB_ROWS.set(j.id, r);
     }
     r.lamp.className = 'lamp ' + (j.status === 'running' ? 'warn live' : j.status === 'done' ? 'ok' : 'err');
-    setText(r.what, describeJob(j)); setText(r.when, clockTime(j.started) + ', ' + fmtDur(j.elapsed));
+    // its state in words, not in the lamp's colour alone; its Log named by its job, not "Log" twenty times (accessibility
+    // audit, 2026-12-07)
+    setText(r.what, describeJob(j)); setText(r.when, `${j.status}, ${clockTime(j.started)}, ${fmtDur(j.elapsed)}`);
+    r.btn.setAttribute('aria-label', `Log of ${describeJob(j)}, ${j.status}, started ${clockTime(j.started)}`);
     if (hist.children[i] !== r.row) hist.insertBefore(r.row, hist.children[i] || null);
   });
 });

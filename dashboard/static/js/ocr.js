@@ -394,10 +394,12 @@ function ocrHtmlTable(html){
   });
   return t.childNodes.length ? t : null;
 }
-function ocrTableBox(t){
+function ocrTableBox(t, n){
   const box = el('div', 'ocr-tablebox'), wrap = el('div', 'scroll-x');
   wrap.append(t);
   const b = el('button', 'btn sm', 'Download .csv'); b.type = 'button';
+  // which table, where a page of three tables read "Download .csv" three times (accessibility audit, 2026-12-07)
+  b.setAttribute('aria-label', `Download .csv of table ${n}` + (Number.isInteger(OCR.page) ? `, page ${OCR.page + 1}` : ''));
   b.addEventListener('click', () => ocrSave(ocrCsv(t), (ocrCur() ? ocrCur().name.replace(/\.[^.]+$/, '') : 'table') + `-p${(OCR.page ?? 0) + 1}.csv`, 'text/csv'));
   box.append(wrap, b); return box;
 }
@@ -419,7 +421,7 @@ function ocrCsv(t){
 }
 function ocrMarkdown(md, heading = 0){
   const f = [], lines = String(md).replace(/\r/g, '').split('\n');
-  let i = 0;
+  let i = 0, tables = 0;
   const para = [];
   const flush = () => { if (para.length){ const p = el(heading ? 'h' + (heading + 2) : 'p'); p.append(...ocrInline(para.join(' '))); f.push(p); para.length = 0; heading = 0; } };
   while (i < lines.length){
@@ -427,7 +429,7 @@ function ocrMarkdown(md, heading = 0){
     if (!s){ flush(); i++; continue; }
     if (/^<table/i.test(s)){
       flush(); let html = ln; while (!/<\/table>/i.test(html) && i + 1 < lines.length) html += '\n' + lines[++i];
-      const t = ocrHtmlTable(html); f.push(t ? ocrTableBox(t) : el('p', null, ocrText(html))); i++; continue;
+      const t = ocrHtmlTable(html); f.push(t ? ocrTableBox(t, ++tables) : el('p', null, ocrText(html))); i++; continue;
     }
     if (s.startsWith('```')){
       flush(); const pre = el('pre', 'cmd'); const buf = []; i++;
@@ -447,7 +449,7 @@ function ocrMarkdown(md, heading = 0){
       const head = el('tr'); cells(s).forEach(c => { const th = el('th'); th.append(...ocrInline(c)); head.append(th); }); t.append(head);
       i += 2;
       while (i < lines.length && lines[i].trim().startsWith('|')){ const tr = el('tr'); cells(lines[i]).forEach(c => { const td = el('td'); td.append(...ocrInline(c)); tr.append(td); }); t.append(tr); i++; }
-      f.push(ocrTableBox(t)); continue;
+      f.push(ocrTableBox(t, ++tables)); continue;
     }
     if (/^([-*+]|\d+[.)])\s+/.test(s)){
       flush(); const ordered = /^\d/.test(s), list = el(ordered ? 'ol' : 'ul');

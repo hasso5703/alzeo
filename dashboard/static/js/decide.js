@@ -47,10 +47,13 @@ function s1Input(value, placeholder, label, onInput){
 function s1Render(){
   const box = $('s1-questions'); clear(box);
   s1Questions.forEach((q, i) => {
+    // a group per question, named by its number and kind: its fields and its Remove read the same in every card
+    // (accessibility audit, 2026-12-07)
     const card = el('div', 'qcard'); const top = el('div', 'qtop');
+    card.setAttribute('role', 'group'); card.setAttribute('aria-label', `Question ${i + 1}, ${S1_TYPE[q.type] || q.type}`);
     const kind = el('span', 'tag gold', S1_TYPE[q.type] || q.type);
     const id = s1Input(q.id, 'question id', 'Question id', v => { q.id = v; }); id.classList.add('code');
-    const del = el('button', 'btn sm ghost', 'Remove'); del.type = 'button';
+    const del = el('button', 'btn sm ghost', 'Remove'); del.type = 'button'; del.setAttribute('aria-label', `Remove question ${i + 1}`);
     del.addEventListener('click', () => { s1Questions.splice(i, 1); s1Render(); s1Curl(); });
     top.append(kind, id, del);
     card.append(top, s1Input(q.instructions, 'what to judge', 'What to judge', v => { q.instructions = v; }));
@@ -59,10 +62,10 @@ function s1Render(){
       const rows = q.type === 'choice' ? q.criteria : q.levels.map(l => [null, l]);
       rows.forEach((row, j) => {
         const r = el('div', 'row');
-        if (q.type === 'choice') r.append(s1Input(row[0], 'option', 'Option name', v => { q.criteria[j][0] = v; }));
-        r.append(s1Input(row[1] || '', q.type === 'choice' ? 'what it means' : 'this level', q.type === 'choice' ? 'Option description' : 'Level',
+        if (q.type === 'choice') r.append(s1Input(row[0], 'option', `Option ${j + 1} name`, v => { q.criteria[j][0] = v; }));
+        r.append(s1Input(row[1] || '', q.type === 'choice' ? 'what it means' : 'this level', q.type === 'choice' ? `Option ${j + 1} description` : `Level ${j + 1}`,
           v => { if (q.type === 'choice') q.criteria[j][1] = v; else q.levels[j] = v; }));
-        const x = el('button', 'btn sm ghost', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Remove this ' + (q.type === 'choice' ? 'option' : 'level'));
+        const x = el('button', 'btn sm ghost', '×'); x.type = 'button'; x.setAttribute('aria-label', `Remove ${q.type === 'choice' ? 'option' : 'level'} ${j + 1}`);
         x.addEventListener('click', () => { if (q.type === 'choice') q.criteria.splice(j, 1); else q.levels.splice(j, 1); s1Render(); s1Curl(); });
         r.append(x); crit.append(r);
       });

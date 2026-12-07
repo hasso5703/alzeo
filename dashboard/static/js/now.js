@@ -95,7 +95,8 @@ function renderPool(){
 const BAYS = new Map();
 function bay(unit){
   let b = BAYS.get(unit); if (b) return b;
-  const root = el('button', 'bay'); root.type = 'button'; root.setAttribute('role', 'listitem');
+  // a button a screen reader calls a button: its listitem role said "list item" for each of the 21 (accessibility audit, 2026-12-07)
+  const root = el('button', 'bay'); root.type = 'button';
   const top = el('div', 'top'); const state = el('span', 'cap'); const kind = el('p', 'kind', laneKind(unit));
   top.append(makerMark(unit), state);
   const h = el('h3', null, LANE_META[unit].title);
@@ -172,7 +173,7 @@ const SOON = {title: 'Qwen4 27B', kind: 'Text, not released yet',
 let SOON_BAY = null;
 function soonBay(){
   if (!SOON_BAY){
-    const root = el('button', 'bay soon'); root.type = 'button'; root.setAttribute('role', 'listitem');
+    const root = el('button', 'bay soon'); root.type = 'button';
     const top = el('div', 'top'); const state = el('span', 'cap');
     top.append(makerMark(U27), state); cap(state, 'coming soon', '', false);
     const foot = el('div', 'foot'); const note = el('span', 'faint', SOON.note); note.style.fontSize = '12px';

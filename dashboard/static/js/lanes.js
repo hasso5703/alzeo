@@ -47,7 +47,7 @@ function laneCard(unit){
   const load = el('button', 'btn primary'); load.type = 'button';
   const stop = el('button', 'btn danger'); stop.type = 'button';
   const start = el('button', 'btn'); start.type = 'button';
-  const logs = el('button', 'btn ghost', 'Journal'); logs.type = 'button';
+  const logs = el('button', 'btn ghost', 'Journal'); logs.type = 'button'; logs.setAttribute('aria-label', `Journal of ${LANE_NAME[unit]}`);
   const more = el('button', 'btn ghost more', 'More'); more.type = 'button'; more.setAttribute('aria-expanded', 'false');
   more.setAttribute('aria-label', `More about ${LANE_NAME[unit]}`);
   // takes a lane out of the boot and back. A lane of the GPU's turn takes the boot by its switch (boot_off, switch); a lane
@@ -177,6 +177,7 @@ function renderLanes(){
     // only a lane its Load has prepared and switched to once: before, pointing the boot at it is its first Load's work
     c.atBoot.hidden = !has || !enabled || enabled === '?' || (enabled !== 'enabled' && (unbuilt || unstartable));
     setText(c.atBoot, enabled === 'enabled' ? (beside ? 'Do not start with the box' : 'Do not start at boot') : beside ? 'Start with the box' : 'Start at boot');
+    c.atBoot.setAttribute('aria-label', `${c.atBoot.textContent}: ${LANE_NAME[unit]}`);
     c.atBoot.disabled = !!why; c.atBoot.title = why;
     c.start.disabled = c.start.disabled || !!blocked;
     c.why.hidden = !(blocked && !c.start.hidden) && !(st === 'failed' || st === 'orphan');
@@ -359,7 +360,7 @@ function speechCard(){
   const start = el('button', 'btn primary', 'Start Speech'); start.type = 'button';
   const stop = el('button', 'btn danger', 'Stop Speech'); stop.type = 'button';
   const boot = el('button', 'btn'); boot.type = 'button';
-  const logs = el('button', 'btn ghost', 'Journal'); logs.type = 'button';
+  const logs = el('button', 'btn ghost', 'Journal'); logs.type = 'button'; logs.setAttribute('aria-label', 'Journal of Speech');
   actions.append(start, stop, boot, logs);
   actions.className += ' lane-acts'; left.append(desc, why);
   const right = el('dl', 'facts');
@@ -380,7 +381,7 @@ function renderSpeech(){
   cap(c.state, !has ? 'not installed' : on ? 'running' : failed ? 'failed' : d.active === 'activating' ? 'starting' : d.active === 'deactivating' ? 'stopping' : 'stopped',
       !has ? '' : on ? 'ok' : failed ? 'err' : moving ? 'warn' : '', on);
   c.start.hidden = !has || on || moving; c.stop.hidden = !has || !(on || moving); c.boot.hidden = !has; c.logs.hidden = !has;
-  setText(c.boot, d.boot ? 'Do not start with the box' : 'Start with the box');
+  setText(c.boot, d.boot ? 'Do not start with the box' : 'Start with the box'); c.boot.setAttribute('aria-label', `${c.boot.textContent}: Speech`);
   [c.start, c.stop, c.boot].forEach(b => { b.disabled = !!why; b.title = why; });
   c.why.hidden = !failed;
   setText(c.why, failed ? 'The unit failed: read its journal, then start it again.' : '');
