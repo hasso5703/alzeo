@@ -21,7 +21,9 @@ Findings of the code reviews of v1.63.0 and of this release; each change of code
 
 - **Tests:** a test of the OCR lane's two halves raced its stand-ins on a loaded runner (the GitHub CI of v1.63.0
   failed on it once): its stand-in engine now starts late on purpose, and its `docker stop` waits for it, as the unit's
-  `ExecStopPost` stops a container that started late.
+  `ExecStopPost` stops a container that started late. A test of the engine's preflight gave its guard 2 s where each
+  look at a docker that does not answer takes 1 s, and the guard counts whole seconds: on a loaded machine it refused
+  before saying it waited (the local CI of this release); it gets 5 s.
 
 What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
 goes on serving, and opencode's limits change only where a fit or a merge writes them.

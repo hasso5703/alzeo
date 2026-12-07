@@ -339,7 +339,11 @@ class TheEngineOfALaneBeside(unittest.TestCase):
         self.box.in_container("201", OCR_ID, comm="sglang::schedul", cmd="python3\0-m\0sglang.launch_server")
         self.box.smi('echo "201, sglang::scheduler, 6100"')
         self.box.docker("exec sleep 30 1>&-")       # hangs, cut off by timeout at 1 s: rc 124, no output
-        rc, out, secs = self.box.run(extra={"QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S": "1"})
+        # 5 s, not the helper's 2: every look waits for docker's cut-off (1 s), and the guard counts whole seconds
+        # ($SECONDS): a first look that ended past the shell's second second refused at once, with no line saying it
+        # waited (the release CI of v1.63.1, its one-process pass beside it; with docker cut at 2 s, 3 runs of 3 red at
+        # 2 s and green at 5 s). The test of the cockpit's words below had the same cause (2026-10-02).
+        rc, out, secs = self.box.run(wait_s=5, extra={"QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S": "1"})
         self.assertEqual(rc, 1, out)
         self.assertIn("preflight: qwen38-test.service waits:", out)
         self.assertIn("NOT starting qwen38-test.service", out)
