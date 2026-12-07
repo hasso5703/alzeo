@@ -9,7 +9,8 @@ A 64 GB DGX Spark serves Nemotron 3.5 Bolt (v1.40.0): its first load and its pla
   waited for it with its unit's "failed" as the only death and /health as the only sign of life: under Restart=always a
   unit that dies at load reads "activating" between its relaunches, so a crashing Bolt held the run 30 minutes before
   the box went back to the 27B, and an engine that answers /health but cannot generate passed for one that serves. It
-  is proved now as the Qwen4 lane's load is: one real generation, a relaunch a death, its installer's 20 minutes. The
+  is proved now as the Qwen4 lane's load is: one real generation, a relaunch a death, within the 30 minutes it had (a
+  new 64 GB box's first start builds its kernels on the smallest box). The
   count of relaunches is read after the start, which sets it back to 0, for every lane a run proves: read before, the
   relaunch an earlier proof left hid the first one of this start.
 - **A generation that only thinks is a generation.** vLLM gives a lane's thinking as "reasoning", SGLang as
@@ -24,7 +25,10 @@ A 64 GB DGX Spark serves Nemotron 3.5 Bolt (v1.40.0): its first load and its pla
 - **A flash box stays a flash box.** install.sh updates the box's SGLang lane, the 27B or the flash, which it read in
   the record of the text lane: a flash box that loaded the Qwen4 lane (since v1.63.2) or Bolt, then a side lane, was
   updated as a 27B box. The 27B or the flash the record named is kept beside it when the Qwen4 lane or Bolt is noted
-  over it, and the run reads that.
+  over it, and the run reads that; a box that noted the Qwen4 lane under v1.63.2 or v1.63.3, with nothing kept beside
+  it, reads the lane its last update recorded. A lane noted that is gone or cannot start gives the boot back to that
+  27B or flash before any other, the cockpit's conformity panel reads the same lane, and the kept file goes with the
+  record when the stack is uninstalled.
 
 What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
 goes on serving, and nothing else moves.

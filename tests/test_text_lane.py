@@ -250,6 +250,31 @@ class TheSGLangLane(unittest.TestCase):
                 self.assertEqual(b.run("text_lane_last"), other)
                 self.assertEqual(b.run("text_lane_sglang"), "qwen38-flash.service")
 
+    def test_no_record_is_no_sglang_lane_whatever_an_earlier_life_left(self):
+        """A box uninstalled with its config kept, then reinstalled and cut before its 27B unit: the file of its earlier
+        life made it a flash box, which fetched 152 GB (code review of v1.63.4). With no record it says nothing."""
+        self.assertEqual(Box().files(text_lane_sglang="qwen38-flash.service").run("text_lane_sglang"), "")
+
+    def test_a_record_noted_before_this_file_reads_the_lane_the_last_run_updated(self):
+        # a flash box that loaded the Qwen4 lane then a side lane under v1.63.2 or v1.63.3: no file beside the record
+        b = Box().files(text_lane="qwen38-qwen4-35b.service")
+        (b.cfg / "installed.json").write_text('{"path": "side-boot", "lane": "flash"}')
+        self.assertEqual(b.run("text_lane_sglang"), "qwen38-flash.service")
+
+    def test_bolt_loaded_again_over_a_side_lane_then_uninstalled_gives_a_flash_box_its_flash(self):
+        """flash, then Bolt (which notes the flash), then the image lane (which notes Bolt), then Bolt again (which notes
+        nothing: no text lane boots then), then Bolt's uninstall, whose unit goes first: the record names Bolt itself.
+        The flash gets the boot back, said as before Bolt, where the 27B got it (code review of v1.63.4)."""
+        b = Box(units=("27b", "flash", "nemotron", "image"))
+        b.boot("flash"); b.run("text_lane_note qwen38-flash.service")
+        for lane in ("nemotron", "image", "nemotron"):
+            b.run(NOTES[lane]); b.boot(lane)
+        self.assertEqual(b.run("text_lane_last"), "qwen38-nemotron.service")
+        (b.units / "qwen38-nemotron.service").unlink()          # vlane_uninstall_unit removes it first
+        out = b.run('text_lane_give_back nemotron "Nemotron 3.5 Bolt"')
+        self.assertIn("qwen38-flash.service is enabled at boot again, as it was before Nemotron 3.5 Bolt", out)
+        self.assertEqual((b.d / "sudo").read_text(), "sudo systemctl enable qwen38-flash.service\n")
+
     def test_the_27b_or_the_flash_noted_is_the_sglang_lane_too(self):
         b = Box()
         b.run("text_lane_note qwen38-flash.service; text_lane_note qwen38-nemotron.service; text_lane_note qwen38-sglang.service")
@@ -528,7 +553,12 @@ class EverySequenceOfSwitches(unittest.TestCase):
                 steps.append(f'TARGET_UNIT_NAME="{UNIT[nxt]}"\ntext_lane_note "$TARGET_UNIT_NAME"\n')
             steps.append(boot(nxt))
         steps.append(RESOLVE + 'echo "R=$TEXT_LANE_LAST"\necho "S=$(text_lane_sglang)"\n')
-        if seq[-1] in SIDES:
+        if seq[-1] == "nemotron":
+            # Bolt's uninstall removes its unit before it gives the boot back (vlane_uninstall_unit): put aside, then put
+            # back for the next sequence (a subshell keeps no file: removed there, it was gone for all the next ones)
+            u = f'{b.units}/{UNIT["nemotron"]}'
+            steps.append(f'mv "{u}" "{u}.away"\necho "B=$(text_lane_back nemotron)"\nmv "{u}.away" "{u}"\n')
+        elif seq[-1] in SIDES:
             steps.append(f'echo "B=$(text_lane_back {seq[-1]})"\n')
         return "".join(steps)
 
@@ -538,7 +568,7 @@ class EverySequenceOfSwitches(unittest.TestCase):
         the offline step on the reference box (2026-10-24). A failing line fails the shell, as it
         failed the one-sequence shell before."""
         b = Box()
-        body = "".join(f'echo "SEQ={i}"\n(\nrm -f "{b.cfg}/text-lane"\n{self.steps(b, seq)})\n'
+        body = "".join(f'echo "SEQ={i}"\n(\nrm -f "{b.cfg}/text-lane" "{b.cfg}/text-lane-sglang"\n{self.steps(b, seq)})\n'
                        for i, seq in enumerate(seqs))
         out, cur = {}, None
         for ln in b.run(body, timeout=600).splitlines():
@@ -581,7 +611,9 @@ class EverySequenceOfSwitches(unittest.TestCase):
                 truth = self.truth(seq)
                 # the SGLang lane install.sh updates: the last of the 27B and the flash the sequence went through
                 sgl = UNIT[[lane for lane in seq if lane in ("27b", "flash")][-1]]
-                if resolved != truth or back not in (None, truth) or sglang != sgl:
+                # Bolt's uninstall when the record names Bolt itself (loaded again over a side lane): that SGLang lane
+                given = sgl if seq[-1] == "nemotron" and truth == UNIT["nemotron"] else truth
+                if resolved != truth or back not in (None, given) or sglang != sgl:
                     bad.append((seq, resolved, back, sglang, truth, sgl))
         self.assertEqual(len(seqs), 9330)
         self.assertEqual(bad[:5], [], f"{len(bad)} of {len(seqs)} sequences")

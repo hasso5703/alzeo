@@ -3326,13 +3326,20 @@ def conformity_state():
                 noted = (CONFIG_DIR / "text-lane").read_text().strip()
             except OSError:
                 noted = ""
+            if noted in ("qwen38-qwen4-35b.service", "qwen38-nemotron.service"):
+                # a text lane of another engine noted over the box's SGLang lane: the one it named before, as
+                # install.sh reads it (lanes.sh, text_lane_sglang; code review of v1.63.4)
+                try:
+                    noted = (CONFIG_DIR / "text-lane-sglang").read_text().strip()
+                except OSError:
+                    noted = ""
             lane = "flash" if noted == "qwen38-flash.service" else "27b"
         files = ([UNIT_DIR / n for n in ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-keepalive.service",
                                          "qwen38-kolibri.service", "qwen38-image.service", "qwen38-video.service",
                                          # conformity.py's observe reads the Unsloth GGUF lane's unit (v1.49): its mtime
                                          # is part of what the plan depends on, so it busts the cache too
                                          "qwen38-flash-unsloth.service")]
-                 + [CONFIG_DIR / n for n in ("launch-flash.sh", "installed.json", "api-key", "text-lane")]
+                 + [CONFIG_DIR / n for n in ("launch-flash.sh", "installed.json", "api-key", "text-lane", "text-lane-sglang")]
                  # the installers conformity.py reads (its SIDE): a list of them here missed the Unsloth GGUF lane's,
                  # whose default and two targets observe reads (second review of v1.49.0)
                  + [REPO_DIR / n for n in sorted({"install.sh", "CHANGELOG.md"}

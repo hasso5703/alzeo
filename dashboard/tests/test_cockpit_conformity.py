@@ -94,6 +94,21 @@ class TheUpdateTierCarriesIt(unittest.TestCase):
         cp, _, _ = self.box("cockpit_conform_c", record=rec)
         self.assertEqual(cp.conformity_state()["lane"], "flash")
 
+    def test_a_text_lane_of_another_engine_noted_reads_the_sglang_lane_it_was_noted_over(self):
+        """No lane recorded, and Bolt or the Qwen4 lane noted over a flash box's flash: the flash's plan, as install.sh
+        reads it, where the cockpit listed the 27B's (code review of v1.63.4)."""
+        cp, _, cfg = self.box("cockpit_conform_sgl", key_at=OLD_BOX)
+        self.assertFalse((cfg / "installed.json").exists())
+        for noted in ("qwen38-nemotron.service", "qwen38-qwen4-35b.service"):
+            with self.subTest(noted=noted):
+                (cfg / "text-lane").write_text(noted + "\n")
+                (cfg / "text-lane-sglang").write_text("qwen38-flash.service\n")
+                self.assertEqual(cp.conformity_state()["lane"], "flash")
+                (cfg / "text-lane-sglang").write_text("qwen38-sglang.service\n")
+                self.assertEqual(cp.conformity_state()["lane"], "27b")
+        (cfg / "text-lane-sglang").unlink()
+        self.assertEqual(cp.conformity_state()["lane"], "27b", "nothing noted before it: the 27B, as before")
+
     def test_it_is_read_again_only_once_a_file_it_reads_has_changed(self):
         cp, units, cfg = self.box("cockpit_conform_d", key_at=OLD_BOX)
         mod = cp._conformity()

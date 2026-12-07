@@ -544,7 +544,7 @@ case "$*" in
 class AnUninstallTakesTheRecordWithTheUnits(unittest.TestCase):
     """The config is kept unless --yes: with the record of the lane at boot in it, a new install cut before its unit
     was enabled would have passed for a box whose boot lane somebody took away."""
-    RECORD = ("text-lane", "lane-before-image", "lane-before-video", "lane-before-kolibri")
+    RECORD = ("text-lane", "text-lane-sglang", "lane-before-image", "lane-before-video", "lane-before-kolibri")
 
     def left(self, sudo_ok):
         box = Box(units=(SGL, "qwen38-flash.service"), sudo_ok=sudo_ok)

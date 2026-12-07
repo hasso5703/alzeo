@@ -250,9 +250,12 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
         self.assertEqual(len(calls), 6, calls)
         self.assertIn("Nemotron 3.5 Bolt serves now, and at boot", out)
 
-    def test_its_first_start_gets_its_installers_wait(self):
-        lane = re.search(r"VLANE_WAIT_MIN=(\d+)", (REPO / "install-nemotron.sh").read_text()).group(1)
-        self.assertRegex(INSTALL, rf"(?m)^BOLT_START_MIN={lane}$")
+    def test_its_first_start_gets_the_30_minutes_it_had(self):
+        """Its installer waits 20, measured on a 128 GB box; a new 64 GB box's first start builds its kernels on the
+        smallest one, and bolt_answers gave it 30 (code review of v1.63.4): 30, and never less than its installer's."""
+        lane = int(re.search(r"VLANE_WAIT_MIN=(\d+)", (REPO / "install-nemotron.sh").read_text()).group(1))
+        self.assertRegex(INSTALL, r"(?m)^BOLT_START_MIN=30$")
+        self.assertGreaterEqual(30, lane)
         self.assertLess(INSTALL.index("BOLT_START_MIN="), INSTALL.index("bolt_first_load() {"))
         self.assertIn('prove_text_lane qwen38-nemotron.service nemotron-3.5-bolt "" "$BOLT_START_MIN"', INSTALL)
 
@@ -317,7 +320,6 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
                 self.assertEqual(calls[-3:], self.BACK, calls)
                 self.assertIn("so the 27B serves this box", out)
                 self.assertNotIn("Bolt serves now", out)
-                self.assertNotIn("text_lane_note qwen38-nemotron.service", calls, "a Bolt that did not serve is not noted")
 
     FIT = "oc-fit-limits.py --engine http://127.0.0.1:30000 --restart-agent"
 

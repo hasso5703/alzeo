@@ -334,17 +334,22 @@ class AnInstallBesideALaneStartedByHand(Tmp):
 class TheRecordOfATextLaneWhoseUnitsAreGone(Tmp):
     LINE = next(ln for ln in INSTALL.splitlines() if ln.startswith('[ -n "$SECONDARY" ] || [ -f "$SGL_UNIT_PATH" ]'))
 
+    FILES = ("text-lane", "text-lane-sglang")
+
     def run_line(self, unit, secondary=""):
-        (self.d / "text-lane").write_text("qwen38-sglang.service\n")
+        for name in self.FILES:
+            (self.d / name).write_text("qwen38-sglang.service\n")
         if unit:
             (self.d / "u").write_text("x")
         bash(f'set -euo pipefail; SECONDARY="{secondary}"; SGL_UNIT_PATH="{self.d}/u"; FLASH_UNIT_PATH="{self.d}/v"; CONFIG_DIR="{self.d}"\n{self.LINE}\n')
-        return (self.d / "text-lane").exists()
+        return [(self.d / name).exists() for name in self.FILES]
 
     def test_goes_with_the_next_run(self):
-        self.assertFalse(self.run_line(unit=False))
-        self.assertTrue(self.run_line(unit=False, secondary="flash"))
-        self.assertTrue(self.run_line(unit=True))
+        # the SGLang lane kept beside the record goes with it: read alone, it made a reinstall cut before its 27B unit
+        # a flash box (code review of v1.63.4)
+        self.assertEqual(self.run_line(unit=False), [False, False])
+        self.assertEqual(self.run_line(unit=False, secondary="flash"), [True, True])
+        self.assertEqual(self.run_line(unit=True), [True, True])
 
     def test_it_is_after_what_plan_prints(self):
         self.assertLess(INSTALL.index('if [ "$PLAN_ONLY" -eq 1 ]; then'), INSTALL.index(self.LINE))

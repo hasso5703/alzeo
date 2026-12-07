@@ -2436,7 +2436,7 @@ docker_grant bash "$REPO_DIR/${BASH_SOURCE[0]##*/}" "$@"
 [ -n "$SECONDARY" ] || run_mark "$CONFIG_DIR"; trap forget_run_mark EXIT
 # The record of the text lane a box had at boot means nothing on one whose units are gone (an uninstall up to v1.59.0 left
 # it): read by the run after this one, cut before its own unit, it said that somebody had taken that boot away.
-[ -n "$SECONDARY" ] || [ -f "$SGL_UNIT_PATH" ] || [ -f "$FLASH_UNIT_PATH" ] || rm -f "$CONFIG_DIR/text-lane"
+[ -n "$SECONDARY" ] || [ -f "$SGL_UNIT_PATH" ] || [ -f "$FLASH_UNIT_PATH" ] || rm -f "$CONFIG_DIR/text-lane" "$CONFIG_DIR/text-lane-sglang"
 if [ -z "$SECONDARY" ]; then
   BESIDE="$(runs_beside "$CONFIG_DIR")"
   [ -z "$BESIDE" ] || die "this box is busy with $(printf '%s' "$BESIDE" | paste -sd ',' | sed 's/,/, /g'): an install now would cut it or meet it half way. Run this again once it is done (the cockpit's Now view says when)."
@@ -4386,8 +4386,9 @@ text_lane_answers() {  # $1 seconds: an engine answers on the text port before t
   done
   return 1
 }
-# Bolt's wait for its first start, its own installer's (install-nemotron.sh VLANE_WAIT_MIN), given to prove_text_lane.
-BOLT_START_MIN=20
+# Bolt's wait for its first start, given to prove_text_lane: the 30 minutes it had (bolt_answers), its installer's 20 being
+# measured on a 128 GB box, where a new 64 GB box's first start builds its kernels on the smallest one (code review of v1.63.4)
+BOLT_START_MIN=30
 bolt_first_load() {  # Bolt loaded as the cockpit's Load does it; 0 when it answers a real generation, the box back on the 27B
   # else. Proved as the Qwen4 lane's load is (qwen4_load, prove_text_lane): a relaunch of its unit is a death, where its
   # own wait (bolt_answers), with is-active's "failed" as its only death, left a Bolt dying at load its 30 minutes
