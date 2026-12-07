@@ -233,7 +233,8 @@ themes.
   images (every project's, as `docker system df` counts them) and the lanes' runtimes, tables and caches hold there. The
   models are counted on the disk each file really is (a repository folder can be a link to another disk), a blob that two
   repositories share once. What takes room has a Delete, each after a sheet that shows the server's plan:
-  - **A repository** of a cache the lanes read (a lane's checkpoint, a drafter, another model), beside its name, with
+  - **A repository** of a cache the lanes read (a lane's checkpoint, a drafter, another model), in the last cell of its row
+    ("Delete all" on the first row of a repository of several revisions), with
     every revision of it: what it frees on which
     disk, and, for each cached revision, whether the Hub still serves every file as it is here (the configs the
     installers rewrite, such as YaRN's `config.json`, read as rewritten here, the original kept beside them is what is

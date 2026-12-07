@@ -330,7 +330,7 @@ class EveryDeleteOfLibraryIsLastInItsRow(unittest.TestCase):
           const head = [...$(id).tHead.rows[0].cells].map(c => c.textContent.trim());
           const rows = [...$(id).tBodies[0].rows].map(tr => ({cells: tr.cells.length,
             at: [...tr.querySelectorAll('button')].filter(b => /^Delete/.test(b.textContent)).map(b => [...tr.cells].indexOf(b.closest('td')))}));
-          out[id] = {head, rows};
+          out[id] = {head, rows, labels: [...$(id).tBodies[0].rows].map(tr => tr.cells[tr.cells.length - 1].dataset.label || null)};
         }
         report(out);
         """ % json.dumps(reg))
@@ -342,6 +342,9 @@ class EveryDeleteOfLibraryIsLastInItsRow(unittest.TestCase):
                 for row in got["rows"]:
                     self.assertEqual(row["cells"], len(got["head"]), row)
                     self.assertTrue(all(i == len(got["head"]) - 1 for i in row["at"]), row)
+                # on a phone no name is drawn before a Delete, in any of the four tables (review of v1.63.5: only the
+                # models' was held)
+                self.assertEqual(set(got["labels"]), {None}, got["labels"])
 
 
 class LibraryShowsWhatAnotherProjectKeeps(unittest.TestCase):

@@ -620,8 +620,9 @@ async function scanRegistry(fresh = true){
     const tb = $('reg-models').tBodies[0]; clear(tb);
     const offered = [];
     (d.models || []).forEach(m => (m.revisions || []).forEach((rv, i) => {
-      // the whole repository's Delete (deleteRepoButton) sits with its name, on its first row: in the status column, beside
-      // a revision's "stray, frees 0.0 GiB", it read as that revision's and took the pinned one too (2026-11-30)
+      // the whole repository's Delete (deleteRepoButton) sits last on its first row, in a column of its own, and says
+      // "Delete all": in the status column, beside a revision's "stray, frees 0.0 GiB", it read as that revision's and took
+      // the pinned one too (2026-11-30)
       const tr = tb.insertRow(), n = tr.insertCell(); n.textContent = i ? '' : m.repo_id.split('/').pop();
       const a = tr.insertCell(); a.className = 'num'; a.textContent = rv.rev.slice(0, 10);
       const b2 = tr.insertCell(); b2.className = 'r num sz'; b2.textContent = fmtRoom(rv.bytes);
