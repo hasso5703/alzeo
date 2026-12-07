@@ -5,13 +5,15 @@
 - **A new 128 GB DGX Spark serves the Qwen4 35B-A3B lane** (decision 1737 of Hasan), where it served the 27B: its first
   install fetches the lane whole (its image, 16.3 GB to download, its checkpoint and draft, 47.7 GB: about 11 minutes at
   100 MB/s), enables it at boot, starts it and proves it by one real generation before the run ends, as the 27B was
-  proved; opencode's default model is that lane from the start. The 27B lane comes as its units, built and fetched at its
+  proved (its first start, which builds its kernels, gets the 25 minutes the lane's own installer gives it); opencode's
+  default model is that lane from the start. The 27B lane comes as its units, built and fetched at its
   first Load. A new box is one with no API key, no `installed.json` and no text lane's unit; `MODEL_CHOICE=stock
   ./install.sh` serves the 27B instead, and `--no-qwen4-35b`, `--no-service` and `--no-start` keep it too. A 64 GB box
   keeps Nemotron 3.5 Bolt (no run of the Qwen4 lane was measured on one), and a box installed before keeps the lane it
   boots.
 - **`--recommended` on a 128 GB box** gives it what a new one gets: the run goes as before (the 27B made the boot lane
-  where a lane beside it booted, updated and proved), then loads the Qwen4 lane at its end as the cockpit's Load does it,
+  where a lane beside it booted, updated and proved), then loads the Qwen4 lane at its end as the cockpit's Load does it
+  and proves it as a new box does (one real generation; a unit that relaunches is a death, not a start still under way),
   and a Qwen4 lane that does not come up gives the box back to the 27B, as Bolt does on a 64 GB box. A box that boots the
   Qwen4 lane keeps it.
 - **OpenCode 2 compacts a Qwen4 session at 827,050 tokens, where it did at 699,550** (decision 1735: as high as the window

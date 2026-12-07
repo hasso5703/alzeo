@@ -1807,7 +1807,7 @@ class ProvingATextLane(unittest.TestCase):
     FUNC = between("prove_text_lane(){", "\n}\n") + "\n}\n"
 
     def prove(self, answer='{"choices":[{"message":{"content":"READY"}}]}', health=0, active="activating",
-              restarts_after=0, after="stop"):
+              restarts_after=0, after="stop", minutes=None):
         t = tmp("prove-")
         log = t / "calls"
         log.write_text("")
@@ -1817,13 +1817,15 @@ class ProvingATextLane(unittest.TestCase):
         stub(bin_ / "sudo", f'echo "sudo $*" >> "{log}"')
         stub(bin_ / "systemctl", f'case "$*" in *NRestarts*) n=$(cat "{t}/n" 2>/dev/null || echo 0); echo $n; '
                                  f'echo {restarts_after} > "{t}/n" ;; is-active*) echo {active} ;; esac')
-        stub(bin_ / "curl", f'case "$*" in *"/health"*) exit {health} ;; *) cat "{t}/answer.json" ;; esac')
+        stub(bin_ / "curl", f'case "$*" in *"/health"*) echo x >> "{t}/asked"; exit {health} ;; *) cat "{t}/answer.json" ;; esac')
         stub(bin_ / "journalctl", "echo JOURNAL")
         stub(bin_ / "sleep", "exit 0")
+        args = after if minutes is None else f'"{after}" {minutes}'
         script = ("set -euo pipefail\nRECOMMENDED=0\nPORT=30000; KEY=k\n" + self.FUNC +
-                  f'\nif prove_text_lane qwen38-flash.service qwen3.8-flash-next {after}; then echo RC0; else echo RC1; fi\n')
+                  f'\nif prove_text_lane qwen38-flash.service qwen3.8-flash-next {args}; then echo RC0; else echo RC1; fi\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{bin_}:/usr/bin:/bin"})
+        self.asked = len((t / "asked").read_text().splitlines()) if (t / "asked").exists() else 0
         return r.stdout + r.stderr, log.read_text().splitlines()
 
     def test_an_answer_is_a_proof_and_the_lane_is_stopped_after(self):
@@ -1854,6 +1856,18 @@ class ProvingATextLane(unittest.TestCase):
         self.assertIn("RC1", out)
         self.assertIn("did not answer within 20 min", out)
         self.assertEqual(calls[-1], "sudo systemctl stop qwen38-flash.service")
+        self.assertEqual(self.asked, 20 * 60 // 8)
+
+    def test_a_caller_gives_the_minutes_its_lane_needs(self):
+        # the Qwen4 35B-A3B lane's first start gets its installer's 25 minutes (QWEN4_START_MIN), where the 20 of the
+        # other lanes would have ended it (code review of v1.63.0, 2026-12-07)
+        out, calls = self.prove(health=7, minutes=25)
+        self.assertIn("RC1", out)
+        self.assertIn("did not answer within 25 min", out)
+        self.assertEqual(self.asked, 25 * 60 // 8)
+        out, calls = self.prove(after="", minutes=25)
+        self.assertIn("RC0", out)
+        self.assertEqual(calls, ["sudo systemctl start qwen38-flash.service"])
 
 
 if __name__ == "__main__":

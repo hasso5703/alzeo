@@ -4348,24 +4348,23 @@ bolt_first_load() {  # Bolt loaded as the cockpit's Load does it; 0 when it answ
   sudo systemctl start "$UNIT_NAME" || true
   return 1
 }
-qwen4_answers() {  # $1 seconds: the Qwen4 35B-A3B lane answers on its port before then, its unit not failed
-  local end=$((SECONDS + $1))
-  while [ "$SECONDS" -lt "$end" ]; do
-    [ "$(systemctl is-active qwen38-qwen4-35b.service 2>/dev/null)" != failed ] || return 1
-    curl -sf -m 5 -o /dev/null "http://127.0.0.1:$PORT/health" && return 0
-    sleep 10
-  done
-  return 1
-}
-qwen4_load() {  # the Qwen4 35B-A3B lane loaded as the cockpit's Load does it (--recommended, REC_QWEN4); 0 when it answers,
-  # the box back on the lane this run proved else, Bolt's way (bolt_first_load)
+# The Qwen4 35B-A3B lane's wait for its first start, its own installer's (install-qwen4-35b.sh VLANE_WAIT_MIN: its kernels
+# are built then), given to prove_text_lane wherever this run starts that lane: on a new 128 GB box (NEW_BOX_QWEN4) and at
+# the Load of a --recommended run (qwen4_load). Its 20 minutes would have ended a first start that installer waits for
+# (code review of v1.63.0, 2026-12-07).
+QWEN4_START_MIN=25
+qwen4_load() {  # the Qwen4 35B-A3B lane loaded as the cockpit's Load does it (--recommended, REC_QWEN4); 0 when it answers
+  # a real generation, the box back on the lane this run proved else, Bolt's way (bolt_first_load). Proved as on a new box
+  # (prove_text_lane): a relaunch of its unit is a death, where is-active, which never says "failed" under Restart=always,
+  # left a crashing lane its 30 minutes, and /health alone took an engine that cannot generate for one that serves (code
+  # review of v1.63.0, 2026-12-07)
   bash "$REPO_DIR/prepare-lane.sh" qwen4-35b || return 1
   QWEN4_SWITCHED=1   # from here opencode's pair is rewritten: by the Qwen4 lane's switch, then by the switch back
   if ! bash "$REPO_DIR/switch-model.sh" qwen4-35b; then
     bash "$REPO_DIR/switch-model.sh" "$MODEL_CHOICE" || true
     return 1
   fi
-  if sudo systemctl stop "$UNIT_NAME" && sudo systemctl start qwen38-qwen4-35b.service && qwen4_answers 1800; then
+  if sudo systemctl stop "$UNIT_NAME" && prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN"; then
     return 0
   fi
   sudo systemctl stop qwen38-qwen4-35b.service || true
@@ -4376,15 +4375,15 @@ qwen4_load() {  # the Qwen4 35B-A3B lane loaded as the cockpit's Load does it (-
 # The same proof for a text lane started later in this run (the other text lane, new
 # beside this one, this one again after the side lanes proved themselves, and the Qwen4 35B-A3B lane a new 128 GB box
 # serves, NEW_BOX_QWEN4, on the side-boot path: hence its place here, before that path's end): start the
-# unit, wait as the loop below waits (20 min; a failed unit or a relaunch is a death),
+# unit, wait as the loop below waits (20 min, or $4; a failed unit or a relaunch is a death),
 # then one real generation judged as the smoke below judges it. Says why and returns 1
 # instead of dying: the caller decides what a failure costs. $1 unit, $2 the name it
-# serves, $3 "stop" to stop it once it answered or failed.
+# serves, $3 "stop" to stop it once it answered or failed, $4 the minutes it is given (20 by default).
 prove_text_lane(){
-  local unit="$1" model="$2" after="${3:-}" r0 n st raw verdict rc=0
+  local unit="$1" model="$2" after="${3:-}" mins="${4:-20}" r0 n st raw verdict rc=0
   r0="$(systemctl show -p NRestarts --value "$unit" 2>/dev/null | tr -dc '0-9')"
   sudo systemctl start "$unit" || { echo "NOTE: $unit did not start (journalctl -u $unit -n 50)"; return 1; }
-  for n in $(seq 1 150); do
+  for n in $(seq 1 $(( mins * 60 / 8 ))); do
     if curl -sf -m 2 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
       raw="$(curl -s -m 300 "http://127.0.0.1:$PORT/v1/chat/completions" \
         -H @<(printf 'Authorization: Bearer %s\n' "$KEY") -H 'Content-Type: application/json' \
@@ -4416,7 +4415,7 @@ except Exception as e:
     sleep 8
   done
   [ "$after" = stop ] && sudo systemctl stop "$unit"
-  echo "NOTE: $unit did not answer within 20 min: journalctl -u $unit -n 50"
+  echo "NOTE: $unit did not answer within $mins min: journalctl -u $unit -n 50"
   return 1
 }
 # One quiet line, the last of a run that ended whole (Hasan, 2026-11-09): the project is found by what its users say
@@ -4873,11 +4872,11 @@ else
       # a new 128 GB box (NEW_BOX_QWEN4): the lane it serves is enabled at boot and started here, as the 27B was
       if [ "$NEW_BOX_QWEN4" -eq 1 ]; then
         step "Starting the Qwen4 35B-A3B lane, this new box's serving lane (its first start builds its kernels, a few minutes)"
-        # proved as the 27B is on a new box: started, waited for (20 min; a failed unit or a relaunch is a death), then
-        # one real generation judged (prove_text_lane)
+        # proved as the 27B is on a new box: started, waited for (its installer's wait for a first start, QWEN4_START_MIN;
+        # a failed unit or a relaunch is a death), then one real generation judged (prove_text_lane)
         sudo systemctl enable qwen38-qwen4-35b.service \
           || die "the Qwen4 35B-A3B lane could not be enabled at boot (sudo systemctl enable qwen38-qwen4-35b.service)"
-        prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b \
+        prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN" \
           || die "the Qwen4 35B-A3B lane, this new box's serving lane, did not serve (the lines above say why); retry with ./install.sh"
         echo "OK: the Qwen4 35B-A3B lane serves on :$PORT"
       fi

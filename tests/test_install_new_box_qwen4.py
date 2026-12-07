@@ -21,6 +21,8 @@ import installer_wall as wall  # noqa: E402
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "install.sh").read_text()
 SAYS = "A new 128 GB DGX Spark: it serves the Qwen4 35B-A3B lane, installed whole and started at the end of this run;"
+# the Qwen4 lane's wait for its first start, given to prove_text_lane wherever the run starts that lane
+START = re.search(r"^QWEN4_START_MIN=\d+$", TEXT, re.M).group(0)
 
 
 def run(*args, home=None, units=None, **env):
@@ -134,11 +136,19 @@ class TheRunStartsIt(unittest.TestCase):
         self.assertIn('if [ "$NEW_BOX_QWEN4" -eq 1 ]; then', b)
         self.assertIn("sudo systemctl enable qwen38-qwen4-35b.service \\\n", b)
         # proved as the 27B is: started, waited for, one real generation judged, under the name the lane serves
-        self.assertIn("prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b \\\n", b)
+        self.assertIn('prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN" \\\n', b)
         self.assertIn("--served-model-name qwen4-35b-a3b", (REPO / "qwen38-qwen4-35b.service.template").read_text())
         self.assertIn('die "the Qwen4 35B-A3B lane, this new box\'s serving lane, did not serve', b)
         # defined before the side-boot path that calls it (bash reads a function where it is defined)
         self.assertLess(TEXT.index("prove_text_lane(){"), TEXT.index(b))
+
+    def test_its_first_start_gets_its_installers_wait(self):
+        # 20 minutes would end a first start (its kernels are built then) that install-qwen4-35b.sh waits 25 for, on a new
+        # box and at a --recommended run's Load alike (code review of v1.63.0, 2026-12-07)
+        lane = re.search(r"VLANE_WAIT_MIN=(\d+)", (REPO / "install-qwen4-35b.sh").read_text()).group(1)
+        self.assertEqual(START, f"QWEN4_START_MIN={lane}")
+        self.assertEqual(TEXT.count('prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN"'), 2)
+        self.assertLess(TEXT.index(START), TEXT.index("qwen4_load() {"))
 
     def test_a_failed_install_stops_a_new_box_and_only_a_new_box(self):
         b = self.block()
@@ -156,6 +166,7 @@ class TheRunStartsIt(unittest.TestCase):
         self.assertIsNotNone(block, "the side-boot run's Qwen4 block moved")
         script = ("set -euo pipefail\n"
                   f'PATH="{d}:$PATH"; PORT=30000; WANT_QWEN4_35B=1; WITH_QWEN4_35B={new}; NEW_BOX_QWEN4={new}\n'
+                  + START + "\n"
                   'step(){ echo "== $*"; }\ndie(){ echo "DIE $*"; exit 1; }\n'
                   'side_mode(){ [ "$2" -eq 1 ] && echo --no-smoke || echo --units-only; }\n'
                   f'side_install(){{ echo "side_install $*" >> "{calls}"; return {installs}; }}\n'
@@ -168,7 +179,7 @@ class TheRunStartsIt(unittest.TestCase):
         rc, out, calls = self.run_block(1)
         self.assertEqual(rc, 0, out)
         self.assertEqual(calls, ["side_install qwen4-35b --no-smoke 1", "sudo systemctl enable qwen38-qwen4-35b.service",
-                                 "prove qwen38-qwen4-35b.service qwen4-35b-a3b"])
+                                 "prove qwen38-qwen4-35b.service qwen4-35b-a3b  25"])
         self.assertIn("OK: the Qwen4 35B-A3B lane serves on :30000", out)
 
     def test_a_new_box_whose_lane_fails_stops_there(self):
@@ -259,7 +270,10 @@ class TheRecommendedRunLoadsIt(unittest.TestCase):
     their calls, as the test of Bolt's first load does (test_spark_64.ANew64GBBoxServesBolt)."""
 
     def epilogue(self, cls="128", recommended="1", rec="1", side_boot="0", secondary="", want="1", fail=(),
-                 health="ok", cockpit="active", opencode="1", unit=None):
+                 qwen4="serves", back27="answers", cockpit="active", opencode="1"):
+        """qwen4: the Qwen4 lane once started: "serves" (/health and a real generation answer), "late" (/health answers
+        from its 31st ask), "loops" (its unit relaunched, /health never answers), "fails" (its unit failed), "wedged"
+        (/health answers, its generation does not). back27: the 27B started again answers /health ("answers") or not."""
         d = pathlib.Path(tempfile.mkdtemp(prefix="qwen4-rec-"))
         self.addCleanup(shutil.rmtree, d, True)
         calls = d / "calls"
@@ -273,22 +287,34 @@ class TheRecommendedRunLoadsIt(unittest.TestCase):
         (d / "oc-fit-limits.py").write_text(
             f'import sys\nopen("{calls}", "a").write(" ".join(["oc-fit-limits.py"] + sys.argv[1:]) + "\\n")\n')
         start_rc = 1 if "start" in fail else 0
-        stub("sudo", f'echo "sudo $*" >> "{calls}"\n[ "$2" = start ] && [ "$3" = qwen38-qwen4-35b.service ] && exit {start_rc}\nexit 0\n')
+        stub("sudo", f'echo "sudo $*" >> "{calls}"\n'
+                     f'[ "$2" = start ] && [ "$3" = qwen38-qwen4-35b.service ] && exit {start_rc}\n'
+                     f'[ "$2" = start ] && [ "$3" = qwen38-sglang.service ] && : > "{d}/27b-up"\nexit 0\n')
+        # systemd counts the relaunches of a unit in NRestarts, and Restart=always keeps it "activating" between them
+        restarts = (f'n=$(cat "{d}/n" 2>/dev/null || echo 0); echo "$n"; echo $((n + 1)) > "{d}/n"'
+                    if qwen4 == "loops" else "echo 0")
         stub("systemctl", 'case "$*" in\n'
                           f'  *qwen38-dashboard.service*) {"echo active" if cockpit == "active" else "echo inactive; exit 3"} ;;\n'
-                          f'  *qwen4-35b*) {"echo failed" if "failed" in (health, unit) else "echo active"} ;;\n'
+                          f"  *NRestarts*) {restarts} ;;\n"
+                          f'  *is-active*qwen4-35b*) {"echo failed" if qwen4 == "fails" else "echo activating"} ;;\n'
                           '  *) echo active ;;\nesac\n')
+        health = {"serves": "exit 0", "wedged": "exit 0",
+                  "late": f'n=$(cat "{d}/asked" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{d}/asked"; '
+                          '[ "$n" -gt 30 ] && exit 0; exit 7'}.get(qwen4, "exit 7")
+        answer = ('{"error": {"message": "the scheduler does not move"}}' if qwen4 == "wedged"
+                  else '{"choices":[{"message":{"content":"READY"}}]}')
         stub("curl", f'echo "curl $*" >> "{calls}"\n'
-                     + ("exit 0\n" if health == "ok" else
-                        f'n=$(cat "{d}/asked" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{d}/asked"\n'
-                        + ('[ "$n" -gt 30 ] && exit 0\n' if health == "late" else "") + "/bin/sleep 0.05\nexit 7\n"))
+                     'case "$*" in\n'
+                     f'  *"/health"*) [ -e "{d}/27b-up" ] && exit {0 if back27 == "answers" else 7}; {health} ;;\n'
+                     f"  *) echo '{answer}' ;;\nesac\n")
+        stub("journalctl", "echo JOURNAL\n")
         stub("sleep", "exit 0\n")
-        helpers = (between(TEXT, "text_lane_answers() {", "\n}\n") + between(TEXT, "qwen4_answers() {", "\n}\n")
-                   + between(TEXT, "qwen4_load() {", "\n}\n"))
+        helpers = (between(TEXT, "text_lane_answers() {", "\n}\n") + between(TEXT, "prove_text_lane(){", "\n}\n")
+                   + START + "\n" + between(TEXT, "qwen4_load() {", "\n}\n"))
         block = between(TEXT, "    # --recommended on a 128 GB DGX Spark (REC_QWEN4, step 1)", "    record_install full\n")
         block = block[:block.rindex("    record_install full\n")]
         script = ("set -euo pipefail\nstep(){ echo \"== $*\"; }\n"
-                  f'PATH="{d}:$PATH"; REPO_DIR="{d}"; PORT=30000; UNIT_NAME=qwen38-sglang.service; MODEL_CHOICE=stock\n'
+                  f'PATH="{d}:$PATH"; REPO_DIR="{d}"; PORT=30000; KEY=k; UNIT_NAME=qwen38-sglang.service; MODEL_CHOICE=stock\n'
                   f'MEM_CLASS={cls}; RECOMMENDED={recommended}; REC_QWEN4={rec}; SIDE_BOOT={side_boot}; SECONDARY="{secondary}"\n'
                   f"WANT_QWEN4_35B={want}; OPENCODE={opencode}\n" + helpers + block)
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
@@ -303,11 +329,14 @@ class TheRecommendedRunLoadsIt(unittest.TestCase):
         out, calls = self.epilogue()
         self.assertEqual(calls[:4], self.LOAD)
         self.assertTrue(calls[4].startswith("curl ") and "127.0.0.1:30000/health" in calls[4], calls)
-        self.assertEqual(len(calls), 5, calls)
+        # one real generation under the name the lane serves, as on a new box (prove_text_lane)
+        self.assertIn("127.0.0.1:30000/v1/chat/completions", calls[5])
+        self.assertIn('"model":"qwen4-35b-a3b"', calls[5])
+        self.assertEqual(len(calls), 6, calls)
         self.assertIn("The Qwen4 35B-A3B lane serves now, and at boot", out)
 
     def test_a_lane_that_answers_late_still_serves(self):
-        out, calls = self.epilogue(health="late")
+        out, calls = self.epilogue(qwen4="late")
         self.assertIn("The Qwen4 35B-A3B lane serves now, and at boot", out)
         self.assertNotIn("switch-model.sh stock", calls)
 
@@ -322,23 +351,43 @@ class TheRecommendedRunLoadsIt(unittest.TestCase):
         self.assertNotIn("serves now", out)
 
     def test_a_lane_that_does_not_start_or_fails_gives_the_box_back_to_the_27b(self):
-        for kw in ({"fail": ("start",)}, {"health": "failed"}):
+        for kw in ({"fail": ("start",)}, {"qwen4": "fails"}):
             with self.subTest(**kw):
                 out, calls = self.epilogue(**kw)
                 self.assertEqual(calls[:4], self.LOAD)
                 self.assertEqual(calls[-3:], self.BACK, calls)
                 self.assertIn("so the 27B serves this box", out)
 
+    def test_a_lane_that_relaunches_is_given_back_at_once(self):
+        # Restart=always keeps its unit "activating" between two relaunches, never "failed": the load waited its 30
+        # minutes on a lane that died at every start. A relaunch is a death now, as on a new box (code review of
+        # v1.63.0, 2026-12-07)
+        out, calls = self.epilogue(qwen4="loops")
+        self.assertEqual(calls[:4], self.LOAD)
+        self.assertEqual(calls[-3:], self.BACK, calls)
+        self.assertEqual(sum("/health" in c for c in calls), 1, calls)
+        self.assertIn("died during startup", out)
+        self.assertIn("so the 27B serves this box", out)
+
+    def test_a_lane_whose_health_answers_and_generation_does_not_is_given_back(self):
+        # /health answers from the server's state (SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0 in the units): a real
+        # generation says whether the lane serves (code review of v1.63.0, 2026-12-07)
+        out, calls = self.epilogue(qwen4="wedged")
+        self.assertTrue(any("/v1/chat/completions" in c for c in calls), calls)
+        self.assertEqual(calls[-3:], self.BACK, calls)
+        self.assertIn("its generation failed", out)
+        self.assertNotIn("serves now", out)
+
     def test_with_no_cockpit_opencode_is_fitted_to_the_27b_again(self):
         # the Qwen4 lane's unit fails, and the 27B, started again, answers
-        out, calls = self.epilogue(unit="failed", cockpit="inactive")
+        out, calls = self.epilogue(qwen4="fails", cockpit="inactive")
         self.assertEqual(calls[-1], "oc-fit-limits.py --engine http://127.0.0.1:30000 --restart-agent", calls)
         for kw in ({"opencode": "0"}, {"cockpit": "active"}):
             with self.subTest(**kw):
-                out, calls = self.epilogue(**{"unit": "failed", "cockpit": "inactive", **kw})
+                out, calls = self.epilogue(**{"qwen4": "fails", "cockpit": "inactive", **kw})
                 self.assertFalse(any(c.startswith("oc-fit-limits.py") for c in calls), calls)
         # a 27B that does not answer in time is not fitted, and the run says so
-        out, calls = self.epilogue(health="failed", cockpit="inactive")
+        out, calls = self.epilogue(qwen4="fails", back27="silent", cockpit="inactive")
         self.assertFalse(any(c.startswith("oc-fit-limits.py") for c in calls), calls[-3:])
         self.assertIn("the 27B does not answer yet", out)
 
