@@ -129,7 +129,10 @@ for old, new in (scen.get("moved") or {}).items():
     if old in url:
         code, err = 307, ""
         rest = url.split(old, 1)[1]
-        location = (new + rest) if new.startswith("http") else "/" + new + rest
+        location = (new + rest) if new.startswith(("http", "//")) else "/" + new + rest
+# "location-unread": the request that reads a redirect's Location gets no answer (curl's 28, a timeout)
+if scen.get("location-unread") and fmt == "%header{location}":
+    sys.exit(28)
 body = next((b for part, b in (scen.get("bodies") or {}).items() if part in url), None)
 if body is None and url.startswith("https://pypi.org/pypi/"):
     package, version = url.rstrip("/").split("/")[-3:-1]
@@ -240,6 +243,32 @@ class TheCheckPins(PinsBase):
         self.assertIn("FAIL", line)
         self.assertIn("HTTP 307", line)
         self.assertFalse([c for c in self.calls() if "elsewhere.example" in c["url"]], "the other host was asked")
+
+    def test_a_protocol_relative_redirect_is_not_followed(self):
+        """huggingface_hub follows a Location with no host only; //host/... has one (code review of v1.63.3)."""
+        rc, out = self.run_pins({"moved": {"Aleph-Alpha/Kolibri-1/": "//elsewhere.example/Kolibri-1/"}})
+        self.assertEqual(rc, 1, out)
+        line = next(ln for ln in out.splitlines() if "Aleph-Alpha/Kolibri-1 " in ln)
+        self.assertIn("FAIL", line)
+        self.assertIn("HTTP 307", line)
+        self.assertFalse([c for c in self.calls() if "elsewhere.example" in c["url"]], "the other host was asked")
+
+    def test_a_location_it_could_not_read_leaves_the_pin_not_checked(self):
+        """No answer to the request that reads the Location: not checked, as no answer is, and not a dead pin that files
+        another issue like #82 (code review of v1.63.3)."""
+        rc, out = self.run_pins({"moved": {"Aleph-Alpha/Kolibri-1/": "Aleph-Alpha/Bienenelfe-1/"}, "location-unread": True})
+        line = next(ln for ln in out.splitlines() if "Aleph-Alpha/Kolibri-1 " in ln)
+        self.assertIn("could not be read, so not checked", line)
+        self.assertIn("1 of", out)
+        self.assertIn("pins could not be asked about", out)
+
+    def test_a_failure_under_the_new_name_says_the_rename(self):
+        rc, out = self.run_pins({"moved": {"Aleph-Alpha/Kolibri-1/": "Aleph-Alpha/Bienenelfe-1/"},
+                                 "Aleph-Alpha/Bienenelfe-1/": [404, "EntryNotFound"]})
+        self.assertEqual(rc, 1, out)
+        line = next(ln for ln in out.splitlines() if "Aleph-Alpha/Kolibri-1 " in ln)
+        self.assertIn("HTTP 404", line)
+        self.assertIn("renamed upstream to Aleph-Alpha/Bienenelfe-1", line)
 
     def test_a_removed_revision_still_fails(self):
         rc, out = self.run_pins({"RadixArk/Qwen3.8-27B-NVFP4/": [404, "EntryNotFound"]})

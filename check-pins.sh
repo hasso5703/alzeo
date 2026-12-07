@@ -159,42 +159,48 @@ check_model() {  # $1 label, $2 repo, $3 revision, [$4 a file at its root, defau
   read -r code err <<<"${answer##*$'\n'}"
   # A repo renamed upstream answers 307 with the same path under its new name, a relative Location, and huggingface_hub
   # follows a relative redirect (and no other): an install still fetches the pin under the name it has here, into the
-  # same cache folder. It is asked there, once; a redirect anywhere else stays the failure it is for an install
-  # (Aleph-Alpha/Kolibri-1, renamed Aleph-Alpha/Bienenelfe-1: the scheduled run's issue #82, 2026-12-03).
+  # same cache folder. It is asked there, once; a redirect anywhere else stays the failure it is for an install, a
+  # protocol-relative one (//host/...) included, which huggingface_hub does not follow either. A Location that could not
+  # be read (no answer to that second request) leaves the pin not checked, not dead (Aleph-Alpha/Kolibri-1, renamed
+  # Aleph-Alpha/Bienenelfe-1: the scheduled run's issue #82, 2026-12-04; code review of v1.63.3).
   case "$code" in
     301|302|307|308)
       loc="$(hf_location "$url")"
       case "$loc" in
-        /*/*/raw/"$3"/*)
+        "")
+          printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (HTTP %s, and its Location could not be read, so not checked)\n' \
+            "$1" "$2" "${3:0:12}" "$code"; unasked; return 0 ;;
+        /[!/]*/*/raw/"$3"/*)
           moved="${loc#/}"; moved="${moved%%/raw/*}"
           answer="$(hf_answer "https://huggingface.co$loc" ${5:+body})"
           read -r code err <<<"${answer##*$'\n'}" ;;
       esac ;;
   esac
+  local note="${moved:+ (renamed upstream to $moved)}"   # said on every line, a failure under the new name included
   sum="$(sed -n 's/^oid sha256:\([0-9a-f]*\)$/\1/p' <<<"$answer")"
   case "$code:$err" in
     200:*) if [ -z "${5:-}" ] || [ "$sum" = "$5" ]; then
              printf '  \033[0;32mok\033[0m    %-14s %s @ %s%s\n' "$1" "$2" "${3:0:12}" \
                "${moved:+ (renamed upstream to $moved: installs still fetch it under this name)}"
            elif [ -z "$sum" ]; then
-             printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s %s (no LFS pointer for it from Hugging Face, so its sha256 was not checked)\n' "$1" "$2" "${3:0:12}" "$4"; unasked
+             printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s %s (no LFS pointer for it from Hugging Face, so its sha256 was not checked)%s\n' "$1" "$2" "${3:0:12}" "$4" "$note"; unasked
            else
-             printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s %s (its sha256 there is %s: installs refuse it)\n' "$1" "$2" "${3:0:12}" "$4" "$sum"; failed
+             printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s %s (its sha256 there is %s: installs refuse it)%s\n' "$1" "$2" "${3:0:12}" "$4" "$sum" "$note"; failed
            fi ;;
     40[13]:GatedRepo)
       # the repo exists, and a fresh install without a token that accepted its terms cannot
       # download it: nothing in this repo expects a gated checkpoint
       if [ -n "${HF_TOKEN:-}" ]; then
-        printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (gated: accept its terms on huggingface.co with the account of HF_TOKEN)\n' "$1" "$2" "${3:0:12}"
+        printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (gated: accept its terms on huggingface.co with the account of HF_TOKEN)%s\n' "$1" "$2" "${3:0:12}" "$note"
       else
-        printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (gated: a fresh install needs an HF_TOKEN that accepted its terms)\n' "$1" "$2" "${3:0:12}"
+        printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (gated: a fresh install needs an HF_TOKEN that accepted its terms)%s\n' "$1" "$2" "${3:0:12}" "$note"
       fi
       failed ;;
-    40[13]:*) printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (HTTP %s: the repo is gone or private)\n' "$1" "$2" "${3:0:12}" "$code"; failed ;;
+    40[13]:*) printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (HTTP %s: the repo is gone or private)%s\n' "$1" "$2" "${3:0:12}" "$code" "$note"; failed ;;
     *) if no_answer "$code"; then
-         printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (%s from Hugging Face, so not checked)\n' "$1" "$2" "${3:0:12}" "$(said "$code")"; unasked
+         printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (%s from Hugging Face, so not checked)%s\n' "$1" "$2" "${3:0:12}" "$(said "$code")" "$note"; unasked
        else
-         printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (HTTP %s)\n' "$1" "$2" "${3:0:12}" "$code"; failed
+         printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (HTTP %s)%s\n' "$1" "$2" "${3:0:12}" "$code" "$note"; failed
        fi ;;
   esac
 }
