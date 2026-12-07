@@ -2,7 +2,7 @@
 
 Text to image, image editing and native RGBA, served by SGLang Diffusion in its own venv, on
 its own port, driven from the cockpit's **Image** view. Every plain install on a 128 GB box includes it
-since v1.20 (a 64 GB DGX Spark leaves it out: README, [On a 64 GB DGX Spark](../README.md#on-a-64-gb-dgx-spark)), now on demand: a plain run puts its units on the box, and its first Load from
+since v1.20 (a 64 GB DGX Spark leaves it out: [On a 64 GB DGX Spark](install.md#on-a-64-gb-dgx-spark)), now on demand: a plain run puts its units on the box, and its first Load from
 the cockpit builds its runtime and fetches its checkpoint (46 GB: 34 checkpoint, 12 runtime and its build).
 `--all-weights`, or `--with-image`, builds it at install and proves it with one image.
 `--no-image` leaves it out of the run that passes it; `--with-image` installs it whole now:
@@ -45,6 +45,10 @@ a terminal). The base stays the default. The Turbo is about four and a half time
 the same uses, and its first switch downloads 32.5 GB; switching between the two rewrites the
 unit's `--model-path` and nothing else, then restarts the lane (about 80 s). See
 [The Turbo checkpoint](#the-turbo-checkpoint) below.
+
+A second image lane, **MiniMax-H3-Image**, makes images from 2048 x 2048 (15.6 s) to 16.9 megapixels
+(4736 x 3552 in 81 s) and edits them, loaded the same way (`./switch-model.sh image-h3`), its own
+venv on SGLang's main ([image-h3-lane.md](image-h3-lane.md)). Its licence, the MiniMax-H3-Image Community License, is not granted in the European Union, the United Kingdom, South Korea or the United States (its Excluded Territories: definition 5 and clause V.4 of its LICENSE).
 
 **Never two engines at once.** 31 GiB of weights do not fit beside a serving LLM, and a
 request takes the lane to 34.8 GiB at 1024x1024 (45.4 GiB at 2048x2048). The cockpit refuses to start any engine while

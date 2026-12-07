@@ -1,6 +1,6 @@
 # The cockpit
 
-The full tour. The README carries the short version: what the cockpit is, how it is installed, what it binds to, and the table of its views. This is everything else, starting with what it looks like.
+The full tour: what the cockpit is, how it is installed and what it binds to, the table of its views, then what it looks like and everything else.
 
 ## Installing it, and what it binds to
 
@@ -73,6 +73,28 @@ The cockpit talks to the engine and to the proxy where the proxy's unit says the
 its start with the unit's drop-ins: `PORT=` and `PROXY_PORT=` of the installer, and a certificate
 named in `QWEN38_TLS_CERT` (a proxy that speaks TLS is spoken to over TLS on loopback). The unit's
 `COCKPIT_ENGINE` and `COCKPIT_PROXY` win where they are set.
+
+## The views, and what each one answers
+
+Every panel answers one question about this box, and the view it sits in is the
+question you had when you opened the page.
+
+| View | What it answers | What you can do there |
+|---|---|---|
+| **Now** | Is the box serving, and on what? The pool of unified memory and what holds it, the sixteen lanes with each one's engine and its version, activity (how far a long prompt has got), the last events | Load a lane from the rack; the Engine actions button at the top, on every view, runs a smoke generation, flushes the prefix cache, aborts every generation, writes a diagnostics bundle and fits opencode's limits |
+| **Agent** | opencode's own web interface, framed behind this login | Run a session on the box from a laptop or a phone, no terminal |
+| **Lanes** | Which lanes exist, which one serves, each one's versions by their official names and its engine with its version, what the probes and containers say, the engine's facts and the proxy | Act on any lane this repo installed: Load runs the switch-stop-start journey in one path |
+| **Traffic** | What the engine and the proxy each did with the same traffic: live feed, abandoned-request guard, pool and decode, and the last 5 minutes from the engine's own counters (prompt tokens from the cache, decode speed, first token, tokens per second) | Read a dead decode from both sides of the wire |
+| **Machine** | Unified memory, the GB10, the CPU, and whether the safety belts are holding | Watch the memory edge this hardware actually has; cap the GPU clock (none by default, 2,400, 2,200 or 2,000 MHz), each cap with what it cost and gave on the reference box |
+| **Notifications** | Every notice the line at the top of the page has shown, kept in this browser: pinned first, then newest first, each a heading with its words, when it was first seen and whether it still shows (v1.64.0) | Mark a notice read, star it or pin it; the unread count is on its rail entry, in Maintain above Library, and the notices' panel leads here. A notice that goes and comes back is unread again |
+| **Library** | Every target as data: recipes and the engine each runs, drift against what is running, what each disk holds, registry of what is on disk, upstream watch, full inventory (`./uninstall.sh --list`) | Download a target's checkpoint; free a disk one item at a time: delete a model, an engine image, a lane's runtime, a flash lane's table or the diffusion caches and keep the rest, each after its plan (what it frees, what brings it back) and refused while something uses it. `./uninstall.sh` is for the whole stack |
+| **Decide** | The typed-decisions endpoint, from a browser: is it served, and what does it answer? | Ask the lane with prefilled examples, copy the matching curl, read the probabilities |
+| **Image** | Qwen-Image 2.1 or MiniMax-H3-Image, the image lane that serves: generation, editing with up to ten references, native RGBA (Qwen-Image 2.1), up to 16.9 megapixels (MiniMax-H3-Image) | Generate and edit at the model's defaults (**Reset**), start from the sample prompts, follow each stage of a request, copy the matching curl |
+| **Video** | MiniMax-H3, when it is the serving lane: text to video with joint video-and-audio, first/last-frame conditioning | Generate at the cookbook's defaults (**Reset**), follow the request to completed, play and download the MP4, copy the matching curl |
+| **Transcription** | NVIDIA Nemotron Transcribe, when it is the serving lane: speech to text from a file or the microphone, through the cockpit's relay with the box's key | Drop or record a wav, mp3 or flac (the formats the lane reads), pick the language or let it detect, copy the transcript or download the `.txt`, copy the matching curl |
+| **OCR** | OvisOCR3, the lane that reads documents beside the lane that serves: PDFs, scans and photos, page by page, through the cockpit's relay | Drop, paste or photograph documents, pick what to read (text, tables and formulas, Markdown, text alone, formulas, fields by name), see each page beside what was read on it, copy or download it as `.md`, `.json` or `.csv`, save it for the agent |
+| **Logs** | Live logs, the last 40 events, recent jobs | Tail or follow a service's log, read what each recent job printed |
+| **Settings** | The repo itself, opencode integration, whether a newer release is out, a link to the release notes, the cockpit's own settings | Fit opencode's limits to the engine that serves; copy the command that updates the stack, which runs in a terminal because the installer needs an interactive sudo |
 
 ## What it looks like
 

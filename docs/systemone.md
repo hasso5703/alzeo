@@ -1,8 +1,28 @@
 # Typed decisions: a System One endpoint
 
-The full section. The README carries the short version: what the endpoint is, the one
-call that shows it, and what it measured against the hosted model. This is everything
-else, starting with the contract it speaks.
+The short version first: what the endpoint is, and what it measured against the hosted model. Then everything else, starting with the contract it speaks.
+
+## In short
+
+Since v1.15 the keepalive proxy answers **`POST /v1/systemone`** with the wire contract of
+TypeSafe's [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev), from the Qwen lane
+(27B or flash) already running on this box; on the other text lanes the proxy says so (400). A
+state and typed questions (`choice`, `score`, and `noul` for yes or no) in, calibrated
+probabilities out, with nothing generated, nothing parsed and nothing sent anywhere (the call that shows it is
+under the contract, below).
+
+Every question becomes one chat completion of exactly one token: the options are named by
+single-token letters and the probability of each letter is the probability of its option. A
+question answers in **0.2 s** warm at any state size. The TypeSafe SDK runs against it with one
+base URL changed, and the cockpit's **Decide** view exercises the whole contract from a
+browser, with prefilled examples and the matching curl.
+
+**Measured against the hosted model, byte-identical payloads to both:** 92.9% against 93.2% on
+TypeSafe's own 20 public cases, 89.3% against 91.9% on BoolQ with a better calibration (ECE 1.2%
+against 2.4%), and 62.1% against 83.8% on MMLU-Pro, the gap a single forward pass cannot close on
+calculation, which a thinking budget closes at 84.5% against 84.0% for 12 s a question.
+
+## The contract
 
 Since v1.15 the keepalive proxy answers **`POST /v1/systemone`** with the wire contract of
 TypeSafe's Jev ([docs.typesafe.ai/api](https://docs.typesafe.ai/api)): one `state` (a string

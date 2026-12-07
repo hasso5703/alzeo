@@ -1,6 +1,30 @@
 # The GB10 unified-memory trap, in full
 
-Why `--mem-fraction-static` is the number that decides whether this box stays alive, what each pin measured, and why the SGLang cookbook's 0.80 is not a contradiction. The README carries the rule; this carries the evidence.
+Why `--mem-fraction-static` is the number that decides whether this box stays alive, what each pin measured, and why the SGLang cookbook's 0.80 is not a contradiction. The rule comes first; the evidence follows it. Read this before changing anything.
+
+## The rule
+
+SGLang's memory accounting **does not see 25-40 GB** of transient allocations on GB10 unified
+memory: the flashinfer fp8 autotuner and CUDA graph capture allocate outside the tracked pool.
+Push `--mem-fraction-static` too high, or run SGLang natively outside Docker, and host available
+memory can reach zero. On a machine where SSH rides on that same memory, that is a freeze only a
+power cycle fixes. This repo learned it the hard way.
+
+What it does about it, with the measurement behind every number, is below. The operative rules:
+
+- the installed units pin the fraction for you: **0.76** in 1m mode (the default since v1.12.1,
+  autotuner disabled), **0.50** in native mode and under `./run.sh`
+- **0.80 was measured crashing** on the 27B under 3 concurrent requests (the flash lane runs 0.85,
+  the value of the cookbook's Flash-Next cells, [docs/flash-lane.md](flash-lane.md)). On the
+  27B, treat anything past it as livelock territory, and note that the 27B cookbook's 0.80 for DGX
+  Spark is a single-stream boot-and-serve bound rather than a multi-client operating point
+- the Docker cap (`--memory 100g`) bounds host RSS only: on GB10 the cgroup is not charged for
+  the engine's GPU memory (plain `cudaMalloc`, while managed and pinned memory are, [measured by another
+  owner](https://forums.developer.nvidia.com/t/387182)), so the fraction is the real guard
+- the number to watch is GPU-side headroom after graph capture: 21.30 GiB at 0.76 against 19.38
+  at the 0.70 pin that preceded it
+
+## The evidence
 
 This page is about the 27B lane's SGLang fraction. The flash lane runs 0.85 under a 110g cap, the value of the cookbook's single-Spark Flash-Next cells ([docs/flash-lane.md](flash-lane.md)); the vLLM lanes set `--gpu-memory-utilization`, measured on each lane's page (Kolibri 0.80 or 0.55, Bolt 0.70, Super VL 0.75, Qwen3.8 Flash-Next FP4-Local 0.80).
 

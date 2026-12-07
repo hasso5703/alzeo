@@ -938,8 +938,8 @@ box, the 27B image on 2026-12-02):
                                      of the N-gram table lives
   CONTEXT_MODE=native                the 262144 window instead of the 1,010,000
                                      one. Since v1.12.1 a 27B install serves 1m
-                                     by default (YaRN static scaling, README,
-                                     "The 1M context mode"); the flash lane and
+                                     by default (YaRN static scaling,
+                                     docs/context-1m.md); the flash lane and
                                      --no-service are native either way, and a
                                      re-run keeps what the box chose
   PROXY_PORT=30001                   keepalive proxy port (default: PORT+1)

@@ -286,7 +286,7 @@ and a Load run again). `LEAN_DEFAULT`, the 27B and flash lanes' setting, does no
 
 ## Installing, loading, removing
 
-A plain install on a 128 GB box puts its unit in (a 64 GB DGX Spark leaves it out: README, [On a 64 GB DGX Spark](../README.md#on-a-64-gb-dgx-spark)),
+A plain install on a 128 GB box puts its unit in (a 64 GB DGX Spark leaves it out: [On a 64 GB DGX Spark](install.md#on-a-64-gb-dgx-spark)),
 and its first Load from the cockpit pulls its image (18.2 GB on
 disk, 9.7 GB to download, by digest), fetches its checkpoint at its pinned revision, makes the
 table's copies when they are needed, and starts it: 17 to 19 minutes for the first boot, b12x tuning its

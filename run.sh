@@ -133,7 +133,7 @@ echo "  Config: native 262144 window, template defaults (memory fraction 0.50)."
 echo "  A hand-tuned service unit may serve a different fraction: compare like with like."
 echo "  Listening on:             $ENGINE_BIND:$PORT, with no proxy in front (ENGINE_BIND=0.0.0.0 opens it to the network)"
 echo "  Test from another shell:  curl http://127.0.0.1:$PORT/health"
-echo "  opencode:                 provider config at $CONFIG_DIR/opencode.json (README, \"opencode integration\")"
+echo "  opencode:                 provider config at $CONFIG_DIR/opencode.json (docs/opencode.md)"
 echo "  Stop:                     Ctrl+C (container removed; compile cache kept for faster next boots)"
 echo
 

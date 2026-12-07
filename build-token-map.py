@@ -41,7 +41,7 @@ Usage (inside the serving image, which has the right transformers and torch):
   python3 build-token-map.py --snapshot /root/.cache/huggingface/hub/models--.../snapshots/<sha> \\
       --out /out/token-map-65536.pt --size 65536 [--corpus /out/corpus.jsonl]
 
-`install.sh` runs it for you; see SPEC_TOKEN_MAP in the README.
+`install.sh` runs it for you; see SPEC_TOKEN_MAP_SIZE in docs/install.md.
 """
 from __future__ import annotations
 

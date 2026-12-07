@@ -2,6 +2,18 @@
 
 What the installer writes for [opencode](https://opencode.ai), why each piece is there, and how to opt out.
 
+## In short
+
+The installer writes a ready-to-use provider config, an `oc` launcher (on OpenCode 2, the default
+since v1.56.0, it appends `--auto`; on 1.x it lifts opencode's hidden 32K output cap), limits that
+cannot 400, reasoning-effort variants, and a chat template patched for agentic clients.
+`./install.sh --no-opencode` installs the API and nothing else, and the choice sticks. What each piece is for, and why the config points at the proxy port rather than the
+engine: below.
+
+The same generated config is also the single source for **[pi](https://pi.dev)** and **[omp](https://omp.sh) (oh-my-pi)**: `./pi-gen.py` derives their ready configs (`~/.config/qwen38/pi/` JSON, `~/.config/qwen38/omp/` YAML converted from it, one build), and once you ran it, a switch and a fit regenerate them; copying them into the agent's directory stays yours. **[docs/pi.md](pi.md)**.
+
+## What the installer writes
+
 The installer writes a complete, ready-to-use [opencode](https://opencode.ai) config at `~/.config/qwen38/opencode.json` (the API key is referenced via `{file:...}`, no secret inside). It contains one provider per installed lane (`qwen38` for the 27B, `flashnext` for flash, `flash-local`, `flash-unsloth`, `kolibri`, `nemotron`, `nemotron-super`, `ornith-122b`, `lfm25`, `lfm3`, `inkling` and `qwen4-35b`), the four Qwen ones with `lean` / `low` / `medium` / `xhigh` reasoning-effort variants (no variant = the patched template's default, `lean`, or Qwen's `xhigh` on a box installed with `LEAN_DEFAULT=0`, and on the Qwen3.8 Flash-Next FP4-Local lane installed with `FLASH_LOCAL_EFFORT=xhigh`, its model card's default (that lane's variants list `xhigh` first whatever its default: the order decides no request); the vLLM ones offer `none` / `low` / `medium` / `high`, but Ornith's `none` / `high`, as its template turns reasoning on or off and nothing between, and Liquid AI LFM3's `high` / `none` for the same reason, while Liquid AI LFM2.5 24B-A2B's offers none, as its template reasons before every answer and reads no switch and no level, Inkling 2 Mini's offers `high` / `none` / `low` / `medium` / `xhigh`, levels its template reads by name, its default first, and Qwen4 35B-A3B's offers `high` / `off` / `low` / `xhigh`, the four levels its tokenizer takes by name, its default first; both take images too), and its default model follows the installed target (`./switch-model.sh` re-points it on every switch):
 
 A box with no opencode config of its own gets this one as `~/.config/opencode/opencode.json`

@@ -7,7 +7,7 @@ stock DGX OS), with the page that measured it and gives its date, version and me
 
 | Lane | Headline | Measured in |
 |---|---|---|
-| Qwen3.8 27B NVFP4 · RadixArk, DFlash2 draft, SGLang 1.0.0 | **74.1 and 77.4 tok/s** greedy median (`./bench.sh`, two runs, 2026-12-02, the GPU clock capped at 2,000 MHz, where v0.5.22 made 64.4 and 67.7 that day), 120.2 and 155.6 tok/s in all at 4 and 8 requests on 1,024-token prompts where v0.5.22 made 91.6 and 126.2, 24 agents of 4 turns at 96.4 tok/s where it made 81.0 (mes-20261202-1346); on v0.5.22, 2026-11-05: 65.2 and 68.5 tok/s greedy median, 44.0 alone and 80.6 at 4 requests on SGLang's official benchmark (8,192 tokens in, 1,024 out); 1M context; GSM8K 99.2% over 250 questions on 1.0.0 (2026-12-02; v0.5.22 gave 98.8% that day and 99.2% on 2026-11-05) | [README](README.md#what-speed-and-quality-to-expect), [the boot lottery](#the-boot-lottery-and-how-we-killed-it-2026-08-20) |
+| Qwen3.8 27B NVFP4 · RadixArk, DFlash2 draft, SGLang 1.0.0 | **74.1 and 77.4 tok/s** greedy median (`./bench.sh`, two runs, 2026-12-02, the GPU clock capped at 2,000 MHz, where v0.5.22 made 64.4 and 67.7 that day), 120.2 and 155.6 tok/s in all at 4 and 8 requests on 1,024-token prompts where v0.5.22 made 91.6 and 126.2, 24 agents of 4 turns at 96.4 tok/s where it made 81.0 (mes-20261202-1346); on v0.5.22, 2026-11-05: 65.2 and 68.5 tok/s greedy median, 44.0 alone and 80.6 at 4 requests on SGLang's official benchmark (8,192 tokens in, 1,024 out); 1M context; GSM8K 99.2% over 250 questions on 1.0.0 (2026-12-02; v0.5.22 gave 98.8% that day and 99.2% on 2026-11-05) | [what speed and quality to expect](docs/performance.md), [the boot lottery](#the-boot-lottery-and-how-we-killed-it-2026-08-20) |
 | Qwen3.8 Flash-Next NVFP4 · RadixArk (176B), NEXTN draft, SGLang nightly 53295c6, on one box | **47.9 tok/s** on code at the `context` tier; GSM8K 97.41% (1,314), MMLU 90.8% (500), HumanEval 95.73% (164) | [docs/flash-lane.md](docs/flash-lane.md), [RadixArk against NVIDIA](#radixark-against-nvidia-head-to-head-2026-09-18) |
 | Qwen3.8 Flash-Next FP4-Local · NVIDIA, vLLM b12x build 8244d1c | **55.4 tok/s** greedy median (`./bench.sh`, at the `xhigh` effort, its default until v1.46.4); at its default effort, `lean`, 47.4 tok/s alone and 106.6 in all at 8 streams on real text, GSM8K 97.64% (1,314), HumanEval 98.17% (164) | [docs/flash-local-lane.md](docs/flash-local-lane.md) |
 | Kolibri-1 FP8 · Aleph Alpha, vLLM 0.29.0 + Aleph Alpha plugin 1.0.0 | **48.0 / 121.9 / 165.8 / 202.0 tok/s** at 1 / 4 / 8 / 16 streams | [docs/kolibri-lane.md](docs/kolibri-lane.md) |
@@ -620,8 +620,8 @@ engine, kernel log watched for GPU driver allocation refusals (`NVRM: NV_ERR_NO_
 About 0.27 GiB per 1k tokens beyond ~90K, linear. The process RSS stays at 5.7 GiB the
 whole time (unified CUDA allocations do not show in RSS or in the docker cgroup: the
 `--memory 110g` cap does not see them). The 177K prompt still answered the needle
-correctly; the box was one allocation away from the livelock class documented in the
-README. The driver refusals are recoverable (torch frees its cache and retries) and follow
+correctly; the box was one allocation away from the livelock class documented in
+docs/gb10-memory.md. The driver refusals are recoverable (torch frees its cache and retries) and follow
 the page cache state rather than a clean threshold (0 at 135K in one run, 11 at 125K in
 another); the host floor is the hard limit. This is why v1.5.6 caps one prompt at 128K on
 the flash lane (about 14 GiB left at the peak) and why the README no longer says 262K fits.

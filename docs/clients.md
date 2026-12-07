@@ -245,7 +245,7 @@ below (`0` turns a ceiling off).
 
 - **opencode**: the primary client; the installer writes its provider
   config (effort variants, default model follows the target). Everything
-  in README applies through the proxy.
+  in [opencode.md](opencode.md) applies through the proxy.
 - **Claude Code**: works through the proxy's Anthropic route
   (`/v1/messages`). **`claude-local`** runs it on the lane the box serves (the
   installer puts it in `~/.local/bin`, beside `oc`): it sets, for the one
@@ -465,7 +465,7 @@ at start: the wall is present or the unit is down, never silently absent.
 ## Typed decisions: TypeSafe SDK and HTTP (v6.19)
 
 `POST /v1/systemone` speaks the wire contract of TypeSafe's Jev, served by the lane behind the
-proxy (README, "Typed decisions"). The official SDK works unchanged against this box:
+proxy ([systemone.md](systemone.md)). The official SDK works unchanged against this box:
 
 ```bash
 pip install typesafe-sdk

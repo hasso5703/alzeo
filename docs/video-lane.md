@@ -2,12 +2,12 @@
 
 Text to video with joint video-and-audio, plus first/last-frame conditioning, served by
 SGLang Diffusion in its own venv, on its own port, driven from the cockpit's **Video** view.
-Every plain install on a 128 GB box includes it since v1.20 (a 64 GB DGX Spark leaves it out: README,
-[On a 64 GB DGX Spark](../README.md#on-a-64-gb-dgx-spark)), now on demand: a plain run puts its units on
+Every plain install on a 128 GB box includes it since v1.20 (a 64 GB DGX Spark leaves it out:
+[On a 64 GB DGX Spark](install.md#on-a-64-gb-dgx-spark)), now on demand: a plain run puts its units on
 the box, and its first Load from the cockpit builds its runtime and fetches its checkpoint
 (about 174 GB of headroom: 145 of checkpoint and Turbo adapter, 12 of runtime and its
 build, 17 for the runtime's own caches). `--all-weights`, or `--with-video`, builds it at
-install and proves it with one 4 s video. `--no-video` leaves it out of the run that
+install and proves it with one 4 s video (about 23 minutes with its boot). `--no-video` leaves it out of the run that
 passes it; `--with-video` installs it whole now:
 
 ```bash

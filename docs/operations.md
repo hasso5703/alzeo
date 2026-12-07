@@ -4,7 +4,35 @@ Day-to-day commands, the opt-in extras, and what an upgrade from an earlier vers
 
 ## Day to day
 
-The command list is in the README, under "Operations". What follows is what does not fit there.
+```bash
+systemctl status qwen38-sglang          # 27B server state (the 27B lane, whichever of its six targets serves)
+systemctl status qwen38-flash           # Flash-Next server state (target flash)
+systemctl status qwen38-lfm25           # Liquid AI LFM2.5 24B-A2B server state (SGLang)
+systemctl status qwen38-inkling         # Inkling 2 Mini server state (SGLang)
+systemctl status qwen38-qwen4-35b       # Qwen4 35B-A3B server state (SGLang)
+systemctl status qwen38-kolibri qwen38-nemotron qwen38-nemotron-super qwen38-flash-local qwen38-ornith-122b qwen38-lfm3   # the vLLM text lanes
+systemctl status qwen38-flash-unsloth qwen38-transcribe                 # the llama.cpp lanes, when installed
+systemctl status qwen38-embed           # the embeddings lane (pplx-embed on the CPU, beside whichever lane serves), when installed
+systemctl status qwen38-clipstral       # the Mistral Multimodal Embed 1B lane (texts and images, on the CPU beside them), when installed
+systemctl status qwen38-ocr             # the OvisOCR3 lane (documents read on the GPU beside them), when installed
+systemctl status qwen38-image qwen38-image-h3 qwen38-video qwen38-speech   # images, video, speech, when installed
+systemctl status qwen38-keepalive       # keepalive proxy state
+systemctl status qwen38-dashboard       # cockpit state, if you installed it
+python3 conc-check.py                   # does this lane still answer correctly at concurrency 8
+python3 systemone-check.py              # /v1/systemone: every shape, every refusal, mixed with ordinary chat
+# restart the lane that serves; start another one, which stops it (systemd refuses to restart a lane while another is active)
+sudo systemctl restart qwen38-sglang    # 27B: ~3.5-6.5 min boot (7-8 for its FP8 and abliterated versions); the radix (prefix) cache starts empty
+sudo systemctl restart qwen38-flash     # flash: ~12-15 min boot (weight load, and the PLE table written from scratch)
+journalctl -u qwen38-sglang -f          # server logs (or the unit of the lane that serves)
+journalctl -u qwen38-keepalive -f       # one line per proxied request (bytes, first/last event, outcome)
+./bench.sh                              # re-measure this config
+./bench-matrix.sh                       # per-workload profile, works on any engine
+./uninstall.sh --list                   # inventory: everything any version of this repo left here, with sizes
+# one model, engine image, runtime, table or cache, the rest kept: its Delete in the cockpit's Library view
+./uninstall.sh                          # removes services + config; prints reclaim commands for data it found
+./uninstall.sh --yes                    # same, and deletes ~/.config/qwen38 (API key) without asking; opencode's config loses this box's providers
+# the images the installer pulls by digest are tagged qwen38-pinned:<lane>-<digest>, so a docker image prune leaves them alone
+```
 
 What the box does when an engine dies or restarts (the start guard, requests held through
 the boot, a server left without its scheduler) is in [engine-restarts.md](engine-restarts.md).
@@ -50,6 +78,45 @@ port (with the proxy's per-client identity file set, it needs a listed key like
 every route but `/health`), the same trust model the proxy port's whole surface
 already assumes (trusted network: loopback, tailnet; see SECURITY.md), and it
 arrives at your next `./install.sh` re-run and engine start.
+
+## Four tools worth knowing about
+
+```bash
+./bench-agent.py                  # the agent-loop shape: ms/tok on a growing conversation
+./bench-agent.py --turns 6 --prefix-tokens 30000
+./tools-check.py                  # can an agent execute what this checkpoint emits? 15 cases
+./build-token-map.py --help       # the reduced draft vocabulary (install.sh runs it for you)
+./check-pins.sh                   # does every pinned revision and digest still resolve?
+```
+
+`bench-agent.py` measures the shape an agent client actually has, which none of
+the tok/s numbers above capture: it resends a growing conversation and asks for a
+short answer, with the work pinned so ms/tok compares engines and not answer
+lengths. The number to read is **TTFT per 1,000 added prompt tokens**: near zero
+means the prefix cache is being reused, and a figure that tracks the whole prompt
+means it is not, which is what to check before blaming decode. That distinction
+is not academic. On vLLM a third party measured the drafter ranking *invert*
+between the two shapes: MTP had the best decode on their box and the worst agent
+loop, worse than no speculation at all, because their scheduler drops a cacheable
+block per request when a drafter is configured. This lane does not pay that, and
+`bench-agent.py` is how you check yours.
+
+`tools-check.py` asks the question a speed number cannot: can a client execute
+what comes back? Fifteen cases through this repo's own serving surface (chat
+template, reasoning parser, `qwen3_coder` tool parser), scored in four buckets
+that fail for different reasons. **called** and **well formed** are not the same
+failure: a model that emits nothing is inert, while a model whose call the
+parser cannot turn into `tool_calls` looks to a client like a plain answer full
+of JSON, which it pastes back to the user. **arguments** checks the values the
+request names, including the places a re-export degrades first (an escaped
+newline, an apostrophe inside SQL, a date normalized to the schema's format, an
+enum spelled the schema's way). **restraint** is the other direction: three
+questions no tool answers, which a lane that over-triggers will call on anyway.
+Run it after any switch, and with `--min` in a script to fail a run on it.
+
+`check-pins.sh` is deliberately not in CI: a green build must not depend on
+Hugging Face being up. Run it before a release, or when an install fails on a
+fresh box.
 
 ## Extras (opt-in)
 

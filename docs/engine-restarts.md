@@ -1,7 +1,7 @@
 # When an engine stops: what the box does, measured
 
 An engine that dies is started again by systemd, and a boot takes minutes: about 7.5 on the
-27B lane and 11 on the flash lane in the runs below (the README gives 3.5 to 9 and 12 to 15).
+27B lane and 11 on the flash lane in the runs below ([install.md](install.md#running-it) gives 3.5 to 9 and 12 to 15).
 This page says what happens in that time, to the box and to
 the clients, and what v1.21.0 added so that a restart can neither freeze the machine nor end
 an agent's session. Every number here was measured on the reference box (DGX Spark, driver

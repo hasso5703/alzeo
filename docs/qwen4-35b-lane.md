@@ -1,5 +1,14 @@
 # The Qwen4 35B-A3B lane: Qwen's mixture of experts on SGLang
 
+<p align="center"><img src="img/qwen4-35b-dgx-spark.webp" width="800" alt="Qwen4-35B-A3B on one DGX Spark: 118 tok/s on one stream for code and reasoning, 136.7 on math, 50.5 on free prose, a window of 1M tokens, 41 requests at once, a prompt of 100K tokens read in 24.3 s"></p>
+
+**New, 2026-12-04: Qwen4-35B-A3B in one click, the day Qwen released it.** On one DGX Spark, the
+GPU clock free: 118 tok/s on one stream for code and reasoning (medians of 106.5 and 127.2), 136.7 on math, 50.5 on free
+prose, the whole window of 1,048,576 tokens and 41 requests at a time. On Artificial Analysis's agent benchmarks it is
+level with Claude Opus 4.8 on Terminal-Bench 4.1 (21.2% against 21.7%) and ahead of it on AA-Briefcase (Elo 1485 against
+1320) and AutomationBench-AA (57.9% against 45.6%); Opus 4.8 leads on GDP.pdf (22.8% against 15.6%). One command installs
+Alzeo, then **Load** on its card in the cockpit fetches it and starts it.
+
 Qwen4-35B-A3B is Qwen's first open model of the Qwen4 series (Apache-2.0, released on 2026-12-04): text, images and
 video in, text out, a window of 1,048,576 tokens. A mixture of experts of 35B parameters with 3B active per token (256
 experts, 8 routed and one shared), beside a 20B n-gram embedding table and a 2B MTP head, over 40 layers that alternate
@@ -9,7 +18,9 @@ else as Qwen published it, Qwen's tokenizer beside them), with RadixArk's DFlash
 `RadixArk/Qwen4-35B-A3B-Dflash2` at its pinned revision, on the same port and behind the same proxy and key as the other
 text lanes, as model `qwen4-35b-a3b`.
 
-Its maker says it outperforms the dense Qwen3.8 27B and matches Qwen3.8 Flash-Next at a third of its size. Since v1.63.0
+Its maker says it outperforms the dense Qwen3.8 27B and matches Qwen3.8 Flash-Next at a third of its size. Qwen's card gives Qwen4-35B-A3B 61.8 on DeepSWE v1.1 where the 27B has
+42.2, 21.2 on Terminal-Bench 4.1 where it has 5.6, 51.7 on NL2Repo where it has 42.3, and 86.9 on GPQA where it has
+89.2. Since v1.63.0
 it is the lane a new 128 GB box serves; a box installed before keeps the lane it serves, and a 64 GB box
 serves Nemotron 3.5 Bolt.
 

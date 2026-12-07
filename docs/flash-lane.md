@@ -3,7 +3,7 @@
 How a 176B hybrid MoE serves on a single GB10, the three serving tiers, and what each one measured on this box.
 
 Since v1.20 every plain install on a 128 GB box puts this lane on the box beside the 27B (a 64 GB DGX
-Spark leaves it out: README, [On a 64 GB DGX Spark](../README.md#on-a-64-gb-dgx-spark)), installed and not
+Spark leaves it out: [On a 64 GB DGX Spark](install.md#on-a-64-gb-dgx-spark)), installed and not
 enabled at boot, by the same installer started again for this lane (its target and tier are
 kept across updates), and now on demand: a plain run writes its unit and launcher, and its
 first Load from the cockpit pulls its image, fetches its checkpoint and builds its draft
@@ -86,6 +86,11 @@ Since v1.8 it is upstream and the image is official:
   the lane is stopped, the table only takes room: the cockpit's Library deletes it
   (v1.59.1), and the next start, which would have removed it anyway, needs that
   room free again.
+- **`--speculative-token-map`**, since v1.8: it hands the speculative draft the target's `lm_head` sliced to 65,536
+  rows instead of all 248,320: that removes 2.6 GiB from every engine step on a lane that is memory-bandwidth bound,
+  and it is worth 14 to 25% of decode without changing what the model can say, because the target still verifies
+  every drafted token over the whole vocabulary (`SPEC_TOKEN_MAP_SIZE`, [install.md](install.md#your-choices-and-how-they-combine);
+  the measure in [BENCHMARKS.md](../BENCHMARKS.md)).
 
 **One boot in thirteen failed, once.** On 2026-09-18 this lane was started
 thirteen times in one day for a measurement campaign. Twelve came up. The one
@@ -99,6 +104,8 @@ recorded here because a boot that fails this way costs twelve minutes and says
 nothing useful in the unit status, not because anything about it is understood.
 
 ## Three tiers, because concurrency and context trade one for one
+
+Three serving tiers trade concurrency against context, and `FLASH_TIER=` picks one.
 
 Each mamba state slot costs **0.206 GiB** of the same pool the KV cache comes
 out of (measured here), and the hybrid GDN/QSA model reserves **5 slots per

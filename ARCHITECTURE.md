@@ -146,7 +146,7 @@ them, run `./ci-local.sh`, read what it names.
   `/health`, docs/flash-lane.md);
   the cost, the reason, and the upstream shape of a fix are in the flash
   launcher's comments.
-- FP8 combined with the 1M context is not memory-measured; the README says
+- FP8 combined with the 1M context is not memory-measured; docs/qwen38-lanes.md says
   to run at native until the curve exists.
 - Multi-tenant use does not exist. The proxy has optional TLS and optional
   per-client identity since v6.16, both off by default and naming clients

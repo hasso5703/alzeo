@@ -92,6 +92,9 @@ speed is a lower bound:
 | MemAvailable at its lowest under the agents | 25.9 GiB | 25.0 GiB |
 | GSM8K on 250 questions, HumanEval on 164 problems | 0.980, 0.970 (two replies cut) | 0.980, 0.976 |
 
+Over the eight runs of 48 agents for 30 min, the lane's flags made 161.8 tok/s in all on average, against 161.1 for the
+recipe's (v1.60.0).
+
 A needle in a prompt of 960,037 tokens was found, in 1,936 s after 30 min of agents, its cache full; it had taken 1,461 s
 on 2026-11-24, under another NVIDIA driver and at 47 W where this run was at 37: the difference is not these flags', which
 are the fastest of the three at 300,037 tokens on a new engine, and is not explained. Reading the weights with no mmap alone
@@ -150,7 +153,7 @@ cut, 574 tokens on average, 6,522 at the most) and HumanEval 0.976 (164 problems
 passed, one answer cut at 16,384 tokens, 1,369 tokens on average). The default effort is the lane's setting: on GSM8K
 it scores higher than the highest effort with shorter answers (574 tokens on average against 651); HumanEval at the
 highest effort did not finish in time (13 of 164 problems in 10 minutes). The 27B lane scores 99.2 % on the same 250 questions
-([BENCHMARKS.md](../BENCHMARKS.md)).
+([BENCHMARKS.md](../BENCHMARKS.md)), and 97.6 % on HumanEval's 164 problems at temperature 0 ([asus-gx10.md](asus-gx10.md)).
 
 Not measured yet at 0.76: several requests at once (8 at once at the recipe's share, in the table above).
 

@@ -290,7 +290,7 @@ lane.
 
 ## Installing, loading, removing
 
-A plain install on a 128 GB box puts its unit in (a 64 GB DGX Spark leaves it out: README, [On a 64 GB DGX Spark](../README.md#on-a-64-gb-dgx-spark)),
+A plain install on a 128 GB box puts its unit in (a 64 GB DGX Spark leaves it out: [On a 64 GB DGX Spark](install.md#on-a-64-gb-dgx-spark)),
 and its first Load from the cockpit pulls the Qwen3.8 Flash-Next FP4-Local
 lane's image when that lane has not (18.2 GB on disk), fetches the checkpoint at its pinned revision
 (77.7 GB) and starts it: 5 min 31 s for the first boot on the second GX10, b12x tuning its kernels
