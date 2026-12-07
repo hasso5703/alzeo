@@ -206,10 +206,19 @@ STEP_MARGIN = 25_000
 V2_HEADROOM = 0.01
 
 
+# what context_window gives a v2 block whose window cannot hold its answer: its own value, so that no window written in
+# a config (0 or less included, which opencode reads as no window) is ever taken for it (review of v1.63.2)
+NO_ROOM = object()
+
+
 def context_window(lim):
     context, input_, output = lim.get("context"), lim.get("input"), lim.get("output")
     if isinstance(context, int) and isinstance(input_, int) and isinstance(output, int) and 0 < input_ < context:
-        return min(input_, int(context / (1 - V2_HEADROOM)) - output - STEP_MARGIN)
+        room = min(input_, int(context / (1 - V2_HEADROOM)) - output - STEP_MARGIN)
+        # a window too small for its answer (a block written by hand): build() leaves the model out, said on stderr,
+        # where a negative window went to pi (code reviews of v1.63.0 and v1.63.1). Any other block keeps its window, as
+        # before (None when it has no limit.context)
+        return room if room > 0 else NO_ROOM
     return context
 
 
@@ -254,6 +263,10 @@ def build(artifact):
             continue
         mid = next(iter(models))
         meta = model_meta(mid, models[mid] if isinstance(models[mid], dict) else {})
+        if meta["contextWindow"] is NO_ROOM:
+            print(f"NOTE: pi leaves {prov}/{mid} out: its opencode limits leave no room for a prompt beside its answer",
+                  file=sys.stderr)
+            continue
         provs[prov] = {"baseUrl": base, "api": "openai-completions",
                        "apiKey": api_key(opts), "models": [meta]}
         thinking[f"{prov}/{mid}"] = "off"
@@ -273,7 +286,9 @@ def build(artifact):
             efforts[f"{prov}/{mid}"] = tiers
     models_doc = {"providers": provs}
     settings = {}
-    if isinstance(default, str) and "/" in default:
+    # a default of ours left out above (a window too small for its answer) is no default for pi
+    if isinstance(default, str) and "/" in default and not (default.split("/", 1)[0] in OURS
+                                                            and default.split("/", 1)[0] not in provs):
         settings["defaultProvider"], settings["defaultModel"] = default.split("/", 1)
     settings["modelThinkingLevels"] = thinking
     comp = {"enabled": True}

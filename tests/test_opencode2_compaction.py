@@ -257,6 +257,40 @@ class TheClients(unittest.TestCase):
                 self.assertEqual(pg.context_window(lim), FIT.safe_prompt(ctx, inp, out))
         self.assertEqual((pg.STEP_MARGIN, pg.V2_HEADROOM), (FIT.CEILING_MARGIN, FIT.V2_HEADROOM))
 
+    def test_a_window_too_small_for_its_answer_gives_no_window(self):
+        # a v2 block written by hand whose answer the window cannot hold (output 120,000 on a context of 100,000): the
+        # rule gave -43,990, a negative window to Claude Code and to pi; limit.input instead let Claude Code ask more than
+        # the engine's window (code reviews of v1.63.0 and v1.63.1). Neither: Claude Code takes the pair that fits every
+        # lane, bounded by the engine's window, and pi leaves the model out, both said on stderr.
+        lim = {"context": 100_000, "input": 90_000, "output": 120_000}
+        self.assertLessEqual(FIT.safe_prompt(100_000, 90_000, 120_000), 0)
+        cl = load("claude_local_small", "claude-local.py")
+        got = cl.opencode_limits({"provider": {"p": {"models": {"m": {"limit": lim}}}}}, "m")
+        self.assertEqual(got, cl.NO_ROOM)
+        ctx, out, why = cl.claude_pair(got, 131_072, 32_000)
+        self.assertIn("leave no room for a prompt beside its answer", why)
+        self.assertGreater(ctx, 0)
+        self.assertLessEqual(ctx - (min(32_000, 20_000) + 3_000) + out, 131_072)
+        pg = load("pi_gen_small", "pi-gen.py")
+        self.assertIs(pg.context_window(lim), pg.NO_ROOM)
+        art = {"model": "qwen4-35b/qwen4-35b-a3b", "provider": {"qwen4-35b": {
+            "options": {"baseURL": "http://127.0.0.1:30001/v1", "apiKey": "x"},
+            "models": {"qwen4-35b-a3b": {"limit": lim}}}}}
+        models_doc, settings = pg.build(art)[:2]
+        self.assertNotIn("qwen4-35b", json.dumps(models_doc))
+        self.assertNotIn("defaultProvider", settings)
+        # a block with no limit.context is no window too small: its model and its default stay, as before (review of
+        # v1.63.2: "no room" took every missing window for one)
+        art = {"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {
+            "options": {"baseURL": "http://127.0.0.1:30001/v1", "apiKey": "x"},
+            "models": {"qwen3.8-27b": {"limit": {"output": 32_000}}}}}}
+        models_doc, settings = pg.build(art)[:2]
+        self.assertIn("qwen38", models_doc["providers"])
+        self.assertEqual(settings.get("defaultProvider"), "qwen38")
+        # nor one whose limit.context is 0, written by hand: kept as before (second review of v1.63.2)
+        art["provider"]["qwen38"]["models"]["qwen3.8-27b"]["limit"] = {"context": 0, "output": 32_000}
+        self.assertIn("qwen38", pg.build(art)[0]["providers"])
+
 
 class TheVllmUninstall(unittest.TestCase):
     """vllm-lane.sh, a vLLM lane uninstalled while opencode's default: the default goes back to the boot lane and the

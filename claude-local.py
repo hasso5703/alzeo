@@ -141,6 +141,10 @@ STEP_MARGIN = 25_000
 V2_HEADROOM = 0.01
 
 
+# what opencode_limits gives for limits that leave no room for a prompt beside the answer, so that claude_pair says so
+NO_ROOM = (0, 0)
+
+
 def opencode_limits(cfg: dict, model: str) -> tuple[int, int] | None:
     for prov in (cfg.get("provider") or {}).values():
         limit = (((prov or {}).get("models") or {}).get(model) or {}).get("limit") or {}
@@ -148,6 +152,13 @@ def opencode_limits(cfg: dict, model: str) -> tuple[int, int] | None:
         if isinstance(context, int) and isinstance(output, int) and context > 0 and output > 0:
             if isinstance(input_, int) and 0 < input_ < context:
                 context = min(input_, int(context / (1 - V2_HEADROOM)) - output - STEP_MARGIN)
+                if context <= 0:
+                    # a window too small for its answer (a block written by hand): no window from it, neither a
+                    # negative one nor limit.input, which let Claude Code ask more than the engine's (code reviews of
+                    # v1.63.0 and v1.63.1); the pair that fits every lane, bounded by the engine's window, instead
+                    print(f"NOTE: the opencode limits of {model} leave no room for a prompt beside its answer "
+                          f"(output {output:,}); Claude Code takes the pair that fits every lane", file=sys.stderr)
+                    return NO_ROOM
             return context, output
     return None
 
@@ -155,13 +166,15 @@ def opencode_limits(cfg: dict, model: str) -> tuple[int, int] | None:
 def claude_pair(limits: tuple[int, int] | None, window: int, cc_output: int) -> tuple[int, int, str]:
     """(CLAUDE_CODE_MAX_CONTEXT_TOKENS, max_tokens, where they come from)."""
     block = min(cc_output, 20_000) + 3_000      # its longest prompt is the context minus this
-    if limits:
+    if limits and limits != NO_ROOM:
         context, output = limits
         return context + block, output, "this lane's opencode limits"
     context, output = FALLBACK
     if window and context - block + output > window:     # a lane smaller than every one today
         context = max(0, window - output + block)
-    return context, output, "the pair that fits every lane (no opencode limits for this lane)"
+    why = ("this lane's opencode limits leave no room for a prompt beside its answer" if limits == NO_ROOM
+           else "no opencode limits for this lane")
+    return context, output, f"the pair that fits every lane ({why})"
 
 
 # Nothing of a claude-local session goes to Anthropic (Hasan, 2026-10-24): the model's requests,
