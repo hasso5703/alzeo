@@ -37,6 +37,13 @@ FIT = load("oc_fit_limits_v2", "oc-fit-limits.py")
 Q4 = load("oc_qwen4_35b_v2", "oc-qwen4-35b.py")
 
 
+def preserve(prompt):
+    """What oc-limits.sh keeps verbatim at a compaction sized from this prompt."""
+    r = subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", str(prompt)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0 and r.stdout.strip().isdigit(), r.stderr
+    return int(r.stdout)
+
+
 def tmpdir(test):
     d = pathlib.Path(tempfile.mkdtemp(prefix="oc2-compaction-"))
     test.addCleanup(shutil.rmtree, d, True)
@@ -102,7 +109,7 @@ class TheFitTool(unittest.TestCase):
     """oc-fit-limits.py, the cockpit's Settings button and its fit after a boot, writes the v2 block on a box that serves
     OpenCode 2, the pair on 1.x, into the generated config and the user's, against an engine that says its pool."""
 
-    def run_fit(self, major):
+    def run_fit(self, major, pool=1_262_784):
         d = tmpdir(self)
         cfg, home = d / "cfg", d / "home"
         (home / ".config/opencode").mkdir(parents=True)
@@ -117,7 +124,7 @@ class TheFitTool(unittest.TestCase):
         os.environ.update(CONFIG_DIR=str(cfg), HOME=str(home))
         try:
             m = load("oc_fit_limits_run", "oc-fit-limits.py")
-            m.engine_info = lambda base: {"max_total_num_tokens": 1_262_784, "served_model_name": "qwen4-35b-a3b",
+            m.engine_info = lambda base: {"max_total_num_tokens": pool, "served_model_name": "qwen4-35b-a3b",
                                           "context_length": WINDOW, "model_path": "RadixArk/Qwen4-35B-A3B-NVFP4"}
             real = subprocess.run
             # m.subprocess IS the process's subprocess module: patched for this call only, or every later test of the
@@ -134,8 +141,9 @@ class TheFitTool(unittest.TestCase):
                     os.environ[k] = v
         self.assertEqual(rc, 0, said.getvalue())
         self.assertIs(subprocess.run, real, "the process's subprocess.run is left patched")
-        return [json.loads(f.read_text())["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"]
-                for f in (cfg / "opencode.json", home / ".config/opencode/opencode.json")]
+        docs = [json.loads(f.read_text()) for f in (cfg / "opencode.json", home / ".config/opencode/opencode.json")]
+        self.compactions = [d.get("compaction") for d in docs]
+        return [d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"] for d in docs]
 
     def test_opencode_2_gets_the_v2_block(self):
         for lim in self.run_fit("2"):
@@ -144,6 +152,21 @@ class TheFitTool(unittest.TestCase):
     def test_opencode_1x_keeps_the_pair(self):
         for lim in self.run_fit("1"):
             self.assertEqual(lim, {"context": 823_000, "input": 823_000, "output": 200_000})
+
+    def test_the_compaction_goes_with_the_v2_block(self):
+        """On a pool too small for the bounds the fit writes a lower v2 block, which install.sh keeps, sizing the
+        compaction from its safe_prompt as vllm-lane.sh does (TheFitIsKept). Sized from the pair's context the fit
+        computed (628,000 on a pool of 1,000,000), the tool kept 152,000 tokens where they keep 147,000."""
+        lim = self.run_fit("2", pool=1_000_000)[0]
+        self.assertEqual(lim, FIT.v2_fit(1_000_000, 0, WINDOW, 200_000))
+        want = preserve(FIT.safe_prompt(lim["context"], lim["input"], lim["output"]))
+        self.assertEqual(want, 147_000)
+        for comp in self.compactions:
+            self.assertEqual(comp, {"keep": {"tokens": want}, "background": True})
+        self.run_fit("2")
+        for comp in self.compactions:
+            self.assertEqual(comp, {"keep": {"tokens": preserve(823_000)}, "background": True},
+                             "the bounds keep what install.sh keeps from the lane's pair")
 
 
 class TheProvider(unittest.TestCase):
@@ -332,6 +355,157 @@ class TheVllmUninstall(unittest.TestCase):
     def test_a_pair_keeps_its_context(self):
         self.assertEqual(self.context_of({"context": 823_000, "input": 823_000, "output": 200_000}), "823000")
         self.assertEqual(self.context_of({"context": 559_000, "output": 186_000}), "559000")
+
+
+class TheFitIsKept(unittest.TestCase):
+    """An update keeps the lane's v2 limits that a fit to the box's pool lowered, when both configs hold them, and the
+    compaction goes with them, as the 27B's fitted() keeps its pair: install.sh wrote the bounds over them at every
+    update, and the fit lowered them again (code review of v1.63.0); a fit kept in the generated config alone left the
+    user's at the bounds (that of v1.63.1). oc-qwen4-35b.py --kept says what to keep; install.sh's lines run here."""
+
+    BOUNDS = FIT.v2_limits("qwen4-35b-a3b", 823_000, 200_000)
+    FITTED = FIT.v2_fit(1_000_000, 0, WINDOW, 200_000)          # a pool too small for the bounds
+
+    def configs(self, *limits):
+        d = tmpdir(self)
+        paths = []
+        for n, lim in enumerate(limits):
+            f = d / f"opencode-{n}.json"
+            f.write_text(json.dumps({"provider": {"qwen4-35b": {"models": {"qwen4-35b-a3b": {"limit": lim}}}},
+                                     "compaction": {"keep": {"tokens": 150_000}, "background": True}}, indent=2) + "\n")
+            paths.append(str(f))
+        return paths
+
+    def test_the_fit_is_under_the_bounds(self):
+        self.assertTrue(self.FITTED)
+        self.assertLess(self.FITTED["context"], self.BOUNDS["context"])
+        self.assertLess(self.FITTED["input"], self.BOUNDS["input"])
+
+    def test_a_fit_in_both_configs_is_kept(self):
+        self.assertEqual(Q4.kept(self.configs(self.FITTED, self.FITTED), 823_000, 200_000, "2"), self.FITTED)
+
+    def test_a_config_with_comments_is_read_as_opencode_reads_it(self):
+        paths = self.configs(self.FITTED, self.FITTED)
+        f = pathlib.Path(paths[1])
+        f.write_text("// the user's own note\n" + f.read_text())
+        self.assertEqual(Q4.kept(paths, 823_000, 200_000, "2"), self.FITTED)
+
+    def test_what_is_not_kept(self):
+        fitted = self.FITTED
+        cases = {
+            "a fit in one config alone": (fitted, self.BOUNDS),
+            "two fits that differ": (fitted, dict(fitted, input=fitted["input"] - 1000)),
+            "the bounds themselves": (self.BOUNDS, self.BOUNDS),
+            "a context above the bounds": (dict(self.BOUNDS, context=self.BOUNDS["context"] + 1000),) * 2,
+            "an answer above its bound": (dict(fitted, output=200_001),) * 2,
+            "the pair, no v2 shape": ({"context": 700_000, "input": 700_000, "output": 200_000},) * 2,
+            "no limit.input": ({"context": fitted["context"], "output": 200_000},) * 2,
+            "a number written as text": (dict(fitted, context=str(fitted["context"])),) * 2,
+            "a boolean": (dict(fitted, output=True),) * 2,
+        }
+        for why, limits in cases.items():
+            with self.subTest(why):
+                self.assertIsNone(Q4.kept(self.configs(*limits), 823_000, 200_000, "2"))
+        with self.subTest("OpenCode 1.x"):
+            self.assertIsNone(Q4.kept(self.configs(fitted, fitted), 823_000, 200_000, "1"))
+        with self.subTest("a config missing"):
+            paths = self.configs(fitted)
+            self.assertIsNone(Q4.kept(paths + [paths[0] + ".gone"], 823_000, 200_000, "2"))
+        with self.subTest("a config that is no JSON"):
+            paths = self.configs(fitted, fitted)
+            pathlib.Path(paths[1]).write_text("{ not json")
+            self.assertIsNone(Q4.kept(paths, 823_000, 200_000, "2"))
+        with self.subTest("a config with no entry for the lane"):
+            paths = self.configs(fitted, fitted)
+            pathlib.Path(paths[1]).write_text('{"provider": {"qwen38": {}}}')
+            self.assertIsNone(Q4.kept(paths, 823_000, 200_000, "2"))
+
+    def kept_line(self, *limits):
+        r = subprocess.run([sys.executable, str(REPO / "oc-qwen4-35b.py"), "--kept", "823000", "200000",
+                            *self.configs(*limits)], capture_output=True, text=True,
+                           env={**os.environ, "OC_MAJOR": "2"}, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def test_the_command(self):
+        c, i, o = (self.FITTED[k] for k in ("context", "input", "output"))
+        self.assertEqual(self.kept_line(self.FITTED, self.FITTED).split(),
+                         [str(c), str(i), str(o), str(FIT.safe_prompt(c, i, o))])
+        # nothing to keep: nothing said, and a 0 all the same (install.sh reads an empty line as "write the bounds")
+        self.assertEqual(self.kept_line(self.BOUNDS, self.FITTED), "")
+
+    # install.sh's own lines, run with bash
+    def section(self, start, end):
+        text = (REPO / "install.sh").read_text()
+        a = text.index(start)
+        return text[a:text.index(end, a) + len(end)]
+
+    def keep_after(self, *limits):
+        """OC_KEEP as install.sh resolves it on a box that boots the lane, for these two configs."""
+        d = tmpdir(self)
+        (d / "home/.config/opencode").mkdir(parents=True)
+        (d / "cfg").mkdir()
+        for src, dst in zip(self.configs(*limits), (d / "cfg/opencode.json", d / "home/.config/opencode/opencode.json")):
+            shutil.copy(src, dst)
+        script = ('die(){ echo "DIE $*"; exit 1; }\n'
+                  f'REPO_DIR="{REPO}"\nCONFIG_DIR="{d}/cfg"\nHOME="{d}/home"\nOC_SERVE_MAJOR=2\nOC_QWEN4_35B=1\n'
+                  'OC_QWEN4_35B_CTX=823000\nOC_QWEN4_35B_OUT=200000\nQWEN4_35B_BOOT=1\nOC_KEEP=1\n'
+                  + self.section('OC_QWEN4_35B_KEPT=""\n', "\nfi\n")
+                  + self.section('if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ] && [ -n "$OC_QWEN4_35B_CTX" ]; then',
+                                 "\nfi\n")
+                  + 'echo "KEPT=$OC_QWEN4_35B_KEPT"\necho "KEEP=$OC_KEEP"\n')
+        r = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        said = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+        return said["KEPT"], int(said["KEEP"])
+
+    def test_install_sh_sizes_the_compaction_from_the_kept_block(self):
+        c, i, o = (self.FITTED[k] for k in ("context", "input", "output"))
+        kept, keep = self.keep_after(self.FITTED, self.FITTED)
+        self.assertEqual(kept, f"{c} {i} {o} {FIT.safe_prompt(c, i, o)}")
+        self.assertEqual(keep, preserve(FIT.safe_prompt(c, i, o)))
+        self.assertLess(keep, preserve(823_000))
+        for limits in ((self.BOUNDS, self.BOUNDS), (self.FITTED, self.BOUNDS)):
+            with self.subTest(limits=limits):
+                self.assertEqual(self.keep_after(*limits), ("", preserve(823_000)))
+
+    def generated(self, kept):
+        text = (REPO / "install.sh").read_text()
+        start = text.index("OC_CONFIG_DIR=\"$CONFIG_DIR\" python3 - <<'PYEOF'")
+        body = text[text.index("\n", start) + 1:text.index("\nPYEOF\n", start)]
+        d = tmpdir(self)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OC_")}
+        env.update(OC_CONFIG_DIR=str(d), OC_LANE="27b", OC_PORT="30001", OC_27B="0", OC_FLASH="0", OC_KEEP="190000",
+                   OC_MAJOR="2", OC_REPO_DIR=str(REPO), OC_QWEN4_35B="1", OC_QWEN4_35B_CTX="823000",
+                   OC_QWEN4_35B_OUT="200000", OC_QWEN4_35B_NAME="Qwen4", OC_QWEN4_35B_BOOT="1", OC_QWEN4_35B_KEPT=kept)
+        r = subprocess.run([sys.executable, "-c", body], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads((d / "opencode.json").read_text())
+        return doc["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"], doc["compaction"]
+
+    def test_the_generated_config_keeps_the_fit(self):
+        c, i, o = (self.FITTED[k] for k in ("context", "input", "output"))
+        self.assertEqual(self.generated(f"{c} {i} {o} {FIT.safe_prompt(c, i, o)}"),
+                         (self.FITTED, {"keep": {"tokens": 190_000}, "background": True}))
+        self.assertEqual(self.generated("")[0], self.BOUNDS)
+
+    def user_merge(self, kept, limit):
+        """install.sh's merge of the lane's limits into the user's config, run on one that holds this limit."""
+        cfg = pathlib.Path(self.configs(limit)[0])
+        before = cfg.read_text()
+        script = (f'REPO_DIR="{REPO}"\nOC_USER_CFG="{cfg}"\nOC_SERVE_MAJOR=2\nOC_QWEN4_35B=1\nOC_QWEN4_35B_CTX=823000\n'
+                  f'OC_QWEN4_35B_OUT=200000\nOC_QWEN4_35B_KEPT="{kept}"\n'
+                  + self.section('  if [ "${OC_QWEN4_35B:-0}" -eq 1 ] && [ -n "${OC_QWEN4_35B_CTX:-}" ]; then', "\n  fi\n"))
+        r = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        after = cfg.read_text()
+        return after == before, json.loads(after)["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"]
+
+    def test_the_users_config_keeps_the_fit(self):
+        c, i, o = (self.FITTED[k] for k in ("context", "input", "output"))
+        self.assertEqual(self.user_merge(f"{c} {i} {o} {FIT.safe_prompt(c, i, o)}", self.FITTED), (True, self.FITTED))
+        # with nothing kept, the bounds, as before
+        self.assertEqual(self.user_merge("", self.FITTED), (False, self.BOUNDS))
 
 
 class TheRunsWriteIt(unittest.TestCase):

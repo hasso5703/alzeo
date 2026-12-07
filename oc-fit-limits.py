@@ -481,8 +481,11 @@ def main(argv: list[str]) -> int:
         return 0
     # The compaction block is sized from the context it goes with, and install.sh sized it
     # from the table's: a context fitted smaller left it at the table's, up to 53% of the
-    # new threshold instead of a quarter (found in review, 2026-09-24).
-    keep = subprocess.run([str(REPO_DIR / "oc-limits.sh"), "--preserve", str(context)],
+    # new threshold instead of a quarter (found in review, 2026-09-24). With the v2 block, from its safe_prompt, as
+    # install.sh, switch-model.sh and vllm-lane.sh size it: from the pair's context it kept 216,000 tokens on the
+    # reference box where they keep 200,000, and each update set it back.
+    keep = subprocess.run([str(REPO_DIR / "oc-limits.sh"), "--preserve",
+                           str(safe_prompt(v2["context"], v2["input"], output) if v2 else context)],
                           capture_output=True, text=True).stdout.strip()
     rc, changed, merged, lowered = 0, False, False, False
     started, rewritten = (agent_started() if restart_lowered else ""), []

@@ -3556,6 +3556,16 @@ if [ "$OC_QWEN4_35B" -eq 1 ]; then
   OC_QWEN4_35B_CTX="${OC_QWEN4_35B_PAIR%% *}"; OC_QWEN4_35B_OUT="$(echo "$OC_QWEN4_35B_PAIR" | cut -d' ' -f2)"
   OC_QWEN4_35B_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label qwen4-35b 1048576 || true)"
 fi
+# An earlier fit of its OpenCode 2 limits to this box's pool (the cockpit's automatic fit, its Settings button), the same
+# block in both configs, is kept, as the 27B's fit is (fitted() below), and the compaction goes with it: this run wrote
+# the bounds over it, and the fit lowered them again after each update, the Agent tab asking more than the pool in
+# between (code reviews of v1.63.0 and v1.63.1). A fit in one config alone is no fit to keep: the bounds go to both
+# (oc-qwen4-35b.py --kept, whose last number is the prompt the compaction is sized from, safe_prompt).
+OC_QWEN4_35B_KEPT=""
+if [ "$OC_QWEN4_35B" -eq 1 ] && [ "${OC_SERVE_MAJOR:-1}" = 2 ]; then
+  OC_QWEN4_35B_KEPT="$(OC_MAJOR=2 python3 "$REPO_DIR/oc-qwen4-35b.py" --kept "$OC_QWEN4_35B_CTX" "$OC_QWEN4_35B_OUT" \
+    "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" 2>/dev/null || true)"
+fi
 # How much of a conversation survives a compaction verbatim, from the same table.
 OC_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "$OC_CTX")" \
   || die "oc-limits.sh --preserve failed for $OC_CTX (repo bug: please open an issue)"
@@ -3634,8 +3644,13 @@ if [ "$INKLING_BOOT" -eq 1 ] && [ "$OC_INKLING" -eq 1 ] && [ -n "$OC_INKLING_CTX
     || die "oc-limits.sh --preserve failed for $OC_INKLING_CTX (repo bug: please open an issue)"
 fi
 if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ] && [ -n "$OC_QWEN4_35B_CTX" ]; then
-  OC_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "$OC_QWEN4_35B_CTX")" \
-    || die "oc-limits.sh --preserve failed for $OC_QWEN4_35B_CTX (repo bug: please open an issue)"
+  if [ -n "$OC_QWEN4_35B_KEPT" ]; then
+    OC_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "${OC_QWEN4_35B_KEPT##* }")" \
+      || die "oc-limits.sh --preserve failed for ${OC_QWEN4_35B_KEPT##* } (repo bug: please open an issue)"
+  else
+    OC_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "$OC_QWEN4_35B_CTX")" \
+      || die "oc-limits.sh --preserve failed for $OC_QWEN4_35B_CTX (repo bug: please open an issue)"
+  fi
 fi
 # The other engine's limits, for when both providers are present: the 27B block
 # keeps its context-mode limits, flash always serves its native window. A flash install
@@ -3716,7 +3731,7 @@ OC_LFM3_NAME="$OC_LFM3_NAME" OC_LFM3_BOOT="$LFM3_BOOT" \
 OC_INKLING="$OC_INKLING" OC_INKLING_CTX="$OC_INKLING_CTX" OC_INKLING_OUT="$OC_INKLING_OUT" \
 OC_INKLING_NAME="$OC_INKLING_NAME" OC_INKLING_BOOT="$INKLING_BOOT" \
 OC_QWEN4_35B="$OC_QWEN4_35B" OC_QWEN4_35B_CTX="$OC_QWEN4_35B_CTX" OC_QWEN4_35B_OUT="$OC_QWEN4_35B_OUT" \
-OC_QWEN4_35B_NAME="$OC_QWEN4_35B_NAME" OC_QWEN4_35B_BOOT="$QWEN4_35B_BOOT" \
+OC_QWEN4_35B_NAME="$OC_QWEN4_35B_NAME" OC_QWEN4_35B_BOOT="$QWEN4_35B_BOOT" OC_QWEN4_35B_KEPT="$OC_QWEN4_35B_KEPT" \
 OC_KEEP="$OC_KEEP" OC_PIN="$OPENCODE_PIN" OC_DENY="$(python3 "$REPO_DIR/oc-merge-limits.py" --deny-permission)" \
 OC_DENY_V2="$(python3 "$REPO_DIR/oc-merge-limits.py" --deny-permissions)" \
 OC_MAJOR="${OC_SERVE_MAJOR:-${OPENCODE_MAJOR:-1}}" \
@@ -3878,6 +3893,11 @@ if os.environ.get("OC_QWEN4_35B") == "1":
     providers["qwen4-35b"] = ocq4.provider(base_url, f"{cfg_dir}/api-key",
                                            int(os.environ["OC_QWEN4_35B_CTX"]), int(os.environ["OC_QWEN4_35B_OUT"]),
                                            os.environ.get("OC_QWEN4_35B_NAME") or "Qwen4 35B-A3B (local, 1M)")
+    # an earlier fit to this box's pool, the same in both configs, kept (OC_QWEN4_35B_KEPT above)
+    kept_q4 = os.environ.get("OC_QWEN4_35B_KEPT", "").split()
+    if len(kept_q4) == 4:           # context, input, output, and the prompt the compaction was sized from
+        providers["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"] = {
+            "context": int(kept_q4[0]), "input": int(kept_q4[1]), "output": int(kept_q4[2])}
 
 default = "flashnext/qwen3.8-flash-next" if lane == "flash" else "qwen38/qwen3.8-27b"
 if os.environ.get("OC_KOLIBRI_BOOT") == "1" and "kolibri" in providers:
@@ -4095,7 +4115,11 @@ if [ -f "$OC_USER_CFG" ]; then
   # (oc-fit-limits.py, v2_limits); on 1.x its pair. The generated config above has them already, and this one, which
   # --add-providers never rewrites, held the pair of the run that added the lane.
   if [ "${OC_QWEN4_35B:-0}" -eq 1 ] && [ -n "${OC_QWEN4_35B_CTX:-}" ]; then
-    if read -r _q4c _q4i _q4o < <(OC_MAJOR="${OC_SERVE_MAJOR:-${OPENCODE_MAJOR:-1}}" python3 "$REPO_DIR/oc-qwen4-35b.py" --limits "$OC_QWEN4_35B_CTX" "$OC_QWEN4_35B_OUT"); then
+    if [ -n "$OC_QWEN4_35B_KEPT" ]; then
+      read -r _q4c _q4i _q4o _q4p <<< "$OC_QWEN4_35B_KEPT"
+      echo "  opencode's Qwen4 35B-A3B limits: the fit to this box's pool kept in both configs ($_q4c, input $_q4i, answer $_q4o)"
+      unset _q4p
+    elif read -r _q4c _q4i _q4o < <(OC_MAJOR="${OC_SERVE_MAJOR:-${OPENCODE_MAJOR:-1}}" python3 "$REPO_DIR/oc-qwen4-35b.py" --limits "$OC_QWEN4_35B_CTX" "$OC_QWEN4_35B_OUT"); then
       python3 "$REPO_DIR/oc-merge-limits.py" "$OC_USER_CFG" qwen4-35b qwen4-35b-a3b "$_q4c" "$_q4o" --input "$_q4i" >/dev/null \
         || { [ $? -eq 3 ] || echo "NOTE: could not update the Qwen4 35B-A3B limits in $OC_USER_CFG; check them by hand ($_q4c $_q4i $_q4o)"; }
     fi
