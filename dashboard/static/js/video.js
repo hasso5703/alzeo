@@ -360,6 +360,7 @@ async function vidRun(){
   if (vidTurbo()) payload.turbo = true;
   const seed = vidVal('vid-seed'); if (seed) payload.seed = Number(seed);
   if (VS.mode === 'fl2v'){ if (VS.frames.first) payload.first_frame = VS.frames.first.dataUrl; if (VS.frames.last) payload.last_frame = VS.frames.last.dataUrl; }
+  focusResult('vid-run', 'vid-screen'); sayNow('Making the video');
   const t0 = Date.now(); VS.inflight = t0; VS.req = {...payload}; delete VS.req.first_frame; delete VS.req.last_frame;
   clear($('vid-meta')); VS.run = null; VS.seen = null; vidDrawProgress(); vidSync(); vidRenderLane(); vidWatch(true);
   try{

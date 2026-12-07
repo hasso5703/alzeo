@@ -1613,6 +1613,27 @@ async function fetchJobLines(id){
 // what a screen reader hears when a lane or a job changes state, once per change
 const SAID = {};
 function sayOnce(key, txt){ if (SAID[key] === txt) return; SAID[key] = txt; setText('sayer', txt); }
+// A line said now, even in the same words as the line before (a second image ready reads as the first did): sayOnce says a
+// state once, this says an event each time.
+function sayNow(txt){ const s = $('sayer'); if (s) s.textContent = s.textContent === txt ? txt + '\u00a0' : txt; }
+// A task's button disables itself while the task runs, and Chrome gave the focus it held to the page: a screen reader user
+// was back at its top, and had to find the result (accessibility audit, 2026-12-07). The place where the result appears
+// takes the focus as the task starts, when the button held it (reached by the script, tabindex -1, not by Tab).
+function focusResult(btn, place){
+  const b = $(btn), p = $(place);
+  if (b && p && document.activeElement === b) p.focus({preventScroll: true});
+}
+// A part rebuilt whole destroyed the control that held the focus, which went to the page's top (accessibility audit,
+// 2026-12-07). Its controls carry a key (data-fk): read before the rebuild, the control of that key in the new part takes
+// the focus back, or the first of the next keys given that is there.
+function focusKey(box){ const a = document.activeElement; return a && a !== box && box.contains(a) && a.dataset ? a.dataset.fk || '' : ''; }
+function refocus(box, ...keys){
+  for (const k of keys){
+    const b = k && box.querySelector(`[data-fk="${k}"]`);
+    if (b && !b.disabled && !b.hidden){ b.focus({preventScroll: true}); return true; }
+  }
+  return false;
+}
 
 // Every control that runs an action is disabled, with its reason, while it cannot.
 // [data-busy] is the same disabling for a control that does not open the action sheet

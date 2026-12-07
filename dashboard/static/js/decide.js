@@ -39,43 +39,59 @@ const S1_EXAMPLES = {
                   ['model', 'a corrupt checkpoint'], ['upstream_bug', 'a known upstream defect']]}]}};
 const S1_TYPE = {noul: 'Yes or no', choice: 'Choice', score: 'Score'};
 let s1Questions = [], s1Available = null, s1Running = false, s1LaneKey = null, s1Loaded = null;
+let s1Focus = '';   // the control a change asks the focus for once the questions are drawn again (data-fk)
 
 function s1Input(value, placeholder, label, onInput){
   const i = el('input', 'input'); i.type = 'text'; i.value = value; i.placeholder = placeholder; i.setAttribute('aria-label', label);
   i.addEventListener('input', () => { onInput(i.value); s1Curl(); }); return i;
 }
 function s1Render(){
-  const box = $('s1-questions'); clear(box);
+  const box = $('s1-questions'), fk = focusKey(box), want = s1Focus; s1Focus = ''; clear(box);
   s1Questions.forEach((q, i) => {
     // a group per question, named by its number and kind: its fields and its Remove read the same in every card
     // (accessibility audit, 2026-12-07)
     const card = el('div', 'qcard'); const top = el('div', 'qtop');
     card.setAttribute('role', 'group'); card.setAttribute('aria-label', `Question ${i + 1}, ${S1_TYPE[q.type] || q.type}`);
     const kind = el('span', 'tag gold', S1_TYPE[q.type] || q.type);
-    const id = s1Input(q.id, 'question id', 'Question id', v => { q.id = v; }); id.classList.add('code');
+    const id = s1Input(q.id, 'question id', 'Question id', v => { q.id = v; }); id.classList.add('code'); id.dataset.fk = `q${i}-id`;
     const del = el('button', 'btn sm ghost', 'Remove'); del.type = 'button'; del.setAttribute('aria-label', `Remove question ${i + 1}`);
-    del.addEventListener('click', () => { s1Questions.splice(i, 1); s1Render(); s1Curl(); });
+    del.dataset.fk = `q${i}-del`;
+    // the next question's Remove takes the focus, else the one before it
+    del.addEventListener('click', () => { s1Questions.splice(i, 1); s1Focus = i < s1Questions.length ? `q${i}-del` : `q${i - 1}-del`; s1Render(); s1Curl(); });
     top.append(kind, id, del);
-    card.append(top, s1Input(q.instructions, 'what to judge', 'What to judge', v => { q.instructions = v; }));
+    const ins = s1Input(q.instructions, 'what to judge', 'What to judge', v => { q.instructions = v; }); ins.dataset.fk = `q${i}-ins`;
+    card.append(top, ins);
     if (q.type === 'choice' || q.type === 'score'){
       const crit = el('div', 'crit');
       const rows = q.type === 'choice' ? q.criteria : q.levels.map(l => [null, l]);
       rows.forEach((row, j) => {
         const r = el('div', 'row');
-        if (q.type === 'choice') r.append(s1Input(row[0], 'option', `Option ${j + 1} name`, v => { q.criteria[j][0] = v; }));
-        r.append(s1Input(row[1] || '', q.type === 'choice' ? 'what it means' : 'this level', q.type === 'choice' ? `Option ${j + 1} description` : `Level ${j + 1}`,
-          v => { if (q.type === 'choice') q.criteria[j][1] = v; else q.levels[j] = v; }));
+        if (q.type === 'choice'){ const n = s1Input(row[0], 'option', `Option ${j + 1} name`, v => { q.criteria[j][0] = v; }); n.dataset.fk = `q${i}-o${j}-n`; r.append(n); }
+        const d = s1Input(row[1] || '', q.type === 'choice' ? 'what it means' : 'this level', q.type === 'choice' ? `Option ${j + 1} description` : `Level ${j + 1}`,
+          v => { if (q.type === 'choice') q.criteria[j][1] = v; else q.levels[j] = v; });
+        d.dataset.fk = `q${i}-o${j}-d`; r.append(d);
         const x = el('button', 'btn sm ghost', '×'); x.type = 'button'; x.setAttribute('aria-label', `Remove ${q.type === 'choice' ? 'option' : 'level'} ${j + 1}`);
-        x.addEventListener('click', () => { if (q.type === 'choice') q.criteria.splice(j, 1); else q.levels.splice(j, 1); s1Render(); s1Curl(); });
+        x.dataset.fk = `q${i}-o${j}-x`;
+        // the next one's remove takes the focus, else Add
+        x.addEventListener('click', () => { if (q.type === 'choice') q.criteria.splice(j, 1); else q.levels.splice(j, 1); s1Focus = `q${i}-o${j}-x`; s1Render(); s1Curl(); });
         r.append(x); crit.append(r);
       });
       const add = el('button', 'btn sm ghost', q.type === 'choice' ? 'Add an option' : 'Add a level'); add.type = 'button'; add.style.alignSelf = 'flex-start';
-      add.addEventListener('click', () => { if (q.type === 'choice') q.criteria.push(['option' + (q.criteria.length + 1), '']); else q.levels.push('level ' + (q.levels.length + 1)); s1Render(); s1Curl(); });
+      add.dataset.fk = `q${i}-add`;
+      // the new one's first field takes the focus
+      add.addEventListener('click', () => { if (q.type === 'choice') q.criteria.push(['option' + (q.criteria.length + 1), '']); else q.levels.push('level ' + (q.levels.length + 1));
+        const j = (q.type === 'choice' ? q.criteria : q.levels).length - 1; s1Focus = q.type === 'choice' ? `q${i}-o${j}-n` : `q${i}-o${j}-d`; s1Render(); s1Curl(); });
       crit.append(add); card.append(crit);
     }
     box.append(card);
   });
   if (!s1Questions.length) box.append(el('p', 'faint', 'No question yet: add a yes or no, a choice or a score.'));
+  // the focus back where it was, or where the change asked; a remove with nothing left after it gives it to Add, or to the
+  // first button that adds a question
+  const fallback = /^q(\d+)-o\d+-x$/.exec(want || fk);
+  if ((want || fk) && !refocus(box, want, fk, fallback ? `q${fallback[1]}-add` : '')){
+    const first = document.querySelector('[data-addq]'); if (first) first.focus({preventScroll: true});
+  }
   s1Sync();
 }
 function s1Payload(){
@@ -152,23 +168,29 @@ function s1Answer(id, ans){
 async function s1Run(){
   const wait = laneWorkWaits(); if (wait) return toast(wait, 'warn');
   const problem = s1Problem(); if (problem) return toast(problem, 'warn');
+  focusResult('s1-run', 's1-answers'); sayNow('Asking');
   s1Running = true; s1Sync(); setText($('s1-run'), 'Asking…');
   const box = $('s1-answers'); clear(box); clear($('s1-meta')); setText('s1-time', '');
   try{
     const {status, ok, out} = await postJSON('/api/systemone', s1Payload());
     if (!ok){
       const why = out.refused ? JSON.stringify(out.refused.detail ?? out.refused) : (out.error || 'HTTP ' + status);
-      box.append(el('p', 'err-t', `Refused with HTTP ${status}: ${why}`)); setText('s1-time', status + ' refused'); $('s1-time').className = 'tag err'; return;
+      box.append(el('p', 'err-t', `Refused with HTTP ${status}: ${why}`)); setText('s1-time', status + ' refused'); $('s1-time').className = 'tag err';
+      sayNow(`Refused with HTTP ${status}: ${why}`); return;
     }
     const answers = (out.answer || {}).answers || {};
     Object.entries(answers).forEach(([id, a]) => box.append(s1Answer(id, a)));
     if (!Object.keys(answers).length) box.append(el('p', 'faint', 'The call was answered with no answers.'));
     setText('s1-time', out.seconds + ' s'); $('s1-time').className = 'tag gold';
+    // the answers said: they came with nothing said (accessibility audit, 2026-12-07)
+    const n = Object.keys(answers).length;
+    sayNow(n ? `${n} answer${n === 1 ? '' : 's'} ready, in ${out.seconds} s.` : 'The call was answered with no answers.');
     const usage = (out.answer || {}).usage || {}, h = out.headers || {};
     [['model', (out.answer || {}).model], ['input tokens', usage.input_tokens], ['output tokens', usage.output_tokens],
      ['branches', h['x-systemone-branches']], ['label mass', h['x-systemone-label-mass']], ['cached tokens', h['x-systemone-cached-tokens']]]
       .forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') $('s1-meta').append(el('span', 'tag', k + ' ' + v)); });
-  }catch(e){ box.append(el('p', 'err-t', 'The cockpit could not reach the proxy: ' + e.message)); setText('s1-time', 'failed'); $('s1-time').className = 'tag err'; }
+  }catch(e){ box.append(el('p', 'err-t', 'The cockpit could not reach the proxy: ' + e.message)); setText('s1-time', 'failed'); $('s1-time').className = 'tag err';
+    sayNow('The cockpit could not reach the proxy: ' + e.message); }
   finally{ s1Running = false; setText($('s1-run'), 'Ask'); s1Sync(); }
 }
 // A later probe gives Ask back once a lane answers again: a refusal used to disable it for
@@ -217,7 +239,7 @@ function wireDecide(){
     const q = {id: t + k, type: t, instructions: ''};
     if (t === 'choice') q.criteria = [['yes', ''], ['no', '']];
     if (t === 'score') q.levels = ['low', 'high'];
-    s1Questions.push(q); s1Render(); s1Curl();
+    s1Questions.push(q); s1Focus = `q${s1Questions.length - 1}-ins`; s1Render(); s1Curl();
   }));
   $('s1-run').addEventListener('click', s1Run);
   $('s1-state').addEventListener('input', s1Curl);

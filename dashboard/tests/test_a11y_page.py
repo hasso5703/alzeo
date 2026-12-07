@@ -221,5 +221,107 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
         self.assertIn('<button class="btn" id="vid-dice" type="button" aria-label="Pick one, a random seed">Pick one</button>', HTML)
 
 
+
+class AResultIsReachedAndSaid(unittest.TestCase):
+    """A task's button disabled itself as the task ran and Chrome gave its focus to the page's top; the transcript and the
+    OCR page were live regions read whole at every event; Decide's answers came with nothing said; and the lists drawn
+    again destroyed the control that held the focus (accessibility audit, 2026-12-07)."""
+
+    def test_each_result_place_is_a_named_region_the_script_can_focus_and_none_is_live(self):
+        for id_, name in (("img-screen", 'aria-label="Image result"'), ("vid-screen", 'aria-label="Video result"'),
+                          ("tcr-screen", 'aria-label="Transcript"'), ("s1-answers", 'aria-label="Answers"'),
+                          ("ocr-screen", 'aria-labelledby="ocr-title"')):
+            with self.subTest(place=id_):
+                tag = re.search(r'<div[^>]*id="%s"[^>]*>' % id_, HTML).group(0)
+                for want in ('tabindex="-1"', 'role="region"', name):
+                    self.assertIn(want, tag)
+                self.assertNotIn("aria-live", tag)
+                self.assertNotIn('role="status"', tag)
+
+    def test_an_image_run_from_its_button_gives_the_focus_to_the_result_and_says_what_is_ready(self):
+        r = run(self, r"""
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+          : url === '/api/image/generate' ? __response(200, {image: {data: [{b64_json: 'AAAA'}, {b64_json: 'AAAA'}]}, seconds: 7.5, seed: 1})
+          : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
+        feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
+        $('img-prompt').value = 'a cat'; imgSync();
+        $('img-run').focus();
+        const going = imgRun(); const during = document.activeElement && document.activeElement.id, said = $('sayer').textContent;
+        await going;
+        report({during, said, after: document.activeElement && document.activeElement.id, toast: toastText()});
+        """)
+        self.assertEqual((r["during"], r["said"], r["after"]), ("img-screen", "Making the image", "img-screen"))
+        self.assertRegex(r["toast"], r"2 images ready, \d+ by \d+, in 7\.5 s\.")
+
+    def test_a_transcription_says_how_many_words_are_ready(self):
+        r = run(self, r"""
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+          : url === '/api/transcribe' ? __response(200, {text: 'one two three', seconds: 1.2}) : new Promise(() => {});
+        TRS.available = true; TRS.audio = {dataUrl: 'data:audio/wav;base64,AAAA', name: 'a.wav', size: 4};
+        $('tcr-run').focus();
+        const going = trRun(); const during = document.activeElement && document.activeElement.id, said = $('sayer').textContent;
+        await going;
+        report({during, said, toast: toastText()});
+        """)
+        self.assertEqual((r["during"], r["said"]), ("tcr-screen", "Transcribing"))
+        self.assertIn("Transcription ready, 3 words, in 1.2 s.", r["toast"])
+
+    def test_decides_answers_are_said(self):
+        r = run(self, r"""
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+          : url === '/api/systemone' ? __response(200, {answer: {answers: {q: {type: 'noul', noul: 0.8}}}, seconds: 2.1, headers: {}})
+          : new Promise(() => {});
+        s1Questions = [{id: 'q', type: 'noul', instructions: 'a'}]; $('s1-state').value = 'x';
+        $('s1-run').focus();
+        const going = s1Run(); const during = document.activeElement && document.activeElement.id, said = $('sayer').textContent;
+        await going;
+        report({during, said, after: $('sayer').textContent.trim()});
+        """)
+        self.assertEqual((r["during"], r["said"]), ("s1-answers", "Asking"))
+        self.assertEqual(r["after"], "1 answer ready, in 2.1 s.")
+
+    def test_decides_questions_drawn_again_keep_the_focus_where_it_belongs(self):
+        r = run(self, r"""
+        s1Questions = [{id: 'a', type: 'choice', instructions: '', criteria: [['x', ''], ['y', '']]}]; s1Render();
+        const fk = () => document.activeElement && (document.activeElement.dataset.fk || document.activeElement.dataset.addq || document.activeElement.id);
+        const press = k => { const b = document.querySelector(`#s1-questions [data-fk="${k}"]`); b.focus(); b.click(); return fk(); };
+        report({removeLast: press('q0-o1-x'), add: press('q0-add'), removeFirst: press('q0-o0-x'), removeQuestion: press('q0-del')});
+        """)
+        # the last option's remove gives it to Add; Add to the new option's name; a remove to the next one's; the last
+        # question's remove to the first button that adds one
+        self.assertEqual(r, {"removeLast": "q0-add", "add": "q0-o1-n", "removeFirst": "q0-o0-x", "removeQuestion": "noul"})
+
+    def test_ocrs_list_drawn_again_keeps_the_focus_and_its_page_is_drawn_only_when_it_changes(self):
+        r = run(self, r"""
+        const doc = (id, name) => ({id, name, size: 1000, mime: 'application/pdf', state: 'reading', pages: {}, order: [], of: 2, errors: [], took: null});
+        OCR.docs = [doc(1, 'a.pdf'), doc(2, 'b.pdf')]; OCR.current = 2; OCR.page = null; OCR.view = 'text';
+        ocrList(); document.querySelector('#ocr-docs [data-fk="doc-2"]').focus();
+        ocrList();
+        const kept = document.activeElement && document.activeElement.dataset.fk;
+        const d = OCR.docs[1];
+        ocrEvent(d, {type: 'page', page: {index: 0, markdown: 'hello', blocks: [{type: 'text', content: 'hello'}]}});
+        const first = $('ocr-screen').firstChild;
+        ocrList(); ocrStage();
+        const same = $('ocr-screen').firstChild === first;
+        ocrEvent(d, {type: 'page', page: {index: 1, markdown: 'two', blocks: [{type: 'text', content: 'two'}]}});
+        const stillSame = $('ocr-screen').firstChild === first;
+        report({kept, same, stillSame, said: $('sayer').textContent.trim()});
+        """)
+        self.assertEqual(r["kept"], "doc-2")
+        self.assertTrue(r["same"], "drawn again with nothing changed")
+        self.assertTrue(r["stillSame"], "a page read elsewhere changed nothing on the one shown")
+        self.assertEqual(r["said"], "b.pdf: page 1 of 2 read")
+
+    def test_ocrs_last_page_gives_the_focus_to_the_other_page_button_and_says_the_page(self):
+        r = run(self, r"""
+        const d = {id: 7, name: 'c.pdf', size: 1, mime: 'application/pdf', state: 'done', pages: {}, order: [], of: 2, errors: [], took: 1};
+        [0, 1].forEach(i => { d.pages[i] = {page: {index: i, markdown: 'p' + i, blocks: []}}; d.order.push(i); });
+        OCR.docs = [d]; OCR.current = 7; OCR.page = 0; OCR.view = 'text'; ocrList(); ocrStage();
+        $('ocr-next').focus(); $('ocr-next').click();
+        report({focus: document.activeElement && document.activeElement.id, nextOff: $('ocr-next').disabled, said: $('sayer').textContent.trim()});
+        """)
+        self.assertEqual(r, {"focus": "ocr-prev", "nextOff": True, "said": "Page 2 of 2"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -371,6 +371,7 @@ async function imgRun(){
   const problem = imgProblem(); if (problem) return toast(problem, 'warn');
   if (!imgVal('img-prompt')) return toast('Write a prompt first.', 'warn');
   const editing = imgEditing(), t0 = Date.now();
+  focusResult('img-run', 'img-screen'); sayNow(editing ? 'Editing the image' : 'Making the image');
   IS.inflight = t0; IS.run = imgFormRequest(); IS.stageAt = {stage: '', at: 0};
   const before = [...$('img-screen').childNodes], beforeMode = $('img-screen').dataset.mode;
   const beforeFit = [$('img-screen').style.aspectRatio, $('img-screen').style.maxWidth, $('img-screen').classList.contains('fit')];
@@ -388,7 +389,9 @@ async function imgRun(){
       toast((status === 504 ? '' : `Refused (${status}): `) + why, status === 504 ? 'warn' : 'err', 8000); return;
     }
     imgShow({...(out.image || out), seed: out.seed}, body.output_format);
-    toast(`Done in ${out.seconds != null ? out.seconds.toFixed(1) + ' s' : fmtDur((Date.now() - t0) / 1000)}.`, 'ok', 3000);
+    // what is ready, said: "Done in 7.5 s." said nothing of it (accessibility audit, 2026-12-07)
+    const made = ((out.image || out).data || []).length;
+    toast(`${made > 1 ? made + ' images' : 'Image'} ready, ${body.width} by ${body.height}, in ${out.seconds != null ? out.seconds.toFixed(1) + ' s' : fmtDur((Date.now() - t0) / 1000)}.`, 'ok', 3000);
   }catch(e){ toast('The cockpit could not reach the image lane: ' + e.message, 'err'); }
   finally{
     IS.inflight = null; IS.run = null; $('img-prog').hidden = true;

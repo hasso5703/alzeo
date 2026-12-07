@@ -4291,15 +4291,15 @@ class TheTranscriptionTab(unittest.TestCase):
         self.assertEqual(r["three"], 1, "three refusals of one microphone")
         self.assertEqual(r["all"], ["The microphone was refused: denied", "another", "one thing", "one thing"])
 
-    def test_the_transcript_screen_announces_its_changes_and_the_dead_field_is_gone(self):
-        # a transcript can take minutes: the screen is a live region, and TRS.watching (never
-        # read nor written) is gone
+    def test_the_transcript_screen_is_a_region_said_in_one_line_and_the_dead_field_is_gone(self):
+        # a transcript can take minutes: it was a live region, which read the whole transcript at once; it is a named
+        # region now, focused as the run starts, and one line says it is ready (accessibility audit, 2026-12-07,
+        # test_a11y_page.py). TRS.watching (never read nor written) is gone
         r = run(self, r"""
         report({role: $('tcr-screen').getAttribute('role'), live: $('tcr-screen').getAttribute('aria-live'),
-                watching: 'watching' in TRS});
+                name: $('tcr-screen').getAttribute('aria-label'), watching: 'watching' in TRS});
         """)
-        self.assertEqual(r["role"], "status")
-        self.assertEqual(r["live"], "polite")
+        self.assertEqual((r["role"], r["live"], r["name"]), ("region", None, "Transcript"))
         self.assertFalse(r["watching"], "TRS.watching is still declared, never used")
 
     def test_the_whole_record_flow_ends_in_a_wav_file_ready_to_send(self):

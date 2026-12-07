@@ -158,7 +158,7 @@ function ocrRemove(id){
   ocrList(); ocrStage(); ocrSync();
 }
 function ocrList(){
-  const ul = $('ocr-docs'); clear(ul);
+  const ul = $('ocr-docs'), fk = focusKey(ul); clear(ul);
   show('ocr-docs-wrap', OCR.docs.length > 0);
   OCR.docs.forEach(d => {
     const li = el('li', 'ocr-doc' + (d.id === OCR.current ? ' on' : ''));
@@ -170,8 +170,12 @@ function ocrList(){
     b.addEventListener('click', () => { OCR.current = d.id; OCR.page = null; ocrList(); ocrStage(); });
     const x = el('button', 'icon-btn ocr-doc-x', '×'); x.type = 'button'; x.title = `Remove ${d.name}`; x.setAttribute('aria-label', `Remove ${d.name}`);
     x.addEventListener('click', () => ocrRemove(d.id));
+    b.dataset.fk = 'doc-' + d.id; x.dataset.fk = 'docx-' + d.id;
     li.append(b, x); ul.append(li);
   });
+  // every event of a reading draws the list again: the focus goes back to its control, a removed document's to the
+  // document shown, else to the file picker (accessibility audit, 2026-12-07)
+  if (fk && !refocus(ul, fk, OCR.current != null ? 'doc-' + OCR.current : '')){ const f = $('ocr-file'); if (f) f.focus({preventScroll: true}); }
 }
 
 // ── reading: one document at a time, its pages streamed ─────────────────────
@@ -241,6 +245,10 @@ function ocrEvent(d, e){
     if (!d.order.includes(i)) d.order.push(i);
     d.pages[i] = {...(d.pages[i] || {}), page: pg.error ? null : pg, error: pg.error || null};
     if (d.id === OCR.current && OCR.page == null) OCR.page = i;
+    // a line per page read, one every five seconds at most, where the page was a live region read whole at every event
+    // (accessibility audit, 2026-12-07)
+    const read = Object.values(d.pages).filter(x => x.page).length, total = d.of == null ? null : d.want ? Math.min(d.want, d.of) : d.of;
+    if (!pg.error && Date.now() - (OCR.saidAt || 0) >= 5000){ OCR.saidAt = Date.now(); sayNow(`${d.name}: page ${read}${total ? ' of ' + total : ''} read`); }
   } else if (e.type === 'error'){
     d.fatal = (e.error || {}).message || 'the lane refused it';
   } else if (e.type === 'done'){
@@ -260,9 +268,12 @@ function ocrDone(d, state, why, seconds){
   setTimeout(ocrNext, 0);
 }
 function ocrStop(){
+  const had = document.activeElement;
   if (OCR.running) OCR.running.abort.abort();
   OCR.docs.filter(d => d.state === 'waiting').forEach(d => { d.state = 'stopped'; });
   ocrList(); ocrSync();
+  // Stop disables itself: Read again takes the focus, else the page read (accessibility audit, 2026-12-07)
+  if (had === $('ocr-stop') && $('ocr-stop').disabled) ($('ocr-again').disabled ? $('ocr-screen') : $('ocr-again')).focus({preventScroll: true});
 }
 
 // ── the stage: a page, and what was read on it ──────────────────────────────
@@ -270,12 +281,25 @@ function ocrStage(){
   const d = ocrCur(), sc = $('ocr-screen');
   show('ocr-nav', !!d && d.order.length > 0);
   show('ocr-actions', !!d && Object.values(d.pages).some(p => p.page));
-  if (!d){ setText('ocr-title', 'Pages'); clear(sc); sc.append(ocrEmpty()); return; }
+  if (!d){ setText('ocr-title', 'Pages'); OCR.drawn = null; clear(sc); sc.append(ocrEmpty()); return; }
   setText('ocr-title', d.name);
   if (OCR.page == null || !(OCR.page in d.pages)) OCR.page = d.order.length ? d.order[0] : null;
-  const k = d.order.indexOf(OCR.page);
+  const k = d.order.indexOf(OCR.page), had = document.activeElement;
   setText('ocr-pageno', d.order.length ? `Page ${OCR.page + 1}${d.of ? ' of ' + d.of : ''}` : '');
   $('ocr-prev').disabled = k <= 0; $('ocr-next').disabled = k < 0 || k >= d.order.length - 1;
+  // a page button that the page it reached disabled gave the focus to the page's top: the other one takes it, else the
+  // page read (accessibility audit, 2026-12-07)
+  if ((had === $('ocr-prev') || had === $('ocr-next')) && had.disabled){
+    const other = had === $('ocr-prev') ? $('ocr-next') : $('ocr-prev');
+    (other.disabled ? sc : other).focus({preventScroll: true});
+  }
+  // drawn again only when what it shows changed: every event of a reading drew the page again under a screen reader
+  // reading it (accessibility audit, 2026-12-07)
+  const p0 = OCR.page == null ? null : d.pages[OCR.page];
+  const key = OCR.page == null ? [d.id, '', d.state, d.errors.join(' '), OCR.mode].join('|') : [d.id, OCR.page, OCR.view].join('|');
+  if (OCR.drawn && OCR.drawn.key === key && OCR.drawn.p === p0 && sc.childNodes.length) return;
+  OCR.drawn = {key, p: p0};
+  const fk = focusKey(sc);
   clear(sc);
   if (OCR.page == null){
     const box = el('div', 'empty');
@@ -399,7 +423,7 @@ function ocrTableBox(t, n){
   wrap.append(t);
   const b = el('button', 'btn sm', 'Download .csv'); b.type = 'button';
   // which table, where a page of three tables read "Download .csv" three times (accessibility audit, 2026-12-07)
-  b.setAttribute('aria-label', `Download .csv of table ${n}` + (Number.isInteger(OCR.page) ? `, page ${OCR.page + 1}` : ''));
+  b.setAttribute('aria-label', `Download .csv of table ${n}` + (Number.isInteger(OCR.page) ? `, page ${OCR.page + 1}` : '')); b.dataset.fk = 'csv-' + n;
   b.addEventListener('click', () => ocrSave(ocrCsv(t), (ocrCur() ? ocrCur().name.replace(/\.[^.]+$/, '') : 'table') + `-p${(OCR.page ?? 0) + 1}.csv`, 'text/csv'));
   box.append(wrap, b); return box;
 }
@@ -519,10 +543,13 @@ function wireOcr(){
   $('ocr-pages').addEventListener('input', () => { ocrSync(); ocrNext(); });
   $('ocr-fields').addEventListener('input', () => { ocrSync(); ocrNext(); });
   $('ocr-stop').addEventListener('click', ocrStop);
-  $('ocr-again').addEventListener('click', () => { OCR.docs.forEach(d => { if (d.state !== 'reading') d.state = 'waiting'; }); ocrList(); ocrNext(); });
-  $('ocr-clear').addEventListener('click', () => { ocrStop(); OCR.docs = []; OCR.current = null; OCR.page = null; ocrList(); ocrStage(); ocrSync(); });
-  $('ocr-prev').addEventListener('click', () => { const d = ocrCur(); const k = d.order.indexOf(OCR.page); if (k > 0){ OCR.page = d.order[k - 1]; ocrStage(); } });
-  $('ocr-next').addEventListener('click', () => { const d = ocrCur(); const k = d.order.indexOf(OCR.page); if (k >= 0 && k < d.order.length - 1){ OCR.page = d.order[k + 1]; ocrStage(); } });
+  // each of these disables itself, or goes with what it clears: the focus goes where the work shows (accessibility audit)
+  $('ocr-again').addEventListener('click', () => { focusResult('ocr-again', 'ocr-screen'); OCR.docs.forEach(d => { if (d.state !== 'reading') d.state = 'waiting'; }); ocrList(); ocrNext(); });
+  $('ocr-clear').addEventListener('click', () => { ocrStop(); OCR.docs = []; OCR.current = null; OCR.page = null; ocrList(); ocrStage(); ocrSync();
+    const f = $('ocr-file'); if (f) f.focus({preventScroll: true}); sayNow('Cleared: no document left'); });
+  // the page reached is said: its number changed on the screen alone
+  $('ocr-prev').addEventListener('click', () => { const d = ocrCur(); const k = d.order.indexOf(OCR.page); if (k > 0){ OCR.page = d.order[k - 1]; ocrStage(); sayNow($('ocr-pageno').textContent); } });
+  $('ocr-next').addEventListener('click', () => { const d = ocrCur(); const k = d.order.indexOf(OCR.page); if (k >= 0 && k < d.order.length - 1){ OCR.page = d.order[k + 1]; ocrStage(); sayNow($('ocr-pageno').textContent); } });
   document.querySelectorAll('#ocr-views button').forEach(b => b.addEventListener('click', () => {
     OCR.view = b.dataset.v; document.querySelectorAll('#ocr-views button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
     ocrStage();

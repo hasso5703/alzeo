@@ -317,6 +317,7 @@ async function trRun(){
   const p = trProblem(); if (p) return toast(p, 'warn');
   if (!TRS.available) return toast(trLaneWhy(), 'warn');
   const t0 = Date.now();
+  focusResult('tcr-run', 'tcr-screen'); sayNow('Transcribing');
   TRS.inflight = t0;
   const sc = $('tcr-screen'), before = [...sc.childNodes], beforeMode = sc.dataset.mode;
   if (sc.dataset.mode !== 'work'){ sc.dataset.mode = 'work'; clear(sc);
@@ -332,7 +333,9 @@ async function trRun(){
       return;
     }
     trShow(out);
-    toast(`Done in ${out.seconds != null ? out.seconds.toFixed(1) + ' s' : fmtDur((Date.now() - t0) / 1000)}.`, 'ok', 3000);
+    // what is ready, said, where the transcript was a live region that read it whole (accessibility audit, 2026-12-07)
+    const words = (out.text || '').trim().split(/\s+/).filter(Boolean).length;
+    toast(`Transcription ready, ${words} word${words === 1 ? '' : 's'}, in ${out.seconds != null ? out.seconds.toFixed(1) + ' s' : fmtDur((Date.now() - t0) / 1000)}.`, 'ok', 3000);
   }catch(e){ toast('The cockpit could not reach the transcribe lane: ' + e.message, 'err'); }
   finally{
     TRS.inflight = null;
