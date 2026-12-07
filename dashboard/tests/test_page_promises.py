@@ -478,7 +478,8 @@ class SmallWordsThatWereNotTrue(unittest.TestCase):
         self.assertIn('<option value="qwen38-dashboard.service" id="log-opt-cockpit">', HTML)
         r = run(self, "feed({config: CONFIG, units: UNITS}); report(document.getElementById('log-opt-cockpit').disabled);")
         self.assertFalse(r)
-        self.assertIn("the last 40 events", (REPO / "README.md").read_text())
+        # the README's table of views, in docs/cockpit.md since v1.64.0
+        self.assertIn("the last 40 events", (REPO / "docs" / "cockpit.md").read_text())
         self.assertIn("renderEvents($('log-events'), 40)", (pagejs.STATIC / "js" / "ops.js").read_text())
         for doc in ("image-h3-lane.md", "transcribe-lane.md", "cockpit.md", "video-lane.md"):
             self.assertNotIn("TODO(", (REPO / "docs" / doc).read_text(), doc)

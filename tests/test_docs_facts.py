@@ -116,9 +116,10 @@ class TheTabsTheDocsNameExist(unittest.TestCase):
                         unknown.append(f"{p.relative_to(REPO)}:{n}: {m.group(0)}")
         self.assertEqual(unknown, [], f"tabs the page does not have (it has {sorted(labels)})")
 
-    def test_the_readme_table_lists_the_tabs_of_the_page(self):
-        readme = (REPO / "README.md").read_text()
-        section = readme[readme.index("## The cockpit"):]
+    def test_the_cockpit_page_table_lists_the_tabs_of_the_page(self):
+        # the README's table of views, in docs/cockpit.md since the README was made short (v1.64.0)
+        page = (REPO / "docs" / "cockpit.md").read_text()
+        section = page[page.index("## The views, and what each one answers"):]
         section = section[:section.index("\n## ", 1)]
         rows = re.findall(r"^\| \*\*([^*]+)\*\* \|", section, re.M)
         self.assertEqual(sorted(rows), sorted(nav_labels()))
@@ -142,12 +143,13 @@ class TheDiskNeedsAreThePreflights(unittest.TestCase):
         f_hf += gb(ple[0])
         labels = [gb(n) for n in re.findall(r'IMG_LABEL="(\d+) GiB Docker image"', sh)]
         self.assertEqual(len(labels), 2, "the two images' labels moved: fix the pattern")
-        readme = (REPO / "README.md").read_text()
-        req = next(line for line in readme.splitlines() if line.startswith("Requirements:"))
+        # the README's "Requirements:", in docs/install.md since the README was made short (v1.64.0)
+        page = (REPO / "docs" / "install.md").read_text()
+        req = next(line for line in page.splitlines() if line.startswith("What the text lanes check, in detail:"))
         for n in (b_hf, b_docker, f_hf, f_docker, b_hf + b_docker, f_hf + f_docker):
-            self.assertIn(f"**{n} GB**", req, f"install.sh checks {n} GB somewhere the README does not say")
+            self.assertIn(f"**{n} GB**", req, f"install.sh checks {n} GB somewhere docs/install.md does not say")
         for n in labels:
-            self.assertIn(f"its {n} GB image", req, f"install.sh names a {n} GB image the README does not")
+            self.assertIn(f"its {n} GB image", req, f"install.sh names a {n} GB image docs/install.md does not")
 
     def test_the_help_gives_each_lane_one_size(self):
         # install.sh's help gave the Nemotron lane 60 GB in its overview, and 51 at its
@@ -207,18 +209,19 @@ class AWeightIsOneFigureInItsUnit(unittest.TestCase):
         self.assertEqual(pin, math.ceil(measured), "the room its fetch asks is the measure, rounded up")
         header = re.search(r"It takes a checkpoint of (\d+) GB", sh)
         note = re.search(r"^  'flash-local': '[^']*The first switch downloads about (\d+) GB\.',?$", target_notes(), re.M)
+        install_md = (REPO / "docs" / "install.md").read_text()
         row = re.search(r"^\| Qwen3\.8 Flash-Next FP4-Local lane \|.*?, (\d+) GB \((\d+\.\d) checkpoint, (\d+\.\d) image, rounded up\)",
-                        (REPO / "README.md").read_text(), re.M)
-        for what, found in (("install-flash-local.sh's header", header), ("base.js's note", note), ("README.md's row", row)):
+                        install_md, re.M)
+        for what, found in (("install-flash-local.sh's header", header), ("base.js's note", note), ("docs/install.md's row", row)):
             self.assertIsNotNone(found, f"{what} no longer says the checkpoint's size where this reads it")
         self.assertEqual(int(header.group(1)), round(measured))
         self.assertEqual(int(note.group(1)), round(measured))
         self.assertEqual(float(row.group(2)), round(measured, 1))
         self.assertEqual(int(row.group(1)), math.ceil(float(row.group(2)) + float(row.group(3))))
-        # and the Quickstart's sum of every lane gives the same three figures (it kept 103 and 18: found in review)
-        quick = re.search(r"the Qwen3\.8 Flash-Next FP4-Local lane (\d+) \((\d+\.\d) checkpoint, (\d+\.\d) image\b",
-                          (REPO / "README.md").read_text())
-        self.assertIsNotNone(quick, "README.md's Quickstart no longer says the checkpoint's size where this reads it")
+        # and the table of every lane's disk gives the same three figures (it kept 103 and 18: found in review)
+        quick = re.search(r"^\| the Qwen3\.8 Flash-Next FP4-Local lane \| (\d+) \((\d+\.\d) checkpoint, (\d+\.\d) image\)",
+                          install_md, re.M)
+        self.assertIsNotNone(quick, "docs/install.md's table of disks no longer says the checkpoint's size where this reads it")
         self.assertEqual(quick.groups(), row.groups())
 
     def test_the_image_lanes_weights_in_the_unit_it_counts(self):
@@ -227,9 +230,11 @@ class AWeightIsOneFigureInItsUnit(unittest.TestCase):
         weights = int(re.search(r"^WEIGHTS_GB=(\d+);", (REPO / "install-image.sh").read_text(), re.M).group(1))
         said = [("base.js's note", m) for m in re.finditer(r"\b(\d+) (GiB|GB) of weights\b",
                                                          re.search(r"^  image: '([^']+)'", target_notes(), re.M).group(1))]
-        for rel in ("install-image.sh", "README.md", "docs/image-lane.md"):
+        # every present page is read (the README said it until v1.64.0, when its Images section went to docs/image-lane.md,
+        # which said it already)
+        for rel in ["install-image.sh", *sorted(p.relative_to(REPO).as_posix() for p in present_pages())]:
             said += [(rel, m) for m in re.finditer(r"\b(\d+) (GiB|GB) of weights do not fit beside", (REPO / rel).read_text())]
-        self.assertEqual(sorted({w for w, _ in said}), ["README.md", "base.js's note", "docs/image-lane.md", "install-image.sh"])
+        self.assertEqual(sorted({w for w, _ in said}), ["base.js's note", "docs/image-lane.md", "install-image.sh"])
         for where, m in said:
             self.assertEqual(m.group(2), "GiB", f"{where}: {m.group(0)}")
             self.assertIn(int(m.group(1)), (weights - 1, weights), f"{where}: to the nearest GiB, whose ceiling WEIGHTS_GB is")
@@ -237,18 +242,20 @@ class AWeightIsOneFigureInItsUnit(unittest.TestCase):
 
 
     def test_the_whole_box_total_counts_every_lane(self):
-        """The Quickstart's whole-box total is the one `./install.sh --help` counts (the lanes it lists after it are each on
+        """The whole-box total is the one `./install.sh --help` counts (the lanes listed after it are each on
         their own, as measured, v1.59.1), and the list has every lane: the embeddings lane's 3 GB arrived and the total
-        stayed 1216, without it (the blind review of 2026-11-20)."""
-        readme = (REPO / "README.md").read_text()
-        seg = readme[readme.index("Free disk for the whole box"):readme.index("Each lane checks its own room")]
+        stayed 1216, without it (the blind review of 2026-11-20). The README's Quickstart said it until v1.64.0; the table of
+        docs/install.md says it now, a row per lane of the registry."""
+        page = (REPO / "docs" / "install.md").read_text()
+        seg = page[page.index("Free disk for the whole box"):page.index("Each lane checks its own room")]
         total = int(re.search(r"about \*\*(\d+) GB\*\*", seg).group(1))
-        lanes = re.findall(r"the ([\w.][\w. -]*?) lane (\d+)", seg)
+        lanes = re.findall(r"^\| the ([\w.][\w. -]*?) lane \| (\d+)", seg, re.M)
         names = " ".join(name for name, _ in lanes).lower()
         self.assertIn("embeddings", names,
                       "the embeddings lane is missing from the whole-box total's lanes")
+        self.assertEqual(len(lanes), len(lane_registry.LANES), f"a row per lane of the registry: {lanes}")
         counted = int(re.search(r"about\s+(\d+) GB of disk", (REPO / "install.sh").read_text()).group(1))
-        self.assertEqual(total, counted, f"the README's whole-box total {total} is not the installer's {counted}")
+        self.assertEqual(total, counted, f"docs/install.md's whole-box total {total} is not the installer's {counted}")
         sizes = [int(size) for _, size in lanes]
         self.assertLess(sum(sizes), total, f"the lanes it lists ({sizes}) take more than the total")
 
@@ -261,7 +268,7 @@ class TheGsm8kCountIsTheOneRunEvalAsks(unittest.TestCase):
         2026-10-21)."""
         self.assertEqual(round(100 * 1280 / 1314, 2), 97.41)
         self.assertFalse([k for k in range(1300) if round(100 * k / 1319, 2) == 97.41])
-        for name in ("README.md", "BENCHMARKS.md"):
+        for name in ("README.md", "BENCHMARKS.md", "docs/performance.md"):
             self.assertNotRegex((REPO / name).read_text(), r"(?i)gsm8k[^|\n]*all 1,319", name)
 
 
@@ -333,7 +340,7 @@ class TheKeepAsItIsCommandNamesEveryLane(unittest.TestCase):
 class TheCountsOfTextUnitsAreTheProxys(unittest.TestCase):
     # The sentences that state a whole set, so their count is the number of units. A count of a
     # part elsewhere ("the two vLLM lanes with a 1M window") is no claim about the set, and is not read.
-    CLAIMS = (("README.md", words("The (\\w+) text units publish the same port"), "text"),
+    CLAIMS = (("docs/qwen38-lanes.md", words("The (\\w+) text units publish the same port"), "text"),
               ("docs/engine-restarts.md", words("one of the (\\w+) text lanes' units"), "text"),
               ("docs/engine-restarts.md", words("the (\\w+) vLLM lanes, image and video"), "vLLM"))
 
@@ -391,8 +398,8 @@ class ThePrivilegedPathNamesWhatSudoRuns(unittest.TestCase):
                          if "nopasswd" in ln and not ln.lstrip().startswith("#"))
         self.assertIn("systemctl", rules, "the allowlist's rules are no longer where this check reads them")
         m = re.search(words("Everything privileged the cockpit can do") + r"\s*\(([^)]*)\)([^\n]*)",
-                      (REPO / "README.md").read_text())
-        self.assertIsNotNone(m, "the README's sentence on the cockpit's privileges is no longer where this check reads it")
+                      (REPO / "docs" / "architecture.md").read_text())
+        self.assertIsNotNone(m, "docs/architecture.md's sentence on the cockpit's privileges is no longer where this check reads it")
         lines = (REPO / "ARCHITECTURE.md").read_text().splitlines()
         near = [lines[i] + " " + (lines[i + 1] if i + 1 < len(lines) else "")
                 for i, ln in enumerate(lines) if re.search(r"(?i)\bsudo", ln)]
@@ -402,11 +409,11 @@ class ThePrivilegedPathNamesWhatSudoRuns(unittest.TestCase):
                 continue
             named = re.compile(rf"(?i)\b{word}\b")
             self.assertIsNone(named.search(m.group(1)),
-                              f"README.md: the list of what goes through sudo ({m.group(1)!r}) names {word}")
+                              f"docs/architecture.md: the list of what goes through sudo ({m.group(1)!r}) names {word}")
             for clause in re.split(r"[,;()]", m.group(2)):
                 if named.search(clause):
                     self.assertTrue("key" in clause.lower() and "sudo" not in clause.lower(),
-                                    f"README.md: {clause.strip()!r} names {word} without the key it is called with")
+                                    f"docs/architecture.md: {clause.strip()!r} names {word} without the key it is called with")
             for ln in near:
                 self.assertIsNone(named.search(ln), f"ARCHITECTURE.md: {ln.strip()!r} puts {word} beside sudo")
 
@@ -431,8 +438,10 @@ class TheOpencode2DefaultInOpencodeMdIsComplete(unittest.TestCase):
         self.assertIn("a plain `./install.sh`", s)
         self.assertIn(f"installs the pinned {self.PINNED} (", s)
         self.assertIn("opencode.major", s)
-        readme = (REPO / "README.md").read_text()
-        self.assertEqual(set(re.findall(r"(\d+\.\d+\.\d+) since v1\.\d+\.0", readme)), {self.PINNED}, "the README's OpenCode 2")
+        # the README's words on OpenCode 2, in docs/install.md and docs/architecture.md since v1.64.0
+        for rel in ("docs/install.md", "docs/architecture.md"):
+            text = (REPO / rel).read_text()
+            self.assertEqual(set(re.findall(r"(\d+\.\d+\.\d+) since v1\.\d+\.0", text)), {self.PINNED}, f"{rel}'s OpenCode 2")
 
     def test_the_first_update_of_a_1_x_box_is_said_with_the_end_message(self):
         s = self.section()
@@ -464,9 +473,10 @@ class ThePagesNameEveryLane(unittest.TestCase):
         self.assertEqual(set(re.findall(r"`([^`]+)`", item)), names)
         self.assertEqual(names, {f["served"] for f in lane_registry.LANES.values() if f["served"]})
 
-    def test_the_readmes_operations_name_every_unit(self):
-        text = (REPO / "README.md").read_text()
-        block = text[text.index("## Operations"):]
+    def test_the_operations_page_names_every_unit(self):
+        # the README's Operations block, in docs/operations.md since the README was made short (v1.64.0)
+        text = (REPO / "docs" / "operations.md").read_text()
+        block = text[text.index("## Day to day"):]
         named = set(re.findall(r"qwen38-[a-z0-9-]+", "\n".join(ln.split("#")[0] for ln in block.splitlines() if ln.startswith("systemctl status"))))
         want = {f["unit"][:-len(".service")] for f in lane_registry.LANES.values()} | {"qwen38-keepalive", "qwen38-dashboard"}
         self.assertEqual(named, want)

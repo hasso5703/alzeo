@@ -875,8 +875,9 @@ class TheImageLaneIsALaneLikeTheOthers(unittest.TestCase):
         steps = js[js.index("function laneJourneySteps("):js.index("function askJourney(")]
         self.assertLess(steps.index("'switch'"), steps.index("verb: 'stop'"))
         self.assertLess(steps.index("verb: 'stop'"), steps.index("verb: 'start'"))
-        readme = " ".join((REPO / "README.md").read_text().split())
-        self.assertIn("switches the boot, stops the serving lane and starts this one", readme)
+        # the README's words, on the lane's own page since v1.64.0, where they were said already
+        page = " ".join((REPO / "docs" / "image-lane.md").read_text().split())
+        self.assertIn("switches the boot, stops the serving lane and starts the image lane", page)
         self.assertIn("it switches, stops the serving lane, starts this one",
                       " ".join(INSTALLER.read_text().split()))
 

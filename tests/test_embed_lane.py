@@ -20,6 +20,9 @@ LANE = vector_lanes.EMBED
 TEXT, MODEL, REV = LANE.text, LANE.model, LANE.rev
 DOC = REPO / "docs" / "embed-lane.md"
 PAGE = REPO / "docs" / "models" / "pplx-embed-v1-0.6b.md"
+# where the README's long sections went in v1.64.0, read wherever the README is
+README_PAGES = [REPO / "docs" / f for f in ("README.md", "install.md", "architecture.md", "performance.md", "qwen38-lanes.md",
+                                          "credits.md")]
 
 
 def flat(path):
@@ -181,12 +184,13 @@ class ItsPages(unittest.TestCase):
         self.assertNotIn("a stopped lane answers 503", flat(DOC))
 
     def test_the_units_are_the_repos(self):
-        for f in (LANE.installer, DOC, PAGE, REPO / "README.md"):
+        for f in (LANE.installer, DOC, PAGE, REPO / "README.md", *README_PAGES):
             self.assertIsNone(re.search(r"\bMio\b|\bGio\b|\bcosinus\b", f.read_text()), f.name)
 
     def test_no_page_says_tei_serves_it(self):
         """TEI served the lane in v1.60.0. Where a page names it, it is as what served then, or what the vectors were compared with."""
-        for f in (PAGE, REPO / "README.md", REPO / "dashboard" / "static" / "js" / "base.js", REPO / "install.sh", REPO / "prepare-lane.sh"):
+        for f in (PAGE, REPO / "README.md", *README_PAGES, REPO / "dashboard" / "static" / "js" / "base.js", REPO / "install.sh",
+                  REPO / "prepare-lane.sh"):
             self.assertIsNone(re.search(r"served by Hugging Face|on TEI\b|TEI’s image|TEI's image|TEI on the CPU", f.read_text()), f.name)
 
     def test_the_cores_are_those_lscpu_lists(self):

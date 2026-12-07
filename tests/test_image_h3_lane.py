@@ -121,7 +121,7 @@ class TheWeights(unittest.TestCase):
 class TheLicenceIsSaidPlainly(unittest.TestCase):
     def test_the_image_lanes_where_its_licence_is_said(self):
         for rel in ("install-image-h3.sh", "switch-model.sh", "docs/image-h3-lane.md", "docs/models/minimax-h3-image.md",
-                    "dashboard/static/js/image.js", "README.md"):
+                    "dashboard/static/js/image.js", "docs/install.md", "docs/image-lane.md"):
             text = " ".join((REPO / rel).read_text().split())
             self.assertIn("the MiniMax-H3-Image Community License, " + TERRITORIES, text, rel)
         self.assertIn('echo "MiniMax-H3-Image: ${LICENCE/Its licence/its licence}"\necho "fetching with allow: $ALLOW"', INST)

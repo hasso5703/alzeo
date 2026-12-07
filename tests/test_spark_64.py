@@ -528,7 +528,8 @@ class TheRunSaysIt(unittest.TestCase):
         # 2026-10-23)
         help_text = re.sub(r"\s+", " ", between(INSTALL, "  --no-service ", "  --no-opencode"))
         self.assertIn("a 64 GB one refuses it", help_text)
-        readme = (REPO / "README.md").read_text()
+        # the README's table of choices and its Quickstart, in docs/install.md since v1.64.0
+        readme = (REPO / "docs" / "install.md").read_text()
         row = [ln for ln in readme.splitlines() if ln.startswith("| systemd service |")]
         self.assertEqual(len(row), 1)
         self.assertIn("refused on a 64 GB DGX Spark", row[0])
