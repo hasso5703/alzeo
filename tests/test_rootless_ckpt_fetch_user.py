@@ -58,8 +58,10 @@ class EveryFetch(unittest.TestCase):
     SITES = {"install.sh": 1, "vllm-lane.sh": 1, "prepare-lane.sh": 1, "switch-model.sh": 9}
 
     def test_every_docker_run_with_a_user_asks_the_helper(self):
-        files = subprocess.run(["git", "ls-files", "*.sh", "*.template"], cwd=REPO, capture_output=True, text=True,
-                               check=True).stdout.split()
+        # the files themselves, not git's list: the suite also runs in an exported tree, with no repository around it
+        files = sorted(str(p.relative_to(REPO)) for p in REPO.rglob("*")
+                       if p.is_file() and (p.suffix == ".sh" or p.name.endswith(".template"))
+                       and not any(part.startswith(".") for part in p.relative_to(REPO).parts))
         self.assertIn("switch-model.sh", files)
         bad = []
         for name in files:
