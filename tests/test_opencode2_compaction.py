@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 WINDOW = 1_048_576
@@ -118,10 +119,12 @@ class TheFitTool(unittest.TestCase):
             m = load("oc_fit_limits_run", "oc-fit-limits.py")
             m.engine_info = lambda base: {"max_total_num_tokens": 1_262_784, "served_model_name": "qwen4-35b-a3b",
                                           "context_length": WINDOW, "model_path": "RadixArk/Qwen4-35B-A3B-NVFP4"}
-            real = m.subprocess.run
-            m.subprocess.run = lambda argv, **kw: (subprocess.CompletedProcess(argv, 0, "", "") if argv[0] == "systemctl"
-                                                   else real(argv, **kw))
-            with contextlib.redirect_stdout(io.StringIO()) as said:
+            real = subprocess.run
+            # m.subprocess IS the process's subprocess module: patched for this call only, or every later test of the
+            # same process (the CI's one-process pass) gets an empty answer from systemctl (CI of v1.63, 2026-12-07)
+            fake = lambda argv, **kw: (subprocess.CompletedProcess(argv, 0, "", "") if argv[0] == "systemctl"
+                                       else real(argv, **kw))
+            with mock.patch.object(m.subprocess, "run", fake), contextlib.redirect_stdout(io.StringIO()) as said:
                 rc = m.main(["oc-fit-limits.py", "--engine", "http://127.0.0.1:9"])
         finally:
             for k, v in saved.items():
@@ -130,6 +133,7 @@ class TheFitTool(unittest.TestCase):
                 else:
                     os.environ[k] = v
         self.assertEqual(rc, 0, said.getvalue())
+        self.assertIs(subprocess.run, real, "the process's subprocess.run is left patched")
         return [json.loads(f.read_text())["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"]
                 for f in (cfg / "opencode.json", home / ".config/opencode/opencode.json")]
 

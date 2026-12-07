@@ -77,6 +77,15 @@ class TheConfigAsOpencodeReadsIt(unittest.TestCase):
         beside.write_text('{"model": "openai/gpt-5"}')
         self.assertEqual(self.collect(COMMENTED)["default"], "openai/gpt-5")
 
+    def test_the_input_is_read_where_it_is_declared_alone(self):
+        # OpenCode 2's limits of the Qwen4 lane declare limit.input (decision 1735, oc-fit-limits.py v2_limits): read it there,
+        # and only there, so every other lane's limits keep their shape (CI of v1.63, 2026-12-07)
+        real = self.collect('{"provider": {"qwen4-35b": {"models": {"qwen4-35b-a3b": {"limit": '
+                            '{"context": 1038000, "input": 973000, "output": 200000}}}}, "qwen38": {"models": '
+                            '{"qwen3.8-27b": {"limit": {"context": 559000, "output": 186000}}}}}}')
+        self.assertEqual(real["limits"]["qwen4-35b/qwen4-35b-a3b"], {"context": 1038000, "input": 973000, "output": 200000})
+        self.assertEqual(real["limits"]["qwen38/qwen3.8-27b"], {"context": 559000, "output": 186000})
+
     def test_a_config_that_does_not_parse_says_so(self):
         real = self.collect('{"model": ')
         self.assertIn("error", real)

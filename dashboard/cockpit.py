@@ -2877,8 +2877,10 @@ def collect_opencode():
                     continue
                 for mid, mv in (pv.get("models") or {}).items():
                     lim = mv.get("limit") or {}
-                    out["real"]["limits"][f"{prov}/{mid}"] = {"context": lim.get("context"), "input": lim.get("input"),
-                                                              "output": lim.get("output")}
+                    seen = {"context": lim.get("context"), "output": lim.get("output")}
+                    if "input" in lim:  # only OpenCode 2's limits of the Qwen4 lane declare it (oc-fit-limits.py, v2_limits)
+                        seen["input"] = lim.get("input")
+                    out["real"]["limits"][f"{prov}/{mid}"] = seen
     with LIFE_LOCK:
         states = dict(LIFE.get("states", {}))
     ok, why = lc.opencode_default_follows(out["real"]["default"], states)
