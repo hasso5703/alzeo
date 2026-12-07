@@ -24,6 +24,17 @@ Findings of the code reviews of v1.63.0 and of this release; each change of code
   `ExecStopPost` stops a container that started late. A test of the engine's preflight gave its guard 2 s where each
   look at a docker that does not answer takes 1 s, and the guard counts whole seconds: on a loaded machine it refused
   before saying it waited (the local CI of this release); it gets 5 s.
+- **Proved on the reference box before the push**, the release installed from its branch on the box that served the
+  Qwen4 lane on v1.63.0: the install ended whole and did not restart the lane, and its OpenCode 2 limits stayed as they
+  were. A pair of limits written for the Qwen4 lane that the engine's window does not hold (1,000,000 + 200,000): v1.63.0
+  left it, its warning up ("left alone: the fit would raise a declared limit"); this release fitted it to the v2 block
+  (1,038,000, 973,000 and 200,000) in both configs within a minute, the cockpit's check then fitting (a request of
+  1,038,000 at most under 92 % of a pool of 1,288,384 tokens), its event saying "limit.context 1,038,000, prompt and answer
+  together, where they asked for 1,200,000", and the Agent view's server restarted. `oc-merge-limits.py --input` refused
+  0, -5 and 1,038,001 and wrote nothing, where v1.63.0 wrote an input of 0. The eight clients (Claude Code, opencode,
+  Hermes, pi, the OpenAI and Anthropic SDKs, fetch under Node and under Bun, LiteLLM) passed on the Qwen4 lane and on the
+  27B lane, 16 of 16, and the box went back to the Qwen4 lane; the cockpit's five views showed no banner and no script
+  error, and the engine's log no error.
 
 What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
 goes on serving, and opencode's limits change only where a fit or a merge writes them.
