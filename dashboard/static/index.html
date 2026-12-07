@@ -502,7 +502,7 @@
             <h3>References <span class="faint" id="img-refcount">0 of 10</span></h3>
             <div class="gallery" id="img-refs"></div>
             <div class="btn-row">
-              <label class="btn sm" for="img-reffile">Add images<input type="file" id="img-reffile" accept="image/*" multiple hidden></label>
+              <label class="btn sm" for="img-reffile">Add images<input type="file" id="img-reffile" class="sr" accept="image/*" multiple></label>
               <button class="btn sm ghost" id="img-refsample" type="button">Make a sample reference</button>
             </div>
             <p class="help">A reference over 1280 pixels, a result to edit included, is reduced to 1280 on its long side.</p>
@@ -585,8 +585,8 @@
           <div class="group" id="vid-framebox" hidden>
             <h3>Keyframes</h3>
             <div class="pairs">
-              <div class="field"><span class="lbl">First frame</span><label class="dropzone" id="vid-first-drop"><span>Drop or pick an image</span><input type="file" id="vid-first" accept="image/*"></label><span class="hint" id="vid-first-cut"></span></div>
-              <div class="field"><span class="lbl">Last frame</span><label class="dropzone" id="vid-last-drop"><span>Drop or pick an image</span><input type="file" id="vid-last" accept="image/*"></label><span class="hint" id="vid-last-cut"></span></div>
+              <div class="field"><span class="lbl">First frame</span><label class="dropzone" id="vid-first-drop"><span>Drop or pick an image</span><input type="file" id="vid-first" accept="image/*" aria-label="First frame: pick an image"></label><span class="hint" id="vid-first-cut"></span></div>
+              <div class="field"><span class="lbl">Last frame</span><label class="dropzone" id="vid-last-drop"><span>Drop or pick an image</span><input type="file" id="vid-last" accept="image/*" aria-label="Last frame: pick an image"></label><span class="hint" id="vid-last-cut"></span></div>
             </div>
             <p class="help">A picture of another shape is cropped to the video's, around its middle: what you see here is what the lane receives.</p>
           </div>
@@ -668,7 +668,7 @@
         <div class="composer panel">
           <div class="group">
             <div class="field"><span class="lbl">Audio</span>
-              <label class="dropzone" id="tcr-drop"><span id="tcr-drop-label">Drop an audio file, or pick one: wav, mp3, flac</span><input type="file" id="tcr-file" accept="audio/*,.wav,.mp3,.flac" hidden></label>
+              <label class="dropzone" id="tcr-drop"><span id="tcr-drop-label">Drop an audio file, or pick one: wav, mp3, flac</span><input type="file" id="tcr-file" class="sr" accept="audio/*,.wav,.mp3,.flac"></label>
             </div>
             <div class="btn-row">
               <button class="btn" id="tcr-rec" type="button">Record from the microphone</button>
@@ -718,10 +718,10 @@
         <div class="composer panel">
           <div class="group">
             <div class="field"><span class="lbl">Documents</span>
-              <label class="dropzone" id="ocr-drop"><span id="ocr-drop-label">Drop PDFs, scans or photos, or pick them: PDF, PNG, JPEG, WebP, TIFF</span><input type="file" id="ocr-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.tif,.tiff,application/pdf,image/png,image/jpeg,image/webp,image/tiff" multiple hidden></label>
+              <label class="dropzone" id="ocr-drop"><span id="ocr-drop-label">Drop PDFs, scans or photos, or pick them: PDF, PNG, JPEG, WebP, TIFF</span><input type="file" id="ocr-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.tif,.tiff,application/pdf,image/png,image/jpeg,image/webp,image/tiff" multiple class="sr"></label>
             </div>
             <div class="btn-row">
-              <label class="btn ocr-camera-btn" for="ocr-camera">Take a photo</label><input type="file" id="ocr-camera" accept="image/*" capture="environment" hidden>
+              <label class="btn ocr-camera-btn" for="ocr-camera">Take a photo</label><input type="file" id="ocr-camera" class="sr" accept="image/*" capture="environment">
               <span class="help">or paste a picture (Ctrl+V)</span>
             </div>
           </div>

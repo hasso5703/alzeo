@@ -1159,6 +1159,11 @@ button.bay.fresh:hover{border-color:var(--bay-soon-border)}
 .dropzone img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:.9}
 .dropzone .x{position:absolute; top:6px; right:6px; z-index:2}
 .dropzone input{position:absolute; inset:0; opacity:0; cursor:pointer}
+/* A file input the keyboard and a screen reader reach (class sr, or transparent over its zone): the zone or the button it
+   belongs to shows the focus. Hidden, those of Transcription, OCR and Image could not be reached at all, and the
+   video's keyframes took the focus unseen (a blind user, 2026-12-07) */
+.dropzone:has(input:focus-visible), label.btn:has(input:focus-visible),
+.ocr-camera-btn:has(+ input:focus-visible){outline:2px solid var(--brand-hi); outline-offset:2px}
 .pairs{display:grid; grid-template-columns:1fr 1fr; gap:var(--s-3)}
 
 /* the ring: progress drawn where the picture will be */
@@ -1519,4 +1524,5 @@ body.agentmax .view{animation:none}
   .ocr-screen{aspect-ratio:auto}
   #ocr-lane:has(#ocr-back){height:178px}
 }
-@media (hover: hover) and (pointer: fine){ .ocr-camera-btn{display:none} }
+/* on a desk the camera's button is not shown, nor its input, which a keyboard reached unseen */
+@media (hover: hover) and (pointer: fine){ .ocr-camera-btn, .ocr-camera-btn + input{display:none} }
