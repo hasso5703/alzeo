@@ -590,7 +590,7 @@ jobs:
           [ $(( C - 20000 + 43863 + O )) -le 1048576 ] || { echo "flash-local 1m: past its 1,048,576 window"; exit 1; }
           ! l flash-local nonsense 2>/dev/null || { echo "an unknown flash-local mode must be refused"; exit 1; }
           # The Qwen3.8 Flash-Next Unsloth GGUF lane, at its native window for each of its two requests and at its 1M
-          # for one request (FLASH_UNSLOTH_CONTEXT=1m, decisions 1316 and 1318, 2026-11-12), by the same rule: a
+          # for one request (FLASH_UNSLOTH_CONTEXT=1m, 2026-11-12), by the same rule: a
           # llama.cpp pool at one request is its window, held whole by its -c, and the pair fits it less 10 %, and the
           # window the prompt at opencode's compaction point, one agent step and the answer.
           [ "$(l flash-unsloth)" = "205000 32000 local, 262K" ] || { echo "flash-unsloth's default drifted"; exit 1; }
@@ -954,7 +954,7 @@ jobs:
       - name: get.sh channels (stable by default, N-1 updated to N, edge and back)
         run: |
           # The one command installs the stable channel now: the latest published release,
-          # not main (decision 1529, 2026-11-19). The fixture is a bare origin with two
+          # not main (2026-11-19). The fixture is a bare origin with two
           # tagged releases, a box cloned at N-1, and a curl shim standing in for GitHub's
           # release API: the update from N-1 to N, the switch to edge and back, and the
           # fallbacks when the API answers nothing. No step here reaches the network.
@@ -1408,7 +1408,7 @@ jobs:
 
       - name: The pinned opencode releases are the ones their sha256 name
         # install.sh installs these exact assets, and refuses a download that does not match:
-        # 1.x is the pin of every box, the --opencode 2 choice (opt-in, decision 1386) is pinned
+        # 1.x is the pin of every box, the --opencode 2 choice (opt-in) is pinned
         # the same way on the same repo. A pin bumped without its checksum, or a release asset
         # replaced upstream, fails here instead of on a user's box. The asset itself is checked,
         # not the API's word for it.
@@ -1825,7 +1825,7 @@ jobs:
       - name: Nothing on the cockpit page moves as its values change (headless browser, a cockpit of its own)
         run: |
           # A capsule sized to its text moved the whole head with each percent, and a banner pushed what was being read
-          # by 122 to 418 px (Hasan, 2026-11-30). This one feeds the page the life of a box and reads its boxes after
+          # by 122 to 418 px (2026-11-30). This one feeds the page the life of a box and reads its boxes after
           # each snapshot, at four widths and in the three themes: none may move by more than half a pixel.
           node dashboard/tests/stability-check.mjs
 
