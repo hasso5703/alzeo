@@ -1,10 +1,11 @@
 # Changelog
 
-## v1.64.0 (2026-12-07): the cockpit for a screen reader and the keyboard alone, and a Notifications page
+## v1.64.0 (2026-12-07): the cockpit for a screen reader and the keyboard alone, a Notifications page, and a short README
 
 A user of the project works the cockpit with a screen reader (discussions #78 and #86). Every view was
 audited with Chrome's accessibility tree and the keyboard alone; each barrier found is fixed below, each fix with a test
-that fails without it (dashboard/tests/test_a11y_page.py). Nothing changes for the engines, the lanes or the proxy.
+that fails without it (dashboard/tests/test_a11y_page.py). The README and the documentation are rewritten for the same
+reader. The engines and the lanes serve as before; the proxy restarts once at the update (below).
 
 - **Every task can be done from the keyboard.** The file pickers of Transcription, OCR and Image's edit mode were hidden
   inputs, out of the Tab order: a transcription, an OCR or an edit could not be started without a mouse. They are
@@ -41,8 +42,40 @@ that fails without it (dashboard/tests/test_a11y_page.py). Nothing changes for t
   whether it still shows; Read, Star and Pin on each, the unread count on its rail entry, and the notices' panel leads to
   it. A notice that goes and comes back is unread again.
 
-What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lanes, the engines and
-the proxy are not touched.
+- **A README that reads in a minute, and documentation that says where everything is.** The README was 1,217 lines in
+  29 sections, a long walk for a screen reader and long for anyone; it is 152 lines now, as the READMEs of SGLang, vLLM and
+  llama.cpp are: what Alzeo is, the one-line install, a table of the nineteen lanes with each lane's page, and an index of
+  the documentation. Everything else moved into docs/ (install and update, performance, architecture, the Qwen lanes and
+  their nine targets, operations, the cockpit's views with the Notifications view) without losing a fact: each of the 976
+  lines of the old README was found again in the new pages, or given a reason (reworded, merged into a lane's page that
+  said it already, or out of date and corrected). Every link to a README section that existed still lands, by an anchor
+  kept for each, and every relative link of the README and docs/ is checked (tests/test_docs_links.py). Facts brought up
+  to date where the pages lagged behind the code: the 27B on SGLang 1.0.0 (74.1 and 77.4 tok/s, a KV pool of 1,102,114
+  tokens, above its window), a new 128 GB box on the Qwen4 lane, FP4-Local at 16 requests, OvisOCR3 in every list, the
+  lanes a 64 GB box refuses, and Kolibri-1's new name on Hugging Face (Bienenelfe-1).
+- **The documentation for a screen reader.** Every table's header cells are named, a link makes sense out of context
+  ("SGLang pull request #37068", not "#37068"), no heading begins with an emoji, the architecture diagram has a text list
+  before it, and the tour has its scenes written out and a still for whoever asks for less motion
+  (tests/test_docs_access.py). docs/accessibility.md says what works with a screen reader and the keyboard, what does not
+  yet, and how to report a barrier; an Accessibility issue template asks for the page or view, the screen reader, the
+  browser and the system; CONTRIBUTING asks each change of the cockpit or the docs to keep them usable so.
+- **Security reports go through GitHub's private vulnerability reporting**, or to contact@alzeo.ai without a GitHub
+  account; the code of conduct gives contact@alzeo.ai too.
+- **No internal reference in the code and the docs.** Comments, docstrings, a few printed messages and eight log lines of
+  the proxy cited internal decision numbers and paths of the maintainer's own tools, which meant nothing to a reader: they
+  are gone, the dates and reasons kept. Proved to change nothing else: every Python file's syntax tree is the same once
+  its docstrings are set aside, every script the same once its comments are, and every test passes.
+- **A unit whose comments alone changed goes in place at its date.** Eight unit templates changed in their comments only
+  (the embeddings, FP4-Local, Unsloth GGUF, Inkling, LFM2.5, LFM3, OCR and Transcribe lanes). unit_put read any change as
+  a new unit, written with a new date, and a lane that serves from it would have been told to restart, its unit newer
+  than its start. Comments (a line that begins with # or ;) count now as the lines naming the other lanes already did: the
+  unit goes in place at the date of the one it replaces, and systemd is reloaded, nothing more
+  (tests/test_unit_pending.py, red before).
+
+What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update) and the keepalive proxy,
+whose comments and log lines changed: it restarts once, which cuts a request in flight at that moment, as at every release
+that changed it. The eight units above go in place at their date with a reload of systemd only: no lane restarts, and
+none is said to run older files. The engines and the lanes are not touched otherwise.
 
 ## v1.63.5 (2026-12-07): Library's Delete sits last in every row, where a screen reader finds it
 
