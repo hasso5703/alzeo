@@ -7,7 +7,11 @@
   sat in a last column of their own, under a header a screen reader reads; the models' and the other models' sat in the
   cell of the model's name, met in the middle of the row. They sit last now, under the same header. A repository of
   several revisions has its Delete on its first row: it says "Delete all", and its label names the repository and its
-  revisions, so that it does not read as the Delete of that row's revision. A test holds it for the four tables.
+  revisions, so that it does not read as the Delete of that row's revision. That label begins with the words the button
+  shows ("Delete all 2 revisions of ..."), so that one who says "click Delete all" reaches it. On a phone, where a table
+  becomes one block per row and each cell shows its column's name before it, a column of Delete buttons showed "Delete"
+  before each button, which a screen reader read twice: a column whose header is said to a screen reader alone shows no
+  name. Tests hold it for the four tables.
 
 What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lane that serves
 goes on serving.

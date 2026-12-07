@@ -62,7 +62,10 @@ function cap(id, text, kind, lamp){
 // Each cell carries its column's name: on a phone a wide table stacks into cards, and a
 // line without its header is a number nobody can read. A cell spanning columns has none.
 function labelCells(t){
-  const heads = t.tHead ? [...t.tHead.rows[0].cells].map(c => c.textContent.trim()) : [];
+  // a header said to a screen reader alone (a column of Delete buttons) labels nothing: drawn on a phone before each
+  // button, it read "Delete" twice (review of v1.63.5)
+  const heads = t.tHead ? [...t.tHead.rows[0].cells].map(c => { const sr = c.querySelector('.sr'), all = c.textContent.trim();
+    return sr && all === sr.textContent.trim() ? '' : all; }) : [];
   [...t.tBodies[0].rows].forEach(tr => {
     let i = 0;
     [...tr.cells].forEach(td => { const n = td.colSpan || 1; if (n === 1 && heads[i]) td.dataset.label = heads[i]; i += n; });

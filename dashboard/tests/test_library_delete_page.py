@@ -74,8 +74,29 @@ class LibraryTellsARepositorysDeleteFromAStrayRevisions(unittest.TestCase):
         self.assertEqual(stray[0]["text"], "Qwen3.8-27B-NVFP4")
         self.assertEqual(stray[5]["text"], "Delete all")
         self.assertEqual(r["title"], "The whole repository: its 2 revisions")
-        self.assertEqual(r["label"], "Delete RadixArk/Qwen3.8-27B-NVFP4 from the cache, all 2 revisions")
+        # its name begins with the words it shows, for one who says "click Delete all" (label in name, WCAG 2.5.3; review
+        # of v1.63.5: it read "Delete RadixArk/... from the cache, all 2 revisions")
+        self.assertEqual(r["label"], "Delete all 2 revisions of RadixArk/Qwen3.8-27B-NVFP4 from the cache")
         self.assertEqual([c["buttons"] for c in pinned], [0, 0, 0, 0, 0, 0])
+
+    def test_a_column_of_deletes_has_no_label_drawn_on_a_phone(self):
+        """On a phone a Library table becomes one block per row, each cell its column's name drawn before it: the Delete
+        column, whose header is said to a screen reader alone, drew "Delete" before the Delete button, read twice (review
+        of v1.63.5). Its cells carry no label; the others keep theirs (the first one's is not drawn, by the style)."""
+        reg = dict(REG, models=[{"repo_id": "RadixArk/Qwen3.8-27B-NVFP4", "cache": "/c", "managed": True,
+                                 "disk_bytes": 21_945_368_336,
+                                 "revisions": [{"rev": "5" * 40, "bytes": 21_945_368_336, "status": "pinned", "pin": "STOCK_REV"}]}],
+                   other_models=[])
+        r = run(self, r"""
+        __fetch = async (url, init) => url.startsWith('/api/recipes') ? __response(200, {builtin: [], custom: [], custom_dir: ''})
+          : url.startsWith('/api/registry') ? __response(200, %s) : new Promise(() => {});
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('library'); await __settle(); await __settle();
+        const row = $('reg-models').tBodies[0].rows[0];
+        report({labels: [...row.cells].map(c => c.dataset.label || null), last: row.cells[row.cells.length - 1].textContent.trim()});
+        """ % json.dumps(reg))
+        self.assertEqual(r["last"], "Delete")
+        self.assertEqual(r["labels"], ["Model", "Revision", "Size", "On disk", "Status", None])
 
     def test_what_a_stray_frees_is_said_in_its_unit_with_where_the_rest_is(self):
         r = self.library([241, 42_889])

@@ -532,7 +532,8 @@ const keptTag = who => { const k = el('span', 'muted', `kept for ${who}`); k.tit
 // "Delete all", the whole repository, and not the revision of that row (2026-11-30).
 function deleteRepoButton(repo, cache, revisions = 1){
   const b = el('button', 'btn sm ghost', revisions > 1 ? 'Delete all' : 'Delete'); b.type = 'button';
-  b.setAttribute('aria-label', `Delete ${repo} from the cache` + (revisions > 1 ? `, all ${revisions} revisions` : ''));
+  // its name begins with the words it shows (label in name: one who says "click Delete all" reaches it)
+  b.setAttribute('aria-label', revisions > 1 ? `Delete all ${revisions} revisions of ${repo} from the cache` : `Delete ${repo} from the cache`);
   if (revisions > 1) b.title = `The whole repository: its ${revisions} revisions`;
   b.addEventListener('click', () => askDeleteRepo(repo, cache, b));
   return b;
