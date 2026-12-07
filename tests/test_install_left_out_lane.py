@@ -271,6 +271,10 @@ class ALaneLeftOutGetsItsUnitsOnly(unittest.TestCase):
         self.assertNotIn("ERROR", out)
 
 
+BACK_LINE = next(ln for ln in (REPO / "install.sh").read_text().splitlines()
+                 if ln.startswith('  BACK="back to it"; ')) + "\n"
+
+
 class ItsEndSaysSo(unittest.TestCase):
     """The end of a run on a box booting a side lane, the branch of a text lane left out, extracted, for
     each state of the other text lane and with or without the cockpit (its wiring is the full run's
@@ -289,7 +293,7 @@ class ItsEndSaysSo(unittest.TestCase):
                   'ENDS="the Qwen4 35B-A3B lane serves, enabled at boot and started by this run"; '
                   f'MODEL_CHOICE={choice or ("stock" if lane == "27b" else "flash")}\n'
                   f'SECOND_LANE={other}; SECOND_STATE={second}; SECOND_CANNOT="the GPU\'s addressing mode is None"\n'
-                  'if false; then :\n' + text[start:end] + "fi\n")
+                  + BACK_LINE + 'if false; then :\n' + text[start:end] + "fi\n")
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
@@ -331,6 +335,29 @@ class ItsEndSaysSo(unittest.TestCase):
         self.assertIn("STEP Done: the 27B lane is not prepared on this box, so it got its units only", out)
         self.assertIn("the Qwen4 35B-A3B lane stays this box's serving lane", out)
         self.assertIn("back to it: Load it from the cockpit's Lanes view", out)
+
+    def up_to_date(self, new_box):
+        """The ending of a text lane updated whole, a new box's with --with-27b or --all-weights among them."""
+        text = (REPO / "install.sh").read_text()
+        start = text.index('  else\n    step "Done: the text lane is up to date')
+        end = text.index('\n  [ -z "$HOW_TO_LOAD" ]', start)
+        script = ('step(){ echo "STEP $*"; }\n'
+                  f'LANE=27b; NEW_BOX_QWEN4={new_box}; MODEL_CHOICE=stock; STARTS_NONE=""; UNIT_NAME=qwen38-sglang.service; '
+                  'ENDS="the Qwen4 35B-A3B lane serves, enabled at boot and started by this run"\n'
+                  + BACK_LINE + 'if false; then :\n' + text[start:end] + "\n")
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_a_new_box_with_its_27b_whole_is_not_sent_back_to_it(self):
+        """--with-27b or --all-weights on a new box prepare the 27B whole: the run ends on this branch, which sent the
+        user "back to" a 27B that never served the box (relecture of the v1.63.0 fixes, 2026-12-07)."""
+        out = self.up_to_date(1)
+        self.assertIn("STEP Done: the text lane is up to date; the Qwen4 35B-A3B lane serves", out)
+        self.assertIn("  the 27B lane: Load on that lane in the cockpit's Lanes view, or ./switch-model.sh stock", out)
+        self.assertNotIn("back to it", out)
+        self.assertIn("  back to it: Load on that lane in the cockpit's Lanes view, or ./switch-model.sh stock",
+                      self.up_to_date(0))
 
     def test_a_custom_model_kept_goes_back_through_the_installer(self):
         """A custom model has no switch target and no Load prepares it: ./prepare-lane.sh 27b custom is refused."""

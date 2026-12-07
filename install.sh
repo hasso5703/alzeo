@@ -4927,6 +4927,10 @@ else
   ENDS="$STAYS"; [ -n "$ENDS" ] || ENDS="the $SERVING_LANE lane stays this box's serving lane"
   [ "$NEW_BOX_QWEN4" -eq 0 ] || ENDS="the Qwen4 35B-A3B lane serves, enabled at boot and started by this run"
   [ "${WAITS_LOAD:-0}" -eq 0 ] || ENDS="all but what its next Load downloads and puts in place ($WAITS_WHAT); $ENDS"
+  # the text lane's way back, "back to it" where it served this box: a new 128 GB box (decision 1737) serves its Qwen4
+  # lane, and its 27B, left out or prepared whole (--with-27b, --all-weights), never served it (code review of v1.63.0,
+  # 2026-12-07)
+  BACK="back to it"; [ "$NEW_BOX_QWEN4" -eq 0 ] || BACK="the ${LANE/27b/27B} lane"
   if [ -n "$ATS_CANNOT" ]; then
     step "Done: this box is up to date, and its flash lane, which this GPU cannot start, was not started"
     echo "  why       : $ATS_CANNOT"
@@ -4951,14 +4955,10 @@ else
     # update after it then does (found in review, 2026-10-21). The other text lane is said as on
     # the path above.
     # A new 128 GB box (decision 1737) comes here, its 27B not prepared: the Qwen4 lane it serves was started and proved
-    # above, and the 27B never served it. This said the Qwen4 lane "stays" and sent the 27B "back to" a Load, and never
-    # that the Qwen4 lane serves (code review of v1.63.0, 2026-12-07).
+    # above, and the 27B never served it. This said the Qwen4 lane "stays" and sent the 27B "back to" a Load (BACK above),
+    # and never that the Qwen4 lane serves (code review of v1.63.0, 2026-12-07).
     DONE="the ${LANE/27b/27B} lane is $LEFT_WHY, so it got its units only, none of its downloads"
-    BACK="back to it"
-    if [ "$NEW_BOX_QWEN4" -eq 1 ]; then
-      DONE="$ENDS; the ${LANE/27b/27B} lane got its units only, none of its downloads"
-      BACK="the ${LANE/27b/27B} lane"
-    fi
+    [ "$NEW_BOX_QWEN4" -eq 0 ] || DONE="$ENDS; the ${LANE/27b/27B} lane got its units only, none of its downloads"
     if [ "$SECOND_STATE" = failed ]; then
       step "Done, but the ${SECOND_LANE/27b/27B} lane did not install (see its NOTE above); $DONE"
     else
@@ -5008,7 +5008,7 @@ else
       uncensored-fp8)   echo "  back to it: ./switch-model.sh fp8, the standard checkpoint of that lane (a first switch downloads about 31 GB), or ./switch-model.sh uncensored-fp8, the abliterated one it was installed with" ;;
       flash-uncensored) echo "  back to it: ./switch-model.sh flash, the standard checkpoint of that lane (a first switch downloads about 136 GB), or ./switch-model.sh flash-uncensored, the abliterated one it was installed with" ;;
       *)
-        echo "  back to it: Load on that lane in the cockpit's Lanes view, or ./switch-model.sh $MODEL_CHOICE" ;;
+        echo "  $BACK: Load on that lane in the cockpit's Lanes view, or ./switch-model.sh $MODEL_CHOICE" ;;
     esac
   fi
   [ -z "$HOW_TO_LOAD" ] || echo "$HOW_TO_LOAD"
