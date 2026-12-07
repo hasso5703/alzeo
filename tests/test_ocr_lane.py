@@ -214,10 +214,16 @@ class ItsTwoHalves(Staged):
         log = self.t / "calls"
         # the front lives until it is killed, or ends at once; docker run is the engine, alive or ended; docker stop is said
         (bin_ / "python3").write_text(f'#!/bin/bash\necho "front $*" >> {log}\n' + ("exit 3\n" if ends == "front" else "exec sleep 30\n"))
-        # docker stop ends the engine's docker run, as the real one does when the container stops
+        # docker stop ends the engine's docker run, as the real one does when the container stops. The engine takes a
+        # moment to start (0.3 s here, a container's creation on a box), and a front that ends at once is seen before
+        # it: docker stop waits for it to be there, as the unit's ExecStopPost stops a container started late. Without
+        # that wait the engine slept its 30 s past the test's 20 on a loaded runner (GitHub CI of v1.63.0, 2026-12-07).
+        pid = self.t / "engine.pid"
+        stop = (f'for i in $(seq 1 200); do [ -f {pid} ] && break; /bin/sleep 0.05; done; kill "$(cat {pid})"'
+                if ends == "front" else f'[ -f {pid} ] && kill "$(cat {pid})"')
         (bin_ / "docker").write_text(f'#!/bin/bash\necho "docker $1" >> {log}\ncase "$1" in run) '
-                                     + ("exit 137 ;;" if ends == "engine" else f"echo $$ > {self.t}/engine.pid; exec sleep 30 ;;")
-                                     + f' stop) [ -f {self.t}/engine.pid ] && kill "$(cat {self.t}/engine.pid)" ;; esac\nexit 0\n')
+                                     + ("exit 137 ;;" if ends == "engine" else f"/bin/sleep 0.3; echo $$ > {pid}; exec sleep 30 ;;")
+                                     + f' stop) {stop} ;; esac\nexit 0\n')
         for f in ("python3", "docker"):
             (bin_ / f).chmod(0o755)
         body = re.search(r"ExecStart=/bin/bash -c '(.*)'\nExecStopPost=", unit, re.S).group(1).replace("\\\n", " ")

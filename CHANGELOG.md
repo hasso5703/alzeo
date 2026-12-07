@@ -25,6 +25,10 @@ run do not reach them; each fails a test on v1.63.0 and passes here.
 - **docs/qwen4-35b-lane.md** says that RadixArk's DFlash2 draft declares no license yet: the lane fetches it as published,
   and Alzeo ships none of its files.
 
+- **Tests:** a test of the OCR lane's two halves raced its stand-ins on a loaded runner (the GitHub CI of v1.63.0
+  failed on it once): its stand-in engine now starts late on purpose, and its `docker stop` waits for it, as the unit's
+  `ExecStopPost` stops a container that started late.
+
 What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
 goes on serving, and opencode's limits change only where a fit or a merge writes them.
 
