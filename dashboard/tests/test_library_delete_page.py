@@ -31,7 +31,7 @@ def click_delete(test, plan, table="reg-models"):
       : url.startsWith('/api/registry') ? __response(200, %s) : new Promise(() => {});
     feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
     showView('library'); await __settle(); await __settle();
-    const buttons = [...$('%s').querySelectorAll('button')].filter(b => b.textContent === 'Delete');
+    const buttons = [...$('%s').querySelectorAll('button')].filter(b => /^Delete( all)?$/.test(b.textContent));
     buttons[0].click(); await __settle(); await __settle();
     report({buttons: buttons.length, open: !$('scrim').hidden, title: txt('sh-title'), lede: txt('sh-lede'),
             warns: txt('sh-warns'), go: txt('sh-go'), toast: toastText(),
@@ -59,16 +59,23 @@ class LibraryTellsARepositorysDeleteFromAStrayRevisions(unittest.TestCase):
         const rows = [...$('reg-models').tBodies[0].rows].map(tr => [...tr.cells].map(c => ({text: c.textContent.trim(), buttons: c.querySelectorAll('button').length})));
         const b = $('reg-del'); const header = {text: txt('reg-del'), red: b.classList.contains('danger'), shown: !b.hidden};
         b.click(); await __settle();
-        report({rows, header, lede: txt('sh-lede'), title: $('reg-models').querySelector('button').title});
+        const del = $('reg-models').querySelector('button');
+        report({rows, header, lede: txt('sh-lede'), title: del.title, label: del.getAttribute('aria-label')});
         """ % json.dumps(reg))
 
-    def test_it_sits_with_the_repositorys_name_and_not_with_a_revisions_status(self):
+    def test_it_sits_last_on_the_repositorys_first_row_and_says_it_deletes_them_all(self):
+        """It sat in the cell of the model's name, where a screen reader met it in the middle of the row, while the
+        images' and the runtimes' Delete sit last (a blind user, 2026-12-07). In its own last column it must still not
+        read as the Delete of that row's revision (2026-11-30): it says "Delete all", and its label names the repository
+        and its revisions."""
         r = self.library([4574])
         stray, pinned = r["rows"]
-        self.assertEqual([c["buttons"] for c in stray], [1, 0, 0, 0, 0], "beside the model's name, not its status")
-        self.assertEqual(stray[0]["text"], "Qwen3.8-27B-NVFP4 Delete")
+        self.assertEqual([c["buttons"] for c in stray], [0, 0, 0, 0, 0, 1], "last of its row, not by the name or the status")
+        self.assertEqual(stray[0]["text"], "Qwen3.8-27B-NVFP4")
+        self.assertEqual(stray[5]["text"], "Delete all")
         self.assertEqual(r["title"], "The whole repository: its 2 revisions")
-        self.assertEqual([c["buttons"] for c in pinned], [0, 0, 0, 0, 0])
+        self.assertEqual(r["label"], "Delete RadixArk/Qwen3.8-27B-NVFP4 from the cache, all 2 revisions")
+        self.assertEqual([c["buttons"] for c in pinned], [0, 0, 0, 0, 0, 0])
 
     def test_what_a_stray_frees_is_said_in_its_unit_with_where_the_rest_is(self):
         r = self.library([241, 42_889])
@@ -280,6 +287,40 @@ class LibrarySaysWhyARuntimeHasNoDelete(unittest.TestCase):
         named = run(self, "report(%s.map(i => [i, runtimeName(i)]));" % json.dumps(sorted(items)))
         self.assertEqual([i for i, n in named if n == i or "undefined" in n], [], named)
         self.assertEqual(dict(named)["sglang-cache"], "Qwen3.8 27B compile cache")
+
+
+class EveryDeleteOfLibraryIsLastInItsRow(unittest.TestCase):
+    """A screen reader reads a table row by row and cell by cell: in each of Library's four tables that deletes, every
+    Delete sits in the last cell of its row, under a header that names the column, each row as wide as its header (a
+    blind user, 2026-12-07: the models' and the other models' Delete sat in the name's cell, the images' and the
+    runtimes' last)."""
+
+    def test_every_delete_is_the_last_cell_of_its_row(self):
+        reg = dict(REG, images=IMAGES, runtimes=[{"item": "sglang-cache", "bytes": 2**31, "mount": "/"}],
+                   models=REG["models"] + [{"repo_id": "a/b", "cache": "/c", "managed": True, "disk_bytes": 10**9,
+                                            "revisions": [{"rev": "c" * 40, "bytes": 10**9, "status": "pinned"}]}])
+        r = run(self, r"""
+        __fetch = async (url, init) => url.startsWith('/api/recipes') ? __response(200, {builtin: [], custom: [], custom_dir: ''})
+          : url.startsWith('/api/registry') ? __response(200, %s) : new Promise(() => {});
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('library'); await __settle(); await __settle();
+        const out = {};
+        for (const id of ['reg-models', 'reg-images', 'reg-runtimes', 'reg-other']){
+          const head = [...$(id).tHead.rows[0].cells].map(c => c.textContent.trim());
+          const rows = [...$(id).tBodies[0].rows].map(tr => ({cells: tr.cells.length,
+            at: [...tr.querySelectorAll('button')].filter(b => /^Delete/.test(b.textContent)).map(b => [...tr.cells].indexOf(b.closest('td')))}));
+          out[id] = {head, rows};
+        }
+        report(out);
+        """ % json.dumps(reg))
+        for table, got in r.items():
+            with self.subTest(table=table):
+                self.assertEqual(got["head"][-1], "Delete", "the last column says what it holds")
+                deletes = [i for row in got["rows"] for i in row["at"]]
+                self.assertTrue(deletes, "no Delete was drawn: nothing was checked")
+                for row in got["rows"]:
+                    self.assertEqual(row["cells"], len(got["head"]), row)
+                    self.assertTrue(all(i == len(got["head"]) - 1 for i in row["at"]), row)
 
 
 class LibraryShowsWhatAnotherProjectKeeps(unittest.TestCase):

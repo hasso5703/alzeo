@@ -527,9 +527,12 @@ async function loadRecipes(){
 // served by the Hub as it is here: said in the sheet, whose button then reads "Delete it anyway" (lose=yes).
 // what another project of the box keeps (~/.config/qwen38/library-keep): said, with no Delete
 const keptTag = who => { const k = el('span', 'muted', `kept for ${who}`); k.title = 'listed in ~/.config/qwen38/library-keep'; return k; };
+// It sits last in its row, as in every table of Library: a screen reader finds each Delete at the end of its row
+// (a blind user, 2026-12-07: it sat in the name's cell). On the first row of a repository of several revisions it says
+// "Delete all", the whole repository, and not the revision of that row (2026-11-30).
 function deleteRepoButton(repo, cache, revisions = 1){
-  const b = el('button', 'btn sm ghost', 'Delete'); b.type = 'button';
-  b.setAttribute('aria-label', `Delete ${repo} from the cache`);
+  const b = el('button', 'btn sm ghost', revisions > 1 ? 'Delete all' : 'Delete'); b.type = 'button';
+  b.setAttribute('aria-label', `Delete ${repo} from the cache` + (revisions > 1 ? `, all ${revisions} revisions` : ''));
   if (revisions > 1) b.title = `The whole repository: its ${revisions} revisions`;
   b.addEventListener('click', () => askDeleteRepo(repo, cache, b));
   return b;
@@ -619,7 +622,6 @@ async function scanRegistry(fresh = true){
       // the whole repository's Delete (deleteRepoButton) sits with its name, on its first row: in the status column, beside
       // a revision's "stray, frees 0.0 GiB", it read as that revision's and took the pinned one too (2026-11-30)
       const tr = tb.insertRow(), n = tr.insertCell(); n.textContent = i ? '' : m.repo_id.split('/').pop();
-      if (!i) n.append(' ', m.keep ? keptTag(m.keep) : deleteRepoButton(m.repo_id, m.cache, m.revisions.length));
       const a = tr.insertCell(); a.className = 'num'; a.textContent = rv.rev.slice(0, 10);
       const b2 = tr.insertCell(); b2.className = 'r num sz'; b2.textContent = fmtRoom(rv.bytes);
       const c = tr.insertCell(); c.className = 'r num sz'; c.textContent = i ? '' : fmtRoom(m.disk_bytes);
@@ -630,12 +632,15 @@ async function scanRegistry(fresh = true){
         offered.push({repo: m.repo_id, rev: rv.rev, bytes: del.bytes});
         s.append(' ', el('span', 'muted', `frees ${fmtRoom(del.bytes)}${del.bytes < rv.bytes / 2 ? ', the rest is another revision’s too' : ''}`));
       } else if (del && del.refused) s.append(' ', el('span', 'muted', `kept: ${del.refused}`));
+      // the whole repository's Delete, last of its first row
+      const x = tr.insertCell();
+      if (!i) x.append(m.keep ? keptTag(m.keep) : deleteRepoButton(m.repo_id, m.cache, m.revisions.length));
     }));
     REG_STRAYS.list = offered; REG_STRAYS.bytes = offered.reduce((a, x) => a + x.bytes, 0);
     // a red button, first of the panel, for what frees room; a plain one for a few files
     const rd = $('reg-del'); rd.hidden = !offered.length; rd.classList.toggle('danger', REG_STRAYS.bytes >= GIB / 10);
     setText(rd, `Delete ${offered.length} stray revision${offered.length === 1 ? '' : 's'}, frees ${fmtRoom(REG_STRAYS.bytes)}`);
-    if (!tb.rows.length) emptyRow(tb, 5, 'No managed model in the Hugging Face cache.');
+    if (!tb.rows.length) emptyRow(tb, 6, 'No managed model in the Hugging Face cache.');
     labelCells($('reg-models'));
     // each target a Load can switch to: its checkpoint here, begun or not, and Download where its lane is installed
     const tt = $('reg-targets').tBodies[0]; clear(tt);
@@ -681,8 +686,9 @@ async function scanRegistry(fresh = true){
     labelCells($('reg-runtimes'));
     const to = $('reg-other').tBodies[0]; clear(to);
     const others = (d.other_models || []).slice().sort((x, y) => y.disk_bytes - x.disk_bytes);
-    others.forEach(m => { const tr = to.insertRow(); const n = tr.insertCell(); n.textContent = m.repo_id; n.append(' ', m.keep ? keptTag(m.keep) : deleteRepoButton(m.repo_id, m.cache)); const c = tr.insertCell(); c.className = 'r num sz'; c.textContent = fmtRoom(m.disk_bytes); });
-    if (!others.length) emptyRow(to, 2, 'None.');
+    others.forEach(m => { const tr = to.insertRow(); const n = tr.insertCell(); n.textContent = m.repo_id; const c = tr.insertCell(); c.className = 'r num sz'; c.textContent = fmtRoom(m.disk_bytes);
+      tr.insertCell().append(m.keep ? keptTag(m.keep) : deleteRepoButton(m.repo_id, m.cache)); });
+    if (!others.length) emptyRow(to, 3, 'None.');
     setText('reg-other-tag', others.length ? fmtGiB(others.reduce((a, m) => a + m.disk_bytes, 0)) + ' in ' + others.length : '');
     const strays = (d.models || []).flatMap(m => m.revisions).filter(rv => rv.status === 'stray');
     setText(b, strays.length ? `Rescan (${strays.length} stray)` : 'Rescan'); setText('reg-age', (d.partial || []).length ? 'scan incomplete, nothing deleted and nothing offered for what it missed: ' + d.partial.join(', ') : 'scanned ' + new Date().toLocaleTimeString([], {hour12: false}));
