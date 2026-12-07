@@ -592,11 +592,12 @@ class EverySequenceOfSwitches(unittest.TestCase):
                 steps.append(f'TARGET_UNIT_NAME="{UNIT[nxt]}"\ntext_lane_note "$TARGET_UNIT_NAME"\n')
             steps.append(boot(nxt))
         steps.append(RESOLVE + 'echo "R=$TEXT_LANE_LAST"\necho "S=$(text_lane_sglang)"\necho "P=$(text_lane_before)"\n')
-        if seq[-1] == "nemotron":
-            # Bolt's uninstall removes its unit before it gives the boot back (vlane_uninstall_unit): put aside, then put
-            # back for the next sequence (a subshell keeps no file: removed there, it was gone for all the next ones)
-            u = f'{b.units}/{UNIT["nemotron"]}'
-            steps.append(f'mv "{u}" "{u}.away"\necho "B=$(text_lane_back nemotron)"\nmv "{u}.away" "{u}"\n')
+        if seq[-1] in ("nemotron", "qwen4-35b"):
+            # Bolt's uninstall and the Qwen4 lane's remove their unit before they give the boot back (vlane_uninstall_unit):
+            # put aside, then put back for the next sequence (a subshell keeps no file: removed there, it was gone for all
+            # the next ones)
+            u = f'{b.units}/{UNIT[seq[-1]]}'
+            steps.append(f'mv "{u}" "{u}.away"\necho "B=$(text_lane_back {seq[-1]})"\nmv "{u}.away" "{u}"\n')
         elif seq[-1] in SIDES:
             steps.append(f'echo "B=$(text_lane_back {seq[-1]})"\n')
         return "".join(steps)
@@ -637,11 +638,11 @@ class EverySequenceOfSwitches(unittest.TestCase):
     @classmethod
     def given(cls, seq):
         """The text lane the uninstall of the side lane at boot gives the boot back to, every unit there and able to
-        start: the one noted, but for Bolt's own uninstall when the record names Bolt (loaded again over a side lane),
-        where its unit is gone: the lane before it, else the SGLang lane."""
+        start: the one noted, but for Bolt's or the Qwen4 lane's own uninstall when the record names that lane (loaded
+        again over a side lane), where its unit is gone: the lane before it, else the SGLang lane."""
         record, before, sglang = cls.model(seq)
-        if seq[-1] == "nemotron" and record == UNIT["nemotron"]:
-            return before if before and before != UNIT["nemotron"] else sglang
+        if seq[-1] in ("nemotron", "qwen4-35b") and record == UNIT[seq[-1]]:
+            return before if before and before != UNIT[seq[-1]] else sglang
         return record
 
     def test_every_sequence(self):

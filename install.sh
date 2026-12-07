@@ -5164,9 +5164,10 @@ SMOKE_MODEL="qwen3.8-27b"
 # A unit that dies at load never reads "failed" here: Restart=always relaunches it after
 # RestartSec=15, which never reaches systemd's default limit of 5 starts in 10 s, so
 # is-active says "activating" between attempts and the loop below waited its full 20
-# minutes with the journal unread. systemd counts the relaunches (NRestarts), and a manual
-# restart does not zero the count (checked on the reference box's systemd 255), so the
-# count now is the baseline and one more is a crash (found in review, 2026-09-24).
+# minutes with the journal unread. systemd counts the relaunches (NRestarts), and an explicit
+# stop, start or restart sets the count back to 0 (measured on the reference box's systemd 255,
+# 2026-12-07: this comment said the opposite since 2026-09-24), so the count read after the start
+# is the baseline and one more is a crash (found in review, 2026-09-24).
 engine_restarts() { systemctl show -p NRestarts --value "$UNIT_NAME" 2>/dev/null | tr -dc '0-9'; }
 ENGINE_RESTARTS0="$(engine_restarts)"
 # what the wait is made of: the flash lane rewrites its PLE table on every boot, and said

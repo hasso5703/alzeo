@@ -23,8 +23,8 @@ A 64 GB DGX Spark serves Nemotron 3.5 Bolt (v1.40.0): its first load and its pla
   Bolt. With nothing noted, Bolt comes last among the lanes a box falls back on, after the 27B, the flash and the Qwen4
   lane.
 - **A flash box stays a flash box.** install.sh updates the box's SGLang lane, the 27B or the flash, which it read in
-  the record of the text lane: a flash box that loaded the Qwen4 lane (since v1.63.2) or Bolt, then a side lane, was
-  updated as a 27B box. The 27B or the flash the record named is kept beside it when the Qwen4 lane or Bolt is noted
+  the record of the text lane: a flash box that loaded the Qwen4 lane (since v1.63.2), then a side lane, was updated as
+  a 27B box, and Bolt, a text lane noted from this release on, would have done the same. The 27B or the flash the record named is kept beside it when the Qwen4 lane or Bolt is noted
   over it, and the run reads that (a record the Qwen4 lane took under v1.63.2 or v1.63.3 has nothing beside it: such a
   box is updated as v1.63.3 did, until it switches to the 27B or the flash again). The text lane noted before the one the record names is kept
   too, whatever its engine: a lane noted that is gone or cannot start gives the boot back to the one before it, then

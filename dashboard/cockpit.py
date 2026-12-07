@@ -3327,8 +3327,9 @@ def conformity_state():
             except OSError:
                 noted = ""
             if noted in ("qwen38-qwen4-35b.service", "qwen38-nemotron.service"):
-                # a text lane of another engine noted over the box's SGLang lane: the one it named before, as
-                # install.sh reads it (lanes.sh, text_lane_sglang; code review of v1.63.4)
+                # installed.json names no lane, and a text lane of another engine is noted over the box's SGLang
+                # lane: the one the record named before, as install.sh reads it then (lanes.sh, text_lane_sglang;
+                # code review of v1.63.4). A lane named in installed.json is taken first, as before.
                 try:
                     noted = (CONFIG_DIR / "text-lane-sglang").read_text().strip()
                 except OSError:
