@@ -509,7 +509,7 @@ class TheFitIsKept(unittest.TestCase):
         a = text.index(start)
         return text[a:text.index(end, a) + len(end)]
 
-    def keep_after(self, *limits, boot=1):
+    def keep_after(self, *limits, boot=1, major=2):
         """OC_KEEP as install.sh resolves it, for these two configs, on a box that boots the lane (or not)."""
         d = tmpdir(self)
         (d / "home/.config/opencode").mkdir(parents=True)
@@ -517,7 +517,7 @@ class TheFitIsKept(unittest.TestCase):
         for src, dst in zip(self.configs(*limits), (d / "cfg/opencode.json", d / "home/.config/opencode/opencode.json")):
             shutil.copy(src, dst)
         script = ('die(){ echo "DIE $*"; exit 1; }\n'
-                  f'REPO_DIR="{REPO}"\nCONFIG_DIR="{d}/cfg"\nHOME="{d}/home"\nOC_SERVE_MAJOR=2\nOC_QWEN4_35B=1\n'
+                  f'REPO_DIR="{REPO}"\nCONFIG_DIR="{d}/cfg"\nHOME="{d}/home"\nOC_SERVE_MAJOR={major}\nOC_QWEN4_35B=1\n'
                   f'OC_QWEN4_35B_CTX=823000\nOC_QWEN4_35B_OUT=200000\nQWEN4_35B_BOOT={boot}\nOC_KEEP=1\n'
                   + self.section('OC_QWEN4_35B_KEPT=""\n', "\nfi\n")
                   + self.section('if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ] && [ -n "$OC_QWEN4_35B_CTX" ]; then',
@@ -540,6 +540,8 @@ class TheFitIsKept(unittest.TestCase):
         # on a box that does not boot the lane nothing fits it again at the end of the run: nothing is kept (the 27B's
         # block keeps the compaction, OC_KEEP as it was)
         self.assertEqual(self.keep_after(self.FITTED, self.FITTED, boot=0), ("", 1))
+        # OpenCode 1.x reads the pair: no v2 block is kept there (install.sh asks oc-qwen4-35b.py --kept only on 2)
+        self.assertEqual(self.keep_after(self.FITTED, self.FITTED, major=1), ("", preserve(823_000)))
 
     def test_a_kept_block_that_gives_no_compaction_gets_the_bounds(self):
         """Whole in itself and with a prompt beside its answer, but too little of one for any compaction: oc-limits.sh
