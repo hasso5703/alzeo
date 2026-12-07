@@ -1,5 +1,40 @@
 # Changelog
 
+## v1.63.3 (2026-12-07): an update keeps opencode's Qwen4 limits fitted to the pool, and the fit reads the engine's window
+
+The last finding of the code reviews of v1.63.0 and v1.63.1, the scheduled pin check's issue #82 and pull request #84;
+each change of code fails a test on v1.63.2 and passes here.
+
+- **An update keeps opencode's Qwen4 limits fitted to the box's pool.** On a box that serves OpenCode 2 and whose pool
+  cannot hold the lane's limits, the cockpit fits them to it once the lane has booted. Every update wrote the lane's
+  bounds back over that fit, and the cockpit, restarted by the update, fitted them again, which restarts the Agent tab's
+  server and cuts the turn it was in. An update now keeps a fitted block when the box's config and the user's
+  hold the same one under the bounds, and sizes the compaction from it, as it keeps the 27B's fitted pair; one in a
+  single config, or two that differ, get the bounds as before. A 128 GB box whose pool holds the bounds (1,310,720
+  tokens on the reference box) sees no change.
+- **The fit sizes OpenCode 2's compaction as every other tool does.** `oc-fit-limits.py` (the cockpit's Settings button
+  and its fit after a boot) sized the compaction of the Qwen4 lane's v2 block from the pair it also computes: on a pool
+  of 1,000,000 tokens it kept 152,000 where the installer, which now keeps that block, and an uninstall keep 147,000 for
+  it, and each update would have set it back. It now takes the same measure as they do.
+- **The fit reads the engine's window when `/server_info` says none.** SGLang leaves it empty there when the unit passes
+  no `--context-length` and the model's config gives the window: the Qwen4 lane, and the 27B on its native window. The
+  fit was then bounded by the pool alone: on the reference box's Qwen4 pool, 885,000 + 200,000 under OpenCode 1.x, past
+  the 1,048,576-token window, and a compaction of 216,000 tokens under OpenCode 2 where every other tool keeps 200,000.
+  The cockpit, which reads the window in the engine's `/v1/models` since v1.62.1, computed 823,000 for that pool and
+  checked the limits against the window; the fit reads it there too now.
+- **`check-pins.sh` follows a repo renamed upstream, as an install does** (issue #82). Aleph Alpha renamed Kolibri-1
+  Bienenelfe-1 on Hugging Face between the daily checks of 3 and 4 December, and Hugging Face answers the old name with
+  a redirect to the new one. The check read it as a dead pin; an install still fetched the pinned revision under the old
+  name, into the cache folder a box already has (proven with the Kolibri lane's own image). The check now asks the new
+  name and says the rename on the pin's line. The pin keeps its name: renamed, it would make every box that holds the
+  weights fetch them again.
+- **Checkpoint fetches under rootless Docker** (pull request #84, with thanks to cirog). A fetch runs in a container as
+  this user's ids, so that the Hugging Face cache stays this user's. Under rootless Docker those ids are a subordinate
+  id of the host inside a container, which cannot write the cache: on a daemon that says it is rootless, a fetch now
+  runs as root in its container, which is this user on the host. All twelve fetches do, the nine of a Load from the
+  cockpit included. A rootful daemon (the reference box's) sees no change. Not proven: the rest of a box on
+  rootless Docker, whose engines listen on the host network, which Docker keeps inside its own namespace in that mode.
+
 ## v1.63.2 (2026-12-07): a new 128 GB box gets its Qwen4 lane back after a side lane, and its limits hold any answer
 
 Findings of the code review of v1.63.1; each change of code fails a test on v1.63.1 and passes here.
