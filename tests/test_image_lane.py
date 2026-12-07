@@ -767,7 +767,9 @@ class TheBootLaneConvergenceHoldsEveryWay(unittest.TestCase):
         # noted BEFORE the loop that disables them, or it would record nothing
         self.assertLess(self.sw.index('text_lane_note "$TEXT_UNIT_NAME"', img),
                         self.sw.index('sudo systemctl disable "$TEXT_UNIT_NAME"', img))
-        self.assertIn('[ "$TEXT_LANE_LAST" = "qwen38-flash.service" ]', self.text)
+        # the SGLang lane it names, or the one it named before the Qwen4 lane or Bolt was noted over it (v1.63.4)
+        self.assertIn('TEXT_LANE_SGL="$(text_lane_sglang)"', self.text)
+        self.assertIn('[ "$TEXT_LANE_SGL" = "qwen38-flash.service" ]', self.text)
 
     def test_it_never_points_at_a_switch_target_that_does_not_exist(self):
         """A kept custom model is MODEL_CHOICE=custom, which switch-model.sh rejects."""

@@ -658,7 +658,9 @@ class TheBootLaneConvergence(unittest.TestCase):
 
     def test_the_text_lane_used_before_video_is_the_one_brought_up_to_date(self):
         self.assertIn('text_lane_note "$TEXT_UNIT_NAME"', SWITCH.read_text())
-        self.assertIn('[ "$TEXT_LANE_LAST" = "qwen38-flash.service" ]', self.text)
+        # the SGLang lane it names, or the one it named before the Qwen4 lane or Bolt was noted over it (v1.63.4)
+        self.assertIn('TEXT_LANE_SGL="$(text_lane_sglang)"', self.text)
+        self.assertIn('[ "$TEXT_LANE_SGL" = "qwen38-flash.service" ]', self.text)
 
     def test_with_video_and_no_video_contradict_each_other(self):
         self.assertIn("'--no-video and --with-video contradict each other", self.text)
