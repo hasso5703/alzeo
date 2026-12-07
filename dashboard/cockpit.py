@@ -2681,17 +2681,19 @@ def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int =
     if major == "2" and f.v2_shape(ctx, input_):
         prompt = f.v2_ceiling(ctx, input_) + f.WORST_STEP
         request = min(prompt + outp, ctx)
+        # "request" in every case: the largest request opencode 2 sends, which the page and the automatic fit call the
+        # worst case even when the pair that failed is the prompt alone (code review of v1.63.0, 2026-12-07)
         if prompt > prompt_cap:
             return {"ok": False, "why": "the prompt alone exceeds what the proxy relays",
-                    "asked": prompt, "limit": prompt_cap, "prompt": prompt}
+                    "asked": prompt, "limit": prompt_cap, "prompt": prompt, "request": request}
         if window and max(request, ctx) > window:
             return {"ok": False, "why": "the prompt at opencode's compaction point plus the answer "
                                         "exceeds the engine's window",
-                    "asked": max(request, ctx), "limit": window, "prompt": prompt}
+                    "asked": max(request, ctx), "limit": window, "prompt": prompt, "request": request}
         if request > usable:
             return {"ok": False, "why": "prompt plus answer exceeds the pool",
-                    "asked": request, "limit": usable, "prompt": prompt}
-        return {"ok": True, "why": "", "asked": request, "limit": usable, "prompt": prompt}
+                    "asked": request, "limit": usable, "prompt": prompt, "request": request}
+        return {"ok": True, "why": "", "asked": request, "limit": usable, "prompt": prompt, "request": request}
     if isinstance(input_, int) and input_ > 0:
         ctx = input_
     if ctx > prompt_cap:
@@ -2707,6 +2709,16 @@ def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int =
         return {"ok": False, "why": "prompt plus answer exceeds the pool",
                 "asked": ctx + outp, "limit": usable}
     return {"ok": True, "why": "", "asked": ctx + outp, "limit": usable}
+
+
+def fit_worst(verdict: dict, ctx: int, outp: int) -> int:
+    """The worst case the page shows and the automatic fit compares with: under OpenCode 2's rule its largest request
+    (prompt plus answer, bounded by limit.context), whatever pair failed; the pair's context plus answer else. It took
+    the prompt alone when the proxy's ceiling was what failed, and the fit's event then compared a prompt plus answer
+    with a prompt (code review of v1.63.0, 2026-12-07)."""
+    if "prompt" in verdict:
+        return int(verdict.get("request", verdict["asked"]))
+    return ctx + outp
 
 
 # Fit opencode's limits once the serving engine has booted, when the ones declared do not
@@ -2912,7 +2924,7 @@ def collect_opencode():
             prompt_cap = min(usable, ceiling) if ceiling else usable
             window = int(info.get("context_length") or 0)
             verdict = fit_verdict(ctx, outp, usable, prompt_cap, window, inp, opencode_major_choice())
-            out["fit"] = {"pool": pool, "worst": verdict["asked"] if "prompt" in verdict else ctx + outp,
+            out["fit"] = {"pool": pool, "worst": fit_worst(verdict, ctx, outp),
                           "usable": usable, "served": served, "input": inp,
                           "prompt_cap": prompt_cap, "window": window, "context": ctx, "output": outp,
                           **verdict}

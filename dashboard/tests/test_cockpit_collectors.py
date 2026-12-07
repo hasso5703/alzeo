@@ -874,6 +874,18 @@ class FitVerdictOpenCode2(Base):
         self.assertIn("window", v["why"])
         self.assertEqual(v["asked"], 973_000 + 25_000 + 200_000)
 
+    def test_the_worst_case_is_the_request_whatever_pair_failed(self):
+        # a proxy ceiling under the prompt at the compaction point: the failing pair is the prompt alone, and the worst case
+        # the page and the automatic fit say stays the request, 1,038,000 (it was the prompt, 870,913)
+        v = self.cp.fit_verdict(self.CTX, self.OUT, 1_209_748, 800_000, 1_048_576, self.INP, "2")
+        self.assertFalse(v["ok"])
+        self.assertEqual((v["asked"], v["limit"]), (870_913, 800_000))
+        self.assertEqual(self.cp.fit_worst(v, self.CTX, self.OUT), self.CTX)
+        ok = self.cp.fit_verdict(self.CTX, self.OUT, 1_209_748, 1_209_748, 1_048_576, self.INP, "2")
+        self.assertEqual(self.cp.fit_worst(ok, self.CTX, self.OUT), self.CTX)
+        pair = self.cp.fit_verdict(823_000, 200_000, 1_209_748, 1_209_748, 1_048_576, None, "1")
+        self.assertEqual(self.cp.fit_worst(pair, 823_000, 200_000), 1_023_000)
+
     def test_a_context_past_the_window_or_a_small_pool_does_not(self):
         v = self.cp.fit_verdict(1_100_000, self.OUT, 1_161_761, 1_161_761, 1_048_576, 1_000_000, "2")
         self.assertFalse(v["ok"])
