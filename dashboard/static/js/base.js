@@ -1957,7 +1957,8 @@ afterApply(renderNotices);
 
 // ── the notifications: every notice the line has shown, kept in this browser (discussion #86) ──
 // A notice is kept by its kind and its words from the first time it shows: when, its words then, whether it still shows,
-// and the person's read, star and pin. One that goes and comes back is unread again, first again. 200 at most: the oldest
+// and the person's read, star and pin. One gone a minute and back is unread again, first again; one missing for less
+// keeps its marks. 200 at most: the oldest
 // that is neither starred, pinned nor showing goes first.
 const NT_KEY = 'cockpit.notices.v1', NT_KIND = {err: 'error', warn: 'warning', orange: 'behind', info: 'note'};
 const NT = {list: null, seq: 0};
@@ -1972,8 +1973,10 @@ function ntSave(){ try { localStorage.setItem(NT_KEY, JSON.stringify({seq: NT.se
 // and Pin (review of v1.64.0)
 window.addEventListener('storage', e => { if (e.key === NT_KEY){ NT.list = null; ntList(); ntRender(); } });
 // a notice absent from the states of this long is gone; absent from fewer (the first states of a cockpit that restarts,
-// at every update), it still shows, read as it was (review of v1.64.0: it came back unread a moment later)
-const NT_GONE_MS = 20000;
+// at every update), it still shows, read as it was (review of v1.64.0: it came back unread a moment later). A minute:
+// the notices of the cockpit's 30 s tier come in its first pass, which starts up to 10 s after a start and can wait 8 s
+// on GitHub (second review of v1.64.0: 20 s were too few)
+const NT_GONE_MS = 60000;
 function noteNotices(want){
   const list = ntList(), now = Date.now(), seen = new Set(); let changed = false;
   want.forEach(([kind, strong, text]) => {

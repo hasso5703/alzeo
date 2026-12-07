@@ -256,6 +256,17 @@ class TheFingerprintIsByContent(unittest.TestCase):
         box.unit.write_text(box.unit.read_text().replace("--chat-template", "--chat-template-x"))
         self.assertNotEqual(box.run("fingerprint"), fp, "the command the unit runs is read")
 
+    def test_a_comment_that_names_a_file_does_not(self):
+        """A comment that names a file of the config dir found it among the engine's inputs: its bytes counted, and an
+        edit of that comment, or of that file, restarted the lane (second review of v1.64.0)."""
+        box = Box()
+        (box.cfg / "extra-notes.json").write_text("{}\n")
+        fp = box.run("fingerprint")
+        box.unit.write_text(f"# the token map it once read: {box.cfg}/extra-notes.json\n" + box.unit.read_text())
+        self.assertEqual(box.run("fingerprint"), fp)
+        (box.cfg / "extra-notes.json").write_text('{"changed": 1}\n')
+        self.assertEqual(box.run("fingerprint"), fp, "a file named in a comment only is no input")
+
     def test_an_image_that_moved_under_its_name_changes_it(self):
         box = Box()
         fp = box.run("fingerprint")

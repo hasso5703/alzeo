@@ -559,17 +559,17 @@ img,svg,video,canvas{display:block; max-width:100%}
   border-radius:var(--r-ctl); border:1px solid var(--control-border); background:var(--control-bg); color:var(--fg-1);
   font-size:var(--t-14); font-weight:540; white-space:nowrap; text-decoration:none;
   transition:background .15s, border-color .15s, transform .08s, box-shadow .15s}
-.btn:hover:not(:disabled){background:var(--control-bg-hover); border-color:var(--control-border-hover)}
-.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:hover:not(:disabled):not([aria-disabled="true"]){background:var(--control-bg-hover); border-color:var(--control-border-hover)}
+.btn:active:not(:disabled):not([aria-disabled="true"]){transform:translateY(1px)}
 .btn:disabled,.btn[aria-disabled="true"]{opacity:.5}
 .btn svg{width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round}
 .btn.primary{border-color:var(--primary-border); color:var(--primary-ink); background:var(--primary-bg); font-weight:600}
-.btn.primary:hover:not(:disabled){background:var(--primary-bg-hover); border-color:var(--primary-border-hover)}
+.btn.primary:hover:not(:disabled):not([aria-disabled="true"]){background:var(--primary-bg-hover); border-color:var(--primary-border-hover)}
 .btn.danger{border-color:color-mix(in srgb, var(--bad) 42%, transparent); color:var(--danger-ink); background:color-mix(in srgb, var(--bad) 6%, var(--ink-1))}
-.btn.danger:hover:not(:disabled){background:color-mix(in srgb, var(--bad) 16%, transparent); border-color:var(--bad)}
+.btn.danger:hover:not(:disabled):not([aria-disabled="true"]){background:color-mix(in srgb, var(--bad) 16%, transparent); border-color:var(--bad)}
 .btn.danger.solid{background:var(--danger-solid-bg); color:var(--danger-solid-ink); border-color:transparent}
 .btn.ghost{background:transparent; border-color:transparent; color:var(--fg-2)}
-.btn.ghost:hover:not(:disabled){background:var(--ink-2); color:var(--fg-1)}
+.btn.ghost:hover:not(:disabled):not([aria-disabled="true"]){background:var(--ink-2); color:var(--fg-1)}
 .btn.sm{min-height:32px; padding:0 var(--s-3); font-size:var(--t-13)}
 .btn.lg{min-height:48px; padding:0 var(--s-5); font-size:var(--t-15)}
 .btn.block{width:100%}

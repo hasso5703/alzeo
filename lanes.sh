@@ -336,7 +336,7 @@ unit_put(){  # $1 the rendered unit, $2 where it goes (root's: read and written 
   # venv at the lane's next boot (review of v1.52.0, 2026-11-19, GLM 5.3).
   # comments (a line that begins with # or ;, as systemd reads it) are never read by systemd: a unit whose comments alone
   # changed goes in place at its date, as one whose lines naming the other lanes alone changed (v1.64.0, the private
-  # references taken out of five templates: else a lane that serves was restarted, or said to serve older files)
+  # references taken out of ten templates: else a lane that serves was restarted, or said to serve older files)
   local old keys="$UNIT_DEP_KEYS|^[[:space:]]*[#;]"
   if [ "${PENDING_FORCE:-0}" != 1 ] && [ -f "$2" ] && sudo cmp -s "$1" "$2"; then unit_pending_clear "$2"; echo same; return 0; fi
   if [ "${PENDING_PUT:-0}" = 1 ] && [ -f "$2" ] && unit_put_waits "$1" "$2"; then

@@ -47,7 +47,8 @@ NOT_INPUTS = {"engine-preflight.sh", "flash-ats-check.sh", "flash-local-files.sh
 # nothing it runs (found in review, 2026-10-15). They are left out of the unit's content here, and
 # lanes.sh's unit_put keeps the unit's date when only they change (its UNIT_DEP_KEYS, the same keys). Comments too
 # (a line that begins with # or ;, as systemd reads it), as unit_put since v1.64.0: a comment edited in the 27B's or
-# the flash's template restarted the lane that serves (review of v1.64.0).
+# the flash's unit template restarted the lane that serves (review of v1.64.0). The flash's launcher, a script, is read
+# whole, its comments included.
 UNIT_DEP_KEYS = re.compile(r"^(Description|Documentation|Wants|Requires|Requisite|BindsTo|PartOf|Conflicts|After|Before)=")
 UNIT_COMMENT = re.compile(r"^[ \t]*[#;]")
 
@@ -63,7 +64,10 @@ def inputs(unit, config_dir, hf_cache, ckpts, text=None):
     caller has read it already (the cockpit's engine table, which reads its window there)."""
     config_dir = config_dir.rstrip("/")
     files = [unit] + sorted(glob.glob(unit + ".d/*.conf"))
-    texts = [_read(unit) if text is None else text] + [_read(f) for f in files[1:]]
+    # the unit's and its drop-ins' comments name no input: a file or an image a comment names was found and counted
+    # (second review of v1.64.0). The scripts they run keep theirs, read whole.
+    uncomment = lambda s: "".join(ln for ln in s.splitlines(keepends=True) if not UNIT_COMMENT.match(ln))
+    texts = [uncomment(_read(unit) if text is None else text)] + [uncomment(_read(f)) for f in files[1:]]
     cfg = re.escape(config_dir)
     for script in sorted(set(re.findall(cfg + r"/[A-Za-z0-9._-]+\.sh", "\n".join(texts)))):
         if os.path.isfile(script) and os.path.basename(script) not in NOT_INPUTS:

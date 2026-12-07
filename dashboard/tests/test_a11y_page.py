@@ -289,6 +289,27 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
         self.assertEqual(len(r["after"]), 2, "a new document draws the list again")
         self.assertEqual(r["focus"], "doc-5", "and the focus comes back to the document it was on")
 
+    def test_a_page_drawn_again_gives_the_focus_back_to_its_table_download(self):
+        r = run(self, r"""
+        const t = k => ({type: 'table', category: 'table', content: `<table><tr><td>${k}</td></tr></table>`, bbox: [0, 0, 1, 1]});
+        const d = {id: 9, name: 'd.pdf', size: 1, mime: 'application/pdf', state: 'done', pages: {}, order: [0], of: 1, errors: [], took: 1};
+        d.pages[0] = {page: {index: 0, markdown: '', blocks: [t(1), t(2)]}};
+        OCR.docs = [d]; OCR.current = 9; OCR.page = 0; OCR.view = 'text'; ocrList(); ocrStage();
+        const b = $('ocr-screen').querySelectorAll('.ocr-tablebox button')[1]; b.focus();
+        d.pages[0] = {page: {index: 0, markdown: '', blocks: [t(1), t(2)]}}; OCR.drawn = null; ocrStage();
+        const a = document.activeElement;
+        report({fk: a && a.dataset && a.dataset.fk, fresh: a !== b, label: a && a.getAttribute('aria-label')});
+        """)
+        self.assertEqual(r, {"fk": "csv-2", "fresh": True, "label": "Download .csv of table 2, page 1"})
+
+    def test_a_button_that_cannot_run_does_not_light_up_or_move(self):
+        """Off by aria-disabled since v1.64.0, a button kept the hover colour and the press of one that runs (second
+        review of v1.64.0)."""
+        for sel in (r"\.btn", r"\.btn\.primary", r"\.btn\.danger", r"\.btn\.ghost"):
+            with self.subTest(rule=sel):
+                self.assertRegex(CSS, sel + r':hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)\{')
+        self.assertRegex(CSS, r'\.btn:active:not\(:disabled\):not\(\[aria-disabled="true"\]\)\{')
+
     def test_the_seeds_dice_says_what_it_picks(self):
         self.assertIn('<button class="btn" id="vid-dice" type="button" aria-label="Pick one, a random seed">Pick one</button>', HTML)
 
@@ -689,15 +710,17 @@ class TheNotificationsKeepEveryNotice(unittest.TestCase):
         b('Read').focus(); b('Read').click(); b('Star').click(); b('Pin').click();
         const marked = {items: items(), badge: txt('bdg-notifications'), focus: document.activeElement && document.activeElement.textContent};
         dry(false); await __settle(); const blink = items();          // absent from one state: a cockpit that restarts
-        // the states go on coming (a state every 5 s for 30 s: without any, the page says it lost the cockpit, a notice of
-        // its own)
+        // the states go on coming (a state every 5 s for a minute: without any, the page says it lost the cockpit, a
+        // notice of its own); 30 s missing is not yet gone, a minute is
         for (let i = 0; i < 6; i++){ await __advance(5000); dry(false); await __settle(); }
+        const half = items();
+        for (let i = 0; i < 7; i++){ await __advance(5000); dry(false); await __settle(); }
         const gone = items();
         dry(true); await __settle(); const back = {items: items(), badge: txt('bdg-notifications')};
         $('notice').click(); await __settle();
         const link = [...$('banners').querySelectorAll('button')].find(x => x.textContent === 'All notifications');
         link.click(); await __settle();
-        report({first, marked, blink, gone, back, view: activeView});
+        report({first, marked, blink, half, gone, back, view: activeView});
         """)
         self.assertEqual(r["first"]["items"][0]["h"], "Dry run.")
         self.assertTrue(r["first"]["items"][0]["when"].startswith("Note, unread, first seen "), r["first"])
@@ -709,6 +732,7 @@ class TheNotificationsKeepEveryNotice(unittest.TestCase):
         # read (review of v1.64.0: it came back unread a moment later, the person's marks lost)
         self.assertTrue(r["blink"][0]["when"].endswith(", still showing"), r["blink"])
         self.assertNotIn("unread", r["blink"][0]["when"])
+        self.assertTrue(r["half"][0]["when"].endswith(", still showing"), "missing 30 s: not yet gone (the 30 s tier)")
         self.assertIn(", gone since ", r["gone"][0]["when"])
         self.assertTrue(r["back"]["items"][0]["when"].startswith("Note, unread, pinned, starred, first seen "), "back: unread again")
         self.assertEqual(r["back"]["badge"], "1 unread")

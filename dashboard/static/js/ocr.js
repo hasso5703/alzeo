@@ -359,6 +359,9 @@ function ocrStage(){
     setText('ocr-time', pg.seconds != null ? `${pg.seconds.toFixed(1)} s` : '');
   }
   split.append(left, right); sc.append(split);
+  // the page drawn again: the focus back to the control it was on, a table's Download by its number (second review of
+  // v1.64.0: the key was read and never used, the focus went to the page's top)
+  if (fk) refocus(sc, fk);
 }
 function ocrEmpty(){
   const box = el('div', 'empty');
