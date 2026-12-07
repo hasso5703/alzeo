@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.64.0 (2026-12-07): the cockpit for a screen reader and the keyboard alone, a Notifications page, and a short README
+## v1.64.0 (2026-12-08): the cockpit for a screen reader and the keyboard alone, a Notifications page, and a short README
 
 A user of the project works the cockpit with a screen reader (discussions #78 and #86). Every view was
 audited with Chrome's accessibility tree and the keyboard alone; each barrier found is fixed below, each fix with a test
