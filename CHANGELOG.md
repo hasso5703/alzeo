@@ -42,6 +42,12 @@ reader. The engines and the lanes serve as before; the proxy restarts once at th
   whether it still shows; Read, Star and Pin on each, the unread count on its rail entry, and the notices' panel leads to
   it. A notice that goes and comes back is unread again.
 
+- **What is not text is seen.** An empty field showed its edge at 1.3 to 1.4:1 against the page in every theme: it shows
+  it at 3.4:1 and more now, with a token of its own. A focused slider drew a glow of 1.6 to 2.2:1: a solid ring in the
+  focus colour. In the Paper theme the gold and warning tags were 4.33 and 4.35:1 (4.5 and more now) and a gallery's
+  labels 1.17:1, dark words on their dark shade (white now); the Indigo theme's placeholders were 4.29:1 (5.16 now).
+  Measured on the rendered page in the three themes before and after; dashboard/tests/test_page_theme.py holds each
+  ratio.
 - **A README that reads in a minute, and documentation that says where everything is.** The README was 1,217 lines in
   29 sections, a long walk for a screen reader and long for anyone; it is 152 lines now, as the READMEs of SGLang, vLLM and
   llama.cpp are: what Alzeo is, the one-line install, a table of the nineteen lanes with each lane's page, and an index of
