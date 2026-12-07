@@ -72,6 +72,12 @@ def kept(paths, ctx, out, major):
         return None
     if (c, i, o) == (bound["context"], bound["input"], bound["output"]):
         return None
+    # whole in itself, as a fit writes it: the compaction point and the whole answer within the 0.99 of limit.context that
+    # opencode 2 bounds a request by (v2_fit). A block written by hand, or by an older formula, that cuts its answers was
+    # kept by every update where the bounds replaced it before (code review of v1.63.3)
+    fit = _module("oc_fit_limits", "oc-fit-limits.py")
+    if fit.v2_ceiling(c, i) + o > int(c * (1 - fit.V2_HEADROOM)):
+        return None
     return {"context": c, "input": i, "output": o}
 
 

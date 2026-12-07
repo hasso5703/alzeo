@@ -3560,9 +3560,11 @@ fi
 # block in both configs, is kept, as the 27B's fit is (fitted() below), and the compaction goes with it: this run wrote
 # the bounds over it, and the fit lowered them again after each update, the Agent tab asking more than the pool in
 # between (code reviews of v1.63.0 and v1.63.1). A fit in one config alone is no fit to keep: the bounds go to both
-# (oc-qwen4-35b.py --kept, whose last number is the prompt the compaction is sized from, safe_prompt).
+# (oc-qwen4-35b.py --kept, whose last number is the prompt the compaction is sized from, safe_prompt). Only on a box that
+# boots the lane, where the run fits them again to the pool of this boot at its end, as it fits the 27B's on 1m: kept
+# with nothing after, a block lowered once stayed low on every later boot whose pool held more (code review of v1.63.3).
 OC_QWEN4_35B_KEPT=""
-if [ "$OC_QWEN4_35B" -eq 1 ] && [ "${OC_SERVE_MAJOR:-1}" = 2 ]; then
+if [ "$OC_QWEN4_35B" -eq 1 ] && [ "${OC_SERVE_MAJOR:-1}" = 2 ] && [ "$QWEN4_35B_BOOT" -eq 1 ]; then
   OC_QWEN4_35B_KEPT="$(OC_MAJOR=2 python3 "$REPO_DIR/oc-qwen4-35b.py" --kept "$OC_QWEN4_35B_CTX" "$OC_QWEN4_35B_OUT" \
     "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" 2>/dev/null || true)"
 fi
@@ -4925,6 +4927,14 @@ else
       [ "$NEW_BOX_QWEN4" -eq 0 ] || die "the Qwen4 35B-A3B lane, this new box's serving lane, did not install (see above); retry with ./install.sh"
       echo "NOTE: the Qwen4 35B-A3B lane did not install or update; retry with ./install-qwen4-35b.sh --no-smoke"
     fi
+  fi
+  # opencode's limits for the Qwen4 lane fitted to the pool of this boot, as the 27B's are at the end of a 1m run: the
+  # generator above kept an earlier fit (OC_QWEN4_35B_KEPT), which this one raises again when this boot's pool holds
+  # more, or lowers. --restart-agent-if-lowered: the Agent tab's server is restarted only for a limit that came down.
+  if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OPENCODE" -eq 1 ] && systemctl is-active --quiet qwen38-qwen4-35b.service; then
+    echo "fitting opencode's Qwen4 35B-A3B limits to the KV pool this boot got:"
+    python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" --restart-agent-if-lowered \
+      || echo "  NOTE: could not fit them; run python3 oc-fit-limits.py yourself, or the cockpit's button"
   fi
   if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
     side_install embeddings "$(side_mode embeddings "$WITH_EMBEDDINGS")" "$WITH_EMBEDDINGS" \

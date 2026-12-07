@@ -350,8 +350,9 @@ def engine_info(base: str) -> dict:
     raise RuntimeError("unreachable")
 
 
-def models_window(base: str) -> int:
-    """The window the engine says on its /v1/models (max_model_len), 0 when it says none. SGLang leaves context_length
+def models_window(base: str, served: str = "") -> int:
+    """The window the engine says on its /v1/models (max_model_len) for the model it serves (its first entry when none
+    has that name: an adapter listed first has a window of its own), 0 when it says none. SGLang leaves context_length
     empty in /server_info when the unit sets no --context-length and the model's config gives the window (the Qwen4
     35B-A3B lane, the 27B on its native window): the fit was then bounded by the pool alone, 885,000 + 200,000 on the
     reference box's Qwen4 pool, past its 1,048,576-token window, where the cockpit, which reads the window here
@@ -360,7 +361,8 @@ def models_window(base: str) -> int:
         key = (CONFIG_DIR / "api-key").read_text().strip()
         req = urllib.request.Request(base + "/v1/models", headers={"Authorization": f"Bearer {key}"})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as r:
-            row = (json.loads(r.read().decode()).get("data") or [{}])[0]
+            rows = [x for x in (json.loads(r.read().decode()).get("data") or []) if isinstance(x, dict)]
+        row = next((x for x in rows if served and x.get("id") == served), rows[0] if rows else {})
         return max(0, int(row.get("max_model_len") or 0))
     except Exception:  # noqa: BLE001 (an unknown window leaves the fit to the pool and the ceiling, as before)
         return 0
@@ -465,7 +467,7 @@ def main(argv: list[str]) -> int:
     if not pool or not provider:
         print(f"cannot fit: pool={pool}, served model={served!r} is not one of {sorted(LANE_MODEL)}")
         return 1
-    window = int(info.get("context_length") or 0) or models_window(base)
+    window = int(info.get("context_length") or 0) or models_window(base, served)
     ceiling = ceiling_from_env(env, served, window)
     cap = cap_for(served, window)
     context, output = fit(pool, ceiling, window, cap)

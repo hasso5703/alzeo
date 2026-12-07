@@ -173,13 +173,13 @@ class TheFitTool(unittest.TestCase):
             self.assertEqual(comp, {"keep": {"tokens": preserve(823_000)}, "background": True},
                              "the bounds keep what install.sh keeps from the lane's pair")
 
-    def engine(self, says_window):
+    def engine(self, says_window, models=None):
         """A fake SGLang engine on a free port with the reference box's Qwen4 pool (07/12/2026): /server_info gives its
         window only when it says one, as SGLang does when the unit passes --context-length; /v1/models always."""
         info = {"max_total_num_tokens": 1_310_720, "served_model_name": "qwen4-35b-a3b",
                 "model_path": "RadixArk/Qwen4-35B-A3B-NVFP4", "context_length": WINDOW if says_window else None}
         routes = {"/server_info": info,
-                  "/v1/models": {"object": "list", "data": [{"id": "qwen4-35b-a3b", "max_model_len": WINDOW}]}}
+                  "/v1/models": {"object": "list", "data": models or [{"id": "qwen4-35b-a3b", "max_model_len": WINDOW}]}}
         asked = []
 
         class Engine(http.server.BaseHTTPRequestHandler):
@@ -213,6 +213,13 @@ class TheFitTool(unittest.TestCase):
         self.run_fit("2", engine=base)
         for comp in self.compactions:
             self.assertEqual(comp, {"keep": {"tokens": preserve(823_000)}, "background": True})
+
+    def test_the_window_is_the_served_models_whatever_comes_first(self):
+        """An adapter listed first on /v1/models has a window of its own (code review of v1.63.3)."""
+        base, _ = self.engine(says_window=False, models=[{"id": "an-adapter", "max_model_len": 4_096},
+                                                         {"id": "qwen4-35b-a3b", "max_model_len": WINDOW}])
+        for lim in self.run_fit("1", engine=base):
+            self.assertEqual(lim, {"context": 823_000, "input": 823_000, "output": 200_000})
 
     def test_a_window_in_server_info_is_read_there(self):
         base, asked = self.engine(says_window=True)
@@ -459,6 +466,9 @@ class TheFitIsKept(unittest.TestCase):
             "no limit.input": ({"context": fitted["context"], "output": 200_000},) * 2,
             "a number written as text": (dict(fitted, context=str(fitted["context"])),) * 2,
             "a boolean": (dict(fitted, output=True),) * 2,
+            # under the bounds and of the v2 shape, but its compaction point (586,500) and its answer run past the 693,000
+            # opencode 2 bounds a request by: written by hand, or by an older formula
+            "a block that cuts its answers": ({"context": 700_000, "input": 690_000, "output": 200_000},) * 2,
         }
         for why, limits in cases.items():
             with self.subTest(why):
@@ -497,8 +507,8 @@ class TheFitIsKept(unittest.TestCase):
         a = text.index(start)
         return text[a:text.index(end, a) + len(end)]
 
-    def keep_after(self, *limits):
-        """OC_KEEP as install.sh resolves it on a box that boots the lane, for these two configs."""
+    def keep_after(self, *limits, boot=1):
+        """OC_KEEP as install.sh resolves it, for these two configs, on a box that boots the lane (or not)."""
         d = tmpdir(self)
         (d / "home/.config/opencode").mkdir(parents=True)
         (d / "cfg").mkdir()
@@ -506,7 +516,7 @@ class TheFitIsKept(unittest.TestCase):
             shutil.copy(src, dst)
         script = ('die(){ echo "DIE $*"; exit 1; }\n'
                   f'REPO_DIR="{REPO}"\nCONFIG_DIR="{d}/cfg"\nHOME="{d}/home"\nOC_SERVE_MAJOR=2\nOC_QWEN4_35B=1\n'
-                  'OC_QWEN4_35B_CTX=823000\nOC_QWEN4_35B_OUT=200000\nQWEN4_35B_BOOT=1\nOC_KEEP=1\n'
+                  f'OC_QWEN4_35B_CTX=823000\nOC_QWEN4_35B_OUT=200000\nQWEN4_35B_BOOT={boot}\nOC_KEEP=1\n'
                   + self.section('OC_QWEN4_35B_KEPT=""\n', "\nfi\n")
                   + self.section('if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ] && [ -n "$OC_QWEN4_35B_CTX" ]; then',
                                  "\nfi\n")
@@ -525,6 +535,24 @@ class TheFitIsKept(unittest.TestCase):
         for limits in ((self.BOUNDS, self.BOUNDS), (self.FITTED, self.BOUNDS)):
             with self.subTest(limits=limits):
                 self.assertEqual(self.keep_after(*limits), ("", preserve(823_000)))
+        # on a box that does not boot the lane nothing fits it again at the end of the run: nothing is kept (the 27B's
+        # block keeps the compaction, OC_KEEP as it was)
+        self.assertEqual(self.keep_after(self.FITTED, self.FITTED, boot=0), ("", 1))
+
+    def test_the_run_fits_them_again_at_its_end(self):
+        """Kept with nothing after, a block lowered by one boot's smaller pool stayed low on every later boot whose pool
+        held more: the cockpit's automatic fit only lowers (code review of v1.63.3). A box that boots the lane fits them
+        to the pool of this boot at the end of the run, as a 1m box fits the 27B's, restarting the Agent tab's server
+        only for a limit that came down."""
+        text = (REPO / "install.sh").read_text()
+        side = text[text.index('  if [ "$WANT_QWEN4_35B" -eq 1 ]; then'):text.index("  record_install side-boot")]
+        refit = side.index('if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OPENCODE" -eq 1 ] && systemctl is-active --quiet '
+                           'qwen38-qwen4-35b.service; then')
+        self.assertLess(side.index("prove_text_lane qwen38-qwen4-35b.service"), refit)
+        self.assertIn('python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" --restart-agent-if-lowered',
+                      side[refit:refit + 600])
+        kept = text[text.index('OC_QWEN4_35B_KEPT=""\n'):]
+        self.assertIn('[ "$QWEN4_35B_BOOT" -eq 1 ]', kept[:kept.index("\nfi\n")])
 
     def generated(self, kept):
         text = (REPO / "install.sh").read_text()
