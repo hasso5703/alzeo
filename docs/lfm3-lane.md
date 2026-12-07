@@ -18,9 +18,9 @@ campaign has measured yet is said so where it stands.
 
 ## Why vLLM's nightly, and which build
 
-LFM3 came to vLLM on 2026-11-06 ([vllm#65826](https://github.com/vllm-project/vllm/pull/65826), commit
+LFM3 came to vLLM on 2026-11-06 ([vLLM pull request #65826](https://github.com/vllm-project/vllm/pull/65826), commit
 c96e5f60bb), and no vLLM release carries it yet. SGLang's came on 2026-11-16
-([sgl-project/sglang#46858](https://github.com/sgl-project/sglang/pull/46858), commit 47361c57be9f), after this lane
+([SGLang pull request #46858](https://github.com/sgl-project/sglang/pull/46858), commit 47361c57be9f), after this lane
 was measured, and no SGLang release carries it yet either. So `install-lfm3.sh` pulls vLLM's
 own nightly image of commit 60bd6dd (`vllm/vllm-openai`, vLLM 0.34.0rc1.dev571+g60bd6dd2e, CUDA 13.2.1, arm64),
 pinned by its digest, as published: nothing is built on the box. It started on the box's driver (580.178.04, CUDA
@@ -81,7 +81,7 @@ vllm serve LiquidAI/LFM3-1.7B-NVFP4 --revision <pinned sha> --served-model-name 
 
 All in the "base" campaign of 2026-11-16, under the conditions above.
 
-| | with no memory share | at the lane's share, 0.75, 2026-11-19 |
+| Measure | with no memory share | at the lane's share, 0.75, 2026-11-19 |
 |---|---|---|
 | boot, to `/health` | 160 s at its first boot: 127.5 s of engine init (11.1 s of compile), FlashInfer's NVFP4 tuning 29 s of it | 133 s to its first reply through the proxy (read every 10 s) |
 | KV cache | 5,239,455 tokens, 19.99 requests at the full window as vLLM counts it | 4,567,209 tokens, 17.42 requests, in its journal |

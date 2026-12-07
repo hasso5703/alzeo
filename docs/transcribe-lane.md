@@ -79,7 +79,7 @@ loaded once, by the engine its lane would run (the pinned image, b12316), the 27
 capped at 2,000 MHz, a pause under 70 °C before each step, `--reasoning off` and a context of 65,536
 tokens.
 
-| | measured |
+| Measure | measured |
 |---|---|
 | ready | 15 s, 81 GiB available (76 at the lowest) |
 | French WER | 2.76 % over the 20-excerpt set (291 s of audio), real time factor 0.096, 1.40 s an excerpt on average |

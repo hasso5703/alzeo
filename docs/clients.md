@@ -38,7 +38,7 @@ OpenAI documents `top_logprobs` as "an integer between 0 and 20" and SGLang decl
 `logprobs.topk(max_k)` and, the moment it passes the vocabulary, raises `selected index k
 out of range` **inside the scheduler**. One request from one client ends the engine for
 everybody, and this box needs about nine minutes to boot again
-([sglang#40076](https://github.com/sgl-project/sglang/issues/40076), open since
+([SGLang issue #40076](https://github.com/sgl-project/sglang/issues/40076), open since
 2026-09-18; the field is still unbounded in `v0.5.19` and in `v0.5.21`, checked in both images).
 The proxy refuses anything above `TOP_LOGPROBS_CEILING` (1,024) on the three routes that
 carry the number under three different names: `top_logprobs` on `/v1/chat/completions`,
@@ -52,7 +52,7 @@ be a client asking for logprobs. `TOP_LOGPROBS_CEILING=0` turns the refusal off 
 operator who knows their build is patched; on this one it is not, so leave it alone.
 
 Three more fields of that family were catalogued upstream in July with reproductions
-([sglang#31597](https://github.com/sgl-project/sglang/issues/31597)) and are still
+([SGLang issue #31597](https://github.com/sgl-project/sglang/issues/31597)) and are still
 unbounded, because **both PRs that bounded them were closed without being merged**, which
 is also why the logprob one had to be reported again in September. All three are reachable
 from an ordinary chat request, and the proxy refuses them too: a `stop_token_ids` entry
@@ -73,7 +73,7 @@ One more is reachable from `/generate`, and from the `parameters` of `/vertex_ge
 `token_ids_logprob`. On a batch that mixes a request asking for it with one that does not,
 the 27B build served until v1.22 (`v0.5.19`) fills a bare list for the one that did not ask
 and then calls `.tolist()` on every entry, so the scheduler dies on the first mixed batch
-([sglang#34719](https://github.com/sgl-project/sglang/issues/34719), still open). `v0.5.21`
+([SGLang issue #34719](https://github.com/sgl-project/sglang/issues/34719), still open). `v0.5.21`
 and the flash build fill an empty tensor there instead (their logprob files are identical,
 checked on 2026-10-09), and the issue's two-request reproduction, run 20 times on a `v0.5.21`
 boot in batches that mixed the two kinds of request, no longer killed its scheduler
@@ -81,7 +81,7 @@ boot in batches that mixed the two kinds of request, no longer killed its schedu
 refuses any value the engine would act on; an empty one, which the engine itself treats as
 absent, passes. `top_logprobs` is still relayed.
 
-| | path | dialect |
+| Route | path | dialect |
 |---|---|---|
 | chat | `POST /v1/chat/completions` | OpenAI |
 | models | `GET /v1/models` | OpenAI |

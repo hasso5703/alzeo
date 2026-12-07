@@ -72,7 +72,7 @@ with two windows of 262,144 (2026-11-14, one measure each, the GPU capped at 2,4
 Its answers and its memory, measured on 2026-11-14 on the bench UD-Q4_K_XL's were measured on (llama.cpp b12291 built
 on the box, its four windows in q8_0, four requests at once, the medium effort, temperature 0):
 
-| | UD-IQ3_XXS | UD-Q4_K_XL (2026-11-12) |
+| Benchmark | UD-IQ3_XXS | UD-Q4_K_XL (2026-11-12) |
 |---|---|---|
 | GSM8K, 250 questions | 98.8 % | 98.4 % |
 | HumanEval, 164 problems | 98.2 % | 99.4 % |
@@ -155,7 +155,7 @@ b12282's image the n-gram lookup slowed the DFlash2 draft down, on b12316's it d
 b12282's image decoded as b12291 built on the box, at temperature 0, the weights on the USB SSD for both (the image on
 2026-11-12 from 00:20 to 00:37, b12291 on 2026-11-11 from 22:29 to 23:05):
 
-| | code | reasoning | prose | rewrite |
+| Engine and draft | code | reasoning | prose | rewrite |
 |---|---|---|---|---|
 | b12282's image, no draft | 27.9 | 27.7 | 27.9 | 27.4 tok/s |
 | b12291 built on the box, no draft | 27.9 | 27.8 | 27.8 | 27.3 tok/s |
@@ -203,7 +203,7 @@ MTP head in the rewrite (57.7, 99 % accepted), their means within the noise (48.
 Unsloth's "shared" MTP head does not load (it carries no token embeddings), and DFlash2 in Q4_0 accepts less than in Q8_0.
 At the model card's sampling, what a client that sets nothing gets (2026-11-11, b12291, seeds 7, 8 and 9):
 
-| | code | reasoning | prose | mean |
+| Draft | code | reasoning | prose | mean |
 |---|---|---|---|---|
 | no draft | 24.6 | 24.5 | 24.2 | 24.4 tok/s |
 | DFlash2 Q8, no threshold, exact match | 54.1 (60 %) | 51.8 (58 %) | 22.8 (16 %) | 42.9 |
@@ -226,7 +226,7 @@ draft's are, so the answers are the model's; what the pool shares between reques
 the model card's sampling, one stream, the first pass of each text, since the pool keeps what a pass wrote (2026-11-12,
 b12291 built on the box, in `mmap`, `choisi-ngram` against `choisi`):
 
-| | code | reasoning | prose | rewrite of code |
+| Draft | code | reasoning | prose | rewrite of code |
 |---|---|---|---|---|
 | DFlash2 Q8 alone | 56.1 (69 %) | 54.7 (69 %) | 29.4 (41 %) | 48.2 (66 %) tok/s |
 | n-grams, then DFlash2 Q8 | 62.4 (55 %) | 52.0 (51 %) | 29.6 (40 %) | 121.0 (80 %) tok/s |
@@ -235,7 +235,7 @@ A second run the same night gave the same (120.7 against 48.6 in the rewrite); u
 every turn. On the images, the same way, in the lane's load mode (`none`) with the weights on the USB SSD (2026-11-12,
 from 07:27 and from 08:40; the median of three passes, each text's first pass for the lookup):
 
-| | code | reasoning | prose | rewrite of code |
+| Engine and draft | code | reasoning | prose | rewrite of code |
 |---|---|---|---|---|
 | b12282's image, no draft | 27.9 | 27.7 | 27.3 | 27.4 tok/s |
 | b12282's image, DFlash2 Q8 alone | 53.8 (65 %) | 58.8 (70 %) | 31.3 (41 %) | 52.0 (66 %) tok/s |
@@ -282,7 +282,7 @@ requests waiting, read off its `/metrics`), and no request can make the other fa
 more is refused at once ("exceeds the available context size"). Measured on 2026-11-12 before 12:23 (b12291 built on
 the box, the weights on the internal disk, the DFlash2 draft alone, the KV cache in f16 unless the line says q8_0):
 
-| | one request | two at once, in all (each) | four at once, in all (each) | eight at once, in all (each) | MemAvailable at ready, after the probes |
+| Settings | one request | two at once, in all (each) | four at once, in all (each) | eight at once, in all (each) | MemAvailable at ready, after the probes |
 |---|---|---|---|---|---|
 | **`-c 524288 -np 2`, the lane's** | **54.2 tok/s** | **63.2 (34.2)** | **66.9 (36.8), two of them waiting** | | **20 GiB, 14** |
 | `-c 1048576 -np 4`, the KV cache in q8_0 | 53.0 tok/s | | 68.9 (18.2) | | 14 GiB, 10 |
@@ -376,7 +376,7 @@ One request at a time with a window of 1,048,576 tokens, YaRN at four times and 
 FP4-Local lane's, on either target (UD-IQ3_XXS with 25.8 GiB less of weights beside it). Measured that day before
 12:23, with no clock cap (b12291 built on the box, the DFlash2 draft alone):
 
-| | measured |
+| Measure | measured |
 |---|---|
 | ready in | 51 s, 100,881 MiB of the GPU's |
 | three codes hidden in a prompt of 985,296 tokens | 3 of 3 found, the prompt computed at 440.2 tok/s (2,240 s; the box's hottest zone read 89 °C at the end), the next turn back from the cache with 23 tokens computed again |

@@ -6,7 +6,7 @@ Dashboard, then the one command of the README. This page is what it measured, on
 
 ## At a glance
 
-| | The second GX10, new | The reference GX10 |
+| Measure | The second GX10, new | The reference GX10 |
 |---|---|---|
 | One command on a new box, to the first token of Qwen3.8-27B | **97 min**, downloads included (v1.37.2) | |
 | Qwen3.8-27B, one stream (`bench.sh`, greedy median) | **62 to 64 tok/s** | 72 to 73.5 tok/s |

@@ -24,7 +24,7 @@ NVIDIA's FP4-Local build of the same model has a lane of its own, on vLLM:
 - **Prefix caching**: 27K tokens served again in 2.5 s against 12.0 s cold.
 - Image input works, large prompts included.
 - The speculative `--speculative-token-map` (upstream
-  [sglang#37068](https://github.com/sgl-project/sglang/pull/37068)) is worth 14 to 25% of decode
+  [SGLang pull request #37068](https://github.com/sgl-project/sglang/pull/37068)) is worth 14 to 25% of decode
   without changing what the model can say.
 
 ## What it is good at

@@ -84,7 +84,7 @@ that noise, and it is the one the sentence above would not predict: a KV pool
 174K against 93K that upstream credits to the fp8 draft was measured on a lane
 without `--speculative-token-map`; this one has it, and it removes the very
 disadvantage that comparison rewards. It needs the mixed-precision loader of
-[sglang#38121](https://github.com/sgl-project/sglang/pull/38121), which is in the
+[SGLang pull request #38121](https://github.com/sgl-project/sglang/pull/38121), which is in the
 image this repo pins.
 
 It is also the one target whose download needs an exception. Its N-gram table

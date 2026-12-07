@@ -94,7 +94,7 @@ table below, measured before, reads the cache through latency.
 On the served build, `get_token_ids_logprobs_raw` appends a bare `[]` for a co-batched request
 that asked for nothing and `batch_result_processor.py` calls `.tolist()` on every entry, so the
 first batch that mixes one scoring request with one ordinary chat request kills the scheduler
-([sglang#34719](https://github.com/sgl-project/sglang/issues/34719); the guard in #35052 is
+([SGLang issue #34719](https://github.com/sgl-project/sglang/issues/34719); the guard in #35052 is
 still open). The top-k arm slices a tensor for every request, an empty tensor at k=0, and
 survives the mix. A shared lane mixes on every step, so this is the only path the proxy takes;
 the receipts are line numbers in `keepalive-proxy.py`'s "System One endpoint" section.

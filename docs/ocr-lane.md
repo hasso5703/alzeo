@@ -58,7 +58,7 @@ A picture is `{"type": "image_url", "image_url": "data:image/png;base64,..."}`. 
 
 What a request may hold:
 
-| Field | |
+| Field | What it holds |
 |---|---|
 | `document` | `document_url` (a PDF) or `image_url` (PNG, JPEG, WebP, TIFF), a `data:` URL: 64 MiB at most. A URL of the network is refused: the lane reaches none |
 | `pages` | numbers from 0, or a string such as `"0,2-4"`; every page when it is left out, 1,000 at most |
@@ -141,7 +141,7 @@ so in the lane's card; one stopped since the box booted, as its Load stops it, i
 Measured on the reference box on 2026-12-02 from 20:30 to 20:59, beside the 27B as v1.61.0 serves it (SGLang 1.0.0,
 its unit's own flags, 1M window), 24 agents x 4 turns against it, the lane reading eight pages at once beside it, nothing else running:
 
-| | measured |
+| Measure | measured |
 |---|---|
 | what the lane takes | 10.7 GiB once ready beside the 27B (11.3 alone), 12.4 GiB at its peak, eight pages read at once (the lane's own share, same engine and image whatever serves beside: measured 2026-12-02 at 12:34) |
 | the box, at its lowest, the 27B under the agents then the lane reading beside it | 6.50 GiB available (19.05 with the 27B alone under the agents) |

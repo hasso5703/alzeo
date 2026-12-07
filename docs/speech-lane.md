@@ -3,7 +3,7 @@
 Speech recognition (ASR) and speech synthesis (TTS) on the same box as the text lanes,
 behind OpenAI-compatible audio routes, on the CPU alone: no GPU memory, so it runs beside
 whichever lane serves, flash included (discussion
-[#38](https://github.com/hasso5703/alzeo/discussions/38)). Qwen3-ASR hears 30
+[discussion #38](https://github.com/hasso5703/alzeo/discussions/38)). Qwen3-ASR hears 30
 languages; Kokoro-82M speaks seven, with 41 voices. `./install.sh` installs it since
 v1.58.0, as it installs every lane (`--no-speech` leaves it out of the run that passes it,
 `--with-speech` proves it again); `./install-speech.sh` is its own installer, which that
@@ -219,10 +219,10 @@ loads the model at every call (about 12 s), generates 5 to 6 frames per second w
 model's 12 Hz codec needs 12 for real time, and keeps one CPU core at 100% while the GPU
 waits: each frame is 16 small sequential passes (the talker, then 15 code-predictor steps),
 so the launches cost more than the arithmetic. Its server endpoint
-([llama.cpp#26603](https://github.com/ggml-org/llama.cpp/pull/26603), streaming included)
+([llama.cpp pull request #26603](https://github.com/ggml-org/llama.cpp/pull/26603), streaming included)
 and the CustomVoice variants (#29179) are open pull requests. Voice cloning there is a
 speaker embedding only. The 0.6B needs a GGUF converted after
-[#28231](https://github.com/ggml-org/llama.cpp/pull/28231). For reference, vllm-omni serves
+[llama.cpp pull request #28231](https://github.com/ggml-org/llama.cpp/pull/28231). For reference, vllm-omni serves
 Qwen3-TTS 0.6B at 0.25 RTF with 70 ms to the first audio, at about 8 GiB of GPU memory and
 6.5 GiB of host memory for its two stages (a user's measurement beside the 27B, #38).
 
@@ -256,7 +256,7 @@ cannot promise to start beside flash.
 ## Still open, none of it planned
 
 - **Qwen3-TTS** (ten languages, nine voices, cloning), once llama.cpp's server endpoint
-  ([#26603](https://github.com/ggml-org/llama.cpp/pull/26603)) lands and runs faster than
+  ([llama.cpp pull request #26603](https://github.com/ggml-org/llama.cpp/pull/26603)) lands and runs faster than
   real time, measured again then.
 - **A cockpit view**: record and play in the browser, with Load and proof like the other
   lanes'.

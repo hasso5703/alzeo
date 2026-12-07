@@ -222,7 +222,7 @@ Measured on the reference box on 2026-10-10, on the v0.5.21 runtime, 4 s at 480P
 20261010, three prompts (a dog on a beach with gulls, a woman speaking in a kitchen, a tram
 at night in the rain):
 
-| | base, 50 steps | Turbo, 8 steps (9 asked) |
+| Measure | base, 50 steps | Turbo, 8 steps (9 asked) |
 |---|---:|---:|
 | the server's time, end to end | 622.8 to 632.5 s | 126.2 to 127.9 s |
 | of which text encoding | none, or 9.3 s | none |

@@ -93,7 +93,7 @@ and `/metrics`, as on the other vLLM lanes.
 
 ## Measured
 
-| | |
+| Measure | On the reference box |
 |---|---|
 | download | 77 GB (the model 75.1, its drafter 1.3); the image is the Nemotron lane's (10.3 GB to download, 24.4 unpacked) |
 | weights in memory | 70.0 GiB |

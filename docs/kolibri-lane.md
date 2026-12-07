@@ -13,7 +13,7 @@ from a USB SSD) on 2026-10-14, with the measurement scripts and their raw output
 
 ## Why vLLM, and which build
 
-SGLang cannot load Kolibri ([sgl-project/sglang#43256](https://github.com/sgl-project/sglang/issues/43256),
+SGLang cannot load Kolibri ([SGLang issue #43256](https://github.com/sgl-project/sglang/issues/43256),
 open). Aleph Alpha serves it with vLLM and their plugin,
 [aleph-alpha-inference](https://github.com/Aleph-Alpha/aleph-alpha-inference) 1.0.0, which registers
 the `Kolibri1ForCausalLM` architecture and the `kolibri1` reasoning and tool-call parsers, and pins
@@ -27,7 +27,7 @@ publishes for it. Nothing else is added.
 | `vllm/vllm-openai:v0.29.0` (CUDA 13.0), pinned | serves; the reference below |
 | `vllm/vllm-openai:v0.29.0-aarch64-cu129` (CUDA 12.9) | dies at its first FP8 GEMM: `cutlass_gemm_caller ... Error Internal`. Its block-FP8 kernels are built for `sm_120a`, which the GB10 (`sm_121`) cannot run; the CUDA 13.0 image carries `sm_120` without the `a` |
 | `vllm/vllm-openai:v0.31.0` with the same plugin | the token log-probabilities of 153,450 positions are identical to the bit, and the speed is the same (48.4, 161.7 and 201.6 tok/s at 1, 8 and 16 streams): nothing to gain, and outside the plugin's pin |
-| vLLM's own Kolibri support ([vllm#60827](https://github.com/vllm-project/vllm/pull/60827), merged 2026-10-13) | needs a transformers release that does not exist yet (the model was added to transformers on 2026-10-13, after 5.19.0); its own measurements, on a B200, put it 6 % slower at one stream than a native implementation proposed beside it ([vllm#60026](https://github.com/vllm-project/vllm/pull/60026), closed) |
+| vLLM's own Kolibri support ([vLLM pull request #60827](https://github.com/vllm-project/vllm/pull/60827), merged 2026-10-13) | needs a transformers release that does not exist yet (the model was added to transformers on 2026-10-13, after 5.19.0); its own measurements, on a B200, put it 6 % slower at one stream than a native implementation proposed beside it ([vLLM pull request #60026](https://github.com/vllm-project/vllm/pull/60026), closed) |
 
 ## The serving command
 
@@ -61,7 +61,7 @@ vllm serve <checkpoint> --revision <pinned sha> --served-model-name kolibri-1 \
 
 ## The two checkpoints
 
-| | `kolibri` (default) | `kolibri-nvfp4` |
+| Measure | `kolibri` (default) | `kolibri-nvfp4` |
 |---|---|---|
 | checkpoint | [Aleph-Alpha/Kolibri-1](https://huggingface.co/Aleph-Alpha/Kolibri-1), the official FP8 | [Quantinine/Kolibri-1-NVFP4A16-FP8](https://huggingface.co/Quantinine/Kolibri-1-NVFP4A16-FP8): the routed experts in NVFP4 (4-bit weights, 16-bit activations), attention, shared expert, router, embeddings and output layer the official FP8 bit for bit |
 | download | 78.9 GB | 45.8 GB (at its first switch) |

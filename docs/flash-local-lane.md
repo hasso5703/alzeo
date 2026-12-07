@@ -6,9 +6,9 @@ refined by quantization-aware distillation (QAD), and its n-gram embedding (PLE)
 stored inside seven of the checkpoint's own files. Its NVFP4 scales are in a new lossless format
 that upstream vLLM did not read then, so its model card serves it with community vLLM images that
 carry NVIDIA's b12x kernels, `eugr/spark-vllm-b12x` on a DGX Spark (vLLM 0.34.0 reads the format,
-[#64312](https://github.com/vllm-project/vllm/pull/64312), but does not find the files in their folder,
-[#64739](https://github.com/vllm-project/vllm/pull/64739) came after it, and its MTP crashes with two
-requests at once, [#70730](https://github.com/vllm-project/vllm/issues/70730), open on 2026-12-01). This lane serves it on the text
+[vLLM pull request #64312](https://github.com/vllm-project/vllm/pull/64312), but does not find the files in their folder,
+[vLLM pull request #64739](https://github.com/vllm-project/vllm/pull/64739) came after it, and its MTP crashes with two
+requests at once, [vLLM issue #70730](https://github.com/vllm-project/vllm/issues/70730), open on 2026-12-01). This lane serves it on the text
 lanes' port, behind the same proxy and key, as model `qwen3.8-flash-next-fp4`, with its MTP head
 drafting 4 tokens and, as on the other Qwen lanes, `lean` as the reasoning effort a request that
 names none gets (`FLASH_LOCAL_EFFORT=xhigh` gives it its model card's `xhigh`, below). It is a lane of
@@ -25,7 +25,7 @@ NVMe) on 2026-10-19 and 20, with the scripts and their raw output kept beside th
 
 ## The two flash lanes side by side
 
-| | flash (SGLang, RadixArk's export) | Qwen3.8 Flash-Next FP4-Local (vLLM, NVIDIA's build) |
+| Measure | flash (SGLang, RadixArk's export) | Qwen3.8 Flash-Next FP4-Local (vLLM, NVIDIA's build) |
 |---|---|---|
 | checkpoint on disk | 135.3 GB | 102.3 GB |
 | n-gram table | FP8, 47.7 GiB, written beside the home directory at every boot | NVFP4, 26.8 GiB, read in place from the checkpoint's files |
@@ -214,7 +214,7 @@ asked). Measured on the reference box on 2026-11-09, with this lane's own image,
 share, plus YaRN, a factor of 4 over the native 262,144 with the model's multimodal RoPE kept
 (`mrope_section` and `mrope_interleaved` as the checkpoint has them), and `--max-model-len 1048576`:
 
-| | measured |
+| Measure | measured |
 |---|---|
 | ready in | 406 s |
 | KV pool | 1,061,819 tokens, room for one request of 1,048,576 |

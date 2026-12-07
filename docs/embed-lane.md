@@ -159,7 +159,7 @@ flash lane sizes itself by what is left, so it can be loaded after. pplx-embed s
 On the reference box (ASUS Ascent GX10, 2026-12-02), in the lane's image with its unit's flags, the ten A725 cores at their work and
 nothing else running. The last columns are everything in float32, as `--products fp32` computes it, and TEI as it served in v1.60.0.
 
-| | the lane, its products in bf16 | all in float32 | TEI 1.9.4, v1.60.0 (2026-11-24) |
+| Measure | the lane, its products in bf16 | all in float32 | TEI 1.9.4, v1.60.0 (2026-11-24) |
 |---|---|---|---|
 | ready after its start, its weights in the page cache | 7.1 s | | 10 s |
 | a question of twelve words | 0.11 s | | 0.05 s (2026-12-02) |

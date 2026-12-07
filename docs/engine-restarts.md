@@ -22,7 +22,7 @@ scheduler dead within the second):
 | about 7.5 min later | "The server is fired up and ready to roll!" |
 
 The memory is back about 15 s before the next start: on a healthy driver the restart is in
-no window at all. [sglang#40948](https://github.com/sgl-project/sglang/issues/40948) froze a
+no window at all. [SGLang issue #40948](https://github.com/sgl-project/sglang/issues/40948) froze a
 DGX Spark for 9.5 h in another case: the driver kept the dead engine's memory (still held five
 minutes later), the next start piled its allocations on top of it, and the driver's lock
 seized. A longer delay does not help there; not starting does, which is what the guard below

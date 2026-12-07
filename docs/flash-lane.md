@@ -18,7 +18,7 @@ its DFlash2 draft and its checkpoint); `--no-flash` leaves it out of the run tha
 > overlay with the official image the SGLang cookbook points DGX Spark at, which
 > fixes at the root the failure the v1.6 proxy could only detect (every running
 > MTP request collapsing to a wall of `!` at the same instant,
-> [sglang#36811](https://github.com/sgl-project/sglang/pull/36811)), and serves
+> [SGLang pull request #36811](https://github.com/sgl-project/sglang/pull/36811)), and serves
 > **4 concurrent requests instead of 1** at the same single-stream speed. Re-run
 > the one-liner (or `git pull && ./install.sh`).
 
@@ -55,13 +55,13 @@ in another mode fetches nothing for it:
 A mode nvidia-smi does not name (an older driver, `[N/A]`), or a check that
 cannot run, leaves the engine to decide, as before. Serving the table on a GPU without ATS would take a
 host-staging path in SGLang, which
-[sglang#40235](https://github.com/sgl-project/sglang/pull/40235) proposes.
+[SGLang pull request #40235](https://github.com/sgl-project/sglang/pull/40235) proposes.
 
 Until v1.7 that was a patch this repo vendored and built into a local image.
 Since v1.8 it is upstream and the image is official:
 
 - **`--ple-offload-embedding --ple-offload-backend file --ple-offload-dir /ple`**
-  ([sglang#37068](https://github.com/sgl-project/sglang/pull/37068)), which adds
+  ([SGLang pull request #37068](https://github.com/sgl-project/sglang/pull/37068)), which adds
   two things the vendored patch never had: a `posix_fadvise(WILLNEED)` prefetcher
   for prefill-sized gathers, and a **resident-set trimmer**. That trimmer is the
   headline of this release for anyone who ran v1.6: a row fault maps in a whole
@@ -74,7 +74,7 @@ Since v1.8 it is upstream and the image is official:
   install). Seen at first boot here: `PLE table: trimmed resident set 10.6 ->
   0.2 GiB (budget 8.0 GiB)`.
 - **QSA decode on sm_121** runs the merged kernel of
-  [#36845](https://github.com/sgl-project/sglang/pull/36845) from inside the
+  [SGLang pull request #36845](https://github.com/sgl-project/sglang/pull/36845) from inside the
   official image, so the two attention-backend flags this lane used to need are
   gone and the engine resolves the route itself.
 - The table is **rewritten on every boot**, so the launcher deletes the previous
@@ -159,7 +159,7 @@ read added to it; at 01:00 the eight held 66,103 to 116,159 tokens each, 771,301
 (opencode's own count, in its database). The
 engine's counters, per half hour:
 
-| | 00:15-00:45 | 00:45-01:15 | 01:15-02:15 |
+| Measure | 00:15-00:45 | 00:45-01:15 | 01:15-02:15 |
 |---|---|---|---|
 | prompt tokens served from the cache | 94.5% | 50.5% | 27.6% |
 | prompt tokens computed | 303/s | 1,074/s | 1,041 to 1,320/s |
@@ -229,12 +229,12 @@ straight to the engine port.** It is queued and never admitted, which stalls
 every request after it, and aborting it does not bring the scheduler back (the
 engine logs `not found in rid_to_state`, its answer to the scheduler's abort
 echo). This is this box's own measurement, not
-[sglang#36333](https://github.com/sgl-project/sglang/issues/36333) (a request
+[SGLang issue #36333](https://github.com/sgl-project/sglang/issues/36333) (a request
 left decoding after its client disconnects, closed on 2026-10-15 as fixed by
-[#35255](https://github.com/sgl-project/sglang/pull/35255), which every image
+[SGLang pull request #35255](https://github.com/sgl-project/sglang/pull/35255), which every image
 this repo pins carries). The closest upstream report is
-[sglang#41841](https://github.com/sgl-project/sglang/issues/41841), fixed by
-[#41872](https://github.com/sgl-project/sglang/pull/41872) on 2026-10-12, which
+[SGLang issue #41841](https://github.com/sgl-project/sglang/issues/41841), fixed by
+[SGLang pull request #41872](https://github.com/sgl-project/sglang/pull/41872) on 2026-10-12, which
 this lane's image does not carry; whether it ends this wedge is not measured
 here. Only a restart clears it, and at 15 minutes that is worth avoiding:
 **use the proxy port**, which refuses such a prompt with a 400. The `context`
@@ -243,12 +243,12 @@ window it serves (262,144).
 
 Two older failure modes are worth knowing about. The scheduler could hang under
 pool pressure with a second giant request admitted at 98% usage (same family as
-[sglang#30314](https://github.com/sgl-project/sglang/issues/30314)); the
+[SGLang issue #30314](https://github.com/sgl-project/sglang/issues/30314)); the
 frontend keeps answering `/health` while nothing is served, so a health probe is
 not enough, which is why the cockpit runs a real generation probe and flushes
 the prefix cache when the engine idles with a mostly-held pool. And with chunked
 prefill, new requests can starve while one request decodes a long answer
-([sglang#35537](https://github.com/sgl-project/sglang/issues/35537)); a single
+([SGLang issue #35537](https://github.com/sgl-project/sglang/issues/35537)); a single
 agent client never notices, concurrent clients see bursty latency.
 `/flush_cache` is refused with a 400 while anything is in flight, by design:
 flush when the lane is idle.

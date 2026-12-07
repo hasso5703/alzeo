@@ -108,7 +108,7 @@ Kolibri lane (`docs/kolibri-lane.md`).
 
 ## Measured
 
-| | |
+| Measure | On the reference box |
 |---|---|
 | download | 26 GB (the model 24.1, its drafter 1.0), and a 10.3 GB image (24.4 unpacked) |
 | weights in memory | 24.1 GiB |

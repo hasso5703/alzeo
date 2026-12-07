@@ -66,7 +66,7 @@ python3 -m sglang.launch_server --model-path LiquidAI/LFM2.5-24B-A2B-FP8 --revis
 
 The trial of 2026-11-14, under the conditions above:
 
-| | the trial, no parser | the lane as it ships, 2026-11-19 |
+| Measure | the trial, no parser | the lane as it ships, 2026-11-19 |
 |---|---|---|
 | ready, its `/v1/models` answering | 286 s | 292 s, its first reply through the proxy (read every 10 s) |
 | KV cache | 1,667,049 tokens (BF16), the window 12.7 times | 1,662,263 tokens (BF16), the window 12.7 times, in its journal |

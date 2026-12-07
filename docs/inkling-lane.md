@@ -80,7 +80,7 @@ window of 0.065: measured on 2026-12-01 in three campaigns (`final-p16*.sh`), fr
 image at 0.76, against the lane's flags of v1.59, under NVIDIA driver 595.99.02, the GPU clock capped at 2,000 MHz, so every
 speed is a lower bound:
 
-| | the lane since v1.60.0 | v1.59, the recipe's |
+| Measure | the lane since v1.60.0 | v1.59, the recipe's |
 |---|---|---|
 | ready, its weights out of the page cache | 127, 131 and 142 s | 247 and 275 s |
 | ready, from its installed unit's start | 127 to 226 s, median 179 (five starts) | 229 to 302 s, median 244 (seven starts, 2026-11-29 to 12-01) |
@@ -133,7 +133,7 @@ so its speeds are a lower bound (the bench of 2026-11-22 below ran uncapped):
 At the recipe's share of 0.45, the bench of 2026-11-22 (`banc-inkling.sh`, its DSpark arm against the 27B lane's
 unit, the same tools, one after the other):
 
-| | Inkling 2 Mini, the recipe at 0.45 | Qwen3.8 27B, its unit |
+| Measure | Inkling 2 Mini, the recipe at 0.45 | Qwen3.8 27B, its unit |
 |---|---|---|
 | ready, its `/health` answering | 222 s (379 s at its first start) | 213 s |
 | GPU memory at its peak (nvidia-smi) | 53.1 GiB | 89.0 GiB |

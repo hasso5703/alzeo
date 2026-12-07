@@ -87,7 +87,7 @@ apart for this model (`incoai/Ornith-1.5-122B-DFlash2`) that proposes a block of
 have the model check every drafted token, so neither changes what it says. Measured on the reference
 box, one engine after the other, the same night (2026-10-22), at the native window:
 
-| | vLLM, b12x, MTP drafting 2 | SGLang (nightly), DFlash2 drafting 8 |
+| Measure | vLLM, b12x, MTP drafting 2 | SGLang (nightly), DFlash2 drafting 8 |
 |---|---|---|
 | one request, `./bench.sh`, greedy: code / reasoning / math / free prose | 42.2 / 42.5-43.3 / 41.1-42.7 / 30.8-32.2 tok/s | 53.7-53.8 / 65.8-67.6 / 69.8-74.5 / 25.2-25.3 tok/s |
 | five real jobs at the model's sampling, in all, 4 / 8 at a time | 64.2 / 88.3 tok/s | 63.0 / 93.2 tok/s |
@@ -131,7 +131,7 @@ an answer's tokens.
 
 ## Quality
 
-| | the native window, MTP drafting 4, reference box | the native window, MTP drafting 2, second GX10 | the lane's window (YaRN at factor 4), MTP drafting 2, second GX10 |
+| Benchmark | the native window, MTP drafting 4, reference box | the native window, MTP drafting 2, second GX10 | the lane's window (YaRN at factor 4), MTP drafting 2, second GX10 |
 |---|---|---|---|
 | GSM8K, its first 250 problems | 98.0 % | 97.6 % | 98.8 % |
 | HumanEval, 164 problems | 95.73 % | 95.12 % | 93.90 % |
@@ -164,7 +164,7 @@ box). Then with the agents themselves, on the second GX10: four turns of opencod
 Code, each in one session, every turn with a tool (read a file, write one, read it again, list the
 folder), three times over; the medians of the turns after the first:
 
-| | v1.38.0 to v1.38.2 (MTP 2) | MTP off | MTP off, with the option | v1.38.3 (MTP 2, with the option) |
+| Client | v1.38.0 to v1.38.2 (MTP 2) | MTP off | MTP off, with the option | v1.38.3 (MTP 2, with the option) |
 |---|---|---|---|---|
 | opencode: from the cache / tokens computed / a turn | 84 % / 11,399 / 14.1 to 15.8 s | 95 % / 3,601 / 10.4 to 10.7 s | 100 % / 214 / 5.6 to 8.6 s | 100 % / 249 / 5.6 to 7.9 s |
 | Claude Code | 36 % / 14,810 / 11.7 to 13.3 s | 78 % / 6,369 / 7.2 to 10.7 s | 99 % / 234 / 5.4 to 7.8 s | 99 % / 268 / 3.7 to 6.4 s |

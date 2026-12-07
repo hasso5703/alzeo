@@ -66,10 +66,10 @@ daily since 2026-08-22:
 - **A corruption tripwire** (proxy v6.11). When a decode path loses its state on this
   hardware it does not stop: it emits runs of token id 0, which is `!` in the Qwen
   tokenizer, and the client reads a wall of exclamation marks as if it were an answer
-  (sglang [#36537](https://github.com/sgl-project/sglang/issues/36537),
-  [#36558](https://github.com/sgl-project/sglang/issues/36558),
-  [#36806](https://github.com/sgl-project/sglang/pull/36806),
-  [#36845](https://github.com/sgl-project/sglang/pull/36845)). The proxy counts those
+  (sglang [SGLang issue #36537](https://github.com/sgl-project/sglang/issues/36537),
+  [SGLang issue #36558](https://github.com/sgl-project/sglang/issues/36558),
+  [SGLang pull request #36806](https://github.com/sgl-project/sglang/pull/36806),
+  [SGLang pull request #36845](https://github.com/sgl-project/sglang/pull/36845)). The proxy counts those
   characters across the stream and, past `CORRUPTION_RUN` of them in a row (128 by
   default, `0` disables), aborts the generation upstream and sends an explicit
   `corrupted_output` error instead. It reads only the delta text it already relays,
@@ -77,7 +77,7 @@ daily since 2026-08-22:
 - **No zombie generations** (proxy v6.14). A client that gives up leaves the engine
   decoding unless the abort reaches it in time, and it cannot: `abort_request()` returns
   early once the rid has left `rid_to_state`, which the disconnect itself empties
-  ([sglang#35255](https://github.com/sgl-project/sglang/pull/35255), merged upstream
+  ([SGLang pull request #35255](https://github.com/sgl-project/sglang/pull/35255), merged upstream
   2026-09-04, in v0.5.20 and later, so in every image this repo pins; a rollback to
   v0.5.19 lacks it, which is why the proxy keeps this contract). Measured here on 2026-09-09: 6,582
   `state was deleted in TokenizerManager` lines in one day, one request decoding 6 min for

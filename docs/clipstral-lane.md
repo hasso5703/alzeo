@@ -29,7 +29,7 @@ The answer is OpenAI's shape: one vector an input, in order, and the tokens coun
 A string that is itself a `data:` URL of an image is that image, for the clients whose `input` holds strings alone (OpenAI's
 SDK, LiteLLM). What it takes and what it refuses:
 
-| | |
+| Input | What the lane takes |
 |---|---|
 | images | PNG, JPEG, WebP and GIF (its first frame), inside the request, in base64: an `http` URL is refused, the lane reaches no network. A file of 20 MiB, 50 million pixels and 65,535 on a side at most, read in its header before any of it is decoded; turned as its EXIF says, as a viewer shows it. A gray one of 16 bits is brought to 8 |
 | texts | any language, up to 8,192 tokens each (a longer one is a 400 that says its length: cut silently, it would be indexed without its end). A text is words alone: `</s>` or `[INST]` inside one is read as the characters they are |
@@ -109,7 +109,7 @@ back: no request failed (measured on 2026-12-01).
 On the reference box (ASUS Ascent GX10, 2026-12-01), in the lane's image with its unit's flags, the ten A725 cores at their
 work and nothing else running. The last column is everything in float32, as `--products fp32` computes it.
 
-| | the lane, its products in bf16 | all in float32 |
+| Measure | the lane, its products in bf16 | all in float32 |
 |---|---|---|
 | ready after its start | 7.3 s, 8.6 s with its weights out of the page cache | 7.4 and 8.7 s |
 | ready after its installed unit's start | 8.9 s, 12.5 and 15.9 s while the other embeddings lane starts too | |
@@ -128,7 +128,7 @@ lane's matrix products go through those instructions, which round what they read
 in float32. On 60 pictures of this box (photos, textures, drawings, screenshots) and 48 phrases, against the same code
 all in float32:
 
-| | 60 pictures | cosine of a picture, least and median | of a phrase, least | the same best picture for a phrase | the same nearest picture for a picture |
+| How the products are computed | 60 pictures | cosine of a picture, least and median | of a phrase, least | the same best picture for a phrase | the same nearest picture for a picture |
 |---|---|---|---|---|---|
 | **products in bf16 (the lane)** | 68 s | 0.9999 and 1.0000 | 0.99999 | 100 % | 100 % |
 | oneDNN's own switch (`DNNL_DEFAULT_FPMATH_MODE=BF16`) | 68 s | 0.9726 and 0.9984 | 0.99999 | 92 % | 83 % |

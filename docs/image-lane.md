@@ -103,7 +103,7 @@ Six, all applied by `install-image.sh` from `image-sglang/`, all checked against
 upstream files at the pin by a CI step, and all skipped with a note if a future pin no longer
 fits them. The first three are not about images (the third, `scheduler-loopback`, is under
 "There is no API key" below), and the lane serves either way. The other
-three are [sgl-project/sglang#43391](https://github.com/sgl-project/sglang/pull/43391), merged
+three are [SGLang pull request #43391](https://github.com/sgl-project/sglang/pull/43391), merged
 upstream on 2026-10-10 and in SGLang v0.5.22 (2026-10-16), the release after the one this lane
 pins, one file each, which the Turbo cannot do without (the installer refuses to serve it on a
 runtime they did not reach); the next pin that carries #43391 drops them.
@@ -296,7 +296,7 @@ The diffusion scheduler has no admission cap. `batching_max_size` is about batch
 is already 1, so overlapping requests do not queue politely: each gets its own working
 set. Measured here on 2026-09-22:
 
-| | held by the process | free on the box |
+| Moment | held by the process | free on the box |
 |---|---:|---:|
 | after boot, idle | 31.2 GB | 80 GB |
 | eight generations, one after another | **31.2 GB, flat** | 80 GB |

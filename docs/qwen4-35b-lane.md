@@ -127,7 +127,7 @@ bounds) and the NVIDIA driver 595.99.02, against the 27B lane's unit measured on
 conditions (`~/qa-tools/qwen4/banc-dflash2` and `~/qa-tools/etudes/sglang-1.0.0` on the reference box). The rows marked
 0.65 were measured at the recipe's share, which changes neither one stream's speed nor the answers:
 
-| | Qwen4 35B-A3B, the lane's flags | Qwen3.8 27B, its unit |
+| Measure | Qwen4 35B-A3B, the lane's flags | Qwen3.8 27B, its unit |
 |---|---|---|
 | ready after its start | 562 s | 233 s |
 | KV cache, requests at a time | 1,278,336 tokens, 41 | 1,102,114 tokens, 8 |
@@ -151,7 +151,7 @@ The lane's unit as v1.62.0 installs it, loaded as the cockpit loads it (switch, 
 driver 595.99.02, the GPU clock free (2,411 MHz at the median, the chip up to 96 °C), by the same tools
 (`~/qa-tools/qwen4/finales/mesures-finales.sh` on the reference box):
 
-| | Qwen4 35B-A3B, its unit |
+| Measure | Qwen4 35B-A3B, its unit |
 |---|---|
 | ready after its start | 219 s, a KV cache of 1,309,760 tokens, 41 requests at a time |
 | `bench.sh`, greedy median of each run | 113.6 and 121.5 tok/s |
