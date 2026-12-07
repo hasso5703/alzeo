@@ -71,8 +71,8 @@ OLD_DEFAULTS = (
     # FLASH_TIER:-context until v1.18.7
     OldDefault("FLASH_TIER", "context", "v1.19.0",
                "2026-10-01T02:07:06+02:00", "`FLASH_TIER` defaults to `concurrency`"),
-    # the Unsloth GGUF lane's UD-Q4_K_XL, its one quantization in v1.48.x; UD-IQ3_XXS since v1.49.0
-    # (decision 1376). Every box that has the lane was installed by v1.48.0 or later and so has an
+    # the Unsloth GGUF lane's UD-Q4_K_XL, its one quantization in v1.48.x; UD-IQ3_XXS since v1.49.0.
+    # Every box that has the lane was installed by v1.48.0 or later and so has an
     # installed.json: the instant (the day of the release, as the others' days are) decides nothing there.
     OldDefault("FLASH_UNSLOTH_TARGET", "flash-unsloth", "v1.49.0",
                "2026-11-15T12:00:00+01:00", "UD-IQ3_XXS is the lane's default"),

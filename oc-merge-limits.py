@@ -93,8 +93,8 @@ is the array for the config install.sh generates.
 --remove-provider-deny takes "policies" out when it is exactly the deny on opencode's hosted
 provider that v1.56.0 to v1.59.0 wrote in the generated v2 config, and a fresh install copied
 into the user's global one, beside the "share" and "websearch" values written with it: it took
-that provider's free models out of the Agent tab's picker, where 1.x lists them (decision 1595,
-2026-11-25). Any other deny on that provider stays (a NOTE, rc 1), other policies of the
+that provider's free models out of the Agent tab's picker, where 1.x lists them
+(2026-11-25). Any other deny on that provider stays (a NOTE, rc 1), other policies of the
 person's own stay, and "disabled_providers" is never touched: that is how a person keeps the
 provider out.
 --agent-auto-permission prints the OPENCODE_PERMISSION the Agent tab's 1.x unit takes with
@@ -764,7 +764,7 @@ def append_member(text: str, path, key: str, value: str) -> str:
 # two wildcards that match the bash tool, and two keys, because opencode merges the value into the
 # config and a key already there keeps its place, before the value's "*".
 DENY_KEY, AUTO_KEY = "bash*", "*bash"
-# Decision 1561 (2026-11-22): the same hosts are denied to webfetch, not only to the shell. The
+# Decided on 2026-11-22: the same hosts are denied to webfetch, not only to the shell. The
 # request of 2026-11-21 (the kind Cohere reported) left as a webfetch tool call to an aliyuncs.com
 # bucket, twice; opencode leaves webfetch's permission alone, and the proxy's TOOL_TARGETS is the second
 # net, not the first. Read from the 1.19.6 binary: webfetch asserts {action: "webfetch",
@@ -915,7 +915,7 @@ def append_array(text: str, path, value: str) -> str:
 
 def deny_permissions_v2() -> list:
     """The "permissions" entries OpenCode 2 reads: the rules for the shell and the webfetch tool,
-    as an ordered array (decision 1561: the request of 2026-11-21 left as a webfetch call, and
+    as an ordered array (the request of 2026-11-21 left as a webfetch call, and
     the 2.3.2 source checks webfetch's own permission for the URL and for every redirect it
     follows, core/tool/plugin/webfetch.ts:133-171)."""
     return ([{"action": "shell", "resource": p, "effect": "deny"} for p in DENY_BASH]
@@ -1078,7 +1078,7 @@ def remove_permissions(path: str) -> int:
 
 # What install.sh wrote in the generated OpenCode 2 config from v1.56.0 to v1.59.0, and a fresh install
 # copied into the user's global config with it: a deny on opencode's hosted provider, which took its free
-# models out of the Agent tab's picker, where 1.x lists them (decision 1595, 2026-11-25). No release writes
+# models out of the Agent tab's picker, where 1.x lists them (2026-11-25). No release writes
 # it any more; --remove-provider-deny takes it out, and the purge of --remove-providers still counts it as
 # this box's in a copy made then.
 PROVIDER_DENY_V156 = [{"action": "provider.use", "resource": "opencode", "effect": "deny"}]

@@ -315,7 +315,7 @@ case "$CHOICE" in
     fi
     case "$MODE" in
       # The model's own window, 262,144 tokens (the context the GGUF says it was trained for), for each of its requests,
-      # two on UD-Q4_K_XL (decision 1318, 2026-11-12), four on UD-IQ3_XXS (decision 1366): the flash lane's rule and
+      # two on UD-Q4_K_XL (2026-11-12), four on UD-IQ3_XXS: the flash lane's rule and
       # numbers (the same model, the same tokenizer, the proxy's same ceiling):
       #     205,000 - 20,000 + 43,863 + 32,000 = 260,863  <=  262,144
       native) CTX=205000; OUT=32000; LABEL="local, 262K" ;;

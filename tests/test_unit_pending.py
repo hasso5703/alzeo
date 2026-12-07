@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""An update downloads nothing large (decisions 1404 and 1408 to 1410 of Hasan, 2026-11-16 and 17). lanes.sh's
+"""An update downloads nothing large (2026-11-16 and 17). lanes.sh's
 unit_needs says what a lane's unit reads that the box lacks (an image, a checkpoint whole at its revision, the 27B's
 draft, a model named by its path); unit_put, with PENDING_PUT=1, leaves a lane that can serve as it is when its new
 unit reads what the box lacks: the new unit waits in $CONFIG_DIR/pending/, what it lacks beside it, for the lane's
@@ -929,7 +929,7 @@ class ThePrepareReadsTheWaitingTarget(unittest.TestCase):
             start = text.index("  # an update left its new launch script waiting for this Load")
             end = text.index("  # what it downloads, summed on each disk", start)
         else:
-            start = text.index("  # an update left its new unit waiting for this Load (lanes.sh's unit_put, decision 1408): what that unit reads")
+            start = text.index("  # an update left its new unit waiting for this Load (lanes.sh's unit_put): what that unit reads")
             end = text.index("  # by its name, a target given by its repo", start)
         return text[start:end]
 

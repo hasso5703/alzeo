@@ -113,7 +113,7 @@ def masked(text, host=None, user=None, names=True):
     text = text.replace(HOME, "~")
     if names:
         # a name is a word between anything but letters, digits and "_": a kernel 6.17.0-atlas-b, a branch
-        # fix-hasan, an FQDN gx10-eff9.local. This repo's name is set aside first, the one place a word of
+        # fix-someone, an FQDN gx10-eff9.local. This repo's name is set aside first, the one place a word of
         # a host's name is expected (review, 2026-10-29: the first rule kept "spark" next to a dash)
         kept = re.findall(r"dgx-spark-qwen38", text, flags=re.I)
         text = re.sub(r"dgx-spark-qwen38", "\0", text, flags=re.I)
@@ -126,7 +126,7 @@ def masked(text, host=None, user=None, names=True):
 
 
 # The facts that come as free text, where a name of the host or the user can show (a kernel built as
-# 6.17.0-atlas-b, a branch hasan/pairs or fix-hasan). The others are words of the kernel, of systemd or of this probe
+# 6.17.0-atlas-b, a branch someone/pairs or fix-someone). The others are words of the kernel, of systemd or of this probe
 # (lo, up, yes, active/running): a host named "lo" or "yes" must leave them as they are.
 FREE_TEXT = {"machine", "os", "kernel", "gpu", "branch", "docker", "nvidia_ctk", "cards", "error"}
 

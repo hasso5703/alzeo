@@ -8,10 +8,10 @@
     python3 ~/dgx-spark-qwen38/pair.py identity            # this box's certificate and its fingerprint
 
 `add` works over SSH without a password, as step 4 of NVIDIA's connect-two-sparks playbook sets it up
-between two Sparks, and one command pairs both boxes (decisions 973-974): each box makes a certificate of
+between two Sparks, and one command pairs both boxes: each box makes a certificate of
 its own once, the two boxes swap their certificates over SSH, each pins the other's in its pair.json, and
 from then on the two proxies talk over TLS both ways on port 30002. The certificate is the pair's only
-credential (decision 978): no box ever holds the other's API key, which is also its cockpit's login, and
+credential: no box ever holds the other's API key, which is also its cockpit's login, and
 the pair port takes the generation routes, the model list and the summary of the tile only. Either box is then an entry: a request
 that names a model of one of this repo's lanes goes to the box that serves it. Both proxies read pair.json
 again within seconds: nothing restarts. `add` then checks both ways, and leaves both boxes as they were when
@@ -229,7 +229,7 @@ def cancelled(token):
 
 def save_undo(token, name, gone):
     """What a run of add is about to replace on this box (the entries, each with its certificate), kept under
-    the run's token, so that the run puts it back if it fails further on (decision 988): run again on a pair
+    the run's token, so that the run puts it back if it fails further on: run again on a pair
     that worked, a failure left it one way, this box's entry forgotten there and the other kept here (found in
     review, 2026-11-03). Certificates and addresses only, nothing secret; older records are dropped."""
     saved = []
@@ -551,7 +551,7 @@ def cmd_add(args, mod):
     print(f"pairing {me} (this box) with the box at {host}, over SSH ({dest})...")
     # 1. the other box writes its side and says who it is: its name, certificate and pair port. A failure
     # once it may have written (an error after its write, SSH cut, a timeout, Ctrl-C) is undone there: what
-    # this run wrote taken out, what it replaced put back, nothing at all where it wrote nothing (decision 988)
+    # this run wrote taken out, what it replaced put back, nothing at all where it wrote nothing
     try:
         r = ssh_call(dest, "accept", {"name": me, "port": mod.PAIR_PORT, "back": back, "cert": pem, "undo": token})
     except BaseException:

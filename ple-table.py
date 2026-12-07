@@ -7,7 +7,7 @@ The table of nvidia/Qwen3.8-Flash-Next-FP4-Local (26.8 GiB) lives inside seven o
 SSD (the reference box's cache, 2026-10-19), a request alone got 15.7 tokens a second and eight
 together 15.6 in all; with the same seven files on the internal NVMe, 23.4 and 77.7, and the first
 token of a 1,024-token prompt came twice as fast (1.49 s against 0.75). The weights the engine loads once at boot can stay
-where the cache is: only the table is read at every token. Hasan's choice (2026-10-20): the table is
+where the cache is: only the table is read at every token. The choice of 2026-10-20: the table is
 read where the cache is when the cache is on the disk of the home directory (a new box's default),
 and otherwise from copies of those files in a folder of the home directory, which the unit mounts
 over the cache's own, file by file. The cache itself is never touched.
@@ -178,7 +178,7 @@ def replacement(args):
             # not fetched yet, its sha256 pinned (--replace-sha256): where its Load puts it, the blob the Hub's cache
             # names by that sha256. An update renders the unit before it (--units-only): rendered without it, the unit
             # lacked nothing, and the update went on to the install whole and downloaded its 4.86 GB (proof of v1.61.0
-            # on the reference box, 2026-12-03, against decisions 1404 and 1408 to 1410); named, the new unit lacks it
+            # on the reference box, 2026-12-03, against the rule that an update downloads nothing large); named, the new unit lacks it
             # (lanes.sh's unit_needs) and waits for the Load, which fetches it (mounts refuses: a copy is missing)
             return rblob, rdir, (rdir / "blobs").resolve() / args.replace_sha256
         print(f"no {rfile} of {rrepo} @ {rrev[:12]} in {args.hf_cache}: fetch it first", file=sys.stderr)

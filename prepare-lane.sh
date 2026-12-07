@@ -86,7 +86,7 @@ pins_or_die(){  # the pins install.sh declares, the one place they are, each che
 prepare_flash(){
   local launch="$CONFIG_DIR/launch-flash.sh" img model hf ple map target rev why pend="" want
   [ -f "$launch" ] || die "the flash lane is not installed on this box (no $launch): ./install.sh installs it"
-  # an update left its new launch script waiting for this Load (install.sh, decision 1408): what it reads is what this
+  # an update left its new launch script waiting for this Load (install.sh): what it reads is what this
   # prepares; the cockpit puts it in place next (apply_pending). Toward another target than the waiting one's, this
   # Load prepares the asked target instead, and the switch clears the wait (c59e015): the launcher in place is the
   # one read, never a checkpoint the wait reads and no unit will serve (third review of v1.52.0, 2026-11-19, GLM 5.3)
@@ -178,7 +178,7 @@ prepare_flash(){
 prepare_27b(){
   local unit=/etc/systemd/system/qwen38-sglang.service img model draft drev hf target trepo trev tok=() pend="" want
   [ -f "$unit" ] || die "the 27B lane is not installed on this box (no $unit): ./install.sh installs it"
-  # an update left its new unit waiting for this Load (lanes.sh's unit_put, decision 1408): what that unit reads (its
+  # an update left its new unit waiting for this Load (lanes.sh's unit_put): what that unit reads (its
   # image, its draft) is what this prepares; the cockpit puts it in place next (apply_pending). Toward another target
   # than the waiting one's, this Load prepares the asked target instead, and the switch clears the wait (c59e015):
   # the unit in place is the one read, never a checkpoint the wait reads and no unit will serve (third review of

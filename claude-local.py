@@ -177,7 +177,7 @@ def claude_pair(limits: tuple[int, int] | None, window: int, cc_output: int) -> 
     return context, output, f"the pair that fits every lane ({why})"
 
 
-# Nothing of a claude-local session goes to Anthropic (Hasan, 2026-10-24): the model's requests,
+# Nothing of a claude-local session goes to Anthropic (2026-10-24): the model's requests,
 # auto mode's classifier among them, go to the box, and Claude Code's other traffic is cut here.
 # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC cuts telemetry, error reports, /feedback, updates and
 # feature flags (Remote Control with them, as it is off anyway for a base URL other than
@@ -205,7 +205,7 @@ NO_ANTHROPIC_ENV = {
 # setting, not a variable, so it goes on the session's command line, with the permission mode.
 NO_ANTHROPIC_SETTINGS = {"skipWebFetchPreflight": True}
 # A session starts in the normal mode, which asks before each command: an account set to auto mode
-# had the box's own model judge which commands ran unasked (Hasan, 2026-10-24). One you pass wins,
+# had the box's own model judge which commands ran unasked (2026-10-24). One you pass wins,
 # and --dangerously-skip-permissions stays yours to pass.
 PERMISSION_FLAGS = ("--permission-mode", "--dangerously-skip-permissions")
 # Claude Code's own commands take the environment and none of a session's flags.

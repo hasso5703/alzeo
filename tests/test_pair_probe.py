@@ -101,7 +101,7 @@ class Masking(unittest.TestCase):
         self.assertEqual(P.masked_facts({"box": box}, host="spark", user="nvidia")["box"], box)
         box = {"machine": "ASUSTeK COMPUTER INC. GX10", "os": "Ubuntu 24.04.3 LTS"}
         self.assertEqual(P.masked_facts({"box": box}, host="GX10", user="ubuntu")["box"], box)
-        self.assertEqual(P.masked("6.17.0-1032-nvidia on hasan-box", host="hasan-box", user="hasan"),
+        self.assertEqual(P.masked("6.17.0-1032-nvidia on someone-box", host="someone-box", user="someone"),
                          "6.17.0-1032-nvidia on <host>", "the owner's own name still goes")
 
     def test_a_version_of_five_parts_is_no_address(self):
@@ -110,16 +110,16 @@ class Masking(unittest.TestCase):
                          "fw 1.2.3.4.5, build 7.6.0.1.2, at <private>., net <private>")
 
     def test_a_name_in_another_case_and_the_users_go(self):
-        facts = {"box": {"kernel": "6.17.0-GX10-EFF9", "machine": "ASUSTeK GX10"}, "repo": {"branch": "Hasan/pairs"}}
-        out = P.masked_facts(facts, host="gx10-eff9", user="hasan")
+        facts = {"box": {"kernel": "6.17.0-GX10-EFF9", "machine": "ASUSTeK GX10"}, "repo": {"branch": "Someone/pairs"}}
+        out = P.masked_facts(facts, host="gx10-eff9", user="someone")
         self.assertEqual((out["box"]["kernel"], out["repo"]["branch"]), ("6.17.0-<host>", "<user>/pairs"))
         self.assertEqual(out["box"]["machine"], "ASUSTeK GX10", "a word of the name is not the name")
 
     def test_a_name_of_letters_next_to_a_dash_goes(self):
         # the example the code's own comment gives, and a branch named after its author (review, 2026-10-29)
-        facts = {"box": {"kernel": "6.17.0-atlas-b"}, "repo": {"branch": "fix-hasan"},
+        facts = {"box": {"kernel": "6.17.0-atlas-b"}, "repo": {"branch": "fix-someone"},
                  "software": {"docker": "dgx-spark-qwen38 on DGX-Spark-Qwen38"}}
-        out = P.masked_facts(facts, host="atlas", user="hasan")
+        out = P.masked_facts(facts, host="atlas", user="someone")
         self.assertEqual((out["box"]["kernel"], out["repo"]["branch"]), ("6.17.0-<host>-b", "fix-<user>"))
         self.assertEqual(P.masked("dgx-spark-qwen38 on DGX-Spark-Qwen38", host="qwen38", user=""),
                          "dgx-spark-qwen38 on DGX-Spark-Qwen38", "this repo's own name, in any case")

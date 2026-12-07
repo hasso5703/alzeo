@@ -42,7 +42,7 @@ TEXT_PORT = 30000
 #   provider   its opencode provider (a text lane's)
 #   ports      where its engine listens: TEXT_PORT for a text lane, else its own ports
 #   fits_64    whether a 64 GB DGX Spark holds it (boxmem.FITS_64)
-#   title      its official name (decision 1180 of Hasan, 2026-11-07), as base.js's LANE_NAME gives it
+#   title      its official name (2026-11-07), as base.js's LANE_NAME gives it
 LANES = {
     # install.sh: IMAGE lmsysorg/sglang, UNIT_NAME qwen38-sglang.service, MODEL_CHOICE's 27B targets
     "27b": {"unit": "qwen38-sglang.service", "installer": "install.sh", "flags": True, "kind": "text",

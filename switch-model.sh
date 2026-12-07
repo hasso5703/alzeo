@@ -1026,7 +1026,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
   else
     FLU_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
     # the window of the unit just staged (its -c, a window for each request), and its pair: 262,144 by default,
-    # 1,048,576 with FLASH_UNSLOTH_CONTEXT=1m, the choice its installer kept (decisions 1316 and 1318); and the target it
+    # 1,048,576 with FLASH_UNSLOTH_CONTEXT=1m, the choice its installer kept; and the target it
     # serves, which the entry's name says (lanes.sh): the unit in place's with --clients, the one just staged otherwise
     FLU_WINDOW="$(llamacpp_window "$FLASH_UNSLOTH_UNIT")"
     FLU_TARGET="$(flash_unsloth_target "$FLASH_UNSLOTH_UNIT" "$REPO_DIR/install-flash-unsloth.sh")"
@@ -1100,7 +1100,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
     eval "[ -n \"\${$_v:-}\" ]" || die "install-image.sh no longer defines $_v (repo layout changed?)"
   done
   unset _v
-  # An update left this lane's new unit waiting for this Load (lanes.sh's unit_put, decision 1408): what this
+  # An update left this lane's new unit waiting for this Load (lanes.sh's unit_put): what this
   # switch fetches is what THAT unit reads, not what the one in place reads (review of v1.52.0, 2026-11-19,
   # GLM 5.3: this branch read the wait nowhere, so a Load whose pin had moved fetched the old pin, posed
   # nothing, cleared nothing, and the card's Load looped on a restart that changed nothing).
@@ -1308,7 +1308,7 @@ if [ "$CHOICE" = "video" ]; then
   VID_WD="$(grep -m1 -E '^WorkingDirectory=' "$VIDEO_UNIT" | cut -d= -f2- || true)"
   VID_PY="${VID_WD:-$HOME/.local/share/qwen38-video}/venv/bin/python"
   [ -x "$VID_PY" ] || die "the video lane's runtime is missing ($VID_PY): ./prepare-lane.sh video builds it (no sudo; its first Load from the cockpit runs it), then switch again"
-  # An update left this lane's new unit waiting for this Load (lanes.sh's unit_put, decision 1408): what this
+  # An update left this lane's new unit waiting for this Load (lanes.sh's unit_put): what this
   # switch fetches is what THAT unit reads, not what the one in place reads.
   VID_SRC="$VIDEO_UNIT"
   if [ -f "$CONFIG_DIR/pending/$VIDEO_UNIT_NAME" ]; then
@@ -1478,7 +1478,7 @@ if [ "$CHOICE" = "image-h3" ]; then
   H3_WD="$(grep -m1 -E '^WorkingDirectory=' "$IMAGE_H3_UNIT" | cut -d= -f2- || true)"
   H3_PY="${H3_WD:-$HOME/.local/share/qwen38-image-h3}/venv/bin/python"
   [ -x "$H3_PY" ] || die "the MiniMax-H3-Image lane's runtime is missing ($H3_PY): ./prepare-lane.sh image-h3 builds it (no sudo; its first Load from the cockpit runs it), then switch again"
-  # An update left this lane's new unit waiting for this Load (lanes.sh's unit_put, decision 1408): what this
+  # An update left this lane's new unit waiting for this Load (lanes.sh's unit_put): what this
   # switch fetches is what THAT unit reads (its checkpoint's snapshot and its text encoder's), not what the
   # one in place reads.
   H3_SRC="$IMAGE_H3_UNIT"
@@ -2462,7 +2462,7 @@ if [ "$TARGET_LANE" = "27b" ]; then
     diff "$STAGE_UNIT" "$TARGET_UNIT" || true   # show exactly what changes
     sudo install -m 644 "$STAGE_UNIT" "$TARGET_UNIT"
     # the switch rewrote the unit: an update that waited, rendered against the unit before, is caduque, and is
-    # cleared here, as every lane beside clears its wait at its own switch (decision 1408; review of v1.52.0,
+    # cleared here, as every lane beside clears its wait at its own switch (review of v1.52.0,
     # 2026-11-19: it stayed, and a Load after this switch downloaded what it lacked then dropped it)
     if [ -f "$CONFIG_DIR/pending/$TARGET_UNIT_NAME" ]; then
       unit_pending_clear "$TARGET_UNIT"
@@ -2500,7 +2500,7 @@ else
     diff "$TMP_UNIT" "$FLASH_LAUNCH" || true   # show exactly what changes
     install -m 755 "$TMP_UNIT" "$FLASH_LAUNCH"
     # the switch rewrote the launcher: an update that waited for it is caduque, and is cleared here, as every
-    # lane beside clears its wait at its own switch (decision 1408; review of v1.52.0, 2026-11-19: it stayed, and
+    # lane beside clears its wait at its own switch (review of v1.52.0, 2026-11-19: it stayed, and
     # a Load after this switch downloaded what it lacked then dropped it)
     if [ -f "$CONFIG_DIR/pending/launch-flash.sh" ] || [ -f "$CONFIG_DIR/pending/$TARGET_UNIT_NAME" ]; then
       unit_pending_clear "$FLASH_LAUNCH"
