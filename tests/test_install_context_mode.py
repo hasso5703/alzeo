@@ -244,7 +244,9 @@ class TheWiring(unittest.TestCase):
         # The static 1m limits overshoot the measured 863,398-token floor, and
         # fitting them was a documented manual step while 1m was opt-in.
         self.assertIn('oc-fit-limits.py" --engine', self.src)
-        i = self.src.index('oc-fit-limits.py" --engine')
+        # the 27B's, after its boot (the Qwen4 lane's own fit comes earlier in the file, at the end of its side boot)
+        i = self.src.index('oc-fit-limits.py" --engine',
+                           self.src.index('echo "fitting the opencode limits to the KV pool this boot actually got:"'))
         self.assertIn('[ "$CONTEXT_MODE" = "1m" ]', self.src[i - 700:i])
 
     def test_the_1m_unit_template_is_the_one_that_carries_the_window(self):
