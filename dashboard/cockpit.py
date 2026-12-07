@@ -174,7 +174,7 @@ def release_state():
         # origin/main"): the banner that asks for the update gave get.sh to a box installed from a
         # worktree that holds commits of its own, which it refused (review of v1.48.0, 2026-11-13).
         # A stable clone sits at a published tag, an ancestor of origin/main, so the count past
-        # origin/main stays the one read (decision 1529, 2026-11-19). Such a clone is given its own
+        # origin/main stays the one read (2026-11-19). Such a clone is given its own
         # installer. Read only while a banner shows, as git's other reads here. get.sh
         # also refuses a clone with a tracked file modified ("modified tracked files"; untracked ones it keeps), which
         # its own installer installs as it is (independent review of v1.48.1).
@@ -184,7 +184,7 @@ def release_state():
         if head and (branch not in ("main", "stable") or (ahead.isdigit() and int(ahead) > 0) or edited):
             out["clone_local"] = True
     # the same release on both sides said nothing of what moved ("the services run v1.40.4, the clone
-    # is v1.40.4", Hasan's capture, 2026-10-29): the two commits, and the clone's past the recorded one
+    # is v1.40.4", a capture of 2026-10-29): the two commits, and the clone's past the recorded one
     # when git still knows it. A recorded value that is no hash (or no string) never reaches git's argv. Only
     # for the same release on both sides, the one case the banner shows them: this runs at each collect, and
     # the git calls ran for nothing on a box whose clone names another release (review, 2026-10-30).
@@ -204,7 +204,7 @@ def release_state():
 
 
 def channel():
-    """The update channel this box follows (get.sh, decision 1529): stable, the latest published
+    """The update channel this box follows (get.sh): stable, the latest published
     release, or edge, main. The file is get.sh's own (~/.config/qwen38/channel); anything it
     cannot read or does not recognize is stable, which is also the default when it never wrote
     one. Read at each config build: a switch of channel is reflected without a restart."""
@@ -2427,7 +2427,7 @@ PAIR_SENT_KEYS = ("affinity", "balance", "failover", "too_long", "rescued")   # 
 @guard
 def collect_pair():
     """5 s tier, a thread of its own: the other boxes of this box's pair (docs/pair.md), each summed up by its own
-    proxy and read through this box's proxy over the pair's TLS (decision 975); no box on a box alone. Each box's
+    proxy and read through this box's proxy over the pair's TLS; no box on a box alone. Each box's
     reading is its own: one that does not answer is said on its row, the others still read."""
     try:
         conf = json.loads((CONFIG_DIR / "pair.json").read_text())
@@ -3055,7 +3055,7 @@ def opencode_pinned(binary_version: str | None = None) -> str | None:
     digested the same way). The binary answers when the panel can see it; the choice marker
     from install.sh answers otherwise ("1" or "2" since v1.56.0); when neither speaks, the
     default pin is the 2.x one, because since v1.56.0 a plain ./install.sh installs it
-    (decision 1546). The page and the installer must never name two versions of the same
+    (2026-11-20). The page and the installer must never name two versions of the same
     thing."""
     major = "2" if (binary_version or "").split(".")[0] == "2" else None
     if major is None:
@@ -3080,7 +3080,7 @@ def opencode_pinned(binary_version: str | None = None) -> str | None:
 def opencode_major_choice() -> str | None:
     """The OpenCode major this box CHOSE, from install.sh's marker ("1" or "2"), None without one. A box
     marked 1 (./install.sh --opencode 1) stays on OpenCode 1 at every update while every other box serves
-    OpenCode 2, the default since v1.56.0: the page says it, in an orange banner (decision 1564)."""
+    OpenCode 2, the default since v1.56.0: the page says it, in an orange banner."""
     try:
         first = (CONFIG_DIR / "opencode.major").read_text().splitlines()[0].strip()
     except (OSError, IndexError):
@@ -3611,9 +3611,9 @@ def scheduler_alive(container: str):
     return any(n.startswith("sglang::schedul") for n in names)
 
 
-# Decision 1049 (2026-11-04): the restarts this cockpit makes to recover an engine (autoheal, zombie) are said to the
+# Decided on 2026-11-04: the restarts this cockpit makes to recover an engine (autoheal, zombie) are said to the
 # proxy, which reads this file (keepalive-proxy.py, recovery_runs). Only run_job writes it, under JOB_LOCK, around the
-# systemctl it runs (decision 1058)
+# systemctl it runs
 RECOVERY_FILE = CONFIG_DIR / "recovery-restarts.json"
 
 
@@ -3642,8 +3642,8 @@ def _write_recovery_marks(marks: dict) -> None:
 def mark_recovery(unit: str, invocation: str, why: str) -> None:
     """Say to the proxy, before the restart runs, that this cockpit restarts unit to recover its engine (the autoheal,
     the zombie restart), which run (its InvocationID) and when. The proxy then binds the request that may have wedged it
-    (decision 1019) even when the restart loads a checkpoint an update or a switch staged ("next start loads"), which it
-    took for the Load of that checkpoint, an order that binds nothing (decision 1041; the 4th review of v1.43.0,
+    even when the restart loads a checkpoint an update or a switch staged ("next start loads"), which it
+    took for the Load of that checkpoint, an order that binds nothing (the 4th review of v1.43.0,
     2026-11-04). The run named, a later Load of the same unit is never taken for this recovery, and the proxy takes no
     mark older than 10 minutes. Called by run_job alone. A file that cannot be written says nothing."""
     if not invocation:
@@ -3662,7 +3662,7 @@ def forget_recovery(unit: str, invocation: str) -> None:
         _write_recovery_marks(marks)
 
 
-LAST_RUN: dict = {}           # unit -> its InvocationID at the lifecycle tick's last read (decision 1049)
+LAST_RUN: dict = {}           # unit -> its InvocationID at the lifecycle tick's last read
 
 
 def restart_due(unit: str, invocation: str) -> bool:
@@ -4185,7 +4185,7 @@ def collect_lifecycle():
                     add_event("autoheal", f"{unit} wedged (health ok, {CANARY['fails']} "
                               f"probes failed, {num_reqs} req): restarting it"
                               + (" (dry run: not really)" if DRY_RUN else ""))
-                    # decision 1049: the job marks this recovery for the proxy around its systemctl (run_job)
+                    # the job marks this recovery for the proxy around its systemctl (run_job)
                     code, out = start_action("unit", {"verb": "restart", "unit": unit}, origin="autoheal")
                     audit({"kind": "autoheal", "unit": unit, "code": code, "out": out})
             else:
@@ -4210,7 +4210,7 @@ def collect_lifecycle():
                     LAST_ZOMBIE_RESTART[unit] = time.time()
                     add_event("zombie", f"{unit}: restarting it (no scheduler for {ZOMBIE_AFTER_S:.0f} s)"
                               + (" (dry run: not really)" if DRY_RUN else ""))
-                    # decision 1049: the job marks this recovery for the proxy around its systemctl (run_job)
+                    # the job marks this recovery for the proxy around its systemctl (run_job)
                     code, out = start_action("unit", {"verb": "restart", "unit": unit}, origin="zombie")
                     audit({"kind": "zombie_restart", "unit": unit, "code": code, "out": out})
             else:
@@ -4510,7 +4510,7 @@ def lane_prepared(lane: str):
         return False
 
 
-# ---- An update that waits for its Load (decisions 1404 and 1408 to 1410 of Hasan, 2026-11-16 and 17) ----------------
+# ---- An update that waits for its Load (2026-11-16 and 17) ----------------
 # An update downloads nothing large: a lane's new unit that reads what the box lacks waits in $CONFIG_DIR/pending/<unit>,
 # what it lacks beside it (<unit>.needs, lanes.sh's unit_needs), while the lane serves what it served. Its Load prepares
 # what it lacks, then puts it in place (apply_pending), and restarts it.
@@ -4928,7 +4928,7 @@ def engine_table() -> dict:
     """engines.py's table for the page, each unit saying whether the unit file its installer wrote starts the image
     its installer pins (pinned: True or False, None when the cockpit cannot tell: no unit file, a diffusion lane's
     wheel, engine-inputs.py unreadable). A lane installed on an image of the operator's is not given the pin's version
-    (decision 1178: the installed image's; code review of v1.45.0)."""
+    (the installed image's; code review of v1.45.0)."""
     table = en.page_table()
     try:
         ei = _engine_inputs()
@@ -5006,7 +5006,7 @@ def proxy_bearer() -> str:
 
 def collect_api() -> dict:
     """Where a client sends its requests: the keepalive proxy's port, the interface it listens on, whether it speaks
-    TLS and whether it takes keys of its own, read from its unit as systemd runs it (Hasan, 2026-10-18: the address
+    TLS and whether it takes keys of its own, read from its unit as systemd runs it (2026-10-18: the address
     to give a client, plain and in sight, for whoever reads nothing else). Only these four are taken from the unit,
     whose environment holds keys: nothing else of it leaves this function. The host is the page's to add, the address
     the browser reached the cockpit by, the one that works from there. The transcribe lane's own unit is read the
@@ -5030,7 +5030,7 @@ def collect_api() -> dict:
 
 
 def collect_engine_table() -> dict:
-    """Each lane's engine and its version, named the same way everywhere on the page (decision 1178): engine_table()
+    """Each lane's engine and its version, named the same way everywhere on the page: engine_table()
     every 30 s, the first time at the cockpit's start. Read once into the page's config, an install-<lane>.sh run
     alone afterwards (no restart of the cockpit) changed what a unit starts unsaid (code review of v1.45.0)."""
     return {"node_id": "local", "table": engine_table()}
@@ -5050,7 +5050,7 @@ TIERS = [
     # (its model loading, say), and the metrics window's reads must not wait with it
     # (review 2026-11-19, D3)
     (5.0, {"transcribe": collect_transcribe}),
-    # the other box of a pair (decision 975), its own thread too: a box that went holds its read 8 s
+    # the other box of a pair, its own thread too: a box that went holds its read 8 s
     (5.0, {"pair": collect_pair}),
     (30.0, {"engine_info": collect_engine_info, "engine_table": collect_engine_table, "api": collect_api,
             "repo": collect_repo,
@@ -5069,7 +5069,7 @@ STATE["config"] = {"data": {"usable_frac": USABLE_FRAC, "version": VERSION, "dry
                             "agent_port": AGENT_PORT,
                             # where the box's engine and its proxy answer, as the page names them (PORT=, PROXY_PORT=)
                             "ports": {"engine": ENGINE_PORT, "proxy": PROXY_PORT},
-                            # the channel this box's updates follow (get.sh, decision 1529):
+                            # the channel this box's updates follow (get.sh):
                             # stable, the latest published release, or edge, main. The page
                             # says which one this box is on and how to switch
                             "channel": channel(),
@@ -5668,7 +5668,7 @@ def stop_job(job_id: str) -> tuple[int, dict]:
 
 def run_job(job: Job):
     status = "failed"
-    recovery = None                       # (unit, its run) of a recovery restart this job marks (decision 1049)
+    recovery = None                       # (unit, its run) of a recovery restart this job marks
     try:
         if DRY_RUN:
             job.append(f"[dry run] would run: {' '.join(job.argv) if job.argv else job.action}")
@@ -5694,7 +5694,7 @@ def run_job(job: Job):
             # run` went on downloading into the cache under a job that said "failed" and
             # a lock another switch could take (found in review, 2026-09-24).
             if job.action == "unit" and job.params.get("verb") == "restart" and job.origin in ("autoheal", "zombie"):
-                # decision 1049: marked here, by the job that holds JOB_LOCK (the one writer), just before its systemctl,
+                # marked here, by the job that holds JOB_LOCK (the one writer), just before its systemctl,
                 # and removed when that fails. Marked where the action was asked, a duplicate refused busy erased the
                 # running restart's mark, a refused sudo left it, and two threads wrote the file at once (the 6th review
                 # of v1.43.0, 2026-11-04). A dry run never gets here
@@ -7733,10 +7733,10 @@ def job_delete_strays(job: Job):
     return True, lines, {"ok": True, "deleted": gone, "bytes": freed}
 
 
-# ---- Library's Delete of a whole repository (Hasan, 2026-11-16: decisions 1402 and 1404) --------------------------
+# ---- Library's Delete of a whole repository (2026-11-16) --------------------------
 # Any repository of a cache the lanes read, a lane's checkpoint, a drafter or another model: what it frees on which
 # disk, whether the Hub still serves it as it is here, what keeps reading it. A lane whose checkpoint goes is "not
-# downloaded" in Library, and its next Load downloads it again (decision 1404: weights come at a Load, or a Download).
+# downloaded" in Library, and its next Load downloads it again (weights come at a Load, or a Download).
 HUB_TIMEOUT_S = 20.0
 PROC = Path("/proc")     # the processes repo_readers reads (a test gives its own)
 

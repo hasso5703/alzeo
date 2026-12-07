@@ -1,4 +1,4 @@
-"""The engine each lane runs, and its version, as the cockpit names them everywhere (decision 1178 of Hasan,
+"""The engine each lane runs, and its version, as the cockpit names them everywhere (asked on
 2026-11-07: « voir quel moteur est utilisé pour chaque lane, chaque modèle dans le cockpit »).
 
 One table, by unit: the engine's name, its version as its makers number it, and what the lane's installer pins

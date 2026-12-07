@@ -50,7 +50,7 @@ GET for the fallback path. Actions are POST with JSON, CSRF-protected.**
   set, etc.). No free-form command execution, ever.
 - Privileged actions (systemctl start/stop/enable, unit writes) go through a
   dedicated sudoers drop-in installed by the app installer:
-  `hasan ALL=(root) NOPASSWD: /usr/bin/systemctl start qwen38-sglang.service, ...`
+  `__USER__ ALL=(root) NOPASSWD: /usr/bin/systemctl start qwen38-sglang.service, ...`
   listing EXACT argv lines only. The app runs unprivileged.
 - Read paths are allowlisted absolute prefixes (repo dir, config dir, HF cache
   metadata); no path traversal possible (resolved + prefix-checked).
@@ -338,7 +338,7 @@ What the phone taught the day after (2026-09-30), found with the reference box's
 
 ## The still page (2026-11-30)
 
-Hasan: texts that change "font changer la taille des éléments [...] ça bouge et ça fait cheap", and the page should feel
+The request: texts that change "font changer la taille des éléments [...] ça bouge et ça fait cheap", and the page should feel
 serious, simple, a little noble. Measured first (42 snapshots of a box's life, Chrome's own layout-shift score per view):
 0.57 to 3.0; what serves changed its width by 161 px, a job moved the pool's gauge by 276, a banner pushed every card by 122
 to 418. The score "good" for a page's load is 0.1; it is 0.005 to 0.067 for that whole life now, and what is left is the pool's

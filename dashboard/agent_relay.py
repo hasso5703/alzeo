@@ -486,7 +486,7 @@ def config_docs_auto_state(entries, deny_patterns=None) -> dict | None:
 
     auto = evaluate("shell", "echo x") == "allow"
     # no pattern to check (the guard's list could not be read) proves nothing: None, never True
-    # for the shell and for webfetch (v1.57.0, decision 1561: the fetches of 2026-11-21 left through webfetch,
+    # for the shell and for webfetch (v1.57.0: the fetches of 2026-11-21 left through webfetch,
     # which the shell rules never saw): the guard is in force only when both are denied these hosts
     deny_ok = (all(evaluate(action, p) == "deny" for action in GUARDED_ACTIONS for p in deny_patterns)
                if deny_patterns else None)
