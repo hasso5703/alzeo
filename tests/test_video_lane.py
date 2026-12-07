@@ -713,7 +713,8 @@ class ThePageShowsVideoTruthfully(unittest.TestCase):
     def test_generate_stays_off_until_the_lane_answers(self):
         js = PAGE_JS()
         body = js[js.index("function vidSync(){"):js.index("function vidLaneWhy(){")]
-        self.assertIn("$('vid-run').disabled = !!why", body)
+        # off by setOff since v1.64.0 (aria-disabled and base.js's click guard, held by dashboard/tests/test_a11y_page.py)
+        self.assertIn("setOff($('vid-run'), why)", body)
         why = [ln for ln in body.splitlines() if "const why =" in ln][0]
         for term in ("VS.available", "VS.inflight", "VS.busy"):
             self.assertIn(term, why, term)

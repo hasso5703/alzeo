@@ -804,7 +804,9 @@ class ThePageNeverShowsAStaleOrRacingState(unittest.TestCase):
     def test_this_pages_own_request_keeps_generate_off(self):
         tab = (REPO / "dashboard" / "static" / "js" / "image.js").read_text()
         sync = tab[tab.index("function imgSync(){"):tab.index("function imgReset(){")]
-        line = [ln for ln in sync.splitlines() if "$('img-run').disabled" in ln]
+        # off by setOff since v1.64.0 (aria-disabled, the keyboard still reaches it and it says why; a click does nothing:
+        # base.js's capture-phase guard, held by dashboard/tests/test_a11y_page.py)
+        line = [ln for ln in sync.splitlines() if "setOff($('img-run'), why)" in ln]
         self.assertEqual(len(line), 1, "imgSync must decide that in one place")
         why = [ln for ln in sync.splitlines() if "const why =" in ln][0]
         self.assertIn("IS.inflight", why)
@@ -986,7 +988,9 @@ class TheTabTellsTheTruth(unittest.TestCase):
         cockpit will refuse with 409, because this lane takes one at a time."""
         tab = (REPO / "dashboard" / "static" / "js" / "image.js").read_text()
         sync = tab[tab.index("function imgSync(){"):tab.index("function imgReset(){")]
-        line = [ln for ln in sync.splitlines() if "$('img-run').disabled" in ln]
+        # off by setOff since v1.64.0 (aria-disabled, the keyboard still reaches it and it says why; a click does nothing:
+        # base.js's capture-phase guard, held by dashboard/tests/test_a11y_page.py)
+        line = [ln for ln in sync.splitlines() if "setOff($('img-run'), why)" in ln]
         self.assertEqual(len(line), 1, "imgSync must decide that in one place")
         why = [ln for ln in sync.splitlines() if "const why =" in ln][0]
         for term in ("IS.available", "IS.busy", "problem", "img-prompt"):
