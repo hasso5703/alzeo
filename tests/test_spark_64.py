@@ -162,7 +162,13 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
     return code of 1; the 27B's SGLang when a test says so. The cockpit runs unless a test says not."""
 
     def epilogue(self, cls="64", side_boot="0", secondary="", env_choice="", want="1", recommended="0",
-                 ran_before=None, fail=(), health="ok", cockpit="active", opencode="1", engine="vllm"):
+                 ran_before=None, fail=(), bolt="serves", reply="content", back27="answers", cockpit="active",
+                 opencode="1", engine="vllm"):
+        """bolt: the Bolt lane once started: "serves" (/health and a real generation answer), "late" (/health answers from
+        its 31st ask), "fails" (its unit failed), "loops" (its unit relaunched, /health never answers), "wedged" (/health
+        answers, its generation does not). reply: what its generation gives, "content" or "reasoning" (vLLM's thinking
+        alone, its answer not reached in 600 tokens). back27: the 27B started again answers /health ("answers"), from its
+        31st ask ("late"), or not ("silent"). Each unit has its own stand-in, as in TheRecommendedRunLoadsIt."""
         d = pathlib.Path(tempfile.mkdtemp(prefix="bolt-first-"))
         self.addCleanup(shutil.rmtree, d, True)
         calls = d / "calls"
@@ -180,20 +186,33 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
                '      "nothing to fit to its pool")\nraise SystemExit(1)\n' if engine == "vllm"
                else 'print("opencode limits fitted to the pool of the engine at http://127.0.0.1:30000")\n'))
         start_rc = 1 if "start" in fail else 0
-        stub("sudo", f'echo "sudo $*" >> "{calls}"\n[ "$2" = start ] && [ "$3" = qwen38-nemotron.service ] && exit {start_rc}\nexit 0\n')
-        # NRestarts grows at each reading: a 27B that systemd starts again while it is waited for
+        stub("sudo", f'echo "sudo $*" >> "{calls}"\n'
+                     f'[ "$2" = start ] && [ "$3" = qwen38-nemotron.service ] && exit {start_rc}\n'
+                     f'[ "$2" = start ] && [ "$3" = qwen38-sglang.service ] && : > "{d}/27b-up"\nexit 0\n')
+        # systemd counts a unit's relaunches in NRestarts, and Restart=always keeps it "activating" between them; the 27B's
+        # grows at each reading: systemd starts it again while it is waited for (the GPU's memory not given back yet)
+        grows = lambda f: f'n=$(cat "{d}/{f}" 2>/dev/null || echo 0); echo "$n"; echo $((n + 1)) > "{d}/{f}"'
         stub("systemctl", 'case "$*" in\n'
-                          f'  *NRestarts*) n=$(cat "{d}/restarts" 2>/dev/null || echo 0); echo "$n"; echo $((n + 1)) > "{d}/restarts" ;;\n'
+                          f'  *NRestarts*nemotron*) {grows("bolt-restarts") if bolt == "loops" else "echo 0"} ;;\n'
+                          f'  *NRestarts*) {grows("restarts")} ;;\n'
                           f'  *qwen38-dashboard.service*) {"echo active" if cockpit == "active" else "echo inactive; exit 3"} ;;\n'
-                          f'  *nemotron*) {"echo failed" if health == "failed" else "echo active"} ;;\n'
+                          f'  *nemotron*) {"echo failed" if bolt == "fails" else "echo activating"} ;;\n'
                           '  *) echo active ;;\nesac\n')
-        # the engine's /health: "ok" answers at once, "failed" never, "late" from its 31st asking on, each asking
-        # that finds nobody taking a twentieth of a second of real time (a wait bounded by a clock is bounded here)
+        # /health, Bolt's until the 27B is started again, then the 27B's; "late" from the 31st ask on, each ask that finds
+        # nobody taking a twentieth of a second of real time (a wait bounded by a clock is bounded here)
+        late = lambda f: (f'n=$(cat "{d}/{f}" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{d}/{f}"; '
+                          '[ "$n" -gt 30 ] && exit 0; /bin/sleep 0.05; exit 7')
+        bolt_health = {"serves": "exit 0", "wedged": "exit 0", "late": late("bolt-asked")}.get(bolt, "/bin/sleep 0.05; exit 7")
+        health27 = {"answers": "exit 0", "late": late("asked")}.get(back27, "/bin/sleep 0.05; exit 7")
+        answer = {"content": '{"choices":[{"message":{"content":"READY"}}]}',
+                  "reasoning": '{"choices":[{"message":{"content":null,"reasoning":"The user asks for one word."}}]}'}[reply]
+        if bolt == "wedged":
+            answer = '{"error": {"message": "the engine does not move"}}'
         stub("curl", f'echo "curl $*" >> "{calls}"\n'
-                     + ("exit 0\n" if health == "ok" else
-                        f'n=$(cat "{d}/asked" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{d}/asked"\n'
-                        + ('[ "$n" -gt 30 ] && exit 0\n' if health == "late" else "")
-                        + "/bin/sleep 0.05\nexit 7\n"))
+                     'case "$*" in\n'
+                     f'  *"/health"*) if [ -e "{d}/27b-up" ]; then {health27}; else {bolt_health}; fi ;;\n'
+                     f"  *) echo '{answer}' ;;\nesac\n")
+        stub("journalctl", "echo JOURNAL\n")
         stub("sleep", f'echo "$*" >> "{d}/slept"\nexit 0\n')
         cfg = d / "cfg"
         cfg.mkdir()
@@ -203,7 +222,7 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
         helpers = helpers[:helpers.rindex("record_install() {")]
         block = between(INSTALL, '    [ "$LANE" = "27b" ] && echo "  Benchmark  : ./bench.sh"\n', "    record_install full\n")
         script = ("set -euo pipefail\nstep(){ echo \"== $*\"; }\nrecord_install(){ :; }\n"
-                  f'PATH="{d}:$PATH"; REPO_DIR="{d}"; CONFIG_DIR="{cfg}"; PORT=30000; UNIT_NAME=qwen38-sglang.service\n'
+                  f'PATH="{d}:$PATH"; REPO_DIR="{d}"; CONFIG_DIR="{cfg}"; PORT=30000; KEY=k; UNIT_NAME=qwen38-sglang.service\n'
                   f'MODEL_CHOICE=stock; LANE=27b; MEM_CLASS={cls}; SIDE_BOOT={side_boot}; SECONDARY="{secondary}"\n'
                   f'_ENV_MODEL_CHOICE="{env_choice}"; WANT_NEMOTRON={want}; RECOMMENDED={recommended}\n'
                   f'OPENCODE={opencode}\n'
@@ -215,12 +234,46 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
 
     LOAD = ["prepare-lane.sh nemotron", "switch-model.sh nemotron", "sudo systemctl stop qwen38-sglang.service",
             "sudo systemctl start qwen38-nemotron.service"]
+    BACK = ["sudo systemctl stop qwen38-nemotron.service", "switch-model.sh stock", "sudo systemctl start qwen38-sglang.service"]
 
     def test_a_new_64_gb_box_ends_its_install_on_bolt_serving(self):
         out, calls = self.epilogue()
         self.assertEqual(calls[:4], self.LOAD)
-        self.assertTrue(calls[4].startswith("curl ") and "/health" in calls[4], calls)
+        self.assertTrue(calls[4].startswith("curl ") and "127.0.0.1:30000/health" in calls[4], calls)
+        # one real generation under the name Bolt serves, as on a new box (prove_text_lane)
+        self.assertIn("127.0.0.1:30000/v1/chat/completions", calls[5])
+        self.assertIn('"model":"nemotron-3.5-bolt"', calls[5])
+        self.assertEqual(len(calls), 6, calls)
         self.assertIn("Nemotron 3.5 Bolt serves now, and at boot", out)
+
+    def test_a_bolt_that_thinks_through_its_600_tokens_serves(self):
+        """vLLM gives Bolt's thinking as "reasoning", SGLang's lanes as "reasoning_content" (keepalive-proxy.py, v6.44): a
+        Bolt still thinking at its 600th token answered with no content, and read as an engine that does not generate."""
+        out, calls = self.epilogue(reply="reasoning")
+        self.assertIn("Nemotron 3.5 Bolt serves now, and at boot", out)
+        self.assertNotIn("switch-model.sh stock", calls)
+
+    def test_a_bolt_that_answers_late_still_serves(self):
+        out, calls = self.epilogue(bolt="late")
+        self.assertIn("Nemotron 3.5 Bolt serves now, and at boot", out)
+        self.assertNotIn("switch-model.sh stock", calls)
+
+    def test_a_bolt_that_relaunches_is_given_back_at_once(self):
+        """Restart=always keeps its unit "activating" between two relaunches, never "failed": the first load waited its
+        30 minutes on a Bolt that died at every start. A relaunch is a death now (code review of v1.63.0)."""
+        out, calls = self.epilogue(bolt="loops")
+        self.assertEqual(calls[:4], self.LOAD)
+        self.assertEqual(calls[-3:], self.BACK, calls)
+        self.assertEqual(sum("/health" in c for c in calls[:calls.index(self.BACK[-1])]), 1, calls)
+        self.assertIn("died during startup", out)
+        self.assertIn("so the 27B serves this box", out)
+
+    def test_a_bolt_whose_health_answers_and_generation_does_not_is_given_back(self):
+        out, calls = self.epilogue(bolt="wedged")
+        self.assertTrue(any("/v1/chat/completions" in c for c in calls), calls)
+        self.assertEqual(calls[-3:], self.BACK, calls)
+        self.assertIn("its generation failed", out)
+        self.assertNotIn("Bolt serves now", out)
 
     def test_a_bolt_that_serves_is_not_asked_for_a_pool_it_does_not_have(self):
         """Bolt's opencode limits are its own pair, written before its engine starts: nothing is
@@ -232,20 +285,18 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
             with self.subTest(cockpit=cockpit):
                 out, calls = self.epilogue(cockpit=cockpit)
                 self.assertEqual(calls[:4], self.LOAD)
-                self.assertEqual(calls[5:], [], "nothing runs after the probe that found Bolt answering")
+                self.assertEqual(calls[6:], [], "nothing runs after the generation that found Bolt serving")
                 self.assertNotIn("is not SGLang", out)
                 self.assertNotIn("NOTE", out)
                 self.assertNotIn("not fitted", out)
                 self.assertTrue(out.rstrip().endswith("the 27B is a Load away in the cockpit"), out)
 
     def test_a_bolt_that_does_not_answer_puts_the_box_back_on_the_27b(self):
-        for fail, health in (((), "failed"), (("start",), "ok")):
-            with self.subTest(fail=fail, health=health):
-                out, calls = self.epilogue(fail=fail, health=health)
+        for kw in ({"bolt": "fails"}, {"fail": ("start",)}):
+            with self.subTest(**kw):
+                out, calls = self.epilogue(**kw)
                 self.assertEqual(calls[:4], self.LOAD)
-                tail = [c for c in calls[4:] if not c.startswith("curl ")]
-                self.assertEqual(tail, ["sudo systemctl stop qwen38-nemotron.service", "switch-model.sh stock",
-                                        "sudo systemctl start qwen38-sglang.service"])
+                self.assertEqual(calls[-3:], self.BACK, calls)
                 self.assertIn("so the 27B serves this box", out)
                 self.assertNotIn("Bolt serves now", out)
 
@@ -261,37 +312,39 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
         and that proof stops a unit it sees restarting: the 27B, which systemd starts again when the GPU's memory is
         not given back yet, would have been stopped, and the box left with no engine (found in review, 2026-11-10).
         Here the stand-in's NRestarts grows at each reading."""
-        back = ["sudo systemctl stop qwen38-nemotron.service", "switch-model.sh stock",
-                "sudo systemctl start qwen38-sglang.service"]
-        for fail, health in (((), "failed"), (("start",), "ok")):
-            with self.subTest(fail=fail, health=health):
-                out, calls = self.epilogue(fail=fail, health=health, cockpit="inactive", engine="sglang")
+        back = self.BACK
+        for kw in ({"bolt": "fails", "back27": "silent"}, {"fail": ("start",), "back27": "answers"}):
+            with self.subTest(**kw):
+                out, calls = self.epilogue(cockpit="inactive", engine="sglang", **kw)
                 self.assertEqual(calls[:4], self.LOAD)
-                tail = [c for c in calls[4:] if not c.startswith("curl ")]
+                after = calls[calls.index(back[-1]) + 1:]          # what follows the 27B's start
                 self.assertIn("so the 27B serves this box", out)
                 self.assertIn("opencode's limits are fitted to the 27B's pool again once it answers", out)
-                if health == "failed":
-                    # Bolt's unit failed, and the stand-in's curl answers nothing: the 27B does not come back in time
-                    self.assertEqual(tail, back, "nothing is fitted, started again or stopped")
+                if kw["back27"] == "silent":
+                    # Bolt's unit failed, and the 27B does not come back in time
+                    self.assertEqual([c for c in calls if not c.startswith("curl ")][-3:], back)
+                    self.assertEqual([c for c in after if not c.startswith("curl ")], [],
+                                     "nothing is fitted, started again or stopped")
                     self.assertIn("NOTE: the 27B does not answer yet, and opencode keeps its nominal limits, above its "
                                   "pool here: once it serves, run python3 oc-fit-limits.py", out)
                     # it was asked every 10 s for as long as the run says it waits, on the engine's own port
                     wait = int(re.search(r"^\s*if text_lane_answers (\d+); then$", INSTALL, re.M).group(1))
-                    asked = [c for c in calls[4:] if c.startswith("curl ")]
-                    self.assertEqual(len(asked), wait // 10, "one asking every 10 s of the wait")
+                    self.assertEqual(len(after), wait // 10, "one asking every 10 s of the wait")
                     self.assertEqual(self.slept, ["10"] * (wait // 10))
-                    self.assertTrue(all(c.endswith(" http://127.0.0.1:30000/health") for c in asked), asked[:2])
+                    self.assertTrue(all(c == "curl -sf -m 5 -o /dev/null http://127.0.0.1:30000/health" for c in after),
+                                    after[:2])
                     self.assertIn(f"once it answers ({wait // 60} min at most)", out)
                     continue
-                self.assertEqual(tail, back + [self.FIT], "the 27B is waited for and fitted, never started twice nor stopped")
-                health_at = max(i for i, c in enumerate(calls) if c.startswith("curl ") and "/health" in c)
-                self.assertGreater(calls.index(self.FIT), health_at, "fitted once the 27B answered")
-                self.assertFalse([c for c in calls if "chat/completions" in c], "no generation is sent to a box's only lane")
+                self.assertEqual([c for c in after if not c.startswith("curl ")], [self.FIT],
+                                 "the 27B is waited for and fitted, never started twice nor stopped")
+                self.assertGreater(calls.index(self.FIT), calls.index(back[-1]) + 1, "fitted once the 27B answered")
+                self.assertFalse([c for c in after if "chat/completions" in c], "no generation is sent to a box's only lane")
                 self.assertNotIn("nominal limits", out)
         # a 27B that takes its time (it answers at the 31st asking, some five minutes in) is still waited for
-        out, calls = self.epilogue(fail=("start",), health="late", cockpit="inactive", engine="sglang")
-        self.assertEqual([c for c in calls[4:] if not c.startswith("curl ")], back + [self.FIT])
-        self.assertEqual(len([c for c in calls if c.startswith("curl ")]), 31)
+        out, calls = self.epilogue(fail=("start",), back27="late", cockpit="inactive", engine="sglang")
+        after = calls[calls.index(back[-1]) + 1:]
+        self.assertEqual([c for c in after if not c.startswith("curl ")], [self.FIT])
+        self.assertEqual(len([c for c in after if c.startswith("curl ")]), 31)
         self.assertEqual(self.slept, ["10"] * 30)
         self.assertNotIn("nominal limits", out)
         # a switch that failed may have written Bolt's pair before it failed: the 27B, never stopped, is fitted too

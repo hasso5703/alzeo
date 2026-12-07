@@ -4361,15 +4361,6 @@ ran_whole_before() {  # a run of this repo ended whole on this box before (insta
   python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1])).get("path") in ("full", "side-boot") else 1)' \
     "$CONFIG_DIR/installed.json" 2>/dev/null
 }
-bolt_answers() {  # $1 seconds: Bolt's engine answers on its port before then, its unit not failed
-  local end=$((SECONDS + $1))
-  while [ "$SECONDS" -lt "$end" ]; do
-    [ "$(systemctl is-active qwen38-nemotron.service 2>/dev/null)" != failed ] || return 1
-    curl -sf -m 5 -o /dev/null "http://127.0.0.1:$PORT/health" && return 0
-    sleep 10
-  done
-  return 1
-}
 unit_answers() {  # $1 unit, $2 seconds: its engine answers on the text port before then; 1 as soon as the unit fails, stops
                   # or restarts (a crash loop is no lane to wait for); nothing is started or stopped
   local unit="$1" r0 r _
@@ -4391,14 +4382,20 @@ text_lane_answers() {  # $1 seconds: an engine answers on the text port before t
   done
   return 1
 }
-bolt_first_load() {  # Bolt loaded as the cockpit's Load does it; 0 when it answers, the box back on the 27B else
+# Bolt's wait for its first start, its own installer's (install-nemotron.sh VLANE_WAIT_MIN), given to prove_text_lane.
+BOLT_START_MIN=20
+bolt_first_load() {  # Bolt loaded as the cockpit's Load does it; 0 when it answers a real generation, the box back on the 27B
+  # else. Proved as the Qwen4 lane's load is (qwen4_load, prove_text_lane): a relaunch of its unit is a death, where its
+  # own wait (bolt_answers), with is-active's "failed" as its only death, left a Bolt dying at load its 30 minutes
+  # (Restart=always keeps it "activating" between relaunches), and /health alone took an engine that cannot generate
+  # for one that serves (code review of v1.63.0, 2026-12-07)
   bash "$REPO_DIR/prepare-lane.sh" nemotron || return 1
   BOLT_SWITCHED=1   # from here opencode's pair is rewritten: by Bolt's switch, then by the switch back
   if ! bash "$REPO_DIR/switch-model.sh" nemotron; then
     bash "$REPO_DIR/switch-model.sh" "$MODEL_CHOICE" || true
     return 1
   fi
-  if sudo systemctl stop "$UNIT_NAME" && sudo systemctl start qwen38-nemotron.service && bolt_answers 1800; then
+  if sudo systemctl stop "$UNIT_NAME" && prove_text_lane qwen38-nemotron.service nemotron-3.5-bolt "" "$BOLT_START_MIN"; then
     return 0
   fi
   sudo systemctl stop qwen38-nemotron.service || true
@@ -4450,7 +4447,7 @@ prove_text_lane(){
       verdict="$(printf '%s' "$raw" | python3 -c 'import json,sys
 try:
     m=json.load(sys.stdin)["choices"][0]["message"]
-    text=(m.get("content") or "")+(m.get("reasoning_content") or "")
+    text=(m.get("content") or "")+(m.get("reasoning_content") or "")+(m.get("reasoning") or "")
     print("CORRUPT" if "!"*32 in text else "OK" if text.strip() else "EMPTY")
 except Exception as e:
     print(f"FAIL:{e}")')"
@@ -5191,7 +5188,7 @@ for i in $(seq 1 150); do
     SMOKE="$(printf '%s' "$SMOKE_RAW" | python3 -c 'import json,sys
 try:
     m=json.load(sys.stdin)["choices"][0]["message"]
-    text=(m.get("content") or "")+(m.get("reasoning_content") or "")
+    text=(m.get("content") or "")+(m.get("reasoning_content") or "")+(m.get("reasoning") or "")
     print("CORRUPT" if "!"*32 in text else "OK" if text.strip() else "EMPTY")
 except Exception as e:
     print(f"FAIL:{e}")')"
