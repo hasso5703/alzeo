@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.63.4 (2026-12-07): Bolt's first load is proved by a real generation, and Bolt is a text lane
+
+A 64 GB DGX Spark serves Nemotron 3.5 Bolt (v1.40.0): its first load and its place among the text lanes, as the Qwen4
+35B-A3B lane got them in v1.63.0 and v1.63.2. Each change of code comes with a test that fails without it.
+
+- **Bolt's first load is proved by a real generation.** A new 64 GB box loads Bolt at the end of its install. The run
+  waited for it with its unit's "failed" as the only death and /health as the only sign of life: under Restart=always a
+  unit that dies at load reads "activating" between its relaunches, so a crashing Bolt held the run 30 minutes before
+  the box went back to the 27B, and an engine that answers /health but cannot generate passed for one that serves. It
+  is proved now as the Qwen4 lane's load is: one real generation, a relaunch a death, its installer's 20 minutes.
+- **A generation that only thinks is a generation.** vLLM gives the thinking of its lanes as "reasoning", SGLang as
+  "reasoning_content": the install's proofs read the second alone, and a Bolt still thinking at its 600th token would
+  have read as an engine that gives nothing. Both fields are read.
+- **Bolt is a text lane.** A side lane loaded over Bolt, then uninstalled, gave the boot and opencode's default to the
+  27B. Bolt is noted as the box's text lane once its first load proved it (and on a box that boots it with no record),
+  given the boot back after a side lane when it can start (its image, checkpoint and drafter on the box), and named
+  with its own Load when no text lane can start. Its own switch notes the lane before it, and the Nemotron Super VL
+  lane notes Bolt. With nothing noted, Bolt comes last among the lanes a box falls back on, after the 27B, the flash
+  and the Qwen4 lane.
+
+What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
+goes on serving. On a box that boots Bolt with no record of its text lane, Bolt is noted; nothing else moves.
+
 ## v1.63.3 (2026-12-07): an update keeps opencode's Qwen4 limits fitted to the pool, and the fit reads the engine's window
 
 The last finding of the code reviews of v1.63.0 and v1.63.1, the scheduled pin check's issue #82 and pull request #84;
