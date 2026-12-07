@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.63.0 (2026-12-06): a new 128 GB box serves Qwen4 35B-A3B, and OpenCode 2 compacts its sessions at 827,050
+## v1.63.0 (2026-12-07): a new 128 GB box serves Qwen4 35B-A3B, and OpenCode 2 compacts its sessions at 827,050
 
 - **A new 128 GB DGX Spark serves the Qwen4 35B-A3B lane**, where it served the 27B: its first
   install fetches the lane whole (its image, 16.3 GB to download, its checkpoint and draft, 47.7 GB: about 11 minutes at
@@ -35,6 +35,20 @@
   past 100,000 tokens none computed whole again.
 - **OpenCode 2 stays the default for every box**, as since v1.56.0: a box marked `1` by
   `./install.sh --opencode 1` stays on 1.x at every update, as it asked.
+
+- **Proved on the reference box before the push**, the release installed from its branch on the box that served the Qwen4
+  lane: the install wrote OpenCode 2's limits for the lane (`limit.context` 1,038,000, `limit.input` 973,000, the answer
+  200,000), and the lane, restarted from the cockpit, came up at level 3 in 276 s, its KV pool 1,308,608 tokens, the memory
+  available to Linux never under 17.72 GiB. The cockpit's check of opencode's limits found them fitting under OpenCode 2's
+  rule: a prompt of 870,913 tokens at the compaction point plus one step, no request past 1,038,000, under 92 % of the pool
+  (1,203,919). A request that leaves an earlier one in its middle (a prefix of about 80,000 tokens) read 80,064 of it from
+  the cache, in 0.2 s where the first took 20.5 s; an agent's turns read all of their prompt from the cache but the turn's
+  own new tokens (40,192 of 40,227 and of 40,295), the first token in 0.12 s. The eight clients (Claude Code, opencode,
+  Hermes, pi, the OpenAI and Anthropic SDKs, fetch under Node and under Bun, LiteLLM) passed on the Qwen4 lane and on the
+  27B lane, 16 of 16, and the box went back to the Qwen4 lane in 231 s; the cockpit's five views showed no banner and no
+  script error, and the engine's log no error. A run of the matrix on the commit before this one saw Hermes on the Qwen4
+  lane end its turn with one or five characters in three of five tries, just after the proof's probes; twenty more tries
+  passed, with the GPU clock free and capped at 2,000 MHz, and nothing that Hermes or the lane runs changed since v1.62.2.
 
 ## v1.62.2 (2026-12-06): the Qwen4 lane keeps its prefix cache in long agent sessions and under many agents
 
