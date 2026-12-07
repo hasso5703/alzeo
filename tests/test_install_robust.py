@@ -334,7 +334,7 @@ class AnInstallBesideALaneStartedByHand(Tmp):
 class TheRecordOfATextLaneWhoseUnitsAreGone(Tmp):
     LINE = next(ln for ln in INSTALL.splitlines() if ln.startswith('[ -n "$SECONDARY" ] || [ -f "$SGL_UNIT_PATH" ]'))
 
-    FILES = ("text-lane", "text-lane-sglang")
+    FILES = ("text-lane", "text-lane-sglang", "text-lane-before")
 
     def run_line(self, unit, secondary=""):
         for name in self.FILES:
@@ -347,9 +347,9 @@ class TheRecordOfATextLaneWhoseUnitsAreGone(Tmp):
     def test_goes_with_the_next_run(self):
         # the SGLang lane kept beside the record goes with it: read alone, it made a reinstall cut before its 27B unit
         # a flash box (code review of v1.63.4)
-        self.assertEqual(self.run_line(unit=False), [False, False])
-        self.assertEqual(self.run_line(unit=False, secondary="flash"), [True, True])
-        self.assertEqual(self.run_line(unit=True), [True, True])
+        self.assertEqual(self.run_line(unit=False), [False] * 3)
+        self.assertEqual(self.run_line(unit=False, secondary="flash"), [True] * 3)
+        self.assertEqual(self.run_line(unit=True), [True] * 3)
 
     def test_it_is_after_what_plan_prints(self):
         self.assertLess(INSTALL.index('if [ "$PLAN_ONLY" -eq 1 ]; then'), INSTALL.index(self.LINE))

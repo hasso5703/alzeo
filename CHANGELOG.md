@@ -25,10 +25,12 @@ A 64 GB DGX Spark serves Nemotron 3.5 Bolt (v1.40.0): its first load and its pla
 - **A flash box stays a flash box.** install.sh updates the box's SGLang lane, the 27B or the flash, which it read in
   the record of the text lane: a flash box that loaded the Qwen4 lane (since v1.63.2) or Bolt, then a side lane, was
   updated as a 27B box. The 27B or the flash the record named is kept beside it when the Qwen4 lane or Bolt is noted
-  over it, and the run reads that; a box that noted the Qwen4 lane under v1.63.2 or v1.63.3, with nothing kept beside
-  it, reads the lane its last update recorded. A lane noted that is gone or cannot start gives the boot back to that
-  27B or flash before any other, the cockpit's conformity panel reads the same lane, and the kept file goes with the
-  record when the stack is uninstalled.
+  over it, and the run reads that (a record the Qwen4 lane took under v1.63.2 or v1.63.3 has nothing beside it: such a
+  box is updated as v1.63.3 did, until it switches to the 27B or the flash again). The text lane noted before the one the record names is kept
+  too, whatever its engine: a lane noted that is gone or cannot start gives the boot back to the one before it, then
+  to that 27B or flash, before any other (Bolt loaded over the Qwen4 lane, then a side lane, then Bolt uninstalled,
+  gives the Qwen4 lane its boot back). On a box whose install recorded no lane, the cockpit's conformity panel reads
+  the same 27B or flash; the two files kept beside the record go with it when the stack is uninstalled.
 
 What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
 goes on serving, and nothing else moves.

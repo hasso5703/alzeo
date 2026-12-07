@@ -2436,7 +2436,7 @@ docker_grant bash "$REPO_DIR/${BASH_SOURCE[0]##*/}" "$@"
 [ -n "$SECONDARY" ] || run_mark "$CONFIG_DIR"; trap forget_run_mark EXIT
 # The record of the text lane a box had at boot means nothing on one whose units are gone (an uninstall up to v1.59.0 left
 # it): read by the run after this one, cut before its own unit, it said that somebody had taken that boot away.
-[ -n "$SECONDARY" ] || [ -f "$SGL_UNIT_PATH" ] || [ -f "$FLASH_UNIT_PATH" ] || rm -f "$CONFIG_DIR/text-lane" "$CONFIG_DIR/text-lane-sglang"
+[ -n "$SECONDARY" ] || [ -f "$SGL_UNIT_PATH" ] || [ -f "$FLASH_UNIT_PATH" ] || rm -f "$CONFIG_DIR/text-lane" "$CONFIG_DIR/text-lane-sglang" "$CONFIG_DIR/text-lane-before"
 if [ -z "$SECONDARY" ]; then
   BESIDE="$(runs_beside "$CONFIG_DIR")"
   [ -z "$BESIDE" ] || die "this box is busy with $(printf '%s' "$BESIDE" | paste -sd ',' | sed 's/,/, /g'): an install now would cut it or meet it half way. Run this again once it is done (the cockpit's Now view says when)."

@@ -4,12 +4,16 @@
 #
 # The text lane the box comes back to. A switch to a side lane (image, video, Kolibri) disables
 # the text lane's unit, so enablement cannot say which text lane was in use: it is written down
-# here, one file, the SGLang text unit (the 27B's or the flash's) the box had at boot last. Until
-# v1.29 each side lane kept a link to the lane it took the boot from, written by every switch,
-# read by install.sh's six lines and by three uninstalls, each its own way: a round trip between
-# side lanes made two links name each other, a side lane removed left another's link naming a
-# unit that was gone, and a new lane meant editing all of it (found in review, 2026-10-14). With
-# one record there is no chain to follow, and no loop to close.
+# here, in text-lane, the text unit the box had at boot last (the 27B's, the flash's, the Qwen4
+# lane's or Bolt's). Beside it, text-lane-before names the text lane noted before that one, of
+# any engine, and text-lane-sglang the 27B or the flash noted last, the SGLang lane install.sh
+# updates: a lane noted that is gone or cannot start gives the boot back to the one before it,
+# then to that SGLang lane (text_lane_back; code reviews of v1.63.4). Until v1.29 each side lane
+# kept a link to the lane it took the boot from, written by every switch, read by install.sh's six
+# lines and by three uninstalls, each its own way: a round trip between side lanes made two links
+# name each other, a side lane removed left another's link naming a unit that was gone, and a new
+# lane meant editing all of it (found in review, 2026-10-14). With one record and the lane before
+# it there is no chain of links to follow, and no loop to close.
 LANES_UNIT_DIR="${LANES_UNIT_DIR:-/etc/systemd/system}"
 
 # Who a checkpoint fetch runs as in its container: this user's ids, so that what it writes in the Hugging Face cache is
@@ -63,16 +67,19 @@ target_fits(){ python3 -I "$(_lanes_dir)/boxmem.py" fits-target "$1" ${MEM_CLASS
 TEXT_LANE_UNITS="qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service qwen38-nemotron.service"
 text_lane_note(){  # $1 unit: the box's text lane is this one; anything but a text lane's unit is ignored
   local cur
-  case "$1" in
-    qwen38-sglang.service|qwen38-flash.service)
-      mkdir -p "$CONFIG_DIR"; printf '%s\n' "$1" > "$CONFIG_DIR/text-lane"; printf '%s\n' "$1" > "$CONFIG_DIR/text-lane-sglang" ;;
-    qwen38-qwen4-35b.service|qwen38-nemotron.service)
-      # the 27B or the flash the record named until now stays known (text_lane_sglang): install.sh updates that SGLang
-      # lane, and took any other record for the 27B, a flash box loaded with Bolt then a side lane (review of v1.63.4)
-      mkdir -p "$CONFIG_DIR"; cur="$(cat "$CONFIG_DIR/text-lane" 2>/dev/null || true)"
-      case "$cur" in qwen38-sglang.service|qwen38-flash.service) printf '%s\n' "$cur" > "$CONFIG_DIR/text-lane-sglang" ;; esac
-      printf '%s\n' "$1" > "$CONFIG_DIR/text-lane" ;;
+  case "$1" in qwen38-sglang.service|qwen38-flash.service|qwen38-qwen4-35b.service|qwen38-nemotron.service) ;; *) return 0 ;; esac
+  mkdir -p "$CONFIG_DIR"; cur="$(cat "$CONFIG_DIR/text-lane" 2>/dev/null || true)"
+  case "$cur" in
+    qwen38-sglang.service|qwen38-flash.service|qwen38-qwen4-35b.service|qwen38-nemotron.service)
+      # the one noted until now, of any engine, is the one before (text_lane_back): kept as an SGLang lane alone, the Qwen4
+      # lane Bolt was loaded over was lost, and Bolt's uninstall gave the 27B the boot (second code review of v1.63.4)
+      [ "$cur" = "$1" ] || printf '%s\n' "$cur" > "$CONFIG_DIR/text-lane-before"
+      # the box's SGLang lane, the 27B or the flash noted last (text_lane_sglang): install.sh updates it, and took any
+      # other record for the 27B, a flash box loaded with Bolt then a side lane (code review of v1.63.4)
+      case "$cur" in qwen38-sglang.service|qwen38-flash.service) printf '%s\n' "$cur" > "$CONFIG_DIR/text-lane-sglang" ;; esac ;;
   esac
+  case "$1" in qwen38-sglang.service|qwen38-flash.service) printf '%s\n' "$1" > "$CONFIG_DIR/text-lane-sglang" ;; esac
+  printf '%s\n' "$1" > "$CONFIG_DIR/text-lane"
 }
 
 text_lane_sglang(){  # the box's SGLang text lane, the 27B or the flash: the record's, or the one it named before a text
@@ -86,13 +93,19 @@ text_lane_sglang(){  # the box's SGLang text lane, the 27B or the flash: the rec
     # alone it made a reinstall cut before its 27B unit a flash box, which fetched 152 GB (code review of v1.63.4)
     *) return 0 ;;
   esac
+  # a record of v1.63.2 or v1.63.3 noted the Qwen4 lane with no file beside it: nothing, and install.sh takes the 27B as
+  # v1.63.3 did. installed.json's lane is no answer: install.sh writes it and a switch does not, so a 27B loaded from the
+  # cockpit on a box installed as flash read as the flash (second code review of v1.63.4)
   u="$(cat "$CONFIG_DIR/text-lane-sglang" 2>/dev/null || true)"
-  case "$u" in qwen38-sglang.service|qwen38-flash.service) echo "$u"; return 0 ;; esac
-  # a record of v1.63.2 or v1.63.3 noted over the flash, before this file was kept: the lane the last run updated
-  case "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("lane") or "")' "$CONFIG_DIR/installed.json" 2>/dev/null)" in
-    flash) echo qwen38-flash.service ;;
-    27b) echo qwen38-sglang.service ;;
-  esac
+  case "$u" in qwen38-sglang.service|qwen38-flash.service) echo "$u" ;; esac
+  return 0
+}
+
+text_lane_before(){  # the text lane noted before the one the record names, of any engine; nothing with no record
+  local u
+  [ -n "$(text_lane_last)" ] || return 0
+  u="$(cat "$CONFIG_DIR/text-lane-before" 2>/dev/null || true)"
+  case "$u" in qwen38-sglang.service|qwen38-flash.service|qwen38-qwen4-35b.service|qwen38-nemotron.service) echo "$u" ;; esac
   return 0
 }
 
@@ -153,14 +166,15 @@ text_lane_migrate(){  # once, on a box switched before v1.30: what its links say
 }
 
 text_lane_back(){  # [$1 the side lane at boot]: the text unit to give the boot back to, or nothing
-  local u
+  local u b
   u="$(text_lane_last "${1:-}")"
   if [ -n "$u" ] && [ -f "$LANES_UNIT_DIR/$u" ] && text_unit_ready "$u"; then echo "$u"; return 0; fi
-  # the one noted is gone or cannot start: first the box's SGLang lane, the 27B or the flash the record named before
-  # the Qwen4 lane or Bolt was noted over it (Bolt loaded again over a side lane, then uninstalled, gave a flash box to
-  # the 27B: code review of v1.63.4)
-  u="$(text_lane_sglang)"
-  if [ -n "$u" ] && [ -f "$LANES_UNIT_DIR/$u" ] && text_unit_ready "$u"; then echo "$u"; return 0; fi
+  # the one noted is gone or cannot start: the one noted before it, of any engine (Bolt over the Qwen4 lane, then a side
+  # lane, then Bolt uninstalled: second code review of v1.63.4), then the box's SGLang lane, the 27B or the flash noted
+  # last (Bolt loaded again over a side lane, then uninstalled, gave a flash box to the 27B: code review of v1.63.4)
+  for b in "$(text_lane_before)" "$(text_lane_sglang)"; do
+    if [ -n "$b" ] && [ "$b" != "$u" ] && [ -f "$LANES_UNIT_DIR/$b" ] && text_unit_ready "$b"; then echo "$b"; return 0; fi
+  done
   # or nothing was noted: whichever text lane is installed and can start, the 27B first, then the flash, then the Qwen4
   # 35B-A3B lane, then Bolt
   for u in $TEXT_LANE_UNITS; do
@@ -172,11 +186,12 @@ text_lane_back(){  # [$1 the side lane at boot]: the text unit to give the boot 
 # the 27B first (text_lane_back before v1.37.7). What opencode's default follows when no text lane can
 # start (vllm-lane.sh): a lane the box has, not the 27B on a box without one (found in review, 2026-10-21).
 text_lane_home(){  # [$1 the side lane at boot]
-  local u
+  local u b
   u="$(text_lane_last "${1:-}")"
   if [ -n "$u" ] && [ -f "$LANES_UNIT_DIR/$u" ]; then echo "$u"; return 0; fi
-  u="$(text_lane_sglang)"
-  if [ -n "$u" ] && [ -f "$LANES_UNIT_DIR/$u" ]; then echo "$u"; return 0; fi
+  for b in "$(text_lane_before)" "$(text_lane_sglang)"; do
+    if [ -n "$b" ] && [ -f "$LANES_UNIT_DIR/$b" ]; then echo "$b"; return 0; fi
+  done
   for u in $TEXT_LANE_UNITS; do
     [ -f "$LANES_UNIT_DIR/$u" ] && { echo "$u"; return 0; }
   done
@@ -204,9 +219,12 @@ text_unit_ready(){  # $1 a text unit
 text_lane_give_back(){  # $1 the side lane (text_lane_back's argument), $2 that lane in words
   local back noted
   back="$(text_lane_back "$1")"; noted="$(text_lane_last "$1")"
-  # the record names the lane removed itself (Bolt loaded again over a side lane): the lane before it is the box's
-  # SGLang lane, not Bolt "before Bolt" (code review of v1.63.4)
-  [ "$noted" != "qwen38-$1.service" ] || noted="$(text_lane_sglang)"
+  # the record names the lane removed itself (Bolt loaded again over a side lane): the lane before it is the one noted
+  # before, else the box's SGLang lane, not Bolt "before Bolt" (code reviews of v1.63.4)
+  if [ "$noted" = "qwen38-$1.service" ]; then
+    noted="$(text_lane_before)"
+    [ -n "$noted" ] && [ "$noted" != "qwen38-$1.service" ] || noted="$(text_lane_sglang)"
+  fi
   if [ -z "$back" ]; then
     local how="./install.sh installs one"
     case "$(text_lane_home "$1")" in

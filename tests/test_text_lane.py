@@ -112,6 +112,9 @@ def qwen4_note():
     return m.group(0)
 
 
+QWEN4_NOTE = qwen4_note()
+
+
 class TheQwen4Lane(unittest.TestCase):
     """A new 128 GB box serves the Qwen4 35B-A3B lane from its first install (v1.63.0), and its 27B has units only: a
     side lane loaded over it, then uninstalled, gave the boot to nothing and opencode's default to that 27B, since only
@@ -255,11 +258,41 @@ class TheSGLangLane(unittest.TestCase):
         life made it a flash box, which fetched 152 GB (code review of v1.63.4). With no record it says nothing."""
         self.assertEqual(Box().files(text_lane_sglang="qwen38-flash.service").run("text_lane_sglang"), "")
 
-    def test_a_record_noted_before_this_file_reads_the_lane_the_last_run_updated(self):
-        # a flash box that loaded the Qwen4 lane then a side lane under v1.63.2 or v1.63.3: no file beside the record
+    def test_a_record_noted_before_this_file_is_read_as_v1633_read_it_never_from_installed_json(self):
+        """A record of v1.63.2 or v1.63.3 named the Qwen4 lane with no file beside it: nothing, and install.sh takes the
+        27B as v1.63.3 did. installed.json's lane was read then: install.sh writes it and a switch does not, so a 27B
+        loaded from the cockpit on a box installed as flash read as the flash (second code review of v1.63.4)."""
         b = Box().files(text_lane="qwen38-qwen4-35b.service")
         (b.cfg / "installed.json").write_text('{"path": "side-boot", "lane": "flash"}')
-        self.assertEqual(b.run("text_lane_sglang"), "qwen38-flash.service")
+        self.assertEqual(b.run("text_lane_sglang"), "")
+
+    def test_bolt_over_the_qwen4_lane_gives_the_boot_back_to_the_qwen4_lane(self):
+        """The 27B, then the Qwen4 lane (which notes the 27B), then Bolt (which notes the Qwen4 lane), then Kolibri (which
+        notes Bolt): the lane before Bolt is the Qwen4 lane, which the kept SGLang lane alone lost, and Bolt's uninstall,
+        then Kolibri's, gave the 27B the boot (second code review of v1.63.4)."""
+        b = Box(units=("27b", "qwen4-35b", "nemotron", "kolibri"))
+        b.boot("27b"); b.run("text_lane_note qwen38-sglang.service")
+        b.run(qwen4_note()); b.boot("qwen4-35b")
+        b.run(NOTES["nemotron"]); b.boot("nemotron")
+        b.run(NOTES["kolibri"]); b.boot("kolibri")
+        self.assertEqual((b.run("text_lane_last"), b.run("text_lane_before"), b.run("text_lane_sglang")),
+                         ("qwen38-nemotron.service", "qwen38-qwen4-35b.service", "qwen38-sglang.service"))
+        (b.units / "qwen38-nemotron.service").unlink()          # Bolt uninstalled from the Library, Kolibri at boot
+        self.assertEqual(b.run("text_lane_back kolibri"), "qwen38-qwen4-35b.service")
+        self.assertEqual(b.run("text_lane_home kolibri"), "qwen38-qwen4-35b.service")
+
+    def test_bolt_loaded_again_over_a_side_lane_then_uninstalled_says_the_qwen4_lane_was_before_it(self):
+        b = Box(units=("27b", "qwen4-35b", "nemotron", "image"))
+        b.boot("qwen4-35b"); b.run("text_lane_note qwen38-qwen4-35b.service")
+        for lane in ("nemotron", "image", "nemotron"):
+            b.run(NOTES[lane]); b.boot(lane)
+        (b.units / "qwen38-nemotron.service").unlink()          # vlane_uninstall_unit removes it first
+        out = b.run('text_lane_give_back nemotron "Nemotron 3.5 Bolt"')
+        self.assertIn("qwen38-qwen4-35b.service is enabled at boot again, as it was before Nemotron 3.5 Bolt", out)
+        self.assertEqual((b.d / "sudo").read_text(), "sudo systemctl enable qwen38-qwen4-35b.service\n")
+
+    def test_the_lane_before_is_said_only_behind_a_record(self):
+        self.assertEqual(Box().files(text_lane_before="qwen38-flash.service").run("text_lane_before"), "")
 
     def test_bolt_loaded_again_over_a_side_lane_then_uninstalled_gives_a_flash_box_its_flash(self):
         """flash, then Bolt (which notes the flash), then the image lane (which notes Bolt), then Bolt again (which notes
@@ -537,9 +570,13 @@ class TheLibrary(unittest.TestCase):
 
 
 class EverySequenceOfSwitches(unittest.TestCase):
-    """Every sequence of lanes up to six long (9,330) that starts on a text lane (the box's first
-    install does), switched through switch-model.sh's own notes: install.sh resolves the last
-    text lane served, and the uninstall of the side lane at boot gives the boot back to it."""
+    """Every sequence of lanes up to six long (9,330) that starts on a text lane (the box's first install does), and every
+    one up to five long that goes through the Qwen4 35B-A3B lane (1,246), switched through switch-model.sh's own notes:
+    install.sh resolves the last text lane served, the record keeps the lane noted before it and the box's SGLang lane,
+    and the uninstall of the side lane at boot, Bolt's included, gives the boot back to the lane the model says."""
+
+    LANES = ("27b", "flash", "image", "video", "kolibri", "nemotron", "nemotron-super")
+    TEXT = ("27b", "flash", "nemotron", "qwen4-35b")
 
     @staticmethod
     def steps(b, seq):
@@ -549,10 +586,12 @@ class EverySequenceOfSwitches(unittest.TestCase):
         for nxt in seq[1:]:
             if nxt in SIDES:
                 steps.append(NOTES[nxt])            # noted while the lane it leaves still boots
+            elif nxt == "qwen4-35b":
+                steps.append(QWEN4_NOTE)            # the Qwen4 lane's switch notes the lane it leaves, and exits
             else:
                 steps.append(f'TARGET_UNIT_NAME="{UNIT[nxt]}"\ntext_lane_note "$TARGET_UNIT_NAME"\n')
             steps.append(boot(nxt))
-        steps.append(RESOLVE + 'echo "R=$TEXT_LANE_LAST"\necho "S=$(text_lane_sglang)"\n')
+        steps.append(RESOLVE + 'echo "R=$TEXT_LANE_LAST"\necho "S=$(text_lane_sglang)"\necho "P=$(text_lane_before)"\n')
         if seq[-1] == "nemotron":
             # Bolt's uninstall removes its unit before it gives the boot back (vlane_uninstall_unit): put aside, then put
             # back for the next sequence (a subshell keeps no file: removed there, it was gone for all the next ones)
@@ -567,55 +606,63 @@ class EverySequenceOfSwitches(unittest.TestCase):
         text lane noted): the same lines, a fork each where it was a bash each, which took 450 s of
         the offline step on the reference box (2026-10-24). A failing line fails the shell, as it
         failed the one-sequence shell before."""
-        b = Box()
-        body = "".join(f'echo "SEQ={i}"\n(\nrm -f "{b.cfg}/text-lane" "{b.cfg}/text-lane-sglang"\n{self.steps(b, seq)})\n'
-                       for i, seq in enumerate(seqs))
+        b = Box(units=self.LANES + ("qwen4-35b",))
+        fresh = " ".join(f'"{b.cfg}/{n}"' for n in ("text-lane", "text-lane-sglang", "text-lane-before"))
+        body = "".join(f'echo "SEQ={i}"\n(\nrm -f {fresh}\n{self.steps(b, seq)})\n' for i, seq in enumerate(seqs))
         out, cur = {}, None
-        for ln in b.run(body, timeout=600).splitlines():
+        for ln in b.run(body, timeout=900).splitlines():
             if ln.startswith("SEQ="):
                 cur = int(ln[4:])
                 out[cur] = {}
             elif "=" in ln and cur is not None:
                 k, v = ln.split("=", 1)
                 out[cur][k] = v
-        return [(out[i]["R"], out[i].get("B"), out[i].get("S")) for i in range(len(seqs))]
+        return [(out[i]["R"], out[i].get("B"), out[i].get("S"), out[i].get("P")) for i in range(len(seqs))]
 
-    @staticmethod
-    def truth(seq):
-        """The text lane the box comes back to once the sequence is played: a switch to the 27B or the flash is that
-        lane; one to Bolt, a text lane whose uninstall gives the boot back (v1.63.4), notes the text lane it leaves, as
-        the Qwen4 lane's switch does; one to a side lane notes the text lane at boot, Bolt among them."""
-        record = seq[0]
+    @classmethod
+    def model(cls, seq):
+        """The record, the lane before it and the SGLang lane once the sequence is played: a switch to the 27B or the
+        flash notes that lane; one to Bolt or to the Qwen4 lane, text lanes whose uninstall gives the boot back, notes the
+        text lane it leaves; one to a side lane notes the text lane at boot. A lane noted over another keeps that one as
+        the lane before it, of any engine, and the last 27B or flash noted is the SGLang lane (v1.63.4)."""
+        record, before, sglang = UNIT[seq[0]], "", UNIT[seq[0]]
         for boot, nxt in zip(seq, seq[1:]):
-            if nxt in ("27b", "flash"):
-                record = nxt
-            elif boot in ("27b", "flash", "nemotron"):
-                record = boot
-        return UNIT[record]
+            noted = UNIT[nxt] if nxt in ("27b", "flash") else UNIT[boot] if boot in cls.TEXT else None
+            if noted and noted != record:
+                before, record = record, noted
+            if noted in (UNIT["27b"], UNIT["flash"]):
+                sglang = noted
+        return record, before, sglang
+
+    @classmethod
+    def given(cls, seq):
+        """The text lane the uninstall of the side lane at boot gives the boot back to, every unit there and able to
+        start: the one noted, but for Bolt's own uninstall when the record names Bolt (loaded again over a side lane),
+        where its unit is gone: the lane before it, else the SGLang lane."""
+        record, before, sglang = cls.model(seq)
+        if seq[-1] == "nemotron" and record == UNIT["nemotron"]:
+            return before if before and before != UNIT["nemotron"] else sglang
+        return record
 
     def test_every_sequence(self):
-        seqs = []
-        for length in range(2, 7):
-            for tail in itertools.product(("27b", "flash", "image", "video", "kolibri", "nemotron", "nemotron-super"),
-                                          repeat=length - 1):
-                seq = (("flash", "27b")[length % 2],) + tail
-                if not any(a == b for a, b in zip(seq, seq[1:])):
-                    seqs.append(seq)
+        def walk(lanes, longest, must=None):
+            for length in range(2, longest + 1):
+                for tail in itertools.product(lanes, repeat=length - 1):
+                    seq = (("flash", "27b")[length % 2],) + tail
+                    if not any(a == b for a, b in zip(seq, seq[1:])) and (must is None or must in tail):
+                        yield seq
+        seqs = list(walk(self.LANES, 6)) + list(walk(self.LANES + ("qwen4-35b",), 5, must="qwen4-35b"))
+        self.assertEqual(len(seqs), 9330 + 1246)
         chunks = [seqs[i::4] for i in range(4)]       # four shells, each its own box
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(self.replay, chunks))
         bad = []
         for chunk, res in zip(chunks, results):
-            for seq, (resolved, back, sglang) in zip(chunk, res):
-                truth = self.truth(seq)
-                # the SGLang lane install.sh updates: the last of the 27B and the flash the sequence went through
-                sgl = UNIT[[lane for lane in seq if lane in ("27b", "flash")][-1]]
-                # Bolt's uninstall when the record names Bolt itself (loaded again over a side lane): that SGLang lane
-                given = sgl if seq[-1] == "nemotron" and truth == UNIT["nemotron"] else truth
-                if resolved != truth or back not in (None, given) or sglang != sgl:
-                    bad.append((seq, resolved, back, sglang, truth, sgl))
-        self.assertEqual(len(seqs), 9330)
+            for seq, (resolved, back, sglang, before) in zip(chunk, res):
+                record, want_before, sgl = self.model(seq)
+                if (resolved, sglang, before) != (record, sgl, want_before) or back not in (None, self.given(seq)):
+                    bad.append((seq, (resolved, back, sglang, before), (record, self.given(seq), sgl, want_before)))
         self.assertEqual(bad[:5], [], f"{len(bad)} of {len(seqs)} sequences")
 
 
