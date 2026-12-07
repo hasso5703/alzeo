@@ -289,7 +289,10 @@ model, port and HF cache location, which are read from the installed unit (v1.4:
 serving the flash target keeps it, exactly like a 27B choice). The unit itself is
 rewritten on the repo's current flags (the previous one is backed up to
 `~/.config/qwen38/<unit>.bak-preupdate`) and the service restarts on the new
-config. v1.3 -> v1.4 changes nothing by itself for a 27B box: the flash stack is only
+config when something it reads changed. Since v1.52.0 an update downloads nothing large: a new unit
+that needs an image, a checkpoint, a draft or a runtime the box does not have waits beside the one in place,
+the lane keeps serving what it served, and its next Load downloads what it lacks and puts the new unit in
+place ([install.md](install.md#what-an-update-does)). v1.3 -> v1.4 changes nothing by itself for a 27B box: the flash stack is only
 downloaded and installed when you ask for it (`MODEL_CHOICE=flash`), and the regenerated
 `opencode.json` gains an `xhigh` reasoning-effort variant. v1.4 -> v1.5 moves the flash
 lane from vLLM to SGLang (working prefix caching; the upgrade keeps your port, cache and

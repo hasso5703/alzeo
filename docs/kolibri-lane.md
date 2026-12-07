@@ -8,6 +8,10 @@ and English, with explicit reasoning (effort `low`, `medium`, `high` or `none`) 
 This lane serves it on the same port and behind the same proxy and key as the Qwen lanes, so every
 client reaches it the same way, as model `kolibri-1`.
 
+Aleph Alpha renamed the model Bienenelfe-1 on Hugging Face between 3 and 4 December 2026, and Hugging Face answers the
+old name with a redirect to the new one. The lane keeps the name `Kolibri-1` and its pin, which an install still
+fetches into the cache folder a box already has, and `check-pins.sh` says the rename on the pin's line (v1.63.3).
+
 Every number on this page was measured on the reference box (DGX Spark, GB10, the checkpoint read
 from a USB SSD) on 2026-10-14, with the measurement scripts and their raw output kept beside it.
 

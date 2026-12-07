@@ -32,7 +32,7 @@ NVMe) on 2026-10-19 and 20, with the scripts and their raw output kept beside th
 | weights in memory, once loaded | 81.31 GiB (SGLang's count) | 70.32 GiB (vLLM's count) |
 | KV cache | 467,328 tokens, BF16 (the `concurrency` tier) | 921,090 to 984,833 tokens, FP8 |
 | window, and the proxy's prompt ceiling | 262,144, 250,000 | 262,144, 250,000 |
-| requests at a time, drafter | 8, MTP (3 steps) | 8, MTP (4 tokens) |
+| requests at a time, drafter | 8, MTP (3 steps) | 8, MTP (4 tokens); 16 since v1.61.0, with diffbot's retrained MTP head (below) |
 | a later boot, until it answers | 12 to 15 minutes (it writes its table first) | about 5 min 30 s (the first: 17 to 19 min, b12x tunes its kernels) |
 | free memory in service, MemAvailable | 9.2 to 12.1 GiB | 16.6 to 19 GiB |
 | alone, real text at the agents' sampling | 43.8 tok/s | 47.4 tok/s |
@@ -139,9 +139,24 @@ sampling, and nothing of the throughput: inside the run-to-run spread (the score
 questions). The card's recipe for a DGX Spark stays, unchanged. Not tried, and why: a schedule of
 draft lengths by batch size, which this build has, turns off the fused multi-step draft and the
 prefix cache's request-boundary checkpoints (below) in its source. More requests at a time than the
-card's 8, and a larger KV cache than its memory share gives, were not tried either: the card's share
+card's 8 (tried since: 16, below), and a larger KV cache than its memory share gives, were not tried then: the card's share
 already gives the KV cache 921,090 to 984,833 tokens, three and a half requests of the whole window
 or more.
+
+## Since v1.61.0: 16 requests at a time, and diffbot's MTP head
+
+The lane serves 16 requests at a time where the card says 8 (`FLASH_LOCAL_SEQS` in its installer), with the MTP head
+diffbot retrained: one file of `diffbot/Qwen3.8-Flash-Next-FP4-Local-DGX-Spark` at its revision 38b78560, pinned by its
+sha256, which the fetch verifies, served over the checkpoint's own shard that holds the MTP layer (same size, same
+header, its 29 MTP tensors retrained). Measured on the reference box ([CHANGELOG](../CHANGELOG.md), v1.61.0): 16
+requests at a time decode alike alone and at 8 requests, a fifth more in all at 16 and a quarter more at 32 (+20 % and
++26 %); the new head's drafts kept 3.87 to 3.97 tokens a step where NVIDIA's kept 3.59 to 3.69. The two together,
+against the lane of v1.60.0, at its window of a million: 48 agents of 8 turns at 41.0 tok/s in all where they made
+37.6, their first token's median 181 s where it was 201, but its 95th percentile 380 s where it was 309, the price of
+16 requests in the batch under 48 agents; GSM8K 0.9726 where it gave 0.9756, HumanEval 0.9695 where it gave 0.9756
+(one problem of 164), and the needle at 1,036,576 tokens found by both. The measures above this section are the
+lane's at 8 requests with NVIDIA's head. An update brings the new unit to a box that has the lane, and it waits for
+the lane's next Load, which fetches diffbot's file (4.86 GB).
 
 ## An agent's turns: its prompt comes back from the cache
 

@@ -33,19 +33,23 @@ daily since 2026-08-22:
   boots in the v1.3 era reported **917K-1019K** tokens; three around 2026-08-30
   reported **863,398, 893,479 and 913,334** for the same checkpoint; four on the
   official image at 0.76, on 2026-09-17 and 18, reported **902,398, 889,131,
-  889,722 and 887,797**. Over sixteen 27B boots here the pool ranged from
-  **832,993 to 922,094 tokens**, so no campaign's floor is the floor: plan against
-  the pool your own boot reports, which is what the fit below does. DFlash2
+  889,722 and 887,797**. Over sixteen 27B boots on those images the pool ranged from
+  **832,993 to 922,094 tokens**, so no campaign's floor was the floor. On SGLang 1.0.0, which the lane
+  serves since v1.61.0, the same unit's command measured **1,102,114 tokens** where v0.5.22 held 905,273 in
+  the same A/B (2026-12-02): above the 1,010,000-token window, so one request is bound by the window and the
+  requests in flight together by the pool. Plan against the pool your own boot reports, which is what the fit
+  below does. DFlash2
   acceptance is unchanged either way, and a real 690K-token
   request has been served (cold prefill 40 min, then cached).
 - **The limits are fitted to your own boot, automatically.** The generated
   opencode limits below are static, and their 1m worst case (compaction at 680K,
   one agent step of up to 43,863 tokens after it, and 200K of output: 923,863)
-  sits **above every pool measured here**, so left as is a long session can
+  sat **above every pool measured before SGLang 1.0.0**, so left as is a long session could
   outgrow the pool mid-conversation, which is the field case that produced this
-  tool. Since v1.12.1, `install.sh` runs `oc-fit-limits.py` itself at
+  tool; it is under the 1,102,114 tokens measured on SGLang 1.0.0, and the fit still
+  sizes the limits on the pool of each boot. Since v1.12.1, `install.sh` runs `oc-fit-limits.py` itself at
   the end of every 1m install, once the engine is up: it reads the pool your boot
-  actually got and rewrites the limits to fit it, up or down. Run it by hand (or
+  actually got, and the window, and rewrites the limits to fit them, up or down. Run it by hand (or
   press the cockpit's button) after any later reboot you want re-fitted. The FP8 targets ship lower static limits (480,000/160,000),
   set when their pool measured about 92,000 tokens smaller; on the official image
   the gap all but closed (881,895 against 887,797 on 2026-09-18), so theirs are
@@ -97,8 +101,8 @@ daily since 2026-08-22:
   inside tool parameter schemas, and forwards every other body untouched and unparsed.
 - The generated opencode config starts from `context/input 700000, output 200000`
   (compaction fires at 680000; with one worst agent step and the answer on top,
-  923,863, above every pool measured here), and the fit at the end of the install
-  lowers it to the pool the boot got.
+  923,863, above every pool measured before SGLang 1.0.0 and under the 1,102,114 measured on it),
+  and the fit at the end of the install fits it to the pool the boot got.
 
 Quality past the native 262144 window is not formally evaluated here: treat it as an
 experimental preset. Proof it holds up operationally, one continuous **opencode** session

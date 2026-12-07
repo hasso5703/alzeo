@@ -155,7 +155,8 @@ it scores higher than the highest effort with shorter answers (574 tokens on ave
 highest effort did not finish in time (13 of 164 problems in 10 minutes). The 27B lane scores 99.2 % on the same 250 questions
 ([BENCHMARKS.md](../BENCHMARKS.md)), and 97.6 % on HumanEval's 164 problems at temperature 0 ([asus-gx10.md](asus-gx10.md)).
 
-Not measured yet at 0.76: several requests at once (8 at once at the recipe's share, in the table above).
+Not measured yet at 0.76: one stream and 8 at once of 1,024 tokens each (at the recipe's share, in the table above); 48
+agents at once, with the lane's own flags, are measured above (The lane's own flags).
 
 ## Clients
 

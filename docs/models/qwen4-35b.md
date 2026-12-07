@@ -11,7 +11,9 @@ DFlash2 draft, its KV cache in FP8 holding the whole window.
 ./switch-model.sh qwen4-35b
 ```
 
-The one-line install sets up its unit and its first Load prepares it (101 GB with its image).
+On a new 128 GB box the one-line install installs it whole, starts it and proves it (since v1.63.0; its first start
+builds its kernels, which the installer gives up to 25 minutes). On a box installed before, it sets up its unit and
+its first Load prepares it (101 GB with its image).
 `./install.sh --with-qwen4-35b` installs it at install and proves it.
 
 ## Measured on our box (ASUS Ascent GX10, 128 GB)

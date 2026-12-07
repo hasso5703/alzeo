@@ -327,8 +327,8 @@ below (`0` turns a ceiling off).
   the prompt is too long, as the proxy does. It compacts before sending at the
   second. The proxy refuses a prompt past 92% of the pool,
   prompt and answer together must fit in it, and the pool is decided at
-  boot (832,993 to 922,094 tokens over sixteen 27B boots here; the
-  cockpit's Lanes view shows yours). Set to the window, a session grows past
+  boot (1,102,114 tokens on SGLang 1.0.0 on 2026-12-02, and 832,993 to 922,094
+  over sixteen 27B boots on the images before it; the cockpit's Lanes view shows yours). Set to the window, a session grows past
   what the proxy takes and is refused mid-conversation instead of
   compacting. Sized on the smallest pool: `700000` with the
   default output (worst case 709,000), or `529000` with

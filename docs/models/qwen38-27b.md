@@ -11,11 +11,19 @@ DGX Spark or one ASUS Ascent GX10, with a window of 1,010,000 tokens.
 ```
 
 The one-line install of the [README](../../README.md) sets it up, and the [cockpit](../cockpit.md)
-loads it with a button.
+loads it with a button. A new 128 GB box serves the Qwen4 35B-A3B lane since v1.63.0, with this one a Load
+away; `MODEL_CHOICE=stock` serves it from the start.
 
 ## Measured on our box (ASUS Ascent GX10, 128 GB)
 
-On 2026-11-05, the lane as v1.44.0 serves it (SGLang v0.5.22, without torch.compile):
+On 2026-12-02, the lane as v1.61.0 serves it (SGLang 1.0.0), the GPU clock capped at 2,000 MHz:
+
+- **74.1 and 77.4 tok/s** greedy median on `./bench.sh`, two runs (v0.5.22 made 64.4 and 67.7 that day).
+- **120.2 and 155.6 tok/s** in all at 4 and 8 requests of 1,024 tokens in and 512 out.
+- **GSM8K 99.2%** on 250 questions.
+- A KV pool of **1,102,114 tokens**, above its 1,010,000-token window.
+
+Before it, on 2026-11-05, the lane as v1.44.0 served it (SGLang v0.5.22, without torch.compile):
 
 - **44.0 tok/s alone and 80.6 in all at 4 requests** on SGLang's official benchmark (8,192 tokens in,
   1,024 out, the median of three runs).
@@ -26,8 +34,8 @@ On 2026-11-05, the lane as v1.44.0 serves it (SGLang v0.5.22, without torch.comp
 The A/B against torch.compile that gave these numbers is in the
 [v1.44.0 notes](../../CHANGELOG.md), the older campaigns in [BENCHMARKS.md](../../BENCHMARKS.md).
 
-The window's limits are fitted to the KV pool each boot gets, 832,993 to 922,094 tokens over sixteen
-boots here: [docs/context-1m.md](../context-1m.md). Speculation is lossless by construction, the
+The window's limits are fitted to the KV pool each boot gets, 1,102,114 tokens on SGLang 1.0.0 (2026-12-02) and
+832,993 to 922,094 tokens over sixteen boots on the images before it: [docs/context-1m.md](../context-1m.md). Speculation is lossless by construction, the
 target verifies every drafted token, so speed costs no quality
 ([the losslessness study](../../BENCHMARKS.md#the-losslessness-study-2026-08-20)).
 

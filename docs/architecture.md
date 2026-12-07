@@ -24,17 +24,17 @@ transient allocations in it, and a pool pushed to zero freezes the box until a p
 
 One command installs a boot-persistent, hardened serving stack on a single DGX Spark,
 and it is not one model: **large language models** (the Qwen3.8 family, nine
-switchable targets, 27B at 65 to 68 tok/s and Qwen3.8 Flash-Next (176B) on one box), **typed decisions**
+switchable targets, 27B at 74.1 to 77.4 tok/s on SGLang 1.0.0 and Qwen3.8 Flash-Next (176B) on one box), **typed decisions**
 (a System One endpoint speaking TypeSafe's Jev contract: calibrated probabilities
 instead of generated text), **image generation** (Qwen-Image 2.1) and **video generation**
 (MiniMax-H3), and on vLLM **Aleph Alpha's Kolibri-1** since v1.29, **NVIDIA's Nemotron 3.5
 Bolt** since v1.34, **Nemotron 3.5 Super VL** since v1.35, **NVIDIA's FP4-Local build of the
 Flash-Next** since v1.37, **Ornith AI's Ornith 1.5 122B** since v1.38 and **Liquid AI's LFM3 1.7B** since
 v1.51, with, on SGLang, **Liquid AI's LFM2.5 24B-A2B** since v1.51 too and **Thinking Machines' Inkling 2 Mini**
-since v1.59 and **Qwen's Qwen4 35B-A3B** since v1.62. The one command installs
+since v1.59 and **Qwen's Qwen4 35B-A3B** since v1.62, with **ATH-MaaS's OvisOCR3**, which reads documents on the GPU
+beside the lane that serves, since v1.62 too. The one command installs
 all of it: the lane that serves, proved before the run ends, and every other lane on demand,
-built at its first Load from the cockpit (`--all-weights` builds and proves them all at install). One cockpit drives the sixteen lanes, one Load button moves
-between them, and text answers on the same OpenAI-compatible API.
+built at its first Load from the cockpit (`--all-weights` builds and proves them all at install). One cockpit drives the nineteen lanes, one Load button moves between the sixteen that take turns on the GPU, and text answers on the same OpenAI-compatible API.
 
 Also on the box: Aleph Alpha's **Kolibri-1** for German and English (48 tok/s, 166 at 8
 streams), NVIDIA's **Nemotron 3.5 Bolt**, which reads images and video (140 tok/s alone on code,
@@ -45,7 +45,8 @@ a mixture of experts with vision and a 1M-token window (42 tok/s alone, 90 in al
 **MiniMax-H3** video with sound, Liquid AI's **LFM2.5 24B-A2B** with its own draft and its small **LFM3 1.7B**
 (87.7 tok/s alone and 3,912 in all at 128 requests, measured before its memory share was set), Thinking
 Machines' **Inkling 2 Mini** (a looped mixture of experts, its KV cache holding its whole 1M-token window, images in), Qwen's
-**Qwen4 35B-A3B** (a mixture of experts with 3B active and a DFlash2 draft, its KV cache holding its whole 1M-token window, images in), **speech** on
+**Qwen4 35B-A3B** (a mixture of experts with 3B active and a DFlash2 draft, its KV cache holding its whole 1M-token window, text, images and video in),
+ATH-MaaS's **OvisOCR3**, which reads PDFs, scans and photos beside the lane that serves, **speech** on
 the CPU (Qwen3-ASR hears 30 languages, Kokoro speaks seven), and a **System One** endpoint that answers with calibrated
 probabilities instead of text.
 

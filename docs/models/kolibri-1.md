@@ -2,7 +2,8 @@
 
 Aleph Alpha's Kolibri-1, the official FP8 release (128x128 block scales), served by vLLM 0.29.0 through Aleph
 Alpha's own plugin (1.0.0) with a native context of 262,144 tokens. The model built for German, and
-good at English too.
+good at English too. Aleph Alpha renamed it Bienenelfe-1 on Hugging Face in December 2026; the lane keeps
+its name and its pin (v1.63.3).
 
 ## One command
 

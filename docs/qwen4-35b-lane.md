@@ -6,8 +6,9 @@
 GPU clock free: 118 tok/s on one stream for code and reasoning (medians of 106.5 and 127.2), 136.7 on math, 50.5 on free
 prose, the whole window of 1,048,576 tokens and 41 requests at a time. On Artificial Analysis's agent benchmarks it is
 level with Claude Opus 4.8 on Terminal-Bench 4.1 (21.2% against 21.7%) and ahead of it on AA-Briefcase (Elo 1485 against
-1320) and AutomationBench-AA (57.9% against 45.6%); Opus 4.8 leads on GDP.pdf (22.8% against 15.6%). One command installs
-Alzeo, then **Load** on its card in the cockpit fetches it and starts it.
+1320) and AutomationBench-AA (57.9% against 45.6%); Opus 4.8 leads on GDP.pdf (22.8% against 15.6%). On a new 128 GB box, one command
+installs Alzeo and serves it (since v1.63.0); on a box installed before, **Load** on its card in the cockpit fetches it
+and starts it.
 
 Qwen4-35B-A3B is Qwen's first open model of the Qwen4 series (Apache-2.0, released on 2026-12-04): text, images and
 video in, text out, a window of 1,048,576 tokens. A mixture of experts of 35B parameters with 3B active per token (256
@@ -195,8 +196,10 @@ The checkpoint is published under the Apache License 2.0, as Qwen's own.
   then fetches its checkpoint and its draft (47.7 GB) in that image.
 - A terminal: `./prepare-lane.sh qwen4-35b` the first time, then `./switch-model.sh qwen4-35b` and the commands it prints.
 - A new 128 GB box installs it whole at its first `./install.sh`, enables it at boot, starts it and proves it by one real
-  generation (since v1.63.0). On a box installed before, every plain `./install.sh` puts it on demand (its unit, and its
-  first Load prepares it), and `./install.sh --recommended` loads it at the end of the run. `--with-qwen4-35b` installs it
+  generation (since v1.63.0); its first start builds its kernels, which the installer gives up to 25 minutes, and
+  `MODEL_CHOICE=stock ./install.sh` serves the 27B instead. On a box installed before, every plain `./install.sh` puts it on demand (its unit, and its
+  first Load prepares it), and `./install.sh --recommended` loads it at the end of the run on a 128 GB box, as the cockpit's Load does, the 27B
+  its fallback. `--with-qwen4-35b` installs it
   whole now and proves it, and `--no-qwen4-35b` leaves it out of the run that passes it
   (101 GB with its image). A 64 GB DGX Spark leaves it out: its memory was measured on a 128 GB box only, and no 64 GB run
   was made. `./install-qwen4-35b.sh --uninstall` removes its unit and its image's tag: the checkpoint and the image stay,
