@@ -24,6 +24,13 @@ breaks a build if it is missing.
   build must not depend on Hugging Face being up).
 - **A test names the bug it prevents**, in the words of what went wrong. The
   CHANGELOG carries the story, the test carries the guard.
+- **The cockpit and the docs stay usable by the keyboard and a screen
+  reader.** A change to either keeps every control reachable by the keyboard
+  and named for a screen reader, every image described, every table's header
+  cells named, and nothing said only by colour or by motion
+  ([docs/accessibility.md](docs/accessibility.md);
+  `dashboard/tests/test_a11y_page.py` and `tests/test_docs_access.py` hold what
+  a test can).
 
 ## Setting up
 
