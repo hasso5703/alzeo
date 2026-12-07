@@ -587,6 +587,16 @@ const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'agent', 'decide', 'image',
 const ALIAS = {overview: 'now', engines: 'lanes', requests: 'traffic', systemone: 'decide', models: 'library', setup: 'settings'};
 const ON_SHOW = {};
 let activeView = 'now';
+let viewShown = false;          // the first view the page opens on takes no focus: a switch does
+// The page's title names the view, then what serves: a screen reader says it as the page's name, and on every view it
+// said "Qwen3.8 27B, ready · Alzeo" (accessibility audit, 2026-12-07). renderServing gives the second part.
+const PAGE_TITLE = {serving: 'Alzeo cockpit'};
+function setPageTitle(serving){
+  if (serving !== undefined) PAGE_TITLE.serving = serving;
+  const h = $('h-' + activeView), view = h ? h.textContent.trim() : '';
+  const t = (view ? view + ' · ' : '') + PAGE_TITLE.serving;
+  if (document.title !== t) document.title = t;
+}
 function onShow(view, fn){ (ON_SHOW[view] = ON_SHOW[view] || []).push(fn); }
 const ON_HIDE = {};
 function onHide(view, fn){ (ON_HIDE[view] = ON_HIDE[view] || []).push(fn); }
@@ -603,7 +613,13 @@ function showView(name, push = true){
   if (was !== name){
     setNotices(false); window.scrollTo({top: 0});
     (ON_HIDE[was] || []).forEach(fn => { try { fn(); } catch(e){ warnOnce('hide ' + was, e.message); } });
+    // a switch moves the focus to the view's heading, so that a screen reader says where it now is; the focus stayed on
+    // the rail, and nothing was said (accessibility audit, 2026-12-07). tabIndex -1: a script reaches it, Tab does not
+    const h = $('h-' + name);
+    if (h && viewShown){ h.tabIndex = -1; h.focus({preventScroll: true}); }
   }
+  viewShown = true;
+  setPageTitle();
   (ON_SHOW[name] || []).forEach(fn => { try { fn(); } catch(e){ warnOnce('show ' + name, e.message); } });
 }
 function setRailOpen(open){

@@ -64,5 +64,37 @@ class EveryFileInputCanBeReached(unittest.TestCase):
                 self.assertEqual(got, {"focused": True, "hidden": False})
 
 
+
+class ASwitchOfViewIsSaid(unittest.TestCase):
+    """A switch of view left the focus on the rail and said nothing, and the page's title named the serving lane on every
+    view (accessibility audit, 2026-12-07): the focus goes to the view's heading, and the title names the view first."""
+
+    def test_the_focus_goes_to_the_views_heading_and_the_title_names_it(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('now'); await __settle();
+        const out = {};
+        for (const v of ['library', 'transcribe', 'logs']){
+          showView(v); await __settle();
+          out[v] = {focused: document.activeElement === $('h-' + v), title: document.title};
+        }
+        report(out);
+        """)
+        for view, got in r.items():
+            with self.subTest(view=view):
+                self.assertTrue(got["focused"], got)
+                heading = {"library": "Library", "transcribe": "Transcription", "logs": "Logs"}[view]
+                self.assertTrue(got["title"].startswith(heading + " · "), got)
+
+    def test_each_rail_button_reads_its_badge(self):
+        """Its aria-label covered the badge: "Lanes" where the page showed "Lanes, failed"."""
+        buttons = re.findall(r'<button class="nav" data-view="([a-z]+)"[^>]*>', HTML)
+        self.assertEqual(len(buttons), 13)
+        for view in buttons:
+            with self.subTest(view=view):
+                self.assertRegex(HTML, r'<button class="nav" data-view="%s"[^>]*aria-describedby="bdg-%s"' % (view, view))
+                self.assertIn('id="bdg-%s"' % view, HTML)
+
+
 if __name__ == "__main__":
     unittest.main()

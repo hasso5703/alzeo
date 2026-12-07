@@ -204,7 +204,7 @@ function renderServing(){
     if ($('serving-name').textContent !== 'Nothing is serving'){ clear($('serving-name')); $('serving-name').append(el('span', 'fam', 'Nothing is serving')); }
     $('serving-name').className = ''; $('serving').title = ''; beam('', 0);
     setText('lanebtn', 'Load a lane'); $('lanebtn').classList.add('primary');
-    if (document.title !== 'Alzeo cockpit') document.title = 'Alzeo cockpit';
+    setPageTitle('Alzeo cockpit');
     const u = bootUnit();
     setText('serving-sub', !F.units || !Object.keys(F.units).length ? '' : u ? `${LANE_NAME[u]} starts at boot; load a lane from Lanes`
       : bootKnown() ? 'no lane starts at boot; load one from Lanes' : 'load a lane from Lanes');
@@ -225,7 +225,7 @@ function renderServing(){
   nm.className = startKind(e) || stateKind(st);
   setText('lanebtn', 'Change lane'); $('lanebtn').classList.remove('primary');
   // the browser's tab says it too: several boxes are several tabs
-  const tab = `${fam}, ${stateLabel(e)} · Alzeo`; if (document.title !== tab) document.title = tab;
+  setPageTitle(`${fam}, ${stateLabel(e)} · Alzeo`);
   beam(TRANSITIONAL.has(st) ? (startKind(e) === 'err' ? 'err' : 'load') : st === 'stopping' ? 'stop' : stateKind(st), TRANSITIONAL.has(st)
     ? startPct(unit, e) ?? 2 : 100, LANE_META[unit].lane);
   let sub = '';

@@ -27,10 +27,10 @@ class WhatServesIsInThreeParts(unittest.TestCase):
         report({ready, boots, none: {parts: parts(), btn: txt('lanebtn'), primary: $('lanebtn').classList.contains('primary'), beam: $('beam').className.trim(), tab: document.title}});
         """)
         self.assertEqual(r["ready"]["parts"], [["fam", "Qwen3.8 27B"], ["ver", " NVFP4 · RadixArk"], ["sep", ", "], ["st", "ready"]])
-        self.assertEqual((r["ready"]["cls"], r["ready"]["btn"], r["ready"]["tab"]), ("ok", "Change lane", "Qwen3.8 27B, ready · Alzeo"))
+        self.assertEqual((r["ready"]["cls"], r["ready"]["btn"], r["ready"]["tab"]), ("ok", "Change lane", "Now · Qwen3.8 27B, ready · Alzeo"))  # the view first (accessibility audit, 2026-12-07)
         self.assertTrue(r["ready"]["title"].startswith("Qwen3.8 27B NVFP4 · RadixArk, ready\n"), r["ready"]["title"])
         self.assertEqual((r["boots"]["parts"][-1], r["boots"]["beam"], r["boots"]["width"]), (["st", "loading weights"], "beam load", "50.0%"))
-        self.assertEqual(r["none"], {"parts": [["fam", "Nothing is serving"]], "btn": "Load a lane", "primary": True, "beam": "beam", "tab": "Alzeo cockpit"})
+        self.assertEqual(r["none"], {"parts": [["fam", "Nothing is serving"]], "btn": "Load a lane", "primary": True, "beam": "beam", "tab": "Now · Alzeo cockpit"})
 
     def test_it_takes_the_heads_room_and_its_state_is_never_cut(self):
         rules = {s: d.replace(" ", "") for s, m, d in css_rules() if not m}
