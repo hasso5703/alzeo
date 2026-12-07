@@ -9,6 +9,7 @@ under the window and limit.input the compaction's (oc-fit-limits.py, v2_limits):
 writes them writes the same, and every client that asks its whole answer on top of a prompt (Claude Code, pi) keeps the
 prompt the pair gave it."""
 import contextlib
+import http.server
 import importlib.util
 import io
 import json
@@ -19,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -109,7 +111,9 @@ class TheFitTool(unittest.TestCase):
     """oc-fit-limits.py, the cockpit's Settings button and its fit after a boot, writes the v2 block on a box that serves
     OpenCode 2, the pair on 1.x, into the generated config and the user's, against an engine that says its pool."""
 
-    def run_fit(self, major, pool=1_262_784):
+    def run_fit(self, major, pool=1_262_784, engine=None):
+        """The tool's run against an engine that says its pool: engine_info stubbed, or with `engine` a fake engine's
+        address, read over HTTP as on a box."""
         d = tmpdir(self)
         cfg, home = d / "cfg", d / "home"
         (home / ".config/opencode").mkdir(parents=True)
@@ -124,15 +128,16 @@ class TheFitTool(unittest.TestCase):
         os.environ.update(CONFIG_DIR=str(cfg), HOME=str(home))
         try:
             m = load("oc_fit_limits_run", "oc-fit-limits.py")
-            m.engine_info = lambda base: {"max_total_num_tokens": pool, "served_model_name": "qwen4-35b-a3b",
-                                          "context_length": WINDOW, "model_path": "RadixArk/Qwen4-35B-A3B-NVFP4"}
+            if engine is None:
+                m.engine_info = lambda base: {"max_total_num_tokens": pool, "served_model_name": "qwen4-35b-a3b",
+                                              "context_length": WINDOW, "model_path": "RadixArk/Qwen4-35B-A3B-NVFP4"}
             real = subprocess.run
             # m.subprocess IS the process's subprocess module: patched for this call only, or every later test of the
             # same process (the CI's one-process pass) gets an empty answer from systemctl (CI of v1.63, 2026-12-07)
             fake = lambda argv, **kw: (subprocess.CompletedProcess(argv, 0, "", "") if argv[0] == "systemctl"
                                        else real(argv, **kw))
             with mock.patch.object(m.subprocess, "run", fake), contextlib.redirect_stdout(io.StringIO()) as said:
-                rc = m.main(["oc-fit-limits.py", "--engine", "http://127.0.0.1:9"])
+                rc = m.main(["oc-fit-limits.py", "--engine", engine or "http://127.0.0.1:9"])
         finally:
             for k, v in saved.items():
                 if v is None:
@@ -167,6 +172,58 @@ class TheFitTool(unittest.TestCase):
         for comp in self.compactions:
             self.assertEqual(comp, {"keep": {"tokens": preserve(823_000)}, "background": True},
                              "the bounds keep what install.sh keeps from the lane's pair")
+
+    def engine(self, says_window):
+        """A fake SGLang engine on a free port with the reference box's Qwen4 pool (07/12/2026): /server_info gives its
+        window only when it says one, as SGLang does when the unit passes --context-length; /v1/models always."""
+        info = {"max_total_num_tokens": 1_310_720, "served_model_name": "qwen4-35b-a3b",
+                "model_path": "RadixArk/Qwen4-35B-A3B-NVFP4", "context_length": WINDOW if says_window else None}
+        routes = {"/server_info": info,
+                  "/v1/models": {"object": "list", "data": [{"id": "qwen4-35b-a3b", "max_model_len": WINDOW}]}}
+        asked = []
+
+        class Engine(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append((self.path, self.headers.get("Authorization")))
+                body = json.dumps(routes[self.path]).encode() if self.path in routes else None
+                self.send_response(200 if body else 404)
+                self.send_header("Content-Length", str(len(body or b"")))
+                self.end_headers()
+                self.wfile.write(body or b"")
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Engine)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}", asked
+
+    def test_the_window_comes_from_v1_models_when_server_info_has_none(self):
+        """The unit of the Qwen4 lane passes no --context-length, and SGLang's /server_info then says no window: the tool
+        fitted the pool alone, 885,000 + 200,000 on this pool, past the 1,048,576-token window, and its compaction kept
+        216,000, where the cockpit, which reads /v1/models, fitted 823,000 (seen on the reference box, 07/12/2026)."""
+        base, asked = self.engine(says_window=False)
+        for lim in self.run_fit("1", engine=base):
+            self.assertEqual(lim, {"context": 823_000, "input": 823_000, "output": 200_000})
+        for comp in self.compactions:
+            self.assertEqual(comp, {"preserve_recent_tokens": preserve(823_000), "prune": False})
+        self.assertIn(("/v1/models", "Bearer k"), asked)
+        self.run_fit("2", engine=base)
+        for comp in self.compactions:
+            self.assertEqual(comp, {"keep": {"tokens": preserve(823_000)}, "background": True})
+
+    def test_a_window_in_server_info_is_read_there(self):
+        base, asked = self.engine(says_window=True)
+        for lim in self.run_fit("1", engine=base):
+            self.assertEqual(lim, {"context": 823_000, "input": 823_000, "output": 200_000})
+        self.assertNotIn("/v1/models", [path for path, _ in asked])
+
+    def test_opencode_1x_compaction_goes_with_its_pair(self):
+        lim = self.run_fit("1")[0]
+        for comp in self.compactions:
+            self.assertEqual(comp, {"preserve_recent_tokens": preserve(lim["context"]), "prune": False})
 
 
 class TheProvider(unittest.TestCase):
