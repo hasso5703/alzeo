@@ -1626,6 +1626,19 @@ function focusResult(btn, place){
 // A part rebuilt whole destroyed the control that held the focus, which went to the page's top (accessibility audit,
 // 2026-12-07). Its controls carry a key (data-fk): read before the rebuild, the control of that key in the new part takes
 // the focus back, or the first of the next keys given that is there.
+// A task's main button that cannot run stays where the keyboard finds it and says why: disabled, it left the Tab order,
+// and its reason, written under it, was tied to nothing (accessibility audit, 2026-12-07). Off, it is aria-disabled, its
+// reason is its description (aria-describedby in the page), and a press says the reason instead of running.
+function setOff(b, why){
+  if (!b) return;
+  b.dataset.off = why || '';
+  if (why) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+}
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest ? e.target.closest('button[data-off]') : null;
+  if (!b || !b.dataset.off) return;
+  e.preventDefault(); e.stopImmediatePropagation(); toast(b.dataset.off, 'warn');
+}, true);
 function focusKey(box){ const a = document.activeElement; return a && a !== box && box.contains(a) && a.dataset ? a.dataset.fk || '' : ''; }
 function refocus(box, ...keys){
   for (const k of keys){

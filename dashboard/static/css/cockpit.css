@@ -257,7 +257,7 @@ a{color:var(--brand-hi); text-decoration-color:color-mix(in srgb, var(--brand) 4
 a:hover{text-decoration-color:var(--brand-hi)}
 button,input,select,textarea{font:inherit; color:inherit}
 button{cursor:pointer}
-button:disabled{cursor:not-allowed}
+button:disabled,button[aria-disabled="true"]{cursor:not-allowed}
 img,svg,video,canvas{display:block; max-width:100%}
 [hidden]{display:none !important}
 ::selection{background:color-mix(in srgb, var(--brand) 32%, transparent)}

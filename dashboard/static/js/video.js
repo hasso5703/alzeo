@@ -132,7 +132,7 @@ function vidSync(){
   $('vid-seed').setAttribute('aria-invalid', String(!!vidVal('vid-seed') && /seed/i.test(p)));
   // the button, and the reason when it cannot run
   const why = laneWorkWaits() || (!VS.available ? vidLaneWhy() : VS.inflight ? 'Your video is being made.' : VS.busy ? 'Someone else’s video is being made: one at a time on this lane.' : p);
-  $('vid-run').disabled = !!why;
+  setOff($('vid-run'), why);
   show('vid-why', !!why && why !== p); setText('vid-why', why);
   setText('vid-curl-note', 'Run it on the box: the lane listens on loopback and checks no key. Keyframes must first be saved at the file:// paths shown.');
   // the Turbo is the cockpit's doing: from a terminal the adapter goes on and off around the call

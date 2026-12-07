@@ -48,6 +48,8 @@ const UNITS = {units: {'qwen38-sglang.service': {active: 'active', enabled: 'ena
 const life = (engines, extra) => Object.assign({engines, events: [], blocked: {}}, extra || {});
 const eng = (state, extra) => Object.assign({state, target: 'stock', elapsed: 600}, extra || {});
 const toastText = () => txt('toasts');
+// a button off: disabled, or aria-disabled (a task's main button off stays in the Tab order, accessibility audit)
+const isOff = id => !!($(id).disabled || $(id).getAttribute('aria-disabled') === 'true');
 """
 SCRIPTS = pagejs.SCRIPTS
 
@@ -1052,10 +1054,10 @@ class DecideFollowsTheLane(unittest.TestCase):
         __fetch = async url => url === '/api/systemone' ? __response(200, answer) : new Promise(() => {});
         feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('stopped')})});
         showView('decide'); await __settle();
-        const first = {cap: txt('s1-cap'), off: $('s1-run').disabled, note: txt('s1-note')};
+        const first = {cap: txt('s1-cap'), off: isOff('s1-run'), note: txt('s1-note')};
         answer = {available: true, lane: 'qwen3.8-27b', reason: ''};
         feed({lifecycle: life({'qwen38-sglang.service': eng('ready')})}); await __settle();
-        report({first, cap: txt('s1-cap'), off: $('s1-run').disabled, noteHidden: $('s1-note').hidden,
+        report({first, cap: txt('s1-cap'), off: isOff('s1-run'), noteHidden: $('s1-note').hidden,
                 probes: __fetches.filter(f => f.url === '/api/systemone').length});
         """)
         self.assertIn("not served", r["first"]["cap"])
@@ -2666,8 +2668,8 @@ class TheLoadWindowCanBeHiddenWhileItsStepsRun(unittest.TestCase):
 
     def test_no_generation_starts_while_a_load_runs(self):
         r = run(self, self.BODY + self.HIDE + r"""
-        const buttons = {img: [$('img-run').disabled, txt('img-why')], vid: [$('vid-run').disabled, txt('vid-why')],
-                         s1: [$('s1-run').disabled, txt('s1-why')]};
+        const buttons = {img: [isOff('img-run'), txt('img-why')], vid: [isOff('vid-run'), txt('vid-why')],
+                         s1: [isOff('s1-run'), txt('s1-why')]};
         const toasts = [];
         for (const f of [imgRun, imgSample, vidRun, s1Run]){ clear($('toasts')); await f(); await __settle(); toasts.push(toastText()); }
         report({buttons, toasts, posts: __fetches.map(x => x.url).filter(u => /generate|systemone/.test(u))});
@@ -3785,7 +3787,7 @@ class TheTranscriptionTab(unittest.TestCase):
                                                             'qwen38-transcribe.service': eng('stopped', {target: 'transcribe'})})});
         showView('transcribe'); await __settle();
         const btns = [...$('tcr-lane').querySelectorAll('button')].map(b => b.textContent);
-        report({cap: txt('tcr-cap'), btns, box: txt('tcr-lane'), runDisabled: $('tcr-run').disabled, why: txt('tcr-why')});
+        report({cap: txt('tcr-cap'), btns, box: txt('tcr-lane'), runDisabled: isOff('tcr-run'), why: txt('tcr-why')});
         """)
         self.assertEqual(r["btns"], ["Load NVIDIA Nemotron Transcribe"], r)
         self.assertIn("stopped", r["cap"])
@@ -3801,7 +3803,7 @@ class TheTranscriptionTab(unittest.TestCase):
           : new Promise(() => {});
         feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-transcribe.service': eng('ready', {target: 'transcribe'})})});
         showView('transcribe'); await __settle();
-        report({cap: txt('tcr-cap'), box: txt('tcr-lane'), runDisabled: $('tcr-run').disabled, why: txt('tcr-why'),
+        report({cap: txt('tcr-cap'), box: txt('tcr-lane'), runDisabled: isOff('tcr-run'), why: txt('tcr-why'),
                 langs: [...$('tcr-lang').options].map(o => o.value)});
         """)
         self.assertEqual(r["cap"], "ready")
@@ -3861,7 +3863,7 @@ class TheTranscriptionTab(unittest.TestCase):
         r = run(self, self.LANE_UP + r"""
         trPickFiles([{name: 'call.m4a', size: 100, type: 'audio/mp4', dataUrl: 'data:audio/mp4;base64,AAAA'}]);
         await __settle();
-        report({toast: toastText(), audio: !!TRS.audio, sent: !!window.__sent, runDisabled: $('tcr-run').disabled});
+        report({toast: toastText(), audio: !!TRS.audio, sent: !!window.__sent, runDisabled: isOff('tcr-run')});
         """)
         self.assertIn("wav, mp3", r["toast"])
         self.assertFalse(r["audio"])
@@ -3908,9 +3910,9 @@ class TheTranscriptionTab(unittest.TestCase):
         window.FileReader = class { readAsDataURL(f){ this.result = f.dataUrl; queueMicrotask(() => this.onload && this.onload()); } };
         trPickFiles([{name: 'a.wav', size: 10, type: 'audio/wav', dataUrl: 'data:audio/wav;base64,AAAA'}]);
         await __settle();
-        const before = {busy: TRS.busy, why: txt('tcr-why'), runDisabled: $('tcr-run').disabled, cap: txt('tcr-cap')};
+        const before = {busy: TRS.busy, why: txt('tcr-why'), runDisabled: isOff('tcr-run'), cap: txt('tcr-cap')};
         await trRun(); await __settle();
-        report({before, busyAfter409: TRS.busy, why: txt('tcr-why'), runDisabled: $('tcr-run').disabled, cap: txt('tcr-cap'), toast: toastText()});
+        report({before, busyAfter409: TRS.busy, why: txt('tcr-why'), runDisabled: isOff('tcr-run'), cap: txt('tcr-cap'), toast: toastText()});
         """)
         self.assertTrue(r["before"]["busy"], "the status route's busy never reached the page")
         self.assertIn("Someone else", r["before"]["why"])
@@ -3938,12 +3940,12 @@ class TheTranscriptionTab(unittest.TestCase):
         await __settle();
         TRS.busy = false; trSync();          // the lane read free, then another file taken before this one is sent
         await trRun(); await __settle();
-        const at409 = {busy: TRS.busy, disabled: $('tcr-run').disabled};
+        const at409 = {busy: TRS.busy, disabled: isOff('tcr-run')};
         await __advance(7000); await __settle();
-        const still = {busy: TRS.busy, disabled: $('tcr-run').disabled};
+        const still = {busy: TRS.busy, disabled: isOff('tcr-run')};
         busy = false;
         await __advance(4000); await __settle();
-        const free = {busy: TRS.busy, disabled: $('tcr-run').disabled, why: txt('tcr-why')};
+        const free = {busy: TRS.busy, disabled: isOff('tcr-run'), why: txt('tcr-why')};
         // once it is free it is not read again, and neither is it from another view
         const n = asked; await __advance(30000); await __settle(); const idle = asked - n;
         busy = true; await trLane(); await __settle(); showView('now');

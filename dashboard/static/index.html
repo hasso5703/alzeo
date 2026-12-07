@@ -462,7 +462,7 @@
             <div class="btn-row"><button class="btn sm" type="button" data-addq="noul">Add yes or no</button><button class="btn sm" type="button" data-addq="choice">Add a choice</button><button class="btn sm" type="button" data-addq="score">Add a score</button></div>
           </div>
           <div class="group">
-            <button class="btn primary lg block" id="s1-run" type="button">Ask</button>
+            <button class="btn primary lg block" id="s1-run" type="button" aria-describedby="s1-why">Ask</button>
             <p class="why-off" id="s1-why" hidden></p>
           </div>
         </div>
@@ -536,7 +536,7 @@
             <div class="cost" id="img-cost"><span class="v" id="img-cost-v">…</span><span class="k" id="img-cost-k"></span><span class="basis" id="img-cost-b"></span></div>
             <p class="err" id="img-problem" hidden style="color:var(--bad-hi); font-size:var(--t-13)"></p>
             <div class="btn-row">
-              <button class="btn primary lg" id="img-run" type="button" style="flex:1">Generate</button>
+              <button class="btn primary lg" id="img-run" type="button" style="flex:1" aria-describedby="img-why">Generate</button>
               <button class="btn danger" id="img-cancel" type="button" hidden>Cancel</button>
               <button class="btn ghost" id="img-reset" type="button">Reset</button>
             </div>
@@ -617,7 +617,7 @@
               <div class="meter" id="vid-budget" title="The share of the two hours the cockpit holds a call"><i style="width:0%"></i></div></div>
             <p class="err" id="vid-problem" hidden style="color:var(--bad-hi); font-size:var(--t-13)"></p>
             <div class="btn-row">
-              <button class="btn primary lg" id="vid-run" type="button" style="flex:1">Generate video</button>
+              <button class="btn primary lg" id="vid-run" type="button" style="flex:1" aria-describedby="vid-why">Generate video</button>
               <button class="btn ghost" id="vid-reset" type="button">Reset</button>
             </div>
             <p class="why-off" id="vid-why" hidden></p>
@@ -685,7 +685,7 @@
           <div class="group">
             <p class="err" id="tcr-problem" hidden style="color:var(--bad-hi); font-size:var(--t-13)"></p>
             <div class="btn-row">
-              <button class="btn primary lg" id="tcr-run" type="button" style="flex:1">Transcribe</button>
+              <button class="btn primary lg" id="tcr-run" type="button" style="flex:1" aria-describedby="tcr-why">Transcribe</button>
               <button class="btn ghost" id="tcr-reset" type="button">Reset</button>
             </div>
             <p class="why-off" id="tcr-why" hidden></p>

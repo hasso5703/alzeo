@@ -112,7 +112,7 @@ class TheTurboSwitch(unittest.TestCase):
     def test_measured_at_480p_only_so_far(self):
         r = run(self, LANE % "true" + pick("1") + r"""
         [...document.querySelectorAll('#vid-size button')].find(b => b.dataset.size === '1280x720').click();
-        report({problem: vidProblem(), run: $('vid-run').disabled});
+        report({problem: vidProblem(), run: isOff('vid-run')});
         """)
         self.assertIn("480p only", r["problem"])
         self.assertTrue(r["run"])

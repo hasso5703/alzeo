@@ -138,7 +138,7 @@ function s1Sync(){
   const off = text ? 'System One does not answer right now: the note says why.'
     : `System One is not served right now: ${laneFits(UFLASH) ? 'the 27B or the flash lane answers it' : 'the 27B answers it'}.`;
   const why = wait || (s1Available === false ? off : s1Running ? '' : s1Problem());
-  b.disabled = !!wait || s1Available === false || s1Running || !!s1Problem();
+  setOff(b, wait || (s1Available === false ? off : s1Running ? 'Asking: the answers appear below.' : s1Problem()));
   show('s1-why', !!why && !s1Running); setText('s1-why', why);
 }
 function s1Load(name){

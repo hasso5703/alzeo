@@ -94,7 +94,7 @@ class AProblemIsSaidOnceTheFormIsTouched(unittest.TestCase):
         feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-flash.service': eng('ready', {target: 'flash'}), 'qwen38-video.service': eng('stopped', {target: 'video'})})});
         vidSync();
         const quiet = $('vid-problem').hidden;
-        const why = txt('vid-why'), off = $('vid-run').disabled;
+        const why = txt('vid-why'), off = isOff('vid-run');
         $('vid-prompt').dispatchEvent({type: 'blur'});
         report({quiet, why, off, after: $('vid-problem').hidden, lane: txt('vid-lane')});
         """)
@@ -119,7 +119,7 @@ class TheVideoShowsTheLanesRealProgress(unittest.TestCase):
         feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-video.service': eng('ready', {target: 'video'})})});
         await vidLane();
         report({lab: txt('vid-prog-lab'), eta: txt('vid-prog-eta'), hidden: $('vid-prog').hidden, spine: txt('serving-sub'),
-                off: $('vid-run').disabled, why: txt('vid-why'), phases: [...document.querySelectorAll('#vid-phases span')].map(s => s.className)});
+                off: isOff('vid-run'), why: txt('vid-why'), phases: [...document.querySelectorAll('#vid-phases span')].map(s => s.className)});
         """)
         self.assertFalse(r["hidden"])
         self.assertIn("step 26 of 49", r["lab"])

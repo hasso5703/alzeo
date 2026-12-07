@@ -323,5 +323,33 @@ class AResultIsReachedAndSaid(unittest.TestCase):
         self.assertEqual(r, {"focus": "ocr-prev", "nextOff": True, "said": "Page 2 of 2"})
 
 
+
+class AMainButtonOffSaysWhy(unittest.TestCase):
+    """Generate, Generate video, Transcribe and Ask, disabled when they could not run, left the Tab order, and the reason
+    written under them was tied to nothing (accessibility audit, 2026-12-07): off, each stays in the Tab order, its reason
+    is its description, and a press says the reason instead of running."""
+
+    def test_each_is_described_by_its_reason(self):
+        for run_, why in (("img-run", "img-why"), ("vid-run", "vid-why"), ("tcr-run", "tcr-why"), ("s1-run", "s1-why")):
+            with self.subTest(button=run_):
+                self.assertRegex(HTML, r'<button[^>]*id="%s"[^>]*aria-describedby="%s"' % (run_, why))
+
+    def test_off_it_keeps_the_focus_and_a_press_says_why_and_runs_nothing(self):
+        r = run(self, r"""
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'}) : new Promise(() => {});
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('image'); await __settle();
+        $('img-prompt').value = ''; imgSync();
+        const b = $('img-run'); b.focus();
+        const off = {disabled: b.disabled, aria: b.getAttribute('aria-disabled'), focused: document.activeElement === b, why: txt('img-why')};
+        b.click(); await __settle();
+        report({off, toast: toastText(), sent: __fetches.filter(f => f.url.startsWith('/api/image/')).length});
+        """)
+        self.assertEqual((r["off"]["disabled"], r["off"]["aria"], r["off"]["focused"]), (False, "true", True))
+        self.assertTrue(r["off"]["why"], "a reason is written under it")
+        self.assertIn(r["off"]["why"], r["toast"])
+        self.assertEqual(r["sent"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

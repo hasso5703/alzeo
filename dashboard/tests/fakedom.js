@@ -178,17 +178,34 @@ class FElement extends FNode {
   querySelector(sel){ for (const e of this._walk()) if (matchesSel(e, sel)) return e; return null; }
   matches(sel){ return matchesSel(this, sel); }
   closest(sel){ for (let e = this; e && e.nodeType === 1; e = e.parentNode) if (matchesSel(e, sel)) return e; return null; }
-  addEventListener(type, fn){ (this._listeners[type] = this._listeners[type] || []).push(fn); }
-  removeEventListener(type, fn){ this._listeners[type] = (this._listeners[type] || []).filter(f => f !== fn); }
+  // a listener added with capture (true, or {capture: true}) runs on the way down, before the target's own: the page's
+  // guard of a button off (setOff) stops a press there, as a browser does (accessibility audit, 2026-12-07)
+  addEventListener(type, fn, opts){
+    const store = opts === true || (opts && opts.capture) ? (this._capture = this._capture || {}) : this._listeners;
+    (store[type] = store[type] || []).push(fn);
+  }
+  removeEventListener(type, fn){
+    this._listeners[type] = (this._listeners[type] || []).filter(f => f !== fn);
+    if (this._capture) this._capture[type] = (this._capture[type] || []).filter(f => f !== fn);
+  }
   dispatchEvent(ev){
     ev.target = ev.target || this;
-    let stop = false; ev.stopPropagation = () => { stop = true; }; ev.preventDefault = ev.preventDefault || (() => {});
-    // the target, then its ancestors up to the document (no capture phase: nothing here
-    // depends on the order)
-    for (let n = this; n && !stop; n = n.parentNode){
+    let stop = false, now = false;
+    ev.stopPropagation = () => { stop = true; };
+    ev.stopImmediatePropagation = () => { stop = true; now = true; };
+    ev.preventDefault = ev.preventDefault || (() => {});
+    const path = []; for (let n = this; n; n = n.parentNode) path.push(n);
+    // capture, from the document down to the target; then the target, then its ancestors up to the document
+    for (const n of path.slice().reverse()){
+      if (stop) break;
       ev.currentTarget = n;
-      (n._listeners[ev.type] || []).slice().forEach(f => f.call(n, ev));
-      if (ev.type === 'click' && n === this && typeof n.onclick === 'function') n.onclick(ev);
+      for (const f of ((n._capture || {})[ev.type] || []).slice()){ f.call(n, ev); if (now) break; }
+    }
+    for (const n of path){
+      if (stop) break;
+      ev.currentTarget = n;
+      for (const f of (n._listeners[ev.type] || []).slice()){ f.call(n, ev); if (now) break; }
+      if (!now && ev.type === 'click' && n === this && typeof n.onclick === 'function') n.onclick(ev);
     }
     return true;
   }
@@ -267,7 +284,12 @@ class FDocument extends FElement {
   get documentElement(){ return this.children[0]; }
   get body(){ return this.documentElement.querySelector('body'); }
   get head(){ return this.documentElement.querySelector('head'); }
-  dispatchEvent(ev){ ev.target = ev.target || this; (this._listeners[ev.type] || []).slice().forEach(f => f.call(this, ev)); return true; }
+  dispatchEvent(ev){
+    ev.target = ev.target || this;
+    let now = false; ev.stopImmediatePropagation = () => { now = true; }; ev.stopPropagation = ev.stopPropagation || (() => {});
+    for (const f of [...((this._capture || {})[ev.type] || []), ...(this._listeners[ev.type] || [])]){ f.call(this, ev); if (now) break; }
+    return true;
+  }
 }
 function build(doc, parent, node){
   if (typeof node === 'string'){ parent.appendChild(new FText(doc, node)); return; }

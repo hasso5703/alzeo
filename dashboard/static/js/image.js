@@ -181,7 +181,7 @@ function imgSync(){
   const problem = imgProblem();
   show('img-problem', !!problem && (IS.touched || !!imgVal('img-prompt'))); setText('img-problem', problem);
   const why = laneWorkWaits() || (!IS.available ? imgLaneWhy() : IS.inflight ? 'Your image is being made.' : IS.busy ? 'Someone else’s image is being made: one at a time on this lane.' : !imgVal('img-prompt') ? 'Write a prompt first.' : problem);
-  $('img-run').disabled = !!why;
+  setOff($('img-run'), why);
   show('img-why', !!why && why !== problem); setText('img-why', why);
   show('img-cancel', !!(IS.inflight || IS.busy));
   const secs = imgEstimate(), {w, h} = imgSize();

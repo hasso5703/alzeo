@@ -117,7 +117,7 @@ function trSync(){
   const p = trProblem();
   show('tcr-problem', !!p && TRS.touched); setText('tcr-problem', p);
   const why = laneWorkWaits() || (!TRS.available ? trLaneWhy() : TRS.inflight ? 'Your file is being transcribed.' : TRS.busy ? 'Someone else’s file is being transcribed: one at a time on this lane.' : p);
-  $('tcr-run').disabled = !!why;
+  setOff($('tcr-run'), why);
   show('tcr-why', !!why && why !== p); setText('tcr-why', why);
   // what the audio in hand is, said once it is set
   show('tcr-audio-info', !!TRS.audio);
