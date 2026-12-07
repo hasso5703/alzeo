@@ -131,6 +131,13 @@ hf_answer() {  # $1 url, [$2 "body" to keep the body, then the status on a line 
   printf '%s\n' "$cfg" | curl -s ${out[@]+"${out[@]}"} -m 25 -K - -w "$nl%{http_code} %header{x-error-code}" "$1"
 }
 
+# Where a redirect of Hugging Face points (its Location header), sent like hf_answer's request.
+hf_location() {  # $1 url: prints the Location of its answer, empty when there is none
+  local cfg=""
+  [ -n "${HF_TOKEN:-}" ] && cfg="header = \"Authorization: Bearer $HF_TOKEN\""
+  printf '%s\n' "$cfg" | curl -s -o /dev/null -m 25 -K - -w '%header{location}' "$1"
+}
+
 # GitHub answers an anonymous caller 60 requests an hour per address, and a runner's address is
 # shared: the scheduled run of 2026-10-02 got 403 with the limit spent, on both of its tries ten
 # minutes apart, and filed issue #34. GITHUB_TOKEN (the workflow's own token), when set, is sent
@@ -145,15 +152,30 @@ gh_api() {  # $1 url, $2 curl -w format, [$3 "nobody" to drop the body]: body, t
 check_model() {  # $1 label, $2 repo, $3 revision, [$4 a file at its root, default config.json, [$5 its sha256]]
   case "$1" in *"$FILTER"*) ;; *) return 0 ;; esac
   CHECKED=$((CHECKED + 1))
-  local answer code err sum
+  local answer code err sum loc moved="" url="https://huggingface.co/$2/raw/$3/${4:-config.json}"
   # With a sha256 the body is kept: /raw/ answers an LFS file with its pointer (134 bytes for a
   # recognizer GGUF), which names the sum of the bytes a download of that revision gets.
-  answer="$(hf_answer "https://huggingface.co/$2/raw/$3/${4:-config.json}" ${5:+body})"
+  answer="$(hf_answer "$url" ${5:+body})"
   read -r code err <<<"${answer##*$'\n'}"
+  # A repo renamed upstream answers 307 with the same path under its new name, a relative Location, and huggingface_hub
+  # follows a relative redirect (and no other): an install still fetches the pin under the name it has here, into the
+  # same cache folder. It is asked there, once; a redirect anywhere else stays the failure it is for an install
+  # (Aleph-Alpha/Kolibri-1, renamed Aleph-Alpha/Bienenelfe-1: the scheduled run's issue #82, 2026-12-03).
+  case "$code" in
+    301|302|307|308)
+      loc="$(hf_location "$url")"
+      case "$loc" in
+        /*/*/raw/"$3"/*)
+          moved="${loc#/}"; moved="${moved%%/raw/*}"
+          answer="$(hf_answer "https://huggingface.co$loc" ${5:+body})"
+          read -r code err <<<"${answer##*$'\n'}" ;;
+      esac ;;
+  esac
   sum="$(sed -n 's/^oid sha256:\([0-9a-f]*\)$/\1/p' <<<"$answer")"
   case "$code:$err" in
     200:*) if [ -z "${5:-}" ] || [ "$sum" = "$5" ]; then
-             printf '  \033[0;32mok\033[0m    %-14s %s @ %s\n' "$1" "$2" "${3:0:12}"
+             printf '  \033[0;32mok\033[0m    %-14s %s @ %s%s\n' "$1" "$2" "${3:0:12}" \
+               "${moved:+ (renamed upstream to $moved: installs still fetch it under this name)}"
            elif [ -z "$sum" ]; then
              printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s %s (no LFS pointer for it from Hugging Face, so its sha256 was not checked)\n' "$1" "$2" "${3:0:12}" "$4"; unasked
            else

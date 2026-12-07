@@ -118,11 +118,18 @@ if url.startswith(("https://auth.docker.io/", "https://ghcr.io/token")):
     if not scen.get("no-registry-token"):
         sys.stdout.write('{"token":"regtoken","expires_in":300}')
     sys.exit(0)
-code, err, left = 200, "", "59"
+code, err, left, location = 200, "", "59", ""
 for part, answer in scen.items():
-    if part not in ("no-registry-token", "bodies") and part in url:
+    if part not in ("no-registry-token", "bodies", "moved") and part in url:
         code, err = answer[0], answer[1]
         left = answer[2] if len(answer) > 2 else left
+# "moved" maps a repo's path to where Hugging Face sends it: a path (a repo renamed upstream, a relative Location, as
+# huggingface.co answers) or a whole URL
+for old, new in (scen.get("moved") or {}).items():
+    if old in url:
+        code, err = 307, ""
+        rest = url.split(old, 1)[1]
+        location = (new + rest) if new.startswith("http") else "/" + new + rest
 body = next((b for part, b in (scen.get("bodies") or {}).items() if part in url), None)
 if body is None and url.startswith("https://pypi.org/pypi/"):
     package, version = url.rstrip("/").split("/")[-3:-1]
@@ -155,7 +162,7 @@ if "-o" not in args:
     sys.stdout.write(body or "")
 if fmt is not None:
     sys.stdout.write(fmt.replace("\\n", "\n").replace("%{http_code}", str(code)).replace("%header{x-error-code}", err)
-                     .replace("%header{x-ratelimit-remaining}", str(left)))
+                     .replace("%header{x-ratelimit-remaining}", str(left)).replace("%header{location}", location))
 '''
 
 
@@ -208,6 +215,31 @@ class TheCheckPins(PinsBase):
         line = next(ln for ln in out.splitlines() if "RadixArk/Qwen3.8-27B-NVFP4 " in ln)
         self.assertIn("FAIL", line)
         self.assertIn("gated", line)
+
+    def test_a_repo_renamed_upstream_is_followed_as_huggingface_hub_follows_it(self):
+        """Aleph-Alpha renamed Kolibri-1 Bienenelfe-1 (2026-12-03): Hugging Face answers the old name with a 307 to the same
+        path under the new one, a relative Location, which huggingface_hub follows. The scheduled run read the 307 as a
+        dead pin and filed issue #82, where an install still fetched it (into the old name's cache folder)."""
+        rc, out = self.run_pins({"moved": {"Aleph-Alpha/Kolibri-1/": "Aleph-Alpha/Bienenelfe-1/"}}, "hf_tok")
+        self.assertEqual(rc, 0, out)
+        line = next(ln for ln in out.splitlines() if "Aleph-Alpha/Kolibri-1 " in ln)
+        self.assertIn("ok", line)
+        self.assertIn("renamed upstream to Aleph-Alpha/Bienenelfe-1", line)
+        self.assertIn("all resolve", out)
+        asked = [c for c in self.calls() if "Bienenelfe-1" in c["url"]]
+        self.assertEqual(len(asked), 1, asked)
+        self.assertTrue(asked[0]["url"].startswith("https://huggingface.co/Aleph-Alpha/Bienenelfe-1/raw/"), asked)
+        # sent as the first request was: the token on stdin, never in argv
+        self.assertIn("hf_tok", asked[0]["stdin"])
+        self.assertNotIn("hf_tok", " ".join(asked[0]["argv"]))
+
+    def test_a_redirect_huggingface_hub_does_not_follow_still_fails(self):
+        rc, out = self.run_pins({"moved": {"Aleph-Alpha/Kolibri-1/": "https://elsewhere.example/Kolibri-1/"}})
+        self.assertEqual(rc, 1, out)
+        line = next(ln for ln in out.splitlines() if "Aleph-Alpha/Kolibri-1 " in ln)
+        self.assertIn("FAIL", line)
+        self.assertIn("HTTP 307", line)
+        self.assertFalse([c for c in self.calls() if "elsewhere.example" in c["url"]], "the other host was asked")
 
     def test_a_removed_revision_still_fails(self):
         rc, out = self.run_pins({"RadixArk/Qwen3.8-27B-NVFP4/": [404, "EntryNotFound"]})
