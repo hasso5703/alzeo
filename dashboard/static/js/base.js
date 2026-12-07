@@ -1888,7 +1888,7 @@ function renderBanners(state, errors){
   ((F.life || {}).orphans || []).forEach(o => add('warn', `${LANE_NAME[o.unit] || o.unit} is running outside systemd.`,
     `The container ${o.container} serves, but its unit is not running, so no other engine may start and a reboot will not bring it back. Start it from Lanes to replace it, or remove it:`, `docker rm -f ${o.container}`));
   if (errors.lifecycle) add('warn', 'Engine state unknown.', 'The lifecycle collector failed: ' + String(errors.lifecycle).slice(0, 120));
-  noteNotices(want);
+  noteNotices(want, !!run);
   // drawn only when it changed: a live region re-read twice a second is noise
   // (and of a list, how many: its words hold watts and MHz, and a button drawn again at each reading is one nobody presses)
   const sig = JSON.stringify(want.map(w => [w[0], w[1], !!w[3], (w[4] || []).length, (w[5] || []).map(a => a[0])]));
@@ -1971,23 +1971,44 @@ function ntList(){
 function ntSave(){ try { localStorage.setItem(NT_KEY, JSON.stringify({seq: NT.seq, list: NT.list})); } catch { /* private mode: kept for this page */ } }
 // another tab of this cockpit saved its notices: read them again, or this tab's next save took back that tab's Read, Star
 // and Pin (review of v1.64.0)
-window.addEventListener('storage', e => { if (e.key === NT_KEY){ NT.list = null; ntList(); ntRender(); } });
+// What is shared is the person's marks (read, star, pin) and the notices this tab never saw; whether a notice shows is
+// this tab's own reading (third review of v1.64.0: adopting the other tab's whole list, its notices gone with it, this
+// tab brought them back unread and the two undid each other every minute)
+window.addEventListener('storage', e => {
+  if (e.key !== NT_KEY) return;
+  let d; try { d = JSON.parse(e.newValue || localStorage.getItem(NT_KEY) || 'null'); } catch { return; }
+  const list = ntList();
+  NT.seq = Math.max(NT.seq, (d && d.seq) || 0);
+  (Array.isArray(d && d.list) ? d.list : []).forEach(s => {
+    const n = list.find(x => x.k === s.k);
+    // a notice this tab never saw takes an id of its own: the other tab counted its ids from the same start
+    if (n) Object.assign(n, {read: !!s.read, star: !!s.star, pin: !!s.pin}); else list.push(Object.assign({}, s, {id: ++NT.seq}));
+  });
+  ntRender();
+});
 // a notice absent from the states of this long is gone; absent from fewer (the first states of a cockpit that restarts,
 // at every update), it still shows, read as it was (review of v1.64.0: it came back unread a moment later). A minute:
 // the notices of the cockpit's 30 s tier come in its first pass, which starts up to 10 s after a start and can wait 8 s
 // on GitHub (second review of v1.64.0: 20 s were too few)
 const NT_GONE_MS = 60000;
-function noteNotices(want){
+// hold: an install runs, and the banners that wait for it are not drawn (renderBanners): their notices are not missing
+// meanwhile, whatever it lasts (third review of v1.64.0: gone after a minute, back unread at its end)
+function noteNotices(want, hold = false){
   const list = ntList(), now = Date.now(), seen = new Set(); let changed = false;
   want.forEach(([kind, strong, text]) => {
     const k = kind + '|' + strong; seen.add(k);
     const n = list.find(x => x.k === k);
     if (!n){ list.push({id: ++NT.seq, k, kind, strong, text, first: now, last: now, on: true, read: false, star: false, pin: false}); changed = true; }
     else if (!n.on){ Object.assign(n, {on: true, last: now, text, read: false}); delete n.gone; delete n.missing; changed = true; }
-    else if (n.missing){ delete n.missing; changed = true; }
+    else if (n.missing){
+      // missing longer than the grace while nobody watched (the tab closed): gone and back, unread (third review)
+      if (now - n.missing >= NT_GONE_MS) Object.assign(n, {last: now, text, read: false});
+      delete n.missing; changed = true;
+    }
   });
   list.forEach(n => {
     if (!n.on || seen.has(n.k)) return;
+    if (hold){ if (n.missing){ n.missing = now; changed = true; } return; }
     if (!n.missing){ n.missing = now; changed = true; }
     else if (now - n.missing >= NT_GONE_MS){ n.on = false; n.gone = n.missing; delete n.missing; changed = true; }
   });

@@ -679,6 +679,47 @@ class TheNotificationsKeepEveryNotice(unittest.TestCase):
     still holds; read or unread, starred, pinned; the unread count on its rail entry; reached from the notices too
     (discussion #86, a user of the project who reads the cockpit with a screen reader)."""
 
+    def test_an_install_holds_the_notices_it_hides(self):
+        """While install.sh runs, the banners that wait for it are not drawn: their notices went missing for the whole
+        install, gone after a minute, and came back unread when it ended (third review of v1.64.0)."""
+        r = run(self, r"""
+        noteNotices([['orange', 'An update waits for the flash lane\'s Load.', 'x']]);
+        ntList()[0].read = true; ntList()[0].pin = true;
+        for (let i = 0; i < 36; i++){ await __advance(5000); noteNotices([['info', 'Installing v9.', 'y']], true); }   // 3 min
+        const during = ntList().find(n => n.strong.startsWith('An update')).on;
+        await __advance(5000); noteNotices([['orange', 'An update waits for the flash lane\'s Load.', 'x']]);
+        const n = ntList().find(n => n.strong.startsWith('An update'));
+        report({during, on: n.on, read: n.read, pin: n.pin});
+        """)
+        self.assertEqual(r, {"during": True, "on": True, "read": True, "pin": True})
+        self.assertIn("noteNotices(want, !!run)", (STATIC / "js" / "base.js").read_text())
+
+    def test_a_notice_missing_while_nobody_watched_is_new_again(self):
+        """A notice went missing, the tab was closed within the minute, and the notice came back the next day: its old
+        missing mark, saved, made it a blink, kept read and counted nowhere (third review of v1.64.0)."""
+        r = run(self, r"""
+        noteNotices([['err', 'Qwen3.8 27B keeps crashing.', 'x']]); ntList()[0].read = true;
+        await __advance(5000); noteNotices([]);                       // missing, then the tab closed
+        await __advance(24 * 3600 * 1000); noteNotices([['err', 'Qwen3.8 27B keeps crashing.', 'x']]);
+        report({read: ntList()[0].read, on: ntList()[0].on});
+        """)
+        self.assertEqual(r, {"read": False, "on": True})
+
+    def test_another_tab_shares_its_marks_not_what_it_sees(self):
+        """A tab adopted the other tab's whole list, the notices that tab no longer showed marked gone with it: this tab
+        saw them still, brought them back unread, and the two undid each other every minute (third review of v1.64.0)."""
+        r = run(self, r"""
+        noteNotices([['warn', 'Connection lost.', 'x']]);
+        const other = JSON.parse(localStorage.getItem('cockpit.notices.v1'));
+        other.list.forEach(n => { n.on = false; n.gone = Date.now(); n.read = true; n.star = true; });
+        localStorage.setItem('cockpit.notices.v1', JSON.stringify(other));
+        (window._listeners.storage || []).forEach(f => f({type: 'storage', key: 'cockpit.notices.v1'}));
+        const here = ntList()[0];
+        noteNotices([['warn', 'Connection lost.', 'x']]);
+        report({on: here.on, read: ntList()[0].read, star: ntList()[0].star});
+        """)
+        self.assertEqual(r, {"on": True, "read": True, "star": True})
+
     def test_what_another_tab_marks_is_kept_here(self):
         """Two tabs of the same cockpit kept their own copy of the notices and saved all of it at any change: one tab's
         Read, Star and Pin went the moment the other saved its stale copy (review of v1.64.0)."""
