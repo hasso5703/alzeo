@@ -131,6 +131,16 @@ class ARecommendedRunKeepsNoChoice(Base):
         self.assertIn("--recommended on a box booting the Nemotron 3.5 Bolt lane: the 27B lane becomes the boot lane "
                       "again.\n", out)
 
+    def test_on_a_64gb_box_a_run_that_cannot_end_on_bolt_says_no_new_box(self):
+        # a new 64 GB box ends on Bolt, loaded at the end of its run: --recommended --no-nemotron ends on the 27B, which no
+        # new box does, and said "as on a new box" all the same (code review of v1.63.1); with Bolt it keeps its words
+        mem = {"QWEN38_MEMORY_CLASS": "64"}
+        rc, out, cfg = self.run_install("--recommended", "--no-nemotron", enabled=("qwen38-image.service",), env=mem)
+        self.assertIn("--recommended on a box booting the image lane: the 27B lane becomes the boot lane again.\n", out)
+        rc, out, cfg = self.run_install("--recommended", enabled=("qwen38-image.service",), env=mem)
+        self.assertIn("--recommended on a box booting the image lane: the 27B lane becomes the boot lane again, as on a "
+                      "new box.", out)
+
     def test_qwen38_recommended_takes_0_or_1(self):
         rc, out, cfg = self.run_install(env={"QWEN38_RECOMMENDED": "yes"})
         self.assertNotEqual(rc, 0)

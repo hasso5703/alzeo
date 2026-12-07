@@ -1081,6 +1081,9 @@ REC_QWEN4=0; REC_AS=", as on a new box"
 # a new 128 GB box serves the Qwen4 lane since v1.63.0: on one, the 27B made the boot lane is not what a new box gets,
 # even when this run leaves the Qwen4 lane out (code review of v1.63.0, 2026-12-07)
 if [ "$MEM_CLASS" = 128 ]; then REC_AS=""; fi
+# and a new 64 GB box ends on Bolt, loaded at the end of its run: one that leaves Bolt out or starts nothing ends on the
+# 27B, which no new box does (code review of v1.63.1)
+if [ "$MEM_CLASS" = 64 ] && { [ "$NO_NEMOTRON" -eq 1 ] || [ "$NO_SERVICE" -eq 1 ] || [ "$NO_START" -eq 1 ]; }; then REC_AS=""; fi
 if [ "$RECOMMENDED" -eq 1 ] && [ -z "$SECONDARY" ] && [ "$MEM_CLASS" = 128 ] && [ -z "$_ENV_MODEL_CHOICE" ] \
    && [ "$NO_QWEN4_35B" -eq 0 ] && [ "$NO_SERVICE" -eq 0 ] && [ "$NO_START" -eq 0 ]; then
   REC_QWEN4=1; REC_AS=""
