@@ -31,6 +31,16 @@ A 64 GB DGX Spark serves Nemotron 3.5 Bolt (v1.40.0): its first load and its pla
   to that 27B or flash, before any other (Bolt loaded over the Qwen4 lane, then a side lane, then Bolt uninstalled,
   gives the Qwen4 lane its boot back). On a box whose install recorded no lane, the cockpit's conformity panel reads
   the same 27B or flash; the two files kept beside the record go with it when the stack is uninstalled.
+- **Proved on the reference box before the push**, the release installed from its branch on the box that served the
+  Qwen4 lane on v1.63.3. On copies of the box's units, the same switches (the 27B, the Qwen4 lane, then Bolt) left
+  v1.63.3's record on the Qwen4 lane, Bolt unnoted, and this release's on Bolt, with the Qwen4 lane before it and the
+  27B as its SGLang lane. The install changed nothing in the box's record, and the Qwen4 lane went on serving: a real
+  generation at once. Bolt, prepared and fetched by the branch's cockpit (its checkpoint at c6cc2e8ffa35 and its
+  drafter), answered its first real generation after about 6 minutes, its thinking in "reasoning" (140 characters) and
+  none in "reasoning_content", the field the proof read alone until now. The eight clients passed on the Qwen4 lane,
+  and the matrix, the eight on the Qwen4 lane, the 27B lane and Bolt, 24 of 24 at the first try: the 27B and Bolt
+  loaded by the cockpit's Load, after which the record named Bolt, with the 27B before it and as its SGLang lane, as
+  the tests' model of the switches gives. The cockpit's five views showed no banner and no script error.
 
 What an update does: it rewrites the tools above and the cockpit (restarted, as at every update); the lane that serves
 goes on serving, and nothing else moves.
