@@ -156,7 +156,8 @@ class TheRunStartsIt(unittest.TestCase):
         self.assertIn('echo "NOTE: the Qwen4 35B-A3B lane did not install or update; retry with ./install-qwen4-35b.sh --no-smoke"', b)
 
     def run_block(self, new, installs=0, proves=0):
-        """install.sh's own block, run with side_install, sudo and prove_text_lane as stubs that write their calls."""
+        """install.sh's own block, run with side_install, sudo, prove_text_lane and text_lane_note (lanes.sh: the box's
+        text lane, the Qwen4 lane on a new box since v1.63.2) as stubs that write their calls."""
         d = pathlib.Path(tempfile.mkdtemp(prefix="qwen4-new-box-"))
         self.addCleanup(shutil.rmtree, d, True)
         calls = d / "calls"
@@ -171,6 +172,7 @@ class TheRunStartsIt(unittest.TestCase):
                   'side_mode(){ [ "$2" -eq 1 ] && echo --no-smoke || echo --units-only; }\n'
                   f'side_install(){{ echo "side_install $*" >> "{calls}"; return {installs}; }}\n'
                   f'prove_text_lane(){{ echo "prove $*" >> "{calls}"; return {proves}; }}\n'
+                  f'text_lane_note(){{ echo "note $*" >> "{calls}"; }}\n'
                   + block.group(1) + 'echo "RUN ENDS"\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
         return r.returncode, r.stdout + r.stderr, calls.read_text().splitlines() if calls.exists() else []
@@ -178,8 +180,9 @@ class TheRunStartsIt(unittest.TestCase):
     def test_a_new_box_installs_enables_and_proves_it(self):
         rc, out, calls = self.run_block(1)
         self.assertEqual(rc, 0, out)
+        # noted as the box's text lane once enabled (v1.63.2): a side lane loaded over it and uninstalled gives it back
         self.assertEqual(calls, ["side_install qwen4-35b --no-smoke 1", "sudo systemctl enable qwen38-qwen4-35b.service",
-                                 "prove qwen38-qwen4-35b.service qwen4-35b-a3b  25"])
+                                 "note qwen38-qwen4-35b.service", "prove qwen38-qwen4-35b.service qwen4-35b-a3b  25"])
         self.assertIn("OK: the Qwen4 35B-A3B lane serves on :30000", out)
 
     def test_a_new_box_whose_lane_fails_stops_there(self):

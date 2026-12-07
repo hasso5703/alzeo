@@ -73,6 +73,9 @@ vlane_uninstall_clients(){
   back="$(text_lane_back "$VLANE")"; [ -n "$back" ] || back="$(text_lane_home "$VLANE")"
   case "$back" in
     qwen38-flash.service) oc_lane=flash ;;
+    # the Qwen4 35B-A3B lane a new 128 GB box serves (lanes.sh, text lanes): its default followed the 27B, a lane such a
+    # box never downloaded (code review of v1.63.1)
+    qwen38-qwen4-35b.service) oc_lane=qwen4-35b ;;
     *) oc_lane=27b ;;
   esac
   oc_sum_before="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
@@ -87,15 +90,24 @@ vlane_uninstall_clients(){
       || echo "NOTE: could not point $oc_json at the $oc_lane lane; set its \"model\" field yourself"
     # The compaction with it, from the window of the model put back: sized from Kolibri's, it kept
     # 46,000 tokens verbatim where a 27B at 1M keeps 132,000 (found in review, 2026-10-14).
-    oc_def_ctx="$(python3 - "$HERE/oc-merge-limits.py" "$oc_json" <<'PYCTX' || true
+    # Under OpenCode 2's shape (limit.context the window, limit.input the compaction's) it is sized from oc-fit-limits.py's
+    # safe_prompt, as install.sh and switch-model.sh size it from the lane's pair: 200,000 kept on the Qwen4 lane, where
+    # its limit.context, the window, would keep 254,000 (code reviews of v1.63.0 and v1.63.1).
+    oc_def_ctx="$(python3 - "$HERE/oc-merge-limits.py" "$oc_json" "$HERE/oc-fit-limits.py" <<'PYCTX' || true
 import importlib.util, sys
-spec = importlib.util.spec_from_file_location("ocm", sys.argv[1])
-ocm = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ocm)
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+ocm, fit = load("ocm", sys.argv[1]), load("ocfit", sys.argv[3])
 j = ocm.load(open(sys.argv[2], encoding="utf-8").read())
 prov, _, mid = str(j.get("model") or "").partition("/")
 entry = ((j.get("provider") or {}).get(prov) or {}).get("models", {}).get(mid) or {}
-ctx = (entry.get("limit") or {}).get("context") if isinstance(entry, dict) else None
+lim = (entry.get("limit") or {}) if isinstance(entry, dict) else {}
+ctx, inp, out = lim.get("context"), lim.get("input"), lim.get("output")
+if isinstance(ctx, int) and ctx > 0 and isinstance(out, int) and fit.v2_shape(ctx, inp):
+    ctx = fit.safe_prompt(ctx, inp, out)
 print(ctx if isinstance(ctx, int) and ctx > 0 else "")
 PYCTX
 )"

@@ -29,7 +29,7 @@ SWITCH = (REPO / "switch-model.sh").read_text()
 INSTALL = (REPO / "install.sh").read_text()
 UNIT = {"27b": "qwen38-sglang.service", "flash": "qwen38-flash.service", "image": "qwen38-image.service",
         "video": "qwen38-video.service", "kolibri": "qwen38-kolibri.service", "nemotron": "qwen38-nemotron.service",
-        "nemotron-super": "qwen38-nemotron-super.service"}
+        "nemotron-super": "qwen38-nemotron-super.service", "qwen4-35b": "qwen38-qwen4-35b.service"}
 SIDES = ("image", "video", "kolibri", "nemotron", "nemotron-super")
 
 
@@ -64,7 +64,7 @@ class Box:
         self.cfg, self.units, self.bin = self.d / "cfg", self.d / "units", self.d / "bin"
         for p in (self.cfg, self.units, self.bin):
             p.mkdir()
-        ready = [lane for lane in units if lane in ("27b", "flash") and lane not in unready]
+        ready = [lane for lane in units if lane in ("27b", "flash", "qwen4-35b") and lane not in unready]
         for lane in units:
             if lane not in ready:
                 (self.units / UNIT[lane]).write_text("[Service]\n")
@@ -98,6 +98,77 @@ class Box:
         for name, value in links.items():
             (self.cfg / name.replace("_", "-")).write_text(value + "\n")
         return self
+
+
+def qwen4_note():
+    """switch-model.sh's lines that note the text lane when it switches to the Qwen4 35B-A3B lane: the lane before it."""
+    at = SWITCH.index('if [ "$CHOICE" = "qwen4-35b" ]; then')
+    m = re.compile(r"\n  for TEXT_UNIT_NAME in [^\n]*; do\n    if systemctl is-enabled --quiet \"\$TEXT_UNIT_NAME\" "
+                   r"2>/dev/null; then\n      text_lane_note \"\$TEXT_UNIT_NAME\"(; break[^\n]*)?\n    fi\n  done\n").search(SWITCH, at)
+    assert m, "switch-model.sh's note for the Qwen4 35B-A3B lane moved"
+    return m.group(0)
+
+
+class TheQwen4Lane(unittest.TestCase):
+    """A new 128 GB box serves the Qwen4 35B-A3B lane from its first install (v1.63.0), and its 27B has units only: a
+    side lane loaded over it, then uninstalled, gave the boot to nothing and opencode's default to that 27B, since only
+    SGLang's 27B and flash were text lanes (code review of v1.63.1). It is one now: noted, given back, and loaded."""
+
+    def test_its_unit_is_noted_and_read_back(self):
+        b = Box(units=("27b", "qwen4-35b"))
+        b.run("text_lane_note qwen38-qwen4-35b.service")
+        self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-qwen4-35b.service\n")
+        self.assertEqual(b.run("text_lane_last kolibri"), "qwen38-qwen4-35b.service")
+
+    def test_a_side_lane_loaded_over_it_gives_it_the_boot_back(self):
+        for lane in SIDES:
+            with self.subTest(lane=lane):
+                b = Box(units=("27b", "qwen4-35b", lane), unready=("27b",))
+                b.boot("qwen4-35b")
+                b.run(NOTES[lane])
+                self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-qwen4-35b.service\n")
+                out = b.run(f'text_lane_give_back {lane} "the {lane} lane"')
+                self.assertIn("qwen38-qwen4-35b.service is enabled at boot again, as it was before", out)
+                self.assertEqual((b.d / "sudo").read_text(), "sudo systemctl enable qwen38-qwen4-35b.service\n")
+
+    def test_its_own_switch_notes_the_lane_before_it(self):
+        # removing the Qwen4 lane gives the boot back to the lane it took it from, as before
+        b = Box(units=("27b", "qwen4-35b"))
+        b.boot("27b")
+        b.run(qwen4_note())
+        self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-sglang.service\n")
+        self.assertNotIn("qwen38-qwen4-35b.service", qwen4_note())
+
+    def test_with_nothing_noted_a_qwen4_lane_that_can_start_gets_the_boot(self):
+        b = Box(units=("27b", "qwen4-35b", "image"), unready=("27b",))
+        self.assertEqual(b.run("text_lane_back image"), "qwen38-qwen4-35b.service")
+        self.assertEqual(Box(units=("qwen4-35b", "image"), unready=("qwen4-35b",)).run("text_lane_home image"),
+                         "qwen38-qwen4-35b.service")
+
+    def test_an_update_notes_it_on_a_box_that_boots_it_with_no_record(self):
+        # a new 128 GB box installed by v1.63.0 or v1.63.1 noted nothing: install.sh's own lines note its Qwen4 lane, never
+        # over a record (the lane before it, its uninstall's) and never on a new box (noted as it enables it) or a plan
+        at = INSTALL.index("text_lane_migrate\nTEXT_LANE_LAST=")
+        block = INSTALL[at:INSTALL.index("\nfi\n", INSTALL.index('text_lane_note qwen38-qwen4-35b.service; TEXT_LANE_LAST=', at)) + 4]
+        run = lambda b, **v: b.run("".join(f"{k}={x}; " for k, x in v.items()) + "\n" + block + 'echo "$TEXT_LANE_LAST"')
+        b = Box(units=("27b", "qwen4-35b"), unready=("27b",))
+        b.boot("qwen4-35b")
+        self.assertEqual(run(b, NEW_BOX_QWEN4=0, SECONDARY='""', QWEN4_35B_BOOT=1, PLAN_ONLY=0), "qwen38-qwen4-35b.service")
+        self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-qwen4-35b.service\n")
+        b = Box(units=("27b", "qwen4-35b")).files(text_lane="qwen38-sglang.service")
+        b.boot("qwen4-35b")
+        self.assertEqual(run(b, NEW_BOX_QWEN4=0, SECONDARY='""', QWEN4_35B_BOOT=1, PLAN_ONLY=0), "qwen38-sglang.service")
+        for v in ({"NEW_BOX_QWEN4": 1}, {"PLAN_ONLY": 1}, {"QWEN4_35B_BOOT": 0}):
+            with self.subTest(**v):
+                b = Box(units=("27b", "qwen4-35b"))
+                b.boot("qwen4-35b")
+                run(b, **{"NEW_BOX_QWEN4": 0, "SECONDARY": '""', "QWEN4_35B_BOOT": 1, "PLAN_ONLY": 0, **v})
+                self.assertFalse((b.cfg / "text-lane").exists())
+
+    def test_its_way_back_when_it_cannot_start_is_its_own_load(self):
+        b = Box(units=("qwen4-35b", "image"), unready=("qwen4-35b",)).files(text_lane="qwen38-qwen4-35b.service")
+        out = b.run('text_lane_give_back image "the image lane"')
+        self.assertIn("or: ./prepare-lane.sh qwen4-35b, then ./switch-model.sh qwen4-35b", out)
 
 
 class TheLibrary(unittest.TestCase):

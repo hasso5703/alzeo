@@ -40,9 +40,14 @@ fitting_lanes(){ python3 -I "$(_lanes_dir)/boxmem.py" fitting ${MEM_CLASS:+--cla
 lane_fits(){ python3 -I "$(_lanes_dir)/boxmem.py" fits "$1" ${MEM_CLASS:+--class "$MEM_CLASS"}; }
 target_fits(){ python3 -I "$(_lanes_dir)/boxmem.py" fits-target "$1" ${MEM_CLASS:+--class "$MEM_CLASS"}; }   # $1 a target
 
-text_lane_note(){  # $1 unit: the box's text lane is this one; anything but an SGLang text unit is ignored
+# The text lanes a side lane takes the boot from and gives it back to: SGLang's 27B and flash, and the Qwen4 35B-A3B lane,
+# which a new 128 GB box serves from its first install since v1.63.0. Without it, a box that loaded Kolibri over Qwen4 and
+# uninstalled Kolibri got no lane at boot and an opencode pointed at a 27B it never downloaded (code review of v1.63.1).
+TEXT_LANE_UNITS="qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service"
+text_lane_note(){  # $1 unit: the box's text lane is this one; anything but a text lane's unit is ignored
   case "$1" in
-    qwen38-sglang.service|qwen38-flash.service) mkdir -p "$CONFIG_DIR"; printf '%s\n' "$1" > "$CONFIG_DIR/text-lane" ;;
+    qwen38-sglang.service|qwen38-flash.service|qwen38-qwen4-35b.service)
+      mkdir -p "$CONFIG_DIR"; printf '%s\n' "$1" > "$CONFIG_DIR/text-lane" ;;
   esac
 }
 
@@ -52,7 +57,7 @@ text_lane_last(){  # [$1 the side lane at boot] [$2 a file]: the text lane noted
   local noted cur side ref="${2:-}"
   if [ -z "$ref" ]; then
     noted="$(cat "$CONFIG_DIR/text-lane" 2>/dev/null || true)"
-    case "$noted" in qwen38-sglang.service|qwen38-flash.service) echo "$noted"; return 0 ;; esac
+    case "$noted" in qwen38-sglang.service|qwen38-flash.service|qwen38-qwen4-35b.service) echo "$noted"; return 0 ;; esac
   fi
   # A box switched before v1.30 has only the links: they are followed from the side lane at boot
   # first (the others may be older than its switch), at most once through each side lane.
@@ -105,8 +110,8 @@ text_lane_back(){  # [$1 the side lane at boot]: the text unit to give the boot 
   u="$(text_lane_last "${1:-}")"
   if [ -n "$u" ] && [ -f "$LANES_UNIT_DIR/$u" ] && text_unit_ready "$u"; then echo "$u"; return 0; fi
   # the one noted is gone, cannot start, or nothing was noted: whichever text lane is installed and
-  # can start, the 27B first
-  for u in qwen38-sglang.service qwen38-flash.service; do
+  # can start, the 27B first, then the flash, then the Qwen4 35B-A3B lane
+  for u in $TEXT_LANE_UNITS; do
     [ -f "$LANES_UNIT_DIR/$u" ] && text_unit_ready "$u" && { echo "$u"; return 0; }
   done
   return 0
@@ -118,7 +123,7 @@ text_lane_home(){  # [$1 the side lane at boot]
   local u
   u="$(text_lane_last "${1:-}")"
   if [ -n "$u" ] && [ -f "$LANES_UNIT_DIR/$u" ]; then echo "$u"; return 0; fi
-  for u in qwen38-sglang.service qwen38-flash.service; do
+  for u in $TEXT_LANE_UNITS; do
     [ -f "$LANES_UNIT_DIR/$u" ] && { echo "$u"; return 0; }
   done
   return 0
@@ -131,6 +136,7 @@ text_unit_ready(){  # $1 a text unit
   case "$1" in
     qwen38-flash.service) text_lane_prepared flash ;;
     qwen38-sglang.service) text_lane_prepared 27b ;;
+    qwen38-qwen4-35b.service) text_lane_prepared qwen4-35b ;;
     *) return 1 ;;
   esac
 }
@@ -148,6 +154,7 @@ text_lane_give_back(){  # $1 the side lane (text_lane_back's argument), $2 that 
     case "$(text_lane_home "$1")" in
       qwen38-sglang.service) how="./prepare-lane.sh 27b stock, then ./switch-model.sh stock" ;;
       qwen38-flash.service) how="./prepare-lane.sh flash flash, then ./switch-model.sh flash" ;;
+      qwen38-qwen4-35b.service) how="./prepare-lane.sh qwen4-35b, then ./switch-model.sh qwen4-35b" ;;
     esac
     echo "NOTE: no engine is enabled at boot any more: no text lane on this box can start (its image and its checkpoint)."
     echo "      Load one from the cockpit's Lanes view, or: $how"
@@ -170,9 +177,15 @@ text_lane_give_back(){  # $1 the side lane (text_lane_back's argument), $2 that 
 # with the vocabulary, a Load stopped before its switch (the page closed, then an update) still
 # was, a checkpoint of 135 GB nobody chose, and a 27B Load of fp8 stopped in its download was
 # finished on stock (found in review, 2026-10-15).
-text_lane_prepared(){  # $1 flash|27b
+text_lane_prepared(){  # $1 flash|27b|qwen4-35b
   local f img map model rev hf
-  if [ "$1" = flash ]; then f="$CONFIG_DIR/launch-flash.sh"; else f="${SGL_UNIT_PATH:-$LANES_UNIT_DIR/qwen38-sglang.service}"; fi
+  case "$1" in
+    flash) f="$CONFIG_DIR/launch-flash.sh" ;;
+    # its unit names its image, checkpoint and DFlash2 draft the way the 27B's does (--model-path, --revision,
+    # --speculative-draft-model-path and -revision, the cache it mounts)
+    qwen4-35b) f="$LANES_UNIT_DIR/qwen38-qwen4-35b.service" ;;
+    *) f="${SGL_UNIT_PATH:-$LANES_UNIT_DIR/qwen38-sglang.service}" ;;
+  esac
   img="$(engine_image "$f")"
   if [ -z "$img" ] || ! docker image inspect "$img" >/dev/null 2>&1; then return 1; fi
   if [ "$1" = flash ]; then

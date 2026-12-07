@@ -1339,6 +1339,13 @@ SIDE_BOOT=$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_S
 # the same one the code below picks when nothing is enabled.
 text_lane_migrate
 TEXT_LANE_LAST="$(text_lane_last)"
+# The Qwen4 35B-A3B lane is a text lane since v1.63.2 (lanes.sh): a box that boots it and stays so with no record (a new
+# 128 GB box installed by v1.63.0 or v1.63.1, which noted nothing) has it noted, so that a side lane loaded over it and
+# uninstalled gives the boot back to it, and a person who takes its boot away is not given the 27B by the next run
+if [ "$NEW_BOX_QWEN4" -eq 0 ] && [ -z "$TEXT_LANE_LAST" ] && [ -z "$SECONDARY" ] && [ "$QWEN4_35B_BOOT" -eq 1 ] \
+   && [ "$PLAN_ONLY" -eq 0 ] && systemctl is-enabled --quiet qwen38-qwen4-35b.service 2>/dev/null; then
+  text_lane_note qwen38-qwen4-35b.service; TEXT_LANE_LAST=qwen38-qwen4-35b.service
+fi
 # A plain run starts no lane and gives the boot to none (STARTS_NONE, why) where that is a person's to do (2026-11-30):
 #   boot    no lane starts at boot, as the cockpit says it ("no lane starts at boot; load one from Lanes"). The record
 #           just read tells it from an install cut before its unit was enabled: it is written right after that enable,
@@ -4882,6 +4889,7 @@ else
         # a failed unit or a relaunch is a death), then one real generation judged (prove_text_lane)
         sudo systemctl enable qwen38-qwen4-35b.service \
           || die "the Qwen4 35B-A3B lane could not be enabled at boot (sudo systemctl enable qwen38-qwen4-35b.service)"
+        text_lane_note qwen38-qwen4-35b.service      # this box's text lane (lanes.sh, v1.63.2)
         prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN" \
           || die "the Qwen4 35B-A3B lane, this new box's serving lane, did not serve (the lines above say why); retry with ./install.sh"
         echo "OK: the Qwen4 35B-A3B lane serves on :$PORT"

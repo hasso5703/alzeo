@@ -68,7 +68,7 @@ class UninstallHarness(unittest.TestCase):
         cfg.mkdir()
         # its text lanes able to start, as a box's are once loaded (text_lane_fixture), but those
         # unit_texts writes
-        text = {"qwen38-sglang.service": "27b", "qwen38-flash.service": "flash"}
+        text = {"qwen38-sglang.service": "27b", "qwen38-flash.service": "flash", "qwen38-qwen4-35b.service": "qwen4-35b"}
         fixture.put_ready(sd, cfg, d / "hf", [text[u] for u in units if u in text and u not in (unit_texts or {})])
         for u in units:
             if u not in text or u in (unit_texts or {}):
@@ -183,6 +183,25 @@ class TheUninstall(UninstallHarness):
         left = json.loads((self.cfg / "opencode.json").read_text())
         self.assertEqual(left["model"], "qwen38/qwen3.8-27b")
         self.assertEqual(left["compaction"]["preserve_recent_tokens"], want)
+
+    def test_on_a_new_128gb_box_the_qwen4_lane_gets_the_boot_and_the_default_back(self):
+        # a new 128 GB box serves the Qwen4 lane (v1.63.0), its 27B has units only; Bolt loaded over it, then uninstalled:
+        # the boot and opencode's default went to that 27B (code review of v1.63.1). The compaction is sized as install.sh
+        # sizes the lane's, from its pair (OpenCode 2's limit.context is the window).
+        conf = self.conf("nemotron/nemotron-3.5-bolt")
+        conf["provider"]["qwen4-35b"] = {"options": {"baseURL": "http://127.0.0.1:30001/v1"}, "models": {"qwen4-35b-a3b": {
+            "name": "qwen4-35b-a3b", "limit": {"context": 1_038_000, "input": 973_000, "output": 200_000}}}}
+        self.run_block(files={"text-lane": "qwen38-qwen4-35b.service"}, at_boot=True, opencode=conf,
+                       units=("qwen38-sglang.service", "qwen38-qwen4-35b.service"),
+                       unit_texts={"qwen38-sglang.service": "[Service]\n"})
+        self.assertEqual(self.enabled(), ["qwen38-qwen4-35b.service"])
+        want = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "823000"],
+                                  capture_output=True, text=True, check=True).stdout)
+        for path in (self.cfg / "opencode.json", self.home / ".config/opencode/opencode.json"):
+            left = json.loads(path.read_text())
+            self.assertEqual(left["model"], "qwen4-35b/qwen4-35b-a3b", path)
+            self.assertNotIn("nemotron", left["provider"], path)
+            self.assertEqual(left["compaction"]["preserve_recent_tokens"], want, path)
 
     def test_a_default_that_was_not_nemotron_is_left_where_it_was(self):
         self.run_block(files={"text-lane": "qwen38-flash.service"}, opencode=self.conf("qwen38/qwen3.8-27b"))

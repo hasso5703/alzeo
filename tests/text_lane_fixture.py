@@ -22,7 +22,7 @@ def _snapshot(hf, repo):
 
 
 def put_ready(units, cfg, hf, lanes):
-    """The units of these text lanes ("27b", "flash"), each one able to start: the 27B unit names the
+    """The units of these text lanes ("27b", "flash", "qwen4-35b"), each one able to start: the 27B unit names the
     image and its checkpoint, the flash unit runs a launcher in cfg that does, and both checkpoints are
     whole in hf."""
     units, cfg = pathlib.Path(units), pathlib.Path(cfg)
@@ -34,3 +34,8 @@ def put_ready(units, cfg, hf, lanes):
         (units / "qwen38-flash.service").write_text(f"[Service]\nExecStart=/bin/bash {cfg}/launch-flash.sh\n")
         (cfg / "launch-flash.sh").write_text("exec /usr/bin/docker run --rm \\\n" + _engine(hf, "org/text-flash"))
         _snapshot(hf, "org/text-flash")
+    if "qwen4-35b" in lanes:
+        # the Qwen4 35B-A3B lane, a text lane since v1.63.2: its unit names its image and checkpoint as the 27B's does
+        (units / "qwen38-qwen4-35b.service").write_text(
+            "[Service]\nExecStart=/usr/bin/docker run --rm \\\n" + _engine(hf, "org/text-qwen4"))
+        _snapshot(hf, "org/text-qwen4")

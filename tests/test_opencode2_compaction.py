@@ -258,6 +258,36 @@ class TheClients(unittest.TestCase):
         self.assertEqual((pg.STEP_MARGIN, pg.V2_HEADROOM), (FIT.CEILING_MARGIN, FIT.V2_HEADROOM))
 
 
+class TheVllmUninstall(unittest.TestCase):
+    """vllm-lane.sh, a vLLM lane uninstalled while opencode's default: the default goes back to the boot lane and the
+    compaction is sized from it. Under OpenCode 2's shape the Qwen4 lane's limit.context is the window (1,038,000:
+    254,000 kept) where install.sh and switch-model.sh size it from the pair (823,000: 200,000), and the global block then
+    hung on which tool wrote it last (code review of v1.63.0, 2026-12-07): it is sized from safe_prompt now."""
+
+    def context_of(self, limit):
+        text = (REPO / "vllm-lane.sh").read_text()
+        start = text.index("\n", text.index("<<'PYCTX'")) + 1     # the line goes on with || true
+        snippet = text[start:text.index("\nPYCTX\n", start)]
+        cfg = tmpdir(self) / "opencode.json"
+        cfg.write_text(json.dumps({"model": "qwen4-35b/qwen4-35b-a3b",
+                                   "provider": {"qwen4-35b": {"models": {"qwen4-35b-a3b": {"limit": limit}}}}}))
+        r = subprocess.run([sys.executable, "-", str(REPO / "oc-merge-limits.py"), str(cfg), str(REPO / "oc-fit-limits.py")],
+                           input=snippet, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def test_the_v2_shape_keeps_what_the_pair_keeps(self):
+        got = self.context_of({"context": 1_038_000, "input": 973_000, "output": 200_000})
+        self.assertEqual(got, str(FIT.safe_prompt(1_038_000, 973_000, 200_000)))
+        keep = subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", got], capture_output=True, text=True).stdout.strip()
+        pair = subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "823000"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(keep, pair)
+
+    def test_a_pair_keeps_its_context(self):
+        self.assertEqual(self.context_of({"context": 823_000, "input": 823_000, "output": 200_000}), "823000")
+        self.assertEqual(self.context_of({"context": 559_000, "output": 186_000}), "559000")
+
+
 class TheRunsWriteIt(unittest.TestCase):
     """install.sh and switch-model.sh write the lane's limits into a config that holds it already, for the OpenCode
     the box serves; the generated config takes them from oc-qwen4-35b.py's provider, under OC_MAJOR."""
