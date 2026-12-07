@@ -163,7 +163,7 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
 
     def epilogue(self, cls="64", side_boot="0", secondary="", env_choice="", want="1", recommended="0",
                  ran_before=None, fail=(), bolt="serves", reply="content", back27="answers", cockpit="active",
-                 opencode="1", engine="vllm"):
+                 opencode="1", engine="vllm", restarts0=0):
         """bolt: the Bolt lane once started: "serves" (/health and a real generation answer), "late" (/health answers from
         its 31st ask), "fails" (its unit failed), "loops" (its unit relaunched, /health never answers), "wedged" (/health
         answers, its generation does not). reply: what its generation gives, "content" or "reasoning" (vLLM's thinking
@@ -186,14 +186,16 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
                '      "nothing to fit to its pool")\nraise SystemExit(1)\n' if engine == "vllm"
                else 'print("opencode limits fitted to the pool of the engine at http://127.0.0.1:30000")\n'))
         start_rc = 1 if "start" in fail else 0
+        (d / "bolt-restarts").write_text(f"{restarts0}\n")
         stub("sudo", f'echo "sudo $*" >> "{calls}"\n'
-                     f'[ "$2" = start ] && [ "$3" = qwen38-nemotron.service ] && exit {start_rc}\n'
+                     # a start sets the count of relaunches back to 0, as systemd's does
+                     f'[ "$2" = start ] && [ "$3" = qwen38-nemotron.service ] && {{ echo 0 > "{d}/bolt-restarts"; exit {start_rc}; }}\n'
                      f'[ "$2" = start ] && [ "$3" = qwen38-sglang.service ] && : > "{d}/27b-up"\nexit 0\n')
         # systemd counts a unit's relaunches in NRestarts, and Restart=always keeps it "activating" between them; the 27B's
         # grows at each reading: systemd starts it again while it is waited for (the GPU's memory not given back yet)
         grows = lambda f: f'n=$(cat "{d}/{f}" 2>/dev/null || echo 0); echo "$n"; echo $((n + 1)) > "{d}/{f}"'
         stub("systemctl", 'case "$*" in\n'
-                          f'  *NRestarts*nemotron*) {grows("bolt-restarts") if bolt == "loops" else "echo 0"} ;;\n'
+                          f'  *NRestarts*nemotron*) {grows("bolt-restarts") if bolt == "loops" else "cat " + chr(34) + str(d) + "/bolt-restarts" + chr(34)} ;;\n'
                           f'  *NRestarts*) {grows("restarts")} ;;\n'
                           f'  *qwen38-dashboard.service*) {"echo active" if cockpit == "active" else "echo inactive; exit 3"} ;;\n'
                           f'  *nemotron*) {"echo failed" if bolt == "fails" else "echo activating"} ;;\n'
@@ -245,8 +247,7 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
         # one real generation under the name Bolt serves, as on a new box (prove_text_lane)
         self.assertIn("127.0.0.1:30000/v1/chat/completions", calls[5])
         self.assertIn('"model":"nemotron-3.5-bolt"', calls[5])
-        # this box's text lane, given the boot back after a side lane's uninstall (lanes.sh, v1.63.4)
-        self.assertEqual(calls[6:], ["text_lane_note qwen38-nemotron.service"], calls)
+        self.assertEqual(len(calls), 6, calls)
         self.assertIn("Nemotron 3.5 Bolt serves now, and at boot", out)
 
     def test_its_first_start_gets_its_installers_wait(self):
@@ -277,6 +278,14 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
         self.assertIn("died during startup", out)
         self.assertIn("so the 27B serves this box", out)
 
+    def test_a_relaunch_right_after_its_start_is_a_death_whatever_an_earlier_proof_left(self):
+        """Its installer's own proof may have relaunched it once (NRestarts 1), and its start sets the count back to 0: read
+        before the start, the first relaunch of this one went unseen for a cycle (review of v1.63.4)."""
+        out, calls = self.epilogue(bolt="loops", restarts0=1)
+        self.assertEqual(calls[-3:], self.BACK, calls)
+        self.assertEqual(sum("/health" in c for c in calls[:calls.index(self.BACK[-1])]), 1, calls)
+        self.assertIn("died during startup", out)
+
     def test_a_bolt_whose_health_answers_and_generation_does_not_is_given_back(self):
         out, calls = self.epilogue(bolt="wedged")
         self.assertTrue(any("/v1/chat/completions" in c for c in calls), calls)
@@ -294,8 +303,7 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
             with self.subTest(cockpit=cockpit):
                 out, calls = self.epilogue(cockpit=cockpit)
                 self.assertEqual(calls[:4], self.LOAD)
-                self.assertEqual(calls[6:], ["text_lane_note qwen38-nemotron.service"],
-                                 "nothing runs after the generation that found Bolt serving but its note")
+                self.assertEqual(calls[6:], [], "nothing runs after the generation that found Bolt serving")
                 self.assertNotIn("is not SGLang", out)
                 self.assertNotIn("NOTE", out)
                 self.assertNotIn("not fitted", out)

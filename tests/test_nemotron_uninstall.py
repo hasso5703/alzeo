@@ -68,7 +68,8 @@ class UninstallHarness(unittest.TestCase):
         cfg.mkdir()
         # its text lanes able to start, as a box's are once loaded (text_lane_fixture), but those
         # unit_texts writes
-        text = {"qwen38-sglang.service": "27b", "qwen38-flash.service": "flash", "qwen38-qwen4-35b.service": "qwen4-35b"}
+        text = {"qwen38-sglang.service": "27b", "qwen38-flash.service": "flash", "qwen38-qwen4-35b.service": "qwen4-35b",
+                "qwen38-nemotron.service": "nemotron"}
         fixture.put_ready(sd, cfg, d / "hf", [text[u] for u in units if u in text and u not in (unit_texts or {})])
         for u in units:
             if u not in text or u in (unit_texts or {}):
@@ -306,6 +307,17 @@ class TheSuperVLUninstall(UninstallHarness):
 
     def run_block(self, lane="nemotron-super", **kw):
         return super().run_block(lane=lane, **kw)
+
+    def test_bolt_at_boot_before_it_gets_the_boot_and_the_default_back(self):
+        # Bolt is a text lane (v1.63.4): the Super VL lane loaded over it notes it, and its uninstall gives Bolt the boot
+        # and opencode's default back, where both went to the 27B
+        self.run_block(files={"text-lane": "qwen38-nemotron.service"}, at_boot=True,
+                       opencode=self.conf("nemotron-super/nemotron-3.5-super-vl"),
+                       units=("qwen38-sglang.service", "qwen38-nemotron.service"))
+        self.assertEqual(self.enabled(), ["qwen38-nemotron.service"])
+        for path in (self.cfg / "opencode.json", self.home / ".config/opencode/opencode.json"):
+            left = json.loads(path.read_text())
+            self.assertEqual((left["model"], left["small_model"]), ("nemotron/nemotron-3.5-bolt",) * 2, path)
 
     def test_at_boot_it_gives_the_boot_back_to_the_text_lane_noted(self):
         self.run_block(files={"text-lane": "qwen38-flash.service"}, at_boot=True)

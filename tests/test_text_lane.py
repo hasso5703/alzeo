@@ -105,7 +105,8 @@ class Box:
 def qwen4_note():
     """switch-model.sh's lines that note the text lane when it switches to the Qwen4 35B-A3B lane: the lane before it."""
     at = SWITCH.index('if [ "$CHOICE" = "qwen4-35b" ]; then')
-    m = re.compile(r"\n  for TEXT_UNIT_NAME in [^\n]*; do\n    if systemctl is-enabled --quiet \"\$TEXT_UNIT_NAME\" "
+    m = re.compile(r"\n  for TEXT_UNIT_NAME in [^\n]*; do\n(    \[[^\n]*&& continue[^\n]*\n)?"
+                   r"    if systemctl is-enabled --quiet \"\$TEXT_UNIT_NAME\" "
                    r"2>/dev/null; then\n      text_lane_note \"\$TEXT_UNIT_NAME\"(; break[^\n]*)?\n    fi\n  done\n").search(SWITCH, at)
     assert m, "switch-model.sh's note for the Qwen4 35B-A3B lane moved"
     return m.group(0)
@@ -139,7 +140,10 @@ class TheQwen4Lane(unittest.TestCase):
         b.boot("27b")
         b.run(qwen4_note())
         self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-sglang.service\n")
-        self.assertNotIn("qwen38-qwen4-35b.service", qwen4_note())
+        # loaded again over itself it notes nothing: the lane before it stays noted
+        b.boot("qwen4-35b")
+        b.run(qwen4_note())
+        self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-sglang.service\n")
 
     def test_with_nothing_noted_a_qwen4_lane_that_can_start_gets_the_boot(self):
         b = Box(units=("27b", "qwen4-35b", "image"), unready=("27b",))
@@ -219,31 +223,55 @@ class TheBoltLane(unittest.TestCase):
             p.unlink()
         self.assertEqual(b.run("text_lane_back image"), "")
 
-    def test_an_update_notes_it_on_a_box_that_boots_it_with_no_record(self):
-        # a 64 GB box that boots Bolt noted nothing before v1.63.4: install.sh's own lines note it, never over a record
-        # (the lane before it, its uninstall's) and never for a plan or a run for the other text lane
-        at = INSTALL.index("text_lane_migrate\nTEXT_LANE_LAST=")
-        block = INSTALL[at:INSTALL.index("\nfi\n", INSTALL.index('text_lane_note qwen38-nemotron.service; TEXT_LANE_LAST=', at)) + 4]
-        run = lambda b, **v: b.run("".join(f"{k}={x}; " for k, x in v.items()) + "\n" + block + 'echo "$TEXT_LANE_LAST"')
-        base = {"NEW_BOX_QWEN4": 0, "QWEN4_35B_BOOT": 0, "SECONDARY": '""', "NEMOTRON_BOOT": 1, "PLAN_ONLY": 0}
-        b = Box(units=("27b", "nemotron"))
+    def test_the_qwen4_switch_notes_bolt_at_boot(self):
+        # the Qwen4 lane loaded over Bolt: its uninstall gives Bolt the boot back, where its loop knew the 27B and the
+        # flash alone (review of v1.63.4)
+        b = Box(units=("27b", "nemotron", "qwen4-35b"))
         b.boot("nemotron")
-        self.assertEqual(run(b, **base), "qwen38-nemotron.service")
+        b.run(qwen4_note())
         self.assertEqual((b.cfg / "text-lane").read_text(), "qwen38-nemotron.service\n")
-        b = Box(units=("27b", "nemotron")).files(text_lane="qwen38-sglang.service")
-        b.boot("nemotron")
-        self.assertEqual(run(b, **base), "qwen38-sglang.service")
-        for v in ({"PLAN_ONLY": 1}, {"NEMOTRON_BOOT": 0}, {"SECONDARY": "27b"}):
-            with self.subTest(**v):
-                b = Box(units=("27b", "nemotron"))
-                b.boot("nemotron")
-                run(b, **{**base, **v})
-                self.assertFalse((b.cfg / "text-lane").exists())
 
     def test_its_way_back_when_it_cannot_start_is_its_own_load(self):
         b = Box(units=("nemotron", "image"), unready=("nemotron",)).files(text_lane="qwen38-nemotron.service")
         out = b.run('text_lane_give_back image "the image lane"')
         self.assertIn("or: ./prepare-lane.sh nemotron, then ./switch-model.sh nemotron", out)
+
+
+class TheSGLangLane(unittest.TestCase):
+    """install.sh updates the box's SGLang text lane, the 27B or the flash, read in the record: the Qwen4 lane (v1.63.2) and
+    Bolt (v1.63.4) noted over it took a flash box loaded with one of them then a side lane for a 27B box. The 27B or the
+    flash the record named stays known beside it (review of v1.63.4)."""
+
+    def test_a_text_lane_of_another_engine_noted_over_the_flash_keeps_it(self):
+        for other in ("qwen38-nemotron.service", "qwen38-qwen4-35b.service"):
+            with self.subTest(other=other):
+                b = Box()
+                b.run(f"text_lane_note qwen38-flash.service; text_lane_note {other}")
+                self.assertEqual(b.run("text_lane_last"), other)
+                self.assertEqual(b.run("text_lane_sglang"), "qwen38-flash.service")
+
+    def test_the_27b_or_the_flash_noted_is_the_sglang_lane_too(self):
+        b = Box()
+        b.run("text_lane_note qwen38-flash.service; text_lane_note qwen38-nemotron.service; text_lane_note qwen38-sglang.service")
+        self.assertEqual((b.run("text_lane_last"), b.run("text_lane_sglang")), ("qwen38-sglang.service",) * 2)
+        self.assertEqual(Box().run("text_lane_sglang"), "")
+
+    def test_a_flash_box_that_loaded_bolt_then_a_side_lane_is_updated_as_a_flash_box(self):
+        """install.sh's own lines: the record names Bolt, and the run converges on the flash, where it took the 27B."""
+        at = INSTALL.index("if [ \"$FLASH_READABLE\" -eq 1 ] && [ \"$FLASH_ENABLED\" -eq 1 ] && [ \"$SGL_ENABLED\" -eq 0 ]; then\n")
+        chain = INSTALL[at:INSTALL.index("\nfi\n", at) + 4]
+        self.assertIn('TEXT_LANE_SGL="$(text_lane_sglang)"', INSTALL)
+        for sides, want in ((("nemotron", "kolibri"), "flash"), (("qwen4-35b", "image"), "flash"), (("kolibri",), "flash")):
+            with self.subTest(sides=sides):
+                b = Box(units=("27b", "flash", "nemotron", "qwen4-35b", "kolibri", "image"))
+                b.boot("flash")
+                b.run("text_lane_note qwen38-flash.service")
+                for lane in sides:
+                    b.run(NOTES.get(lane) or qwen4_note())
+                    b.boot(lane)
+                out = b.run('SIDE_BOOT=1; STARTS_NONE=""; FLASH_READABLE=1; SGL_READABLE=1; FLASH_ENABLED=0; SGL_ENABLED=0\n'
+                            'INSTALLED_CHOICE=""; TEXT_LANE_SGL="$(text_lane_sglang)"\n' + chain + 'echo "$INSTALLED_CHOICE"')
+                self.assertEqual(out, want)
 
 
 class TheLibrary(unittest.TestCase):
@@ -499,7 +527,7 @@ class EverySequenceOfSwitches(unittest.TestCase):
             else:
                 steps.append(f'TARGET_UNIT_NAME="{UNIT[nxt]}"\ntext_lane_note "$TARGET_UNIT_NAME"\n')
             steps.append(boot(nxt))
-        steps.append(RESOLVE + 'echo "R=$TEXT_LANE_LAST"\n')
+        steps.append(RESOLVE + 'echo "R=$TEXT_LANE_LAST"\necho "S=$(text_lane_sglang)"\n')
         if seq[-1] in SIDES:
             steps.append(f'echo "B=$(text_lane_back {seq[-1]})"\n')
         return "".join(steps)
@@ -520,7 +548,7 @@ class EverySequenceOfSwitches(unittest.TestCase):
             elif "=" in ln and cur is not None:
                 k, v = ln.split("=", 1)
                 out[cur][k] = v
-        return [(out[i]["R"], out[i].get("B")) for i in range(len(seqs))]
+        return [(out[i]["R"], out[i].get("B"), out[i].get("S")) for i in range(len(seqs))]
 
     @staticmethod
     def truth(seq):
@@ -549,10 +577,12 @@ class EverySequenceOfSwitches(unittest.TestCase):
             results = list(pool.map(self.replay, chunks))
         bad = []
         for chunk, res in zip(chunks, results):
-            for seq, (resolved, back) in zip(chunk, res):
+            for seq, (resolved, back, sglang) in zip(chunk, res):
                 truth = self.truth(seq)
-                if resolved != truth or back not in (None, truth):
-                    bad.append((seq, resolved, back, truth))
+                # the SGLang lane install.sh updates: the last of the 27B and the flash the sequence went through
+                sgl = UNIT[[lane for lane in seq if lane in ("27b", "flash")][-1]]
+                if resolved != truth or back not in (None, truth) or sglang != sgl:
+                    bad.append((seq, resolved, back, sglang, truth, sgl))
         self.assertEqual(len(seqs), 9330)
         self.assertEqual(bad[:5], [], f"{len(bad)} of {len(seqs)} sequences")
 

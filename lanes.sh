@@ -62,10 +62,27 @@ target_fits(){ python3 -I "$(_lanes_dir)/boxmem.py" fits-target "$1" ${MEM_CLASS
 # this order, the fallback when nothing noted can start (text_lane_back).
 TEXT_LANE_UNITS="qwen38-sglang.service qwen38-flash.service qwen38-qwen4-35b.service qwen38-nemotron.service"
 text_lane_note(){  # $1 unit: the box's text lane is this one; anything but a text lane's unit is ignored
+  local cur
   case "$1" in
-    qwen38-sglang.service|qwen38-flash.service|qwen38-qwen4-35b.service|qwen38-nemotron.service)
-      mkdir -p "$CONFIG_DIR"; printf '%s\n' "$1" > "$CONFIG_DIR/text-lane" ;;
+    qwen38-sglang.service|qwen38-flash.service)
+      mkdir -p "$CONFIG_DIR"; printf '%s\n' "$1" > "$CONFIG_DIR/text-lane"; printf '%s\n' "$1" > "$CONFIG_DIR/text-lane-sglang" ;;
+    qwen38-qwen4-35b.service|qwen38-nemotron.service)
+      # the 27B or the flash the record named until now stays known (text_lane_sglang): install.sh updates that SGLang
+      # lane, and took any other record for the 27B, a flash box loaded with Bolt then a side lane (review of v1.63.4)
+      mkdir -p "$CONFIG_DIR"; cur="$(cat "$CONFIG_DIR/text-lane" 2>/dev/null || true)"
+      case "$cur" in qwen38-sglang.service|qwen38-flash.service) printf '%s\n' "$cur" > "$CONFIG_DIR/text-lane-sglang" ;; esac
+      printf '%s\n' "$1" > "$CONFIG_DIR/text-lane" ;;
   esac
+}
+
+text_lane_sglang(){  # the box's SGLang text lane, the 27B or the flash: the record's, or the one it named before a text
+                     # lane of another engine (the Qwen4 lane, Bolt) was noted over it; else nothing
+  local u
+  u="$(text_lane_last)"
+  case "$u" in qwen38-sglang.service|qwen38-flash.service) echo "$u"; return 0 ;; esac
+  u="$(cat "$CONFIG_DIR/text-lane-sglang" 2>/dev/null || true)"
+  case "$u" in qwen38-sglang.service|qwen38-flash.service) echo "$u" ;; esac
+  return 0
 }
 
 text_lane_last(){  # [$1 the side lane at boot] [$2 a file]: the text lane noted, else the one the links of v1.29 lead to

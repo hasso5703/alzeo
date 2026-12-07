@@ -2130,7 +2130,8 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
   rm -f "$QWEN4_35B_STAGE"
   # Which lane this box served at boot, written down before it is disabled: removing this lane
   # later gives the boot back to it (its installer's --uninstall).
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service; do
+  for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
+    [ "$TEXT_UNIT_NAME" = qwen38-qwen4-35b.service ] && continue      # its own switch notes the lane before it, Bolt too
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break   # both enabled: the 27B, as install.sh follows it
     fi

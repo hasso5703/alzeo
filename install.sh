@@ -1349,12 +1349,10 @@ if [ "$NEW_BOX_QWEN4" -eq 0 ] && [ -z "$TEXT_LANE_LAST" ] && [ -z "$SECONDARY" ]
    && [ "$PLAN_ONLY" -eq 0 ] && systemctl is-enabled --quiet qwen38-qwen4-35b.service 2>/dev/null; then
   text_lane_note qwen38-qwen4-35b.service; TEXT_LANE_LAST=qwen38-qwen4-35b.service
 fi
-# and Bolt, a text lane since v1.63.4: a 64 GB box that boots it (its first install loads it, bolt_first_load) noted
-# nothing before, and the next run took the person's choice for no record
-if [ -z "$TEXT_LANE_LAST" ] && [ -z "$SECONDARY" ] && [ "$NEMOTRON_BOOT" -eq 1 ] && [ "$PLAN_ONLY" -eq 0 ] \
-   && systemctl is-enabled --quiet qwen38-nemotron.service 2>/dev/null; then
-  text_lane_note qwen38-nemotron.service; TEXT_LANE_LAST=qwen38-nemotron.service
-fi
+# The SGLang lane this run updates, the 27B or the flash: the record's, or the one it named before the Qwen4 lane or
+# Bolt was noted over it (lanes.sh). Read from the record alone, a flash box that loaded one of them then a side lane
+# was updated as a 27B box (review of v1.63.4; the Qwen4 lane's since v1.63.2)
+TEXT_LANE_SGL="$(text_lane_sglang)"
 # A plain run starts no lane and gives the boot to none (STARTS_NONE, why) where that is a person's to do (2026-11-30):
 #   boot    no lane starts at boot, as the cockpit says it ("no lane starts at boot; load one from Lanes"). The record
 #           just read tells it from an install cut before its unit was enabled: it is written right after that enable,
@@ -1398,11 +1396,11 @@ if [ "$FLASH_READABLE" -eq 1 ] && [ "$FLASH_ENABLED" -eq 1 ] && [ "$SGL_ENABLED"
 fi
 if [ "$FLASH_READABLE" -eq 1 ] && [ "$FLASH_ENABLED" -eq 1 ] && [ "$SGL_ENABLED" -eq 0 ]; then
   INSTALLED_CHOICE=flash
-elif { [ "$SIDE_BOOT" -gt 0 ] || [ "$STARTS_NONE" = boot ]; } && [ "$TEXT_LANE_LAST" = "qwen38-flash.service" ] && [ "$FLASH_READABLE" -eq 1 ]; then
+elif { [ "$SIDE_BOOT" -gt 0 ] || [ "$STARTS_NONE" = boot ]; } && [ "$TEXT_LANE_SGL" = "qwen38-flash.service" ] && [ "$FLASH_READABLE" -eq 1 ]; then
   INSTALLED_CHOICE=flash          # the text lane this box used before it switched to a side lane, or lost its boot
 elif [ "$SGL_READABLE" -eq 1 ]; then
   INSTALLED_CHOICE=27b
-elif [ "$FLASH_READABLE" -eq 1 ] && { [ "$TEXT_LANE_LAST" = "qwen38-flash.service" ] || text_lane_prepared flash; }; then
+elif [ "$FLASH_READABLE" -eq 1 ] && { [ "$TEXT_LANE_SGL" = "qwen38-flash.service" ] || text_lane_prepared flash; }; then
   # flash unit present but not enabled and no sglang unit: still the only choice, when it was the box's lane or can
   # serve. A new box gets that unit beside its 27B at step 6, before the 27B's own at step 8: an install cut between
   # the two (Ctrl-C, a closed terminal, a power cut) was a flash box to the next run, which asked 230 GiB of free disk
@@ -4442,8 +4440,10 @@ qwen4_load() {  # the Qwen4 35B-A3B lane loaded as the cockpit's Load does it (-
 # serves, $3 "stop" to stop it once it answered or failed, $4 the minutes it is given (20 by default).
 prove_text_lane(){
   local unit="$1" model="$2" after="${3:-}" mins="${4:-20}" r0 n st raw verdict rc=0
-  r0="$(systemctl show -p NRestarts --value "$unit" 2>/dev/null | tr -dc '0-9')"
   sudo systemctl start "$unit" || { echo "NOTE: $unit did not start (journalctl -u $unit -n 50)"; return 1; }
+  # read after the start, which sets the count back to 0, as vlane_prove reads it: read before, the relaunch of an earlier
+  # proof hid this start's first relaunch for a cycle (review of v1.63.4)
+  r0="$(systemctl show -p NRestarts --value "$unit" 2>/dev/null | tr -dc '0-9')"
   for n in $(seq 1 $(( mins * 60 / 8 ))); do
     if curl -sf -m 2 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
       raw="$(curl -s -m 300 "http://127.0.0.1:$PORT/v1/chat/completions" \
@@ -5194,7 +5194,7 @@ for i in $(seq 1 150); do
     SMOKE="$(printf '%s' "$SMOKE_RAW" | python3 -c 'import json,sys
 try:
     m=json.load(sys.stdin)["choices"][0]["message"]
-    text=(m.get("content") or "")+(m.get("reasoning_content") or "")+(m.get("reasoning") or "")
+    text=(m.get("content") or "")+(m.get("reasoning_content") or "")
     print("CORRUPT" if "!"*32 in text else "OK" if text.strip() else "EMPTY")
 except Exception as e:
     print(f"FAIL:{e}")')"
@@ -5743,7 +5743,6 @@ except Exception as e:
       step "A 64 GB DGX Spark serves Nemotron 3.5 Bolt: loading it as the cockpit does (the 27B stays installed)"
       BOLT_SWITCHED=0
       if bolt_first_load; then
-        text_lane_note qwen38-nemotron.service      # this box's text lane (lanes.sh, v1.63.4)
         # Nothing is fitted here. Bolt's opencode limits are its own pair (oc-limits.sh nemotron), written with its
         # provider at step 7 or by the switch above, which points opencode at Bolt and restarts the Agent tab's server
         # when its configs changed. The fit that stood here reads SGLang's /server_info, which vLLM does not have: on
