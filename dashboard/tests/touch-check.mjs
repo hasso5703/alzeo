@@ -342,12 +342,14 @@ try {
   const loaded = await waitFor("document.querySelectorAll('#rcp-table tbody tr').length > 0 && !document.querySelector('#rcp-table tbody tr.empty')", 15000);
   ok('phone: the recipes load in this cockpit', loaded);
   if (loaded) {
+    // a stacked table's header row is hidden to the eye only since v1.64.0, so that a screen reader keeps the column
+    // names (display:none took them from it): present, and no larger than a pixel
     const rc = await evalJs(`(() => { const vw = innerWidth, t = document.getElementById('rcp-table');
       const cells = [...t.querySelectorAll('tbody td')];
       return JSON.stringify({ overflow: document.documentElement.scrollWidth - vw, tableW: Math.round(t.getBoundingClientRect().width),
         unlabelled: cells.filter((c, i) => c.cellIndex > 0 && c.colSpan === 1 && !c.dataset.label).length,
-        head: getComputedStyle(t.tHead).display }); })()`).then(JSON.parse);
-    ok('phone: the recipes stack into cards that fit the screen', rc.overflow <= 1 && rc.tableW <= phone.w && rc.head === 'none', JSON.stringify(rc));
+        head: (h => (getComputedStyle(h).display !== 'none' && h.getBoundingClientRect().width <= 1 && h.getBoundingClientRect().height <= 1) ? 'hidden to the eye' : getComputedStyle(h).display)(t.tHead) }); })()`).then(JSON.parse);
+    ok('phone: the recipes stack into cards that fit the screen', rc.overflow <= 1 && rc.tableW <= phone.w && rc.head === 'hidden to the eye', JSON.stringify(rc));
     ok('phone: every stacked line carries its column name', rc.unlabelled === 0, JSON.stringify(rc));
   }
   // the Machine view's GPU clock cap on the narrowest phone (375 px): its four caps on the screen, and what each
@@ -361,11 +363,11 @@ try {
     const cells = [...t.querySelectorAll('tbody td')];
     return JSON.stringify({ overflow: document.documentElement.scrollWidth - vw, n: caps.length,
       off: caps.filter(r => r.left < 0 || r.right > vw + 1 || r.width < 1).length, rows: t.tBodies[0].rows.length,
-      tableW: Math.round(t.getBoundingClientRect().width), head: getComputedStyle(t.tHead).display,
+      tableW: Math.round(t.getBoundingClientRect().width), head: (h => (getComputedStyle(h).display !== 'none' && h.getBoundingClientRect().width <= 1 && h.getBoundingClientRect().height <= 1) ? 'hidden to the eye' : getComputedStyle(h).display)(t.tHead),
       unlabelled: cells.filter(c => c.cellIndex > 0 && !c.dataset.label).length }); })()`).then(JSON.parse);
   ok(`${PHONES[0].name}: the GPU clock cap fits the screen, its four caps on it`, gc.overflow <= 1 && gc.n === 4 && gc.off === 0, JSON.stringify(gc));
   ok(`${PHONES[0].name}: what each GPU clock cap cost stacks into cards that fit, each line named`,
-    gc.rows === 5 && gc.tableW <= PHONES[0].w && gc.head === 'none' && gc.unlabelled === 0, JSON.stringify(gc));
+    gc.rows === 5 && gc.tableW <= PHONES[0].w && gc.head === 'hidden to the eye' && gc.unlabelled === 0, JSON.stringify(gc));
 
   // ── a load put away: its way back fits the head of every screen and answers a finger ──
   // The head hides the job button under 1100 px and its right side never shrinks: the way back to a
