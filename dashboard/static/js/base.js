@@ -960,7 +960,9 @@ const giveBack = k => {
   let e = OPENER[k]; OPENER[k] = null;
   if (e && !e.isConnected){
     const fk = e.dataset && e.dataset.fk;
-    e = (fk && [...document.querySelectorAll('[data-fk]')].find(x => x.dataset.fk === fk && x.isConnected)) || (OPENER_PLACE[k] && $(OPENER_PLACE[k]));
+    // one that can take the focus (eighth review: a disabled or hidden copy took none, and nothing fell through)
+    e = (fk && [...document.querySelectorAll('[data-fk]')].find(x => x.dataset.fk === fk && x.isConnected && !x.disabled && !x.hidden))
+      || (OPENER_PLACE[k] && $(OPENER_PLACE[k]));
   }
   if (e && e.isConnected && typeof e.focus === 'function') e.focus();
 };

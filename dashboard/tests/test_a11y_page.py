@@ -514,7 +514,10 @@ def _regex_starts(s, i):
     """Whether the "/" at s[i] begins a regular expression: after an operator, an opening bracket, a comma, a semicolon,
     a return or nothing (else it divides)."""
     before = s[:i].rstrip()
-    return not before or before[-1] in "(,=:[!&|?{};+-*%<>~^" or bool(re.search(r"\b(return|typeof|case|in|of)$", before))
+    if before.endswith(("++", "--")):
+        return False   # i++ / 2 divides (eighth review)
+    return (not before or before[-1] in "(,=:[!&|?{};+-*%<>~^"
+            or bool(re.search(r"(?<![.\w])(return|typeof|case|in|of)$", before)))
 
 
 def _skip_regex(s, i):
@@ -631,6 +634,11 @@ def _uncomment(s):
             out.append(s[i:j])
             i = j
             continue
+        if s[i] == "/" and _regex_starts(s, i):   # its quotes open no string (eighth review)
+            j = _skip_regex(s, i)
+            out.append(s[i:j])
+            i = j
+            continue
         out.append(s[i])
         i += 1
     return "".join(out)
@@ -663,6 +671,7 @@ def _named_where_made(after, var, later=None):
     the name away (removeAttribute, toggleAttribute, ariaLabel =). Its limits: it reads the source, not a run."""
     code, v = _uncomment(after), re.escape(var)
     naming = r"\b%s\.setAttribute\(\s*['\"]aria-label(?:ledby)?['\"]\s*," % v
+    assign = r"\b%s\.ariaLabel\s*=(?!=)\s*" % v
     s = re.search(naming, code)
     if not s:
         return False
@@ -670,13 +679,14 @@ def _named_where_made(after, var, later=None):
     if depth or low or re.search(r"\b(if|else|return|for|while|do)\b|\?|&&|\|\||=>", _flat(code, s.start())):
         return False
     rest = _uncomment(later if later is not None else after)
-    for m in re.finditer(naming, rest):
-        args = _args(rest, rest.index("(", m.start()))[0]
-        value = args[1] if len(args) > 1 else ""
-        if (not value or any(not w.strip() for w in _words(value)) or re.search(r"(\|\||\?\?)\s*(''|\"\"|``)", value)
-                or any(value.startswith("&&", j) for j, c, d in _walk(value))):
+    values = [(_args(rest, rest.index("(", m.start()))[0] + ["", ""])[1] for m in re.finditer(naming, rest)]
+    # an ariaLabel assignment names it too, and is checked as one (eighth review): its value runs to the end of its statement
+    values += [_args("(" + rest[m.end():] + ")", 0)[0][0].split(";")[0].split("\n")[0] for m in re.finditer(assign, rest)]
+    for value in values:
+        if (not value.strip() or any(not w.strip() for w in _words(value)) or re.search(r"(\|\||\?\?)\s*(''|\"\"|``)", value)
+                or any(value.startswith("&&", j) for j, c, d in _walk(value)) or re.fullmatch(r"\s*(null|undefined)\s*", value)):
             return False
-    return not re.search(r"\b%s\.(?:(?:removeAttribute|toggleAttribute)\(\s*['\"]aria-label|ariaLabel\s*=(?!=)\s*(?:''|\"\"|``|null|undefined))" % v, rest)
+    return not re.search(r"\b%s\.(?:removeAttribute|toggleAttribute)\(\s*['\"]aria-label" % v, rest)
 
 
 def _has_literal(expr):
@@ -741,8 +751,10 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
                 # rest of its function, past the next button's making too (sixth review)
                 fe = _function_end(src, m.start())
                 later = src[end:fe] if fe else None
-                if later is not None and var:   # up to where its name is declared again: another element (seventh review)
-                    again = re.search(r"\b(?:const|let|var)\s+%s\b" % re.escape(var.group(1)), later)
+                if later is not None and var:   # up to where its name is declared again at its own depth (seventh and
+                    plain = _uncomment(later)     # eighth reviews: a nested block's own variable is another element)
+                    again = next((a for a in re.finditer(r"\b(?:const|let|var)\s+%s\b" % re.escape(var.group(1)), plain)
+                                  if _depth_at(plain, a.start()) == (0, 0)), None)
                     later = later[:again.start()] if again else later
                 named = bool(var) and _named_where_made(after, var.group(1), later)
                 for w in words:
@@ -773,6 +785,13 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
         self.assertEqual(_args("el('button', 'btn', s.replace(/[\"']/g, ''))", 2)[0], ["'button'", "'btn'", "s.replace(/[\"']/g, '')"])
         self.assertTrue(_named_where_made(";\n  x.setAttribute('aria-label', 'Remove it'); if (x.ariaLabel === 'Remove it') y();", "x"))
         self.assertFalse(_named_where_made(";\n  x.setAttribute('aria-label', 'Remove it'); if (n) x.ariaLabel = '';", "x"))
+        self.assertFalse(_named_where_made(";\n  x.setAttribute('aria-label', 'Remove it'); x.ariaLabel = n ? 'Remove it' : '';", "x"))
+        self.assertFalse(_named_where_made(";\n  x.setAttribute('aria-label', 'Remove it'); x.ariaLabel = label || '';", "x"))
+        self.assertFalse(_named_where_made(";\n  x.setAttribute('aria-label', 'Remove it'); x.ariaLabel = null;", "x"))
+        self.assertTrue(_named_where_made(";\n  x.setAttribute('aria-label', 'Remove it'); x.ariaLabel = 'Remove the frame';", "x"))
+        self.assertTrue("b.setAttribute" not in _uncomment("x = s.replace(/'/g, ''); // b.setAttribute('aria-label', 'Hi')\n"))
+        self.assertIn("'http://a'", _uncomment("x = s.replace(/'/g, '');\ny = 'http://a';"))
+        self.assertEqual([c for j, c, d in _walk("x = i++ / 2; y = a / 3;") if c == "/"], ["/", "/"])
         self.assertTrue(_named_where_made("; x.type = 'button';\n  x.setAttribute('aria-label', 'Remove it');", "x"))
         self.assertFalse(_named_where_made(";\n  if (n > 1) x.setAttribute('aria-label', 'Remove it');", "x"))
         self.assertFalse(_named_where_made(";\n  if (n > 64){\n    x.setAttribute('aria-label', 'Remove it');\n  }", "x"))
@@ -811,20 +830,23 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
         context of its own where the script's declarations are made before it runs (and stops at the page it lacks)."""
         js = r"""
         const vm = require('vm'), fs = require('fs'), src = fs.readFileSync(process.argv[1], 'utf8'), ctx = vm.createContext({});
-        try { vm.runInContext(src, ctx); } catch (e) { /* the page it lacks: its declarations are made already */ }
+        try { vm.runInContext(src, ctx, {timeout: 5000}); } catch (e) { /* the page it lacks: its declarations are made already */ }
         const out = {};
-        for (const m of src.matchAll(/^(?:async\s+)?function\s+(\w+)\s*\(/gm)) if (typeof ctx[m[1]] === 'function') out[m[1]] = ctx[m[1]].toString().length;
+        for (const m of src.matchAll(/^(?:async\s+)?function\s+(\w+)\s*\(/gm)) if (typeof ctx[m[1]] === 'function') out[m[1]] = [...ctx[m[1]].toString()].length;
         console.log(JSON.stringify(out));
         """
         wrong, n = [], 0
         for f in sorted((STATIC / "js").glob("*.js")):
             src = f.read_text()
-            told = json.loads(subprocess.run(["node", "-e", js, str(f)], capture_output=True, text=True, check=True).stdout)
+            told = json.loads(subprocess.run(["node", "-e", js, str(f)], capture_output=True, text=True, check=True, timeout=60).stdout)
             starts = list(re.finditer(r"(?m)^(?:async\s+)?function\s+(\w+)\s*\(", src))
             names = [m.group(1) for m in starts]
             for m in starts:
-                if names.count(m.group(1)) > 1 or m.group(1) not in told:
-                    continue    # declared twice, the last one wins; or not made by the script
+                if names.count(m.group(1)) > 1:
+                    continue    # declared twice: the last one wins
+                if m.group(1) not in told:   # a line that reads like a start in a comment or a template: the reading errs
+                    wrong.append(f"{f.name} {m.group(1)} (no such function for node)")
+                    continue
                 _, params_end = _args(src, src.index("(", m.start()))
                 n += 1
                 if _function_end(src, src.index("{", params_end) + 1) != m.start() + told[m.group(1)]:
@@ -1441,7 +1463,7 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
         const who = () => { const f = document.activeElement; return f ? (f.getAttribute('aria-label') || f.id) : null; };
         const place = () => { const f = document.activeElement; return f && ($('img-meta').contains(f) ? 'meta' : $('img-screen').contains(f) ? 'screen' : f.id); };
         const someone = async () => { progress = {kind: 'stage', stage: 'denoising', label: 'denoising'}; await imgLane(); await __settle(); };
-        const idle = async () => { progress = {}; await imgLane(); await __settle(); };
+        const idle = async () => { progress = {}; await imgLane(); await imgLane(); await __settle(); };   // idle two polls in a row
         const out = {};
         imgShow({data: [{b64_json: 'AAAA'}], prompt: 'an ant'}, 'png');
         const big = [...$('img-meta').querySelectorAll('button')][1]; big.focus(); big.click(); await __settle();
@@ -1458,11 +1480,18 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
         await someone();                                     // the ring still there when the viewer shuts
         closeViewer(); await __settle();
         out.ring = {focus: who(), mode: $('img-screen').dataset.mode};
+        await idle();
+        const big2 = [...$('img-meta').querySelectorAll('button')][1]; big2.focus(); big2.click(); await __settle();
+        await someone(); await idle();
+        [...$('img-meta').querySelectorAll('button')][1].disabled = true;   // a copy that cannot take the focus
+        closeViewer(); await __settle();
+        out.disabled = {focus: who()};
         report(out);
         """)
         self.assertEqual(r["enlarge"], {"focus": "Enlarge the image", "at": "meta", "mode": "show", "watching": False})
         self.assertEqual(r["image"], {"focus": "The image, made from: an ant. Open it at full size", "at": "screen"})
         self.assertEqual(r["ring"], {"focus": "Image result", "mode": "work"})   # the result's place, the region named so
+        self.assertEqual(r["disabled"], {"focus": "Image result"})   # the place, where a copy cannot take it (eighth review)
 
     def test_a_ring_put_back_after_a_run_gives_way_once_the_lane_is_idle(self):
         """After a 504 or a 409 the engine goes on, a poll puts the ring back, and once the lane was idle nothing gave the
@@ -1480,12 +1509,30 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
         progress = {kind: 'stage', stage: 'denoising', label: 'denoising'};   // the engine goes on after the 504
         await imgRun(); await __settle(); await imgLane(); await __settle();
         const during = {mode: $('img-screen').dataset.mode, watching: !!IS.watching};
-        progress = {}; await imgLane(); await __settle();                     // the lane idle: one poll, the last
-        report({during, after: $('img-screen').dataset.mode, watching: !!IS.watching,
+        progress = {}; await imgLane(); await __settle();                     // idle once: the ring stays, polled on
+        const once = {mode: $('img-screen').dataset.mode, watching: !!IS.watching};
+        await imgLane(); await __settle();                                    // idle twice: the image back, polls stop
+        report({during, once, after: $('img-screen').dataset.mode, watching: !!IS.watching,
                 shown: [...$('img-screen').querySelectorAll('img')].map(i => i.getAttribute('aria-label'))});
         """)
         self.assertEqual(r["during"], {"mode": "work", "watching": True})
+        self.assertEqual(r["once"], {"mode": "work", "watching": True})
         self.assertEqual((r["after"], r["watching"], r["shown"]), ("show", False, ["The image, made from: an ant. Open it at full size"]))
+
+    def test_one_empty_answer_amid_someone_elses_image_keeps_the_ring_and_the_polls(self):
+        """One empty progress answer amid someone else's image (a journal read too slow) gave the last image back and
+        stopped the polls for good, the lane said ready while the image went on (eighth review of v1.64.1)."""
+        r = run(self, r"""
+        let progress = {};
+        __fetch = async url => url === '/api/image' ? __response(200, {available: true, installed: true, progress}) : new Promise(() => {});
+        feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
+        showView('image'); await __settle();
+        imgShow({data: [{b64_json: 'AAAA'}], prompt: 'an ant'}, 'png');
+        const poll = async p => { progress = p; await imgLane(); await __settle(); return [$('img-screen').dataset.mode, !!IS.watching]; };
+        const stage = {kind: 'stage', stage: 'denoising', label: 'denoising'};
+        report([await poll(stage), await poll({}), await poll(stage), await poll({}), await poll({})]);
+        """)
+        self.assertEqual(r, [["work", True], ["work", True], ["work", True], ["work", True], ["show", False]])
 
     def test_a_samples_entries_with_no_data_are_no_image(self):
         """The sample reference took the answer's first entry and drew every entry, an empty one too (fifth review of

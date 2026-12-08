@@ -351,11 +351,11 @@ function imgWorking(label, pct){
 // page's clock against the measured cost, and says "about"
 function imgProgress(p){
   const card = $('img-prog');
-  // the lane idle: a ring a poll put back after a run ended (a 504, a 409, a poll in flight as a result came, someone
-  // else's image) gives way to the last image shown (fifth review of v1.64.1: it stayed). At once: the first idle answer
-  // stops the polling (imgLane), so a second one never came (seventh review)
-  if (!IS.inflight && !IS.busy){ card.hidden = true; imgGiveBack(); return; }
-  card.hidden = false;
+  // the lane idle two polls in a row: a ring a poll put back after a run ended (a 504, a 409, a poll in flight as a result
+  // came, someone else's image) gives way to the last image shown (fifth review of v1.64.1: it stayed); one empty answer
+  // amid someone else's image is not enough (sixth and eighth reviews), the polls going on while the ring shows (imgLane)
+  if (!IS.inflight && !IS.busy){ card.hidden = true; if ((IS.idle = (IS.idle || 0) + 1) >= 2) imgGiveBack(); return; }
+  IS.idle = 0; card.hidden = false;
   const bar = $('img-prog-bar');
   if (!p || !p.label){ setText('img-prog-lab', IS.busy ? 'Someone else’s image is being made' : 'Waiting for the lane'); setText('img-prog-eta', ''); bar.className = 'meter indet'; return; }
   if (p.stage !== IS.stageAt.stage) IS.stageAt = {stage: p.stage, at: Date.now()};
@@ -379,7 +379,9 @@ async function imgLane(){
     IS.busy = !IS.inflight && p.kind === 'stage'; IS.busyLabel = p.label || '';
     IMG_NOW.label = (IS.busy || IS.inflight) && p.label ? p.label : '';
     imgProgress(p.kind === 'boot' ? null : p);
-    imgWatch(IS.busy || !!IS.inflight);
+    // polled on while a ring shows: one empty answer amid someone else's image (a journal read too slow) stopped the polls
+    // for good, the ring with them (eighth review of v1.64.1)
+    imgWatch(IS.busy || !!IS.inflight || $('img-screen').dataset.mode === 'work');
     imgRenderLane(); imgSync();
   }catch{ cap('img-cap', 'unknown', 'warn'); }
 }
