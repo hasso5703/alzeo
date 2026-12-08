@@ -579,14 +579,13 @@ goes on serving, and opencode's limits change only where a fit or a merge writes
   `/v1/models` fails on v1.62.0 and passes; a window `/server_info` gives is kept with nothing more asked; a route that
   fails leaves it unknown. Read on the reference box against the engine that serves: 1,048,576.
 - **A test that read the box's own units.** The preflight test of the two embeddings lanes (`tests/vector_lanes.py`) ran
-  their unit's head against the box's real `systemctl`, and on a box whose boot lane is Qwen4 the head refused, as it must
-  (decision 1725): the local CI of this release read 78. It now gives the head the fake `systemctl` its neighbours use; it
+  their unit's head against the box's real `systemctl`, and on a box whose boot lane is Qwen4 the head refused, as it must: the local CI of this release read 78. It now gives the head the fake `systemctl` its neighbours use; it
   fails on v1.62.0 on such a box and passes.
 - **What an update does**: it restarts the cockpit; the lane that serves goes on serving.
 
 ## v1.62.0 (2026-12-04): Qwen4 35B-A3B on SGLang the day Qwen published it, and documents read on this box, PDFs, scans and photos, in a tab of the cockpit and on Mistral's OCR API, beside the lane that serves when the box holds both
 
-- **Qwen4 35B-A3B, the day it came out** (decisions 1703, 1704, 1707 and 1709 to 1714). Qwen published its first open Qwen4
+- **Qwen4 35B-A3B, the day it came out**. Qwen published its first open Qwen4
   model on 2026-12-04 at 03:01: a mixture of experts of 35B parameters with 3B active per token (256 experts, 8 routed and one
   shared, beside a 20B n-gram embedding table and a 2B MTP head), text and images in (video too, not measured here), a window
   of 1,048,576 tokens, Apache-2.0. Its maker says it outperforms the dense Qwen3.8 27B and matches Qwen3.8 Flash-Next at a
@@ -596,7 +595,7 @@ goes on serving, and opencode's limits change only where a fit or a merge writes
   with the DFlash2 arm of the cookbook's DGX Spark recipe and one flag of its own, the model's KV cache in FP8, as model
   `qwen4-35b-a3b` on the text port, behind the same proxy and key. Its tokenizer is Qwen's own code (`--trust-remote-code`,
   as the cookbook and the card say), read whole before it ran on the box: no network, no process, no file written while
-  it serves. Its settings were chosen on the box (decisions 1715 and 1719): RadixArk's NVFP4 over Qwen's FP8 (its
+  it serves. Its settings were chosen on the box: RadixArk's NVFP4 over Qwen's FP8 (its
   probabilities 0.16 % further from the BF16 reference, GSM8K equal, 10 % faster on one stream and 20 to 30 % from eight
   on, where the FP8 held 770,304 tokens
   of KV cache at its recipe's share, less than the window, and 15 requests), DFlash2 over the MTP head (faster from one
@@ -617,16 +616,16 @@ goes on serving, and opencode's limits change only where a fit or a merge writes
 - **Reasoning by effort, as its tokenizer takes it (proxy v6.70).** Qwen's tokenizer takes four levels, `xhigh`, `high`, `low`
   and `off`, `high` when a request names none, and raises on any other, `medium` included, which most clients send. The proxy
   maps the levels clients send onto those four as SGLang's cookbook does (`none` off, `minimal` low, `medium` high, `max` and
-  `ultra` xhigh; decision 1710, where 1703 had `minimal` off), top-level or in `chat_template_kwargs`, and settles a request
+  `ultra` xhigh, where the first mapping had `minimal` off), top-level or in `chat_template_kwargs`, and settles a request
   whose `enable_thinking` disagrees with its level, which the tokenizer refuses: an `off` level turns `enable_thinking` off
   beside it (SGLang's reasoning parser reads it, and without it took a whole answer for reasoning), and a level that keeps the
   reasoning leaves a request's own `enable_thinking` false alone.
-- **The card's sampling for each mode (proxy v6.70, decision 1714).** With the reasoning, the checkpoint's
+- **The card's sampling for each mode (proxy v6.70).** With the reasoning, the checkpoint's
   `generation_config.json` (temperature 1.0, top_p 0.95, top_k 20), which SGLang applies to a request that sets none. A chat
   request that turns the reasoning off and sets none of its sampling now gets the card's set for that mode, temperature 0.7,
   top_p 0.80 and presence_penalty 1.5 (top_k 20, min_p 0 and repetition_penalty 1.0 are the same in both); one that sets any
   of them keeps its own. SGLang's Anthropic route carries no presence_penalty, so a request there gets the checkpoint's set.
-- **System One is refused on it (decision 1713)**: a 400 that names the 27B and the flash lanes. Its first token after an
+- **System One is refused on it**: a 400 that names the 27B and the flash lanes. Its first token after an
   empty thought could be a label, and still nothing of System One is measured on Qwen4, and its two levers write Qwen3.8's
   chat format.
 - **Its clients.** opencode gets a `qwen4-35b` provider that takes images, with four variants, `high` (its default), `off`,
@@ -639,10 +638,10 @@ goes on serving, and opencode's limits change only where a fit or a merge writes
   its checkpoint), `./switch-model.sh qwen4-35b`, `./prepare-lane.sh qwen4-35b`, `--with-qwen4-35b` and `--no-qwen4-35b`,
   its uninstall, the one-prompt guards and the pair's routes; a 64 GB DGX Spark leaves it out (its memory was measured on a
   128 GB box only). The whole box now needs about 1424 GB of disk (1457 with the cache on another disk).
-- **First in the cockpit, and said new** (Hasan, 2026-12-04). The Qwen4 35B-A3B lane opens the Now view's rack and the Lanes
+- **First in the cockpit, and said new** (2026-12-04). The Qwen4 35B-A3B lane opens the Now view's rack and the Lanes
   view, with a pill that says New beside its name and, behind its bay, the crystal art the reference box made for Qwen4
   (`img/qwen4-27b.webp`, its making in `img/NOTICE.md`); the Qwen4 27B card to come follows it.
-- **DFlash2, which the cookbook said the published image could not serve** (decisions 1712, 1715 to 1717). Its DFlash2 arm,
+- **DFlash2, which the cookbook said the published image could not serve**. Its DFlash2 arm,
   the cookbook says, needs a change of SGLang not in the `qwen4` image, and the draft's card names a branch that is not
   public. The image served it on the reference box: the seven checks of a lane, an acceptance of 5.35 tokens per step on
   average over GSM8K's 250 first questions (the card: 5.80, on a GB300), and GSM8K 0.984 with the model's KV in BF16
@@ -658,7 +657,7 @@ goes on serving, and opencode's limits change only where a fit or a merge writes
   prompts in code, and huggingface_hub 1.33.0 lists the tree of a commit unless a listing of it is cached. Starting the unit
   as the installer writes it found that (2026-12-04): the campaigns had passed the checkpoint by its folder.
 
-- **The OCR view** (decisions 1653 to 1657). Drop, paste or photograph documents: PDFs and pictures (PNG, JPEG, WebP, TIFF), several at
+- **The OCR view**. Drop, paste or photograph documents: PDFs and pictures (PNG, JPEG, WebP, TIFF), several at
   once. Each is read as soon as it comes, page by page, each page shown beside what was read on it, its blocks outlined on the page:
   text, tables and formulas placed on the page, or the page as Markdown, the text alone, its formulas in LaTeX, or the values of the
   fields you name. A page copies as Markdown; a document downloads as `.md` or `.json`, each table as `.csv`; Save for the agent writes
@@ -672,11 +671,11 @@ goes on serving, and opencode's limits change only where a fit or a merge writes
   10.7 GiB once ready and 12.4 at its peak (its own share, measured 2026-12-02 at 12:34), is ready in 77 s, and the box keeps 6.50 GiB available at its lowest
   under that load (19.05 with the 27B alone); it reads 0.22 pages a second eight at a time while the 27B goes from 103.4 to 41.7 tok/s,
   0 errors; a 27B loaded after it is ready in 236 s with a pool of 950,869 tokens, and 92 % of that pool (874,799) is above the
-  756,000 worst case of the Claude Code settings, so the budgets hold (decision 1676) (docs/ocr-lane.md). It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
+  756,000 worst case of the Claude Code settings, so the budgets hold (docs/ocr-lane.md). It was chosen over LightOnOCR-2, GLM-OCR, PaddleOCR-VL-1.6, Unlimited-OCR-2 and dots.mocr on 40 pages of
   the box's bench: the only one with every invoice and table cell exact, the best of the six at formulas (0.9535), 0.01 % of characters wrong on
   clean text and 0.02 % on scans, twice LightOnOCR-2's pages a second at 32 pages at a time (1.10 against 0.58), and ahead of
   granite-docling measured on 2026-12-03 (2.8 % of characters wrong on the text, the invoices failed, level at formulas with 0.9561).
-- **Beside the lane that serves when the box holds both, in its turn otherwise** (decisions 1662 and 1669). Its Load stops
+- **Beside the lane that serves when the box holds both, in its turn otherwise**. Its Load stops
   nothing when the box has the room it starts with. Beside a lane that leaves the box too little at its lowest (the flash lane,
   Nemotron 3.5 Super VL, Kolibri-1 in FP8), or when the box has less than that room now, its Load stops that lane first, as a step
   that says why, and does not enable the OCR lane at boot: the box boots its boot lane alone, as before. Nothing restarts by
@@ -684,7 +683,7 @@ goes on serving, and opencode's limits change only where a fit or a merge writes
   share of the memory is fixed and leaves too little, or one this browser stopped for want of room). Its unit's head holds the same
   outside the cockpit, as the Clipstral lane's does: not beside those three lanes, nor while the box boots one of the two whose
   share is fixed; one stopped since the box booted is no longer on its way.
-- **The Qwen4 lane takes the box alone** (decision 1725). Its Load stops every lane beside first, the OCR, Clipstral and
+- **The Qwen4 lane takes the box alone**. Its Load stops every lane beside first, the OCR, Clipstral and
   embeddings lanes, and none of them starts while it serves or is the boot lane: their units' heads refuse it, the cockpit says
   so before the click, and the OCR lane's Load stops it first, in its turn. Its KV cache holds its whole window with nothing else
   in memory, and its share of 0.72 left the box 13.5 GiB under 24 agents (its proof, 2026-12-04), less than the 16 GiB the OCR
@@ -746,7 +745,7 @@ and starts it, while the lane that serves goes on serving (or stops first, as it
 
 ## v1.61.0 (2026-12-03): the 27B on SGLang 1.0.0, a fifth faster for several agents, FP4-Local at 16 requests with a better draft head, text embeddings indexed twice as fast on the CPU, and the licence of everything a box installs
 
-- **The 27B lane on SGLang 1.0.0** (decisions 1658 and 1675). `lmsysorg/sglang:v1.0.0`, by the digest of its index of 2026-12-01,
+- **The 27B lane on SGLang 1.0.0**. `lmsysorg/sglang:v1.0.0`, by the digest of its index of 2026-12-01,
   replaces v0.5.22, and the lane's unit carries two flags it did not: `--enable-linear-replayssm-spec`, the ReplaySSM ring for the
   DFlash draft rather than a snapshot of the linear-attention states per request, and `--hybrid-cache-checkpoints-level 3`, a state kept
   at every chunk of a prefill (by default 1.0.0 keeps one at a request's end and where requests part only). Measured on the reference box against v0.5.22, both from this
@@ -765,7 +764,7 @@ and starts it, while the lane that serves goes on serving (or stops first, as it
   agent's turns found none of their prompt in the cache (0 % where it was 94 %, 7 agents at 125.7 tok/s); with it, 94 %, 7 agents at
   141.8 tok/s where they made 144.7 on v0.5.22, GSM8K 0.892 over 250 where it gave 0.896 (lfm25-20261202-1531 and -2100). The two embeddings lanes
   run on it too: the same torch (2.14.1), the same vectors, the same speed.
-- **Qwen3.8 Flash-Next FP4-Local serves 16 requests at a time, with the MTP head diffbot retrained** (decision 1695). 16 where the
+- **Qwen3.8 Flash-Next FP4-Local serves 16 requests at a time, with the MTP head diffbot retrained**. 16 where the
   card says 8: alike alone and at 8 requests, a fifth more at 16 and a quarter more at 32 (+20 % and +26 %). The head: one file of
   `diffbot/Qwen3.8-Flash-Next-FP4-Local-DGX-Spark` at its revision 38b78560, pinned by its sha256, which the fetch verifies, served over
   the checkpoint's own shard that holds the MTP layer (same size, same header, its 29 MTP tensors retrained): 3.87 to 3.97 tokens accepted
@@ -779,7 +778,7 @@ and starts it, while the lane that serves goes on serving (or stops first, as it
   `pplx_model.py` is this repo's own module, written from the model's configuration and its weights' names and shapes, and
   `pplx-server.py` its server, on the routes, the batches and the turns of the Clipstral lane's (`vectors_server.py` and `cpu_layers.py`,
   which the two share). It runs in the 27B lane's image, which a box that has that lane has already, and nothing of the model's
-  repository but its weights and its tokenizer is fetched (2.4 GB, where the lane fetched 5) (decision 1644).
+  repository but its weights and its tokenizer is fetched (2.4 GB, where the lane fetched 5).
   On the reference box, the same day, cores and inputs: 736 to 741 tokens/s over 16 texts of 512 tokens, where TEI made 368; 0.23 s for a
   question of twelve words in the middle of an indexing; 1.1 GiB of memory of its own at the most where TEI held 2.9. A question alone takes
   0.11 s, where TEI answered it in 0.05: the one thing TEI did faster. So its start asks for 9 GiB of memory available, where it
@@ -795,12 +794,12 @@ and starts it, while the lane that serves goes on serving (or stops first, as it
   with the server it replaces. `tests/test_embed_lane.py` and `tests/test_pplx_model.py` hold it, and the proof at the end of
   `./install-embeddings.sh` (a run of it, or `./install.sh --with-embeddings`) asks the lane for the export's own vectors
   (`vectors-check.py`, `pplx-reference.json`).
-- **A Claude Code session is served at its first try on SGLang** (proxy v6.68, decision 1640). In a session, Claude Code 2.1.330 asks
+- **A Claude Code session is served at its first try on SGLang** (proxy v6.68). In a session, Claude Code 2.1.330 asks
   for its thinking to be displayed as `updates` (`claude -p` asks for `omitted`), a value SGLang does not know before 1.0.0: it answered
   400, Claude Code asked again without it, and two requests of every session were refused, the proxy's own count of their prompts with
   them. The proxy relays them without it: SGLang sends its reasoning whichever is asked. Found by the proof of v1.60.0, which had a
   session of Claude Code typed in a terminal (`tests/test_proxy_thinking_display.py` fails on the code before).
-- **The licence of everything a box installs** ([docs/licenses.md](docs/licenses.md), decision 1647): every model, drafter, engine
+- **The licence of everything a box installs** ([docs/licenses.md](docs/licenses.md)): every model, drafter, engine
   image and package, with its licence read at the source, at the revision pinned, and what it says of commercial use. A test holds each
   row to its pin: a pin that moves is a row to read again.
 - **Inkling 2 Mini's clients get the context its memory holds**: 959,000 tokens, where they kept to 871,000, the limit of the pool its
@@ -851,9 +850,9 @@ Inkling 2 Mini, Flash-Next FP4-Local and Unsloth GGUF, LFM2.5 and LFM3), 48 of 4
 Embeddings arrive as two lanes of their own, for indexing beside whichever lane serves: one more
 route, `/v1/embeddings`, on the proxy's port and with the box's key. x42en asked for the first in
 [discussion #69](https://github.com/hasso5703/alzeo/discussions/69), with the model they index
-with, Perplexity's `pplx-embed-v1-0.6b` (decisions 1494 and 1536 of Hasan; installed by default
-as every lane, decision 1564). Mistral published its Multimodal Embed 1B, which puts texts and images
-in one space, on 2026-11-30: it is the second (decisions 1624, 1629 and 1630).
+with, Perplexity's `pplx-embed-v1-0.6b` (installed by default
+as every lane). Mistral published its Multimodal Embed 1B, which puts texts and images
+in one space, on 2026-11-30: it is the second.
 
 - **Texts and images in one space: Mistral's Multimodal Embed 1B** (codename Clipstral, 1.24B, Apache-2.0), on
   127.0.0.1:30030, the second of the two: a sentence finds the photos it describes. The request is the one
@@ -979,7 +978,7 @@ in one space, on 2026-11-30: it is the second (decisions 1624, 1629 and 1630).
   and one an update cut short had stopped itself (a mark it leaves in `~/.config/qwen38` until it ends whole) are started
   as before, and so is the lane `MODEL_CHOICE=`, `--recommended` or `RESTART_ENGINE=1` ask for
   (`tests/test_update_no_boot_lane.py`: ten tests, six of which fail on the code before).
-- **Inkling 2 Mini starts faster, with more room** (decision 1618). Its weights are read with no mmap, its pages are
+- **Inkling 2 Mini starts faster, with more room**. Its weights are read with no mmap, its pages are
   16 tokens where the recipe's are 128, and its recurrent states, its prefill batches and its sliding window have bounds of
   the lane's own: ready in 127 to 142 s where it took 247 to 275 in a container of the bench's, and 163, 179 and 226 s after its
   installed unit's start, where the seven starts before took 229 to 302; a KV cache of 1,197,056 tokens where it held 1,085,440, the
@@ -1004,7 +1003,7 @@ in one space, on 2026-11-30: it is the second (decisions 1624, 1629 and 1630).
 - **opencode 2.4.3 is the pin**, 2.3.2 before. Both run side by side in one sandbox, every fact this repo depends on
   measured on each (docs/opencode.md); an agent can schedule automations, whose shell commands pass the same denies when
   they are created, and which `"automations": false` turns off.
-- **The page stays still, and calmer** (decision 1622). Nothing on it moves any more because a value, a state or a duration
+- **The page stays still, and calmer**. Nothing on it moves any more because a value, a state or a duration
   changed: a value has a place sized for the longest it takes, what comes and goes has a slot of its own, and what the
   cockpit has to say is one line under the head, always there, whose whole text opens over the page (a banner pushed every
   card by 122 to 418 px, what serves changed its width by 161). `dashboard/tests/stability-check.mjs` feeds the page the life
@@ -1016,7 +1015,7 @@ in one space, on 2026-11-30: it is the second (decisions 1624, 1629 and 1630).
   at once (it went after 4.2 s); a lost connection counts its seconds; Now's disk is the tightest of the home's, Docker's and
   the models' (it said 128 GiB free of the home while the models' disk had 2 left); on a phone a create view's callout holds
   its two lanes' buttons.
-- **The Transcription view's microphone keeps to what was asked for last** (decision 1626): a file chosen, a recording stopped
+- **The Transcription view's microphone keeps to what was asked for last**: a file chosen, a recording stopped
   or a Reset while another was on its way no longer gives way to it when it arrives, a microphone granted on another view is
   closed as it comes, and one unplugged stops and keeps what it recorded.
 
@@ -1086,7 +1085,6 @@ ends the process, and is taken when it comes or changes. Nothing is framed befor
 browser, asked without the session first: a port another program held at the end of a tunnel was framed in opencode's place
 and given the session. Out of reach, the view says why (a tunnel that carries one port, https, a firewall, another address) and
 gives the link or the command that opens it. Proved with two machines of a bench, real ssh, Chrome 158 and opencode 2.3.2.
-Reported by Hasan.
 
 **A start that takes longer than usual, or barely moves, is said, with the facts beside it.** On 2026-11-29, under NVIDIA
 driver 615.71.09, the Inkling 2 Mini lane sat in its weights for 7 min 33 s, then for 6 min 41 s, where 4 min is usual, and
@@ -1101,7 +1099,7 @@ ones is, the six of 2026-11-30 under 595.99.02 among them; the clock was low in 
 The cause under 615 is not known (nothing was read from the disk, and under 595 with the same clock the same weights loaded
 at 154 MiB/s): the page gives facts, not a culprit. A start that ended before it was ready leaves its line on its card and in
 the timeline. SGLang's milestones are read whatever its prefix ("[... PID135]", `server_args={`), and a boot keeps its stage
-on every lane, where Bolt's went back to "starting" under its compile. Reported by Hasan.
+on every lane, where Bolt's went back to "starting" under its compile.
 
 **An update leaves a box with no lane at boot as it is.** With no lane enabled (`systemctl disable`, a side lane at boot
 uninstalled), `./install.sh` and the one-liner took the 27B for the box's lane, enabled it, loaded its 90 GB, and fetched its
@@ -1178,7 +1176,6 @@ that stopped last when nothing serves.
 
 **The Now view says the GPU's use**, in percent, with a glyph that fills and the clock under it. `utilization.gpu` can stay
 frozen at the last process's value (96 % at 17 W with no client): with no process on the GPU and a GPU at rest, it reads 0.
-Asked by Hasan.
 
 **The page is sent what changed**, not the whole state 2.6 times a second: 76.1 to 6.3 KB/s for each open tab (measured).
 
@@ -1203,7 +1200,7 @@ start at boot" on the lane the box starts.
 On OpenCode 2, the Agent tab's model picker no longer listed opencode's own hosted provider and its free models
 (big-pickle and the others), which 1.x lists beside the box's lanes: from v1.56.0, the config install.sh generates for
 OpenCode 2 denied that provider (`policies`, `provider.use` on `opencode`), a choice nobody had made. As in 1.x, for
-everyone (decision 1595, 2026-11-25).
+everyone (2026-11-25).
 
 - **The generated config denies no provider**: opencode's hosted provider is listed again with its free models (ten on
   2026-11-25) beside this box's, in the Agent tab and in `oc`. The default model and the small model stay the box's
@@ -1239,9 +1236,9 @@ Agent tab lists, and what picking one sends).
 ## v1.59.0 (2026-11-24): the Inkling 2 Mini lane on SGLang, its KV cache holding its whole 1M window
 
 Thinking Machines' Inkling 2 Mini (Apache-2.0, released on 2026-11-20) becomes a lane of every box, as the other lanes
-are (decision 1564: its units for everyone at install, its image and weights at its first Load), a text lane like the
+are (its units for everyone at install, its image and weights at its first Load), a text lane like the
 others at the most context the model reads: its window of 1,048,576 tokens, held whole by its KV cache at the 27B
-lane's memory share, images in (decision of Hasan, 2026-11-24: the most speed, context and intelligence). The 27B
+lane's memory share, images in (2026-11-24: the most speed, context and intelligence). The 27B
 stays the lane a box serves by default. Asked for in discussion #74.
 
 - **`install-inkling.sh`** serves `thinkingmachines/Inkling-2-Mini` at its pinned revision, a looped mixture of experts
@@ -1315,7 +1312,7 @@ checks, nine of nine. Not measured yet at 0.76: several requests at once ([docs/
 
 The speech lane (Qwen3-ASR and Kokoro on the CPU, behind OpenAI-style audio routes on port 30024)
 was installed by its own script only, so a box that ran the one command never had it, and the
-cockpit did not know it existed. Both change (decision 1564: what this repo ships is there for
+cockpit did not know it existed. Both change (what this repo ships is there for
 everyone).
 
 - **`./install.sh` installs it**, in a step of its own after the other lanes, on a new box and at
@@ -1376,7 +1373,7 @@ Security release for the opencode integration. Since v1.40.4 the box's opencode 
 shell command that names an Alibaba Cloud host or a cloud metadata address (`*aliyuncs.com*`,
 `*169.254.169.254*`, `*100.100.100.200*`, after Cohere's report of 2026-10-26). On 2026-11-21 the
 same kind of request left this box as a `webfetch` tool call instead, twice, which no shell rule
-sees: the proxy alone named it, in its log of tool targets (decision 1561). `./install.sh` now writes the
+sees: the proxy alone named it, in its log of tool targets. `./install.sh` now writes the
 same three patterns for the webfetch tool, on both majors, and nothing else of your configs changes.
 
 - **opencode 1.x.** A second block `"webfetch*"` follows `"bash*"` at the end of `"permission"`, in
@@ -1412,7 +1409,7 @@ the rule after it. Tests red on the old code, green now.
 
 ## v1.56.0 (2026-11-23): opencode 2 is the default, pinned at 2.3.2 (`--opencode 1` stays on the 1.x pin, remembered)
 
-Decision 1546 (2026-11-20, replacing the opt-in of decision 445): a plain `./install.sh` installs
+Since 2026-11-20, in place of the opt-in of before, a plain `./install.sh` installs
 the pinned OpenCode **2.3.2** (GitHub's release asset `opencode-linux-arm64.tar.gz` with its
 `OPENCODE2_SHA256`, refused without its checksum like 1.x), writes the marker
 `~/.config/qwen38/opencode.major` as `2`, and wires the Agent unit, the `oc` launcher and the
@@ -1472,7 +1469,7 @@ outside the plugins dir so no major loads it, and the install's NOTE names the k
 - **A box that chose OpenCode 1 is told it is behind.** the marker `1` keeps a box on 1.x at every
   update while every other box serves OpenCode 2; the cockpit shows it an orange banner on every
   view, with the command that moves it (`./install.sh --opencode 2`), so nobody stays behind
-  without knowing it (decision 1564).
+  without knowing it.
 - **What the code review fixed before the release.** the relay scrubbed an oddly spelled
   `/api/credential` (`/api//credential`, `/api/%63redential`) without its `value`, the stored
   credential itself, and scrubbed only 200 answers: both spellings and every 2xx answer with a body
@@ -1770,7 +1767,7 @@ after a journal read during the gap.
 environment: the developer's `HF_HOME`, `HF_HUB_CACHE`, `HF_CACHE`, `HF_TOKEN`, `HF_ENDPOINT`, `HF_HUB_OFFLINE`,
 `XDG_CACHE_HOME`, `GITHUB_TOKEN`, `COCKPIT_CONFIG_DIR`, `COCKPIT_SYSTEMD_DIR` and `QWEN38_MEMINFO` are dropped, and
 `HF_HOME`, `XDG_CACHE_HOME` and `COCKPIT_SYSTEMD_DIR` point at empty directories of the step's throwaway `HOME`,
-so a local coverage run is the runner's (decision 1485). The cockpit reads every unit path it needs from one
+so a local coverage run is the runner's. The cockpit reads every unit path it needs from one
 directory, `COCKPIT_SYSTEMD_DIR` (default `/etc/systemd/system`, `dashboard/cockpit.py`), and the on-demand lanes'
 unit path falls back on it too; what the cockpit writes (the sudo install of a switched unit) stays on the real
 directory. The cockpit's registry suites now read no unit and no cache but their own witness directory, and the
@@ -1781,7 +1778,7 @@ xet retry test gives each environment variable back the value it had, `HF_HOME` 
 
 Written on v1.52.0 as v1.52.1, recalibrated on v1.53.0 and shipped as v1.53.1.
 
-**What the seventh pass of the reviews found (decision 1505, 2026-11-19), fixed with tests.** The Load's prepare
+**What the seventh pass of the reviews found (2026-11-19), fixed with tests.** The Load's prepare
 fetched and patched the pin's revision, not the one the waiting unit names in its `--revision`: with the pin moved
 since the update waited (a newer checkout without a re-run of `./install.sh`), or a `MODEL_REV=` install, every
 Load fetched the pin's revision while the wait kept asking for its own and `apply_pending` refused it forever.
@@ -2054,7 +2051,7 @@ The box was back on its stock lane at the end.
 
 ## v1.52.0 (2026-11-19): an update downloads nothing large
 
-**An update downloads nothing large (decisions 1404 and 1408 to 1410).** Until this release a run of `./install.sh`
+**An update downloads nothing large.** Until this release a run of `./install.sh`
 (the one-liner, or the cockpit's terminal command) updated a lane already on the box whole: a new image pin pulled up to
 35 GB, a new checkpoint revision fetched up to 136 GB, a new SGLang wheel for an image lane rebuilt its venv. Now an
 update writes the code, the units and the configs, and everything large waits for the lane's Load:
@@ -2230,7 +2227,7 @@ another disk (the reference box keeps MiniMax-H3 on its own disk, linked from th
 the cache's disk it read 62 GiB too many there. Read on the reference box: the SSD's models 303.0 GiB, its own disk's
 62.1, as `du` says of each.
 
-**Delete, for everything that takes room (decisions 1402 and 1404).** Each after a sheet that shows the server's plan,
+**Delete, for everything that takes room.** Each after a sheet that shows the server's plan,
 planned again when it is confirmed:
 - **A repository** of a cache the lanes read: a lane's checkpoint, a drafter, another model. The sheet says what it
   frees on which disk and, for each cached revision, whether the Hub still serves every file as it is here, read
@@ -2280,8 +2277,8 @@ And a docker that runs to no end (a hung daemon) keeps what a Delete would remov
 is then not known.
 
 **What this release does not do yet.** An update still fetches the new weights and images of a lane already on the
-box: decisions 1408 to 1410 (an update writes code, units and configs, and everything large waits for a Load or a
-Download, the lane that serves included) are v1.52.0's.
+box: an update that writes code, units and configs, and leaves everything large to a Load or a Download, the lane
+that serves included, is v1.52.0's.
 
 **Proved on the reference box.** Before the push, the release installed from its branch, then, from the cockpit as
 its page runs it: the 27B lane stopped, its DFlash2 draft (1.55 GB) deleted from Library, its sheet's 1.55 GB planned
@@ -2359,7 +2356,7 @@ alone on `bench.sh`'s code and reasoning prompts, the needle exact at 120,000 an
 **UD-IQ3_XXS, the Unsloth GGUF lane's second target and its default (`flash-unsloth-iq3`).** The same revision of
 Unsloth's repository holds the model's experts in 3-bit, which the lane serves as a second target under its one served
 name, as the Kolibri lane serves two checkpoints: loaded from the Library, or with `./switch-model.sh flash-unsloth-iq3`.
-Since this release UD-IQ3_XXS is the lane's default (decision 1376). Its weights are 51.1 GiB against UD-Q4_K_XL's 76.9
+Since this release UD-IQ3_XXS is the lane's default. Its weights are 51.1 GiB against UD-Q4_K_XL's 76.9
 (its n-gram table is UD-Q4_K_XL's very file, one blob in the cache), and the room they leave goes to requests: four
 windows of 262,144 tokens with the KV cache in q8_0, where UD-Q4_K_XL serves two. Eight were ready and did not hold under
 GSM8K's eight requests (the box's guard stopped the engine at 5 GiB, 14 min in). Measured on the reference box on
@@ -2374,8 +2371,8 @@ flash-unsloth` switches back with no download. `FLASH_UNSLOTH_TARGET=flash-unslo
 
 **A GGUF lane's checkpoint is its file (proxy v6.57).** One revision of Unsloth's repository holds every quantization
 of the model, and the Unsloth lane now serves two of them under one name: read as the revision alone, a box on
-UD-Q4_K_XL and one on UD-IQ3_XXS would have shared their requests as one checkpoint (decision 1018), and a Load from
-one to the other would have been no change of checkpoint (decision 1041). The checkpoint of llama-server's `-m` is now
+UD-Q4_K_XL and one on UD-IQ3_XXS would have shared their requests as one checkpoint, and a Load from
+one to the other would have been no change of checkpoint. The checkpoint of llama-server's `-m` is now
 the SHA-1 of the snapshot's revision and the file's path in it, 40 hexadecimal characters as the pair carries a
 revision; the other engines' `--revision` is read as before. A box on v6.56 or older serving that lane says the
 revision alone and shares nothing with one on v6.57: the two boxes of a pair update together.
@@ -2471,7 +2468,7 @@ box). Tokens are proposed by llama.cpp's n-gram lookup, then by ggml-org's GGUF 
 step, kept from a probability of 0.5 and checked by rejection sampling. It serves on the text port behind the proxy and
 the box's key as `qwen3.8-flash-next-unsloth`, OpenAI and Anthropic dialects alike, text only, to two requests at once,
 each with a window of its own of the 262,144 tokens the model was trained for (`-c 524288 -np 2`, the KV cache in f16;
-Hasan's decision 1318, 2026-11-12), or, with `FLASH_UNSLOTH_CONTEXT=1m` given to its installer (`./install-flash-unsloth.sh
+chosen on 2026-11-12), or, with `FLASH_UNSLOTH_CONTEXT=1m` given to its installer (`./install-flash-unsloth.sh
 --units-only`) as `FLASH_LOCAL_CONTEXT=1m` is the FP4-Local lane's, and kept for the Loads after, to one request at a time with a window of 1,048,576 (YaRN at four
 times, the KV cache in q8_0). Its n-gram table (26.8 GiB) stays on the disk, read row by row as the tokens need it
 (`--lazy-mode on`): without it the GB10, an integrated GPU, loads the table with the weights, and the box's memory guard
@@ -2742,7 +2739,7 @@ this release touches no lane, no engine, no unit and not the proxy.
 ## v1.46.4 (2026-11-11): the Qwen3.8 Flash-Next FP4-Local lane answers at the lean effort by default, as the other Qwen lanes do
 
 **At `xhigh`, the lane often answered nothing.** A request that names no reasoning effort got `xhigh` on the Qwen3.8
-Flash-Next FP4-Local lane, the default its model card ships and the one it served since v1.37.0 (Hasan's choice of
+Flash-Next FP4-Local lane, the default its model card ships and the one it served since v1.37.0 (the choice of
 2026-10-19), where the 27B and flash lanes give `lean` (LEAN.md). Measured on the reference box on 2026-11-11, through
 the proxy, 4 requests at a time, at the card's sampling (temperature 1.0, top_p 0.95, top_k 20): asked for a short
 story of about 800 characters, in English and in French, within 5,000 tokens, the lane answered nothing 12 times of 16
@@ -3536,7 +3533,7 @@ under Node and under Bun, and LiteLLM. The cockpit showed no banner on any of it
 ## v1.44.2 (2026-11-07): the Qwen4 27B card opens the rack
 
 **The Qwen4 27B card opens the rack.** The card that announces the lane to come sat after the 27B it will follow. It
-comes first now, before it, on a wide screen as on a phone (Hasan, 2026-11-06).
+comes first now, before it, on a wide screen as on a phone (2026-11-06).
 
 **The licences and notices have a type.** The cockpit served the six text files of its static directory, the fonts'
 and the marks' licences and the images' two notices, as application/octet-stream, a type that says nothing of what a
@@ -3562,7 +3559,7 @@ unit file changed. The 8 real clients (Claude Code, opencode, Hermes, pi, the Op
 Node and Bun, LiteLLM) answered through the proxy on the 27B, and the production checks passed. The cockpit showed no
 banner on any of its 5 views, with no JavaScript error, said v1.44.2, showed the Qwen4 27B card first on a wide screen
 and on a phone, and served its licences and notices as text/plain. This release changes no lane, proxy, engine or unit
-file, so no matrix ran (decision 1165).
+file, so no matrix ran.
 
 ## v1.44.1 (2026-11-06): one page per model, the 27B's numbers as the lane v1.44.0 serves measured them, and Qwen's new mark in the cockpit
 
@@ -3580,8 +3577,8 @@ says so.
 with torch.compile), 135-148 tok/s at 8 streams (the v1.2 battery) and GSM8K 94.0% on 200 problems (v1.2.1). They give
 what the lane v1.44.0 serves measured on 2026-11-05 (SGLang v0.5.22, without torch.compile): 65.2 and 68.5 tok/s on
 bench.sh, two runs on one boot, 44.0 tok/s alone and 80.6 in all at 4 requests on SGLang's official benchmark (8,192
-tokens in, 1,024 out), GSM8K 99.2% on 250 questions. The earlier ones stay, dated, as history (decision 1125), and
-"reproducible to the decimal across boots" is said of the August study, beside those two runs (decision 1127).
+tokens in, 1,024 out), GSM8K 99.2% on 250 questions. The earlier ones stay, dated, as history, and
+"reproducible to the decimal across boots" is said of the August study, beside those two runs.
 
 **Qwen's new mark, and the Qwen4 27B card's art.** The cockpit showed Qwen's former mark, a purple star, on every Qwen
 lane: Lobe Icons, where it comes from, carries Qwen's new one since its 1.96.0 (2026-10-21), three shapes in blue,
@@ -3605,7 +3602,7 @@ restarted, and nothing else: the 27B, the lane that served, kept running, and so
 unit file changed. The 8 real clients (Claude Code, opencode, Hermes, pi, the OpenAI and Anthropic SDKs, fetch under
 Node and Bun, LiteLLM) answered through the proxy on the 27B, and the production checks passed. The cockpit showed no
 banner on any of its 5 views, with no JavaScript error, said v1.44.1, and showed Qwen's new mark on its Qwen lanes and
-the Qwen4 27B card's art. This release changes no lane, proxy, engine or unit file, so no matrix ran (decision 1136).
+the Qwen4 27B card's art. This release changes no lane, proxy, engine or unit file, so no matrix ran.
 
 ## v1.44.0 (2026-11-06): an answer's end is read as its engine sends it, and the 27B starts without torch.compile
 
@@ -3615,13 +3612,12 @@ same image (v0.5.22), three runs of the official benchmark each (8,192 tokens in
 tok/s at one request and 77.0 at four, and the engine ready in 371 s; without it, 44.0 and 80.6, ready in 208 s. GSM8K
 gave 0.992 without it against 0.988 with it on 250 questions, and bench.sh's short greedy prompts 65.2 and 68.5
 without it against 71.0 and 67.4 with it, spreads that overlap. It also kept the lane from SGLang v0.5.23, which
-decodes ten times slower with it at one request (3.6 against 37.3 tok/s) and as fast as v0.5.22 without it (decision
-1102). The 64 GB unit follows without a measure of its own: no 64 GB box was at hand.
+decodes ten times slower with it at one request (3.6 against 37.3 tok/s) and as fast as v0.5.22 without it. The 64 GB unit follows without a measure of its own: no 64 GB box was at hand.
 
 **An answer's end is read as its engine sends it, whatever its client's pace.** The proxy read an SSE answer from the
 engine into a queue of 1,024 events, and its reader waited when the queue was full: behind a client that read nothing,
 it read nothing more of the engine, its end included, and what the proxy decides at an engine's end (out of a stop's
-reach, the order read in systemd, the binding of decision 1019, the order told to the other box) was decided once the
+reach, the order read in systemd, the binding of its requests, the order told to the other box) was decided once the
 client's relay reached it, behind up to 1,024 events, as the fourteenth and fifteenth reviews of v1.43.0 found. Its
 reader never waits now: the answer waits in a spool bounded at 32 MiB (PROXY_SPOOL_MAX_MIB), past which the generation
 is stopped (read to its end unrelayed where the engine knows no id of it to abort) and the client cut within seconds,
@@ -3636,7 +3632,7 @@ it saying it to the other box in words that box reads as a death.
 
 **A pair reads on after its client leaves.** When the client of a request this box sent to the other box left before a
 death that box sent reached it, the connection was ended at once, the death went unread, and the request was left
-unbound, its retry free to run on this box's engine too (the fourteenth review of v1.43.0, decision 1112). The entry
+unbound, its retry free to run on this box's engine too (the fourteenth review of v1.43.0). The entry
 reads on what the other box sends for about 5 s after every client that leaves now, streamed or not: a death there
 binds the request (its error event or its 502, a stream or an answer cut while it is read, the connection closed with
 no answer), an order or an answer its engine aborted binds nothing, and this box ending the connection at the end of
@@ -3684,8 +3680,7 @@ still streaming when opencode ended its run and left it, as it leaves it on one 
 
 **Two boxes that serve one model share its requests.** Until now, the box a request was sent to served every model it
 loads itself, and the other box of the pair got none of its requests. When both boxes load the same lane, they now
-share them, from the same checkpoint only (decision 1018), and the box a request was sent to decides where it goes
-(decisions 996 to 998). Each box says the checkpoint its engine serves, read in the command it was started with, and a
+share them, from the same checkpoint only, and the box a request was sent to decides where it goes. Each box says the checkpoint its engine serves, read in the command it was started with, and a
 request sent on carries the entry's: the other box refuses it if it serves another one now, and the entry serves it
 itself. A conversation stays on its box: an agent sends its whole conversation again at each turn, and the box that
 served the turn before holds all of it in its prefix cache but the new turn, where the other box would compute all of
@@ -3696,7 +3691,7 @@ writes its system prompt and its tools after the conversation. A new conversatio
 requests in flight, the entry when they tie. When the box a conversation is on runs more requests than the other by
 more than half of those its lane runs at once (4 on a 128 GB box's 27B, which runs 8, and 8 on a lane that runs 16),
 and more than 1.5 times as many, its next turn goes to the other box: the thresholds of SGLang's router, 64 and 1.5,
-brought to each lane (decision 1014). Each box says in the list it gives the other how many generations it runs, how
+brought to each lane. Each box says in the list it gives the other how many generations it runs, how
 many of them the other box sent it, and how many its lane runs at once, read in the command of its engine, and the
 entry adds its requests in flight there. On the test bench, eight new conversations sent at once went 4 to each box,
 ten times in ten, and eight of one agent, which share its system prompt, went 5 and 3 the first time, the prefix they
@@ -3707,24 +3702,23 @@ connection), refuses the entry's certificate (it was paired again without the en
 or its memory floor) or 529 (the floor, in the Anthropic dialect), before a byte of its answer went out, the entry
 serves the request itself, and that box gets no request of a model both serve for 30 s. When the other box had the
 request and closed the connection with no answer (a restart of its proxy, its power), the client gets a 503 and the
-request runs nowhere else (decision 1017). A prompt too long for the other box's pool (a 64 GB box paired with a 128
+request runs nowhere else. A prompt too long for the other box's pool (a 64 GB box paired with a 128
 GB one) is served by the entry, with no pause. What the entry cannot serve goes to the other box at once: a request
 its memory floor refuses, a prompt too long for its pool, a long prompt its warming engine cannot measure yet, or one
 its engine does not answer at the first try (connection refused, or the 502, 503 or 504 of a lane that starts or
 stops), instead of a wait for the lane. A request whose answer began is never sent again, nor one an engine closed the
 connection on or died with (vLLM answers those with a 500), which could take the other engine down too, and for 10
-minutes such a request, sent again by its client, goes to that box or nowhere (decision 1019). A stop of the lane's
+minutes such a request, sent again by its client, goes to that box or nowhere. A stop of the lane's
 unit (a Load of another lane, the Stop button), a restart of it to another checkpoint than the one the box served (the
-cockpit's Load of another checkpoint, decision 1041), an Abort all and the memory floor end requests by order, which
-bind nothing, and a box that ends so a request the other box sent tells it before the cut (decision 1031). Any other
+cockpit's Load of another checkpoint), an Abort all and the memory floor end requests by order, which
+bind nothing, and a box that ends so a request the other box sent tells it before the cut. Any other
 restart binds them as an engine's death, and so does the cockpit's restart of a wedged or stuck engine, whatever
-checkpoint an update staged for its next start: their retries wait for that engine (decisions 1030 and 1049). While
+checkpoint an update staged for its next start: their retries wait for that engine. While
 the entry's engine is away, a model its lane serves goes to the other box from the same checkpoint only, and waits for
 the entry's engine otherwise. The tile of each cockpit says what it sent the other box, and why, even while that box
 does not answer. docs/pair.md says it all.
 
-**Reviews and tests.** An independent reviewer read the sharing, then a code review and three verifiers read it again
-(decision 1005), and every finding was checked in the code. What they found and this release fixes: the other box's
+**Reviews and tests.** An independent reviewer read the sharing, then a code review and three verifiers read it again, and every finding was checked in the code. What they found and this release fixes: the other box's
 memory floor said its 529 to every Claude Code request for minutes while the entry idled, and the entry's own floor,
 too long prompts and warming engine refused requests the other box could serve. A prompt too long for the other box
 reached the client as a 400, and a 503 whose body was cut as a 502. A box that switched lanes got every request for 5
@@ -3741,7 +3735,7 @@ its prefix computed again elsewhere. Two boxes that served two checkpoints of on
 (switch-model.sh's stock and uncensored 27B) shared them as one model. The paired run with the real clients found one
 more: a token count was shared as a generation is (the Anthropic SDK's went to the other box), a hop and a load for a
 request that generates nothing. A count is answered by the box it was sent to now. The final review, a code review at
-its highest level and a verifier (decision 1021), found more, fixed here too: the full CI was red (three outcomes
+its highest level and a verifier, found more, fixed here too: the full CI was red (three outcomes
 missing from the cockpit's table). A request bound to the other box got no answer at all once that box served another
 model, and the binding missed a request this proxy rewrites, an engine that died during its answer, a death vLLM
 answers with a 500, and a box that left the pair, while a stop by order bound every request in flight for 10 minutes.
@@ -3754,22 +3748,21 @@ order, so the request that may have wedged it went to the other box, and the oth
 deaths from the entry, its retries refused 10 minutes after a Load there. A box restarted with its engine read no
 checkpoint while its unit started, an engine's command read in the instant between fork and exec was kept empty 10 s,
 a request of a lane name no box serves was refused once bound here, and one bound to the other box ran here on a box
-that reads no key or once the pair was dissolved. A fourth review, at its highest level too (decision 1043), found
-more, fixed here (decision 1048). An end by order went unsaid where the lane's engine closed a request before any byte
+that reads no key or once the pair was dissolved. A fourth review, at its highest level too, found
+more, fixed here. An end by order went unsaid where the lane's engine closed a request before any byte
 or died in a stream already open, and its line on the Ollama routes reached the entry's client, whose parser failed on
 it. A death relayed in the other box's stream was bound to nothing when the client left first. A box serving images
 asked systemd two or three times a request, a read of systemd that failed sent the 27B to the other box whatever its
 checkpoint, and a crashed engine was read as the checkpoint its unit starts next. A box that reads no key refused its
 own lane's model, a request bound here was refused 10 minutes while the other box was off, and a launcher edited in
 Latin-1 ended a request with no answer. And the cockpit's restart of a wedged engine read as an order again when an
-update had staged another checkpoint: the cockpit says which restarts recover an engine now (decision 1049). A fifth
-review found more in those fixes, and older faults beside them, fixed here too (decision 1052). The extra's unit was
+update had staged another checkpoint: the cockpit says which restarts recover an engine now. A fifth
+review found more in those fixes, and older faults beside them, fixed here too. The extra's unit was
 stopped with nftables.service, an inactive one too, and its table with it. A run over a box already mitigated recorded
 the mitigation's own MPTCP value. A recovery's mark outlived a restart that never went, and was read after the run it
 names could change. A stopped Ollama stream could end in half a line, a stop cut a non-streamed answer the engine had
 finished, and an Ollama stream from the other box was cut after 60 s of prefill. A request whose client left at a
-death the other box relayed was bound at once, before an order that box said after it: it waits 5 s for one (decision
-1054). A sixth review found more, fixed here too (decision 1058). That wait never held: the request's own watch closed
+death the other box relayed was bound at once, before an order that box said after it: it waits 5 s for one. A sixth review found more, fixed here too. That wait never held: the request's own watch closed
 the connection to the other box within a second. The box that relays never said an order it saw only after a vLLM
 death, whose stream ends cleanly. A recovery's mark could be erased by the same action refused busy, outlive a sudo
 refused after its start, and be written by two threads at once: only the job that runs the restart writes it now,
@@ -3777,10 +3770,10 @@ around its systemctl. On vLLM a stop cut a non-streamed answer being relayed, ta
 floor stop that cut nothing held new generations back: an answer relayed whole is no stop target. A refusal for
 another checkpoint of the model read as one for another model. And the operator's stop of a stuck engine, marked as a
 recovery in the fifth review's fixes, marked the Load's own steps with it: withdrawn, to be done with a Restart button
-in v1.44.0 (decision 1059). A seventh review found more, fixed here too (decision 1062). That wait had no bound once
+in v1.44.0. A seventh review found more, fixed here too. That wait had no bound once
 the death was relayed: with the other box silent, the request was bound only once that connection had been silent 60
 s, and its retry ran unbound on the entry's engine meanwhile. It is bound within a second of its client leaving now,
-and an order the other box says within 5 s undoes it (decision 1061). A request of the box's own client, bound at a
+and an order the other box says within 5 s undoes it. A request of the box's own client, bound at a
 vLLM death by a read of systemd that saw no stop yet, stayed bound once the stop showed at the stream's end. A refusal
 for another checkpoint kept the checkpoint it proves stale, and the next requests went there for a 409 each. A stop
 could still cut a finished answer in the moment between the engine's answer and its relay, and one that found only
@@ -3815,7 +3808,7 @@ too. And a stop no longer counts a request whose engine answered an error, refus
 answering, or cut its answer: an eleventh review found a stream cut by its engine still counted by a stop that landed
 during the read of systemd at the cut, and left unbound: v1.42.1 counted such a request as stopped and cut its client,
 and after a floor stop held new generations back while nothing was generating. A twelfth review found more, fixed here
-too (decision 1082). A retry whose death read had seen its lane's stop bound nothing, yet at its ordered end undid the
+too. A retry whose death read had seen its lane's stop bound nothing, yet at its ordered end undid the
 binding an earlier real death of the same body had made, the next retry free to reach the other box, and a request
 held and sent again did the same to the binding of its own first try: only the binding a try made is undone now, and
 each try's is its own. A stream whose engine died stayed a stop target while systemd was read at its death and at its
@@ -3825,11 +3818,11 @@ other box was then said there to be an order, which undid its binding. A stream 
 engine's end is known now: its death said in the stream, its cut, its end. And the engine's cut was dropped when the
 client read nothing for 5 s while 1,024 events waited for it, the stream's end then closing the client's stream as
 whole on a cut answer: the cut waits for room now, as the end does. A thirteenth review found the same windows open
-behind such a client (decision 1083): a death or an answer's end that came while the queue was full stayed in reach
+behind such a client: a death or an answer's end that came while the queue was full stayed in reach
 until it could be put there, a death then reaching its client as a stop and staying unbound, a hop's said to be an
 order, and an answer whole at its engine cut. The proxy takes a stream out of every stop's reach as it reads vLLM's
 death or the answer's end (data: [DONE], event: message_stop) now. A fourteenth and a fifteenth review found what
-stays open, left for v1.44.0, where the relay decides an engine's end as it reads it (decisions 1088 to 1091): once
+stays open, left for v1.44.0, where the relay decides an engine's end as it reads it: once
 the queue is full behind a client, the proxy looks at nothing more the engine sends, its end included, until the
 client takes some; a death or a cut is bound, its order read, only once the relay reaches it, and not at all when the
 client leaves first; the end of a /v1/responses stream and the Ollama routes' last line are not taken out of reach as
@@ -3854,7 +3847,7 @@ of life)" and linux-nvidia-7.0 as "Vulnerable" on 2026-11-04. extras/cve-2026-98
 ships: an nftables table of its own that drops IPv4 TCP packets carrying IP options, and MPTCP off, opt-in and
 reversible, never run by the installer (docs/operations.md). Installed on the reference box: Docker's rules unchanged,
 the API and the cockpit answering, a connect carrying an IP option dropped. nftables.service's stock config flushes
-the whole ruleset when it starts, reloads and stops: a drop-in on it loads the table again after each (decision 1053).
+the whole ruleset when it starts, reloads and stops: a drop-in on it loads the table again after each.
 A run again loads the table it installs, `--check` says 2 when it cannot read the table without sudo, and
 `--uninstall` puts MPTCP back as it was before the first install.
 
@@ -4306,7 +4299,7 @@ listened on its store and on four ports of the box's LAN address.
 
 **What an update does.** A box whose serving lane is the 27B or the flash SGLang lane restarts that engine once, as its
 unit changed (about 7 min for the 27B, 378 and 401 s on the reference box that day, 12 to 15 for the flash). A serving
-image lane restarts too, in about 70 s, and an image being made then is lost (Hasan's choice, 2026-10-30). Every other
+image lane restarts too, in about 70 s, and an image being made then is lost (a choice of 2026-10-30). Every other
 lane takes the change at its next start, a serving video lane included, as the installer says. The vLLM lanes do not
 move. The cockpit restarts once.
 
@@ -5623,7 +5616,7 @@ left. The Update line of Settings says the same. The cockpit reads the file with
 every 30 s.
 
 **Every command a banner asks to run has a Copy button, and every Copy button works over plain
-HTTP.** The command sat inside a sentence, to be selected by hand (Hasan, 2026-10-21). The update
+HTTP.** The command sat inside a sentence, to be selected by hand (2026-10-21). The update
 banner, the three of a clone ahead of its services, the one of a cockpit older than its files and
 the one of an engine outside systemd now show their command apart, with a button that copies it.
 The six Copy buttons the cockpit had (an image's, System One's and a video's request, the logs, the
@@ -7325,7 +7318,7 @@ without the key. pi 1.2.0, against a capture: `kolibri-1` is sent `high` by defa
 at a checkpoint, which can download it, then stop and start the lanes), and the window that runs
 them could not be closed while a step ran: Cancel was disabled, and a click outside the window or
 Escape did nothing. A 20-minute download held the whole page; reloading it to do anything else also
-stopped the chain after the running step (Hasan, 2026-10-12).
+stopped the chain after the running step (2026-10-12).
 
 **Hide.** While the steps run, Cancel reads Hide: the window goes away, the steps go on, the dock
 follows the running one, and the job button at the top brings the window back, between two steps
@@ -7706,7 +7699,7 @@ lanes keep running.
 
 **The Image view's result in its own shape.** The result screen kept a 16:9 box when the image
 arrived: a portrait sat small in its middle, and a gallery of several images was cut at its
-bottom (Hasan, 2026-10-10). The screen now takes the image's proportions, from the size asked
+bottom (2026-10-10). The screen now takes the image's proportions, from the size asked
 for and then the one the image says once decoded, as wide as the column allows and no taller
 than 78 % of the window, centred; a gallery sets its own height. Measured in Chrome on a
 1600x1000 window: 1024x1024 in a 780x780 box, 2752x1536 across the whole 788-pixel column
