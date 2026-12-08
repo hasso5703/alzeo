@@ -79,6 +79,15 @@ reader. The engines and the lanes serve as before; the proxy restarts once at th
   read comments too. Comments (a line that begins with # or ;) count now as the lines naming the other lanes already did:
   the unit goes in place at the date of the one it replaces, systemd is reloaded, nothing more, and the fingerprint does
   not see them (tests/test_unit_pending.py and tests/test_engine_inputs.py, red before).
+- **Proved on the reference box before the push**, the release installed from its branch on the box that served the
+  Qwen4 lane on v1.63.5, the lane neither restarted nor taken off the boot. The nine units this box has from the ten
+  templates (the 27B lane's unit comes from one of its two) were rewritten at their date, no line changed outside their
+  comments, and the install's log said so for each; the proxy restarted once. Every file the engines of the 27B, flash,
+  FP4-Local, Unsloth GGUF, Qwen4 and Bolt lanes read at start kept its date, and none changed outside the units'
+  comments: an update restarts none of them. Library read on the cockpit at a desktop's width and a phone's as for
+  v1.63.5, the five views showed no banner and no script error, and the eight clients passed on the Qwen4 lane. The
+  matrix then loaded the Qwen4, 27B and Bolt lanes in turn, as the cockpit's Load does: the eight clients passed on
+  each, 24 of 24 at the first try, and the box was given back to the Qwen4 lane.
 
 What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update) and the keepalive proxy,
 whose comments and log lines changed: it restarts once, which cuts a request in flight at that moment, as at every release
