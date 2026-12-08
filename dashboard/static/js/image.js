@@ -249,9 +249,11 @@ function imgDrawRefs(){
   IS.refs.forEach((r, i) => {
     const b = el('button'); b.type = 'button'; b.title = `${r.name}: click to remove`;
     // what a press does: it removes the reference, where its name read "holiday.jpg Picture 1" (accessibility audit)
-    b.setAttribute('aria-label', `Remove ${r.name}, Picture ${i + 1}`);
+    b.setAttribute('aria-label', `Remove ${r.name}, Picture ${i + 1}`); b.dataset.fk = 'ref-' + i;
     const im = el('img'); im.src = r.dataUrl; im.alt = ''; b.append(im, el('span', null, 'Picture ' + (i + 1)));
-    b.addEventListener('click', () => { IS.refs.splice(i, 1); imgDrawRefs(); });
+    // gone, its button takes the focus with it: the next reference's takes it, else the one before, else Add images
+    // (review of v1.64.1: it fell to the page's top)
+    b.addEventListener('click', () => { IS.refs.splice(i, 1); imgDrawRefs(); refocus(box, 'ref-' + i, 'ref-' + (i - 1)) || $('img-reffile').focus(); });
     box.append(b);
   });
   setText('img-refcount', IS.refs.length + ' of 10'); imgSync();
@@ -285,7 +287,7 @@ function imgShow(out, fmt){
   const meta = $('img-meta'); clear(meta);
   const bytes = imgs.reduce((a, d) => a + (d.b64_json || '').length * 0.75, 0);
   const dl = el('button', 'btn primary', imgs.length > 1 ? `Download ${imgs.length} images` : 'Download'); dl.type = 'button';
-  if (imgs.length === 1) dl.setAttribute('aria-label', 'Download the image');
+  dl.setAttribute('aria-label', imgs.length > 1 ? `Download ${imgs.length} images` : 'Download the image');
   dl.addEventListener('click', () => imgs.forEach((d, i) => { const a = document.createElement('a'); a.href = 'data:application/octet-stream;base64,' + d.b64_json;
     a.download = name(i); a.click(); }));
   meta.append(dl);
@@ -304,19 +306,24 @@ function imgShow(out, fmt){
    // the seed the call used, typed or rolled by the cockpit for an empty box: the lane counts up from it for several images
    imgs.length > 1 ? ['seeds', out.seed == null ? null : `${out.seed} to ${out.seed + imgs.length - 1}`] : ['seed', out.seed]]
     .forEach(([k, v]) => { if (v != null) meta.append(el('span', 'tag', `${k} ${v}`)); });
-  // shown again from the history, it moves to the front: it was added again, a copy at each press (review of v1.64.1)
-  if (imgs.length){ IS.history = [{b64: imgs[0].b64_json, fmt, out}].concat(IS.history.filter(h => h.out !== out)).slice(0, 12); imgHistory(); }
+  // shown again from the history, it moves to the front with its key: it was added again, a copy at each press (review
+  // of v1.64.1)
+  if (imgs.length){ const was = IS.history.find(h => h.out === out);
+    const entry = was || {key: IS.historyKeys = (IS.historyKeys || 0) + 1, b64: imgs[0].b64_json, fmt, out};
+    IS.history = [entry].concat(IS.history.filter(h => h !== entry)).slice(0, 12); imgHistory(); }
 }
 function imgHistory(){
-  const box = $('img-history'); clear(box); $('img-history-box').hidden = !IS.history.length;
-  IS.history.forEach((h, i) => { const b = el('button'); b.type = 'button'; b.style.aspectRatio = '1 / 1';
+  // drawn again, the history gives the focus back to the image that held it (review of v1.64.1: it fell to the page's top)
+  const box = $('img-history'), fk = focusKey(box); clear(box); $('img-history-box').hidden = !IS.history.length;
+  IS.history.forEach((h, i) => { const b = el('button'); b.type = 'button'; b.style.aspectRatio = '1 / 1'; b.dataset.fk = 'h-' + h.key;
     // named, where a screen reader read an empty button twelve times (accessibility audit, 2026-12-07)
     const p = (h.out && h.out.prompt) || '';
-    // its place too: two images made from one prompt read the same (review of v1.64.1)
-    b.setAttribute('aria-label', `Show again, image ${i + 1} of ${IS.history.length}${p ? ': ' + (p.length > 80 ? p.slice(0, 77) + '...' : p) : ''}`);
+    // its place in the history too: two images made from one prompt read the same (review of v1.64.1)
+    b.setAttribute('aria-label', `Show again, history ${i + 1} of ${IS.history.length}${p ? ': ' + (p.length > 80 ? p.slice(0, 77) + '...' : p) : ''}`);
     // whole, not cut to the square tile: a portrait cut to a square hid most of it
     const im = el('img'); im.src = 'data:image/' + (h.fmt === 'webp' ? 'webp' : 'png') + ';base64,' + h.b64; im.alt = ''; im.style.objectFit = 'contain'; b.append(im);
     b.addEventListener('click', () => imgShow(h.out, h.fmt)); box.append(b); });
+  if (fk) refocus(box, fk);
 }
 function imgWorking(label, pct){
   const sc = $('img-screen'); const {w, h} = imgSize(); fitScreen(sc, w, h);
@@ -399,6 +406,8 @@ async function imgRun(){
   IS.inflight = t0; IS.run = imgFormRequest(); IS.stageAt = {stage: '', at: 0};
   const before = [...$('img-screen').childNodes], beforeMode = $('img-screen').dataset.mode;
   const beforeFit = [$('img-screen').style.aspectRatio, $('img-screen').style.maxWidth, $('img-screen').classList.contains('fit')];
+  const keepBefore = () => { const sc = $('img-screen'); clear(sc); sc.append(...before); sc.dataset.mode = beforeMode || '';
+    sc.style.aspectRatio = beforeFit[0]; sc.style.maxWidth = beforeFit[1]; sc.classList.toggle('fit', beforeFit[2]); };
   imgWorking('Sending the request'); imgProgress(null); imgSync(); imgWatch(true);
   try{
     const body = imgPayload(); if (editing) body.images = IS.refs.map(r => r.dataUrl);
@@ -408,13 +417,15 @@ async function imgRun(){
     if (!ok){
       const why = out.error || (out.refused ? JSON.stringify(out.refused).slice(0, 300) : 'HTTP ' + status);
       // a busy lane leaves the last image in place
-      if (status === 409){ const sc = $('img-screen'); clear(sc); sc.append(...before); sc.dataset.mode = beforeMode || '';
-        sc.style.aspectRatio = beforeFit[0]; sc.style.maxWidth = beforeFit[1]; sc.classList.toggle('fit', beforeFit[2]); toast(why, 'warn', 7000); return; }
+      if (status === 409){ keepBefore(); toast(why, 'warn', 7000); return; }
       toast((status === 504 ? '' : `Refused (${status}): `) + why, status === 504 ? 'warn' : 'err', 8000); return;
     }
+    const made = ((out.image || out).data || []).length;
+    // an answer with no image in it is said, and the image before stays: it said "Image ready" and drew a Download of
+    // nothing (review of v1.64.1), where the sample reference said it already
+    if (!made){ keepBefore(); toast('The lane answered with no image in it.', 'err', 8000); return; }
     imgShow({...(out.image || out), seed: out.seed, prompt: body.prompt}, body.output_format);
     // what is ready, said: "Done in 7.5 s." said nothing of it (accessibility audit, 2026-12-07)
-    const made = ((out.image || out).data || []).length;
     toast(`${made > 1 ? made + ' images' : 'Image'} ready, ${body.width} by ${body.height}, in ${out.seconds != null ? out.seconds.toFixed(1) + ' s' : fmtDur((Date.now() - t0) / 1000)}.`, 'ok', 3000);
   }catch(e){ toast('The cockpit could not reach the image lane: ' + e.message, 'err'); }
   finally{

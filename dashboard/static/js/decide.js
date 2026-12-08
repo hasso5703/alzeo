@@ -53,21 +53,22 @@ function s1Render(){
     const card = el('div', 'qcard'); const top = el('div', 'qtop');
     card.setAttribute('role', 'group'); card.setAttribute('aria-label', `Question ${i + 1}, ${S1_TYPE[q.type] || q.type}`);
     const kind = el('span', 'tag gold', S1_TYPE[q.type] || q.type);
-    const id = s1Input(q.id, 'question id', 'Question id', v => { q.id = v; }); id.classList.add('code'); id.dataset.fk = `q${i}-id`;
+    // each field says its question too: two questions' fields read the same in a list of fields (review of v1.64.1)
+    const id = s1Input(q.id, 'question id', `Question id, question ${i + 1}`, v => { q.id = v; }); id.classList.add('code'); id.dataset.fk = `q${i}-id`;
     const del = el('button', 'btn sm ghost', 'Remove'); del.type = 'button'; del.setAttribute('aria-label', `Remove question ${i + 1}`);
     del.dataset.fk = `q${i}-del`;
     // the next question's Remove takes the focus, else the one before it
     del.addEventListener('click', () => { s1Questions.splice(i, 1); s1Focus = i < s1Questions.length ? `q${i}-del` : `q${i - 1}-del`; s1Render(); s1Curl(); });
     top.append(kind, id, del);
-    const ins = s1Input(q.instructions, 'what to judge', 'What to judge', v => { q.instructions = v; }); ins.dataset.fk = `q${i}-ins`;
+    const ins = s1Input(q.instructions, 'what to judge', `What to judge, question ${i + 1}`, v => { q.instructions = v; }); ins.dataset.fk = `q${i}-ins`;
     card.append(top, ins);
     if (q.type === 'choice' || q.type === 'score'){
       const crit = el('div', 'crit');
       const rows = q.type === 'choice' ? q.criteria : q.levels.map(l => [null, l]);
       rows.forEach((row, j) => {
         const r = el('div', 'row');
-        if (q.type === 'choice'){ const n = s1Input(row[0], 'option', `Option ${j + 1} name`, v => { q.criteria[j][0] = v; }); n.dataset.fk = `q${i}-o${j}-n`; r.append(n); }
-        const d = s1Input(row[1] || '', q.type === 'choice' ? 'what it means' : 'this level', q.type === 'choice' ? `Option ${j + 1} description` : `Level ${j + 1}`,
+        if (q.type === 'choice'){ const n = s1Input(row[0], 'option', `Option ${j + 1} name, question ${i + 1}`, v => { q.criteria[j][0] = v; }); n.dataset.fk = `q${i}-o${j}-n`; r.append(n); }
+        const d = s1Input(row[1] || '', q.type === 'choice' ? 'what it means' : 'this level', `${q.type === 'choice' ? `Option ${j + 1} description` : `Level ${j + 1}`}, question ${i + 1}`,
           v => { if (q.type === 'choice') q.criteria[j][1] = v; else q.levels[j] = v; });
         d.dataset.fk = `q${i}-o${j}-d`; r.append(d);
         const x = el('button', 'btn sm ghost', '×'); x.type = 'button'; x.setAttribute('aria-label', `Remove ${q.type === 'choice' ? 'option' : 'level'} ${j + 1} of question ${i + 1}`);   // one per question too (review of v1.64.1)

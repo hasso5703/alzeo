@@ -537,7 +537,7 @@ const keptTag = who => { const k = el('span', 'muted', `kept for ${who}`); k.tit
 // (a user who reads the cockpit with a screen reader, 2026-12-07: it sat in the name's cell). On the first row of a repository of several revisions it says
 // "Delete all", the whole repository, and not the revision of that row (2026-11-30).
 function deleteRepoButton(repo, cache, revisions = 1, where = ''){
-  const b = el('button', 'btn sm ghost', revisions > 1 ? 'Delete all' : 'Delete'); b.type = 'button';
+  const b = el('button', 'btn sm ghost', revisions > 1 ? 'Delete all' : 'Delete'); b.type = 'button'; b.dataset.fk = `del-${repo}@${cache || ''}`;
   // its name begins with the words it shows (label in name: one who says "click Delete all" reaches it); a repository in
   // two caches says which (where), its two Delete read the same (review of v1.64.1)
   b.setAttribute('aria-label', (revisions > 1 ? `Delete all ${revisions} revisions of ${repo} from the cache` : `Delete ${repo} from the cache`) + (where ? ` in ${where}` : ''));
@@ -567,7 +567,7 @@ async function askDeleteRepo(repo, cache, b){
 // Library's Delete of an engine image: the server's plan first (its names, the bytes only it holds, the containers
 // and the serving lanes that keep it, whether its registry still serves it or its lane builds it), then the sheet
 function deleteImageButton(id){
-  const b = el('button', 'btn sm ghost', 'Delete'); b.type = 'button';
+  const b = el('button', 'btn sm ghost', 'Delete'); b.type = 'button'; b.dataset.fk = 'delimg-' + id;
   b.setAttribute('aria-label', `Delete the engine image ${id}`);
   b.addEventListener('click', () => askDeleteImage(id, b));
   return b;
@@ -593,7 +593,7 @@ async function askDeleteImage(id, b){
 // now, what brings it back), then the sheet, as for a repository and an image. Its sheet opened at once, and what used
 // it was said by the job that refused (2026-11-30).
 function deleteRuntimeButton(item){
-  const b = el('button', 'btn sm ghost', 'Delete'); b.type = 'button';
+  const b = el('button', 'btn sm ghost', 'Delete'); b.type = 'button'; b.dataset.fk = 'delrt-' + runtimeName(item);
   b.setAttribute('aria-label', `Delete the ${runtimeName(item)}`);
   b.addEventListener('click', () => askDeleteRuntime(item, b));
   return b;
@@ -617,11 +617,17 @@ async function askDeleteRuntime(item, b){
 // recipes' load has just refreshed
 async function scanRegistry(fresh = true){
   const b = $('reg-btn'); setText(b, 'Scanning…'); setOff(b, 'Scanning: wait for it to finish.');
+  // drawn again (a Delete done, a Download, a Rescan), the tables give the focus back to the button that held it, or to
+  // the Scan when its row is gone (review of v1.64.1: after a Delete, the focus the sheet gave back fell to the page's top)
+  const lib = $('view-library'), fk = focusKey(lib);
   try{
     const r = await fetch(fresh ? '/api/registry?refresh=1' : '/api/registry'); if (r.status === 401) return login(); if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json(); LOADED.registry = true;
-    const caches = {}; [...(d.models || []), ...(d.other_models || [])].forEach(m => (caches[m.repo_id] = caches[m.repo_id] || new Set()).add(m.cache));
-    const where = m => caches[m.repo_id].size > 1 ? m.cache : '';
+    // a repository in two caches: each row says which, to the eye and to a screen reader (a Map: a repository named like
+    // a property of every object, "toString", broke the scan)
+    const caches = new Map(); [...(d.models || []), ...(d.other_models || [])].forEach(m => caches.set(m.repo_id, (caches.get(m.repo_id) || new Set()).add(m.cache)));
+    const where = m => caches.get(m.repo_id).size > 1 ? m.cache : '';
+    const whereTag = (cell, m) => { if (where(m)) cell.append(' ', el('span', 'muted', `in ${where(m)}`)); };
     // each disk: what is free, and what the models, Docker's images and the runtimes hold there
     const dk = $('reg-disks'); clear(dk);
     (d.disks || []).forEach(x => { const parts = [['models', 'models'], ['docker', "Docker's images (every project's)"], ['runtimes', 'runtimes and caches']].filter(([k]) => x[k]).map(([k, w]) => `${w} ${fmtGiB(x[k])}`);
@@ -632,7 +638,7 @@ async function scanRegistry(fresh = true){
       // the whole repository's Delete (deleteRepoButton) sits last on its first row, in a column of its own, and says
       // "Delete all": in the status column, beside a revision's "stray, frees 0.0 GiB", it read as that revision's and took
       // the pinned one too (2026-11-30)
-      const tr = tb.insertRow(), n = tr.insertCell(); n.textContent = i ? '' : m.repo_id.split('/').pop();
+      const tr = tb.insertRow(), n = tr.insertCell(); n.textContent = i ? '' : m.repo_id.split('/').pop(); if (!i) whereTag(n, m);
       // a revision after the first says its model to a screen reader, where its first cell read empty (accessibility audit)
       if (i) n.append(el('span', 'sr', `${m.repo_id.split('/').pop()}, another revision`));
       const a = tr.insertCell(); a.className = 'num'; a.textContent = rv.rev.slice(0, 10);
@@ -669,7 +675,7 @@ async function scanRegistry(fresh = true){
       const lane = SIDE_LANE[TARGET_UNIT(t.target)], unbuilt = !!lane && (F.lanesReady || {})[lane] === false;
       if (t.state !== 'complete' && !targetFits(t.target)) st.append(' ', el('span', 'muted', `it ${NEEDS_128}`));
       else if (t.state !== 'complete' && t.installed && !unbuilt){
-        const b4 = el('button', 'btn sm ghost', t.state === 'incomplete' ? 'Finish the download' : 'Download'); b4.type = 'button';
+        const b4 = el('button', 'btn sm ghost', t.state === 'incomplete' ? 'Finish the download' : 'Download'); b4.type = 'button'; b4.dataset.fk = 'fetch-' + t.target;
         b4.setAttribute('aria-label', `${b4.textContent} of ${TARGET_NAME[t.target] || t.target}`);
         b4.addEventListener('click', () => askAction('fetch', {target: t.target}));
         st.append(' ', b4);
@@ -694,17 +700,18 @@ async function scanRegistry(fresh = true){
       const x = tr.insertCell();
       if (!rt.kept) return x.append(deleteRuntimeButton(rt.item));
       n.append(el('br'), el('span', 'muted', cap1(rt.kept) + (rt.command ? ': this command deletes it in a terminal, with the lane stopped' : '')));
-      if (rt.command) x.append(copyIconButton(rt.command, `Copy the command that deletes the ${runtimeName(rt.item)}`));
+      if (rt.command){ const cp = copyIconButton(rt.command, `Copy the command that deletes the ${runtimeName(rt.item)}`); cp.dataset.fk = 'cprt-' + runtimeName(rt.item); x.append(cp); }
     });
     if (!tr2.rows.length) emptyRow(tr2, 3, 'None on this box.');
     labelCells($('reg-runtimes'));
     const to = $('reg-other').tBodies[0]; clear(to);
     const others = (d.other_models || []).slice().sort((x, y) => y.disk_bytes - x.disk_bytes);
-    others.forEach(m => { const tr = to.insertRow(); const n = tr.insertCell(); n.textContent = m.repo_id; const c = tr.insertCell(); c.className = 'r num sz'; c.textContent = fmtRoom(m.disk_bytes);
+    others.forEach(m => { const tr = to.insertRow(); const n = tr.insertCell(); n.textContent = m.repo_id; whereTag(n, m); const c = tr.insertCell(); c.className = 'r num sz'; c.textContent = fmtRoom(m.disk_bytes);
       tr.insertCell().append(m.keep ? keptTag(m.keep) : deleteRepoButton(m.repo_id, m.cache, 1, where(m))); });
     if (!others.length) emptyRow(to, 3, 'None.');
     setText('reg-other-tag', others.length ? fmtGiB(others.reduce((a, m) => a + m.disk_bytes, 0)) + ' in ' + others.length : '');
     const strays = (d.models || []).flatMap(m => m.revisions).filter(rv => rv.status === 'stray');
+    if (fk && !refocus(lib, fk)) b.focus({preventScroll: true});
     setText(b, strays.length ? `Rescan (${strays.length} stray)` : 'Rescan'); setText('reg-age', (d.partial || []).length ? 'scan incomplete, nothing deleted and nothing offered for what it missed: ' + d.partial.join(', ') : 'scanned ' + new Date().toLocaleTimeString([], {hour12: false}));
   }catch(e){ setText(b, 'Retry'); setText('reg-age', 'scan failed: ' + e.message); }
   finally{ setOff(b, ''); }

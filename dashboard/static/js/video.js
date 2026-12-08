@@ -302,13 +302,16 @@ function vidDone(id, took, req){
   VID_NOW.label = '';
 }
 function vidHistory(){
-  const box = $('vid-history'); clear(box); $('vid-history-box').hidden = !VS.history.length;
+  // drawn again (a press, a thumbnail ready), the history gives the focus back to the video that held it (review of v1.64.1)
+  const box = $('vid-history'), fk = focusKey(box); clear(box); $('vid-history-box').hidden = !VS.history.length;
   VS.history.forEach((h, i) => {
-    const b = el('button'); b.type = 'button'; b.setAttribute('aria-pressed', String(VS.shown === h.id));
-    // its place too: two videos made from one prompt read the same (review of v1.64.1)
-    b.setAttribute('aria-label', `Play video ${i + 1} of ${VS.history.length}: ` + (h.req ? h.req.prompt.slice(0, 60) : h.id));
+    const b = el('button'); b.type = 'button'; b.setAttribute('aria-pressed', String(VS.shown === h.id)); b.dataset.fk = 'v-' + h.id;
+    // its name begins with the words it shows, then its place: two videos made from one prompt read the same, and the
+    // words shown were not in it (review of v1.64.1)
+    const shown = h.req ? `${h.req.seconds} s` : h.id.slice(0, 6);
+    b.setAttribute('aria-label', `Play ${shown}, history ${i + 1} of ${VS.history.length}: ` + (h.req ? h.req.prompt.slice(0, 60) : h.id));
     if (h.thumb){ const im = el('img'); im.src = h.thumb; im.alt = ''; b.append(im); }
-    b.append(el('span', null, h.req ? `${h.req.seconds} s` : h.id.slice(0, 6)));
+    b.append(el('span', null, shown));
     b.addEventListener('click', () => { vidDone(h.id, h.took, h.req); });
     box.append(b);
   });
