@@ -315,7 +315,8 @@ function vidHistory(){
     b.addEventListener('click', () => { vidDone(h.id, h.took, h.req); });
     box.append(b);
   });
-  if (fk) refocus(box, fk);
+  // its entry pushed out of the twelve places, the last one takes it (fourth review of v1.64.1)
+  if (fk && !refocus(box, fk) && box.lastElementChild) box.lastElementChild.focus({preventScroll: true});
 }
 
 // ── talking to the lane ───────────────────────────────────────────────────────

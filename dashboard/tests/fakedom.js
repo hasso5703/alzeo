@@ -151,6 +151,7 @@ class FElement extends FNode {
   get children(){ return this.childNodes.filter(n => n.nodeType === 1); }
   get childElementCount(){ return this.children.length; }
   get firstElementChild(){ return this.children[0] || null; }
+  get lastElementChild(){ const c = this.children; return c[c.length - 1] || null; }   // as a browser's: the histories fall back on it
   get nextElementSibling(){ const p = this.parentNode; if (!p) return null;
     const sib = p.children; return sib[sib.indexOf(this) + 1] || null; }
   get previousElementSibling(){ const p = this.parentNode; if (!p) return null;

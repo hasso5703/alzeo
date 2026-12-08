@@ -575,18 +575,44 @@ def _depth_at(s, end):
     return 0, low
 
 
+def _uncomment(s):
+    """s with its comments blanked out, its strings kept."""
+    out, i = [], 0
+    while i < len(s):
+        j = _skip_comment(s, i)
+        if j != i:
+            out.append(" " * (j - i))
+            i = j
+            continue
+        if s[i] in "'\"`":
+            j = _skip_string(s, i)
+            out.append(s[i:j])
+            i = j
+            continue
+        out.append(s[i])
+        i += 1
+    return "".join(out)
+
+
+def _flat(s, end):
+    """The code of s before end at the depth it starts at: what is in brackets and in strings left out."""
+    return "".join(c if depth == 0 and c not in "'\"`" else " " for j, c, depth in _walk(s) if j < end)
+
+
 def _named_where_made(after, var):
     """Whether the code after a button's making names it in every state: <var>.setAttribute('aria-label' or
-    'aria-labelledby') at the depth of the making (not in a block, a callback or past the making's own block), not after
-    an if, an && or a ? on its line, and not with an empty name in a branch of its value."""
-    s = re.search(r"\b%s\.setAttribute\('aria-label(?:ledby)?'," % re.escape(var), after)
+    'aria-labelledby') outside comments, at the depth of the making (not in a block, a callback or past the making's own
+    block), with no if, else, return, ?, && or || between the making and it, and no empty name in its value (a branch
+    '', or || '' and ?? '')."""
+    code = _uncomment(after)
+    s = re.search(r"\b%s\.setAttribute\('aria-label(?:ledby)?'," % re.escape(var), code)
     if not s:
         return False
-    depth, low = _depth_at(after, s.start())
-    line = after[after.rfind("\n", 0, s.start()) + 1:s.start()]
-    args = _args(after, after.index("(", s.start()))[0]
-    return (depth == 0 and low == 0 and not re.search(r"\bif\s*\(|&&|\|\||\?", line)
-            and len(args) > 1 and "" not in _words(args[1]))
+    depth, low = _depth_at(code, s.start())
+    args = _args(code, code.index("(", s.start()))[0]
+    value = args[1] if len(args) > 1 else ""
+    return (depth == 0 and low == 0 and not re.search(r"\b(if|else|return)\b|\?|&&|\|\|", _flat(code, s.start()))
+            and bool(value) and "" not in _words(value) and not re.search(r"(\|\||\?\?)\s*(''|\"\"|``)", value))
 
 
 def _has_literal(expr):
@@ -644,10 +670,10 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
                         unread.append(f"{at} {args[2][:60]}")
                     continue
                 before = src[src.rfind("\n", 0, m.start()) + 1:m.start()]
-                var = re.search(r"\b(\w+)\s*=\s*$", before) or re.search(r"\b(\w+):\s*$", before)
+                var = re.search(r"\b(\w+)\s*=\s*$", before)
                 nxt = src.find("el('button',", end)
                 after = src[end:min(end + 1500, nxt if nxt >= 0 else len(src))]
-                # on the very button (its variable, or the key it sits under: r.btn), and in every state
+                # on the very button (its variable), and in every state
                 named = bool(var) and _named_where_made(after, var.group(1))
                 for w in words:
                     seen.add(w)
@@ -680,6 +706,12 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
         self.assertFalse(_named_where_made(";\n  x.addEventListener('click', () => { x.setAttribute('aria-label', 'y'); });", "x"))
         self.assertFalse(_named_where_made(";\n}\nx.setAttribute('aria-label', 'Remove it');", "x"))
         self.assertFalse(_named_where_made(";\n  x.setAttribute('aria-label', n > 1 ? 'Remove all' : '');", "x"))
+        self.assertFalse(_named_where_made(";\n  if (n > 1)\n    x.setAttribute('aria-label', 'Remove it');", "x"))
+        self.assertFalse(_named_where_made(";\n  if (n) y();\n  else x.setAttribute('aria-label', 'Remove it');", "x"))
+        self.assertFalse(_named_where_made(";\n  if (!n) return x;\n  x.setAttribute('aria-label', 'Remove it');", "x"))
+        self.assertFalse(_named_where_made(";\n  x.setAttribute('aria-label', name || '');", "x"))
+        self.assertFalse(_named_where_made(";\n  // x.setAttribute('aria-label', 'Remove it');", "x"))
+        self.assertTrue(_named_where_made("; x.dataset.fk = `q${i}`; x.setAttribute('aria-label', `Remove ${a ? 'b' : 'c'} ${i}`);", "x"))
 
     def test_no_two_buttons_of_a_view_or_a_dialog_read_the_same(self):
         main_at = HTML.index("</main>")
@@ -1174,6 +1206,72 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
                 self.assertEqual(r[k]["shown"], ["The image, made from: a red fox. Open it at full size"])
                 self.assertEqual(r[k]["meta"], ["Download the image", "Enlarge the image", "Edit this one"])
                 self.assertFalse(r[k]["ready"])
+
+    def test_what_a_run_gives_back_is_the_last_image_shown_or_the_empty_screen(self):
+        """Given back as the nodes the screen held before it, a run could bring back a frozen ring, or an image under the
+        buttons of another shown from the history meanwhile; a sample that failed gave nothing back (fourth review of
+        v1.64.1). A run that ends with no image shows again the last image shown, with its buttons, or the empty screen."""
+        r = run(self, r"""
+        let answer;
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+          : url === '/api/image/generate' ? (answer ? new Promise(res => { answer = () => res(__response(500, {error: 'boom'})); }) : __response(500, {error: 'boom'}))
+          : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
+        feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
+        const read = () => ({mode: $('img-screen').dataset.mode, text: $('img-screen').textContent.trim().slice(0, 40),
+          shown: [...$('img-screen').querySelectorAll('img')].map(i => i.getAttribute('aria-label')),
+          meta: [...$('img-meta').querySelectorAll('button')].map(b => b.getAttribute('aria-label') || b.textContent)});
+        const out = {};
+        imgWorking('Sending the request'); $('img-prompt').value = 'a cat'; imgSync();   // a ring left, no image shown yet
+        await imgRun(); await __settle(); out.ring = read();
+        imgShow({data: [{b64_json: 'AAAA'}], prompt: 'an ant'}, 'png'); imgShow({data: [{b64_json: 'HHHH'}], prompt: 'a hen'}, 'png');
+        imgShow(IS.history[1].out, IS.history[1].fmt);   // the ant again
+        answer = true; const going = imgRun(); await __settle();
+        $('img-history').querySelectorAll('button')[1].click(); await __settle();   // the hen, during the run
+        imgWorking('denoising'); answer(); await going; await __settle(); out.during = read();
+        answer = undefined; imgShow({data: [{b64_json: 'FFFF'}], prompt: 'a fox'}, 'png');
+        await imgSample(); await __settle(); out.sample = read();
+        report(out);
+        """)
+        self.assertEqual(r["ring"], {"mode": "", "text": "Your image appears here", "shown": [], "meta": []})
+        buttons = ["Download the image", "Enlarge the image", "Edit this one"]
+        self.assertEqual(r["during"], {"mode": "show", "text": "", "shown": ["The image, made from: a hen. Open it at full size"], "meta": buttons})
+        self.assertEqual(r["sample"], {"mode": "show", "text": "", "shown": ["The image, made from: a fox. Open it at full size"], "meta": buttons})
+
+    def test_a_history_entry_pushed_out_gives_the_focus_to_the_last(self):
+        """Its entry pushed out of the twelve places by a new image or video, the focus fell to the page's top (fourth
+        review of v1.64.1): the last entry takes it."""
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        for (let i = 0; i < 12; i++) imgShow({data: [{b64_json: 'A' + i}], prompt: 'image ' + i}, 'png');
+        const oldest = $('img-history').querySelectorAll('button')[11]; oldest.focus();
+        imgShow({data: [{b64_json: 'NEW'}], prompt: 'the thirteenth'}, 'png');
+        const f = document.activeElement;
+        const img = {inList: f !== oldest && $('img-history').contains(f), name: f && f.getAttribute('aria-label')};
+        VS.history = Array.from({length: 12}, (_, i) => ({id: 'v' + (12 - i), took: 1, req: {prompt: 'video ' + (12 - i), seconds: 4}, thumb: null}));
+        vidHistory();
+        const vold = $('vid-history').querySelectorAll('button')[11]; vold.focus();
+        VS.history = [{id: 'v13', took: 1, req: {prompt: 'video 13', seconds: 4}, thumb: null}].concat(VS.history).slice(0, 12);
+        vidHistory();
+        const g = document.activeElement;
+        report({img, vid: {inList: g !== vold && $('vid-history').contains(g), name: g && g.getAttribute('aria-label')}});
+        """)
+        self.assertEqual(r["img"], {"inList": True, "name": "Show again, history 12 of 12: image 1"})
+        self.assertEqual(r["vid"], {"inList": True, "name": "Play 4 s, history 12 of 12: video 2"})
+
+    def test_the_seeds_are_claimed_only_when_no_image_was_dropped(self):
+        """With an entry of no data dropped, the seeds no longer run on from the first: "seeds 10 to 11" described images
+        of seeds 10 and 12 (fourth review of v1.64.1)."""
+        r = run(self, r"""
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+          : url === '/api/image/generate' ? __response(200, {image: {data: [{b64_json: 'AAAA'}, {}, {b64_json: 'CCCC'}]}, seconds: 1, seed: 10})
+          : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
+        feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
+        $('img-prompt').value = 'a cat'; imgSync();
+        await imgRun(); await __settle();
+        report({tags: [...$('img-meta').querySelectorAll('.tag')].map(t => t.textContent), shown: $('img-screen').querySelectorAll('img').length});
+        """)
+        self.assertEqual(r["shown"], 2)
+        self.assertEqual([t for t in r["tags"] if t.startswith("seed")], [], r["tags"])
 
     def test_a_repositorys_other_revisions_in_two_caches_say_their_cache(self):
         """The rows after the first of a repository in two caches read alike (third review of v1.64.1); a key with a quote

@@ -258,7 +258,8 @@ function imgDrawRefs(){
   });
   setText('img-refcount', IS.refs.length + ' of 10'); imgSync();
 }
-function imgShow(out, fmt){
+function imgShow(out, fmt, remember = true){
+  IS.shown = {out, fmt};   // what a run that ends with no image shows again (imgGiveBack)
   const sc = $('img-screen'); clear(sc); sc.dataset.mode = 'show';
   const imgs = out.data || [];
   const {w, h} = imgSize(), kind = fmt === 'webp' ? 'webp' : 'png', stamp = Date.now();
@@ -308,7 +309,7 @@ function imgShow(out, fmt){
     .forEach(([k, v]) => { if (v != null) meta.append(el('span', 'tag', `${k} ${v}`)); });
   // shown again from the history, it moves to the front with its key: it was added again, a copy at each press (review
   // of v1.64.1)
-  if (imgs.length){ const was = IS.history.find(h => h.out === out);
+  if (remember && imgs.length){ const was = IS.history.find(h => h.out === out);
     const entry = was || {key: IS.historyKeys = (IS.historyKeys || 0) + 1, b64: imgs[0].b64_json, fmt, out};
     IS.history = [entry].concat(IS.history.filter(h => h !== entry)).slice(0, 12); imgHistory(); }
 }
@@ -323,7 +324,18 @@ function imgHistory(){
     // whole, not cut to the square tile: a portrait cut to a square hid most of it
     const im = el('img'); im.src = 'data:image/' + (h.fmt === 'webp' ? 'webp' : 'png') + ';base64,' + h.b64; im.alt = ''; im.style.objectFit = 'contain'; b.append(im);
     b.addEventListener('click', () => imgShow(h.out, h.fmt)); box.append(b); });
-  if (fk) refocus(box, fk);
+  // its entry pushed out of the twelve places, the last one takes it (fourth review of v1.64.1)
+  if (fk && !refocus(box, fk) && box.lastElementChild) box.lastElementChild.focus({preventScroll: true});
+}
+// A run that ends with no image (refused, timed out, crashed, cancelled, busy, empty, unreachable, a sample's too) shows
+// again the last image shown, with its buttons, or the empty screen: the screen was emptied while that image's buttons
+// stayed (third review of v1.64.1); given back as the nodes it held before the run, it could bring back a frozen ring,
+// or an image under the buttons of another shown meanwhile from the history (fourth review)
+function imgGiveBack(){
+  if ($('img-screen').dataset.mode !== 'work') return;
+  if (IS.shown) return imgShow(IS.shown.out, IS.shown.fmt, false);
+  const sc = $('img-screen'); clear(sc); sc.dataset.mode = ''; fitScreen(sc);
+  const d = el('div', 'empty'); d.append(el('b', null, 'Your image appears here')); sc.append(d); clear($('img-meta'));
 }
 function imgWorking(label, pct){
   const sc = $('img-screen'); const {w, h} = imgSize(); fitScreen(sc, w, h);
@@ -404,10 +416,6 @@ async function imgRun(){
   const editing = imgEditing(), t0 = Date.now();
   focusResult('img-run', 'img-screen'); sayNow(editing ? 'Editing the image' : 'Making the image');
   IS.inflight = t0; IS.run = imgFormRequest(); IS.stageAt = {stage: '', at: 0};
-  const before = [...$('img-screen').childNodes], beforeMode = $('img-screen').dataset.mode;
-  const beforeFit = [$('img-screen').style.aspectRatio, $('img-screen').style.maxWidth, $('img-screen').classList.contains('fit')];
-  const keepBefore = () => { const sc = $('img-screen'); clear(sc); sc.append(...before); sc.dataset.mode = beforeMode || '';
-    sc.style.aspectRatio = beforeFit[0]; sc.style.maxWidth = beforeFit[1]; sc.classList.toggle('fit', beforeFit[2]); };
   imgWorking('Sending the request'); imgProgress(null); imgSync(); imgWatch(true);
   try{
     const body = imgPayload(); if (editing) body.images = IS.refs.map(r => r.dataUrl);
@@ -420,20 +428,18 @@ async function imgRun(){
       if (status === 409){ toast(why, 'warn', 7000); return; }
       toast((status === 504 ? '' : `Refused (${status}): `) + why, status === 504 ? 'warn' : 'err', 8000); return;
     }
-    const made = ((out.image || out).data || []).filter(d => d && d.b64_json).length;
+    const all = (out.image || out).data || [], imgs = all.filter(d => d && d.b64_json), made = imgs.length;
     // an answer with no image in it is said, and the image before stays: it said "Image ready" and drew a Download of
-    // nothing (review of v1.64.1), where the sample reference said it already; an entry with no data is no image
+    // nothing (review of v1.64.1), where the sample reference said it already; an entry with no data is no image, and with
+    // one dropped the seeds no longer run on from the first: none is claimed (fourth review)
     if (!made){ toast('The lane answered with no image in it.', 'err', 8000); return; }
-    imgShow({...(out.image || out), data: ((out.image || out).data || []).filter(d => d && d.b64_json), seed: out.seed, prompt: body.prompt}, body.output_format);
+    imgShow({...(out.image || out), data: imgs, seed: made === all.length ? out.seed : null, prompt: body.prompt}, body.output_format);
     // what is ready, said: "Done in 7.5 s." said nothing of it (accessibility audit, 2026-12-07)
     toast(`${made > 1 ? made + ' images' : 'Image'} ready, ${body.width} by ${body.height}, in ${out.seconds != null ? out.seconds.toFixed(1) + ' s' : fmtDur((Date.now() - t0) / 1000)}.`, 'ok', 3000);
   }catch(e){ toast('The cockpit could not reach the image lane: ' + e.message, 'err'); }
   finally{
     IS.inflight = null; IS.run = null; $('img-prog').hidden = true;
-    // a run that ends with no image (refused, timed out, crashed, cancelled, busy, empty, unreachable) gives the screen
-    // back as it was, with the image before and its buttons: it was emptied while that image's buttons stayed (third
-    // review of v1.64.1)
-    if ($('img-screen').dataset.mode === 'work') keepBefore();
+    imgGiveBack();
     imgLane();
   }
 }
@@ -462,7 +468,7 @@ async function imgSample(){
     IS.refs.push({name: 'sample-teapot.png', dataUrl: 'data:image/png;base64,' + first.b64_json, w: 1024, h: 1024}); imgDrawRefs();
     toast(`Sample added as Picture ${IS.refs.length}: a red teapot. The "Local edit" example turns it blue.`, 'ok', 5000);
   }catch(e){ toast('Could not make a sample: ' + e.message, 'err'); }
-  finally{ IS.inflight = null; IS.run = null; $('img-prog').hidden = true; imgLane(); }
+  finally{ IS.inflight = null; IS.run = null; $('img-prog').hidden = true; imgGiveBack(); imgLane(); }
 }
 function wireImage(){
   imgFillSizes();
