@@ -173,6 +173,30 @@ class TheRelay(unittest.TestCase):
         self.assertEqual(b.status, 502)
         self.assertIn("did not answer", b.json["error"])
 
+    def test_the_stream_ends_with_its_session(self):
+        # Sign out on every browser ended every stream of the page but this one, which read a document's pages on to its
+        # end, a lost phone's among them (sixth code review of v1.64.3): its session asked between two events
+        Lane.mode = "slow"
+        b, live, written = Browser(), {"on": True}, []
+        write = b.wfile.write
+        b.wfile.write = lambda data: (written.append((live["on"], bytes(data))), write(data))[-1]
+        timer = threading.Timer(0.5, lambda: live.update(on=False))
+        timer.start()
+        self.addCleanup(timer.cancel)
+        t0 = time.monotonic()
+        ocr_view.relay(b, self.port, ocr_view.request_of({"document": PDF})[1], alive=lambda: live["on"])
+        # asked before each event: asked after one, once a second at most, pages went out past the sign-out (ninth code
+        # review of v1.64.3)
+        self.assertEqual([d for on, d in written if not on and b'"type": "page"' in d], [], "a page past the sign-out")
+        self.assertLess(time.monotonic() - t0, 4, "the stream went on after its session")
+        self.assertTrue(Lane.left.wait(5), "the lane went on reading for nobody")
+        # said, as the page blamed the lane for a stream that ended (seventh code review of v1.64.3)
+        last = [x for x in b"".join(b.sent).decode().split("\n\n") if x.startswith("data: ")][-1]
+        self.assertEqual(json.loads(last[6:]), {"type": "error", "error": {
+            "message": "this browser was signed out: sign in again, then read the document again"}})
+        self.assertIn('alive=lambda c=self.headers.get("Cookie"): cookie_authed(c))',
+                      (pathlib.Path(ocr_view.__file__).parent / "cockpit.py").read_text(), "the cockpit asks it")
+
     def test_a_browser_that_leaves_ends_the_lanes_connection(self):
         Lane.mode = "slow"
         b = Browser(gone_after=2)

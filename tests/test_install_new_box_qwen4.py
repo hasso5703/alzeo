@@ -304,7 +304,7 @@ class TheRecommendedRunLoadsIt(unittest.TestCase):
     their calls, as the test of Bolt's first load does (test_spark_64.ANew64GBBoxServesBolt)."""
 
     def epilogue(self, cls="128", recommended="1", rec="1", side_boot="0", secondary="", want="1", fail=(),
-                 qwen4="serves", back27="answers", cockpit="active", opencode="1"):
+                 qwen4="serves", back27="answers", cockpit="active", opencode="1", url=""):
         """qwen4: the Qwen4 lane once started: "serves" (/health and a real generation answer), "late" (/health answers
         from its 31st ask), "loops" (its unit relaunched, /health never answers), "fails" (its unit failed), "wedged"
         (/health answers, its generation does not). back27: the 27B started again answers /health ("answers") or not."""
@@ -344,13 +344,16 @@ class TheRecommendedRunLoadsIt(unittest.TestCase):
         stub("journalctl", "echo JOURNAL\n")
         stub("sleep", "exit 0\n")
         helpers = (between(TEXT, "text_lane_answers() {", "\n}\n") + between(TEXT, "prove_text_lane(){", "\n}\n")
-                   + START + "\n" + between(TEXT, "qwen4_load() {", "\n}\n"))
+                   + START + "\n" + between(TEXT, "qwen4_load() {", "\n}\n") + between(TEXT, "open_the_cockpit() {", "\n}\n"))
+        (d / "dashboard").mkdir()
+        shutil.copy(REPO / "dashboard" / "cockpit-code.py", d / "dashboard" / "cockpit-code.py")
+        (d / "cfg").mkdir()
         block = between(TEXT, "    # --recommended on a 128 GB DGX Spark (REC_QWEN4, step 1)", "    record_install full\n")
         block = block[:block.rindex("    record_install full\n")]
         script = ("set -euo pipefail\nstep(){ echo \"== $*\"; }\n"
                   f'PATH="{d}:$PATH"; REPO_DIR="{d}"; PORT=30000; KEY=k; UNIT_NAME=qwen38-sglang.service; MODEL_CHOICE=stock\n'
                   f'MEM_CLASS={cls}; RECOMMENDED={recommended}; REC_QWEN4={rec}; SIDE_BOOT={side_boot}; SECONDARY="{secondary}"\n'
-                  f"WANT_QWEN4_35B={want}; OPENCODE={opencode}\n" + helpers + block)
+                  f'WANT_QWEN4_35B={want}; OPENCODE={opencode}; COCKPIT_URL="{url}"; CONFIG_DIR="{d}/cfg"\n' + helpers + block)
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout, calls.read_text().splitlines() if calls.exists() else []
@@ -368,6 +371,16 @@ class TheRecommendedRunLoadsIt(unittest.TestCase):
         self.assertIn('"model":"qwen4-35b-a3b"', calls[5])
         self.assertEqual(len(calls), 6, calls)
         self.assertIn("The Qwen4 35B-A3B lane serves now, and at boot", out)
+
+    def test_the_cockpit_and_a_code_come_after_its_load(self):
+        """The code's 10 minutes start when the run ends: given at "Installed, verified", before this load, it was often
+        spent by then, and the address scrolled away (code review of v1.64.3). The Qwen4 lane that serves, or the 27B back."""
+        for qwen4, said in (("serves", "The Qwen4 35B-A3B lane serves now"), ("fails", "NOTE: the Qwen4 35B-A3B lane did not come up")):
+            with self.subTest(qwen4=qwen4):
+                out, _ = self.epilogue(qwen4=qwen4, url="http://100.64.0.7:30090")
+                at = out.index("OPEN THE COCKPIT:  http://100.64.0.7:30090")
+                self.assertLess(out.index(said), at)
+                self.assertRegex(out[at:], r"\n      Sign-in code for the cockpit: \d{4} \d{4}\n")
 
     def test_a_lane_that_answers_late_still_serves(self):
         out, calls = self.epilogue(qwen4="late")

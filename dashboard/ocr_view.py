@@ -79,9 +79,14 @@ def request_of(payload: dict) -> tuple[int, dict | str]:
     return 200, body
 
 
-def relay(handler, port: int, body: dict, timeout: float = 3600.0) -> None:
+SIGNED_OUT = (b'data: {"type": "error", "error": {"message": "this browser was signed out: sign in again, then read the '
+              b'document again"}}\n\n')
+
+
+def relay(handler, port: int, body: dict, timeout: float = 3600.0, alive=None) -> None:
     """The lane's events to the browser as they come. The connection to the lane is closed when the browser leaves, which ends
-    that document's pages there. Errors before the stream starts are JSON, as every route's."""
+    that document's pages there, or when `alive`, asked before each event, says the page's session is gone (Sign out on
+    every browser; sixth code review of v1.64.3). Errors before the stream starts are JSON, as every route's."""
     raw = json.dumps(body).encode()
     body.clear()                            # the caller's dict too: the document is held once, in `raw`, until it is sent
     try:
@@ -106,12 +111,21 @@ def relay(handler, port: int, body: dict, timeout: float = 3600.0) -> None:
     handler.close_connection = True
     handler.end_headers()
     try:
+        fresh = True                        # the next line begins an event
         while True:
             line = r.readline(MAX_POST)
             if not line:
                 break
+            # its session asked before each event goes out: asked after one, once a second at most, pages of the document
+            # went out past a sign-out (ninth code review of v1.64.3); a document's events are a few a second at most.
+            # Said, as the page blamed the lane for a stream that ended (seventh code review)
+            if fresh and alive is not None and not alive():
+                handler.wfile.write(SIGNED_OUT)
+                handler.wfile.flush()
+                break
             handler.wfile.write(line)
-            if line == b"\n":
+            fresh = line == b"\n"
+            if fresh:
                 handler.wfile.flush()
         handler.wfile.flush()
     except OSError:

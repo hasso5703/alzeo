@@ -165,7 +165,7 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
 
     def epilogue(self, cls="64", side_boot="0", secondary="", env_choice="", want="1", recommended="0",
                  ran_before=None, fail=(), bolt="serves", reply="content", back27="answers", cockpit="active",
-                 opencode="1", engine="vllm", restarts0=0):
+                 opencode="1", engine="vllm", restarts0=0, url=""):
         """bolt: the Bolt lane once started: "serves" (/health and a real generation answer), "late" (/health answers from
         its 31st ask), "fails" (its unit failed), "loops" (its unit relaunched, /health never answers), "wedged" (/health
         answers, its generation does not). reply: what its generation gives, "content" or "reasoning" (vLLM's thinking
@@ -223,7 +223,9 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
         if ran_before:
             (cfg / "installed.json").write_text(json.dumps({"path": ran_before}))
         helpers = between(INSTALL, "ran_whole_before() {", "record_install() {")
-        helpers = helpers[:helpers.rindex("record_install() {")]
+        helpers = helpers[:helpers.rindex("record_install() {")] + between(INSTALL, "open_the_cockpit() {", "\n}\n")
+        (d / "dashboard").mkdir()
+        shutil.copy(REPO / "dashboard" / "cockpit-code.py", d / "dashboard" / "cockpit-code.py")
         block = between(INSTALL, '    [ "$LANE" = "27b" ] && echo "  Benchmark  : ./bench/bench.sh"\n', "    record_install full\n")
         script = ("set -euo pipefail\nstep(){ echo \"== $*\"; }\nrecord_install(){ :; }\n"
                   # lanes.sh's, which install.sh sources: written down as a call
@@ -231,7 +233,7 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
                   f'PATH="{d}:$PATH"; REPO_DIR="{d}"; CONFIG_DIR="{cfg}"; PORT=30000; KEY=k; UNIT_NAME=qwen38-sglang.service\n'
                   f'MODEL_CHOICE=stock; LANE=27b; MEM_CLASS={cls}; SIDE_BOOT={side_boot}; SECONDARY="{secondary}"\n'
                   f'_ENV_MODEL_CHOICE="{env_choice}"; WANT_NEMOTRON={want}; RECOMMENDED={recommended}\n'
-                  f'OPENCODE={opencode}\n'
+                  f'OPENCODE={opencode}; COCKPIT_URL="{url}"\n'
                   + helpers + block)
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -251,6 +253,16 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
         self.assertIn('"model":"nemotron-3.5-bolt"', calls[5])
         self.assertEqual(len(calls), 6, calls)
         self.assertIn("Nemotron 3.5 Bolt serves now, and at boot", out)
+
+    def test_the_cockpit_and_a_code_come_after_its_load(self):
+        """The code's 10 minutes start when the run ends: given at "Installed, verified", before this load, it was often
+        spent by then, and the address scrolled away (code review of v1.64.3). Bolt that serves, or the 27B back."""
+        for bolt, said in (("serves", "Nemotron 3.5 Bolt serves now"), ("fails", "NOTE: Bolt did not come up")):
+            with self.subTest(bolt=bolt):
+                out, _ = self.epilogue(bolt=bolt, url="http://100.64.0.7:30090")
+                at = out.index("OPEN THE COCKPIT:  http://100.64.0.7:30090")
+                self.assertLess(out.index(said), at)
+                self.assertRegex(out[at:], r"\n      Sign-in code for the cockpit: \d{4} \d{4}\n")
 
     def test_its_first_start_gets_the_30_minutes_it_had(self):
         """Its installer waits 20, measured on a 128 GB box; a new 64 GB box's first start builds its kernels on the

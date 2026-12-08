@@ -21,6 +21,7 @@ import hashlib
 import hmac
 import concurrent.futures
 import datetime
+import math
 import getpass
 import http.server
 import importlib.util
@@ -247,6 +248,10 @@ def install_running():
 # shown exactly as usual, but nothing is executed. This is how the click-storm test
 # (tests/monkey-check.mjs) exercises the whole UI against a second cockpit instance.
 DRY_RUN = os.environ.get("COCKPIT_DRY_RUN", "0") == "1"
+# A dry run on the box's own config folder (no COCKPIT_CONFIG_DIR: a second cockpit started for tests beside the one that
+# serves) writes none of the files of the sessions and codes: it changed the secret of the cockpit that serves, wiped its
+# codes and its signed-out sessions (ninth code review of v1.64.3). Tests give a folder of their own, and write in it.
+DRY_RUN_SHARED = DRY_RUN and not os.environ.get("COCKPIT_CONFIG_DIR")
 
 # Fields from get_server_info that must never reach a browser.
 MASKED_FIELDS = {"api_key", "admin_api_key"}
@@ -8778,44 +8783,83 @@ def _session_secret() -> bytes:
 SESSION_SECRET = _session_secret()
 
 
+SECRET_LOCK = threading.Lock()
+
+
+def sync_folder(folder) -> None:
+    """A rename made durable: the folder's entry on disk too (best effort, as on a file system that cannot)."""
+    with contextlib.suppress(OSError):
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
 def renew_session_secret() -> bool:
     """Sign out on every browser: a new secret (0600), so that no session signed with the old one is valid any more,
     a 30-day one included (accessibility, 2026-12-07). All or nothing: the file first, and the secret in use changes only
     once it is written, as a cockpit restarted after a secret kept in memory alone took the old sessions back (review of
-    v1.64.3). False when the file could not be written: nothing changed."""
+    v1.64.3). False when the file could not be written: nothing changed. One at a time: two side by side kept one's secret
+    in memory and the other's on disk, and every session signed after them went at the next restart (code review of
+    v1.64.3)."""
     global SESSION_SECRET
-    raw = secrets.token_bytes(32)
-    f, tmp = CONFIG_DIR / "cockpit-secret", None
-    try:
-        fd, tmp = tempfile.mkstemp(prefix="cockpit-secret.", dir=CONFIG_DIR)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(raw)
-        os.replace(tmp, f)
-    except OSError:
-        if tmp:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
-        return False
-    SESSION_SECRET = raw
-    with REVOKED_LOCK:   # the new secret ends the kept sessions too: their list starts again
-        REVOKED.clear()
-    write_revoked()
-    return True
+    with SECRET_LOCK:
+        raw = secrets.token_bytes(32)
+        f, tmp = CONFIG_DIR / "cockpit-secret", None
+        # a dry run on the box's own config folder writes none of these files, in memory alone (DRY_RUN_SHARED)
+        if DRY_RUN_SHARED:
+            SESSION_SECRET = raw
+            with REVOKED_LOCK:
+                REVOKED.clear()
+            return True
+        try:
+            fd, tmp = tempfile.mkstemp(prefix="cockpit-secret.", dir=CONFIG_DIR)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(raw)
+                # on disk before it is said done: the box cuts out at its thermal limit, and the old secret could come
+                # back at the boot, with the sessions it signed (second code review of v1.64.3)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, f)
+            sync_folder(CONFIG_DIR)
+        except OSError:
+            if tmp:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+            return False
+        SESSION_SECRET = raw
+        with REVOKED_LOCK:   # the new secret ends the kept sessions too: their list starts again
+            REVOKED.clear()
+        write_revoked()
+        return True
 
 
 # Kept sessions (30 days) signed out on their own browser: their signatures, until they would have expired, in the config
 # folder (cockpit-revoked, 0600). The short session stays stateless, bounded by its 12 hours; a kept one was not bounded
 # by anything shorter than 30 days, and a copy of its cookie signed in again after Sign out (review of v1.64.3).
 REVOKED_FILE = "cockpit-revoked"
-REVOKED_LOCK = threading.Lock()
+REVOKED_LOCK = threading.RLock()     # reentrant: revoke() holds it across write_revoked(), which takes it too
 
 
 def _load_revoked() -> dict:
+    """Entry by entry: a number too big for a float (json reads 400 digits) raised OverflowError at the import, and the
+    cockpit started again every 3 s for ever (sixth code review of v1.64.3). It is a revocation still, held a kept
+    session's 30 days (REMEMBER_S, defined further down), never dropped."""
     try:
         d = json.loads((CONFIG_DIR / REVOKED_FILE).read_text())
-        return {k: float(v) for k, v in d.items() if isinstance(k, str) and isinstance(v, (int, float))}
-    except (OSError, ValueError, AttributeError, TypeError):
+    # any error reading it is no list: a file 20,000 brackets deep raised RecursionError at the import, and the cockpit
+    # started again every 3 s for ever (seventh code review of v1.64.3)
+    except Exception:
         return {}
+    out = {}
+    for k, v in d.items() if isinstance(d, dict) else ():
+        if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool):
+            try:
+                out[k] = float(v)
+            except OverflowError:
+                out[k] = time.time() + 30 * 24 * 3600
+    return out
 
 
 REVOKED: dict = _load_revoked()
@@ -8825,6 +8869,8 @@ def write_revoked() -> bool:
     """The list on disk, from a copy taken under its lock (two sign-outs at once changed it while it was written, and the
     thread died with no answer: second review of v1.64.3); False when it could not be written."""
     now, tmp, done = time.time(), None, False
+    if DRY_RUN_SHARED:
+        return True             # in memory alone (DRY_RUN_SHARED)
     with REVOKED_LOCK:
         for k in [k for k, exp in REVOKED.items() if exp <= now]:
             del REVOKED[k]
@@ -8833,7 +8879,10 @@ def write_revoked() -> bool:
             fd, tmp = tempfile.mkstemp(prefix=REVOKED_FILE + ".", dir=CONFIG_DIR)
             with os.fdopen(fd, "w") as fh:
                 json.dump(copy, fh)
+                fh.flush()
+                os.fsync(fh.fileno())      # on disk before it is said done, as the secret (renew_session_secret)
             os.replace(tmp, CONFIG_DIR / REVOKED_FILE)
+            sync_folder(CONFIG_DIR)
             done = True
         except OSError:
             pass
@@ -8859,14 +8908,17 @@ def revoke(cookie_header: str | None) -> bool:
                 added[v.rsplit(":", 1)[-1]] = int(v.split(":")[1]) + REMEMBER_S
     if not added:
         return True
+    # One sign-out at a time, its write and its undo with it: two of one kept session at once left it valid in memory
+    # after one of them had said it was signed out (fifth code review of v1.64.3). The undo takes back only what this call
+    # added (third), and the list is written each time (fourth).
     with REVOKED_LOCK:
-        REVOKED.update(added)
-    if write_revoked():
-        return True
-    with REVOKED_LOCK:
-        for k in added:
+        new = {k: v for k, v in added.items() if k not in REVOKED}
+        REVOKED.update(new)
+        if write_revoked():
+            return True
+        for k in new:
             REVOKED.pop(k, None)
-    return False
+        return False
 
 UPSTREAM_CACHE: dict = {"ts": 0.0, "data": None}
 UPSTREAM_LOCK = threading.Lock()
@@ -9200,8 +9252,31 @@ CODES_FLOCK = "cockpit-codes.lock"
 CODE_TTL_S = 600
 CODE_FAILS_MAX = 30
 CODE_FAILS: list = []    # the times of the wrong codes of the last CODE_TTL_S seconds, a thousand at most
+# They are counted in memory: a code drawn before this cockpit started had its wrong codes counted by one that is gone,
+# and got 30 more from this one, so it signs nothing in here (code review of v1.64.3). The end of an install draws its
+# code once the cockpit it restarted answers (dashboard/install-dashboard.sh waits for it).
+CODES_SINCE = time.time()
 # The codes used, until they would have expired: a used code never signs in again, whatever the file says.
 CODES_USED: dict = {}
+
+CODE_HASH = re.compile(r"[0-9a-f]{64}")
+
+
+def code_entry_end(c, now: float):
+    """The end of an entry of the codes file, which another hand may have written, or None when it is no live code: a
+    hash of 64 hexadecimal digits (a lone surrogate in it killed every sign-in by code: seventh code review of v1.64.3)
+    and an end that is a finite number to come (400 digits raised OverflowError: fifth). The same in cockpit.py and
+    dashboard/cockpit-code.py (tests/test_cockpit_signin.py holds them equal)."""
+    if not (isinstance(c, dict) and isinstance(c.get("h"), str) and CODE_HASH.fullmatch(c["h"])):
+        return None
+    exp = c.get("exp")
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)):
+        return None
+    try:
+        exp = float(exp)
+    except OverflowError:
+        return None
+    return exp if math.isfinite(exp) and exp > now else None
 
 
 def code_hash(code: str) -> str:
@@ -9213,7 +9288,11 @@ def code_hash(code: str) -> str:
 def codes_locked():
     """The codes to oneself, against this cockpit's other threads and dashboard/cockpit-code.py. OSError when the lock
     file cannot be opened (a config folder that is not writable): then no code signs in."""
-    with CODES_LOCK:
+    # this cockpit's own threads wait a bounded time too: behind a lock held by a script suspended, the sign-ins by code
+    # queued two seconds each, and the sign-out of every browser behind them (ninth code review of v1.64.3)
+    if not CODES_LOCK.acquire(timeout=3.0):
+        raise OSError("the codes are busy")
+    try:
         fd = os.open(CONFIG_DIR / CODES_FLOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             # never for ever: a script suspended while it holds the lock (Ctrl-Z) kept every sign-in by code and the
@@ -9229,10 +9308,14 @@ def codes_locked():
             yield
         finally:
             os.close(fd)
+    finally:
+        CODES_LOCK.release()
 
 
 def write_codes(codes: list) -> bool:
     """The codes file, whole (0600, a temporary file of its own, then renamed): False when it could not be written."""
+    if DRY_RUN_SHARED:
+        return True             # in memory alone (DRY_RUN_SHARED)
     tmp = None
     try:
         fd, tmp = tempfile.mkstemp(prefix=CODES_FILE + ".", dir=CONFIG_DIR)
@@ -9262,25 +9345,34 @@ def take_code(typed: str) -> bool:
                 del CODES_USED[h]
             try:
                 codes = json.loads(f.read_text()).get("codes", [])
-            except (OSError, ValueError, AttributeError):
+            # any error reading it is no code: a file 20,000 brackets deep raised RecursionError, which killed the
+            # sign-in's thread with no answer (seventh code review of v1.64.3)
+            except Exception:
                 return False
             # a file another hand wrote: what is no list is no code (a number there killed the sign-in's thread: test of 07/12)
             codes = codes if isinstance(codes, list) else []
             live = []
             for c in codes:
-                try:
-                    if (isinstance(c, dict) and isinstance(c.get("h"), str) and float(c.get("exp", 0)) > now
-                            and c["h"] not in CODES_USED):
-                        live.append(c)
-                except (TypeError, ValueError):
+                exp = code_entry_end(c, now)
+                if exp is None:
                     continue
+                if exp - CODE_TTL_S < CODES_SINCE:
+                    CODES_USED.setdefault(c["h"], exp)   # drawn before this cockpit: spent here
+                elif c["h"] not in CODES_USED:
+                    live.append(c)
             hit = next((c for c in live if hmac.compare_digest(c["h"].encode(), want.encode())), None)
-            if hit is None:
+            # a code of this box that is spent, used or drawn before this cockpit started, is no guess: typed again, it
+            # counted against the live codes (second code review of v1.64.3)
+            if hit is None and want not in CODES_USED:
                 CODE_FAILS[:] = ([t for t in CODE_FAILS if now - t < CODE_TTL_S] + [now])[-1000:]
                 worn = [c for c in live
                         if sum(1 for t in CODE_FAILS if t >= float(c["exp"]) - CODE_TTL_S) >= CODE_FAILS_MAX]
                 if worn:
                     live = [c for c in live if c not in worn]
+                    # spent in memory too: the file's write can fail, and a worn code stayed in it, to sign in later
+                    # past its 30 wrong codes (sixth code review of v1.64.3)
+                    for c in worn:
+                        CODES_USED[c["h"]] = float(c["exp"])
                     audit({"kind": "codes_dropped", "codes": len(worn), "wrong_codes": len(CODE_FAILS)})
             keep = [c for c in live if c is not hit]
             if len(keep) != len(codes) and not write_codes(keep) and hit is not None:
@@ -9783,12 +9875,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             key = body.get("key") if isinstance(body, dict) else None
             if not isinstance(key, str):
                 key = ""
+            # The code typed beside it, in a field of its own: the key a password manager filled, stale (a box installed
+            # again, two boxes behind one tunnel), hid it (fifth code review of v1.64.3). The key is tried, then the code,
+            # as one attempt; a code in the key's field, as the page sent it before, is one still.
+            code = body.get("code") if isinstance(body, dict) else None
+            if not isinstance(code, str):
+                code = ""
             expected = api_key()
             # as bytes: compare_digest raises on a str with non-ASCII in it, and {"key": "é"}
             # ended the thread before the attempt was counted or audited (found in review,
             # 2026-09-24)
             by_key = bool(expected) and hmac.compare_digest(key.encode("utf-8", "replace"), expected.encode())
-            if not (by_key or take_code(key)):
+            if not (by_key or take_code(code or key)):
                 audit({"kind": "login_fail", "ip": ip})
                 return self.send_json({"error": "bad key"}, 403)
             remember = isinstance(body, dict) and body.get("remember") is True
@@ -9825,11 +9923,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # lands on the login page. A short token stays stateless, so a copy taken before the
             # logout is still bounded by its own 12 h age, as it always was; a kept one (30 days)
             # is revoked here, until those days are over (review of v1.64.3).
+            # This browser is signed out whatever happens (Set-Cookie below): a kept session whose sign-out could not be
+            # written stayed signed in on its browser, a shared computer's (eighth code review of v1.64.3). A copy of its
+            # cookie elsewhere still signs in then, and the sign-in page says so.
+            warning = None
             if not revoke(self.headers.get("Cookie")):
-                return self.send_json({"error": "the sign-out of this kept session could not be written in the config "
-                                                "folder: nothing changed, the session is still open"}, 500)
+                warning = ("Signed out on this browser, but its sign-out could not be written in the config folder: a "
+                           "copy of its cookie on another device still signs in. Sign in, then sign out again once the "
+                           "box can write it.")
+                audit({"kind": "logout_partial", "ip": self.client_address[0], "why": "revoked list"})
             audit({"kind": "logout", "ip": self.client_address[0]})
-            body = json.dumps({"ok": True}).encode()
+            body = json.dumps({"ok": True, **({"warning": warning} if warning else {})}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -9839,18 +9943,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/logout-all":
             # every session ends, this one too: a new secret signs the next ones (accessibility, 2026-12-07); the codes
-            # drawn before go too. When the new secret cannot be written, nothing changes, and the page says so
-            # the codes first, then the secret: said done, it is all done (second code review of v1.64.3)
-            if not drop_codes():
-                audit({"kind": "logout_all_failed", "ip": self.client_address[0], "why": "codes"})
-                return self.send_json({"error": "the sign-in codes not used yet could not be dropped in the config "
-                                                "folder: every session is still open"}, 500)
+            # drawn before go too. When the new secret cannot be written, nothing ends, and the page says so. The codes
+            # first, then the secret, which is what ends the sessions: renewed even when the codes could not be dropped
+            # (their lock held, or one that cannot be opened, left every session open for good: eighth code review of
+            # v1.64.3); those end within their 10 minutes, and the sign-in page says so
+            dropped = drop_codes()
             if not renew_session_secret():
                 audit({"kind": "logout_all_failed", "ip": self.client_address[0], "why": "secret"})
-                return self.send_json({"error": "the new secret could not be written in the config folder: every "
-                                                "session is still open (the codes not used yet are dropped)"}, 500)
-            audit({"kind": "logout_all", "ip": self.client_address[0]})
-            body = json.dumps({"ok": True}).encode()
+                return self.send_json({"error": "the new secret could not be written in the config folder: every session "
+                                                "is still open" + (" (the codes not used yet are dropped)" if dropped else "")},
+                                      500)
+            warning = None if dropped else ("Every browser is signed out, but the sign-in codes not used yet could not be "
+                                            "dropped: they end within their 10 minutes.")
+            audit({"kind": "logout_all", "ip": self.client_address[0], **({} if dropped else {"codes": "not dropped"})})
+            body = json.dumps({"ok": True, **({"warning": warning} if warning else {})}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -9885,7 +9991,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if code != 200:
                 return self.send_json({"error": body}, code)
             audit({"kind": "ocr", "ip": self.client_address[0], "mode": body["mode"]})
-            return ocr_view.relay(self, ocr_port(), body)
+            # its session asked between two events: Sign out on every browser ended every stream of the page but this
+            # one, which read a document's pages on to its end (sixth code review of v1.64.3)
+            return ocr_view.relay(self, ocr_port(), body, alive=lambda c=self.headers.get("Cookie"): cookie_authed(c))
         if path == "/api/ocr/save":
             code, out = ocr_view.save(payload)
             if code == 200:
@@ -10050,7 +10158,7 @@ def main():
         # Say it in the journal too: an action surface that reaches off the box
         # should never be a surprise found later in ss output.
         say(f"note: bound to {BIND}, so the cockpit is reachable from other "
-            "machines. The API key is the only gate; keep this on a private "
+            "machines. The API key, or a sign-in code drawn on the box, is the only gate; keep this on a private "
             "network (a tailnet, a LAN you trust), not the open internet.")
     ar.keep_listening(COCKPIT_LISTENERS, lambda line: say(f"cockpit: {line}"), said=said)
 

@@ -345,24 +345,43 @@ class TheSignInPageIsReadAsAPage(unittest.TestCase):
         $$('c').value = ''; $$('k').value = ''; $$('f').dispatchEvent({type: 'submit'}); for (let i = 0; i < 4; i++) await __settle();
         report({sent, said, invalid, empty: $$('e').textContent, emptyInvalid: $$('c').getAttribute('aria-invalid')});
         """.replace("$$", "document.getElementById"), scripts=("login.js",), markup=markup)
-        self.assertEqual(r["sent"], [{"key": "4829 1735", "remember": False}, {"key": "4829 1735", "remember": True}],
+        self.assertEqual(r["sent"], [{"code": "4829 1735", "remember": False}, {"code": "4829 1735", "remember": True}],
                          "nothing sent for empty fields")
-        self.assertEqual(r["said"], "Wrong code: a code works once, within 10 minutes of being given.")
+        self.assertEqual(r["said"], "Wrong code: a code works once, within 10 minutes of being given, and not after the "
+                                    "cockpit restarts.")
         self.assertEqual(r["invalid"], ["true", None], "the code's field is the one in question")
         self.assertEqual((r["empty"], r["emptyInvalid"]), ("Type a sign-in code, or the API key.", "true"))
 
-    def test_the_key_goes_first_when_both_fields_are_filled(self):
-        """A code refused stays in its field, and went again ahead of the key typed after it, until the limit of the
-        address (second code review of v1.64.3): the key goes first."""
+    def test_a_word_the_page_left_is_said_here(self):
+        """A sign-out that did not run, or one with a part that could not be, said here once, then forgotten (code review
+        of v1.64.3); set once the page is loaded, and the field it describes focused, so that a screen reader reads it
+        (eighth code review); nothing on a plain visit."""
+        markup = (pagejs.STATIC / "login.html").read_text()
+        body = ("await __advance(10); for (let i = 0; i < 3; i++) await __settle();\n"
+                "report({said: document.getElementById('e').textContent, left: sessionStorage.getItem('cockpit.login-notice'), "
+                "focus: document.activeElement ? document.activeElement.id : null});")
+        r = pagejs.run(self, body, scripts=("login.js",), markup=markup,
+                       setup="sessionStorage.setItem('cockpit.login-notice', 'a word from the page');")
+        self.assertEqual(r, {"said": "a word from the page", "left": None, "focus": "c"})
+        r = pagejs.run(self, body, scripts=("login.js",), markup=markup)
+        self.assertEqual((r["said"], r["left"]), ("", None))
+
+    def test_both_go_when_both_fields_are_filled(self):
+        """A code refused stays in its field, and went again ahead of the key typed after it (second code review of
+        v1.64.3); then the key went alone, and a stale one a password manager filled hid a valid code (fifth): both go,
+        and the server tries the key, then the code."""
         markup = (pagejs.STATIC / "login.html").read_text()
         r = pagejs.run(self, r"""
         const sent = [];
-        __fetch = async (url, init) => { sent.push(JSON.parse(init.body).key); return __response(403, {error: 'bad key'}); };
+        __fetch = async (url, init) => { const b = JSON.parse(init.body); sent.push([b.key, b.code]); return __response(403, {error: 'bad key'}); };
         $$('c').value = '1234 5678'; $$('k').value = 'the key'; $$('f').dispatchEvent({type: 'submit'});
         for (let i = 0; i < 4; i++) await __settle();
         report({sent, said: $$('e').textContent, invalid: [$$('c').getAttribute('aria-invalid'), $$('k').getAttribute('aria-invalid')]});
         """.replace("$$", "document.getElementById"), scripts=("login.js",), markup=markup)
-        self.assertEqual(r, {"sent": ["the key"], "said": "Wrong key.", "invalid": [None, "true"]})
+        self.assertEqual(r, {"sent": [["the key", "1234 5678"]],
+                             "said": "Neither the key nor the code signs in: a code works once, within 10 minutes of being "
+                                     "given, and not after the cockpit restarts.",
+                             "invalid": ["true", "true"]})
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

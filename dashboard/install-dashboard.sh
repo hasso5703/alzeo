@@ -7,7 +7,7 @@
 # DASH_BIND defaults to 127.0.0.1 on a first install (install.sh passes the box's
 # tailnet address instead when it has one, so the page opens from a laptop). Set it to reach the cockpit
 # from another machine, e.g. DASH_BIND=0.0.0.0 (every interface) or
-# DASH_BIND=<tailscale ip> (that interface only). The API key is the only gate, so
+# DASH_BIND=<tailscale ip> (that interface only). The API key, or a sign-in code drawn on the box, is the only gate, so
 # keep it on a private network: a Tailscale tailnet or a LAN you trust, never the
 # open internet. Whatever it is, the cockpit and the agent relay answer on the box's own
 # 127.0.0.1 too (its screen, an SSH tunnel), since v1.59.1.
@@ -134,15 +134,16 @@ curl -s -m 2 "http://$PROBE:$PORT/api/health" >/dev/null 2>&1 \
 # line and the key warning are the news; the rest was just printed.
 QUIET="${DASH_QUIET:-0}"
 case "$BIND" in
-  0.0.0.0|127.0.0.1) [ "$QUIET" = "1" ] || echo "Alzeo cockpit: http://$PROBE:$PORT (login = the API key)" ;;
-  *) [ "$QUIET" = "1" ] || echo "Alzeo cockpit: http://$BIND:$PORT, and http://localhost:$PORT on the box's own screen (login = the API key)"
+  0.0.0.0|127.0.0.1) [ "$QUIET" = "1" ] || echo "Alzeo cockpit: http://$PROBE:$PORT (login: the API key, or a code from dashboard/cockpit-code.py)" ;;
+  *) [ "$QUIET" = "1" ] || echo "Alzeo cockpit: http://$BIND:$PORT, and http://localhost:$PORT on the box's own screen (login: the API key, or a code from dashboard/cockpit-code.py)"
      curl -s -m 2 "http://$BIND:$PORT/api/health" >/dev/null 2>&1 \
        || echo "NOTE: it does not answer on $BIND yet, and takes that address as soon as the box has it (Tailscale up?): journalctl -u $UNIT -n 5" ;;
 esac
 if [ "$BIND" != "127.0.0.1" ] && [ "$BIND" != "localhost" ] && [ "$BIND" != "::1" ]; then
-  [ "$QUIET" = "1" ] || echo "Bound to $BIND: reachable from other machines. The API key is the only gate."
+  # the key, or a code drawn on the box: an empty key no longer kept everyone out (sixth code review of v1.64.3)
+  [ "$QUIET" = "1" ] || echo "Bound to $BIND: reachable from other machines. The API key, or a sign-in code drawn on the box, is the only gate."
   [ -s "$HOME/.config/qwen38/api-key" ] \
-    || echo "WARNING: $HOME/.config/qwen38/api-key is missing or empty, so nobody can log in."
+    || echo "WARNING: $HOME/.config/qwen38/api-key is missing or empty: the key signs no one in, a code from dashboard/cockpit-code.py still does."
 fi
 if [ "$AGENT_PORT" != "0" ]; then
   echo "Agent relay: $AGENT_BIND:$AGENT_PORT and this box's 127.0.0.1 -> $AGENT_UPSTREAM (Agent view; a cockpit session is required)"

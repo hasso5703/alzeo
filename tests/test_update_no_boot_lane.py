@@ -96,7 +96,8 @@ class Update:
     the boot lane."""
 
     def __init__(self, enabled=(), active=(), record=SGL, units=(SGL, FLASH, FP4), prepared=("27b",), args=(),
-                 env=None, installed="side-boot", opencode=None, launcher=True, stopped=(), marked=False):
+                 env=None, installed="side-boot", opencode=None, launcher=True, stopped=(), marked=False,
+                 cockpit_bind=None):
         self.units = pathlib.Path(wall.units_dir())
         script = pathlib.Path(wall.walled(at=AFTER_SIDE_BOOT, after=True, units=str(self.units)))
         text = script.read_text()
@@ -132,6 +133,9 @@ class Update:
             snapshot(hf, *FLASH_CKPT)
         (self.units / "qwen38-keepalive.service").write_text(
             f"[Service]\nEnvironment=PROXY_BIND=127.0.0.1\nEnvironment=UPSTREAM=http://127.0.0.1:{PORT}\n")
+        if cockpit_bind:     # the unit install-dashboard.sh writes, which its recorder here does not
+            (self.units / "qwen38-dashboard.service").write_text(
+                f"[Service]\nEnvironment=COCKPIT_PORT=30090\nEnvironment=COCKPIT_BIND={cockpit_bind}\n")
         draft = (f"--speculative-draft-model-path {DRAFT2_REPO_PIN} --speculative-draft-model-revision {DRAFT2_REV_PIN} "
                  "--speculative-draft-model-quantization modelopt_fp4 --speculative-num-draft-tokens 16 ")
         for u in units:

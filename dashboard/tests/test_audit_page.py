@@ -13,7 +13,9 @@ class ALostConnectionCounts(unittest.TestCase):
     def test_a_lost_connection_counts(self):
         """The banner kept the "7 s" of its first drawing (audit of 2026-11-30)."""
         r = run(self, r"""
-        startTransport(); feed({config: CONFIG, units: UNITS, lifecycle: life({})});
+        // a frame that comes, by the transport's own way (applyCalm): a drawing alone is no sign of a live link (second
+        // code review of v1.64.3)
+        startTransport(); applyCalm(wrap({config: CONFIG, units: UNITS, lifecycle: life({})}));
         await __advance(8000); const a = txt('banners');
         await __advance(60000); report([a, txt('banners')]);
         """)

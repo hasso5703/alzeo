@@ -1431,6 +1431,50 @@ class TheCalmPageStaysStillWhileRead(unittest.TestCase):
         self.assertEqual(r["onView"], 5, "a view opens on what is true now")
         self.assertEqual((r["live"], r["hidden"]), (6, True))
 
+    def test_a_link_lost_stays_lost_when_calm_draws_a_frame_it_held(self):
+        """Calm's timer drew a frame held from before the link died, and the page said it was back for 6 s, its "Connection
+        lost" gone (second code review of v1.64.3)."""
+        r = run(self, r"""
+        const frame = v => wrap({probe: {v}, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        setCalm(true);
+        applyCalm(frame(1)); await __advance(1000); applyCalm(frame(2));     // held; then nothing comes
+        await __advance(8000); const off8 = offline, held = !!CALM.pending;
+        await __advance(22000); const off31 = offline, drawn = !CALM.pending;
+        report({off8, held, off31, drawn});
+        """)
+        self.assertEqual(r, {"off8": True, "held": True, "off31": True, "drawn": True})
+
+    def test_the_first_drawing_is_calm_s_too(self):
+        """The first state was drawn outside Calm, and the stream's first frame two seconds later was drawn again at once:
+        a screen reader's reading started over (third code review of v1.64.3)."""
+        r = run(self, r"""
+        let shown = null; on('probe', d => { shown = d.v; });
+        const frame = v => wrap({probe: {v}, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        await __advance(60000);      // a page opens long after the clock's start, as the harness's starts at 0
+        setCalm(true);
+        __fetch = async url => url === '/api/state' ? __response(200, frame(1)) : new Promise(() => {});
+        startTransport(); for (let i = 0; i < 4; i++) await __settle();
+        const first = shown;
+        await __advance(2000); applyCalm(frame(2));
+        report({first, after2: shown});
+        """)
+        self.assertEqual(r, {"first": 1, "after2": 1})
+
+    def test_refresh_says_what_is_true(self):
+        """It said "The figures are refreshed." with nothing new to draw, and with the link lost (second code review of
+        v1.64.3)."""
+        r = run(self, r"""
+        const frame = v => wrap({probe: {v}, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        const said = async () => { $('calm-refresh').click(); await __settle(); return $('sayer').textContent.trim(); };
+        setCalm(true);
+        applyCalm(frame(1)); applyCalm(frame(2));
+        const held = await said(), again = await said();
+        await __advance(8000); const lost = await said();
+        report({held, again, lost});
+        """)
+        self.assertEqual(r, {"held": "The figures are refreshed.", "again": "The figures are up to date: nothing new came.",
+                             "lost": "The connection is lost: these figures are the last that came."})
+
     def test_calm_says_when_it_drew_and_a_restart_comes_at_once(self):
         """Its "6 s ago", "7 s ago"... rewrote the page every second, the stir Calm stops: the time of the drawing, which
         changes only with the figures; a lane that restarts in the same state comes at once (second code review of
@@ -1465,9 +1509,9 @@ class SigningOutEveryBrowser(unittest.TestCase):
 
     def test_it_asks_first_then_posts_with_its_csrf_and_leaves_for_the_sign_in_page(self):
         """Asked first, in the sheet that opens on Cancel: an Enter or a Space by mistake signed out every browser and
-        phone (review of v1.64.3); busy as the top bar's sign-out is, as it leaves the page."""
-        self.assertIn('<button class="btn sm danger" id="logout-all" type="button" aria-describedby="logout-all-hint" '
-                      'data-busy data-title="Sign out on every browser">Sign out on every browser</button>', HTML)
+        phone (review of v1.64.3); off only while a Load runs (the next test)."""
+        self.assertIn('<button class="btn sm danger" id="logout-all" type="button" aria-describedby="logout-all-hint">'
+                      'Sign out on every browser</button>', HTML)
         r = run(self, r"""
         __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
           : url === '/api/logout-all' ? __response(200, {ok: true}) : new Promise(() => {});
@@ -1482,6 +1526,91 @@ class SigningOutEveryBrowser(unittest.TestCase):
                                       "posted": False, "href": r["asked"]["href"]})
         self.assertNotEqual(r["asked"]["href"], "/", "nothing left before Go")
         self.assertEqual((r["csrf"], r["href"]), ("t", "/"))
+
+    def test_off_while_a_load_runs_and_only_then(self):
+        """It was off through any action, a fetch of 136 GB among them, while a lost phone's session stayed open (code
+        review of v1.64.3): a Load alone holds it, whose window its own would take."""
+        r = run(self, r"""
+        const job = {id: 'j', action: 'smoke', params: {}, status: 'running', started: Date.now() / 1000 - 100, elapsed: 100};
+        feed({job: {current: job, recent: []}});
+        const during = {off: isOff('logout-all')};
+        $('logout-all').click(); for (let i = 0; i < 3; i++) await __settle();
+        during.open = !$('scrim').hidden;
+        $('sh-cancel').click(); for (let i = 0; i < 3; i++) await __settle();
+        SHEET = {mode: 'journey', target: 'stock', steps: [{name: 'switch'}], idx: 0, running: true, hidden: true};
+        $('logout-all').click(); for (let i = 0; i < 3; i++) await __settle();
+        report({during, load: {open: !$('scrim').hidden, mode: SHEET.mode, said: toastText()}});
+        """)
+        self.assertEqual(r["during"], {"off": False, "open": True})
+        self.assertEqual((r["load"]["open"], r["load"]["mode"]), (False, "journey"), "the Load's window is kept")
+        self.assertIn("A load is still running", r["load"]["said"])
+
+    def test_a_browser_signed_out_already_signs_out_no_other_and_is_told(self):
+        """A 401 (this browser's 12 hours, or a sign-out elsewhere) left for the sign-in page as after a sign-out of every
+        browser, and no other browser was signed out (code review of v1.64.3): the sign-in page is told (login.js)."""
+        r = run(self, r"""
+        __fetch = async url => url === '/api/csrf' ? __response(401, {error: 'signed out'}) : new Promise(() => {});
+        $('logout-all').click(); for (let i = 0; i < 3; i++) await __settle();
+        $('sh-go').click(); for (let i = 0; i < 6; i++) await __settle();
+        report({href: location.href, carried: sessionStorage.getItem('cockpit.login-notice'),
+                posted: __fetches.some(f => f.url === '/api/logout-all')});
+        """)
+        self.assertEqual(r, {"href": "/login", "posted": False,
+                             "carried": "Sign out on every browser did not run: this browser was signed out already. Sign "
+                                        "in, then do it again."})
+
+    def test_an_action_running_is_said_before_it(self):
+        """A Load runs step by step from the page that started it: one on another browser or phone stops with its
+        session, a lane it stopped left stopped (fourth code review of v1.64.3). Said in the window, the button kept."""
+        r = run(self, r"""
+        const say = () => ({warns: $('sh-warns').hidden ? null : $('sh-warns').textContent,
+                            described: $('sheet').getAttribute('aria-describedby'), go: $('sh-go').disabled});
+        $('logout-all').click(); for (let i = 0; i < 3; i++) await __settle();
+        const idle = say(), lede = $('sh-lede').textContent; $('sh-cancel').click(); for (let i = 0; i < 3; i++) await __settle();
+        const job = {id: 'j', action: 'smoke', params: {}, status: 'running', started: Date.now() / 1000 - 10, elapsed: 10};
+        feed({job: {current: job, recent: []}});
+        $('logout-all').click(); for (let i = 0; i < 3; i++) await __settle();
+        report({idle, lede, busy: say()});
+        """)
+        self.assertEqual(r["idle"], {"warns": None, "described": "sh-lede", "go": False})
+        self.assertIn("A Load running from another browser or phone stops after its current step", r["lede"],
+                      "said always: between a Load's steps no action runs (ninth code review of v1.64.3)")
+        self.assertIn("if it is a step of a Load started on another browser or phone, that Load stops after it",
+                      r["busy"]["warns"] or "")
+        self.assertEqual((r["busy"]["described"], r["busy"]["go"]), ("sh-lede sh-warns", False))
+
+    def test_each_window_opens_on_a_button_named_cancel(self):
+        """A Load that ended left the button "Close", and the windows that open on it said so (fourth code review of
+        v1.64.3)."""
+        r = run(self, r"""
+        setText($('sh-cancel'), 'Close');
+        $('logout-all').click(); for (let i = 0; i < 3; i++) await __settle();
+        const signout = $('sh-cancel').textContent; $('sh-cancel').click(); for (let i = 0; i < 3; i++) await __settle();
+        setText($('sh-cancel'), 'Close');
+        askAction('unit', {verb: 'stop', unit: 'qwen38-sglang.service'}); for (let i = 0; i < 3; i++) await __settle();
+        report({signout, action: $('sh-cancel').textContent});
+        """)
+        self.assertEqual(r, {"signout": "Cancel", "action": "Cancel"})
+
+    def test_a_part_that_could_not_be_is_carried_to_the_sign_in_page(self):
+        """Signed out, with a part that could not be written (the codes not dropped, a kept session's sign-out not
+        written): the sign-in page, where the page goes, says it (eighth code review of v1.64.3)."""
+        r = run(self, r"""
+        const out = {};
+        for (const [name, start] of [['every', async () => { $('logout-all').click(); for (let i = 0; i < 3; i++) await __settle();
+                                                             $('sh-go').click(); }],
+                                     ['this', async () => { $('logoutbtn').click(); }]]){
+          sessionStorage.removeItem('cockpit.login-notice');
+          __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+            : __response(200, {ok: true, warning: 'the ' + name + ' part could not be'});
+          await start(); for (let i = 0; i < 6; i++) await __settle();
+          out[name] = {href: location.href, carried: sessionStorage.getItem('cockpit.login-notice')};
+          location.href = 'unmoved';
+        }
+        report(out);
+        """)
+        self.assertEqual(r["every"], {"href": "/", "carried": "the every part could not be"})
+        self.assertEqual(r["this"], {"href": "/", "carried": "the this part could not be"})
 
     def test_a_refusal_is_said_in_the_sheet_and_nothing_changes(self):
         r = run(self, r"""

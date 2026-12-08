@@ -526,9 +526,12 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
             if not origin_allowed(origin, host):
                 return self.refuse(403, "origin not allowed")
             # a manifest fetch carries no body: one that does is not that fetch, and went to
-            # opencode with the Basic credentials and no session, up to MAX_BODY of it
+            # opencode with the Basic credentials and no session, up to MAX_BODY of it; nor an
+            # upgrade, which opened a tunnel to opencode the same way, its session never asked
+            # (sixth code review of v1.64.3)
             public = (self.command == "GET" and self.path.split("?", 1)[0] in PUBLIC_PATHS
                       and not self.headers.get("Transfer-Encoding")
+                      and not self.headers.get("Upgrade")
                       and (self.headers.get("Content-Length") or "0").strip() == "0")
             if not public and not cfg.is_authed(self.headers.get("Cookie")):
                 return self.refuse(401, "cockpit session required")
@@ -626,7 +629,7 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
             self.send_header("Referrer-Policy", "no-referrer")
 
         # ---- plain HTTP, streamed ----
-        def forward(self, auth: str, body: bytes, check: bool = False):
+        def forward(self, auth: str, body: bytes, *, check: bool):
             conn = http.client.HTTPConnection(*cfg.upstream, timeout=CONNECT_TIMEOUT)
             try:
                 conn.connect()
@@ -745,11 +748,19 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
                 if resp.length is not None and not resp.chunked:
                     self.send_header("Content-Length", str(resp.length))
                     self.end_headers()
-                    remaining = resp.length
+                    remaining, cookie, asked = resp.length, self.headers.get("Cookie"), time.monotonic()
                     while remaining > 0:
-                        data = resp.read(min(CHUNK, remaining))
+                        # what came, as the stream below reads it: read(n) waited for its n bytes, and a slow answer was
+                        # asked its session only once it was whole (eighth code review of v1.64.3)
+                        data = resp.read1(min(CHUNK, remaining))
                         if not data:
                             break
+                        # a long download ends with its session too, once a second at most, as a stream does: cut, the
+                        # browser learns it below (eighth code review of v1.64.3)
+                        if check and time.monotonic() - asked >= 1.0:
+                            if not cfg.is_authed(cookie):
+                                break
+                            asked = time.monotonic()
                         self.wfile.write(data)
                         remaining -= len(data)
                     self.wfile.flush()
@@ -773,16 +784,20 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
                 else:
                     self.close_connection = True
                 self.end_headers()
-                cookie = self.headers.get("Cookie")
+                cookie, asked = self.headers.get("Cookie"), time.monotonic()
                 while True:
                     data = doc or resp.read1(CHUNK)
                     doc = b""
                     if not data:
                         break
-                    # an open stream ends with its session (Sign out on every browser; review of v1.64.3)
-                    if check and not cfg.is_authed(cookie):
-                        self.close_connection = True
-                        return
+                    # an open stream ends with its session (Sign out on every browser; review of v1.64.3), asked once a
+                    # second at most: at each piece, it cost two HMACs and a cookie's parse thousands of times a second
+                    # under a big answer (fifth code review of v1.64.3)
+                    if check and time.monotonic() - asked >= 1.0:
+                        if not cfg.is_authed(cookie):
+                            self.close_connection = True
+                            return
+                        asked = time.monotonic()
                     if chunked:
                         self.wfile.write(b"%x\r\n" % len(data) + data + b"\r\n")
                     else:
@@ -799,7 +814,7 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
                 conn.close()
 
         # ---- WebSocket (the terminal panel) ----
-        def tunnel(self, auth: str, check: bool = True):
+        def tunnel(self, auth: str, *, check: bool):
             try:
                 up = socket.create_connection(cfg.upstream, timeout=CONNECT_TIMEOUT)
             except OSError as e:
@@ -845,18 +860,22 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
 
 
 def pump(a: socket.socket, b: socket.socket, alive: Callable[[], bool] | None = None, every: float = 5.0):
-    """Bytes both ways until either side closes, or, with `alive`, until it says no: it is asked at least every `every`
-    seconds (an open terminal outlived Sign out on every browser; review of v1.64.3)."""
-    peer = {a: b, b: a}
+    """Bytes both ways until either side closes, or, with `alive`, until it says no: it is asked every `every` seconds
+    (an open terminal outlived Sign out on every browser; review of v1.64.3), bytes flowing or not, and no more often
+    (asked at each chunk, it cost an HMAC thousands of times a second under a big output: fourth code review)."""
+    peer, asked = {a: b, b: a}, time.monotonic()
     while True:
         try:
-            ready, _, broken = select.select([a, b], [], [a, b], every if alive is not None else None)
+            wait = None if alive is None else max(0.0, every - (time.monotonic() - asked))
+            ready, _, broken = select.select([a, b], [], [a, b], wait)
         except (OSError, ValueError):
             return
         if broken:
             return
-        if alive is not None and not alive():
-            return
+        if alive is not None and time.monotonic() - asked >= every:
+            if not alive():
+                return
+            asked = time.monotonic()
         for s in ready:
             try:
                 data = s.recv(CHUNK)

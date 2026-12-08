@@ -45,12 +45,15 @@ DASH_BIND=$(tailscale ip -4) dashboard/install-dashboard.sh   # that interface o
 Then browse `http://<the box's tailnet or LAN address>:30090`. The login is the same API key, or a sign-in code of eight
 digits that `dashboard/cockpit-code.py` gives on the box, in a field of its own (valid once within 10 minutes, five at
 most, kept in the config folder at mode 600; a code goes after 30 wrong codes tried during its life, from every address
-together). "Keep me signed in on this browser for 30 days" keeps the session that long on that browser, where it lasts
-12 hours and the browser's run otherwise; Sign out ends it for good (or says it is still open, when the config folder
-cannot be written), and Settings has "Sign out on every browser", asked first, which ends every session, the kept ones,
-the page's open streams and the Agent's open terminals too (the Agent's event stream at its next event), by a new secret
-on disk, and drops the codes not used yet. It is all over plain HTTP, where the key and the codes travel as typed and a
-kept cookie lasts 30 days: the session cookie is `HttpOnly` and `SameSite=Strict`, every mutating POST carries a CSRF
+together, and one drawn before the cockpit last started signs nothing in). "Keep me signed in on this browser for 30
+days" keeps the session that long on that browser, where it lasts 12 hours and the browser's run otherwise; Sign out
+ends it for good (when the config folder cannot be written, it signs this browser out all the same, and the sign-in page
+says a copy of its cookie elsewhere still signs in), and Settings has "Sign out on every browser", asked first, which
+ends every session, the kept ones, the page's open streams and the Agent's open terminals too (a terminal within 5
+seconds, the Agent's event stream and its downloads at their next piece of data, a document's pages before their next
+page), by a new secret on disk, and drops the codes not used yet (when they cannot be dropped, the sessions end all the
+same, and the codes within their 10 minutes). It is all over plain HTTP, where the key and the codes travel as typed and
+a kept cookie lasts 30 days: the session cookie is `HttpOnly` and `SameSite=Strict`, every mutating POST carries a CSRF
 token and a login posted by a page of another site is refused before it counts as one of the five tries a minute, but
 there is no TLS, so this belongs on a tailnet or a LAN you trust and never on the open internet. On an already installed
 cockpit, change it in place:

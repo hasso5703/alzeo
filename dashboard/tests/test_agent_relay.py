@@ -112,6 +112,29 @@ class FakeOpencode(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
             self.wfile.write(b"0\r\n\r\n")
             return
+        if path == "/slowlen":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(20 * 1024))
+            self.end_headers()
+            try:
+                for _ in range(20):
+                    self.wfile.write(b"x" * 1024)
+                    self.wfile.flush()
+                    time.sleep(0.2)
+            except OSError:
+                pass
+            return
+        if path == "/many":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            for _ in range(2000):
+                self.wfile.write(b"a\r\n0123456789\r\n")
+                self.wfile.flush()
+            self.wfile.write(b"0\r\n\r\n")
+            return
         if path == "/sse":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -463,6 +486,19 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(code, 401, "only GET is public")
         code, _, _ = self.get("/site.webmanifest/../session", headers={"Cookie": ""})
         self.assertEqual(code, 401)
+
+    def test_a_websocket_on_the_public_path_needs_a_session(self):
+        # the manifest's GET is public; an upgrade on its path opened a tunnel to opencode with the box's Basic credentials
+        # and no session, its session never asked again (sixth code review of v1.64.3)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", "/site.webmanifest", headers={"Upgrade": "websocket", "Connection": "Upgrade",
+                                                          "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+                                                          "Sec-WebSocket-Version": "13"})
+        r = conn.getresponse()
+        status = r.status
+        conn.close()
+        self.assertEqual(status, 401)
+        self.assertEqual(SEEN, [], "nothing reached opencode")
 
     def test_missing_credentials_is_503(self):
         type(self).creds = None
@@ -1310,6 +1346,80 @@ class PureHelpers(unittest.TestCase):
 
 
 
+class EveryWayOfTheRelaySaysWhetherItChecksTheSession(unittest.TestCase):
+    """forward() checked no session unless asked, and tunnel() did unless told not to: a new call to forward() without
+    check= would have kept its streamed answers flowing after Sign out on every browser (third code review of v1.64.3).
+    Each call says it, by name."""
+
+    def test_check_is_named_and_has_no_default(self):
+        import ast
+        found = {}
+        for node in ast.walk(ast.parse(Path(ar.__file__).read_text())):
+            if isinstance(node, ast.FunctionDef) and node.name in ("forward", "tunnel"):
+                found[node.name] = node.args
+        self.assertEqual(set(found), {"forward", "tunnel"})
+        for name, args in found.items():
+            with self.subTest(name=name):
+                named = [a.arg for a in args.kwonlyargs]
+                self.assertIn("check", named)
+                self.assertNotIn("check", [a.arg for a in args.args])
+                self.assertIsNone(args.kw_defaults[named.index("check")])
+
+
+class TheEventStreamAsksItsSessionOnceASecond(unittest.TestCase):
+    """forward() asked the session at each streamed piece, two HMACs and a cookie's parse each time (fifth code review of
+    v1.64.3): once a second at most, as the terminal does once a period."""
+
+    def test_a_big_answer_asks_it_once_a_second_at_most(self):
+        up = Upstream(("127.0.0.1", 0), FakeOpencode)
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        asked = []
+        cfg = ar.RelayConfig(upstream=("127.0.0.1", up.server_port), credentials=lambda: ("cockpit", "secret"),
+                             is_authed=lambda c: asked.append(1) or "cockpit=good" in (c or ""), cockpit_port=30090)
+        relay = ar.serve(cfg, "127.0.0.1", 0)
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        self.addCleanup(relay.server_close)
+        self.addCleanup(relay.shutdown)
+        t0 = time.monotonic()
+        conn = http.client.HTTPConnection("127.0.0.1", relay.server_port, timeout=20)
+        conn.request("GET", "/many", headers={"Cookie": "cockpit=good"})
+        body = conn.getresponse().read()
+        conn.close()
+        took = time.monotonic() - t0
+        self.assertEqual(body, b"0123456789" * 2000)
+        self.assertLessEqual(len(asked), 2 + int(took), f"asked {len(asked)} times in {took:.1f} s")
+
+
+class ADownloadEndsWithItsSession(unittest.TestCase):
+    """An answer of known length, a long download, went on to its end after Sign out on every browser (eighth code review
+    of v1.64.3): its session asked once a second, and cut, as a stream is."""
+
+    def test_a_long_download_is_cut_when_its_session_goes(self):
+        up = Upstream(("127.0.0.1", 0), FakeOpencode)
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        t0 = time.monotonic()
+        cfg = ar.RelayConfig(upstream=("127.0.0.1", up.server_port), credentials=lambda: ("cockpit", "secret"),
+                             is_authed=lambda c: time.monotonic() - t0 < 1.0, cockpit_port=30090)
+        relay = ar.serve(cfg, "127.0.0.1", 0)
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        self.addCleanup(relay.server_close)
+        self.addCleanup(relay.shutdown)
+        conn = http.client.HTTPConnection("127.0.0.1", relay.server_port, timeout=20)
+        conn.request("GET", "/slowlen", headers={"Cookie": "cockpit=good"})
+        r = conn.getresponse()
+        try:
+            got = len(r.read())
+        except http.client.IncompleteRead as e:
+            got = len(e.partial)
+        conn.close()
+        self.assertLess(got, 20 * 1024, "the download went on after its session")
+        self.assertLess(time.monotonic() - t0, 3.5)
+
+
 class TheTerminalEndsWithItsSession(unittest.TestCase):
     """An open terminal of the Agent outlived Sign out on every browser: the tunnel asks the session of its handshake
     again at least every few seconds, and ends when it is gone (review of v1.64.3)."""
@@ -1331,6 +1441,46 @@ class TheTerminalEndsWithItsSession(unittest.TestCase):
         finally:
             for s in (a, b, c, d):
                 s.close()
+
+    def test_pump_asks_its_session_once_a_period_however_much_flows(self):
+        # asked at each chunk, it cost an HMAC thousands of times a second under a big output (fourth code review of
+        # v1.64.3): about once a period, bytes flowing all the while
+        import socket as so
+        a, b = so.socketpair()
+        c, d = so.socketpair()
+        asked, drained, stop = [], [], threading.Event()
+        t = threading.Thread(target=ar.pump, args=(a, c), daemon=True,
+                             kwargs={"alive": lambda: asked.append(1) or True, "every": 0.3})
+
+        def write():
+            while not stop.is_set():
+                try:
+                    b.sendall(b"x" * 512)
+                except OSError:
+                    return
+
+        def drain():
+            d.settimeout(0.2)
+            got = 0
+            while not stop.is_set():
+                try:
+                    got += len(d.recv(65536))
+                except OSError:
+                    pass
+            drained.append(got)
+        w, r = threading.Thread(target=write, daemon=True), threading.Thread(target=drain, daemon=True)
+        t.start(); w.start(); r.start()
+        time.sleep(1.0)                      # a second of a big output
+        stop.set()
+        b.close()                            # its side closes: the pump ends
+        t.join(3)
+        r.join(2)
+        for s in (a, c, d):
+            s.close()
+        self.assertFalse(t.is_alive())
+        self.assertGreater(drained[0] if drained else 0, 100 * 512, "bytes flowed all the while")
+        self.assertLessEqual(len(asked), 5, f"asked {len(asked)} times in a second: once a period, not at each chunk")
+        self.assertGreaterEqual(len(asked), 2, "and asked all the same")
 
     def test_pump_without_a_check_waits_for_a_side_to_close(self):
         import socket as so

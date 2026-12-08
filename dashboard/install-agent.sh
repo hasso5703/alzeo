@@ -392,7 +392,7 @@ for i in "${!RELAY_HOSTS[@]}"; do
 done
 [ "$RELAY_ANSWERS" = 1 ] || die "the relay did not come up on any address (journalctl -u qwen38-dashboard -n 30)"
 echo
-echo "Agent view: http://localhost:$COCKPIT_PORT/#agent on the box's own screen   (log in with the API key; the view needs no second login)"
+echo "Agent view: http://localhost:$COCKPIT_PORT/#agent on the box's own screen   (log in with the API key, or a code from dashboard/cockpit-code.py; the view needs no second login)"
 for h in "${RELAY_HOSTS[@]}"; do
   case "$h" in
     "") echo "            http://<tailnet address>:$COCKPIT_PORT/#agent elsewhere, once tailscale is up" ;;

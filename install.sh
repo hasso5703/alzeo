@@ -4579,6 +4579,50 @@ except Exception as e:
   echo "NOTE: $unit did not answer within $mins min: journalctl -u $unit -n 50"
   return 1
 }
+# The cockpit's address, read back from its installed unit: its own bind and port, as install-agent.sh re-renders that
+# unit and a converged re-run may be serving on an address this run never chose. Empty without a cockpit unit.
+cockpit_url_from_unit() {
+  local unit=/etc/systemd/system/qwen38-dashboard.service port bind host
+  COCKPIT_URL=""
+  [ -f "$unit" ] || return 0
+  port="$({ grep -m1 -E '^Environment=COCKPIT_PORT=' "$unit" || true; } | cut -d= -f3-)"
+  bind="$({ grep -m1 -E '^Environment=COCKPIT_BIND=' "$unit" || true; } | cut -d= -f3-)"
+  host="${bind:-127.0.0.1}"
+  case "$host" in
+    0.0.0.0|::|"[::]")
+      # A wildcard bind is not an address you can type: name one.
+      host="$(tailscale ip -4 2>/dev/null | head -1 || true)"
+      [ -n "$host" ] || host="$(hostname -I 2>/dev/null | awk '{print $1}')"
+      [ -n "$host" ] || host="127.0.0.1" ;;
+  esac
+  COCKPIT_URL="http://$host:${port:-30090}"
+}
+# OPEN THE COCKPIT, its address and a sign-in code, at the very end of every run that installed it. A run that did not
+# start the text lane, a new 128 GB box's among them (it serves its Qwen4 lane since v1.63.0), ended without them: the
+# address came once, in the middle of the log, while the README says the last lines give it (found by the proof of
+# v1.64.3). One that started it gave them before a first load of Bolt or Qwen4, which can outlast the code's 10 minutes
+# (code review of v1.64.3).
+open_the_cockpit() {
+  local port
+  [ -n "${COCKPIT_URL:-}" ] || return 0
+  port="${COCKPIT_URL##*:}"
+  printf '\n\033[1;36m  ▶ OPEN THE COCKPIT:  %s\033[0m\n' "$COCKPIT_URL"
+  case "$COCKPIT_URL" in
+    http://127.0.0.1:*) echo "    (this box's own screen; elsewhere, through SSH: ssh -N -L $port:127.0.0.1:$port $(id -un)@<this box>)" ;;
+    *) echo "    on this box's own screen: http://localhost:$port" ;;
+  esac
+  echo
+  echo "    Start, stop and switch the served model, watch every live request,"
+  echo "    read the engine logs, run the benchmarks and drive an agent, from"
+  echo "    that page. Nothing else needs installing or starting by hand."
+  echo
+  # a code to type, eight digits, in place of the key to copy (accessibility, 2026-12-07): valid once, for 10 minutes
+  echo "    log in with the API key in $CONFIG_DIR/api-key, or with a sign-in code of eight digits:"
+  # its refusal said with it: thrown away, the end of an install named the script with no word of why it gave no code
+  # (fifth code review of v1.64.3)
+  COCKPIT_CONFIG_DIR="$CONFIG_DIR" python3 "$REPO_DIR/dashboard/cockpit-code.py" 2>&1 | sed 's/^/      /' \
+    || echo "      $REPO_DIR/dashboard/cockpit-code.py gives one, valid once for 10 minutes"
+}
 # One quiet line, the last of a run that ended whole (2026-11-09): the project is found by what its users say
 # of it, and this is the only place the installer says so. No prompt, no reminder, nothing the run waits for. Not
 # from the installer started again for another lane (SECONDARY): its end is not the run's.
@@ -4956,6 +5000,7 @@ else
     sudo systemctl restart "$KEEPALIVE_UNIT" \
       || echo "NOTE: could not restart $KEEPALIVE_UNIT; restart it by hand so it runs the new code"
   fi
+  COCKPIT_URL=""
   if [ "$COCKPIT" -eq 1 ] && [ -x "$REPO_DIR/dashboard/install-dashboard.sh" ]; then
     if "$REPO_DIR/dashboard/install-dashboard.sh"; then
       # The Agent tab's installer too, after the cockpit that relays it, as step 10 runs it: it
@@ -4966,6 +5011,9 @@ else
         OPENCODE_MAJOR="${OC_SERVE_MAJOR:-1}" OPENCODE_BIN="${OC_FOUND:-}" "$REPO_DIR/dashboard/install-agent.sh" \
           || echo "NOTE: the Agent view did not install; the rest of the cockpit is up (retry: ./dashboard/install-agent.sh)"
       fi
+      # said at the end of this path (open_the_cockpit), read once install-agent.sh, which re-renders the cockpit's unit,
+      # has run, as at step 10 (second code review of v1.64.3)
+      cockpit_url_from_unit
     else
       echo "NOTE: the cockpit did not reinstall; retry with ./dashboard/install-dashboard.sh"
     fi
@@ -5193,6 +5241,7 @@ else
   [ -z "$HOW_TO_LOAD" ] || echo "$HOW_TO_LOAD"
   [ -z "$SERVES" ] || echo "  the $SERVES_NAME lane serves what it started with: what this run changed in it comes at its next start"
   speech_line
+  open_the_cockpit
   # no text lane to bring back: the mark of a run cut before means nothing now (the run for the other text lane is another's)
   [ -n "$SECONDARY" ] || rm -f "$CONFIG_DIR/install-starts"
   record_install side-boot
@@ -5378,7 +5427,7 @@ except Exception as e:
         TS_IP4="$(tailscale ip -4 2>/dev/null | head -1 || true)"
         if [ -n "$TS_IP4" ]; then
           DASH_ENV=(DASH_BIND="$TS_IP4")
-          echo "first cockpit install: binding the tailnet address $TS_IP4, and this box's own 127.0.0.1 (the API key is the only gate)"
+          echo "first cockpit install: binding the tailnet address $TS_IP4, and this box's own 127.0.0.1 (the API key, or a sign-in code, is the only gate)"
         else
           echo "first cockpit install: no tailnet address on this box, binding 127.0.0.1."
           echo "  to reach it from another machine: DASH_BIND=0.0.0.0 ./dashboard/install-dashboard.sh"
@@ -5394,21 +5443,8 @@ except Exception as e:
           echo "NOTE: opencode is not on your PATH (step 7 did not install it: see its NOTE, or OPENCODE_PIN=0),"
           echo "      so the Agent view is not installed. Re-run ./install.sh, or install it and run ./dashboard/install-agent.sh"
         fi
-        # The URL to print is the installed unit's own bind and port, read back
-        # rather than assumed: install-agent.sh re-renders that unit, and a
-        # converged re-run may be serving on an address this run never chose.
-        CK_UNIT=/etc/systemd/system/qwen38-dashboard.service
-        CK_PORT="$({ grep -m1 -E '^Environment=COCKPIT_PORT=' "$CK_UNIT" || true; } | cut -d= -f3-)"
-        CK_BIND="$({ grep -m1 -E '^Environment=COCKPIT_BIND=' "$CK_UNIT" || true; } | cut -d= -f3-)"
-        CK_HOST="${CK_BIND:-127.0.0.1}"
-        case "$CK_HOST" in
-          0.0.0.0|::|"[::]")
-            # A wildcard bind is not an address you can type: name one.
-            CK_HOST="$(tailscale ip -4 2>/dev/null | head -1 || true)"
-            [ -n "$CK_HOST" ] || CK_HOST="$(hostname -I 2>/dev/null | awk '{print $1}')"
-            [ -n "$CK_HOST" ] || CK_HOST="127.0.0.1" ;;
-        esac
-        COCKPIT_URL="http://$CK_HOST:${CK_PORT:-30090}"
+        # The URL to print is the installed unit's own bind and port, read back rather than assumed (cockpit_url_from_unit)
+        cockpit_url_from_unit
       else
         echo "NOTE: the cockpit did not install. The engine above is up and serving."
         echo "      retry with ./dashboard/install-dashboard.sh (logs: journalctl -u qwen38-dashboard -n 30)"
@@ -5704,25 +5740,10 @@ except Exception as e:
     fi
 
     printf '\n\033[1;32m✅ Installed, verified, and enabled at boot.\033[0m\n'
-    if [ -n "$COCKPIT_URL" ]; then
-      printf '\n\033[1;36m  ▶ OPEN THE COCKPIT:  %s\033[0m\n' "$COCKPIT_URL"
-      case "$COCKPIT_URL" in
-        http://127.0.0.1:*) echo "    (this box's own screen; elsewhere, through SSH: ssh -N -L ${CK_PORT:-30090}:127.0.0.1:${CK_PORT:-30090} $(id -un)@<this box>)" ;;
-        *) echo "    on this box's own screen: http://localhost:${CK_PORT:-30090}" ;;
-      esac
-      # a code to type, eight digits, in place of the key to copy (accessibility, 2026-12-07): valid once, for 10 minutes
-      echo "    log in with the API key in $CONFIG_DIR/api-key, or with a sign-in code of eight digits:"
-      COCKPIT_CONFIG_DIR="$CONFIG_DIR" python3 "$REPO_DIR/dashboard/cockpit-code.py" 2>/dev/null | sed 's/^/      /' \
-        || echo "      $REPO_DIR/dashboard/cockpit-code.py gives one, valid once for 10 minutes"
-      echo
-      echo "    Start, stop and switch the served model, watch every live request,"
-      echo "    read the engine logs, run the benchmarks and drive an agent, from"
-      echo "    that page. Nothing else needs installing or starting by hand."
-      echo
-      echo "  Raw endpoints, for clients that ask for them:"
-    else
-      echo
-    fi
+    echo
+    # the cockpit's address and a sign-in code come last (open_the_cockpit), after a first load of Bolt or Qwen4 that
+    # can take longer than the code's 10 minutes (code review of v1.64.3)
+    [ -z "$COCKPIT_URL" ] || echo "  Raw endpoints, for clients that ask for them:"
     # The proxy for every client: it passes every route of the engine through, with its
     # guards. These lines named the engine's own port, which listens on loopback since
     # v1.17 (unreachable from another machine) and has none of the guards (found in
@@ -5905,6 +5926,7 @@ except Exception as e:
         fi
       fi
     fi
+    open_the_cockpit
     record_install full
     star_line
     exit 0

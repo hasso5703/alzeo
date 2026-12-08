@@ -44,6 +44,12 @@ def run(args=(), home=None, **extra):
     return r.returncode, out, env["HOME"]
 
 
+def function_of(src, name):
+    """One of install.sh's functions as the file writes it, to run it on its own."""
+    start = src.index(f"\n{name}() {{\n") + 1
+    return src[start:src.index("\n}\n", start) + 3]
+
+
 class TheFlags(unittest.TestCase):
     def test_contradictory_flags_are_refused(self):
         rc, out, _ = run(["--no-cockpit", "--with-cockpit"])
@@ -110,18 +116,20 @@ class TheWiring(unittest.TestCase):
         self.assertIn('command -v opencode >/dev/null 2>&1', self.src)
 
     def test_the_summary_says_how_to_open_it_on_the_boxs_own_screen(self):
-        # the address the installer gives is the tailnet's, which the box's own screen has no need of (2026-11-30)
-        start = self.src.index("    if [ -n \"$COCKPIT_URL\" ]; then\n")
-        block = self.src[start:self.src.index("      esac\n", start) + len("      esac\n")] + "    fi\n"
+        # the address the installer gives is the tailnet's, which the box's own screen has no need of (2026-11-30), on
+        # the cockpit's own port
         def summary(url):
-            return subprocess.run(["bash", "-c", f"set -euo pipefail\nCOCKPIT_URL={url}; CK_PORT=30090\n" + block],
-                                  capture_output=True, text=True, timeout=30).stdout
+            with tempfile.TemporaryDirectory() as d:
+                return subprocess.run(["bash", "-c", "set -euo pipefail\n" + function_of(self.src, "open_the_cockpit")
+                                       + f'CONFIG_DIR="{d}"; REPO_DIR="{REPO}"; COCKPIT_URL={url}\nopen_the_cockpit\n'],
+                                      capture_output=True, text=True, timeout=30, env={**os.environ, "HOME": d}).stdout
         self.assertIn("on this box's own screen: http://localhost:30090", summary("http://100.64.0.7:30090"))
+        self.assertIn("on this box's own screen: http://localhost:30123", summary("http://100.64.0.7:30123"))
         self.assertIn("ssh -N -L 30090:127.0.0.1:30090", summary("http://127.0.0.1:30090"))
 
     def test_the_summary_leads_with_the_cockpit_url(self):
         self.assertIn("OPEN THE COCKPIT", self.src)
-        self.assertIn('COCKPIT_URL="http://$CK_HOST:${CK_PORT:-30090}"', self.src)
+        self.assertIn('COCKPIT_URL="http://$host:${port:-30090}"', self.src)
 
     def test_the_url_is_read_back_from_the_installed_unit(self):
         # Not assumed from what this run passed: install-agent.sh re-renders
@@ -155,7 +163,7 @@ class TheStepRuns(unittest.TestCase):
 
     def step10(self, dash_rc=0, agent_rc=0, opencode=True, bind="100.64.0.7", cockpit=1):
         src = pathlib.Path(INSTALL).read_text()
-        block = src[src.index(self.START):src.index(self.END)]
+        block = function_of(src, "cockpit_url_from_unit") + src[src.index(self.START):src.index(self.END)]
         t = pathlib.Path(tempfile.mkdtemp(prefix="cockpit-step10-"))
         unit = t / "qwen38-dashboard.service"
         unit.write_text(f"[Service]\nEnvironment=COCKPIT_PORT=30090\nEnvironment=COCKPIT_BIND={bind}\n")
@@ -259,6 +267,16 @@ class TheSummaryComesOutOnce(unittest.TestCase):
         # Tailscale down at the install: the cockpit serves the box and takes the address when it comes
         out = self.summary("0", bind="100.64.0.7", curl_rc=7)
         self.assertIn("NOTE: it does not answer on 100.64.0.7 yet", out)
+
+    def test_it_names_the_code_beside_the_key(self):
+        # the key was said the only way in, and an empty one to keep everyone out: a code from cockpit-code.py signs in
+        # too (sixth code review of v1.64.3)
+        for bind in ("0.0.0.0", "100.64.0.7"):
+            with self.subTest(bind=bind):
+                out = self.summary("0", bind=bind)
+                self.assertIn("a code from dashboard/cockpit-code.py", out)
+                for wrong in ("is the only gate.", "nobody can log in", "(login = the API key)"):
+                    self.assertNotIn(wrong, out.replace("or a sign-in code drawn on the box, is the only gate.", ""))
 
     def test_the_agent_installer_asks_for_the_quiet_run(self):
         self.assertIn("DASH_QUIET=1", (REPO / "dashboard" / "install-agent.sh").read_text())

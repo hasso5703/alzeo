@@ -461,14 +461,16 @@ const AFTER = [];          // hooks after every payload
 function on(src, fn){ (HANDLERS[src] = HANDLERS[src] || []).push(fn); }
 function afterApply(fn){ AFTER.push(fn); }
 // lastMsgAt: the last frame drawn (the figures on screen are its age); lastFrameAt: the last frame come, drawn or held by
-// Calm (the link is alive). Calm held frames, and the sections said "live" over figures 30 s old (review of v1.64.3)
+// Calm (the link is alive). Calm held frames, and the sections said "live" over figures 30 s old (review of v1.64.3). Set
+// as a frame comes (applyCalm, the first one too), never as one is drawn: Calm's timer drew a frame held from before a link
+// that died, and the page said it was back for 6 s (second code review of v1.64.3).
 let lastMsgAt = 0, lastFrameAt = 0, lastState = null, lastAges = {}, lastErrors = {}, offline = false;
 const lastGood = {}, renderErr = {}, warned = {};
 function warnOnce(name, msg){ if (warned[name] === msg) return; warned[name] = msg; console.warn(name, msg); }
 // order matters a little: config, units and engine info feed the others
 const ORDER = ['config', 'units', 'repo', 'engine_info', 'engine_fast', 'lifecycle', 'machine', 'gpu'];
 function apply(state){
-  lastState = state; lastMsgAt = lastFrameAt = Date.now();
+  lastState = state; lastMsgAt = Date.now();
   const serverNow = Math.max(0, ...Object.values(state).map(w => w && w.ts ? w.ts : 0));
   const errors = {}, ages = {};
   for (const [name, wrap] of Object.entries(state)){
@@ -536,8 +538,9 @@ const calmKey = s => {
                          lc.blocked || null, cur.id || null, cur.status || null, ((job.recent || [])[0] || {}).id || null]);
 };
 function applyCalm(state){
+  lastFrameAt = Date.now();
   if (!CALM.on){ apply(state); return; }
-  lastFrameAt = Date.now(); CALM.pending = state;
+  CALM.pending = state;
   if (!lastState || calmKey(state) !== calmKey(lastState) || Date.now() - CALM.last >= CALM.every){ flushCalm(); return; }
   if (!CALM.timer) CALM.timer = setTimeout(flushCalm, Math.max(0, CALM.every - (Date.now() - CALM.last)));
 }
@@ -555,7 +558,13 @@ function setCalm(on, persist = true){
 try { setCalm(localStorage.getItem('cockpit.calm') === '1', false); } catch { setCalm(false, false); }
 if ($('calm-select')) $('calm-select').addEventListener('change', e => { setCalm(e.target.value === 'calm');
   sayNow(CALM.on ? 'Calm: the figures are drawn every 30 seconds, or when you refresh them.' : 'Live: the figures are drawn as they come.'); });
-if ($('calm-refresh')) $('calm-refresh').addEventListener('click', () => { flushCalm(); sayNow('The figures are refreshed.'); });
+// said as it is: a link lost brings nothing new, and figures drawn already are up to date (second code review of v1.64.3);
+// the link read at the press, as the offline watch's flag lags a frame come by up to a second
+if ($('calm-refresh')) $('calm-refresh').addEventListener('click', () => {
+  const fresh = !!CALM.pending, lost = !!lastFrameAt && Date.now() - lastFrameAt > 6000; flushCalm();
+  sayNow(lost ? 'The connection is lost: these figures are the last that came.'
+    : fresh ? 'The figures are refreshed.' : 'The figures are up to date: nothing new came.');
+});
 
 // ── the transport: SSE, polling behind it, an offline watch ───────────────────
 let es = null, pollTimer = null, sseUp = false, lastSseTry = 0;
@@ -596,7 +605,9 @@ function connect(){
 }
 function startTransport(){
   fetch('/api/state').then(r => { if (r.status === 401){ login(); return null; } return r.json(); })
-    .then(s => { if (s){ apply(s); connect(); } })
+    // the first state too comes through Calm's way: drawn outside it, the stream's first frame two seconds later was drawn
+    // again at once, and a screen reader's reading started over (third code review of v1.64.3)
+    .then(s => { if (s){ applyCalm(s); connect(); } })
     .catch(() => { setConn(false, 'offline'); startPolling(); });
   // offline watch, on the client's clock
   setInterval(() => {
@@ -1112,6 +1123,7 @@ function askAction(name, params, warns, opts = {}){
   setText('sh-cmd-lbl', own ? 'A job of this cockpit, which runs no command of its own' : 'The exact command');
   show('sh-cmd', !own); setText('sh-cmd', own ? '' : argv.join(' '));
   setText('sh-status', ''); $('sh-status').className = 'status';
+  setText($('sh-cancel'), 'Cancel');     // a Load that ended left it "Close", the button a danger opens on (fourth code review)
   const go = $('sh-go'); go.disabled = false; setText(go, VERB[name] ? VERB[name](p) : 'Run it');
   // the boot of a lane, enabled or not, stops nothing: no danger in it
   go.className = 'btn ' + (opts.danger || (name === 'unit' && !['start', 'enable', 'disable'].includes(p.verb)) || name === 'abort_all' ? 'danger solid' : 'primary');
@@ -1128,20 +1140,36 @@ async function runAction(name, params){
 // The command that gives a sign-in code, at this clone's place (Settings, the sheet of the sign-out of every browser)
 const codeCommand = () => `${(F.config || {}).repo_dir || '~/dgx-spark-qwen38'}/dashboard/cockpit-code.py`;
 function askSignOutEverywhere(){
+  // off only while a Load runs, whose window this one would take: the other actions run on, as this one waits for none
+  // (it was off through a fetch of 136 GB, while a lost phone's session stayed open: code review of v1.64.3)
+  if (offline) return toast('The cockpit is unreachable right now: nothing can be started.', 'err');
+  if (loadRunning()) return toast(LOAD_RUNNING, 'warn');
   if (!$('scrim').hidden) return;
   setText('sh-title', 'Sign out on every browser');
+  // a Load running from another browser stops after its step, between its steps too, when no action runs (ninth code
+  // review of v1.64.3): said always
   setText('sh-lede', 'Every session of this cockpit ends, on every browser and phone, this one too and those kept for 30 days, '
     + 'and the sign-in codes not used yet stop working. Sign in again with the server\'s API key, or with a code that '
-    + codeCommand() + ' gives on the box.');
-  const w = $('sh-warns'); clear(w); w.hidden = true;
+    + codeCommand() + ' gives on the box. A Load running from another browser or phone stops after its current step: a '
+    + 'lane it stopped stays stopped, and none may serve until a Load runs again.');
+  // a Load runs step by step from the page that started it: one on another browser or phone stops with its session, a
+  // lane it stopped left stopped (fourth code review of v1.64.3). Said, and the button left to the person: security first
+  const w = $('sh-warns'), cur = F.job && F.job.current; clear(w);
+  if (cur) w.append(el('p', null, `An action runs now (${actionPhrase(cur.action, cur.params)}): if it is a step of a Load `
+    + 'started on another browser or phone, that Load stops after it.'));
+  w.hidden = !cur;
   $('sh-journey').hidden = true; show('sh-cmd-lbl', false); show('sh-cmd', false);
-  $('sheet').setAttribute('aria-describedby', 'sh-lede');
+  $('sheet').setAttribute('aria-describedby', cur ? 'sh-lede sh-warns' : 'sh-lede');
   setText('sh-status', ''); $('sh-status').className = 'status';
   const go = $('sh-go'); go.disabled = false; setText(go, 'Sign out every browser'); go.className = 'btn danger solid';
-  $('sh-cancel').disabled = false;
+  // Cancel by its name: a Load that ended left it "Close", the button this sheet opens on (fourth code review of v1.64.3)
+  $('sh-cancel').disabled = false; setText($('sh-cancel'), 'Cancel');
   SHEET = {mode: 'signout'};
   openSheet('sh-cancel');
 }
+// a word for the sign-in page, where the page goes next: said there once (login.js), as this page is gone by then
+const LOGIN_NOTICE = 'cockpit.login-notice';
+function noticeForLogin(text){ try { sessionStorage.setItem(LOGIN_NOTICE, text); } catch { /* no storage: nothing carried */ } }
 async function signOutEverywhere(){
   SHEET.running = true; const go = $('sh-go'); go.disabled = true; $('sh-cancel').disabled = true;
   setText('sh-status', 'signing out every browser…');
@@ -1152,8 +1180,15 @@ async function signOutEverywhere(){
   try {
     const r = await postJSON('/api/logout-all', {});
     if (!r.ok) return refused((r.out && r.out.error) || ('HTTP ' + r.status));
+    // done, with a part that could not be (the codes not dropped: eighth code review of v1.64.3)
+    if (r.out && r.out.warning) noticeForLogin(r.out.warning);
   } catch (e) {
     if (e.message !== 'signed out') return refused(e.message);
+    // this browser was signed out already (its 12 hours, or a sign-out elsewhere): no other browser was, and the page
+    // went on to the sign-in page as after a sign-out of every browser; that page, where login() goes, says so now
+    // (code review of v1.64.3)
+    noticeForLogin('Sign out on every browser did not run: this browser was signed out already. Sign in, then do it again.');
+    return;
   }
   leavingForLogin = true;
   location.href = '/';
@@ -2350,6 +2385,8 @@ function wireShell(){
     try {
       const r = await postJSON('/api/logout', {});
       if (!r.ok) return toast('Could not sign out (' + r.status + '): the session is still open.', 'err');
+      // signed out here all the same, its copies elsewhere not (its sign-out not written: eighth code review of v1.64.3)
+      if (r.out && r.out.warning) noticeForLogin(r.out.warning);
     } catch (e) {
       if (e.message !== 'signed out') return toast('Could not sign out: ' + e.message, 'err');
     }

@@ -10,45 +10,97 @@ started again. Both are simpler now.
 - **A sign-in code of eight digits.** The sign-in page has a field for a code, beside the key's: its digits are said by
   a screen reader, and a password manager does not keep a spent code as the cockpit's password. The end of an install
   says a code, and `./dashboard/cockpit-code.py` in the install's folder (`~/dgx-spark-qwen38` by default) gives another
-  on the box, run as the cockpit's user (it refuses root, whose code the cockpit would never read). A code signs in
+  on the box, run as the cockpit's user (its unit's `User=`), in that user's folder: as another user or under sudo it
+  refuses, a folder of root's own in root's home included, as the cockpit would never read that code; root on a box
+  whose only login is root (`ALLOW_ROOT=1`) gets its code, and a folder that is not there is said so. A code signs in
   once, within 10 minutes; the box keeps five at most, in the config folder (`cockpit-codes`, mode 600), written under a
-  lock the script and the cockpit share and never waited on for ever. A code that cannot be used up (its file not
-  written) signs nothing in, and a used one never signs in again. A code tried counts in the limit of its address as the
-  key does (five a minute), and a code goes after 30 wrong codes tried during its own life, from every address together,
-  so that a guess succeeds at most 30 times in a hundred million; a code drawn after them is not killed by them. Digits
-  typed full width count as digits. The key signs in as before, and goes first when both fields are filled.
+  lock the script and the cockpit share, never waited on for ever, nor the cockpit's own turn in front of it. A code
+  that cannot be used up (its file not written) signs nothing in, and a used one never signs in again. A code tried
+  counts in the limit of its address as the key does (five a minute), and a code goes after 30 wrong codes tried during
+  its own life, from every address together, so that guesses succeed at most 30 times in a hundred million per live
+  code, five at most (in memory too, when the file cannot be written then); a code drawn after them is not killed by
+  them. A code drawn before the cockpit last started signs nothing in, as the count of its wrong codes went with that
+  cockpit, and the sign-in page says that a restart ends a code; a spent code typed again, used or drawn before that
+  start, is no wrong guess. Digits typed full width count as digits. The key signs in as before. When both fields are
+  filled, both go, and the key is tried, then the code, as one attempt: a stale key that a password manager filled (a
+  box installed again, two boxes behind one tunnel) went alone and hid a valid code. A file of codes another hand wrote
+  signs nothing in and breaks nothing: an entry is a hash of 64 hexadecimal digits and a finite end, or it is none, and
+  a file that cannot be read (a number too big, 20,000 brackets deep) is none.
+- **The cockpit's address at the end of every install.** A run that did not start the text lane, a new 128 GB box's
+  among them (it serves its Qwen4 lane since v1.63.0) and the update of a box served by another lane, ended without it:
+  the address came once, in the middle of the log, while the README says the last lines give it; and a run that started
+  it gave them before a first load of Bolt (a new 64 GB box) or of Qwen4 (`--recommended`), which can outlast the code's
+  10 minutes. Every run that installs the cockpit ends on its address and a sign-in code now, or on why the script gave
+  none, and the cockpit's installer, its journal and the Agent's installer name the code beside the key (it said the key
+  was the only way in, and an empty key kept everyone out), (found by this release's proof, on a box that serves the
+  Qwen4 lane, and its code review).
 - **Keep me signed in on this browser for 30 days.** A box on the sign-in page: the session's cookie then lasts 30 days
   on that browser (`HttpOnly`, `SameSite=Strict`, as before), and Sign out ends it for good: its token, one of its own,
-  is refused from then on, kept on disk (mode 600) until its 30 days are over; when that cannot be written, nothing
-  changes and Sign out says the session is still open. Without the box, a session lasts 12 hours and the browser's run,
-  as before, and a page left open past them goes to the sign-in page now, where its figures went on before.
+  is refused from then on, kept on disk (mode 600) until its 30 days are over, and read entry by entry when the cockpit
+  starts (a number too big in that file, or a file 20,000 brackets deep, kept it from starting); when that cannot be
+  written, this browser is signed out all the same, and the sign-in page says that a copy of its cookie elsewhere still
+  signs in; a session signed out before stays signed out; two sign-outs of one session at once go one after the other,
+  each said done only once written. Without the box, a session lasts 12 hours and the browser's run, as before, and a
+  page left open past them goes to the sign-in page now, where its figures went on before; an Agent terminal open past
+  them ends with them too.
 - **Sign out on every browser**, in Settings, for a browser you no longer have, asked first in a window that opens on
-  Cancel, and off while a load runs, as the top bar's Sign out is: the codes not used yet go, then a new secret on disk
-  (mode 600) ends every session, the kept ones and this one too, with the open streams of the page and the open
-  terminals of the Agent, which read their session as they run (the Agent's event stream at its next event). When the
-  codes or the secret cannot be written, the sessions stay open, and the window says so.
+  Cancel, and off only while a Load runs, whose window it would take: the codes not used yet go, then a new secret on
+  disk (mode 600) ends every session, the kept ones and this one too, with the open streams of the page, a document's
+  pages being read among them (the page is told this browser was signed out), and the open terminals of the Agent, which
+  read their session as they run (a terminal every 5 seconds; the Agent's event stream and its downloads at their next
+  piece, once a second at most; a document's pages before each page). When the secret cannot be written, the sessions
+  stay open, and the window says so; when the codes cannot be dropped, the sessions end all the same, and the sign-in
+  page says the codes end within their 10 minutes. Pressed on a browser signed out already, it runs on no browser, and
+  the sign-in page says so. What the sign-in page is told is said once the page is loaded, the field it describes
+  focused, so that a screen reader reads it. Its window says that a Load started on another browser or phone stops after
+  its current step, a lane it stopped left stopped, and names the action that runs, if one does. That window, as every
+  window that asks first, opens on a button named Cancel (a Load that ended left it named Close). Two at once leave one
+  secret; the new secret, as the list of the kept sessions signed out, is on disk before it is said done, so that a
+  cut-out of the box right after does not bring the old one back.
 - **Calm figures.** Settings has Figures: Live, drawn as they come (the default), or Calm, drawn every 30 seconds, when
   Refresh the figures at the top of the page is pressed, and when a view opens. A lane's state, a lane that restarts and
   an action blocked or freed, and a job's start and end, are drawn at once, so that what is said of them is said on
-  time; each section says when its figures were drawn, a time that changes only with them. The choice is kept in the
-  browser.
+  time; each section says when its figures were drawn, a time that changes only with them. The first drawing of a page
+  is Calm's too, and a connection lost stays said lost while Calm draws a frame it held, and Refresh the figures says
+  what is true: refreshed, up to date, or the connection lost. The choice is kept in the browser.
+- **The Agent's relay**: a WebSocket upgrade on its one public path, the web manifest's, needs a session; it opened a
+  tunnel to opencode with the box's credentials and none (an old fault, found by this release's code review).
+- **A dry run beside the cockpit**: one started on the box's own config folder (no `COCKPIT_CONFIG_DIR`), for tests,
+  writes none of the files of the sessions and codes; it renewed the secret of the cockpit that serves, and wiped its
+  codes and its signed-out sessions (found by this release's code review).
 - **Every sign-in in the audit log**, by key or by code, kept or not, with neither the key nor the code in it.
-- **Tests.** dashboard/tests/test_cockpit_signin.py (26, against the real server: the session kept only when asked and
+- **Tests.** dashboard/tests/test_cockpit_signin.py (45, against the real server: the session kept only when asked and
   its 30 days, the short one's 12 hours, a code once within 10 minutes, with spaces, a dash or full-width digits, a
-  wrong code in the limit of its address, the 30 wrong codes of a code's life and a code drawn after them, five codes at
-  most and a file that is no list of codes, one bad entry that wipes no live code, a used code written back, a code that
-  cannot be used up, the lock the script waits for and the lock a code does not wait on for ever, the script that
-  refuses root, the script and the cockpit hashing alike and giving a code the same life, two kept sessions of the same
-  second, a kept session signed out, kept sessions signed out at once, a sign-out that cannot be written, the sign-out
-  of every browser, the codes it drops first, its refusal when the secret or the codes cannot be written, an open stream
-  it ends, and the audit log); dashboard/tests/test_agent_relay.py (the terminal's tunnel ends with its session); the
-  sign-in page, its two fields and the key first (test_agent_door_page.py); the calm page, its time of drawing, a
-  restart said at once, and the sign-out's window and refusal (test_a11y_page.py); and the code at the end of an install
-  (tests/test_cockpit_code_install.py).
+  wrong code in the limit of its address, the 30 wrong codes of a code's life and a code drawn after them, a code drawn
+  before the cockpit started, a spent code typed again, a stale key beside a code, a number too big in the file of
+  codes, a code worn when its file cannot be written, the revoked list read entry by entry, files of codes no other hand
+  can break, the cockpit and the script reading an entry alike, five codes at most and a file that is no list of codes,
+  one bad entry that wipes no live code, a used code written back, a code that cannot be used up, the lock the script
+  waits for and the lock a code does not wait on for ever, nor on this cockpit's own lock, a dry run on the box's own
+  folder, the script that refuses root in a user's folder or under sudo with a folder of root's own, another user's
+  folder and no folder, and gives root its code on a box whose only login is root, the script and the cockpit hashing
+  alike and giving a code the same life, two kept sessions of the same second, a kept session signed out, kept sessions
+  signed out at once, a sign-out that cannot be written, which signs this browser out, and one signed out before it, two
+  sign-outs of one session at once, a short session's sign-out that writes nothing, the sign-out of every browser, the
+  codes it drops first, its refusal when the secret cannot be written, the sessions it ends when the codes cannot go,
+  two of them at once, the secret and the list on disk before they are said done, an open stream it ends, and the audit
+  log); dashboard/tests/test_agent_relay.py (the terminal's tunnel ends with its session and asks it once a period
+  however much flows, the event stream and a long download once a second at most, a WebSocket on the public path, and
+  each way of the relay says whether it checks the session); dashboard/tests/test_ocr_relay.py (a document's pages end
+  with their session, before the next page, which the page is told); the sign-in page, its two fields, both sent when
+  both are filled, and a word the page left, said once it is loaded (test_agent_door_page.py); the calm page, its time
+  of drawing, its first drawing, a restart said at once, a connection lost that stays lost, Refresh that says what is
+  true, and the sign-out's window, its refusal, a browser signed out already, a part that could not be carried to the
+  sign-in page, the caveat on a Load said always, an action running named in it, a window that opens on Cancel by that
+  name, and the button off only while a Load runs (test_a11y_page.py); and the address and the code at the end of an
+  install, on the path that starts the text lane, after a first load of Bolt or Qwen4 (tests/test_spark_64.py,
+  tests/test_install_new_box_qwen4.py), and on the one that leaves another lane serving, its address read once the Agent
+  tab is installed, the script's refusal said, run as install.sh writes it (tests/test_cockpit_code_install.py).
 - **Docs.** The README, docs/cockpit.md and docs/accessibility.md say the code, the 30 days and the two sign-outs.
 
 What an update does: the cockpit restarts on this release's code, at step 1 (as v1.64.2 made it), and its sessions stay
-valid, as its secret does not change. The end of the install says a sign-in code. No lane, unit, proxy or client
+valid, as its secret does not change (a sign-in code drawn before a restart signs nothing in after it). The end of the
+install says the cockpit's address and a sign-in code, whatever lane serves. No lane, unit, proxy or client
 configuration changes.
 
 ## v1.64.2 (2026-12-08): the repository by role, twelve files at its root
