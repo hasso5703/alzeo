@@ -536,10 +536,11 @@ const keptTag = who => { const k = el('span', 'muted', `kept for ${who}`); k.tit
 // It sits last in its row, as in every table of Library: a screen reader finds each Delete at the end of its row
 // (a user who reads the cockpit with a screen reader, 2026-12-07: it sat in the name's cell). On the first row of a repository of several revisions it says
 // "Delete all", the whole repository, and not the revision of that row (2026-11-30).
-function deleteRepoButton(repo, cache, revisions = 1){
+function deleteRepoButton(repo, cache, revisions = 1, where = ''){
   const b = el('button', 'btn sm ghost', revisions > 1 ? 'Delete all' : 'Delete'); b.type = 'button';
-  // its name begins with the words it shows (label in name: one who says "click Delete all" reaches it)
-  b.setAttribute('aria-label', revisions > 1 ? `Delete all ${revisions} revisions of ${repo} from the cache` : `Delete ${repo} from the cache`);
+  // its name begins with the words it shows (label in name: one who says "click Delete all" reaches it); a repository in
+  // two caches says which (where), its two Delete read the same (review of v1.64.1)
+  b.setAttribute('aria-label', (revisions > 1 ? `Delete all ${revisions} revisions of ${repo} from the cache` : `Delete ${repo} from the cache`) + (where ? ` in ${where}` : ''));
   if (revisions > 1) b.title = `The whole repository: its ${revisions} revisions`;
   b.addEventListener('click', () => askDeleteRepo(repo, cache, b));
   return b;
@@ -619,6 +620,8 @@ async function scanRegistry(fresh = true){
   try{
     const r = await fetch(fresh ? '/api/registry?refresh=1' : '/api/registry'); if (r.status === 401) return login(); if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json(); LOADED.registry = true;
+    const caches = {}; [...(d.models || []), ...(d.other_models || [])].forEach(m => (caches[m.repo_id] = caches[m.repo_id] || new Set()).add(m.cache));
+    const where = m => caches[m.repo_id].size > 1 ? m.cache : '';
     // each disk: what is free, and what the models, Docker's images and the runtimes hold there
     const dk = $('reg-disks'); clear(dk);
     (d.disks || []).forEach(x => { const parts = [['models', 'models'], ['docker', "Docker's images (every project's)"], ['runtimes', 'runtimes and caches']].filter(([k]) => x[k]).map(([k, w]) => `${w} ${fmtGiB(x[k])}`);
@@ -644,7 +647,7 @@ async function scanRegistry(fresh = true){
       } else if (del && del.refused) s.append(' ', el('span', 'muted', `kept: ${del.refused}`));
       // the whole repository's Delete, last of its first row
       const x = tr.insertCell();
-      if (!i) x.append(m.keep ? keptTag(m.keep) : deleteRepoButton(m.repo_id, m.cache, m.revisions.length));
+      if (!i) x.append(m.keep ? keptTag(m.keep) : deleteRepoButton(m.repo_id, m.cache, m.revisions.length, where(m)));
     }));
     REG_STRAYS.list = offered; REG_STRAYS.bytes = offered.reduce((a, x) => a + x.bytes, 0);
     // a red button, first of the panel, for what frees room; a plain one for a few files
@@ -698,7 +701,7 @@ async function scanRegistry(fresh = true){
     const to = $('reg-other').tBodies[0]; clear(to);
     const others = (d.other_models || []).slice().sort((x, y) => y.disk_bytes - x.disk_bytes);
     others.forEach(m => { const tr = to.insertRow(); const n = tr.insertCell(); n.textContent = m.repo_id; const c = tr.insertCell(); c.className = 'r num sz'; c.textContent = fmtRoom(m.disk_bytes);
-      tr.insertCell().append(m.keep ? keptTag(m.keep) : deleteRepoButton(m.repo_id, m.cache)); });
+      tr.insertCell().append(m.keep ? keptTag(m.keep) : deleteRepoButton(m.repo_id, m.cache, 1, where(m))); });
     if (!others.length) emptyRow(to, 3, 'None.');
     setText('reg-other-tag', others.length ? fmtGiB(others.reduce((a, m) => a + m.disk_bytes, 0)) + ' in ' + others.length : '');
     const strays = (d.models || []).flatMap(m => m.revisions).filter(rv => rv.status === 'stray');

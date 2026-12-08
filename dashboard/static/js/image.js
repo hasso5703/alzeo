@@ -290,7 +290,7 @@ function imgShow(out, fmt){
     a.download = name(i); a.click(); }));
   meta.append(dl);
   if (imgs.length){ const big = el('button', 'btn', 'Enlarge'); big.type = 'button';
-    if (imgs.length > 1) big.setAttribute('aria-label', `Enlarge image 1 of ${imgs.length}`);   // it opens the first
+    big.setAttribute('aria-label', imgs.length > 1 ? `Enlarge image 1 of ${imgs.length}` : 'Enlarge the image');   // it opens the first
     big.addEventListener('click', () => { const first = sc.querySelector('img'); if (first) first.click(); });
     meta.append(big); }
   if (imgs.length){ const again = el('button', 'btn', 'Edit this one'); again.type = 'button';
@@ -304,14 +304,16 @@ function imgShow(out, fmt){
    // the seed the call used, typed or rolled by the cockpit for an empty box: the lane counts up from it for several images
    imgs.length > 1 ? ['seeds', out.seed == null ? null : `${out.seed} to ${out.seed + imgs.length - 1}`] : ['seed', out.seed]]
     .forEach(([k, v]) => { if (v != null) meta.append(el('span', 'tag', `${k} ${v}`)); });
-  if (imgs.length){ IS.history = [{b64: imgs[0].b64_json, fmt, out}].concat(IS.history).slice(0, 12); imgHistory(); }
+  // shown again from the history, it moves to the front: it was added again, a copy at each press (review of v1.64.1)
+  if (imgs.length){ IS.history = [{b64: imgs[0].b64_json, fmt, out}].concat(IS.history.filter(h => h.out !== out)).slice(0, 12); imgHistory(); }
 }
 function imgHistory(){
   const box = $('img-history'); clear(box); $('img-history-box').hidden = !IS.history.length;
   IS.history.forEach((h, i) => { const b = el('button'); b.type = 'button'; b.style.aspectRatio = '1 / 1';
     // named, where a screen reader read an empty button twelve times (accessibility audit, 2026-12-07)
     const p = (h.out && h.out.prompt) || '';
-    b.setAttribute('aria-label', `Show again: ${p ? (p.length > 80 ? p.slice(0, 77) + '...' : p) : `image ${i + 1} of this session`}`);
+    // its place too: two images made from one prompt read the same (review of v1.64.1)
+    b.setAttribute('aria-label', `Show again, image ${i + 1} of ${IS.history.length}${p ? ': ' + (p.length > 80 ? p.slice(0, 77) + '...' : p) : ''}`);
     // whole, not cut to the square tile: a portrait cut to a square hid most of it
     const im = el('img'); im.src = 'data:image/' + (h.fmt === 'webp' ? 'webp' : 'png') + ';base64,' + h.b64; im.alt = ''; im.style.objectFit = 'contain'; b.append(im);
     b.addEventListener('click', () => imgShow(h.out, h.fmt)); box.append(b); });

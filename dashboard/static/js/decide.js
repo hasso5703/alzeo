@@ -70,14 +70,14 @@ function s1Render(){
         const d = s1Input(row[1] || '', q.type === 'choice' ? 'what it means' : 'this level', q.type === 'choice' ? `Option ${j + 1} description` : `Level ${j + 1}`,
           v => { if (q.type === 'choice') q.criteria[j][1] = v; else q.levels[j] = v; });
         d.dataset.fk = `q${i}-o${j}-d`; r.append(d);
-        const x = el('button', 'btn sm ghost', '×'); x.type = 'button'; x.setAttribute('aria-label', `Remove ${q.type === 'choice' ? 'option' : 'level'} ${j + 1}`);
+        const x = el('button', 'btn sm ghost', '×'); x.type = 'button'; x.setAttribute('aria-label', `Remove ${q.type === 'choice' ? 'option' : 'level'} ${j + 1} of question ${i + 1}`);   // one per question too (review of v1.64.1)
         x.dataset.fk = `q${i}-o${j}-x`;
         // the next one's remove takes the focus, else Add
         x.addEventListener('click', () => { if (q.type === 'choice') q.criteria.splice(j, 1); else q.levels.splice(j, 1); s1Focus = `q${i}-o${j}-x`; s1Render(); s1Curl(); });
         r.append(x); crit.append(r);
       });
       const add = el('button', 'btn sm ghost', q.type === 'choice' ? 'Add an option' : 'Add a level'); add.type = 'button'; add.style.alignSelf = 'flex-start';
-      add.dataset.fk = `q${i}-add`;
+      add.dataset.fk = `q${i}-add`; add.setAttribute('aria-label', `${add.textContent} to question ${i + 1}`);   // one per question
       // the new one's first field takes the focus
       add.addEventListener('click', () => { if (q.type === 'choice') q.criteria.push(['option' + (q.criteria.length + 1), '']); else q.levels.push('level ' + (q.levels.length + 1));
         const j = (q.type === 'choice' ? q.criteria : q.levels).length - 1; s1Focus = q.type === 'choice' ? `q${i}-o${j}-n` : `q${i}-o${j}-d`; s1Render(); s1Curl(); });

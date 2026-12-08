@@ -794,7 +794,7 @@
       </div>
       <div class="stack">
         <section class="panel">
-          <header><h2>Recipes</h2><div class="btn-row"><span class="aside" id="rcp-age"></span><button class="btn sm" id="rcp-btn" type="button">Load</button></div></header>
+          <header><h2 id="h-rcp">Recipes</h2><div class="btn-row"><span class="aside" id="rcp-age"></span><button class="btn sm" id="rcp-btn" type="button" aria-labelledby="rcp-btn h-rcp">Load</button></div></header>
           <p class="muted" id="rcp-line">A recipe is a lane's full serving setup: engine image, checkpoint, drafter, flags. The built-in recipes are the 27B and flash lanes'.</p>
           <div class="scroll-x" style="margin-top:var(--s-3)"><table class="tbl dense stack" id="rcp-table" aria-label="Recipes">
             <thead><tr><th>Recipe</th><th>Engine</th><th>Checkpoint</th><th>Drafter</th><th>Serving</th><th>On disk</th><th>Against the lane</th></tr></thead><tbody><tr class="empty"><td colspan="7">Reading the recipes…</td></tr></tbody></table></div>
@@ -817,7 +817,7 @@
                four lines beside a column that ended after 460 px of 8,000) -->
           <div class="grid g2 g2-wide">
             <section class="panel">
-              <header><h2>Pins against upstream</h2><button class="btn sm" id="up-btn" type="button">Check</button></header>
+              <header><h2 id="h-up">Pins against upstream</h2><button class="btn sm" id="up-btn" type="button" aria-labelledby="up-btn h-up">Check</button></header>
               <p class="muted" id="up-line">Compares each pinned revision with the tip of its repository.</p>
               <div class="scroll-x" style="margin-top:var(--s-3)"><table class="tbl dense stack" id="up-table" aria-label="Pins against upstream"><thead><tr><th>Model</th><th>Pinned</th><th>Upstream</th><th>Status</th></tr></thead><tbody><tr class="empty"><td colspan="4">Check compares each pin with the tip of its repository.</td></tr></tbody></table></div>
             </section>

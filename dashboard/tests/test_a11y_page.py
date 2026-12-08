@@ -225,7 +225,8 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
         self.assertEqual([c["name"] for c in r], ["Question 1, Yes or no", "Question 2, Choice"])
         self.assertEqual(r[0]["buttons"], ["Remove question 1"])
         self.assertEqual(r[1]["buttons"][0], "Remove question 2")
-        self.assertEqual([x for x in r[1]["buttons"] if x and x.startswith("Remove option")], ["Remove option 1", "Remove option 2"])
+        self.assertEqual([x for x in r[1]["buttons"] if x and x.startswith("Remove option")],
+                         ["Remove option 1 of question 2", "Remove option 2 of question 2"])
         self.assertEqual([x for x in r[1]["inputs"] if x and x.startswith("Option")],
                          ["Option 1 name", "Option 1 description", "Option 2 name", "Option 2 description"])
 
@@ -327,7 +328,8 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
 
     def test_an_images_edit_and_download_say_which_image(self):
         """Of several images made, Edit this one takes the first and did not say so, as Enlarge does; one image's Download
-        said "Download" and not what (found after v1.64.0 was out). Each name begins with the words it shows."""
+        and Enlarge said "Download" and "Enlarge" and not what (found after v1.64.0 was out, the second in its review).
+        Each name begins with the words it shows."""
         r = run(self, r"""
         feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
         const named = () => [...$('img-meta').querySelectorAll('button')].map(b => [b.textContent, b.getAttribute('aria-label')]);
@@ -338,65 +340,281 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
         """)
         self.assertEqual(r["two"], [["Download 2 images", None], ["Enlarge", "Enlarge image 1 of 2"],
                                     ["Edit this one", "Edit this one, image 1 of 2"]])
-        self.assertEqual(r["one"], [["Download", "Download the image"], ["Enlarge", None], ["Edit this one", None]])
+        self.assertEqual(r["one"], [["Download", "Download the image"], ["Enlarge", "Enlarge the image"], ["Edit this one", None]])
 
-    def test_librarys_two_scans_say_what_they_scan(self):
-        """Library had two buttons read "Scan", the checkpoints' and the inventory's (found after v1.64.0 was out). Each is
-        named by its own words and its table's heading, so "Scanning…" is said too while it runs."""
-        for btn, head, words in (("reg-btn", "h-reg", "Checkpoints on disk"), ("inv-btn", "h-inv", "What this repo installed")):
+    def test_librarys_header_buttons_say_what_they_act_on(self):
+        """Library had two buttons read "Scan", the checkpoints' and the inventory's (found after v1.64.0 was out), and its
+        Recipes' Load and Pins' Check did not say what they load or check, and read "Retry" both after a failure (review
+        of v1.64.1). Each is named by its own words and its table's heading, so "Scanning…" or "Retry" is said too."""
+        for btn, head, words, shown in (("reg-btn", "h-reg", "Checkpoints on disk", "Scan"),
+                                        ("inv-btn", "h-inv", "What this repo installed", "Scan"),
+                                        ("rcp-btn", "h-rcp", "Recipes", "Load"), ("up-btn", "h-up", "Pins against upstream", "Check")):
             with self.subTest(button=btn):
                 self.assertIn('<h2 id="%s">%s</h2>' % (head, words), HTML)
-                self.assertRegex(HTML, r'<button [^>]*id="%s"[^>]*aria-labelledby="%s %s">Scan</button>' % (btn, btn, head))
+                self.assertRegex(HTML, r'<button [^>]*id="%s"[^>]*aria-labelledby="%s %s">%s</button>' % (btn, btn, head, shown))
+
+    def test_decides_add_says_which_question(self):
+        """Two choice questions had each an "Add an option", read the same (review of v1.64.1)."""
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        showView('decide'); await __settle();
+        s1Questions = [{id: 'a', type: 'score', instructions: 'x', levels: ['low', 'high']},
+                       {id: 'b', type: 'choice', instructions: 'y', criteria: [['red', '']]},
+                       {id: 'c', type: 'choice', instructions: 'z', criteria: [['blue', '']]}];
+        s1Render(); await __settle();
+        report([...$('s1-questions').querySelectorAll('button')].filter(b => b.textContent.startsWith('Add ')).map(b => [b.textContent, b.getAttribute('aria-label')]));
+        """)
+        self.assertEqual(r, [["Add a level", "Add a level to question 1"], ["Add an option", "Add an option to question 2"],
+                             ["Add an option", "Add an option to question 3"]])
+
+    def test_a_video_frames_remove_gives_the_focus_to_its_picker(self):
+        """Pressed, a frame's Remove went with its frame and the focus fell to the page's top (review of v1.64.1)."""
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        VS.frames.first = {name: 'dawn.png', dataUrl: 'data:,', cut: 0}; vidDrawFrames();
+        const x = $('vid-first-drop').querySelector('button'); x.focus(); x.click(); await __settle();
+        report({frame: VS.frames.first, focus: document.activeElement && document.activeElement.id, left: $('vid-first-drop').querySelectorAll('button').length});
+        """)
+        self.assertEqual(r, {"frame": None, "focus": "vid-first", "left": 0})
+
+    def test_show_again_moves_the_image_to_the_front_and_each_reads_its_place(self):
+        """Show again added the image to the history once more at each press, and two images made from one prompt read the
+        same (review of v1.64.1). The image shown again moves to the front; each reads its place."""
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        imgShow({data: [{b64_json: 'AAAA'}], prompt: 'a red fox in the snow'}, 'png');
+        imgShow({data: [{b64_json: 'BBBB'}], prompt: 'a red fox in the snow'}, 'png');
+        const names = () => [...$('img-history').querySelectorAll('button')].map(b => b.getAttribute('aria-label'));
+        const two = names();
+        $('img-history').querySelectorAll('button')[1].click(); await __settle();
+        report({two, again: names(), front: IS.history[0].b64, n: IS.history.length});
+        """)
+        self.assertEqual(r["two"], ["Show again, image 1 of 2: a red fox in the snow", "Show again, image 2 of 2: a red fox in the snow"])
+        self.assertEqual(r["again"], r["two"])
+        self.assertEqual((r["front"], r["n"]), ("AAAA", 2))
+
+    def test_videos_history_reads_each_place(self):
+        """Two videos made from one prompt read "Play <prompt>" both (review of v1.64.1)."""
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        VS.history = [{id: 'v2', took: 1, req: {prompt: 'a red fox', seconds: 4}, thumb: null},
+                      {id: 'v1', took: 1, req: {prompt: 'a red fox', seconds: 4}, thumb: null}];
+        vidHistory();
+        report([...$('vid-history').querySelectorAll('button')].map(b => b.getAttribute('aria-label')));
+        """)
+        self.assertEqual(r, ["Play video 1 of 2: a red fox", "Play video 2 of 2: a red fox"])
+
+    def test_a_repository_in_two_caches_says_which_cache(self):
+        """A repository in two caches had a Delete in each, read the same (review of v1.64.1): each says its cache, and one
+        in a single cache reads as before."""
+        r = run(self, r"""
+        const rev = (rev, status) => ({rev, bytes: 1e9, status, pin: null, delete: null});
+        __fetch = url => url.startsWith('/api/registry') ? __response(200, {disks: [], runtimes: [], other_models: [
+            {repo_id: 'org/Small', cache: '/c/one', disk_bytes: 1e9}],
+          models: [{repo_id: 'org/Big', cache: '/c/one', disk_bytes: 1e9, revisions: [rev('aaaaaaaaaaaa', 'pinned')]},
+                   {repo_id: 'org/Big', cache: '/c/two', disk_bytes: 1e9, revisions: [rev('aaaaaaaaaaaa', 'pinned')]}]})
+          : url === '/api/csrf' ? __response(200, {token: 't'}) : new Promise(() => {});
+        await scanRegistry(); await __settle();
+        report([...document.querySelectorAll('#reg-models button, #reg-other button')].map(b => b.getAttribute('aria-label')).filter(Boolean));
+        """)
+        self.assertEqual(r, ["Delete org/Big from the cache in /c/one", "Delete org/Big from the cache in /c/two",
+                             "Delete org/Small from the cache"])
+
+
+def _skip_string(s, i):
+    """The index after the string literal that begins at s[i] (a template's ${...} skipped whole)."""
+    q, i = s[i], i + 1
+    while i < len(s):
+        if s[i] == "\\":
+            i += 2
+            continue
+        if q == "`" and s.startswith("${", i):
+            depth, i = 1, i + 2
+            while i < len(s) and depth:
+                if s[i] in "'\"`":
+                    i = _skip_string(s, i)
+                    continue
+                depth += (s[i] == "{") - (s[i] == "}")
+                i += 1
+            continue
+        if s[i] == q:
+            return i + 1
+        i += 1
+    return i
+
+
+def _args(s, i):
+    """The top-level arguments of the call whose "(" is at s[i], and the index after its ")"."""
+    args, cur, depth, i = [], "", 0, i + 1
+    while i < len(s):
+        c = s[i]
+        if c in "'\"`":
+            j = _skip_string(s, i)
+            cur, i = cur + s[i:j], j
+            continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if not depth:
+                return args + [cur.strip()], i + 1
+            depth -= 1
+        elif c == "," and not depth:
+            args, cur, i = args + [cur.strip()], "", i + 1
+            continue
+        cur, i = cur + c, i + 1
+    return args, i
+
+
+def _top(expr, chars):
+    """The index of the first of chars at the top level of expr (outside strings and brackets), or -1."""
+    depth, i = 0, 0
+    while i < len(expr):
+        c = expr[i]
+        if c in "'\"`":
+            i = _skip_string(expr, i)
+            continue
+        depth += (c in "([{") - (c in ")]}")
+        if not depth and c in chars:
+            return i
+        i += 1
+    return -1
+
+
+def _words(expr):
+    """The fixed words a button's words can be: a literal, or each branch of a ternary of literals; [] when they are made
+    at run time (a variable, a template with ${...}), which no reading of the source can check."""
+    expr = expr.strip()
+    q = _top(expr, "?")
+    if q >= 0:
+        rest, nest, j = expr[q + 1:], 0, 0
+        while True:
+            k = _top(rest[j:], "?:")
+            if k < 0:
+                return []
+            j += k
+            if rest[j] == "?":
+                nest, j = nest + 1, j + 1
+                continue
+            if not nest:
+                return _words(rest[:j]) + _words(rest[j + 1:])
+            nest, j = nest - 1, j + 1
+    m = re.fullmatch(r"'([^'\\]*)'|\"([^\"\\]*)\"|`([^`$\\]*)`", expr)
+    return [next(g for g in m.groups() if g is not None)] if m else []
+
+
+def _text_of(html, ident):
+    """The words of the element of index.html with this id, its tags taken out."""
+    m = re.search(r'<(\w+)\b[^>]*\bid="%s"[^>]*>(.*?)</\1>' % re.escape(ident), html, re.S)
+    return " ".join(re.sub(r"<[^>]+>", " ", m.group(2)).split()) if m else ""
 
 
 class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
     """Library's two Scan, a Remove per video frame, Edit this one of several images: each read the same words wherever it
     was, and the audit, which read each view as it first shows, did not see the last two (they appear once a frame is
-    picked or several images are made; found after v1.64.0 was out). Held for every view and every state: a button the
-    script makes with fixed words is named by what it acts on, or its words say it and it is listed here with why; and no
-    two buttons of one view read the same words."""
+    picked or several images are made; found after v1.64.0 was out); the review of v1.64.1 found more pairs in states drawn
+    later. Held here: a button the script makes with fixed words is named where it is made, or its words say what it acts
+    on and are listed here with why; no two buttons of a view or of a dialog of index.html read the same; and none in the
+    states the review found them in. What a screen reader says of a button is its name and its description."""
 
     # fixed words that say what they act on, each with why
     SAYS_IT = {
         "All notifications": "leads to the Notifications page, the only one",
         "Load MiniMax-H3": "names its lane",
         "Play the video that just finished": "says which video",
-        "Log": "named by its job where its row is drawn (ops.js), held by test_a_jobs_state_is_in_words_and_its_log_says_whose",
+        "Load MiniMax-H3-Image": "names its lane",
+        "Load Qwen-Image": "names its lane",
+        "Start Speech": "names its lane",
+        "Stop Speech": "names its lane",
     }
-    MADE = re.compile(r"""el\('button',\s*(?:'[^']*'|null|undefined)?,\s*(?:'([^'\\]+)'|`([^`$]+)`)\)""")
 
-    def test_a_button_made_with_fixed_words_is_named_or_says_what_it_acts_on(self):
+    def test_a_button_made_with_fixed_words_is_named_where_it_is_made_or_says_what_it_acts_on(self):
         unnamed, seen = [], set()
         for f in sorted((STATIC / "js").glob("*.js")):
-            lines = f.read_text().splitlines()
-            for i, line in enumerate(lines):
-                for m in self.MADE.finditer(line):
-                    words = m.group(1) or m.group(2)
-                    seen.add(words)
-                    near = "\n".join(lines[i:i + 4])
-                    if not re.search(r"aria-label(ledby)?", near) and words not in self.SAYS_IT:
-                        unnamed.append(f"{f.name}:{i + 1} {words}")
-        self.assertGreater(len(seen), 10, "the pattern still finds the buttons the script makes")
+            src = f.read_text()
+            for m in re.finditer(r"\bel\('button',", src):
+                args, end = _args(src, m.start() + 2)
+                words = _words(args[2]) if len(args) > 2 else []
+                if not words:
+                    continue
+                before = src[src.rfind("\n", 0, m.start()) + 1:m.start()]
+                var = re.search(r"\b(\w+)\s*=\s*$", before) or re.search(r"\b(\w+):\s*$", before)
+                nxt = src.find("el('button',", end)
+                after = src[end:min(end + 1500, nxt if nxt >= 0 else len(src))]
+                # on the very button: its variable, or the object's key it sits under (r.btn)
+                named = bool(var) and re.search(r"\b%s\.setAttribute\('aria-label(ledby)?'" % re.escape(var.group(1)), after)
+                for w in words:
+                    seen.add(w)
+                    if not named and w not in self.SAYS_IT:
+                        unnamed.append(f"{f.name}:{src.count(chr(10), 0, m.start()) + 1} {w}")
+        self.assertGreater(len(seen), 20, "the reading still finds the buttons the script makes")
         self.assertEqual(unnamed, [], "a button made with fixed words says neither what it acts on nor why its words do")
         self.assertEqual(sorted(set(self.SAYS_IT) - seen), [], "a listed button is no longer made: take it off the list")
 
-    def test_no_two_buttons_of_a_view_read_the_same_words(self):
-        main = HTML[:HTML.index("</main>")]
-        starts = [m.start() for m in re.finditer(r'<section class="view" id="view-', main)]
-        self.assertGreater(len(starts), 10)
-        for a, b in zip(starts, starts[1:] + [len(main)]):
-            chunk = main[a:b]
-            view = re.match(r'<section class="view" id="(view-[a-z0-9-]+)"', chunk).group(1)
-            names = []
-            for attrs, inner in re.findall(r"<button\b([^>]*)>(.*?)</button>", chunk, re.S):
-                label = re.search(r'aria-label="([^"]*)"', attrs)
-                by = re.search(r'aria-labelledby="([^"]*)"', attrs)
-                words = " ".join(re.sub(r"<[^>]+>", " ", inner).split())
-                names.append(label.group(1) if label else "labelledby " + by.group(1) if by else words)
-            twice = sorted({n for n in names if n and names.count(n) > 1})
-            with self.subTest(view=view):
-                self.assertEqual(twice, [], "two buttons of the view read the same words")
+    def test_the_reading_of_words_and_names_is_right(self):
+        self.assertEqual(_words("'Remove'"), ["Remove"])
+        self.assertEqual(_words("n > 1 ? 'Delete all' : 'Delete'"), ["Delete all", "Delete"])
+        self.assertEqual(_words("q.type === 'choice' ? 'Add an option' : 'Add a level'"), ["Add an option", "Add a level"])
+        self.assertEqual(_words("n > 1 ? `Download ${n} images` : 'Download'"), ["Download"])
+        self.assertEqual(_words("a ? 'x' : b ? 'y' : 'z'"), ["x", "y", "z"])
+        self.assertEqual(_words("words"), [])
+        self.assertEqual(_args("el('button', 'btn', f(a, 'b'), [1, 2])", 2)[0], ["'button'", "'btn'", "f(a, 'b')", "[1, 2]"])
 
+    def test_no_two_buttons_of_a_view_or_a_dialog_read_the_same(self):
+        main_at = HTML.index("</main>")
+        main, rest = HTML[:main_at], HTML[main_at:]
+        cuts = [(m.start(), re.match(r'<section class="view" id="([\w-]+)"', main[m.start():]).group(1))
+                for m in re.finditer(r'<section class="view" id="view-', main)]
+        groups = [(name, main[a:b]) for (a, name), (b, _) in zip(cuts, cuts[1:] + [(len(main), "")])]
+        tops = [m.start() for m in re.finditer(r"(?m)^<div\b", rest)]
+        groups += [("after main, block %d" % k, rest[a:b]) for k, (a, b) in enumerate(zip(tops, tops[1:] + [len(rest)]))]
+        self.assertGreater(len(groups), 16)
+        for name, chunk in groups:
+            said = []
+            for attrs, inner in re.findall(r"<button\b([^>]*)>(.*?)</button>", chunk, re.S):
+                by, label, desc = (re.search(r'%s="([^"]*)"' % a, attrs) for a in ("aria-labelledby", "aria-label", "aria-describedby"))
+                words = " ".join(re.sub(r"<[^>]+>", " ", inner).split())
+                n = " ".join(_text_of(HTML, i) for i in by.group(1).split()) if by else label.group(1) if label else words
+                said.append(n + (" | " + " ".join(_text_of(HTML, i) for i in desc.group(1).split()) if desc else ""))
+            twice = sorted({s for s in said if s and said.count(s) > 1})
+            with self.subTest(group=name):
+                self.assertEqual(twice, [], "two buttons read the same")
+
+    def test_no_two_buttons_read_the_same_in_the_states_the_review_found_pairs_in(self):
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        const text = id => { const e = document.getElementById(id); return e ? e.textContent.trim().replace(/\s+/g, ' ') : ''; };
+        const said = b => { const by = b.getAttribute('aria-labelledby'), desc = b.getAttribute('aria-describedby');
+          const name = by ? by.split(/\s+/).map(text).join(' ') : b.getAttribute('aria-label') || b.textContent.trim().replace(/\s+/g, ' ');
+          return name + (desc ? ' | ' + desc.split(/\s+/).map(text).join(' ') : ''); };
+        const shown = e => { for (let x = e; x; x = x.parentElement) if (x.hidden) return false; return true; };
+        const twice = view => { const n = [...$(view).querySelectorAll('button')].filter(shown).map(said).filter(Boolean);
+          return {n: n.length, twice: [...new Set(n.filter((x, i) => n.indexOf(x) !== i))]}; };
+        const out = {};
+        // Library: every request fails, its four header buttons read "Retry"
+        __fetch = url => url === '/api/csrf' ? __response(200, {token: 't'}) : __response(500, {});
+        await loadRecipes(); await checkUpstream(); await scanRegistry(); await scanInventory(); await __settle();
+        out.library = twice('view-library');
+        out.retries = ['rcp-btn', 'reg-btn', 'up-btn', 'inv-btn'].map(id => said($(id)));
+        // Image: two images of one prompt, the older shown again
+        imgShow({data: [{b64_json: 'AAAA'}], prompt: 'a red fox'}, 'png'); imgShow({data: [{b64_json: 'BBBB'}], prompt: 'a red fox'}, 'png');
+        $('img-history').querySelectorAll('button')[1].click(); await __settle();
+        out.image = twice('view-image');
+        // Video: two videos of one prompt, both frames picked
+        VS.history = [{id: 'v2', took: 1, req: {prompt: 'a red fox', seconds: 4}, thumb: null}, {id: 'v1', took: 1, req: {prompt: 'a red fox', seconds: 4}, thumb: null}];
+        vidHistory(); VS.mode = 'fl2v'; VS.frames.first = {name: 'a.png', dataUrl: 'data:,', cut: 0}; VS.frames.last = {name: 'b.png', dataUrl: 'data:,', cut: 0};
+        vidDrawFrames(); vidSync(); await __settle();
+        out.video = twice('view-video');
+        // Decide: two choice questions
+        s1Questions = [{id: 'b', type: 'choice', instructions: 'y', criteria: [['red', '']]}, {id: 'c', type: 'choice', instructions: 'z', criteria: [['blue', '']]}];
+        s1Render(); await __settle();
+        out.decide = twice('view-decide');
+        report(out);
+        """)
+        self.assertEqual(r["retries"], ["Retry Recipes", "Retry Checkpoints on disk", "Retry Pins against upstream", "Retry What this repo installed"])
+        for view in ("library", "image", "video", "decide"):
+            with self.subTest(view=view):
+                self.assertGreater(r[view]["n"], 2)
+                self.assertEqual(r[view]["twice"], [], "two buttons read the same")
 
 
 class AResultIsReachedAndSaid(unittest.TestCase):
@@ -621,7 +839,7 @@ class AnImageSaysWhatItShowsAndOpensFromTheKeyboard(unittest.TestCase):
                                     [0, "button", "Image 2 of 2, made from: a red fox in the snow. Open it at full size"]])
         self.assertTrue(r["opened"], "Enter on an image opens it at full size")
         self.assertEqual(r["enlarge"], "Enlarge image 1 of 2")
-        self.assertEqual(r["history"], ["Show again: a red fox in the snow"])
+        self.assertEqual(r["history"], ["Show again, image 1 of 1: a red fox in the snow"])
         self.assertEqual(r["ref"], ["Remove holiday.jpg, Picture 1", ""])
 
 

@@ -303,9 +303,10 @@ function vidDone(id, took, req){
 }
 function vidHistory(){
   const box = $('vid-history'); clear(box); $('vid-history-box').hidden = !VS.history.length;
-  VS.history.forEach(h => {
+  VS.history.forEach((h, i) => {
     const b = el('button'); b.type = 'button'; b.setAttribute('aria-pressed', String(VS.shown === h.id));
-    b.setAttribute('aria-label', 'Play ' + (h.req ? h.req.prompt.slice(0, 60) : h.id));
+    // its place too: two videos made from one prompt read the same (review of v1.64.1)
+    b.setAttribute('aria-label', `Play video ${i + 1} of ${VS.history.length}: ` + (h.req ? h.req.prompt.slice(0, 60) : h.id));
     if (h.thumb){ const im = el('img'); im.src = h.thumb; im.alt = ''; b.append(im); }
     b.append(el('span', null, h.req ? `${h.req.seconds} s` : h.id.slice(0, 6)));
     b.addEventListener('click', () => { vidDone(h.id, h.took, h.req); });
@@ -425,7 +426,8 @@ function vidDrawFrames(){
       const im = el('img'); im.src = f.dataUrl; im.alt = `${tag} frame: ${f.name}`; zone.append(im);
       const x = el('button', 'btn sm x', 'Remove'); x.type = 'button';
       x.setAttribute('aria-label', `Remove the ${tag} frame, ${f.name}`);   // the first's and the last's read "Remove" alike
-      x.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); VS.frames[tag] = null; vidDrawFrames(); vidSync(); });
+      // its button gone, the focus goes to the frame's picker, where it fell to the page's top (review of v1.64.1)
+      x.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); VS.frames[tag] = null; vidDrawFrames(); vidSync(); $(`vid-${tag}`).focus(); });
       zone.append(x);
     }
   });
