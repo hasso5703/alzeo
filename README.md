@@ -69,9 +69,10 @@ curl -fsSL https://get.alzeo.ai | bash
 - **You, not root**: run it in a terminal on the box or over SSH, with no `sudo` in front; it asks for your password
   once, for its own `sudo` steps.
 
-Its last lines give the cockpit's address, `http://<address>:30090` (`http://localhost:30090` on the box's own
-screen); sign in with the API key in `~/.config/qwen38/api-key`. get.alzeo.ai is only a redirect to get.sh on GitHub:
-to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com/hasso5703/alzeo/main/get.sh | bash`.
+Its last lines give the cockpit's address, `http://<address>:30090` (`http://localhost:30090` on the box's own screen)
+and a sign-in code of eight digits, valid once for 10 minutes; the API key in `~/.config/qwen38/api-key` signs in too,
+and `~/dgx-spark-qwen38/dashboard/cockpit-code.py` gives another code. get.alzeo.ai is only a redirect to get.sh on
+GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com/hasso5703/alzeo/main/get.sh | bash`.
 
 <a id="on-a-64-gb-dgx-spark"></a>On a 64 GB DGX Spark the same command installs the lanes that fit it and serves Nemotron 3.5 Bolt: [On a 64 GB DGX Spark](docs/install.md#on-a-64-gb-dgx-spark).
 

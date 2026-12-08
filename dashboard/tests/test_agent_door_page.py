@@ -312,6 +312,7 @@ class TheSignInPageIsReadAsAPage(unittest.TestCase):
         markup = (pagejs.STATIC / "login.html").read_text()
         self.assertRegex(markup, r'<main>\s*<h1 class="sr">Sign in to the Alzeo cockpit</h1>\s*<form class="gate" id="f">')
         self.assertRegex(markup, r'<input class="input code" id="k" [^>]*aria-describedby="e">')
+        self.assertRegex(markup, r'<input class="input code" id="c" [^>]*aria-describedby="e">')
         self.assertRegex(markup, r'</form>\s*</main>')
         r = pagejs.run(self, r"""
         __fetch = async () => __response(403, {error: 'wrong key'});
@@ -324,6 +325,44 @@ class TheSignInPageIsReadAsAPage(unittest.TestCase):
         self.assertEqual(r["wrong"], {"invalid": "true", "said": "Wrong key."})
         self.assertIsNone(r["again"], "a new attempt clears it")
 
+    def test_a_code_in_place_of_the_key_and_a_session_kept_30_days_when_asked(self):
+        """The key, 48 characters, was copied from a terminal at each start of the browser and every 12 hours: a code that
+        dashboard/cockpit-code.py gives on the box signs in, in a field of its own (its digits read aloud, never kept by a
+        password manager as the cockpit's password: review of v1.64.3), and a box asks to keep the session 30 days."""
+        markup = (pagejs.STATIC / "login.html").read_text()
+        self.assertIn('<label for="c">Sign-in code</label>', markup)
+        self.assertRegex(markup, r'<input class="input code" id="c" type="text" inputmode="numeric" autocomplete="one-time-code"')
+        self.assertIn('<label for="k">Or the API key</label>', markup)
+        self.assertRegex(markup, r'<input class="input code" id="k" type="password" autocomplete="current-password"')
+        self.assertIn("<code>./dashboard/cockpit-code.py</code> gives one, valid once for 10 minutes", markup)
+        self.assertIn('<label class="remember"><input type="checkbox" id="r"> Keep me signed in on this browser for 30 days</label>', markup)
+        r = pagejs.run(self, r"""
+        const sent = [];
+        __fetch = async (url, init) => { sent.push(JSON.parse(init.body)); return __response(403, {error: 'bad key'}); };
+        $$('c').value = ' 4829 1735 '; $$('f').dispatchEvent({type: 'submit'}); for (let i = 0; i < 4; i++) await __settle();
+        const said = $$('e').textContent, invalid = [$$('c').getAttribute('aria-invalid'), $$('k').getAttribute('aria-invalid')];
+        $$('r').checked = true; $$('f').dispatchEvent({type: 'submit'}); for (let i = 0; i < 4; i++) await __settle();
+        $$('c').value = ''; $$('k').value = ''; $$('f').dispatchEvent({type: 'submit'}); for (let i = 0; i < 4; i++) await __settle();
+        report({sent, said, invalid, empty: $$('e').textContent, emptyInvalid: $$('c').getAttribute('aria-invalid')});
+        """.replace("$$", "document.getElementById"), scripts=("login.js",), markup=markup)
+        self.assertEqual(r["sent"], [{"key": "4829 1735", "remember": False}, {"key": "4829 1735", "remember": True}],
+                         "nothing sent for empty fields")
+        self.assertEqual(r["said"], "Wrong code: a code works once, within 10 minutes of being given.")
+        self.assertEqual(r["invalid"], ["true", None], "the code's field is the one in question")
+        self.assertEqual((r["empty"], r["emptyInvalid"]), ("Type a sign-in code, or the API key.", "true"))
+
+    def test_the_key_goes_first_when_both_fields_are_filled(self):
+        """A code refused stays in its field, and went again ahead of the key typed after it, until the limit of the
+        address (second code review of v1.64.3): the key goes first."""
+        markup = (pagejs.STATIC / "login.html").read_text()
+        r = pagejs.run(self, r"""
+        const sent = [];
+        __fetch = async (url, init) => { sent.push(JSON.parse(init.body).key); return __response(403, {error: 'bad key'}); };
+        $$('c').value = '1234 5678'; $$('k').value = 'the key'; $$('f').dispatchEvent({type: 'submit'});
+        for (let i = 0; i < 4; i++) await __settle();
+        report({sent, said: $$('e').textContent, invalid: [$$('c').getAttribute('aria-invalid'), $$('k').getAttribute('aria-invalid')]});
+        """.replace("$$", "document.getElementById"), scripts=("login.js",), markup=markup)
+        self.assertEqual(r, {"sent": ["the key"], "said": "Wrong key.", "invalid": [None, "true"]})
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

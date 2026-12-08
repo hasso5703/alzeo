@@ -540,7 +540,7 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
                 return self.refuse(503, "agent credentials missing on the box (run dashboard/install-agent.sh)")
             auth = basic_auth(*creds)
             if self.headers.get("Upgrade", "").lower() == "websocket":
-                return self.tunnel(auth)
+                return self.tunnel(auth, check=not public)
             if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
                 return self.refuse(411, "length required")
             try:
@@ -550,7 +550,7 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
             if length < 0 or length > MAX_BODY:
                 return self.refuse(413, "body too large")
             body = self.rfile.read(length) if length else b""
-            self.forward(auth, body)
+            self.forward(auth, body, check=not public)
 
         def refuse(self, code: int, why: str):
             # never try to keep a connection whose body was not consumed
@@ -626,7 +626,7 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
             self.send_header("Referrer-Policy", "no-referrer")
 
         # ---- plain HTTP, streamed ----
-        def forward(self, auth: str, body: bytes):
+        def forward(self, auth: str, body: bytes, check: bool = False):
             conn = http.client.HTTPConnection(*cfg.upstream, timeout=CONNECT_TIMEOUT)
             try:
                 conn.connect()
@@ -773,11 +773,16 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
                 else:
                     self.close_connection = True
                 self.end_headers()
+                cookie = self.headers.get("Cookie")
                 while True:
                     data = doc or resp.read1(CHUNK)
                     doc = b""
                     if not data:
                         break
+                    # an open stream ends with its session (Sign out on every browser; review of v1.64.3)
+                    if check and not cfg.is_authed(cookie):
+                        self.close_connection = True
+                        return
                     if chunked:
                         self.wfile.write(b"%x\r\n" % len(data) + data + b"\r\n")
                     else:
@@ -794,7 +799,7 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
                 conn.close()
 
         # ---- WebSocket (the terminal panel) ----
-        def tunnel(self, auth: str):
+        def tunnel(self, auth: str, check: bool = True):
             try:
                 up = socket.create_connection(cfg.upstream, timeout=CONNECT_TIMEOUT)
             except OSError as e:
@@ -828,7 +833,9 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
                 client = self.connection
                 if rest:
                     client.sendall(rest)
-                pump(client, up)
+                # the session of the handshake, asked again as the terminal runs: it ends with it
+                cookie = self.headers.get("Cookie")
+                pump(client, up, (lambda: cfg.is_authed(cookie)) if check else None)
             except OSError:
                 pass
             finally:
@@ -837,15 +844,18 @@ def make_handler(cfg: RelayConfig) -> type[http.server.BaseHTTPRequestHandler]:
     return Relay
 
 
-def pump(a: socket.socket, b: socket.socket):
-    """Bytes both ways until either side closes."""
+def pump(a: socket.socket, b: socket.socket, alive: Callable[[], bool] | None = None, every: float = 5.0):
+    """Bytes both ways until either side closes, or, with `alive`, until it says no: it is asked at least every `every`
+    seconds (an open terminal outlived Sign out on every browser; review of v1.64.3)."""
     peer = {a: b, b: a}
     while True:
         try:
-            ready, _, broken = select.select([a, b], [], [a, b])
+            ready, _, broken = select.select([a, b], [], [a, b], every if alive is not None else None)
         except (OSError, ValueError):
             return
         if broken:
+            return
+        if alive is not None and not alive():
             return
         for s in ready:
             try:

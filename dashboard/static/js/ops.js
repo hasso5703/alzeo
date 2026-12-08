@@ -1022,6 +1022,7 @@ function whatsNew(){
 }
 on('config', d => {
   setText('ck-ver', d.version || '?');
+  setText('logout-all-cmd', codeCommand());
   whatsNew();
   setText('ck-mode', d.dry_run ? 'dry run: logged and audited, nothing executed' : 'live: actions execute after your confirmation');
   setText('ck-usable', Math.round((d.usable_frac || F.usable) * 100) + ' % of the KV pool for one prompt');

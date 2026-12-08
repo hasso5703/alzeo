@@ -1309,5 +1309,44 @@ class PureHelpers(unittest.TestCase):
         self.assertIsNone(ar.resolve_bind(""))
 
 
+
+class TheTerminalEndsWithItsSession(unittest.TestCase):
+    """An open terminal of the Agent outlived Sign out on every browser: the tunnel asks the session of its handshake
+    again at least every few seconds, and ends when it is gone (review of v1.64.3)."""
+
+    def test_pump_ends_when_its_session_does(self):
+        import socket as so
+        a, b = so.socketpair()
+        c, d = so.socketpair()
+        live = {"on": True}
+        t = threading.Thread(target=ar.pump, args=(a, c), kwargs={"alive": lambda: live["on"], "every": 0.2}, daemon=True)
+        t.start()
+        try:
+            b.sendall(b"ls")
+            d.settimeout(5)
+            self.assertEqual(d.recv(16), b"ls", "bytes go through while the session lives")
+            live["on"] = False
+            t.join(3)
+            self.assertFalse(t.is_alive(), "it ends within its period once the session is gone")
+        finally:
+            for s in (a, b, c, d):
+                s.close()
+
+    def test_pump_without_a_check_waits_for_a_side_to_close(self):
+        import socket as so
+        a, b = so.socketpair()
+        c, d = so.socketpair()
+        t = threading.Thread(target=ar.pump, args=(a, c), daemon=True)
+        t.start()
+        try:
+            t.join(0.5)
+            self.assertTrue(t.is_alive(), "no session asked: as before")
+            b.close()
+            t.join(3)
+            self.assertFalse(t.is_alive())
+        finally:
+            for s in (a, c, d):
+                s.close()
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

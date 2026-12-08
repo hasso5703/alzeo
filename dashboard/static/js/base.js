@@ -460,13 +460,15 @@ const HANDLERS = {};       // collector -> [fn]
 const AFTER = [];          // hooks after every payload
 function on(src, fn){ (HANDLERS[src] = HANDLERS[src] || []).push(fn); }
 function afterApply(fn){ AFTER.push(fn); }
-let lastMsgAt = 0, lastState = null, lastAges = {}, lastErrors = {}, offline = false;
+// lastMsgAt: the last frame drawn (the figures on screen are its age); lastFrameAt: the last frame come, drawn or held by
+// Calm (the link is alive). Calm held frames, and the sections said "live" over figures 30 s old (review of v1.64.3)
+let lastMsgAt = 0, lastFrameAt = 0, lastState = null, lastAges = {}, lastErrors = {}, offline = false;
 const lastGood = {}, renderErr = {}, warned = {};
 function warnOnce(name, msg){ if (warned[name] === msg) return; warned[name] = msg; console.warn(name, msg); }
 // order matters a little: config, units and engine info feed the others
 const ORDER = ['config', 'units', 'repo', 'engine_info', 'engine_fast', 'lifecycle', 'machine', 'gpu'];
 function apply(state){
-  lastState = state; lastMsgAt = Date.now();
+  lastState = state; lastMsgAt = lastFrameAt = Date.now();
   const serverNow = Math.max(0, ...Object.values(state).map(w => w && w.ts ? w.ts : 0));
   const errors = {}, ages = {};
   for (const [name, wrap] of Object.entries(state)){
@@ -497,24 +499,63 @@ function apply(state){
   AFTER.forEach(fn => { try { fn(state, errors); } catch(e){ warnOnce('after', e.message); } });
 }
 function freshness(){
-  // age = how old the server said the sample was, PLUS how long we have had no payload
-  const drift = lastMsgAt ? Math.max(0, (Date.now() - lastMsgAt) / 1000) : 0;
+  // age = how old the server said the sample was, PLUS how long we have had no payload; the figures on screen are older
+  // still by what Calm holds back, which says their age and is no staleness
+  const now = Date.now(), drift = lastFrameAt ? Math.max(0, (now - lastFrameAt) / 1000) : 0;
+  const held = lastMsgAt ? Math.max(0, (now - lastMsgAt) / 1000) : 0;
   const periods = (F.config && F.config.periods) || {};
   document.querySelectorAll('[data-src]').forEach(sec => {
     const srcs = sec.dataset.src.split(',');
-    let worst = 0, stale = false, err = null;
+    let worst = 0, shown = 0, stale = false, err = null;
     srcs.forEach(s => {
       const a = lastAges[s], p = periods[s] || 5;
-      if (a != null){ const t = a + drift; worst = Math.max(worst, t); if (t > 3 * p + 3) stale = true; }
+      if (a != null){ const t = a + drift; worst = Math.max(worst, t); shown = Math.max(shown, a + held); if (t > 3 * p + 3) stale = true; }
       if (renderErr[s]) err = err || `${s} render error: ${renderErr[s]}`;
       else if (lastErrors[s] && s !== 'engine_info') err = err || `${s}: ${lastErrors[s]}`;
     });
     const head = [...sec.children].find(c => c.localName === 'header');
     const age = head && head.querySelector('.age');
-    if (age){ setText(age, err ? 'no data: ' + err.slice(0, 60) : stale ? `stale, ${fmtDur(worst)} old` : worst > 4 ? `${Math.round(worst)} s ago` : 'live'); }
+    // Calm: the time of the drawing, which changes only when the figures do (its "6 s ago", "7 s ago" rewrote the page every
+    // second, the stir Calm stops: second code review of v1.64.3)
+    const calmAt = CALM.on && lastMsgAt ? 'drawn at ' + new Date(lastMsgAt).toLocaleTimeString([], {hour12: false}) : '';
+    if (age){ setText(age, err ? 'no data: ' + err.slice(0, 60) : stale ? `stale, ${fmtDur(worst)} old` : calmAt || (shown > 4 ? `${Math.round(shown)} s ago` : 'live')); }
     sec.classList.toggle('stale', stale || !!err);
   });
 }
+
+// ── the calm page (accessibility, 2026-12-07): the figures every 30 s, or when asked ──────────
+// Under a screen reader, a page whose figures change every two seconds moved the reading under the person, who heard
+// it start again (a user of the project reads the cockpit with one). Calm, the frames that come are kept and drawn every
+// 30 seconds, when the person asks (Refresh the figures), and on a switch of view; what a person waits for, a lane's state
+// or a job's start and end, is drawn at once, so that what is said of it is said on time. Kept in this browser.
+const CALM = {on: false, every: 30000, last: 0, pending: null, timer: null};
+const calmKey = s => {
+  const lc = (s.lifecycle || {}).data || {}, life = lc.engines || {}, job = (s.job || {}).data || {}, cur = job.current || {};
+  // a lane that restarts in the same state, and an action blocked or freed, are said at once too (second code review)
+  return JSON.stringify([Object.keys(life).sort().map(u => [u, (life[u] || {}).state, !!(life[u] || {}).restarting]),
+                         lc.blocked || null, cur.id || null, cur.status || null, ((job.recent || [])[0] || {}).id || null]);
+};
+function applyCalm(state){
+  if (!CALM.on){ apply(state); return; }
+  lastFrameAt = Date.now(); CALM.pending = state;
+  if (!lastState || calmKey(state) !== calmKey(lastState) || Date.now() - CALM.last >= CALM.every){ flushCalm(); return; }
+  if (!CALM.timer) CALM.timer = setTimeout(flushCalm, Math.max(0, CALM.every - (Date.now() - CALM.last)));
+}
+function flushCalm(){
+  clearTimeout(CALM.timer); CALM.timer = null;
+  const s = CALM.pending; CALM.pending = null; CALM.last = Date.now();
+  if (s) apply(s);
+}
+function setCalm(on, persist = true){
+  CALM.on = !!on; if (!CALM.on) flushCalm();
+  const sel = $('calm-select'); if (sel) sel.value = CALM.on ? 'calm' : 'live';
+  const b = $('calm-refresh'); if (b) b.hidden = !CALM.on;
+  if (persist){ try { localStorage.setItem('cockpit.calm', CALM.on ? '1' : '0'); } catch { /* private mode: for this page */ } }
+}
+try { setCalm(localStorage.getItem('cockpit.calm') === '1', false); } catch { setCalm(false, false); }
+if ($('calm-select')) $('calm-select').addEventListener('change', e => { setCalm(e.target.value === 'calm');
+  sayNow(CALM.on ? 'Calm: the figures are drawn every 30 seconds, or when you refresh them.' : 'Live: the figures are drawn as they come.'); });
+if ($('calm-refresh')) $('calm-refresh').addEventListener('click', () => { flushCalm(); sayNow('The figures are refreshed.'); });
 
 // ── the transport: SSE, polling behind it, an offline watch ───────────────────
 let es = null, pollTimer = null, sseUp = false, lastSseTry = 0;
@@ -528,7 +569,7 @@ function startPolling(){
   pollTimer = setInterval(async () => {
     try{
       const r = await fetch('/api/state'); if (r.status === 401) return login();
-      apply(await r.json()); setConn(true, 'polling');
+      applyCalm(await r.json()); setConn(true, 'polling');
       if (!sseUp && Date.now() - lastSseTry > 15000) connect();   // climb back to the live stream
     }catch{ setConn(false, 'offline'); }
   }, 2000);
@@ -545,7 +586,7 @@ function connect(){
     if (es !== src) return;
     try {
       for (const [name, w] of Object.entries(JSON.parse(ev.data))) whole[name] = 'data' in w ? w : {...whole[name], ts: w.ts};
-      apply({...whole}); setConn(true, 'live');
+      applyCalm({...whole}); setConn(true, 'live');
     } catch(e){ console.warn('bad frame', e.message); }
   };
   src.onerror = () => {
@@ -559,8 +600,8 @@ function startTransport(){
     .catch(() => { setConn(false, 'offline'); startPolling(); });
   // offline watch, on the client's clock
   setInterval(() => {
-    const was = offline; offline = !!lastMsgAt && Date.now() - lastMsgAt > 6000;
-    if (offline) setConn(false, 'no data for ' + fmtDur((Date.now() - lastMsgAt) / 1000));
+    const was = offline; offline = !!lastFrameAt && Date.now() - lastFrameAt > 6000;
+    if (offline) setConn(false, 'no data for ' + fmtDur((Date.now() - lastFrameAt) / 1000));
     if (lastState) freshness();
     // drawn again at each second of a lost connection: the banner kept the "7 s" of its first drawing (audit, 2026-11-30)
     if ((was !== offline || offline) && lastState) renderBanners(lastState, lastErrors), renderNotices();
@@ -603,6 +644,7 @@ function onHide(view, fn){ (ON_HIDE[view] = ON_HIDE[view] || []).push(fn); }
 function showView(name, push = true){
   name = ALIAS[name] || name;
   if (!VIEWS.includes(name)) name = 'now';
+  if (CALM.on && CALM.pending) flushCalm();   // a view opens on what is true now
   const was = activeView; activeView = name; document.body.dataset.view = name;
   VIEWS.forEach(v => { const s = $('view-' + v); if (s) s.classList.toggle('active', v === name); });
   document.querySelectorAll('.rail .nav').forEach(b => {
@@ -1083,9 +1125,43 @@ async function runAction(name, params){
   const {status, out} = await postJSON('/api/action', {name, params});
   return {ok: status === 202, status, out};
 }
+// The command that gives a sign-in code, at this clone's place (Settings, the sheet of the sign-out of every browser)
+const codeCommand = () => `${(F.config || {}).repo_dir || '~/dgx-spark-qwen38'}/dashboard/cockpit-code.py`;
+function askSignOutEverywhere(){
+  if (!$('scrim').hidden) return;
+  setText('sh-title', 'Sign out on every browser');
+  setText('sh-lede', 'Every session of this cockpit ends, on every browser and phone, this one too and those kept for 30 days, '
+    + 'and the sign-in codes not used yet stop working. Sign in again with the server\'s API key, or with a code that '
+    + codeCommand() + ' gives on the box.');
+  const w = $('sh-warns'); clear(w); w.hidden = true;
+  $('sh-journey').hidden = true; show('sh-cmd-lbl', false); show('sh-cmd', false);
+  $('sheet').setAttribute('aria-describedby', 'sh-lede');
+  setText('sh-status', ''); $('sh-status').className = 'status';
+  const go = $('sh-go'); go.disabled = false; setText(go, 'Sign out every browser'); go.className = 'btn danger solid';
+  $('sh-cancel').disabled = false;
+  SHEET = {mode: 'signout'};
+  openSheet('sh-cancel');
+}
+async function signOutEverywhere(){
+  SHEET.running = true; const go = $('sh-go'); go.disabled = true; $('sh-cancel').disabled = true;
+  setText('sh-status', 'signing out every browser…');
+  const refused = why => {
+    SHEET.running = false; go.disabled = false; $('sh-cancel').disabled = false;
+    $('sh-status').className = 'status err'; setText('sh-status', 'Not signed out: ' + why);
+  };
+  try {
+    const r = await postJSON('/api/logout-all', {});
+    if (!r.ok) return refused((r.out && r.out.error) || ('HTTP ' + r.status));
+  } catch (e) {
+    if (e.message !== 'signed out') return refused(e.message);
+  }
+  leavingForLogin = true;
+  location.href = '/';
+}
 async function sheetGo(){
   if (!SHEET || SHEET.running) return;
   if (SHEET.mode === 'journey') return runJourney();
+  if (SHEET.mode === 'signout') return signOutEverywhere();
   SHEET.running = true; const go = $('sh-go'); go.disabled = true; $('sh-cancel').disabled = true; setText('sh-status', 'sending…');
   const {name, params} = SHEET;
   try{
@@ -1740,7 +1816,7 @@ function renderBanners(state, errors){
   const add = (kind, strong, text, cmd, list, acts) => want.push([kind, strong, text, cmd, list, acts]);
   // another lane of the GPU up, whose Load is the way out a banner below names: a lane beside every lane is none
   const otherUp = n => Object.entries(engines()).some(([m, x]) => m !== n && !BESIDE_UNITS.has(m) && (!UNIT_DOWN.has(x.state) || x.restarting));
-  if (offline) add('err', 'Connection lost.', `No data from the cockpit for ${fmtDur((Date.now() - lastMsgAt) / 1000)}: what is on screen is frozen and actions wait.`);
+  if (offline) add('err', 'Connection lost.', `No data from the cockpit for ${fmtDur((Date.now() - lastFrameAt) / 1000)}: what is on screen is frozen and actions wait.`);
   if (F.config && F.config.dry_run) add('info', 'Dry run.', 'Every action is confirmed, logged and audited as usual, but nothing is executed. This instance exists for tests.');
   Object.entries(engines()).forEach(([n, e]) => {
     const name = LANE_NAME[n] || n;
@@ -2280,6 +2356,10 @@ function wireShell(){
     leavingForLogin = true;
     location.href = '/';
   });
+  // every session ends with a new secret, this one too (accessibility, 2026-12-07): asked first, in the sheet that opens on
+  // Cancel, as what cannot be undone is (an Enter or a Space by mistake signed out every browser and phone: review of
+  // v1.64.3); to the sign-in page then
+  if ($('logout-all')) $('logout-all').addEventListener('click', askSignOutEverywhere);
   $('menu-close').addEventListener('click', closeMenu);
   $('menu').addEventListener('click', e => { if (e.target === $('menu')) closeMenu(); });
 }

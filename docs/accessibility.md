@@ -31,6 +31,11 @@ each barrier found was fixed with a test that fails without the fix (`dashboard/
   are buttons named by their prompt, and the thumbnails say what a press does. The Agent's fullscreen makes the page
   behind it inert, its frame is named, and the way back is said. The sign-in page has a heading in a main landmark, and
   its error is tied to the key field.
+- **Signing in, simply.** A code of eight digits signs in in place of the key of 48 characters, in a field of its own
+  whose digits a screen reader says: the end of an install says one, and `./dashboard/cockpit-code.py` in the install's
+  folder (`~/dgx-spark-qwen38` by default) gives another on the box, valid once within 10 minutes.
+  "Keep me signed in on this browser for 30 days" spares the sign-in at each start of the browser, and Settings has
+  "Sign out on every browser" for a browser you no longer have, asked first in a window that opens on Cancel.
 - **What is said, said once.** An error is said once and at once, any other message once and politely; headings do not
   skip a level; drawings are hidden from a screen reader, tables are named, the charts say their readings in words, and a
   transcript carries its language. On a phone, the tables keep their column names for a screen reader.

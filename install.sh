@@ -5710,7 +5710,10 @@ except Exception as e:
         http://127.0.0.1:*) echo "    (this box's own screen; elsewhere, through SSH: ssh -N -L ${CK_PORT:-30090}:127.0.0.1:${CK_PORT:-30090} $(id -un)@<this box>)" ;;
         *) echo "    on this box's own screen: http://localhost:${CK_PORT:-30090}" ;;
       esac
-      echo "    log in with the API key in $CONFIG_DIR/api-key"
+      # a code to type, eight digits, in place of the key to copy (accessibility, 2026-12-07): valid once, for 10 minutes
+      echo "    log in with the API key in $CONFIG_DIR/api-key, or with a sign-in code of eight digits:"
+      COCKPIT_CONFIG_DIR="$CONFIG_DIR" python3 "$REPO_DIR/dashboard/cockpit-code.py" 2>/dev/null | sed 's/^/      /' \
+        || echo "      $REPO_DIR/dashboard/cockpit-code.py gives one, valid once for 10 minutes"
       echo
       echo "    Start, stop and switch the served model, watch every live request,"
       echo "    read the engine logs, run the benchmarks and drive an agent, from"

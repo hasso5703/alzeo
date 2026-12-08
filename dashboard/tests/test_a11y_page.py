@@ -1402,5 +1402,100 @@ class TheNotificationsKeepEveryNotice(unittest.TestCase):
         self.assertEqual(r["view"], "notifications")
 
 
+
+class TheCalmPageStaysStillWhileRead(unittest.TestCase):
+    """The figures changed every two seconds under a screen reader's reading, which started again (accessibility, 2026-12-07): calm,
+    the frames are drawn every 30 seconds, on Refresh the figures and on a switch of view, and at once when a lane's state
+    or a job changes, so that what is said of them is said on time."""
+
+    def test_calm_holds_the_figures_and_lets_the_states_through(self):
+        r = run(self, r"""
+        let shown = null; on('probe', d => { shown = d.v; });
+        const frame = (v, st) => wrap({probe: {v}, lifecycle: life({'qwen38-sglang.service': eng(st)})});
+        setCalm(true);
+        const stored = localStorage.getItem('cockpit.calm'), button = !$('calm-refresh').hidden;
+        applyCalm(frame(1, 'ready')); const first = shown;
+        applyCalm(frame(2, 'ready')); const held = shown;
+        await __advance(30000); const after30 = shown;
+        applyCalm(frame(3, 'stopping')); const state = shown;
+        applyCalm(frame(4, 'stopping')); const held2 = shown;
+        $('calm-refresh').click(); await __settle(); const refreshed = shown, said = $('sayer').textContent.trim();
+        applyCalm(frame(5, 'stopping')); showView('library'); await __settle(); const onView = shown;
+        setCalm(false); applyCalm(frame(6, 'stopping')); const live = shown;
+        report({stored, button, first, held, after30, state, held2, refreshed, said, onView, live, hidden: $('calm-refresh').hidden});
+        """)
+        self.assertEqual((r["stored"], r["button"]), ("1", True))
+        self.assertEqual((r["first"], r["held"], r["after30"]), (1, 1, 2), "a frame waits for the next 30 seconds")
+        self.assertEqual(r["state"], 3, "a lane's state comes at once")
+        self.assertEqual((r["held2"], r["refreshed"], r["said"]), (3, 4, "The figures are refreshed."))
+        self.assertEqual(r["onView"], 5, "a view opens on what is true now")
+        self.assertEqual((r["live"], r["hidden"]), (6, True))
+
+    def test_calm_says_when_it_drew_and_a_restart_comes_at_once(self):
+        """Its "6 s ago", "7 s ago"... rewrote the page every second, the stir Calm stops: the time of the drawing, which
+        changes only with the figures; a lane that restarts in the same state comes at once (second code review of
+        v1.64.3)."""
+        r = run(self, r"""
+        let shown = null; on('probe', d => { shown = d.v; });
+        const frame = (v, restarting) => wrap({probe: {v}, lifecycle: life({'qwen38-sglang.service': {...eng('failed'), restarting}})});
+        const age = () => [...document.querySelectorAll('[data-src]')].map(s => {
+          const h = [...s.children].find(c => c.localName === 'header'), a = h && h.querySelector('.age');
+          return a ? a.textContent : null; }).filter(Boolean)[0] || null;
+        setCalm(true);
+        applyCalm(frame(1, false)); freshness(); const a1 = age();
+        await __advance(5000); freshness(); const a2 = age();
+        applyCalm(frame(2, true)); const restart = shown;
+        setCalm(false); applyCalm(frame(3, true)); freshness(); const live = age();
+        report({a1, a2, restart, live});
+        """)
+        self.assertRegex(r["a1"] or "", r"^drawn at \d{2}:\d{2}:\d{2}$")
+        self.assertEqual(r["a2"], r["a1"], "unchanged between two drawings")
+        self.assertEqual(r["restart"], 2, "a restart in the same state comes at once")
+        self.assertNotRegex(r["live"] or "", r"^drawn at", "Live says its age as before")
+
+    def test_its_setting_is_described(self):
+        self.assertIn('<select class="input" id="calm-select" aria-describedby="calm-hint">', HTML)
+        self.assertIn('<button class="btn sm ghost" id="calm-refresh" type="button" hidden>Refresh the figures</button>', HTML)
+
+
+
+class SigningOutEveryBrowser(unittest.TestCase):
+    """Settings' Sign out on every browser renews the secret, so that a session kept 30 days on a browser the person no
+    longer has ends too (accessibility, 2026-12-07); the server's side is in test_cockpit_signin.py."""
+
+    def test_it_asks_first_then_posts_with_its_csrf_and_leaves_for_the_sign_in_page(self):
+        """Asked first, in the sheet that opens on Cancel: an Enter or a Space by mistake signed out every browser and
+        phone (review of v1.64.3); busy as the top bar's sign-out is, as it leaves the page."""
+        self.assertIn('<button class="btn sm danger" id="logout-all" type="button" aria-describedby="logout-all-hint" '
+                      'data-busy data-title="Sign out on every browser">Sign out on every browser</button>', HTML)
+        r = run(self, r"""
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+          : url === '/api/logout-all' ? __response(200, {ok: true}) : new Promise(() => {});
+        $('logout-all').click(); for (let i = 0; i < 3; i++) await __settle();
+        const asked = {open: !$('scrim').hidden, title: $('sh-title').textContent, go: $('sh-go').textContent,
+                       posted: __fetches.some(f => f.url === '/api/logout-all'), href: location.href};
+        $('sh-go').click(); for (let i = 0; i < 6; i++) await __settle();
+        const post = __fetches.find(f => f.url === '/api/logout-all');
+        report({asked, csrf: post ? JSON.parse(post.init.body).csrf : null, href: location.href});
+        """)
+        self.assertEqual(r["asked"], {"open": True, "title": "Sign out on every browser", "go": "Sign out every browser",
+                                      "posted": False, "href": r["asked"]["href"]})
+        self.assertNotEqual(r["asked"]["href"], "/", "nothing left before Go")
+        self.assertEqual((r["csrf"], r["href"]), ("t", "/"))
+
+    def test_a_refusal_is_said_in_the_sheet_and_nothing_changes(self):
+        r = run(self, r"""
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+          : url === '/api/logout-all' ? __response(500, {error: 'the new secret could not be written'}) : new Promise(() => {});
+        const before = location.href;
+        $('logout-all').click(); for (let i = 0; i < 3; i++) await __settle();
+        $('sh-go').click(); for (let i = 0; i < 6; i++) await __settle();
+        report({status: $('sh-status').textContent, open: !$('scrim').hidden, stayed: location.href === before,
+                go: $('sh-go').disabled, cancel: $('sh-cancel').disabled});
+        """)
+        self.assertEqual(r, {"status": "Not signed out: the new secret could not be written", "open": True,
+                             "stayed": True, "go": False, "cancel": False})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,7 +14,9 @@ prints its URL as the last thing it says. You do not run anything else:
 curl -fsSL https://get.alzeo.ai | bash
 # ... ends with:  ▶ OPEN THE COCKPIT:  http://<address>:30090
 #                 on this box's own screen: http://localhost:30090
-# the login is the API key from ~/.config/qwen38/api-key
+#                 and a sign-in code of eight digits, valid once for 10 minutes
+# the login is that code, or the API key from ~/.config/qwen38/api-key;
+# ~/dgx-spark-qwen38/dashboard/cockpit-code.py gives another code
 ```
 
 On a first install it binds the box's **tailnet address** when there is one, so
@@ -40,12 +42,18 @@ DASH_BIND=0.0.0.0 dashboard/install-dashboard.sh        # every interface
 DASH_BIND=$(tailscale ip -4) dashboard/install-dashboard.sh   # that interface only
 ```
 
-Then browse `http://<the box's tailnet or LAN address>:30090`. The login is the
-same API key, over plain HTTP: the session cookie is `HttpOnly` and
-`SameSite=Strict`, every mutating POST carries a CSRF token and a login posted by a page of
-another site is refused before it counts as one of the five tries a minute, but there is no
-TLS, so this belongs on a tailnet or a LAN you trust and never on the open
-internet. On an already installed cockpit, change it in place:
+Then browse `http://<the box's tailnet or LAN address>:30090`. The login is the same API key, or a sign-in code of eight
+digits that `dashboard/cockpit-code.py` gives on the box, in a field of its own (valid once within 10 minutes, five at
+most, kept in the config folder at mode 600; a code goes after 30 wrong codes tried during its life, from every address
+together). "Keep me signed in on this browser for 30 days" keeps the session that long on that browser, where it lasts
+12 hours and the browser's run otherwise; Sign out ends it for good (or says it is still open, when the config folder
+cannot be written), and Settings has "Sign out on every browser", asked first, which ends every session, the kept ones,
+the page's open streams and the Agent's open terminals too (the Agent's event stream at its next event), by a new secret
+on disk, and drops the codes not used yet. It is all over plain HTTP, where the key and the codes travel as typed and a
+kept cookie lasts 30 days: the session cookie is `HttpOnly` and `SameSite=Strict`, every mutating POST carries a CSRF
+token and a login posted by a page of another site is refused before it counts as one of the five tries a minute, but
+there is no TLS, so this belongs on a tailnet or a LAN you trust and never on the open internet. On an already installed
+cockpit, change it in place:
 
 ```bash
 sudo systemctl edit qwen38-dashboard    # [Service] Environment=COCKPIT_BIND=0.0.0.0
@@ -235,7 +243,8 @@ themes.
   model, launcher) with the one action that writes there, fitting those limits
   to the pool the engine actually booted with, and the repo itself (version,
   branch, head, a dirty working tree, whether a newer release is out, and a link to the release notes). There
-  is no panel for the API key, which is what you log in with; the diagnostics
+  is no panel for the API key, which is what you log in with (or a sign-in code; Settings has "Sign out on every
+  browser"); the diagnostics
   bundle masks it.
 - **Checkpoints.** Library lists every lane's checkpoints, the text lanes', the image
   and video lanes', Kolibri's, the two Nemotron lanes' (their drafters too), Qwen3.8 Flash-Next FP4-Local's, Ornith's, the Qwen3.8 Flash-Next Unsloth GGUF lane's (its draft too), the NVIDIA Nemotron Transcribe lane's, the two Liquid AI lanes' (LFM2.5's draft too), the Inkling 2 Mini lane's and the Qwen4 35B-A3B lane's, in the caches the lanes read (each lane's unit says
