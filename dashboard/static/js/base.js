@@ -1682,8 +1682,10 @@ function radioTabs(group){
 }
 function focusKey(box){ const a = document.activeElement; return a && a !== box && box.contains(a) && a.dataset ? a.dataset.fk || '' : ''; }
 function refocus(box, ...keys){
+  // compared, not put in a selector: a key holds a repository and its cache, and a quote in a path broke the scan
+  const all = [...box.querySelectorAll('[data-fk]')];
   for (const k of keys){
-    const b = k && box.querySelector(`[data-fk="${k}"]`);
+    const b = k && all.find(x => x.dataset.fk === k);
     if (b && !b.disabled && !b.hidden){ b.focus({preventScroll: true}); return true; }
   }
   return false;

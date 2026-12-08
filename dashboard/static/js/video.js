@@ -315,6 +315,7 @@ function vidHistory(){
     b.addEventListener('click', () => { vidDone(h.id, h.took, h.req); });
     box.append(b);
   });
+  if (fk) refocus(box, fk);
 }
 
 // ── talking to the lane ───────────────────────────────────────────────────────

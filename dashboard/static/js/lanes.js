@@ -62,7 +62,8 @@ function laneCard(unit){
   const hist = el('div'), rest = el('div', 'lane-more'); rest.hidden = true;
   const watch = el('div', 'stack watch'); watch.style.gap = '8px'; rest.append(el('p', 'muted whole'), watch, right, hist);
   more.addEventListener('click', () => { const open = rest.hidden; rest.hidden = !open; root.classList.toggle('open', open);
-    more.setAttribute('aria-expanded', String(open)); setText(more, open ? 'Less' : 'More'); });
+    more.setAttribute('aria-expanded', String(open)); setText(more, open ? 'Less' : 'More');
+    more.setAttribute('aria-label', `${open ? 'Less' : 'More'} about ${LANE_NAME[unit]}`); });   // its name holds what it shows
   root.append(head, grid); if (LANE_TARGETS[unit].length > 1) root.append(pickBox); root.append(actions, rest);
   c = {root, kind, main, more, rest, watch, h, state, desc, boot, why, target: LANE_TARGETS[unit][0], pickBox, opts, pickLine, load, stop, start, atBoot: boot_, logs, right, hist, touched: false};
   // a choice holds the selector until the lane serves it; a journey not gone through

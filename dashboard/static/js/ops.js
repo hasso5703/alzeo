@@ -618,11 +618,14 @@ async function askDeleteRuntime(item, b){
 async function scanRegistry(fresh = true){
   const b = $('reg-btn'); setText(b, 'Scanning…'); setOff(b, 'Scanning: wait for it to finish.');
   // drawn again (a Delete done, a Download, a Rescan), the tables give the focus back to the button that held it, or to
-  // the Scan when its row is gone (review of v1.64.1: after a Delete, the focus the sheet gave back fell to the page's top)
-  const lib = $('view-library'), fk = focusKey(lib);
+  // the Scan when its row is gone (review of v1.64.1: after a Delete, the focus the sheet gave back fell to the page's top).
+  // The key is read once the answer is in, just before the redraw: a focus moved meanwhile stays where it went; and the
+  // Scan takes it once it no longer reads "Scanning…" and busy (third review of v1.64.1).
+  const lib = $('view-library'); let lost = false;
   try{
     const r = await fetch(fresh ? '/api/registry?refresh=1' : '/api/registry'); if (r.status === 401) return login(); if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json(); LOADED.registry = true;
+    const fk = focusKey(lib);
     // a repository in two caches: each row says which, to the eye and to a screen reader (a Map: a repository named like
     // a property of every object, "toString", broke the scan)
     const caches = new Map(); [...(d.models || []), ...(d.other_models || [])].forEach(m => caches.set(m.repo_id, (caches.get(m.repo_id) || new Set()).add(m.cache)));
@@ -640,7 +643,7 @@ async function scanRegistry(fresh = true){
       // the pinned one too (2026-11-30)
       const tr = tb.insertRow(), n = tr.insertCell(); n.textContent = i ? '' : m.repo_id.split('/').pop(); if (!i) whereTag(n, m);
       // a revision after the first says its model to a screen reader, where its first cell read empty (accessibility audit)
-      if (i) n.append(el('span', 'sr', `${m.repo_id.split('/').pop()}, another revision`));
+      if (i) n.append(el('span', 'sr', `${m.repo_id.split('/').pop()}, another revision${where(m) ? ', in ' + where(m) : ''}`));
       const a = tr.insertCell(); a.className = 'num'; a.textContent = rv.rev.slice(0, 10);
       const b2 = tr.insertCell(); b2.className = 'r num sz'; b2.textContent = fmtRoom(rv.bytes);
       const c = tr.insertCell(); c.className = 'r num sz'; c.textContent = i ? '' : fmtRoom(m.disk_bytes);
@@ -711,10 +714,10 @@ async function scanRegistry(fresh = true){
     if (!others.length) emptyRow(to, 3, 'None.');
     setText('reg-other-tag', others.length ? fmtGiB(others.reduce((a, m) => a + m.disk_bytes, 0)) + ' in ' + others.length : '');
     const strays = (d.models || []).flatMap(m => m.revisions).filter(rv => rv.status === 'stray');
-    if (fk && !refocus(lib, fk)) b.focus({preventScroll: true});
+    lost = !!fk && !refocus(lib, fk);
     setText(b, strays.length ? `Rescan (${strays.length} stray)` : 'Rescan'); setText('reg-age', (d.partial || []).length ? 'scan incomplete, nothing deleted and nothing offered for what it missed: ' + d.partial.join(', ') : 'scanned ' + new Date().toLocaleTimeString([], {hour12: false}));
   }catch(e){ setText(b, 'Retry'); setText('reg-age', 'scan failed: ' + e.message); }
-  finally{ setOff(b, ''); }
+  finally{ setOff(b, ''); if (lost) b.focus({preventScroll: true}); }
 }
 async function checkUpstream(){
   const b = $('up-btn'); setText(b, 'Checking…'); setOff(b, 'Checking the pins: wait for it to finish.');

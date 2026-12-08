@@ -417,21 +417,23 @@ async function imgRun(){
     if (!ok){
       const why = out.error || (out.refused ? JSON.stringify(out.refused).slice(0, 300) : 'HTTP ' + status);
       // a busy lane leaves the last image in place
-      if (status === 409){ keepBefore(); toast(why, 'warn', 7000); return; }
+      if (status === 409){ toast(why, 'warn', 7000); return; }
       toast((status === 504 ? '' : `Refused (${status}): `) + why, status === 504 ? 'warn' : 'err', 8000); return;
     }
-    const made = ((out.image || out).data || []).length;
+    const made = ((out.image || out).data || []).filter(d => d && d.b64_json).length;
     // an answer with no image in it is said, and the image before stays: it said "Image ready" and drew a Download of
-    // nothing (review of v1.64.1), where the sample reference said it already
-    if (!made){ keepBefore(); toast('The lane answered with no image in it.', 'err', 8000); return; }
-    imgShow({...(out.image || out), seed: out.seed, prompt: body.prompt}, body.output_format);
+    // nothing (review of v1.64.1), where the sample reference said it already; an entry with no data is no image
+    if (!made){ toast('The lane answered with no image in it.', 'err', 8000); return; }
+    imgShow({...(out.image || out), data: ((out.image || out).data || []).filter(d => d && d.b64_json), seed: out.seed, prompt: body.prompt}, body.output_format);
     // what is ready, said: "Done in 7.5 s." said nothing of it (accessibility audit, 2026-12-07)
     toast(`${made > 1 ? made + ' images' : 'Image'} ready, ${body.width} by ${body.height}, in ${out.seconds != null ? out.seconds.toFixed(1) + ' s' : fmtDur((Date.now() - t0) / 1000)}.`, 'ok', 3000);
   }catch(e){ toast('The cockpit could not reach the image lane: ' + e.message, 'err'); }
   finally{
     IS.inflight = null; IS.run = null; $('img-prog').hidden = true;
-    if ($('img-screen').dataset.mode === 'work'){ const sc = $('img-screen'); clear(sc); sc.dataset.mode = ''; fitScreen(sc);
-      const d = el('div', 'empty'); d.append(el('b', null, 'Your image appears here')); sc.append(d); }
+    // a run that ends with no image (refused, timed out, crashed, cancelled, busy, empty, unreachable) gives the screen
+    // back as it was, with the image before and its buttons: it was emptied while that image's buttons stayed (third
+    // review of v1.64.1)
+    if ($('img-screen').dataset.mode === 'work') keepBefore();
     imgLane();
   }
 }
