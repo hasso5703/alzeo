@@ -29,7 +29,7 @@ def _no_key():
     raise FileNotFoundError("no serving key in this harness")
 
 
-PROXY = Path(__file__).resolve().parents[1] / "keepalive-proxy.py"
+PROXY = Path(__file__).resolve().parents[1] / "servers/keepalive-proxy.py"
 # what SGLang v0.5.21 applies, and one it does not know yet: the rule is the prefix, not the list
 OVERRIDES = {"x-override-priority": "9", "x-override-routed-dp-rank": "3",
              "x-override-disagg-prefill-dp-rank": "1", "x-override-bootstrap-host": "10.9.9.9",

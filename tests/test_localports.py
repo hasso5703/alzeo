@@ -20,6 +20,8 @@ import threading
 import time
 import unittest
 import urllib.request
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localports  # noqa: E402
@@ -164,9 +166,9 @@ class ASpawnedServer(unittest.TestCase):
 
 class NoTestFile(unittest.TestCase):
     def test_takes_a_port_number_out_of_a_socket_it_closes(self):
-        files = sorted(str(p.relative_to(REPO)) for d in ("tests", "dashboard/tests") for p in (REPO / d).glob("*.py"))
+        files = sorted(str(p.relative_to(REPO)) for d in ("tests", "dashboard/tests") for p in (REPO / where(d)).glob("*.py"))
         self.assertIn("tests/test_proxy_hold.py", files)
-        taking = [f for f in files if f not in SPARED and "getsockname()[1]" in (REPO / f).read_text()]
+        taking = [f for f in files if f not in SPARED and "getsockname()[1]" in (REPO / where(f)).read_text()]
         self.assertEqual(taking, [], "take it from tests/localports.py: held() for a port nothing listens on, "
                                      "serve() for a server of the test's process, spawn() for one of its own")
 
@@ -174,9 +176,9 @@ class NoTestFile(unittest.TestCase):
     def test_no_browser_check_takes_a_port_number_out_of_a_socket_it_closes(self):
         # the .mjs checks too (review of PR #60, 2026-10-29): node reads a bound port from address().port, and
         # five of them read it from a server they closed before starting theirs
-        files = sorted(str(p.relative_to(REPO)) for d in ("tests", "dashboard/tests") for p in (REPO / d).glob("*.mjs"))
+        files = sorted(str(p.relative_to(REPO)) for d in ("tests", "dashboard/tests") for p in (REPO / where(d)).glob("*.mjs"))
         self.assertIn("dashboard/tests/resilience-check.mjs", files)
-        taking = [f for f in files if "address().port" in (REPO / f).read_text()]
+        taking = [f for f in files if "address().port" in (REPO / where(f)).read_text()]
         self.assertEqual(taking, [], "start the server on port 0 and read the port back: portOf() of "
                                      "dashboard/tests/localports.mjs")
 

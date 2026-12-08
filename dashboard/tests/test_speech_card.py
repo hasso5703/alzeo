@@ -16,6 +16,7 @@ DASH = HERE.parents[1]
 REPO = HERE.parents[2]
 sys.path.insert(0, str(DASH))
 sys.path.insert(0, str(HERE.parent))
+sys.path[1:1] = [str(HERE.parent / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import pagejs  # noqa: E402
 
 ENV_BEFORE = {}
@@ -243,7 +244,7 @@ class TheCard(unittest.TestCase):
         """)
         self.assertEqual(r["state"], "not installed")
         self.assertEqual(r["shown"], [])
-        self.assertIn("./install-speech.sh", r["text"])
+        self.assertIn("./lanes/install-speech.sh", r["text"])
         self.assertEqual(r["opt"], [True, "The speech lane is not installed on this box"])
 
     def test_a_bind_of_its_own_is_said_as_it_is(self):

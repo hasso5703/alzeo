@@ -11,7 +11,7 @@ pi (`~/.pi/agent`) and omp (`~/.omp/agent`) keep their default model, provider n
 ~/.config/qwen38/omp/models.yml      ~/.config/qwen38/omp/config.yml
 ```
 
-Run `./pi-gen.py` once to create them. From then on an update (`./install.sh`, since v1.31), `./switch-model.sh` (block 4f) and a fit (`oc-fit-limits.py`, the cockpit's button) regenerate them; a box that never ran it gets no such files. `python3 pi-gen.py --dry-run` shows what a regeneration would change.
+Run `./clients/pi-gen.py` once to create them. From then on an update (`./install.sh`, since v1.31), `./switch-model.sh` (block 4f) and a fit (`oc-fit-limits.py`, the cockpit's button) regenerate them; a box that never ran it gets no such files. `python3 clients/pi-gen.py --dry-run` shows what a regeneration would change.
 
 **The repo never writes into `~/.pi` or `~/.omp`;** installing is your copy. On an agent with no config of its own yet:
 
@@ -45,6 +45,6 @@ Verified on 2026-10-01 with pi 0.99.2 (`@earendil-works/pi-coding-agent`) and om
 
 ## What still differs
 
-pi lifts no hidden output cap (none exists) and retries transient errors itself; the [auto-continue plugin](../extras/opencode/auto-continue.js)'s stuck-after-compaction case is still opencode's edge. Nothing pins pi or omp versions (opencode's pin exists because repo behaviour was read out of its binary): a release of either that changes these fields can need a regeneration. omp's roles, fallback chains and path-scoped models stay yours: the artifact sets only the two providers and the `default` role's model. The cockpit's Agent view stays opencode-only.
+pi lifts no hidden output cap (none exists) and retries transient errors itself; the [auto-continue plugin](../tools/extras/opencode/auto-continue.js)'s stuck-after-compaction case is still opencode's edge. Nothing pins pi or omp versions (opencode's pin exists because repo behaviour was read out of its binary): a release of either that changes these fields can need a regeneration. omp's roles, fallback chains and path-scoped models stay yours: the artifact sets only the two providers and the `default` role's model. The cockpit's Agent view stays opencode-only.
 
 [Back to the README](../README.md)

@@ -194,9 +194,9 @@ qualified non-profit organization is not held to the Threshold for non-commercia
 
 - The cockpit: **Liquid AI LFM3** in the Lanes view, then **Load**. Its first Load pulls its image (about 11.5 GB
   to download, 28 GB on disk) and fetches its checkpoint (1.83 GB).
-- A terminal: `./prepare-lane.sh lfm3` the first time (it pulls its image, no sudo), then `./switch-model.sh lfm3`
+- A terminal: `./lanes/prepare-lane.sh lfm3` the first time (it pulls its image, no sudo), then `./switch-model.sh lfm3`
   and the commands it prints.
 - Installed on demand by every plain `./install.sh` on a 128 GB box (its unit, and its first Load prepares it).
   `--with-lfm3` installs it whole now and proves it, and `--no-lfm3` leaves it out of the run that passes it (41
-  GB). A 64 GB DGX Spark leaves it out: no share was measured there. `./install-lfm3.sh --uninstall` removes its
+  GB). A 64 GB DGX Spark leaves it out: no share was measured there. `./lanes/install-lfm3.sh --uninstall` removes its
   unit, its local tag and its caches. The image and the checkpoint stay, and it names them for you to remove.

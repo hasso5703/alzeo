@@ -38,7 +38,7 @@ class TheRefusalArrives(unittest.TestCase):
         env = {"PATH": os.environ["PATH"], "HOME": str(cls.home), "PROXY_BIND": "127.0.0.1",
                "UPSTREAM": "http://127.0.0.1:9", "MAX_BODY_BYTES": str(CAP)}
         cls.proxy, cls.port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(REPO / "keepalive-proxy.py"), str(port)], env=env,
+            [sys.executable, str(REPO / "servers/keepalive-proxy.py"), str(port)], env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     @classmethod

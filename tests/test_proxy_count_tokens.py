@@ -91,7 +91,7 @@ class TheCountIsAnswered(unittest.TestCase):
                "UPSTREAM": f"http://127.0.0.1:{cls.engine.server_address[1]}",
                "PROMPT_CEILING_TOKENS": "0", "FLASH_PROMPT_CEILING_TOKENS": "0"}
         proc, port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(REPO / "keepalive-proxy.py"), str(port)], env=env,
+            [sys.executable, str(REPO / "servers/keepalive-proxy.py"), str(port)], env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         cls.proxies.append(proc)
         return port

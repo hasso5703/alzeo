@@ -10,7 +10,7 @@ breaks a build if it is missing.
 
 - **Measured or it does not ship.** A flag, a ceiling, a limit table entry, or
   a performance claim needs a run on hardware, and the numbers go in the
-  commit message and (if they change a headline) in BENCHMARKS.md with their
+  commit message and (if they change a headline) in docs/BENCHMARKS.md with their
   protocol. A single post-boot run is not a measurement: discard the first
   batch, repeat three times, compare medians (the boot lottery is real and
   killed, but box load is not).
@@ -19,11 +19,20 @@ breaks a build if it is missing.
   bytes per step is fair game if acceptance and the needle probe hold.
 - **Nothing unpinned reaches a user.** Checkpoints pin a revision at download
   and the same `--revision` at serve; images pin digests; vendored overlay
-  files pin sha256 in their manifest. `./check-pins.sh` asks the network
+  files pin sha256 in their manifest. `./tools/check-pins.sh` asks the network
   whether the pins still resolve; it is deliberately not in CI (a green
   build must not depend on Hugging Face being up).
 - **A test names the bug it prevents**, in the words of what went wrong. The
   CHANGELOG carries the story, the test carries the guard.
+- **A file goes in the folder of its role.** The root keeps the twelve files a
+  reader and an installer need first (the README, the license and community
+  files, `get.sh`, `install.sh`, `uninstall.sh`, `switch-model.sh`); a lane's
+  installer or library goes in `lanes/`, what the clients are given in
+  `clients/`, a server in `servers/`, a unit template in `systemd/`, an
+  instrument in `bench/` or `tools/`, a page in `docs/`
+  ([repo-map.md](docs/repo-map.md) says what each part is for).
+  `tests/test_layout.py` fails on a file at the root, on a path cited from the
+  root that does not exist, and on two paths that differ by case alone.
 - **The cockpit and the docs stay usable by the keyboard and a screen
   reader.** A change to either keeps every control reachable by the keyboard
   and named for a screen reader, every image described, every table's header
@@ -48,17 +57,17 @@ and `ruff`, `shellcheck` and the GitHub CLI `gh` on `PATH`: without them
 Run the gates the way GitHub runs them:
 
 ```bash
-./ci-local.sh                # everything, a little over 9 minutes on the reference box
-./ci-local.sh Coverage       # one gate by name fragment
+./tools/ci-local.sh                # everything, a little over 9 minutes on the reference box
+./tools/ci-local.sh Coverage       # one gate by name fragment
 ```
 
 A full run takes the jobs of the workflow side by side, each in a worktree of
 HEAD, so commit first: a tree with changes nobody committed is refused, and
-`CI_LOCAL_SERIAL=1 ./ci-local.sh` tests the checkout as it is, one step after the
+`CI_LOCAL_SERIAL=1 ./tools/ci-local.sh` tests the checkout as it is, one step after the
 other (about an hour). A fragment runs in the checkout as it is. The longest jobs
 run every test file on its own, and every unittest module of `tests/` beside the
 others, in groups. The pass that runs those modules in ONE process, half an hour,
-runs every night on GitHub and before a release ([TESTING.md](TESTING.md)). Run
+runs every night on GitHub and before a release ([TESTING.md](docs/TESTING.md)). Run
 the fragment you touched while working, and the whole thing before pushing.
 
 ## What CI holds, so you know where you will be caught
@@ -66,8 +75,8 @@ the fragment you touched while working, and the whole thing before pushing.
 - `bash -n` and `shellcheck -S warning` on every tracked shell script (found
   by extension and shebang, so a new one is picked up); `node --check` on the
   opencode plugin; `ruff --select F,E9` on every tracked Python file (`git ls-files`, the
-  vendored `flash-sglang/` overlay aside), and `py_compile` on the root scripts
-  and the vendored overlay, from a list kept by hand.
+  vendored `images/flash-sglang/` overlay aside), and `py_compile` on the
+  scripts and the vendored overlay, from a list kept by hand.
 - Every `tests/test_*.py` must run standalone (`__main__` block) and CI
   counts what ran against what the files declare: a suite with tests that
   never ran once exited 0, so silence is not a pass.
@@ -93,7 +102,7 @@ Adding a model touches more places than one, which is why every one of them
 is CI-checked: the case in `install.sh` and its pins, `switch-model.sh`'s
 guard and picker label, `run.sh`'s map if it is servable without systemd,
 `oc-limits.sh`'s limits table with a stated reason for every number, the
-cockpit registry, and `BENCHMARKS.md` with the boot-protocol numbers.
+cockpit registry, and `docs/BENCHMARKS.md` with the boot-protocol numbers.
 The fastest way to learn the full list is to add the model and read what CI
 fails on; every gate names its own odd one out. A target that changes
 quality (quantization, abliteration) needs the reasoning written down the

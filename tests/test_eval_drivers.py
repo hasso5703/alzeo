@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The two eval drivers must keep the contracts that make them work at all.
 
-`evals/mmlu.py` and `evals/humaneval.py` exist because the image's own
+`bench/evals/mmlu.py` and `bench/evals/humaneval.py` exist because the image's own
 invocations do not run: `run_eval --eval-name mmlu` shells out to an `sgl-eval`
 binary the image does not ship, and its HumanEval path needs a `human_eval`
 package that is not there and then dies in `os.fork`, because the image's
@@ -32,9 +32,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-EVALS = REPO / "evals"
+EVALS = REPO / "bench/evals"
 
 STUB_COMMON = '''
 import json, os
@@ -240,7 +242,7 @@ class TheReadme(unittest.TestCase):
     def test_the_commands_run_the_image_the_lane_serves(self):
         """They ran lmsysorg/sglang:latest, a 30 GB pull of an engine nothing was measured
         on (found in review, 2026-09-24): the image comes from the running container."""
-        text = (REPO / "evals" / "README.md").read_text()
+        text = (REPO / "bench/evals" / "README.md").read_text()
         block = text.split("```bash", 1)[1].split("```", 1)[0]
         self.assertNotIn("sglang:latest", block)
         runs = [c for c in block.split("docker run")[1:]]
@@ -254,9 +256,9 @@ class TheReadme(unittest.TestCase):
         """LEAN.md measured two distinct outputs in five identical temperature-0 calls; the
         driver and this README said the five were the same answer (found in review,
         2026-09-24)."""
-        self.assertIn("two distinct outputs", (REPO / "LEAN.md").read_text())
-        for f in ("evals/humaneval.py", "evals/README.md", "BENCHMARKS.md"):
-            text = " ".join((REPO / f).read_text().split())
+        self.assertIn("two distinct outputs", (REPO / "docs/LEAN.md").read_text())
+        for f in ("bench/evals/humaneval.py", "bench/evals/README.md", "BENCHMARKS.md"):
+            text = " ".join((REPO / where(f)).read_text().split())
             self.assertNotIn("five are the same answer", text, f)
             self.assertNotIn("the same answer five times", text, f)
 

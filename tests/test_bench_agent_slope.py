@@ -63,7 +63,7 @@ class TheSlopeIsInMilliseconds(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             env = dict(os.environ, QWEN38_API_KEY="k", HOME=tempfile.mkdtemp(prefix="ba-slope-"))
-            r = subprocess.run([sys.executable, str(REPO / "bench-agent.py"), "--port",
+            r = subprocess.run([sys.executable, str(REPO / "bench/bench-agent.py"), "--port",
                                 str(srv.server_address[1]), "--turns", "4", "--turn-tokens", "8",
                                 "--prefix-tokens", "2000"],
                                capture_output=True, text=True, env=env, timeout=120)

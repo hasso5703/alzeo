@@ -24,7 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import localports  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "claude-local.py"
+SCRIPT = REPO / "clients/claude-local.py"
 spec = importlib.util.spec_from_file_location("claude_local", SCRIPT)
 cl = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cl)
@@ -396,7 +396,7 @@ class TheInstallerWritesIt(unittest.TestCase):
         r, text = self.run_block()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(b"dgx-spark-qwen38", text)
-        self.assertIn(b'exec python3 -I "/the/clone/claude-local.py" "$@"', text)
+        self.assertIn(b'exec python3 -I "/the/clone/clients/claude-local.py" "$@"', text)
         # its settings by names of this repo's own, the proxy's port the box's
         self.assertIn(b'export QWEN38_CONFIG_DIR="${QWEN38_CONFIG_DIR:-', text)
         self.assertIn(b'export QWEN38_PROXY_URL="${QWEN38_PROXY_URL:-http://127.0.0.1:31001}"', text)
@@ -426,7 +426,7 @@ class TheInstallerWritesIt(unittest.TestCase):
     def test_the_launcher_59s_reply_gave_is_kept_beside_and_replaced(self):
         r, text = self.run_block(existing=FROM_59)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(b'exec python3 -I "/the/clone/claude-local.py" "$@"', text)
+        self.assertIn(b'exec python3 -I "/the/clone/clients/claude-local.py" "$@"', text)
         self.assertEqual((self.bindir / "claude-local.from-59").read_bytes(), FROM_59)
         self.assertIn("the claude-local of discussion #59's reply is kept as", r.stdout)
         self.assertNotIn("unrelated", r.stdout)

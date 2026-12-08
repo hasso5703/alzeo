@@ -20,8 +20,8 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "patch-kv.py"
-YARN = REPO / "patch-yarn.py"
+SCRIPT = REPO / "lanes/patch-kv.py"
+YARN = REPO / "lanes/patch-yarn.py"
 SHA = "c" * 40
 # the lane's declaration, as RadixArk/Qwen3.8-27B-NVFP4 @ 52d1adc writes it in its two files
 LANE_SCHEME = {"dynamic": False, "num_bits": 8, "type": "float"}

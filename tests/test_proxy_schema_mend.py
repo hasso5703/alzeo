@@ -28,7 +28,7 @@ class Base(unittest.TestCase):
         saved = dict(os.environ)
         cls.addClassCleanup(lambda: (os.environ.clear(), os.environ.update(saved)))
         os.environ.pop("QWEN38_CLIENT_KEYS_FILE", None)
-        spec = importlib.util.spec_from_file_location(f"kp_schema_{time.time_ns()}", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location(f"kp_schema_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(cls.mod)

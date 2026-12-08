@@ -22,12 +22,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _load(name, path):
-    spec = importlib.util.spec_from_file_location(name, os.path.join(REPO, path))
+    spec = importlib.util.spec_from_file_location(name, os.path.join(REPO, where(path)))
     mod = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(mod)
@@ -98,7 +100,7 @@ def patched(default_on=True):
     env = dict(os.environ)
     if not default_on:
         env["LEAN_DEFAULT"] = "0"
-    r = subprocess.run([sys.executable, os.path.join(REPO, "patch-template.py"), cache, out],
+    r = subprocess.run([sys.executable, os.path.join(REPO, "lanes/patch-template.py"), cache, out],
                        capture_output=True, text=True, env=env, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
     return open(out).read(), r.stdout
@@ -186,7 +188,7 @@ class TheOpencodeConfig(unittest.TestCase):
         return p
 
     def add(self, path):
-        return subprocess.run([sys.executable, os.path.join(REPO, "oc-merge-limits.py"), path,
+        return subprocess.run([sys.executable, os.path.join(REPO, "clients/oc-merge-limits.py"), path,
                                "qwen38", "qwen3.8-27b", "--add-variant", "lean"],
                               capture_output=True, text=True, timeout=60)
 
@@ -213,7 +215,7 @@ class TheOpencodeConfig(unittest.TestCase):
 
     def test_a_model_that_is_not_there_is_reported_not_invented(self):
         p = self.cfg(None)
-        r = subprocess.run([sys.executable, os.path.join(REPO, "oc-merge-limits.py"), p,
+        r = subprocess.run([sys.executable, os.path.join(REPO, "clients/oc-merge-limits.py"), p,
                             "nope", "nope", "--add-variant", "lean"],
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 3)
@@ -292,7 +294,7 @@ class TheOneCopyOfThePrompt(unittest.TestCase):
         """The words are a measured artifact; two copies would drift."""
         text = pt.LEAN_INSTRUCTIONS
         for name in ("install.sh", "keepalive-proxy.py", "run.sh", "switch-model.sh"):
-            self.assertNotIn(text[:60], open(os.path.join(REPO, name)).read(), name)
+            self.assertNotIn(text[:60], open(os.path.join(REPO, where(name))).read(), name)
 
 
 if __name__ == "__main__":

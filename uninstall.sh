@@ -73,8 +73,8 @@ done
 # inventory below skipped them all (docker info failed) and left them on the disk. It goes on
 # with the group (lanes.sh).
 die(){ printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
-# shellcheck source=lanes.sh
-. "$REPO_DIR/lanes.sh"
+# shellcheck source=lanes/lanes.sh
+. "$REPO_DIR/lanes/lanes.sh"
 docker_session bash "$REPO_DIR/${BASH_SOURCE[0]##*/}" "$@"
 
 # ── Inventory: every name this repo has ever created, shown only if present ──
@@ -178,7 +178,7 @@ if [ -d "$CONFIG_DIR" ]; then
   # 2026-11-02: a pair (docs/pair.md): the other box keeps this one until it is told. A peer of pair.json
   # pins a certificate (sha256); pair/ alone is this box's certificate, kept for a next pair
   if [ -f "$CONFIG_DIR/pair.json" ] && grep -q '"sha256"' "$CONFIG_DIR/pair.json" 2>/dev/null; then
-    echo "  pair      $CONFIG_DIR/pair.json (this box is paired: run pair.py remove first, so that the other box forgets this one)"
+    echo "  pair      $CONFIG_DIR/pair.json (this box is paired: run clients/pair.py remove first, so that the other box forgets this one)"
   elif [ -d "$CONFIG_DIR/pair" ]; then
     echo "  pair      $CONFIG_DIR/pair (this box's certificate for a pair, made by pair.py)"
   fi
@@ -303,7 +303,7 @@ if [ "$PRIV" -eq 1 ]; then
     echo "      running as they were. Re-run ./uninstall.sh where sudo works to remove them."
   fi
 else
-  docker rm -f qwen38-sglang-run 2>/dev/null || true      # ./run.sh's foreground engine, if one was left
+  docker rm -f qwen38-sglang-run 2>/dev/null || true      # ./lanes/run.sh's foreground engine, if one was left
 fi
 # The image lane's runtime is the user's, not root's: no sudo, and the 31 GiB checkpoint
 # stays in the HF cache with every other checkpoint, which this script reports separately.
@@ -381,7 +381,7 @@ if [ "$PURGE_CONFIG" -eq 1 ]; then
   # this deletes (reference box, 2026-09-23: "bad file reference"). They go first.
   for f in "${OC_USER_CFGS[@]}"; do
     if ! grep -qsF '.config/qwen38/api-key' "$f"; then continue; fi
-    python3 "$REPO_DIR/oc-merge-limits.py" "$f" --remove-providers "$CONFIG_DIR/api-key" \
+    python3 "$REPO_DIR/clients/oc-merge-limits.py" "$f" --remove-providers "$CONFIG_DIR/api-key" \
       || echo "NOTE: $f still reads $CONFIG_DIR/api-key: remove those providers by hand, or opencode will not start."
   done
   # The engine container runs as root and writes its compile cache here (the

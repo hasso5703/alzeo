@@ -17,7 +17,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-LANES = (REPO / "lanes.sh").read_text()
+LANES = (REPO / "lanes/lanes.sh").read_text()
 FN = LANES[LANES.index("patch_served_checkpoint(){"):LANES.index("\n}\n", LANES.index("patch_served_checkpoint(){")) + 3]
 
 

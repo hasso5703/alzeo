@@ -211,7 +211,7 @@ class Prepare(unittest.TestCase):
             with self.subTest(target=target):
                 code, body = self.cp.start_action("prepare", {"target": target})
                 self.assertEqual(code, 202, body)
-                self.assertEqual(body["argv"], ["bash", str(REPO / "prepare-lane.sh"), *args])
+                self.assertEqual(body["argv"], ["bash", str(REPO / "lanes/prepare-lane.sh"), *args])
                 self.wait(body["job"])
         for params in ({"target": "27B"}, {"target": "../install"}, {"target": ""}, {"target": "flash "},
                        {"lane": "kolibri"}, {}):

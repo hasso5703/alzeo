@@ -9,7 +9,7 @@ import pathlib
 import re
 import unittest
 
-TEXT = " ".join((pathlib.Path(__file__).resolve().parents[1] / "build-token-map.py").read_text().split())
+TEXT = " ".join((pathlib.Path(__file__).resolve().parents[1] / "lanes/build-token-map.py").read_text().split())
 
 
 class TheStatedSizes(unittest.TestCase):

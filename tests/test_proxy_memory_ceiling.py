@@ -84,7 +84,7 @@ def peak_mib(pid):
 
 def unit_bytes(name):
     """A size directive of the proxy's unit template, in bytes (systemd's K, M, G are 1024's)."""
-    text = (REPO / "qwen38-keepalive.service.template").read_text()
+    text = (REPO / "systemd/qwen38-keepalive.service.template").read_text()
     m = re.search(rf"^{name}=(\d+)([KMGT]?)$", text, re.M)
     if not m:
         raise AssertionError(f"the proxy unit has no {name}= the test can read")
@@ -93,7 +93,7 @@ def unit_bytes(name):
 
 def proxy_default(name):
     """A size default of keepalive-proxy.py, as its source spells it (a product of whole numbers)."""
-    text = (REPO / "keepalive-proxy.py").read_text()
+    text = (REPO / "servers/keepalive-proxy.py").read_text()
     m = re.search(rf'^{name} = int\(os\.environ\.get\("{name}", str\(([\d *]+)\)\)', text, re.M)
     if not m:
         raise AssertionError(f"keepalive-proxy.py no longer spells the {name} default the way this test reads it")
@@ -132,7 +132,7 @@ class TheCeilingHoldsTheBudget(unittest.TestCase):
         env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "PROXY_BIND": "127.0.0.1",
                "UPSTREAM": f"http://127.0.0.1:{self.engine.server_address[1]}", "PROXY_HOLD_UNITS": ""}
         proxy, port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(REPO / "keepalive-proxy.py"), str(port)], env=env,
+            [sys.executable, str(REPO / "servers/keepalive-proxy.py"), str(port)], env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         try:
             self.send(port, {"model": "qwen3.8-27b", "messages": [{"role": "user", "content": "2+2?"}]})

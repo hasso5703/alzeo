@@ -15,7 +15,7 @@ import time
 import unittest
 from pathlib import Path
 
-NEEDLE = Path(__file__).resolve().parents[1] / "needle.sh"
+NEEDLE = Path(__file__).resolve().parents[1] / "bench/needle.sh"
 
 
 class Engine(http.server.BaseHTTPRequestHandler):

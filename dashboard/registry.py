@@ -73,12 +73,12 @@ PIN_MODELS = {
 
 # Where the pins are written: the text lanes' in the switch and the installer, every other
 # lane's in its own installer.
-PIN_FILES = ("switch-model.sh", "run.sh", "install.sh",
-             "install-image.sh", "install-video.sh", "install-kolibri.sh", "install-nemotron.sh",
-             "install-nemotron-super.sh", "install-flash-local.sh", "install-ornith-122b.sh",
-             "install-flash-unsloth.sh", "install-image-h3.sh", "install-transcribe.sh", "install-lfm25.sh",
-             "install-lfm3.sh", "install-inkling.sh", "install-qwen4-35b.sh", "install-embeddings.sh",
-             "install-clipstral.sh", "install-ocr.sh")
+PIN_FILES = ("switch-model.sh", "lanes/run.sh", "install.sh",
+             "lanes/install-image.sh", "lanes/install-video.sh", "lanes/install-kolibri.sh", "lanes/install-nemotron.sh",
+             "lanes/install-nemotron-super.sh", "lanes/install-flash-local.sh", "lanes/install-ornith-122b.sh",
+             "lanes/install-flash-unsloth.sh", "lanes/install-image-h3.sh", "lanes/install-transcribe.sh", "lanes/install-lfm25.sh",
+             "lanes/install-lfm3.sh", "lanes/install-inkling.sh", "lanes/install-qwen4-35b.sh", "lanes/install-embeddings.sh",
+             "lanes/install-clipstral.sh", "lanes/install-ocr.sh")
 
 PIN_RE = re.compile(r'^\s*([A-Z][A-Z0-9_]*REV)="?\$?\{?[A-Z0-9_:-]*?([0-9a-f]{40})',
                     re.MULTILINE)

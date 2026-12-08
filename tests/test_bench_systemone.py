@@ -24,7 +24,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("bench_systemone", REPO / "bench-systemone.py")
+spec = importlib.util.spec_from_file_location("bench_systemone", REPO / "bench/bench-systemone.py")
 bs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bs)
 
@@ -161,7 +161,7 @@ class TheFanout(unittest.TestCase):
 
 class ThePublishedMethod(unittest.TestCase):
     def test_the_log_loss_floor_benchmarks_md_states_is_the_one_the_code_uses(self):
-        text = (REPO / "BENCHMARKS.md").read_text()
+        text = (REPO / "docs/BENCHMARKS.md").read_text()
         floors = re.findall(r"log loss of the probability\s+given to the gold answer \(clipped at ([0-9.e-]+)", text)
         self.assertEqual(floors, [repr(bs.LOGLOSS_FLOOR)], "BENCHMARKS.md states another floor than LOGLOSS_FLOOR")
 

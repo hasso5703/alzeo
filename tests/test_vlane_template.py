@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("patch_template", REPO / "patch-template.py")
+spec = importlib.util.spec_from_file_location("patch_template", REPO / "lanes/patch-template.py")
 pt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pt)
 MODEL, REV = "org/lane", "f" * 40
@@ -36,7 +36,7 @@ class TheTemplateOfAnInstallOfTheUnitsAlone(unittest.TestCase):
     def run_it(self, *fixes):
         script = "\n".join([
             "set -euo pipefail", 'die(){ echo "die: $*"; exit 1; }', f'HERE="{REPO}"',
-            f'. "{REPO}/vllm-lane.sh"', f'HF_CACHE="{self.d}/hf"', f"MODEL={MODEL}", f"MODEL_REV={REV}",
+            f'. "{REPO}/lanes/vllm-lane.sh"', f'HF_CACHE="{self.d}/hf"', f"MODEL={MODEL}", f"MODEL_REV={REV}",
             f'vlane_template_if_cached "{self.out}" ' + " ".join(fixes), "echo DONE"])
         return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                               env=dict(os.environ, PATH="/usr/bin:/bin"))

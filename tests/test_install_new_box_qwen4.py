@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
@@ -137,7 +139,7 @@ class TheRunStartsIt(unittest.TestCase):
         self.assertIn("sudo systemctl enable qwen38-qwen4-35b.service \\\n", b)
         # proved as the 27B is: started, waited for, one real generation judged, under the name the lane serves
         self.assertIn('prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN" \\\n', b)
-        self.assertIn("--served-model-name qwen4-35b-a3b", (REPO / "qwen38-qwen4-35b.service.template").read_text())
+        self.assertIn("--served-model-name qwen4-35b-a3b", (REPO / "systemd/qwen38-qwen4-35b.service.template").read_text())
         self.assertIn('die "the Qwen4 35B-A3B lane, this new box\'s serving lane, did not serve', b)
         # defined before the side-boot path that calls it (bash reads a function where it is defined)
         self.assertLess(TEXT.index("prove_text_lane(){"), TEXT.index(b))
@@ -145,7 +147,7 @@ class TheRunStartsIt(unittest.TestCase):
     def test_its_first_start_gets_its_installers_wait(self):
         # 20 minutes would end a first start (its kernels are built then) that install-qwen4-35b.sh waits 25 for, on a new
         # box and at a --recommended run's Load alike (code review of v1.63.0, 2026-12-07)
-        lane = re.search(r"VLANE_WAIT_MIN=(\d+)", (REPO / "install-qwen4-35b.sh").read_text()).group(1)
+        lane = re.search(r"VLANE_WAIT_MIN=(\d+)", (REPO / "lanes/install-qwen4-35b.sh").read_text()).group(1)
         self.assertEqual(START, f"QWEN4_START_MIN={lane}")
         self.assertEqual(TEXT.count('prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN"'), 2)
         self.assertLess(TEXT.index(START), TEXT.index("qwen4_load() {"))
@@ -153,7 +155,7 @@ class TheRunStartsIt(unittest.TestCase):
     def test_a_failed_install_stops_a_new_box_and_only_a_new_box(self):
         b = self.block()
         self.assertIn('[ "$NEW_BOX_QWEN4" -eq 0 ] || die "the Qwen4 35B-A3B lane, this new box\'s serving lane, did not install', b)
-        self.assertIn('echo "NOTE: the Qwen4 35B-A3B lane did not install or update; retry with ./install-qwen4-35b.sh --no-smoke"', b)
+        self.assertIn('echo "NOTE: the Qwen4 35B-A3B lane did not install or update; retry with ./lanes/install-qwen4-35b.sh --no-smoke"', b)
 
     def run_block(self, new, installs=0, proves=0):
         """install.sh's own block, run with side_install, sudo, prove_text_lane and text_lane_note (lanes.sh: the box's
@@ -315,8 +317,8 @@ class TheRecommendedRunLoadsIt(unittest.TestCase):
             (d / name).chmod(0o755)
         for name in ("prepare-lane.sh", "switch-model.sh"):
             rc = 1 if any(f == name or f == f"{name} qwen4-35b" for f in fail) else 0
-            (d / name).write_text(f'echo "{name} $*" >> "{calls}"\n[ "$*" = qwen4-35b ] && exit {rc}\nexit 0\n')
-        (d / "oc-fit-limits.py").write_text(
+            (mkfile(d / where(name))).write_text(f'echo "{name} $*" >> "{calls}"\n[ "$*" = qwen4-35b ] && exit {rc}\nexit 0\n')
+        (mkfile(d / where("oc-fit-limits.py"))).write_text(
             f'import sys\nopen("{calls}", "a").write(" ".join(["oc-fit-limits.py"] + sys.argv[1:]) + "\\n")\n')
         start_rc = 1 if "start" in fail else 0
         stub("sudo", f'echo "sudo $*" >> "{calls}"\n'

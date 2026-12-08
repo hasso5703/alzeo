@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
@@ -26,7 +28,7 @@ SIDE = {"install-image.sh": "image", "install-video.sh": "video", "install-kolib
         "install-lfm3.sh": "lfm3", "install-inkling.sh": "inkling", "install-qwen4-35b.sh": "qwen4-35b",
         "install-embeddings.sh": "embeddings",
         "install-clipstral.sh": "clipstral", "install-ocr.sh": "ocr"}
-SOURCE = '. "$HERE/lanes.sh"\n'
+SOURCE = '. "$HERE/lanes/lanes.sh"\n'
 
 
 def bash(script, cls, **env):
@@ -34,7 +36,7 @@ def bash(script, cls, **env):
     die = next(ln for ln in (REPO / "install.sh").read_text().splitlines() if ln.startswith("die()"))
     clean = {k: v for k, v in os.environ.items() if not k.startswith("QWEN38_")}
     with tempfile.TemporaryDirectory(prefix="spark64-home-") as home:
-        r = subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{REPO}/lanes.sh"\n{die}\n{script}'],
+        r = subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{REPO}/lanes/lanes.sh"\n{die}\n{script}'],
                            capture_output=True, text=True, timeout=30,
                            env={**clean, "QWEN38_MEMORY_CLASS": cls, "HOME": home, **env})
     return r.returncode, r.stdout, r.stderr
@@ -42,7 +44,7 @@ def bash(script, cls, **env):
 
 class TheSideLanes(unittest.TestCase):
     def guard(self, script):
-        text = (REPO / script).read_text()
+        text = (REPO / where(script)).read_text()
         self.assertEqual(text.count(SOURCE), 1, script)
         after = text.split(SOURCE, 1)[1].splitlines()
         # the comment, then the refusal: the first thing the script does once it has the library
@@ -68,7 +70,7 @@ class TheSideLanes(unittest.TestCase):
         # that fetches, pulls, writes a unit or asks for root
         for script in SIDE:
             with self.subTest(script):
-                head = (REPO / script).read_text().split(SOURCE, 1)[0]
+                head = (REPO / where(script)).read_text().split(SOURCE, 1)[0]
                 for ln in head.splitlines():
                     self.assertNotRegex(ln.strip(), r"^(docker|sudo|curl|wget|pip3?|systemctl|hf|huggingface-cli) ",
                                         f"{script} runs this before the refusal")
@@ -76,7 +78,7 @@ class TheSideLanes(unittest.TestCase):
 
 class Bolt(unittest.TestCase):
     def test_bolt_takes_the_share_of_its_class(self):
-        text = (REPO / "install-nemotron.sh").read_text()
+        text = (REPO / "lanes/install-nemotron.sh").read_text()
         pins = "\n".join(ln for ln in text.splitlines() if re.match(r"NEMOTRON_BOLT_(GMU|GMU_64|GB)=", ln))
         pick = next(ln for ln in text.splitlines() if ln.startswith('GMU="$NEMOTRON_BOLT_GMU"'))
         pick64 = next(ln for ln in text.splitlines() if "GMU=\"$NEMOTRON_BOLT_GMU_64\"" in ln)
@@ -87,7 +89,7 @@ class Bolt(unittest.TestCase):
 
     def test_a_switch_on_a_64_gb_box_writes_its_share(self):
         text = (REPO / "switch-model.sh").read_text()
-        self.assertIn('NEMOTRON_BOLT_GMU_64', (REPO / "install-nemotron.sh").read_text())
+        self.assertIn('NEMOTRON_BOLT_GMU_64', (REPO / "lanes/install-nemotron.sh").read_text())
         self.assertIn("|GMU|GMU_64|GB)=", text, "the switch reads the 64 GB share with the others")
         line = next(ln for ln in text.splitlines() if 'eval "NEM_GMU=' in ln and "_GMU_64" in ln)
         rc, out, err = bash(f'NEM_PIN=NEMOTRON_BOLT; NEMOTRON_BOLT_GMU_64=0.60; NEM_GMU=0.70\n{line}\necho "$NEM_GMU"', "64")
@@ -99,7 +101,7 @@ class Bolt(unittest.TestCase):
 class TheSwitch(unittest.TestCase):
     def test_a_target_a_64_gb_box_cannot_hold_is_refused_before_anything(self):
         text = (REPO / "switch-model.sh").read_text()
-        src = '. "$REPO_DIR/lanes.sh"\n'
+        src = '. "$REPO_DIR/lanes/lanes.sh"\n'
         after = text.split(src, 1)[1].splitlines()
         self.assertTrue(after[1].startswith('[ "$(box_mem_class)" != 64 ] || target_fits "$CHOICE"'), after[1])
         for choice, goes in (("stock", True), ("uncensored", True), ("arete", True), ("daisyrose", True), ("nemotron", True), ("fp8", False),
@@ -117,20 +119,20 @@ class TheSwitch(unittest.TestCase):
 class The27BUnit(unittest.TestCase):
     def test_a_64_gb_box_gets_the_27b_unit_sized_for_it(self):
         text = (REPO / "install.sh").read_text()
-        i = text.index('  UNIT_TPL="$REPO_DIR/qwen38-sglang.service.template"\n')
+        i = text.index('  UNIT_TPL="$REPO_DIR/systemd/qwen38-sglang.service.template"\n')
         block = text[i:text.index("\n", text.index("qwen38-sglang-64.service.template", i)) + 1]
         for cls, ctx, want in (("64", "native", "qwen38-sglang-64.service.template"),
                                ("128", "native", "qwen38-sglang.service.template"),
                                ("128", "1m", "qwen38-sglang-1m.service.template")):
             with self.subTest((cls, ctx)):
                 rc, out, err = bash(f'REPO_DIR=R; MEM_CLASS={cls}; CONTEXT_MODE={ctx}\n{block}echo "$UNIT_TPL"', cls)
-                self.assertEqual((rc, out), (0, f"R/{want}\n"), err)
+                self.assertEqual((rc, out), (0, f"R/systemd/{want}\n"), err)
 
     def test_the_conformity_list_recommends_the_window_a_box_holds(self):
         for cls, want in (("64", "native"), ("128", "1m")):
             with self.subTest(cls):
                 r = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
-                                    "import conformity; print(conformity.recommended()['CONTEXT_MODE'])", str(REPO)],
+                                    "import conformity; print(conformity.recommended()['CONTEXT_MODE'])", str(REPO / "lanes")],
                                    capture_output=True, text=True, env={**os.environ, "QWEN38_MEMORY_CLASS": cls})
                 self.assertEqual(r.stdout.strip(), want, r.stderr)
 
@@ -146,7 +148,7 @@ def between(text, start, end):
 # the 27B's first pull, once its target is known
 PREPARE_27B_PULL = '  local img_need=48\n'
 # where it hands a side lane to that lane's installer
-PREPARE_SIDE = '    exec bash "$HERE/install-$1.sh" --prepare ;;\n'
+PREPARE_SIDE = '    exec bash "$HERE/lanes/install-$1.sh" --prepare ;;\n'
 
 
 class ANew64GBBoxServesBolt(unittest.TestCase):
@@ -177,9 +179,9 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
             (d / name).chmod(0o755)
         for name in ("prepare-lane.sh", "switch-model.sh"):
             rc = 1 if any(f == name or f == f"{name} nemotron" for f in fail) else 0
-            (d / name).write_text(f'echo "{name} $*" >> "{calls}"\n'
+            (mkfile(d / where(name))).write_text(f'echo "{name} $*" >> "{calls}"\n'
                                   f'[ "$*" = nemotron ] && exit {rc}\nexit 0\n')
-        (d / "oc-fit-limits.py").write_text(
+        (mkfile(d / where("oc-fit-limits.py"))).write_text(
             f'import sys\nopen("{calls}", "a").write(" ".join(["oc-fit-limits.py"] + sys.argv[1:]) + "\\n")\n'
             + ('print("the engine at http://127.0.0.1:30000 is not SGLang (404 on /server_info and /get_server_info, "\n'
                '      "as on vLLM): a vLLM lane\'s opencode limits are its own, set when it is loaded, and there is "\n'
@@ -222,7 +224,7 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
             (cfg / "installed.json").write_text(json.dumps({"path": ran_before}))
         helpers = between(INSTALL, "ran_whole_before() {", "record_install() {")
         helpers = helpers[:helpers.rindex("record_install() {")]
-        block = between(INSTALL, '    [ "$LANE" = "27b" ] && echo "  Benchmark  : ./bench.sh"\n', "    record_install full\n")
+        block = between(INSTALL, '    [ "$LANE" = "27b" ] && echo "  Benchmark  : ./bench/bench.sh"\n', "    record_install full\n")
         script = ("set -euo pipefail\nstep(){ echo \"== $*\"; }\nrecord_install(){ :; }\n"
                   # lanes.sh's, which install.sh sources: written down as a call
                   f'text_lane_note(){{ echo "text_lane_note $*" >> "{calls}"; }}\n'
@@ -253,7 +255,7 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
     def test_its_first_start_gets_the_30_minutes_it_had(self):
         """Its installer waits 20, measured on a 128 GB box; a new 64 GB box's first start builds its kernels on the
         smallest one, and bolt_answers gave it 30 (code review of v1.63.4): 30, and never less than its installer's."""
-        lane = int(re.search(r"VLANE_WAIT_MIN=(\d+)", (REPO / "install-nemotron.sh").read_text()).group(1))
+        lane = int(re.search(r"VLANE_WAIT_MIN=(\d+)", (REPO / "lanes/install-nemotron.sh").read_text()).group(1))
         self.assertRegex(INSTALL, r"(?m)^BOLT_START_MIN=30$")
         self.assertGreaterEqual(30, lane)
         self.assertLess(INSTALL.index("BOLT_START_MIN="), INSTALL.index("bolt_first_load() {"))
@@ -347,7 +349,7 @@ class ANew64GBBoxServesBolt(unittest.TestCase):
                     self.assertEqual([c for c in after if not c.startswith("curl ")], [],
                                      "nothing is fitted, started again or stopped")
                     self.assertIn("NOTE: the 27B does not answer yet, and opencode keeps its nominal limits, above its "
-                                  "pool here: once it serves, run python3 oc-fit-limits.py", out)
+                                  "pool here: once it serves, run python3 clients/oc-fit-limits.py", out)
                     # it was asked every 10 s for as long as the run says it waits, on the engine's own port
                     wait = int(re.search(r"^\s*if text_lane_answers (\d+); then$", INSTALL, re.M).group(1))
                     self.assertEqual(len(after), wait // 10, "one asking every 10 s of the wait")
@@ -465,13 +467,13 @@ class TheRunSaysIt(unittest.TestCase):
         rc, out, err = bash(f"MEM_CLASS=64\nNO_SERVICE=1\nLANE=27b\nCONTEXT_MODE=\nMODEL_CHOICE=stock\n{block}"
                             'echo "went on"', "64")
         self.assertEqual(rc, 1, err)
-        self.assertIn("--no-service prepares ./run.sh, which runs the 27B with the memory settings of a 128 GB DGX Spark", err)
+        self.assertIn("--no-service prepares ./lanes/run.sh, which runs the 27B with the memory settings of a 128 GB DGX Spark", err)
 
     def test_a_forced_class_that_is_no_class_is_refused_by_its_name(self):
         for cls, ok in (("64", True), ("128", True), ("", True), ("64GB", False), ("96", False)):
             with self.subTest(cls):
                 env = {k: v for k, v in os.environ.items() if not k.startswith("QWEN38_")}
-                r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh"\necho sourced'], capture_output=True,
+                r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"\necho sourced'], capture_output=True,
                                    text=True, timeout=30, env={**env, "QWEN38_MEMORY_CLASS": cls})
                 self.assertEqual((r.returncode, r.stdout), (0, "sourced\n") if ok else (1, ""), r.stderr)
                 if not ok:
@@ -500,7 +502,7 @@ class TheRunSaysIt(unittest.TestCase):
             with self.subTest(args=args, served=served):
                 units = wall.units_dir({"qwen38-sglang.service": unit(served)})
                 script = wall.walled("prepare-lane.sh", at=PREPARE_27B_PULL, units=units)
-                shutil.copy(REPO / "install.sh", pathlib.Path(script).parent)     # the pins it reads
+                shutil.copy(REPO / "install.sh", pathlib.Path(script).parents[1])     # the pins it reads, at the copy's root
                 env, record = wall.fenced_env(QWEN38_MEMORY_CLASS="64")
                 r = subprocess.run(["bash", script, *args], capture_output=True, text=True, timeout=60, env=env)
                 self.assertEqual(r.returncode, rc, (r.stdout + r.stderr)[-400:])
@@ -513,11 +515,11 @@ class TheRunSaysIt(unittest.TestCase):
         # it runs the 27B with a 128 GB box's memory settings and took MODEL_CHOICE=fp8: refused there,
         # as --no-service, which prepares it, is (found in review, 2026-10-23). Its throwaway HOME holds
         # no key, so a run that went on stops at that, and docker is fenced
-        said = "./run.sh runs the 27B with the memory settings of a 128 GB DGX Spark, and this box is a 64 GB one."
+        said = "./lanes/run.sh runs the 27B with the memory settings of a 128 GB DGX Spark, and this box is a 64 GB one."
         for cls, choice in (("64", "stock"), ("64", "fp8"), ("128", "stock")):
             with self.subTest(cls=cls, choice=choice):
                 env, record = wall.fenced_env(QWEN38_MEMORY_CLASS=cls, MODEL_CHOICE=choice)
-                r = subprocess.run(["bash", str(REPO / "run.sh")], capture_output=True, text=True, timeout=60, env=env)
+                r = subprocess.run(["bash", str(REPO / "lanes/run.sh")], capture_output=True, text=True, timeout=60, env=env)
                 self.assertEqual(r.returncode, 1, r.stderr[-400:])
                 (self.assertIn if cls == "64" else self.assertNotIn)(said, r.stderr)
                 self.assertEqual(wall.reached(record), [])
@@ -572,7 +574,7 @@ class TheRunSaysIt(unittest.TestCase):
                 self.assertEqual("FIT" in out, fits, out)
 
     def test_the_lanes_that_fit_come_from_boxmem(self):
-        r = subprocess.run([sys.executable, "-I", str(REPO / "boxmem.py"), "fitting", "--class", "64"],
+        r = subprocess.run([sys.executable, "-I", str(REPO / "lanes/boxmem.py"), "fitting", "--class", "64"],
                            capture_output=True, text=True)
         # the embed lane is not among them: never measured on a 64 GB box, as the other lanes refused there
         self.assertEqual(r.stdout.split(), ["27b", "nemotron", "speech"])

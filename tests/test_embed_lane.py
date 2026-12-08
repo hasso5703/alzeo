@@ -138,7 +138,7 @@ class ItsReference(unittest.TestCase):
     publishes, which TEI gave in v1.60.0: the mean they are rounded from is another vector (cosine 0.995 to 0.9998)."""
 
     def test_it_is_the_pinned_models_and_whole(self):
-        ref = json.loads((REPO / "pplx-reference.json").read_text())
+        ref = json.loads((REPO / "servers/pplx-reference.json").read_text())
         self.assertEqual(ref["model"], "pplx-embed-v1-0.6b")
         self.assertEqual(ref["revision"], REV)
         self.assertEqual(ref["repository"], MODEL)
@@ -190,7 +190,7 @@ class ItsPages(unittest.TestCase):
     def test_no_page_says_tei_serves_it(self):
         """TEI served the lane in v1.60.0. Where a page names it, it is as what served then, or what the vectors were compared with."""
         for f in (PAGE, REPO / "README.md", *README_PAGES, REPO / "dashboard" / "static" / "js" / "base.js", REPO / "install.sh",
-                  REPO / "prepare-lane.sh"):
+                  REPO / "lanes/prepare-lane.sh"):
             self.assertIsNone(re.search(r"served by Hugging Face|on TEI\b|TEI’s image|TEI's image|TEI on the CPU", f.read_text()), f.name)
 
     def test_the_cores_are_those_lscpu_lists(self):

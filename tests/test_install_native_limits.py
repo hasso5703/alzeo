@@ -13,6 +13,8 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "install.sh").read_text()
@@ -24,14 +26,14 @@ BLOCK = TEXT[START:END]
 def run(env_mode):
     d = pathlib.Path(tempfile.mkdtemp(prefix="native-limits-"))
     (d / "unit").write_text("ExecStart=... --context-length 1010000 ...\n")
-    (d / "oc-merge-limits.py").write_text(
+    (mkfile(d / where("oc-merge-limits.py"))).write_text(
         "import sys\nopen(sys.argv[0] + '.log', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
     script = ("set -euo pipefail\n"
               f'REPO_DIR="{d}"; SGL_UNIT_PATH="{d}/unit"; OC_USER_CFG="{d}/opencode.json"\n'
               f"CONTEXT_MODE=native; _ENV_CONTEXT_MODE={env_mode}; MEM_CLASS=128; OC_CTX=173000; OC_OUT=64000; OC_KEEP=38000\n"
               + BLOCK)
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
-    log = d / "oc-merge-limits.py.log"
+    log = d / "clients/oc-merge-limits.py.log"
     return r.stdout + r.stderr, log.read_text() if log.exists() else ""
 
 

@@ -15,6 +15,8 @@ The Nemotron lanes keep theirs: their checkpoints need it, and their units and d
 """
 import pathlib
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 LANE = ("qwen38-sglang.service.template", "qwen38-sglang-1m.service.template", "run.sh")
@@ -22,7 +24,7 @@ LANE = ("qwen38-sglang.service.template", "qwen38-sglang-1m.service.template", "
 
 def code(name):
     """The file without its comment lines."""
-    return "\n".join(ln for ln in (REPO / name).read_text().splitlines() if not ln.lstrip().startswith("#"))
+    return "\n".join(ln for ln in (REPO / where(name)).read_text().splitlines() if not ln.lstrip().startswith("#"))
 
 
 class The27BRunsNoCheckpointCode(unittest.TestCase):

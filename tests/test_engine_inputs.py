@@ -18,9 +18,11 @@ import sys
 import tempfile
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TOOL = REPO / "engine-inputs.py"
+TOOL = REPO / "lanes/engine-inputs.py"
 DIGEST = "lmsysorg/sglang@sha256:" + "a" * 64
 
 FAKE_DOCKER = """#!/bin/sh
@@ -291,7 +293,7 @@ class AUnitIsPutInPlaceDatedByWhatItsEngineReads(unittest.TestCase):
             unit.write_text(old)
             os.utime(unit, (1_700_000_000, 1_700_000_000))
         rendered.write_text(new)
-        r = subprocess.run(["bash", "-c", f'set -euo pipefail\nCONFIG_DIR="{d}"; . "{REPO}/lanes.sh"\n'
+        r = subprocess.run(["bash", "-c", f'set -euo pipefail\nCONFIG_DIR="{d}"; . "{REPO}/lanes/lanes.sh"\n'
                             f'UNIT_PUT="$(unit_put "{rendered}" "{unit}")"\necho "PUT=$UNIT_PUT"'],
                            capture_output=True, text=True, timeout=30, env={"PATH": f"{bin_}:/usr/bin:/bin"})
         return r, unit
@@ -330,15 +332,15 @@ class AUnitIsPutInPlaceDatedByWhatItsEngineReads(unittest.TestCase):
     def test_every_installer_puts_its_unit_through_it(self):
         for script in ("install.sh", "install-image.sh", "install-video.sh"):
             with self.subTest(script=script):
-                text = (REPO / script).read_text()
+                text = (REPO / where(script)).read_text()
                 self.assertIn('UNIT_PUT="$(unit_put "', text)
                 self.assertNotRegex(text, r'sudo install -m 644 "\$(RENDER|TMP_UNIT)"')
         # the three vLLM lanes' installers, through what they share (vllm-lane.sh)
-        shared = (REPO / "vllm-lane.sh").read_text()
+        shared = (REPO / "lanes/vllm-lane.sh").read_text()
         self.assertIn('put="$(unit_put "$1" "$INSTALLED")"', shared)
         for script in ("install-kolibri.sh", "install-nemotron.sh", "install-nemotron-super.sh", "vllm-lane.sh"):
             with self.subTest(script=script):
-                text = (REPO / script).read_text()
+                text = (REPO / where(script)).read_text()
                 self.assertNotRegex(text, r'sudo install -m 644 "\$(RENDER|TMP_UNIT|1)"')
                 if script != "vllm-lane.sh":
                     self.assertIn('vlane_put_unit "$RENDER"', text)
@@ -362,7 +364,7 @@ class AUnitIsPutInPlaceDatedByWhatItsEngineReads(unittest.TestCase):
         (bin_ / "sudo").chmod(0o755)
         rendered = box.t / "rendered"
         rendered.write_text(old.replace("qwen38-flash.service\n", "qwen38-flash.service qwen38-nemotron.service\n"))
-        r = subprocess.run(["bash", "-c", f'set -euo pipefail\nCONFIG_DIR="{box.cfg}"; . "{REPO}/lanes.sh"\n'
+        r = subprocess.run(["bash", "-c", f'set -euo pipefail\nCONFIG_DIR="{box.cfg}"; . "{REPO}/lanes/lanes.sh"\n'
                             f'unit_put "{rendered}" "{box.unit}"'], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{bin_}:/usr/bin:/bin"})
         self.assertEqual(r.stdout.strip(), "deps", r.stderr)

@@ -16,9 +16,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "install-inkling.sh").read_text()
+TEXT = (REPO / "lanes/install-inkling.sh").read_text()
 PINS = {k: v.strip('"') for k, v in (ln.split("=", 1) for ln in TEXT.splitlines()
                                        if ln.startswith("INKLING_") and "=" in ln)}
 SERVED = "inkling-2-mini"
@@ -28,7 +30,7 @@ WINDOW = 1048576
 
 
 def load(name, rel):
-    spec = importlib.util.spec_from_file_location(name, REPO / rel)
+    spec = importlib.util.spec_from_file_location(name, REPO / where(rel))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -58,7 +60,7 @@ class TheStagedUnit(unittest.TestCase):
     def stage(self, **env):
         e = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "HF_CACHE": str(self.hf), "LANES_UNIT_DIR": str(self.units),
              "QWEN38_MEMORY_CLASS": "128", **env}
-        r = subprocess.run(["bash", str(REPO / "install-inkling.sh"), "--stage", str(self.out)],
+        r = subprocess.run(["bash", str(REPO / "lanes/install-inkling.sh"), "--stage", str(self.out)],
                            capture_output=True, text=True, env=e, timeout=120)
         return r.returncode, r.stdout + r.stderr
 
@@ -134,7 +136,7 @@ class TheStagedUnit(unittest.TestCase):
         head = self.out.read_text().split("[Service]")[0]
         conflicts = set(re.search(r"^Conflicts=(.*)$", head, re.M).group(1).split())
         after = set(re.search(r"^After=(.*)$", head, re.M).group(1).split())
-        others = {f"{t.name[:-len('.template')]}" for t in REPO.glob("qwen38-*.service.template")
+        others = {f"{t.name[:-len('.template')]}" for t in glob("qwen38-*.service.template")
                   if re.search(r"^Conflicts=", t.read_text(), re.M)} - {"qwen38-inkling.service", "qwen38-sglang-1m.service",
                                                                          "qwen38-sglang-64.service"}
         self.assertEqual(conflicts, others)
@@ -142,7 +144,7 @@ class TheStagedUnit(unittest.TestCase):
 
     def test_with_no_file_to_write_to_it_refuses(self):
         e = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "LANES_UNIT_DIR": str(self.units)}
-        r = subprocess.run(["bash", str(REPO / "install-inkling.sh"), "--stage"], capture_output=True, text=True, env=e,
+        r = subprocess.run(["bash", str(REPO / "lanes/install-inkling.sh"), "--stage"], capture_output=True, text=True, env=e,
                            timeout=60)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("--stage takes the file to write the unit to", r.stderr)
@@ -227,8 +229,8 @@ class TheUninstall(unittest.TestCase):
         block = TEXT[start:TEXT.index("\n  exit 0\nfi\n", start) + len("\n  exit 0\nfi\n")]
         pins = [ln for ln in TEXT.splitlines() if ln.startswith(("INKLING_", "LOCAL_IMAGE=", "VLANE="))]
         script = "\n".join(["set -euo pipefail", "step(){ :; }", "die(){ echo \"ERROR: $*\" >&2; exit 1; }",
-                            f'LANES_UNIT_DIR="{self.sd}"', f'HERE="{REPO}"', f'. "{REPO}/lanes.sh"',
-                            f'. "{REPO}/sglang-lane.sh"', f'CONFIG_DIR="{self.cfg}"', *pins, "ACTION=uninstall",
+                            f'LANES_UNIT_DIR="{self.sd}"', f'HERE="{REPO}"', f'. "{REPO}/lanes/lanes.sh"',
+                            f'. "{REPO}/lanes/sglang-lane.sh"', f'CONFIG_DIR="{self.cfg}"', *pins, "ACTION=uninstall",
                             "UNIT=qwen38-inkling.service", f'INSTALLED="{self.unit}"', "CONTAINER=qwen38-inkling",
                             f'HF_CACHE="{self.hf}"', block])
         env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home))
@@ -290,7 +292,7 @@ class TheSwitch(unittest.TestCase):
                   "vllm-lane.sh", "qwen38-inkling.service.template", "oc-limits.sh", "oc-inkling.py", "oc-merge-limits.py",
                   # the merger loads its sibling, the server matcher
                   "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
-            shutil.copy(REPO / f, repo / f)
+            shutil.copy(REPO / where(f), mkfile(repo / where(f)))
         self.hf = self.t / "hf"
         # the unit an install put there: its image, this box's cache
         self.unit = self.units / "qwen38-inkling.service"
@@ -359,7 +361,7 @@ class ItsClients(unittest.TestCase):
         """Its pool holds its window 1.14 times over, and less the proxy's 8 % and 10 % for a smaller boot the pool still
         decides, by the cockpit's check; the window holds the prompt at opencode's compaction point, one agent step and the
         answer."""
-        r = subprocess.run(["bash", str(REPO / "oc-limits.sh"), "inkling"], capture_output=True, text=True)
+        r = subprocess.run(["bash", str(REPO / "clients/oc-limits.sh"), "inkling"], capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), "959000 32000 local, 1M", r.stderr)
         ctx, out = 959000, 32000
         self.assertLessEqual(ctx + out, int(POOL * 0.92 * 0.90))
@@ -385,7 +387,7 @@ class ItsClients(unittest.TestCase):
                 del os.environ["OC_INKLING_UNIT"]
 
     def test_its_provider_offers_the_templates_levels_and_images(self):
-        r = subprocess.run(["python3", str(REPO / "oc-inkling.py"), "http://127.0.0.1:30001/v1", "/k", "959000", "32000",
+        r = subprocess.run(["python3", str(REPO / "clients/oc-inkling.py"), "http://127.0.0.1:30001/v1", "/k", "959000", "32000",
                             "n"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         block = json.loads(r.stdout)["provider"]["inkling"]
@@ -404,23 +406,23 @@ class ItsClients(unittest.TestCase):
         self.assertEqual(block["options"]["apiKey"], "{file:/k}")
 
     def test_its_name_in_the_picker_says_its_checkpoint_and_window(self):
-        r = subprocess.run(["python3", str(REPO / "oc-point-default.py"), "--label", "inkling", "1048576"],
+        r = subprocess.run(["python3", str(REPO / "clients/oc-point-default.py"), "--label", "inkling", "1048576"],
                            capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), "Inkling 2 Mini + DSpark (local, 1M)")
 
     def test_opencode_is_pointed_at_it_and_pi_and_omp_send_its_levels(self):
         with tempfile.TemporaryDirectory(prefix="inkling-oc-") as d:
             oc = pathlib.Path(d, "opencode.json")
-            prov = json.loads(subprocess.run(["python3", str(REPO / "oc-inkling.py"), "http://127.0.0.1:30001/v1", "/k",
+            prov = json.loads(subprocess.run(["python3", str(REPO / "clients/oc-inkling.py"), "http://127.0.0.1:30001/v1", "/k",
                                               "959000", "32000", "n"], capture_output=True, text=True).stdout)
             oc.write_text(json.dumps({"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {
                 "options": {"baseURL": "http://127.0.0.1:30001/v1"}, "models": {"qwen3.8-27b": {}}}}}))
             src = pathlib.Path(d, "src.json")
             src.write_text(json.dumps(prov))
-            r = subprocess.run(["python3", str(REPO / "oc-merge-limits.py"), str(oc), "--add-providers", str(src)],
+            r = subprocess.run(["python3", str(REPO / "clients/oc-merge-limits.py"), str(oc), "--add-providers", str(src)],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            r = subprocess.run(["python3", str(REPO / "oc-point-default.py"), str(oc), "inkling", "inkling", "1048576"],
+            r = subprocess.run(["python3", str(REPO / "clients/oc-point-default.py"), str(oc), "inkling", "inkling", "1048576"],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             cfg = json.loads(oc.read_text())

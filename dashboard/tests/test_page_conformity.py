@@ -183,7 +183,7 @@ class SettingsListsEachDifference(unittest.TestCase):
         # one name a setting, in the page and in the list install.sh prints (conformity.py's PLAN_NAMES): the Kolibri-1
         # checkpoint in both since 2026-11-10, two copies no test held together
         spec = importlib.util.spec_from_file_location("conformity_for_the_page", pathlib.Path(__file__).resolve().parents[2]
-                                                      / "conformity.py")
+                                                      / "lanes/conformity.py")
         conformity = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(conformity)
         self.assertEqual(run(self, "report(CF_NAME);"), conformity.PLAN_NAMES)

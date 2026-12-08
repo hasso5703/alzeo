@@ -12,6 +12,8 @@ import re
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SWITCH = (REPO / "switch-model.sh").read_text()
@@ -57,10 +59,10 @@ class Box:
                   "install-ornith-122b.sh", "vllm-lane.sh", "ple-table.py", "install-flash-unsloth.sh", "llamacpp-lane.sh",
                   "gguf-fetch.py", "install-transcribe.sh", "install-lfm25.sh", "sglang-lane.sh",
                   "install-lfm3.sh", "install-inkling.sh", "install-qwen4-35b.sh"):
-            (repo / f).write_text((REPO / f).read_text())
+            (mkfile(repo / where(f))).write_text((REPO / where(f)).read_text())
         # the Nemotron lane's unit, as install-nemotron.sh writes it: its image, its cache, the
         # checkpoint and the memory share on lines of their own
-        pins = dict(line.split("=", 1) for line in (REPO / "install-nemotron.sh").read_text().splitlines()
+        pins = dict(line.split("=", 1) for line in (REPO / "lanes/install-nemotron.sh").read_text().splitlines()
                     if line.startswith("NEMOTRON_BOLT_") and "=" in line)
         self.nemotron_pins = {k: v.strip('"') for k, v in pins.items()}
         self.nemotron_unit = units / "qwen38-nemotron.service"
@@ -72,7 +74,7 @@ class Box:
             f"  --gpu-memory-utilization {self.nemotron_pins['NEMOTRON_BOLT_GMU']} \\\n"
             "  --port 30000\n")
         # the Nemotron Super lane's unit, the same way (the image is the Bolt lane's)
-        spins = dict(line.split("=", 1) for line in (REPO / "install-nemotron-super.sh").read_text().splitlines()
+        spins = dict(line.split("=", 1) for line in (REPO / "lanes/install-nemotron-super.sh").read_text().splitlines()
                      if line.startswith("NEMOTRON_SUPER_") and "=" in line)
         self.super_pins = {k: v.strip('"') for k, v in spins.items()}
         self.super_unit = units / "qwen38-nemotron-super.service"
@@ -84,7 +86,7 @@ class Box:
             f"  --gpu-memory-utilization {self.super_pins['NEMOTRON_SUPER_GMU']} \\\n"
             "  --port 30000\n")
         # the Qwen3.8 Flash-Next FP4-Local lane's unit: its image by digest, its cache, its checkpoint
-        fpins = dict(line.split("=", 1) for line in (REPO / "install-flash-local.sh").read_text().splitlines()
+        fpins = dict(line.split("=", 1) for line in (REPO / "lanes/install-flash-local.sh").read_text().splitlines()
                      if line.startswith("FLASH_LOCAL_") and "=" in line)
         self.flocal_pins = {k: v.strip('"') for k, v in fpins.items()}
         self.flocal_unit = units / "qwen38-flash-local.service"
@@ -95,7 +97,7 @@ class Box:
             f"  vllm serve {self.flocal_pins['FLASH_LOCAL_REPO']} --revision {self.flocal_pins['FLASH_LOCAL_REV']} \\\n"
             "    --gpu-memory-utilization 0.8 --port 30000'\n")
         # the Ornith lane's unit: the Qwen3.8 Flash-Next FP4-Local lane's image by digest, its cache, its checkpoint
-        opins = dict(line.split("=", 1) for line in (REPO / "install-ornith-122b.sh").read_text().splitlines()
+        opins = dict(line.split("=", 1) for line in (REPO / "lanes/install-ornith-122b.sh").read_text().splitlines()
                      if line.startswith("ORNITH_122B_") and "=" in line)
         self.ornith_pins = {k: v.strip('"') for k, v in opins.items()}
         self.ornith_unit = units / "qwen38-ornith-122b.service"
@@ -106,7 +108,7 @@ class Box:
             f"  vllm serve {self.ornith_pins['ORNITH_122B_REPO']} --revision {self.ornith_pins['ORNITH_122B_REV']} \\\n"
             "    --gpu-memory-utilization 0.8 --port 30000'\n")
         # the Unsloth GGUF lane's unit: llama.cpp's image by digest, its cache read-only, its GGUF by its snapshot
-        upins = dict(line.split("=", 1) for line in (REPO / "install-flash-unsloth.sh").read_text().splitlines()
+        upins = dict(line.split("=", 1) for line in (REPO / "lanes/install-flash-unsloth.sh").read_text().splitlines()
                      if line.startswith("FLASH_UNSLOTH_") and "=" in line)
         self.unsloth_pins = {k: v.strip('"') for k, v in upins.items()}
         self.unsloth_unit = units / "qwen38-flash-unsloth.service"
@@ -118,7 +120,7 @@ class Box:
             f"{self.unsloth_pins['FLASH_UNSLOTH_REV']}/x.gguf -c 262144 --port 30000'\n")
         # the NVIDIA Nemotron Transcribe lane's unit: llama.cpp's image by digest, its cache read-only, its GGUF by its
         # snapshot, on a port of its own (v1.51)
-        tpins = dict(line.split("=", 1) for line in (REPO / "install-transcribe.sh").read_text().splitlines()
+        tpins = dict(line.split("=", 1) for line in (REPO / "lanes/install-transcribe.sh").read_text().splitlines()
                      if line.startswith("TRANSCRIBE_") and "=" in line)
         self.transcribe_pins = {k: v.strip('"') for k, v in tpins.items()}
         self.transcribe_unit = units / "qwen38-transcribe.service"
@@ -130,7 +132,7 @@ class Box:
             f"{self.transcribe_pins['TRANSCRIBE_REV']}/x.gguf -c 65536 --port 30036'\n")
         # the Liquid AI LFM2.5 24B-A2B lane's unit: the 27B lane's SGLang image by digest, its cache, its checkpoint
         # and its draft, each at its revision
-        lpins = dict(line.split("=", 1) for line in (REPO / "install-lfm25.sh").read_text().splitlines()
+        lpins = dict(line.split("=", 1) for line in (REPO / "lanes/install-lfm25.sh").read_text().splitlines()
                      if line.startswith("LFM25_") and "=" in line)
         self.lfm25_pins = {k: v.strip('"') for k, v in lpins.items()}
         self.lfm25_unit = units / "qwen38-lfm25.service"
@@ -143,7 +145,7 @@ class Box:
             f"    --speculative-draft-model-path {self.lfm25_pins['LFM25_DRAFT_REPO']} "
             f"--speculative-draft-model-revision {self.lfm25_pins['LFM25_DRAFT_REV']} --port 30000'\n")
         # the Liquid AI LFM3 lane's unit: vLLM's nightly image by digest, its cache, its checkpoint at its revision
-        l3pins = dict(line.split("=", 1) for line in (REPO / "install-lfm3.sh").read_text().splitlines()
+        l3pins = dict(line.split("=", 1) for line in (REPO / "lanes/install-lfm3.sh").read_text().splitlines()
                       if line.startswith("LFM3_") and "=" in line)
         self.lfm3_pins = {k: v.strip('"') for k, v in l3pins.items()}
         self.lfm3_unit = units / "qwen38-lfm3.service"
@@ -153,7 +155,7 @@ class Box:
             f"  {self.lfm3_pins['LFM3_IMAGE']} \\\n"
             f"    {self.lfm3_pins['LFM3_REPO']} --revision {self.lfm3_pins['LFM3_REV']} --port 30000'\n")
         # the Inkling 2 Mini lane's unit: its own SGLang image by digest, its cache, its checkpoint at its revision
-        ipins = dict(line.split("=", 1) for line in (REPO / "install-inkling.sh").read_text().splitlines()
+        ipins = dict(line.split("=", 1) for line in (REPO / "lanes/install-inkling.sh").read_text().splitlines()
                      if line.startswith("INKLING_") and "=" in line)
         self.inkling_pins = {k: v.strip('"') for k, v in ipins.items()}
         self.inkling_unit = units / "qwen38-inkling.service"
@@ -164,7 +166,7 @@ class Box:
             f"  python3 -m sglang.launch_server --model-path {self.inkling_pins['INKLING_REPO']} "
             f"--revision {self.inkling_pins['INKLING_REV']} --port 30000'\n")
         # the Qwen4 35B-A3B lane's unit: its own SGLang image by digest, its cache, its checkpoint at its revision
-        qpins = dict(line.split("=", 1) for line in (REPO / "install-qwen4-35b.sh").read_text().splitlines()
+        qpins = dict(line.split("=", 1) for line in (REPO / "lanes/install-qwen4-35b.sh").read_text().splitlines()
                      if line.startswith("QWEN4_35B_") and "=" in line)
         self.qwen4_pins = {k: v.strip('"') for k, v in qpins.items()}
         self.qwen4_unit = units / "qwen38-qwen4-35b.service"

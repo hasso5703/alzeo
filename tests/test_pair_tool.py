@@ -132,7 +132,7 @@ class Box:
         self.cfg = self.home / ".config/qwen38"
         self.cfg.mkdir(parents=True)
         (self.cfg / "api-key").write_text(key + "\n")
-        shutil.copy(REPO / "keepalive-proxy.py", self.cfg / "keepalive-proxy.py")    # its installed proxy
+        shutil.copy(REPO / "servers/keepalive-proxy.py", self.cfg / "keepalive-proxy.py")    # its installed proxy
         self.engine_handler = fake_engine(name, model)
         engine = Engine(("127.0.0.1", 0), self.engine_handler)
         threading.Thread(target=engine.serve_forever, daemon=True).start()
@@ -149,7 +149,7 @@ class Box:
             os.environ.pop(k, None)
         os.environ.update(env or {})
         try:
-            spec = importlib.util.spec_from_file_location(f"kp_tool_{name}_{time.time_ns()}", REPO / "keepalive-proxy.py")
+            spec = importlib.util.spec_from_file_location(f"kp_tool_{name}_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
             self.mod = importlib.util.module_from_spec(spec)
             argv, sys.argv = sys.argv, ["keepalive-proxy.py"]
             try:
@@ -215,7 +215,7 @@ class PairTool(unittest.TestCase):
     def run_tool(self, box, *args, stdin=""):
         env = {"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(box.home), "PAIR_PORT": str(box.pair_port),
                "FAKE_SSH_BOXES": str(self.boxes_file), "FAKE_SSH_LOG": str(self.ssh_log)}
-        r = subprocess.run([sys.executable, str(REPO / "pair.py"), *args], input=stdin, env=env,
+        r = subprocess.run([sys.executable, str(REPO / "clients/pair.py"), *args], input=stdin, env=env,
                            capture_output=True, text=True, timeout=180)
         return r.returncode, r.stdout + r.stderr
 
@@ -375,7 +375,7 @@ class PairTool(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         held = localports.held(self)        # box2 now says a pair port nothing listens on: the check waits 10 s
         self.ssh_boxes({"box2": {"home": str(self.b2.home), "pair_port": held, "from": "127.0.0.1"}})
-        proc = subprocess.Popen([sys.executable, str(REPO / "pair.py"), "add", "127.0.0.1", "--ssh", "box2"],
+        proc = subprocess.Popen([sys.executable, str(REPO / "clients/pair.py"), "add", "127.0.0.1", "--ssh", "box2"],
                                 env=self.tool_env(self.b1), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -395,11 +395,11 @@ class PairTool(unittest.TestCase):
 
     def remote(self, box, req):
         """The other box's half of pair.py, run on `box` as ssh_call runs it there: its answer."""
-        spec = importlib.util.spec_from_file_location(f"pair_boot_{time.time_ns()}", REPO / "pair.py")
+        spec = importlib.util.spec_from_file_location(f"pair_boot_{time.time_ns()}", REPO / "clients/pair.py")
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)       # its main() runs only as a script
         code = tool.REMOTE_BOOT
-        stdin = base64.b64encode((REPO / "pair.py").read_bytes()).decode() + "\n" + json.dumps(req) + "\n"
+        stdin = base64.b64encode((REPO / "clients/pair.py").read_bytes()).decode() + "\n" + json.dumps(req) + "\n"
         r = subprocess.run([sys.executable, "-I", "-c", code], input=stdin, env=self.tool_env(box),
                            capture_output=True, text=True, timeout=60)
         return json.loads(r.stdout.strip().splitlines()[-1])
@@ -490,7 +490,7 @@ class PairTool(unittest.TestCase):
         rc, out = self.run_tool(self.b1, "remove", "box2")
         self.assertEqual(rc, 0, out)
         self.assertIn("box2 could not be told", out)
-        self.assertIn("python3 ~/dgx-spark-qwen38/pair.py remove box1", out)
+        self.assertIn("python3 ~/dgx-spark-qwen38/clients/pair.py remove box1", out)
         self.assertEqual(self.b1.pair()["peers"], [])
 
     def test_two_boxes_of_one_name_are_told_to_name_one(self):
@@ -641,7 +641,7 @@ class TheUninstallNamesThePair(unittest.TestCase):
 
     def test_a_paired_box_is_told_to_unpair_first(self):
         cfg, out = self.inventory("paired")
-        self.assertIn(f"  pair      {cfg}/pair.json (this box is paired: run pair.py remove first, so that the other "
+        self.assertIn(f"  pair      {cfg}/pair.json (this box is paired: run clients/pair.py remove first, so that the other "
                       "box forgets this one)", out)
         self.assertIn("INVENTORY-END", out)
 
@@ -651,7 +651,7 @@ class TheUninstallNamesThePair(unittest.TestCase):
             with self.subTest(state=state):
                 cfg, out = self.inventory(state)
                 self.assertIn(f"  pair      {cfg}/pair (this box's certificate for a pair, made by pair.py)", out)
-                self.assertNotIn("run pair.py remove", out)
+                self.assertNotIn("run clients/pair.py remove", out)
 
     def test_a_box_never_paired_gets_no_such_line(self):
         _, out = self.inventory("never")

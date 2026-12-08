@@ -18,9 +18,9 @@ Community License, with the same Excluded Territories.
 ```
 
 A plain `./install.sh` puts in its unit, as for every lane; its first Load builds its runtime
-(`./prepare-lane.sh image-h3`, as you, no sudo) and fetches its weights. `./install.sh --with-image-h3`
+(`./lanes/prepare-lane.sh image-h3`, as you, no sudo) and fetches its weights. `./install.sh --with-image-h3`
 does it all at install and proves it serves; `--no-image-h3` leaves it out of the run that passes it;
-`./install-image-h3.sh --uninstall` removes its unit and its runtime and leaves the weights.
+`./lanes/install-image-h3.sh --uninstall` removes its unit and its runtime and leaves the weights.
 
 ## What it needs
 

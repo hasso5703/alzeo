@@ -34,4 +34,4 @@ safe around it.
 ## In the repo
 
 - [docs/video-lane.md](../video-lane.md), the lane page with its flags study, the Turbo and its pins
-- [BENCHMARKS.md](../../BENCHMARKS.md), every number with its method
+- [BENCHMARKS.md](../BENCHMARKS.md), every number with its method

@@ -48,8 +48,8 @@ the other kernel or firmware.
 
 ## How it was measured
 
-- Speed: `./bench.sh`, three runs or more on each box, the median of each run.
-- Quality: GSM8K with SGLang's `run_eval`, MMLU and HumanEval with the drivers in [evals/](../evals/),
+- Speed: `./bench/bench.sh`, three runs or more on each box, the median of each run.
+- Quality: GSM8K with SGLang's `run_eval`, MMLU and HumanEval with the drivers in [bench/evals/](../bench/evals/),
   the same scripts and engine image on both boxes the same morning.
-- The long prompt: [needle.sh](../needle.sh), sent through the proxy as a client sends it.
-- Methods and older measurements: [BENCHMARKS.md](../BENCHMARKS.md).
+- The long prompt: [needle.sh](../bench/needle.sh), sent through the proxy as a client sends it.
+- Methods and older measurements: [BENCHMARKS.md](BENCHMARKS.md).

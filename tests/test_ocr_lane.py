@@ -14,12 +14,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "dashboard"))
 import lifecycle as lc  # noqa: E402
 
-INSTALLER = REPO / "install-ocr.sh"
+INSTALLER = REPO / "lanes/install-ocr.sh"
 PINS = dict(re.findall(r'^(OCR_[A-Z_]+)="?([^"\n]*)"?$', INSTALLER.read_text(), re.M))
 FILES = re.findall(r'^  "([^"=]+)=[0-9a-f]{40,64}:\d+"$', INSTALLER.read_text(), re.M)
 
@@ -124,7 +126,7 @@ class ItsHead(Staged):
         (self.pdf_lib(unit) / "pypdfium2" / "__init__.py").unlink()
         r = run()
         self.assertEqual((r.returncode, lc.parse_preflight(r.stderr.splitlines())["verdict"]), (78, "lacks its files"), r.stderr)
-        self.assertIn("./install-ocr.sh --prepare", r.stderr)
+        self.assertIn("./lanes/install-ocr.sh --prepare", r.stderr)
         self.whole(unit)
         room, again = int(PINS["OCR_ROOM_GIB"]), int(PINS["OCR_AGAIN_GIB"])
         for gib, n, rc in ((room, 0, 0), (room - 0.1, 0, 78), (again, 2, 0), (again - 0.1, 2, 78)):
@@ -257,7 +259,7 @@ class AnUpdateSeesWhatItLacks(Staged):
         unit = self.stage()
 
         def needs():
-            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh"; unit_needs "{self.out}"'], capture_output=True, text=True,
+            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; unit_needs "{self.out}"'], capture_output=True, text=True,
                                env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(self.home), "LANES_UNIT_DIR": str(self.units)})
             self.assertEqual(r.returncode, 0, r.stderr)
             return r.stdout.split("\n")[:-1]
@@ -279,7 +281,7 @@ class TheInstaller(Staged):
         text = INSTALLER.read_text()
         self.assertRegex(text, r'(?m)^PDF_WHEEL_SHA256="[0-9a-f]{64}"$')
         # the prompts the recipe reads, every one of them fetched
-        models = (REPO / "ocr_models.py").read_text()
+        models = (REPO / "servers/ocr_models.py").read_text()
         for name in re.findall(r'"(document_structured|document_markdown|plain_ocr|formula_recognition|kie_fields)"', models):
             self.assertIn(f"prompts/{name}.txt", FILES, name)
         for f in ("model.safetensors", "tokenizer.json", "config.json", "preprocessor_config.json", "chat_template.jinja"):
@@ -303,7 +305,7 @@ class AnUpdateKeepsTheCodeTheFrontRuns(Staged):
     CODE = ("ocr-server.py", "ocr_models.py", "ocr_pages.py")
 
     def code_id(self):
-        return hashlib.sha256(b"".join((REPO / f).read_bytes() for f in self.CODE)).hexdigest()[:12]
+        return hashlib.sha256(b"".join((REPO / where(f)).read_bytes() for f in self.CODE)).hexdigest()[:12]
 
     def run_drop(self, cfg, installed, mainpid):
         """put_code and drop_old_code as the installer runs them, with a systemctl that answers only the MainPID question."""

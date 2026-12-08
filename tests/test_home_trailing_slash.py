@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -47,7 +49,7 @@ class OneSpellingOfTheHome(unittest.TestCase):
     def test_every_entry_point_says_it_once_before_it_uses_the_home(self):
         for f in ENTRY:
             with self.subTest(f):
-                lines = (REPO / f).read_text().splitlines()
+                lines = (REPO / where(f)).read_text().splitlines()
                 at = [i for i, ln in enumerate(lines) if ln == LINE]
                 self.assertEqual(len(at), 1, "the line, once")
                 uses = [i for i, ln in enumerate(lines) if re.search(r"\$\{?HOME\b", ln)
@@ -99,7 +101,7 @@ class WhatWasWrittenWithTheSlash(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             unit = pathlib.Path(t) / "u.service"
             unit.write_text("ExecStart=docker run -v /home/nvidia//.cache/huggingface:/root/.cache/huggingface img\n")
-            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh"; unit_hf_cache "{unit}"'], capture_output=True,
+            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; unit_hf_cache "{unit}"'], capture_output=True,
                                text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "HOME": t})
             self.assertEqual(r.stdout, "/home/nvidia/.cache/huggingface\n", r.stderr)
 
@@ -134,7 +136,7 @@ class WhatWasWrittenWithTheSlash(unittest.TestCase):
         for script, lane in (("install-image.sh", "image"), ("install-video.sh", "video"), ("install-speech.sh", "speech"),
                              ("install-image-h3.sh", "image-h3")):
             with self.subTest(script):
-                lines = (REPO / script).read_text().splitlines()
+                lines = (REPO / where(script)).read_text().splitlines()
                 take = [ln for ln in lines if re.match(r"(installed|installed_env)\(\)\{|LANE_DIR=|HF_CACHE=\"\$\{HF_CACHE:-\$\(installed_env", ln)]
                 self.assertEqual(len(take), 4 if lane != "speech" else 2, take)
                 with tempfile.TemporaryDirectory() as t:
@@ -168,7 +170,7 @@ class WhatWasWrittenWithTheSlash(unittest.TestCase):
         # opencode's folder, the way it says to start oc), install-agent.sh writes what it finds into a unit
         for f in ("install.sh", "dashboard/install-agent.sh"):
             with self.subTest(f):
-                lines = (REPO / f).read_text().splitlines()
+                lines = (REPO / where(f)).read_text().splitlines()
                 self.assertEqual(lines.count(PATH_LINE), 1)
                 self.assertEqual(lines.index(PATH_LINE), lines.index(LINE) + 3, "the PATH line follows the home's")
 
@@ -226,7 +228,7 @@ class WhatWasWrittenWithTheSlash(unittest.TestCase):
     def test_flash_local_lists_its_table_folders_once(self):
         # install-flash-local.sh --uninstall: the folder its installer recorded as given (FLASH_LOCAL_PLE_DIR=~/...
         # from such a shell) and the default folder are one
-        lines = (REPO / "install-flash-local.sh").read_text().splitlines()
+        lines = (REPO / "lanes/install-flash-local.sh").read_text().splitlines()
         start = next(i for i, ln in enumerate(lines) if ln.strip().startswith('TABLE_DIRS="$('))
         stop = next(i for i in range(start, len(lines)) if "!seen[$0]++')\"" in lines[i])
         with tempfile.TemporaryDirectory() as t:

@@ -152,7 +152,7 @@ def fresh_proxy_module(upstream_port, keys_path=None, upstream_key=None):
     """
     _fresh[0] += 1
     spec = importlib.util.spec_from_file_location(
-        "kproxy_keys_%d" % _fresh[0], REPO / "keepalive-proxy.py")
+        "kproxy_keys_%d" % _fresh[0], REPO / "servers/keepalive-proxy.py")
     mod = importlib.util.module_from_spec(spec)
     names = ("UPSTREAM", "QWEN38_CLIENT_KEYS_FILE", "QWEN38_UPSTREAM_API_KEY")
     saved = [os.environ.get(k) for k in names]

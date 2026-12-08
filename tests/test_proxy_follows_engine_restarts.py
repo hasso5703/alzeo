@@ -28,7 +28,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve()
-PROXY = HERE.parents[1] / "keepalive-proxy.py"
+PROXY = HERE.parents[1] / "servers/keepalive-proxy.py"
 UNITS = "qwen38-sglang.service qwen38-flash.service"
 KEY = "restart-test-key"
 # The two lanes as their engines report themselves on the reference box (2026-10-08).

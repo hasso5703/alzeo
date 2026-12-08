@@ -1150,7 +1150,7 @@ class PureHelpers(unittest.TestCase):
         # security question about the same rules: one grammar (finding 7)
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "ocml", Path(ar.__file__).resolve().parents[1] / "oc-merge-limits.py")
+            "ocml", Path(ar.__file__).resolve().parents[1] / "clients/oc-merge-limits.py")
         ocml = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ocml)
         for text, pattern in (("curl https://oss-cn-hangzhou.aliyuncs.com/x", "*aliyuncs.com*"),
@@ -1166,7 +1166,7 @@ class PureHelpers(unittest.TestCase):
         # installer calls it wrong (finding 7): same probes, one table
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "ocml", Path(ar.__file__).resolve().parents[1] / "oc-merge-limits.py")
+            "ocml", Path(ar.__file__).resolve().parents[1] / "clients/oc-merge-limits.py")
         ocml = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ocml)
         probes = ocml.deny_probes()

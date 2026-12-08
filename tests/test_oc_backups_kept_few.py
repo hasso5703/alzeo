@@ -13,7 +13,7 @@ import shutil
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-MERGE = REPO / "oc-merge-limits.py"
+MERGE = REPO / "clients/oc-merge-limits.py"
 
 
 def load_module():

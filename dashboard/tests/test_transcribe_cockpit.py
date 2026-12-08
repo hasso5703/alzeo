@@ -24,7 +24,7 @@ DASH = HERE.parents[1]
 REPO = HERE.parents[2]
 BOOT = (HERE.parent / "fixtures" / "flash-unsloth-boot.log").read_text().splitlines()
 U = "qwen38-transcribe.service"
-INSTALLER = (REPO / "install-transcribe.sh").read_text()
+INSTALLER = (REPO / "lanes/install-transcribe.sh").read_text()
 REPO_ID = re.search(r'^TRANSCRIBE_REPO="([^"]+)"', INSTALLER, re.M).group(1)
 REV = re.search(r'^TRANSCRIBE_REV="([0-9a-f]{40})"', INSTALLER, re.M).group(1)
 FILES = [re.search(rf'^{v}="([^"=]+)=', INSTALLER, re.M).group(1) for v in ("TRANSCRIBE_FILE", "TRANSCRIBE_MMPROJ")]

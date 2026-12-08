@@ -11,6 +11,8 @@ business. Pure static parsing, runs anywhere, no box needed.
 import re
 import unittest
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -24,7 +26,7 @@ def _vars(path, pattern):
     served drafter and the 27B digest, which were then never checked (found in review,
     2026-09-24)."""
     out = {}
-    for line in open(REPO / path):
+    for line in open(REPO / where(path)):
         m = re.match(rf"^({pattern})=(.*)$", line.rstrip())
         if not m or m.group(1) in out:
             continue
@@ -40,7 +42,7 @@ def _between(text, start, end):
 
 
 def _literals(path, pattern):
-    return set(re.findall(pattern, open(REPO / path).read()))
+    return set(re.findall(pattern, open(REPO / where(path)).read()))
 
 
 class UninstallKnowsEveryResidue(unittest.TestCase):
@@ -81,7 +83,7 @@ class UninstallKnowsEveryResidue(unittest.TestCase):
     def test_the_image_lanes_checkpoint_is_in_the_weights_inventory(self):
         # install-image.sh pins it, not install.sh, and it was the one missing: 31 GB
         # that uninstall.sh neither listed nor offered to reclaim (2026-09-23).
-        m = re.search(r'\bMODEL="\$\{MODEL:-([^}]+)\}"', open(REPO / "install-image.sh").read())
+        m = re.search(r'\bMODEL="\$\{MODEL:-([^}]+)\}"', open(REPO / "lanes/install-image.sh").read())
         self.assertIsNotNone(m)
         self.assertIn(m.group(1), self.hf_repos)
 
@@ -103,7 +105,7 @@ class UninstallKnowsEveryResidue(unittest.TestCase):
         # name: the Nemotron lane's vLLM base was missing, about 24 GB that --list neither showed
         # nor offered to reclaim, a digest pull leaving no tag (found in review, 2026-10-16).
         missing = []
-        for path in sorted(REPO.glob("install-*.sh")):
+        for path in sorted(glob("install-*.sh")):
             for k, v in _vars(path.name, r"[A-Z0-9_]*_REPO|[A-Z0-9_]*_MODEL|[A-Z0-9_]*IMAGE").items():
                 if v.startswith("$") or ("/" not in v and ":" not in v):
                     continue
@@ -142,8 +144,8 @@ class UninstallKnowsEveryResidue(unittest.TestCase):
         # the lanes' containers are named in their unit templates and the flash launcher,
         # run.sh's in run.sh
         names = {}
-        for f in ["install.sh", "run.sh"] + sorted(p.name for p in REPO.glob("*.template")):
-            for n in re.findall(r"docker run [^\n]*?--name ([a-z0-9-]+)", (REPO / f).read_text()):
+        for f in ["install.sh", "run.sh"] + sorted(p.name for p in glob("*.template")):
+            for n in re.findall(r"docker run [^\n]*?--name ([a-z0-9-]+)", (REPO / where(f)).read_text()):
                 names.setdefault(n, f)
         self.assertTrue({"qwen38-sglang", "qwen38-flash", "qwen38-sglang-run"} <= set(names), names)
         for n in sorted(names):

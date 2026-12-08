@@ -48,7 +48,7 @@ def _no_key():
 
 
 HERE = Path(__file__).resolve()
-SPEC = importlib.util.spec_from_file_location("kproxy_conn_ceiling", HERE.parents[1] / "keepalive-proxy.py")
+SPEC = importlib.util.spec_from_file_location("kproxy_conn_ceiling", HERE.parents[1] / "servers/keepalive-proxy.py")
 
 
 class Engine(http.server.BaseHTTPRequestHandler):
@@ -342,7 +342,7 @@ class NoDescriptorLeft(unittest.TestCase):
     with no pause, a core at 100 % and no line in the journal (measured under ulimit -n 64, 2026-11-30)."""
 
     def test_the_unit_gives_the_proxy_more_than_systemd_s_own_limit(self):
-        unit = (HERE.parents[1] / "qwen38-keepalive.service.template").read_text()
+        unit = (HERE.parents[1] / "systemd/qwen38-keepalive.service.template").read_text()
         self.assertGreaterEqual(int(re.search(r"^LimitNOFILE=(\d+)$", unit, re.M).group(1)), 65536)
 
     def test_it_waits_says_so_once_and_serves_again(self):
@@ -353,7 +353,7 @@ class NoDescriptorLeft(unittest.TestCase):
         self.addCleanup(engine.shutdown)
         with tempfile.TemporaryDirectory() as home, open(os.path.join(home, "journal"), "w+") as journal:
             proc, port = localports.spawn(lambda port: subprocess.Popen(
-                [sys.executable, "-u", str(HERE.parents[1] / "keepalive-proxy.py"), str(port)],
+                [sys.executable, "-u", str(HERE.parents[1] / "servers/keepalive-proxy.py"), str(port)],
                 env={"PATH": os.environ.get("PATH", ""), "HOME": home, "PROXY_BIND": "127.0.0.1",
                      "UPSTREAM": f"http://127.0.0.1:{engine.server_port}"},
                 stdout=journal, stderr=journal,

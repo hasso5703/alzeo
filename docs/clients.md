@@ -198,7 +198,7 @@ VL's 1,048,576.
 Reasoning effort is a first-class field in both dialects: `lean`, which a
 request that names no level gets, and Qwen's own `low`, `medium` and `xhigh`
 (the template maps `max`/`high` to `xhigh` and `minimal` to `low`; the levels
-and what each costs are in [LEAN.md](../LEAN.md), and a box installed with
+and what each costs are in [LEAN.md](LEAN.md), and a box installed with
 `LEAN_DEFAULT=0` keeps Qwen's `xhigh` as the default). Long turns cost time at the
 engine's speed, not yours: an `xhigh` turn can stream for minutes on a
 correct answer, and several clients have wall-clock watchdogs that read

@@ -5,6 +5,8 @@ precision or another model fails here until the name follows it. The targets' id
 import pathlib
 import re
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 BASE = (REPO / "dashboard/static/js/base.js").read_text()
@@ -51,7 +53,7 @@ def table(name):
 
 
 def pinned(script, var):
-    m = re.search(rf'(?m)^{var}="([^"$]+)"', (REPO / script).read_text())
+    m = re.search(rf'(?m)^{var}="([^"$]+)"', (REPO / where(script)).read_text())
     return m.group(1) if m else None
 
 
@@ -96,7 +98,7 @@ class EachVersionHasItsOfficialName(unittest.TestCase):
     def test_a_gguf_versions_precision_is_the_folder_its_parts_are_pinned_in(self):
         # Unsloth's repository holds every quantization of the model: the precision a version's name and its button say
         # is the folder of the first part its installer pins, two versions of one repository since v1.49
-        text = (REPO / "install-flash-unsloth.sh").read_text()
+        text = (REPO / "lanes/install-flash-unsloth.sh").read_text()
         for target, var in PRECISION.items():
             with self.subTest(target=target):
                 folder = re.search(rf'^{var}="([^/"]+)/', text, re.M).group(1)
@@ -106,7 +108,7 @@ class EachVersionHasItsOfficialName(unittest.TestCase):
 
     def test_the_nvidia_nemotron_transcribe_lanes_precision_is_the_file_its_installer_pins(self):
         # its repository holds every quantization: the name says the one the lane loads, read off its pinned file
-        text = (REPO / "install-transcribe.sh").read_text()
+        text = (REPO / "lanes/install-transcribe.sh").read_text()
         file = re.search(r'^TRANSCRIBE_FILE="([^"=]+)=', text, re.M).group(1)
         quant = re.search(r"\.(Q\d+_\d+)\.gguf$", file).group(1)
         self.assertEqual(set(words(quant)), UNSAID["transcribe"])

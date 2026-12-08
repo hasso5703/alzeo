@@ -26,7 +26,7 @@ TEXT = "请用中文回答这个问题，并且解释每一步。" * 40 + "😀�
 
 
 def load_proxy(name):
-    spec = importlib.util.spec_from_file_location(name, REPO / "keepalive-proxy.py")
+    spec = importlib.util.spec_from_file_location(name, REPO / "servers/keepalive-proxy.py")
     mod = importlib.util.module_from_spec(spec)
     sys.argv = ["keepalive-proxy.py"]
     spec.loader.exec_module(mod)
@@ -141,7 +141,7 @@ class TheRewrittenBodyStaysUtf8(unittest.TestCase):
         self.assertIn(b"\\ud83d", out)
 
     def test_no_guard_writes_a_body_with_the_escaping_default(self):
-        src = (REPO / "keepalive-proxy.py").read_text()
+        src = (REPO / "servers/keepalive-proxy.py").read_text()
         for written in ("json.dumps(j).encode()", "json.dumps(req).encode()"):
             self.assertNotIn(written, src,
                              "a body for the engine is written with json.dumps' default, which escapes every non-ASCII character")

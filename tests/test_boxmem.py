@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("boxmem", REPO / "boxmem.py")
+spec = importlib.util.spec_from_file_location("boxmem", REPO / "lanes/boxmem.py")
 boxmem = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(boxmem)
 
@@ -46,7 +46,7 @@ class Base(unittest.TestCase):
         return str(p)
 
     def cli(self, *args, env=None):
-        return subprocess.run([sys.executable, "-I", str(REPO / "boxmem.py"), *args],
+        return subprocess.run([sys.executable, "-I", str(REPO / "lanes/boxmem.py"), *args],
                               capture_output=True, text=True, env={**self.env, **(env or {})})
 
 

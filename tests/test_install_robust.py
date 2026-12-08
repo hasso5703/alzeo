@@ -14,6 +14,8 @@ import tempfile
 import threading
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 INSTALL = (REPO / "install.sh").read_text()
@@ -34,7 +36,7 @@ def bash(script, *args, env=None, path=None):
 
 
 def lanes(script, *args, **kw):
-    return bash(f'set -euo pipefail; CONFIG_DIR="{kw.pop("config", "/nonexistent")}"; . "{REPO}/lanes.sh"\n' + script, *args, **kw)
+    return bash(f'set -euo pipefail; CONFIG_DIR="{kw.pop("config", "/nonexistent")}"; . "{REPO}/lanes/lanes.sh"\n' + script, *args, **kw)
 
 
 class Tmp(unittest.TestCase):
@@ -73,8 +75,8 @@ class AFileIsReplacedWholeOrNotAtAll(Tmp):
 
     def test_the_files_the_box_runs_go_through_it(self):
         for f in ("keepalive-proxy.py", "engine-secrets.sh", "engine-preflight.sh", "flash-ats-check.sh"):
-            self.assertIn(f'put_whole "$REPO_DIR/{f}" "$CONFIG_DIR/{f}"', INSTALL)
-            self.assertNotIn(f'install -m 755 "$REPO_DIR/{f}" "$CONFIG_DIR/{f}"', INSTALL)
+            self.assertIn(f'put_whole "$REPO_DIR/{where(f)}" "$CONFIG_DIR/{f}"', INSTALL)
+            self.assertNotIn(f'install -m 755 "$REPO_DIR/{where(f)}" "$CONFIG_DIR/{f}"', INSTALL)
         self.assertIn('put_whole "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh"', INSTALL)
         self.assertIn('os.replace(f"{cfg_dir}/opencode.json.new", f"{cfg_dir}/opencode.json")', INSTALL)
 
@@ -214,15 +216,15 @@ class AnInstallBesideAnotherOrALoad(Tmp):
 
     def test_what_prepare_lane_becomes(self):
         """prepare-lane.sh's preparation is an exec of the lane's installer, whose command line no longer names it."""
-        (self.d / "install-image.sh").write_text("sleep 60; :\n")
-        script = self.d / "prepare-lane.sh"
-        script.write_text(f'exec bash "{self.d}/install-image.sh" --prepare image\n')
+        (mkfile(self.d / where("install-image.sh"))).write_text("sleep 60; :\n")
+        script = mkfile(self.d / where("prepare-lane.sh"))
+        script.write_text(f'exec bash "{self.d}/lanes/install-image.sh" --prepare image\n')
         pid = self.sleeper(("bash", str(script), "image", "image"))
         time.sleep(0.3)
         self.assertIn(f"install-image.sh --prepare image (pid {pid})", self.beside())
 
     def test_an_installer_that_prepares_nothing_is_not_a_load(self):
-        script = self.d / "install-image.sh"
+        script = mkfile(self.d / where("install-image.sh"))
         script.write_text("sleep 60; :\n")
         self.sleeper(("bash", str(script), "--units-only"))
         self.assertNotIn("install-image.sh", self.beside())
@@ -237,7 +239,7 @@ class AnInstallBesideAnotherOrALoad(Tmp):
 
     def test_a_load_of_another_home_is_not_this_boxs(self):
         """The suite's own, beside an install it runs in another home."""
-        script = self.d / "prepare-lane.sh"
+        script = mkfile(self.d / where("prepare-lane.sh"))
         script.write_text("sleep 60; :\n")
         p = subprocess.Popen(("bash", str(script), "flash"), env={**os.environ, "HOME": str(self.d)},
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -310,7 +312,7 @@ class SudosTimestampLastsAsLongAsTheRun(Tmp):
 
 class AnInstallBesideALaneStartedByHand(Tmp):
     """The image lane is restarted to run new files (v1.40.6), but not under a run that says it starts and stops none."""
-    TEXT = (REPO / "install-image.sh").read_text()
+    TEXT = (REPO / "lanes/install-image.sh").read_text()
     BLOCK = TEXT[TEXT.index('  if [ "$SMOKE" -eq 0 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then'):]
     BLOCK = BLOCK[:BLOCK.index("\n  fi\n") + 6]
 
@@ -364,14 +366,14 @@ class TheUsersJsoncCounts(Tmp):
             out.append(bash(f'set -euo pipefail; CONFIG_DIR="{self.d}/c"; HOME="{self.d}"\n' + function("oc_configs_sum") + "oc_configs_sum").stdout)
         self.assertNotEqual(*out)
         for script in ("switch-model.sh", "vllm-lane.sh"):
-            text = (REPO / script).read_text()
+            text = (REPO / where(script)).read_text()
             self.assertNotIn('"$HOME/.config/opencode/opencode.json" 2>/dev/null || true; } | sha256sum', text)
         agent = (REPO / "dashboard/install-agent.sh").read_text()
         self.assertIn('"$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc"; do', agent)
 
     def test_one_that_names_no_provider_of_this_box_is_not_the_fits(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("fit_robust", REPO / "oc-fit-limits.py")
+        spec = importlib.util.spec_from_file_location("fit_robust", REPO / "clients/oc-fit-limits.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         (self.d / ".config/opencode").mkdir(parents=True)
@@ -408,7 +410,7 @@ class TheUsersJsoncCounts(Tmp):
             self.addCleanup(s.server_close)
             self.addCleanup(s.shutdown)
         proxy, engine = (s.server_address[1] for s in servers)
-        spec = importlib.util.spec_from_file_location("fit_robust2", REPO / "oc-fit-limits.py")
+        spec = importlib.util.spec_from_file_location("fit_robust2", REPO / "clients/oc-fit-limits.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         (self.d / "api-key").write_text("k\n")
@@ -445,7 +447,7 @@ class GetShSaysWhatGitSaid(Tmp):
 
 class ThePreflightReadsNumbersInNoLocale(unittest.TestCase):
     def test_its_locale(self):
-        text = (REPO / "engine-preflight.sh").read_text()
+        text = (REPO / "lanes/engine-preflight.sh").read_text()
         self.assertLess(text.index("export LC_ALL=C\n"), text.index("awk '"))
 
 

@@ -13,7 +13,7 @@ import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "install.sh").read_text()
-LANES = (REPO / "lanes.sh").read_text()
+LANES = (REPO / "lanes/lanes.sh").read_text()
 
 
 def func(text, name):
@@ -67,7 +67,7 @@ class RetiredPinsAreUntagged(unittest.TestCase):
     def test_an_update_untags_the_image_the_embeddings_lane_ran_before(self):
         """TEI's tag stayed after the update to this repo's own server: the lane's Load restarts a lane already prepared, and
         untags nothing (review of v1.61.0, 2026-12-02). Its plain update does, once no container runs it (the cases above)."""
-        text = (REPO / "install-embeddings.sh").read_text()
+        text = (REPO / "lanes/install-embeddings.sh").read_text()
         units = text[text.index('if [ "$MODE" = units ]; then'):]
         units = units[:units.index("\n  exit 0\n")]
         self.assertIn('unpin_stale embeddings "$EMBED_IMAGE" || true', units)
@@ -109,13 +109,13 @@ class TheUninstallUntagsItsOwnTagOnly(unittest.TestCase):
     def test_the_flash_local_install_takes_its_retired_pins_with_it(self):
         # it tagged its image at every run and never untagged one it no longer pins: each bump of
         # the pin would have left 18 GB no prune reclaims (found in review, 2026-10-20)
-        text = (REPO / "install-flash-local.sh").read_text()
+        text = (REPO / "lanes/install-flash-local.sh").read_text()
         tag = text.index('pin_tag flash-local "$FLASH_LOCAL_IMAGE"')
         self.assertIn('unpin_stale flash-local "$FLASH_LOCAL_IMAGE" || true', text[tag:tag + 200])
         self.assertNotIn("unpin_stale() {", TEXT, "one definition, in lanes.sh")
 
     def test_the_flash_local_uninstall_calls_it_and_prunes_no_shared_repository(self):
-        text = (REPO / "install-flash-local.sh").read_text()
+        text = (REPO / "lanes/install-flash-local.sh").read_text()
         self.assertIn("pin_untag flash-local", text)
         # pruning qwen38-pinned (the repository every lane's tag lives in) untags every pin
         self.assertNotIn("vlane_uninstall_runtime qwen38-pinned", text)

@@ -13,8 +13,8 @@ the cockpit builds its runtime and fetches its checkpoint (46 GB: 34 checkpoint,
 curl -fsSL https://get.alzeo.ai | bash
 ```
 
-Once installed, a plain `./install.sh` keeps it and updates it. `./install-image.sh`
-installs or repairs it on its own, and `./install-image.sh --uninstall` removes the unit
+Once installed, a plain `./install.sh` keeps it and updates it. `./lanes/install-image.sh`
+installs or repairs it on its own, and `./lanes/install-image.sh --uninstall` removes the unit
 and the runtime (the checkpoint stays in your HF cache); when the image lane was the one
 the box booted on, the text lane it replaced is enabled at boot again. The checkpoint goes
 to the cache the installed unit names (`HF_HOME`), else the one the text lane mounts, else
@@ -36,7 +36,7 @@ same single Load control, and it obeys the same rule.
 
 Back to text is the same three moves the other way. From a terminal the switch is
 `./switch-model.sh image` (or `stock`), and it prints the two commands that follow; a lane
-installed on demand is built first by `./prepare-lane.sh image` (no sudo), which its first Load
+installed on demand is built first by `./lanes/prepare-lane.sh image` (no sudo), which its first Load
 from the cockpit runs.
 
 **Two checkpoints, one lane.** The Lanes card offers `Qwen-Image 2.1` and `Qwen-Image 2.1
@@ -79,7 +79,7 @@ source checkout: the `v0.5.21` release (its tag's commit,
 local patches below. From 2026-09-22 to 2026-10-10 it ran the `main` commit `ddebc52f237a`,
 which no release held yet. The checkpoints are pinned too, at the revisions the lane was
 measured with (`790c92633540aa0cb11d9abf19eb46d861714758` for the base, `d65dbc9a7e8f` for the
-Turbo; `IMAGE_MODEL_REV` overrides them), and `./check-pins.sh` asks upstream daily whether
+Turbo; `IMAGE_MODEL_REV` overrides them), and `./tools/check-pins.sh` asks upstream daily whether
 both checkpoints, the commit and the `0.5.21` wheel still resolve.
 
 The released wheel still goes in **first**, and the order is not cosmetic: it carries
@@ -99,7 +99,7 @@ pulls a `transformers` that breaks the encoder this model needs.
 
 ### The local changes to the pinned source
 
-Six, all applied by `install-image.sh` from `image-sglang/`, all checked against the real
+Six, all applied by `install-image.sh` from `images/image-sglang/`, all checked against the real
 upstream files at the pin by a CI step, and all skipped with a note if a future pin no longer
 fits them. The first three are not about images (the third, `scheduler-loopback`, is under
 "There is no API key" below), and the lane serves either way. The other
@@ -116,7 +116,7 @@ with nothing to do spins one core for as long as it serves. The text lanes avoid
 thing with `--sleep-on-idle`; this runtime has no such flag (see below), and upstream
 `main` has the same loop as the pin.
 
-`image-sglang/scheduler-idle-poll.patch` adds one branch: with nothing queued, wait on the
+`images/image-sglang/scheduler-idle-poll.patch` adds one branch: with nothing queued, wait on the
 request socket for up to a second, which is exactly what the LLM scheduler's own
 `IdleSleeper` does behind `--sleep-on-idle`. `poll()` returns the moment a request lands,
 so it costs no latency. Measured on the reference box, from the unit's cgroup:
@@ -147,7 +147,7 @@ connections to close", sat in "stopping" for the unit's 60 s, and systemd then k
 marked the unit failed (`Result=timeout`). Nothing was wrong with the lane; the page still
 said "failed, read its journal".
 
-`image-sglang/http-graceful-timeout.patch` passes `timeout_graceful_shutdown=5`: five
+`images/image-sglang/http-graceful-timeout.patch` passes `timeout_graceful_shutdown=5`: five
 seconds for a request about to finish, then the requests in flight are cancelled and the
 server exits. Measured with uvicorn 0.53 (the runtime's own) in a transient systemd unit
 holding a ten-minute request: without the setting, "stop-sigterm timed out, Killing",
@@ -195,7 +195,7 @@ Behind the HTTP API, the diffusion runtime's scheduler takes its requests on a Z
 that unpickles what it is sent, and upstream derives that socket's address from the same
 `--host`. Until v1.40.1, a lane bound to an address other machines reach took requests on
 that channel from them too, with no key, which let them run code as the lane's user
-(found in a security review, 2026-10-24). `image-sglang/scheduler-loopback.patch` keeps it
+(found in a security review, 2026-10-24). `images/image-sglang/scheduler-loopback.patch` keeps it
 on 127.0.0.1 whatever `--host` is, for this lane and the video lane: here the HTTP server and
 the scheduler always run on the same machine. Upstream's `main` pins only `0.0.0.0` and IPv6
 to loopback and keeps an explicit address. A side effect, the same path every lane on

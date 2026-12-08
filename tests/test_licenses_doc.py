@@ -16,6 +16,8 @@ import importlib.util
 import pathlib
 import re
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -27,7 +29,7 @@ def load(name, path):
     return mod
 
 
-reg = load("lane_registry_for_licenses_doc", REPO / "lane_registry.py")
+reg = load("lane_registry_for_licenses_doc", REPO / "lanes/lane_registry.py")
 
 DOC = REPO / "docs" / "licenses.md"
 
@@ -62,7 +64,7 @@ class LicensesDoc(unittest.TestCase):
         text = DOC.read_text(encoding="utf-8")
         rows = re.findall(r"\[([\w.-]+/[\w.-]+)\]\(https://huggingface\.co/[^)]+\) @ `([0-9a-f]{7,40})`", text)
         self.assertGreaterEqual(len(rows), 30)
-        pins = "".join(f.read_text(encoding="utf-8", errors="replace") for f in sorted(REPO.glob("*.sh")))
+        pins = "".join(f.read_text(encoding="utf-8", errors="replace") for f in sorted(glob("*.sh")))
         revisions = set(re.findall(r"\b[0-9a-f]{40}\b", pins))
         for repo, rev in rows:
             with self.subTest(repo=repo):
@@ -76,7 +78,7 @@ class LicensesDoc(unittest.TestCase):
 
     def test_every_package_the_speech_lane_pins_has_its_row(self):
         text = DOC.read_text(encoding="utf-8")
-        pinned = re.findall(r"^([A-Za-z0-9_.-]+)==([^\s#]+)", (REPO / "speech-requirements.txt").read_text(), re.M)
+        pinned = re.findall(r"^([A-Za-z0-9_.-]+)==([^\s#]+)", (REPO / "servers/speech-requirements.txt").read_text(), re.M)
         self.assertGreaterEqual(len(pinned), 10)
         for name, version in pinned:
             with self.subTest(package=name):
@@ -84,7 +86,7 @@ class LicensesDoc(unittest.TestCase):
 
     def test_every_pinned_image_has_its_row(self):
         text = DOC.read_text(encoding="utf-8")
-        pins = "".join(f.read_text(encoding="utf-8", errors="replace") for f in sorted(REPO.glob("install*.sh")))
+        pins = "".join(f.read_text(encoding="utf-8", errors="replace") for f in sorted(glob("install*.sh")))
         images = set(re.findall(r'^[A-Z0-9_]*IMAGE="(?:\$\{[A-Z_]+:-)?([\w./-]+)@sha256:([0-9a-f]{64})', pins, re.M))
         self.assertGreaterEqual(len(images), 8)
         for name, digest in sorted(images):

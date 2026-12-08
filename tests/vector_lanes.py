@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 PREFLIGHT = r'snap="([^"]+)"; for f in ([^;]+); do \[ -f "\$snap/\$f" \]'
@@ -19,12 +21,12 @@ PREFLIGHT = r'snap="([^"]+)"; for f in ([^;]+); do \[ -f "\$snap/\$f" \]'
 
 class Lane:
     def __init__(self, installer, unit, prefix, folder, key, title, port, code):
-        self.installer, self.unit, self.prefix, self.folder = REPO / installer, unit, prefix, folder
+        self.installer, self.unit, self.prefix, self.folder = REPO / where(installer), unit, prefix, folder
         self.key, self.title, self.port, self.code = key, title, port, code
-        self.text, self.template = self.installer.read_text(), (REPO / f"{unit}.template").read_text()
+        self.text, self.template = self.installer.read_text(), (REPO / where(f"{unit}.template")).read_text()
         self.pins = {k: v.strip('"') for k, v in (ln.split("=", 1) for ln in self.text.splitlines() if re.match(rf"^{prefix}_[A-Z_]+=", ln))}
         self.model, self.rev, self.image = self.pin("MODEL"), self.pin("REV"), self.pin("IMAGE")
-        self.code_id = hashlib.sha256(b"".join((REPO / f).read_bytes() for f in code)).hexdigest()[:12]
+        self.code_id = hashlib.sha256(b"".join((REPO / where(f)).read_bytes() for f in code)).hexdigest()[:12]
         self.repo_dir = "models--" + self.model.replace("/", "--")
 
     def pin(self, name):
@@ -107,7 +109,7 @@ class UnitTests(Staged):
         self.assertIn(f"--memory {self.L.pin('MEMORY')} --memory-swap {self.L.pin('MEMORY')}", cmd)
         self.assertRegex(self.L.pin("MEMORY"), r"^\d+m$")
         self.assertIn(f"--cpuset-cpus {self.L.pin('CPUS')}", cmd)
-        both = {re.search(r"^[A-Z]+_CPUS=(\S+)$", (REPO / f).read_text(), re.M).group(1) for f in ("install-embeddings.sh", "install-clipstral.sh")}
+        both = {re.search(r"^[A-Z]+_CPUS=(\S+)$", (REPO / where(f)).read_text(), re.M).group(1) for f in ("install-embeddings.sh", "install-clipstral.sh")}
         self.assertEqual(both, {self.L.pin("CPUS")}, "the two lanes' cores are the same")
         cores = sum(int(b) - int(a) + 1 for a, b in re.findall(r"(\d+)-(\d+)", self.L.pin("CPUS")))
         self.assertEqual(self.L.pin("THREADS"), str(cores), "a thread a core")
@@ -135,7 +137,7 @@ class UnitTests(Staged):
         self.assertEqual(m.group(1), f"{self.hf}/hub/models--{self.L.model.replace('/', '--')}/snapshots/{self.L.rev}")
         fetched = [self.L.pin(k).split("=", 1)[0] for k in ("FILE", "TOKENIZER")]
         self.assertEqual(m.group(2).split(), fetched)
-        code = "".join((REPO / f).read_text() for f in self.L.code)
+        code = "".join((REPO / where(f)).read_text() for f in self.L.code)
         for f in ('"tokenizer.json"', '"model.safetensors"'):
             self.assertIn(f, code)
         head = re.search(r"ExecStart=/bin/bash -c '(.*?)exec /usr/bin/docker run ", unit, re.S).group(1).replace("\\\n", " ")
@@ -157,7 +159,7 @@ class UnitTests(Staged):
             self.assertEqual((r.returncode, r.stdout.count("waited")), (rc, waits), (have, r.stderr))
             if rc:
                 self.assertIn(f"preflight: {self.L.unit} lacks its model: ", r.stderr)
-                self.assertIn(f"./{self.L.installer.name} --fetch", r.stderr)
+                self.assertIn(f"./{self.L.installer.relative_to(REPO)} --fetch", r.stderr)
 
     def meminfo(self, gib, line="MemAvailable:   {} kB"):
         f = self.t / "meminfo"
@@ -213,7 +215,7 @@ class UnitTests(Staged):
         room = self.L.pin("ROOM_GIB")
         self.assertEqual(int(room), -(-int(self.L.pin("MEMORY").rstrip("m")) // 1024) + 3)
         for f, var in (("dashboard/cockpit.py", "COCKPIT_MEM_FLOOR_GIB"), ("keepalive-proxy.py", "PROXY_MEM_FLOOR_GIB")):
-            self.assertRegex((REPO / f).read_text(), rf'"{var}", "3\.0"', f)
+            self.assertRegex((REPO / where(f)).read_text(), rf'"{var}", "3\.0"', f)
         said = (REPO / "dashboard/static/js/base.js").read_text().split("BESIDE_ROOM_GIB = ")[1].split(";")[0]
         self.assertIn(f"[{self.L.prefix}_UNIT]: {room}", said)
         holds = {"EMBED": 1, "CLIPSTRAL": 5}[self.L.prefix]
@@ -231,7 +233,7 @@ class UnitTests(Staged):
         self.stage()
 
         def needs():
-            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh"; unit_needs "{self.out}"'], capture_output=True, text=True,
+            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; unit_needs "{self.out}"'], capture_output=True, text=True,
                                env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(self.home), "LANES_UNIT_DIR": str(self.units)})
             self.assertEqual(r.returncode, 0, r.stderr)
             return r.stdout.split("\n")[:-1]
@@ -254,7 +256,7 @@ class UnitTests(Staged):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f"source=/mnt/disk/hf/hub/{self.L.repo_dir},", command(self.out.read_text()))
         # where its readers find the cache in it (its own unit first, at the next run)
-        r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh"; unit_hf_cache "{self.out}"'], capture_output=True, text=True)
+        r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; unit_hf_cache "{self.out}"'], capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), "/mnt/disk/hf")
 
 
@@ -280,7 +282,7 @@ class CodeTests:
         self.run_fn(cfg, installed)
         self.assertEqual(sorted(p.name for p in (cfg / self.L.folder).iterdir()), sorted([self.L.code_id, "inplace00000", "waiting00000"]))
         for f in self.L.code:
-            self.assertEqual((cfg / self.L.folder / self.L.code_id / f).read_bytes(), (REPO / f).read_bytes())
+            self.assertEqual((cfg / self.L.folder / self.L.code_id / f).read_bytes(), (REPO / where(f)).read_bytes())
             self.assertEqual((cfg / self.L.folder / self.L.code_id / f).stat().st_mode & 0o777, 0o644)
         # a second run moves nothing
         was = (cfg / self.L.folder / self.L.code_id / self.L.code[0]).stat().st_mtime_ns
@@ -294,12 +296,12 @@ class CodeTests:
         self.assertEqual([p.name for p in (t / "cfg" / self.L.folder).iterdir()], [self.L.code_id])
 
     def test_the_folder_its_code_names_itself_by_is_the_one_python_reads(self):
-        server = (REPO / self.L.code[0]).read_text()
+        server = (REPO / where(self.L.code[0])).read_text()
         self.assertIn("sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))", server)   # python -I leaves it out
         self.assertIn("import " + self.L.code[1].removesuffix(".py"), server)
 
     def test_the_installers_and_the_scripts_hold_to_shellcheck(self):
-        r = subprocess.run(["shellcheck", "-S", "warning", str(self.L.installer), str(REPO / "lanes.sh")], capture_output=True, text=True)
+        r = subprocess.run(["shellcheck", "-S", "warning", str(self.L.installer), str(REPO / "lanes/lanes.sh")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
@@ -320,7 +322,7 @@ class FirstLoadTests:
         (b / "docker").write_text(f'#!/bin/sh\n[ "$1" = info ] && {{ echo "{d}/docker-root"; exit 0; }}\n'
                                   f'[ "$1 $2" = "image inspect" ] && exit {0 if image_here else 1}\n'
                                   f'[ "$1" = pull ] && {{ echo "pull $2" >> "{log}"; exit 0; }}\nexit 0\n')
-        (b / "python3").write_text(f'#!/bin/sh\n[ "$1 $2" = "-I {REPO}/gguf-fetch.py" ] && {{ echo "fetch $*" >> "{log}"; exit 0; }}\n'
+        (b / "python3").write_text(f'#!/bin/sh\n[ "$1 $2" = "-I {REPO}/lanes/gguf-fetch.py" ] && {{ echo "fetch $*" >> "{log}"; exit 0; }}\n'
                                    'exec /usr/bin/python3 "$@"\n')
         for f in b.iterdir():
             f.chmod(0o755)
@@ -332,7 +334,7 @@ class FirstLoadTests:
         rc, out, log = self.prepare(free_gib=100)
         self.assertEqual(rc, 0, out)
         self.assertEqual(log[0], f"pull {self.L.image}")
-        self.assertTrue(log[1].startswith(f"fetch -I {REPO}/gguf-fetch.py "), log)
+        self.assertTrue(log[1].startswith(f"fetch -I {REPO}/lanes/gguf-fetch.py "), log)
         for part in (self.L.model, self.L.rev, self.L.pin("FILE"), self.L.pin("TOKENIZER")):
             self.assertIn(f" {part}", log[1] + " ")
         self.assertEqual(len(log), 2)
@@ -376,8 +378,8 @@ class ProofRunTests:
             # the image is here, every other docker call answers nothing
             "docker": f'#!/bin/sh\n[ "$1" = info ] && {{ echo "{d}/docker-root"; exit 0; }}\nexit 0\n',
             # the model's fetch and the check of the vectors are their own tests' subject: stand-ins that answer 0
-            "python3": f'#!/bin/sh\n[ "$1 $2" = "-I {REPO}/gguf-fetch.py" ] && exit 0\n'
-                       f'[ "$1 $2" = "-I {REPO}/vectors-check.py" ] && {{ echo "$*" >> "{checks}"; exit 0; }}\nexec /usr/bin/python3 "$@"\n',
+            "python3": f'#!/bin/sh\n[ "$1 $2" = "-I {REPO}/lanes/gguf-fetch.py" ] && exit 0\n'
+                       f'[ "$1 $2" = "-I {REPO}/tools/vectors-check.py" ] && {{ echo "$*" >> "{checks}"; exit 0; }}\nexec /usr/bin/python3 "$@"\n',
             "sudo": '#!/bin/sh\nexec "$@"\n',
             "journalctl": "#!/bin/sh\nexit 0\n",
             "curl": "#!/bin/sh\nexit 0\n",
@@ -396,7 +398,7 @@ class ProofRunTests:
                            env={"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": str(d / "home"), "LANES_UNIT_DIR": str(d / "units")})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         verbs = [a.split()[0] for a in log.read_text().splitlines() if a.split()[0] in ("start", "stop", "restart")]
-        self.assertEqual(checks.read_text().split()[:3], ["-I", f"{REPO}/vectors-check.py", f"http://127.0.0.1:{self.L.port}"])
+        self.assertEqual(checks.read_text().split()[:3], ["-I", f"{REPO}/tools/vectors-check.py", f"http://127.0.0.1:{self.L.port}"])
         return verbs
 
     def test_a_lane_that_ran_before_the_run_restarts_on_what_it_installed(self):
@@ -434,7 +436,7 @@ class BegunTests:
             sh = (REPO / "install.sh").read_text()
             start = sh.index("side_gguf_begun(){")
             fn = sh[start:sh.index("\n}\n", start) + 3]
-            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh"\n{fn}side_gguf_begun "{unit}"'], capture_output=True, text=True,
+            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"\n{fn}side_gguf_begun "{unit}"'], capture_output=True, text=True,
                                timeout=60, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(home)})
             self.assertEqual(r.returncode == 0, loaded, r.stdout + r.stderr)
 
@@ -450,7 +452,7 @@ class PortTests:
                 f = pathlib.Path(t) / name
                 f.write_text("#!/bin/sh\n" + body + "\n")
                 f.chmod(0o755)
-            r = subprocess.run(["bash", "-euc", f'. "{REPO}/lanes.sh"; beside_port_moved {self.L.unit} "{was}" "{now}"; echo end'],
+            r = subprocess.run(["bash", "-euc", f'. "{REPO}/lanes/lanes.sh"; beside_port_moved {self.L.unit} "{was}" "{now}"; echo end'],
                                env={"PATH": f"{t}:/usr/bin:/bin", "HOME": t}, capture_output=True, text=True)
             self.assertTrue(r.stdout.endswith("end\n"), r.stderr)
             return r.stdout[:-4]

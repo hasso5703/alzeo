@@ -12,10 +12,12 @@ import re
 import subprocess
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-UNIT = (REPO / "qwen38-image-h3.service.template").read_text()
-INST = (REPO / "install-image-h3.sh").read_text()
+UNIT = (REPO / "systemd/qwen38-image-h3.service.template").read_text()
+INST = (REPO / "lanes/install-image-h3.sh").read_text()
 SWITCH = (REPO / "switch-model.sh").read_text()
 TERRITORIES = "is not granted in the European Union, the United Kingdom, South Korea or the United States"
 
@@ -72,7 +74,7 @@ class TheUnit(unittest.TestCase):
 
     def test_the_encoder_path_is_the_pinned_revision_of_minimax_h3(self):
         self.assertIn('ENCODER_DIR="$HF_CACHE/hub/models--${IMAGE_H3_ENCODER_PIN//\\//--}/snapshots/$IMAGE_H3_ENCODER_PIN_REV/text_encoder"', INST)
-        video = (REPO / "install-video.sh").read_text()
+        video = (REPO / "lanes/install-video.sh").read_text()
         self.assertEqual(re.search(r'^IMAGE_H3_ENCODER_PIN_REV="([0-9a-f]{40})"', INST, re.M).group(1),
                          re.search(r'^VIDEO_MODEL_PIN_REV="([0-9a-f]{40})"', video, re.M).group(1))
 
@@ -109,7 +111,7 @@ class TheWeights(unittest.TestCase):
         self.assertIn('--allow "text_encoder/*"', INST)
 
     def test_the_switch_reads_them_where_the_installer_declares_them(self):
-        names = re.search(r"grep -E '\^\(([A-Z0-9_|]+)\)=' \"\$REPO_DIR/install-image-h3.sh\"", SWITCH).group(1).split("|")
+        names = re.search(r"grep -E '\^\(([A-Z0-9_|]+)\)=' \"\$REPO_DIR/lanes/install-image-h3.sh\"", SWITCH).group(1).split("|")
         for name in names:
             self.assertRegex(INST, rf"(?m)^{name}=", name)
         block = SWITCH[SWITCH.index('if [ "$CHOICE" = "image-h3" ]; then'):SWITCH.index("exit 0\nfi", SWITCH.index('if [ "$CHOICE" = "image-h3" ]; then'))]
@@ -122,14 +124,14 @@ class TheLicenceIsSaidPlainly(unittest.TestCase):
     def test_the_image_lanes_where_its_licence_is_said(self):
         for rel in ("install-image-h3.sh", "switch-model.sh", "docs/image-h3-lane.md", "docs/models/minimax-h3-image.md",
                     "dashboard/static/js/image.js", "docs/install.md", "docs/image-lane.md"):
-            text = " ".join((REPO / rel).read_text().split())
+            text = " ".join((REPO / where(rel)).read_text().split())
             self.assertIn("the MiniMax-H3-Image Community License, " + TERRITORIES, text, rel)
         self.assertIn('echo "MiniMax-H3-Image: ${LICENCE/Its licence/its licence}"\necho "fetching with allow: $ALLOW"', INST)
 
     def test_the_video_lanes_where_its_licence_is_said(self):
         for rel in ("install-video.sh", "switch-model.sh", "docs/video-lane.md", "docs/models/minimax-h3.md",
                     "dashboard/static/index.html"):
-            text = " ".join((REPO / rel).read_text().split())
+            text = " ".join((REPO / where(rel)).read_text().split())
             self.assertIn("the MiniMax H3 Community License, " + TERRITORIES, text, rel)
         self.assertNotIn("Read it before commercial use", (REPO / "docs/video-lane.md").read_text())
 
@@ -225,12 +227,12 @@ class TheEncoderRuleIsReadOnce(unittest.TestCase):
     of 2026-10-16 says the same). One reading, in lanes.sh."""
 
     def lanes_sh(self):
-        return (REPO / "lanes.sh").read_text()
+        return (REPO / "lanes/lanes.sh").read_text()
 
     def test_both_callers_use_it(self):
         lanes = self.lanes_sh()
         self.assertIn("h3_encoder_cached(){", lanes)
-        inst = (REPO / "install-image-h3.sh").read_text()
+        inst = (REPO / "lanes/install-image-h3.sh").read_text()
         self.assertIn('encoder_cached(){ h3_encoder_cached "$HF_CACHE', inst)
         sw = (REPO / "switch-model.sh").read_text()
         self.assertIn('if ! h3_encoder_cached "$H3_ENC_SNAP"; then', sw)
@@ -248,7 +250,7 @@ class TheEncoderRuleIsReadOnce(unittest.TestCase):
             for n in names:
                 (d / n).write_text("x")
         def ask():
-            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh"; h3_encoder_cached "{snap}"; echo rc=$?'],
+            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; h3_encoder_cached "{snap}"; echo rc=$?'],
                                capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(t)})
             return r.stdout.strip().splitlines()[-1]
         self.assertEqual(ask(), "rc=1", "an empty snapshot caches nothing")
@@ -267,7 +269,7 @@ class TheSourcesDependencies(unittest.TestCase):
     GUARD_HEAD = '"$VENV/bin/python" - "$SRC/python/pyproject.toml" <<\'PY\''
 
     def guard(self):
-        text = (REPO / "install-image-h3.sh").read_text()
+        text = (REPO / "lanes/install-image-h3.sh").read_text()
         start = text.index(self.GUARD_HEAD)
         body = text[text.index("\n", start) + 1:]
         return body[:body.index("\nPY\n")]
@@ -297,7 +299,7 @@ class TheSourcesDependencies(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_main_s_own_additions_are_pinned_and_installed(self):
-        text = (REPO / "install-image-h3.sh").read_text()
+        text = (REPO / "lanes/install-image-h3.sh").read_text()
         self.assertIn('MAIN_DEPS=("blake3==1.0.11")', text)
         self.assertLess(text.index('for _d in "${MAIN_DEPS[@]}"'), text.index(self.GUARD_HEAD),
                         "the pinned additions go in before the guard reads the venv")

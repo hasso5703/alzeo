@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "vllm-lane.sh").read_text()
+TEXT = (REPO / "lanes/vllm-lane.sh").read_text()
 _d = TEXT.index('    if [ "$(systemctl is-active "$UNIT" || true)" = failed ]')
 DIED = TEXT[_d:TEXT.index("\n    fi\n", _d) + len("\n    fi\n")]
 _r = TEXT.index('[ "$ready" -eq 1 ] || {')

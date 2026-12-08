@@ -20,7 +20,7 @@ from http.server import ThreadingHTTPServer
 from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("clipstral_server", REPO / "clipstral-server.py")
+_spec = importlib.util.spec_from_file_location("clipstral_server", REPO / "servers/clipstral-server.py")
 S = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(S)
 import vectors_server as V  # noqa: E402 (the module above puts the repository on the path)
@@ -585,7 +585,7 @@ class StoppedByItsUnit(unittest.TestCase):
         """docker stop sends it, to the container's first process: with no handler the kernel drops it there, and each stop
         of the lane lasted its 20 s, ended in a kill and left the unit failed, by its 137 (review of v1.60.0)."""
         src = ("import importlib.util, sys, time\n"
-               f"spec = importlib.util.spec_from_file_location('s', {str(REPO / 'clipstral-server.py')!r})\n"
+               f"spec = importlib.util.spec_from_file_location('s', {str(REPO / 'servers/clipstral-server.py')!r})\n"
                "S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)\n"
                "S.LANE.engine = lambda *a: time.sleep(60)\n"
                "import vectors_server; vectors_server.Server.service_actions = lambda self: print('up', flush=True)\n"

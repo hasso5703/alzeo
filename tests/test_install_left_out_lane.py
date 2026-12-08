@@ -26,6 +26,8 @@ import shutil
 import subprocess
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import copy_root, glob, mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
@@ -250,12 +252,12 @@ class ALaneLeftOutGetsItsUnitsOnly(unittest.TestCase):
         self.assertNotIn("is left out", out)
 
     def test_no_service_with_the_lane_left_out_is_refused(self):
-        """--no-service prepares the lane for ./run.sh: with its downloads left out the run said Prepared, and
+        """--no-service prepares the lane for ./lanes/run.sh: with its downloads left out the run said Prepared, and
         run.sh then stopped on a checkpoint not found (review of 2026-10-21)."""
         # the 27B at its native window: the flash lane is refused --no-service already, and so is the 27B's 1m
         rc, out = box_run("qwen38-sglang.service", args=("--no-27b", "--no-service"), ctx=262144)
         self.assertEqual(rc, 1, out[-1500:])
-        self.assertIn("--no-service prepares the 27B lane for ./run.sh, and that lane is left out (--no-27b): nothing "
+        self.assertIn("--no-service prepares the 27B lane for ./lanes/run.sh, and that lane is left out (--no-27b): nothing "
                       "would run. Drop --no-27b to prepare it whole, or run without --no-service", out)
         self.assertNotIn("RESOLVED", out)
         # an older release's marker no longer refuses it, and the lane, not prepared, is prepared whole for run.sh
@@ -309,7 +311,7 @@ class ItsEndSaysSo(unittest.TestCase):
         self.assertNotIn("first Load from the cockpit then fetches", out)
         out = self.ending("27b", cockpit=0)
         self.assertIn("STEP Done: the 27B lane is left out (--no-27b)", out)
-        self.assertIn("back to it: ./prepare-lane.sh 27b stock fetches what it lacks, then ./switch-model.sh stock switches to it", out)
+        self.assertIn("back to it: ./lanes/prepare-lane.sh 27b stock fetches what it lacks, then ./switch-model.sh stock switches to it", out)
         self.assertIn("./install.sh --with-27b prepares it whole instead", out)
         self.assertNotIn("text lane is up to date", out)
 
@@ -360,7 +362,7 @@ class ItsEndSaysSo(unittest.TestCase):
                       self.up_to_date(0))
 
     def test_a_custom_model_kept_goes_back_through_the_installer(self):
-        """A custom model has no switch target and no Load prepares it: ./prepare-lane.sh 27b custom is refused."""
+        """A custom model has no switch target and no Load prepares it: ./lanes/prepare-lane.sh 27b custom is refused."""
         for cockpit in (1, 0):
             with self.subTest(cockpit=cockpit):
                 out = self.ending("27b", cockpit=cockpit, choice="custom")
@@ -412,23 +414,21 @@ def full_run(record, off=(), args=()):
     script = pathlib.Path(wall.walled(at=AFTER_SIDE_BOOT, after=True, units=str(units)))
     mem = script.parent / "meminfo"       # read by QWEN38_MEMINFO, as above
     mem.write_text(MEMINFO)
-    for f in REPO.iterdir():      # what install.sh reads beside itself (its templates, its helpers)
-        if f.is_file() and not (script.parent / f.name).exists():
-            shutil.copy2(f, script.parent / f.name)
+    copy_root(script.parent)      # what install.sh reads beside itself (its templates, its helpers), each at its place
     shutil.copytree(REPO / "dashboard", script.parent / "dashboard", dirs_exist_ok=True)
     stubs = wall._tmp("left-out-stubs-")
     calls = stubs / "calls"
     calls.touch()
     for side in ("install-image.sh", "install-video.sh", "install-kolibri.sh", "install-nemotron.sh",
                  "install-nemotron-super.sh", "install-flash-local.sh", "install-ornith-122b.sh", "install-flash-unsloth.sh"):
-        (script.parent / side).write_text((REPO / side).read_text())
-        (script.parent / side).chmod(0o644)
+        (mkfile(script.parent / where(side))).write_text((REPO / where(side)).read_text())
+        (script.parent / where(side)).chmod(0o644)
     # install-speech.sh too (since v1.58.0 this run installs the speech lane): copied whole by the loop above, it
     # ran for real in this bench, its downloads refused (the CI of 2026-11-23); here it writes down its call
     for runs in ("dashboard/install-dashboard.sh", "dashboard/install-agent.sh", "prepare-lane.sh", "switch-model.sh",
                  "install-speech.sh"):
-        (script.parent / runs).write_text(f'#!/bin/bash\necho "{runs} $*" >> "{calls}"\n')
-        (script.parent / runs).chmod(0o755)
+        (script.parent / where(runs)).write_text(f'#!/bin/bash\necho "{runs} $*" >> "{calls}"\n')
+        (script.parent / where(runs)).chmod(0o755)
     home = wall._tmp("left-out-home-")
     cfg = home / ".config" / "qwen38"
     cfg.mkdir(parents=True)
@@ -554,7 +554,7 @@ class TheDocsSayIt(unittest.TestCase):
         # -h and --help print each installer's header, and the seven lane installers' still promised
         # the marker; install.sh's own comments too (found in review, 2026-10-23)
         found = []
-        for f in sorted(REPO.glob("install*.sh")):
+        for f in sorted(glob("install*.sh")):
             head = []
             for line in f.read_text().splitlines()[1:]:
                 if not line.startswith("#"):

@@ -11,6 +11,8 @@ import pathlib
 import shutil
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("lane_templates_check", REPO / "tests" / "lane-templates-check.py")
@@ -77,8 +79,8 @@ class TheLanesItKnows(unittest.TestCase):
     def copy(self):
         d = pathlib.Path(tempfile.mkdtemp(prefix="ltc-"))
         self.addCleanup(shutil.rmtree, d, True)
-        for f in [REPO / "install.sh", REPO / "switch-model.sh", REPO / "lanes.sh", *REPO.glob("install-*.sh")]:
-            shutil.copy(f, d / f.name)
+        for f in [REPO / "install.sh", REPO / "switch-model.sh", REPO / "lanes/lanes.sh", *glob("install-*.sh")]:
+            shutil.copy(f, mkfile(d / f.relative_to(REPO)))
         return d
 
     def test_a_switch_target_it_does_not_know_stops_it(self):
@@ -90,7 +92,7 @@ class TheLanesItKnows(unittest.TestCase):
 
     def test_a_vllm_lane_it_does_not_know_stops_it(self):
         d = self.copy()
-        (d / "install-newlane.sh").write_text('vlane_put_unit "$RENDER"\n')
+        mkfile(d / "lanes/install-newlane.sh").write_text('vlane_put_unit "$RENDER"\n')
         with self.assertRaisesRegex(SystemExit, "add the new lane to VLLM_LANES"):
             ltc.lane_specs(d)
 
@@ -98,15 +100,15 @@ class TheLanesItKnows(unittest.TestCase):
         # the NVIDIA Nemotron Transcribe lane's installer does (v1.51): a lane of no chat template, which the check
         # took for a llama.cpp text lane it did not know; one that calls it is still one
         d = self.copy()
-        (d / "install-newlane.sh").write_text("# its unit goes in with unit_put, not vlane_put_unit\n")
+        mkfile(d / "lanes/install-newlane.sh").write_text("# its unit goes in with unit_put, not vlane_put_unit\n")
         self.assertEqual(sorted(n for n, _, _, _ in ltc.lane_specs(d)), sorted(n for n, _, _, _ in ltc.lane_specs()))
-        (d / "install-newlane.sh").write_text('# its unit\n  vlane_put_unit "$RENDER"   # vlane_put_unit\n')
+        mkfile(d / "lanes/install-newlane.sh").write_text('# its unit\n  vlane_put_unit "$RENDER"   # vlane_put_unit\n')
         with self.assertRaisesRegex(SystemExit, "add the new lane to VLLM_LANES"):
             ltc.lane_specs(d)
 
     def test_an_installer_that_serves_its_template_otherwise_stops_it(self):
         d = self.copy()
-        f = d / "install-ornith-122b.sh"
+        f = mkfile(d / where("install-ornith-122b.sh"))
         f.write_text(f.read_text().replace("TEMPLATE_FIXES=(--patches=system-reminder,tool-reference)", "TEMPLATE_FIXES=()"))
         with self.assertRaisesRegex(SystemExit, "install-ornith-122b.sh serves its template otherwise"):
             ltc.lane_specs(d)
@@ -119,7 +121,7 @@ class TheLanesItKnows(unittest.TestCase):
                                 "no longer pins FLASH_UNSLOTH_IQ3_PART1")):
             with self.subTest(said=said):
                 d = self.copy()
-                f = d / "install-flash-unsloth.sh"
+                f = mkfile(d / where("install-flash-unsloth.sh"))
                 text = f.read_text()
                 self.assertIn(old, text)
                 f.write_text(text.replace(old, new, 1))
@@ -128,7 +130,7 @@ class TheLanesItKnows(unittest.TestCase):
 
     def edit(self, old, new):
         d = self.copy()
-        f = d / "install-ornith-122b.sh"
+        f = mkfile(d / where("install-ornith-122b.sh"))
         text = f.read_text()
         self.assertIn(old, text)
         f.write_text(text.replace(old, new))
@@ -137,12 +139,12 @@ class TheLanesItKnows(unittest.TestCase):
     def test_an_installer_that_runs_the_patcher_itself_stops_it(self):
         # it would read as serving its template as published, however the call is written (code
         # review, 2026-10-24)
-        calls = ['python3 "$HERE/patch-template.py" "$HF_CACHE" "$TEMPLATE" "$MODEL_REV" "$MODEL"',
-                 'python3 "${HERE}/patch-template.py" "$HF_CACHE" "$TEMPLATE"',
-                 'python3 -I "$HERE/patch-template.py" "$HF_CACHE" "$TEMPLATE"',
-                 '"$HERE/patch-template.py" "$HF_CACHE" "$TEMPLATE"',
+        calls = ['python3 "$HERE/lanes/patch-template.py" "$HF_CACHE" "$TEMPLATE" "$MODEL_REV" "$MODEL"',
+                 'python3 "${HERE}/lanes/patch-template.py" "$HF_CACHE" "$TEMPLATE"',
+                 'python3 -I "$HERE/lanes/patch-template.py" "$HF_CACHE" "$TEMPLATE"',
+                 '"$HERE/lanes/patch-template.py" "$HF_CACHE" "$TEMPLATE"',
                  'python3 "$HERE"/patch-template.py "$HF_CACHE" "$TEMPLATE"',
-                 'python3 \\\n  "$HERE/patch-template.py" "$HF_CACHE" "$TEMPLATE"']
+                 'python3 \\\n  "$HERE/lanes/patch-template.py" "$HF_CACHE" "$TEMPLATE"']
         for call in calls:
             with self.subTest(call=call):
                 d = self.edit('TEMPLATE_FIXES=(--patches=system-reminder,tool-reference)\n', call + "\n")
@@ -158,8 +160,8 @@ class TheLanesItKnows(unittest.TestCase):
     def test_the_27b_and_flash_patcher_calls_are_read_too(self):
         # the check gives their targets the five fixes: a call of install.sh or switch-model.sh with fixes
         # of its own would pass it unseen, as the first push of this release did (code review, 2026-10-24)
-        for script, call in (("install.sh", 'python3 "$REPO_DIR/patch-template.py"'),
-                             ("lanes.sh", 'python3 "$(_lanes_dir)/patch-template.py"')):
+        for script, call in (("install.sh", 'python3 "$REPO_DIR/lanes/patch-template.py"'),
+                             ("lanes/lanes.sh", 'python3 "$(_lanes_dir)/patch-template.py"')):
             with self.subTest(script=script):
                 d = self.copy()
                 f = d / script
@@ -295,7 +297,7 @@ class TheNamedTemplatesOfARepo(unittest.TestCase):
     def test_a_patched_lane_serves_its_patched_file_alone(self):
         # its installer hands the engine that one file with --chat-template, for every request: a named
         # template of the repo is never used there (second review, 2026-10-24)
-        pts = importlib.util.spec_from_file_location("pt_for_named", REPO / "patch-template.py")
+        pts = importlib.util.spec_from_file_location("pt_for_named", REPO / "lanes/patch-template.py")
         pt = importlib.util.module_from_spec(pts)
         pts.loader.exec_module(pt)
         body = "HEAD\n" + pt.SYSTEM_ANCHOR + "\nTAIL\n"
@@ -361,7 +363,7 @@ class TheContentFormEachEngineHands(unittest.TestCase):
 
     def test_kolibris_vllm_reads_no_macro(self):
         self.assertEqual(ltc.VLLM_WITHOUT_MACROS, {"kolibri", "kolibri-nvfp4"})
-        self.assertIn("vllm0.29.0", (ltc.REPO / "install-kolibri.sh").read_text())
+        self.assertIn("vllm0.29.0", (ltc.REPO / "lanes/install-kolibri.sh").read_text())
 
     def test_the_generation_tag_of_transformers_renders_its_body(self):
         tpl = "{% for m in messages %}{% generation %}{{ m.content }}{% endgeneration %}{% endfor %}"

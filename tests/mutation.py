@@ -20,6 +20,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -140,7 +142,7 @@ def main():
         worst = 0.0
         failed = []
         for mod, (cmd, floor) in TARGETS.items():
-            score = one((REPO / mod).resolve(), [c.split() for c in cmd.split(";")], 10 ** 6, quiet=True)
+            score = one((REPO / where(mod)).resolve(), [c.split() for c in cmd.split(";")], 10 ** 6, quiet=True)
             mark = "ok" if score >= floor else "UNDER FLOOR"
             print(f"  {mark:11} {mod:28} {score:5.1f}%  (floor {floor:.0f}%)")
             if score < floor:

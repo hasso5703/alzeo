@@ -18,7 +18,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-SCRIPT = (REPO / "install-image.sh").read_text()
+SCRIPT = (REPO / "lanes/install-image.sh").read_text()
 
 FAKE_HUB = r'''import json, os
 class constants:
@@ -39,7 +39,7 @@ def snapshot_download(repo_id, *, revision=None, **kw):
 
 
 # the script's own call, with the options it passes (the model and its revision come first)
-CALL = '"$VENV/bin/python" "$HERE/ckpt-fetch.py" "$MODEL" "$MODEL_REV" --refs-main pin'
+CALL = '"$VENV/bin/python" "$HERE/lanes/ckpt-fetch.py" "$MODEL" "$MODEL_REV" --refs-main pin'
 
 
 # the revision the lane was measured with on 2026-09-22 (the box's cache, refs/main)
@@ -58,7 +58,7 @@ class TheImageCheckpoint(unittest.TestCase):
     def run_step(self, rev):
         self.assertTrue(CALL in SCRIPT, "install-image.sh no longer fetches through ckpt-fetch.py this way")
         env = {**os.environ, "PYTHONPATH": str(self.t / "py"), "HF_HOME": str(self.hf), "FAKE_LOG": str(self.t / "log")}
-        r = subprocess.run([sys.executable, str(REPO / "ckpt-fetch.py"), "Qwen/Qwen-Image-2.1", rev, "--refs-main", "pin"],
+        r = subprocess.run([sys.executable, str(REPO / "lanes/ckpt-fetch.py"), "Qwen/Qwen-Image-2.1", rev, "--refs-main", "pin"],
                            env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         return [line for line in (self.t / "log").read_text().splitlines()]

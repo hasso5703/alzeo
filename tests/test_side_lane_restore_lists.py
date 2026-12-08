@@ -9,17 +9,19 @@ nothing (found in review, 2026-10-20). The lists are read from the scripts as wr
 import pathlib
 import re
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 LIST = re.compile(r"^\s*for u in ((?:qwen38-[\w-]+\.service ?)+); do\n\s*systemctl is-(active|enabled) ", re.M)
 
 
 def lists(lane):
-    return {kind: set(units.split()) for units, kind in LIST.findall((REPO / f"install-{lane}.sh").read_text())}
+    return {kind: set(units.split()) for units, kind in LIST.findall((REPO / where(f"lanes/install-{lane}.sh")).read_text())}
 
 
 def conflicts(lane):
-    text = (REPO / f"qwen38-{lane}.service.template").read_text()
+    text = (REPO / where(f"systemd/qwen38-{lane}.service.template")).read_text()
     return set(re.search(r"^Conflicts=(.*)$", text, re.M).group(1).split())
 
 

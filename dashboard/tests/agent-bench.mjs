@@ -159,13 +159,13 @@ let OC_PORT = 0;   // the port given to opencode: 0, then the one it listens on
 // reads the binary it runs and the permission mode from it (COCKPIT_AGENT_UNIT_PATH, never the box's own)
 const unitPath = join(root, 'opencode-web.service');
 // as install-agent.sh builds it since v1.40.4: the shell rules after its "*" (oc-merge-limits.py)
-const AUTO_PERMISSION = execFileSync('python3', [join(HERE, '..', '..', 'oc-merge-limits.py'), '--agent-auto-permission'],
+const AUTO_PERMISSION = execFileSync('python3', [join(HERE, '..', '..', 'clients', 'oc-merge-limits.py'), '--agent-auto-permission'],
   { encoding: 'utf8' }).trim();
 // the unit lines are the ones install-agent.sh renders for the major under test (2026-11-14 and 15,
 // measured on 2.3.0): 1.x takes its approvals in OPENCODE_PERMISSION and its cap in the environment,
 // 2.x reads neither and takes the approvals in the content it merges last, in lower-case logs
 const IS_V2 = /^2\./.test(UNDER_TEST || '');
-const AUTO_CONTENT = IS_V2 ? execFileSync('python3', [join(HERE, '..', '..', 'oc-merge-limits.py'), '--agent-auto-config-content'],
+const AUTO_CONTENT = IS_V2 ? execFileSync('python3', [join(HERE, '..', '..', 'clients', 'oc-merge-limits.py'), '--agent-auto-config-content'],
   { encoding: 'utf8' }).trim() : null;
 const AUTO_LINE = IS_V2 ? `Environment='OPENCODE_CONFIG_CONTENT=${AUTO_CONTENT}'` : `Environment='OPENCODE_PERMISSION=${AUTO_PERMISSION}'`;
 const CAP_LINE = IS_V2 ? "# OpenCode 2 sends max_completion_tokens from the model's limit.output in the config\n" +

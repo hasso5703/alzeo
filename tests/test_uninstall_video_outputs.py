@@ -18,7 +18,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "uninstall.sh").read_text()
 START = TEXT.index("# The video lane's runtime, under the same rule")
 BLOCK = TEXT[START:TEXT.index("\nfi\n", START) + 4]
-INSTALLER = (REPO / "install-video.sh").read_text()
+INSTALLER = (REPO / "lanes/install-video.sh").read_text()
 IV_START = INSTALLER.index("  # Only what this script put there: LANE_DIR can be a directory shared with other work.")
 IV_BLOCK = INSTALLER[IV_START:INSTALLER.index("\n  fi\n", IV_START) + 6]
 # what each script names the lane's folder, and the files its runtime's notes are
@@ -89,7 +89,7 @@ class TheImageLanesFolderGoesWithIt(unittest.TestCase):
 
     def test_a_lane_used_and_removed_leaves_nothing_of_its_own(self):
         start = TEXT.index('if [ -d "$IMAGE_LANE_DIR" ] &&')
-        own = (REPO / "install-image.sh").read_text()
+        own = (REPO / "lanes/install-image.sh").read_text()
         iv = own.index('  if [ -d "$LANE_DIR" ]; then\n    rm -rf "$VENV"')
         blocks = {"uninstall.sh": ('PRIV=0; PRIV_DONE=0; IMAGE_LANE_DIR="{d}"\n', TEXT[start:TEXT.index("\nfi\n", start) + 4]),
                   "install-image.sh": (PREAMBLE[IV_BLOCK], own[iv:own.index("\n  fi\n", iv) + 6])}

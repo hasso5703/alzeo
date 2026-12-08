@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""flash-sglang/build-image.sh puts in the image exactly the files its manifest verifies.
+"""images/flash-sglang/build-image.sh puts in the image exactly the files its manifest verifies.
 
 It checked MANIFEST.sha256 and then copied kda_kernels whole, so anything else in that
 directory went into the image too, and a hash-checked .pyc in a __pycache__ there is what
@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -32,8 +34,8 @@ class TheOverlayBuild(unittest.TestCase):
     def test_only_the_verified_files_are_staged(self):
         t = pathlib.Path(tempfile.mkdtemp(prefix="overlay-build-"))
         self.addCleanup(shutil.rmtree, t, ignore_errors=True)
-        src = t / "flash-sglang"
-        shutil.copytree(REPO / "flash-sglang", src)
+        src = mkfile(t / where("flash-sglang"))
+        shutil.copytree(REPO / "images/flash-sglang", src)
         stray = src / "kda_kernels" / "qwen38_qsa_sm121" / "__pycache__" / "kernel.cpython-312.pyc"
         stray.parent.mkdir(parents=True, exist_ok=True)
         stray.write_bytes(b"not the verified kernel")
@@ -46,7 +48,7 @@ class TheOverlayBuild(unittest.TestCase):
                                 "BASE_IMAGE": "base@sha256:" + "0" * 64, "TAG": "overlay:test"})
         self.assertEqual(r.returncode, 0, r.stderr)
         staged = {line[2:] for line in log.read_text().splitlines()}
-        manifest = {line.split()[1] for line in (REPO / "flash-sglang" / "MANIFEST.sha256").read_text().splitlines()}
+        manifest = {line.split()[1] for line in (REPO / "images/flash-sglang" / "MANIFEST.sha256").read_text().splitlines()}
         self.assertEqual(staged - {"Dockerfile"}, manifest)
 
 

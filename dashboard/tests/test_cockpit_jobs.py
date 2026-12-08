@@ -24,6 +24,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
@@ -593,7 +595,7 @@ class AJobThatOverrunsIsStoppedWhole(Base):
 
     def test_every_lane_comes_whole_on_a_50_mbit_line_within_its_jobs(self):
         # the most a job downloads, in GiB, where each installer says it, on a line of 50 Mbit/s
-        text = {f: (REPO / f).read_text() for f in ("install.sh", "install-video.sh", "install-image-h3.sh", "install-flash-unsloth.sh",
+        text = {f: (REPO / where(f)).read_text() for f in ("install.sh", "install-video.sh", "install-image-h3.sh", "install-flash-unsloth.sh",
                                                     "install-flash-local.sh", "install-nemotron-super.sh", "install-kolibri.sh")}
         one = lambda f, pat: int(re.search(pat, text[f], re.M).group(1))  # noqa: E731
         gib = {"flash: its image and its checkpoint (prepare)": one("install.sh", r"^  NEED_GB=(\d+); DOCKER_NEED_GB") + 49,

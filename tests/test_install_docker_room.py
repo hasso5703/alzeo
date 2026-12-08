@@ -11,6 +11,8 @@ import re
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 INSTALL = REPO / "install.sh"
@@ -88,7 +90,7 @@ class TheRoomCoversAPullsPeak(unittest.TestCase):
         text = INSTALL.read_text()
         n27 = int(re.search(r'^NEED_GB=45; DOCKER_NEED_GB=(\d+);', text, re.M).group(1))
         nfl = int(re.search(r'^  NEED_GB=180; DOCKER_NEED_GB=(\d+);', text, re.M).group(1))
-        prep = (REPO / "prepare-lane.sh").read_text()
+        prep = (REPO / "lanes/prepare-lane.sh").read_text()
         p27 = int(re.search(r'pull_image "\$img" 27b (\d+)', prep).group(1))
         pfl = int(re.search(r'pull_image "\$img" flash (\d+)', prep).group(1))
         self.assertGreaterEqual(n27, self.need(*self.PEAK["27b"]))
@@ -96,10 +98,10 @@ class TheRoomCoversAPullsPeak(unittest.TestCase):
         self.assertEqual((p27, pfl), (n27, nfl))          # one number each lane, the same in both
         for lane in ("kolibri", "nemotron", "ocr"):
             with self.subTest(lane=lane):
-                inst = (REPO / f"install-{lane}.sh").read_text()
+                inst = (REPO / where(f"lanes/install-{lane}.sh")).read_text()
                 self.assertGreaterEqual(int(re.search(r'^IMAGE_GB=(\d+)', inst, re.M).group(1)), self.need(*self.PEAK[lane]))
         # the OCR lane's image is the 27B lane's: it asks the same room as install.sh and prepare-lane.sh, one number
-        self.assertEqual(int(re.search(r'^IMAGE_GB=(\d+)', (REPO / "install-ocr.sh").read_text(), re.M).group(1)), n27)
+        self.assertEqual(int(re.search(r'^IMAGE_GB=(\d+)', (REPO / "lanes/install-ocr.sh").read_text(), re.M).group(1)), n27)
 
 
 class TheCheckpointsRoomIsInOnePlace(unittest.TestCase):
@@ -110,13 +112,13 @@ class TheCheckpointsRoomIsInOnePlace(unittest.TestCase):
         text = INSTALL.read_text()
         n27 = int(re.search(r"^NEED_GB=(\d+); DOCKER_NEED_GB=", text, re.M).group(1))
         nfl = int(re.search(r"^  NEED_GB=(\d+); DOCKER_NEED_GB=", text, re.M).group(1))
-        lanes = (REPO / "lanes.sh").read_text()
+        lanes = (REPO / "lanes/lanes.sh").read_text()
         fn = lanes[lanes.index("ckpt_room_gb(){"):]
         self.assertIn(f"local n={n27} have dir=", fn)
         self.assertIn(f'[ "$1" = flash ] && n={nfl}', fn)
         self.assertIn('DL_NEED_GB="$(ckpt_room_gb "$TARGET_LANE" "$HF_CACHE" "$TARGET_REPO" "$TARGET_REV")"', (REPO / "switch-model.sh").read_text())
-        self.assertIn("ckpt_room_gb flash", (REPO / "prepare-lane.sh").read_text())
-        self.assertIn("ckpt_room_gb 27b", (REPO / "prepare-lane.sh").read_text())
+        self.assertIn("ckpt_room_gb flash", (REPO / "lanes/prepare-lane.sh").read_text())
+        self.assertIn("ckpt_room_gb 27b", (REPO / "lanes/prepare-lane.sh").read_text())
 
 
     def test_what_it_answers(self):
@@ -127,7 +129,7 @@ class TheCheckpointsRoomIsInOnePlace(unittest.TestCase):
         (repo / "blobs").mkdir(parents=True)
 
         def ask(lane):
-            r = subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{REPO}/lanes.sh"\nckpt_room_gb {lane} "{d}" org/m abc123'],
+            r = subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{REPO}/lanes/lanes.sh"\nckpt_room_gb {lane} "{d}" org/m abc123'],
                                capture_output=True, text=True, timeout=30)
             self.assertEqual(r.returncode, 0, r.stderr)
             return int(r.stdout)
@@ -165,7 +167,7 @@ class ThePinnedImagesAreTagged(unittest.TestCase):
 
     def run_pin(self, present, tagged=False, ref="lmsysorg/sglang@sha256:" + "d6e7288627be" + "0" * 52):
         # in lanes.sh since prepare-lane.sh tags the image a lane's first Load pulls (2026-10-15)
-        text = (REPO / "lanes.sh").read_text()
+        text = (REPO / "lanes/lanes.sh").read_text()
         start = text.index("pin_tag() {")
         fn = text[start:text.index("\n}\n", start) + 3]
         t = pathlib.Path(tempfile.mkdtemp(prefix="pin-"))
@@ -199,7 +201,7 @@ class ThePinnedImagesAreTagged(unittest.TestCase):
 
     def test_install_sh_has_it_before_it_tags(self):
         text = INSTALL.read_text()
-        self.assertLess(text.index('. "$REPO_DIR/lanes.sh"'), text.index('pin_tag "$LANE" "$PULLED_IMAGE"'))
+        self.assertLess(text.index('. "$REPO_DIR/lanes/lanes.sh"'), text.index('pin_tag "$LANE" "$PULLED_IMAGE"'))
         self.assertNotIn("pin_tag() {", text)       # one definition, in lanes.sh
 
 if __name__ == "__main__":

@@ -78,10 +78,10 @@ internal disk.
   cache's own. It checks that they fit on that folder's disk before it downloads anything, and
   refuses with the reason when they do not. `FLASH_LOCAL_PLE_DIR=<folder>` puts the copies elsewhere (a folder outside the
   Hugging Face cache, its path of letters, digits and . _ / + @ - only, as for `HF_CACHE`), `FLASH_LOCAL_PLE_DIR=none` reads the
-  table where the cache is: given to `./install.sh`, `./install-flash-local.sh` or
+  table where the cache is: given to `./install.sh`, `./lanes/install-flash-local.sh` or
   `./switch-model.sh flash-local`, the choice holds for every run after, a Load from the cockpit
   included, and `FLASH_LOCAL_PLE_DIR=` brings the default back. The copies go when the lane is
-  removed (`./install-flash-local.sh --uninstall`), or from the cockpit's Library with the lane kept (its
+  removed (`./lanes/install-flash-local.sh --uninstall`), or from the cockpit's Library with the lane kept (its
   next Load copies them again, and an update does not), and only they: the lane lists them in the folder
   (`.qwen38-ple-copies`), so a folder of your own keeps your files.
 

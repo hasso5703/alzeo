@@ -10,6 +10,8 @@ import sys
 import types
 import unittest
 from unittest import mock
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 PUBLISHED = json.loads((REPO / "tests/fixtures/clipstral-tensors.json").read_text())
@@ -76,7 +78,7 @@ def the_module():
     sys.modules.update(stand_ins)
     try:
         for name in ("cpu_layers", "clipstral_model"):
-            spec = importlib.util.spec_from_file_location(name + "_read", REPO / f"{name}.py")
+            spec = importlib.util.spec_from_file_location(name + "_read", REPO / where(f"{name}.py"))
             m = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(m)
             if name == "cpu_layers":
@@ -136,10 +138,10 @@ class TheWeightsItReads(unittest.TestCase):
         self.assertEqual(plain, ["text_model.embed_tokens"], "every product goes through it, and the table of tokens is none")
 
     def test_the_server_sets_it_as_the_unit_says(self):
-        text = (REPO / "vectors_server.py").read_text()
+        text = (REPO / "servers/vectors_server.py").read_text()
         self.assertIn('cpu_layers.MATMUL = {"bf16": "bf16", "fp32": "ieee"}[products]', text)
-        text += (REPO / "clipstral-server.py").read_text()
-        self.assertNotIn("DNNL_DEFAULT_FPMATH_MODE", text + (REPO / "qwen38-clipstral.service.template").read_text())
+        text += (REPO / "servers/clipstral-server.py").read_text()
+        self.assertNotIn("DNNL_DEFAULT_FPMATH_MODE", text + (REPO / "systemd/qwen38-clipstral.service.template").read_text())
 
     def test_its_constants_are_the_configuration_s(self):
         for ours, name in (("vocab", "vocab_size"), ("width", "dim"), ("layers", "num_hidden_layers"), ("heads", "num_attention_heads"),
@@ -163,7 +165,7 @@ class TheWeightsItReads(unittest.TestCase):
                 # the larger side at 448, each a multiple of 28, at least one
 
     def test_no_code_of_the_repository_s_is_named(self):
-        text = (REPO / "clipstral_model.py").read_text()
+        text = (REPO / "servers/clipstral_model.py").read_text()
         for word in ("trust_remote_code", "AutoModel", "transformers", "cv2"):
             self.assertNotIn(f"import {word}", text)
             self.assertNotIn(f"{word}(", text)

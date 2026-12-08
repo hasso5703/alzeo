@@ -22,13 +22,15 @@ import threading
 import time
 import types
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SWITCH = (REPO / "switch-model.sh").read_text()
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("hf_progress_under_test", REPO / "hf-progress.py")
+    spec = importlib.util.spec_from_file_location("hf_progress_under_test", REPO / "lanes/hf-progress.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -272,7 +274,7 @@ def mock_modules(mods):
                 sys.modules[k] = v
 
 
-FETCH = (REPO / "ckpt-fetch.py").read_text()
+FETCH = (REPO / "lanes/ckpt-fetch.py").read_text()
 
 
 def reporting_from(file):
@@ -302,32 +304,32 @@ class EveryFetchCountsItsBytes(unittest.TestCase):
         self.assertIsInstance(cm, contextlib.nullcontext)
 
     def test_the_count_loads_from_beside_the_script(self):
-        cm = reporting_from(REPO / "ckpt-fetch.py")("org/model")
+        cm = reporting_from(REPO / "lanes/ckpt-fetch.py")("org/model")
         self.assertNotIsInstance(cm, contextlib.nullcontext)
 
     def test_a_container_gets_the_file_only_when_it_is_there(self):
         # beside ckpt-fetch.py in /opt/qwen38, where the docker callers mount both
-        self.assertIn('if [ -f "$REPO_DIR/hf-progress.py" ]; then', SWITCH)
-        self.assertEqual(SWITCH.count('-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")'), 9,
+        self.assertIn('if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then', SWITCH)
+        self.assertEqual(SWITCH.count('-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")'), 9,
                          "the text lanes', Kolibri's, Nemotron's, Flash FP4-Local's, Ornith's, LFM2.5's, LFM3's, Inkling's "
                          "and Qwen4 35B-A3B's")
         self.assertIn('"${DL_TOKEN_ARGS[@]}" "${DL_PROGRESS_ARGS[@]}"', SWITCH)
         self.assertNotIn("QWEN38_REPO_DIR", SWITCH, "the script finds it beside itself")
         install = (REPO / "install.sh").read_text()
-        self.assertIn('[ -f "$REPO_DIR/hf-progress.py" ] && DL_PROGRESS_ARGS=(-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")', install)
+        self.assertIn('[ -f "$REPO_DIR/lanes/hf-progress.py" ] && DL_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")', install)
 
     def test_the_vllm_lanes_installers_mount_it_only_when_it_is_there_too(self):
         # docker -v of a host file that is not there makes a root-owned directory in its place,
         # here in the repository (found in review, 2026-10-14)
         # the three vLLM lanes' installers fetch through what they share, vllm-lane.sh
-        text = (REPO / "vllm-lane.sh").read_text()
-        self.assertIn('[ -f "$HERE/hf-progress.py" ] && progress_args=(-v "$HERE/hf-progress.py:/opt/qwen38/hf-progress.py:ro")', text)
-        self.assertIn('-v "$HERE/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" "${progress_args[@]}"', text)
+        text = (REPO / "lanes/vllm-lane.sh").read_text()
+        self.assertIn('[ -f "$HERE/lanes/hf-progress.py" ] && progress_args=(-v "$HERE/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")', text)
+        self.assertIn('-v "$HERE/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" "${progress_args[@]}"', text)
         self.assertEqual(text.count("hf-progress.py:/opt/qwen38/hf-progress.py"), 1, "one mount, the guarded one")
         for script in ("install-kolibri.sh", "install-nemotron.sh", "install-nemotron-super.sh", "install-flash-local.sh",
                        "install-ornith-122b.sh"):
             with self.subTest(script=script):
-                inst = (REPO / script).read_text()
+                inst = (REPO / where(script)).read_text()
                 self.assertNotIn("hf-progress.py", inst, "no mount of its own")
                 self.assertIn('\nvlane_fetch "$MODEL" "$MODEL_REV"\n', inst)
 

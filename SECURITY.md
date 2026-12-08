@@ -94,7 +94,7 @@ serving API key reaches the scheduler with none of these guards. **Since v1.17
 the engine binds `127.0.0.1` by default**, so on a box installed that way its
 port answers on the box only and the proxy is the one door from the network.
 One setting still puts the engine itself on the network: `ENGINE_BIND=0.0.0.0`,
-given to `./install.sh`, or to `./run.sh`, the foreground path of `--no-service`,
+given to `./install.sh`, or to `./lanes/run.sh`, the foreground path of `--no-service`,
 which has no proxy at all (and serves `127.0.0.1` without it, like the units,
 since v1.18.7). With it, anything on the LAN or the tailnet that holds the key can
 reach the engine directly and end it, exactly as it could before these guards
@@ -127,7 +127,7 @@ it generates on the GPU. Behind it, the diffusion runtime's scheduler takes its 
 ZMQ socket that unpickles what it is sent, and upstream derives that socket's address from
 the same `--host`: until v1.40.1 a lane bound off loopback took requests on that channel from
 the network too, which let anyone who reached it run code as the lane's user (found in a
-security review, 2026-10-24). `image-sglang/scheduler-loopback.patch` keeps it on 127.0.0.1
+security review, 2026-10-24). `images/image-sglang/scheduler-loopback.patch` keeps it on 127.0.0.1
 whatever `--host` is. A video lane that serves during an update keeps the code it started with
 until it restarts, and an image lane is restarted by the update (since v1.40.6, about 70 s).
 
@@ -235,7 +235,7 @@ sudo. Every pinned byte is hash-verified: images by digest, checkpoints by
 pinned revision, the opencode release by its sha256. The image and video lanes
 (`--with-image`, `--with-video`) are the parts with unpinned bytes: their SGLang wheel, source
 commit and checkpoint revision are pinned, but pip resolves the wheel's dependency tree
-from PyPI at install time, with no hash checked. The speech lane (`./install-speech.sh`,
+from PyPI at install time, with no hash checked. The speech lane (`./lanes/install-speech.sh`,
 opt-in) pins llama.cpp's commit, its models by sha256, and every package of its venv by
 exact version, wheels only, also without hashes. The system packages the image and video
 lanes need on a new box (`python3-dev`, `ffmpeg`, and `python3-venv` where it is missing), and

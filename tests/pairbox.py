@@ -694,7 +694,7 @@ class PairFixture:
         for k in ("QWEN38_CLIENT_KEYS_FILE", "QWEN38_UPSTREAM_API_KEY", "PROXY_HOLD_UNITS", "QWEN38_PAIR_FILE",
                   "http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY"):
             os.environ.pop(k, None)
-        spec = importlib.util.spec_from_file_location(f"kp_pair_{time.time_ns()}", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location(f"kp_pair_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         saved_argv, sys.argv = sys.argv, ["keepalive-proxy.py"]
         try:
@@ -727,7 +727,7 @@ class PairFixture:
                "PROMPT_CEILING_TOKENS": "0", "FLASH_PROMPT_CEILING_TOKENS": "0", "PAIR_CHECKPOINT": TEST_REV, **extra}
         with open(cls.tmp / f"{label}.journal", "ab") as journal:     # the child keeps its own copy
             proc, port = localports.spawn(lambda port: subprocess.Popen(
-                [sys.executable, str(REPO / "keepalive-proxy.py"), str(port)], env=env,
+                [sys.executable, str(REPO / "servers/keepalive-proxy.py"), str(port)], env=env,
                 stdout=subprocess.DEVNULL, stderr=journal))
         cls.procs.append(proc)
         return port
@@ -886,7 +886,7 @@ class PairFixture:
                **(extra or {})}
         with open(self.tmp / f"{label}.journal", "ab") as journal:
             proc, port = localports.spawn(lambda port: subprocess.Popen(
-                [sys.executable, str(REPO / "keepalive-proxy.py"), str(port)], env=env,
+                [sys.executable, str(REPO / "servers/keepalive-proxy.py"), str(port)], env=env,
                 stdout=subprocess.DEVNULL, stderr=journal))
         self.procs.append(proc)
         return port

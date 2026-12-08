@@ -10,6 +10,8 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "install.sh").read_text()
@@ -26,7 +28,7 @@ WANTED = (between("lane_title(){", "\n}\n") + "\n}\n" + between("lane_wanted(){"
 
 def run_step(want=1, with_=0, had=False, installer_rc=0, beside=False, marker=False):
     d = pathlib.Path(tempfile.mkdtemp(prefix="speech-step-"))
-    stub = d / "install-speech.sh"
+    stub = mkfile(d / where("install-speech.sh"))
     stub.write_text(f'#!/bin/sh\necho "ARGS=[$*]" >> "{d}/calls"\nexit {installer_rc}\n')
     stub.chmod(0o755)
     unit = d / "qwen38-speech.service"
@@ -80,7 +82,7 @@ class TheSpeechLaneIsInstalledByAPlainRun(unittest.TestCase):
             self.assertTrue(r.marker, "the lane has not proved it serves: the next run tries again")
         # a lane that never came, and an update that did not go through on a lane that is there: two different lines
         r, _ = run_step(had=False, installer_rc=1)
-        self.assertIn("Speech     : NOT ready, see its NOTE above: ./install-speech.sh installs it", r.stdout)
+        self.assertIn("Speech     : NOT ready, see its NOTE above: ./lanes/install-speech.sh installs it", r.stdout)
         r, _ = run_step(had=True, installer_rc=1)
         self.assertIn("its update did NOT go through", r.stdout)
         self.assertIn("the lane installed before is as it was", r.stdout)
@@ -179,8 +181,8 @@ class ItsBuildToolsAreAskedForOnce(unittest.TestCase):
             self.assertIn(f"WHY=[{said}]", r.stdout)
 
 
-SPEECH = (REPO / "install-speech.sh").read_text()
-VENV_STEP = SPEECH[SPEECH.index("NEW_VENV=0\n"):SPEECH.index('cmp -s "$HERE/speech-server.py"')]
+SPEECH = (REPO / "lanes/install-speech.sh").read_text()
+VENV_STEP = SPEECH[SPEECH.index("NEW_VENV=0\n"):SPEECH.index('cmp -s "$HERE/servers/speech-server.py"')]
 
 
 class AnInstalledLaneAsksPyPINothing(unittest.TestCase):
@@ -193,9 +195,9 @@ class AnInstalledLaneAsksPyPINothing(unittest.TestCase):
         d = pathlib.Path(tempfile.mkdtemp(prefix="speech-venv-"))
         here, v = d / "repo", d / "venv"
         here.mkdir()
-        (here / "speech-requirements.txt").write_text("kokoro-onnx==0.4.9\n")
+        (mkfile(here / "servers/speech-requirements.txt")).write_text("kokoro-onnx==0.4.9\n")
         import hashlib
-        sha = hashlib.sha256((here / "speech-requirements.txt").read_bytes()).hexdigest()
+        sha = hashlib.sha256((here / "servers/speech-requirements.txt").read_bytes()).hexdigest()
         fake = d / "bin"
         fake.mkdir()
         # python3 -m venv: makes the venv's two tools, as stubs that record what they are asked
@@ -267,7 +269,7 @@ class ItsFlags(unittest.TestCase):
         cut = TEXT.index('step "1/10 Preflight checks"')
         d = pathlib.Path(tempfile.mkdtemp(prefix="speech-flags-"))
         (d / "install.sh").write_text(TEXT[:cut] + 'echo "FLAGS OK want=$WANT_SPEECH"; exit 0\n')
-        (d / "lanes.sh").write_text((REPO / "lanes.sh").read_text())
+        (mkfile(d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())
         return subprocess.run(["bash", str(d / "install.sh"), *flags], capture_output=True, text=True, timeout=60,
                               cwd=str(REPO), env={"PATH": "/usr/bin:/bin", "HOME": str(d)})
 
@@ -282,7 +284,7 @@ class ItsFlags(unittest.TestCase):
             r = self.head("--with-speech", flag)
             self.assertNotEqual(r.returncode, 0, flag)
             self.assertIn("--with-speech needs the full install", r.stderr)
-            self.assertIn("./install-speech.sh on its own", r.stderr)
+            self.assertIn("./lanes/install-speech.sh on its own", r.stderr)
 
     def test_the_help_names_them(self):
         r = self.head("--help")

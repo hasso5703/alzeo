@@ -35,7 +35,7 @@ class TheTurboSwitch(unittest.TestCase):
         self.assertTrue(r["disabled"])
         self.assertFalse(r["turbo"])
         self.assertEqual(r["steps"], 50)
-        self.assertIn("./install-video.sh fetches it", r["hint"])
+        self.assertIn("./lanes/install-video.sh fetches it", r["hint"])
 
     def test_a_lane_that_must_restart_first_says_so(self):
         """The status names why the Turbo waits (cockpit.py video_runtime_stale): the page

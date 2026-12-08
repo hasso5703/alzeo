@@ -75,7 +75,7 @@ def base_env(upstream_port, extra=None):
 def run_proxy(env):
     """(process, port): a proxy on a port of its own."""
     return localports.spawn(lambda port: subprocess.Popen(
-        [sys.executable, str(REPO / "keepalive-proxy.py"), str(port)], env=env, stderr=subprocess.DEVNULL),
+        [sys.executable, str(REPO / "servers/keepalive-proxy.py"), str(port)], env=env, stderr=subprocess.DEVNULL),
         within=10)
 
 
@@ -171,7 +171,7 @@ class TlsDoor(unittest.TestCase):
         # port 0, the kernel's own free port: the proxy binds it and leaves before anyone connects, so
         # the refusal is the certificate's, never that of a port someone else took
         proc = subprocess.Popen(
-            [sys.executable, str(REPO / "keepalive-proxy.py"), "0"],
+            [sys.executable, str(REPO / "servers/keepalive-proxy.py"), "0"],
             env=base_env(self.engine_port, {"QWEN38_TLS_CERT": "/nonexistent/cert.pem"}),
             stderr=subprocess.PIPE)
         try:

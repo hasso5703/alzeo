@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_video_routes import Base, VideoSent, REPO, setUpModule, tearDownModule  # noqa: E402,F401
 
 PINS = dict(re.findall(r'^(VIDEO_TURBO_REPO|VIDEO_TURBO_REV|VIDEO_TURBO_FILE)="([^"]+)"$',
-                       (REPO / "install-video.sh").read_text(), re.M))
+                       (REPO / "lanes/install-video.sh").read_text(), re.M))
 
 
 class TurboLane(VideoSent):
@@ -161,7 +161,7 @@ class TheTurbo(Base):
         self.adapter.unlink()
         code, out = self.call({"prompt": "a cat", "turbo": True, "seconds": 4})
         self.assertEqual(code, 502, out)
-        self.assertIn("./install-video.sh fetches it", out["error"])
+        self.assertIn("./lanes/install-video.sh fetches it", out["error"])
         self.assertNotIn("create", self.urls())
         self.assertFalse(self.ck.video_status()["turbo"])
 

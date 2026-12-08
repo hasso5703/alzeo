@@ -17,12 +17,15 @@ import re
 import subprocess
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+sys.path[1:1] = [str(REPO / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import conformity  # noqa: E402
 from unittest import mock  # noqa: E402
 
@@ -62,14 +65,14 @@ def tier_args(tier, replay="1"):
 
 def ip_deny(bind):
     """The diffusion units' deny list for this bind, by lanes.sh's own rule (lane_ip_deny), not a copy of it."""
-    r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh"; lane_ip_deny "$1"', "_", bind],
+    r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; lane_ip_deny "$1"', "_", bind],
                        capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
     assert r.returncode == 0, r.stderr
     return r.stdout.strip()
 
 
 def render(template, values):
-    text = (REPO / template).read_text()
+    text = (REPO / where(template)).read_text()
     for k, v in values.items():
         text = text.replace(f"__{k}__", v)
     left = set(re.findall(r"__[A-Z0-9_]+__", text))

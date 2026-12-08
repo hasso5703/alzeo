@@ -20,7 +20,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "patch-template.py"
+SCRIPT = REPO / "lanes/patch-template.py"
 spec = importlib.util.spec_from_file_location("pt_kept", SCRIPT)
 pt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pt)

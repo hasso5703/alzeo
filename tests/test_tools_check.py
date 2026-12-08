@@ -22,7 +22,7 @@ import time
 import unittest
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROBE = os.path.join(REPO_DIR, "tools-check.py")
+PROBE = os.path.join(REPO_DIR, "tools/tools-check.py")
 MODE = ["correct"]          # set per test, read by the handler
 
 

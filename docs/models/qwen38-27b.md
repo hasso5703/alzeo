@@ -18,7 +18,7 @@ away; `MODEL_CHOICE=stock` serves it from the start.
 
 On 2026-12-02, the lane as v1.61.0 serves it (SGLang 1.0.0), the GPU clock capped at 2,000 MHz:
 
-- **74.1 and 77.4 tok/s** greedy median on `./bench.sh`, two runs (v0.5.22 made 64.4 and 67.7 that day).
+- **74.1 and 77.4 tok/s** greedy median on `./bench/bench.sh`, two runs (v0.5.22 made 64.4 and 67.7 that day).
 - **120.2 and 155.6 tok/s** in all at 4 and 8 requests of 1,024 tokens in and 512 out.
 - **GSM8K 99.2%** on 250 questions.
 - A KV pool of **1,102,114 tokens**, above its 1,010,000-token window.
@@ -27,17 +27,17 @@ Before it, on 2026-11-05, the lane as v1.44.0 served it (SGLang v0.5.22, without
 
 - **44.0 tok/s alone and 80.6 in all at 4 requests** on SGLang's official benchmark (8,192 tokens in,
   1,024 out, the median of three runs).
-- **65.2 and 68.5 tok/s** greedy median on `./bench.sh`, two runs.
+- **65.2 and 68.5 tok/s** greedy median on `./bench/bench.sh`, two runs.
 - **GSM8K 99.2%** on 250 questions.
 - Ready to answer **208 s** after its start.
 
 The A/B against torch.compile that gave these numbers is in the
-[v1.44.0 notes](../../CHANGELOG.md), the older campaigns in [BENCHMARKS.md](../../BENCHMARKS.md).
+[v1.44.0 notes](../../CHANGELOG.md), the older campaigns in [BENCHMARKS.md](../BENCHMARKS.md).
 
 The window's limits are fitted to the KV pool each boot gets, 1,102,114 tokens on SGLang 1.0.0 (2026-12-02) and
 832,993 to 922,094 tokens over sixteen boots on the images before it: [docs/context-1m.md](../context-1m.md). Speculation is lossless by construction, the
 target verifies every drafted token, so speed costs no quality
-([the losslessness study](../../BENCHMARKS.md#the-losslessness-study-2026-08-20)).
+([the losslessness study](../BENCHMARKS.md#the-losslessness-study-2026-08-20)).
 
 ## What it is good at
 
@@ -46,7 +46,7 @@ summaries of whole repositories. The six targets share one serving path: `stock`
 the two abliterated targets for fewer refusals, Qwen's own FP8 release as the quantization
 reference, `arete`, Nous Research's fine-tune, and `daisyrose`, RadixArk's
 reinforcement-learning-only fine-tune. Free prose is the slow case on any drafter,
-[BENCHMARKS.md](../../BENCHMARKS.md) says by how much.
+[BENCHMARKS.md](../BENCHMARKS.md) says by how much.
 
 ## Arete 27B
 
@@ -57,7 +57,7 @@ are. Its checkpoint declares no KV cache: its switch writes the one RadixArk's N
 its config (`patch-kv.py`), so its target's cache is fp8 and its draft's bf16, as for `stock`.
 Measured on our box on 2026-11-14 under the lane's unit:
 
-- **69 to 72 tok/s** alone on `./bench.sh`'s code and reasoning prompts, two runs.
+- **69 to 72 tok/s** alone on `./bench/bench.sh`'s code and reasoning prompts, two runs.
 - **GSM8K 99.2%** on 250 questions, **MMLU 88.0%** on 500, **HumanEval 96.3%**.
 - A KL divergence of **0.030** to Nous's BF16 over 30 texts, the needle exact at 120,000 and
   300,000 tokens, a KV pool of **905,941 and 902,974 tokens** on its two boots.
@@ -86,6 +86,6 @@ scores come from model cards or an article, not a paired run.
 
 ## In the repo
 
-- [BENCHMARKS.md](../../BENCHMARKS.md), every number with its method and its failed experiments
+- [BENCHMARKS.md](../BENCHMARKS.md), every number with its method and its failed experiments
 - [docs/context-1m.md](../context-1m.md) for the 1M window
 - [docs/clients.md](../clients.md) for the clients the proxy is tested with

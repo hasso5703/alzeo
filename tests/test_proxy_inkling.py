@@ -8,6 +8,8 @@ import json
 import pathlib
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SERVED = "inkling-2-mini"
@@ -15,7 +17,7 @@ CHAT = "/v1/chat/completions"
 
 
 def load(name, rel):
-    spec = importlib.util.spec_from_file_location(name, REPO / rel)
+    spec = importlib.util.spec_from_file_location(name, REPO / where(rel))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -40,10 +42,10 @@ class TheProxy(unittest.TestCase):
         """Its template reads none (0.0) and no enable_thinking: a none made enable_thinking false lost the level, and
         the lane reasoned at its default, high (0.9)."""
         self.serving((SERVED,))
-        for where in ("top", "kwargs"):
-            with self.subTest(where=where):
+        for at in ("top", "kwargs"):
+            with self.subTest(where=at):
                 body = {"model": SERVED, "messages": [{"role": "user", "content": "hi"}]}
-                if where == "top":
+                if at == "top":
                     body["reasoning_effort"] = "none"
                 else:
                     body["chat_template_kwargs"] = {"reasoning_effort": "none"}

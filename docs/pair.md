@@ -20,7 +20,7 @@ both boxes over the ConnectX-7 link is a later stage.
 On either box, one command, with the other box's address as this box reaches it:
 
 ```bash
-python3 ~/dgx-spark-qwen38/pair.py add 192.168.100.2
+python3 ~/dgx-spark-qwen38/clients/pair.py add 192.168.100.2
 ```
 
 It pairs both boxes at once, checks that each box reaches the other, and leaves both boxes as they were
@@ -28,10 +28,10 @@ when a check fails (a pair they already had included), with what to fix. Both pr
 a few seconds: nothing restarts. The two boxes' clocks need not agree.
 
 ```bash
-python3 ~/dgx-spark-qwen38/pair.py status          # this box's pair, and what each box serves now
-python3 ~/dgx-spark-qwen38/pair.py remove spark2   # unpair: both boxes alone again
-python3 ~/dgx-spark-qwen38/pair.py name spark1     # the name this box takes in a pair, before pairing
-python3 ~/dgx-spark-qwen38/pair.py identity        # this box's certificate and its fingerprint
+python3 ~/dgx-spark-qwen38/clients/pair.py status          # this box's pair, and what each box serves now
+python3 ~/dgx-spark-qwen38/clients/pair.py remove spark2   # unpair: both boxes alone again
+python3 ~/dgx-spark-qwen38/clients/pair.py name spark1     # the name this box takes in a pair, before pairing
+python3 ~/dgx-spark-qwen38/clients/pair.py identity        # this box's certificate and its fingerprint
 ```
 
 A box takes its host name in a pair unless you name it first. When ssh reaches the other box by another

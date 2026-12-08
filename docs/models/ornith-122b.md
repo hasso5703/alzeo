@@ -14,7 +14,7 @@ box.
 
 At the lane's window of a million:
 
-- **42.2 to 42.4 tok/s** greedy median on `./bench.sh`.
+- **42.2 to 42.4 tok/s** greedy median on `./bench/bench.sh`.
 - **41.2 / 68.1 / 90.0 tok/s** in all at 1 / 4 / 8 requests on five real jobs.
 - **GSM8K 98.8%** (250 questions) and **HumanEval 93.90%** (164), against 97.6% and 95.12% at its
   native window, the same box, the same drafting and the same evaluations.
@@ -29,4 +29,4 @@ take turns in one pool, and the cockpit loads it with one button.
 ## In the repo
 
 - [docs/ornith-lane.md](../ornith-lane.md), the lane page with its pin and its boot proofs
-- [BENCHMARKS.md](../../BENCHMARKS.md), every number with its method
+- [BENCHMARKS.md](../BENCHMARKS.md), every number with its method

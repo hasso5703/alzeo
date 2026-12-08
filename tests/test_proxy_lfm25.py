@@ -4,13 +4,15 @@ routes, and System One, whose one token read is never an option's label on it, i
 import importlib.util
 import pathlib
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SERVED = "lfm2.5-24b-a2b"
 
 
 def load(name, rel):
-    spec = importlib.util.spec_from_file_location(name, REPO / rel)
+    spec = importlib.util.spec_from_file_location(name, REPO / where(rel))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

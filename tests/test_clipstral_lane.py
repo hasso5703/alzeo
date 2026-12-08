@@ -23,7 +23,7 @@ import vector_lanes  # noqa: E402
 
 LANE = vector_lanes.CLIPSTRAL
 TEXT, CODE, MODEL, REV = LANE.text, LANE.code, LANE.model, LANE.rev
-_spec = importlib.util.spec_from_file_location("vectors_check", REPO / "vectors-check.py")
+_spec = importlib.util.spec_from_file_location("vectors_check", REPO / "tools/vectors-check.py")
 CHECK = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(CHECK)
 
@@ -58,7 +58,7 @@ class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
             self.assertEqual(starts(**kw)[0], 0, kw)
         (self.t / "kolibri").write_text("  --gpu-memory-utilization 0.55 --max-num-seqs 16 \\\n")
         self.assertEqual(starts(up=(kolibri,), boot=(kolibri,))[0], 0)
-        kolibri_sh = (REPO / "install-kolibri.sh").read_text()
+        kolibri_sh = (REPO / "lanes/install-kolibri.sh").read_text()
         self.assertIn('KOLIBRI_FP8_GMU="0.80"', kolibri_sh)
         self.assertIn('KOLIBRI_NVFP4_GMU="0.55"', kolibri_sh)
         self.assertIn("BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5,", (REPO / "dashboard/static/js/base.js").read_text())
@@ -159,7 +159,7 @@ class ItsProof(unittest.TestCase):
     def test_a_key_is_read_from_the_environment_alone(self):
         _, _, seen = self.ask(self.GOOD, key="k1")
         self.assertEqual(seen["auth"], "Bearer k1")
-        self.assertNotIn("argv[3]", (REPO / "vectors-check.py").read_text())
+        self.assertNotIn("argv[3]", (REPO / "tools/vectors-check.py").read_text())
 
     def test_a_text_and_an_image_have_their_own_floor(self):
         self.assertFalse(self.ask([vec(1, 2.4), *self.GOOD[1:]])[0], "0.999 is asked of a text here, and it is 0.998")
@@ -167,7 +167,7 @@ class ItsProof(unittest.TestCase):
 
     def test_its_reference_is_the_pinned_models_and_whole(self):
         """What the published code gave, once: without the file every install of the lane ended "not proved" (review of v1.60.0)."""
-        d = json.loads((REPO / "clipstral-reference.json").read_text(encoding="utf-8"))
+        d = json.loads((REPO / "servers/clipstral-reference.json").read_text(encoding="utf-8"))
         self.assertEqual((d["repository"], d["revision"], d["model"]), (MODEL, REV, "mistral-multimodal-embed-1b"))
         self.assertEqual(d["least"], {"texts": 0.9999, "images": 0.9995})
         self.assertGreaterEqual((len(d["texts"]), len(d["images"])), (5, 4))
@@ -192,14 +192,14 @@ class ItsProof(unittest.TestCase):
         self.assertEqual(shapes, {True, False}, "one made smaller and one made larger")
 
     def test_an_install_without_what_it_needs_beside_it_says_which(self):
-        end = TEXT.index("is missing next to this script")
+        end = TEXT.index("is missing in this clone")
         loop = TEXT[TEXT.rindex("for f in ", 0, end):end]
-        for name in ('"${CODE_FILES[@]}"', "vectors-check.py", "clipstral-reference.json", '"$UNIT.template"'):
+        for name in ('"${CODE_FILES[@]/#/servers/}"', "tools/vectors-check.py", "servers/clipstral-reference.json", '"systemd/$UNIT.template"'):
             self.assertIn(name, loop)
         self.assertIn("CODE_FILES=(" + " ".join(CODE) + ")", TEXT)
 
     def test_the_installer_ends_on_it(self):
-        self.assertIn('python3 -I "$HERE/vectors-check.py" "http://127.0.0.1:$PORT" "$HERE/clipstral-reference.json"', TEXT)
+        self.assertIn('python3 -I "$HERE/tools/vectors-check.py" "http://127.0.0.1:$PORT" "$HERE/servers/clipstral-reference.json"', TEXT)
         self.assertIn("the lane is installed, and not proved", TEXT)
 
 

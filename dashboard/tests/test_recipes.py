@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parents[1]))
@@ -321,7 +323,7 @@ class Drift(unittest.TestCase):
 
     def test_1m_unit_vs_stock_recipe(self):
         s = rc.builtin("stock", ASSIGNS, TEMPLATES)
-        unit = (REPO / "qwen38-sglang-1m.service.template").read_text()
+        unit = (REPO / "systemd/qwen38-sglang-1m.service.template").read_text()
         keys = {r["key"] for r in rc.drift(s, rc.profile_from_text(unit))}
         self.assertIn("serve.context_length", keys)
         self.assertIn("serve.mem_fraction", keys)
@@ -329,7 +331,7 @@ class Drift(unittest.TestCase):
     def test_a_64_gb_box_running_its_own_unit_reports_no_drift(self):
         # the cockpit compares a 64 GB DGX Spark with the unit sized for it (boxmem.py): against
         # the native recipe its memory knobs read as drift, a false alarm on every such box
-        unit = (REPO / "qwen38-sglang-64.service.template").read_text()
+        unit = (REPO / "systemd/qwen38-sglang-64.service.template").read_text()
         own = {r["key"] for r in rc.drift(rc.builtin("stock", ASSIGNS, TEMPLATES, "64"), rc.profile_from_text(unit))}
         self.assertFalse({k for k in own if k.startswith(("serve.", "docker.", "engine."))}, own)
         native = {r["key"] for r in rc.drift(rc.builtin("stock", ASSIGNS, TEMPLATES, "native"), rc.profile_from_text(unit))}
@@ -355,12 +357,12 @@ class Switches(unittest.TestCase):
         failed for three releases."""
         for name in ("qwen38-sglang.service.template", "qwen38-sglang-1m.service.template",
                      "qwen38-flash-launch.sh.template", "run.sh"):
-            prof = rc.profile_from_text((REPO / name).read_text())
+            prof = rc.profile_from_text((REPO / where(name)).read_text())
             self.assertTrue(prof["switches"]["--sleep-on-idle"],
                             f"{name} does not park its scheduler when idle")
 
     def test_the_flash_template_keeps_the_ple_offload(self):
-        prof = rc.profile_from_text((REPO / "qwen38-flash-launch.sh.template").read_text())
+        prof = rc.profile_from_text((REPO / "systemd/qwen38-flash-launch.sh.template").read_text())
         self.assertTrue(prof["switches"]["--ple-offload-embedding"])
 
     def test_drift_reports_a_switch_the_box_does_not_pass(self):
@@ -635,7 +637,7 @@ class ContextModeRecipes(unittest.TestCase):
 
     def test_a_1m_box_shows_no_drift_on_those_three_keys(self):
         # the exact false alarm this fixes: the served lane on the reference box
-        installed = rc.profile_from_text((REPO / "qwen38-sglang-1m.service.template").read_text())
+        installed = rc.profile_from_text((REPO / "systemd/qwen38-sglang-1m.service.template").read_text())
         rec = rc.builtin("uncensored-fp8", self.assigns, self.templates, "1m")
         keys = {d["key"] for d in rc.drift(rec, installed)}
         for k in ("serve.context_length", "serve.mem_fraction",
@@ -829,10 +831,10 @@ class ImageParserParity(unittest.TestCase):
         cases = {
             "flash": TokenMap().render("context", TokenMap.LINE),
             "flash, no token map": TokenMap().render("throughput", ""),
-            "27b": (REPO / "qwen38-sglang.service.template").read_text()
+            "27b": (REPO / "systemd/qwen38-sglang.service.template").read_text()
                    .replace("__IMAGE__", "qwen38-dflash2:v1.2.3")
                    .replace("__KV_CACHE_ARGS__", ""),
-            "27b 1m": (REPO / "qwen38-sglang-1m.service.template").read_text()
+            "27b 1m": (REPO / "systemd/qwen38-sglang-1m.service.template").read_text()
                       .replace("__IMAGE__", "qwen38-dflash2:v1.2.3")
                       .replace("__KV_CACHE_ARGS__", ""),
         }
@@ -960,7 +962,7 @@ class SwitchRewrite27B(unittest.TestCase):
             raise AssertionError("switch-model.sh does not carry install.sh's KV args")
 
     def rendered_unit(self, template, kv):
-        text = (REPO / template).read_text()
+        text = (REPO / where(template)).read_text()
         for k, v in {"__IMAGE__": "qwen38-dflash2:v1.2.3", "__KV_CACHE_ARGS__": kv,
                      "__MODEL__": "RadixArk/Qwen3.8-27B-NVFP4",
                      "__MODEL_REV_ARGS__": "--revision " + "a" * 40,

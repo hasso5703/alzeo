@@ -12,12 +12,15 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
+from layout import mirror, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
 REPO = HERE.parents[2]
 sys.path.insert(0, str(DASH))
 sys.path.insert(0, str(HERE.parent))
+sys.path[1:1] = [str(HERE.parent / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 from test_registry import fake_repo  # noqa: E402
 from fake_time import cockpit_time  # noqa: E402
 
@@ -104,14 +107,10 @@ class Delete(unittest.TestCase):
         # revision reads stray. The scan deletes nothing, pinned or not, and says why (third review of v1.49.0: the
         # job deleted what such a scan called stray)
         pin_file = next(f for f in self.cp.rg.PIN_FILES
-                        if "DRAFT_REV" in self.cp.rg.parse_pins((REPO / f).read_text()))
+                        if "DRAFT_REV" in self.cp.rg.parse_pins((REPO / where(f)).read_text()))
         half = self.tmp / "half-repo"
         shutil.rmtree(half, ignore_errors=True)
-        half.mkdir()
-        for f in REPO.iterdir():
-            if f.name != pin_file:
-                (half / f.name).symlink_to(f)
-        (half / pin_file).write_text("")
+        mirror(half, blank=[pin_file])
         real = self.cp.REPO_DIR
         self.cp.REPO_DIR = half
         self.addCleanup(setattr, self.cp, "REPO_DIR", real)
@@ -141,11 +140,7 @@ class Delete(unittest.TestCase):
         # deleted (sixth review: a file not read is a checkout in progress, and what it did read may mix two releases)
         half = self.tmp / "half-repo-2"
         shutil.rmtree(half, ignore_errors=True)
-        half.mkdir()
-        for f in REPO.iterdir():
-            if f.name != "install-video.sh":
-                (half / f.name).symlink_to(f)
-        (half / "install-video.sh").write_text("")
+        mirror(half, blank=["lanes/install-video.sh"])
         real = self.cp.REPO_DIR
         self.cp.REPO_DIR = half
         self.addCleanup(setattr, self.cp, "REPO_DIR", real)

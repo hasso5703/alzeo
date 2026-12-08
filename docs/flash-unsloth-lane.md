@@ -382,8 +382,8 @@ FP4-Local lane's, on either target (UD-IQ3_XXS with 25.8 GiB less of weights bes
 | short texts at temperature 0 (code, reasoning, prose, a rewrite) | 58.2 / 62.1 / 31.4 / 51.6 tok/s, where one request at 262,144 in q8_0 gave 61.0 / 62.8 / 31.5 / 54.0 |
 
 ```bash
-cd ~/dgx-spark-qwen38 && FLASH_UNSLOTH_CONTEXT=1m ./install-flash-unsloth.sh --units-only     # then Load the lane
-cd ~/dgx-spark-qwen38 && FLASH_UNSLOTH_CONTEXT=native ./install-flash-unsloth.sh --units-only  # back to 262,144 each
+cd ~/dgx-spark-qwen38 && FLASH_UNSLOTH_CONTEXT=1m ./lanes/install-flash-unsloth.sh --units-only     # then Load the lane
+cd ~/dgx-spark-qwen38 && FLASH_UNSLOTH_CONTEXT=native ./lanes/install-flash-unsloth.sh --units-only  # back to 262,144 each
 ```
 
 `--units-only` writes the choice and the lane's unit, and downloads and starts nothing: the next Load of the lane, from
@@ -417,7 +417,7 @@ the Quality section).
 A plain install puts the lane's unit in, and its first Load from the cockpit pulls its image (4.5 GB, 2.7 to download)
 and fetches its files (85 GB; 112 for UD-Q4_K_XL), then starts it; `--with-flash-unsloth` or `--all-weights` does all
 of it at install and proves it serves, `--no-flash-unsloth` leaves it out of that run. From a terminal:
-`./prepare-lane.sh flash-unsloth`, then `./switch-model.sh flash-unsloth-iq3` (or `flash-unsloth`);
+`./lanes/prepare-lane.sh flash-unsloth`, then `./switch-model.sh flash-unsloth-iq3` (or `flash-unsloth`);
 `./switch-model.sh flash-unsloth-iq3 --fetch` fetches its files alone. A 64 GB DGX Spark
-does not hold it, and refuses it. `./install-flash-unsloth.sh --uninstall` removes its unit and its container, gives the
+does not hold it, and refuses it. `./lanes/install-flash-unsloth.sh --uninstall` removes its unit and its container, gives the
 boot back to the text lane it took it from, and keeps its files and its image, said, for you to delete.

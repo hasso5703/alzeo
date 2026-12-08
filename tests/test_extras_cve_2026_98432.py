@@ -1,4 +1,4 @@
-"""extras/cve-2026-98432 (2026-11-04): the table drops IPv4 TCP with IP options and nothing else, the unit
+"""tools/extras/cve-2026-98432 (2026-11-04): the table drops IPv4 TCP with IP options and nothing else, the unit
 loads the file the script installs, before the network, the sysctls are the two of the mitigation, and the script
 refuses what it does not know and dry-runs without changing anything (sudo, sysctl, systemctl and nft stubbed: the test
 never touches the machine)."""
@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-D = REPO / "extras/cve-2026-98432"
+D = REPO / "tools/extras/cve-2026-98432"
 
 
 class TheCveExtra(unittest.TestCase):

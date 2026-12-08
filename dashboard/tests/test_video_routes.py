@@ -594,7 +594,7 @@ class TheLaneReadsTheKeyframesItIsNamed(Base):
             "side_lanes_masks", REPO / "tests" / "test_side_lanes_config_read_only.py")
         masks = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(masks)
-        lines = masks.service_section((REPO / "qwen38-video.service.template").read_text())
+        lines = masks.service_section((REPO / "systemd/qwen38-video.service.template").read_text())
         seen = self.seen_by_the_lane({"prompt": "continue", "first_frame": PNG, "last_frame": PNG})
         self.assertEqual(2, len(seen))
         for path, *_ in seen:

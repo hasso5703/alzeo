@@ -21,7 +21,7 @@ its first Load prepares it (101 GB with its image).
 On 2026-12-04, the lane's flags from a container of the bench's own, the GPU clock capped at 2,000 MHz (lower bounds),
 against the 27B lane's unit measured on 2026-12-02 by the same tools:
 
-- **85 to 127 tok/s** on `./bench.sh`'s greedy probes, against 69 to 82; **61.1 tok/s** on one stream and 186.7 in all at
+- **85 to 127 tok/s** on `./bench/bench.sh`'s greedy probes, against 69 to 82; **61.1 tok/s** on one stream and 186.7 in all at
   8 at once (1,024 tokens in, 512 out), against 34.1 and 155.6.
 - 24 agents of 4 turns at **105.8 tok/s** in all, their first token in 2.7 s at the median, against 96.4 and 45.4 s; 41
   requests at a time against 8.
@@ -52,4 +52,4 @@ few agents. Its draft's card states no license (`docs/licenses.md`).
 ## In the repo
 
 - [docs/qwen4-35b-lane.md](../qwen4-35b-lane.md), the lane page with its pins, its recipe and what is measured
-- [BENCHMARKS.md](../../BENCHMARKS.md), every number with its method
+- [BENCHMARKS.md](../BENCHMARKS.md), every number with its method

@@ -37,6 +37,8 @@ import time
 import types
 import unittest
 import urllib.error
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import localports  # noqa: E402
@@ -887,7 +889,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
                "PROXY_HOLD_POLL_S": "0.2"}
         with open(self.tmp / "restarting.journal", "ab") as journal:
             proc, _port = localports.spawn(lambda port: subprocess.Popen(
-                [sys.executable, str(REPO / "keepalive-proxy.py"), str(port)], env=env,
+                [sys.executable, str(REPO / "servers/keepalive-proxy.py"), str(port)], env=env,
                 stdout=subprocess.DEVNULL, stderr=journal))
         self.procs.append(proc)
         cfg = home / ".config/qwen38"
@@ -1108,7 +1110,7 @@ class ThePairsPieces(unittest.TestCase):
         os.environ.update({"HOME": str(cls.tmp), "QWEN38_PAIR_FILE": str(cls.pair_file), "PAIR_TTL_S": "30",
                            "PAIR_PORT": "0", "PROXY_BIND": "127.0.0.1"})
         try:
-            spec = importlib.util.spec_from_file_location(f"kp_pair_pieces_{time.time_ns()}", REPO / "keepalive-proxy.py")
+            spec = importlib.util.spec_from_file_location(f"kp_pair_pieces_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
             cls.mod = importlib.util.module_from_spec(spec)
             saved_argv, sys.argv = sys.argv, ["keepalive-proxy.py"]
             try:
@@ -2605,7 +2607,7 @@ class ThePairsPieces(unittest.TestCase):
         # no TCP_USER_TIMEOUT: it also cut a live stream whose client stopped reading for 25 s (review, 2026-11-03)
         self.assertEqual(got, (1, 10, 5, 3, 0))
         # both ends of a pair: the connection a box opens to its peer, and the one its pair port accepts
-        src = (REPO / "keepalive-proxy.py").read_text()
+        src = (REPO / "servers/keepalive-proxy.py").read_text()
         self.assertIn("        super().connect()\n        _pair_keepalive(self.sock)\n", src)
         self.assertIn("        _pair_keepalive(conn)", src)
 
@@ -3442,7 +3444,7 @@ class ThePairsPieces(unittest.TestCase):
                                "PROXY_BIND": "127.0.0.1", env: said})
             try:
                 spec = importlib.util.spec_from_file_location(f"kp_pair_share_{time.time_ns()}",
-                                                              REPO / "keepalive-proxy.py")
+                                                              REPO / "servers/keepalive-proxy.py")
                 mod = importlib.util.module_from_spec(spec)
                 saved_argv, sys.argv = sys.argv, ["keepalive-proxy.py"]
                 try:
@@ -3691,11 +3693,11 @@ class ThePairsPieces(unittest.TestCase):
 
 class TheLaneNamesAreThoseTheUnitsServe(unittest.TestCase):
     def test_lane_names_match_every_served_model_name(self):
-        src = (REPO / "keepalive-proxy.py").read_text()
+        src = (REPO / "servers/keepalive-proxy.py").read_text()
         block = re.search(r"LANE_NAMES = frozenset\(\{(.*?)\}\)", src, re.S).group(1)
         names = set(re.findall(r'"([^"]+)"', block))
         served = set()
-        for t in REPO.glob("*.template"):
+        for t in glob("*.template"):
             # llama-server's --alias, the name of a llama.cpp lane (v1.48)
             served |= set(re.findall(r"--(?:served-model-name|alias)[ =]([A-Za-z0-9._/-]+)", t.read_text()))
         # the embed lane's name is not one of the pair's: /v1/embeddings is no pair route, and a
@@ -3704,7 +3706,7 @@ class TheLaneNamesAreThoseTheUnitsServe(unittest.TestCase):
         # nor is the ocr lane's: /v1/ocr is no pair route either (PAIR_ROUTES), so a request for it
         # never leaves the box it reached. Its unit says its name as a placeholder, install-ocr.sh
         # fills it with OCR_SERVED.
-        ocr_served = re.search(r'^OCR_SERVED="([^"]+)"', (REPO / "install-ocr.sh").read_text(), re.M).group(1)
+        ocr_served = re.search(r'^OCR_SERVED="([^"]+)"', (REPO / "lanes/install-ocr.sh").read_text(), re.M).group(1)
         served = {ocr_served if s == "__OCR_SERVED__" else s for s in served}
         served -= {ocr_served}
         self.assertEqual(names, served, "a lane's served name and the pair's list of lane names agree")

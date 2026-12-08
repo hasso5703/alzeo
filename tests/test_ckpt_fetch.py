@@ -18,7 +18,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-FETCH = REPO / "ckpt-fetch.py"
+FETCH = REPO / "lanes/ckpt-fetch.py"
 SHA = "4" * 40
 OTHER = "5" * 40
 

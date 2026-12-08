@@ -16,7 +16,7 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def load():
     spec = importlib.util.spec_from_file_location(
-        "oc_fit_limits", os.path.join(REPO_DIR, "oc-fit-limits.py"))
+        "oc_fit_limits", os.path.join(REPO_DIR, "clients/oc-fit-limits.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -307,7 +307,7 @@ def main() -> None:
     tbl = {}
     for choice, sel in (("flash", "context"), ("flash", "concurrency"), ("flash", "throughput"),
                         ("stock", "native"), ("fp8", "native")):
-        o = sp.run(["bash", os.path.join(REPO_DIR, "oc-limits.sh"), choice, sel],
+        o = sp.run(["bash", os.path.join(REPO_DIR, "clients/oc-limits.sh"), choice, sel],
                    capture_output=True, text=True).stdout.split()
         tbl[(choice, sel)] = (int(o[0]), int(o[1]))
         assert worst(*tbl[(choice, sel)]) <= W, (choice, sel, tbl[(choice, sel)], worst(*tbl[(choice, sel)]))

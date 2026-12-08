@@ -16,6 +16,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
+from layout import glob  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
@@ -323,7 +325,7 @@ class WhatIsListedWithNoDelete(Box):
     def test_every_compile_cache_the_units_mount_is_one_of_the_items(self):
         # a lane added with a cache of its own is listed, its unit beside it
         mounted = {}
-        for f in sorted(REPO.glob("qwen38-*.service.template")):
+        for f in sorted(glob("qwen38-*.service.template")):
             for name in re.findall(r"-v __HOME__/\.config/qwen38/([a-z0-9-]+-cache)(?=[/:])", f.read_text()):
                 mounted.setdefault(name, re.sub(r"-(1m|64)\.service", ".service", f.name[:-len(".template")]))
         self.assertGreaterEqual(len(mounted), 9, mounted)

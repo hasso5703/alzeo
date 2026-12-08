@@ -28,7 +28,7 @@ def proxy_module(prompt_ceiling, flash_ceiling):
     os.environ["FLASH_PROMPT_CEILING_TOKENS"] = str(flash_ceiling)
     # no engine of the box's, whatever a test reaches: a read meant to be stubbed went to :30000 (2026-11-09)
     os.environ["UPSTREAM"] = "http://127.0.0.1:9"
-    spec = importlib.util.spec_from_file_location(f"kp_ceil_{prompt_ceiling}_{flash_ceiling}", REPO / "keepalive-proxy.py")
+    spec = importlib.util.spec_from_file_location(f"kp_ceil_{prompt_ceiling}_{flash_ceiling}", REPO / "servers/keepalive-proxy.py")
     mod = importlib.util.module_from_spec(spec)
     err, sys.stderr = sys.stderr, io.StringIO()
     try:
@@ -44,7 +44,7 @@ def proxy_module(prompt_ceiling, flash_ceiling):
 
 
 def fit_module():
-    spec = importlib.util.spec_from_file_location("oc_fit_ceiling", REPO / "oc-fit-limits.py")
+    spec = importlib.util.spec_from_file_location("oc_fit_ceiling", REPO / "clients/oc-fit-limits.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -200,7 +200,7 @@ class ASwitchLeavesThatProxyAlone(unittest.TestCase):
 
 class TheInstallerWritesBoth(unittest.TestCase):
     def test_the_unit_carries_the_flash_ceiling_whatever_the_lane(self):
-        tpl = (REPO / "qwen38-keepalive.service.template").read_text()
+        tpl = (REPO / "systemd/qwen38-keepalive.service.template").read_text()
         self.assertIn("Environment=FLASH_PROMPT_CEILING_TOKENS=__FLASH_PROMPT_CEILING__", tpl)
         install = (REPO / "install.sh").read_text()
         self.assertIn('FLASH_PROMPT_CEILING="${FLASH_PROMPT_CEILING_TOKENS:-250000}"', install)

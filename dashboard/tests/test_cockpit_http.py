@@ -1223,7 +1223,7 @@ class ActionValidation(Base):
         # the argv itself, which the name promises and nothing read (found in review,
         # 2026-09-24): an audit that recorded None passed
         self.assertEqual(starts[0]["argv"],
-                         ["python3", str(self.cp.REPO_DIR / "oc-fit-limits.py"), "--restart-agent"])
+                         ["python3", str(self.cp.REPO_DIR / "clients/oc-fit-limits.py"), "--restart-agent"])
         self.assertEqual(starts[0]["argv"], out["argv"], "the audit and the answer disagree")
 
 

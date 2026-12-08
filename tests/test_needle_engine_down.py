@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localports  # noqa: E402
 
-NEEDLE = Path(__file__).resolve().parents[1] / "needle.sh"
+NEEDLE = Path(__file__).resolve().parents[1] / "bench/needle.sh"
 
 
 class AnEngineThatIsDown(unittest.TestCase):

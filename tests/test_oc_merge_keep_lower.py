@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TOOL = REPO / "oc-merge-limits.py"
+TOOL = REPO / "clients/oc-merge-limits.py"
 
 
 def cfg(ctx, out):

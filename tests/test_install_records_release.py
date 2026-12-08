@@ -20,6 +20,8 @@ import subprocess
 import sys
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
@@ -28,7 +30,7 @@ from test_conformity_classify import box  # noqa: E402
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "install.sh").read_text()
 LINES = TEXT.splitlines()
-CONFORMITY = str(REPO / "conformity.py")
+CONFORMITY = str(REPO / "lanes/conformity.py")
 NO_ENV = ("MODEL_CHOICE", "PORT", "HF_CACHE", "CONTEXT_MODE", "PROXY_PORT", "ENGINE_BIND", "PROXY_BIND", "PLE_DIR",
           "SPEC_TOKEN_MAP_SIZE", "FLASH_REPLAYSSM_SPEC", "DRAFT2_REPO", "DRAFT2_REV", "DRAFT2_QUANT", "DRAFT2_TOKENS",
           "KOLIBRI_VARIANT", "IMAGE_MODEL", "VIDEO_VARIANT", "FLASH_UNSLOTH_TARGET")
@@ -158,7 +160,7 @@ class WhatItWrites(unittest.TestCase):
     def test_a_record_that_cannot_be_written_never_fails_the_run(self):
         units, cfg = box()
         broken = wall._tmp("broken-repo-")
-        (broken / "conformity.py").write_text("raise SystemExit('boom')\n")
+        (mkfile(broken / where("conformity.py"))).write_text("raise SystemExit('boom')\n")
         rc, out = run_record_install("full", units, cfg, repo=broken)
         self.assertEqual(rc, 0, out)
         self.assertIn("AFTER-RECORD", out)

@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 KEEP = "// my own words\n"
@@ -32,7 +34,7 @@ class Home:
                 p.write_text(text)
 
     def run(self, script, *args, **env):
-        return subprocess.run([sys.executable, str(REPO / script), *map(str, args)], capture_output=True, text=True, timeout=60,
+        return subprocess.run([sys.executable, str(REPO / where(script)), *map(str, args)], capture_output=True, text=True, timeout=60,
                               env={**os.environ, "HOME": str(self.home), **env})
 
     def limit(self, path):
@@ -97,7 +99,7 @@ class TheFileThatWinsIsEditedToo(unittest.TestCase):
         self.assertEqual(json.loads(h.jsonc.read_text())["model"], "flashnext/qwen3.8-flash-next")
 
     def test_the_fit_reads_it_as_a_file_of_its_own(self):
-        text = (REPO / "oc-fit-limits.py").read_text()
+        text = (REPO / "clients/oc-fit-limits.py").read_text()
         self.assertIn('*(("user", p) for p in shadow_config())', text)
         self.assertIn('"OC_ONE_FILE": "1"', text)
         h = Home(block(1, 1), block(2, 2))

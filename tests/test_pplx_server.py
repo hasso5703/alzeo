@@ -13,7 +13,7 @@ import threading
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("pplx_server", REPO / "pplx-server.py")
+_spec = importlib.util.spec_from_file_location("pplx_server", REPO / "servers/pplx-server.py")
 S = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(S)
 import vectors_server as V  # noqa: E402 (the module above puts the repository on the path)

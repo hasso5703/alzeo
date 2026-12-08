@@ -14,9 +14,11 @@ import re
 import tempfile
 import unittest
 import unittest.mock
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("vllm_engine_auth", REPO / "vllm_engine_auth.py")
+_spec = importlib.util.spec_from_file_location("vllm_engine_auth", REPO / "servers/vllm_engine_auth.py")
 auth = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(auth)
 KEY = "sk-test-0123456789abcdef"
@@ -124,7 +126,7 @@ class TheEngineAsksTheKeyEverywhere(unittest.TestCase):
 
 class TheLaneLoadsIt(unittest.TestCase):
     def test_the_unit_loads_the_middleware_from_its_own_mount(self):
-        unit = (REPO / "qwen38-kolibri.service.template").read_text()
+        unit = (REPO / "systemd/qwen38-kolibri.service.template").read_text()
         self.assertIn("--middleware vllm_engine_auth.RequireKey", unit)
         mount = re.search(r"-v (\S+):(/opt/qwen38-auth):ro", unit)
         self.assertIsNotNone(mount, "the module's directory, read-only, and nothing else of the config")
@@ -134,14 +136,14 @@ class TheLaneLoadsIt(unittest.TestCase):
 
     def test_the_installer_puts_it_there(self):
         # in the service step the three vLLM lanes' installers share (vllm-lane.sh)
-        shared = (REPO / "vllm-lane.sh").read_text()
+        shared = (REPO / "lanes/vllm-lane.sh").read_text()
         step = shared[shared.index("vlane_service_files(){"):]
         step = step[:step.index("\n}\n")]
-        self.assertIn('"$HERE/vllm_engine_auth.py"', step)
+        self.assertIn('"$HERE/servers/vllm_engine_auth.py"', step)
         self.assertIn("$CONFIG_DIR/vllm-auth/vllm_engine_auth.py", step)
         for script in ("install-kolibri.sh", "install-nemotron.sh", "install-nemotron-super.sh"):
             with self.subTest(script=script):
-                inst = (REPO / script).read_text()
+                inst = (REPO / where(script)).read_text()
                 service = inst[inst.index("install_service(){"):]
                 self.assertIn("vlane_service_files ", service[:service.index("\n}\n")])
 

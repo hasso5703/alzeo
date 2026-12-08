@@ -10,6 +10,8 @@ import pathlib
 import sys
 import types
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tests"))
@@ -25,7 +27,7 @@ def the_module():
     sys.modules.update(stand_ins)
     try:
         for name in ("cpu_layers", "pplx_model"):
-            spec = importlib.util.spec_from_file_location(name + "_read", REPO / f"{name}.py")
+            spec = importlib.util.spec_from_file_location(name + "_read", REPO / where(f"{name}.py"))
             m = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(m)
             if name == "cpu_layers":
@@ -78,10 +80,10 @@ class TheWeightsItReads(unittest.TestCase):
                 self.assertEqual(M.int8(mean), want, mean)
         finally:
             M.torch = was
-        self.assertIn("return unit(int8((self.norm(x) * kept).sum(1) / kept.sum(1)))", (REPO / "pplx_model.py").read_text())
+        self.assertIn("return unit(int8((self.norm(x) * kept).sum(1) / kept.sum(1)))", (REPO / "servers/pplx_model.py").read_text())
 
     def test_nothing_of_the_repositorys_python_is_read(self):
-        text = "".join((REPO / f).read_text() for f in ("pplx_model.py", "pplx-server.py", "vectors_server.py", "cpu_layers.py"))
+        text = "".join((REPO / where(f)).read_text() for f in ("pplx_model.py", "pplx-server.py", "vectors_server.py", "cpu_layers.py"))
         for word in ("trust_remote_code", "AutoModel", "transformers", "modeling.py"):
             self.assertNotIn(word, text)
 

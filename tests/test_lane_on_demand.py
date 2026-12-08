@@ -15,6 +15,8 @@ import re
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -62,24 +64,24 @@ class Box:
         self.units.mkdir()
         repo = self.t / "repo"
         repo.mkdir()
-        text = (REPO / installer).read_text()
+        text = (REPO / where(installer)).read_text()
         old = '"/etc/systemd/system/$UNIT"'
         # the vLLM lanes' installers name their unit where lanes.sh reads every other one (LANES_UNIT_DIR,
         # which run() points at this box's units, for every installer: none reads the real ones)
         if '"${LANES_UNIT_DIR:-/etc/systemd/system}/$UNIT"' in text:
-            (repo / installer).write_text(text)
+            mkfile(repo / where(installer)).write_text(text)
         else:
             assert old in text, f"{installer} no longer names its unit that way"
-            (repo / installer).write_text(text.replace(old, f'"{self.units}/$UNIT"'))
-        for f in REPO.iterdir():
-            if f.is_file() and f.name != installer and (f.suffix in (".sh", ".py", ".template") or f.name.endswith(".service.template")):
-                (repo / f.name).write_text(f.read_text())
+            mkfile(repo / where(installer)).write_text(text.replace(old, f'"{self.units}/$UNIT"'))
+        for f in glob("*"):
+            if f.name != installer and (f.suffix in (".sh", ".py", ".template") or f.name.endswith(".service.template")):
+                mkfile(repo / f.relative_to(REPO)).write_text(f.read_text())
         for d in ("image-sglang", "video-sglang"):
-            if (REPO / d).is_dir():
-                (repo / d).mkdir()
-                for f in (REPO / d).iterdir():
-                    (repo / d / f.name).write_text(f.read_text())
-        self.script = repo / installer
+            if (REPO / where(d)).is_dir():
+                (repo / where(d)).mkdir(parents=True)
+                for f in (REPO / where(d)).iterdir():
+                    (repo / where(d) / f.name).write_text(f.read_text())
+        self.script = repo / where(installer)
         self.bin = self.t / "bin"
         self.bin.mkdir()
         for name, body in (("python3", FAKE_PY), ("git", FAKE_GIT), ("sudo", FAKE_SUDO),
@@ -219,7 +221,7 @@ class TheVllmLanesInTwoHalves(unittest.TestCase):
         box = Box(installer, **kw)
         (box.bin / "docker").write_text(RECORD + 'case "$1" in info|images) exit 0 ;; image) exit 0 ;; esac\nexit 1\n')
         for f in ("engine-secrets.sh", "vllm_engine_auth.py", unit + ".template"):
-            assert (box.script.parent / f).exists(), f
+            assert (box.t / "repo" / where(f)).exists(), f
         return box
 
     def test_units_only_puts_in_the_unit_and_builds_nothing(self):
@@ -262,7 +264,7 @@ class TheVllmLanesInTwoHalves(unittest.TestCase):
     def test_the_build_step_calls_no_sudo(self):
         for installer, _ in VLLM_LANES:
             with self.subTest(installer=installer):
-                text = (REPO / installer).read_text()
+                text = (REPO / where(installer)).read_text()
                 build = text[text.index('step "2/5 Image ($LOCAL_IMAGE'):text.index('step "3/5 Checkpoint')]
                 self.assertNotRegex(build, r"(^|[;&|(]\s*)sudo\b")
 
@@ -278,17 +280,17 @@ class TheDispatcher(unittest.TestCase):
         (d / "units").mkdir()
         for lane in units:
             (d / "units" / f"qwen38-{lane}.service").write_text("[Unit]\n")
-        (d / "prepare-lane.sh").write_text((REPO / "prepare-lane.sh").read_text().replace("/etc/systemd/system/", f"{d}/units/"))
+        (mkfile(d / where("prepare-lane.sh"))).write_text((REPO / "lanes/prepare-lane.sh").read_text().replace("/etc/systemd/system/", f"{d}/units/"))
         # the library a side lane's branch sources since the 64 GB DGX Spark, its units where the
         # copy's are, and the memory reader it asks; a 128 GB box's memory, so the machine the
         # tests run on, or a class exported in their shell, decides nothing here
-        (d / "lanes.sh").write_text((REPO / "lanes.sh").read_text().replace("/etc/systemd/system", f"{d}/units"))
-        (d / "boxmem.py").write_text((REPO / "boxmem.py").read_text())
+        (mkfile(d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text().replace("/etc/systemd/system", f"{d}/units"))
+        (mkfile(d / where("boxmem.py"))).write_text((REPO / "lanes/boxmem.py").read_text())
         (d / "meminfo").write_text("MemTotal:       127533104 kB\nMemAvailable:   121000000 kB\n")
         for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super"):
-            (d / f"install-{lane}.sh").write_text(f'echo "install-{lane}.sh $*"\n')
+            (mkfile(d / "lanes" / f"install-{lane}.sh")).write_text(f'echo "install-{lane}.sh $*"\n')
         env = {k: v for k, v in os.environ.items() if not k.startswith("QWEN38_")}
-        r = subprocess.run(["bash", str(d / "prepare-lane.sh"), *args], capture_output=True, text=True, timeout=30,
+        r = subprocess.run(["bash", str(mkfile(d / where("prepare-lane.sh"))), *args], capture_output=True, text=True, timeout=30,
                            env={**env, "QWEN38_MEMINFO": str(d / "meminfo")})
         return r.returncode, (r.stdout + r.stderr).strip()
 
@@ -325,9 +327,9 @@ class TheSwitchSendsALaneNotBuiltToItsPreparation(unittest.TestCase):
         text = (REPO / "switch-model.sh").read_text()
         for lane in ("image", "video", "kolibri"):
             with self.subTest(lane=lane):
-                self.assertIn(f"./prepare-lane.sh {lane} builds it (no sudo; its first Load from the cockpit runs it), then switch again", text)
+                self.assertIn(f"./lanes/prepare-lane.sh {lane} builds it (no sudo; its first Load from the cockpit runs it), then switch again", text)
         # the two Nemotron lanes' one block, entered for their two targets, which are their lanes' names
-        self.assertIn('./prepare-lane.sh $CHOICE builds it (no sudo; its first Load from the cockpit runs it), then switch again', text)
+        self.assertIn('./lanes/prepare-lane.sh $CHOICE builds it (no sudo; its first Load from the cockpit runs it), then switch again', text)
         self.assertIn('if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then', text)
         self.assertNotIn("runtime is missing ($IMG_PY): re-run", text)
         self.assertNotIn("runtime is missing ($VID_PY): re-run", text)
@@ -350,12 +352,12 @@ class TextBox:
         self.d = d = t / "repo"
         d.mkdir()
         for f in ("lanes.sh", "install.sh", "flash-ats-check.sh"):
-            (d / f).write_text((REPO / f).read_text())
+            (mkfile(d / where(f))).write_text((REPO / where(f)).read_text())
         self.units = t / "units"
         self.units.mkdir()
-        (d / "prepare-lane.sh").write_text((REPO / "prepare-lane.sh").read_text().replace("/etc/systemd/system/", f"{self.units}/"))
+        (mkfile(d / where("prepare-lane.sh"))).write_text((REPO / "lanes/prepare-lane.sh").read_text().replace("/etc/systemd/system/", f"{self.units}/"))
         (d / "switch-model.sh").write_text(f'echo "switch-model.sh $*" >> "{t}/calls"\n')
-        (d / "patch-yarn.py").write_text(f'import sys\nopen("{t}/calls", "a").write("patch-yarn.py " + " ".join(sys.argv[1:]) + "\\n")\n')
+        (mkfile(d / where("patch-yarn.py"))).write_text(f'import sys\nopen("{t}/calls", "a").write("patch-yarn.py " + " ".join(sys.argv[1:]) + "\\n")\n')
         self.hf, self.ple = t / "hf", t / "ple"
         if hf_on is not None:
             (pathlib.Path(hf_on) / "hf").mkdir()
@@ -409,7 +411,7 @@ class TextBox:
             f"    --speculative-draft-model-revision {drev} \\\n")
 
     def run(self, lane, *rest, **env):
-        r = subprocess.run(["bash", str(self.d / "prepare-lane.sh"), lane, *rest], capture_output=True, text=True, timeout=60,
+        r = subprocess.run(["bash", str(mkfile(self.d / where("prepare-lane.sh"))), lane, *rest], capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{self.t}/bin:/usr/bin:/bin", "HOME": str(self.t / "home"), **env})
         calls = (self.t / "calls").read_text().splitlines() if (self.t / "calls").exists() else []
         return r.returncode, r.stdout + r.stderr, calls

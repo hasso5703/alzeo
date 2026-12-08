@@ -16,12 +16,15 @@ import re
 import subprocess
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_conformity_classify import HOME, REC, box, classes  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+sys.path[1:1] = [str(REPO / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import conformity  # noqa: E402
 from unittest import mock  # noqa: E402
 
@@ -52,7 +55,7 @@ def bash(script):
 
 def line(script, pattern):
     """The one line of an installer that matches pattern."""
-    found = [ln for ln in (REPO / script).read_text().splitlines() if re.search(pattern, ln)]
+    found = [ln for ln in (REPO / where(script)).read_text().splitlines() if re.search(pattern, ln)]
     assert len(found) == 1, (script, pattern, found)
     return found[0]
 
@@ -61,7 +64,7 @@ class TheRecommendedOnesAreWhatTheInstallersInstall(unittest.TestCase):
     """Each installer's own lines, run with no variable and no unit, as on a new box."""
 
     def test_kolibri_installs_its_fp8_checkpoint(self):
-        text = (REPO / "install-kolibri.sh").read_text()
+        text = (REPO / "lanes/install-kolibri.sh").read_text()
         start = text.index('case "${KOLIBRI_VARIANT:-}" in')
         block = text[start:text.index("esac", start) + 4]
         got = bash(f'INSTALLED_MODEL=""; KOLIBRI_NVFP4_REPO={NVFP4}\ndie(){{ exit 3; }}\n{block}\necho "$VARIANT"')

@@ -17,7 +17,7 @@ import tempfile
 import threading
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NEEDLE = os.path.join(REPO_DIR, "needle.sh")
+NEEDLE = os.path.join(REPO_DIR, "bench/needle.sh")
 BIG = 400000        # bytes of request body above which the fake refuses (calibration is ~210 KB)
 
 

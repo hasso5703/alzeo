@@ -55,7 +55,7 @@ class Base(unittest.TestCase):
         cls.addClassCleanup(cls.engine.shutdown)
         os.environ.update({"UPSTREAM": f"http://127.0.0.1:{cls.engine.server_port}", "CLIENT_IO_S": "5",
                            "PROMPT_CEILING_TOKENS": "0", "PROXY_HOLD_UNITS": "", "QWEN38_UPSTREAM_API_KEY": KEY, **cls.ENV})
-        spec = importlib.util.spec_from_file_location(f"kp_chunk_{time.time_ns()}", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location(f"kp_chunk_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(cls.mod)

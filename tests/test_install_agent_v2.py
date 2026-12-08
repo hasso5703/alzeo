@@ -14,12 +14,14 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT_TEXT = (REPO / "dashboard/install-agent.sh").read_text()
 TEMPLATE = (REPO / "dashboard/opencode-web.service.template").read_text()
-MERGER = (REPO / "oc-merge-limits.py").read_text()
-PERMS = (REPO / "oc-permissions.py").read_text()
+MERGER = (REPO / "clients/oc-merge-limits.py").read_text()
+PERMS = (REPO / "clients/oc-permissions.py").read_text()
 STOP = "# ── the cockpit gets the relay"
 SENTINEL_PW = "sentinel-password-keep-me"
 GUARD_HOST = "aliyuncs" + ".com"      # never as one string: our own session guard
@@ -73,8 +75,8 @@ def run_agent(t, version_line, oc2, env_extra=None, pre_env_file=True, installed
     (sub / "install-agent.sh").write_text(
         SCRIPT_TEXT[:SCRIPT_TEXT.index(STOP)].replace("/etc/systemd/system", str(t)))
     (sub / "opencode-web.service.template").write_text(TEMPLATE)
-    (t / "oc-merge-limits.py").write_text(MERGER)
-    (t / "oc-permissions.py").write_text(PERMS)   # the merger loads its sibling, the server matcher
+    (mkfile(t / where("oc-merge-limits.py"))).write_text(MERGER)
+    (mkfile(t / where("oc-permissions.py"))).write_text(PERMS)   # the merger loads its sibling, the server matcher
     for name, body in (("curl", curl_body or CURL_STUB), ("systemctl", SYSTEMCTL_STUB),
                        ("tailscale", "#!/bin/sh\nexit 1\n"), ("opencode", agent_stub(version_line)),
                        ("sudo", '#!/bin/sh\nexec "$@"\n')):

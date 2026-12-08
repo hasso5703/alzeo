@@ -68,7 +68,7 @@ PROFILE = settings(max_examples=MAX_EXAMPLES, deadline=None,
                    suppress_health_check=[HealthCheck.too_slow,
                                           HealthCheck.function_scoped_fixture])
 
-SPEC = importlib.util.spec_from_file_location("kproxy_fuzz", REPO / "keepalive-proxy.py")
+SPEC = importlib.util.spec_from_file_location("kproxy_fuzz", REPO / "servers/keepalive-proxy.py")
 os.environ.setdefault("UPSTREAM", "http://127.0.0.1:1")
 sys.argv = ["keepalive-proxy.py"]
 kp = importlib.util.module_from_spec(SPEC)
@@ -445,7 +445,7 @@ class RelaySimulation(RuleBasedStateMachine):
         os.environ["KEEPALIVE_S"] = "0.2"
         os.environ["CLIENT_IO_S"] = "5"
         spec = importlib.util.spec_from_file_location(
-            f"kp_sim_{time.time_ns()}", REPO / "keepalive-proxy.py")
+            f"kp_sim_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
         self.mod = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(self.mod)

@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-INSTALLER = REPO / "install-transcribe.sh"
+INSTALLER = REPO / "lanes/install-transcribe.sh"
 UNIT = "qwen38-transcribe.service"
 
 

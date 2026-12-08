@@ -9,6 +9,8 @@ import pathlib
 import re
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import pagejs  # noqa: E402
@@ -98,7 +100,7 @@ class TheLoadSheetSaysItsDownload(unittest.TestCase):
                                     ("install-flash-unsloth.sh", "FLASH_UNSLOTH_IQ3_GB", "flash-unsloth-iq3"), ("install-transcribe.sh", "TRANSCRIBE_GB", "transcribe"),
                                     ("install-lfm25.sh", "LFM25_GB", "lfm25"), ("install-lfm3.sh", "LFM3_GB", "lfm3"), ("install-inkling.sh", "INKLING_GB", "inkling"),
                                     ("install-ocr.sh", "OCR_GB", "ocr")):
-            m = re.search(rf'^{var}="(\d+)"', (REPO / script).read_text(), re.M)
+            m = re.search(rf'^{var}="(\d+)"', (REPO / where(script)).read_text(), re.M)
             self.assertEqual(r[target], int(m.group(1)), target)
 
 
@@ -384,7 +386,7 @@ class TheSheetShowsACommandWhenThereIsOne(unittest.TestCase):
         askAction('unit', {verb: 'stop', unit: U27}, []);
         report({out, unit: [txt('sh-cmd-lbl'), txt('sh-cmd'), $('sh-cmd').hidden], smoke: EXPLAIN.smoke()});
         """)
-        self.assertEqual(r["out"].pop("fit_opencode"), ["The exact command", "python3 oc-fit-limits.py --restart-agent", False])
+        self.assertEqual(r["out"].pop("fit_opencode"), ["The exact command", "python3 clients/oc-fit-limits.py --restart-agent", False])
         for name, said in r["out"].items():
             self.assertEqual(said, ["A job of this cockpit, which runs no command of its own", "", True], name)
         self.assertEqual(r["unit"], ["The exact command", "sudo -n /usr/bin/systemctl stop qwen38-sglang.service", False])

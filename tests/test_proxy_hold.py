@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import localports  # noqa: E402
 
 HERE = Path(__file__).resolve()
-PROXY = HERE.parents[1] / "keepalive-proxy.py"
+PROXY = HERE.parents[1] / "servers/keepalive-proxy.py"
 UNITS = "qwen38-sglang.service qwen38-flash.service"
 
 
@@ -776,7 +776,7 @@ class WhereItIsSwitchedOn(unittest.TestCase):
         that serves text behind this proxy is named: the 27B, the flash, Kolibri, the two Nemotron lanes, the
         Qwen3.8 Flash-Next FP4-Local lane, the Ornith lane, the Unsloth GGUF lane, Liquid AI's LFM2.5 24B-A2B and LFM3
         lanes, the Inkling 2 Mini lane and the Qwen4 35B-A3B lane."""
-        tpl = (HERE.parents[1] / "qwen38-keepalive.service.template").read_text()
+        tpl = (HERE.parents[1] / "systemd/qwen38-keepalive.service.template").read_text()
         self.assertIn(f'Environment="PROXY_HOLD_UNITS={UNITS} qwen38-kolibri.service qwen38-nemotron.service '
                       f'qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service '
                       f'qwen38-flash-unsloth.service qwen38-lfm25.service qwen38-lfm3.service '

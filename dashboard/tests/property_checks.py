@@ -453,7 +453,7 @@ class OcLimitsFitThePool(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        spec = importlib.util.spec_from_file_location("ocfit", REPO / "oc-fit-limits.py")
+        spec = importlib.util.spec_from_file_location("ocfit", REPO / "clients/oc-fit-limits.py")
         cls.oc = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.oc)
 

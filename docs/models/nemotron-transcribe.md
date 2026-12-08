@@ -36,5 +36,5 @@ beside the [speech lane](../speech-lane.md), which hears on the CPU beside any e
   measurement was set against
 - [docs/transcribe-lane.md](../transcribe-lane.md), the lane's page: its port and its routes, its
   memory, its pins and the trial its measures come from
-- [install-transcribe.sh](../../install-transcribe.sh), its pins (the GGUF Q8_0, its projector, the image),
+- [install-transcribe.sh](../../lanes/install-transcribe.sh), its pins (the GGUF Q8_0, its projector, the image),
   its port and the proof its install ends with

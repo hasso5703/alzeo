@@ -11,9 +11,11 @@ import re
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-RUN = (REPO / "run.sh").read_text()
+RUN = (REPO / "lanes/run.sh").read_text()
 
 
 class TheHintIsAccepted(unittest.TestCase):
@@ -27,7 +29,7 @@ class TheHintIsAccepted(unittest.TestCase):
         cut = text.index('step "1/10 Preflight checks"')
         d = pathlib.Path(tempfile.mkdtemp(prefix="run-hint-"))
         (d / "install.sh").write_text(text[:cut] + 'echo "FLAGS OK"; exit 0\n')
-        (d / "lanes.sh").write_text((REPO / "lanes.sh").read_text())   # sourced by the scripts since v1.30
+        (mkfile(d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())   # sourced by the scripts since v1.30
         (d / "install.sh").chmod(0o755)
         r = subprocess.run([str(d / "install.sh"), *flags], capture_output=True, text=True, timeout=60,
                            cwd=str(REPO), env={"PATH": "/usr/bin:/bin", "HOME": str(d),

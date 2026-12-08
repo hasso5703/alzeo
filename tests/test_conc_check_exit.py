@@ -28,7 +28,7 @@ def load():
     real = os.environ.get("HOME")
     os.environ["HOME"] = home                  # the key is read at import
     try:
-        spec = importlib.util.spec_from_file_location("conc_check_exit", REPO / "conc-check.py")
+        spec = importlib.util.spec_from_file_location("conc_check_exit", REPO / "bench/conc-check.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod

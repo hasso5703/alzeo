@@ -11,12 +11,14 @@ import re
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-SCRIPT = (REPO / "install-speech.sh").read_text()
-UNIT_T = (REPO / "qwen38-speech.service.template").read_text()
-LAUNCH_T = (REPO / "qwen38-speech-launch.sh.template").read_text()
-REQS = (REPO / "speech-requirements.txt").read_text()
+SCRIPT = (REPO / "lanes/install-speech.sh").read_text()
+UNIT_T = (REPO / "systemd/qwen38-speech.service.template").read_text()
+LAUNCH_T = (REPO / "systemd/qwen38-speech-launch.sh.template").read_text()
+REQS = (REPO / "servers/speech-requirements.txt").read_text()
 
 
 def function(name):
@@ -94,7 +96,7 @@ class Pins(unittest.TestCase):
         self.assertTrue(lines)
         for ln in lines:
             self.assertRegex(ln, r"^[A-Za-z0-9_.\-]+==[0-9][0-9A-Za-z.]*$")
-        self.assertIn('pip" install --quiet --only-binary :all: -r "$HERE/speech-requirements.txt"', SCRIPT)
+        self.assertIn('pip" install --quiet --only-binary :all: -r "$HERE/servers/speech-requirements.txt"', SCRIPT)
 
 
 class TheSmallCores(unittest.TestCase):
@@ -150,7 +152,7 @@ MEM_HIGH=4G; MEM_MAX=5G; MEM_NOTE="about 2.7 GB with the 0.6B"
 
 class TheRenders(unittest.TestCase):
     def render(self, template):
-        code, out, err = bash(RENDER_ENV + function("render") + f'\nrender "{REPO}/{template}"')
+        code, out, err = bash(RENDER_ENV + function("render") + f'\nrender "{REPO}/{where(template)}"')
         self.assertEqual(code, 0, err)
         return out
 
@@ -272,14 +274,14 @@ class TheGuards(unittest.TestCase):
     def test_the_voice_check_speaks_the_languages_the_routes_speak(self):
         # the installer refuses a SPEECH_VOICE the routes would refuse at every request
         import importlib.util
-        spec = importlib.util.spec_from_file_location("speech_server", REPO / "speech-server.py")
+        spec = importlib.util.spec_from_file_location("speech_server", REPO / "servers/speech-server.py")
         ss = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ss)
         served = re.search(r'if v\[:1\] in "([a-z]+)"\]', SCRIPT).group(1)
         self.assertEqual(sorted(served), sorted(ss.LANG_OF_PREFIX))
 
     def test_the_script_parses(self):
-        r = subprocess.run(["bash", "-n", str(REPO / "install-speech.sh")], capture_output=True, text=True)
+        r = subprocess.run(["bash", "-n", str(REPO / "lanes/install-speech.sh")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
 

@@ -14,6 +14,8 @@ import ast
 import pathlib
 import subprocess
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SKIP_DIRS = {".git", ".claude", ".venv", ".venv-test", ".hypothesis", "node_modules", "__pycache__"}
@@ -25,7 +27,7 @@ def tracked_python():
     r = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", "*.py"],
                        capture_output=True, text=True, timeout=30)
     if r.returncode == 0 and r.stdout:
-        return [REPO / p for p in r.stdout.split("\0") if p]
+        return [REPO / where(p) for p in r.stdout.split("\0") if p]
     return sorted(p for p in REPO.rglob("*.py") if not SKIP_DIRS & set(p.relative_to(REPO).parts))
 
 

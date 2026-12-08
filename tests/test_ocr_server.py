@@ -22,7 +22,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("ocr_server", REPO / "ocr-server.py")
+_spec = importlib.util.spec_from_file_location("ocr_server", REPO / "servers/ocr-server.py")
 S = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(S)
 import ocr_models as M  # noqa: E402 (the module above puts the repository on the path)
@@ -614,7 +614,7 @@ class TheLane(unittest.TestCase):
         drawer.write_text('import os, time\nopen(os.environ["DRAWER_PID"], "w").write(str(os.getpid()))\ntime.sleep(3600)\n')
         pidfile = root / "drawer.pid"
         proc, port = localports.spawn(lambda p: subprocess.Popen(
-            [sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(p),
+            [sys.executable, "-I", str(REPO / "servers/ocr-server.py"), "--host", "127.0.0.1", "--port", str(p),
              "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
              "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
             env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
@@ -686,7 +686,7 @@ class TheLane(unittest.TestCase):
         drawer.write_text(DRAWER_HOLD)
         pidfile = root / "drawer.pid"
         proc, port = localports.spawn(lambda p: subprocess.Popen(
-            [sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(p),
+            [sys.executable, "-I", str(REPO / "servers/ocr-server.py"), "--host", "127.0.0.1", "--port", str(p),
              "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
              "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
             env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
@@ -779,7 +779,7 @@ class TheLane(unittest.TestCase):
         drawer.write_text(DRAWER_HOLD)          # it draws the pages, writes its pid, then sleeps
         pidfile = root / "drawer.pid"
         proc, port = localports.spawn(lambda p: subprocess.Popen(
-            [sys.executable, "-I", str(REPO / "ocr-server.py"), "--host", "127.0.0.1", "--port", str(p),
+            [sys.executable, "-I", str(REPO / "servers/ocr-server.py"), "--host", "127.0.0.1", "--port", str(p),
              "--engine", f"http://127.0.0.1:{self.eng.server_address[1]}", "--model-id", str(root),
              "--recipe", "ovis", "--render-cmd", json.dumps([sys.executable, "-I", str(drawer)])],
             env={**os.environ, "DRAWER_PID": str(pidfile)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
@@ -1215,7 +1215,7 @@ class TheRecipes(unittest.TestCase):
         self.assertEqual(M.table_markdown("<table><tr><td>a|b</td><td>&amp;</td></tr></table>"), "| a\\|b | & |\n| --- | --- |")
 
     def test_its_prompts_are_read_from_the_models_files(self):
-        text = (REPO / "ocr_models.py").read_text()
+        text = (REPO / "servers/ocr_models.py").read_text()
         self.assertNotIn("natural reading order", text, "a prompt of the model's repository is copied here")
         self.assertIn('self.folder / "prompts"', text)
 

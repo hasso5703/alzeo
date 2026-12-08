@@ -26,6 +26,8 @@ import pathlib
 import shutil
 import stat
 import tempfile
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 WALL = "WALL: the run went past the refusal under test"
@@ -64,7 +66,7 @@ def walled(script="install.sh", at=None, after=False, units=None):
     units: the directory standing in for /etc/systemd/system (a fresh empty one by
     default); every mention of that path in the copy is pointed at it. The box's own units
     are read only with units=REAL_UNITS, by the one test that is about the box it runs on."""
-    text = (REPO / script).read_text()
+    text = (REPO / where(script)).read_text()
     at = at or (BEFORE_STEP_1 if script == "install.sh" else GET_PAST_ROOT)
     if text.count(at) != 1:
         raise AssertionError(f"{script} no longer has the line the wall goes at: {at!r}")
@@ -76,28 +78,34 @@ def walled(script="install.sh", at=None, after=False, units=None):
         if "/etc/systemd" in text[:text.index(wall)]:
             raise AssertionError(f"{script} reads units under a path this copy does not redirect")
     d = _tmp("walled-")
-    copy = d / pathlib.Path(script).name
-    copy.write_text(text)
+
+    def put(name, body):
+        # at its place in the fake repository, as in the real one (v1.64.2: each file in its role's folder)
+        p = d / where(name)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body)
+        return p
+    copy = put(pathlib.Path(script).name, text)
     copy.chmod(0o755)
     # the library the installers source from their own directory (since v1.30), its units
     # pointed where the copy's are
-    lanes = (REPO / "lanes.sh").read_text()
+    lanes = (REPO / "lanes/lanes.sh").read_text()
     if units != REAL_UNITS:
         lanes = lanes.replace("/etc/systemd/system", str(units))
-    (d / "lanes.sh").write_text(lanes)
+    put("lanes.sh", lanes)
     # and the fetch they run (since v1.31), which they check is there before mounting it
-    (d / "ckpt-fetch.py").write_text((REPO / "ckpt-fetch.py").read_text())
+    put("ckpt-fetch.py", (REPO / "lanes/ckpt-fetch.py").read_text())
     # and conformity.py (since v1.36.0), which the convergence asks whether an installed value
     # is a default of an older release or a choice
-    (d / "conformity.py").write_text((REPO / "conformity.py").read_text())
+    put("conformity.py", (REPO / "lanes/conformity.py").read_text())
     # and boxmem.py (since the 64 GB DGX Spark), which says the box's memory class
-    (d / "boxmem.py").write_text((REPO / "boxmem.py").read_text())
+    put("boxmem.py", (REPO / "lanes/boxmem.py").read_text())
     # and the side lanes' installers, whose defaults it recommends (since v1.36.0): read only,
     # so written without the execute bit, and a run that reached one would stop on it. Every one
     # conformity.py reads (its SIDE), not a list of them here: kept by hand, it missed the Unsloth
     # GGUF lane's (v1.49.0), and the list before step 1 failed on any box with that lane's unit
     for side in side_installers():
-        (d / side).write_text((REPO / side).read_text())
+        put(side, (REPO / where(side)).read_text())
     # and the head of the CHANGELOG, whose first heading names the release the list before
     # step 1 compares the box with (since v1.36.0)
     (d / "CHANGELOG.md").write_text("".join((REPO / "CHANGELOG.md").read_text().splitlines(keepends=True)[:3]))
@@ -107,7 +115,7 @@ def walled(script="install.sh", at=None, after=False, units=None):
 @functools.lru_cache(maxsize=1)
 def side_installers():
     """The installers conformity.py reads its side lanes' values from (its SIDE), sorted (read once)."""
-    spec = importlib.util.spec_from_file_location("conformity_for_the_wall", REPO / "conformity.py")
+    spec = importlib.util.spec_from_file_location("conformity_for_the_wall", REPO / "lanes/conformity.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return tuple(sorted({script for script, _ in mod.SIDE.values()}))

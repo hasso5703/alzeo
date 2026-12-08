@@ -4,6 +4,8 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "install.sh").read_text()
@@ -129,7 +131,7 @@ class ContradictoryImageFlags(unittest.TestCase):
         cut = TEXT.index('step "1/10 Preflight checks"')
         d = pathlib.Path(tempfile.mkdtemp(prefix="img-flags-"))
         (d / "install.sh").write_text(TEXT[:cut] + 'echo "FLAGS OK"; exit 0\n')
-        (d / "lanes.sh").write_text((REPO / "lanes.sh").read_text())   # sourced by the scripts since v1.30
+        (mkfile(d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())   # sourced by the scripts since v1.30
         r = subprocess.run(["bash", str(d / "install.sh"), "--with-image", "--no-image"], capture_output=True,
                            text=True, timeout=60, cwd=str(REPO), env={"PATH": "/usr/bin:/bin", "HOME": str(d)})
         self.assertNotEqual(r.returncode, 0)
@@ -211,7 +213,7 @@ class TheSummarySaysWhatBecameOfEachOtherLane(unittest.TestCase):
                 self.assertIn("sudo systemctl enable --now qwen38-embed.service", r.stdout)
                 self.assertNotIn("switch-model.sh", r.stdout)
                 if state == "units":
-                    self.assertIn("./prepare-lane.sh embeddings", r.stdout)
+                    self.assertIn("./lanes/prepare-lane.sh embeddings", r.stdout)
                     self.assertNotIn("cockpit", r.stdout)
 
     def test_left_out_but_still_on_the_box(self):
@@ -251,7 +253,7 @@ class TheSummarySaysWhatBecameOfEachOtherLane(unittest.TestCase):
     def test_with_no_cockpit_a_lane_on_demand_is_told_its_terminal_commands(self):
         self.assertIn("its first Load from the cockpit's Lanes view builds it", self.line("units", True))
         out = self.line("units", True, cockpit=0)
-        self.assertIn("./prepare-lane.sh image builds it, then ./switch-model.sh image switches to it", out)
+        self.assertIn("./lanes/prepare-lane.sh image builds it, then ./switch-model.sh image switches to it", out)
         self.assertNotIn("cockpit", out)
 
 

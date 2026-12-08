@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""./install-kolibri.sh --uninstall gives the boot back to the box's text lane, and keeps the record.
+"""./lanes/install-kolibri.sh --uninstall gives the boot back to the box's text lane, and keeps the record.
 
 Until v1.29 a switch to a side lane (image, video, Kolibri) wrote down the lane it took the boot
 from, in lane-before-<lane>, and these uninstalls followed and spliced those links. Since v1.30
@@ -23,7 +23,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import text_lane_fixture as fixture  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "install-kolibri.sh").read_text()
+TEXT = (REPO / "lanes/install-kolibri.sh").read_text()
 START = TEXT.index('if [ "$ACTION" = uninstall ]; then')
 END = TEXT.index("\n  exit 0\nfi\n", START) + len("\n  exit 0\nfi\n")
 BLOCK = TEXT[START:END]
@@ -77,8 +77,8 @@ class TheUninstallKeepsTheChain(unittest.TestCase):
         script = "\n".join([
             "set -euo pipefail",
             "step(){ :; }",
-            f'LANES_UNIT_DIR="{sd}"', f'. "{REPO}/lanes.sh"',   # the libraries the script sources
-            f'. "{REPO}/vllm-lane.sh"', VLANE,
+            f'LANES_UNIT_DIR="{sd}"', f'. "{REPO}/lanes/lanes.sh"',   # the libraries the script sources
+            f'. "{REPO}/lanes/vllm-lane.sh"', VLANE,
             f'HERE="{REPO}"',
             "ACTION=uninstall",
             "UNIT=qwen38-kolibri.service",
@@ -154,7 +154,7 @@ class TheUninstallKeepsTheChain(unittest.TestCase):
         self.run_block({"text-lane": "qwen38-flash.service"}, kolibri_at_boot=True, opencode=conf,
                        units=("qwen38-flash.service",), unready=("flash",))
         self.assertEqual(self.enabled(), [])
-        self.assertIn("or: ./prepare-lane.sh flash flash, then ./switch-model.sh flash", self.out)
+        self.assertIn("or: ./lanes/prepare-lane.sh flash flash, then ./switch-model.sh flash", self.out)
         for path in (self.cfg / "opencode.json", self.home / ".config/opencode/opencode.json"):
             left = json.loads(path.read_text())
             self.assertEqual((left.get("model"), left.get("small_model")), ("flashnext/qwen3.8-flash-next",) * 2, path)
@@ -181,7 +181,7 @@ class TheUninstallKeepsTheChain(unittest.TestCase):
         self.assertEqual(self.enabled(), ["qwen38-flash.service"])
         # the links are read while Kolibri is still the lane at boot, before its unit goes (in the
         # uninstall the three vLLM lanes share, vllm-lane.sh)
-        shared = (REPO / "vllm-lane.sh").read_text()
+        shared = (REPO / "lanes/vllm-lane.sh").read_text()
         fn = shared[shared.index("vlane_uninstall_unit(){"):]
         fn = fn[:fn.index("\n}\n")]
         self.assertIn("vlane_uninstall_unit", BLOCK)
@@ -217,7 +217,7 @@ class TheUninstallKeepsTheChain(unittest.TestCase):
                                          "models": {"kolibri-1": {"name": "kolibri-1",
                                                                   "limit": {"context": 205000, "output": 32000}}}}}}
         self.run_block({"lane-before-kolibri": "qwen38-sglang.service"}, opencode=conf)
-        want = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "529000"],
+        want = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", "529000"],
                                   capture_output=True, text=True, check=True).stdout)
         self.assertNotEqual(want, 46000)
         for path in (self.cfg / "opencode.json", self.home / ".config/opencode/opencode.json"):

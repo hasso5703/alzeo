@@ -26,13 +26,13 @@ With the recipe's, at the lane's share of 0.76, on 2026-11-24: ready in 237 s, *
 At the recipe's share of 0.45, on 2026-11-22 to 24, from a container of the bench's own, against the 27B lane's unit
 the same evening:
 
-- **64.7 tok/s** greedy median (`./bench.sh`), against 72.3; 30.3 tok/s on one stream and 89.2 in all at 8 at once,
+- **64.7 tok/s** greedy median (`./bench/bench.sh`), against 72.3; 30.3 tok/s on one stream and 89.2 in all at 8 at once,
   against 34.0 and 119.0.
 - **GSM8K 0.980** (250 questions) and **HumanEval 0.976** (164 problems, pass@1) at its default effort with its card's
   sampling (0.964 on GSM8K greedy), 0.972 on GSM8K at its highest effort; three tool calls of three.
 
 The lane's own unit at 0.76, the same day, the GPU clock capped at 2,000 MHz (a lower bound): **62.6 tok/s** greedy
-median (`./bench.sh`, two runs, 62.6 and 62.8); a needle found in a prompt of **960,037 tokens**; an image read; the
+median (`./bench/bench.sh`, two runs, 62.6 and 62.8); a needle found in a prompt of **960,037 tokens**; an image read; the
 prefix cache read from an agent's second turn on; Claude Code, opencode, Hermes, pi, LiteLLM, the OpenAI and Anthropic
 SDKs and fetch from Node and Bun, through the proxy, all answered. Several requests at once at 0.76 are not measured yet.
 
@@ -44,4 +44,4 @@ calls, images. At the recipe's share it was slower than the 27B lane on this box
 ## In the repo
 
 - [docs/inkling-lane.md](../inkling-lane.md), the lane page with its pins, its recipe and what is measured
-- [BENCHMARKS.md](../../BENCHMARKS.md), every number with its method
+- [BENCHMARKS.md](../BENCHMARKS.md), every number with its method

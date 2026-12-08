@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 INSTALLERS = ("install-image.sh", "install-video.sh", "install-image-h3.sh")
@@ -37,7 +39,7 @@ class TheHeadersAreAskedForFirst(unittest.TestCase):
         (d / "bin" / "python3").chmod(0o755)
         script = ("set -euo pipefail\n"
                   "die(){ printf 'ERROR: %s\\n' \"$*\" >&2; exit 1; }\n"
-                  + check_line((REPO / installer).read_text()) + "\necho PASSED\n")
+                  + check_line((REPO / where(installer)).read_text()) + "\necho PASSED\n")
         return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                               env={"PATH": f"{d}/bin:/usr/bin:/bin"})
 
@@ -60,16 +62,16 @@ class TheHeadersAreAskedForFirst(unittest.TestCase):
     def test_it_comes_before_the_pip_install_that_builds(self):
         for installer in INSTALLERS:
             with self.subTest(installer):
-                text = (REPO / installer).read_text()
+                text = (REPO / where(installer)).read_text()
                 self.assertLess(text.index(NEEDLE), text.index('pip" install --quiet --pre "sglang[diffusion]'))
 
     def test_every_lane_asks_the_same_way(self):
-        lines = [check_line((REPO / f).read_text()) for f in INSTALLERS]
+        lines = [check_line((REPO / where(f)).read_text()) for f in INSTALLERS]
         self.assertEqual(lines, [lines[0]] * len(INSTALLERS))
 
     def test_the_line_reads_the_include_directory_python_itself_reports(self):
         # sysconfig, not a path written down: a box whose python3 is not 3.12 has its own.
-        self.assertIn("sysconfig.get_paths()[\"include\"]", check_line((REPO / INSTALLERS[0]).read_text()))
+        self.assertIn("sysconfig.get_paths()[\"include\"]", check_line((REPO / where(INSTALLERS[0])).read_text()))
 
 
 if __name__ == "__main__":

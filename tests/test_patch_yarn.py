@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(REPO_DIR, "patch-yarn.py")
+SCRIPT = os.path.join(REPO_DIR, "lanes/patch-yarn.py")
 
 
 def make_fixture(base: str, repo: str, sha: str, nested: bool) -> str:

@@ -23,13 +23,15 @@ import tempfile
 import threading
 import unittest
 from unittest import mock
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 WINDOW = 1_048_576
 
 
 def load(name, file):
-    spec = importlib.util.spec_from_file_location(name, REPO / file)
+    spec = importlib.util.spec_from_file_location(name, REPO / where(file))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -41,7 +43,7 @@ Q4 = load("oc_qwen4_35b_v2", "oc-qwen4-35b.py")
 
 def preserve(prompt):
     """What oc-limits.sh keeps verbatim at a compaction sized from this prompt."""
-    r = subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", str(prompt)], capture_output=True, text=True, timeout=30)
+    r = subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", str(prompt)], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and r.stdout.strip().isdigit(), r.stderr
     return int(r.stdout)
 
@@ -236,7 +238,7 @@ class TheFitTool(unittest.TestCase):
 class TheProvider(unittest.TestCase):
     def provider(self, major):
         env = {**os.environ, "OC_MAJOR": major} if major else {k: v for k, v in os.environ.items() if k != "OC_MAJOR"}
-        r = subprocess.run([sys.executable, str(REPO / "oc-qwen4-35b.py"), "http://127.0.0.1:30001/v1", "/k", "823000",
+        r = subprocess.run([sys.executable, str(REPO / "clients/oc-qwen4-35b.py"), "http://127.0.0.1:30001/v1", "/k", "823000",
                             "200000", "Qwen4"], capture_output=True, text=True, env=env, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"]
@@ -250,7 +252,7 @@ class TheProvider(unittest.TestCase):
     def test_the_limits_alone(self):
         for major, want in (("2", "1038000 973000 200000"), ("1", "823000 823000 200000")):
             with self.subTest(major=major):
-                r = subprocess.run([sys.executable, str(REPO / "oc-qwen4-35b.py"), "--limits", "823000", "200000"],
+                r = subprocess.run([sys.executable, str(REPO / "clients/oc-qwen4-35b.py"), "--limits", "823000", "200000"],
                                    capture_output=True, text=True, env={**os.environ, "OC_MAJOR": major}, timeout=30)
                 self.assertEqual((r.returncode, r.stdout.strip()), (0, want), r.stderr)
 
@@ -264,7 +266,7 @@ class TheMerge(unittest.TestCase):
     (--add-providers never rewrites it) takes the v2 block, and gives it back."""
 
     def merge(self, path, *args):
-        r = subprocess.run([sys.executable, str(REPO / "oc-merge-limits.py"), str(path), "qwen4-35b", "qwen4-35b-a3b",
+        r = subprocess.run([sys.executable, str(REPO / "clients/oc-merge-limits.py"), str(path), "qwen4-35b", "qwen4-35b-a3b",
                             *args], capture_output=True, text=True, timeout=30)
         return r.returncode, r.stdout + r.stderr
 
@@ -398,13 +400,13 @@ class TheVllmUninstall(unittest.TestCase):
     hung on which tool wrote it last (code review of v1.63.0, 2026-12-07): it is sized from safe_prompt now."""
 
     def context_of(self, limit):
-        text = (REPO / "vllm-lane.sh").read_text()
+        text = (REPO / "lanes/vllm-lane.sh").read_text()
         start = text.index("\n", text.index("<<'PYCTX'")) + 1     # the line goes on with || true
         snippet = text[start:text.index("\nPYCTX\n", start)]
         cfg = tmpdir(self) / "opencode.json"
         cfg.write_text(json.dumps({"model": "qwen4-35b/qwen4-35b-a3b",
                                    "provider": {"qwen4-35b": {"models": {"qwen4-35b-a3b": {"limit": limit}}}}}))
-        r = subprocess.run([sys.executable, "-", str(REPO / "oc-merge-limits.py"), str(cfg), str(REPO / "oc-fit-limits.py")],
+        r = subprocess.run([sys.executable, "-", str(REPO / "clients/oc-merge-limits.py"), str(cfg), str(REPO / "clients/oc-fit-limits.py")],
                            input=snippet, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
@@ -412,8 +414,8 @@ class TheVllmUninstall(unittest.TestCase):
     def test_the_v2_shape_keeps_what_the_pair_keeps(self):
         got = self.context_of({"context": 1_038_000, "input": 973_000, "output": 200_000})
         self.assertEqual(got, str(FIT.safe_prompt(1_038_000, 973_000, 200_000)))
-        keep = subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", got], capture_output=True, text=True).stdout.strip()
-        pair = subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "823000"], capture_output=True, text=True).stdout.strip()
+        keep = subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", got], capture_output=True, text=True).stdout.strip()
+        pair = subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", "823000"], capture_output=True, text=True).stdout.strip()
         self.assertEqual(keep, pair)
 
     def test_a_pair_keeps_its_context(self):
@@ -490,7 +492,7 @@ class TheFitIsKept(unittest.TestCase):
             self.assertIsNone(Q4.kept(paths, 823_000, 200_000, "2"))
 
     def kept_line(self, *limits):
-        r = subprocess.run([sys.executable, str(REPO / "oc-qwen4-35b.py"), "--kept", "823000", "200000",
+        r = subprocess.run([sys.executable, str(REPO / "clients/oc-qwen4-35b.py"), "--kept", "823000", "200000",
                             *self.configs(*limits)], capture_output=True, text=True,
                            env={**os.environ, "OC_MAJOR": "2"}, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -566,7 +568,7 @@ class TheFitIsKept(unittest.TestCase):
         block = side[refit:side.index("\n  fi\n", refit)]
         # waited for while it loads, and no longer once it fails or restarts (unit_answers, TheEndOfRunWait)
         self.assertLess(block.index("if unit_answers qwen38-qwen4-35b.service $((QWEN4_START_MIN * 60)); then"),
-                        block.index('python3 "$REPO_DIR/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" '
+                        block.index('python3 "$REPO_DIR/clients/oc-fit-limits.py" --engine "http://127.0.0.1:$PORT" '
                                     '--restart-agent-if-lowered'))
         self.assertIn("NOTE: the Qwen4 35B-A3B lane does not run", block)
         self.assertLess(text.index("unit_answers() {"), text.index('  if [ "$WANT_QWEN4_35B" -eq 1 ]; then'))
@@ -665,7 +667,7 @@ class TheRunsWriteIt(unittest.TestCase):
 
     def test_install_sh(self):
         text = (REPO / "install.sh").read_text()
-        self.assertIn('OC_MAJOR="${OC_SERVE_MAJOR:-${OPENCODE_MAJOR:-1}}" python3 "$REPO_DIR/oc-qwen4-35b.py" --limits '
+        self.assertIn('OC_MAJOR="${OC_SERVE_MAJOR:-${OPENCODE_MAJOR:-1}}" python3 "$REPO_DIR/clients/oc-qwen4-35b.py" --limits '
                       '"$OC_QWEN4_35B_CTX" "$OC_QWEN4_35B_OUT"', text)
         self.assertIn('oc-merge-limits.py" "$OC_USER_CFG" qwen4-35b qwen4-35b-a3b "$_q4c" "$_q4o" --input "$_q4i"', text)
         # the generator's environment names the OpenCode it writes for
@@ -676,7 +678,7 @@ class TheRunsWriteIt(unittest.TestCase):
         text = (REPO / "switch-model.sh").read_text()
         block = text[text.index('--add-providers "$QWEN4_35B_SRC"'):]
         block = block[:block.index("done")]
-        self.assertIn('python3 "$REPO_DIR/oc-qwen4-35b.py" --limits', block)
+        self.assertIn('python3 "$REPO_DIR/clients/oc-qwen4-35b.py" --limits', block)
         self.assertIn('qwen4-35b qwen4-35b-a3b "$QWEN4_35B_LC" "$QWEN4_35B_LO" --input "$QWEN4_35B_LI"', block)
         self.assertRegex(text, r'\nexport OC_MAJOR\n')
 

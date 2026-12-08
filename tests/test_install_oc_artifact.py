@@ -85,7 +85,7 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
         flash.write_text("x\n")
     ctx, out = pair or (("205000", "32000") if lane == "flash" else ("700000", "200000"))
     # lanes.sh first, as install.sh sources it: the block reads a llama.cpp unit's window with its llamacpp_window (v1.48)
-    script = ("set -euo pipefail\ndie(){ echo \"DIE: $*\"; exit 1; }\n" + f'. "{REPO}/lanes.sh"\n' + PINS + "\n"
+    script = ("set -euo pipefail\ndie(){ echo \"DIE: $*\"; exit 1; }\n" + f'. "{REPO}/lanes/lanes.sh"\n' + PINS + "\n"
               f'LANE={lane}; CONTEXT_MODE={mode}; SGL_UNIT_PATH="{sgl}"; FLASH_UNIT_PATH="{flash}"\n'
               f'KOLIBRI_UNIT_PATH="{kolibri}"; KOLIBRI_BOOT={1 if kolibri_boot else 0}\n'
               f'NEMOTRON_UNIT_PATH="{nemotron}"; NEMOTRON_BOOT={1 if nemotron_boot else 0}\n'
@@ -205,7 +205,7 @@ class ABoxBootingKolibri(unittest.TestCase):
         # reply of a session on the reference box was 1,742 tokens): 205,000 + 32,000, the same
         # rule, compacts at 185,000 (2026-10-14)
         for target in ("kolibri", "kolibri-nvfp4"):
-            ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), target], capture_output=True,
+            ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), target], capture_output=True,
                                           text=True, check=True).stdout.split()
             ctx, out = int(ctx), int(out)
             self.assertEqual((ctx, out), (205000, 32000), target)
@@ -243,7 +243,7 @@ class ABoxBootingNemotron(unittest.TestCase):
         self.assertEqual(d["provider"]["nemotron"]["options"]["baseURL"], "http://127.0.0.1:30001/v1")
 
     def test_its_pair_compacts_late_and_still_fits_its_window(self):
-        ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "nemotron"], capture_output=True,
+        ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "nemotron"], capture_output=True,
                                       text=True, check=True).stdout.split()
         ctx, out = int(ctx), int(out)
         self.assertEqual((ctx, out), (205000, 32000))
@@ -269,7 +269,7 @@ class ABoxBootingNemotronSuper(unittest.TestCase):
         d = generate("27b", "1m", unit_ctx=1010000, flash_unit=True, pair=("551000", "160000"),
                      nemotron_unit=True, super_unit=True, super_boot=True, doc=True)
         self.assertEqual(d["model"], "nemotron-super/nemotron-3.5-super-vl")
-        keep = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "990000"], capture_output=True,
+        keep = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", "990000"], capture_output=True,
                                   text=True, check=True).stdout)
         self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
         m = d["provider"]["nemotron-super"]["models"]["nemotron-3.5-super-vl"]
@@ -285,7 +285,7 @@ class ABoxBootingNemotronSuper(unittest.TestCase):
         self.assertIn("nemotron-3.5-bolt", d["provider"]["nemotron"]["models"])
 
     def test_its_pair_compacts_late_and_still_fits_its_window(self):
-        ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "nemotron-super"], capture_output=True,
+        ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "nemotron-super"], capture_output=True,
                                       text=True, check=True).stdout.split()
         ctx, out = int(ctx), int(out)
         self.assertEqual((ctx, out), (990000, 32000))
@@ -314,7 +314,7 @@ class ABoxBootingFlashLocal(unittest.TestCase):
         d = generate("27b", "1m", unit_ctx=1010000, flash_unit=True, pair=("551000", "160000"),
                      flocal_unit=True, flocal_boot=True, doc=True)
         self.assertEqual(d["model"], "flash-local/qwen3.8-flash-next-fp4")
-        keep = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "205000"], capture_output=True,
+        keep = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", "205000"], capture_output=True,
                                   text=True, check=True).stdout)
         self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
         m = d["provider"]["flash-local"]["models"]["qwen3.8-flash-next-fp4"]
@@ -327,9 +327,9 @@ class ABoxBootingFlashLocal(unittest.TestCase):
         self.assertEqual(d["provider"]["flash-local"]["name"], "Qwen3.8-Flash-Next FP4-Local (DGX Spark)")
 
     def test_its_pair_is_the_flash_lanes_and_fits_its_window(self):
-        ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "flash-local"], capture_output=True,
+        ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "flash-local"], capture_output=True,
                                       text=True, check=True).stdout.split()
-        fctx, fout, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "flash"], capture_output=True,
+        fctx, fout, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "flash"], capture_output=True,
                                         text=True, check=True).stdout.split()
         self.assertEqual((int(ctx), int(out)), (int(fctx), int(fout)), "the same model and window as the flash lane")
         self.assertLessEqual(int(ctx) - 20000 + 43863 + int(out), 262144, "threshold + worst step + answer fit the window")
@@ -355,9 +355,9 @@ class ABoxBootingOrnith(unittest.TestCase):
         d = generate("27b", "1m", unit_ctx=1010000, flash_unit=True, pair=("551000", "160000"),
                      ornith_unit=True, ornith_boot=True, doc=True)
         self.assertEqual(d["model"], "ornith-122b/ornith-1.5-122b")
-        ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "ornith-122b"], capture_output=True,
+        ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "ornith-122b"], capture_output=True,
                                       text=True, check=True).stdout.split()
-        keep = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", ctx], capture_output=True,
+        keep = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", ctx], capture_output=True,
                                   text=True, check=True).stdout)
         self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
         m = d["provider"]["ornith-122b"]["models"]["ornith-1.5-122b"]
@@ -373,7 +373,7 @@ class ABoxBootingOrnith(unittest.TestCase):
     def test_its_pair_compacts_late_and_still_fits_its_window(self):
         # its window is 1,048,576 tokens (YaRN, four times its own), the Nemotron Super lane's, and the
         # same rule decides: the compaction threshold, one worst step and the answer fit inside it
-        ctx, out, label = subprocess.run([str(REPO / "oc-limits.sh"), "ornith-122b"], capture_output=True,
+        ctx, out, label = subprocess.run([str(REPO / "clients/oc-limits.sh"), "ornith-122b"], capture_output=True,
                                          text=True, check=True).stdout.split(" ", 2)
         ctx, out = int(ctx), int(out)
         self.assertLessEqual(ctx - 20000 + 43863 + out, 1048576, "threshold + worst step + answer fit the window")
@@ -400,9 +400,9 @@ class ABoxBootingLfm25(unittest.TestCase):
         d = generate("27b", "1m", unit_ctx=1010000, flash_unit=True, pair=("551000", "160000"),
                      lfm25_unit=True, lfm25_boot=True, doc=True)
         self.assertEqual(d["model"], "lfm25/lfm2.5-24b-a2b")
-        ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "lfm25"], capture_output=True,
+        ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "lfm25"], capture_output=True,
                                       text=True, check=True).stdout.split()
-        keep = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", ctx], capture_output=True,
+        keep = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", ctx], capture_output=True,
                                   text=True, check=True).stdout)
         self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
         m = d["provider"]["lfm25"]["models"]["lfm2.5-24b-a2b"]
@@ -432,9 +432,9 @@ class ABoxBootingLfm3(unittest.TestCase):
         d = generate("27b", "1m", unit_ctx=1010000, flash_unit=True, pair=("551000", "160000"),
                      lfm3_unit=True, lfm3_boot=True, doc=True)
         self.assertEqual(d["model"], "lfm3/lfm3-1.7b")
-        ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "lfm3"], capture_output=True,
+        ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "lfm3"], capture_output=True,
                                       text=True, check=True).stdout.split()
-        keep = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", ctx], capture_output=True,
+        keep = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", ctx], capture_output=True,
                                   text=True, check=True).stdout)
         self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
         m = d["provider"]["lfm3"]["models"]["lfm3-1.7b"]
@@ -465,9 +465,9 @@ class ABoxBootingInkling(unittest.TestCase):
         d = generate("27b", "1m", unit_ctx=1010000, flash_unit=True, pair=("551000", "160000"),
                      inkling_unit=True, inkling_boot=True, doc=True)
         self.assertEqual(d["model"], "inkling/inkling-2-mini")
-        ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "inkling"], capture_output=True,
+        ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "inkling"], capture_output=True,
                                       text=True, check=True).stdout.split()
-        keep = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", ctx], capture_output=True,
+        keep = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", ctx], capture_output=True,
                                   text=True, check=True).stdout)
         self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
         m = d["provider"]["inkling"]["models"]["inkling-2-mini"]
@@ -498,9 +498,9 @@ class ABoxBootingQwen4(unittest.TestCase):
         d = generate("27b", "1m", unit_ctx=1010000, flash_unit=True, pair=("551000", "160000"),
                      qwen4_unit=True, qwen4_boot=True, doc=True)
         self.assertEqual(d["model"], "qwen4-35b/qwen4-35b-a3b")
-        ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "qwen4-35b"], capture_output=True,
+        ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "qwen4-35b"], capture_output=True,
                                       text=True, check=True).stdout.split()
-        keep = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", ctx], capture_output=True,
+        keep = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", ctx], capture_output=True,
                                   text=True, check=True).stdout)
         self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
         m = d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]
@@ -551,9 +551,9 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
                 d = generate("27b", "1m", unit_ctx=1010000, flash_unit=True, pair=("551000", "160000"),
                              unsloth_unit=True, unsloth_boot=True, unsloth_slots=slots, doc=True)
                 self.assertEqual(d["model"], "flash-unsloth/qwen3.8-flash-next-unsloth")
-                ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "flash-unsloth", mode], capture_output=True,
+                ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "flash-unsloth", mode], capture_output=True,
                                               text=True, check=True).stdout.split()
-                keep = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", ctx], capture_output=True,
+                keep = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", ctx], capture_output=True,
                                           text=True, check=True).stdout)
                 self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
                 m = d["provider"]["flash-unsloth"]["models"]["qwen3.8-flash-next-unsloth"]
@@ -566,9 +566,9 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
         self.assertEqual(d["provider"]["flash-unsloth"]["name"], "Qwen3.8-Flash-Next Unsloth GGUF (DGX Spark)")
 
     def test_its_pair_is_the_flash_lanes_and_fits_its_window(self):
-        ctx, out, label = subprocess.run([str(REPO / "oc-limits.sh"), "flash-unsloth"], capture_output=True,
+        ctx, out, label = subprocess.run([str(REPO / "clients/oc-limits.sh"), "flash-unsloth"], capture_output=True,
                                          text=True, check=True).stdout.split(" ", 2)
-        fctx, fout, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "flash"], capture_output=True,
+        fctx, fout, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "flash"], capture_output=True,
                                         text=True, check=True).stdout.split()
         self.assertEqual((int(ctx), int(out)), (int(fctx), int(fout)), "the same model and window as the flash lane")
         self.assertLessEqual(int(ctx) - 20000 + 43863 + int(out), 262144, "threshold + worst step + answer fit the window")
@@ -576,7 +576,7 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
         # its 1M mode's 1,048,576 for one request by YaRN (2026-11-12), the pool there (no
         # flash ceiling), the pair sized by the FP4-Local lane's rule at its 1M: its pool less 10 % holds context and
         # answer, and its window the worst step too; the lane's answer budget kept
-        ctx, out, label = subprocess.run([str(REPO / "oc-limits.sh"), "flash-unsloth", "1m"], capture_output=True,
+        ctx, out, label = subprocess.run([str(REPO / "clients/oc-limits.sh"), "flash-unsloth", "1m"], capture_output=True,
                                          text=True, check=True).stdout.split(" ", 2)
         self.assertLessEqual(int(ctx) + int(out), int(1048576 * 0.92 * 0.90), "its pool less 10 %")
         self.assertLessEqual(int(ctx) - 20000 + 43863 + int(out), 1048576, "with the worst step, its window")
@@ -608,7 +608,7 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
             with self.subTest(mode=mode):
                 d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), unsloth_unit=True,
                              unsloth_boot=True, unsloth_slots=slots, unsloth_model=iq3, doc=True)
-                ctx, out, *_ = subprocess.run([str(REPO / "oc-limits.sh"), "flash-unsloth-iq3", mode], capture_output=True,
+                ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), "flash-unsloth-iq3", mode], capture_output=True,
                                               text=True, check=True).stdout.split()
                 m = d["provider"]["flash-unsloth"]["models"]["qwen3.8-flash-next-unsloth"]
                 self.assertEqual(m["limit"], {"context": int(ctx), "input": int(ctx), "output": int(out)})

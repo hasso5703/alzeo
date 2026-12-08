@@ -14,7 +14,7 @@ import shutil
 import jinja2
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(REPO_DIR, "patch-template.py")
+SCRIPT = os.path.join(REPO_DIR, "lanes/patch-template.py")
 
 spec = importlib.util.spec_from_file_location("pt", SCRIPT)
 pt = importlib.util.module_from_spec(spec)
@@ -155,7 +155,7 @@ def main() -> None:
         # FP4-Local lane, as it was a 500 on SGLang. The installer's own TEMPLATE_FIXES line, on a template
         # with both anchors, must patch the reference loop, not the system message alone.
         fixes = re.search(r'^TEMPLATE_FIXES=\((--patches=[^)]*)\)$',
-                          open(os.path.join(REPO_DIR, "install-ornith-122b.sh")).read(), re.M)
+                          open(os.path.join(REPO_DIR, "lanes/install-ornith-122b.sh")).read(), re.M)
         assert fixes, "install-ornith-122b.sh sets no --patches TEMPLATE_FIXES"
         both_repo, both_sha = "org/ornith-like", "c" * 40
         make_fixture(base, both_repo, both_sha, "HEAD\n" + pt.SYSTEM_ANCHOR + "\n" + ref_body + "\nTAIL\n")

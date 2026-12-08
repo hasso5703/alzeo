@@ -29,7 +29,7 @@ def bind(text_host=None, lane_host=None, env_bind=None, flash_host=None):
         (units / "qwen38-kolibri.service").write_text(
             f"[Service]\nExecStart=/usr/bin/docker run z vllm serve --host {lane_host} --port 30000\n")
     script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\n'
-              f'. "{REPO}/lanes.sh"\n. "{REPO}/vllm-lane.sh"\n'
+              f'. "{REPO}/lanes/lanes.sh"\n. "{REPO}/lanes/vllm-lane.sh"\n'
               f'LANES_UNIT_DIR="{units}"; CONFIG_DIR="{cfg}"; INSTALLED="{units}/qwen38-kolibri.service"\n'
               + (f'ENGINE_BIND={env_bind}\n' if env_bind else 'unset ENGINE_BIND\n')
               + 'vlane_engine_env ""\necho "BIND=$ENGINE_BIND"\n')

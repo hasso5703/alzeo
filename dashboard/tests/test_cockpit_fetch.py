@@ -10,11 +10,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
+from layout import mirror, mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
 REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
+sys.path[1:1] = [str(HERE.parent / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 from fake_time import cockpit_time  # noqa: E402
 sys.path.insert(0, str(DASH))
 ENV_BEFORE = dict(os.environ)
@@ -129,7 +132,7 @@ class Fetch(unittest.TestCase):
         # UD-Q4_K_XL and UD-IQ3_XXS, two folders of one repository at one revision (v1.49): either read whole once the
         # other's parts were there, and the Library offered no Download of a target its Load then fetched (55 GB)
         import re
-        text = (REPO / "install-flash-unsloth.sh").read_text()
+        text = (REPO / "lanes/install-flash-unsloth.sh").read_text()
         parts = {t: re.findall(rf'^{v}[1-4]="([^"=]+)=', text, re.M)
                  for t, v in (("flash-unsloth", "FLASH_UNSLOTH_PART"), ("flash-unsloth-iq3", "FLASH_UNSLOTH_IQ3_PART"))}
         self.assertEqual([len(p) for p in parts.values()], [4, 4])
@@ -163,7 +166,7 @@ class Fetch(unittest.TestCase):
     def gguf_on_disk(self):
         """Both GGUF targets whole in the cache, with their draft; the installer's text."""
         import re
-        text = (REPO / "install-flash-unsloth.sh").read_text()
+        text = (REPO / "lanes/install-flash-unsloth.sh").read_text()
         snap = self.hub / "models--unsloth--Qwen3.8-Flash-Next-GGUF" / "snapshots" / self.pins["FLASH_UNSLOTH_REV"]
         for rel in re.findall(r'^FLASH_UNSLOTH_(?:IQ3_)?PART[1-4]="([^"=]+)=', text, re.M):
             (snap / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -178,12 +181,7 @@ class Fetch(unittest.TestCase):
         """The repository with one script as a checkout may leave it for an instant: gone (None), or this text."""
         half = self.tmp / "half-repo"
         shutil.rmtree(half, ignore_errors=True)
-        half.mkdir()
-        for f in REPO.iterdir():
-            if f.name != name:
-                (half / f.name).symlink_to(f)
-        if content is not None:
-            (half / name).write_text(content)
+        mirror(half, replace={name: content})
         real = self.cp.REPO_DIR
         self.cp.REPO_DIR = half
         self.addCleanup(setattr, self.cp, "REPO_DIR", real)
@@ -227,7 +225,7 @@ class Fetch(unittest.TestCase):
         # the pause between two reads is the instant the checkout needs: the second read finds the file whole
         text = self.gguf_on_disk()
         half = self.half_repo("")
-        cockpit_time(self.cp, self, sleep=lambda s: (half / "install-flash-unsloth.sh").write_text(text))
+        cockpit_time(self.cp, self, sleep=lambda s: (mkfile(half / where("install-flash-unsloth.sh"))).write_text(text))
         reg = self.cp.registry_snapshot(max_age=0.0)
         self.assertEqual((self.states(reg), reg["partial"]), (dict.fromkeys(self.BOTH, "complete"), []))
 

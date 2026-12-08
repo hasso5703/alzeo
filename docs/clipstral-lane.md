@@ -57,16 +57,16 @@ programs on the box reach the lane on its own port, with no key.
 
 No engine serves this model: TEI, vLLM and SGLang were read on 2026-12-01. Its repository ships its code, 935 lines of
 Python that transformers runs on the machine with `trust_remote_code=True`. That code is not run here.
-[clipstral_model.py](../clipstral_model.py) is this repo's module, written from the model's configuration, its weights'
-names and shapes and its published description, and [clipstral-server.py](../clipstral-server.py) its server, standard
+[clipstral_model.py](../servers/clipstral_model.py) is this repo's module, written from the model's configuration, its weights'
+names and shapes and its published description, and [clipstral-server.py](../servers/clipstral-server.py) its server, standard
 library but for torch, tokenizers, safetensors and Pillow. They run in the 27B lane's SGLang image, on its torch, so a box
 that has that lane has nothing more to download than the model.
 
 The vectors are proved, not assumed. The published code was run once, in a container with no network, no rights and no
 GPU, in float32. Against it, this module in float32: the same tokens, texts' vectors equal to the last bit, the pixels of 64
 sizes of image within 9e-7, images' vectors of cosine 1.000000. What the published code gave for a few texts and images is
-kept in [clipstral-reference.json](../clipstral-reference.json), and `./install-clipstral.sh` ends by asking the lane for
-the same and comparing ([vectors-check.py](../vectors-check.py), which anyone can run against a lane that serves): a
+kept in [clipstral-reference.json](../servers/clipstral-reference.json), and `./lanes/install-clipstral.sh` ends by asking the lane for
+the same and comparing ([vectors-check.py](../tools/vectors-check.py), which anyone can run against a lane that serves): a
 cosine of 0.9999 at least for a text, 0.9995 for an image.
 
 ## Installing, loading, removing
@@ -79,8 +79,8 @@ proves it, `--no-clipstral` leaves it out of the run that passes it. A 64 GB DGX
 on one.
 
 ```bash
-./prepare-lane.sh clipstral         # the image and the model, with no sudo (the cockpit's first Load runs it)
-./install-clipstral.sh --uninstall  # its unit, its container and its code; the model and the image stay, said
+./lanes/prepare-lane.sh clipstral         # the image and the model, with no sudo (the cockpit's first Load runs it)
+./lanes/install-clipstral.sh --uninstall  # its unit, its container and its code; the model and the image stay, said
 ```
 
 ## Memory, cores and rights

@@ -289,7 +289,7 @@ class ItsUnit(Base):
         for pin in ("NEMOTRON_SUPER_REV", "NEMOTRON_SUPER_DRAFT_REV"):
             self.assertIn(pin, self.ck.rg.PIN_MODELS)
         self.assertEqual(self.ck.ACTIONS["prepare"]["argv"]({"target": "nemotron-super"})[-2:],
-                         [str(REPO / "prepare-lane.sh"), "nemotron-super"])
+                         [str(REPO / "lanes/prepare-lane.sh"), "nemotron-super"])
         self.assertIn("qwen38-nemotron-super", self.ck.CONTAINERS)
         self.assertNotIn("qwen38-nemotron-super", self.ck.SGL_CONTAINERS)
         self.assertIn(U, self.ck.JOURNAL_UNITS)

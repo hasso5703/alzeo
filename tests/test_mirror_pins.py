@@ -23,6 +23,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -105,8 +107,8 @@ class TheMirrorPins(unittest.TestCase):
         hub.mkdir(parents=True)
         (hub / "__init__.py").write_text(FAKE_HUB)
         self.log = self.t / "calls.log"
-        self.mirror_md = self.t / "MIRROR.md"
-        self.mirror_md.write_text((REPO / "MIRROR.md").read_text())
+        self.mirror_md = mkfile(self.t / where("MIRROR.md"))
+        self.mirror_md.write_text((REPO / "docs/MIRROR.md").read_text())
 
     def conclude(self, pin, text="redistributable under Apache-2.0, notice kept (2026-09-24)"):
         md = self.mirror_md.read_text()
@@ -119,7 +121,7 @@ class TheMirrorPins(unittest.TestCase):
         env.update(PATH=f"{self.bin}:{env['PATH']}", PYTHONPATH=str(self.t / "py"), FAKE_LOG=str(self.log),
                    FAKE_STATE=str(self.t / "state.json"), MIRROR_MD=str(self.mirror_md), MIRROR_PYTHON="python3")
         env.update(env_extra)
-        r = subprocess.run(["bash", str(REPO / "mirror-pins.sh"), *args], env=env, capture_output=True,
+        r = subprocess.run(["bash", str(REPO / "tools/mirror-pins.sh"), *args], env=env, capture_output=True,
                            text=True, timeout=120)
         return r.returncode, r.stdout + r.stderr
 

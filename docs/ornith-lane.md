@@ -89,7 +89,7 @@ box, one engine after the other, the same night (2026-10-22), at the native wind
 
 | Measure | vLLM, b12x, MTP drafting 2 | SGLang (nightly), DFlash2 drafting 8 |
 |---|---|---|
-| one request, `./bench.sh`, greedy: code / reasoning / math / free prose | 42.2 / 42.5-43.3 / 41.1-42.7 / 30.8-32.2 tok/s | 53.7-53.8 / 65.8-67.6 / 69.8-74.5 / 25.2-25.3 tok/s |
+| one request, `./bench/bench.sh`, greedy: code / reasoning / math / free prose | 42.2 / 42.5-43.3 / 41.1-42.7 / 30.8-32.2 tok/s | 53.7-53.8 / 65.8-67.6 / 69.8-74.5 / 25.2-25.3 tok/s |
 | five real jobs at the model's sampling, in all, 4 / 8 at a time | 64.2 / 88.3 tok/s | 63.0 / 93.2 tok/s |
 | random tokens (1,024 in, 512 out), in all, 1 / 4 / 8 at a time | 37.3-42.1 / 79.1 / 104.5 tok/s | 11.2-11.5 / 24.7 / 37.2 tok/s |
 | a prompt of 40,013 tokens, first token, cold / when it comes back with a new turn | 26.8 s / 5.3 to 5.6 s (0.54 to 0.58 s on the second GX10 since v1.38.3, below) | 19.3 s / 0.2 to 0.3 s |
@@ -114,17 +114,17 @@ KV cache layout (BLNHC) does not store blocks as dense, unpadded pages ... so a 
 split into 271 kernel blocks of 16 tokens" (the model's linear attention sets the block at 4,336 tokens,
 and DFlash refuses the other layout). The lane keeps the authors' build.
 
-The MTP head drafts 2 tokens: 42.4 to 42.6 tok/s on `./bench.sh`, against 41.3 to 41.7 with 3 and 40.7
+The MTP head drafts 2 tokens: 42.4 to 42.6 tok/s on `./bench/bench.sh`, against 41.3 to 41.7 with 3 and 40.7
 to 41.1 with 4. One more drafted token is accepted less often than it costs.
 
 ## Speed
 
 On the reference box, at the lane's window of a million: 42.2 to 42.4 tok/s greedy median on
-`./bench.sh` (41.0 to 43.4 on code, 42.4 to 43.7 on reasoning, 41.7 to 43.3 on math, 31.9 to 33.1 on
+`./bench/bench.sh` (41.0 to 43.4 on code, 42.4 to 43.7 on reasoning, 41.7 to 43.3 on math, 31.9 to 33.1 on
 free prose), and 41.2 / 68.1 / 90.0 tok/s in all at 1 / 4 / 8 requests on five real jobs (a program's
 type annotations, a function and its tests, an agent's plan, an essay in English, a summary in French),
 against 40.9 / 64.2 / 88.3 on the native window the same night: YaRN costs no speed. On the second ASUS
-Ascent GX10, at the native window: 43.5 to 43.6 tok/s on `./bench.sh`, and 41.1 / 66.7 / 91.2 tok/s in
+Ascent GX10, at the native window: 43.5 to 43.6 tok/s on `./bench/bench.sh`, and 41.1 / 66.7 / 91.2 tok/s in
 all at 1 / 4 / 8 requests on the five real jobs. A request that names no sampling gets the
 checkpoint's (temperature 0.6, top_k 20, top_p 0.95), reasoning included, and reasoning makes most of
 an answer's tokens.
@@ -174,7 +174,7 @@ Each column's 24 answers were right. An agent's request writes few tokens, 59 to
 turning MTP off made a turn about 30 % shorter, its drafting saving less than the block it cost. With
 the option, MTP costs a request 16 tokens of cache instead of a block, and the lane keeps it: a turn is
 as short with MTP as without, often shorter, and the option leaves the writing speed as it was
-(`./bench.sh` gave 40.0 and 40.4 tok/s without it and 39.9 to 40.3 with it, in the same session on the
+(`./bench/bench.sh` gave 40.0 and 40.4 tok/s without it and 39.9 to 40.3 with it, in the same session on the
 second GX10), where turning MTP off writes 29.2 tok/s on any text instead of 41 to 43 on code,
 reasoning and math and 31 to 33 on free prose (the reference box).
 
@@ -295,9 +295,9 @@ and its first Load from the cockpit pulls the Qwen3.8 Flash-Next FP4-Local
 lane's image when that lane has not (18.2 GB on disk), fetches the checkpoint at its pinned revision
 (77.7 GB) and starts it: 5 min 31 s for the first boot on the second GX10, b12x tuning its kernels
 for this model, then 1 min 52 s there, its checkpoint on the internal disk, and 2 min 46 s to 3 min
-46 s on the reference box, whose cache is on a USB SSD. From a terminal: `./prepare-lane.sh ornith-122b` the first time, then
+46 s on the reference box, whose cache is on a USB SSD. From a terminal: `./lanes/prepare-lane.sh ornith-122b` the first time, then
 `./switch-model.sh ornith-122b`. `--with-ornith-122b` installs it whole at install time and proves it,
-`--no-ornith-122b` leaves it out of that run, and `./install-ornith-122b.sh --uninstall` removes its unit,
+`--no-ornith-122b` leaves it out of that run, and `./lanes/install-ornith-122b.sh --uninstall` removes its unit,
 its chat template, its opencode and pi providers, its caches, its image's pin tag and, when the Qwen3.8 Flash-Next FP4-Local lane is not
 installed, the io_uring filter the two lanes share. The image (which the Qwen3.8 Flash-Next FP4-Local lane's own tag
 keeps, when that lane is installed) and the checkpoint stay, and it prints how to delete them.

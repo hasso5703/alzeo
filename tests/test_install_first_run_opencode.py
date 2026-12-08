@@ -15,13 +15,15 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 
 def lines(script):
     """The script's oc_configs_sum definition and the assignment that calls it first."""
-    text = (REPO / script).read_text().splitlines()
+    text = (REPO / where(script)).read_text().splitlines()
     i = next(n for n, ln in enumerate(text) if ln.startswith("oc_configs_sum(){"))
     call = next(ln for ln in text[i + 1:] if '="$(oc_configs_sum)"' in ln)
     return text[i], call.strip()

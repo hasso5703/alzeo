@@ -15,6 +15,8 @@ at once started one of them only.
 import pathlib
 import re
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 LANES = {
@@ -39,7 +41,7 @@ ALL = set(LANES)
 
 
 def unit_list(template, key):
-    unit = (REPO / template).read_text().split("[Service]")[0]
+    unit = (REPO / where(template)).read_text().split("[Service]")[0]
     return {u for line in re.findall(rf"(?m)^{key}=(.*)$", unit) for u in line.split()}
 
 

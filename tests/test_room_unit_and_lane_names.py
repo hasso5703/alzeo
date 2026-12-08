@@ -17,6 +17,8 @@ import importlib.util
 import pathlib
 import re
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -27,7 +29,7 @@ GIB_SAID_GB = re.compile(r"\bGB free\b|\bGB left under\b|\bfound \$\{[A-Za-z_]+:
 
 
 def registry():
-    spec = importlib.util.spec_from_file_location("lane_registry", REPO / "lane_registry.py")
+    spec = importlib.util.spec_from_file_location("lane_registry", REPO / "lanes/lane_registry.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -65,7 +67,7 @@ class ARoomMessageSaysGiB(unittest.TestCase):
             self.assertNotRegex(line, GIB_SAID_GB)
 
     def test_no_script_says_gb_of_what_df_counts_in_gib(self):
-        said = [f"{path.name}:{n}: {line.strip()[:120]}" for path in sorted(REPO.glob("*.sh"))
+        said = [f"{path.name}:{n}: {line.strip()[:120]}" for path in sorted(glob("*.sh"))
                 for n, line in code_lines(path) if GIB_SAID_GB.search(line)]
         self.assertEqual(said, [])
 
@@ -73,13 +75,13 @@ class ARoomMessageSaysGiB(unittest.TestCase):
         """The rule above passes on a script with no room message at all: these still have theirs, in GiB."""
         for name, least in (("install.sh", 5), ("install-image.sh", 3), ("install-video.sh", 1), ("install-speech.sh", 1),
                             ("vllm-lane.sh", 3), ("lanes.sh", 1), ("prepare-lane.sh", 1), ("switch-model.sh", 4)):
-            n = sum(len(re.findall(r"\bGiB (?:free|left under)\b", line)) for _, line in code_lines(REPO / name))
+            n = sum(len(re.findall(r"\bGiB (?:free|left under)\b", line)) for _, line in code_lines(REPO / where(name)))
             self.assertGreaterEqual(n, least, name)
 
     def test_the_fetch_says_gib_of_the_free_side_and_gb_of_the_need(self):
         """ckpt-fetch.py is handed df -BG's figure (--free-gb) and a need in GB of 10^9 bytes (--need-gb), which
         its room() compares in bytes: each side is said in its own unit."""
-        text = (REPO / "ckpt-fetch.py").read_text()
+        text = (REPO / "lanes/ckpt-fetch.py").read_text()
         self.assertIn('f"{free_gb} GiB free in the cache, and {repo} needs about {-(-rest // 10**9)} GB more: "', text)
         self.assertNotIn("GB free in the cache", text.replace("GiB free in the cache", ""))
 
@@ -90,7 +92,7 @@ class AVllmLaneIsNamedOfficially(unittest.TestCase):
         lanes = reg.lanes(engine="vllm")
         self.assertGreaterEqual(len(lanes), 5)
         for lane in lanes:
-            text = (REPO / reg.LANES[lane]["installer"]).read_text()
+            text = (REPO / where(reg.LANES[lane]["installer"])).read_text()
             m = re.search(r'^VLANE=([a-z0-9-]+); VLANE_SHORT=("[^"\n]*"|\S+)$', text, re.M)
             self.assertIsNotNone(m, lane)
             self.assertEqual((m.group(1), m.group(2).strip('"')), (lane, reg.LANES[lane]["title"]))
@@ -99,12 +101,12 @@ class AVllmLaneIsNamedOfficially(unittest.TestCase):
         """ "1/5 Preflight (Bolt: ...", "(Super VL: ..." and "(FP4-Local: ..." were the three short names left."""
         reg = registry()
         for lane in ("nemotron", "nemotron-super", "flash-local", "ornith-122b", "flash-unsloth"):
-            text = (REPO / reg.LANES[lane]["installer"]).read_text()
+            text = (REPO / where(reg.LANES[lane]["installer"])).read_text()
             self.assertIn(f'step "1/5 Preflight ({reg.LANES[lane]["title"]}: $MODEL', text, lane)
 
     def test_check_pins_heads_each_vllm_lane_by_its_title(self):
         reg = registry()
-        heads = re.findall(r'^echo "([^"]+ lane)"$', (REPO / "check-pins.sh").read_text(), re.M)
+        heads = re.findall(r'^echo "([^"]+ lane)"$', (REPO / "tools/check-pins.sh").read_text(), re.M)
         for lane in reg.lanes(engine="vllm"):
             self.assertIn(f'{reg.LANES[lane]["title"]} lane', heads, lane)
         for short in ("Kolibri lane", "Nemotron lane", "Nemotron Super lane"):

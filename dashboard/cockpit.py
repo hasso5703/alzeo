@@ -138,10 +138,10 @@ _CONFORMITY: dict = {}
 
 
 def _conformity():
-    """conformity.py at the root of the repo, which reads installed.json, loaded the way
+    """lanes/conformity.py of the repo, which reads installed.json, loaded the way
     engine-inputs.py is."""
     if "mod" not in _CONFORMITY:
-        spec = importlib.util.spec_from_file_location("conformity_for_cockpit", REPO_DIR / "conformity.py")
+        spec = importlib.util.spec_from_file_location("conformity_for_cockpit", REPO_DIR / "lanes/conformity.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         _CONFORMITY["mod"] = mod
@@ -367,8 +367,8 @@ CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
 # lane_registry.py (which lanes are installed on demand, the cockpit's guard of their cards).
 # A change to one of them alone left the cockpit running the old code, and nothing said so (found
 # in review, 2026-10-17).
-REPO_CODE_FILES = ("engine-inputs.py", "oc-fit-limits.py", "oc-merge-limits.py", "oc-permissions.py", "conformity.py",
-                   "boxmem.py", "lane_registry.py")
+REPO_CODE_FILES = ("lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py",
+                   "clients/oc-permissions.py", "lanes/conformity.py", "lanes/boxmem.py", "lanes/lane_registry.py")
 
 
 def code_fingerprint() -> dict:
@@ -599,13 +599,13 @@ _BOX: dict = {}
 
 def box_info():
     """{cls, name, fits, targets}: the box's memory class (128, 64 or None) and the name its maker
-    sells it under, as boxmem.py at the root of the repo reads them (loaded the way conformity.py
+    sells it under, as lanes/boxmem.py of the repo reads them (loaded the way conformity.py
     is), the lanes' units that fit it, and the switch's targets that do (the 27B's FP8 ones are
     not a 64 GB box's: the page offered them, found in review, 2026-10-23). Read once: none of it
     changes while the cockpit runs."""
     if "info" not in _BOX:
         try:
-            spec = importlib.util.spec_from_file_location("boxmem_for_cockpit", REPO_DIR / "boxmem.py")
+            spec = importlib.util.spec_from_file_location("boxmem_for_cockpit", REPO_DIR / "lanes/boxmem.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             cls = mod.mem_class()
@@ -2733,7 +2733,7 @@ def _oc_fit():
     """oc-fit-limits.py itself, for its fit() formula, its step margin and its lane pair, so
     the check below and the tool that writes the numbers cannot disagree about what fits."""
     if "mod" not in _OC_FIT:
-        spec = importlib.util.spec_from_file_location("oc_fit_limits", REPO_DIR / "oc-fit-limits.py")
+        spec = importlib.util.spec_from_file_location("oc_fit_limits", REPO_DIR / "clients/oc-fit-limits.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         mod.CONFIG_DIR = CONFIG_DIR          # the lane pair is read from this box's launcher
@@ -2861,7 +2861,7 @@ def jsonc_load(text: str):
     the one the installer edits these files with."""
     if "load" not in _OCM:
         try:
-            spec = importlib.util.spec_from_file_location("ocm_for_cockpit", REPO_DIR / "oc-merge-limits.py")
+            spec = importlib.util.spec_from_file_location("ocm_for_cockpit", REPO_DIR / "clients/oc-merge-limits.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             _OCM["load"] = mod.load
@@ -3091,7 +3091,7 @@ def opencode_major_choice() -> str | None:
 def _ocm_module():
     if "mod" not in _OCM:
         try:
-            spec = importlib.util.spec_from_file_location("ocm_for_cockpit", REPO_DIR / "oc-merge-limits.py")
+            spec = importlib.util.spec_from_file_location("ocm_for_cockpit", REPO_DIR / "clients/oc-merge-limits.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             _OCM["mod"] = mod
@@ -3233,7 +3233,7 @@ ENGINE_INPUTS_TIMEOUT_S = 5.0
 
 def _engine_inputs():
     if "mod" not in _ENGINE_INPUTS:
-        spec = importlib.util.spec_from_file_location("engine_inputs_for_cockpit", REPO_DIR / "engine-inputs.py")
+        spec = importlib.util.spec_from_file_location("engine_inputs_for_cockpit", REPO_DIR / "lanes/engine-inputs.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         _ENGINE_INPUTS["mod"] = mod
@@ -3420,7 +3420,7 @@ def collect_repo():
         m = (re.search(rb"\nv(\d+\.\d+):", deployed)
              or re.search(rb'"""Keepalive proxy[^\n]*?\(v(\d+\.\d+)\)', deployed[:800]))
         proxy["version"] = "v" + m.group(1).decode() if m else None
-        repo_copy = (REPO_DIR / "keepalive-proxy.py").read_bytes()
+        repo_copy = (REPO_DIR / "servers/keepalive-proxy.py").read_bytes()
         proxy["same_as_repo"] = hashlib.sha256(deployed).hexdigest() == hashlib.sha256(repo_copy).hexdigest()
     except OSError:
         pass
@@ -3702,7 +3702,7 @@ def on_demand_lanes() -> dict:
     cockpit runs."""
     if "lanes" not in _ON_DEMAND_LANES:
         try:
-            spec = importlib.util.spec_from_file_location("lane_registry_for_cockpit", REPO_DIR / "lane_registry.py")
+            spec = importlib.util.spec_from_file_location("lane_registry_for_cockpit", REPO_DIR / "lanes/lane_registry.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             _ON_DEMAND_LANES["lanes"] = {f["unit"]: lane for lane, f in mod.LANES.items()
@@ -4604,7 +4604,7 @@ def patch_waiting_checkpoint(unit: str, src: Path):
         return subprocess.CompletedProcess(["bash"], 0, "", "")   # names no checkpoint: nothing to patch
     return subprocess.run(
         ["bash", "-c",
-         'set -u; die(){ printf "ERROR: %s\\n" "$*" >&2; exit 1; }; . "$1/lanes.sh"; src="$2"; '
+         'set -u; die(){ printf "ERROR: %s\\n" "$*" >&2; exit 1; }; . "$1/lanes/lanes.sh"; src="$2"; '
          'repo="$(grep -m1 -oE -- \'--model-path [^ ]+\' "$src" | head -1 | cut -d" " -f2)"; '
          'rev="$(grep -m1 -oE -- \'--revision [^ ]+\' "$src" | head -1 | cut -d" " -f2)"; '
          'hf="$(unit_hf_cache "$src")"; hf="${hf:-${HF_CACHE:-$HOME/.cache/huggingface}}"; '
@@ -4641,7 +4641,7 @@ def job_apply_pending(job: Job):
             if f is not None:
                 f.unlink(missing_ok=True)
         return False, [f"{unit}: the launch script that waited is gone: ./install.sh writes it again"], {"ok": False}
-    r = subprocess.run(["bash", "-c", 'set -u; . "$1/lanes.sh"; unit_needs "$2"', "x", str(REPO_DIR),
+    r = subprocess.run(["bash", "-c", 'set -u; . "$1/lanes/lanes.sh"; unit_needs "$2"', "x", str(REPO_DIR),
                         str(launch if launch and launch.is_file() else src)],
                        capture_output=True, text=True, timeout=120)
     # a waiting unit goes in place only when the box has all it reads, its checkpoint included (the Load's
@@ -4849,7 +4849,7 @@ def lane_startable(lane: str):
         allow = rg.video_allow(switch_text, video_variant() or "fl2va")
     if lane == "image-h3":
         try:
-            allow = rg.image_h3_allow((REPO_DIR / "install-image-h3.sh").read_text())
+            allow = rg.image_h3_allow((REPO_DIR / "lanes/install-image-h3.sh").read_text())
         except OSError:
             pass
     # a unit that names its checkpoint by its snapshot's path (MiniMax-H3-Image since v1.50.0) serves that revision, which
@@ -5247,7 +5247,7 @@ ACTIONS = {
     "fit_opencode": {
         "danger": "low",
         "params": {},
-        "argv": lambda p: ["python3", str(REPO_DIR / "oc-fit-limits.py"), "--restart-agent"],
+        "argv": lambda p: ["python3", str(REPO_DIR / "clients/oc-fit-limits.py"), "--restart-agent"],
         "timeout": 60,
     },
     # diagnostics bundle for issue reports (logs, state, versions; key masked)
@@ -5350,7 +5350,7 @@ ACTIONS["prepare"] = {
     "danger": "low",
     # a lane beside's Load prepares it too, with no switch target of its own (beside every lane)
     "params": {"target": ACTIONS["switch"]["params"]["target"] + ["embeddings", "clipstral", "ocr"]},
-    "argv": lambda p: ["bash", str(REPO_DIR / "prepare-lane.sh"), target_lane(p["target"])]
+    "argv": lambda p: ["bash", str(REPO_DIR / "lanes/prepare-lane.sh"), target_lane(p["target"])]
                       + ([p["target"]] if target_lane(p["target"]) in ("flash", "27b") else []),
     # The flash lane's image (15 GB) and its checkpoint (up to 136 GB) in one job. Past its
     # deadline the job's process group is stopped (run_job); a Load again resumes what came.
@@ -5404,11 +5404,11 @@ def h3_encoder_whole(snap: Path) -> bool:
 # them (PATH=SHA256:SIZE), whose paths alone count in its Library state. The Unsloth GGUF lane's two targets are two
 # folders of one repository at one revision: its snapshot counted whole, either one read "on disk" once the other's
 # files were there (v1.49).
-TARGET_FILES = {"flash-unsloth": ("install-flash-unsloth.sh", "FLASH_UNSLOTH_PART"),
-                "flash-unsloth-iq3": ("install-flash-unsloth.sh", "FLASH_UNSLOTH_IQ3_PART"),
+TARGET_FILES = {"flash-unsloth": ("lanes/install-flash-unsloth.sh", "FLASH_UNSLOTH_PART"),
+                "flash-unsloth-iq3": ("lanes/install-flash-unsloth.sh", "FLASH_UNSLOTH_IQ3_PART"),
                 # mradermacher's repository holds every quantization of NVIDIA's model: the lane serves its Q8_0 and its
                 # F16 projector, pinned each by a variable of its own (v1.51)
-                "transcribe": ("install-transcribe.sh", ("TRANSCRIBE_FILE", "TRANSCRIBE_MMPROJ"))}
+                "transcribe": ("lanes/install-transcribe.sh", ("TRANSCRIBE_FILE", "TRANSCRIBE_MMPROJ"))}
 
 
 def _read_once() -> dict:
@@ -6704,7 +6704,7 @@ def video_runtime_stale() -> str:
         changed = max(int(n.stat().st_mtime) for n in notes)
     except (OSError, IndexError, ValueError):
         return ("the video lane has no note of the runtime it runs, which install-video.sh writes: "
-                "re-run ./install-video.sh --no-smoke, then restart the lane")
+                "re-run ./lanes/install-video.sh --no-smoke, then restart the lane")
     measured = video_turbo_runtime()
     if not measured or source != measured:
         return (f"the video lane runs SGLang at {source[:12] or 'an unknown commit'}, and the Turbo "
@@ -6978,7 +6978,7 @@ def video_turbo_runtime() -> str:
     (tests/test_video_lane.py holds the pin and VIDEO_TURBO_STEPS together)."""
     if "pin" not in VIDEO_TURBO_MEASURED:
         try:
-            text = (REPO_DIR / "install-video.sh").read_text(errors="replace")
+            text = (REPO_DIR / "lanes/install-video.sh").read_text(errors="replace")
         except OSError:
             return ""
         m = re.search(r'(?m)^PIN="\$\{SGLANG_DIFFUSION_PIN:-([0-9a-f]{40})\}"$', text)
@@ -6992,7 +6992,7 @@ def video_turbo_path() -> str:
     """The Turbo adapter's file in the video lane's cache, '' when it is not there."""
     if not VIDEO_TURBO_PINS:
         try:
-            text = (REPO_DIR / "install-video.sh").read_text(errors="replace")
+            text = (REPO_DIR / "lanes/install-video.sh").read_text(errors="replace")
         except OSError:
             return ""
         for key in ("VIDEO_TURBO_REPO", "VIDEO_TURBO_REV", "VIDEO_TURBO_FILE"):
@@ -7062,7 +7062,7 @@ def _video_turbo(on: bool) -> str:
     if on and not any(a.get("nickname") == VIDEO_TURBO_NICKNAME for a in active):
         path = video_turbo_path()
         if not path:
-            return "the Turbo adapter is not on this box: ./install-video.sh fetches it (0.78 GB)"
+            return "the Turbo adapter is not on this box: ./lanes/install-video.sh fetches it (0.78 GB)"
         route, body = "/v1/set_lora", {"lora_nickname": VIDEO_TURBO_NICKNAME, "lora_path": path,
                                        "target": "all", "strength": 1.0, "merge_mode": "dynamic"}
     elif not on and active:
@@ -8311,7 +8311,7 @@ def speech_paths() -> list:
 def runtime_refusal(item: str, paths) -> tuple:
     """(why Library does not delete an item, or None; the command a terminal deletes it with, or None)."""
     if item == "speech":
-        return "this lane has no Load to bring them back: ./install-speech.sh does, as an update does", None
+        return "this lane has no Load to bring them back: ./lanes/install-speech.sh does, as an update does", None
     folder = rg.unwritable(paths)
     if folder and item in COMPILE_CACHES:
         # what is not this user's, below the folders that are
@@ -9017,7 +9017,7 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
             var = TARGET_PIN[t]
             repo, rev = rg.PIN_MODELS[var], pins.get(var, "")
             allow = rg.video_allow(switch_text, variant or "fl2va") if t == "video" else (
-                rg.image_h3_allow(read["texts"].get("install-image-h3.sh", "")) if t == "image-h3" else None)
+                rg.image_h3_allow(read["texts"].get("lanes/install-image-h3.sh", "")) if t == "image-h3" else None)
             files = read["files"].get(t)
             dvar = TARGET_DRAFT_PIN.get(t)
             if not rev or (dvar and not pins.get(dvar)) or t in read["targets"]:

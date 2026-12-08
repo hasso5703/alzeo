@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A side lane that serves older files than the ones installed is said so, and restarted for its proof.
 
-./install-image.sh, ./install-video.sh and the vLLM lanes' installers prove their lane at the end. Run
+./lanes/install-image.sh, ./lanes/install-video.sh and the vLLM lanes' installers prove their lane at the end. Run
 while their lane served, they proved the engine that ran, which an update of the unit (this
 run's, or an earlier update's, which leaves a serving lane serving) had not reached: the proof
 said "installed and proved it serves" of a unit nothing had started, and only the Kolibri
@@ -22,9 +22,11 @@ import subprocess
 import tempfile
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-LANES = REPO / "lanes.sh"
+LANES = REPO / "lanes/lanes.sh"
 LANES_OF = {"install-image.sh": "WAS_IMAGE", "install-video.sh": "WAS_VIDEO", "vllm-lane.sh": "VLANE_WAS_SELF"}
 VLLM_INSTALLERS = ("install-kolibri.sh", "install-nemotron.sh", "install-nemotron-super.sh")
 # what each lane's start reads besides its unit, as the installers name them
@@ -35,7 +37,7 @@ FILES_OF = {"install-image.sh": ("runtime-changed", "sglang-wheel", "cfg/engine-
 
 
 def blocks(script):
-    text = (REPO / script).read_text()
+    text = (REPO / where(script)).read_text()
     # the service step is a function since the on-demand install (--units-only takes it alone):
     # its lines are indented there, and read the same
     files = re.search(r'\n *LANE_FILES=\([^\n]*\)\n', text)
@@ -116,7 +118,7 @@ class TheVllmLanesCrashCountIsReadAfterItsStart(unittest.TestCase):
     vLLM lanes' installers run that proof from vllm-lane.sh."""
 
     def test_the_count_compared_is_the_one_after_the_restart(self):
-        text = (REPO / "vllm-lane.sh").read_text()
+        text = (REPO / "lanes/vllm-lane.sh").read_text()
         m = re.search(r'\n( *)if \[ "\$VLANE_WAS_SELF" -eq 1 \] && lane_serves_older .*?\n\1fi\n(?: *#[^\n]*\n)*'
                       r' *r0="\$\(systemctl show -p NRestarts --value "\$UNIT" 2>/dev/null \| tr -dc \'0-9\'\)"\n',
                       text, re.S)
@@ -130,9 +132,9 @@ class TheVllmLanesCrashCountIsReadAfterItsStart(unittest.TestCase):
 
     def test_each_vllm_installer_runs_the_shared_service_step_and_proof(self):
         for script in VLLM_INSTALLERS:
-            text = (REPO / script).read_text()
+            text = (REPO / where(script)).read_text()
             with self.subTest(script=script):
-                self.assertIn('. "$HERE/vllm-lane.sh"', text)
+                self.assertIn('. "$HERE/lanes/vllm-lane.sh"', text)
                 service = text[text.index("install_service(){"):]
                 service = service[:service.index("\n}\n")]
                 self.assertIn('vlane_put_unit "$RENDER"', service)
@@ -149,7 +151,7 @@ class TheVllmLanesCrashCountIsReadAfterItsStart(unittest.TestCase):
         for tool in ("sudo", "systemctl", "curl"):
             (d / tool).write_text(f'#!/bin/bash\necho "{tool} $*" >> "{log}"\nexit 0\n')
             (d / tool).chmod(0o755)
-        script = (f'set -euo pipefail\ndie(){{ echo "DIE: $*"; exit 1; }}\n. "{LANES}"\n. "{REPO}/vllm-lane.sh"\n'
+        script = (f'set -euo pipefail\ndie(){{ echo "DIE: $*"; exit 1; }}\n. "{LANES}"\n. "{REPO}/lanes/vllm-lane.sh"\n'
                   f'UNIT=x.service; CONFIG_DIR="{d}"; PORT=1; VLANE_SHORT=X\nvlane_prove\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{d}:/usr/bin:/bin"})

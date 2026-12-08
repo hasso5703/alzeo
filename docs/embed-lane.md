@@ -70,16 +70,16 @@ So the lane serves on the CPU, as that answer provided for, and the GPU path is 
 The model's card documents Hugging Face's text-embeddings-inference (TEI), which served the lane in v1.60.0: its ORT backend ran the
 repository's ONNX export at 381 tokens/s over 16 inputs of 512 tokens on this box, and neither of its backends uses the bf16
 instructions of the A725 cores. vLLM does not know the architecture, and llama.cpp's converter refuses it (issue llama.cpp 20055,
-closed as not planned). [pplx_model.py](../pplx_model.py) is this repo's module, written from the model's configuration and its
-weights' names and shapes, and [pplx-server.py](../pplx-server.py) its server, on the routes, the batches and the turns of the
-Clipstral lane's ([vectors_server.py](../vectors_server.py), standard library but for torch, tokenizers and safetensors). They run in
+closed as not planned). [pplx_model.py](../servers/pplx_model.py) is this repo's module, written from the model's configuration and its
+weights' names and shapes, and [pplx-server.py](../servers/pplx-server.py) its server, on the routes, the batches and the turns of the
+Clipstral lane's ([vectors_server.py](../servers/vectors_server.py), standard library but for torch, tokenizers and safetensors). They run in
 the 27B lane's SGLang image, on its torch, so a box that has that lane has nothing more to download than the model. The repository's
 Python is neither fetched nor run.
 
 The vectors are proved, not assumed. The repository's ONNX export was run by onnxruntime on 29 texts (1 to 2,037 tokens, code, French,
 Chinese, German) and gives each its int8 vector, as TEI does (the same to the last digit). The lane's against them: a cosine of 0.99969 at the least (0.99970 one text at a time, 0.99969 in padded batches of eight), 0.99988 at the median, and every text's nearest neighbour the same, its products in bf16 as the lane computes them (0.999999 all in float32). What the export gave for seven
-texts is kept in [pplx-reference.json](../pplx-reference.json), and `./install-embeddings.sh` ends by asking the lane for the same and
-comparing ([vectors-check.py](../vectors-check.py), which anyone can run against a lane that serves): a cosine of 0.9995 at least.
+texts is kept in [pplx-reference.json](../servers/pplx-reference.json), and `./lanes/install-embeddings.sh` ends by asking the lane for the same and
+comparing ([vectors-check.py](../tools/vectors-check.py), which anyone can run against a lane that serves): a cosine of 0.9995 at least.
 
 A query does not wait for an indexing: one batch is computed at a time, those of two requests take turns, and a short text passes
 between two layers of whatever is computed.
@@ -111,8 +111,8 @@ as text (above): index those again. (The page of v1.60.0 said
 TEI gave the float vectors, not the int8 ones: it gave the int8 ones.)
 
 ```bash
-./prepare-lane.sh embeddings        # the image and the model, with no sudo (the cockpit's first Load runs it)
-./install-embeddings.sh --uninstall  # its unit, its container and its code; the model and the image stay, said
+./lanes/prepare-lane.sh embeddings        # the image and the model, with no sudo (the cockpit's first Load runs it)
+./lanes/install-embeddings.sh --uninstall  # its unit, its container and its code; the model and the image stay, said
 ```
 
 ## Memory: capped by its cgroup, pinned to the A725 cores

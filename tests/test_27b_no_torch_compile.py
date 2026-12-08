@@ -14,6 +14,8 @@ without a measure of its own, as no 64 GB box was at hand.
 import pathlib
 import re
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 LAUNCHES = ("qwen38-sglang.service.template", "qwen38-sglang-1m.service.template",
@@ -23,7 +25,7 @@ FLAGS = re.compile(r"(?<![\w-])--(enable-torch-compile|torch-compile-max-bs)(?![
 
 def code(name):
     """The file without its comment lines: a flag named in prose is not passed."""
-    return "\n".join(ln for ln in (REPO / name).read_text().splitlines() if not ln.lstrip().startswith("#"))
+    return "\n".join(ln for ln in (REPO / where(name)).read_text().splitlines() if not ln.lstrip().startswith("#"))
 
 
 class The27BCompilesNothing(unittest.TestCase):

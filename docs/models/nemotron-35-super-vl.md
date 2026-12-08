@@ -31,4 +31,4 @@ OCR-heavy agent work. When one model must see a lot and still answer fast, this 
 
 - [docs/nemotron-super-lane.md](../nemotron-super-lane.md), the lane page with its pin and its
   media limits
-- [BENCHMARKS.md](../../BENCHMARKS.md), every number with its method
+- [BENCHMARKS.md](../BENCHMARKS.md), every number with its method

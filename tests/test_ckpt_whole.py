@@ -22,6 +22,8 @@ import sys
 import tempfile
 import types
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 LAYOUTS = REPO / "tests" / "fixtures" / "hub-layouts.json"
@@ -72,7 +74,7 @@ def layouts():
 def pins():
     out = {}
     for f in rg.PIN_FILES:
-        out.update(rg.parse_pins((REPO / f).read_text()))
+        out.update(rg.parse_pins((REPO / where(f)).read_text()))
     return {rg.PIN_MODELS[v]: rev for v, rev in out.items() if v in rg.PIN_MODELS}
 
 
@@ -83,7 +85,7 @@ def ckpt_fetch():
     fake.constants, fake.snapshot_download = types.SimpleNamespace(), None
     sys.modules["huggingface_hub"] = fake
     try:
-        spec = importlib.util.spec_from_file_location("ckpt_fetch_whole", REPO / "ckpt-fetch.py")
+        spec = importlib.util.spec_from_file_location("ckpt_fetch_whole", REPO / "lanes/ckpt-fetch.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
     finally:
@@ -95,7 +97,7 @@ def ckpt_fetch():
 
 
 def h3_image_allow():
-    return re.search(r'^ALLOW="([^"]+)"', (REPO / "install-image-h3.sh").read_text(), re.M).group(1).split()
+    return re.search(r'^ALLOW="([^"]+)"', (REPO / "lanes/install-image-h3.sh").read_text(), re.M).group(1).split()
 
 
 def unit_text(repo, rev, hf, variant):
@@ -105,7 +107,7 @@ def unit_text(repo, rev, hf, variant):
     if side is None:
         return (f"ExecStart=/usr/bin/docker run -v {hf}:/root/.cache/huggingface \\\n"
                 f"  python3 -m sglang.launch_server --model-path {repo} --revision {rev} --port 30000\n")
-    text = (REPO / f"qwen38-{side}.service.template").read_text()
+    text = (REPO / where(f"systemd/qwen38-{side}.service.template")).read_text()
     snap = f"{hf}/hub/models--{repo.replace('/', '--')}/snapshots/{rev}"
     for mark, value in (("__IMAGE_MODEL__", repo), ("__VIDEO_MODEL__", repo), ("__VIDEO_VARIANT__", variant),
                         ("__IMAGE_REV__", rev), ("__VIDEO_REV__", rev),
@@ -148,7 +150,7 @@ class Lane:
 
     def lanes_sh(self, names):
         """[whole, then whole without each of names] as lanes.sh's unit_needs reads them: one bash for all of them."""
-        script = ('. "$1/lanes.sh"\n'
+        script = ('. "$1/lanes/lanes.sh"\n'
                   'says(){ if unit_needs "$2" | grep -E "^(checkpoint|path) .*models--|^checkpoint " | grep -q .; then echo 0; else echo 1; fi; }\n'
                   'says "$1" "$2"\nwhile IFS= read -r f; do mv "$3/$f" "$3/$f.gone"; says "$1" "$2"; mv "$3/$f.gone" "$3/$f"; done\n')
         r = subprocess.run(["bash", "-c", script, "x", str(REPO), str(self.unit), str(self.snap)], input="".join(n + "\n" for n in names),
@@ -267,7 +269,7 @@ class AWholeCheckpointIsReadWholeEverywhere(unittest.TestCase):
                     want["models--" + repo.replace("/", "--")] = n
         self.assertEqual(want, {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors"})
         for f in ("lanes.sh", "ckpt-fetch.py", "dashboard/registry.py"):
-            self.assertEqual(json.loads(table.search((REPO / f).read_text()).group(1)), want, f)
+            self.assertEqual(json.loads(table.search((REPO / where(f)).read_text()).group(1)), want, f)
 
     def test_the_layouts_are_the_pinned_revisions(self):
         pinned = pins()

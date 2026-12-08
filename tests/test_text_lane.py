@@ -24,7 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import text_lane_fixture as fixture  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-LANES = REPO / "lanes.sh"
+LANES = REPO / "lanes/lanes.sh"
 SWITCH = (REPO / "switch-model.sh").read_text()
 INSTALL = (REPO / "install.sh").read_text()
 UNIT = {"27b": "qwen38-sglang.service", "flash": "qwen38-flash.service", "image": "qwen38-image.service",
@@ -177,7 +177,7 @@ class TheQwen4Lane(unittest.TestCase):
     def test_its_way_back_when_it_cannot_start_is_its_own_load(self):
         b = Box(units=("qwen4-35b", "image"), unready=("qwen4-35b",)).files(text_lane="qwen38-qwen4-35b.service")
         out = b.run('text_lane_give_back image "the image lane"')
-        self.assertIn("or: ./prepare-lane.sh qwen4-35b, then ./switch-model.sh qwen4-35b", out)
+        self.assertIn("or: ./lanes/prepare-lane.sh qwen4-35b, then ./switch-model.sh qwen4-35b", out)
 
 
 class TheBoltLane(unittest.TestCase):
@@ -237,7 +237,7 @@ class TheBoltLane(unittest.TestCase):
     def test_its_way_back_when_it_cannot_start_is_its_own_load(self):
         b = Box(units=("nemotron", "image"), unready=("nemotron",)).files(text_lane="qwen38-nemotron.service")
         out = b.run('text_lane_give_back image "the image lane"')
-        self.assertIn("or: ./prepare-lane.sh nemotron, then ./switch-model.sh nemotron", out)
+        self.assertIn("or: ./lanes/prepare-lane.sh nemotron, then ./switch-model.sh nemotron", out)
 
 
 class TheSGLangLane(unittest.TestCase):
@@ -505,12 +505,12 @@ class TheLibrary(unittest.TestCase):
         b = Box(units=("27b", "flash", "image"), unready=("27b", "flash"))
         out = b.run('text_lane_give_back image "the image lane"')
         self.assertIn("NOTE: no engine is enabled at boot any more: no text lane on this box can start", out)
-        self.assertIn("Load one from the cockpit's Lanes view, or: ./prepare-lane.sh 27b stock, then ./switch-model.sh stock", out)
+        self.assertIn("Load one from the cockpit's Lanes view, or: ./lanes/prepare-lane.sh 27b stock, then ./switch-model.sh stock", out)
         self.assertNotIn("enable --now", out)
         self.assertFalse((b.d / "sudo").exists(), "nothing enabled")
         # the way it names is a lane the box has: prepare-lane.sh refuses a 27B the box does not have
         out = Box(units=("flash", "image"), unready=("flash",)).run('text_lane_give_back image "the image lane"')
-        self.assertIn("or: ./prepare-lane.sh flash flash, then ./switch-model.sh flash", out)
+        self.assertIn("or: ./lanes/prepare-lane.sh flash flash, then ./switch-model.sh flash", out)
         out = Box(units=("image",)).run('text_lane_give_back image "the image lane"')
         self.assertIn("or: ./install.sh installs one", out)
 

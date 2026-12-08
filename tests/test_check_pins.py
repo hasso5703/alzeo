@@ -18,14 +18,16 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 # a line's verdict, its first word: "ok" anywhere in it also matched a label that spells it (ocr-tokenizer, speech-kokoro)
 OK = re.compile(r"^\s*(?:\x1b\[[0-9;]*m)?ok(?:\x1b\[0m)?\s")
-SCRIPT = REPO / "check-pins.sh"
+SCRIPT = REPO / "tools/check-pins.sh"
 OC_SHA = re.search(r'^OPENCODE_SHA256="\$\{OPENCODE_SHA256:-([0-9a-f]{64})\}"', (REPO / "install.sh").read_text(), re.M).group(1)
 OC2_SHA = re.search(r'^OPENCODE2_SHA256="\$\{OPENCODE2_SHA256:-([0-9a-f]{64})\}"', (REPO / "install.sh").read_text(), re.M).group(1)
-SPEECH = (REPO / "install-speech.sh").read_text()
+SPEECH = (REPO / "lanes/install-speech.sh").read_text()
 
 
 def pin(text, name):
@@ -43,14 +45,14 @@ KOKORO_FILES = (pin(SPEECH, "KOKORO_MODEL_FILE"), pin(SPEECH, "KOKORO_VOICES_FIL
 # sha256 the install checks (134 bytes for a recognizer GGUF, read on 2026-10-16); Kokoro's
 # release holds its two files, with no digest (GitHub keeps none for assets uploaded before it
 # started to, as these were, in 2025).
-KOLIBRI = (REPO / "install-kolibri.sh").read_text()
-NEMOTRON = (REPO / "install-nemotron.sh").read_text()
+KOLIBRI = (REPO / "lanes/install-kolibri.sh").read_text()
+NEMOTRON = (REPO / "lanes/install-nemotron.sh").read_text()
 # the two embeddings lanes' weights and tokenizers, pinned by their sha256, which the pointer names: each lane has a
 # model.safetensors and a tokenizer.json of its own, so the fake Hub tells them by their repository
-EMBED = (REPO / "install-embeddings.sh").read_text()
+EMBED = (REPO / "lanes/install-embeddings.sh").read_text()
 EMBED_MODEL, EMBED_REV = pin(EMBED, "EMBED_MODEL"), pin(EMBED, "EMBED_REV")
 EMBED_FILES = {p.split("=", 1)[0]: p.split("=", 1)[1].split(":", 1)[0] for p in (pin(EMBED, "EMBED_FILE"), pin(EMBED, "EMBED_TOKENIZER"))}
-CLIPSTRAL = (REPO / "install-clipstral.sh").read_text()
+CLIPSTRAL = (REPO / "lanes/install-clipstral.sh").read_text()
 CLIPSTRAL_MODEL, CLIPSTRAL_REV = pin(CLIPSTRAL, "CLIPSTRAL_MODEL"), pin(CLIPSTRAL, "CLIPSTRAL_REV")
 CLIPSTRAL_FILES = {p.split("=", 1)[0]: p.split("=", 1)[1].split(":", 1)[0]
                    for p in (pin(CLIPSTRAL, "CLIPSTRAL_FILE"), pin(CLIPSTRAL, "CLIPSTRAL_TOKENIZER"))}
@@ -58,20 +60,20 @@ CLIPSTRAL_FILES = {p.split("=", 1)[0]: p.split("=", 1)[1].split(":", 1)[0]
 # pointer names that sha256
 UNSLOTH = dict((path.rsplit("/", 1)[-1], sha) for path, sha in re.findall(
     r'^FLASH_UNSLOTH_(?:PART[1-4]|IQ3_PART[1-4]|DRAFT)="([^"=]+)=([0-9a-f]{64}):\d+"',
-    (REPO / "install-flash-unsloth.sh").read_text(), re.M))
+    (REPO / "lanes/install-flash-unsloth.sh").read_text(), re.M))
 # the FP4-Local lane's MTP head, one file of diffbot's repository pinned by its sha256, which the pointer names
-FLOCAL = (REPO / "install-flash-local.sh").read_text()
+FLOCAL = (REPO / "lanes/install-flash-local.sh").read_text()
 FLOCAL_MTP = {pin(FLOCAL, "FLASH_LOCAL_MTP_REPO") + ":" + pin(FLOCAL, "FLASH_LOCAL_MTP_FILE").rsplit("/", 1)[-1]:
               pin(FLOCAL, "FLASH_LOCAL_MTP_SHA256")}
 # the NVIDIA Nemotron Transcribe lane's GGUF and its projector, pinned the same way, each by a variable of its own
 TRANSCRIBE = dict((path.rsplit("/", 1)[-1], sha) for path, sha in re.findall(
-    r'^TRANSCRIBE_(?:FILE|MMPROJ)="([^"=]+)=([0-9a-f]{64}):\d+"', (REPO / "install-transcribe.sh").read_text(), re.M))
+    r'^TRANSCRIBE_(?:FILE|MMPROJ)="([^"=]+)=([0-9a-f]{64}):\d+"', (REPO / "lanes/install-transcribe.sh").read_text(), re.M))
 # the OCR lane's weights and tokenizer, pinned by their sha256 in install-ocr.sh's OCR_FILES_PINNED, which the pointer names
-OCR = (REPO / "install-ocr.sh").read_text()
+OCR = (REPO / "lanes/install-ocr.sh").read_text()
 OCR_LFS = {f"{pin(OCR, 'OCR_MODEL')}:{name}": sha
            for name, sha in re.findall(r'^\s+"(model\.safetensors|tokenizer\.json)=([0-9a-f]{64}):\d+"', OCR, re.M)}
 # the MiniMax-H3-Image lane's FlashInfer wheels, each fetched from FlashInfer's release by its name and sha256
-H3 = (REPO / "install-image-h3.sh").read_text()
+H3 = (REPO / "lanes/install-image-h3.sh").read_text()
 # and PyPI publishes the very wheel files the Kolibri and Nemotron builds download, by URL and sha256
 UPSTREAM = {
     "lfs": {**dict(re.findall(r'(?:ASR|MMPROJ)_FILE="([^"]+)"; (?:ASR|MMPROJ)_SHA="([0-9a-f]{64})"', SPEECH)), **UNSLOTH,
@@ -401,7 +403,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         40-hex revision is one this script reads."""
         script = SCRIPT.read_text()
         pinned, unread = 0, []
-        for f in sorted(REPO.glob("install*.sh")):
+        for f in sorted(glob("install*.sh")):
             for name in re.findall(r'^([A-Z0-9_]+)="(?:\$\{[A-Z0-9_]+:-)?(?:[\w./-]+@sha256:[0-9a-f]{64}|[0-9a-f]{40})\}?"',
                                    f.read_text(), re.M):
                 pinned += 1
@@ -415,7 +417,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
         self.assertEqual(rc, 0, out)
         for label in ("qwen4-35b", "qwen4-35b-draft", "ocr", "ocr-tokenizer", "ocr-image", "qwen4-35b-image", "transcribe-image"):
             self.assertRegex(self.line(out, label), OK, out)
-        q4 = (REPO / "install-qwen4-35b.sh").read_text()
+        q4 = (REPO / "lanes/install-qwen4-35b.sh").read_text()
         for repo, rev in ((pin(q4, "QWEN4_35B_REPO"), pin(q4, "QWEN4_35B_REV")),
                           (pin(q4, "QWEN4_35B_DRAFT_REPO"), pin(q4, "QWEN4_35B_DRAFT_REV"))):
             self.assertTrue(any(f"{repo}/raw/{rev}" in c["url"] for c in self.calls()), f"{repo} asked for at its pinned revision")
@@ -524,8 +526,8 @@ class ThePinsOutsideThePinBlock(PinsBase):
         self.assertEqual(rc, 1, out)
         self.assertIn("its sha256 there is " + "f" * 64, self.line(out, "transcribe "), out)
         # and the image it runs is the one the Unsloth GGUF lane's check asks
-        self.assertEqual(pin((REPO / "install-transcribe.sh").read_text(), "TRANSCRIBE_IMAGE"),
-                         pin((REPO / "install-flash-unsloth.sh").read_text(), "FLASH_UNSLOTH_IMAGE"))
+        self.assertEqual(pin((REPO / "lanes/install-transcribe.sh").read_text(), "TRANSCRIBE_IMAGE"),
+                         pin((REPO / "lanes/install-flash-unsloth.sh").read_text(), "FLASH_UNSLOTH_IMAGE"))
 
     def test_the_nemotron_lane_is_checked_too(self):
         # its model, its drafter, the vLLM nightly its build starts from and the b12x wheel
@@ -773,11 +775,11 @@ class ThePinWatch(unittest.TestCase):
         (t / "bin").mkdir()
         (t / "bin/sleep").write_text('#!/bin/sh\necho "$1" >> "$SLEPT"\n')
         (t / "bin/sleep").chmod(0o755)
-        (t / "check-pins.sh").write_text(
+        (mkfile(t / where("check-pins.sh"))).write_text(
             "#!/bin/bash\nn=$(cat count 2>/dev/null || echo 0); echo $((n + 1)) > count\n"
             f'if [ "$n" -lt {fails} ]; then echo "  FAIL  opencode (HTTP 504 from the GitHub API, so not checked)"; exit 1; fi\n'
             'echo "18 pins checked, all resolve."\n')
-        (t / "check-pins.sh").chmod(0o755)
+        (mkfile(t / where("check-pins.sh"))).chmod(0o755)
         env = dict(os.environ, PATH=f"{t / 'bin'}:{os.environ['PATH']}", GITHUB_OUTPUT=str(t / "out"),
                    SLEPT=str(t / "slept"))
         r = subprocess.run(["bash", "-e", "-c", script], cwd=t, env=env, capture_output=True, text=True, timeout=60)

@@ -66,7 +66,7 @@ class WhatThePagePosts(unittest.TestCase):
 
     def test_the_fronts_port_is_read_after_ocr_server_in_the_unit(self):
         # the lane's own template, its ports given and every other placeholder a word: the engine's --port follows the front's
-        tpl = (pathlib.Path(__file__).resolve().parents[2] / "qwen38-ocr.service.template").read_text()
+        tpl = (pathlib.Path(__file__).resolve().parents[2] / "systemd/qwen38-ocr.service.template").read_text()
         unit = re.sub(r"__[A-Z][A-Z0-9_]*__", "x", tpl.replace("__OCR_PORT__", "30040").replace("__OCR_ENGINE_PORT__", "30044"))
         self.assertIn("--port 30044", unit)
         self.assertEqual(ocr_view.unit_port(unit), 30040)

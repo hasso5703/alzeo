@@ -38,7 +38,7 @@ def run(lane, free_gb, cached_gib=0.0, whole=False):
     (d / "df").write_text(f"#!/bin/sh\necho Avail; echo {free_gb}G\n")
     (d / "df").chmod(0o755)
     script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\n'
-              f'HF_CACHE="{d}/hf"; TARGET_REPO=org/target; TARGET_REV=abc123; TARGET_LANE={lane}\n. "{REPO}/lanes.sh"\n'
+              f'HF_CACHE="{d}/hf"; TARGET_REPO=org/target; TARGET_REV=abc123; TARGET_LANE={lane}\n. "{REPO}/lanes/lanes.sh"\n'
               + DLFREE + BLOCK + "echo ROOM-OK\n")
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{d}:/usr/bin:/bin"})
@@ -101,7 +101,7 @@ def run_video(free_gb, cached_gib=0.0, caches_there=False, home_disk_gb=None, re
     (d / "df").chmod(0o755)
     script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\n'
               f'REPO_DIR="{repo_dir}"; HF_CACHE="{d}/hf"; HOME="{d}/home"; VID_MODEL=MiniMaxAI/MiniMax-H3; '
-              f'VID_MODEL_DIR="{d}/hf/hub/models--MiniMaxAI--MiniMax-H3"; VID_REV=abc123; VID_VARIANT=fl2va\n. "{REPO}/lanes.sh"\n'
+              f'VID_MODEL_DIR="{d}/hf/hub/models--MiniMaxAI--MiniMax-H3"; VID_REV=abc123; VID_VARIANT=fl2va\n. "{REPO}/lanes/lanes.sh"\n'
               + DLFREE + VID_BLOCK + 'echo "NEED=$VID_WANT_GB"; echo ROOM-OK\n')
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{d}:/usr/bin:/bin"})
@@ -136,7 +136,7 @@ class TheH3ImageSwitchChecksForRoomToo(unittest.TestCase):
                 script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\n'
                           f'HF_CACHE="{d}/hf"; H3_HF=""; H3_MODEL=MiniMaxAI/MiniMax-H3-Image; H3_REV=abc123; WEIGHTS_GB=64; ENCODER_GB=63\n'
                           f'H3_MODEL_DIR="{hub}/models--MiniMaxAI--MiniMax-H3-Image"\n'
-                          f'IMAGE_H3_ENCODER_PIN=MiniMaxAI/MiniMax-H3; IMAGE_H3_ENCODER_PIN_REV=enc1\n. "{REPO}/lanes.sh"\n'
+                          f'IMAGE_H3_ENCODER_PIN=MiniMaxAI/MiniMax-H3; IMAGE_H3_ENCODER_PIN_REV=enc1\n. "{REPO}/lanes/lanes.sh"\n'
                           + DLFREE + H3_BLOCK + "echo ROOM-OK\n")
                 r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                                    env={"PATH": f"{d}:/usr/bin:/bin"})
@@ -190,7 +190,7 @@ class TheVideoSwitchChecksForRoomToo(unittest.TestCase):
     def test_without_install_video_sh_it_asks_the_same_room(self):
         # its fallback, when install-video.sh or its WEIGHTS_GB line cannot be read, is that number in
         # GiB: it said 145, the GB install-video.sh counted before v1.20.0 (found 2026-11-10)
-        want = re.search(r"^WEIGHTS_GB=(\d+);", (REPO / "install-video.sh").read_text(), re.M).group(1)
+        want = re.search(r"^WEIGHTS_GB=(\d+);", (REPO / "lanes/install-video.sh").read_text(), re.M).group(1)
         with tempfile.TemporaryDirectory(prefix="sw-room-norepo-") as nowhere:
             out = run_video(free_gb=200, caches_there=True, repo_dir=nowhere)
         self.assertIn("install-video.sh: No such file", out, "the switch did not look where it was pointed")

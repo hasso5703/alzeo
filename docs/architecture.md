@@ -1,7 +1,7 @@
 # The stack at a glance
 
 What one command puts on a DGX Spark, how its parts talk to each other, and why it is built this way. The layout of
-the repository, its state files and the invariants CI holds are in [ARCHITECTURE.md](../ARCHITECTURE.md).
+the repository, its state files and the invariants CI holds are in [repo-map.md](repo-map.md).
 
 ## Why this rather than a recipe
 
@@ -18,7 +18,7 @@ transient allocations in it, and a pool pushed to zero freezes the box until a p
 - **Clients that work out of the box.** OpenAI- and Anthropic-compatible APIs, opencode wired to
   the local model, Claude Code, VS Code Copilot, Open WebUI and Cursor in [clients.md](clients.md).
 - **Measured, not claimed.** GSM8K 99.2% on the 27B and 97.41% on the flash, tool calling
-  91/100, every number with its method in [BENCHMARKS.md](../BENCHMARKS.md).
+  91/100, every number with its method in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## What the box serves
 

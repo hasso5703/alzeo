@@ -164,7 +164,7 @@ class FakeVllm(http.server.BaseHTTPRequestHandler):
 
 
 def load_proxy(name):
-    spec = importlib.util.spec_from_file_location(name, HERE.parents[1] / "keepalive-proxy.py")
+    spec = importlib.util.spec_from_file_location(name, HERE.parents[1] / "servers/keepalive-proxy.py")
     mod = importlib.util.module_from_spec(spec)
     sys.argv = ["keepalive-proxy.py"]
     spec.loader.exec_module(mod)

@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS = ("dashboard/install-dashboard.sh", "dashboard/install-agent.sh")
@@ -32,7 +34,7 @@ class TheyRefuseRoot(unittest.TestCase):
             (self.bin / name).chmod(0o755)
 
     def run_script(self, script, **env):
-        r = subprocess.run(["bash", str(REPO / script)], capture_output=True, text=True, timeout=60, cwd=str(REPO),
+        r = subprocess.run(["bash", str(REPO / where(script))], capture_output=True, text=True, timeout=60, cwd=str(REPO),
                            env={"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), **env})
         log = self.home / "privileged.log"
         return r.returncode, r.stdout + r.stderr, log.read_text() if log.exists() else ""

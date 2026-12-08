@@ -17,12 +17,14 @@ llamacpp-lane.sh, which the lane's installer runs (--fetch, which switch-model.s
 import pathlib
 import re
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 
 def text(name):
-    return (REPO / name).read_text()
+    return (REPO / where(name)).read_text()
 
 
 # who runs it, as each script writes the call: the options are what each fetch is
@@ -33,25 +35,25 @@ CALLS = {
         ("switch-model.sh", '"$DL_IMAGE" /opt/qwen38/ckpt-fetch.py "$TARGET_REPO" "$TARGET_REV" --offline-first '
                             '--refs-main fill'),
     "install-image.sh":
-        ("install-image.sh", '"$VENV/bin/python" "$HERE/ckpt-fetch.py" "$MODEL" "$MODEL_REV" --refs-main pin'),
+        ("install-image.sh", '"$VENV/bin/python" "$HERE/lanes/ckpt-fetch.py" "$MODEL" "$MODEL_REV" --refs-main pin'),
     "switch-model.sh, the image lane":
-        ("switch-model.sh", '"$IMG_PY" "$REPO_DIR/ckpt-fetch.py" "$IMG_MODEL" "$IMG_REV" --offline-first \\\n'
+        ("switch-model.sh", '"$IMG_PY" "$REPO_DIR/lanes/ckpt-fetch.py" "$IMG_MODEL" "$IMG_REV" --offline-first \\\n'
                             '    --need-gb 34 --free-gb "$(dl_free_gb "${IMG_HF:-$HF_CACHE}")" --refs-main "$IMG_REFS"'),
     "install-video.sh":
-        ("install-video.sh", '"$VENV/bin/python" "$HERE/ckpt-fetch.py" "$MODEL" "$MODEL_REV" --allow "$ALLOW" --refs-main pin'),
+        ("install-video.sh", '"$VENV/bin/python" "$HERE/lanes/ckpt-fetch.py" "$MODEL" "$MODEL_REV" --allow "$ALLOW" --refs-main pin'),
     "switch-model.sh, the video lane":
-        ("switch-model.sh", '"$VID_PY" "$REPO_DIR/ckpt-fetch.py" "$VID_MODEL" "$VID_REV" --allow "$VID_ALLOW" '
+        ("switch-model.sh", '"$VID_PY" "$REPO_DIR/lanes/ckpt-fetch.py" "$VID_MODEL" "$VID_REV" --allow "$VID_ALLOW" '
                             '--offline-first --refs-main "$VID_REFS"'),
     "install-image-h3.sh, its checkpoint":
-        ("install-image-h3.sh", '"$VENV/bin/python" "$HERE/ckpt-fetch.py" "$MODEL" "$MODEL_REV" --allow "$ALLOW" --refs-main pin'),
+        ("install-image-h3.sh", '"$VENV/bin/python" "$HERE/lanes/ckpt-fetch.py" "$MODEL" "$MODEL_REV" --allow "$ALLOW" --refs-main pin'),
     "install-image-h3.sh, its text encoder":
-        ("install-image-h3.sh", '"$VENV/bin/python" "$HERE/ckpt-fetch.py" "$IMAGE_H3_ENCODER_PIN" "$IMAGE_H3_ENCODER_PIN_REV" '
+        ("install-image-h3.sh", '"$VENV/bin/python" "$HERE/lanes/ckpt-fetch.py" "$IMAGE_H3_ENCODER_PIN" "$IMAGE_H3_ENCODER_PIN_REV" '
                                 '--allow "text_encoder/*" --offline-first'),
     "switch-model.sh, the MiniMax-H3-Image lane's checkpoint":
-        ("switch-model.sh", '"$H3_PY" "$REPO_DIR/ckpt-fetch.py" "$H3_MODEL" "$H3_REV" --allow "$ALLOW" --offline-first '
+        ("switch-model.sh", '"$H3_PY" "$REPO_DIR/lanes/ckpt-fetch.py" "$H3_MODEL" "$H3_REV" --allow "$ALLOW" --offline-first '
                             '--refs-main pin'),
     "switch-model.sh, the MiniMax-H3-Image lane's text encoder":
-        ("switch-model.sh", '"$H3_PY" "$REPO_DIR/ckpt-fetch.py" "$IMAGE_H3_ENCODER_PIN" "$IMAGE_H3_ENCODER_PIN_REV" '
+        ("switch-model.sh", '"$H3_PY" "$REPO_DIR/lanes/ckpt-fetch.py" "$IMAGE_H3_ENCODER_PIN" "$IMAGE_H3_ENCODER_PIN_REV" '
                             '--allow "text_encoder/*" --offline-first'),
     "vllm-lane.sh, the checkpoints of the five vLLM lanes' installers":
         ("vllm-lane.sh", '"$LOCAL_IMAGE" /opt/qwen38/ckpt-fetch.py "$1" "$2" --offline-first "${refs_args[@]}"'),
@@ -72,7 +74,7 @@ SCRIPTS = ("install.sh", "switch-model.sh", "install-image.sh", "install-video.s
            "install-nemotron.sh", "install-nemotron-super.sh", "install-flash-local.sh", "install-ornith-122b.sh",
            "vllm-lane.sh", "install-flash-unsloth.sh", "llamacpp-lane.sh", "install-image-h3.sh")
 # the llama.cpp lanes' one fetch of their GGUF files (the docstring says why it is not ckpt-fetch.py)
-GGUF_CALL = ("llamacpp-lane.sh", 'python3 -I "$HERE/gguf-fetch.py" "$HF_CACHE" "$@"')
+GGUF_CALL = ("llamacpp-lane.sh", 'python3 -I "$HERE/lanes/gguf-fetch.py" "$HF_CACHE" "$@"')
 VLLM_INSTALLERS = ("install-kolibri.sh", "install-nemotron.sh", "install-nemotron-super.sh", "install-flash-local.sh",
                    "install-ornith-122b.sh")
 
@@ -110,12 +112,12 @@ class EveryLaneFetchesThroughIt(unittest.TestCase):
 
     def test_a_container_gets_the_script_only_once_it_is_known_to_be_there(self):
         for script, check, mount in (
-                ("install.sh", '[ -f "$REPO_DIR/ckpt-fetch.py" ] || die',
-                 '-v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro"'),
-                ("switch-model.sh", '[ -f "$REPO_DIR/ckpt-fetch.py" ] || die',
-                 '-v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro"'),
+                ("install.sh", '[ -f "$REPO_DIR/lanes/ckpt-fetch.py" ] || die',
+                 '-v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro"'),
+                ("switch-model.sh", '[ -f "$REPO_DIR/lanes/ckpt-fetch.py" ] || die',
+                 '-v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro"'),
                 ("vllm-lane.sh", '[ -f "$HERE/$f" ] || die',
-                 '-v "$HERE/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro"')):
+                 '-v "$HERE/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro"')):
             t = text(script)
             with self.subTest(script):
                 self.assertIn(check, t)
@@ -127,19 +129,19 @@ class EveryLaneFetchesThroughIt(unittest.TestCase):
         self.assertEqual(text(script).count(call), 1, f"{script} no longer runs it this way")
         # the two embeddings lanes and the OvisOCR3 lane fetch their model through it too, each its own call of its own pins: its
         # weights and its tokenizer by their sha256, its small files by their git oid
-        others = [s for s in (*SCRIPTS, *(p.name for p in REPO.glob("*.sh")))
+        others = [s for s in (*SCRIPTS, *(p.name for p in glob("*.sh")))
                   if s != script and "gguf-fetch.py\" \"$" in text(s)]
         self.assertEqual(sorted(others), ["install-clipstral.sh", "install-embeddings.sh", "install-ocr.sh"],
                          "gguf-fetch.py has a caller beyond its lanes")
         ocr = text("install-ocr.sh")
-        self.assertEqual(ocr.count('python3 -I "$HERE/gguf-fetch.py" "$HF_CACHE" "$OCR_MODEL" "$OCR_REV" "${OCR_FILES_PINNED[@]}"'), 1)
+        self.assertEqual(ocr.count('python3 -I "$HERE/lanes/gguf-fetch.py" "$HF_CACHE" "$OCR_MODEL" "$OCR_REV" "${OCR_FILES_PINNED[@]}"'), 1)
         self.assertNotIn("HF_TOKEN=\"", ocr)
         embed = text("install-embeddings.sh")
-        self.assertEqual(embed.count('python3 -I "$HERE/gguf-fetch.py" "$HF_CACHE" "$EMBED_MODEL" "$EMBED_REV"'), 1)
+        self.assertEqual(embed.count('python3 -I "$HERE/lanes/gguf-fetch.py" "$HF_CACHE" "$EMBED_MODEL" "$EMBED_REV"'), 1)
         self.assertNotIn("HF_TOKEN=\"", embed)   # the token by name only, never in an argv
         # its installer fetches through it alone, and switch-model.sh through its installer
         self.assertIn('\n  llane_fetch "$MODEL" "$MODEL_REV"', text("install-flash-unsloth.sh"))
-        self.assertIn('bash "$REPO_DIR/install-flash-unsloth.sh" --fetch', text("switch-model.sh"))
+        self.assertIn('bash "$REPO_DIR/lanes/install-flash-unsloth.sh" --fetch', text("switch-model.sh"))
         # and its token is never on a command line: read from the environment by the script
         self.assertNotIn("HF_TOKEN", call)
         self.assertIn('os.environ.get("HF_TOKEN"', text("gguf-fetch.py"))

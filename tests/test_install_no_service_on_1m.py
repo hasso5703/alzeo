@@ -2,7 +2,7 @@
 """--no-service on a box whose installed unit serves 1m says what it found.
 
 A plain run keeps the context mode the installed 27B unit serves, and --no-service cannot
-serve 1m (./run.sh has no keepalive proxy), so on a 1m box `./install.sh --no-service` was
+serve 1m (./lanes/run.sh has no keepalive proxy), so on a 1m box `./install.sh --no-service` was
 refused with "CONTEXT_MODE=1m needs the systemd path ... pass CONTEXT_MODE=native
 explicitly": a variable the operator never set, under a README that says --no-service is
 native "with no refusal" (found in review, 2026-09-24). The test in
@@ -17,6 +17,8 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "install.sh").read_text()
@@ -36,7 +38,7 @@ def box(context_length):
     assert STEP1 in text
     text = text.replace(STEP1, 'echo "PAST THE REFUSALS"; exit 0\n' + STEP1, 1)
     (d / "install.sh").write_text(text)
-    (d / "lanes.sh").write_text((REPO / "lanes.sh").read_text())   # sourced by the scripts since v1.30
+    (mkfile(d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())   # sourced by the scripts since v1.30
     (d / "install.sh").chmod(0o755)
     (d / "bin").mkdir()
     (d / "bin/systemctl").write_text(

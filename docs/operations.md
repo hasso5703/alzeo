@@ -18,15 +18,15 @@ systemctl status qwen38-ocr             # the OvisOCR3 lane (documents read on t
 systemctl status qwen38-image qwen38-image-h3 qwen38-video qwen38-speech   # images, video, speech, when installed
 systemctl status qwen38-keepalive       # keepalive proxy state
 systemctl status qwen38-dashboard       # cockpit state, if you installed it
-python3 conc-check.py                   # does this lane still answer correctly at concurrency 8
-python3 systemone-check.py              # /v1/systemone: every shape, every refusal, mixed with ordinary chat
+python3 bench/conc-check.py             # does this lane still answer correctly at concurrency 8
+python3 tools/systemone-check.py        # /v1/systemone: every shape, every refusal, mixed with ordinary chat
 # restart the lane that serves; start another one, which stops it (systemd refuses to restart a lane while another is active)
 sudo systemctl restart qwen38-sglang    # 27B: ~3.5-6.5 min boot (7-8 for its FP8 and abliterated versions); the radix (prefix) cache starts empty
 sudo systemctl restart qwen38-flash     # flash: ~12-15 min boot (weight load, and the PLE table written from scratch)
 journalctl -u qwen38-sglang -f          # server logs (or the unit of the lane that serves)
 journalctl -u qwen38-keepalive -f       # one line per proxied request (bytes, first/last event, outcome)
-./bench.sh                              # re-measure this config
-./bench-matrix.sh                       # per-workload profile, works on any engine
+./bench/bench.sh                              # re-measure this config
+./bench/bench-matrix.sh                       # per-workload profile, works on any engine
 ./uninstall.sh --list                   # inventory: everything any version of this repo left here, with sizes
 # one model, engine image, runtime, table or cache, the rest kept: its Delete in the cockpit's Library view
 ./uninstall.sh                          # removes services + config; prints reclaim commands for data it found
@@ -50,7 +50,7 @@ printf 'Authorization: Bearer %s\n' "$(cat ~/.config/qwen38/api-key)" | curl -X 
 
 Each client of the proxy then sees its connection cut and retries. An abort sent to the engine
 itself (`{"abort_all": true}` to `http://127.0.0.1:30000/abort_request`) also stops direct
-connections (`./run.sh`, custom clients), but SGLang ends every aborted answer as a finished one
+connections (`./lanes/run.sh`, custom clients), but SGLang ends every aborted answer as a finished one
 (`end_turn` on `/v1/messages`), so a client takes the part it got for the whole answer. Either
 way the server keeps running; use it only when you know the in-flight work is abandoned,
 because it stops EVERY request currently decoding, yours included.
@@ -82,11 +82,11 @@ arrives at your next `./install.sh` re-run and engine start.
 ## Four tools worth knowing about
 
 ```bash
-./bench-agent.py                  # the agent-loop shape: ms/tok on a growing conversation
-./bench-agent.py --turns 6 --prefix-tokens 30000
-./tools-check.py                  # can an agent execute what this checkpoint emits? 15 cases
-./build-token-map.py --help       # the reduced draft vocabulary (install.sh runs it for you)
-./check-pins.sh                   # does every pinned revision and digest still resolve?
+./bench/bench-agent.py                  # the agent-loop shape: ms/tok on a growing conversation
+./bench/bench-agent.py --turns 6 --prefix-tokens 30000
+./tools/tools-check.py                  # can an agent execute what this checkpoint emits? 15 cases
+./lanes/build-token-map.py --help       # the reduced draft vocabulary (install.sh runs it for you)
+./tools/check-pins.sh                   # does every pinned revision and digest still resolve?
 ```
 
 `bench-agent.py` measures the shape an agent client actually has, which none of
@@ -123,7 +123,7 @@ fresh box.
 Five field-tested pieces from the reference box, deliberately not part of the default
 install because they touch things beyond the serving stack:
 
-**`extras/opencode/auto-continue.js`**: an opencode plugin that automatically resumes a
+**`tools/extras/opencode/auto-continue.js`**: an opencode plugin that automatically resumes a
 session interrupted by a transient technical error (tool-call delta without id, timeout,
 network reset) or left stuck right after a context compaction, so a one-off incident no
 longer freezes an overnight run. It never resumes after a deliberate abort, a permission
@@ -133,7 +133,7 @@ back the same a third time in a row. A retryable one (an engine restarting, a ti
 25. Install:
 
 ```bash
-mkdir -p ~/.config/opencode/plugins && cp extras/opencode/auto-continue.js ~/.config/opencode/plugins/
+mkdir -p ~/.config/opencode/plugins && cp tools/extras/opencode/auto-continue.js ~/.config/opencode/plugins/
 ```
 
 Plugins load when opencode starts (a running session never picks it up). Log at
@@ -146,11 +146,11 @@ implementations; it wants a default export of `{ id, setup }`):
 
 ```bash
 mkdir -p ~/.config/opencode/plugins
-cp extras/opencode/auto-continue-v2.js ~/.config/opencode/plugins/
+cp tools/extras/opencode/auto-continue-v2.js ~/.config/opencode/plugins/
 rm -f ~/.config/opencode/plugins/auto-continue.js
 ```
 
-`extras/opencode/auto-continue-v2.js` keeps the same policy on the v2 event set: it relaunches
+`tools/extras/opencode/auto-continue-v2.js` keeps the same policy on the v2 event set: it relaunches
 after `session.execution.failed` (the runner's own retries are exhausted by then) unless the
 error is one of the exclusions, or the same 4xx refusal (not 429) comes back a third time;
 after a manual `/compact` (`session.compaction.ended` with reason `manual`), which ends idle
@@ -158,13 +158,13 @@ without resuming. An automatic compaction needs no relaunch in v2: the runner co
 the running turn and continues, and `compaction.background` (on by default since 2.3.1) has
 the summary precomputed from the cached prefix, so the swap is immediate.
 
-**`extras/gguf/`**: a note, not a lane. What llama.cpp measured on this box against the
+**`tools/extras/gguf/`**: a note, not a lane. What llama.cpp measured on this box against the
 SGLang path (25.6 tok/s on code against 32-40, prose 17.7-18.2 against 17-22, prefill
 about a third), the four traps that make a GGUF benchmark on GB10 lie to you, and what
 evidence would make a GGUF target worth adding. Written for
 [issue #12](https://github.com/hasso5703/alzeo/issues/12).
 
-**`extras/cake-ingress/`**: ingress anti-bufferbloat. While a model download saturates
+**`tools/extras/cake-ingress/`**: ingress anti-bufferbloat. While a model download saturates
 your link, the queue builds up inside the ISP box and everything else drowns (measured on
 the reference box: 1 ms ping became a 4797 ms average and the tunnel in front of the API
 answered 502). The fix shapes RECEIVED traffic just under your real link capacity with
@@ -173,17 +173,17 @@ at a few milliseconds while the download still runs at ~97 % speed. You must pas
 own measured downlink (never the NIC speed; the interface is auto-detected):
 
 ```bash
-BANDWIDTH=950Mbit  extras/cake-ingress/setup.sh    # 1 Gb/s link (the reference box)
-BANDWIDTH=475Mbit  extras/cake-ingress/setup.sh    # 500 Mb/s link
-BANDWIDTH=2350Mbit extras/cake-ingress/setup.sh    # 2.5 Gb/s link
-extras/cake-ingress/setup.sh --uninstall           # back to stock networking
+BANDWIDTH=950Mbit  tools/extras/cake-ingress/setup.sh    # 1 Gb/s link (the reference box)
+BANDWIDTH=475Mbit  tools/extras/cake-ingress/setup.sh    # 500 Mb/s link
+BANDWIDTH=2350Mbit tools/extras/cake-ingress/setup.sh    # 2.5 Gb/s link
+tools/extras/cake-ingress/setup.sh --uninstall           # back to stock networking
 ```
 
 Boot-persistent (`cake-ingress.service`). Verify with a `ping 1.1.1.1` kept running
 during a big download. The full bandwidth sweep and the reasoning are in the script's
 header; setting BANDWIDTH too high is the one mistake that silently does nothing.
 
-**`extras/chromium-sandbox/`**: makes Chromium launchable at all on Ubuntu 24.04, which
+**`tools/extras/chromium-sandbox/`**: makes Chromium launchable at all on Ubuntu 24.04, which
 the Spark ships. Ubuntu restricts unprivileged user namespaces, Chromium's sandbox needs
 them, so every Playwright/Chromium tool (gstack `/browse` among them) dies at launch with
 `No usable sandbox!`. One persistent sysctl (`99-chromium-userns.conf`) is the whole fix;
@@ -191,14 +191,14 @@ app-level `--no-sandbox` patches were tried on the reference box and are the wro
 (they drop the sandbox per-page, and uncompiled source patches protect nothing). It
 loosens that AppArmor restriction for all unprivileged userns on the machine, so it is
 opt-in; `./setup.sh --uninstall` restores the stock value. Details and the honest
-trade-off in [extras/chromium-sandbox/README.md](../extras/chromium-sandbox/README.md).
+trade-off in [tools/extras/chromium-sandbox/README.md](../tools/extras/chromium-sandbox/README.md).
 
 ```bash
-extras/chromium-sandbox/setup.sh              # sudo; applies now, persists on reboot
-extras/chromium-sandbox/setup.sh --uninstall  # back to Ubuntu's stock restriction
+tools/extras/chromium-sandbox/setup.sh              # sudo; applies now, persists on reboot
+tools/extras/chromium-sandbox/setup.sh --uninstall  # back to Ubuntu's stock restriction
 ```
 
-**`extras/cve-2026-98432/`**: mitigates CVE-2026-98432, a race in the kernel's IPv4 TCP
+**`tools/extras/cve-2026-98432/`**: mitigates CVE-2026-98432, a race in the kernel's IPv4 TCP
 handshake reachable over the network with no login, which Ubuntu rates Critical (CVSS 9.8). On
 2026-11-04 Ubuntu's tracker listed `linux-nvidia-6.17` as "Ignored (end of life)", so no fix will
 come for it, and `linux-nvidia-7.0` as "Vulnerable". It installs an nftables table of its own that
@@ -206,12 +206,12 @@ drops IPv4 TCP packets carrying IP options, the trigger, loaded before the netwo
 and never through `nftables.service` (whose stock config would flush Docker's rules; a drop-in on it
 loads the table again after it flushes), and turns MPTCP off. Nothing restarts; on the reference box Docker's rules were unchanged, the API and the cockpit
 answered, and a connect carrying an IP option was dropped. Remove it once a fixed kernel runs.
-Details in [extras/cve-2026-98432/README.md](../extras/cve-2026-98432/README.md).
+Details in [tools/extras/cve-2026-98432/README.md](../tools/extras/cve-2026-98432/README.md).
 
 ```bash
-extras/cve-2026-98432/setup.sh --dry-run    # what it would install; changes nothing
-extras/cve-2026-98432/setup.sh              # sudo; applies now, persists on reboot, then checks
-extras/cve-2026-98432/setup.sh --uninstall  # once a fixed kernel runs
+tools/extras/cve-2026-98432/setup.sh --dry-run    # what it would install; changes nothing
+tools/extras/cve-2026-98432/setup.sh              # sudo; applies now, persists on reboot, then checks
+tools/extras/cve-2026-98432/setup.sh --uninstall  # once a fixed kernel runs
 ```
 
 ## Upgrading from an earlier version

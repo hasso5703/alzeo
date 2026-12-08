@@ -47,7 +47,7 @@ class TheUnitOfALaneThatStartsAtBoot(unittest.TestCase):
         if hf is not None:
             env["HF_CACHE"] = str(hf)
         script = "\n".join([
-            "set -euo pipefail", f'. "{REPO}/lanes.sh"' if pending_put else ":", f'. "{REPO}/vllm-lane.sh"',
+            "set -euo pipefail", f'. "{REPO}/lanes/lanes.sh"' if pending_put else ":", f'. "{REPO}/lanes/vllm-lane.sh"',
             'die(){ echo "die: $*"; exit 1; }', 'unit_put(){ cp "$1" "$2"; echo installed; }',
             f'CONFIG_DIR="{self.d}/cfg"', f'INSTALLED="{self.installed}"', "UNIT=qwen38-x.service",
             "VLANE_SHORT=X", "SMOKE=1", f'vlane_put_unit "{new_unit}"'])

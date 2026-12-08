@@ -19,7 +19,7 @@ import time
 import unittest
 from pathlib import Path
 
-BENCH = Path(__file__).resolve().parents[1] / "bench.sh"
+BENCH = Path(__file__).resolve().parents[1] / "bench/bench.sh"
 
 
 class Fake(http.server.BaseHTTPRequestHandler):

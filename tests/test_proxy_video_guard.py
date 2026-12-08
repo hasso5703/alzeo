@@ -29,7 +29,7 @@ def _keep_env(cls):
 
 
 HERE = Path(__file__).resolve()
-SPEC = importlib.util.spec_from_file_location("kproxy_video", HERE.parents[1] / "keepalive-proxy.py")
+SPEC = importlib.util.spec_from_file_location("kproxy_video", HERE.parents[1] / "servers/keepalive-proxy.py")
 
 
 class Engine(http.server.BaseHTTPRequestHandler):
@@ -156,7 +156,7 @@ class VideoPixelsSetting(unittest.TestCase):
         os.environ.pop("VIDEO_TOTAL_PIXELS", None)
         os.environ["VIDEO_MAX_PIXELS"] = "2000000"
         mod = importlib.util.module_from_spec(
-            importlib.util.spec_from_file_location("kproxy_video_px", HERE.parents[1] / "keepalive-proxy.py"))
+            importlib.util.spec_from_file_location("kproxy_video_px", HERE.parents[1] / "servers/keepalive-proxy.py"))
         sys.argv = ["keepalive-proxy.py"]
         mod.__spec__.loader.exec_module(mod)
         self.assertEqual(mod.VIDEO_TOTAL_PIXELS, 2_000_000)

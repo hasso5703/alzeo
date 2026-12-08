@@ -58,7 +58,7 @@ class ThroughTheProxy(unittest.TestCase):
         os.environ.pop("QWEN38_CLIENT_KEYS_FILE", None)
         os.environ.update(UPSTREAM=f"http://127.0.0.1:{cls.engine.server_port}", CLIENT_IO_S="5", PROMPT_CEILING_TOKENS="0",
                           PROXY_HOLD_UNITS="", QWEN38_UPSTREAM_API_KEY=KEY)
-        spec = importlib.util.spec_from_file_location(f"kp_display_{time.time_ns()}", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location(f"kp_display_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(cls.mod)
@@ -144,7 +144,7 @@ class TheFunction(unittest.TestCase):
         saved = dict(os.environ)
         cls.addClassCleanup(lambda: (os.environ.clear(), os.environ.update(saved)))
         os.environ.update(UPSTREAM="http://127.0.0.1:9", PROXY_HOLD_UNITS="")
-        spec = importlib.util.spec_from_file_location("kp_display_fn", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kp_display_fn", REPO / "servers/keepalive-proxy.py")
         cls.kp = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(cls.kp)

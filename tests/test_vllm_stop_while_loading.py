@@ -22,6 +22,8 @@ import subprocess
 import tempfile
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 VLLM_UNITS = ("qwen38-flash-local", "qwen38-kolibri", "qwen38-nemotron", "qwen38-nemotron-super",
@@ -54,7 +56,7 @@ def unit_lines(text: str, key: str) -> list:
 class Unit:
     def __init__(self, name: str):
         self.name = name
-        self.text = (REPO / f"{name}.service.template").read_text()
+        self.text = (REPO / where(f"{name}.service.template")).read_text()
         self.t = pathlib.Path(tempfile.mkdtemp(prefix="vllm-stop-"))
         self.state = self.t / "state"
         self.state.mkdir()

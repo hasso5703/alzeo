@@ -13,6 +13,8 @@ proxy asks the key for /health_generate (tests/test_proxy_door.py).
 """
 import pathlib
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 FLAG = "-e SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0 "
@@ -20,7 +22,7 @@ FLAG = "-e SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0 "
 
 def sglang_starts():
     """Every file of the repo that starts an SGLang text engine."""
-    return sorted(p.name for p in [*REPO.glob("*.template"), REPO / "run.sh"]
+    return sorted(p.name for p in [*glob("*.template"), REPO / "lanes/run.sh"]
                   if "sglang.launch_server" in p.read_text())
 
 
@@ -35,7 +37,7 @@ class EveryEngineStartTurnsTheHealthGenerationOff(unittest.TestCase):
     def test_each_docker_run_passes_it_once(self):
         for name in sglang_starts():
             with self.subTest(name=name):
-                text = (REPO / name).read_text()
+                text = (REPO / where(name)).read_text()
                 run = text[text.index("docker run"):]
                 self.assertEqual(run.count(FLAG), 1)
 
@@ -44,7 +46,7 @@ class EveryEngineStartTurnsTheHealthGenerationOff(unittest.TestCase):
             if name == "run.sh":
                 continue                      # verbatim the native unit's docker run (CI checks it)
             with self.subTest(name=name):
-                text = (REPO / name).read_text()
+                text = (REPO / where(name)).read_text()
                 self.assertIn("SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0: GET /health answers from the server's state",
                               text[:text.index("docker run")])
 

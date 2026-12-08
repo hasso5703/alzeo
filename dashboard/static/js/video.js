@@ -118,7 +118,7 @@ function vidSync(){
     if (b.dataset.turbo === '1') b.disabled = !VS.turboOk; });
   radioTabs($('vid-turbo'));
   setText('vid-turbo-hint', VS.turboOk ? `the Turbo adapter: ${VID_TURBO_SHOWN} steps, about five times faster`
-    : VS.turboWhy || 'the Turbo adapter is not on this box: ./install-video.sh fetches it');
+    : VS.turboWhy || 'the Turbo adapter is not on this box: ./lanes/install-video.sh fetches it');
   $('vid-steps').disabled = turbo;
   setText('vid-steps-hint', turbo ? `fixed at ${VID_TURBO_SHOWN} by the Turbo adapter` : 'denoising steps, 50 is the model default; the progress counts one less');
   // the cost, measured, before anything is asked

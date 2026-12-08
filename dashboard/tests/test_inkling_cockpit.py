@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
 REPO = HERE.parents[2]
 U = "qwen38-inkling.service"
-INSTALLER = (REPO / "install-inkling.sh").read_text()
+INSTALLER = (REPO / "lanes/install-inkling.sh").read_text()
 PIN = {k: re.search(rf'^{k}="([^"]+)"', INSTALLER, re.M).group(1) for k in ("INKLING_IMAGE", "INKLING_REPO", "INKLING_REV")}
 ENV_BEFORE = {}
 
@@ -53,7 +53,7 @@ class Base(unittest.TestCase):
         cls.unit = cls.box / U
         home = cls.box / "home"
         (home / ".config" / "qwen38").mkdir(parents=True)
-        r = subprocess.run(["bash", str(REPO / "install-inkling.sh"), "--stage", str(cls.unit)], capture_output=True,
+        r = subprocess.run(["bash", str(REPO / "lanes/install-inkling.sh"), "--stage", str(cls.unit)], capture_output=True,
                            text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(home), "HF_CACHE": str(cls.hf),
                                            "LANES_UNIT_DIR": str(cls.box / "units"), "QWEN38_MEMORY_CLASS": "128"},
                            timeout=120)
@@ -112,7 +112,7 @@ class ItsUnit(Base):
         self.assertEqual(self.ck.TARGET_PIN["inkling"], "INKLING_REV")
         self.assertNotIn("inkling", self.ck.TARGET_DRAFT_PIN, "its draft head is in its checkpoint")
         self.assertEqual(self.ck.rg.PIN_MODELS["INKLING_REV"], PIN["INKLING_REPO"])
-        self.assertIn("install-inkling.sh", self.ck.rg.PIN_FILES)
+        self.assertIn("lanes/install-inkling.sh", self.ck.rg.PIN_FILES)
 
     def test_its_engine_is_sglang_on_its_pinned_image(self):
         e = self.ck.en.ENGINES[U]

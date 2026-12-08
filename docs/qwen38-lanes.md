@@ -202,7 +202,7 @@ and `lm_head` is left out of the quantization, which is what keeps an FP8
 checkpoint loadable by SGLang.
 
 Two honest gaps on the FP8 pair, still open: it does not yet carry a full
-`./bench-matrix.sh` run the way the other three targets do (the 108 tok/s figure
+`./bench/bench-matrix.sh` run the way the other three targets do (the 108 tok/s figure
 is a single aggregate probe), and **the memory ceiling of FP8 combined with
 `CONTEXT_MODE=1m` is not measured**. The "27B lane measured flat at 100K, 200K
 and 300K" result (BENCHMARKS.md, "Host memory vs prompt length on the flash lane") was measured on NVFP4, and FP8
@@ -232,7 +232,7 @@ and the keepalive proxy stay put.
   and daemon-reloads.
 - Existing install, across lanes (`flash` ↔ any 27B target): each stack is
   prepared once (a plain run installs the other text lane's units, and its first
-  Load from the cockpit, or `./prepare-lane.sh flash` / `27b`, downloads its
+  Load from the cockpit, or `./lanes/prepare-lane.sh flash` / `27b`, downloads its
   image and checkpoint); after that `./switch-model.sh flash` /
   `./switch-model.sh stock` is surgical too: it re-verifies the checkpoint,
   regenerates the target's template, flips which unit is enabled at boot, and

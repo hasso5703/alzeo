@@ -12,7 +12,7 @@ import pathlib
 import unittest
 
 HERE = pathlib.Path(__file__).resolve()
-SPEC = importlib.util.spec_from_file_location("kproxy_log_lines", HERE.parents[1] / "keepalive-proxy.py")
+SPEC = importlib.util.spec_from_file_location("kproxy_log_lines", HERE.parents[1] / "servers/keepalive-proxy.py")
 PROXY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PROXY)
 
@@ -37,7 +37,7 @@ class OneCallOneLine(unittest.TestCase):
         self.assertEqual(self.logged("réponse\tok 中"), "[proxy] réponse\tok 中\n")
 
     def test_the_pattern_drop_goes_through_it(self):
-        text = (HERE.parents[1] / "keepalive-proxy.py").read_text()
+        text = (HERE.parents[1] / "servers/keepalive-proxy.py").read_text()
         i = text.index("tool schema: dropped a 'pattern'")
         self.assertEqual(text.rfind("log(f", 0, i), text.rfind("log(", 0, i), "the drop message is not logged by log()")
 

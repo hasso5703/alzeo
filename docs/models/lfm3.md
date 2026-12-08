@@ -38,4 +38,4 @@ annual revenue of 10 million US dollars or more.
 ## In the repo
 
 - [docs/lfm3-lane.md](../lfm3-lane.md), the lane page with its pin, its memory share and every measurement
-- [BENCHMARKS.md](../../BENCHMARKS.md), every number with its method
+- [BENCHMARKS.md](../BENCHMARKS.md), every number with its method

@@ -16,12 +16,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import text_lane_fixture as fixture  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "install-image.sh").read_text()
+TEXT = (REPO / "lanes/install-image.sh").read_text()
 
 
 def block(start, end, inclusive=True):
@@ -49,7 +51,7 @@ class TheCacheItServesFrom(unittest.TestCase):
             env["HF_CACHE"] = env_cache
         # lanes.sh, which the installer sources: the unit's cache is read through it (unit_hf_cache)
         script = (f'set -euo pipefail\nINSTALLED="{d}/image.service"; CONFIG_DIR="{d}"; TEXT_UNITS="{d}/text.service"\n'
-                  + f'LANES_UNIT_DIR="{d}"; . "{REPO}/lanes.sh"\n' + self.CACHE + 'echo "CACHE=$HF_CACHE"\n')
+                  + f'LANES_UNIT_DIR="{d}"; . "{REPO}/lanes/lanes.sh"\n' + self.CACHE + 'echo "CACHE=$HF_CACHE"\n')
         rc, out = bash(script, env)
         return next(ln[6:] for ln in out.splitlines() if ln.startswith("CACHE="))
 
@@ -88,7 +90,7 @@ class TheSpaceWhereItLands(unittest.TestCase):
         script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\n'
                   f'HF_CACHE="{d}/hf"; LANE_DIR="{d}/lane"; MODEL=Qwen/Qwen-Image-2.1; WEIGHTS_GB=31; RUNTIME_GB=11; MODE={mode}\n'
                   'step(){ echo "STEP $*"; }\ninstall_service(){ echo SERVICE; }\n'
-                  + f'. "{REPO}/lanes.sh"\n' + self.SPACE)
+                  + f'. "{REPO}/lanes/lanes.sh"\n' + self.SPACE)
         return bash(script, {"HOME": str(d)}, [stub])
 
     def test_a_download_that_just_started_needs_the_whole_checkpoint(self):
@@ -113,7 +115,7 @@ class TheSpaceWhereItLands(unittest.TestCase):
         (d / "git/git").chmod(0o755)
 
         def ask(wheel, pin):
-            rc, out = bash(f'set -euo pipefail\n. "{REPO}/lanes.sh"\nruntime_room_gb "{d}" {wheel} {pin} 11', {"HOME": str(d)}, [d / "git"])
+            rc, out = bash(f'set -euo pipefail\n. "{REPO}/lanes/lanes.sh"\nruntime_room_gb "{d}" {wheel} {pin} 11', {"HOME": str(d)}, [d / "git"])
             self.assertEqual(rc, 0, out)
             return int(out)
         self.assertEqual(ask("0.5.21", "commit1"), 11, "no note: a build cut short")
@@ -122,7 +124,7 @@ class TheSpaceWhereItLands(unittest.TestCase):
         self.assertEqual(ask("0.5.22", "commit1"), 11, "its wheel moved")
         self.assertEqual(ask("0.5.21", "commit2"), 11, "its source moved")
         for lane in ("image", "video", "image-h3"):
-            text = (REPO / f"install-{lane}.sh").read_text()
+            text = (REPO / where(f"lanes/install-{lane}.sh")).read_text()
             at = text.index('RUNTIME_GB="$(runtime_room_gb "$LANE_DIR" "$WHEEL" "$PIN" "$RUNTIME_GB")"')
             self.assertLess(at, text.index("free_gb(){"), f"install-{lane}.sh measures after it")
 
@@ -177,7 +179,7 @@ class RemovingTheLaneThatBooted(unittest.TestCase):
             f.chmod(0o755)
         text = self.UNINSTALL.replace("/etc/systemd/system", str(units))
         script = ('set -euo pipefail\nstep(){ :; }\nACTION=uninstall; UNIT=qwen38-image.service\n'
-                  f'LANES_UNIT_DIR="{units}"; . "{REPO}/lanes.sh"\n'   # the library the script sources
+                  f'LANES_UNIT_DIR="{units}"; . "{REPO}/lanes/lanes.sh"\n'   # the library the script sources
                   f'INSTALLED="{units}/qwen38-image.service"; CONFIG_DIR="{d}"; LANE_DIR="{d}/lane"; '
                   f'VENV="{d}/lane/venv"; SRC="{d}/lane/sglang"; HF_CACHE="{d}/hf"; MODEL=Qwen/Qwen-Image-2.1\n'
                   'IMAGE_MODEL_PIN=Qwen/Qwen-Image-2.1; IMAGE_TURBO_PIN=Qwen/Qwen-Image-2.1-Turbo\n'

@@ -14,7 +14,7 @@ import subprocess
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "install-kolibri.sh").read_text()
+TEXT = (REPO / "lanes/install-kolibri.sh").read_text()
 START = TEXT.index("KOLIBRI_BASE_IMAGE=")
 END = TEXT.index('LOCAL_IMAGE="${LOCAL_IMAGE:0:52}"') + len('LOCAL_IMAGE="${LOCAL_IMAGE:0:52}"')
 PINS = TEXT[START:END]

@@ -35,7 +35,7 @@ def run(weights_gb, image_gb, free_gib, cached_bytes=0, mode="full", image_here=
     for f in ("df", "docker"):
         (d / "bin" / f).chmod(0o755)
     script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\n'
-              f'. "{REPO}/lanes.sh"\n. "{REPO}/vllm-lane.sh"\n'
+              f'. "{REPO}/lanes/lanes.sh"\n. "{REPO}/lanes/vllm-lane.sh"\n'
               f'HF_CACHE="{d}/hf"; WEIGHTS_GB={weights_gb}; IMAGE_GB={image_gb}; LOCAL_IMAGE=local:tag\n'
               f'MODE={mode}; VLANE=kolibri; ENGINE_BIND=127.0.0.1; PORT=30000\n'
               'vlane_room base:tag org/model\n'

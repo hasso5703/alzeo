@@ -20,9 +20,12 @@ import re
 import sys
 import unittest
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+sys.path[1:1] = [str(REPO / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import lane_registry  # noqa: E402
 
 # every lane on the diffusion runtime: MiniMax-H3-Image's masks were held by no test (found in an audit, 2026-11-30)
@@ -63,7 +66,7 @@ def hidden(lines, path):
 
 def secret_files():
     """Where the box keeps its keys, read off what writes them."""
-    names = set(re.findall(r'"\$d/([\w.-]+)"', (REPO / "engine-secrets.sh").read_text()))
+    names = set(re.findall(r'"\$d/([\w.-]+)"', (REPO / "lanes/engine-secrets.sh").read_text()))
     wall = set(re.findall(r"(/etc/qwen38/[\w.-]+)", (REPO / "docs" / "clients.md").read_text()))
     return {CONFIG + "/" + n for n in names} | wall
 
@@ -72,7 +75,7 @@ class SideLanesConfigReadOnly(unittest.TestCase):
     def test_the_config_directory_is_read_only_and_shows_the_preflight_alone(self):
         for name in UNITS:
             with self.subTest(unit=name):
-                lines = service_section((REPO / name).read_text())
+                lines = service_section((REPO / where(name)).read_text())
                 self.assertIn(CONFIG + ":ro", values(lines, "TemporaryFileSystem"))
                 self.assertEqual([b for b in bound(lines) if under(b, CONFIG)], [PREFLIGHT])
                 self.assertEqual([b for b in values(lines, "BindPaths") if under(b.lstrip("-"), CONFIG)], [],
@@ -84,7 +87,7 @@ class SideLanesConfigReadOnly(unittest.TestCase):
         for must in ("api-key", "engine-secrets.yaml", "/etc/qwen38/client-keys.json"):
             self.assertTrue(any(s.endswith(must) for s in secrets), f"{must} not found where it is written")
         for name in UNITS:
-            lines = service_section((REPO / name).read_text())
+            lines = service_section((REPO / where(name)).read_text())
             self.assertNotIn("--api-key", " ".join(values(lines, "ExecStart")))
             for secret in sorted(secrets):
                 with self.subTest(unit=name, secret=secret):
@@ -104,7 +107,7 @@ class SideLanesConfigReadOnly(unittest.TestCase):
             lane = re.sub(r"^qwen38-|\.service\.template$", "", name)
             home = "/home/u"
             mark = "__" + lane.upper().replace("-", "_") + "_LANE_DIR__"
-            text = (REPO / name).read_text()
+            text = (REPO / where(name)).read_text()
             folder, cache = f"{home}/.local/share/qwen38-{lane}", f"{home}/.cache/huggingface"
             lines = service_section(text.replace("__HOME__", home).replace(mark, folder).replace("__HF_CACHE__", cache))
             for path in (folder + "/venv/bin/python", folder + "/frames/qwen38-1-frame-first.png", folder + "/outputs/v.mp4",
@@ -120,10 +123,10 @@ class SideLanesConfigReadOnly(unittest.TestCase):
         ExecStartPre fails never starts."""
         for name in UNITS:
             with self.subTest(unit=name):
-                lines = service_section((REPO / name).read_text())
+                lines = service_section((REPO / where(name)).read_text())
                 self.assertIn(PREFLIGHT, values(lines, "ExecStartPre"))
                 self.assertFalse(hidden(lines, PREFLIGHT))
-        script = (REPO / "engine-preflight.sh").read_text()
+        script = (REPO / "lanes/engine-preflight.sh").read_text()
         self.assertNotIn("api-key", script)
         self.assertNotIn(".config", script)
         self.assertNotRegex(script, r"\bdirname\b|BASH_SOURCE")

@@ -35,6 +35,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
@@ -216,7 +218,7 @@ class AnInstalledChoiceWins(unittest.TestCase):
     def test_a_conformity_that_cannot_answer_keeps_the_bind_and_the_run_goes_on(self):
         """Never a failure mode: what conformity.py cannot answer is kept, as before v1.36.0."""
         script = pathlib.Path(probed(box_with_units(engine_host="0.0.0.0")))
-        (script.parent / "conformity.py").write_text("raise SystemExit('broken on purpose')\n")
+        (mkfile(script.parent / where("conformity.py"))).write_text("raise SystemExit('broken on purpose')\n")
         code, out = run(STOP, script=str(script), home=wall.box_home(key_at=BEFORE_V117), **STOCK)
         self.assertIn(KEPT_ENGINE + " 0.0.0.0", out)
         self.assertEqual(binds(out)["engine"], "0.0.0.0")
@@ -273,16 +275,16 @@ class TheTemplatesCarryIt(unittest.TestCase):
         """A template that hardcodes the host makes the knob a lie on that lane."""
         for name in ("qwen38-sglang.service.template", "qwen38-sglang-1m.service.template",
                      "qwen38-flash-launch.sh.template"):
-            text = (REPO / name).read_text()
+            text = (REPO / where(name)).read_text()
             self.assertIn("--host __ENGINE_BIND__", text, name)
             self.assertNotIn("--host 0.0.0.0", text, name)
 
     def test_the_keepalive_unit_passes_the_bind_to_the_proxy(self):
-        text = (REPO / "qwen38-keepalive.service.template").read_text()
+        text = (REPO / "systemd/qwen38-keepalive.service.template").read_text()
         self.assertIn("Environment=PROXY_BIND=__PROXY_BIND__", text)
 
     def test_the_proxy_reads_that_variable_and_defaults_to_every_interface(self):
-        text = (REPO / "keepalive-proxy.py").read_text()
+        text = (REPO / "servers/keepalive-proxy.py").read_text()
         self.assertIn('os.environ.get("PROXY_BIND", "0.0.0.0")', text)
         self.assertIn("Server((BIND, port), H)", text)
 

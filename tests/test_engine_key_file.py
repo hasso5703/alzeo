@@ -13,9 +13,11 @@ import subprocess
 import tempfile
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-HELPER = REPO / "engine-secrets.sh"
+HELPER = REPO / "lanes/engine-secrets.sh"
 LAUNCHERS = ("qwen38-sglang.service.template", "qwen38-sglang-1m.service.template",
              "qwen38-flash-launch.sh.template", "run.sh")
 
@@ -30,20 +32,20 @@ def helper(key):
 class TheKeyFile(unittest.TestCase):
     def test_every_launcher_passes_the_file_and_no_key(self):
         for name in LAUNCHERS:
-            text = (REPO / name).read_text()
+            text = (REPO / where(name)).read_text()
             self.assertNotIn("--api-key", text.replace("# ", ""), name)
             self.assertIn("--config /out/engine-secrets.yaml", text, name)
             self.assertIn("engine-secrets.sh", text, name)
 
     def test_the_file_is_written_before_the_server_starts(self):
         for name in ("qwen38-sglang.service.template", "qwen38-sglang-1m.service.template"):
-            text = (REPO / name).read_text()
+            text = (REPO / where(name)).read_text()
             self.assertIn("ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh\n", text, name)
-        flash = (REPO / "qwen38-flash-launch.sh.template").read_text()
+        flash = (REPO / "systemd/qwen38-flash-launch.sh.template").read_text()
         self.assertLess(flash.index("/bin/bash __HOME__/.config/qwen38/engine-secrets.sh"),
                         flash.index("exec /usr/bin/docker run"))
         install = (REPO / "install.sh").read_text()
-        self.assertIn('put_whole "$REPO_DIR/engine-secrets.sh" "$CONFIG_DIR/engine-secrets.sh"', install)
+        self.assertIn('put_whole "$REPO_DIR/lanes/engine-secrets.sh" "$CONFIG_DIR/engine-secrets.sh"', install)
         self.assertIn('bash "$CONFIG_DIR/engine-secrets.sh"', install)
 
     def test_the_helper_writes_a_private_yaml_once(self):

@@ -75,7 +75,7 @@ The trial of 2026-11-14, under the conditions above:
 | a first answer | 17 x 23 = 391, right | not measured yet |
 
 **Quality**: GSM8K with `sglang.test.run_eval` from the same image, 8 at once: 0.912, where the 27B lane scores
-99.2 % on the same 250 questions (2026-11-05, [BENCHMARKS.md](../BENCHMARKS.md)). The draft's accepted length,
+99.2 % on the same 250 questions (2026-11-05, [BENCHMARKS.md](BENCHMARKS.md)). The draft's accepted length,
 read in the server's log while it ran, 183 readings: 5.28 tokens at the median (5.36 on average over the 250
 requests, as `run_eval` reads it from each answer).
 
@@ -121,9 +121,9 @@ research purposes.
 
 - The cockpit: **Liquid AI LFM2.5 24B-A2B** in the Lanes view, then **Load**. Its first Load fetches its checkpoint
   and its draft (25.4 GB together) in the 27B lane's image, which it pulls first on a box that does not have it.
-- A terminal: `./prepare-lane.sh lfm25` the first time, then `./switch-model.sh lfm25` and the commands it prints.
+- A terminal: `./lanes/prepare-lane.sh lfm25` the first time, then `./switch-model.sh lfm25` and the commands it prints.
 - Installed on demand by every plain `./install.sh` on a 128 GB box (its unit, and its first Load prepares it).
   `--with-lfm25` installs it whole now and proves it, and `--no-lfm25` leaves it out of the run that passes it (26
   GB beside the 27B lane, 80 without its image). A 64 GB DGX Spark leaves it out: its trial left 24 GiB available at
-  its lowest on a 128 GB box, and none was made on a 64 GB one. `./install-lfm25.sh --uninstall` removes its unit.
+  its lowest on a 128 GB box, and none was made on a 64 GB one. `./lanes/install-lfm25.sh --uninstall` removes its unit.
   The checkpoints and the image stay, and it names them.

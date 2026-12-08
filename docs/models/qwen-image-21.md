@@ -32,4 +32,4 @@ transparent PNGs, edits of existing images. All local, no API, no per-image cost
 ## In the repo
 
 - [docs/image-lane.md](../image-lane.md), the lane page with the quality battery and the pins
-- [BENCHMARKS.md](../../BENCHMARKS.md), every number with its method
+- [BENCHMARKS.md](../BENCHMARKS.md), every number with its method

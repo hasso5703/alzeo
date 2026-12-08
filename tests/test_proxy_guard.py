@@ -28,7 +28,7 @@ def _keep_env(cls):
 
 
 HERE = Path(__file__).resolve()
-SPEC = importlib.util.spec_from_file_location("kproxy", HERE.parents[1] / "keepalive-proxy.py")
+SPEC = importlib.util.spec_from_file_location("kproxy", HERE.parents[1] / "servers/keepalive-proxy.py")
 
 
 # The proxy reads the engine key from ~/.config/qwen38/api-key, and these fixtures used to
@@ -421,7 +421,7 @@ class ProxyInFrontOfLoadingEngine(unittest.TestCase):
         env = dict(os.environ, UPSTREAM=f"http://127.0.0.1:{cls.eng.server_address[1]}",
                    HOME=str(cls.home))
         cls.proc, cls.port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(HERE.parents[1] / "keepalive-proxy.py"), str(port)],
+            [sys.executable, str(HERE.parents[1] / "servers/keepalive-proxy.py"), str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     @classmethod
@@ -476,7 +476,7 @@ class ProxyOnABoxSwitchedToImages(unittest.TestCase):
         env = dict(os.environ, UPSTREAM=f"http://127.0.0.1:{dead}", PATH=f"{fake}:{os.environ.get('PATH', '')}",
                    HOME=str(home))
         proc, port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(HERE.parents[1] / "keepalive-proxy.py"), str(port)],
+            [sys.executable, str(HERE.parents[1] / "servers/keepalive-proxy.py"), str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         self.addCleanup(lambda: (proc.terminate(), proc.wait(timeout=5)))
         return port
@@ -606,7 +606,7 @@ class RefusalIsRecognisableAsOverflow(unittest.TestCase):
         env = dict(os.environ, UPSTREAM=f"http://127.0.0.1:{cls.eng.server_address[1]}",
                    HOME=str(cls.home))
         cls.proc, cls.port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(HERE.parents[1] / "keepalive-proxy.py"), str(port)],
+            [sys.executable, str(HERE.parents[1] / "servers/keepalive-proxy.py"), str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     @classmethod
@@ -674,7 +674,7 @@ class ServerInfoRoute(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
-        spec = importlib.util.spec_from_file_location("kproxy_route", HERE.parents[1] / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_route", HERE.parents[1] / "servers/keepalive-proxy.py")
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         m.UPSTREAM = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -715,7 +715,7 @@ class PoolCacheInvalidation(unittest.TestCase):
 
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
-            "kproxy_pool", HERE.parents[1] / "keepalive-proxy.py")
+            "kproxy_pool", HERE.parents[1] / "servers/keepalive-proxy.py")
         self.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.m)
 
@@ -885,7 +885,7 @@ class CorruptionTripwireEndToEnd(unittest.TestCase):
         env = dict(os.environ, UPSTREAM=f"http://127.0.0.1:{cls.eng.server_address[1]}",
                    CORRUPTION_RUN="48", PROMPT_CEILING_TOKENS="0", HOME=str(cls.home))
         cls.proc, cls.port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(HERE.parents[1] / "keepalive-proxy.py"), str(port)],
+            [sys.executable, str(HERE.parents[1] / "servers/keepalive-proxy.py"), str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     @classmethod
@@ -965,7 +965,7 @@ class HardeningV615(unittest.TestCase):
                    PROMPT_CEILING_TOKENS="200000", UPSTREAM_GET_TIMEOUT_S="1",
                    MAX_BODY_BYTES="1000000", HOME=str(cls.home))
         cls.proc, cls.port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(HERE.parents[1] / "keepalive-proxy.py"), str(port)],
+            [sys.executable, str(HERE.parents[1] / "servers/keepalive-proxy.py"), str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         cls.k = importlib.util.module_from_spec(SPEC)
         SPEC.loader.exec_module(cls.k)
@@ -1067,7 +1067,7 @@ class HardeningUnits(unittest.TestCase):
 
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
-            "kproxy_units", HERE.parents[1] / "keepalive-proxy.py")
+            "kproxy_units", HERE.parents[1] / "servers/keepalive-proxy.py")
         self.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.m)
         self.m.UPSTREAM = "http://127.0.0.1:1"   # nothing answers: pool stays unknown
@@ -1107,7 +1107,7 @@ class TheProxyUnitHasAMemoryCeiling(unittest.TestCase):
     100M held 300M; with MemorySwapMax=0 the kernel stopped it at 100M, in its own cgroup)."""
 
     def test_both_lines_are_in_the_service_section(self):
-        text = (HERE.parents[1] / "qwen38-keepalive.service.template").read_text()
+        text = (HERE.parents[1] / "systemd/qwen38-keepalive.service.template").read_text()
         service = text.split("[Service]", 1)[1].split("[Install]", 1)[0]
         self.assertIn("\nMemoryMax=2G\n", service)   # 1G until 2026-10-18; see test_proxy_memory_ceiling
         self.assertIn("\nMemorySwapMax=0\n", service)
@@ -1121,7 +1121,7 @@ class TheProxyAgreesWithItselfAboutItsVersion(unittest.TestCase):
     is a fact about the file; three copies of a fact need a gate."""
 
     def setUp(self):
-        self.src = (HERE.parents[1] / "keepalive-proxy.py").read_text()
+        self.src = (HERE.parents[1] / "servers/keepalive-proxy.py").read_text()
 
     def versions(self):
         import re
@@ -1161,7 +1161,7 @@ class PathsHttpClientCannotSend(unittest.TestCase):
 
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
-            "kproxy_path", HERE.parents[1] / "keepalive-proxy.py")
+            "kproxy_path", HERE.parents[1] / "servers/keepalive-proxy.py")
         self.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.m)
 
@@ -1217,7 +1217,7 @@ class TopLogprobsCeiling(unittest.TestCase):
 
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
-            "kproxy_ceiling", HERE.parents[1] / "keepalive-proxy.py")
+            "kproxy_ceiling", HERE.parents[1] / "servers/keepalive-proxy.py")
         self.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.m)
 
@@ -1366,7 +1366,7 @@ class SamplingFieldsTheEngineDiesOn(unittest.TestCase):
 
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
-            "kproxy_sampling", HERE.parents[1] / "keepalive-proxy.py")
+            "kproxy_sampling", HERE.parents[1] / "servers/keepalive-proxy.py")
         self.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.m)
         # The probe reads the serving key before it sends anything, and a CI runner has
@@ -1600,7 +1600,7 @@ class TokenIdsLogprob(unittest.TestCase):
 
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
-            "kproxy_tilp", HERE.parents[1] / "keepalive-proxy.py")
+            "kproxy_tilp", HERE.parents[1] / "servers/keepalive-proxy.py")
         self.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.m)
         self.m._api_key = lambda: "test-key"
@@ -1655,7 +1655,7 @@ class ClientStringsAreNotKept(unittest.TestCase):
         cls.srv = http.server.HTTPServer(("127.0.0.1", 0), FakeTokenize)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         os.environ["UPSTREAM"] = f"http://127.0.0.1:{cls.srv.server_port}"
-        spec = importlib.util.spec_from_file_location("kproxy_kept", HERE.parents[1] / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_kept", HERE.parents[1] / "servers/keepalive-proxy.py")
         cls.m = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(cls.m)
@@ -1729,7 +1729,7 @@ class TopLogprobsCeilingEndToEnd(unittest.TestCase):
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         os.environ["UPSTREAM"] = f"http://127.0.0.1:{cls.srv.server_port}"
         spec = importlib.util.spec_from_file_location(
-            "kproxy_ceiling_e2e", HERE.parents[1] / "keepalive-proxy.py")
+            "kproxy_ceiling_e2e", HERE.parents[1] / "servers/keepalive-proxy.py")
         cls.m = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(cls.m)
@@ -1858,7 +1858,7 @@ class TheOversizeGuardReachesTheNonV1Routes(unittest.TestCase):
         env = dict(os.environ, UPSTREAM=f"http://127.0.0.1:{cls.eng.server_address[1]}",
                    HOME=str(cls.home))
         cls.proc, cls.port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(HERE.parents[1] / "keepalive-proxy.py"), str(port)],
+            [sys.executable, str(HERE.parents[1] / "servers/keepalive-proxy.py"), str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     @classmethod
@@ -1908,7 +1908,7 @@ class TheGuardNominatesByItsBound(unittest.TestCase):
         env = dict(os.environ, UPSTREAM=f"http://127.0.0.1:{cls.eng.server_address[1]}",
                    HOME=str(cls.home))
         cls.proc, cls.port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(HERE.parents[1] / "keepalive-proxy.py"), str(port)],
+            [sys.executable, str(HERE.parents[1] / "servers/keepalive-proxy.py"), str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     @classmethod
@@ -1989,7 +1989,7 @@ class WhereNoWedgeIsPossibleTheAverageNominates(unittest.TestCase):
         env = dict(os.environ, UPSTREAM=f"http://127.0.0.1:{cls.eng.server_address[1]}",
                    HOME=str(cls.home))
         cls.proc, cls.port = localports.spawn(lambda port: subprocess.Popen(
-            [sys.executable, str(HERE.parents[1] / "keepalive-proxy.py"), str(port)],
+            [sys.executable, str(HERE.parents[1] / "servers/keepalive-proxy.py"), str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     @classmethod
@@ -2033,7 +2033,7 @@ class WedgePossibleUnits(unittest.TestCase):
     """The condition itself, in process."""
 
     def setUp(self):
-        spec = importlib.util.spec_from_file_location("kproxy_wedge", HERE.parents[1] / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_wedge", HERE.parents[1] / "servers/keepalive-proxy.py")
         self.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.m)
 
@@ -2076,7 +2076,7 @@ class TheBoundCannotBeUnset(unittest.TestCase):
         else:
             os.environ["CHARS_PER_TOKEN_MIN"] = value
         try:
-            spec = importlib.util.spec_from_file_location("kproxy_bound", HERE.parents[1] / "keepalive-proxy.py")
+            spec = importlib.util.spec_from_file_location("kproxy_bound", HERE.parents[1] / "servers/keepalive-proxy.py")
             m = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(m)
             return m.CHARS_PER_TOKEN_MIN

@@ -359,10 +359,10 @@ class TheDefaultIsTwo(unittest.TestCase):
         if plugins:
             plugin_dir.mkdir(parents=True, exist_ok=True)
             for entry in plugins:
-                # a bare name is the copy this repo delivers (extras/opencode/<name>); a
+                # a bare name is the copy this repo delivers (tools/extras/opencode/<name>); a
                 # (name, content) pair is a copy the operator edited by hand
                 name, content = (entry if isinstance(entry, tuple)
-                                 else (entry, (REPO / "extras" / "opencode" / entry).read_text()))
+                                 else (entry, (REPO / "tools/extras" / "opencode" / entry).read_text()))
                 (plugin_dir / name).write_text(content)
         script = ("set -euo pipefail\ndie(){ echo \"DIE: $*\"; exit 1; }\n"
                   f'REPO_DIR="{REPO}"\nCONFIG_DIR="{self.cfg}"\n'
@@ -495,7 +495,7 @@ class TheDefaultIsTwo(unittest.TestCase):
         self.assertIn("CHOICE=2 SERVE=2 START=1", out)
         self.assertEqual(self.plugins_after, ["auto-continue-v2.js"])
         v2 = (self.home / ".config" / "opencode" / "plugins" / "auto-continue-v2.js").read_text()
-        self.assertEqual(v2, (REPO / "extras" / "opencode" / "auto-continue-v2.js").read_text())
+        self.assertEqual(v2, (REPO / "tools/extras" / "opencode" / "auto-continue-v2.js").read_text())
         self.assertIn("auto-continue plugin:", out)
         self.assertEqual(self.kept_after, [], "a copy identical to the delivered one is removed, not kept")
 
@@ -514,7 +514,7 @@ class TheDefaultIsTwo(unittest.TestCase):
         self.assertIn("CHOICE=1 SERVE=1", out)
         self.assertEqual(self.plugins_after, ["auto-continue.js"])
         v1 = (self.home / ".config" / "opencode" / "plugins" / "auto-continue.js").read_text()
-        self.assertEqual(v1, (REPO / "extras" / "opencode" / "auto-continue.js").read_text())
+        self.assertEqual(v1, (REPO / "tools/extras" / "opencode" / "auto-continue.js").read_text())
         self.assertIn("auto-continue plugin:", out)
         self.assertEqual(self.kept_after, [], "a copy identical to the delivered one is removed, not kept")
 
@@ -713,7 +713,7 @@ class TheRollbackSpeaks(unittest.TestCase):
 
     def test_our_array_is_taken_out_in_silence(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("ocm", REPO / "oc-merge-limits.py")
+        spec = importlib.util.spec_from_file_location("ocm", REPO / "clients/oc-merge-limits.py")
         ocm = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ocm)
         ours = {"permissions": ocm.deny_permissions_v2()}
@@ -851,7 +851,7 @@ class TheConfigStopsSelfUpdating(unittest.TestCase):
     a 2.x), and OpenCode 2's server is not the `opencode serve` the Agent tab relays."""
 
     def merge(self, cfg, value="false"):
-        return subprocess.run(["python3", str(REPO / "oc-merge-limits.py"), str(cfg), "--autoupdate", value],
+        return subprocess.run(["python3", str(REPO / "clients/oc-merge-limits.py"), str(cfg), "--autoupdate", value],
                               capture_output=True, text=True)
 
     def config(self, text):
@@ -971,7 +971,7 @@ class A1xPluginIsNamedOnABoxThatServes2(unittest.TestCase):
             "plugins/briefing.js": self.V1_NAMED, "plugins/old-default.ts": self.V1_DEFAULT,
             "plugin/in-the-other-dir.js": self.V1_NAMED, "plugins/talks.js": self.V1_TALKING_ABOUT_V2,
             "plugins/good.js": self.V2_INLINE, "plugins/good-by-name.ts": self.V2_BY_NAME,
-            "plugins/auto-continue-v2.js": (REPO / "extras" / "opencode" / "auto-continue-v2.js").read_text(),
+            "plugins/auto-continue-v2.js": (REPO / "tools/extras" / "opencode" / "auto-continue-v2.js").read_text(),
             "plugins/notes.txt": "not a plugin\n", "plugins/a-package/index.js": self.V1_NAMED,
         }, major=2)
         self.assertIn("NOTE: these plugins do not look written for OpenCode 2", out)
@@ -982,7 +982,7 @@ class A1xPluginIsNamedOnABoxThatServes2(unittest.TestCase):
 
     def test_the_repos_own_1x_plugin_would_be_named(self):
         # the witness that the reading tells the two apart on real files: this repo ships both
-        out = self.run_block({"plugins/auto-continue.js": (REPO / "extras" / "opencode" / "auto-continue.js").read_text()}, 2)
+        out = self.run_block({"plugins/auto-continue.js": (REPO / "tools/extras" / "opencode" / "auto-continue.js").read_text()}, 2)
         self.assertIn("auto-continue.js", out)
 
     def test_nothing_is_said_without_such_a_plugin_or_on_a_1x_box(self):

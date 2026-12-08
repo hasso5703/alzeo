@@ -20,7 +20,7 @@ TEMPLATE = REPO / "dashboard" / "opencode-web.service.template"
 
 
 def ocm():
-    spec = importlib.util.spec_from_file_location("ocm", REPO / "oc-merge-limits.py")
+    spec = importlib.util.spec_from_file_location("ocm", REPO / "clients/oc-merge-limits.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

@@ -13,9 +13,11 @@ import re
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-KOL = (REPO / "install-kolibri.sh").read_text()
+KOL = (REPO / "lanes/install-kolibri.sh").read_text()
 SWITCH = (REPO / "switch-model.sh").read_text()
 INSTALL = (REPO / "install.sh").read_text()
 
@@ -37,7 +39,7 @@ def moved_repo():
         text = KOL.replace("GMU=0.80; WEIGHTS_GB=79", "GMU=0.78; WEIGHTS_GB=80") \
                   .replace('KOLIBRI_NVFP4_REPO="Quantinine/Kolibri-1-NVFP4A16-FP8"',
                            'KOLIBRI_NVFP4_REPO="someone/Kolibri-1-NVFP4-v2"')
-    (d / "install-kolibri.sh").write_text(text)
+    (mkfile(d / where("install-kolibri.sh"))).write_text(text)
     return d
 
 

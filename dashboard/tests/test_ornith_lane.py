@@ -194,7 +194,7 @@ class ItsUnit(Base):
         self.assertIn(U, self.ck.VLLM_UNITS)
         self.assertEqual(self.ck.TARGET_PIN["ornith-122b"], "ORNITH_122B_REV")
         self.assertEqual(self.ck.rg.PIN_MODELS["ORNITH_122B_REV"], REPO_ID)
-        self.assertIn("install-ornith-122b.sh", self.ck.rg.PIN_FILES)
+        self.assertIn("lanes/install-ornith-122b.sh", self.ck.rg.PIN_FILES)
         self.assertEqual(self.ck.lc.LANE_PROVIDER[U], "ornith-122b")
         self.assertEqual(self.ck.target_lane("ornith-122b"), "ornith-122b")
         self.assertEqual(self.ck.target_unit("ornith-122b"), self.ck.ORNITH_122B_UNIT_PATH)

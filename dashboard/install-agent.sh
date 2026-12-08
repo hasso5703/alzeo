@@ -174,8 +174,8 @@ fi
 # switch to a 27B box in 1M mode (limit.output 200,000) a long turn was cut at
 # 64,000 with no error and no text. AGENT_OUTPUT_TOKEN_MAX still wins.
 OUT_MAX="${AGENT_OUTPUT_TOKEN_MAX:-}"
-if [ -z "$OUT_MAX" ] && [ -x "$HERE/../oc-limits.sh" ]; then
-  OUT_MAX="$("$HERE/../oc-limits.sh" --max-out 2>/dev/null || true)"
+if [ -z "$OUT_MAX" ] && [ -x "$HERE/../clients/oc-limits.sh" ]; then
+  OUT_MAX="$("$HERE/../clients/oc-limits.sh" --max-out 2>/dev/null || true)"
 fi
 OUT_MAX="${OUT_MAX:-200000}"
 [[ "$OUT_MAX" =~ ^[0-9]+$ ]] || die "AGENT_OUTPUT_TOKEN_MAX must be a number"
@@ -199,12 +199,12 @@ case "${AGENT_AUTO:-0}" in
        # 2026-11-22: a webfetch naming one was rejected). The same order is why the allow
        # overrides the deny rules of the person's own config files, every one of them: no
        # rule of a file comes after the content (box audit of 2026-11-22). The note says so.
-       CONTENT="$(python3 "$HERE/../oc-merge-limits.py" --agent-auto-config-content)" \
+       CONTENT="$(python3 "$HERE/../clients/oc-merge-limits.py" --agent-auto-config-content)" \
          || die "could not build AGENT_AUTO's content (oc-merge-limits.py --agent-auto-config-content)"
        AUTO_LINE="Environment='OPENCODE_CONFIG_CONTENT=$CONTENT'"
        note "AGENT_AUTO=1 on OpenCode 2: the web server approves every tool call but a shell command or a webfetch naming an Alibaba Cloud host or a cloud metadata address. Its allow overrides the deny rules of your own configs, all of them: OpenCode 2 merges it after every config file. Only this guard's denies, written after it, hold (docs/agents-and-network.md)."
      else
-       PERM="$(python3 "$HERE/../oc-merge-limits.py" --agent-auto-permission)" \
+       PERM="$(python3 "$HERE/../clients/oc-merge-limits.py" --agent-auto-permission)" \
          || die "could not build AGENT_AUTO's permission (oc-merge-limits.py --agent-auto-permission)"
        AUTO_LINE="Environment='OPENCODE_PERMISSION=$PERM'"
        note "AGENT_AUTO=1: the web server approves every tool call but a shell command or a webfetch naming an Alibaba Cloud host or a cloud metadata address. Its \"*\" overrides your own deny rules unless your config has a \"*\" of its own (docs/agents-and-network.md)."

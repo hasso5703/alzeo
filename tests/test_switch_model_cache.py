@@ -16,6 +16,8 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -50,8 +52,8 @@ class Box:
             assert old in text, f"switch-model.sh no longer names {unit} that way"
             text = text.replace(old, f'"{units}/{unit}"')
         (repo / "switch-model.sh").write_text(text)
-        (repo / "lanes.sh").write_text((REPO / "lanes.sh").read_text())   # sourced by the scripts since v1.30
-        (repo / "ckpt-fetch.py").write_text((REPO / "ckpt-fetch.py").read_text())   # the fetch, since v1.31
+        (mkfile(repo / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())   # sourced by the scripts since v1.30
+        (mkfile(repo / where("ckpt-fetch.py"))).write_text((REPO / "lanes/ckpt-fetch.py").read_text())   # the fetch, since v1.31
         (repo / "switch-model.sh").chmod(0o755)
         self.bin = self.t / "bin"
         self.bin.mkdir()

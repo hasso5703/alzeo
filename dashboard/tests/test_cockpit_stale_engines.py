@@ -149,23 +149,23 @@ class AnUpdateOwedToAServingEngine(unittest.TestCase):
         # vllm-lane.sh's LANE_FILES: the unit and engine-secrets.sh (which every vLLM unit runs,
         # so engine-inputs.py finds them), the start guard (no input of the engine, which
         # engine-inputs.py leaves out by design), and the file the cockpit adds; nothing else
-        text = (DASH.parent / "vllm-lane.sh").read_text()
+        text = (DASH.parent / "lanes/vllm-lane.sh").read_text()
         line = next(ln for ln in text.splitlines() if ln.strip().startswith("LANE_FILES=("))
         named = set(re.findall(r'\$CONFIG_DIR/([A-Za-z0-9._/-]+)', line))
         self.assertEqual(named - {"engine-secrets.sh", "engine-preflight.sh"}, set(self.cp.VLLM_LANE_FILES))
         for tpl in ("qwen38-kolibri.service.template", "qwen38-nemotron.service.template",
                     "qwen38-nemotron-super.service.template"):
-            self.assertIn("engine-secrets.sh", (DASH.parent / tpl).read_text(), tpl)
-        ei = (DASH.parent / "engine-inputs.py").read_text()
+            self.assertIn("engine-secrets.sh", (DASH.parent / "systemd" / tpl).read_text(), tpl)
+        ei = (DASH.parent / "lanes/engine-inputs.py").read_text()
         self.assertRegex(ei, r'NOT_INPUTS = \{[^}]*"engine-preflight\.sh"')
 
     def test_the_vllm_units_are_the_installers_that_use_the_vllm_base(self):
         # every installer that sources vllm-lane.sh names its unit in UNIT=; a lane added on
         # that base and missing here would be checked without its middleware
         units = set()
-        for inst in sorted(DASH.parent.glob("install-*.sh")):
+        for inst in sorted(DASH.parent.glob("lanes/install-*.sh")):
             text = inst.read_text()
-            if re.search(r'^\. "\$HERE/vllm-lane\.sh"', text, re.M):
+            if re.search(r'^\. "\$HERE/lanes/vllm-lane\.sh"', text, re.M):
                 units.add(re.search(r"^UNIT=(\S+)", text, re.M).group(1))
         self.assertEqual(units, set(self.cp.VLLM_UNITS))
 
@@ -191,7 +191,7 @@ class AnUpdateOwedToAServingEngine(unittest.TestCase):
     def test_the_repo_modules_it_loads_are_part_of_the_code_the_cockpit_watches(self):
         fp = self.cp.code_fingerprint()
         dash = (DASH / "install-dashboard.sh").read_text()
-        for name in ("engine-inputs.py", "oc-fit-limits.py", "oc-merge-limits.py"):
+        for name in ("lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py"):
             with self.subTest(name=name):
                 self.assertIn(name, fp)
                 self.assertNotEqual(fp[name], "missing")
@@ -219,7 +219,7 @@ class AnUpdateOwedToAServingEngine(unittest.TestCase):
         self.cp._ENGINE_INPUTS.pop("mod", None)
         mod = self.cp._engine_inputs()
         self.assertTrue(callable(getattr(mod, "running", None)))
-        self.assertEqual(Path(mod.__file__).resolve(), (DASH.parent / "engine-inputs.py").resolve())
+        self.assertEqual(Path(mod.__file__).resolve(), (DASH.parent / "lanes/engine-inputs.py").resolve())
 
 
 if __name__ == "__main__":

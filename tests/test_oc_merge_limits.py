@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(REPO_DIR, "oc-merge-limits.py")
+SCRIPT = os.path.join(REPO_DIR, "clients/oc-merge-limits.py")
 
 
 def load_module():

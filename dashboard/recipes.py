@@ -23,6 +23,7 @@ ALGORITHMS = ("DFLASH", "NEXTN", "none")
 # markers of 1M (context length, mem fraction, the overwrite env) as drift forever,
 # which is a false alarm on the one panel whose job is to raise true ones.
 # A 64 GB DGX Spark (boxmem.py) runs a third: the native window in a unit sized for its memory.
+# The templates by their names, in the repository's systemd/ (since v1.64.2: load_templates reads them there).
 LANE_TEMPLATE = {"27b": "qwen38-sglang.service.template",
                  "27b-1m": "qwen38-sglang-1m.service.template",
                  "27b-64": "qwen38-sglang-64.service.template",
@@ -514,7 +515,7 @@ def presence(recipe: dict, registry: dict) -> dict:
 
 # ── the two loaders (filesystem, read-only) ───────────────────────────────────
 def load_templates(repo_dir: Path) -> dict[str, str]:
-    return {name: (repo_dir / name).read_text() for name in LANE_TEMPLATE.values()}
+    return {name: (repo_dir / "systemd" / name).read_text() for name in LANE_TEMPLATE.values()}
 
 
 def load_custom(directory: Path) -> list[dict]:

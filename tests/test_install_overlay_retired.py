@@ -3,7 +3,7 @@
 
 It rebuilt the v1.5 to v1.7 overlay image and served it with the launcher of v1.8, which
 does not fit it (found in review, 2026-09-24): the overlay's model code
-(flash-sglang/qwen4_exp.py) keeps the 47.7 GiB PLE table in pinned host RAM unless
+(images/flash-sglang/qwen4_exp.py) keeps the 47.7 GiB PLE table in pinned host RAM unless
 SGLANG_QWEN4_PLE_MMAP_DIR is set, and the launcher sets no such variable and passes
 `--ple-offload-backend file --ple-offload-dir /ple` (sglang#37068) instead, with none of the
 attention backends and sizes the overlay was validated with. Pinned host RAM for the
@@ -35,11 +35,11 @@ def run(*args, **env_extra):
 class TheRetiredOverlay(unittest.TestCase):
     def test_the_mismatch_it_retires_is_real(self):
         # the two halves that did not fit, read from the files that would have met
-        overlay = (REPO / "flash-sglang" / "qwen4_exp.py").read_text()
+        overlay = (REPO / "images/flash-sglang" / "qwen4_exp.py").read_text()
         self.assertIn('os.environ.get("SGLANG_QWEN4_PLE_MMAP_DIR"', overlay)
         self.assertIn("pin_memory=True", overlay)
         self.assertNotIn("ple_offload_backend", overlay)
-        launcher = (REPO / "qwen38-flash-launch.sh.template").read_text()
+        launcher = (REPO / "systemd/qwen38-flash-launch.sh.template").read_text()
         self.assertNotIn("SGLANG_QWEN4_PLE_MMAP_DIR", launcher)
         self.assertIn("--ple-offload-backend file", launcher)
 

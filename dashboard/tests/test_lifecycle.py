@@ -1073,7 +1073,7 @@ class FeedOutcomes(unittest.TestCase):
                 return values(node.body) | values(node.orelse)
             return set()
 
-        tree = ast.parse((REPO / "keepalive-proxy.py").read_text())
+        tree = ast.parse((REPO / "servers/keepalive-proxy.py").read_text())
         found = set()
         for node in ast.walk(tree):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
@@ -1771,7 +1771,7 @@ class ToolTargets(unittest.TestCase):
     @staticmethod
     def proxy_line(at, hosts, tool, path):
         import re
-        src = (REPO / "keepalive-proxy.py").read_text()
+        src = (REPO / "servers/keepalive-proxy.py").read_text()
         tpl = re.search(r'log\(f"(\{getattr\(self, \'_peer\', \'\?\'\)\} TOOL TARGET [^"]*)"\s*f"([^"]*)"\)', src)
         msg = (tpl.group(1) + tpl.group(2)).replace("{getattr(self, '_peer', '?')}", "127.0.0.1:51234")
         msg = msg.replace("{', '.join(hosts)}", hosts).replace("{tool}", tool).replace("{self.path.split('?')[0]}", path)

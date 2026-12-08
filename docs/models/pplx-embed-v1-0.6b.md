@@ -42,8 +42,8 @@ memory" when the memory was fragmented ([the lane's page](../embed-lane.md) says
 
 - [docs/embed-lane.md](../embed-lane.md), the lane's page: its requests and its limits, how its vectors are proved and measured, its
   memory, its cores and its rights, its pins
-- [pplx_model.py](../../pplx_model.py), the model, and [pplx-server.py](../../pplx-server.py), its server, on
-  [vectors_server.py](../../vectors_server.py)
-- [vectors-check.py](../../vectors-check.py) and [pplx-reference.json](../../pplx-reference.json), its proof
-- [install-embeddings.sh](../../install-embeddings.sh), its pins (the image by digest, the model at its revision, its files by their
+- [pplx_model.py](../../servers/pplx_model.py), the model, and [pplx-server.py](../../servers/pplx-server.py), its server, on
+  [vectors_server.py](../../servers/vectors_server.py)
+- [vectors-check.py](../../tools/vectors-check.py) and [pplx-reference.json](../../servers/pplx-reference.json), its proof
+- [install-embeddings.sh](../../lanes/install-embeddings.sh), its pins (the image by digest, the model at its revision, its files by their
   sha256) and the flags of its unit

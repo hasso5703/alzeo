@@ -22,8 +22,8 @@ import unittest
 from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-MERGE = REPO / "oc-merge-limits.py"
-POINT = REPO / "oc-point-default.py"
+MERGE = REPO / "clients/oc-merge-limits.py"
+POINT = REPO / "clients/oc-point-default.py"
 KEY = "/home/x/.config/qwen38/api-key"
 
 
@@ -327,7 +327,7 @@ class TheGeneratedConfigIsWrittenOnce(unittest.TestCase):
 
     def test_generator_then_point_default_is_a_fixed_point(self):
         install = (REPO / "install.sh").read_text()
-        self.assertIn('OC_SERVED_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label "$MODEL_CHOICE" '
+        self.assertIn('OC_SERVED_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$MODEL_CHOICE" '
                       '"$OC_WINDOW")"', install)
         self.assertIn('OC_SERVED_NAME="$OC_SERVED_NAME"', install)
         start = install.index("OC_CONFIG_DIR=\"$CONFIG_DIR\" python3 - <<'PYEOF'")

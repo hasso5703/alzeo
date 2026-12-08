@@ -20,7 +20,7 @@ import unittest
 from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "ple-table.py"
+SCRIPT = REPO / "lanes/ple-table.py"
 NAME = "nvidia/Qwen3.8-Flash-Next-FP4-Local"
 REV = "b9ce18a6887e18c089fdea8509a33e63429a3300"
 HUB = "models--nvidia--Qwen3.8-Flash-Next-FP4-Local"

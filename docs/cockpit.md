@@ -107,7 +107,7 @@ question you had when you opened the page.
 *Lanes: each lane with what it serves, its engine, what its boot takes here and one button that loads it: switch, stop, start, each step asking first and showing its command. More, on a card, has the rest: its checkpoint, its last boots and the KV pool each one won. The bar over them shows one kind of lane, or the installed ones, and goes to the one that serves.*
 
 A lane installed on demand says so on its card (built at its first Load): its Load builds it first,
-as you, with no sudo (`./prepare-lane.sh <lane>`, with the target it loads for the two Qwen lanes,
+as you, with no sudo (`./lanes/prepare-lane.sh <lane>`, with the target it loads for the two Qwen lanes,
 whose preparation fetches that checkpoint), then switches, stops and starts. Its Start, which starts
 the unit as it is with no switch, appears once a Load has switched to it: before, the unit had no
 checkpoint or chat template to run.
@@ -225,8 +225,8 @@ themes.
   nothing.
 - **Jobs.** Every action above, the opencode fit and the diagnostics bundle run
   as supervised one-at-a-time jobs with live output, instead of commands you
-  type blind into a terminal. Benchmarks are not among them: `./bench.sh` and
-  `./bench-matrix.sh` run in a terminal (BENCHMARKS.md).
+  type blind into a terminal. Benchmarks are not among them: `./bench/bench.sh` and
+  `./bench/bench-matrix.sh` run in a terminal (BENCHMARKS.md).
 - **Housekeeping.** Inventory of everything the repo ever put on the box and
   what each item costs in bytes (read-only, every row of `./uninstall.sh --list`;
   what takes room is deleted one item at a time from Library, **Storage** below;
@@ -284,7 +284,7 @@ themes.
   Two kinds are listed with no Delete, and say why. A lane's **compile cache** (`~/.config/qwen38/<lane>-cache`, from
   100 MiB up) is written by its engine as root, in its container: its row has the command that deletes it in a terminal,
   with the lane stopped, to copy (`sudo find <the cache> -mindepth 1 ! -user <you> -delete`); the lane's next start builds
-  it again. The **speech lane**'s models and runtime have no Load to bring them back: `./install-speech.sh` does, as an
+  it again. The **speech lane**'s models and runtime have no Load to bring them back: `./lanes/install-speech.sh` does, as an
   update does.
 
   A Delete is refused while anything uses what it would remove: a lane that serves or starts with it, a running
@@ -780,7 +780,7 @@ AGENT_AUTO=1 dashboard/install-agent.sh
 
 Variables: `OPENCODE_PORT` (4096), `AGENT_PORT` (30091), `AGENT_BIND` (an address,
 or `tailscale`, or several with a comma between), `AGENT_AUTO` (0 or 1), `AGENT_OUTPUT_TOKEN_MAX` (the output
-ceiling; by default `./oc-limits.sh --max-out`, the largest limit any target asks for), `AGENT_PATH` (the PATH the service gets; yours by
+ceiling; by default `./clients/oc-limits.sh --max-out`, the largest limit any target asks for), `AGENT_PATH` (the PATH the service gets; yours by
 default, plus the directories of the installed one, less what an editor's session puts on
 its terminal's PATH, such as VS Code's remote CLI, since v1.22.7; an `AGENT_PATH` you set
 is taken as given on that run). A re-run of either script keeps

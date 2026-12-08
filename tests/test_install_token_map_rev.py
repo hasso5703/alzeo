@@ -34,7 +34,7 @@ def build(rev, with_ref=True, built=False, snapshot=True, docker_rc=0):
     (t / "bin").mkdir()
     (t / "bin" / "docker").write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{t}/docker.log"\nexit {docker_rc}\n')
     (t / "bin" / "docker").chmod(0o755)
-    script = (f'set -euo pipefail\nCONFIG_DIR="{cfg}"; REPO_DIR="{REPO}"\n. "{REPO}/lanes.sh"\n'
+    script = (f'set -euo pipefail\nCONFIG_DIR="{cfg}"; REPO_DIR="{REPO}"\n. "{REPO}/lanes/lanes.sh"\n'
               f'flash_token_map img "{hf}" org/flash {rev} 65536 "the advice"\n')
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{t}/bin:/usr/bin:/bin"})

@@ -59,7 +59,7 @@ def run(lane, root, free_gb=1000, ple_other_disk=None, draft=""):
         for f in ("stat", "df"):
             (t / f).chmod(0o755)
         stub = f'PATH="{t}:$PATH"\n'
-    script = (stub + "set -euo pipefail\ndie(){ echo \"DIE: $*\"; exit 1; }\n" + f'. "{REPO}/lanes.sh"\n'
+    script = (stub + "set -euo pipefail\ndie(){ echo \"DIE: $*\"; exit 1; }\n" + f'. "{REPO}/lanes/lanes.sh"\n'
               f'HF_CACHE="{root}"; MODEL_REPO=org/model; MODEL_REV=abc123; LANE={lane}; DRAFT2_REPO={draft}; DRAFT2_REV=d\n'
               f'PLE_DIR="{ple}"; FREE_DISK_GB={free_gb}; UNITS_ONLY=0   # a whole install (an on-demand one takes no room)\n'
               + BLOCK + 'echo "NEED=$NEED_GB"\n')
@@ -141,7 +141,7 @@ class ThePleTableAndTheImageOnOneDisk(unittest.TestCase):
         (t / "docker").write_text(f'#!/bin/sh\n[ "$1" = info ] && echo "{root}/otherdisk/docker"\nexit 1\n')
         for f in ("stat", "df", "docker"):
             (t / f).chmod(0o755)
-        script = (f'PATH="{t}:$PATH"\nset -euo pipefail\ndie(){{ echo "DIE: $*"; exit 1; }}\n. "{REPO}/lanes.sh"\n'
+        script = (f'PATH="{t}:$PATH"\nset -euo pipefail\ndie(){{ echo "DIE: $*"; exit 1; }}\n. "{REPO}/lanes/lanes.sh"\n'
                   f'HF_CACHE="{root}"; MODEL_REPO=org/model; MODEL_REV=abc123; LANE=flash; IMAGE=i; FLASH_IMAGE=f; DRAFT2_REPO=\n'
                   f'PLE_DIR="{root}/otherdisk/ple"; FREE_DISK_GB=1000; UNITS_ONLY=0\n' + self.SECTION + "\necho FITS\n")
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)

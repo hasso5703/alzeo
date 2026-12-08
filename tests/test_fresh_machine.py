@@ -23,12 +23,14 @@ import shutil
 import subprocess
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-LANES = REPO / "lanes.sh"
+LANES = REPO / "lanes/lanes.sh"
 DENIED = ("permission denied while trying to connect to the docker API at "
           "unix:///var/run/docker.sock")                   # Docker 29.6.2, the GX10, 2026-10-20
 DENIED_OLD = ("permission denied while trying to connect to the Docker daemon socket at "
@@ -664,7 +666,7 @@ class TheLanesInstallersPutThemInFromATerminal(unittest.TestCase):
                 ("install-image-h3.sh", ("python3-venv", "python3-dev"), 'Python.h" ] || die "python3-dev is missing'),
                 ("install-speech.sh", ("ffmpeg", "python3-venv", "build-essential"), 'command -v ffmpeg >/dev/null || die')):
             with self.subTest(f):
-                text = (REPO / f).read_text()
+                text = (REPO / where(f)).read_text()
                 at = text.index("|| host_packages ")
                 self.assertLess(at, text.index(check), "the attempt must come before the check")
                 for p in pkgs:
@@ -678,7 +680,7 @@ class TheScriptsRunFromATerminalGoOnWithTheGroup(unittest.TestCase):
                   "install-nemotron.sh", "install-nemotron-super.sh", "install-flash-local.sh",
                   "install-ornith-122b.sh", "install-flash-unsloth.sh", "install-image-h3.sh", "uninstall.sh", "install.sh"):
             with self.subTest(f):
-                text = (REPO / f).read_text()
+                text = (REPO / where(f)).read_text()
                 at = text.index('docker_session bash "$')
                 self.assertIn('/${BASH_SOURCE[0]##*/}" "$@"', text[at:text.index("\n", at)])
                 code = [ln for ln in text[:at].splitlines() if not ln.lstrip().startswith("#")]
@@ -691,13 +693,13 @@ class TheScriptsRunFromATerminalGoOnWithTheGroup(unittest.TestCase):
                   "install-ornith-122b.sh", "install-flash-unsloth.sh", "install-image-h3.sh", "uninstall.sh", "install.sh", "prepare-lane.sh",
                   "install-speech.sh"):
             with self.subTest(f):
-                text = (REPO / f).read_text()
+                text = (REPO / where(f)).read_text()
                 self.assertRegex(text[:text.index('lanes.sh"')], r"\ndie ?\(\) *\{")
 
     def test_prepare_lane_asks_where_it_loads_the_library(self):
-        text = (REPO / "prepare-lane.sh").read_text()
-        at = text.index('    . "$HERE/lanes.sh"\n')
-        ask = text.index('    docker_session bash "$HERE/${BASH_SOURCE[0]##*/}" "$@"\n', at)
+        text = (REPO / "lanes/prepare-lane.sh").read_text()
+        at = text.index('    . "$HERE/lanes/lanes.sh"\n')
+        ask = text.index('    docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "$@"\n', at)
         # only a 64 GB box's refusal comes between the two, and it runs no docker
         code = [ln for ln in text[at:ask].splitlines() if not ln.lstrip().startswith("#")]
         self.assertEqual([ln for ln in code if "docker" in ln], [])
@@ -860,7 +862,7 @@ class TheWholeScripts(unittest.TestCase):
         d = box.d / "repo"
         d.mkdir()
         for f in ("uninstall.sh", "lanes.sh", "oc-merge-limits.py"):
-            (d / f).write_text((REPO / f).read_text())
+            (mkfile(d / where(f))).write_text((REPO / where(f)).read_text())
         r = subprocess.run(["/bin/bash", str(d / "uninstall.sh"), "--list"], capture_output=True, text=True,
                            env=box.env(), cwd=str(d), timeout=60,
                            stdin=subprocess.DEVNULL, start_new_session=True)

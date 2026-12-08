@@ -15,18 +15,20 @@ import re
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 # every shell script of the repository: the vLLM lanes' room moved from their installers to
 # vllm-lane.sh, which a fixed list missed (found in review, 2026-10-16)
-SCRIPTS = sorted(p.name for p in REPO.glob("*.sh"))
+SCRIPTS = sorted(p.name for p in glob("*.sh"))
 
 
 class TheDiskChecksFollowSymlinks(unittest.TestCase):
     def test_no_device_comparison_reads_a_link_itself(self):
         for name in SCRIPTS:
             with self.subTest(script=name):
-                bad = [f"{i}: {ln.strip()}" for i, ln in enumerate((REPO / name).read_text().splitlines(), 1)
+                bad = [f"{i}: {ln.strip()}" for i, ln in enumerate((REPO / where(name)).read_text().splitlines(), 1)
                        if re.search(r"\bstat\s+-c\s+%d", ln)]
                 self.assertEqual(bad, [], f"{name} compares the device of a symlink, not of its target")
 
@@ -34,7 +36,7 @@ class TheDiskChecksFollowSymlinks(unittest.TestCase):
         # and the comparison is there to be checked: none of these passes for want of one
         for name in ("install.sh", "install-image.sh", "install-video.sh", "vllm-lane.sh", "lanes.sh"):
             with self.subTest(script=name):
-                self.assertRegex((REPO / name).read_text(), r"\bstat\s+-L\s+-c\s+%d", name)
+                self.assertRegex((REPO / where(name)).read_text(), r"\bstat\s+-L\s+-c\s+%d", name)
 
     def test_a_link_to_another_disk_is_on_that_disk(self):
         # why the flag matters: /dev/shm is a tmpfs, another device than a temporary directory

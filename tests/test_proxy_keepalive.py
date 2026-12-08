@@ -147,7 +147,7 @@ class Base(unittest.TestCase):
                           CLIENT_IO_S="10",
                           PROMPT_CEILING_TOKENS="0")
         spec = importlib.util.spec_from_file_location(
-            f"kp_ka_{time.time_ns()}", REPO / "keepalive-proxy.py")
+            f"kp_ka_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(cls.mod)

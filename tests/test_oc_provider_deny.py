@@ -19,7 +19,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "oc-merge-limits.py"
+SCRIPT = REPO / "clients/oc-merge-limits.py"
 INSTALL = REPO / "install.sh"
 DENY = {"action": "provider.use", "resource": "opencode", "effect": "deny"}
 BOX = {"qwen38": {"npm": "@ai-sdk/openai-compatible", "name": "Qwen3.8-27B (DGX Spark)",

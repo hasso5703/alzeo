@@ -10,7 +10,7 @@ import pathlib
 import unittest
 
 HERE = pathlib.Path(__file__).resolve()
-SPEC = importlib.util.spec_from_file_location("kproxy_so_name", HERE.parents[1] / "keepalive-proxy.py")
+SPEC = importlib.util.spec_from_file_location("kproxy_so_name", HERE.parents[1] / "servers/keepalive-proxy.py")
 PROXY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PROXY)
 
@@ -33,7 +33,7 @@ class TheModelName(unittest.TestCase):
         self.assertEqual(answer(None), "qwen3.8-27b")
 
     def test_the_handler_passes_the_resolved_name(self):
-        text = (HERE.parents[1] / "keepalive-proxy.py").read_text()
+        text = (HERE.parents[1] / "servers/keepalive-proxy.py").read_text()
         self.assertIn("systemone_response(req, plan, reads, model)", text)
 
 

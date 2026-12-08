@@ -385,7 +385,7 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         snap.mkdir(parents=True)
         (snap / "config.json").write_text('{"text_config": {"max_position_embeddings": 262144, '
                                           '"rope_scaling": {"type": "linear"}}}\n')
-        spec = importlib.util.spec_from_file_location("pt_anchors", REPO / "patch-template.py")
+        spec = importlib.util.spec_from_file_location("pt_anchors", REPO / "lanes/patch-template.py")
         pt = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pt)
         (snap / "chat_template.jinja").write_text(

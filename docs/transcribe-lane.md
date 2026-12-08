@@ -31,8 +31,8 @@ A 64 GB DGX Spark refuses it: 37 GB of weights before the engine's own memory do
 
 ```bash
 ./switch-model.sh transcribe        # from a terminal: verifies its files, puts its unit in, prints what is left to run
-./prepare-lane.sh transcribe        # its image alone, pulled with no sudo (the cockpit's first Load runs it)
-./install-transcribe.sh --uninstall # its unit and its container; the GGUF files and the image stay, said
+./lanes/prepare-lane.sh transcribe        # its image alone, pulled with no sudo (the cockpit's first Load runs it)
+./lanes/install-transcribe.sh --uninstall # its unit and its container; the GGUF files and the image stay, said
 ```
 
 The installer ends with a proof: it starts the lane (a lane already serving older files than the

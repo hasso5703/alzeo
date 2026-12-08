@@ -43,7 +43,7 @@ NVMe) on 2026-10-19 and 20, with the scripts and their raw output kept beside th
 | prefill, one prompt of 32K / 100K tokens | 1,617 / 1,638 tok/s | 2,141 / 2,079 tok/s |
 
 Both quality runs used the same harness (`sglang.test.run_eval` from the SGLang image, temperature
-0, and `evals/humaneval.py`, 32 at a time), the flash lane's on 2026-10-19 morning, this lane's that
+0, and `bench/evals/humaneval.py`, 32 at a time), the flash lane's on 2026-10-19 morning, this lane's that
 night. On quality they tie: GSM8K differs by 2 questions out of 1,314 and HumanEval by 2 problems
 out of 164, both inside the run-to-run spread of one engine, and NVIDIA's card gives this build 91.5 %
 on GPQA Diamond and 88.7 % on ToolEvalBench against its BF16 teacher's 92.2 % and 89.4 %. "Real text
@@ -239,8 +239,8 @@ share, plus YaRN, a factor of 4 over the native 262,144 with the model's multimo
 | GSM8K, 250 questions, 8 at a time (short prompts) | 97.6 % with YaRN, 96.8 % at the native window: the same within the noise, at the same speed |
 
 ```bash
-cd ~/dgx-spark-qwen38 && FLASH_LOCAL_CONTEXT=1m ./install-flash-local.sh --units-only      # then Load the lane
-cd ~/dgx-spark-qwen38 && FLASH_LOCAL_CONTEXT=native ./install-flash-local.sh --units-only  # back to 262,144
+cd ~/dgx-spark-qwen38 && FLASH_LOCAL_CONTEXT=1m ./lanes/install-flash-local.sh --units-only      # then Load the lane
+cd ~/dgx-spark-qwen38 && FLASH_LOCAL_CONTEXT=native ./lanes/install-flash-local.sh --units-only  # back to 262,144
 ```
 
 `--units-only` writes the choice and the lane's unit, and downloads and starts nothing: the next Load
@@ -266,7 +266,7 @@ It is not the default: its makers ship 262,144, and the 1M window is measured he
 ## The reasoning effort: lean by default, FLASH_LOCAL_EFFORT=xhigh
 
 A request that names no reasoning effort gets `lean` since v1.46.4, as on the 27B and flash lanes
-([LEAN.md](../LEAN.md)); from v1.37.0 to v1.46.3 it got `xhigh`, the default the model card ships. A
+([LEAN.md](LEAN.md)); from v1.37.0 to v1.46.3 it got `xhigh`, the default the model card ships. A
 request still names any of `lean`, `low`, `medium` and `xhigh` (`reasoning_effort`, top-level or in
 `chat_template_kwargs`). Measured on the reference box on 2026-11-11, through the proxy, 4 requests at a
 time, at the card's sampling (temperature 1.0, top_p 0.95, top_k 20):
@@ -287,8 +287,8 @@ time, at the card's sampling (temperature 1.0, top_p 0.95, top_k 20):
   request (counting, enumerating), not with the length of the prompt.
 
 ```bash
-cd ~/dgx-spark-qwen38 && FLASH_LOCAL_EFFORT=xhigh ./install-flash-local.sh --units-only   # then Load the lane
-cd ~/dgx-spark-qwen38 && FLASH_LOCAL_EFFORT=lean ./install-flash-local.sh --units-only    # back to lean
+cd ~/dgx-spark-qwen38 && FLASH_LOCAL_EFFORT=xhigh ./lanes/install-flash-local.sh --units-only   # then Load the lane
+cd ~/dgx-spark-qwen38 && FLASH_LOCAL_EFFORT=lean ./lanes/install-flash-local.sh --units-only    # back to lean
 ```
 
 `--units-only` writes the choice, and the lane's chat template when its checkpoint is in the cache, and
@@ -305,9 +305,9 @@ A plain install on a 128 GB box puts its unit in (a 64 GB DGX Spark leaves it ou
 and its first Load from the cockpit pulls its image (18.2 GB on
 disk, 9.7 GB to download, by digest), fetches its checkpoint at its pinned revision, makes the
 table's copies when they are needed, and starts it: 17 to 19 minutes for the first boot, b12x tuning its
-kernels for this GPU, about 5 min 30 s after. From a terminal: `./prepare-lane.sh flash-local` the
+kernels for this GPU, about 5 min 30 s after. From a terminal: `./lanes/prepare-lane.sh flash-local` the
 first time, then `./switch-model.sh flash-local`. `--with-flash-local` installs it whole at install
-time and proves it, `--no-flash-local` leaves it out of that run, and `./install-flash-local.sh
+time and proves it, `--no-flash-local` leaves it out of that run, and `./lanes/install-flash-local.sh
 --uninstall` removes its unit, its caches, its patched template, its filter (kept while the Ornith 1.5 122B lane, which reads it too, is installed), its check of its files,
 its image's pin tag and the table's copies. The image and the checkpoint stay, and it prints how to
 delete them. The copies alone (32 GB) go from the cockpit's Library, with the lane kept: its card then asks

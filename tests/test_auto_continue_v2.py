@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The OpenCode 2 port of the auto-continue plugin relaunches only what a relaunch can fix.
 
-Ported from extras/opencode/auto-continue.js to extras/opencode/auto-continue-v2.js for the
+Ported from tools/extras/opencode/auto-continue.js to tools/extras/opencode/auto-continue-v2.js for the
 v2 plugin API (2.3.2 source: packages/core/src/plugin/module.ts accepts a default export of
 { id, setup }; ctx.event.subscribe yields { type, data } payloads; ctx.session.prompt takes a
 flat { sessionID, text }). The v2 event set has no session.idle/error/compacted: a failed
@@ -19,7 +19,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-PLUGIN = REPO / "extras" / "opencode" / "auto-continue-v2.js"
+PLUGIN = REPO / "tools/extras" / "opencode" / "auto-continue-v2.js"
 
 # One scripted run: steps are {"event": {...}} or {"wait": ms}, in order; then the prompts the
 # plugin sent back (its relaunches are timer-armed, hence the waits).
@@ -176,7 +176,7 @@ console.log(JSON.stringify({ isObject: typeof d === "object" && d !== null,
         self.assertEqual(shape, {"isObject": True, "hasId": True, "hasSetup": True})
 
     def test_the_v1_file_is_untouched_and_still_a_function(self):
-        v1 = (REPO / "extras" / "opencode" / "auto-continue.js").read_text()
+        v1 = (REPO / "tools/extras" / "opencode" / "auto-continue.js").read_text()
         self.assertIn("export default plugin;", v1)
         self.assertNotIn("setup(ctx)", v1, "the v1 file keeps its own shape, identical")
 

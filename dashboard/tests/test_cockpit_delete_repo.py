@@ -20,6 +20,7 @@ DASH = HERE.parents[1]
 REPO = HERE.parents[2]
 sys.path.insert(0, str(DASH))
 sys.path.insert(0, str(HERE.parent))
+sys.path[1:1] = [str(HERE.parent / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 from test_registry import fake_repo  # noqa: E402
 
 ENV_BEFORE = dict(os.environ)

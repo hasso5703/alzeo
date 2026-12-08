@@ -18,6 +18,6 @@ takes its measurements as its DGX Spark reference, and it is listed in
 
 ## License
 
-MIT, see [LICENSE](../LICENSE). Performance numbers are point-in-time measurements on one machine; your acceptance lengths (and therefore tok/s) vary with workload and language, see [BENCHMARKS.md](../BENCHMARKS.md).
+MIT, see [LICENSE](../LICENSE). Performance numbers are point-in-time measurements on one machine; your acceptance lengths (and therefore tok/s) vary with workload and language, see [BENCHMARKS.md](BENCHMARKS.md).
 
 [Back to the documentation index](README.md)

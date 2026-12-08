@@ -20,9 +20,11 @@ import subprocess
 import tempfile
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-GUARD = REPO / "engine-preflight.sh"
+GUARD = REPO / "lanes/engine-preflight.sh"
 UNITS = {"qwen38-sglang.service.template": "qwen38-sglang.service",
          "qwen38-sglang-1m.service.template": "qwen38-sglang.service",
          "qwen38-flash.service.template": "qwen38-flash.service",
@@ -111,7 +113,7 @@ class Box:
                "QWEN38_PREFLIGHT_SMI_TIMEOUT_S": str(smi_timeout_s),
                "QWEN38_PREFLIGHT_DOCKER": str(self.t / "docker"),
                # the repository's registry, named: the script looks for nothing beside itself
-               "QWEN38_PREFLIGHT_REGISTRY": str(REPO / "lane_registry.py"), **(extra or {})}
+               "QWEN38_PREFLIGHT_REGISTRY": str(REPO / "lanes/lane_registry.py"), **(extra or {})}
         t0 = time.monotonic()
         r = subprocess.run(["bash", str(GUARD), "qwen38-test.service"] + ([mode] if mode else []), capture_output=True,
                            text=True, env=env, timeout=120)
@@ -381,14 +383,14 @@ class TheEngineOfALaneBeside(unittest.TestCase):
         self.assertIn("usage: engine-preflight.sh <unit name> [beside]", out)
 
     def test_its_unit_runs_it_beside_and_its_installer_puts_it_in_place(self):
-        text = (REPO / "qwen38-ocr.service.template").read_text()
+        text = (REPO / "systemd/qwen38-ocr.service.template").read_text()
         line = "ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ocr.service beside\n"
         self.assertEqual(text.count(line), 1)
         self.assertLess(text.index("ExecStartPre=-/usr/bin/docker rm -f qwen38-ocr\n"), text.index(line))
         self.assertLess(text.index(line), text.index("ExecStart="))
-        inst = (REPO / "install-ocr.sh").read_text()
-        self.assertIn('cmp -s "$HERE/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', inst)
-        self.assertIn('install -m 755 "$HERE/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', inst)
+        inst = (REPO / "lanes/install-ocr.sh").read_text()
+        self.assertIn('cmp -s "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', inst)
+        self.assertIn('install -m 755 "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', inst)
         # the container the guard asks docker about is the one the unit names
         guard = GUARD.read_text()
         self.assertIn('BESIDE_CONTAINERS="${QWEN38_PREFLIGHT_BESIDE_CONTAINER:-qwen38-ocr}"', guard)
@@ -399,7 +401,7 @@ class WhereItRuns(unittest.TestCase):
     def test_every_engine_unit_runs_it_before_it_starts(self):
         for tpl, unit in UNITS.items():
             with self.subTest(tpl=tpl):
-                text = (REPO / tpl).read_text()
+                text = (REPO / where(tpl)).read_text()
                 line = f"ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh {unit}\n"
                 self.assertEqual(text.count(line), 1, tpl)
                 self.assertLess(text.index(line), text.index("ExecStart="), tpl)
@@ -419,7 +421,7 @@ class WhereItRuns(unittest.TestCase):
         self.assertIn('timeout -k 2 "$SMI_TIMEOUT_S"', guard)
         self.assertIn('timeout -k 2 "$DOCKER_TIMEOUT_S"', guard)
         for tpl in UNITS:
-            text = (REPO / tpl).read_text()
+            text = (REPO / where(tpl)).read_text()
             m = re.search(r"^TimeoutStartSec=(\d+)", text, re.M)
             budget = int(m.group(1)) if m else 90
             # the docker call asking the llama.cpp lane's container id, once a pass (2026-11-12)
@@ -431,21 +433,21 @@ class WhereItRuns(unittest.TestCase):
         for inst, src in (("install.sh", "$REPO_DIR"), ("install-image.sh", "$HERE"), ("install-video.sh", "$HERE"),
                           ("vllm-lane.sh", "$HERE")):
             with self.subTest(inst=inst):
-                text = (REPO / inst).read_text()
+                text = (REPO / where(inst)).read_text()
                 put = "put_whole" if inst == "install.sh" else "install -m 755"
-                self.assertIn(f'{put} "{src}/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
+                self.assertIn(f'{put} "{src}/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
                 # written only when it changed, so an unchanged run rewrites nothing
-                self.assertIn(f'cmp -s "{src}/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
+                self.assertIn(f'cmp -s "{src}/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
         for inst in ("install-image.sh", "install-video.sh"):
-            text = (REPO / inst).read_text()
-            # in place before the unit naming it is rendered ("$HERE/$UNIT.template")
-            self.assertLess(text.index("engine-preflight.sh"), text.index('"$HERE/$UNIT.template"'), inst)
+            text = (REPO / where(inst)).read_text()
+            # in place before the unit naming it is rendered ("$HERE/systemd/$UNIT.template")
+            self.assertLess(text.index("engine-preflight.sh"), text.index('"$HERE/systemd/$UNIT.template"'), inst)
         # the vLLM lanes put it in place through vllm-lane.sh's service step, before their render
         for inst in ("install-kolibri.sh", "install-nemotron.sh", "install-nemotron-super.sh"):
-            text = (REPO / inst).read_text()
-            self.assertLess(text.index("  vlane_service_files "), text.index('"$HERE/$UNIT.template"'), inst)
+            text = (REPO / where(inst)).read_text()
+            self.assertLess(text.index("  vlane_service_files "), text.index('"$HERE/systemd/$UNIT.template"'), inst)
         install = (REPO / "install.sh").read_text()
-        self.assertLess(install.index('put_whole "$REPO_DIR/engine-preflight.sh"'),
+        self.assertLess(install.index('put_whole "$REPO_DIR/lanes/engine-preflight.sh"'),
                         install.index("qwen38-sglang.service.template"))
 
     def test_it_is_a_bash_script_that_says_what_it_does_on_one_line(self):

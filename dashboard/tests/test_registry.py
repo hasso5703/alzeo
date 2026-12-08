@@ -19,6 +19,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
@@ -141,7 +143,7 @@ class PinModelsCoversInstaller(unittest.TestCase):
 
     def test_pin_models_names_nothing_the_installer_dropped(self):
         # every lane's installer since the side lanes' pins joined it (2026-10-14)
-        text = "\n".join((REPO / f).read_text() for f in rg.PIN_FILES)
+        text = "\n".join((REPO / where(f)).read_text() for f in rg.PIN_FILES)
         for var, repo in rg.PIN_MODELS.items():
             with self.subTest(var):
                 # re.M explicitly: assertRegex anchors at the start of the whole
@@ -229,7 +231,7 @@ class CompleteForWhatTheLaneServes(unittest.TestCase):
         fake.constants, fake.snapshot_download = types.SimpleNamespace(), None
         sys.modules["huggingface_hub"] = fake
         try:
-            spec = importlib.util.spec_from_file_location("ckpt_fetch_parity", REPO / "ckpt-fetch.py")
+            spec = importlib.util.spec_from_file_location("ckpt_fetch_parity", REPO / "lanes/ckpt-fetch.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
         finally:
@@ -376,35 +378,36 @@ class PinModelsCoversEveryLane(unittest.TestCase):
     def test_every_side_installer_pin_is_in_pin_models(self):
         seen = 0
         for f in SIDE_INSTALLERS:
-            for var, repo in side_pins((REPO / f).read_text()).items():
+            for var, repo in side_pins((REPO / where(f)).read_text()).items():
                 seen += 1
                 with self.subTest(f=f, var=var):
                     self.assertEqual(rg.PIN_MODELS.get(var), repo)
         self.assertEqual(seen, 8)   # the image and its Turbo, the video and its adapter, Kolibri twice, MiniMax-H3-Image and its text encoder
 
     def test_the_pins_are_read_where_every_lane_writes_them(self):
-        self.assertTrue({"install.sh", "switch-model.sh", *SIDE_INSTALLERS} <= set(rg.PIN_FILES), rg.PIN_FILES)
+        self.assertTrue({where(f) for f in ("install.sh", "switch-model.sh", *SIDE_INSTALLERS)} <= set(rg.PIN_FILES), rg.PIN_FILES)
         for var in rg.PIN_MODELS:
             with self.subTest(var):
-                self.assertTrue(any(re.search(rf"^\s*{var}=", (REPO / f).read_text(), re.M) for f in rg.PIN_FILES),
+                self.assertTrue(any(re.search(rf"^\s*{var}=", (REPO / where(f)).read_text(), re.M) for f in rg.PIN_FILES),
                                 f"{var} is pinned in none of {rg.PIN_FILES}")
 
     def test_the_pins_of_every_lane_the_registry_lists_are_known(self):
         # the embeddings lanes' revisions read "unmanaged" in Library, whatever the box pinned: their installers were in
         # neither list (review of v1.60.0)
         sys.path.insert(0, str(REPO))
+        sys.path[1:1] = [str(REPO / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
         import lane_registry
         for name, lane in lane_registry.LANES.items():
             if lane["installer"] == "install-speech.sh":
                 continue            # its recognizers' revisions are in the arms of a case, which check-pins.sh reads
             with self.subTest(name):
-                self.assertIn(lane["installer"], rg.PIN_FILES)
-                pins = rg.parse_pins((REPO / lane["installer"]).read_text())
+                self.assertIn(where(lane["installer"]), rg.PIN_FILES)
+                pins = rg.parse_pins((REPO / where(lane["installer"])).read_text())
                 self.assertTrue(pins)
                 self.assertEqual(set(pins) - set(rg.PIN_MODELS), set())
 
     def test_a_side_lane_revision_is_pinned_or_stray(self):
-        pins = rg.parse_pins((REPO / "install-kolibri.sh").read_text())
+        pins = rg.parse_pins((REPO / "lanes/install-kolibri.sh").read_text())
         models = rg.classify([{"repo_id": "Aleph-Alpha/Kolibri-1", "disk_bytes": 1,
                                "revisions": [{"rev": pins["KOLIBRI_FP8_REV"]}, {"rev": "f" * 40}]}], pins)
         self.assertTrue(models[0]["managed"])
@@ -416,7 +419,7 @@ class PinModelsCoversEveryLane(unittest.TestCase):
         # first variable names it, as the pin files read in order: the later one overwrote it (review of v1.50)
         pins = {}
         for f in rg.PIN_FILES:
-            pins.update(rg.parse_pins((REPO / f).read_text()))
+            pins.update(rg.parse_pins((REPO / where(f)).read_text()))
         rev = pins["VIDEO_MODEL_PIN_REV"]
         self.assertEqual(pins["IMAGE_H3_ENCODER_PIN_REV"], rev, "the two lanes pin one commit")
         models = rg.classify([{"repo_id": "MiniMaxAI/MiniMax-H3", "disk_bytes": 1, "revisions": [{"rev": rev}]}], pins)

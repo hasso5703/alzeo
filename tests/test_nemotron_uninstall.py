@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""./install-nemotron.sh --uninstall gives the boot back to the box's text lane, takes its opencode
+"""./lanes/install-nemotron.sh --uninstall gives the boot back to the box's text lane, takes its opencode
 provider out, and keeps the key's middleware while the Kolibri lane uses it; and the Kolibri
 lane's uninstall keeps it while the Nemotron lane does (vllm-auth is the vLLM lanes' one
 folder: removed by either, it left the other's engine without its middleware, which its unit
@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import text_lane_fixture as fixture  # noqa: E402
@@ -25,7 +27,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 
 
 def block(script):
-    text = (REPO / script).read_text()
+    text = (REPO / where(script)).read_text()
     start = text.index('if [ "$ACTION" = uninstall ]; then')
     return text[start:text.index("\n  exit 0\nfi\n", start) + len("\n  exit 0\nfi\n")]
 
@@ -39,7 +41,7 @@ SCRIPTS = {"nemotron": "install-nemotron.sh", "kolibri": "install-kolibri.sh", "
 
 def vlane(script):
     """The installer's own names for what it shares with the other vLLM lanes (vllm-lane.sh)."""
-    return next(ln for ln in (REPO / script).read_text().splitlines() if ln.startswith("VLANE="))
+    return next(ln for ln in (REPO / where(script)).read_text().splitlines() if ln.startswith("VLANE="))
 PINS = {"nemotron": ["NEMOTRON_BASE_IMAGE=vllm/vllm-openai@sha256:0",
                      "NEMOTRON_BOLT_REPO=nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB",
                      "NEMOTRON_BOLT_DRAFT_REPO=nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr"],
@@ -105,7 +107,7 @@ class UninstallHarness(unittest.TestCase):
         pins = PINS[lane]
         script = "\n".join([
             "set -euo pipefail", "step(){ :; }",
-            f'LANES_UNIT_DIR="{sd}"', f'. "{REPO}/lanes.sh"', f'. "{REPO}/vllm-lane.sh"', vlane(SCRIPTS[lane]),
+            f'LANES_UNIT_DIR="{sd}"', f'. "{REPO}/lanes/lanes.sh"', f'. "{REPO}/lanes/vllm-lane.sh"', vlane(SCRIPTS[lane]),
             f'HERE="{REPO}"', "ACTION=uninstall", f"UNIT={unit_name}", f'INSTALLED="{unit}"',
             f"CONTAINER=qwen38-{lane}", f'CONFIG_DIR="{cfg}"', f'HF_CACHE="{d}/hf"', *pins,
             BLOCKS[lane].replace("/etc/systemd/system/", f"{sd}/"),
@@ -179,7 +181,7 @@ class TheUninstall(UninstallHarness):
 
     def test_the_compaction_follows_the_default_put_back(self):
         self.run_block(files={"text-lane": "qwen38-sglang.service"}, opencode=self.conf("nemotron/nemotron-3.5-bolt"))
-        want = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "529000"],
+        want = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", "529000"],
                                   capture_output=True, text=True, check=True).stdout)
         left = json.loads((self.cfg / "opencode.json").read_text())
         self.assertEqual(left["model"], "qwen38/qwen3.8-27b")
@@ -196,7 +198,7 @@ class TheUninstall(UninstallHarness):
                        units=("qwen38-sglang.service", "qwen38-qwen4-35b.service"),
                        unit_texts={"qwen38-sglang.service": "[Service]\n"})
         self.assertEqual(self.enabled(), ["qwen38-qwen4-35b.service"])
-        want = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "823000"],
+        want = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", "823000"],
                                   capture_output=True, text=True, check=True).stdout)
         for path in (self.cfg / "opencode.json", self.home / ".config/opencode/opencode.json"):
             left = json.loads(path.read_text())
@@ -251,7 +253,7 @@ class TheServiceStepPrunesOnlyWhatNoUnitNames(unittest.TestCase):
     Super VL's next Load looped on preparing one already built (found in review, 2026-10-16)."""
 
     def service_step(self, script, unit, image_repo, units):
-        text = (REPO / script).read_text()
+        text = (REPO / where(script)).read_text()
         start = text.index("install_service(){")
         body = text[start:text.index("\n}\n", start) + 3]
         d = pathlib.Path(tempfile.mkdtemp(prefix="vllm-service-"))
@@ -270,7 +272,7 @@ class TheServiceStepPrunesOnlyWhatNoUnitNames(unittest.TestCase):
             f.chmod(0o755)
         script_text = "\n".join([
             "set -euo pipefail", "step(){ :; }", "die(){ echo \"DIE $*\"; exit 1; }",
-            f'LANES_UNIT_DIR="{sd}"', f'. "{REPO}/lanes.sh"', f'. "{REPO}/vllm-lane.sh"', vlane(script),
+            f'LANES_UNIT_DIR="{sd}"', f'. "{REPO}/lanes/lanes.sh"', f'. "{REPO}/lanes/vllm-lane.sh"', vlane(script),
             f'HERE="{REPO}"', f"UNIT={unit}", f'INSTALLED="{sd}/{unit}"', f'CONFIG_DIR="{d}/cfg"',
             f"LOCAL_IMAGE={image_repo}:new", "MODEL=org/m", f"MODEL_REV={'a' * 40}", "DRAFT=org/d",
             f"DRAFT_REV={'b' * 40}", "GMU=0.7", "SEQS=4", f'HF_CACHE="{d}/hf"', "ENGINE_BIND=127.0.0.1",
@@ -336,7 +338,7 @@ class TheSuperVLUninstall(UninstallHarness):
     def test_the_compaction_follows_the_default_put_back(self):
         self.run_block(files={"text-lane": "qwen38-sglang.service"},
                        opencode=self.conf("nemotron-super/nemotron-3.5-super-vl"))
-        want = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "529000"],
+        want = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", "529000"],
                                   capture_output=True, text=True, check=True).stdout)
         left = json.loads((self.cfg / "opencode.json").read_text())
         self.assertEqual(left["model"], "qwen38/qwen3.8-27b")

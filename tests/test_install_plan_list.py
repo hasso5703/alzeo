@@ -23,6 +23,7 @@ import test_conformity_classify as tcc  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+sys.path[1:1] = [str(REPO / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import conformity  # noqa: E402
 from unittest import mock  # noqa: E402
 

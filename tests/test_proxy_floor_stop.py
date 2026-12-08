@@ -29,7 +29,7 @@ import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve()
-SPEC = importlib.util.spec_from_file_location("kproxy_floor_stop", HERE.parents[1] / "keepalive-proxy.py")
+SPEC = importlib.util.spec_from_file_location("kproxy_floor_stop", HERE.parents[1] / "servers/keepalive-proxy.py")
 KEY = "floor-stop-test-key"
 WORDS = 60
 GAP = 0.05

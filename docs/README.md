@@ -76,10 +76,10 @@ Each lane, its own page (every number, the builds tried and why this one) and it
 |---|---|
 | Day-to-day commands, four tools worth knowing, the opt-in extras, upgrading from an earlier version | [Operations](operations.md) |
 | The stack at a glance: its parts, how they talk, and why it is built this way | [The stack at a glance](architecture.md) |
-| The layout, the state files, the invariants CI holds | [ARCHITECTURE.md](../ARCHITECTURE.md) |
-| Running a GGUF model on this box instead | [extras/gguf/README.md](../extras/gguf/README.md) |
-| Mitigating CVE-2026-98432 on the box's kernel | [extras/cve-2026-98432/README.md](../extras/cve-2026-98432/README.md) |
-| A plan for mirroring the pins, against a revision deleted upstream (no installer reads a mirror yet) | [MIRROR.md](../MIRROR.md) |
+| The layout, the state files, the invariants CI holds | [repo-map.md](repo-map.md) |
+| Running a GGUF model on this box instead | [tools/extras/gguf/README.md](../tools/extras/gguf/README.md) |
+| Mitigating CVE-2026-98432 on the box's kernel | [tools/extras/cve-2026-98432/README.md](../tools/extras/cve-2026-98432/README.md) |
+| A plan for mirroring the pins, against a revision deleted upstream (no installer reads a mirror yet) | [MIRROR.md](MIRROR.md) |
 
 ## Troubleshooting
 
@@ -87,21 +87,21 @@ Each lane, its own page (every number, the builds tried and why this one) and it
 |---|---|
 | When an engine stops: the timeline of a crash, the start guard, requests held through a restart | [Engine restarts](engine-restarts.md) |
 | Why the box can freeze, and the memory rule that keeps it alive | [The GB10 unified-memory trap](gb10-memory.md) |
-| Chromium / gstack browse dies with "No usable sandbox!" on Ubuntu 24.04 | [extras/chromium-sandbox/README.md](../extras/chromium-sandbox/README.md) |
+| Chromium / gstack browse dies with "No usable sandbox!" on Ubuntu 24.04 | [tools/extras/chromium-sandbox/README.md](../tools/extras/chromium-sandbox/README.md) |
 | A bug to report, or a measurement from your own box | [the issue templates](https://github.com/hasso5703/alzeo/issues/new/choose) |
 
 ## Measurements, history and the project
 
 | If you want | Read |
 |---|---|
-| Every number this repo publishes, how it was measured, and the failed experiments | [BENCHMARKS.md](../BENCHMARKS.md) |
-| The `lean` reasoning level: method, numbers, negative results | [LEAN.md](../LEAN.md) |
-| Reproducing the MMLU and HumanEval numbers, and the two image quirks in the way | [evals/README.md](../evals/README.md) |
-| How this repo is tested, and what the tests found in code already in production | [TESTING.md](../TESTING.md) |
+| Every number this repo publishes, how it was measured, and the failed experiments | [BENCHMARKS.md](BENCHMARKS.md) |
+| The `lean` reasoning level: method, numbers, negative results | [LEAN.md](LEAN.md) |
+| Reproducing the MMLU and HumanEval numbers, and the two image quirks in the way | [bench/evals/README.md](../bench/evals/README.md) |
+| How this repo is tested, and what the tests found in code already in production | [TESTING.md](TESTING.md) |
 | What changed in every release, with the measurement behind each change | [CHANGELOG.md](../CHANGELOG.md) |
-| Where this is going | [ROADMAP.md](../ROADMAP.md) |
+| Where this is going | [ROADMAP.md](ROADMAP.md) |
 | Trust model and private reporting | [SECURITY.md](../SECURITY.md) |
 | To contribute | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | How people treat each other here | [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) |
-| Provenance and licenses of the retired flash overlay | [flash-sglang/ATTRIBUTION.md](../flash-sglang/ATTRIBUTION.md) |
+| Provenance and licenses of the retired flash overlay | [images/flash-sglang/ATTRIBUTION.md](../images/flash-sglang/ATTRIBUTION.md) |
 | Whose work this repo packages, and who builds on it | [Credits](credits.md) |

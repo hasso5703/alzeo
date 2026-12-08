@@ -16,6 +16,8 @@ import pathlib
 import re
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 LAUNCHES = ("qwen38-sglang.service.template", "qwen38-sglang-1m.service.template",
@@ -29,7 +31,7 @@ VLLM_FLAG = re.compile(r"(?<![\w-])--enable-prompt-tokens-details(?![\w-])")
 
 def code(name):
     """The file without its comment lines: a flag named in prose is not passed."""
-    return "\n".join(ln for ln in (REPO / name).read_text().splitlines() if not ln.lstrip().startswith("#"))
+    return "\n".join(ln for ln in (REPO / where(name)).read_text().splitlines() if not ln.lstrip().startswith("#"))
 
 
 class TheFlagIsPassed(unittest.TestCase):
@@ -41,7 +43,7 @@ class TheFlagIsPassed(unittest.TestCase):
     def test_each_vllm_unit_passes_its_own_once(self):
         """vLLM counts the cached tokens too and says nothing of them without the flag; every vLLM lane's
         unit is here, so a seventh one added without the flag fails the second assertion."""
-        units = sorted(p.name for p in REPO.glob("qwen38-*.service.template") if "vllm serve" in code(p.name)
+        units = sorted(p.name for p in glob("qwen38-*.service.template") if "vllm serve" in code(p.name)
                        or "vllm/vllm-openai" in code(p.name) or "--enable-auto-tool-choice" in code(p.name))
         self.assertEqual(units, sorted(VLLM_UNITS))
         for name in VLLM_UNITS:

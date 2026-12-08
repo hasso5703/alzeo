@@ -7,10 +7,10 @@ Spark leaves it out: [On a 64 GB DGX Spark](install.md#on-a-64-gb-dgx-spark)), i
 enabled at boot, by the same installer started again for this lane (its target and tier are
 kept across updates), and now on demand: a plain run writes its unit and launcher, and its
 first Load from the cockpit pulls its image, fetches its checkpoint and builds its draft
-vocabulary from the target it loads (`./prepare-lane.sh flash <target>`, as the user, no sudo),
+vocabulary from the target it loads (`./lanes/prepare-lane.sh flash <target>`, as the user, no sudo),
 then switches to it and starts it. `--all-weights` or `--with-flash` installs it whole at once and proves it with a boot and
 a real generation, as every run did before. `MODEL_CHOICE=flash` makes it the lane that serves instead, with
-the 27B beside it on demand the same way (its first Load runs `./prepare-lane.sh 27b <target>`: its image,
+the 27B beside it on demand the same way (its first Load runs `./lanes/prepare-lane.sh 27b <target>`: its image,
 its DFlash2 draft and its checkpoint); `--no-flash` leaves it out of the run that passes it on a 27B box
 (223 GB).
 
@@ -90,7 +90,7 @@ Since v1.8 it is upstream and the image is official:
   rows instead of all 248,320: that removes 2.6 GiB from every engine step on a lane that is memory-bandwidth bound,
   and it is worth 14 to 25% of decode without changing what the model can say, because the target still verifies
   every drafted token over the whole vocabulary (`SPEC_TOKEN_MAP_SIZE`, [install.md](install.md#your-choices-and-how-they-combine);
-  the measure in [BENCHMARKS.md](../BENCHMARKS.md)).
+  the measure in [BENCHMARKS.md](BENCHMARKS.md)).
 
 **One boot in thirteen failed, once.** On 2026-09-18 this lane was started
 thirteen times in one day for a measurement campaign. Twelve came up. The one
@@ -189,8 +189,8 @@ Measured on the reference box at the `context` tier, image
 | **prefix caching, 27K re-serve** | **12.0 s cold, 2.5 s cached (x4.8)**, 27,008 of 27,026 tokens from the cache |
 | decode, single stream | **47.9 on code, 47.1 on math, 30.9 on prose FR, 29.3 on prose EN** (median of three repeats after a discarded warm-up; 38.8 / 36.7 / 26.5 on the v1.6 overlay) |
 | decode, 4 streams | **71.6 tok/s aggregate**, 17.9-18.7 per stream |
-| **agent loop** (`./bench-agent.py`, 8 turns on an 8K prefix, work pinned at 130 tokens) | **27.0 ms/tok** median, TTFT flat at 0.31-0.34 s, **within ±35 ms of TTFT per 1,000 added prompt tokens** (where a cache that is not reused reads about 580): the prefix cache is being reused, with speculation on |
-| **long-context retrieval** | **3/3 exact at ~120K** and **1/1 exact at 200,058 tokens** (`./needle.sh --mem`, fresh passphrase each), no run of token id 0 anywhere |
+| **agent loop** (`./bench/bench-agent.py`, 8 turns on an 8K prefix, work pinned at 130 tokens) | **27.0 ms/tok** median, TTFT flat at 0.31-0.34 s, **within ±35 ms of TTFT per 1,000 added prompt tokens** (where a cache that is not reused reads about 580): the prefix cache is being reused, with speculation on |
+| **long-context retrieval** | **3/3 exact at ~120K** and **1/1 exact at 200,058 tokens** (`./bench/needle.sh --mem`, fresh passphrase each), no run of token id 0 anywhere |
 | quality canaries | 4/4 (merge, logic, French, primes) |
 | prefill, cold | ~2,250 tok/s at 27K, ~1,960 tok/s at 200K |
 | vision (image input) | works, including combined with large prompts |

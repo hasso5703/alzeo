@@ -18,12 +18,12 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "install-ornith-122b.sh").read_text()
+TEXT = (REPO / "lanes/install-ornith-122b.sh").read_text()
 PINS = {k: v.strip('"') for k, v in (ln.split("=", 1) for ln in TEXT.splitlines()
                                        if ln.startswith("ORNITH_122B_") and "=" in ln)}
-FL_TEXT = (REPO / "install-flash-local.sh").read_text()
+FL_TEXT = (REPO / "lanes/install-flash-local.sh").read_text()
 FL_IMAGE = re.search(r'^FLASH_LOCAL_IMAGE="([^"]+)"', FL_TEXT, re.M).group(1)
-_spec = importlib.util.spec_from_file_location("patch_template", REPO / "patch-template.py")
+_spec = importlib.util.spec_from_file_location("patch_template", REPO / "lanes/patch-template.py")
 PT = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(PT)
 # The checkpoint's template as the patcher finds it: its system-message check, as upstream wrote it.
@@ -60,7 +60,7 @@ class TheStagedUnit(unittest.TestCase):
     def stage(self, **env):
         e = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "HF_CACHE": str(self.hf),
              "LANES_UNIT_DIR": str(self.units), **env}
-        r = subprocess.run(["bash", str(REPO / "install-ornith-122b.sh"), "--stage", str(self.out)],
+        r = subprocess.run(["bash", str(REPO / "lanes/install-ornith-122b.sh"), "--stage", str(self.out)],
                            capture_output=True, text=True, env=e, timeout=120)
         return r.returncode, r.stdout + r.stderr
 
@@ -82,7 +82,7 @@ class TheStagedUnit(unittest.TestCase):
         r = subprocess.run(["bash", "-n", "-c", exec_command(unit)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         # what the unit reads at its start is there: the filter, as the repository ships it, and its caches
-        self.assertEqual((self.cfg / "seccomp-io-uring.json").read_bytes(), (REPO / "seccomp-io-uring.json").read_bytes())
+        self.assertEqual((self.cfg / "seccomp-io-uring.json").read_bytes(), (REPO / "lanes/seccomp-io-uring.json").read_bytes())
         for d in ("vllm", "flashinfer", "b12x", "triton"):
             self.assertTrue((self.cfg / "ornith-122b-cache" / d).is_dir(), d)
             self.assertIn(f"-v {self.cfg}/ornith-122b-cache/{d}:", unit)
@@ -215,7 +215,7 @@ class TheStagedUnit(unittest.TestCase):
         self.assertEqual((self.cfg / "seccomp-io-uring.json").read_text(), '{"kept": true}\n')
 
     def test_with_no_file_to_write_to_it_refuses(self):
-        r = subprocess.run(["bash", str(REPO / "install-ornith-122b.sh"), "--stage"], capture_output=True, text=True,
+        r = subprocess.run(["bash", str(REPO / "lanes/install-ornith-122b.sh"), "--stage"], capture_output=True, text=True,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(self.home), "LANES_UNIT_DIR": str(self.units)},
                            timeout=60)
         self.assertNotEqual(r.returncode, 0)
@@ -262,7 +262,7 @@ class TheUninstalls(unittest.TestCase):
         for o in others:
             (self.sd / f"qwen38-{o}.service").write_text("ExecStart=/bin/true\n")
         script = "\n".join(["set -euo pipefail", "step(){ :; }", f'LANES_UNIT_DIR="{self.sd}"',
-                            f'. "{REPO}/lanes.sh"', f'. "{REPO}/vllm-lane.sh"', *pins, f'HERE="{REPO}"',
+                            f'. "{REPO}/lanes/lanes.sh"', f'. "{REPO}/lanes/vllm-lane.sh"', *pins, f'HERE="{REPO}"',
                             "ACTION=uninstall", f"UNIT=qwen38-{lane}.service", f'INSTALLED="{unit}"',
                             f"CONTAINER=qwen38-{lane}", f'CONFIG_DIR="{self.cfg}"', f'HF_CACHE="{self.d}/hf"',
                             uninstall_block(text)])
@@ -325,7 +325,7 @@ esac
 exit 0
 """)
             (d / "bin" / "docker").chmod(0o755)
-            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh"; pin_untag ornith-122b'], capture_output=True,
+            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; pin_untag ornith-122b'], capture_output=True,
                                text=True, timeout=30, env={"PATH": f"{d / 'bin'}:/usr/bin:/bin", "HOME": str(d),
                                     "LANES_UNIT_DIR": str(d / "units")})
             return r.returncode, r.stdout, state.read_text()

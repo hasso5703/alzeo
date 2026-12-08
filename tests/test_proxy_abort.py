@@ -51,7 +51,7 @@ def _keep_env(cls):
 
 
 HERE = Path(__file__).resolve()
-SPEC = importlib.util.spec_from_file_location("kproxy_abort", HERE.parents[1] / "keepalive-proxy.py")
+SPEC = importlib.util.spec_from_file_location("kproxy_abort", HERE.parents[1] / "servers/keepalive-proxy.py")
 
 PREFILL_S = 3.0          # engine silence before the first event, i.e. a long prefill
 EVENT_GAP_S = 0.1

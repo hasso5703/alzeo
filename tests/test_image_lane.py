@@ -26,8 +26,8 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-UNIT_TPL = REPO / "qwen38-image.service.template"
-INSTALLER = REPO / "install-image.sh"
+UNIT_TPL = REPO / "systemd/qwen38-image.service.template"
+INSTALLER = REPO / "lanes/install-image.sh"
 COCKPIT = REPO / "dashboard" / "cockpit.py"
 JS_DIR = REPO / "dashboard" / "static" / "js"
 def PAGE_JS():
@@ -310,11 +310,11 @@ class TheInstaller(unittest.TestCase):
         self.assertIn("at rest:", smoke)
 
 
-PATCH = REPO / "image-sglang" / "scheduler-idle-poll.patch"
+PATCH = REPO / "images/image-sglang" / "scheduler-idle-poll.patch"
 PATCHED = "python/sglang/multimodal_gen/runtime/managers/scheduler.py"
-HTTP_PATCH = REPO / "image-sglang" / "http-graceful-timeout.patch"
+HTTP_PATCH = REPO / "images/image-sglang" / "http-graceful-timeout.patch"
 HTTP_PATCHED = "python/sglang/multimodal_gen/runtime/launch_server.py"
-LOOPBACK_PATCH = REPO / "image-sglang" / "scheduler-loopback.patch"
+LOOPBACK_PATCH = REPO / "images/image-sglang" / "scheduler-loopback.patch"
 LOOPBACK_PATCHED = "python/sglang/multimodal_gen/runtime/server_args/server_args.py"
 # Each hunk's context as it stands at the pin, three lines either side of the insertion.
 CONTEXT_AT_PIN = (
@@ -341,7 +341,7 @@ def added_code(patch: pathlib.Path) -> list:
             if ln.startswith("+") and not ln.startswith("+++") and not ln[1:].strip().startswith("#")]
 
 
-TURBO_PATCHES = {name: REPO / "image-sglang" / f"{name}.patch" for name in
+TURBO_PATCHES = {name: REPO / "images/image-sglang" / f"{name}.patch" for name in
                  ("qwen-image21-turbo-sigma-config", "qwen-image21-turbo-sigma-pipeline",
                   "qwen-image21-turbo-sigma-stage")}
 
@@ -390,8 +390,8 @@ class TheTurboPatches(unittest.TestCase):
         text = INSTALLER.read_text()
         self.assertIn('if [ "$MODEL" = "$IMAGE_TURBO_PIN" ]; then', text)
         # the same check as ./switch-model.sh image-turbo, each part of the fix for what it does
-        self.assertIn('TURBO_WHY="$("$VENV/bin/python" "$HERE/image-sglang/turbo-grid-check.py" 2>&1)"', text)
-        self.assertIn('"$IMG_PY" "$REPO_DIR/image-sglang/turbo-grid-check.py"', (REPO / "switch-model.sh").read_text())
+        self.assertIn('TURBO_WHY="$("$VENV/bin/python" "$HERE/images/image-sglang/turbo-grid-check.py" 2>&1)"', text)
+        self.assertIn('"$IMG_PY" "$REPO_DIR/images/image-sglang/turbo-grid-check.py"', (REPO / "switch-model.sh").read_text())
         self.assertLess(text.index("the runtime does not know Qwen-Image 2.1"),
                         text.index("cannot sample on its eight-step grid"))
 
@@ -401,7 +401,7 @@ class TheTurboPatches(unittest.TestCase):
         text = INSTALLER.read_text()
         for m in re.finditer(r"<<'PY'.*?\nPY\n", text, re.S):
             self.assertNotRegex(m.group(0), r"(?m)^\s*assert ", m.group(0)[:120])
-        self.assertNotIn("assert ", (REPO / "image-sglang/turbo-grid-check.py").read_text())
+        self.assertNotIn("assert ", (REPO / "images/image-sglang/turbo-grid-check.py").read_text())
 
     def test_the_registry_maps_the_id_to_its_own_config(self):
         text = INSTALLER.read_text()
@@ -452,7 +452,7 @@ class TheLocalPatches(unittest.TestCase):
         self.assertEqual(added_code(LOOPBACK_PATCH), ['scheduler_host = "127.0.0.1"'])
 
     def test_both_diffusion_lanes_keep_their_scheduler_on_loopback(self):
-        for inst in (INSTALLER, REPO / "install-video.sh"):
+        for inst in (INSTALLER, REPO / "lanes/install-video.sh"):
             text = inst.read_text()
             self.assertIn("scheduler-loopback", re.search(r"^PATCHES=\((.*)\)$", text, re.M).group(1).split(), inst.name)
             self.assertIn('[scheduler-loopback]="', text, inst.name)
@@ -462,7 +462,7 @@ class TheLocalPatches(unittest.TestCase):
         t = INSTALLER.read_text()
         block = t[t.index('IMAGE_BIND="${IMAGE_BIND:-$(unit_flag --host)}"'):t.index("WEIGHTS_GB=")]
         r = subprocess.run(["bash", "-c", 'set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\n'
-                            f'. "{REPO}/lanes.sh"\n' + block],
+                            f'. "{REPO}/lanes/lanes.sh"\n' + block],
                            capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin", "IMAGE_BIND": value})
         return r.returncode, r.stdout + r.stderr
 
@@ -497,7 +497,7 @@ class TheLocalPatches(unittest.TestCase):
         for bind, deny, allow in (("127.0.0.1", "any", "localhost"), ("localhost", "any", "localhost"),
                                   ("127.0.0.2", "any", "localhost"), ("192.168.1.20", "", ""), ("0.0.0.0", "", "")):
             r = subprocess.run(["bash", "-c", 'set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\n'
-                                f'. "{REPO}/lanes.sh"\n' + block + 'echo "deny=$IMAGE_IP_DENY allow=$IMAGE_IP_ALLOW"'],
+                                f'. "{REPO}/lanes/lanes.sh"\n' + block + 'echo "deny=$IMAGE_IP_DENY allow=$IMAGE_IP_ALLOW"'],
                                capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin", "IMAGE_BIND": bind})
             self.assertEqual((r.returncode, r.stdout.splitlines()[-1]), (0, f"deny={deny} allow={allow}"), bind)
         # a bind past loopback is told what it leaves open
@@ -523,7 +523,7 @@ class TheLocalPatches(unittest.TestCase):
 
     def test_the_installer_applies_exactly_the_patches_in_the_repo(self):
         listed = re.search(r"^PATCHES=\((.*)\)$", INSTALLER.read_text(), re.M).group(1).split()
-        on_disk = sorted(f.stem for f in (REPO / "image-sglang").glob("*.patch"))
+        on_disk = sorted(f.stem for f in (REPO / "images/image-sglang").glob("*.patch"))
         self.assertEqual(sorted(listed), on_disk)
 
     def _block(self):
@@ -671,7 +671,7 @@ class TheOneLinerReachesIt(unittest.TestCase):
         tail = self.text[i:i + 400]
         self.assertIn("IMAGE_STATE=failed", tail)
         self.assertIn("the rest goes on", tail)
-        self.assertEqual(self.text.count('"$REPO_DIR/install-image.sh"'), 1,
+        self.assertEqual(self.text.count('"$REPO_DIR/lanes/install-image.sh"'), 1,
                          "only the proof runs the installer directly; the run's own calls go through side_install")
 
     def test_the_help_says_what_it_costs_before_someone_spends_it(self):
@@ -929,7 +929,7 @@ class TheImageLaneIsALaneLikeTheOthers(unittest.TestCase):
         code = "\n".join(ln for ln in branch.splitlines() if not ln.lstrip().startswith("#"))
         self.assertNotIn("docker run", code)
         self.assertNotIn("docker image inspect", code)
-        self.assertIn('"$IMG_PY" "$REPO_DIR/ckpt-fetch.py"', code)   # the one fetch, in the lane's venv
+        self.assertIn('"$IMG_PY" "$REPO_DIR/lanes/ckpt-fetch.py"', code)   # the one fetch, in the lane's venv
 
     def test_every_privileged_call_the_image_switch_makes_is_allowlisted(self):
         sudoers = (REPO / "dashboard" / "sudoers-cockpit.template").read_text()

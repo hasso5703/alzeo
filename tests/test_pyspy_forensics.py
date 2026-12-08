@@ -14,6 +14,7 @@ import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+sys.path[1:1] = [str(REPO / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import lane_registry  # noqa: E402
 
 WRAPPER = (REPO / "dashboard" / "pyspy-scheduler.sh").read_text()

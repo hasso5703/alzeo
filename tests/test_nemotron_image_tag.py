@@ -12,7 +12,7 @@ import subprocess
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "install-nemotron.sh").read_text()
+TEXT = (REPO / "lanes/install-nemotron.sh").read_text()
 START = TEXT.index("NEMOTRON_BASE_IMAGE=")
 END = TEXT.index('LOCAL_IMAGE="${LOCAL_IMAGE:0:52}"') + len('LOCAL_IMAGE="${LOCAL_IMAGE:0:52}"')
 PINS = TEXT[START:END]
@@ -68,7 +68,7 @@ class TheLaneLeavesNothingOfRootsInTheUsersCache(unittest.TestCase):
     remove (found on the reference box, 2026-10-15). Neither is written there any more."""
 
     def test_no_bytecode_and_the_code_copy_inside_the_container(self):
-        unit = (REPO / "qwen38-nemotron.service.template").read_text()
+        unit = (REPO / "systemd/qwen38-nemotron.service.template").read_text()
         run = unit[unit.index("ExecStart="):]
         self.assertIn("-e PYTHONDONTWRITEBYTECODE=1", run)
         m = re.search(r"-e HF_MODULES_CACHE=(\S+)", run)

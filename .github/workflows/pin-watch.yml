@@ -43,7 +43,7 @@ jobs:
           # in that directory at every run of the suite (2026-10-03)
           scratch="${TMPDIR:-/tmp}"
           rc=0
-          ./check-pins.sh | sed -r 's/\x1b\[[0-9;]*m//g' > "$scratch/pins.txt" || rc=$?
+          ./tools/check-pins.sh | sed -r 's/\x1b\[[0-9;]*m//g' > "$scratch/pins.txt" || rc=$?
           cat "$scratch/pins.txt"
           if [ "$rc" != 0 ]; then
             # An endpoint having a bad minute is no dead pin: the run of 2026-10-01 13:08 got
@@ -52,7 +52,7 @@ jobs:
             echo "a pin did not resolve; asking again in 10 minutes"
             sleep 600
             rc=0
-            ./check-pins.sh | sed -r 's/\x1b\[[0-9;]*m//g' > "$scratch/pins.txt" || rc=$?
+            ./tools/check-pins.sh | sed -r 's/\x1b\[[0-9;]*m//g' > "$scratch/pins.txt" || rc=$?
             cat "$scratch/pins.txt"
           fi
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
@@ -74,7 +74,7 @@ jobs:
           {
             echo '### A pin no longer resolves upstream'
             echo
-            echo './check-pins.sh failed on the scheduled run, twice, ten'
+            echo './tools/check-pins.sh failed on the scheduled run, twice, ten'
             echo 'minutes apart. A dead pin is a time bomb: machines that'
             echo 'already hold the bytes keep serving, fresh installs fail.'
             echo 'The second output below.'

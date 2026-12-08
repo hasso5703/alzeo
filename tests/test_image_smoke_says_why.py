@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "install-image.sh").read_text()
+TEXT = (REPO / "lanes/install-image.sh").read_text()
 START = TEXT.index('OUT="$(mktemp)"')
 BLOCK = TEXT[START:TEXT.index("\nfi\n", TEXT.index("did not make the smoke image", START)) + 4]
 

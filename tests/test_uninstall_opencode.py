@@ -86,7 +86,7 @@ class UninstallLeavesOpencodeStartable(unittest.TestCase):
         # the purge did not count those keys as ours, so the copy stayed, emptied of its provider.
         # A value the user changed keeps the file.
         import importlib.util
-        spec = importlib.util.spec_from_file_location("ocm", REPO / "oc-merge-limits.py")
+        spec = importlib.util.spec_from_file_location("ocm", REPO / "clients/oc-merge-limits.py")
         ocm = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ocm)
         # the values the purge counts as ours are the ones install.sh writes in the generated v2 config,
@@ -121,7 +121,7 @@ class UninstallLeavesOpencodeStartable(unittest.TestCase):
         # uninstalled with this release's script, without an install of it in between, still holds that
         # shape, and it is still this repo's copy, not the person's
         import importlib.util
-        spec = importlib.util.spec_from_file_location("ocm", REPO / "oc-merge-limits.py")
+        spec = importlib.util.spec_from_file_location("ocm", REPO / "clients/oc-merge-limits.py")
         ocm = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ocm)
         shell_only = {"bash*": dict.fromkeys(ocm.DENY_BASH, "deny")}

@@ -153,7 +153,7 @@ cut, 574 tokens on average, 6,522 at the most) and HumanEval 0.976 (164 problems
 passed, one answer cut at 16,384 tokens, 1,369 tokens on average). The default effort is the lane's setting: on GSM8K
 it scores higher than the highest effort with shorter answers (574 tokens on average against 651); HumanEval at the
 highest effort did not finish in time (13 of 164 problems in 10 minutes). The 27B lane scores 99.2 % on the same 250 questions
-([BENCHMARKS.md](../BENCHMARKS.md)), and 97.6 % on HumanEval's 164 problems at temperature 0 ([asus-gx10.md](asus-gx10.md)).
+([BENCHMARKS.md](BENCHMARKS.md)), and 97.6 % on HumanEval's 164 problems at temperature 0 ([asus-gx10.md](asus-gx10.md)).
 
 Not measured yet at 0.76: one stream and 8 at once of 1,024 tokens each (at the recipe's share, in the table above); 48
 agents at once, with the lane's own flags, are measured above (The lane's own flags).
@@ -188,9 +188,9 @@ overwriting files), lower quality outside English.
 
 - The cockpit: **Inkling 2 Mini** in the Lanes view, then **Load**. Its first Load pulls its image (16.4 GB to
   download), then fetches its checkpoint (20.2 GB) in that image.
-- A terminal: `./prepare-lane.sh inkling` the first time, then `./switch-model.sh inkling` and the commands it prints.
+- A terminal: `./lanes/prepare-lane.sh inkling` the first time, then `./switch-model.sh inkling` and the commands it prints.
 - Installed on demand by every plain `./install.sh` on a 128 GB box (its unit, and its first Load prepares it).
   `--with-inkling` installs it whole now and proves it, and `--no-inkling` leaves it out of the run that passes it (75
   GB with its image). A 64 GB DGX Spark leaves it out: its memory was measured on a 128 GB box only, and no 64 GB run
-  was made. `./install-inkling.sh --uninstall` removes its unit and its image's tag: the checkpoint and the image
+  was made. `./lanes/install-inkling.sh --uninstall` removes its unit and its image's tag: the checkpoint and the image
   stay, named, and a `docker image prune` reclaims the image.

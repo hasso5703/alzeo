@@ -250,7 +250,7 @@ class TheWiring(unittest.TestCase):
         self.assertIn('[ "$CONTEXT_MODE" = "1m" ]', self.src[i - 700:i])
 
     def test_the_1m_unit_template_is_the_one_that_carries_the_window(self):
-        tpl = (REPO / "qwen38-sglang-1m.service.template").read_text()
+        tpl = (REPO / "systemd/qwen38-sglang-1m.service.template").read_text()
         self.assertIn("--context-length 1010000", tpl)
         # 0.76 since v1.14: the official image claims a smaller static budget
         # than the locally built one did, so the same 0.70 cost 15% of the pool

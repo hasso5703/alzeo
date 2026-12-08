@@ -22,7 +22,7 @@ class TheCockpitsRootIsStatedAsItIs(unittest.TestCase):
     def test_the_docker_group_is_named_while_install_sh_requires_it(self):
         # install.sh reaches docker through lanes.sh (docker_grant) since v1.37.2: the check
         # reads both, or it would have stopped checking without a word when the line moved
-        code = (REPO / "install.sh").read_text() + (REPO / "lanes.sh").read_text()
+        code = (REPO / "install.sh").read_text() + (REPO / "lanes/lanes.sh").read_text()
         self.assertIn("docker_grant", (REPO / "install.sh").read_text())
         self.assertIn("usermod -aG docker", code)
         self.assertIn("`docker` group", FLAT)
@@ -30,7 +30,7 @@ class TheCockpitsRootIsStatedAsItIs(unittest.TestCase):
 
     def test_the_page_says_the_installer_adds_the_account(self):
         # it adds the account itself on a box whose first-boot setup left it out (v1.37.2)
-        if "sudo usermod -aG docker" in (REPO / "lanes.sh").read_text():
+        if "sudo usermod -aG docker" in (REPO / "lanes/lanes.sh").read_text():
             self.assertIn("adds it to that group when it is not in it", FLAT)
             self.assertIn("before it runs sudo", FLAT)
             # and not a promise of a password prompt that a sudo ticket skips (found in review)
@@ -60,7 +60,7 @@ class WhatLeavesTheBoxIsStatedAsItIs(unittest.TestCase):
             self.assertIn("retried after one minute, then two, four, eight", FLAT)
 
     def test_the_image_lanes_unpinned_bytes_are_named(self):
-        img = (REPO / "install-image.sh").read_text()
+        img = (REPO / "lanes/install-image.sh").read_text()
         if "--require-hashes" not in img:
             self.assertIn("pip resolves the wheel's dependency tree from PyPI", FLAT)
 

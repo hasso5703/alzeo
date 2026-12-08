@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import unittest
 
-SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "extras" / "cake-ingress" / "cake-ingress"
+SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "tools/extras" / "cake-ingress" / "cake-ingress"
 
 # Logs its argv; fails (exit 2) on a call whose text contains $FAKE_FAIL.
 FAKE_SUDO = """#!/bin/sh

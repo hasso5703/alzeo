@@ -6,6 +6,8 @@ import pathlib
 import re
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 DASH = REPO / "dashboard"
@@ -19,6 +21,9 @@ def load(name):
 
 
 sys.path.insert(0, str(REPO))
+
+
+sys.path[1:1] = [str(REPO / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import lane_registry  # noqa: E402
 EN = load("engines")
 LC = load("lifecycle")
@@ -26,7 +31,7 @@ LC = load("lifecycle")
 
 def assigned(script, var):
     """The value a script gives var (VAR="..." or VAR="${VAR:-...}"), or None."""
-    m = re.search(rf'(?m)^{var}="(?:\$\{{[A-Z0-9_]+:-)?([^"}}]+)', (REPO / script).read_text())
+    m = re.search(rf'(?m)^{var}="(?:\$\{{[A-Z0-9_]+:-)?([^"}}]+)', (REPO / where(script)).read_text())
     return m.group(1) if m else None
 
 
@@ -100,7 +105,7 @@ class WhetherAUnitRunsThePin(unittest.TestCase):
                  'LOCAL_IMAGE="qwen38-nemotron:vllm${NEMOTRON_VLLM_LABEL#nightly-}-b12x${NEMOTRON_B12X_VERSION}-'
                  '${NEMOTRON_BASE_IMAGE##*:}"')):
             with self.subTest(script=script):
-                text = (REPO / script).read_text()
+                text = (REPO / where(script)).read_text()
                 self.assertIn(line, text)
                 self.assertIn('LOCAL_IMAGE="${LOCAL_IMAGE:0:52}"', text)
         kol = ("qwen38-kolibri:vllm0.29.0-aai" + assigned("install-kolibri.sh", "KOLIBRI_PLUGIN_VERSION") + "-"
@@ -124,9 +129,9 @@ class EveryPinIsItsInstallers(unittest.TestCase):
             if f["unit"] not in EN.ENGINES:
                 self.assertEqual(f["engine"], "own", lane)
                 continue
-            text = (REPO / f["installer"]).read_text()
+            text = (REPO / where(f["installer"])).read_text()
             # an installer that takes another's image reads it there (Ornith's, Super VL's)
-            text += "".join((REPO / s).read_text() for s in re.findall(r'"\$HERE/(install-[a-z0-9-]+\.sh)"', text))
+            text += "".join((REPO / where(s)).read_text() for s in re.findall(r'"\$HERE/lanes/(install-[a-z0-9-]+\.sh)"', text))
             pin = EN.ENGINES[f["unit"]]["pin"]
             with self.subTest(lane=lane):
                 if "@sha256:" in pin:
@@ -157,7 +162,7 @@ class EachVersionIsTheOneInstalled(unittest.TestCase):
     def test_the_vllm_lanes(self):
         local = assigned("install-flash-local.sh", "FLASH_LOCAL_IMAGE")
         self.assertEqual(self.pin("qwen38-flash-local.service"), local)
-        self.assertIn('LOCAL_IMAGE="$FLASH_LOCAL_IMAGE"', (REPO / "install-ornith-122b.sh").read_text())
+        self.assertIn('LOCAL_IMAGE="$FLASH_LOCAL_IMAGE"', (REPO / "lanes/install-ornith-122b.sh").read_text())
         self.assertEqual(self.pin("qwen38-ornith-122b.service"), local)
         self.assertEqual(self.pin("qwen38-kolibri.service"), assigned("install-kolibri.sh", "KOLIBRI_BASE_IMAGE"))
         self.assertIn("Aleph Alpha plugin " + assigned("install-kolibri.sh", "KOLIBRI_PLUGIN_VERSION"),
@@ -174,7 +179,7 @@ class EachVersionIsTheOneInstalled(unittest.TestCase):
         unit = "qwen38-flash-unsloth.service"
         self.assertEqual(self.pin(unit), assigned("install-flash-unsloth.sh", "FLASH_UNSLOTH_IMAGE"))
         self.assertEqual(EN.ENGINES[unit]["engine"], "llama.cpp")
-        self.assertIn(f"server-cuda13: {EN.ENGINES[unit]['version']}, commit ", (REPO / "install-flash-unsloth.sh").read_text())
+        self.assertIn(f"server-cuda13: {EN.ENGINES[unit]['version']}, commit ", (REPO / "lanes/install-flash-unsloth.sh").read_text())
         self.assertTrue(EN.runs_pin(unit, [self.pin(unit)]))
         self.assertFalse(EN.runs_pin(unit, ["ghcr.io/ggml-org/llama.cpp:server-cuda13"]))
         # the NVIDIA Nemotron Transcribe lane (v1.51) pins the same image, the same build

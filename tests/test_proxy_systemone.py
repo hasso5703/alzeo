@@ -205,7 +205,7 @@ class SystemOne(unittest.TestCase):
         os.environ["UPSTREAM"] = f"http://127.0.0.1:{cls.engine.server_port}"
         os.environ["SYSTEMONE_WARM_CHARS"] = "400"
         os.environ.pop("QWEN38_CLIENT_KEYS_FILE", None)
-        spec = importlib.util.spec_from_file_location("kproxy_systemone", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_systemone", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(cls.mod)
@@ -454,13 +454,13 @@ class SystemOne(unittest.TestCase):
 
     def test_the_fence_is_drawn_at_start_up_not_written_in_the_source(self):
         code = ("import importlib.util, sys; sys.argv = ['kp']; "
-                f"spec = importlib.util.spec_from_file_location('kp', {str(REPO / 'keepalive-proxy.py')!r}); "
+                f"spec = importlib.util.spec_from_file_location('kp', {str(REPO / 'servers/keepalive-proxy.py')!r}); "
                 "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
                 "print(m.SYSTEMONE_FENCE)")
         fences = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                                  check=True).stdout.strip() for _ in range(2)}
         self.assertEqual(len(fences), 2, "a fence a caller could read in the repo is not a fence")
-        self.assertNotIn(self.mod.SYSTEMONE_FENCE, REPO.joinpath("keepalive-proxy.py").read_text())
+        self.assertNotIn(self.mod.SYSTEMONE_FENCE, REPO.joinpath("servers/keepalive-proxy.py").read_text())
 
     def test_question_ids_never_reach_the_model_but_option_names_do(self):
         self.post(self.quickstart())
@@ -952,7 +952,7 @@ class SystemOne(unittest.TestCase):
         """The endpoint's constants as a fresh interpreter reads them, so the environment
         this suite sets for its own tests cannot answer for the shipped defaults."""
         code = ("import importlib.util, sys; sys.argv = ['kp']; "
-                f"spec = importlib.util.spec_from_file_location('kp', {str(REPO / 'keepalive-proxy.py')!r}); "
+                f"spec = importlib.util.spec_from_file_location('kp', {str(REPO / 'servers/keepalive-proxy.py')!r}); "
                 "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
                 "print(m.SYSTEMONE_FANOUT, m.SYSTEMONE_MAX_INFLIGHT, m.SYSTEMONE_MAX_CALLS, "
                 "m.SYSTEMONE_MAX_QUESTIONS, m.SYSTEMONE_MAX_OPTIONS, m.SYSTEMONE_TOP_K_MAX, "
@@ -982,7 +982,7 @@ class SystemOne(unittest.TestCase):
     def retry_width(self, **overrides):
         """SYSTEMONE_RETRY_TOP_K as a fresh interpreter settles it, environment included."""
         code = ("import importlib.util, sys; sys.argv = ['kp']; "
-                f"spec = importlib.util.spec_from_file_location('kp', {str(REPO / 'keepalive-proxy.py')!r}); "
+                f"spec = importlib.util.spec_from_file_location('kp', {str(REPO / 'servers/keepalive-proxy.py')!r}); "
                 "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
                 "print(m.SYSTEMONE_RETRY_TOP_K)")
         env = {k: v for k, v in os.environ.items()
@@ -1014,7 +1014,7 @@ class SystemOne(unittest.TestCase):
     def effort(self, **overrides):
         """SYSTEMONE_THINK_EFFORT as a fresh interpreter settles it."""
         code = ("import importlib.util, sys; sys.argv = ['kp']; "
-                f"spec = importlib.util.spec_from_file_location('kp', {str(REPO / 'keepalive-proxy.py')!r}); "
+                f"spec = importlib.util.spec_from_file_location('kp', {str(REPO / 'servers/keepalive-proxy.py')!r}); "
                 "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
                 "print(repr(m.SYSTEMONE_THINK_EFFORT))")
         env = {k: v for k, v in os.environ.items() if k != "SYSTEMONE_THINK_EFFORT"}

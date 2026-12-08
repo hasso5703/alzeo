@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import copy_root  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import installer_wall as wall  # noqa: E402
@@ -37,9 +39,7 @@ def run_units_only(lane, gpu="ATS", main=False):
     # wall's own file (found in review, 2026-10-23)
     meminfo = wall._tmp("meminfo-") / "meminfo"
     meminfo.write_text("MemTotal:       127535272 kB\n")
-    for f in REPO.iterdir():      # what install.sh reads beside itself (its templates, its helpers)
-        if f.is_file() and not (script.parent / f.name).exists():
-            shutil.copy2(f, script.parent / f.name)
+    copy_root(script.parent)      # what install.sh reads beside itself (its templates, its helpers), each at its place
     shutil.copytree(REPO / "dashboard", script.parent / "dashboard", dirs_exist_ok=True)
     home = wall._tmp("home-")
     (home / ".config/qwen38").mkdir(parents=True)

@@ -17,6 +17,8 @@ each engine reads as the next step.
 import pathlib
 import re
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 ENGINES = ("qwen38-sglang.service.template", "qwen38-sglang-1m.service.template",
@@ -30,7 +32,7 @@ READS = re.compile(r"(?:--chat-template|--config|--speculative-token-map)\s+/out
 
 def code(name):
     """The file without its comment lines."""
-    return "\n".join(ln for ln in (REPO / name).read_text().splitlines() if not ln.lstrip().startswith("#"))
+    return "\n".join(ln for ln in (REPO / where(name)).read_text().splitlines() if not ln.lstrip().startswith("#"))
 
 
 class TheEnginesReadTheConfigDirectory(unittest.TestCase):

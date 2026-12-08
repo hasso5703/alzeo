@@ -10,9 +10,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-SCRIPTS = {name: (REPO / name).read_text() for name in ("install.sh", "switch-model.sh")}
+SCRIPTS = {name: (REPO / where(name)).read_text() for name in ("install.sh", "switch-model.sh")}
 
 
 class NoSecretOnACommandLine(unittest.TestCase):
@@ -62,13 +64,13 @@ class NoSecretOnACommandLineAnywhere(unittest.TestCase):
     def test_no_tracked_file_spells_the_key_into_an_argument(self):
         found = []
         for name in tracked_files():
-            path = REPO / name
+            path = REPO / where(name)
             try:
                 text = path.read_text()
             except (UnicodeDecodeError, OSError):
                 continue
             for n, line in enumerate(text.splitlines(), 1):
-                if ARGV_SECRET.search(line) and not (name == "check-pins.sh" and "Bearer $token" in line):
+                if ARGV_SECRET.search(line) and not (name == "tools/check-pins.sh" and "Bearer $token" in line):
                     # check-pins.sh's $token is the anonymous pull token auth.docker.io hands
                     # anyone for a public repo, valid minutes: no secret of this box
                     found.append(f"{name}:{n}: {line.strip()[:100]}")
@@ -105,7 +107,7 @@ class NeedleAsksForTheModelWithTheKeyOffItsCommandLine(unittest.TestCase):
         (d / "bin" / "curl").chmod(0o755)
         env = {"PATH": f"{d / 'bin'}:/usr/bin:/bin", "HOME": str(d), "PORT": "9",
                "ARGS_OUT": str(d / "args.txt"), "HEADERS_OUT": str(d / "headers.txt")}
-        subprocess.run(["bash", str(REPO / "needle.sh"), "--trials", "1", "--depths", "1000", "--no-flush"],
+        subprocess.run(["bash", str(REPO / "bench/needle.sh"), "--trials", "1", "--depths", "1000", "--no-flush"],
                        capture_output=True, text=True, timeout=120, env=env)
         args = (d / "args.txt").read_text()
         self.assertIn("/v1/models", args, "needle.sh did not ask for the model")

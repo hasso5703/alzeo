@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""./install-flash-local.sh --uninstall removes the copies of the n-gram table ple-table.py made, and
+"""./lanes/install-flash-local.sh --uninstall removes the copies of the n-gram table ple-table.py made, and
 nothing else.
 
 The copies sit in the folder the unit mounts them from, the folder FLASH_LOCAL_PLE_DIR chose (kept in
@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "install-flash-local.sh").read_text()
+TEXT = (REPO / "lanes/install-flash-local.sh").read_text()
 START = TEXT.index('if [ "$ACTION" = uninstall ]; then')
 BLOCK = TEXT[START:TEXT.index("\n  exit 0\nfi\n", START) + len("\n  exit 0\nfi\n")]
 PINS = [ln for ln in TEXT.splitlines() if ln.startswith(("FLASH_LOCAL_REPO=", "FLASH_LOCAL_MTP_REPO=", "FLASH_LOCAL_IMAGE=", "VLANE="))]
@@ -64,7 +64,7 @@ class TheUninstall(unittest.TestCase):
         mounts = "".join(f" -v {mounted}/{n}:{HUB}/{n}:ro" for n in (A, B)) if mounted else ""
         self.unit.write_text("ExecStart=/bin/bash -c 'exec /usr/bin/docker run" + mounts + " x'\n")
         script = "\n".join(["set -euo pipefail", "step(){ :; }", f'LANES_UNIT_DIR="{self.sd}"',
-                            f'. "{REPO}/lanes.sh"', f'. "{REPO}/vllm-lane.sh"', *PINS, f'HERE="{REPO}"',
+                            f'. "{REPO}/lanes/lanes.sh"', f'. "{REPO}/lanes/vllm-lane.sh"', *PINS, f'HERE="{REPO}"',
                             "ACTION=uninstall", "UNIT=qwen38-flash-local.service", f'INSTALLED="{self.unit}"',
                             "CONTAINER=qwen38-flash-local", f'CONFIG_DIR="{self.cfg}"', f'HF_CACHE="{self.d}/hf"',
                             BLOCK])

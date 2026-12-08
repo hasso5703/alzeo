@@ -10,6 +10,8 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 OLD_IMG = "lmsysorg/sglang@sha256:" + "a" * 64
@@ -55,7 +57,7 @@ class Box:
                 f"  python3 -m sglang.launch_server --model-path RadixArk/Qwen3.8-Flash-Next-NVFP4 --revision {rev} --port 31000\n")
 
     def sh(self, script, env=None):
-        r = subprocess.run(["bash", "-c", f'set -euo pipefail\nCONFIG_DIR="{self.config}"; . "{REPO}/lanes.sh"\n' + script],
+        r = subprocess.run(["bash", "-c", f'set -euo pipefail\nCONFIG_DIR="{self.config}"; . "{REPO}/lanes/lanes.sh"\n' + script],
                            capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.d), **(env or {})})
         return r
@@ -601,7 +603,7 @@ class PrepareReadsTheWaitingUnit(unittest.TestCase):
     place, which serves the release before."""
 
     def test_the_unit_it_reads(self):
-        text = (REPO / "prepare-lane.sh").read_text()
+        text = (REPO / "lanes/prepare-lane.sh").read_text()
         block = text[text.index("  # an update left its new unit waiting for this Load"):text.index("  img=\"$(engine_image \"$unit\")\"")]
         d = pathlib.Path(tempfile.mkdtemp(prefix="prepare-pending-"))
         (d / "pending").mkdir()
@@ -610,7 +612,7 @@ class PrepareReadsTheWaitingUnit(unittest.TestCase):
                 if waiting:
                     (d / "pending" / "qwen38-sglang.service").write_text("new")
                     (d / "pending" / "qwen38-sglang.service.needs").write_text("image x\n")
-                r = subprocess.run(["bash", "-c", f'set -euo pipefail\nCONFIG_DIR="{d}"; . "{REPO}/lanes.sh"\n'
+                r = subprocess.run(["bash", "-c", f'set -euo pipefail\nCONFIG_DIR="{d}"; . "{REPO}/lanes/lanes.sh"\n'
                                     f'unit=/etc/systemd/system/qwen38-sglang.service\nTARGET=""\n{block}\necho "UNIT=$unit"'],
                                    capture_output=True, text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr)
@@ -708,7 +710,7 @@ class TheSwitchPutsALaneBesidesNewUnit(unittest.TestCase):
         # unit_put on its own, not through vllm-lane.sh's vlane_put_unit (which says it since v1.52.0), must say
         # so too, else it would print "unit installed" for a unit it did not put in place
         import re
-        for inst in sorted(REPO.glob("install-*.sh")):
+        for inst in sorted(glob("install-*.sh")):
             text = inst.read_text()
             if not re.search(r'^[A-Za-z_]*[Pp][Uu][Tt]="\$\(unit_put ', text, re.M):
                 continue
@@ -946,7 +948,7 @@ class ThePrepareReadsTheWaitingTarget(unittest.TestCase):
     pending folder of the test's own."""
 
     def block(self, which):
-        text = (REPO / "prepare-lane.sh").read_text()
+        text = (REPO / "lanes/prepare-lane.sh").read_text()
         if which == "flash":
             start = text.index("  # an update left its new launch script waiting for this Load")
             end = text.index("  # what it downloads, summed on each disk", start)
@@ -1015,7 +1017,7 @@ target_fits(){{ return 0; }}
         cfg.mkdir()
         launch = cfg / "launch-flash.sh"
         launch.write_text("--model-path r/flash\n")
-        text = (REPO / "prepare-lane.sh").read_text()
+        text = (REPO / "lanes/prepare-lane.sh").read_text()
         start = text.index("  # an update left its new launch script waiting for this Load")
         end = text.index("  # what it downloads, summed on each disk", start)
         script = f"""
@@ -1729,7 +1731,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         self.assertEqual(base.read_text().strip(), hashlib.sha256(unit.read_bytes()).hexdigest(),
                          "the kept wait's .base names the posed unit, the one in place")
         self.assertNotIn("was dropped", r2.stdout, "the retry does not drop the wait as changed since rendered")
-        self.assertTrue(pend.exists(), "the wait is still there after the retry, for ./install-nemotron.sh --no-smoke")
+        self.assertTrue(pend.exists(), "the wait is still there after the retry, for ./lanes/install-nemotron.sh --no-smoke")
 
 
 if __name__ == "__main__":

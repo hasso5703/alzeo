@@ -10,6 +10,8 @@ where a request's prefix is shared. Both lanes carry it now, rendered in their u
 """
 import pathlib
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 FINE = ("--block-size 64", "--prefix-match-unit 64", "--enable-mamba-shared-prefix-checkpoint")
@@ -18,7 +20,7 @@ FINE = ("--block-size 64", "--prefix-match-unit 64", "--enable-mamba-shared-pref
 class NemotronLanesResumeFromThePrefixCache(unittest.TestCase):
     def test_each_nemotron_unit_matches_prefixes_at_64_tokens(self):
         for name in ("qwen38-nemotron.service.template", "qwen38-nemotron-super.service.template"):
-            text = (REPO / name).read_text()
+            text = (REPO / where(name)).read_text()
             command = text[text.index("ExecStart="):text.index("ExecStop=")]
             for flag in FINE:
                 with self.subTest(unit=name, flag=flag):
@@ -28,7 +30,7 @@ class NemotronLanesResumeFromThePrefixCache(unittest.TestCase):
         # vLLM turns prefix caching on by default for these models (Mamba cache mode "align"); a
         # --no-enable-prefix-caching or a Mamba cache mode of "none" would recompute every prompt whole.
         for name in ("qwen38-nemotron.service.template", "qwen38-nemotron-super.service.template"):
-            text = (REPO / name).read_text()
+            text = (REPO / where(name)).read_text()
             for flag in ("--no-enable-prefix-caching", "--mamba-cache-mode none", "--mamba-cache-mode=none"):
                 with self.subTest(unit=name, flag=flag):
                     self.assertNotIn(flag, text)

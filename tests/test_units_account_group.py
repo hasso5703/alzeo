@@ -11,9 +11,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-SCRIPTS = sorted(REPO.glob("*.sh")) + sorted((REPO / "dashboard").glob("*.sh"))
+SCRIPTS = sorted(glob("*.sh")) + sorted((REPO / "dashboard").glob("*.sh"))
 
 
 class TheUnitsGroup(unittest.TestCase):

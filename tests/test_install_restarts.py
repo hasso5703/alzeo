@@ -23,11 +23,13 @@ import subprocess
 import tempfile
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 INSTALL = (REPO / "install.sh").read_text()
 # install.sh's is lanes.sh's since v1.30, which it sources (the lanes' installers share it)
-SCRIPTS = {name: (REPO / name).read_text() for name in
+SCRIPTS = {name: (REPO / where(name)).read_text() for name in
            ("lanes.sh", "dashboard/install-dashboard.sh", "dashboard/install-agent.sh")}
 
 
@@ -69,7 +71,7 @@ class StaleSince(unittest.TestCase):
 
     def test_install_sh_has_the_librarys_before_it_asks(self):
         self.assertNotIn("stale_since(){", INSTALL, "one copy: lanes.sh's")
-        self.assertLess(INSTALL.index('. "$REPO_DIR/lanes.sh"'), INSTALL.index('stale_since "$KEEPALIVE_UNIT"'))
+        self.assertLess(INSTALL.index('. "$REPO_DIR/lanes/lanes.sh"'), INSTALL.index('stale_since "$KEEPALIVE_UNIT"'))
 
 
 class EachRestartHasAReason(unittest.TestCase):
@@ -84,7 +86,7 @@ class EachRestartHasAReason(unittest.TestCase):
             guard = INSTALL[INSTALL.rfind("if ", 0, m.start()):m.start()]
             self.assertIn("stale_since \"$KEEPALIVE_UNIT\"", guard, INSTALL[m.start() - 200:m.start()])
             self.assertIn('"$KA_CHANGED" -eq 1', guard)
-        for write in ('put_whole "$REPO_DIR/keepalive-proxy.py" "$CONFIG_DIR/keepalive-proxy.py"; KA_CHANGED=1',
+        for write in ('put_whole "$REPO_DIR/servers/keepalive-proxy.py" "$CONFIG_DIR/keepalive-proxy.py"; KA_CHANGED=1',
                       'sudo install -m 644 "$TMP_KA" "/etc/systemd/system/$KEEPALIVE_UNIT"; KA_CHANGED=1'):
             self.assertIn(write, INSTALL)
 
@@ -273,7 +275,7 @@ class ARaisedLimitLeavesTheAgentTabRunning(unittest.TestCase):
         self.assertTrue(self.restarted())
 
     def fit(self):
-        spec = importlib.util.spec_from_file_location("oc_fit_limits_kept", REPO / "oc-fit-limits.py")
+        spec = importlib.util.spec_from_file_location("oc_fit_limits_kept", REPO / "clients/oc-fit-limits.py")
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         m.CONFIG_DIR = self.home / ".config/qwen38"
@@ -374,7 +376,7 @@ class TheCockpitFollowsTheReleaseItNames(unittest.TestCase):
         here, repo, bin_ = t / "dashboard", t, t / "bin"
         here.mkdir(); bin_.mkdir()
         start = 1_800_000_000
-        for f in (here / "cockpit.py", repo / "oc-fit-limits.py", repo / "CHANGELOG.md"):
+        for f in (here / "cockpit.py", mkfile(repo / where("oc-fit-limits.py")), repo / "CHANGELOG.md"):
             f.write_text("x\n")
             os.utime(f, (start - 100, start - 100))
         if changelog_after_start:
@@ -454,7 +456,7 @@ class TheGeneratedConfigKeepsItsFit(unittest.TestCase):
         """Sized from the table's bound, the compaction was set back at every run and the fit
         at the end set it again: two writes, two backups and two opencode-web restarts per
         update on the reference box (2026-09-25). A fitted pair keeps its own."""
-        want = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "560000"],
+        want = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", "560000"],
                                   capture_output=True, text=True).stdout)
         self.assertEqual(self.keep_after(self.fitted_dir(560000, 186000)), want)
         self.assertLess(want, 170000)
@@ -474,7 +476,7 @@ class TheGeneratedConfigKeepsItsFit(unittest.TestCase):
         # (found in review, 2026-10-23)
         pair, _, _ = self.run_generator(self.fitted_dir(140000, 32000), "native", cls="64")
         self.assertEqual(pair, (140000, 32000))
-        want = int(subprocess.run([str(REPO / "oc-limits.sh"), "--preserve", "140000"],
+        want = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", "140000"],
                                   capture_output=True, text=True).stdout)
         self.assertEqual(self.keep_after(self.fitted_dir(140000, 32000), mode="native", cls="64"), want)
         # a 128 GB box's native install still writes the table, and keeps its compaction
@@ -487,7 +489,7 @@ class Step7OnA64GBBox(unittest.TestCase):
 
     def run_step(self, cls, unit_ctx=1010000):
         d = pathlib.Path(tempfile.mkdtemp(prefix="step7-64-"))
-        (d / "oc-merge-limits.py").write_text(f'import sys\nopen("{d}/calls", "a").write(" ".join(sys.argv[1:]) + "\\n")\n')
+        (mkfile(d / where("oc-merge-limits.py"))).write_text(f'import sys\nopen("{d}/calls", "a").write(" ".join(sys.argv[1:]) + "\\n")\n')
         (d / "unit").write_text(f"ExecStart=... --context-length {unit_ctx} ...\n")
         start = INSTALL.index('    UNIT_CTX="$(grep -oE -- \'--context-length [0-9]+\'')
         block = INSTALL[start:INSTALL.index("    # Offered whatever the limits branch decided above", start)]

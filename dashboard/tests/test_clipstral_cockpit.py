@@ -17,11 +17,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve()
 DASH, REPO = HERE.parents[1], HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
+sys.path[1:1] = [str(HERE.parent / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import pagejs  # noqa: E402
 from test_embed_cockpit import HELPERS  # noqa: E402
 
 U, EMBED = "qwen38-clipstral.service", "qwen38-embed.service"
-INSTALLER = (REPO / "install-clipstral.sh").read_text()
+INSTALLER = (REPO / "lanes/install-clipstral.sh").read_text()
 IMAGE, MODEL, REV = (re.search(rf'^CLIPSTRAL_{k}="([^"]+)"', INSTALLER, re.M).group(1) for k in ("IMAGE", "MODEL", "REV"))
 SUDOERS = (DASH / "sudoers-cockpit.template").read_text()
 ENV_BEFORE = {}
@@ -53,7 +54,7 @@ class Base(unittest.TestCase):
         cls.ck = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.ck)
         staged = cls.box / "staged-unit"
-        subprocess.run(["bash", str(REPO / "install-clipstral.sh"), "--stage", str(staged)], check=True, capture_output=True,
+        subprocess.run(["bash", str(REPO / "lanes/install-clipstral.sh"), "--stage", str(staged)], check=True, capture_output=True,
                        text=True, env=dict(os.environ, HF_CACHE=str(cls.hf)))
         cls.unit, cls.unit_text, cls.real_run = cls.systemd / U, staged.read_text(), cls.ck.run
 

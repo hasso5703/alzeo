@@ -11,6 +11,8 @@ import pathlib
 import re
 import subprocess
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 INSTALLERS = ("install-image.sh", "install-video.sh", "install-kolibri.sh", "install-nemotron.sh",
@@ -24,7 +26,7 @@ LAST_PARAGRAPH = {"install-speech.sh": "IN THE ONE COMMAND since v1.58.0"}
 class TheHelpIsTheHeader(unittest.TestCase):
     def test_each_prints_its_whole_header_and_no_code(self):
         for script in INSTALLERS:
-            path = REPO / script
+            path = REPO / where(script)
             text = path.read_text()
             lines = text.splitlines()
             end = next(i for i, ln in enumerate(lines) if i > 0 and not ln.startswith("#"))

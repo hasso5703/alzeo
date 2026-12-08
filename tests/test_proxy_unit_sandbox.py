@@ -18,8 +18,8 @@ import pathlib
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-UNIT = (REPO / "qwen38-keepalive.service.template").read_text()
-PROXY = ast.parse((REPO / "keepalive-proxy.py").read_text(), "keepalive-proxy.py")
+UNIT = (REPO / "systemd/qwen38-keepalive.service.template").read_text()
+PROXY = ast.parse((REPO / "servers/keepalive-proxy.py").read_text(), "keepalive-proxy.py")
 
 SANDBOX = {
     "NoNewPrivileges": "yes", "ProtectSystem": "strict", "ProtectHome": "read-only",

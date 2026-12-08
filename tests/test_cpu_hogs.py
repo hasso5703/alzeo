@@ -16,7 +16,7 @@ import time
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("cpu_hogs", REPO / "cpu-hogs.py")
+spec = importlib.util.spec_from_file_location("cpu_hogs", REPO / "lanes/cpu-hogs.py")
 hogs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hogs)
 # The offline suite asks no docker (TESTING.md): a docker on PATH that lists no container, and the
@@ -32,7 +32,7 @@ def tearDownModule():
 
 
 def cli(*args):
-    return subprocess.run([sys.executable, str(REPO / "cpu-hogs.py"), *args],
+    return subprocess.run([sys.executable, str(REPO / "lanes/cpu-hogs.py"), *args],
                           capture_output=True, text=True, timeout=60, env=ENV)
 
 

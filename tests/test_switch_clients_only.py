@@ -18,6 +18,8 @@ import shutil
 import subprocess
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tests"))
@@ -42,7 +44,7 @@ class ClientsOnly(unittest.TestCase):
         unit.write_text(f"[Service]\nExecStart=/bin/bash -c '/usr/bin/docker run --rm --name qwen38-{target} x \\\n"
                         f"    {flags} --port 30000'\n")
         # the clients as the lane's 262,144-token window left them
-        out = subprocess.run([sys.executable, str(REPO / gen), "http://127.0.0.1:30001/v1", str(cfg / "api-key"),
+        out = subprocess.run([sys.executable, str(REPO / where(gen)), "http://127.0.0.1:30001/v1", str(cfg / "api-key"),
                               "205000", "32000", "a name (local, 262K)"], capture_output=True, text=True, check=True)
         base = {"model": "qwen38/qwen3.8-27b", "compaction": {"preserve_recent_tokens": 46000, "prune": False},
                 "provider": {"qwen38": {"models": {"qwen3.8-27b": {
@@ -55,8 +57,8 @@ class ClientsOnly(unittest.TestCase):
         # what the script runs beside it in this mode
         # oc-permissions.py too: the merger loads its sibling, the server matcher (e449833e, review 7)
         for f in ("oc-limits.sh", "oc-merge-limits.py", "oc-permissions.py", "oc-point-default.py", gen, "pi-gen.py", "boxmem.py"):
-            (box.script.parent / f).write_text((REPO / f).read_text())
-        (box.script.parent / "oc-limits.sh").chmod(0o755)
+            (mkfile(box.script.parent / where(f))).write_text((REPO / where(f)).read_text())
+        (mkfile(box.script.parent / where("oc-limits.sh"))).chmod(0o755)
         box.target_unit = unit
         return box
 

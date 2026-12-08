@@ -6,14 +6,14 @@ whichever lane serves, flash included (discussion
 [discussion #38](https://github.com/hasso5703/alzeo/discussions/38)). Qwen3-ASR hears 30
 languages; Kokoro-82M speaks seven, with 41 voices. `./install.sh` installs it since
 v1.58.0, as it installs every lane (`--no-speech` leaves it out of the run that passes it,
-`--with-speech` proves it again); `./install-speech.sh` is its own installer, which that
+`--with-speech` proves it again); `./lanes/install-speech.sh` is its own installer, which that
 step runs, and the way to change its settings.
 
 ```bash
-./install-speech.sh                    # Qwen3-ASR 0.6B and Kokoro-82M, proved before it ends
-SPEECH_ASR=1.7b ./install-speech.sh    # the larger recognizer: French WER 5.6% against 9.7%, at real time
-SPEECH_BOOT=1 ./install-speech.sh      # start it now, and with the box
-./install-speech.sh --uninstall        # the unit and the runtime; the models stay
+./lanes/install-speech.sh                    # Qwen3-ASR 0.6B and Kokoro-82M, proved before it ends
+SPEECH_ASR=1.7b ./lanes/install-speech.sh    # the larger recognizer: French WER 5.6% against 9.7%, at real time
+SPEECH_BOOT=1 ./lanes/install-speech.sh      # start it now, and with the box
+./lanes/install-speech.sh --uninstall        # the unit and the runtime; the models stay
 ```
 
 It needs `ffmpeg` (`sudo apt-get install -y ffmpeg`, which the video lane needs too), and
@@ -228,7 +228,7 @@ Qwen3-TTS 0.6B at 0.25 RTF with 70 ms to the first audio, at about 8 GiB of GPU 
 
 ### What speech costs the text lane
 
-`./bench.sh` greedy median on the flash lane, every run checked against the proxy's log for
+`./bench/bench.sh` greedy median on the flash lane, every run checked against the proxy's log for
 agent traffic (runs that overlapped it are not in the table). Reference: 47.5 to 48.3 tok/s.
 
 | speech running during the bench | greedy median |

@@ -452,7 +452,7 @@ class Parse(Base):
         source). The old pattern, "on :", only matched the first, so the page showed
         v6.20 on the reference box while v6.24 ran."""
         import re
-        src = (REPO / "keepalive-proxy.py").read_text()
+        src = (REPO / "servers/keepalive-proxy.py").read_text()
         tpl = re.search(r'log\(f"(v([\d.]+) on \{BIND\}:\{port\} -> [^"]*)"\)', src)
         current = tpl.group(2)
         banner = "[proxy] " + re.sub(r"\{[^}]*\}", "x", tpl.group(1).replace("{BIND}", "0.0.0.0")
@@ -478,7 +478,7 @@ class Parse(Base):
         # "unknown", and the warning that the deployed proxy is not the repo's copy could never show (review,
         # 2026-11-03)
         self.box({"git": ""})
-        repo = (REPO / "keepalive-proxy.py").read_bytes()
+        repo = (REPO / "servers/keepalive-proxy.py").read_bytes()
         want = "v" + re.search(rb"\nv(\d+\.\d+):", repo).group(1).decode()
         deployed = pathlib.Path(self.cp.CONFIG_DIR) / "keepalive-proxy.py"
         self.addCleanup(deployed.unlink, missing_ok=True)
@@ -2229,7 +2229,7 @@ class ALaneTheBoxDoesNotHoldHasNoCardPillOrGate(Base):
             self.cp.STATE["engine_fast"] = {"data": {"healthy": False}}
 
     def registry_on_demand(self):
-        spec = importlib.util.spec_from_file_location("lane_registry_for_guard", REPO / "lane_registry.py")
+        spec = importlib.util.spec_from_file_location("lane_registry_for_guard", REPO / "lanes/lane_registry.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return {f["unit"]: lane for lane, f in mod.LANES.items() if f["installer"] != "install.sh"}

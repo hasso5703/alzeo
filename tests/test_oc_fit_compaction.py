@@ -20,7 +20,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("oc_fit_compaction", REPO / "oc-fit-limits.py")
+    spec = importlib.util.spec_from_file_location("oc_fit_compaction", REPO / "clients/oc-fit-limits.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m

@@ -16,7 +16,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("systemone_check_hosted", REPO / "systemone-check.py")
+spec = importlib.util.spec_from_file_location("systemone_check_hosted", REPO / "tools/systemone-check.py")
 sc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sc)
 

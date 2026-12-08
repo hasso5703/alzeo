@@ -172,7 +172,7 @@ class TheRelay(unittest.TestCase):
         was = {k: os.environ.get(k) for k in env}
         self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v) for k, v in was.items()])
         os.environ.update(env)
-        spec = importlib.util.spec_from_file_location("kproxy_embeddings", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_embeddings", REPO / "servers/keepalive-proxy.py")
         mod = importlib.util.module_from_spec(spec)
         err, sys.stderr = sys.stderr, io.StringIO()
         try:
@@ -393,7 +393,7 @@ class TheRelay(unittest.TestCase):
         """Its 2 s can pass on a box at work: a lane that served was said to be starting, or its requests went to the text
         engine (review of v1.60.0)."""
         self.spawn(embed_active=True)
-        spec = importlib.util.spec_from_file_location("kproxy_silent", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_silent", REPO / "servers/keepalive-proxy.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
 

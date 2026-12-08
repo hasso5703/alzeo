@@ -16,7 +16,7 @@ import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 UNINSTALL = (REPO / "uninstall.sh").read_text()
-INSTALL_IMAGE = (REPO / "install-image.sh").read_text()
+INSTALL_IMAGE = (REPO / "lanes/install-image.sh").read_text()
 
 
 def removal(text, start):

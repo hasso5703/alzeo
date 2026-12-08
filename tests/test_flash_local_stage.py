@@ -20,7 +20,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tests"))
 from test_lean_level import STOCK  # noqa: E402  (the template patch-template.py knows how to patch)
 
-PINS = {k: v.strip('"') for k, v in (line.split("=", 1) for line in (REPO / "install-flash-local.sh").read_text().splitlines()
+PINS = {k: v.strip('"') for k, v in (line.split("=", 1) for line in (REPO / "lanes/install-flash-local.sh").read_text().splitlines()
                                        if line.startswith("FLASH_LOCAL_") and "=" in line)}
 HUB = "models--" + PINS["FLASH_LOCAL_REPO"].replace("/", "--")
 MTP_HUB = "models--" + PINS["FLASH_LOCAL_MTP_REPO"].replace("/", "--")
@@ -78,7 +78,7 @@ class Box:
     def stage(self, cwd=None, **env):
         e = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "HF_CACHE": str(self.hf),
              "LANES_UNIT_DIR": str(self.units), **env}
-        r = subprocess.run(["bash", str(REPO / "install-flash-local.sh"), "--stage", str(self.out)],
+        r = subprocess.run(["bash", str(REPO / "lanes/install-flash-local.sh"), "--stage", str(self.out)],
                            capture_output=True, text=True, env=e, timeout=120, cwd=cwd)
         return r.returncode, r.stdout + r.stderr
 
@@ -122,7 +122,7 @@ class TheStagedUnit(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         # what the unit reads at its start is there: the filter, the template with lean as its default (v1.46.4)
         cfg = self.box.home / ".config" / "qwen38"
-        self.assertEqual((cfg / "seccomp-io-uring.json").read_bytes(), (REPO / "seccomp-io-uring.json").read_bytes())
+        self.assertEqual((cfg / "seccomp-io-uring.json").read_bytes(), (REPO / "lanes/seccomp-io-uring.json").read_bytes())
         self.assertIn("reasoning_effort|default('lean')", (cfg / "chat-template-flash-local.jinja").read_text())
 
     def test_its_boot_leaves_the_box_its_memory(self):
@@ -357,12 +357,12 @@ class TheStagedUnit(unittest.TestCase):
             self.assertTrue((cfg / "flash-local-cache" / cache).is_dir(), cache)
 
     def test_its_room_is_checked_before_the_switch_and_the_install_fetch(self):
-        r = subprocess.run(["bash", str(REPO / "install-flash-local.sh"), "--room"], capture_output=True, text=True,
+        r = subprocess.run(["bash", str(REPO / "lanes/install-flash-local.sh"), "--room"], capture_output=True, text=True,
                            timeout=120, env={"PATH": "/usr/bin:/bin", "HOME": str(self.box.home), "HF_CACHE": str(self.box.hf),
                                              "LANES_UNIT_DIR": str(self.box.units), "FLASH_LOCAL_PLE_DIR": str(self.box.t / "c")})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("room for the table's copies under", r.stdout)
-        installer = (REPO / "install-flash-local.sh").read_text()
+        installer = (REPO / "lanes/install-flash-local.sh").read_text()
         self.assertLess(installer.rindex("\nlane_table_room\n"), installer.index('vlane_fetch "$MODEL" "$MODEL_REV"'))
         switch = (REPO / "switch-model.sh").read_text()
         block = switch[switch.index('if [ "$CHOICE" = "flash-local" ]; then'):]
@@ -481,7 +481,7 @@ class TheMillionTokenWindow(unittest.TestCase):
         (self.snap / "config.json").write_text(json.dumps(moved))
         rc, out = self.box.stage(FLASH_LOCAL_PLE_DIR="none", FLASH_LOCAL_CONTEXT="1m")
         self.assertNotEqual(rc, 0, out)
-        self.assertIn("FLASH_LOCAL_CONTEXT=native ./install-flash-local.sh --units-only", out)
+        self.assertIn("FLASH_LOCAL_CONTEXT=native ./lanes/install-flash-local.sh --units-only", out)
         self.assertFalse((self.cfg / "flash-local-context").exists())
         rc, out = self.box.stage(FLASH_LOCAL_PLE_DIR="none")          # the Load after it
         self.assertEqual((rc, self.window()), (0, "262144"), out)
@@ -491,7 +491,7 @@ class TheMillionTokenWindow(unittest.TestCase):
         # the unit took the 1M window and named overrides no run had written, and its start failed (code review of
         # v1.45.2). The installer's own lines from the choice to the render run here, as --units-only runs them.
         (self.snap / "config.json").unlink()
-        text = (REPO / "install-flash-local.sh").read_text()
+        text = (REPO / "lanes/install-flash-local.sh").read_text()
         part = text[text.index('CONTEXT_CHOICE="$CONFIG_DIR/flash-local-context"'):
                     text.index("# Step 4, the one part that needs root")]
         unit = self.box.t / "units-only.service"
@@ -533,7 +533,7 @@ class TheMillionTokenWindow(unittest.TestCase):
 
     def test_a_lane_that_serves_is_told_when_its_overrides_changed(self):
         # vlane_put_unit is handed what the engine reads at its start: the overrides too, when its unit reads them
-        text = (REPO / "install-flash-local.sh").read_text()
+        text = (REPO / "lanes/install-flash-local.sh").read_text()
         body = text[text.index("install_service(){"):]
         body = body[:body.index("\n}\n")]
         self.assertIn("! grep -q -- '--hf-overrides' \"$RENDER\" || starts+=(\"$YARN_JSON\")", body)
@@ -556,7 +556,7 @@ class TheMillionTokenWindow(unittest.TestCase):
 
     def run_lines(self, mode, tail, **env):
         """The installer's own lines from the choice to the render, then `tail`, as `mode` runs them."""
-        text = (REPO / "install-flash-local.sh").read_text()
+        text = (REPO / "lanes/install-flash-local.sh").read_text()
         part = text[text.index('CONTEXT_CHOICE="$CONFIG_DIR/flash-local-context"'):
                     text.index("# Step 4, the one part that needs root")]
         script = "\n".join(["set -euo pipefail", 'die(){ echo "die: $*"; exit 1; }', "step(){ :; }", f'HERE="{REPO}"',
@@ -574,7 +574,7 @@ class TheMillionTokenWindow(unittest.TestCase):
     def test_prepare_keeps_the_choice_its_load_renders_once_checked(self):
         # --prepare renders nothing: the choice given with it was dropped, and its Load served the native window with no
         # word of it (second review of v1.45.2); then it kept one a checkpoint already in the cache refuses (third)
-        text = (REPO / "install-flash-local.sh").read_text()
+        text = (REPO / "lanes/install-flash-local.sh").read_text()
         block = text[text.index('if [ "$MODE" = prepare ]; then'):]
         block = block[:block.index("\nfi\n") + 4].replace("exit 0", ":")
         moved = json.loads(json.dumps(self.CONFIG))
@@ -676,7 +676,7 @@ class TheEffortARequestThatNamesNoneGets(unittest.TestCase):
         # v1.46.3 wrote the template with LEAN_DEFAULT=0. Left unset, the patcher keeps the default of the template
         # installed, so the installer says LEAN_DEFAULT=1, or every such box would have stayed at xhigh
         def patch(**env):
-            r = subprocess.run([sys.executable, str(REPO / "patch-template.py"), str(self.box.hf), str(self.template),
+            r = subprocess.run([sys.executable, str(REPO / "lanes/patch-template.py"), str(self.box.hf), str(self.template),
                                 PINS["FLASH_LOCAL_REV"], PINS["FLASH_LOCAL_REPO"]], capture_output=True, text=True,
                                timeout=60, env={"PATH": "/usr/bin:/bin", **env})
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -689,7 +689,7 @@ class TheEffortARequestThatNamesNoneGets(unittest.TestCase):
         self.assertFalse(self.choice.exists())
         # said once, with the command that keeps xhigh: the run after finds a template at lean
         self.assertIn("answers at the lean effort by default from now on (xhigh until v1.46.3): FLASH_LOCAL_EFFORT=xhigh "
-                      "./install-flash-local.sh --units-only", out)
+                      "./lanes/install-flash-local.sh --units-only", out)
         rc, out = self.box.stage(FLASH_LOCAL_PLE_DIR="none")
         self.assertEqual((rc, self.default()), (0, "lean"), out)
         self.assertNotIn("from now on", out)
@@ -697,12 +697,12 @@ class TheEffortARequestThatNamesNoneGets(unittest.TestCase):
     def run_lines(self, mode, tail, **env):
         """The installer's own lines from the end of its --uninstall to the render (the template, the choices kept, the
         unit), with vllm-lane.sh's, then `tail`, as `mode` runs them: no sudo, no docker."""
-        text = (REPO / "install-flash-local.sh").read_text()
+        text = (REPO / "lanes/install-flash-local.sh").read_text()
         uninstall = text.index('if [ "$ACTION" = uninstall ]; then')
         part = text[text.index("\n  exit 0\nfi\n", uninstall) + len("\n  exit 0\nfi\n"):
                     text.index("# Step 4, the one part that needs root")]
         script = "\n".join(["set -euo pipefail", 'die(){ echo "die: $*"; exit 1; }', "step(){ :; }", f'HERE="{REPO}"',
-                            f'. "{REPO}/vllm-lane.sh"', "UNIT=qwen38-flash-local.service", f'CONFIG_DIR="{self.cfg}"',
+                            f'. "{REPO}/lanes/vllm-lane.sh"', "UNIT=qwen38-flash-local.service", f'CONFIG_DIR="{self.cfg}"',
                             f'HF_CACHE="{self.box.hf}"', f'MODEL="{PINS["FLASH_LOCAL_REPO"]}"',
                             f'MODEL_REV="{PINS["FLASH_LOCAL_REV"]}"', f"MODE={mode}",
                             f"LOCAL_IMAGE=img GMU=0.8 SEQS={PINS['FLASH_LOCAL_SEQS']} ENGINE_BIND=127.0.0.1 PORT=30000",
@@ -716,7 +716,7 @@ class TheEffortARequestThatNamesNoneGets(unittest.TestCase):
 
     def units_lines(self):
         """--units-only's own lines for the template, as the installer has them, then the render of its unit."""
-        text = (REPO / "install-flash-local.sh").read_text()
+        text = (REPO / "lanes/install-flash-local.sh").read_text()
         start = text.index("  lane_table mounts\n", text.index("the image and the checkpoint come with the lane's first Load"))
         lines = text[start + len("  lane_table mounts\n"):text.index("  install_service\n", start)]
         self.assertIn("lane_template_if_cached", lines)
@@ -744,7 +744,7 @@ class TheEffortARequestThatNamesNoneGets(unittest.TestCase):
         self.assertNotIn("from now on", out)
 
     def test_units_only_and_prepare_keep_the_choice_for_the_load(self):
-        # FLASH_LOCAL_EFFORT=xhigh ./install-flash-local.sh --units-only: its lines (the template when the checkpoint is
+        # FLASH_LOCAL_EFFORT=xhigh ./lanes/install-flash-local.sh --units-only: its lines (the template when the checkpoint is
         # in the cache, then the unit), before the checkpoint is there and once it is, then --prepare's
         units = self.units_lines()
         source = self.box.hf / "hub" / HUB / "snapshots" / PINS["FLASH_LOCAL_REV"] / "chat_template.jinja"
@@ -760,7 +760,7 @@ class TheEffortARequestThatNamesNoneGets(unittest.TestCase):
         self.assertEqual((rc, self.default(), self.choice.exists()), (0, "lean", False), out)
         rc, out = self.run_lines("units", units, FLASH_LOCAL_EFFORT="xhigh")
         self.assertEqual((rc, self.default(), self.choice.read_text()), (0, "xhigh", "xhigh\n"), out)
-        text = (REPO / "install-flash-local.sh").read_text()
+        text = (REPO / "lanes/install-flash-local.sh").read_text()
         block = text[text.index('if [ "$MODE" = prepare ]; then'):]
         block = block[:block.index("\nfi\n") + 4].replace("exit 0", ":")
         rc, out = self.run_lines("prepare", block, FLASH_LOCAL_EFFORT="")
@@ -798,7 +798,7 @@ class CopiesDeletedAreTheLoadsToMakeAgain(unittest.TestCase):
         return out
 
     def needs(self):
-        r = subprocess.run(["bash", "-c", f'set -euo pipefail; CONFIG_DIR="{self.cfg}"; . "{REPO}/lanes.sh"; unit_needs "{self.unit}"'],
+        r = subprocess.run(["bash", "-c", f'set -euo pipefail; CONFIG_DIR="{self.cfg}"; . "{REPO}/lanes/lanes.sh"; unit_needs "{self.unit}"'],
                            capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{self.box.t}/bin:/usr/bin:/bin", "HOME": str(self.box.home)})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -864,7 +864,7 @@ class TheHeadNotFetchedYetWaitsForTheLoad(unittest.TestCase):
         shutil.rmtree(self.box.t, ignore_errors=True)
 
     def needs(self, unit):
-        r = subprocess.run(["bash", "-c", f'set -euo pipefail; CONFIG_DIR="{self.cfg}"; . "{REPO}/lanes.sh"; unit_needs "{unit}"'],
+        r = subprocess.run(["bash", "-c", f'set -euo pipefail; CONFIG_DIR="{self.cfg}"; . "{REPO}/lanes/lanes.sh"; unit_needs "{unit}"'],
                            capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{self.box.t}/bin:/usr/bin:/bin", "HOME": str(self.box.home)})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -913,7 +913,7 @@ class TheHeadNotFetchedYetWaitsForTheLoad(unittest.TestCase):
         self.assertEqual(re.findall(r"-v \S+:/root/\.cache/huggingface/hub/\S+:ro", self.box.out.read_text()), [])
 
     def test_a_copy_is_never_made_of_a_file_not_fetched(self):
-        r = subprocess.run([sys.executable, "-I", str(REPO / "ple-table.py"), str(self.box.hf), PINS["FLASH_LOCAL_REPO"],
+        r = subprocess.run([sys.executable, "-I", str(REPO / "lanes/ple-table.py"), str(self.box.hf), PINS["FLASH_LOCAL_REPO"],
                             PINS["FLASH_LOCAL_REV"], "--home", str(self.box.home), "--dir", str(self.box.t / "copies"),
                             "--replace", MTP_BLOB, PINS["FLASH_LOCAL_MTP_REPO"], PINS["FLASH_LOCAL_MTP_REV"],
                             PINS["FLASH_LOCAL_MTP_FILE"], "--replace-sha256", MTP_SHA, "copy"],
@@ -942,7 +942,7 @@ class TheLoadSetsTheClientsForTheWindow(unittest.TestCase):
         for tool in ("systemctl", "sudo"):
             (self.bin / tool).write_text("#!/bin/sh\nexit 1\n")
             (self.bin / tool).chmod(0o755)
-        gen = subprocess.run([sys.executable, str(REPO / "oc-flash-local.py"), "http://127.0.0.1:30001/v1",
+        gen = subprocess.run([sys.executable, str(REPO / "clients/oc-flash-local.py"), "http://127.0.0.1:30001/v1",
                               str(self.cfg / "api-key"), "205000", "32000",
                               "Qwen3.8-Flash-Next FP4-Local NVIDIA + MTP (local, 262K)"],
                              capture_output=True, text=True, check=True)
@@ -971,7 +971,7 @@ class TheLoadSetsTheClientsForTheWindow(unittest.TestCase):
 
     def test_a_load_to_1m_and_back_moves_the_limits_of_the_entry_already_there(self):
         for window, ctx, label in ((1048576, 840000, "(local, 1M)"), (262144, 205000, "(local, 262K)")):
-            keep = int(subprocess.run(["bash", str(REPO / "oc-limits.sh"), "--preserve", str(ctx)],
+            keep = int(subprocess.run(["bash", str(REPO / "clients/oc-limits.sh"), "--preserve", str(ctx)],
                                       capture_output=True, text=True, check=True).stdout)
             for c in self.load(window):
                 with self.subTest(window=window):
@@ -1035,7 +1035,7 @@ class TheInstallSetsTheClientsForTheWindow(unittest.TestCase):
         self.assertLess(start, self.TEXT.index('side_install flash-local "$(side_mode'))
         r = subprocess.run(["bash", "-c", block + 'echo "after=${FLASH_LOCAL_CONTEXT-unset}"'], capture_output=True,
                            text=True, timeout=30, env={"PATH": "/usr/bin:/bin", "FLASH_LOCAL_CONTEXT": "1m"})
-        self.assertIn("FLASH_LOCAL_CONTEXT=1m ./install-flash-local.sh --units-only", r.stdout)
+        self.assertIn("FLASH_LOCAL_CONTEXT=1m ./lanes/install-flash-local.sh --units-only", r.stdout)
         self.assertIn("after=unset", r.stdout)
 
     def test_flash_local_effort_is_not_read_by_the_install(self):
@@ -1046,7 +1046,7 @@ class TheInstallSetsTheClientsForTheWindow(unittest.TestCase):
         self.assertLess(start, self.TEXT.index('side_install flash-local "$(side_mode'))
         r = subprocess.run(["bash", "-c", block + 'echo "after=${FLASH_LOCAL_EFFORT-unset}"'], capture_output=True,
                            text=True, timeout=30, env={"PATH": "/usr/bin:/bin", "FLASH_LOCAL_EFFORT": "xhigh"})
-        self.assertIn("FLASH_LOCAL_EFFORT=xhigh ./install-flash-local.sh --units-only", r.stdout)
+        self.assertIn("FLASH_LOCAL_EFFORT=xhigh ./lanes/install-flash-local.sh --units-only", r.stdout)
         self.assertIn("after=unset", r.stdout)
 
 

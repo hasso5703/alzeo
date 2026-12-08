@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localports  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
-TOOL = REPO / "bench-agent.py"
+TOOL = REPO / "bench/bench-agent.py"
 MODE = ["hang"]
 
 

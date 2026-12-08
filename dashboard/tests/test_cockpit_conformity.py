@@ -19,6 +19,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
@@ -165,8 +167,8 @@ class TheUpdateTierCarriesIt(unittest.TestCase):
         cp._CONFORM_CACHE.clear()
         cp.conformity_state()
         scripts = {script for script, _ in cp._conformity().SIDE.values()}
-        self.assertIn("install-flash-unsloth.sh", scripts)
-        self.assertLessEqual({cp.REPO_DIR / n for n in scripts}, set(seen))
+        self.assertIn("lanes/install-flash-unsloth.sh", scripts)
+        self.assertLessEqual({cp.REPO_DIR / where(n) for n in scripts}, set(seen))
 
     def test_what_cannot_be_read_is_not_said(self):
         cp, _, _ = self.box("cockpit_conform_e", key_at=OLD_BOX)
@@ -189,9 +191,9 @@ class TheUpdateTierCarriesIt(unittest.TestCase):
 
 def loads(text):
     """The repository's own modules a source loads, by its path (names with a dash) or by import."""
-    out = set(re.findall(r'spec_from_file_location\(\s*"[^"]+",[^"\n]*(?:\n[^"\n]*)?"([A-Za-z0-9_-]+\.py)"', text))
+    out = set(re.findall(r'spec_from_file_location\(\s*"[^"]+",[^"\n]*(?:\n[^"\n]*)?"([A-Za-z0-9_/-]+\.py)"', text))
     out |= {m + ".py" for m in re.findall(r"^\s*(?:import|from) ([a-z_]+)\b", text, re.M)}
-    return {n for n in out if (REPO / n).is_file()}
+    return {where(n) for n in out if (REPO / where(n)).is_file()}       # by its path from the root (v1.64.2)
 
 
 class EveryModuleItLoadsIsWatched(unittest.TestCase):
@@ -205,16 +207,16 @@ class EveryModuleItLoadsIsWatched(unittest.TestCase):
         while todo:
             for name in loads(todo.pop()) - loaded:
                 loaded.add(name)
-                todo.append((REPO / name).read_text())
-        self.assertGreaterEqual(loaded, {"engine-inputs.py", "oc-fit-limits.py", "oc-merge-limits.py", "conformity.py",
-                                         "oc-permissions.py"})
+                todo.append((REPO / where(name)).read_text())
+        self.assertGreaterEqual(loaded, {"lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py",
+                                         "lanes/conformity.py", "clients/oc-permissions.py"})
         files = re.search(r"^REPO_CODE_FILES = \(([^)]*)\)", text, re.M).group(1)
         self.assertEqual(loaded, set(re.findall(r'"([^"]+)"', files)), "what the stale-code banner watches")
         restart = next(ln for ln in (DASH / "install-dashboard.sh").read_text().splitlines()
                        if 'stale_since "$UNIT"' in ln)
         for name in sorted(loaded):
             with self.subTest(module=name):
-                self.assertIn(f'"$REPO_DIR/{name}"', restart, "what the installer restarts the cockpit for")
+                self.assertIn(f'"$REPO_DIR/{where(name)}"', restart, "what the installer restarts the cockpit for")
 
 
 if __name__ == "__main__":

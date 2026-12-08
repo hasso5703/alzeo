@@ -2,7 +2,7 @@
 
 One page per model Alzeo serves, each with the one command that loads it, the numbers measured on
 the reference box, an ASUS Ascent GX10 (128 GB), and where their method lives. The numbers come
-from [BENCHMARKS.md](../../BENCHMARKS.md) and the lane pages it links, nothing here is estimated.
+from [BENCHMARKS.md](../BENCHMARKS.md) and the lane pages it links, nothing here is estimated.
 
 | Model, as the cockpit names it | Engine | Page | One command | Headline |
 |---|---|---|---|---|

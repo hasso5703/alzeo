@@ -20,6 +20,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import copy_root, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
@@ -29,6 +31,7 @@ from test_uninstall_without_sudo import Box  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+sys.path[1:1] = [str(REPO / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import lane_registry  # noqa: E402
 
 TEXT = (REPO / "install.sh").read_text()
@@ -105,20 +108,18 @@ class Update:
         stubs, st = wall._tmp("no-boot-stubs-"), wall._tmp("no-boot-systemd-")
         self.st, self.calls_file = st, stubs / "calls"
         self.calls_file.touch()
-        for f in REPO.iterdir():      # what install.sh reads beside itself
-            if f.is_file() and not (repo / f.name).exists():
-                shutil.copy2(f, repo / f.name)
+        copy_root(repo)      # what install.sh reads beside itself, each at its place
         shutil.copytree(REPO / "dashboard", repo / "dashboard", dirs_exist_ok=True)
         # what the run calls writes down its call; an installer keeps its text past that, for what is read in it
-        for f in repo.glob("install-*.sh"):
+        for f in repo.glob("lanes/install-*.sh"):
             body = f.read_text()
             f.write_text(f'#!/bin/bash\necho "{f.name} $*" >> "{self.calls_file}"\nexit 0\n' + body)
             f.chmod(0o755)
         for runs in ("dashboard/install-dashboard.sh", "dashboard/install-agent.sh", "prepare-lane.sh", "switch-model.sh"):
-            (repo / runs).write_text(f'#!/bin/bash\necho "{runs} $*" >> "{self.calls_file}"\n')
-            (repo / runs).chmod(0o755)
+            (repo / where(runs)).write_text(f'#!/bin/bash\necho "{runs} $*" >> "{self.calls_file}"\n')
+            (repo / where(runs)).chmod(0o755)
         for helper in ("patch-template.py", "patch-yarn.py", "patch-kv.py", "build-token-map.py"):
-            (repo / helper).write_text("import sys\nsys.exit(0)\n")   # they read a checkpoint's own files
+            (repo / where(helper)).write_text("import sys\nsys.exit(0)\n")   # they read a checkpoint's own files
         self.home = wall._tmp("no-boot-home-")
         self.cfg = self.home / ".config" / "qwen38"
         self.cfg.mkdir(parents=True)
@@ -526,7 +527,7 @@ case "$*" in
   *Result*) echo {result} ;; *-p\ Restart\ *) echo {restart} ;; *InactiveEnter*) echo {at} ;; esac
 """)
             fake.chmod(0o755)
-            return subprocess.run(["bash", "-c", f'sleep(){{ :; }}; . "{REPO}/lanes.sh"; lane_stopped qwen38-sglang.service'],
+            return subprocess.run(["bash", "-c", f'sleep(){{ :; }}; . "{REPO}/lanes/lanes.sh"; lane_stopped qwen38-sglang.service'],
                                   env={**os.environ, "PATH": f"{t}:{os.environ['PATH']}"}).returncode == 0
 
     def test_each(self):

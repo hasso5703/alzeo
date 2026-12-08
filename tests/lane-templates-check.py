@@ -143,8 +143,8 @@ def lane_specs(repo_dir=REPO):
     # the five fixes there: install.sh, and lanes.sh where the switch's and the Load's patcher call now
     # lives (patch_served_checkpoint), run patch-template.py with no --patches and no environment of
     # their own, or this check would render a template they do not write (code review)
-    for script, call in (("install.sh", 'python3 "$REPO_DIR/patch-template.py"'),
-                         ("lanes.sh", 'python3 "$(_lanes_dir)/patch-template.py"')):
+    for script, call in (("install.sh", 'python3 "$REPO_DIR/lanes/patch-template.py"'),
+                         ("lanes/lanes.sh", 'python3 "$(_lanes_dir)/patch-template.py"')):
         calls = [ln.strip() for ln in re.sub(r"\\\n", " ", (repo_dir / script).read_text()).splitlines()
                  if "patch-template.py" in re.sub(r"(^|\s)#.*$", "", ln)]
         if not calls or any("--patches" in c or not c.startswith(call) for c in calls):
@@ -152,7 +152,7 @@ def lane_specs(repo_dir=REPO):
     specs = [(t, *pin(install, p), {}) for t, p in targets]
     # the installers that put a text lane's unit, by their call of vlane_put_unit: a comment that names it is no call (the
     # NVIDIA Nemotron Transcribe lane's installer, which puts its unit with unit_put, says why it does not call it)
-    installers = sorted(f.name for f in repo_dir.glob("install-*.sh")
+    installers = sorted(f.name for f in (repo_dir / "lanes").glob("install-*.sh")
                         if re.search(r"^[^#\n]*\bvlane_put_unit\b", f.read_text(), re.M))
     known = sorted({f for f, _, _ in VLLM_LANES.values()} | {f for f, _, _, _ in GGUF_LANES.values()}
                    | {f for f, _, _ in SGLANG_LANES.values()} | {f for f, _, _, _ in NATIVE_LANES.values()})
@@ -160,13 +160,13 @@ def lane_specs(repo_dir=REPO):
         raise SystemExit(f"the lanes with an installer of their own are {installers}, this check knows {known}: add the new "
                          "lane to VLLM_LANES, GGUF_LANES, SGLANG_LANES or NATIVE_LANES")
     for name, (installer, prefix, env) in {**VLLM_LANES, **SGLANG_LANES}.items():
-        text = (repo_dir / installer).read_text()
+        text = (repo_dir / "lanes" / installer).read_text()
         if fixes_of(text, installer) != env:
             raise SystemExit(f"{installer} serves its template otherwise than {'VLLM_LANES' if name in VLLM_LANES else 'SGLANG_LANES'}"
                              f" says for {name}")
         specs.append((name, *pin(text, prefix), env))
     for name, (installer, prefix, part_var, env) in GGUF_LANES.items():
-        text = (repo_dir / installer).read_text()
+        text = (repo_dir / "lanes" / installer).read_text()
         if fixes_of(text, installer) != env:
             raise SystemExit(f"{installer} serves its template otherwise than GGUF_LANES says for {name}")
         part = re.search(rf'^{part_var}="([^"=]+)=[0-9a-f]{{64}}:\d+"', text, re.M)
@@ -174,7 +174,7 @@ def lane_specs(repo_dir=REPO):
             raise SystemExit(f"{installer} no longer pins {part_var} the way this check reads it")
         specs.append((name, *pin(text, prefix), {**env, "gguf": part.group(1)}))
     for name, (installer, prefix, encoder, sha256) in NATIVE_LANES.items():
-        text = (repo_dir / installer).read_text()
+        text = (repo_dir / "lanes" / installer).read_text()
         # its tokenizer's code renders the conversation: a template fix would patch a file the lane does not serve
         if fixes_of(text, installer) is not None:
             raise SystemExit(f"{installer} patches a chat template, and {name} serves its tokenizer's own encoding")
@@ -290,7 +290,7 @@ def served(repo, rev, fetched, spec):
         snap.mkdir(parents=True)
         (snap / "chat_template.jinja").write_text(named["default"])
         out = Path(d, "served.jinja")
-        argv = [sys.executable, str(REPO / "patch-template.py")] + ([f"--patches={patches}"] if patches else [])
+        argv = [sys.executable, str(REPO / "lanes/patch-template.py")] + ([f"--patches={patches}"] if patches else [])
         r = subprocess.run(argv + [d, str(out), rev, repo], capture_output=True, text=True, env={**os.environ, **spec})
         if r.returncode != 0:
             raise SystemExit(f"patch-template.py refused {repo}@{rev[:12]}:\n{r.stdout}{r.stderr}")
@@ -328,7 +328,7 @@ def served_gguf(repo, rev, spec, tries=5, sleep=time.sleep):
                     raise
                 sleep(2 ** (attempt + 1))
         out = Path(d, "served.jinja")
-        argv = [sys.executable, str(REPO / "patch-template.py")] + ([f"--patches={patches}"] if patches else [])
+        argv = [sys.executable, str(REPO / "lanes/patch-template.py")] + ([f"--patches={patches}"] if patches else [])
         r = subprocess.run(argv + [f"--gguf={local}", str(out)], capture_output=True, text=True, env={**os.environ, **spec})
         if r.returncode != 0:
             raise SystemExit(f"patch-template.py refused {repo}@{rev[:12]} {part}:\n{r.stdout}{r.stderr}")

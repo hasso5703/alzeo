@@ -63,7 +63,7 @@ def run(script, env, dpkg=DPKG):
         for name, body in (("docker", DOCKER), ("dpkg-query", dpkg)):
             (bin_ / name).write_text(body)
             (bin_ / name).chmod(0o755)
-        r = subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{REPO}/lanes.sh"\n{DIE}\n{STEP}\n{script}'],
+        r = subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{REPO}/lanes/lanes.sh"\n{DIE}\n{STEP}\n{script}'],
                            capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": t, **env})
     return r.returncode, r.stdout, r.stderr

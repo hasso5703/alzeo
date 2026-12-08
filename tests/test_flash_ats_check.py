@@ -23,9 +23,11 @@ import sys
 import tempfile
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-CHECK = REPO / "flash-ats-check.sh"
+CHECK = REPO / "lanes/flash-ats-check.sh"
 QUERY = "--query-gpu=addressing_mode --format=csv,noheader"
 # what nvidia-smi 580.178.04 answered on the reference box (2026-10-19): the mode, and for a field
 # it does not know (an older driver) this line and an empty one, with exit code 2
@@ -92,7 +94,7 @@ class TheCheck(Box):
         rc, _ = self.check(self.smi("None\n"), QWEN38_FLASH_SKIP_ATS_CHECK="1")
         self.assertEqual(rc, 1)
         for f in ("flash-ats-check.sh", "qwen38-flash-launch.sh.template", "docs/flash-lane.md", "CHANGELOG.md"):
-            self.assertFalse("SKIP_ATS" in (REPO / f).read_text(), f)
+            self.assertFalse("SKIP_ATS" in (REPO / where(f)).read_text(), f)
 
 
 class TheSharedQuestion(Box):
@@ -104,8 +106,8 @@ class TheSharedQuestion(Box):
         repo = self.t / "repo"
         repo.mkdir(exist_ok=True)
         if body is not None:
-            (repo / "flash-ats-check.sh").write_text(body)
-        r = subprocess.run(["bash", "-c", f'CONFIG_DIR="{self.t}/cfg"; REPO_DIR="{repo}"; . "{REPO}/lanes.sh"\n'
+            (mkfile(repo / where("flash-ats-check.sh"))).write_text(body)
+        r = subprocess.run(["bash", "-c", f'CONFIG_DIR="{self.t}/cfg"; REPO_DIR="{repo}"; . "{REPO}/lanes/lanes.sh"\n'
                             'if why="$(flash_cannot_start)"; then echo "CANNOT:$why"; else echo "CAN"; fi'],
                            capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
         return r.stdout.strip()
@@ -118,7 +120,7 @@ class TheSharedQuestion(Box):
 
 
 class TheLauncher(Box):
-    TEMPLATE = (REPO / "qwen38-flash-launch.sh.template").read_text()
+    TEMPLATE = (REPO / "systemd/qwen38-flash-launch.sh.template").read_text()
 
     def test_it_asks_before_the_table_is_written_or_the_image_runs(self):
         t = self.TEMPLATE
@@ -141,7 +143,7 @@ class TheLauncher(Box):
         "cannot start" with the reason, never as GPU memory held, and the exit code the unit does
         not start it again on."""
         r = self.run_head(self.smi("None\n"))
-        code = int(re.search(r"^RestartPreventExitStatus=(\d+)$", (REPO / "qwen38-flash.service.template").read_text(), re.M).group(1))
+        code = int(re.search(r"^RestartPreventExitStatus=(\d+)$", (REPO / "systemd/qwen38-flash.service.template").read_text(), re.M).group(1))
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         self.assertNotIn("REACHED", r.stdout)
         lc = load_lifecycle()
@@ -176,8 +178,8 @@ class TheInstaller(Box):
     TEXT = (REPO / "install.sh").read_text()
 
     def test_every_box_gets_the_check_as_it_gets_the_engine_preflight(self):
-        self.assertIn('cmp -s "$REPO_DIR/flash-ats-check.sh" "$CONFIG_DIR/flash-ats-check.sh"', self.TEXT)
-        self.assertIn('put_whole "$REPO_DIR/flash-ats-check.sh" "$CONFIG_DIR/flash-ats-check.sh"', self.TEXT)
+        self.assertIn('cmp -s "$REPO_DIR/lanes/flash-ats-check.sh" "$CONFIG_DIR/flash-ats-check.sh"', self.TEXT)
+        self.assertIn('put_whole "$REPO_DIR/lanes/flash-ats-check.sh" "$CONFIG_DIR/flash-ats-check.sh"', self.TEXT)
 
     def test_a_flash_install_asks_before_its_first_download(self):
         line = 'if [ "$LANE" = "flash" ] && ATS_CANNOT="$(flash_cannot_start)"; then'
@@ -191,9 +193,9 @@ class TheInstaller(Box):
         end = self.TEXT.index("\nfi\n", start) + len("\nfi\n")
         repo = self.t / "repo"
         repo.mkdir(exist_ok=True)
-        shutil.copy(CHECK, repo / "flash-ats-check.sh")
+        shutil.copy(CHECK, mkfile(repo / where("flash-ats-check.sh")))
         script = ("set -euo pipefail\ndie(){ echo \"DIE $*\"; exit 1; }\n"
-                  f'CONFIG_DIR="{self.t}/cfg"; REPO_DIR="{repo}"; . "{REPO}/lanes.sh"\n'
+                  f'CONFIG_DIR="{self.t}/cfg"; REPO_DIR="{repo}"; . "{REPO}/lanes/lanes.sh"\n'
                   f'LANE=flash; INSTALLED_CHOICE="{installed}"; SECONDARY="{secondary}"; UNITS_ONLY={units_only}\n'
                   + self.TEXT[start:end] + 'echo "UNITS_ONLY=$UNITS_ONLY CANNOT=${ATS_CANNOT:0:30}"\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
@@ -253,7 +255,7 @@ class TheInstaller(Box):
         out = self.ending("units")
         self.assertIn("its first Load from the cockpit's Lanes view builds it and fetches its weights", out)
         self.assertNotIn("switch-model.sh", out)
-        self.assertIn("./prepare-lane.sh 27b builds it", self.ending("units", cockpit=0))
+        self.assertIn("./lanes/prepare-lane.sh 27b builds it", self.ending("units", cockpit=0))
         out = self.ending("failed")
         self.assertIn("it did not install", out)
         self.assertIn("./install.sh --with-27b installs it whole", out)
@@ -280,11 +282,11 @@ class TheInstaller(Box):
         end = self.TEXT.index("  else\n    SECOND_STATE=off", start)
         repo = self.t / "repo"
         repo.mkdir(exist_ok=True)
-        shutil.copy(CHECK, repo / "flash-ats-check.sh")
+        shutil.copy(CHECK, mkfile(repo / where("flash-ats-check.sh")))
         (repo / "install.sh").write_text(f'env | grep "^QWEN38_" | sort > "{self.t}/asked"\n')
         script = (
             "set -euo pipefail\nstep(){ echo \"STEP $*\"; }\n"
-            f'CONFIG_DIR="{self.t}/cfg"; . "{REPO}/lanes.sh"; SECOND_FRESH=0; SECOND_TARGET=flash\n'
+            f'CONFIG_DIR="{self.t}/cfg"; . "{REPO}/lanes/lanes.sh"; SECOND_FRESH=0; SECOND_TARGET=flash\n'
             f'REPO_DIR="{repo}"; LANE=27b; SECOND_LANE=flash; SECOND_PREPARED={prepared}; ALL_WEIGHTS=0\n'
             f'WITH_FLASH={named}; WITH_27B=0; RECOMMENDED=0; PORT=30000; HF_CACHE=/hf; ENGINE_BIND=127.0.0.1\n'
             'PROXY_BIND=0.0.0.0; PROXY_PORT=30001; SECOND_STATE=""; SECOND_CANNOT=""; SECOND_ENV=()\n'

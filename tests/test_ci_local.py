@@ -17,7 +17,7 @@ import time
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "ci-local.sh"
+SCRIPT = REPO / "tools/ci-local.sh"
 # ci-local.sh reads the workflow with PyYAML, in the python3 it finds first on PATH
 HAVE_YAML = subprocess.run(["python3", "-c", "import yaml"], capture_output=True).returncode == 0
 

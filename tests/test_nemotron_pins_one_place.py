@@ -14,10 +14,12 @@ import re
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-NEM = (REPO / "install-nemotron.sh").read_text()
-SUPER = (REPO / "install-nemotron-super.sh").read_text()
+NEM = (REPO / "lanes/install-nemotron.sh").read_text()
+SUPER = (REPO / "lanes/install-nemotron-super.sh").read_text()
 SWITCH = (REPO / "switch-model.sh").read_text()
 
 # the lanes' shared block, from the choice of the lane to the pins read
@@ -42,7 +44,7 @@ def moved_repo(lane):
     text = re.sub(rf'(?m)^{pin}_GB="[^"]*"', f'{pin}_GB="27"', text)
     text = re.sub(rf'(?m)^{pin}_DRAFT_REPO="[^"]*"', f'{pin}_DRAFT_REPO="nvidia/another-drafter"', text)
     for name, (_, _, body, _) in LANES.items():
-        (d / LANES[name][0]).write_text(text if name == lane else body)
+        mkfile(d / where(LANES[name][0])).write_text(text if name == lane else body)
     return d
 
 
@@ -102,7 +104,7 @@ class EachNumberIsDeclaredOnce(unittest.TestCase):
             with self.subTest(lane=lane):
                 d = pathlib.Path(tempfile.mkdtemp(prefix="nem-pins-"))
                 for name, (other, _, body, _) in LANES.items():
-                    (d / other).write_text(re.sub(rf'(?m)^{pin}_GMU="[^"]*"\n', "", body) if name == lane else body)
+                    mkfile(d / where(other)).write_text(re.sub(rf'(?m)^{pin}_GMU="[^"]*"\n', "", body) if name == lane else body)
                 rc, out = bash(f'REPO_DIR="{d}"; CHOICE={lane}\n' + units(d) + SWITCH_PICK)
                 self.assertNotEqual(rc, 0)
                 self.assertIn(f"{installer} no longer defines {pin}_GMU", out)
@@ -118,7 +120,7 @@ class EachNumberIsDeclaredOnce(unittest.TestCase):
 
 def rendered(template, model, rev, draft, drev, gmu, d, seqs="4"):
     """The unit as the lane's installer renders its template with these pins."""
-    text = (REPO / template).read_text()
+    text = (REPO / where(template)).read_text()
     for k, v in (("__USER__", "u"), ("__GROUP__", "g"), ("__HOME__", str(d)), ("__IMAGE__", "qwen38-nemotron:test"),
                  ("__MODEL_DIR__", model.replace("/", "--")), ("__MODEL__", model), ("__REV__", rev),
                  ("__DRAFT__", draft), ("__DREV__", drev), ("__GMU__", gmu), ("__SEQS__", seqs),
@@ -182,8 +184,8 @@ class TheUnitFollowsThePinsWhole(unittest.TestCase):
         unit.write_text(rendered("qwen38-nemotron-super.service.template", *self.OLD, d, seqs="4"))
         repo = d / "repo"
         repo.mkdir()
-        (repo / "install-nemotron.sh").write_text(NEM)
-        (repo / "install-nemotron-super.sh").write_text(re.sub(r'(?m)^NEMOTRON_SUPER_SEQS="[^"]*"', 'NEMOTRON_SUPER_SEQS="2"', SUPER))
+        (mkfile(repo / where("install-nemotron.sh"))).write_text(NEM)
+        (mkfile(repo / where("install-nemotron-super.sh"))).write_text(re.sub(r'(?m)^NEMOTRON_SUPER_SEQS="[^"]*"', 'NEMOTRON_SUPER_SEQS="2"', SUPER))
         rc, out = bash(f'REPO_DIR="{repo}"; CHOICE=nemotron-super\n' + units(d) + 'sudo(){ "$@"; }\nunit_pending_clear(){ :; }\n'
                        + SWITCH_PICK + SWITCH_REWRITE + '\necho "rewritten=$NEM_REWRITTEN"')
         self.assertEqual(rc, 0, out)

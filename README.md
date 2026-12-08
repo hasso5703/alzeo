@@ -129,7 +129,7 @@ probabilities instead of text ([System One](docs/systemone.md)). Which model to 
   [what an agent runs and sends](docs/agents-and-network.md)
 - **Cockpit**: [the cockpit, view by view](docs/cockpit.md)
 - **Operations**: [day-to-day commands, four tools worth knowing, upgrades](docs/operations.md),
-  [the stack at a glance](docs/architecture.md), [every number and its method](BENCHMARKS.md), [what changed in each release](CHANGELOG.md)
+  [the stack at a glance](docs/architecture.md), [every number and its method](docs/BENCHMARKS.md), [what changed in each release](CHANGELOG.md)
 - **Troubleshooting**: [when an engine stops](docs/engine-restarts.md), [the GB10 unified-memory trap](docs/gb10-memory.md)
 - **Accessibility**: [what the cockpit and these pages do for a screen reader and the keyboard](docs/accessibility.md)
 
@@ -149,4 +149,4 @@ browser and the system ([accessibility](docs/accessibility.md)).
 Alzeo packages the work of others: SGLang, vLLM and llama.cpp, and the makers of every model and draft it serves.
 Who did what: [credits](docs/credits.md); the licence of each model, engine and package a box installs: [licenses](docs/licenses.md).
 
-MIT, see [LICENSE](LICENSE). Performance numbers are point-in-time measurements on one machine; your acceptance lengths (and therefore tok/s) vary with workload and language, see [BENCHMARKS.md](BENCHMARKS.md).
+MIT, see [LICENSE](LICENSE). Performance numbers are point-in-time measurements on one machine; your acceptance lengths (and therefore tok/s) vary with workload and language, see [BENCHMARKS.md](docs/BENCHMARKS.md).

@@ -99,9 +99,9 @@ still open). The top-k arm slices a tensor for every request, an empty tensor at
 survives the mix. A shared lane mixes on every step, so this is the only path the proxy takes;
 the receipts are line numbers in `keepalive-proxy.py`'s "System One endpoint" section.
 
-**Measured on the reference box** (`./bench-systemone.py`, byte-identical payloads to this box
+**Measured on the reference box** (`./bench/bench-systemone.py`, byte-identical payloads to this box
 and to the hosted Jev, public datasets at pinned revisions; the full protocol and every table
-are in [BENCHMARKS.md](../BENCHMARKS.md#typed-decisions-v115-the-system-one-endpoint-against-the-hosted-jev)):
+are in [BENCHMARKS.md](BENCHMARKS.md#typed-decisions-v115-the-system-one-endpoint-against-the-hosted-jev)):
 
 | task (public data, pinned revision) | hosted Jev (`jev-1.13.0`), accuracy [95% CI] | this lane, raw readout | this lane, two option orders (`SYSTEMONE_PERMUTATIONS=2`) | Jev minus raw, paired | ECE: Jev / raw / raw after a fitted temperature | p50 latency: Jev from this box / raw on loopback, 4 concurrent clients |
 |---|---:|---:|---:|---:|---:|---:|

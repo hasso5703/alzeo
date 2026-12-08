@@ -27,7 +27,7 @@ def _no_key():
     raise FileNotFoundError("no serving key in this harness")
 
 
-PROXY = Path(__file__).resolve().parents[1] / "keepalive-proxy.py"
+PROXY = Path(__file__).resolve().parents[1] / "servers/keepalive-proxy.py"
 
 
 class Engine(http.server.BaseHTTPRequestHandler):

@@ -4,9 +4,11 @@ on 2026-11-20 and 2026-12-01 without two lessons the others had held for weeks (
 import pathlib
 import re
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-UNITS = {p.name[:-len(".service.template")]: p.read_text() for p in sorted(REPO.glob("qwen38-*.service.template"))}
+UNITS = {p.name[:-len(".service.template")]: p.read_text() for p in sorted(glob("qwen38-*.service.template"))}
 # docker stop sends SIGTERM to the container's first process, which the kernel gives no default for it there: an engine that
 # handles none is killed after its wait, and docker run ends in 137, which systemd reads as a failure. These two end at once,
 # with 0: vectors_server.py (test_clipstral_server.StoppedByItsUnit)

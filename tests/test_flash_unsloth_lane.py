@@ -25,9 +25,11 @@ import time
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "install-flash-unsloth.sh").read_text()
+TEXT = (REPO / "lanes/install-flash-unsloth.sh").read_text()
 PINS = dict(re.findall(r'^(FLASH_UNSLOTH_[A-Z0-9_]+)="([^"]*)"', TEXT, re.M))
 PART1_PATH = PINS["FLASH_UNSLOTH_PART1"].rsplit("=", 1)[0]
 # the first part of its second target, UD-IQ3_XXS (v1.49)
@@ -42,8 +44,8 @@ def load(name, path):
     return mod
 
 
-PT = load("patch_template_for_unsloth", REPO / "patch-template.py")
-GF = load("gguf_fetch_under_test", REPO / "gguf-fetch.py")
+PT = load("patch_template_for_unsloth", REPO / "lanes/patch-template.py")
+GF = load("gguf_fetch_under_test", REPO / "lanes/gguf-fetch.py")
 # Unsloth's template as the patcher meets it: its five places, in Unsloth's words where it has its own
 UNSLOTH_TEMPLATE = "\n".join(["HEAD", PT.EFFORT_ANCHOR_UNSLOTH, PT.MSG_ANCHOR, PT.LEAN_ANCHOR, PT.SYSTEM_ANCHOR_UNSLOTH,
                               PT.TOOL_REF_ANCHOR, "TAIL"])
@@ -63,7 +65,7 @@ def proxy():
         sys.argv = ["keepalive-proxy.py"]
         err, sys.stderr = sys.stderr, io.StringIO()
         try:
-            _PROXY["m"] = load(f"kp_for_unsloth_{time.time_ns()}", REPO / "keepalive-proxy.py")
+            _PROXY["m"] = load(f"kp_for_unsloth_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
         finally:
             sys.stderr, sys.argv = err, saved_argv
             os.environ.clear()
@@ -121,7 +123,7 @@ class TheStagedUnit(unittest.TestCase):
     def stage(self, **env):
         e = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "HF_CACHE": str(self.hf),
              "LANES_UNIT_DIR": str(self.units), **({"FLASH_UNSLOTH_TARGET": self.TARGET} if self.TARGET else {}), **env}
-        r = subprocess.run(["bash", str(REPO / "install-flash-unsloth.sh"), "--stage", str(self.out)],
+        r = subprocess.run(["bash", str(REPO / "lanes/install-flash-unsloth.sh"), "--stage", str(self.out)],
                            capture_output=True, text=True, env=e, timeout=120)
         return r.returncode, r.stdout + r.stderr
 
@@ -265,7 +267,7 @@ class TheStagedUnit(unittest.TestCase):
         self.assertIn("--spec-type ngram-mod,draft-dflash --spec-draft-n-max 7 --spec-draft-p-min 0.5 "
                       "--spec-draft-sampling probabilistic", cmd)
         # one request's window, which opencode's limits and the proxy read: its own
-        said = subprocess.run(["bash", "-c", '. "$1"; llamacpp_window "$2"', "_", str(REPO / "lanes.sh"), str(self.out)],
+        said = subprocess.run(["bash", "-c", '. "$1"; llamacpp_window "$2"', "_", str(REPO / "lanes/lanes.sh"), str(self.out)],
                               capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(self.home)})
         self.assertEqual(said.stdout.strip(), "262144", said.stderr)
 
@@ -275,17 +277,17 @@ class TheStagedUnit(unittest.TestCase):
         repo = self.t / "repo"
         if not repo.is_dir():
             repo.mkdir()
-            for f in [*REPO.glob("*.sh"), *REPO.glob("*.py"), REPO / "qwen38-flash-unsloth.service.template"]:
-                shutil.copy(f, repo / f.name)
+            for f in [*glob("*.sh"), *glob("*.py"), REPO / "systemd/qwen38-flash-unsloth.service.template"]:
+                shutil.copy(f, mkfile(repo / f.relative_to(REPO)))
         text = TEXT
         for var, value in values.items():
             text, n = re.subn(rf'^FLASH_UNSLOTH_{var}="[^"]*"$', f'FLASH_UNSLOTH_{var}="{value}"', text, flags=re.M)
             self.assertEqual(n, 1, var)
-        (repo / "install-flash-unsloth.sh").write_text(text)
+        (mkfile(repo / where("install-flash-unsloth.sh"))).write_text(text)
         self.out.unlink(missing_ok=True)
         e = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "HF_CACHE": str(self.hf), "LANES_UNIT_DIR": str(self.units),
              **({"FLASH_UNSLOTH_TARGET": self.TARGET} if self.TARGET else {}), **(env or {})}
-        r = subprocess.run(["bash", str(repo / "install-flash-unsloth.sh"), "--stage", str(self.out)], capture_output=True,
+        r = subprocess.run(["bash", str(mkfile(repo / where("install-flash-unsloth.sh"))), "--stage", str(self.out)], capture_output=True,
                            text=True, env=e, timeout=120)
         return r.returncode, r.stdout + r.stderr, exec_command(self.out.read_text()) if self.out.exists() else ""
 
@@ -320,7 +322,7 @@ class TheStagedUnit(unittest.TestCase):
                 self.assertEqual(rc, 0, out)
                 self.assertRegex(cmd, rf"-c {c} {rest}\s+-md ")
                 self.assertNotIn("-kvu", cmd.split())
-                said = subprocess.run(["bash", "-c", '. "$1"; llamacpp_window "$2"', "_", str(REPO / "lanes.sh"), str(self.out)],
+                said = subprocess.run(["bash", "-c", '. "$1"; llamacpp_window "$2"', "_", str(REPO / "lanes/lanes.sh"), str(self.out)],
                                       capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(self.home)})
                 self.assertEqual(said.stdout.strip(), "262144", said.stderr)
         # the lane's own: two windows of 262,144, the KV cache in f16 (2026-11-12)
@@ -361,7 +363,7 @@ class TheWindowChosenAtInstall(unittest.TestCase):
     ONE = r"-c 1048576 -np 1 -ctk q8_0 -ctv q8_0 --rope-scaling yarn --yarn-orig-ctx 262144 --rope-scale 4\s+-md "
 
     def window(self):
-        r = subprocess.run(["bash", "-c", '. "$1"; llamacpp_window "$2"', "_", str(REPO / "lanes.sh"), str(self.out)],
+        r = subprocess.run(["bash", "-c", '. "$1"; llamacpp_window "$2"', "_", str(REPO / "lanes/lanes.sh"), str(self.out)],
                            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(self.home)})
         return r.stdout.strip()
 
@@ -399,7 +401,7 @@ class TheWindowChosenAtInstall(unittest.TestCase):
     def test_units_only_and_prepare_keep_the_choice_for_the_load(self):
         # --units-only renders the unit (install_service), and its render keeps the choice; --prepare renders nothing
         # and keeps it for the Load that does, as on the FP4-Local lane (second review of v1.45.2)
-        text = (REPO / "install-flash-unsloth.sh").read_text()
+        text = (REPO / "lanes/install-flash-unsloth.sh").read_text()
         units = text[text.index('if [ "$MODE" = units ]; then'):]
         self.assertIn("\n  install_service\n", units[:units.index("\nfi\n")])
         service = text[text.index("install_service(){"):]
@@ -436,7 +438,7 @@ class TheWindowChosenAtInstall(unittest.TestCase):
             (stubs / tool).write_text(f'#!/bin/bash\necho "{tool} $*" >> "{log}"\n'
                                       + ('[ "$1" = is-enabled ] && exit 1\n' if tool == "systemctl" else "") + "exit 0\n")
             (stubs / tool).chmod(0o755)
-        r = subprocess.run(["bash", str(REPO / "install-flash-unsloth.sh"), "--uninstall"], capture_output=True, text=True,
+        r = subprocess.run(["bash", str(REPO / "lanes/install-flash-unsloth.sh"), "--uninstall"], capture_output=True, text=True,
                            timeout=60, env={"PATH": f"{stubs}:/usr/bin:/bin", "HOME": str(self.home),
                                             "HF_CACHE": str(self.hf), "LANES_UNIT_DIR": str(self.units)})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -458,8 +460,8 @@ class TheSecondTarget(unittest.TestCase):
 
     def read(self, fn):
         """lanes.sh's fn of the staged unit: its window, or its target."""
-        args = ["$2"] if fn == "llamacpp_window" else ["$2", str(REPO / "install-flash-unsloth.sh")]
-        r = subprocess.run(["bash", "-c", f'. "$1"; {fn} {" ".join(args)}', "_", str(REPO / "lanes.sh"), str(self.out)],
+        args = ["$2"] if fn == "llamacpp_window" else ["$2", str(REPO / "lanes/install-flash-unsloth.sh")]
+        r = subprocess.run(["bash", "-c", f'. "$1"; {fn} {" ".join(args)}', "_", str(REPO / "lanes/lanes.sh"), str(self.out)],
                            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(self.home)})
         return r.stdout.strip()
 
@@ -574,7 +576,7 @@ class TheSecondTarget(unittest.TestCase):
         total = sum(int(p.rsplit(":", 1)[1]) for p in parts) + int(PINS["FLASH_UNSLOTH_DRAFT"].rsplit(":", 1)[1])
         self.assertEqual(int(PINS["FLASH_UNSLOTH_IQ3_GB"]), -(-total // 10**9))
         # check-pins.sh asks the Hub's pointer of each, as of UD-Q4_K_XL's
-        pins = (REPO / "check-pins.sh").read_text()
+        pins = (REPO / "tools/check-pins.sh").read_text()
         self.assertIn('check_model "unsloth-iq3-part$n" "$FLASH_UNSLOTH_REPO" "$FLASH_UNSLOTH_REV" "${part%=*}" "$sha"', pins)
 
 
@@ -589,7 +591,7 @@ class ThePatcherReadsAGguf(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             f, out = pathlib.Path(d, "x.gguf"), pathlib.Path(d, "out.jinja")
             f.write_bytes(gguf(UNSLOTH_TEMPLATE))
-            r = subprocess.run([sys.executable, str(REPO / "patch-template.py"), f"--gguf={f}", str(out)],
+            r = subprocess.run([sys.executable, str(REPO / "lanes/patch-template.py"), f"--gguf={f}", str(out)],
                                capture_output=True, text=True, env={**os.environ, "LEAN_DEFAULT": "1"})
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(r.stdout.count("applied"), 5, r.stdout)
@@ -602,7 +604,7 @@ class ThePatcherReadsAGguf(unittest.TestCase):
             for name, body in (("no.gguf", b"NOPE" + b"\0" * 32), ("bare.gguf", b"GGUF" + struct.pack("<IQQ", 3, 0, 0))):
                 f = pathlib.Path(d, name)
                 f.write_bytes(body)
-                r = subprocess.run([sys.executable, str(REPO / "patch-template.py"), f"--gguf={f}", str(pathlib.Path(d, "o"))],
+                r = subprocess.run([sys.executable, str(REPO / "lanes/patch-template.py"), f"--gguf={f}", str(pathlib.Path(d, "o"))],
                                    capture_output=True, text=True)
                 self.assertNotEqual(r.returncode, 0, name)
                 self.assertFalse(pathlib.Path(d, "o").exists(), name)
@@ -801,7 +803,7 @@ class TheStartCheck(unittest.TestCase):
     """llamacpp-files.sh: exit 78 with the line the cockpit reads when a file the engine reads is not whole."""
 
     def check(self, *files):
-        r = subprocess.run(["bash", str(REPO / "llamacpp-files.sh"), "qwen38-flash-unsloth.service", "flash-unsloth", *files],
+        r = subprocess.run(["bash", str(REPO / "lanes/llamacpp-files.sh"), "qwen38-flash-unsloth.service", "flash-unsloth", *files],
                            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "LLAMACPP_FILES_TRIES": "0"})
         return r.returncode, r.stderr
 
@@ -833,11 +835,11 @@ class TheSwitchAndThePins(unittest.TestCase):
 
     def test_the_switch_fetches_through_the_installer_and_stops_there_on_a_fetch_alone(self):
         b = self.block()
-        at = b.index('bash "$REPO_DIR/install-flash-unsloth.sh" --fetch')
+        at = b.index('bash "$REPO_DIR/lanes/install-flash-unsloth.sh" --fetch')
         after = b[b.index("\n", b.index("|| die ", at)) + 1:].lstrip()
         self.assertTrue(after.startswith('fetched "$FLASH_UNSLOTH_REPO @'), after[:80])
         # and its stage after it, at the path the cockpit's sudoers names
-        self.assertLess(at, b.index('bash "$REPO_DIR/install-flash-unsloth.sh" --stage "$FLU_STAGE"'))
+        self.assertLess(at, b.index('bash "$REPO_DIR/lanes/install-flash-unsloth.sh" --stage "$FLU_STAGE"'))
         self.assertIn('sudo install -m 644 "$FLU_STAGE" "$FLASH_UNSLOTH_UNIT"', b)
         self.assertNotIn("ckpt-fetch.py", b)
 
@@ -847,7 +849,7 @@ class TheSwitchAndThePins(unittest.TestCase):
         b = self.block()
         for mode in ("--fetch", '--stage "$FLU_STAGE"'):
             with self.subTest(mode=mode):
-                self.assertIn(f'FLASH_UNSLOTH_TARGET="$CHOICE" bash "$REPO_DIR/install-flash-unsloth.sh" {mode}', b)
+                self.assertIn(f'FLASH_UNSLOTH_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-flash-unsloth.sh" {mode}', b)
         self.assertEqual(b.count("install-flash-unsloth.sh\" --"), 2)
 
     def test_the_installer_reads_its_pins_once(self):
@@ -865,7 +867,7 @@ class TheSwitchAndThePins(unittest.TestCase):
         self.assertEqual(int(PINS["FLASH_UNSLOTH_GB"]), -(-total // 10**9))
 
     def test_each_place_that_names_its_pins_names_these(self):
-        pins = (REPO / "check-pins.sh").read_text()
+        pins = (REPO / "tools/check-pins.sh").read_text()
         self.assertIn('check_model "unsloth-part$n" "$FLASH_UNSLOTH_REPO" "$FLASH_UNSLOTH_REV" "${part%=*}" "$sha"', pins)
         self.assertIn('check_image flash-unsloth  "$FLASH_UNSLOTH_IMAGE"', pins)
         engines = load("engines_for_unsloth", REPO / "dashboard" / "engines.py").ENGINES["qwen38-flash-unsloth.service"]
@@ -899,7 +901,7 @@ class TheLoadSetsOpencodeForTheWindow(unittest.TestCase):
         for tool in ("systemctl", "sudo"):
             (self.bin / tool).write_text("#!/bin/sh\nexit 1\n")
             (self.bin / tool).chmod(0o755)
-        gen = subprocess.run([sys.executable, str(REPO / "oc-flash-unsloth.py"), "http://127.0.0.1:30001/v1",
+        gen = subprocess.run([sys.executable, str(REPO / "clients/oc-flash-unsloth.py"), "http://127.0.0.1:30001/v1",
                               str(self.cfg / "api-key"), "205000", "32000",
                               "Qwen3.8-Flash-Next Unsloth UD-Q4_K_XL + DFlash2 (local, 262K)"],
                              capture_output=True, text=True, check=True)
@@ -918,7 +920,7 @@ class TheLoadSetsOpencodeForTheWindow(unittest.TestCase):
     def load(self, form, choice="flash-unsloth"):
         unit = self.d / "qwen38-flash-unsloth.service"
         unit.write_text(f"ExecStart=/bin/bash -c 'exec docker run x \\\n    {form}  \\\n    -md y'\n")
-        script = "\n".join(["set -uo pipefail", f'REPO_DIR="{REPO}"', f'CONFIG_DIR="{self.cfg}"', f'. "{REPO}/lanes.sh"',
+        script = "\n".join(["set -uo pipefail", f'REPO_DIR="{REPO}"', f'CONFIG_DIR="{self.cfg}"', f'. "{REPO}/lanes/lanes.sh"',
                             f'FLASH_UNSLOTH_UNIT="{unit}"', f"CHOICE={choice}", self.block])
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home)})
@@ -948,7 +950,7 @@ class TheLoadSetsOpencodeForTheWindow(unittest.TestCase):
         for form, ctx, label in (("-c 1048576 -np 1 -ctk q8_0 -ctv q8_0 --rope-scaling yarn", 830000, "(local, 1M)"),
                                  ("-c 524288 -np 2", 205000, "(local, 262K)"),
                                  ("-c 1048576 -np 1 -ctk q8_0 -ctv q8_0 --rope-scaling yarn", 830000, "(local, 1M)")):
-            keep = int(subprocess.run(["bash", str(REPO / "oc-limits.sh"), "--preserve", str(ctx)],
+            keep = int(subprocess.run(["bash", str(REPO / "clients/oc-limits.sh"), "--preserve", str(ctx)],
                                       capture_output=True, text=True, check=True).stdout)
             for c in self.load(form):
                 with self.subTest(form=form):
@@ -1043,7 +1045,7 @@ class TheInstallSetsTheUsersOpencodeForTheWindow(unittest.TestCase):
         self.assertLess(start, self.TEXT.index('side_install flash-unsloth "$(side_mode flash-unsloth'))
         r = subprocess.run(["bash", "-c", block + 'echo "after=${FLASH_UNSLOTH_CONTEXT-unset}"'], capture_output=True,
                            text=True, timeout=30, env={"PATH": "/usr/bin:/bin", "FLASH_UNSLOTH_CONTEXT": "1m"})
-        self.assertIn("FLASH_UNSLOTH_CONTEXT=1m ./install-flash-unsloth.sh --units-only", r.stdout)
+        self.assertIn("FLASH_UNSLOTH_CONTEXT=1m ./lanes/install-flash-unsloth.sh --units-only", r.stdout)
         self.assertIn("after=unset", r.stdout)
 
 

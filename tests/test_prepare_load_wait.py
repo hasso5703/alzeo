@@ -29,9 +29,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(REPO), str(REPO / "dashboard")]
+sys.path[:0] = [str(REPO), str(REPO / "lanes"), str(REPO / "dashboard")]
 import lane_registry  # noqa: E402
 import registry as rg  # noqa: E402
 
@@ -42,7 +44,7 @@ TARGET_PIN = {"stock": "STOCK_REV", "uncensored": "UNC_REV", "fp8": "FP8_REV", "
 _INSTALL = (REPO / "install.sh").read_text()
 PINS = dict(re.findall(r'^([A-Z0-9_]+(?:_REPO|_REV))="([^"$]+)"', _INSTALL, re.M))
 PINS["IMAGE"] = re.search(r'^IMAGE="\$\{IMAGE:-([^}]+)\}"', _INSTALL, re.M).group(1)
-_spec = importlib.util.spec_from_file_location("patch_template_under_test", REPO / "patch-template.py")
+_spec = importlib.util.spec_from_file_location("patch_template_under_test", REPO / "lanes/patch-template.py")
 PT = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(PT)
 # a chat template carrying every anchor patch-template.py looks for, as the checkpoints' own do
@@ -70,12 +72,12 @@ class Box:
             install_text = re.sub(rf'(?m)^{key}="[0-9a-f]{{40}}"', f'{key}="{pin_rev}"', install_text)
         for f in ("lanes.sh", "flash-ats-check.sh", "boxmem.py", "patch-yarn.py",
                   "patch-kv.py", "patch-template.py"):
-            (d / f).write_text((REPO / f).read_text())
+            (mkfile(d / where(f))).write_text((REPO / where(f)).read_text())
         (d / "install.sh").write_text(install_text)
         self.units = t / "units"
         self.units.mkdir()
-        (d / "prepare-lane.sh").write_text(
-            (REPO / "prepare-lane.sh").read_text().replace("/etc/systemd/system/", f"{self.units}/"))
+        (mkfile(d / where("prepare-lane.sh"))).write_text(
+            (REPO / "lanes/prepare-lane.sh").read_text().replace("/etc/systemd/system/", f"{self.units}/"))
         # the switch the Load's prepare calls: a stub recording its argv and the HF_CACHE and MODEL_REV it got
         (d / "switch-model.sh").write_text(
             f'#!/bin/bash\necho "switch-model.sh $*" >> "{t}/calls"\n'
@@ -151,7 +153,7 @@ class Box:
 
     def run(self, *args):
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "QWEN38_MEMINFO": str(self.t / "meminfo")}
-        r = subprocess.run(["bash", str(self.d / "prepare-lane.sh"), *args], capture_output=True,
+        r = subprocess.run(["bash", str(mkfile(self.d / where("prepare-lane.sh"))), *args], capture_output=True,
                            text=True, timeout=60, env=env)
         calls = (self.t / "calls").read_text().splitlines() if (self.t / "calls").exists() else []
         hfenv = (self.t / "hfenv").read_text().splitlines() if (self.t / "hfenv").exists() else []

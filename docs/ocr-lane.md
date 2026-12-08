@@ -114,7 +114,7 @@ Three parts, each with what it needs alone:
 A plain `./install.sh` puts its unit on the box; its first Load from the cockpit (Lanes, OvisOCR3) pulls SGLang's image
 (16.8 GB to download, 38.5 GB on the disk, nothing on a box that has the 27B lane's image, the same digest), fetches the model (1.7 GB) and the PDF reader (4 MB), then enables the lane at boot and starts it.
 `./install.sh --with-ocr` installs it whole at once and proves it reads (a page of known text, written as a PDF by
-`ocr-check.py`); `./install.sh --no-ocr` leaves it out, and `./install-ocr.sh --uninstall` removes it (the model and the image
+`ocr-check.py`); `./install.sh --no-ocr` leaves it out, and `./lanes/install-ocr.sh --uninstall` removes it (the model and the image
 are kept, and said).
 
 ## Beside the lane that serves, or in its turn

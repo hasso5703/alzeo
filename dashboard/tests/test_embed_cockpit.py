@@ -23,10 +23,11 @@ HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
 REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
+sys.path[1:1] = [str(HERE.parent / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import pagejs  # noqa: E402
 
 U = "qwen38-embed.service"
-INSTALLER = (REPO / "install-embeddings.sh").read_text()
+INSTALLER = (REPO / "lanes/install-embeddings.sh").read_text()
 IMAGE = re.search(r'^EMBED_IMAGE="([^"]+)"', INSTALLER, re.M).group(1)
 MODEL = re.search(r'^EMBED_MODEL="([^"]+)"', INSTALLER, re.M).group(1)
 REV = re.search(r'^EMBED_REV="([0-9a-f]{40})"', INSTALLER, re.M).group(1)
@@ -62,7 +63,7 @@ class Base(unittest.TestCase):
         # its unit as its installer renders it for this box (--stage: no sudo, no download)
         cls.unit = cls.systemd / U
         staged = cls.box / "staged-unit"
-        subprocess.run(["bash", str(REPO / "install-embeddings.sh"), "--stage", str(staged)],
+        subprocess.run(["bash", str(REPO / "lanes/install-embeddings.sh"), "--stage", str(staged)],
                       check=True, capture_output=True, text=True,
                       env=dict(os.environ, HF_CACHE=str(cls.hf), HOME=os.environ["HOME"]))
         cls.unit_text = staged.read_text()

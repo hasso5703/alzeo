@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "dashboard"))
@@ -48,9 +50,9 @@ class Box:
     def unit(self, repo, rev):
         """The lane's unit as its installer renders it: the substitutions of its own sed."""
         lane = LANE[repo]
-        text = (REPO / f"install-{lane}.sh").read_text()
+        text = (REPO / where(f"lanes/install-{lane}.sh")).read_text()
         block = text[text.index('sed -e "s|__USER__|'):]
-        block = block[:block.index('"$HERE/$UNIT.template" > "$RENDER"') + len('"$HERE/$UNIT.template" > "$RENDER"')]
+        block = block[:block.index('"$HERE/systemd/$UNIT.template" > "$RENDER"') + len('"$HERE/systemd/$UNIT.template" > "$RENDER"')]
         out = self.d / f"rendered-{rev[:4]}-{lane}"
         script = (f'set -euo pipefail\nHERE="{REPO}"; UNIT=qwen38-{lane}.service; RENDER="{out}"; MODEL="{repo}"; MODEL_REV="{rev}"; HF_CACHE="{self.hf}"\n'
                   f'LANE_DIR="{self.d}/lane"; VENV="{self.d}/lane/venv"; PORT=30020; VARIANT=fl2va; HOME="{self.d}"\n'
@@ -66,11 +68,11 @@ class Box:
         return r.stdout
 
     def needs(self, unit):
-        out = self.bash(f'set -euo pipefail; . "{REPO}/lanes.sh"; unit_needs "{unit}"')
+        out = self.bash(f'set -euo pipefail; . "{REPO}/lanes/lanes.sh"; unit_needs "{unit}"')
         return [ln for ln in out.splitlines() if ln.startswith("checkpoint ")]
 
     def put(self, new, installed, **env):
-        return self.bash(f'set -euo pipefail; . "{REPO}/lanes.sh"; unit_put "{new}" "{installed}"', PENDING_PUT="1", **env).split()[-1]
+        return self.bash(f'set -euo pipefail; . "{REPO}/lanes/lanes.sh"; unit_put "{new}" "{installed}"', PENDING_PUT="1", **env).split()[-1]
 
 
 class AMovedPinWaits(unittest.TestCase):
@@ -125,7 +127,7 @@ class AMovedPinWaits(unittest.TestCase):
 
     def test_systemd_does_not_read_the_line(self):
         for lane in ("image", "video"):
-            text = (REPO / f"qwen38-{lane}.service.template").read_text()
+            text = (REPO / where(f"systemd/qwen38-{lane}.service.template")).read_text()
             self.assertEqual(len(re.findall(r"^X-[A-Za-z]+=", text, re.M)), 1)     # a key of the X- prefix is an extension
 
 
@@ -149,7 +151,7 @@ class TheLoadFetchesWhatWaits(unittest.TestCase):
             head = (f'VID_MODEL="{repo}"; VIDEO_UNIT="{b.d}/in-place"; VID_SRC="{src if waits else b.d / "in-place"}"; REPO_DIR="{REPO}"\n'
                     f'VID_MODEL_DIR="{b.hf}/hub/models--{repo.replace("/", "--")}"; die(){{ echo "DIE $*"; exit 1; }}\n')
             tail = 'echo "$VID_REV ${VID_REFS:-}"'
-        return b.bash(f'set -euo pipefail; FETCH_ONLY={fetch_only}\n. "{REPO}/lanes.sh"\n' + head + SWITCH[start:end] + tail).split()
+        return b.bash(f'set -euo pipefail; FETCH_ONLY={fetch_only}\n. "{REPO}/lanes/lanes.sh"\n' + head + SWITCH[start:end] + tail).split()
 
     def test_the_waiting_units_revision_comes_before_refs_main(self):
         self.assertEqual(self.rev(BASE, True), [NEW])
@@ -172,7 +174,7 @@ class TheLoadFetchesWhatWaits(unittest.TestCase):
 
     def test_with_no_refs_main_the_pin(self):
         self.assertEqual(self.rev(BASE, False, refs=None), ["a" * 40])
-        pin = rg.parse_pins((REPO / "install-video.sh").read_text())["VIDEO_MODEL_PIN_REV"]
+        pin = rg.parse_pins((REPO / "lanes/install-video.sh").read_text())["VIDEO_MODEL_PIN_REV"]
         self.assertEqual(self.rev(H3, False, refs=None), [pin, "fill"])
 
     def test_the_video_fetch_passes_the_mode(self):
@@ -185,7 +187,7 @@ class TheLoadFetchesWhatWaits(unittest.TestCase):
         block = SWITCH[start:SWITCH.index("  # Which text lane this box served", start)]
         unit = b.d / "qwen38-image.service"
         unit.write_text(b.unit(BASE, OLD).read_text())
-        b.bash(f'set -euo pipefail\n. "{REPO}/lanes.sh"\nIMAGE_UNIT="{unit}"; IMAGE_UNIT_NAME=qwen38-image.service; IMG_STAGE="{b.d}/stage"\n'
+        b.bash(f'set -euo pipefail\n. "{REPO}/lanes/lanes.sh"\nIMAGE_UNIT="{unit}"; IMAGE_UNIT_NAME=qwen38-image.service; IMG_STAGE="{b.d}/stage"\n'
                f'IMG_CUR={BASE}; IMG_MODEL={TURBO}; IMG_REV={NEW}; IMAGE_MODEL_PIN={BASE}; IMAGE_TURBO_PIN={TURBO}; IMG_BEFORE_TURBO="{b.d}/note"\n'
                'systemctl(){ :; }\nsudo(){ [ "$1" = systemctl ] || "$@"; }\n' + block)
         text = unit.read_text()

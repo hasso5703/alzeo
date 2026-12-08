@@ -37,7 +37,7 @@ def _no_key():
 
 
 HERE = Path(__file__).resolve()
-SPEC = importlib.util.spec_from_file_location("kproxy_count_cap", HERE.parents[1] / "keepalive-proxy.py")
+SPEC = importlib.util.spec_from_file_location("kproxy_count_cap", HERE.parents[1] / "servers/keepalive-proxy.py")
 OVER = 17 * 1024 * 1024
 
 

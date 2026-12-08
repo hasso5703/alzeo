@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
 REPO = HERE.parents[2]
 U = "qwen38-qwen4-35b.service"
-INSTALLER = (REPO / "install-qwen4-35b.sh").read_text()
+INSTALLER = (REPO / "lanes/install-qwen4-35b.sh").read_text()
 PIN = {k: re.search(rf'^{k}="([^"]+)"', INSTALLER, re.M).group(1) for k in ("QWEN4_35B_IMAGE", "QWEN4_35B_REPO", "QWEN4_35B_REV",
                                                                                      "QWEN4_35B_DRAFT_REPO", "QWEN4_35B_DRAFT_REV")}
 ENV_BEFORE = {}
@@ -54,7 +54,7 @@ class Base(unittest.TestCase):
         cls.unit = cls.box / U
         home = cls.box / "home"
         (home / ".config" / "qwen38").mkdir(parents=True)
-        r = subprocess.run(["bash", str(REPO / "install-qwen4-35b.sh"), "--stage", str(cls.unit)], capture_output=True,
+        r = subprocess.run(["bash", str(REPO / "lanes/install-qwen4-35b.sh"), "--stage", str(cls.unit)], capture_output=True,
                            text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(home), "HF_CACHE": str(cls.hf),
                                            "LANES_UNIT_DIR": str(cls.box / "units"), "QWEN38_MEMORY_CLASS": "128"},
                            timeout=120)
@@ -122,7 +122,7 @@ class ItsUnit(Base):
         self.assertEqual(self.ck.TARGET_DRAFT_PIN["qwen4-35b"], "QWEN4_35B_DRAFT_REV")
         self.assertEqual(self.ck.rg.PIN_MODELS["QWEN4_35B_DRAFT_REV"], PIN["QWEN4_35B_DRAFT_REPO"])
         self.assertEqual(self.ck.rg.PIN_MODELS["QWEN4_35B_REV"], PIN["QWEN4_35B_REPO"])
-        self.assertIn("install-qwen4-35b.sh", self.ck.rg.PIN_FILES)
+        self.assertIn("lanes/install-qwen4-35b.sh", self.ck.rg.PIN_FILES)
         self.assertEqual(self.ck.COMPILE_CACHES["qwen4-35b-cache"], U)
 
     def test_its_engine_is_sglang_on_its_pinned_image(self):

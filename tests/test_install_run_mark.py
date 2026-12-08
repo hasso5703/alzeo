@@ -39,7 +39,7 @@ def lanes(script, *args, repo=None):
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(wall._tmp("home-"))}
     if repo:
         env["REPO_DIR"] = str(repo)
-    return subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{REPO}/lanes.sh"\n{script}', "lanes", *args],
+    return subprocess.run(["bash", "-c", f'set -euo pipefail\n. "{REPO}/lanes/lanes.sh"\n{script}', "lanes", *args],
                           capture_output=True, text=True, env=env, timeout=60)
 
 

@@ -21,9 +21,10 @@ import installer_wall as wall  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+sys.path[1:1] = [str(REPO / d) for d in ("lanes", "servers", "clients", "tools", "bench")]  # v1.64.2: modules in their role's folder
 import conformity  # noqa: E402
 
-CONFORMITY = str(REPO / "conformity.py")
+CONFORMITY = str(REPO / "lanes/conformity.py")
 NOW = "2026-10-20T08:12:00+00:00"
 LATER = "2026-10-21T09:00:00+00:00"
 
@@ -107,7 +108,7 @@ class SwitchModelCallsIt(unittest.TestCase):
 
     def test_the_text_switch_records_the_target_once_queued_and_never_fails_for_it(self):
         queued = self.TEXT.index('Switch queued: %s (%s)\\033[0m\\n\' "$TARGET_REPO" "$TARGET_UNIT_NAME"')
-        call = re.search(r'python3 "\$REPO_DIR/conformity\.py" choose --config-dir "\$CONFIG_DIR" '
+        call = re.search(r'python3 "\$REPO_DIR/lanes/conformity\.py" choose --config-dir "\$CONFIG_DIR" '
                          r'--repo-dir "\$REPO_DIR" \\\n  "target\.\$TARGET_LANE" "\$CHOICE" \|\| true\n',
                          self.TEXT[queued:])
         self.assertIsNotNone(call, "the call follows the queued switch, and an error is not the switch's")
@@ -152,11 +153,11 @@ class TheSideLanesRecordTheirCheckpoint(unittest.TestCase):
             with self.subTest(call=call.split()[0]):
                 at = self.TEXT.index("Switch queued: %s (%s)\\033[0m\\n' " + queued)
                 tail = self.TEXT[at:at + 500]
-                self.assertIn('python3 "$REPO_DIR/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \\\n', tail)
+                self.assertIn('python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \\\n', tail)
                 self.assertIn(call, tail)
 
     def test_the_kolibri_choice_names_the_checkpoint_the_switch_serves(self):
-        kol = (REPO / "install-kolibri.sh").read_text()
+        kol = (REPO / "lanes/install-kolibri.sh").read_text()
         repos = dict(re.findall(r'^(KOLIBRI_(?:FP8|NVFP4)_REPO)="([^"]+)"', kol, re.M))
         expr = '$([ "$KOL_MODEL" = "$KOLIBRI_NVFP4_REPO" ] && echo nvfp4 || echo fp8)'
         for model, want in ((repos["KOLIBRI_NVFP4_REPO"], "nvfp4"), (repos["KOLIBRI_FP8_REPO"], "fp8")):

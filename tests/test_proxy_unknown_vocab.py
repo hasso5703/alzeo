@@ -31,7 +31,7 @@ def _keep_env(cls):
 
 
 HERE = Path(__file__).resolve()
-SPEC = importlib.util.spec_from_file_location("kproxy_unknown_vocab", HERE.parents[1] / "keepalive-proxy.py")
+SPEC = importlib.util.spec_from_file_location("kproxy_unknown_vocab", HERE.parents[1] / "servers/keepalive-proxy.py")
 
 
 class Engine(http.server.BaseHTTPRequestHandler):

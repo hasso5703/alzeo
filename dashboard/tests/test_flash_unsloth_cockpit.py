@@ -312,7 +312,7 @@ class ItsUnit(Base):
         # the cockpit's table of the two targets, by folder, is the folders of the first parts install-flash-unsloth.sh
         # pins for each (a folder renamed there and not here would read the lane's target as none)
         import re
-        text = (REPO / "install-flash-unsloth.sh").read_text()
+        text = (REPO / "lanes/install-flash-unsloth.sh").read_text()
         pinned = {re.search(rf'^{var}="([^/"]+)/', text, re.M).group(1): target
                   for var, target in (("FLASH_UNSLOTH_PART1", "flash-unsloth"), ("FLASH_UNSLOTH_IQ3_PART1", "flash-unsloth-iq3"))}
         self.assertEqual({f: t for f, (t, _) in self.ck.LLAMACPP_TARGETS[U].items()}, pinned)

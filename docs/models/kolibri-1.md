@@ -33,4 +33,4 @@ English too. Its 262K window fits long documents on one box.
 
 - [docs/kolibri-lane.md](../kolibri-lane.md), the lane page with both checkpoints, the plugin pin and
   the A/B
-- [BENCHMARKS.md](../../BENCHMARKS.md), every number with its method
+- [BENCHMARKS.md](../BENCHMARKS.md), every number with its method

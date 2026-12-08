@@ -151,7 +151,7 @@ class TheRoute(unittest.TestCase):
         for k in ("OCR_UPSTREAM", "OCR_UNIT_FILE"):
             os.environ.pop(k, None)
         os.environ.update(env)
-        spec = importlib.util.spec_from_file_location("kproxy_ocr", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_ocr", REPO / "servers/keepalive-proxy.py")
         mod = importlib.util.module_from_spec(spec)
         err, sys.stderr = sys.stderr, io.StringIO()
         try:
@@ -309,7 +309,7 @@ class TheRoute(unittest.TestCase):
         was = os.environ.get("HOME")
         os.environ["HOME"] = str(self.home)
         try:
-            spec = importlib.util.spec_from_file_location("kproxy_routes", REPO / "keepalive-proxy.py")
+            spec = importlib.util.spec_from_file_location("kproxy_routes", REPO / "servers/keepalive-proxy.py")
             mod = importlib.util.module_from_spec(spec)
             err, sys.stderr = sys.stderr, io.StringIO()
             try:
@@ -322,7 +322,7 @@ class TheRoute(unittest.TestCase):
             else:
                 os.environ["HOME"] = was
         self.assertIn("/ocr", mod.CLIENT_ROUTES)
-        self.assertNotIn('route == "/ocr"', (REPO / "keepalive-proxy.py").read_text())
+        self.assertNotIn('route == "/ocr"', (REPO / "servers/keepalive-proxy.py").read_text())
 
     def test_a_document_longer_than_client_io_waits_for_the_front_when_not_streamed(self):
         """A /v1/ocr waits OCR_ANSWER_S (NONSTREAM_S + 120 s, the front's own bound plus a margin), not CLIENT_IO_S:
@@ -341,7 +341,7 @@ class TheRoute(unittest.TestCase):
         was = os.environ.get("HOME")
         os.environ["HOME"] = str(self.home)
         try:
-            spec = importlib.util.spec_from_file_location("kproxy_ocr_bound", REPO / "keepalive-proxy.py")
+            spec = importlib.util.spec_from_file_location("kproxy_ocr_bound", REPO / "servers/keepalive-proxy.py")
             mod = importlib.util.module_from_spec(spec)
             err, sys.stderr = sys.stderr, io.StringIO()
             try:
@@ -416,7 +416,7 @@ class TheRoute(unittest.TestCase):
         os.environ["PATH"] = f"{fake}:{was_path or ''}"
         os.environ["HOME"] = str(self.home)
         try:
-            spec = importlib.util.spec_from_file_location("kproxy_lane_state", REPO / "keepalive-proxy.py")
+            spec = importlib.util.spec_from_file_location("kproxy_lane_state", REPO / "servers/keepalive-proxy.py")
             mod = importlib.util.module_from_spec(spec)
             err, sys.stderr = sys.stderr, io.StringIO()
             try:
@@ -445,7 +445,7 @@ class TheRoute(unittest.TestCase):
         unit = pathlib.Path(tempfile.mkdtemp(prefix="ocr-unit-")) / "qwen38-ocr.service"
         self.addCleanup(shutil.rmtree, unit.parent, True)
         # the lane's own template, its ports given and every other placeholder a word: the engine's --port follows the front's
-        tpl = (REPO / "qwen38-ocr.service.template").read_text()
+        tpl = (REPO / "systemd/qwen38-ocr.service.template").read_text()
         unit.write_text(re.sub(r"__[A-Z][A-Z0-9_]*__", "x", tpl.replace("__OCR_PORT__", str(self.front.server_port))
                                                               .replace("__OCR_ENGINE_PORT__", "30034")))
         port = self.spawn(active=True, unit_file=unit)
@@ -459,9 +459,9 @@ class TheWaitFollowsTheFront(unittest.TestCase):
     (it is installed alone in ~/.config/qwen38), so the two numbers are written twice and held together here."""
 
     def test_the_proxy_waits_two_minutes_past_the_front_s_bound(self):
-        front = int(re.search(r"^NONSTREAM_S = (\d+)\b", (REPO / "ocr-server.py").read_text(), re.M).group(1))
+        front = int(re.search(r"^NONSTREAM_S = (\d+)\b", (REPO / "servers/ocr-server.py").read_text(), re.M).group(1))
         proxy = re.search(r'^OCR_ANSWER_S = float\(os\.environ\.get\("OCR_ANSWER_S", str\((\d+) \+ (\d+)\)\)\)',
-                          (REPO / "keepalive-proxy.py").read_text(), re.M)
+                          (REPO / "servers/keepalive-proxy.py").read_text(), re.M)
         self.assertIsNotNone(proxy, "OCR_ANSWER_S is no longer written as NONSTREAM_S + a margin")
         self.assertEqual(int(proxy.group(1)), front, "the proxy's wait no longer follows the front's NONSTREAM_S")
         self.assertEqual(int(proxy.group(2)), 120)

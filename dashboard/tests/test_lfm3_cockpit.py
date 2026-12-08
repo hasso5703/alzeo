@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
 REPO = HERE.parents[2]
 U = "qwen38-lfm3.service"
-INSTALLER = (REPO / "install-lfm3.sh").read_text()
+INSTALLER = (REPO / "lanes/install-lfm3.sh").read_text()
 PIN = {k: re.search(rf'^{k}="([^"]+)"', INSTALLER, re.M).group(1) for k in ("LFM3_IMAGE", "LFM3_REPO", "LFM3_REV")}
 # the lines of a boot of this lane that the stages read, as vLLM's nightly 60bd6dd wrote them on the reference box
 # (2026-11-16), each up to the next
@@ -63,7 +63,7 @@ class Base(unittest.TestCase):
         cls.unit = cls.box / U
         home = cls.box / "home"
         (home / ".config" / "qwen38").mkdir(parents=True)
-        r = subprocess.run(["bash", str(REPO / "install-lfm3.sh"), "--stage", str(cls.unit)], capture_output=True, text=True,
+        r = subprocess.run(["bash", str(REPO / "lanes/install-lfm3.sh"), "--stage", str(cls.unit)], capture_output=True, text=True,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(home), "HF_CACHE": str(cls.hf),
                                 "LANES_UNIT_DIR": str(cls.box / "units"), "QWEN38_MEMORY_CLASS": "128"}, timeout=120)
         assert r.returncode == 0, r.stdout + r.stderr

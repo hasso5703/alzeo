@@ -19,8 +19,8 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SWITCH = (REPO / "switch-model.sh").read_text()
 INSTALL = (REPO / "install.sh").read_text()
-RUN = (REPO / "run.sh").read_text()
-LANES = (REPO / "lanes.sh").read_text()
+RUN = (REPO / "lanes/run.sh").read_text()
+LANES = (REPO / "lanes/lanes.sh").read_text()
 PINS = dict(re.findall(r'^([A-Z0-9_]+_(?:REPO|REV))="([^"$]+)"', INSTALL, re.M))
 ARETE = (PINS["ARETE_REPO"], PINS["ARETE_REV"])
 TARGETS_27B = {"stock": "STOCK", "uncensored": "UNC", "fp8": "FP8", "uncensored-fp8": "UNCFP8", "arete": "ARETE"}
@@ -104,13 +104,15 @@ class TheInstaller(unittest.TestCase):
     def configs(self, choice, mode, units_only=0, kv_rc=0):
         d = pathlib.Path(tempfile.mkdtemp(prefix="arete-install-"))
         self.addCleanup(shutil.rmtree, d, True)
-        stubs(d, kv_rc)
+        lanes = d / "lanes"       # install.sh runs them from $REPO_DIR/lanes/ (v1.64.2)
+        lanes.mkdir()
+        stubs(lanes, kv_rc)
         repo, rev = PINS[TARGETS_27B[choice] + "_REPO"], PINS[TARGETS_27B[choice] + "_REV"]
         script = (f'REPO_DIR="{d}"; HF_CACHE=/hf; MODEL_CHOICE={choice}; MODEL_REPO={repo}; MODEL_REV={rev}; '
                   f'LANE=27b; CONTEXT_MODE={mode}; UNITS_ONLY={units_only}; KEEP_MODEL_VERBATIM=0; NO_SERVICE=0; '
                   f'SGL_UNIT_PATH="{d}/none"; DRAFT2_REPO=org/draft; DRAFT2_REV=dddd\n'
                   + self.FUNC + "apply_context_configs\necho REACHED\n")
-        return bash(script, d)
+        return bash(script, lanes)
 
     def test_arete_gets_the_declaration_last_in_both_modes(self):
         repo, rev = ARETE
@@ -155,11 +157,13 @@ class RunSh(unittest.TestCase):
     def run_check(self, choice, check_rc):
         d = pathlib.Path(tempfile.mkdtemp(prefix="arete-run-"))
         self.addCleanup(shutil.rmtree, d, True)
-        stubs(d, check_rc)
+        lanes = d / "lanes"       # the scripts run them from $REPO_DIR/lanes/ (v1.64.2)
+        lanes.mkdir()
+        stubs(lanes, check_rc)
         repo, rev = PINS[TARGETS_27B[choice] + "_REPO"], PINS[TARGETS_27B[choice] + "_REV"]
         script = (f'REPO_DIR="{d}"; HF_CACHE=/hf; MODEL_CHOICE={choice}; MODEL_REPO={repo}; MODEL_REV={rev}; '
                   f'PREP="MODEL_CHOICE={choice} ./install.sh --no-service"\n' + self.LINES + "echo REACHED\n")
-        return bash(script, d)
+        return bash(script, lanes)
 
     def test_an_undeclared_arete_is_refused_with_its_preparation(self):
         out, calls = self.run_check("arete", 2)

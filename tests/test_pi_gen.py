@@ -21,9 +21,11 @@ import subprocess
 import tempfile
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-GEN = REPO / "pi-gen.py"
+GEN = REPO / "clients/pi-gen.py"
 
 ARTIFACT = {
     "provider": {
@@ -238,7 +240,7 @@ class PiGen(unittest.TestCase):
         # lane's template, which an update writes after these configs, so it stayed at the xhigh of v1.46.3's (found
         # in review of v1.46.4): the installer's kept choice decides
         import importlib.util
-        spec = importlib.util.spec_from_file_location("oc_flash_local", REPO / "oc-flash-local.py")
+        spec = importlib.util.spec_from_file_location("oc_flash_local", REPO / "clients/oc-flash-local.py")
         ocf = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ocf)
         os.makedirs(self.out, exist_ok=True)
@@ -315,7 +317,7 @@ class PiGen(unittest.TestCase):
         # the Qwen3.8 Flash-Next Unsloth GGUF lane's template is its GGUF's, patched with the Qwen fixes (v1.48): its
         # default read beside these configs, as the 27B's is; and it loads no vision projector, so text alone
         import importlib.util
-        spec = importlib.util.spec_from_file_location("oc_flash_unsloth", REPO / "oc-flash-unsloth.py")
+        spec = importlib.util.spec_from_file_location("oc_flash_unsloth", REPO / "clients/oc-flash-unsloth.py")
         ocu = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ocu)
         os.makedirs(self.out, exist_ok=True)
@@ -368,7 +370,7 @@ class PiGen(unittest.TestCase):
     def test_lfm25_offers_the_one_level_its_template_holds_and_sends_none(self):
         """The Liquid AI LFM2.5 24B-A2B lane's template reasons on every request and reads no level and no switch (its
         chat_template.jinja at the pinned revision): pi offered all its levels on it, off first, and started there."""
-        prov = json.loads(subprocess.run([sys.executable, str(REPO / "oc-lfm25.py"), "http://127.0.0.1:30001/v1",
+        prov = json.loads(subprocess.run([sys.executable, str(REPO / "clients/oc-lfm25.py"), "http://127.0.0.1:30001/v1",
                                           "/keys/api-key", "74000", "32000", "LFM2.5 (local, 131K)"],
                                          capture_output=True, text=True, check=True).stdout)
         art = json.loads(json.dumps(ARTIFACT))
@@ -405,7 +407,7 @@ class PiGen(unittest.TestCase):
         self.assertNotIn("wrote", again.stdout)
 
     def test_the_documented_command_runs(self):
-        """The README and docs/pi.md run it as ./pi-gen.py, which a file committed without
+        """The README and docs/pi.md run it as ./clients/pi-gen.py, which a file committed without
         its execute bit answered with Permission denied (found on the reference box, 2026-10-06)."""
         self.assertTrue(os.access(GEN, os.X_OK), "pi-gen.py is not executable")
 
@@ -469,7 +471,7 @@ class TheDocSaysWhatEachLaneIsSent(unittest.TestCase):
 
     def test_every_lane_of_effort_field(self):
         gen = load("pi_gen_for_its_doc", GEN)
-        reg = load("lane_registry_for_pi_doc", REPO / "lane_registry.py")
+        reg = load("lane_registry_for_pi_doc", REPO / "lanes/lane_registry.py")
         page = (REPO / "docs" / "pi.md").read_text()
         section = page[page.index("## Reasoning effort"):]
         section = section[:section.index("\n## ", 1)]
@@ -492,17 +494,17 @@ class AnUpdateRegeneratesThemToo(unittest.TestCase):
     4f): v1.30.0's update changed Kolibri's pair in opencode.json and left pi's models.json at the
     old one until the next switch (found 2026-10-14)."""
     BLOCK = ('if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then\n'
-             '  python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \\\n')
+             '  python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \\\n')
 
     def test_install_and_the_switch_run_it_the_same_way(self):
         for script in ("install.sh", "switch-model.sh"):
             with self.subTest(script):
-                self.assertEqual((REPO / script).read_text().count(self.BLOCK), 1)
+                self.assertEqual((REPO / where(script)).read_text().count(self.BLOCK), 1)
 
     def test_install_runs_it_once_opencode_json_is_written(self):
         text = (REPO / "install.sh").read_text()
         at = text.index(self.BLOCK)
-        self.assertLess(text.rindex('python3 "$REPO_DIR/oc-point-default.py" "$CONFIG_DIR/opencode.json"'), at,
+        self.assertLess(text.rindex('python3 "$REPO_DIR/clients/oc-point-default.py" "$CONFIG_DIR/opencode.json"'), at,
                         "after the last write of the artifact it reads")
         self.assertLess(at, text.index('echo "opencode-web.service restarted so it reads the new limits"'))
 

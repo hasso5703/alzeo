@@ -48,7 +48,7 @@ def load(upstream):
     os.environ.update(UPSTREAM=upstream, CLIENT_IO_S="5", PROMPT_CEILING_TOKENS="0", PROXY_HOLD_UNITS="",
                       QWEN38_UPSTREAM_API_KEY=KEY)
     os.environ.pop("QWEN38_CLIENT_KEYS_FILE", None)
-    spec = importlib.util.spec_from_file_location(f"kp_gone_{time.time_ns()}", REPO / "keepalive-proxy.py")
+    spec = importlib.util.spec_from_file_location(f"kp_gone_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
     mod = importlib.util.module_from_spec(spec)
     sys.argv = ["keepalive-proxy.py"]
     spec.loader.exec_module(mod)

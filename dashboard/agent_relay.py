@@ -424,7 +424,7 @@ def permission_is_auto(permission) -> bool:
 
 
 _OCP_SPEC = importlib.util.spec_from_file_location(
-    "oc_permissions", str(Path(__file__).resolve().parents[1] / "oc-permissions.py"))
+    "oc_permissions", str(Path(__file__).resolve().parents[1] / "clients/oc-permissions.py"))
 _ocp = importlib.util.module_from_spec(_OCP_SPEC)
 _OCP_SPEC.loader.exec_module(_ocp)
 

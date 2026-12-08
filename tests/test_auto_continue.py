@@ -19,7 +19,7 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-PLUGIN = REPO / "extras" / "opencode" / "auto-continue.js"
+PLUGIN = REPO / "tools/extras" / "opencode" / "auto-continue.js"
 
 # One session: an error event, then the idle opencode sends when the turn stops. Prints
 # the prompts the plugin sent back.

@@ -24,7 +24,7 @@ import unittest
 from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "pair-probe.py"
+SCRIPT = REPO / "clients/pair-probe.py"
 
 
 def load():

@@ -33,6 +33,8 @@ import sys
 import textwrap
 import unittest
 from unittest import mock
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -44,8 +46,8 @@ def load(name, path):
     return mod
 
 
-reg = load("lane_registry_under_test", REPO / "lane_registry.py")
-boxmem = load("boxmem_for_lane_registry", REPO / "boxmem.py")
+reg = load("lane_registry_under_test", REPO / "lanes/lane_registry.py")
+boxmem = load("boxmem_for_lane_registry", REPO / "lanes/boxmem.py")
 engines = load("engines_for_lane_registry", REPO / "dashboard" / "engines.py")
 # the families tests/test_lane_lists_whole.py reads from the files themselves (ENGINE, TEXT, VLLM,
 # B12X), taken from it rather than derived a second time
@@ -174,7 +176,7 @@ class NotFound(AssertionError):
 
 def text_of(rel):
     try:
-        return (REPO / rel).read_text()
+        return (REPO / where(rel)).read_text()
     except OSError as e:
         raise NotFound(f"{rel}: {e}")
 
@@ -562,7 +564,7 @@ def py_run(rel, name, namespace):
     """The function named, compiled from its own source as its module compiles it (annotations not
     evaluated) and run in the namespace given: the module is never imported (the cockpit's import
     starts its own state)."""
-    code = compile(ast.Module(body=[py_function(rel, name)], type_ignores=[]), str(REPO / rel), "exec",
+    code = compile(ast.Module(body=[py_function(rel, name)], type_ignores=[]), str(REPO / where(rel)), "exec",
                    flags=__future__.annotations.compiler_flag, dont_inherit=True)
     exec(code, namespace)
     return namespace[name]
@@ -571,7 +573,7 @@ def py_run(rel, name, namespace):
 def run_main(rel, argv):
     """What a script's main() prints, run in this process with its own argv: an oc-<lane>.py prints the
     provider block install.sh and switch-model.sh merge into opencode's config."""
-    mod = load(f"main_of_{pathlib.Path(rel).stem.replace('-', '_')}", REPO / rel)
+    mod = load(f"main_of_{pathlib.Path(rel).stem.replace('-', '_')}", REPO / where(rel))
     out, saved = io.StringIO(), sys.argv
     sys.argv = [rel, *argv]
     try:
@@ -921,12 +923,12 @@ class ThePartialSourcesSayTheSame(unittest.TestCase):
 
     def test_the_units_and_installers_on_disk(self):
         p = Problems()
-        templates = floor(sorted(REPO.glob("qwen38-*.service.template")), "the unit templates", len(LANES))
+        templates = floor(sorted(glob("qwen38-*.service.template")), "the unit templates", len(LANES))
         units = {t.name[:-len(".template")].replace("qwen38-sglang-1m.", "qwen38-sglang.")
                  .replace("qwen38-sglang-64.", "qwen38-sglang.") for t in templates}
         # the proxy's unit is no lane: it stands in front of the text lanes
         p.same("the unit templates qwen38-*.service.template on disk", sorted(units - {"qwen38-keepalive.service"}), UNIT.values())
-        installers = floor(sorted(x.name for x in REPO.glob("install-*.sh")), "install-*.sh", len(SIDE))
+        installers = floor(sorted(x.name for x in glob("install-*.sh")), "install-*.sh", len(SIDE))
         p.same("the installers install-*.sh on disk", installers, [f["installer"] for f in LANES.values() if f["installer"] != "install.sh"])
         for f in LANES.values():
             if f["installer"] != "install.sh":
@@ -1036,14 +1038,14 @@ class InstallShSaysTheSame(unittest.TestCase):
                        f"{rel} its if [ \"$WANT_<LANE>\" -eq 1 ] blocks", 2 * len(SIDE))
         copies = {}
         # since v1.52.0 a block runs its installer through side_install <lane>, whose body runs
-        # "$REPO_DIR/install-$1.sh" (and its update waits for the lane's Load when it must): read both
+        # "$REPO_DIR/lanes/install-$1.sh" (and its update waits for the lane's Load when it must): read both
         fn = re.search(r"^side_install\(\)\{.*?^\}", sh, re.M | re.S)
         p.append(f"{rel} has no side_install()") if not fn else None
-        if fn and fn.group(0).count('"$REPO_DIR/install-$1.sh"') < 2:
-            p.append(f"{rel}:{line_at(sh, fn.start())} side_install() does not run \"$REPO_DIR/install-$1.sh\" for its lane")
+        if fn and fn.group(0).count('"$REPO_DIR/lanes/install-$1.sh"') < 2:
+            p.append(f"{rel}:{line_at(sh, fn.start())} side_install() does not run \"$REPO_DIR/lanes/install-$1.sh\" for its lane")
         for b in blocks:
             lane = LANE_OF_VAR.get(b.group(2), b.group(2))
-            inst = re.findall(r'"\$REPO_DIR/(install-[a-z0-9-]+\.sh)"', b.group(3))
+            inst = re.findall(r'"\$REPO_DIR/lanes/(install-[a-z0-9-]+\.sh)"', b.group(3))
             inst += [f"install-{x}.sh" for x in re.findall(r"^\s*(?:if\s+)?side_install ([a-z0-9-]+) ", b.group(3), re.M)]
             copies.setdefault(len(b.group(1)), []).append((lane, line_at(sh, b.start())))
             if inst != [LANES[lane]["installer"] if lane in LANES else None]:
@@ -1186,7 +1188,7 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
     def test_prepare_lane_and_uninstall(self):
         p, rel = Problems(), "prepare-lane.sh"
         sh = text_of(rel)
-        m, where = one(rel, sh, r"^usage\(\)\{ echo \"usage: \./prepare-lane\.sh <([a-z0-9|-]+)> \| <([a-z0-9|-]+)> \[<target>\]\"")
+        m, where = one(rel, sh, r"^usage\(\)\{ echo \"usage: \./lanes/prepare-lane\.sh <([a-z0-9|-]+)> \| <([a-z0-9|-]+)> \[<target>\]\"")
         p.same(f"{where} usage()", m.group(1).split("|"), SIDE)
         p.same(f"{where} usage(), the lanes with a target", m.group(2).split("|"), INSTALL_SH)
         arms, line = sh_case_with(sh, '"${1:-}"', r"usage", rel)
@@ -1220,9 +1222,9 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
         # each text lane serves under its name, on the engine port, and EACH of its templates says both once (the
         # 27B has three, and two of them hid a third that had lost its name: found in review, 2026-11-10). A unit
         # that runs its lane's launcher says neither: the launcher does.
-        launched = {t.name.replace("-launch.sh.template", ".service.template") for t in REPO.glob("qwen38-*-launch.sh.template")}
+        launched = {t.name.replace("-launch.sh.template", ".service.template") for t in glob("qwen38-*-launch.sh.template")}
         says = []
-        for t in floor(sorted(REPO.glob("qwen38-*.template")), "the templates qwen38-*.template", len(LANES)):
+        for t in floor(sorted(glob("qwen38-*.template")), "the templates qwen38-*.template", len(LANES)):
             unit = ("qwen38-flash.service" if t.name == "qwen38-flash-launch.sh.template" else
                     t.name[:-len(".template")].replace("qwen38-sglang-1m.", "qwen38-sglang.").replace("qwen38-sglang-64.", "qwen38-sglang."))
             if unit not in LANE_OF_UNIT:
@@ -1293,7 +1295,7 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
             p.same(f"{where} OURS", got, providers)
         # each provider block of a text lane with an installer of its own (vLLM, llama.cpp, or SGLang for the Liquid AI
         # LFM2.5 24B-A2B lane), as its oc-<lane>.py prints it for install.sh and the switch
-        got, scripts = {}, floor([s for s in sorted(REPO.glob("oc-*.py")) if "\ndef provider(" in s.read_text()], "oc-<lane>.py")
+        got, scripts = {}, floor([s for s in sorted(glob("oc-*.py")) if "\ndef provider(" in s.read_text()], "oc-<lane>.py")
         for script in scripts:
             lanes = py_at(script.name, "LANES")[0] if re.search(r"^LANES = ", script.read_text(), re.M) else [None]
             for lane in lanes:
@@ -1726,7 +1728,7 @@ class TheNamesAreTheOfficialOnes(unittest.TestCase):
         Super lane", and two "the Nemotron Bolt lane" (found 2026-11-10). Each text lane's installer of its own
         names its lane, by that name."""
         p, titles = Problems(), {f["title"] for f in LANES.values() if f["title"]}
-        scripts = floor(sorted(x.name for x in REPO.glob("*.sh") if x.name != self.SH), "the root's other scripts", len(SIDE) + 1)
+        scripts = floor(sorted(x.name for x in glob("*.sh") if x.name != self.SH), "the root's other scripts", len(SIDE) + 1)
         named = {}
         for rel in scripts:
             for n, name in sh_messages(text_of(rel)):

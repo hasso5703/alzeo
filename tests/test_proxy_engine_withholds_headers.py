@@ -137,7 +137,7 @@ class Base(unittest.TestCase):
         os.environ.update(UPSTREAM=f"http://127.0.0.1:{cls.engine.server_port}",
                           KEEPALIVE_S=str(cls.KEEPALIVE_S), MAX_SILENCE_S=str(cls.MAX_SILENCE_S),
                           CLIENT_IO_S="10", PROMPT_CEILING_TOKENS="0")
-        spec = importlib.util.spec_from_file_location(f"kp_head_{time.time_ns()}", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location(f"kp_head_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(cls.mod)

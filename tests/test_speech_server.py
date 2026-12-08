@@ -25,7 +25,7 @@ import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("speech_server", REPO / "speech-server.py")
+spec = importlib.util.spec_from_file_location("speech_server", REPO / "servers/speech-server.py")
 ss = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ss)
 ss.log = lambda line: None

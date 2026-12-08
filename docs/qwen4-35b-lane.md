@@ -194,7 +194,7 @@ The checkpoint is published under the Apache License 2.0, as Qwen's own.
 
 - The cockpit: **Qwen4 35B-A3B** in the Lanes view, then **Load**. Its first Load pulls its image (16.3 GB to download),
   then fetches its checkpoint and its draft (47.7 GB) in that image.
-- A terminal: `./prepare-lane.sh qwen4-35b` the first time, then `./switch-model.sh qwen4-35b` and the commands it prints.
+- A terminal: `./lanes/prepare-lane.sh qwen4-35b` the first time, then `./switch-model.sh qwen4-35b` and the commands it prints.
 - A new 128 GB box installs it whole at its first `./install.sh`, enables it at boot, starts it and proves it by one real
   generation (since v1.63.0); its first start builds its kernels, which the installer gives up to 25 minutes, and
   `MODEL_CHOICE=stock ./install.sh` serves the 27B instead. On a box installed before, every plain `./install.sh` puts it on demand (its unit, and its
@@ -202,7 +202,7 @@ The checkpoint is published under the Apache License 2.0, as Qwen's own.
   its fallback. `--with-qwen4-35b` installs it
   whole now and proves it, and `--no-qwen4-35b` leaves it out of the run that passes it
   (101 GB with its image). A 64 GB DGX Spark leaves it out: its memory was measured on a 128 GB box only, and no 64 GB run
-  was made. `./install-qwen4-35b.sh --uninstall` removes its unit and its image's tag: the checkpoint and the image stay,
+  was made. `./lanes/install-qwen4-35b.sh --uninstall` removes its unit and its image's tag: the checkpoint and the image stay,
   named, and a `docker image prune` reclaims the image.
 - **The box is its own**: its Load stops every lane beside first (the OCR, Clipstral and embeddings lanes),
   and none of them starts while it serves or is the boot lane: their units' heads refuse it, the cockpit says so before the

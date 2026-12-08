@@ -46,7 +46,7 @@ class TheListOfWhatTheLaneReads(unittest.TestCase):
         unit.write_text(unit_text)
         os.utime(unit, (self.started - 60, self.started - 60))
         script = "\n".join([
-            "set -euo pipefail", f'LANES_UNIT_DIR="{self.d}"', f'. "{REPO}/lanes.sh"', f'. "{REPO}/vllm-lane.sh"',
+            "set -euo pipefail", f'LANES_UNIT_DIR="{self.d}"', f'. "{REPO}/lanes/lanes.sh"', f'. "{REPO}/lanes/vllm-lane.sh"',
             'die(){ echo "die: $*"; exit 1; }', "unit_put(){ echo same; }",
             f'CONFIG_DIR="{self.cfg}"', f'INSTALLED="{unit}"', "UNIT=qwen38-x.service", "VLANE_SHORT=X", "SMOKE=0",
             f'vlane_put_unit "{unit}" ' + " ".join(f'"{e}"' for e in extra),

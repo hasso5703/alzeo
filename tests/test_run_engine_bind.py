@@ -56,7 +56,7 @@ class TheEngineBind(unittest.TestCase):
             (self.bin / name).chmod(0o755)
 
     def run_sh(self, **env):
-        r = subprocess.run(["bash", str(REPO / "run.sh")], capture_output=True, text=True, timeout=60,
+        r = subprocess.run(["bash", str(REPO / "lanes/run.sh")], capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home),
                                 "QWEN38_MEMINFO": str(self.meminfo), **env})
         argv = self.home / "docker-run.argv"

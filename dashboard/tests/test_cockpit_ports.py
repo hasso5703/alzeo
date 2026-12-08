@@ -77,7 +77,7 @@ class Base(unittest.TestCase):
 
     def unit(self, engine=None, proxy=None):
         """The proxy's unit as install.sh renders it, with these ports."""
-        text = (REPO / "qwen38-keepalive.service.template").read_text()
+        text = (REPO / "systemd/qwen38-keepalive.service.template").read_text()
         text = text.replace("__PORT__", str(engine or self.engine.server_port)).replace(
             "__PROXY_PORT__", str(proxy or self.proxy.server_port))
         (self.box / "qwen38-keepalive.service").write_text(re.sub("__[A-Z_]+__", "x", text))
@@ -156,7 +156,7 @@ class TheCockpitFollowsTheProxysUnit(Base):
 class TheRestFollowsToo(unittest.TestCase):
     def test_the_fit_reads_the_engine_the_proxy_relays_to(self):
         # the cockpit's button, the cockpit's own fit and the command switch-model.sh prints name no engine
-        spec = importlib.util.spec_from_file_location("oc_fit_ports_under_test", REPO / "oc-fit-limits.py")
+        spec = importlib.util.spec_from_file_location("oc_fit_ports_under_test", REPO / "clients/oc-fit-limits.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         asked = []

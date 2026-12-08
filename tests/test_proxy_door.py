@@ -51,7 +51,7 @@ class TheRuleItself(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("kproxy_door", HERE.parents[1] / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_door", HERE.parents[1] / "servers/keepalive-proxy.py")
         cls.m = importlib.util.module_from_spec(spec)
         sys.argv = ["keepalive-proxy.py"]
         spec.loader.exec_module(cls.m)
@@ -129,7 +129,7 @@ def _start_proxy(home, upstream_port, extra_env=None):
     env = {"PATH": os.environ["PATH"], "HOME": str(home), "PROXY_BIND": "127.0.0.1",
            "UPSTREAM": f"http://127.0.0.1:{upstream_port}", **(extra_env or {})}
     proc, port = localports.spawn(lambda port: subprocess.Popen(
-        [sys.executable, str(HERE.parents[1] / "keepalive-proxy.py"), str(port)], env=env, stdout=err, stderr=err))
+        [sys.executable, str(HERE.parents[1] / "servers/keepalive-proxy.py"), str(port)], env=env, stdout=err, stderr=err))
     return proc, port, err.name
 
 

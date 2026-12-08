@@ -106,7 +106,7 @@ class TheMixedLoadGrade(unittest.TestCase):
                          ("UPSTREAM", "KEEPALIVE_S", "MAX_SILENCE_S", "CLIENT_IO_S", "PROMPT_CEILING_TOKENS")}
         os.environ.update(UPSTREAM=f"http://127.0.0.1:{cls.engine.server_port}", KEEPALIVE_S=str(KEEPALIVE_S),
                           MAX_SILENCE_S=str(MAX_SILENCE_S), CLIENT_IO_S="10", PROMPT_CEILING_TOKENS="0")
-        spec = importlib.util.spec_from_file_location(f"kp_so_{time.time_ns()}", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location(f"kp_so_{time.time_ns()}", REPO / "servers/keepalive-proxy.py")
         cls.proxy_mod = importlib.util.module_from_spec(spec)
         argv, sys.argv = sys.argv, ["keepalive-proxy.py"]
         try:
@@ -116,7 +116,7 @@ class TheMixedLoadGrade(unittest.TestCase):
             sys.argv = argv
         cls.proxy = cls.proxy_mod.Server(("127.0.0.1", 0), cls.proxy_mod.H)
         threading.Thread(target=cls.proxy.serve_forever, daemon=True).start()
-        spec = importlib.util.spec_from_file_location("systemone_check", REPO / "systemone-check.py")
+        spec = importlib.util.spec_from_file_location("systemone_check", REPO / "tools/systemone-check.py")
         cls.tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.tool)
 

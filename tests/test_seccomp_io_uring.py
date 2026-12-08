@@ -13,7 +13,7 @@ import pathlib
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-FILTER = REPO / "seccomp-io-uring.json"
+FILTER = REPO / "lanes/seccomp-io-uring.json"
 # git hash-object of moby's profiles/seccomp/default.json at 3d80467, the profile of Docker 29.6.2
 DOCKER_BLOB = "ea5a494afb8d64898fa0f4f47ae0c4f5ba9cbbc9"
 RULE = ('\t\t},\n\t\t{\n\t\t\t"names": [\n\t\t\t\t"io_uring_enter",\n\t\t\t\t"io_uring_register",\n'

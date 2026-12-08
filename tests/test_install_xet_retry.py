@@ -27,6 +27,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TOO_LARGE = ("The file is too large to be downloaded using the regular download method. "
@@ -80,7 +82,7 @@ def snapshot_download(repo, revision=None):
 NO_SLEEP = "import time\ntime.sleep = lambda *a, **k: None\n"
 
 
-FETCH = REPO / "ckpt-fetch.py"
+FETCH = REPO / "lanes/ckpt-fetch.py"
 
 
 class XetRetry(unittest.TestCase):
@@ -166,7 +168,7 @@ class XetRetry(unittest.TestCase):
     def test_both_text_downloaders_run_the_one_script(self):
         """Two copies of one rule drift, and this pair did once: both run ckpt-fetch.py now."""
         for script in ("install.sh", "switch-model.sh"):
-            text = (REPO / script).read_text()
+            text = (REPO / where(script)).read_text()
             with self.subTest(script=script):
                 self.assertIn("/opt/qwen38/ckpt-fetch.py", text)
                 self.assertNotIn("def download(", text, "a download helper of its own again")

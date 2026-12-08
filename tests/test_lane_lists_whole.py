@@ -21,6 +21,8 @@ import ast
 import pathlib
 import re
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 UNIT = re.compile(r"qwen38-[a-z0-9-]+\.service")
@@ -40,7 +42,7 @@ def engine_lanes() -> set:
     """The units of the templates that conflict with the others (the 1M and the 64 GB templates are
     the 27B's unit)."""
     lanes = set()
-    for t in REPO.glob("qwen38-*.service.template"):
+    for t in glob("qwen38-*.service.template"):
         if re.search(r"^Conflicts=", t.read_text(), re.M):
             lanes.add(t.name[:-len(".template")].replace("qwen38-sglang-1m.", "qwen38-sglang.").replace("qwen38-sglang-64.", "qwen38-sglang."))
     return lanes
@@ -49,15 +51,15 @@ def engine_lanes() -> set:
 ENGINE = engine_lanes()
 TEXT = ENGINE - DIFFUSION - TRANSCRIBE
 # the lanes whose installer stands on vllm-lane.sh
-VLLM = {f"qwen38-{p.name[len('install-'):-len('.sh')]}.service" for p in REPO.glob("install-*.sh")
+VLLM = {f"qwen38-{p.name[len('install-'):-len('.sh')]}.service" for p in glob("install-*.sh")
         if re.search(r"^\s*(\.|source)\s+\S*vllm-lane\.sh", p.read_text(), re.M)}
 # the lanes whose installer stands on llamacpp-lane.sh (llama.cpp's server, v1.48)
-LLAMACPP = {f"qwen38-{p.name[len('install-'):-len('.sh')]}.service" for p in REPO.glob("install-*.sh")
+LLAMACPP = {f"qwen38-{p.name[len('install-'):-len('.sh')]}.service" for p in glob("install-*.sh")
             if re.search(r"^\s*(\.|source)\s+\S*llamacpp-lane\.sh", p.read_text(), re.M)}
 # the lanes a switch away from them leaves a lane-before link for (lanes.sh walks those links)
-LANE_BEFORE = {f"qwen38-{x}.service" for p in REPO.glob("*.sh") for x in re.findall(r"lane-before-([a-z0-9-]+)\b", p.read_text())}
+LANE_BEFORE = {f"qwen38-{x}.service" for p in glob("*.sh") for x in re.findall(r"lane-before-([a-z0-9-]+)\b", p.read_text())}
 # the units conformity.py reads to say whether a box is in its recommended state
-CONFORMITY = set(UNIT.findall((REPO / "conformity.py").read_text())) & ENGINE
+CONFORMITY = set(UNIT.findall((REPO / "lanes/conformity.py").read_text())) & ENGINE
 # the lanes that are not SGLang's text lanes: the cockpit's canary, pool guard and autoheal leave them out
 NOT_SGLANG = DIFFUSION | VLLM | LLAMACPP
 # the text lanes on another engine than SGLang, vLLM's and llama.cpp's (v1.48): the cockpit adds them to lc.TEXT_UNITS
@@ -70,9 +72,9 @@ SGLANG_TEXT = TEXT - NOT_SGLANG
 # the lanes a side lane takes the boot from and gives it back to (lanes.sh TEXT_LANE_UNITS, v1.63.2): SGLang's 27B and
 # flash, and the Qwen4 35B-A3B lane a new 128 GB box serves; read where it is written, the one list switch-model.sh's
 # notes loop over, so a list elsewhere that names exactly these is that family and one that lost a lane is not
-GIVE_BACK = set(UNIT.findall(re.search(r'^TEXT_LANE_UNITS="([^"]*)"', (REPO / "lanes.sh").read_text(), re.M).group(1)))
+GIVE_BACK = set(UNIT.findall(re.search(r'^TEXT_LANE_UNITS="([^"]*)"', (REPO / "lanes/lanes.sh").read_text(), re.M).group(1)))
 # the vLLM lanes whose engine runs b12x, as their installers say: the cockpit's table of that family
-B12X = {u for u in VLLM if "b12x" in (REPO / f"install-{u[len('qwen38-'):-len('.service')]}.sh").read_text()}
+B12X = {u for u in VLLM if "b12x" in (REPO / where(f"lanes/install-{u[len('qwen38-'):-len('.service')]}.sh")).read_text()}
 # the lanes whose unit mounts the Hugging Face cache (the flash lane's launcher mounts it for its unit).
 # The lanes beside the engines mount it too, the embed lanes on the CPU and the OCR lane on the GPU with its own share: not
 # ones of ENGINE (no Conflicts=), as the speech lane is not, and their models are fetched into the cache they mount
@@ -80,7 +82,7 @@ B12X = {u for u in VLLM if "b12x" in (REPO / f"install-{u[len('qwen38-'):-len('.
 BESIDE = {"qwen38-embed.service", "qwen38-clipstral.service", "qwen38-ocr.service"}
 HF_UNITS = {("qwen38-flash.service" if t.name == "qwen38-flash-launch.sh.template"
              else t.name[:-len(".template")].replace("qwen38-sglang-1m.", "qwen38-sglang.").replace("qwen38-sglang-64.", "qwen38-sglang."))
-            for t in REPO.glob("qwen38-*.template")
+            for t in glob("qwen38-*.template")
             if re.search(r"-v __HF_CACHE__:/root/\.cache/huggingface\b", t.read_text())}
 # switch-model.sh's targets, by the lane each block switches to
 CHOICE_LANE = {"kolibri": "qwen38-kolibri.service", "kolibri-nvfp4": "qwen38-kolibri.service",
@@ -162,7 +164,7 @@ def checked(named: set, name=None) -> bool:
 
 
 def shell_files():
-    return sorted(p for p in REPO.glob("*.sh") if p.is_file())
+    return sorted(p for p in glob("*.sh") if p.is_file())
 
 
 # words after which a slash starts a regex literal, not a division
@@ -341,7 +343,7 @@ class TheLanesAreWhatTheTemplatesSay(unittest.TestCase):
         self.assertFalse(LLAMACPP & VLLM)
 
     def test_each_lane_conflicts_with_every_other_and_starts_after_them(self):
-        for t in sorted(REPO.glob("qwen38-*.service.template")):
+        for t in sorted(glob("qwen38-*.service.template")):
             text = t.read_text()
             m = re.search(r"^Conflicts=(.*)$", text, re.M)
             if not m:

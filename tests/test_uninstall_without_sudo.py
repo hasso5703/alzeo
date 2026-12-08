@@ -16,6 +16,8 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "uninstall.sh").read_text()
@@ -42,9 +44,9 @@ class Box:
         assert "/etc/" not in text.replace(str(self.etc), "") and "/usr/local" not in text, "a real system path is left"
         self.script = self.d / "uninstall.sh"
         self.script.write_text(text)
-        (self.d / "oc-merge-limits.py").write_text((REPO / "oc-merge-limits.py").read_text())
+        (mkfile(self.d / where("oc-merge-limits.py"))).write_text((REPO / "clients/oc-merge-limits.py").read_text())
         # the library it sources since v1.37.2, for the docker group of a terminal older than it
-        (self.d / "lanes.sh").write_text((REPO / "lanes.sh").read_text())
+        (mkfile(self.d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())
         stub = self.d / "bin"
         stub.mkdir()
         log = self.d / "calls"

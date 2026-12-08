@@ -12,6 +12,8 @@ with nothing listening past loopback that FP4-Local alone did not have, and answ
 """
 import pathlib
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 FLAG = "-e SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE=file:///tmp/sglang-rdv "
@@ -23,7 +25,7 @@ IFNAMES = "-e GLOO_SOCKET_IFNAME=lo -e NCCL_SOCKET_IFNAME=lo "
 
 def sglang_starts():
     """Every file of the repo that starts an SGLang text engine."""
-    return sorted(p.name for p in [*REPO.glob("*.template"), REPO / "run.sh"]
+    return sorted(p.name for p in [*glob("*.template"), REPO / "lanes/run.sh"]
                   if "sglang.launch_server" in p.read_text())
 
 
@@ -38,7 +40,7 @@ class EveryEngineStartTakesTheFileRendezvous(unittest.TestCase):
     def test_each_docker_run_passes_it_once_with_a_fresh_container(self):
         for name in sglang_starts():
             with self.subTest(name=name):
-                text = (REPO / name).read_text()
+                text = (REPO / where(name)).read_text()
                 run = text[text.index("docker run"):]
                 self.assertEqual(run.count(FLAG), 1)
                 self.assertEqual(run.count(IFNAMES), 1)
@@ -52,7 +54,7 @@ class EveryEngineStartTakesTheFileRendezvous(unittest.TestCase):
                 continue                      # the native unit's docker run: CI compares their flags and
                                               # values, and the test above their -e lines
             with self.subTest(name=name):
-                text = (REPO / name).read_text()
+                text = (REPO / where(name)).read_text()
                 self.assertIn("SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE: the rendezvous of the engine's one process",
                               text[:text.index("docker run")])
 

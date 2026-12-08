@@ -75,7 +75,7 @@ class TheClientSeesTheCut(unittest.TestCase):
         threading.Thread(target=cls.engine.serve_forever, daemon=True).start()
         saved = os.environ.get("UPSTREAM")
         os.environ["UPSTREAM"] = f"http://127.0.0.1:{cls.engine.server_address[1]}"
-        spec = importlib.util.spec_from_file_location("kproxy_integrity", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_integrity", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         err, sys.stderr = sys.stderr, io.StringIO()
         try:
@@ -189,7 +189,7 @@ class ACallerThatLeavesStopsTheGeneration(unittest.TestCase):
         self.addCleanup(engine.server_close); self.addCleanup(engine.shutdown)
         saved = os.environ.get("UPSTREAM")
         os.environ["UPSTREAM"] = f"http://127.0.0.1:{engine.server_address[1]}"
-        spec = importlib.util.spec_from_file_location("kproxy_gone_%s" % honoured, REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_gone_%s" % honoured, REPO / "servers/keepalive-proxy.py")
         mod = importlib.util.module_from_spec(spec)
         err, sys.stderr = sys.stderr, io.StringIO()
         self.log = sys.stderr
@@ -290,7 +290,7 @@ class WhatCountsAsAWholeAnswer(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        spec = importlib.util.spec_from_file_location("kproxy_flag", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_flag", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         err, sys.stderr = sys.stderr, io.StringIO()
         try:

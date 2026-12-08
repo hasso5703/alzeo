@@ -75,7 +75,7 @@ class ALongPromptSentAgainIsSaid(unittest.TestCase):
                "RESEND_MIN_BYTES": "2000", "RESEND_MIN_S": "0.6", "RESEND_WINDOW_S": "3"}
         saved = {k: os.environ.get(k) for k in env}
         os.environ.update(env)
-        spec = importlib.util.spec_from_file_location("kproxy_resent", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_resent", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         err, sys.stderr = sys.stderr, io.StringIO()
         try:
@@ -176,7 +176,7 @@ class OnlyAClientThatLeftBeforeAnyAnswerCounts(unittest.TestCase):
     def setUpClass(cls):
         saved = os.environ.get("RESEND_MIN_BYTES")
         os.environ["RESEND_MIN_BYTES"] = "10"
-        spec = importlib.util.spec_from_file_location("kproxy_resent_outcomes", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_resent_outcomes", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         err, sys.stderr = sys.stderr, io.StringIO()
         try:
@@ -197,7 +197,7 @@ class OnlyAClientThatLeftBeforeAnyAnswerCounts(unittest.TestCase):
 
     def test_every_way_a_client_goes_is_counted_or_not_on_purpose(self):
         import re
-        written = set(re.findall(r'"(CLIENT GONE [^"{]*)"', (REPO / "keepalive-proxy.py").read_text()))
+        written = set(re.findall(r'"(CLIENT GONE [^"{]*)"', (REPO / "servers/keepalive-proxy.py").read_text()))
         # v6.50: "CLIENT GONE during pair" is a client that left a request this box sent to its peer
         # (role 10). Not counted here: the request went on before its prompt was fingerprinted, and the
         # peer's own proxy, which computed the prompt, counts its caller leaving it. v6.66: nor is "CLIENT GONE during
@@ -225,7 +225,7 @@ class ThePromptsFingerprint(unittest.TestCase):
     def setUpClass(cls):
         saved = os.environ.get("RESEND_MIN_BYTES")
         os.environ["RESEND_MIN_BYTES"] = "10"
-        spec = importlib.util.spec_from_file_location("kproxy_resent_fp", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_resent_fp", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         err, sys.stderr = sys.stderr, io.StringIO()
         try:

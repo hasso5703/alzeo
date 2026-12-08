@@ -14,11 +14,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "lanes"))
 import conformity  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -47,7 +49,7 @@ def run_block(model, key_at=None, record=None, want="1", recommended="0", given=
         unit.write_text("# Unsloth's GGUF, -m naming the first part\n[Service]\nExecStart=/usr/bin/docker run x \\\n"
                         f"    -m {model} \\\n    --alias qwen3.8-flash-next-unsloth\n")
     cfg = pathlib.Path(wall.box_home(key_at=key_at, record=record)) / ".config/qwen38"
-    script = ("set -euo pipefail\n" + f'. "{REPO}/lanes.sh"\n'
+    script = ("set -euo pipefail\n" + f'. "{REPO}/lanes/lanes.sh"\n'
               + f'REPO_DIR="{REPO}"; CONFIG_DIR="{cfg}"; FLASH_UNSLOTH_UNIT_PATH="{unit}"\n'
               + f'WANT_FLASH_UNSLOTH={want}; RECOMMENDED={recommended}; _ENV_FLASH_UNSLOTH_TARGET="{given}"\n'
               + (f'export FLASH_UNSLOTH_TARGET="{given}"\n' if given else "unset FLASH_UNSLOTH_TARGET\n")
@@ -66,7 +68,7 @@ class TheDefaultReading(unittest.TestCase):
         that hold no install-flash-unsloth.sh: under set -euo pipefail an absent file must give the
         empty string, never a failed pipeline."""
         r = subprocess.run(["bash", "-c",
-                            f'. "{REPO}/lanes.sh"; set -euo pipefail; x="$(flash_unsloth_default /nonexistent/install-flash-unsloth.sh)"; [ -z "$x" ]; echo RC=$?'],
+                            f'. "{REPO}/lanes/lanes.sh"; set -euo pipefail; x="$(flash_unsloth_default /nonexistent/install-flash-unsloth.sh)"; [ -z "$x" ]; echo RC=$?'],
                            capture_output=True, text=True, timeout=15, env={"PATH": "/usr/bin:/bin"})
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "RC=0"), r.stderr)
 
@@ -126,7 +128,7 @@ class TheClientsNameIt(unittest.TestCase):
         i = TEXT.index('  OC_FLASH_UNSLOTH_TARGET="$(flash_unsloth_target "$FLASH_UNSLOTH_UNIT_PATH"')
         nxt = TEXT[i:TEXT.index("\n", TEXT.index("\n", i) + 1)]
         self.assertIn('OC_FLASH_UNSLOTH_TARGET="${OC_FLASH_UNSLOTH_TARGET:-'
-                      '$(flash_unsloth_default "$REPO_DIR/install-flash-unsloth.sh")}"', nxt)
+                      '$(flash_unsloth_default "$REPO_DIR/lanes/install-flash-unsloth.sh")}"', nxt)
         self.assertLess(START, i, "the move is decided before the clients' block reads the unit")
 
     def test_the_follow_is_called_after_each_successful_install_of_the_lane(self):
@@ -148,7 +150,7 @@ def run_follow(unit_model, oc_target, switch_fails=False):
     d = pathlib.Path(tempfile.mkdtemp(prefix="unsloth-follow-"))
     fake = d / "repo"
     fake.mkdir()
-    (fake / "install-flash-unsloth.sh").write_text(
+    (mkfile(fake / where("install-flash-unsloth.sh"))).write_text(
         'FLASH_UNSLOTH_PART1="UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf=x:1"\n'
         'FLASH_UNSLOTH_IQ3_PART1="UD-IQ3_XXS/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf=x:1"\n'
         'FLASH_UNSLOTH_DEFAULT="flash-unsloth-iq3"\n')
@@ -161,7 +163,7 @@ def run_follow(unit_model, oc_target, switch_fails=False):
         unit.write_text("# the lane's two targets, four parts each, -m naming the first\n"
                         f"[Service]\nExecStart=/usr/bin/docker run x \\\n    -m /root/.cache/huggingface/hub/"
                         f"models--unsloth--Qwen3.8-Flash-Next-GGUF/snapshots/{'f' * 40}/{unit_model} \\\n    --alias a\n")
-    script = ('set -euo pipefail\n' + f'. "{REPO}/lanes.sh"\n'
+    script = ('set -euo pipefail\n' + f'. "{REPO}/lanes/lanes.sh"\n'
               + f'REPO_DIR="{fake}"; FLASH_UNSLOTH_UNIT_PATH="{unit}"; OC_FLASH_UNSLOTH_TARGET="{oc_target}"\n'
               + FN + '\nunsloth_clients_follow\necho DONE\n')
     extra = {"SWSUCCEED": "0"} if switch_fails else {}

@@ -14,6 +14,8 @@ import re
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 ME = f"{os.getuid()}:{os.getgid()}\n"
@@ -31,7 +33,7 @@ class TheHelper(unittest.TestCase):
             docker.write_text(f"#!/bin/sh\nprintf '%s' '{answer}'\nexit {rc}\n")
             docker.chmod(0o755)
             env = {"PATH": f"{d}:/usr/bin:/bin", "HOME": d, "CONFIG_DIR": d}
-            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes.sh" && ckpt_fetch_user'], env=env,
+            r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh" && ckpt_fetch_user'], env=env,
                                capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
@@ -67,7 +69,7 @@ class EveryFetch(unittest.TestCase):
         for name in files:
             if name.startswith("tests/"):
                 continue
-            for line in commands((REPO / name).read_text()):
+            for line in commands((REPO / where(name)).read_text()):
                 if "docker run" in line and re.search(r"(--user|-u)[ =]", line.split("docker run", 1)[1]):
                     if '--user "$(ckpt_fetch_user)"' not in line:
                         bad.append(f"{name}: {line.strip()[:120]}")
@@ -77,22 +79,22 @@ class EveryFetch(unittest.TestCase):
     def test_the_twelve_fetches_are_there(self):
         for name, n in self.SITES.items():
             with self.subTest(name):
-                self.assertGreaterEqual((REPO / name).read_text().count('--user "$(ckpt_fetch_user)"'), n)
-                self.assertNotIn('--user "$(id -u):$(id -g)"', (REPO / name).read_text())
+                self.assertGreaterEqual((REPO / where(name)).read_text().count('--user "$(ckpt_fetch_user)"'), n)
+                self.assertNotIn('--user "$(id -u):$(id -g)"', (REPO / where(name)).read_text())
 
     def test_each_script_has_the_helper_before_its_fetches(self):
         """install.sh and switch-model.sh source lanes.sh before any fetch; prepare-lane.sh before prepare_27b runs;
         vllm-lane.sh is sourced after it by every installer of a side lane."""
         for name in ("install.sh", "switch-model.sh"):
             with self.subTest(name):
-                text = (REPO / name).read_text()
-                self.assertLess(text.index('. "$REPO_DIR/lanes.sh"'), text.index('--user "$(ckpt_fetch_user)"'))
-        prep = (REPO / "prepare-lane.sh").read_text()
+                text = (REPO / where(name)).read_text()
+                self.assertLess(text.index('. "$REPO_DIR/lanes/lanes.sh"'), text.index('--user "$(ckpt_fetch_user)"'))
+        prep = (REPO / "lanes/prepare-lane.sh").read_text()
         branch = prep[prep.rindex("\n  flash|27b)\n"):]          # the dispatch at the end, not the usage check
-        self.assertLess(branch.index('. "$HERE/lanes.sh"'), branch.index("else prepare_27b; fi"))
-        sourced = lambda text, lib: re.search(r'^\s*\. "\$HERE/' + re.escape(lib) + '"', text, re.M)
+        self.assertLess(branch.index('. "$HERE/lanes/lanes.sh"'), branch.index("else prepare_27b; fi"))
+        sourced = lambda text, lib: re.search(r'^\s*\. "\$HERE/lanes/' + re.escape(lib) + '"', text, re.M)
         seen = 0
-        for installer in sorted(REPO.glob("install-*.sh")):
+        for installer in sorted(glob("install-*.sh")):
             text = installer.read_text()
             lib = sourced(text, "vllm-lane.sh") or sourced(text, "llamacpp-lane.sh") or sourced(text, "sglang-lane.sh")
             if lib:
@@ -102,7 +104,7 @@ class EveryFetch(unittest.TestCase):
                     self.assertLess(sourced(text, "lanes.sh").start(), lib.start())
         self.assertGreaterEqual(seen, 11)
         for lib in ("llamacpp-lane.sh", "sglang-lane.sh"):          # each reaches vlane_fetch through vllm-lane.sh
-            self.assertTrue(sourced((REPO / lib).read_text(), "vllm-lane.sh"), lib)
+            self.assertTrue(sourced((REPO / where(lib)).read_text(), "vllm-lane.sh"), lib)
 
 
 if __name__ == "__main__":

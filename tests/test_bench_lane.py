@@ -19,7 +19,7 @@ import threading
 import time
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BENCH = os.path.join(REPO_DIR, "bench.sh")
+BENCH = os.path.join(REPO_DIR, "bench/bench.sh")
 SERVED = []          # the model name each generation request asked for
 
 

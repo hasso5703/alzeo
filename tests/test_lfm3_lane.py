@@ -16,16 +16,18 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import glob, mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-TEXT = (REPO / "install-lfm3.sh").read_text()
+TEXT = (REPO / "lanes/install-lfm3.sh").read_text()
 PINS = {k: v.strip('"') for k, v in (ln.split("=", 1) for ln in TEXT.splitlines()
                                        if ln.startswith("LFM3_") and "=" in ln)}
 SERVED = "lfm3-1.7b"
 
 
 def load(name, rel):
-    spec = importlib.util.spec_from_file_location(name, REPO / rel)
+    spec = importlib.util.spec_from_file_location(name, REPO / where(rel))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -53,7 +55,7 @@ class TheStagedUnit(unittest.TestCase):
     def stage(self, **env):
         e = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "HF_CACHE": str(self.hf), "LANES_UNIT_DIR": str(self.units),
              "QWEN38_MEMORY_CLASS": "128", **env}
-        r = subprocess.run(["bash", str(REPO / "install-lfm3.sh"), "--stage", str(self.out)],
+        r = subprocess.run(["bash", str(REPO / "lanes/install-lfm3.sh"), "--stage", str(self.out)],
                            capture_output=True, text=True, env=e, timeout=120)
         return r.returncode, r.stdout + r.stderr
 
@@ -117,7 +119,7 @@ class TheStagedUnit(unittest.TestCase):
         head = self.out.read_text().split("[Service]")[0]
         conflicts = set(re.search(r"^Conflicts=(.*)$", head, re.M).group(1).split())
         after = set(re.search(r"^After=(.*)$", head, re.M).group(1).split())
-        others = {t.name[:-len(".template")] for t in REPO.glob("qwen38-*.service.template")
+        others = {t.name[:-len(".template")] for t in glob("qwen38-*.service.template")
                   if re.search(r"^Conflicts=", t.read_text(), re.M)} - {"qwen38-lfm3.service", "qwen38-sglang-1m.service",
                                                                          "qwen38-sglang-64.service"}
         self.assertEqual(conflicts, others)
@@ -188,8 +190,8 @@ class TheUninstall(unittest.TestCase):
         block = TEXT[start:TEXT.index("\n  exit 0\nfi\n", start) + len("\n  exit 0\nfi\n")]
         pins = [ln for ln in TEXT.splitlines() if ln.startswith(("LFM3_", "LOCAL_IMAGE=", "VLANE="))]
         script = "\n".join(["set -euo pipefail", "step(){ :; }", "die(){ echo \"ERROR: $*\" >&2; exit 1; }",
-                            f'LANES_UNIT_DIR="{self.sd}"', f'HERE="{REPO}"', f'. "{REPO}/lanes.sh"',
-                            f'. "{REPO}/vllm-lane.sh"', *pins, "ACTION=uninstall", "UNIT=qwen38-lfm3.service",
+                            f'LANES_UNIT_DIR="{self.sd}"', f'HERE="{REPO}"', f'. "{REPO}/lanes/lanes.sh"',
+                            f'. "{REPO}/lanes/vllm-lane.sh"', *pins, "ACTION=uninstall", "UNIT=qwen38-lfm3.service",
                             f'INSTALLED="{self.unit}"', "CONTAINER=qwen38-lfm3", f'CONFIG_DIR="{self.cfg}"',
                             f'HF_CACHE="{self.hf}"', block])
         env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home))
@@ -223,7 +225,7 @@ class TheUninstall(unittest.TestCase):
         Ornith lane took the middleware from a box whose LFM3 lane still started with it."""
         self.unit.write_text("ExecStart=/bin/true\n")
         script = "\n".join(["set -euo pipefail", "step(){ :; }", f'LANES_UNIT_DIR="{self.sd}"', f'HERE="{REPO}"',
-                            f'. "{REPO}/lanes.sh"', f'. "{REPO}/vllm-lane.sh"', "VLANE=ornith-122b",
+                            f'. "{REPO}/lanes/lanes.sh"', f'. "{REPO}/lanes/vllm-lane.sh"', "VLANE=ornith-122b",
                             "UNIT=qwen38-ornith-122b.service", "CONTAINER=qwen38-ornith-122b", f'CONFIG_DIR="{self.cfg}"',
                             f'HF_CACHE="{self.hf}"', 'vlane_uninstall_runtime qwen38-ornith-122b "x@sha256:0" org/none'])
         env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", HOME=str(self.home))
@@ -261,7 +263,7 @@ class TheSwitch(unittest.TestCase):
                   "qwen38-lfm3.service.template", "oc-limits.sh", "oc-lfm3.py", "oc-merge-limits.py",
                   # the merger loads its sibling, the server matcher (e449833e, review 7)
                   "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
-            shutil.copy(REPO / f, repo / f)
+            shutil.copy(REPO / where(f), mkfile(repo / where(f)))
         self.hf = self.t / "hf"
         self.unit = self.units / "qwen38-lfm3.service"
         self.unit.write_text("[Service]\nExecStart=/bin/bash -c '/usr/bin/docker run --rm --name qwen38-lfm3 \\\n"
@@ -295,7 +297,7 @@ class TheSwitch(unittest.TestCase):
         """The die's sizes are the lane's own, from its installer: LFM3_GB, and IMAGE_GB, its pull's peak."""
         self.unit.unlink()
         rc, out, _ = self.switch()
-        installer = (REPO / "install-lfm3.sh").read_text()
+        installer = (REPO / "lanes/install-lfm3.sh").read_text()
         gb = re.search(r'^LFM3_GB="(\d+)"$', installer, re.M).group(1)
         image = re.search(r"^IMAGE_GB=(\d+)$", installer, re.M).group(1)
         self.assertIn(f"about {gb} GB, and vLLM's nightly image, {image} GB at its pull's peak", out)
@@ -328,14 +330,14 @@ class TheSwitch(unittest.TestCase):
 
 class ItsClients(unittest.TestCase):
     def test_its_pair_fits_its_window_by_both_rules(self):
-        r = subprocess.run(["bash", str(REPO / "oc-limits.sh"), "lfm3"], capture_output=True, text=True)
+        r = subprocess.run(["bash", str(REPO / "clients/oc-limits.sh"), "lfm3"], capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), "205000 32000 local, 262K", r.stderr)
         ctx, out = 205000, 32000
         self.assertLessEqual(ctx - 20000 + 43863 + out, 262144)
         self.assertLessEqual(ctx + 25000 + out, 262144)
 
     def test_opencode_offers_the_two_states_its_template_holds(self):
-        r = subprocess.run(["python3", str(REPO / "oc-lfm3.py"), "http://127.0.0.1:30001/v1", "/k", "205000", "32000", "n"],
+        r = subprocess.run(["python3", str(REPO / "clients/oc-lfm3.py"), "http://127.0.0.1:30001/v1", "/k", "205000", "32000", "n"],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         block = json.loads(r.stdout)["provider"]["lfm3"]
@@ -358,12 +360,12 @@ class ItsClients(unittest.TestCase):
         self.assertNotIn("reasoning_effort", tpl)
 
     def test_its_name_in_the_picker(self):
-        r = subprocess.run(["python3", str(REPO / "oc-point-default.py"), "--label", "lfm3", "262144"],
+        r = subprocess.run(["python3", str(REPO / "clients/oc-point-default.py"), "--label", "lfm3", "262144"],
                            capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), "Liquid AI LFM3 1.7B NVFP4 (local, 262K)")
 
     def test_pi_offers_off_and_high_alone_and_sends_them(self):
-        prov = json.loads(subprocess.run(["python3", str(REPO / "oc-lfm3.py"), "http://127.0.0.1:30001/v1", "/k",
+        prov = json.loads(subprocess.run(["python3", str(REPO / "clients/oc-lfm3.py"), "http://127.0.0.1:30001/v1", "/k",
                                           "205000", "32000", "n"], capture_output=True, text=True).stdout)
         art = {"model": f"lfm3/{SERVED}", **prov}
         pi = load("pi_gen_lfm3", "pi-gen.py")

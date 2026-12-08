@@ -9,6 +9,8 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "install.sh").read_text()
@@ -42,7 +44,7 @@ class UpdateWaits(unittest.TestCase):
         (binp / "docker").chmod(0o755)
         script = f"""
 set -euo pipefail
-CONFIG_DIR={d}; . "{REPO}/lanes.sh"
+CONFIG_DIR={d}; . "{REPO}/lanes/lanes.sh"
 LANE={lane}; UNIT_NAME=qwen38-sglang.service; ALL_WEIGHTS={all_weights}; UNITS_ONLY={units_only}; NO_SERVICE={no_service}
 TEXT_NAMED={named}; KEEP_MODEL_VERBATIM={verbatim}; IMAGE={IMAGE}; FLASH_IMAGE={IMAGE}; SERVE_IMAGE={IMAGE}; FLASH_SERVE_IMAGE={IMAGE}; HF_CACHE={hf}
 MODEL_REPO=RadixArk/Qwen3.8-27B-NVFP4; MODEL_REV={REV}; DRAFT2_REPO=maurienne-ai/Draft; DRAFT2_REV={DREV}
@@ -109,7 +111,7 @@ class ARuntimeThatMovesWaitsToo(unittest.TestCase):
         repo, cfg, lanes, etc = d / "repo", d / "config", d / "lanes", d / "etc"
         for x in (repo, cfg, lanes, etc):
             x.mkdir()
-        (repo / f"install-{lane}.sh").write_text('WHEEL="${SGLANG_DIFFUSION_WHEEL:-0.5.22}"\n'
+        (mkfile(repo / "lanes" / f"install-{lane}.sh")).write_text('WHEEL="${SGLANG_DIFFUSION_WHEEL:-0.5.22}"\n'
                                                  f'PIN="${{SGLANG_DIFFUSION_PIN:-{pin_source}}}"\n')
         (etc / f"qwen38-{lane}.service").write_text("[Service]\nExecStart=old\n")
         ldir = lanes / lane
@@ -176,7 +178,7 @@ class TheImageLaneNotesItsSGLangSource(unittest.TestCase):
     written, the move was never said for this lane)."""
 
     def test_the_note_is_written_at_the_checkout_and_removed_with_the_runtime(self):
-        text = (REPO / "install-image.sh").read_text()
+        text = (REPO / "lanes/install-image.sh").read_text()
         self.assertIn('SOURCE_NOTE="$LANE_DIR/sglang-source"', text)
         self.assertIn("printf '%s\\n' \"$PIN\" > \"$SOURCE_NOTE\"", text)
         self.assertIn('rm -rf "$VENV" "$SRC" "$WHEEL_NOTE" "$SOURCE_NOTE"', text)
@@ -191,7 +193,7 @@ class SideInstall(unittest.TestCase):
 
     def test_no_installer_of_a_side_lane_is_called_but_through_it(self):
         import re
-        direct = re.findall(r'"\$REPO_DIR/install-[a-z0-9-]+\.sh" "\$(?:\(side_mode|[A-Z0-9_]+_MODE)', TEXT)
+        direct = re.findall(r'"\$REPO_DIR/lanes/install-[a-z0-9-]+\.sh" "\$(?:\(side_mode|[A-Z0-9_]+_MODE)', TEXT)
         self.assertEqual(direct, [])
 
     def run_side(self, lane="kolibri", mode="--no-smoke", named=0, pending_put=1, waits=False, lacks=False,
@@ -208,7 +210,7 @@ class SideInstall(unittest.TestCase):
             (cfg / "pending" / f"qwen38-{lane}.service.needs").write_text("checkpoint gone\n")
         # the installer's unit_put, as lanes.sh's: --units-only renders the NEW unit; it waits (pending) when
         # PENDING_FORCE=1 or when it lacks what it reads, and goes in place otherwise, clearing what waited
-        inst = repo / f"install-{lane}.sh"
+        inst = mkfile(repo / "lanes" / f"install-{lane}.sh")
         inst.write_text(f'#!/bin/bash\necho "install-{lane}.sh $* force=${{PENDING_FORCE:-0}}" >> "{log}"\n'
                         f'case " $* " in *" --units-only "*) '
                         f'if [ "${{PENDING_FORCE:-0}}" = 1 ] || {"true" if waits else "false"}; then '
@@ -352,7 +354,7 @@ class TheWaitsLoadProbeCoversWhatTheRealUnitsRead(unittest.TestCase):
         probe_flags = set(re.findall(r"--[a-z0-9-]+", probe))
         for tpl in ("qwen38-sglang-1m.service.template", "qwen38-sglang-64.service.template",
                     "qwen38-flash-launch.sh.template", "qwen38-flash.service.template"):
-            t = (REPO / tpl).read_text()
+            t = (REPO / where(tpl)).read_text()
             for flag in set(re.findall(r"--(?:model-path|revision|speculative-draft-model-path|"
                                        r"speculative-draft-model-revision|speculative-config\.model|"
                                        r"speculative-config\.revision)\b", t)):
@@ -386,7 +388,7 @@ class TheWaitsLoadProbeReadsTheImageTheRenderedUnitServes(unittest.TestCase):
         (binp / "docker").chmod(0o755)
         script = f"""
 set -euo pipefail
-CONFIG_DIR={d}; . "{REPO}/lanes.sh"
+CONFIG_DIR={d}; . "{REPO}/lanes/lanes.sh"
 LANE={lane}; PENDING_PUT=1; UNITS_ONLY=0; WAITS_LOAD=0; WAITS_WHAT=""
 IMAGE={self.PIN}; FLASH_IMAGE={self.OTHER_PIN}; SERVE_IMAGE={serve_image}; FLASH_SERVE_IMAGE={serve_image}
 HF_CACHE={hf}
@@ -430,7 +432,7 @@ class NoDebugLeftovers(unittest.TestCase):
             self.assertNotIn(marker, f.read_text(), f"{f.name} writes a debug file outside its tmpdir")
 
     def test_the_patch_served_checkpoint_comments_do_not_name_the_prepare_as_a_caller(self):
-        lanes = (REPO / "lanes.sh").read_text()
+        lanes = (REPO / "lanes/lanes.sh").read_text()
         head = lanes[:lanes.index("patch_served_checkpoint(){")]
         comment = head[head.rindex("# The switch's steps 2, 2a and 2b"):]
         self.assertNotIn("prepare-lane.sh with the unit that waits", comment)

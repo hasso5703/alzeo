@@ -18,6 +18,8 @@ import sys
 import tempfile
 import time
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
@@ -153,7 +155,7 @@ def converge(units, enabled, env, home=None):
     copy.write_text(text)
     copy.chmod(0o755)
     # the library install.sh sources from its own directory (since v1.30), units redirected too
-    (copy.parent / "lanes.sh").write_text((REPO / "lanes.sh").read_text().replace("/etc/systemd/system", str(unit_dir)))
+    (mkfile(copy.parent / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text().replace("/etc/systemd/system", str(unit_dir)))
     home = home or tmp("lane-home-")
     fenv, record = wall.fenced_env(home=home, enabled=enabled, **env)
     r = subprocess.run([str(copy)], capture_output=True, text=True, env=fenv, cwd=wall.cwd(), timeout=60)
@@ -353,7 +355,7 @@ class TheEmbeddingsLaneIsNoBootLane(unittest.TestCase):
         copy = tmp("lane-walled-") / "install.sh"
         copy.write_text(TEXT.replace(at, probe + at, 1).replace(wall.UNITS, f"{unit_dir}/"))
         copy.chmod(0o755)
-        (copy.parent / "lanes.sh").write_text((REPO / "lanes.sh").read_text().replace("/etc/systemd/system", str(unit_dir)))
+        (mkfile(copy.parent / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text().replace("/etc/systemd/system", str(unit_dir)))
         fenv, _record = wall.fenced_env(home=tmp("lane-home-"), enabled=enabled, **SHARED)
         r = subprocess.run([str(copy)], capture_output=True, text=True, env=fenv, cwd=wall.cwd(), timeout=60)
         out = r.stdout + r.stderr
@@ -716,7 +718,7 @@ class ItLeavesWhatIsSharedToItsParent(unittest.TestCase):
             self.assertIn(guarded, TEXT)
         ka = TEXT.index('KEEPALIVE_UNIT="qwen38-keepalive.service"\n')
         gate = TEXT.index('if [ -z "$SECONDARY" ]; then\n', ka)
-        self.assertLess(gate, TEXT.index('put_whole "$REPO_DIR/keepalive-proxy.py"', ka))
+        self.assertLess(gate, TEXT.index('put_whole "$REPO_DIR/servers/keepalive-proxy.py"', ka))
         self.assertLess(gate, TEXT.index('sudo systemctl enable "$KEEPALIVE_UNIT"', ka))
 
     def test_it_ends_before_enabling_or_starting_anything(self):
@@ -762,7 +764,7 @@ class TheOtherTextLaneOnDemand(unittest.TestCase):
         for marker in ('docker pull "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or \'docker login\'), or the pinned image was removed upstream, its dated tag',
                        'docker pull "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or \'docker login\'), or the pinned digest was removed upstream: try IMAGE',
                        'GPU_OUT="$(docker run', 'dl_fetch "$DL_MODEL_REPO" "$MODEL_REV"',
-                       'flash_token_map "$FLASH_IMAGE"', 'python3 "$REPO_DIR/patch-template.py"'):
+                       'flash_token_map "$FLASH_IMAGE"', 'python3 "$REPO_DIR/lanes/patch-template.py"'):
             with self.subTest(marker=marker[:40]):
                 self.assertIn("UNITS_ONLY", branch_conditions(marker))
 
@@ -794,7 +796,7 @@ class TheOtherTextLaneOnDemand(unittest.TestCase):
                     # before it), on its target only; no other target's
                     calls = (t / "calls").read_text().splitlines()
                     kv = [c for c in calls if "patch-kv.py" in c]
-                    self.assertEqual(kv, ["python3 /r/patch-kv.py /hf m 1"] if choice == "arete" else [], calls)
+                    self.assertEqual(kv, ["python3 /r/lanes/patch-kv.py /hf m 1"] if choice == "arete" else [], calls)
                     if kv:
                         self.assertEqual(calls[-1], kv[0], calls)
 
@@ -810,7 +812,7 @@ class TheOtherTextLaneOnDemand(unittest.TestCase):
                 with self.subTest(lane=lane, units_only=units_only):
                     script = (f'set -euo pipefail\nRECOMMENDED=0\ndie(){{ echo "DIE $*"; exit 1; }}\nLANE={lane}; UNITS_ONLY={units_only}\n'
                               f'HF_CACHE="{t}/hf"; PLE_DIR="{t}/ple"; MODEL_REPO=org/model; MODEL_REV=abc; IMAGE=img27; FLASH_IMAGE=imgflash\n'
-                              f'. "{REPO}/lanes.sh"\n' + section + '\necho ROOM-OK\n')
+                              f'. "{REPO}/lanes/lanes.sh"\n' + section + '\necho ROOM-OK\n')
                     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60, env={"PATH": f"{t}:/usr/bin:/bin"})
                     self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
                     self.assertIn("ROOM-OK" if rc == 0 else "DIE Need ~", r.stdout)
@@ -915,7 +917,7 @@ class TheParentStartsIt(unittest.TestCase):
         repo.mkdir()
         # the question the flash lane asks its GPU (issue #54), on the reference box's GPU unless
         # the test says otherwise: the copy's own check, never the host's GPU
-        (repo / "flash-ats-check.sh").write_text((REPO / "flash-ats-check.sh").read_text())
+        (mkfile(repo / where("flash-ats-check.sh"))).write_text((REPO / "lanes/flash-ats-check.sh").read_text())
         stub(t / "bin" / "nvidia-smi", f'echo "{gpu}"')
         stub(repo / "install.sh",
              'echo "CHILD SECONDARY=${QWEN38_SECONDARY:-} MODEL_CHOICE=${MODEL_CHOICE:-unset} '
@@ -928,7 +930,7 @@ class TheParentStartsIt(unittest.TestCase):
                   f'SECONDARY=""; NO_SERVICE={no_service}; LANE={lane}; REPO_DIR="{repo}"; CONFIG_DIR="{t}/cfg"\n'
                   f'SGL_UNIT_PATH="{units}/qwen38-sglang.service"\n'
                   f"WANT_FLASH={want}; WANT_27B={want}; ALL_WEIGHTS={all_weights}; WITH_FLASH={with_flash}; WITH_27B={with_27b}\n"
-                  f'. "{REPO}/lanes.sh"\n' +   # text_lane_prepared with it, since v1.37.7
+                  f'. "{REPO}/lanes/lanes.sh"\n' +   # text_lane_prepared with it, since v1.37.7
                   'PORT=31000; HF_CACHE=/data/hf; ENGINE_BIND=127.0.0.1; PROXY_BIND=0.0.0.0; PROXY_PORT=31001\n'
                   + block + '\necho "AFTER FRESH=$SECOND_FRESH STATE=$SECOND_STATE"\necho "NEW=$SECOND_NEW"\n')
         env = {"PATH": f"{t}/bin:/usr/bin:/bin", "MODEL_CHOICE": "stock", "MODEL_REV": "main", "CONTEXT_MODE": "1m"}
@@ -1140,9 +1142,9 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
             lane = name[len("install-"):-len(".sh")]
             wait = (f'case "$*" in *--units-only*) mkdir -p "{t}/pending"; echo new > "{t}/pending/qwen38-{lane}.service"; '
                     f'echo "image x@sha256:1" > "{t}/pending/qwen38-{lane}.service.needs" ;; esac\n') if lane in waits else ""
-            stub(repo / name, f'echo "{name} $*" >> "{log}"\n' + wait +
+            stub(mkfile(repo / where(name)), f'echo "{name} $*" >> "{log}"\n' + wait +
                               f'case "$*" in *--no-smoke*) exit {rc} ;; esac\nexit 0')
-        (repo / "oc-fit-limits.py").write_text(f"open({str(log)!r}, 'a').write('oc-fit-limits\\n')\n")
+        (mkfile(repo / where("oc-fit-limits.py"))).write_text(f"open({str(log)!r}, 'a').write('oc-fit-limits\\n')\n")
         bin_ = t / "bin"
         bin_.mkdir()
         stub(bin_ / "sudo", f'echo "sudo $*" >> "{log}"')
@@ -1163,7 +1165,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
         # lanes.sh first, as install.sh sources it (side_nemotron_begun reads a unit's cache through it),
         # then this test's own stale_since
         script = ("set -euo pipefail\nRECOMMENDED=0\nstep(){ echo \"STEP $*\"; }\ndie(){ echo \"DIE $*\"; exit 1; }\n"
-                  + f'LANES_UNIT_DIR="{unit_dir}"; CONFIG_DIR="{t}"; . "{REPO}/lanes.sh"\n'
+                  + f'LANES_UNIT_DIR="{unit_dir}"; CONFIG_DIR="{t}"; . "{REPO}/lanes/lanes.sh"\n'
                   "stale_since(){ return 1; }\n" + f'HOME="{t}/home"; ALL_WEIGHTS={all_weights}; PENDING_PUT={pending_put}\n'
                   "lane_title(){ echo \"$1\"; }\n"
                   # the clients' entry follows the unit the lane's installer rendered (install.sh defines it above

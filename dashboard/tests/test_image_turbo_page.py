@@ -66,7 +66,7 @@ class LoadingIt(unittest.TestCase):
         """)
         self.assertEqual(r["steps"], ["prepare image", "switch", "unit:stop", "unit:start"])
         self.assertIn("runtime", r["title"])
-        self.assertEqual(r["cmd"], "bash prepare-lane.sh image")
+        self.assertEqual(r["cmd"], "bash lanes/prepare-lane.sh image")
 
     def test_the_cards_say_its_first_load_builds_it(self):
         r = run(self, lanes("stopped", "image", text_state="ready") + r"""
@@ -88,7 +88,7 @@ class LoadingIt(unittest.TestCase):
         self.assertIn("switch", r["steps"])
         self.assertIn("checkpoint (about 136 GB)", r["desc"])
         self.assertNotIn("The next step fetches", r["desc"])
-        self.assertEqual(r["cmd"], "bash prepare-lane.sh flash flash")
+        self.assertEqual(r["cmd"], "bash lanes/prepare-lane.sh flash flash")
 
     def test_a_first_load_prepares_the_target_it_loads(self):
         # the NVIDIA export loaded first: its preparation fetches that one, not the default the
@@ -100,7 +100,7 @@ class LoadingIt(unittest.TestCase):
                 switch: (steps.find(s => s.name === 'switch') || {}).params});
         """)
         self.assertEqual(r["prep"], {"target": "flash-nvda"})
-        self.assertEqual(r["cmd"], "bash prepare-lane.sh flash flash-nvda")
+        self.assertEqual(r["cmd"], "bash lanes/prepare-lane.sh flash flash-nvda")
         self.assertEqual(r["switch"], {"target": "flash-nvda"})
 
     def test_the_27b_beside_a_serving_flash_not_prepared_is_prepared_first_too(self):
@@ -113,7 +113,7 @@ class LoadingIt(unittest.TestCase):
         self.assertEqual(r["steps"][0], "prepare 27b")
         self.assertIn("its DFlash2 draft (about 2 GB) and its checkpoint", r["desc"])
         self.assertNotIn("The next step fetches", r["desc"])
-        self.assertEqual(r["cmd"], "bash prepare-lane.sh 27b stock")
+        self.assertEqual(r["cmd"], "bash lanes/prepare-lane.sh 27b stock")
 
     def test_the_window_does_not_time_a_first_load_by_its_boot_alone(self):
         # "4 steps, about 90 s in all" stood over 8 minutes of preparation and download on the

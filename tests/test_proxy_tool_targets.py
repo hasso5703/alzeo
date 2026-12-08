@@ -120,7 +120,7 @@ class ToolCallsNamingTheHostsAreSaid(unittest.TestCase):
         threading.Thread(target=cls.engine.serve_forever, daemon=True).start()
         saved = os.environ.get("UPSTREAM")
         os.environ["UPSTREAM"] = f"http://127.0.0.1:{cls.engine.server_address[1]}"
-        spec = importlib.util.spec_from_file_location("kproxy_tool_targets", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_tool_targets", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         err, sys.stderr = sys.stderr, io.StringIO()
         try:
@@ -227,7 +227,7 @@ class ToolCallsNamingTheHostsAreSaid(unittest.TestCase):
 class ThePieces(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        spec = importlib.util.spec_from_file_location("kproxy_tool_names", REPO / "keepalive-proxy.py")
+        spec = importlib.util.spec_from_file_location("kproxy_tool_names", REPO / "servers/keepalive-proxy.py")
         cls.mod = importlib.util.module_from_spec(spec)
         err, sys.stderr = sys.stderr, io.StringIO()
         try:

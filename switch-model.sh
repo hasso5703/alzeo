@@ -41,7 +41,7 @@
 #
 # Across lanes (27B <-> flash) both stacks must already be installed once
 # (each by its own ./install.sh run, or a lane installed on demand prepared by
-# its first Load, ./prepare-lane.sh: the switch is surgical, it does not
+# its first Load, ./lanes/prepare-lane.sh: the switch is surgical, it does not
 # download images or build overlays). It then re-verifies the checkpoint,
 # regenerates the target's template, flips which unit is enabled at boot,
 # and points the opencode default model at the target.
@@ -151,7 +151,7 @@ QWEN4_35B_UNIT_NAME="qwen38-qwen4-35b.service"
 # The one fetch of every lane's checkpoint, run in the lane's image or venv. Checked here,
 # before any branch mounts it: docker -v of a host file that is not there makes a
 # root-owned directory in its place.
-[ -f "$REPO_DIR/ckpt-fetch.py" ] || die "ckpt-fetch.py is missing next to this script: run it from the repository."
+[ -f "$REPO_DIR/lanes/ckpt-fetch.py" ] || die "lanes/ckpt-fetch.py is missing in this clone: run this script from the repository."
 
 # Free GB under a path's filesystem, whole numbers, "" when df cannot answer. Every
 # branch's room check reads through this, so it lives before the branches run.
@@ -159,8 +159,8 @@ dl_free_gb(){ { df -BG --output=avail "$(existing "${1:-$HF_CACHE}")" 2>/dev/nul
 
 # The text lane the box comes back to, one record (lanes.sh says why): a switch to a side lane
 # notes the SGLang text unit it takes the boot from, a switch to a text target notes its own.
-# shellcheck source=lanes.sh
-. "$REPO_DIR/lanes.sh"
+# shellcheck source=lanes/lanes.sh
+. "$REPO_DIR/lanes/lanes.sh"
 # A target a 64 GB DGX Spark cannot hold is refused there before any download (boxmem.py).
 [ "$(box_mem_class)" != 64 ] || target_fits "$CHOICE" || die "The $CHOICE target needs a 128 GB DGX Spark, and this box is a 64 GB one."
 # A terminal opened before the account joined the docker group: the run goes on with it (lanes.sh).
@@ -185,7 +185,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   # install-kolibri.sh, the one place they are declared (the shares and sizes were copied
   # here by hand, and a share tuned there came back at the next switch: found in review,
   # 2026-10-14).
-  eval "$(grep -E '^KOLIBRI_(FP8|NVFP4)_(REPO|REV|GMU|GB)=' "$REPO_DIR/install-kolibri.sh" || true)"
+  eval "$(grep -E '^KOLIBRI_(FP8|NVFP4)_(REPO|REV|GMU|GB)=' "$REPO_DIR/lanes/install-kolibri.sh" || true)"
   for _v in KOLIBRI_FP8_REPO KOLIBRI_FP8_REV KOLIBRI_FP8_GMU KOLIBRI_FP8_GB \
             KOLIBRI_NVFP4_REPO KOLIBRI_NVFP4_REV KOLIBRI_NVFP4_GMU KOLIBRI_NVFP4_GB; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-kolibri.sh no longer defines $_v (repo layout changed?)"
@@ -198,7 +198,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   fi
   KOL_IMAGE="$(grep -m1 -oE 'qwen38-kolibri:[^ ]+' "$KOLIBRI_UNIT" || true)"
   [ -n "$KOL_IMAGE" ] && docker image inspect "$KOL_IMAGE" >/dev/null 2>&1 \
-    || die "the Kolibri-1 lane's image (${KOL_IMAGE:-none named in its unit}) is missing: ./prepare-lane.sh kolibri builds it (no sudo; its first Load from the cockpit runs it), then switch again"
+    || die "the Kolibri-1 lane's image (${KOL_IMAGE:-none named in its unit}) is missing: ./lanes/prepare-lane.sh kolibri builds it (no sudo; its first Load from the cockpit runs it), then switch again"
   KOL_HF="$(unit_hf_cache "$KOLIBRI_UNIT")"
   KOL_HF="${KOL_HF:-$HF_CACHE}"
   printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$KOL_MODEL" "${KOL_REV:0:12}"
@@ -206,8 +206,8 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; KOL_TOKEN_ARGS=(-e HF_TOKEN); fi
   KOL_PROGRESS_ARGS=()
-  if [ -f "$REPO_DIR/hf-progress.py" ]; then
-    KOL_PROGRESS_ARGS=(-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
+  if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
+    KOL_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
   fi
   # In the lane's own image, as the text lanes fetch theirs in their serving image; --init
   # for the same reason as below: a cockpit job stopped past its timeout stops this too.
@@ -216,7 +216,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
     -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
     "${KOL_TOKEN_ARGS[@]}" "${KOL_PROGRESS_ARGS[@]}" \
-    -v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
+    -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
     -v "$KOL_HF":/hf "$KOL_IMAGE" /opt/qwen38/ckpt-fetch.py "$KOL_MODEL" "$KOL_REV" --offline-first \
     --need-gb "$KOL_NEED_GB" --free-gb "$(dl_free_gb "$KOL_HF")" \
     || die "the Kolibri-1 checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
@@ -225,7 +225,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   # switch rewrites those and nothing else.
   KOL_CUR="$(grep -m1 -oE -- "[^ ]+ --revision [0-9a-f]{40}" "$KOLIBRI_UNIT" || true)"
   KOL_CUR_GMU="$(grep -m1 -oE -- "--gpu-memory-utilization [0-9.]+" "$KOLIBRI_UNIT" || true)"
-  [ -n "$KOL_CUR" ] && [ -n "$KOL_CUR_GMU" ] || die "the Kolibri-1 unit names no checkpoint or memory share where this expects it (hand-edited unit?): re-run ./install-kolibri.sh --no-smoke"
+  [ -n "$KOL_CUR" ] && [ -n "$KOL_CUR_GMU" ] || die "the Kolibri-1 unit names no checkpoint or memory share where this expects it (hand-edited unit?): re-run ./lanes/install-kolibri.sh --no-smoke"
   KOL_WANT="$KOL_MODEL --revision $KOL_REV"; KOL_WANT_GMU="--gpu-memory-utilization $KOL_GMU"
   KOL_REWRITTEN=""
   # The update that waited for this Load (if any) is posed whole first when it serves the asked target:
@@ -275,7 +275,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
       KOL_TEXT="${KOL_TEXT//"$KOL_FROM_CUR"/"$KOL_WANT"}"
       printf '%s\n' "${KOL_TEXT//"$KOL_FROM_GMU"/"$KOL_WANT_GMU"}" > "$KOL_STAGE"
       if ! grep -q -- "$KOL_WANT " "$KOL_STAGE" || ! grep -q -- "$KOL_WANT_GMU " "$KOL_STAGE"; then
-        rm -f "$KOL_STAGE"; die "the Kolibri-1 unit's rewrite to $KOL_MODEL failed (hand-edited unit?): re-run ./install-kolibri.sh --no-smoke"
+        rm -f "$KOL_STAGE"; die "the Kolibri-1 unit's rewrite to $KOL_MODEL failed (hand-edited unit?): re-run ./lanes/install-kolibri.sh --no-smoke"
       fi
     else
       cp "$KOL_FROM" "$KOL_STAGE"
@@ -321,7 +321,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$KOL_MODEL" "$KOLIBRI_UNIT_NAME"
   # The checkpoint is the operator's choice from here, as a text lane's target (2026-10-17):
   # recorded in an installed.json that exists, erased when it is the recommended one.
-  python3 "$REPO_DIR/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
+  python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
     KOLIBRI_VARIANT "$([ "$KOL_MODEL" = "$KOLIBRI_NVFP4_REPO" ] && echo nvfp4 || echo fp8)" || true
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $KOLIBRI_UNIT_NAME   (or next reboot)"
@@ -343,30 +343,30 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
     echo "opencode integration is off on this box (./install.sh --no-opencode): default model left alone"
   else
     KOL_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    KOL_PAIR="$("$REPO_DIR/oc-limits.sh" "$CHOICE")" || KOL_PAIR=""
-    KOL_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label "$CHOICE" 262144 || true)"
+    KOL_PAIR="$("$REPO_DIR/clients/oc-limits.sh" "$CHOICE")" || KOL_PAIR=""
+    KOL_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$CHOICE" 262144 || true)"
     KOL_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     KOL_SRC="$(mktemp)"
-    if [ -n "$KOL_PAIR" ] && python3 "$REPO_DIR/oc-kolibri.py" "http://127.0.0.1:${KOL_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
+    if [ -n "$KOL_PAIR" ] && python3 "$REPO_DIR/clients/oc-kolibri.py" "http://127.0.0.1:${KOL_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
          "${KOL_PAIR%% *}" "$(echo "$KOL_PAIR" | cut -d' ' -f2)" "${KOL_NAME:-Kolibri-1 (local, 262K)}" > "$KOL_SRC"; then
       # The compaction block is global: sized from Kolibri's window as every text switch sizes
       # it from its own. Left as the Qwen lane wrote it (132,000 on a 27B in 1M mode), opencode
       # kept almost all of a session verbatim against Kolibri's threshold and compacted again
       # every step or two (found in review, 2026-10-14). pi's keepRecentTokens follows (pi-gen).
-      KOL_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "${KOL_PAIR%% *}")" || KOL_KEEP=""
+      KOL_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${KOL_PAIR%% *}")" || KOL_KEEP=""
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
         [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --add-providers "$KOL_SRC" >/dev/null || true
-        python3 "$REPO_DIR/oc-point-default.py" "$OC_JSON" kolibri "$CHOICE" 262144 \
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$KOL_SRC" >/dev/null || true
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" kolibri "$CHOICE" 262144 \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
-        [ -n "$KOL_KEEP" ] && { python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --compaction "$KOL_KEEP" \
+        [ -n "$KOL_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$KOL_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($KOL_KEEP)"; }
       done
     fi
     rm -f "$KOL_SRC"
     if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./pi-gen.py by hand"
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
     fi
     if [ "$KOL_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
        && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
@@ -409,7 +409,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   [ -f "$NEM_UNIT" ] || die "the $NEM_TITLE lane is not installed on this box (no $NEM_UNIT). Install it once: ./install.sh --with-$CHOICE (about $NEM_SIZE GB)"
   # The checkpoint, its drafter, their pinned revisions, the memory share and the size, from the
   # lane's installer, the one place they are declared.
-  eval "$(grep -E "^${NEM_PIN}_(REPO|REV|DRAFT_REPO|DRAFT_REV|GMU|GMU_64|GB)=" "$REPO_DIR/$NEM_INSTALLER" || true)"
+  eval "$(grep -E "^${NEM_PIN}_(REPO|REV|DRAFT_REPO|DRAFT_REV|GMU|GMU_64|GB)=" "$REPO_DIR/lanes/$NEM_INSTALLER" || true)"
   for _v in REPO REV DRAFT_REPO DRAFT_REV GMU GB; do
     eval "[ -n \"\${${NEM_PIN}_$_v:-}\" ]" || die "$NEM_INSTALLER no longer defines ${NEM_PIN}_$_v (repo layout changed?)"
   done
@@ -421,15 +421,15 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   # the two lanes run the one image the Bolt lane builds (install-nemotron-super.sh says why)
   NEM_IMAGE="$(grep -m1 -oE 'qwen38-nemotron:[^ ]+' "$NEM_UNIT" || true)"
   [ -n "$NEM_IMAGE" ] && docker image inspect "$NEM_IMAGE" >/dev/null 2>&1 \
-    || die "the $NEM_TITLE lane's image (${NEM_IMAGE:-none named in its unit}) is missing: ./prepare-lane.sh $CHOICE builds it (no sudo; its first Load from the cockpit runs it), then switch again"
+    || die "the $NEM_TITLE lane's image (${NEM_IMAGE:-none named in its unit}) is missing: ./lanes/prepare-lane.sh $CHOICE builds it (no sudo; its first Load from the cockpit runs it), then switch again"
   NEM_HF="$(unit_hf_cache "$NEM_UNIT")"
   NEM_HF="${NEM_HF:-$HF_CACHE}"
   NEM_TOKEN_ARGS=()
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; NEM_TOKEN_ARGS=(-e HF_TOKEN); fi
   NEM_PROGRESS_ARGS=()
-  if [ -f "$REPO_DIR/hf-progress.py" ]; then
-    NEM_PROGRESS_ARGS=(-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
+  if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
+    NEM_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
   fi
   # In the lane's own image, as the text lanes fetch theirs in their serving image; --init so
   # that a cockpit job stopped past its timeout stops this too. ckpt-fetch.py is the one fetch
@@ -443,7 +443,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
       -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
       "${NEM_TOKEN_ARGS[@]}" "${NEM_PROGRESS_ARGS[@]}" \
-      -v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
+      -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
       -v "$NEM_HF":/hf "$NEM_IMAGE" /opt/qwen38/ckpt-fetch.py "$NEM_R" "$NEM_V" --offline-first \
       --need-gb "$NEM_ASK" --free-gb "$(dl_free_gb "$NEM_HF")" \
       || die "the $NEM_TITLE checkpoint $NEM_R could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
@@ -462,7 +462,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   # measured with them), rewritten with the share: the two move together. The switch rewrote the
   # share alone, a pairing nobody had measured (found in review, 2026-10-16). Bolt's are its
   # template's own, as it renders them.
-  NEM_SEQS="$({ grep -m1 -oE "^${NEM_PIN}_SEQS=\"?[0-9]+" "$REPO_DIR/$NEM_INSTALLER" || true; } | grep -oE '[0-9]+$' || true)"
+  NEM_SEQS="$({ grep -m1 -oE "^${NEM_PIN}_SEQS=\"?[0-9]+" "$REPO_DIR/lanes/$NEM_INSTALLER" || true; } | grep -oE '[0-9]+$' || true)"
   NEM_CUR_SEQS="$(grep -m1 -oE -- "--max-num-seqs [0-9]+" "$NEM_UNIT" || true)"
   NEM_WANT_SEQS="$NEM_CUR_SEQS"; [ -n "$NEM_SEQS" ] && NEM_WANT_SEQS="--max-num-seqs $NEM_SEQS"
   NEM_CUR_D="$(grep -m1 -oE -- "--speculative-config.model [^ ]+" "$NEM_UNIT" || true)"
@@ -475,7 +475,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   [ -n "$NEM_CUR" ] && [ -n "$NEM_CUR_GMU" ] && [ -n "$NEM_CUR_D" ] && [ -n "$NEM_CUR_DREV" ] \
     && { [ "$NEM_NEEDS_SNAP" -eq 0 ] || grep -qF -- "$NEM_CUR_SNAP" "$NEM_UNIT"; } \
     && { [ -z "$NEM_SEQS" ] || [ -n "$NEM_CUR_SEQS" ]; } \
-    || die "the $NEM_TITLE unit names no checkpoint, drafter or memory share where this expects it (hand-edited unit?): re-run ./$NEM_INSTALLER --no-smoke"
+    || die "the $NEM_TITLE unit names no checkpoint, drafter or memory share where this expects it (hand-edited unit?): re-run ./lanes/$NEM_INSTALLER --no-smoke"
   NEM_WANT="$NEM_MODEL --revision $NEM_REV"; NEM_WANT_GMU="--gpu-memory-utilization $NEM_GMU"
   NEM_WANT_D="--speculative-config.model $NEM_DRAFT"; NEM_WANT_DREV="--speculative-config.revision $NEM_DREV"
   NEM_WANT_SNAP="models--${NEM_MODEL//\//--}/snapshots/$NEM_REV/"
@@ -528,7 +528,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
       [ -n "$NEM_CUR" ] && [ -n "$NEM_CUR_GMU" ] && [ -n "$NEM_CUR_D" ] && [ -n "$NEM_CUR_DREV" ] \
         && { [ "$NEM_NEEDS_SNAP" -eq 0 ] || grep -qF -- "$NEM_CUR_SNAP" "$NEM_UNIT"; } \
         && { [ -z "$NEM_SEQS" ] || [ -n "$NEM_CUR_SEQS" ]; } \
-        || die "the $NEM_TITLE unit names no checkpoint, drafter or memory share where this expects it (hand-edited unit?): re-run ./$NEM_INSTALLER --no-smoke"
+        || die "the $NEM_TITLE unit names no checkpoint, drafter or memory share where this expects it (hand-edited unit?): re-run ./lanes/$NEM_INSTALLER --no-smoke"
     fi
     NEM_REWRITTEN=1
   fi
@@ -544,7 +544,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
        || ! grep -qF -- "$NEM_WANT_D " "$NEM_LANE_STAGE" || ! grep -qF -- "$NEM_WANT_DREV " "$NEM_LANE_STAGE" \
        || { [ "$NEM_NEEDS_SNAP" -eq 1 ] && ! grep -qF -- "$NEM_WANT_SNAP" "$NEM_LANE_STAGE"; } \
        || { [ -n "$NEM_SEQS" ] && ! grep -qF -- "$NEM_WANT_SEQS " "$NEM_LANE_STAGE"; }; then
-      rm -f "$NEM_LANE_STAGE"; die "the $NEM_TITLE unit's rewrite to $NEM_MODEL failed (hand-edited unit?): re-run ./$NEM_INSTALLER --no-smoke"
+      rm -f "$NEM_LANE_STAGE"; die "the $NEM_TITLE unit's rewrite to $NEM_MODEL failed (hand-edited unit?): re-run ./lanes/$NEM_INSTALLER --no-smoke"
     fi
     diff "$NEM_LANE_STAGE" "$NEM_UNIT" || true   # show exactly what changes
     # one exact command per lane, as the cockpit's sudoers allowlist names it
@@ -616,28 +616,28 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
     echo "opencode integration is off on this box (./install.sh --no-opencode): default model left alone"
   else
     NEM_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    NEM_PAIR="$("$REPO_DIR/oc-limits.sh" "$CHOICE")" || NEM_PAIR=""
-    NEM_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label "$CHOICE" "$NEM_WINDOW" || true)"
+    NEM_PAIR="$("$REPO_DIR/clients/oc-limits.sh" "$CHOICE")" || NEM_PAIR=""
+    NEM_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$CHOICE" "$NEM_WINDOW" || true)"
     NEM_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     NEM_SRC="$(mktemp)"
-    if [ -n "$NEM_PAIR" ] && python3 "$REPO_DIR/oc-nemotron.py" "http://127.0.0.1:${NEM_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
+    if [ -n "$NEM_PAIR" ] && python3 "$REPO_DIR/clients/oc-nemotron.py" "http://127.0.0.1:${NEM_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
          "${NEM_PAIR%% *}" "$(echo "$NEM_PAIR" | cut -d' ' -f2)" "${NEM_NAME:-$NEM_TITLE (local)}" "$CHOICE" > "$NEM_SRC"; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
-      NEM_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "${NEM_PAIR%% *}")" || NEM_KEEP=""
+      NEM_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${NEM_PAIR%% *}")" || NEM_KEEP=""
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
         [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --add-providers "$NEM_SRC" >/dev/null || true
-        python3 "$REPO_DIR/oc-point-default.py" "$OC_JSON" "$CHOICE" "$CHOICE" "$NEM_WINDOW" \
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$NEM_SRC" >/dev/null || true
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" "$CHOICE" "$CHOICE" "$NEM_WINDOW" \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
-        [ -n "$NEM_KEEP" ] && { python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --compaction "$NEM_KEEP" \
+        [ -n "$NEM_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$NEM_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($NEM_KEEP)"; }
       done
     fi
     rm -f "$NEM_SRC"
     if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./pi-gen.py by hand"
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
     fi
     if [ "$NEM_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
        && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
@@ -670,24 +670,24 @@ if [ "$CHOICE" = "flash-local" ]; then
   if [ "$CLIENTS_ONLY" -eq 0 ]; then
     # The checkpoint, its pinned revision, the image and the size, from the lane's installer, the one
     # place they are declared.
-    eval "$(grep -E '^FLASH_LOCAL_(REPO|REV|IMAGE|GB)=' "$REPO_DIR/install-flash-local.sh" || true)"
+    eval "$(grep -E '^FLASH_LOCAL_(REPO|REV|IMAGE|GB)=' "$REPO_DIR/lanes/install-flash-local.sh" || true)"
     for _v in FLASH_LOCAL_REPO FLASH_LOCAL_REV FLASH_LOCAL_IMAGE FLASH_LOCAL_GB; do
       eval "[ -n \"\${$_v:-}\" ]" || die "install-flash-local.sh no longer defines $_v (repo layout changed?)"
     done
     unset _v
     docker image inspect "$FLASH_LOCAL_IMAGE" >/dev/null 2>&1 \
-      || die "the Qwen3.8 Flash-Next FP4-Local lane's image (${FLASH_LOCAL_IMAGE:0:40}...) is missing: ./prepare-lane.sh flash-local pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+      || die "the Qwen3.8 Flash-Next FP4-Local lane's image (${FLASH_LOCAL_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh flash-local pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
     FLL_HF="$(unit_hf_cache "$FLASH_LOCAL_UNIT")"
     FLL_HF="${FLL_HF:-$HF_CACHE}"
     # the room its table's copies need on their disk, before the download (install-flash-local.sh)
-    HF_CACHE="$FLL_HF" bash "$REPO_DIR/install-flash-local.sh" --room || exit 1
+    HF_CACHE="$FLL_HF" bash "$REPO_DIR/lanes/install-flash-local.sh" --room || exit 1
     printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$FLASH_LOCAL_REPO" "${FLASH_LOCAL_REV:0:12}"
     FLL_TOKEN_ARGS=()
     # by name: docker takes the value from its own environment, so the token is in no argv
     if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; FLL_TOKEN_ARGS=(-e HF_TOKEN); fi
     FLL_PROGRESS_ARGS=()
-    if [ -f "$REPO_DIR/hf-progress.py" ]; then
-      FLL_PROGRESS_ARGS=(-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
+    if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
+      FLL_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
     fi
     # In the lane's own image, as the other vLLM lanes fetch theirs; --init so that a cockpit job
     # stopped past its timeout stops this too. ckpt-fetch.py is the one fetch of every lane's
@@ -696,13 +696,13 @@ if [ "$CHOICE" = "flash-local" ]; then
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
       -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
       "${FLL_TOKEN_ARGS[@]}" "${FLL_PROGRESS_ARGS[@]}" \
-      -v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
+      -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
       -v "$FLL_HF":/hf "$FLASH_LOCAL_IMAGE" /opt/qwen38/ckpt-fetch.py "$FLASH_LOCAL_REPO" "$FLASH_LOCAL_REV" --offline-first \
       --need-gb "$FLASH_LOCAL_GB" --free-gb "$(dl_free_gb "$FLL_HF")" \
       || die "the Qwen3.8 Flash-Next FP4-Local checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
     fetched "$FLASH_LOCAL_REPO @ ${FLASH_LOCAL_REV:0:12}"
     # its chat template, its n-gram table where the engine reads it, and its unit for this checkpoint
-    HF_CACHE="$FLL_HF" bash "$REPO_DIR/install-flash-local.sh" --stage "$FLL_STAGE" \
+    HF_CACHE="$FLL_HF" bash "$REPO_DIR/lanes/install-flash-local.sh" --stage "$FLL_STAGE" \
       || { rm -f "$FLL_STAGE"; die "the Qwen3.8 Flash-Next FP4-Local unit could not be prepared (the lines above say why)"; }
     FLL_REWRITTEN=""
     if ! cmp -s "$FLL_STAGE" "$FLASH_LOCAL_UNIT"; then
@@ -755,40 +755,40 @@ if [ "$CHOICE" = "flash-local" ]; then
     FLL_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
     # the pair and the window of the unit just staged: 1,048,576 tokens with FLASH_LOCAL_CONTEXT=1m (v1.45.2)
     FLL_WINDOW="$({ grep -oE -- '--max-model-len [0-9]+' "$FLASH_LOCAL_UNIT" 2>/dev/null || true; } | awk 'NR == 1 {print $2}')"
-    FLL_PAIR="$("$REPO_DIR/oc-limits.sh" flash-local --from "$FLASH_LOCAL_UNIT")" || FLL_PAIR=""
+    FLL_PAIR="$("$REPO_DIR/clients/oc-limits.sh" flash-local --from "$FLASH_LOCAL_UNIT")" || FLL_PAIR=""
     read -r FLL_CTX FLL_OUT _ <<< "$FLL_PAIR"
-    FLL_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label flash-local "${FLL_WINDOW:-262144}" || true)"
+    FLL_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label flash-local "${FLL_WINDOW:-262144}" || true)"
     FLL_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     FLL_SRC="$(mktemp)"
-    if [ -n "$FLL_PAIR" ] && python3 "$REPO_DIR/oc-flash-local.py" "http://127.0.0.1:${FLL_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
+    if [ -n "$FLL_PAIR" ] && python3 "$REPO_DIR/clients/oc-flash-local.py" "http://127.0.0.1:${FLL_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
          "$FLL_CTX" "$FLL_OUT" "${FLL_NAME:-Qwen3.8-Flash-Next FP4-Local (local, 262K)}" > "$FLL_SRC"; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
-      FLL_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "$FLL_CTX")" || FLL_KEEP=""
+      FLL_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$FLL_CTX")" || FLL_KEEP=""
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
         [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --add-providers "$FLL_SRC" >/dev/null || true
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$FLL_SRC" >/dev/null || true
         # and an entry already there takes the pair of the unit's window: --add-providers adds a missing provider only,
         # and a Load to 1M kept 205,000 under a compaction block sized for 840,000 (second review of v1.45.2)
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" flash-local qwen3.8-flash-next-fp4 "$FLL_CTX" "$FLL_OUT" >/dev/null \
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" flash-local qwen3.8-flash-next-fp4 "$FLL_CTX" "$FLL_OUT" >/dev/null \
           || echo "NOTE: could not update the Qwen3.8 Flash-Next FP4-Local limits in $OC_JSON; check them by hand ($FLL_PAIR)"
         # --clients: the limits and the entry's name for its window, alone. The boot stays on another lane, and so do
         # opencode's default model and its compaction, sized for the lane it boots with (independent review of v1.48.1)
         if [ "${CLIENTS_ONLY:-0}" -eq 1 ]; then
-          python3 "$REPO_DIR/oc-point-default.py" --name-only "$OC_JSON" flash-local flash-local "${FLL_WINDOW:-262144}" \
+          python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$OC_JSON" flash-local flash-local "${FLL_WINDOW:-262144}" \
             || echo "NOTE: could not update $OC_JSON (hand-edited?); the FP4-Local entry keeps its name"
           continue
         fi
-        python3 "$REPO_DIR/oc-point-default.py" "$OC_JSON" flash-local flash-local "${FLL_WINDOW:-262144}" \
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" flash-local flash-local "${FLL_WINDOW:-262144}" \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
-        [ -n "$FLL_KEEP" ] && { python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --compaction "$FLL_KEEP" \
+        [ -n "$FLL_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$FLL_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($FLL_KEEP)"; }
       done
     fi
     rm -f "$FLL_SRC"
     if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./pi-gen.py by hand"
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
     fi
     if [ "$FLL_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
        && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
@@ -818,14 +818,14 @@ if [ "$CHOICE" = "ornith-122b" ]; then
   [ -f "$ORNITH_122B_UNIT" ] || die "the Ornith 1.5 122B lane is not installed on this box (no $ORNITH_122B_UNIT). Install it once: ./install.sh --with-ornith-122b (about 96 GB)"
   # The checkpoint, its pinned revision and the size, from the lane's installer, and the image from
   # the Qwen3.8 Flash-Next FP4-Local lane's, the one place each is declared.
-  eval "$(grep -E '^ORNITH_122B_(REPO|REV|GB)=' "$REPO_DIR/install-ornith-122b.sh" || true)"
-  eval "$(grep -E '^FLASH_LOCAL_IMAGE=' "$REPO_DIR/install-flash-local.sh" || true)"
+  eval "$(grep -E '^ORNITH_122B_(REPO|REV|GB)=' "$REPO_DIR/lanes/install-ornith-122b.sh" || true)"
+  eval "$(grep -E '^FLASH_LOCAL_IMAGE=' "$REPO_DIR/lanes/install-flash-local.sh" || true)"
   for _v in ORNITH_122B_REPO ORNITH_122B_REV ORNITH_122B_GB FLASH_LOCAL_IMAGE; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-ornith-122b.sh or install-flash-local.sh no longer defines $_v (repo layout changed?)"
   done
   unset _v
   docker image inspect "$FLASH_LOCAL_IMAGE" >/dev/null 2>&1 \
-    || die "the Ornith 1.5 122B lane's image (${FLASH_LOCAL_IMAGE:0:40}..., the Qwen3.8 Flash-Next FP4-Local lane's) is missing: ./prepare-lane.sh ornith-122b pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+    || die "the Ornith 1.5 122B lane's image (${FLASH_LOCAL_IMAGE:0:40}..., the Qwen3.8 Flash-Next FP4-Local lane's) is missing: ./lanes/prepare-lane.sh ornith-122b pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   ORN_HF="$(unit_hf_cache "$ORNITH_122B_UNIT")"
   ORN_HF="${ORN_HF:-$HF_CACHE}"
   printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$ORNITH_122B_REPO" "${ORNITH_122B_REV:0:12}"
@@ -833,8 +833,8 @@ if [ "$CHOICE" = "ornith-122b" ]; then
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; ORN_TOKEN_ARGS=(-e HF_TOKEN); fi
   ORN_PROGRESS_ARGS=()
-  if [ -f "$REPO_DIR/hf-progress.py" ]; then
-    ORN_PROGRESS_ARGS=(-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
+  if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
+    ORN_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
   fi
   # In the lane's own image, as the other vLLM lanes fetch theirs; --init so that a cockpit job
   # stopped past its timeout stops this too. ckpt-fetch.py is the one fetch of every lane's
@@ -843,13 +843,13 @@ if [ "$CHOICE" = "ornith-122b" ]; then
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
     -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
     "${ORN_TOKEN_ARGS[@]}" "${ORN_PROGRESS_ARGS[@]}" \
-    -v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
+    -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
     -v "$ORN_HF":/hf "$FLASH_LOCAL_IMAGE" /opt/qwen38/ckpt-fetch.py "$ORNITH_122B_REPO" "$ORNITH_122B_REV" --offline-first \
     --need-gb "$ORNITH_122B_GB" --free-gb "$(dl_free_gb "$ORN_HF")" \
     || die "the Ornith 1.5 122B checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$ORNITH_122B_REPO @ ${ORNITH_122B_REV:0:12}"
   # its unit for this checkpoint
-  HF_CACHE="$ORN_HF" bash "$REPO_DIR/install-ornith-122b.sh" --stage "$ORN_STAGE" \
+  HF_CACHE="$ORN_HF" bash "$REPO_DIR/lanes/install-ornith-122b.sh" --stage "$ORN_STAGE" \
     || { rm -f "$ORN_STAGE"; die "the Ornith 1.5 122B unit could not be prepared (the lines above say why)"; }
   ORN_REWRITTEN=""
   if ! cmp -s "$ORN_STAGE" "$ORNITH_122B_UNIT"; then
@@ -899,28 +899,28 @@ if [ "$CHOICE" = "ornith-122b" ]; then
     echo "opencode integration is off on this box (./install.sh --no-opencode): default model left alone"
   else
     ORN_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    ORN_PAIR="$("$REPO_DIR/oc-limits.sh" ornith-122b)" || ORN_PAIR=""
-    ORN_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label ornith-122b 1048576 || true)"
+    ORN_PAIR="$("$REPO_DIR/clients/oc-limits.sh" ornith-122b)" || ORN_PAIR=""
+    ORN_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label ornith-122b 1048576 || true)"
     ORN_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     ORN_SRC="$(mktemp)"
-    if [ -n "$ORN_PAIR" ] && python3 "$REPO_DIR/oc-ornith.py" "http://127.0.0.1:${ORN_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
+    if [ -n "$ORN_PAIR" ] && python3 "$REPO_DIR/clients/oc-ornith.py" "http://127.0.0.1:${ORN_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
          "${ORN_PAIR%% *}" "$(echo "$ORN_PAIR" | cut -d' ' -f2)" "${ORN_NAME:-Ornith 1.5 122B (local, 1M)}" > "$ORN_SRC"; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
-      ORN_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "${ORN_PAIR%% *}")" || ORN_KEEP=""
+      ORN_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${ORN_PAIR%% *}")" || ORN_KEEP=""
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
         [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --add-providers "$ORN_SRC" >/dev/null || true
-        python3 "$REPO_DIR/oc-point-default.py" "$OC_JSON" ornith-122b ornith-122b 1048576 \
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$ORN_SRC" >/dev/null || true
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" ornith-122b ornith-122b 1048576 \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
-        [ -n "$ORN_KEEP" ] && { python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --compaction "$ORN_KEEP" \
+        [ -n "$ORN_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$ORN_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($ORN_KEEP)"; }
       done
     fi
     rm -f "$ORN_SRC"
     if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./pi-gen.py by hand"
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
     fi
     if [ "$ORN_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
        && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
@@ -953,7 +953,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
   # the fetch, the unit and the boot: --clients goes straight to the clients, for the unit in place
   if [ "$CLIENTS_ONLY" -eq 0 ]; then
     # The model, its pinned revision and the image, from the lane's installer, the one place they are declared.
-    eval "$(grep -E '^FLASH_UNSLOTH_(REPO|REV|IMAGE)=' "$REPO_DIR/install-flash-unsloth.sh" || true)"
+    eval "$(grep -E '^FLASH_UNSLOTH_(REPO|REV|IMAGE)=' "$REPO_DIR/lanes/install-flash-unsloth.sh" || true)"
     for _v in FLASH_UNSLOTH_REPO FLASH_UNSLOTH_REV FLASH_UNSLOTH_IMAGE; do
       eval "[ -n \"\${$_v:-}\" ]" || die "install-flash-unsloth.sh no longer defines $_v (repo layout changed?)"
     done
@@ -964,13 +964,13 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
     # As the user, by the lane's installer: the files pinned there, the room checked before a byte comes, the token
     # read from the environment (gguf-fetch.py), so it is in no argv. The image is not needed for it, so a --fetch
     # of the Library works before the lane's first Load pulled it.
-    HF_CACHE="$FLU_HF" FLASH_UNSLOTH_TARGET="$CHOICE" bash "$REPO_DIR/install-flash-unsloth.sh" --fetch \
+    HF_CACHE="$FLU_HF" FLASH_UNSLOTH_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-flash-unsloth.sh" --fetch \
       || die "the Qwen3.8 Flash-Next Unsloth GGUF files could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
     fetched "$FLASH_UNSLOTH_REPO @ ${FLASH_UNSLOTH_REV:0:12}"
     docker image inspect "$FLASH_UNSLOTH_IMAGE" >/dev/null 2>&1 \
-      || die "the Qwen3.8 Flash-Next Unsloth GGUF lane's image (${FLASH_UNSLOTH_IMAGE:0:40}...) is missing: ./prepare-lane.sh flash-unsloth pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+      || die "the Qwen3.8 Flash-Next Unsloth GGUF lane's image (${FLASH_UNSLOTH_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh flash-unsloth pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
     # its chat template, and its unit for these files
-    HF_CACHE="$FLU_HF" FLASH_UNSLOTH_TARGET="$CHOICE" bash "$REPO_DIR/install-flash-unsloth.sh" --stage "$FLU_STAGE" \
+    HF_CACHE="$FLU_HF" FLASH_UNSLOTH_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-flash-unsloth.sh" --stage "$FLU_STAGE" \
       || { rm -f "$FLU_STAGE"; die "the Qwen3.8 Flash-Next Unsloth GGUF unit could not be prepared (the lines above say why)"; }
     FLU_REWRITTEN=""
     if ! cmp -s "$FLU_STAGE" "$FLASH_UNSLOTH_UNIT"; then
@@ -1004,7 +1004,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
     printf '\n\033[1;32mSwitch queued: %s, %s (%s)\033[0m\n' "$FLASH_UNSLOTH_REPO" "$CHOICE" "$FLASH_UNSLOTH_UNIT_NAME"
     # The target is the operator's choice from here, as the Kolibri lane's checkpoint (v1.49.0): recorded in an
     # installed.json that exists, erased when it is the recommended one, so an update moves no chosen UD-Q4_K_XL.
-    python3 "$REPO_DIR/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
+    python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
       FLASH_UNSLOTH_TARGET "$CHOICE" || true
     if [ -n "$RUNNING" ]; then
       echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $FLASH_UNSLOTH_UNIT_NAME   (or next reboot)"
@@ -1029,41 +1029,41 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
     # 1,048,576 with FLASH_UNSLOTH_CONTEXT=1m, the choice its installer kept; and the target it
     # serves, which the entry's name says (lanes.sh): the unit in place's with --clients, the one just staged otherwise
     FLU_WINDOW="$(llamacpp_window "$FLASH_UNSLOTH_UNIT")"
-    FLU_TARGET="$(flash_unsloth_target "$FLASH_UNSLOTH_UNIT" "$REPO_DIR/install-flash-unsloth.sh")"
+    FLU_TARGET="$(flash_unsloth_target "$FLASH_UNSLOTH_UNIT" "$REPO_DIR/lanes/install-flash-unsloth.sh")"
     FLU_TARGET="${FLU_TARGET:-$CHOICE}"
-    FLU_PAIR="$("$REPO_DIR/oc-limits.sh" "$FLU_TARGET" --from "$FLASH_UNSLOTH_UNIT")" || FLU_PAIR=""
+    FLU_PAIR="$("$REPO_DIR/clients/oc-limits.sh" "$FLU_TARGET" --from "$FLASH_UNSLOTH_UNIT")" || FLU_PAIR=""
     read -r FLU_CTX FLU_OUT _ <<< "$FLU_PAIR"
-    FLU_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label "$FLU_TARGET" "${FLU_WINDOW:-262144}" || true)"
+    FLU_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$FLU_TARGET" "${FLU_WINDOW:-262144}" || true)"
     FLU_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     FLU_SRC="$(mktemp)"
-    if [ -n "$FLU_PAIR" ] && python3 "$REPO_DIR/oc-flash-unsloth.py" "http://127.0.0.1:${FLU_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
+    if [ -n "$FLU_PAIR" ] && python3 "$REPO_DIR/clients/oc-flash-unsloth.py" "http://127.0.0.1:${FLU_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
          "$FLU_CTX" "$FLU_OUT" "${FLU_NAME:-Qwen3.8-Flash-Next Unsloth GGUF + DFlash2 (local)}" > "$FLU_SRC"; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
-      FLU_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "$FLU_CTX")" || FLU_KEEP=""
+      FLU_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$FLU_CTX")" || FLU_KEEP=""
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
         [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --add-providers "$FLU_SRC" >/dev/null || true
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$FLU_SRC" >/dev/null || true
         # and an entry already there takes the pair of the unit's window: --add-providers adds a missing provider only
         # (the FP4-Local lane's rule, second review of v1.45.2)
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" flash-unsloth qwen3.8-flash-next-unsloth "$FLU_CTX" "$FLU_OUT" >/dev/null \
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" flash-unsloth qwen3.8-flash-next-unsloth "$FLU_CTX" "$FLU_OUT" >/dev/null \
           || echo "NOTE: could not update the Qwen3.8 Flash-Next Unsloth GGUF limits in $OC_JSON; check them by hand ($FLU_PAIR)"
         # --clients: the limits and the entry's name for its window, alone, as for FP4-Local
         if [ "${CLIENTS_ONLY:-0}" -eq 1 ]; then
-          python3 "$REPO_DIR/oc-point-default.py" --name-only "$OC_JSON" flash-unsloth "$FLU_TARGET" "${FLU_WINDOW:-262144}" \
+          python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$OC_JSON" flash-unsloth "$FLU_TARGET" "${FLU_WINDOW:-262144}" \
             || echo "NOTE: could not update $OC_JSON (hand-edited?); the Unsloth GGUF entry keeps its name"
           continue
         fi
-        python3 "$REPO_DIR/oc-point-default.py" "$OC_JSON" flash-unsloth "$FLU_TARGET" "${FLU_WINDOW:-262144}" \
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" flash-unsloth "$FLU_TARGET" "${FLU_WINDOW:-262144}" \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
-        [ -n "$FLU_KEEP" ] && { python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --compaction "$FLU_KEEP" \
+        [ -n "$FLU_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$FLU_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($FLU_KEEP)"; }
       done
     fi
     rm -f "$FLU_SRC"
     if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./pi-gen.py by hand"
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
     fi
     if [ "$FLU_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
        && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
@@ -1092,10 +1092,10 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   [ -f "$IMAGE_UNIT" ] || die "the image lane is not installed on this box (no $IMAGE_UNIT). Install it once: ./install.sh --with-image (46 GB)"
   IMG_WD="$(grep -m1 -E '^WorkingDirectory=' "$IMAGE_UNIT" | cut -d= -f2- || true)"
   IMG_PY="${IMG_WD:-$HOME/.local/share/qwen38-image}/venv/bin/python"
-  [ -x "$IMG_PY" ] || die "the image lane's runtime is missing ($IMG_PY): ./prepare-lane.sh image builds it (no sudo; its first Load from the cockpit runs it), then switch again"
+  [ -x "$IMG_PY" ] || die "the image lane's runtime is missing ($IMG_PY): ./lanes/prepare-lane.sh image builds it (no sudo; its first Load from the cockpit runs it), then switch again"
   # The lane's two checkpoints and their pinned revisions, from install-image.sh, the one
   # place they are declared.
-  eval "$(grep -E '^(IMAGE_MODEL_PIN|IMAGE_MODEL_PIN_REV|IMAGE_TURBO_PIN|IMAGE_TURBO_PIN_REV)=' "$REPO_DIR/install-image.sh" || true)"
+  eval "$(grep -E '^(IMAGE_MODEL_PIN|IMAGE_MODEL_PIN_REV|IMAGE_TURBO_PIN|IMAGE_TURBO_PIN_REV)=' "$REPO_DIR/lanes/install-image.sh" || true)"
   for _v in IMAGE_MODEL_PIN IMAGE_MODEL_PIN_REV IMAGE_TURBO_PIN IMAGE_TURBO_PIN_REV; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-image.sh no longer defines $_v (repo layout changed?)"
   done
@@ -1152,8 +1152,8 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
     # The Turbo samples on the eight-step grid its model_index.json carries, which only a
     # runtime with sgl-project/sglang#43391 follows; one without it loads the weights and
     # samples on a uniform schedule instead, answering 200 with worse images.
-    IMG_WHY="$("$IMG_PY" "$REPO_DIR/image-sglang/turbo-grid-check.py" 2>&1)" \
-      || die "the image lane's runtime cannot sample on the Turbo's eight-step grid (${IMG_WHY:-no reason given}). Update it first: ./install.sh (or ./install-image.sh), then switch again."
+    IMG_WHY="$("$IMG_PY" "$REPO_DIR/images/image-sglang/turbo-grid-check.py" 2>&1)" \
+      || die "the image lane's runtime cannot sample on the Turbo's eight-step grid (${IMG_WHY:-no reason given}). Update it first: ./install.sh (or ./lanes/install-image.sh), then switch again."
   fi
   printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$IMG_MODEL" "$IMG_REV"
   # The same two lessons the text lanes learned: Xet stalls on this box, and an
@@ -1166,7 +1166,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   # would have changed what the lane serves (the same lesson as install-image.sh, 2026-09-24).
   HF_HOME="${IMG_HF:-$HF_CACHE}" HF_HUB_DOWNLOAD_TIMEOUT=30 HF_HUB_DISABLE_XET=1 \
     HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
-    "$IMG_PY" "$REPO_DIR/ckpt-fetch.py" "$IMG_MODEL" "$IMG_REV" --offline-first \
+    "$IMG_PY" "$REPO_DIR/lanes/ckpt-fetch.py" "$IMG_MODEL" "$IMG_REV" --offline-first \
     --need-gb 34 --free-gb "$(dl_free_gb "${IMG_HF:-$HF_CACHE}")" --refs-main "$IMG_REFS" \
     || die "the image checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$IMG_MODEL @ ${IMG_REV:0:12}"
@@ -1226,7 +1226,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
       esac
       printf '%s\n' "$IMG_UNIT_TEXT" > "$IMG_STAGE"
       if ! grep -q -- "--model-path $IMG_MODEL " "$IMG_STAGE" && ! grep -q -- "--model-path $IMG_MODEL\$" "$IMG_STAGE"; then
-        rm -f "$IMG_STAGE"; die "the image unit's rewrite to $IMG_MODEL failed (hand-edited unit?): re-run ./install-image.sh"
+        rm -f "$IMG_STAGE"; die "the image unit's rewrite to $IMG_MODEL failed (hand-edited unit?): re-run ./lanes/install-image.sh"
       fi
     else
       cp "$IMG_FROM" "$IMG_STAGE"
@@ -1277,7 +1277,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   done
   printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$IMG_MODEL" "$IMAGE_UNIT_NAME"
   # Its checkpoint is the operator's choice from here, as Kolibri's (2026-10-17).
-  python3 "$REPO_DIR/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
+  python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
     IMAGE_MODEL "$IMG_MODEL" || true
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $IMAGE_UNIT_NAME   (or next reboot)"
@@ -1307,7 +1307,7 @@ if [ "$CHOICE" = "video" ]; then
   [ -f "$VIDEO_UNIT" ] || die "the video lane is not installed on this box (no $VIDEO_UNIT). Install it once: ./install.sh --with-video (about 174 GB of headroom)"
   VID_WD="$(grep -m1 -E '^WorkingDirectory=' "$VIDEO_UNIT" | cut -d= -f2- || true)"
   VID_PY="${VID_WD:-$HOME/.local/share/qwen38-video}/venv/bin/python"
-  [ -x "$VID_PY" ] || die "the video lane's runtime is missing ($VID_PY): ./prepare-lane.sh video builds it (no sudo; its first Load from the cockpit runs it), then switch again"
+  [ -x "$VID_PY" ] || die "the video lane's runtime is missing ($VID_PY): ./lanes/prepare-lane.sh video builds it (no sudo; its first Load from the cockpit runs it), then switch again"
   # An update left this lane's new unit waiting for this Load (lanes.sh's unit_put): what this
   # switch fetches is what THAT unit reads, not what the one in place reads.
   VID_SRC="$VIDEO_UNIT"
@@ -1353,17 +1353,17 @@ if [ "$CHOICE" = "video" ]; then
   [[ "$VID_REV" =~ ^[0-9a-f]{40}$ ]] || VID_REV=""
   if [ -z "$VID_REV" ]; then
     if [ "$VID_MODEL" = "MiniMaxAI/MiniMax-H3" ]; then
-      VID_REV="$(grep -m1 -oE '^VIDEO_MODEL_PIN_REV="[0-9a-f]{40}"' "$REPO_DIR/install-video.sh" | cut -d'"' -f2 || true)"
+      VID_REV="$(grep -m1 -oE '^VIDEO_MODEL_PIN_REV="[0-9a-f]{40}"' "$REPO_DIR/lanes/install-video.sh" | cut -d'"' -f2 || true)"
     else VID_REV="main"; fi
   fi
-  [ -n "$VID_REV" ] || die "no refs/main under $VID_MODEL_DIR and install-video.sh no longer defines its pin: re-run ./install-video.sh, it resumes"
+  [ -n "$VID_REV" ] || die "no refs/main under $VID_MODEL_DIR and install-video.sh no longer defines its pin: re-run ./lanes/install-video.sh, it resumes"
   # Room first, the law the text branch learned on 2026-09-24 and this branch
   # skipped: the cockpit's Load journey runs this under a serving engine, and a
   # 145 GB weights fetch onto a fuller disk is a failure of everything on it
   # (found in the branch's reviews, 2026-09-28). What the cache already holds
   # comes off the need, so a complete cache (this box's normal state) needs only
   # the floor and downloads nothing; the number is install-video.sh's own.
-  VID_WANT_GB="$(grep -m1 -oE '^WEIGHTS_GB=[0-9]+' "$REPO_DIR/install-video.sh" | cut -d= -f2 || true)"
+  VID_WANT_GB="$(grep -m1 -oE '^WEIGHTS_GB=[0-9]+' "$REPO_DIR/lanes/install-video.sh" | cut -d= -f2 || true)"
   # install-video.sh's number when its line cannot be read: GiB, as it counts them since v1.20.0 (this
   # said 145, the GB it counted before)
   VID_WANT_GB="${VID_WANT_GB:-135}"
@@ -1406,8 +1406,8 @@ if [ "$CHOICE" = "video" ]; then
   # watch will answer for. It runs on the local-cache success too: that is the common path.
   HF_HOME="${VID_HF:-$HF_CACHE}" HF_HUB_DOWNLOAD_TIMEOUT=30 HF_HUB_DISABLE_XET=1 \
     HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
-    "$VID_PY" "$REPO_DIR/ckpt-fetch.py" "$VID_MODEL" "$VID_REV" --allow "$VID_ALLOW" --offline-first --refs-main "$VID_REFS" \
-    || die "the video checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls; if the pinned revision was removed upstream, ./install-video.sh VIDEO_MODEL_REV=main re-pins it)"
+    "$VID_PY" "$REPO_DIR/lanes/ckpt-fetch.py" "$VID_MODEL" "$VID_REV" --allow "$VID_ALLOW" --offline-first --refs-main "$VID_REFS" \
+    || die "the video checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls; if the pinned revision was removed upstream, ./lanes/install-video.sh VIDEO_MODEL_REV=main re-pins it)"
   fetched "$VID_MODEL @ ${VID_REV:0:12}"
   # The update that waited for this Load (if any) goes in place now: this switch just fetched what its unit reads.
   # The video lane's --prepare builds the runtime only, so its switch is the one place its Load can apply an
@@ -1477,7 +1477,7 @@ if [ "$CHOICE" = "image-h3" ]; then
   [ -f "$IMAGE_H3_UNIT" ] || die "the MiniMax-H3-Image lane is not installed on this box (no $IMAGE_H3_UNIT). Install it once: ./install.sh --with-image-h3 (about 151 GB of headroom, 84 beside the video lane)"
   H3_WD="$(grep -m1 -E '^WorkingDirectory=' "$IMAGE_H3_UNIT" | cut -d= -f2- || true)"
   H3_PY="${H3_WD:-$HOME/.local/share/qwen38-image-h3}/venv/bin/python"
-  [ -x "$H3_PY" ] || die "the MiniMax-H3-Image lane's runtime is missing ($H3_PY): ./prepare-lane.sh image-h3 builds it (no sudo; its first Load from the cockpit runs it), then switch again"
+  [ -x "$H3_PY" ] || die "the MiniMax-H3-Image lane's runtime is missing ($H3_PY): ./lanes/prepare-lane.sh image-h3 builds it (no sudo; its first Load from the cockpit runs it), then switch again"
   # An update left this lane's new unit waiting for this Load (lanes.sh's unit_put): what this
   # switch fetches is what THAT unit reads (its checkpoint's snapshot and its text encoder's), not what the
   # one in place reads.
@@ -1487,7 +1487,7 @@ if [ "$CHOICE" = "image-h3" ]; then
     echo "the MiniMax-H3-Image lane's update waits for this Load: fetching what its new unit reads"
   fi
   # The pins, the allowlist and the sizes, from install-image-h3.sh, the one place they are declared.
-  eval "$(grep -E '^(IMAGE_H3_MODEL_PIN|IMAGE_H3_MODEL_PIN_REV|IMAGE_H3_ENCODER_PIN|IMAGE_H3_ENCODER_PIN_REV|ALLOW|WEIGHTS_GB|ENCODER_GB)=' "$REPO_DIR/install-image-h3.sh" || true)"
+  eval "$(grep -E '^(IMAGE_H3_MODEL_PIN|IMAGE_H3_MODEL_PIN_REV|IMAGE_H3_ENCODER_PIN|IMAGE_H3_ENCODER_PIN_REV|ALLOW|WEIGHTS_GB|ENCODER_GB)=' "$REPO_DIR/lanes/install-image-h3.sh" || true)"
   for _v in IMAGE_H3_MODEL_PIN IMAGE_H3_MODEL_PIN_REV IMAGE_H3_ENCODER_PIN IMAGE_H3_ENCODER_PIN_REV ALLOW WEIGHTS_GB ENCODER_GB; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-image-h3.sh no longer defines $_v (repo layout changed?)"
   done
@@ -1525,11 +1525,11 @@ if [ "$CHOICE" = "image-h3" ]; then
   # ckpt-fetch.py, the one fetch of every lane: the cache first, then what is missing, Xet off.
   HF_HOME="${H3_HF:-$HF_CACHE}" HF_HUB_DOWNLOAD_TIMEOUT=30 HF_HUB_DISABLE_XET=1 \
     HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
-    "$H3_PY" "$REPO_DIR/ckpt-fetch.py" "$H3_MODEL" "$H3_REV" --allow "$ALLOW" --offline-first --refs-main pin \
+    "$H3_PY" "$REPO_DIR/lanes/ckpt-fetch.py" "$H3_MODEL" "$H3_REV" --allow "$ALLOW" --offline-first --refs-main pin \
     || die "the MiniMax-H3-Image checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   HF_HOME="${H3_HF:-$HF_CACHE}" HF_HUB_DOWNLOAD_TIMEOUT=30 HF_HUB_DISABLE_XET=1 \
     HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
-    "$H3_PY" "$REPO_DIR/ckpt-fetch.py" "$IMAGE_H3_ENCODER_PIN" "$IMAGE_H3_ENCODER_PIN_REV" --allow "text_encoder/*" --offline-first \
+    "$H3_PY" "$REPO_DIR/lanes/ckpt-fetch.py" "$IMAGE_H3_ENCODER_PIN" "$IMAGE_H3_ENCODER_PIN_REV" --allow "text_encoder/*" --offline-first \
     || die "the MiniMax-H3-Image text encoder could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$H3_MODEL @ ${H3_REV:0:12} and its text encoder"
   # The update that waited for this Load (if any) goes in place now: this switch just fetched what its unit reads
@@ -1593,7 +1593,7 @@ fi
 TRANSCRIBE_STAGE="$CONFIG_DIR/qwen38-transcribe.service.switch-stage"
 if [ "$CHOICE" = "transcribe" ]; then
   [ -f "$TRANSCRIBE_UNIT" ] || die "the NVIDIA Nemotron Transcribe lane is not installed on this box (no $TRANSCRIBE_UNIT). Install it once: ./install.sh --with-transcribe (about 37 GB of GGUF files and 8 of image)"
-  eval "$(grep -E '^TRANSCRIBE_(REPO|REV|IMAGE)=' "$REPO_DIR/install-transcribe.sh" || true)"
+  eval "$(grep -E '^TRANSCRIBE_(REPO|REV|IMAGE)=' "$REPO_DIR/lanes/install-transcribe.sh" || true)"
   for _v in TRANSCRIBE_REPO TRANSCRIBE_REV TRANSCRIBE_IMAGE; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-transcribe.sh no longer defines $_v (repo layout changed?)"
   done
@@ -1601,12 +1601,12 @@ if [ "$CHOICE" = "transcribe" ]; then
   TR_HF="$(unit_hf_cache "$TRANSCRIBE_UNIT")"
   TR_HF="${TR_HF:-$HF_CACHE}"
   printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$TRANSCRIBE_REPO" "${TRANSCRIBE_REV:0:12}"
-  HF_CACHE="$TR_HF" bash "$REPO_DIR/install-transcribe.sh" --fetch \
+  HF_CACHE="$TR_HF" bash "$REPO_DIR/lanes/install-transcribe.sh" --fetch \
     || die "the NVIDIA Nemotron Transcribe files could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$TRANSCRIBE_REPO @ ${TRANSCRIBE_REV:0:12}"
   docker image inspect "$TRANSCRIBE_IMAGE" >/dev/null 2>&1 \
-    || die "the NVIDIA Nemotron Transcribe lane's image (${TRANSCRIBE_IMAGE:0:40}...) is missing: ./prepare-lane.sh transcribe pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
-  HF_CACHE="$TR_HF" bash "$REPO_DIR/install-transcribe.sh" --stage "$TRANSCRIBE_STAGE" \
+    || die "the NVIDIA Nemotron Transcribe lane's image (${TRANSCRIBE_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh transcribe pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+  HF_CACHE="$TR_HF" bash "$REPO_DIR/lanes/install-transcribe.sh" --stage "$TRANSCRIBE_STAGE" \
     || { rm -f "$TRANSCRIBE_STAGE"; die "the NVIDIA Nemotron Transcribe unit could not be prepared (the lines above say why)"; }
   TR_REWRITTEN=""
   if ! cmp -s "$TRANSCRIBE_STAGE" "$TRANSCRIBE_UNIT"; then
@@ -1672,13 +1672,13 @@ if [ "$CHOICE" = "lfm25" ]; then
   [ -f "$LFM25_UNIT" ] || die "the Liquid AI LFM2.5 24B-A2B lane is not installed on this box (no $LFM25_UNIT). Install it once: ./install.sh --with-lfm25 (about 26 GB, and the 27B lane's image)"
   # The checkpoint, its draft, their pinned revisions, their size and the image, from the lane's installer, the one
   # place each is declared.
-  eval "$(grep -E '^LFM25_(IMAGE|REPO|REV|DRAFT_REPO|DRAFT_REV|GB)=' "$REPO_DIR/install-lfm25.sh" || true)"
+  eval "$(grep -E '^LFM25_(IMAGE|REPO|REV|DRAFT_REPO|DRAFT_REV|GB)=' "$REPO_DIR/lanes/install-lfm25.sh" || true)"
   for _v in LFM25_IMAGE LFM25_REPO LFM25_REV LFM25_DRAFT_REPO LFM25_DRAFT_REV LFM25_GB; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-lfm25.sh no longer defines $_v (repo layout changed?)"
   done
   unset _v
   docker image inspect "$LFM25_IMAGE" >/dev/null 2>&1 \
-    || die "the Liquid AI LFM2.5 24B-A2B lane's image (${LFM25_IMAGE:0:40}..., the 27B lane's) is missing: ./prepare-lane.sh lfm25 pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+    || die "the Liquid AI LFM2.5 24B-A2B lane's image (${LFM25_IMAGE:0:40}..., the 27B lane's) is missing: ./lanes/prepare-lane.sh lfm25 pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   LFM25_HF="$(unit_hf_cache "$LFM25_UNIT")"
   LFM25_HF="${LFM25_HF:-$HF_CACHE}"
   printf '\n\033[1;36m── Verifying %s @ %s and its draft in the cache (resumable)\033[0m\n' "$LFM25_REPO" "${LFM25_REV:0:12}"
@@ -1686,8 +1686,8 @@ if [ "$CHOICE" = "lfm25" ]; then
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; LFM25_TOKEN_ARGS=(-e HF_TOKEN); fi
   LFM25_PROGRESS_ARGS=()
-  if [ -f "$REPO_DIR/hf-progress.py" ]; then
-    LFM25_PROGRESS_ARGS=(-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
+  if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
+    LFM25_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
   fi
   # In the lane's own image, as the vLLM lanes fetch theirs; --init so that a cockpit job stopped past its timeout
   # stops this too. ckpt-fetch.py is the one fetch of every lane's checkpoint (it says why). The room is asked for
@@ -1700,7 +1700,7 @@ if [ "$CHOICE" = "lfm25" ]; then
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
       -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
       "${LFM25_TOKEN_ARGS[@]}" "${LFM25_PROGRESS_ARGS[@]}" \
-      -v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
+      -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
       -v "$LFM25_HF":/hf "$LFM25_IMAGE" /opt/qwen38/ckpt-fetch.py "$LFM25_R" "$LFM25_V" --offline-first --refs-main pin \
       --need-gb "$LFM25_N" --free-gb "$(dl_free_gb "$LFM25_HF")" \
       || die "$LFM25_R could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
@@ -1708,7 +1708,7 @@ if [ "$CHOICE" = "lfm25" ]; then
   fetched "$LFM25_REPO @ ${LFM25_REV:0:12} and its draft"
   unset LFM25_PAIR LFM25_R LFM25_V LFM25_N
   # its unit for these checkpoints
-  HF_CACHE="$LFM25_HF" bash "$REPO_DIR/install-lfm25.sh" --stage "$LFM25_STAGE" \
+  HF_CACHE="$LFM25_HF" bash "$REPO_DIR/lanes/install-lfm25.sh" --stage "$LFM25_STAGE" \
     || { rm -f "$LFM25_STAGE"; die "the Liquid AI LFM2.5 24B-A2B unit could not be prepared (the lines above say why)"; }
   LFM25_REWRITTEN=""
   if ! cmp -s "$LFM25_STAGE" "$LFM25_UNIT"; then
@@ -1763,28 +1763,28 @@ if [ "$CHOICE" = "lfm25" ]; then
     echo "opencode integration is off on this box (./install.sh --no-opencode): default model left alone"
   else
     LFM25_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    LFM25_LIMITS="$("$REPO_DIR/oc-limits.sh" lfm25)" || LFM25_LIMITS=""
-    LFM25_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label lfm25 131072 || true)"
+    LFM25_LIMITS="$("$REPO_DIR/clients/oc-limits.sh" lfm25)" || LFM25_LIMITS=""
+    LFM25_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label lfm25 131072 || true)"
     LFM25_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     LFM25_SRC="$(mktemp)"
-    if [ -n "$LFM25_LIMITS" ] && python3 "$REPO_DIR/oc-lfm25.py" "http://127.0.0.1:${LFM25_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
+    if [ -n "$LFM25_LIMITS" ] && python3 "$REPO_DIR/clients/oc-lfm25.py" "http://127.0.0.1:${LFM25_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
          "${LFM25_LIMITS%% *}" "$(echo "$LFM25_LIMITS" | cut -d' ' -f2)" "${LFM25_NAME:-Liquid AI LFM2.5 24B-A2B (local, 131K)}" > "$LFM25_SRC"; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
-      LFM25_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "${LFM25_LIMITS%% *}")" || LFM25_KEEP=""
+      LFM25_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${LFM25_LIMITS%% *}")" || LFM25_KEEP=""
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
         [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --add-providers "$LFM25_SRC" >/dev/null || true
-        python3 "$REPO_DIR/oc-point-default.py" "$OC_JSON" lfm25 lfm25 131072 \
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$LFM25_SRC" >/dev/null || true
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" lfm25 lfm25 131072 \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
-        [ -n "$LFM25_KEEP" ] && { python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --compaction "$LFM25_KEEP" \
+        [ -n "$LFM25_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$LFM25_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($LFM25_KEEP)"; }
       done
     fi
     rm -f "$LFM25_SRC"
     if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./pi-gen.py by hand"
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
     fi
     if [ "$LFM25_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
        && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
@@ -1810,13 +1810,13 @@ if [ "$CHOICE" = "lfm3" ]; then
   [ -f "$LFM3_UNIT" ] || die "the Liquid AI LFM3 lane is not installed on this box (no $LFM3_UNIT). Install it once: ./install.sh --with-lfm3 (about 2 GB, and vLLM's nightly image, 39 GB at its pull's peak)"
   # The checkpoint, its pinned revision, its size and the image, from the lane's installer, the one place each is
   # declared.
-  eval "$(grep -E '^LFM3_(IMAGE|REPO|REV|GB)=' "$REPO_DIR/install-lfm3.sh" || true)"
+  eval "$(grep -E '^LFM3_(IMAGE|REPO|REV|GB)=' "$REPO_DIR/lanes/install-lfm3.sh" || true)"
   for _v in LFM3_IMAGE LFM3_REPO LFM3_REV LFM3_GB; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-lfm3.sh no longer defines $_v (repo layout changed?)"
   done
   unset _v
   docker image inspect "$LFM3_IMAGE" >/dev/null 2>&1 \
-    || die "the Liquid AI LFM3 lane's image (${LFM3_IMAGE:0:40}...) is missing: ./prepare-lane.sh lfm3 pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+    || die "the Liquid AI LFM3 lane's image (${LFM3_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh lfm3 pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   LFM3_HF="$(unit_hf_cache "$LFM3_UNIT")"
   LFM3_HF="${LFM3_HF:-$HF_CACHE}"
   printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$LFM3_REPO" "${LFM3_REV:0:12}"
@@ -1824,8 +1824,8 @@ if [ "$CHOICE" = "lfm3" ]; then
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; LFM3_TOKEN_ARGS=(-e HF_TOKEN); fi
   LFM3_PROGRESS_ARGS=()
-  if [ -f "$REPO_DIR/hf-progress.py" ]; then
-    LFM3_PROGRESS_ARGS=(-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
+  if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
+    LFM3_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
   fi
   # In the lane's own image, as the other vLLM lanes fetch theirs; --init so that a cockpit job stopped past its
   # timeout stops this too. ckpt-fetch.py is the one fetch of every lane's checkpoint (it says why). Pinned as
@@ -1835,13 +1835,13 @@ if [ "$CHOICE" = "lfm3" ]; then
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
     -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
     "${LFM3_TOKEN_ARGS[@]}" "${LFM3_PROGRESS_ARGS[@]}" \
-    -v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
+    -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
     -v "$LFM3_HF":/hf "$LFM3_IMAGE" /opt/qwen38/ckpt-fetch.py "$LFM3_REPO" "$LFM3_REV" --offline-first --refs-main pin \
     --need-gb "$LFM3_GB" --free-gb "$(dl_free_gb "$LFM3_HF")" \
     || die "the Liquid AI LFM3 checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$LFM3_REPO @ ${LFM3_REV:0:12}"
   # its unit for this checkpoint
-  HF_CACHE="$LFM3_HF" bash "$REPO_DIR/install-lfm3.sh" --stage "$LFM3_STAGE" \
+  HF_CACHE="$LFM3_HF" bash "$REPO_DIR/lanes/install-lfm3.sh" --stage "$LFM3_STAGE" \
     || { rm -f "$LFM3_STAGE"; die "the Liquid AI LFM3 unit could not be prepared (the lines above say why)"; }
   LFM3_REWRITTEN=""
   if ! cmp -s "$LFM3_STAGE" "$LFM3_UNIT"; then
@@ -1896,28 +1896,28 @@ if [ "$CHOICE" = "lfm3" ]; then
     echo "opencode integration is off on this box (./install.sh --no-opencode): default model left alone"
   else
     LFM3_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    LFM3_LIMITS="$("$REPO_DIR/oc-limits.sh" lfm3)" || LFM3_LIMITS=""
-    LFM3_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label lfm3 262144 || true)"
+    LFM3_LIMITS="$("$REPO_DIR/clients/oc-limits.sh" lfm3)" || LFM3_LIMITS=""
+    LFM3_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label lfm3 262144 || true)"
     LFM3_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     LFM3_SRC="$(mktemp)"
-    if [ -n "$LFM3_LIMITS" ] && python3 "$REPO_DIR/oc-lfm3.py" "http://127.0.0.1:${LFM3_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
+    if [ -n "$LFM3_LIMITS" ] && python3 "$REPO_DIR/clients/oc-lfm3.py" "http://127.0.0.1:${LFM3_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
          "${LFM3_LIMITS%% *}" "$(echo "$LFM3_LIMITS" | cut -d' ' -f2)" "${LFM3_NAME:-Liquid AI LFM3 (local, 262K)}" > "$LFM3_SRC"; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
-      LFM3_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "${LFM3_LIMITS%% *}")" || LFM3_KEEP=""
+      LFM3_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${LFM3_LIMITS%% *}")" || LFM3_KEEP=""
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
         [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --add-providers "$LFM3_SRC" >/dev/null || true
-        python3 "$REPO_DIR/oc-point-default.py" "$OC_JSON" lfm3 lfm3 262144 \
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$LFM3_SRC" >/dev/null || true
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" lfm3 lfm3 262144 \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
-        [ -n "$LFM3_KEEP" ] && { python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --compaction "$LFM3_KEEP" \
+        [ -n "$LFM3_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$LFM3_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($LFM3_KEEP)"; }
       done
     fi
     rm -f "$LFM3_SRC"
     if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./pi-gen.py by hand"
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
     fi
     if [ "$LFM3_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
        && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
@@ -1944,13 +1944,13 @@ if [ "$CHOICE" = "inkling" ]; then
   [ -f "$INKLING_UNIT" ] || die "the Inkling 2 Mini lane is not installed on this box (no $INKLING_UNIT). Install it once: ./install.sh --with-inkling (about 21 GB, and SGLang's image for it, 54 GB at its pull's peak)"
   # The checkpoint, its pinned revision, its size and the image, from the lane's installer, the one place each is
   # declared.
-  eval "$(grep -E '^INKLING_(IMAGE|REPO|REV|GB)=' "$REPO_DIR/install-inkling.sh" || true)"
+  eval "$(grep -E '^INKLING_(IMAGE|REPO|REV|GB)=' "$REPO_DIR/lanes/install-inkling.sh" || true)"
   for _v in INKLING_IMAGE INKLING_REPO INKLING_REV INKLING_GB; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-inkling.sh no longer defines $_v (repo layout changed?)"
   done
   unset _v
   docker image inspect "$INKLING_IMAGE" >/dev/null 2>&1 \
-    || die "the Inkling 2 Mini lane's image (${INKLING_IMAGE:0:40}...) is missing: ./prepare-lane.sh inkling pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+    || die "the Inkling 2 Mini lane's image (${INKLING_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh inkling pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   INKLING_HF="$(unit_hf_cache "$INKLING_UNIT")"
   INKLING_HF="${INKLING_HF:-$HF_CACHE}"
   printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$INKLING_REPO" "${INKLING_REV:0:12}"
@@ -1958,8 +1958,8 @@ if [ "$CHOICE" = "inkling" ]; then
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; INKLING_TOKEN_ARGS=(-e HF_TOKEN); fi
   INKLING_PROGRESS_ARGS=()
-  if [ -f "$REPO_DIR/hf-progress.py" ]; then
-    INKLING_PROGRESS_ARGS=(-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
+  if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
+    INKLING_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
   fi
   # In the lane's own image, as the vLLM lanes fetch theirs; --init so that a cockpit job stopped past its timeout
   # stops this too. ckpt-fetch.py is the one fetch of every lane's checkpoint (it says why). Pinned as refs/main, as
@@ -1969,13 +1969,13 @@ if [ "$CHOICE" = "inkling" ]; then
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
     -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
     "${INKLING_TOKEN_ARGS[@]}" "${INKLING_PROGRESS_ARGS[@]}" \
-    -v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
+    -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
     -v "$INKLING_HF":/hf "$INKLING_IMAGE" /opt/qwen38/ckpt-fetch.py "$INKLING_REPO" "$INKLING_REV" --offline-first --refs-main pin \
     --need-gb "$INKLING_GB" --free-gb "$(dl_free_gb "$INKLING_HF")" \
     || die "the Inkling 2 Mini checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$INKLING_REPO @ ${INKLING_REV:0:12}"
   # its unit for this checkpoint
-  HF_CACHE="$INKLING_HF" bash "$REPO_DIR/install-inkling.sh" --stage "$INKLING_STAGE" \
+  HF_CACHE="$INKLING_HF" bash "$REPO_DIR/lanes/install-inkling.sh" --stage "$INKLING_STAGE" \
     || { rm -f "$INKLING_STAGE"; die "the Inkling 2 Mini unit could not be prepared (the lines above say why)"; }
   INKLING_REWRITTEN=""
   if ! cmp -s "$INKLING_STAGE" "$INKLING_UNIT"; then
@@ -2030,28 +2030,28 @@ if [ "$CHOICE" = "inkling" ]; then
     echo "opencode integration is off on this box (./install.sh --no-opencode): default model left alone"
   else
     INKLING_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    INKLING_LIMITS="$("$REPO_DIR/oc-limits.sh" inkling)" || INKLING_LIMITS=""
-    INKLING_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label inkling 1048576 || true)"
+    INKLING_LIMITS="$("$REPO_DIR/clients/oc-limits.sh" inkling)" || INKLING_LIMITS=""
+    INKLING_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label inkling 1048576 || true)"
     INKLING_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     INKLING_SRC="$(mktemp)"
-    if [ -n "$INKLING_LIMITS" ] && python3 "$REPO_DIR/oc-inkling.py" "http://127.0.0.1:${INKLING_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
+    if [ -n "$INKLING_LIMITS" ] && python3 "$REPO_DIR/clients/oc-inkling.py" "http://127.0.0.1:${INKLING_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
          "${INKLING_LIMITS%% *}" "$(echo "$INKLING_LIMITS" | cut -d' ' -f2)" "${INKLING_NAME:-Inkling 2 Mini (local, 1M)}" > "$INKLING_SRC"; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
-      INKLING_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "${INKLING_LIMITS%% *}")" || INKLING_KEEP=""
+      INKLING_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${INKLING_LIMITS%% *}")" || INKLING_KEEP=""
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
         [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --add-providers "$INKLING_SRC" >/dev/null || true
-        python3 "$REPO_DIR/oc-point-default.py" "$OC_JSON" inkling inkling 1048576 \
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$INKLING_SRC" >/dev/null || true
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" inkling inkling 1048576 \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
-        [ -n "$INKLING_KEEP" ] && { python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --compaction "$INKLING_KEEP" \
+        [ -n "$INKLING_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$INKLING_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($INKLING_KEEP)"; }
       done
     fi
     rm -f "$INKLING_SRC"
     if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./pi-gen.py by hand"
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
     fi
     if [ "$INKLING_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
        && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
@@ -2077,13 +2077,13 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
   [ -f "$QWEN4_35B_UNIT" ] || die "the Qwen4 35B-A3B lane is not installed on this box (no $QWEN4_35B_UNIT). Install it once: ./install.sh --with-qwen4-35b (about 48 GB, and SGLang's image for Qwen4, 53 GB at its pull's peak)"
   # The checkpoint and its draft, their pinned revisions, their size and the image, from the lane's installer, the one
   # place each is declared.
-  eval "$(grep -E '^QWEN4_35B_(IMAGE|REPO|REV|DRAFT_REPO|DRAFT_REV|GB)=' "$REPO_DIR/install-qwen4-35b.sh" || true)"
+  eval "$(grep -E '^QWEN4_35B_(IMAGE|REPO|REV|DRAFT_REPO|DRAFT_REV|GB)=' "$REPO_DIR/lanes/install-qwen4-35b.sh" || true)"
   for _v in QWEN4_35B_IMAGE QWEN4_35B_REPO QWEN4_35B_REV QWEN4_35B_DRAFT_REPO QWEN4_35B_DRAFT_REV QWEN4_35B_GB; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-qwen4-35b.sh no longer defines $_v (repo layout changed?)"
   done
   unset _v
   docker image inspect "$QWEN4_35B_IMAGE" >/dev/null 2>&1 \
-    || die "the Qwen4 35B-A3B lane's image (${QWEN4_35B_IMAGE:0:40}...) is missing: ./prepare-lane.sh qwen4-35b pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+    || die "the Qwen4 35B-A3B lane's image (${QWEN4_35B_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh qwen4-35b pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   QWEN4_35B_HF="$(unit_hf_cache "$QWEN4_35B_UNIT")"
   QWEN4_35B_HF="${QWEN4_35B_HF:-$HF_CACHE}"
   printf '\n\033[1;36m── Verifying %s @ %s and its draft in the cache (resumable)\033[0m\n' "$QWEN4_35B_REPO" "${QWEN4_35B_REV:0:12}"
@@ -2091,8 +2091,8 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; QWEN4_35B_TOKEN_ARGS=(-e HF_TOKEN); fi
   QWEN4_35B_PROGRESS_ARGS=()
-  if [ -f "$REPO_DIR/hf-progress.py" ]; then
-    QWEN4_35B_PROGRESS_ARGS=(-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
+  if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
+    QWEN4_35B_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
   fi
   # In the lane's own image, as the vLLM lanes fetch theirs; --init so that a cockpit job stopped past its timeout
   # stops this too. ckpt-fetch.py is the one fetch of every lane's checkpoint (it says why). The room is asked for the
@@ -2105,7 +2105,7 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
       -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
       "${QWEN4_35B_TOKEN_ARGS[@]}" "${QWEN4_35B_PROGRESS_ARGS[@]}" \
-      -v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
+      -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
       -v "$QWEN4_35B_HF":/hf "$QWEN4_35B_IMAGE" /opt/qwen38/ckpt-fetch.py "$QWEN4_35B_R" "$QWEN4_35B_V" --offline-first --refs-main pin \
       --need-gb "$QWEN4_35B_N" --free-gb "$(dl_free_gb "$QWEN4_35B_HF")" \
       || die "$QWEN4_35B_R could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
@@ -2113,7 +2113,7 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
   fetched "$QWEN4_35B_REPO @ ${QWEN4_35B_REV:0:12} and its draft"
   unset QWEN4_35B_PAIR QWEN4_35B_R QWEN4_35B_V QWEN4_35B_N
   # its unit for these checkpoints
-  HF_CACHE="$QWEN4_35B_HF" bash "$REPO_DIR/install-qwen4-35b.sh" --stage "$QWEN4_35B_STAGE" \
+  HF_CACHE="$QWEN4_35B_HF" bash "$REPO_DIR/lanes/install-qwen4-35b.sh" --stage "$QWEN4_35B_STAGE" \
     || { rm -f "$QWEN4_35B_STAGE"; die "the Qwen4 35B-A3B unit could not be prepared (the lines above say why)"; }
   QWEN4_35B_REWRITTEN=""
   if ! cmp -s "$QWEN4_35B_STAGE" "$QWEN4_35B_UNIT"; then
@@ -2169,35 +2169,35 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
     echo "opencode integration is off on this box (./install.sh --no-opencode): default model left alone"
   else
     QWEN4_35B_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    QWEN4_35B_LIMITS="$("$REPO_DIR/oc-limits.sh" qwen4-35b)" || QWEN4_35B_LIMITS=""
-    QWEN4_35B_NAME="$(python3 "$REPO_DIR/oc-point-default.py" --label qwen4-35b 1048576 || true)"
+    QWEN4_35B_LIMITS="$("$REPO_DIR/clients/oc-limits.sh" qwen4-35b)" || QWEN4_35B_LIMITS=""
+    QWEN4_35B_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label qwen4-35b 1048576 || true)"
     QWEN4_35B_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     QWEN4_35B_SRC="$(mktemp)"
-    if [ -n "$QWEN4_35B_LIMITS" ] && python3 "$REPO_DIR/oc-qwen4-35b.py" "http://127.0.0.1:${QWEN4_35B_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
+    if [ -n "$QWEN4_35B_LIMITS" ] && python3 "$REPO_DIR/clients/oc-qwen4-35b.py" "http://127.0.0.1:${QWEN4_35B_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
          "${QWEN4_35B_LIMITS%% *}" "$(echo "$QWEN4_35B_LIMITS" | cut -d' ' -f2)" "${QWEN4_35B_NAME:-Qwen4 35B-A3B (local, 1M)}" > "$QWEN4_35B_SRC"; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
-      QWEN4_35B_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "${QWEN4_35B_LIMITS%% *}")" || QWEN4_35B_KEEP=""
+      QWEN4_35B_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${QWEN4_35B_LIMITS%% *}")" || QWEN4_35B_KEEP=""
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
         [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --add-providers "$QWEN4_35B_SRC" >/dev/null || true
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$QWEN4_35B_SRC" >/dev/null || true
         # and an entry already there takes the limits of the OpenCode this box serves (2026-12-06: on
         # OpenCode 2 the window in limit.context and the compaction's in limit.input, oc-fit-limits.py v2_limits): an
         # entry added under the pair kept it, its compaction at 699,550
-        if read -r QWEN4_35B_LC QWEN4_35B_LI QWEN4_35B_LO < <(python3 "$REPO_DIR/oc-qwen4-35b.py" --limits "${QWEN4_35B_LIMITS%% *}" "$(echo "$QWEN4_35B_LIMITS" | cut -d' ' -f2)"); then
-          python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" qwen4-35b qwen4-35b-a3b "$QWEN4_35B_LC" "$QWEN4_35B_LO" --input "$QWEN4_35B_LI" >/dev/null \
+        if read -r QWEN4_35B_LC QWEN4_35B_LI QWEN4_35B_LO < <(python3 "$REPO_DIR/clients/oc-qwen4-35b.py" --limits "${QWEN4_35B_LIMITS%% *}" "$(echo "$QWEN4_35B_LIMITS" | cut -d' ' -f2)"); then
+          python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" qwen4-35b qwen4-35b-a3b "$QWEN4_35B_LC" "$QWEN4_35B_LO" --input "$QWEN4_35B_LI" >/dev/null \
             || { [ $? -eq 3 ] || echo "NOTE: could not update the Qwen4 35B-A3B limits in $OC_JSON; check them by hand ($QWEN4_35B_LC $QWEN4_35B_LI $QWEN4_35B_LO)"; }
         fi
-        python3 "$REPO_DIR/oc-point-default.py" "$OC_JSON" qwen4-35b qwen4-35b 1048576 \
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" qwen4-35b qwen4-35b 1048576 \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
-        [ -n "$QWEN4_35B_KEEP" ] && { python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --compaction "$QWEN4_35B_KEEP" \
+        [ -n "$QWEN4_35B_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$QWEN4_35B_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($QWEN4_35B_KEEP)"; }
       done
     fi
     rm -f "$QWEN4_35B_SRC"
     if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./pi-gen.py by hand"
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
     fi
     if [ "$QWEN4_35B_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
        && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
@@ -2350,7 +2350,7 @@ case "$DL_IMAGE" in
   *) DL_IMAGE="$PIN_IMAGE" ;;              # unreadable invocation: fall back to the repo's pin
 esac
 docker image inspect "$DL_IMAGE" >/dev/null 2>&1 \
-  || die "the image this box would serve is not present ($DL_IMAGE): a lane installed on demand is prepared by its first Load from the cockpit (or ./prepare-lane.sh $TARGET_LANE); otherwise run MODEL_CHOICE=$CHOICE ./install.sh once, the switch stays surgical"
+  || die "the image this box would serve is not present ($DL_IMAGE): a lane installed on demand is prepared by its first Load from the cockpit (or ./lanes/prepare-lane.sh $TARGET_LANE); otherwise run MODEL_CHOICE=$CHOICE ./install.sh once, the switch stays surgical"
 
 if [ "$FETCH_ONLY" -eq 1 ]; then
   echo "fetching $TARGET_REPO @ $TARGET_REV; nothing else changes (--fetch)"
@@ -2384,8 +2384,8 @@ if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; DL_TOKEN_ARGS=(-e HF_TOKEN); fi
 # when it is there: a bind of a missing file makes docker create a root-owned directory in
 # its place.
 DL_PROGRESS_ARGS=()
-if [ -f "$REPO_DIR/hf-progress.py" ]; then
-  DL_PROGRESS_ARGS=(-v "$REPO_DIR/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
+if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
+  DL_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
 fi
 # --init: the cockpit stops a switch that overruns its job timeout with a TERM to the
 # whole process group, and docker run passes it on to the container, where python3 as
@@ -2404,7 +2404,7 @@ docker run --rm --init --network host --user "$(ckpt_fetch_user)" \
   -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
   -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
   "${DL_TOKEN_ARGS[@]}" "${DL_PROGRESS_ARGS[@]}" \
-  -v "$REPO_DIR/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
+  -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
   -v "$HF_CACHE":/hf \
   "$DL_IMAGE" /opt/qwen38/ckpt-fetch.py "$TARGET_REPO" "$TARGET_REV" --offline-first --refs-main fill \
   || die "download failed ($(dl_free_gb) GiB left under $HF_CACHE; if that is near 0 the disk filled up, otherwise re-run to resume: HuggingFace throttles unauthenticated downloads, set HF_TOKEN=<your token> if it stalls)"
@@ -2655,7 +2655,7 @@ else
 oc_configs_sum(){ { cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum; }
 SW_OC_SUM_BEFORE="$(oc_configs_sum)"
 if read -r SW_CTX SW_OUT _SW_LABEL \
-     <<<"$("$REPO_DIR/oc-limits.sh" "$CHOICE" --from "$INVOCATION")" \
+     <<<"$("$REPO_DIR/clients/oc-limits.sh" "$CHOICE" --from "$INVOCATION")" \
    && [ -n "${SW_CTX:-}" ]; then
   if [ "$TARGET_LANE" = "flash" ]; then SW_PROV=flashnext; SW_MODEL=qwen3.8-flash-next
   else SW_PROV=qwen38; SW_MODEL=qwen3.8-27b; fi
@@ -2663,12 +2663,12 @@ if read -r SW_CTX SW_OUT _SW_LABEL \
   # rewritten with the limits: a switch that moved the threshold and left the old
   # preserve_recent_tokens behind would compact the new lane against the old
   # lane's window. Same table, same call as install.sh.
-  SW_KEEP="$("$REPO_DIR/oc-limits.sh" --preserve "$SW_CTX")" || SW_KEEP=""
+  SW_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$SW_CTX")" || SW_KEEP=""
   for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
     [ -f "$OC_JSON" ] || continue
-    python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" "$SW_PROV" "$SW_MODEL" "$SW_CTX" "$SW_OUT" \
+    python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" "$SW_PROV" "$SW_MODEL" "$SW_CTX" "$SW_OUT" \
       || echo "NOTE: could not update the limits in $OC_JSON; check them by hand ($SW_CTX/$SW_OUT)"
-    [ -n "$SW_KEEP" ] && { python3 "$REPO_DIR/oc-merge-limits.py" "$OC_JSON" --compaction "$SW_KEEP" \
+    [ -n "$SW_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$SW_KEEP" \
       || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($SW_KEEP)"; }
   done
 else
@@ -2690,7 +2690,7 @@ for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json
   # failure and had in fact done nine tenths of the job. install.sh carries the
   # same pipeline and was fixed the same way on 2026-09-12; this copy was not.
   OC_WINDOW="$(grep -oE -- '--context-length [0-9]+' "$INVOCATION" 2>/dev/null | awk '{print $2}' | head -1 || true)"
-  python3 "$REPO_DIR/oc-point-default.py" "$OC_JSON" "$TARGET_LANE" "$CHOICE" "$OC_WINDOW" \
+  python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" "$TARGET_LANE" "$CHOICE" "$OC_WINDOW" \
     || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
 done
 # 4d) the opencode server, if this box runs one, is restarted so the numbers above
@@ -2721,11 +2721,11 @@ fi
 #     artifacts under ~/.config/qwen38 (pi/ JSON, omp/ YAML converted from it).
 #     No agent directory is ever written: the agents' own files are the user's
 #     copies, so re-copy them after a switch to pick up the new lane. Only on a
-#     box that asked for them once (./pi-gen.py made the directories): a switch
+#     box that asked for them once (./clients/pi-gen.py made the directories): a switch
 #     writes no file for an agent nobody uses.
 if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-  python3 "$REPO_DIR/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-    || echo "NOTE: could not regenerate the pi/omp artifacts; run ./pi-gen.py by hand"
+  python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+    || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
 fi
 
 RUNNING=""
@@ -2748,7 +2748,7 @@ printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$TARGET_REPO" "$TARGET_UNI
 # The target is the operator's choice from here (2026-10-17): an installed.json that a run of
 # v1.36.0 or later wrote records it, and a switch back to the recommended target erases the
 # entry (conformity.py choose). Never fatal: the next ./install.sh classes what the unit serves.
-python3 "$REPO_DIR/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
+python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
   "target.$TARGET_LANE" "$CHOICE" || true
 if [ -n "$RUNNING" ]; then
   echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $TARGET_UNIT_NAME   (or next reboot)"
@@ -2765,7 +2765,7 @@ fi
 # or the operator learns it from a proxy 400 late in a session (or, on a box
 # with the cockpit, from its banner: this is the "Fit the limits to this
 # engine" button). Measured three times on 2026-09-18 while testing switches.
-echo "Then fit them:    python3 oc-fit-limits.py   (the limits above are this target's"
+echo "Then fit them:    python3 clients/oc-fit-limits.py   (the limits above are this target's"
 echo "                  nominal pair; the pool is only known once the engine is up)"
 # The first target a hint names is a standard one: the project advises the standard
 # checkpoints. The abliterated targets stay named, last in the parentheses, so that they are

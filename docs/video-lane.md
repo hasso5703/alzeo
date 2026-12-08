@@ -16,8 +16,8 @@ passes it; `--with-video` installs it whole now:
 curl -fsSL https://get.alzeo.ai | bash
 ```
 
-Once installed, a plain `./install.sh` keeps it and updates it. `./install-video.sh`
-installs or repairs it on its own, and `./install-video.sh --uninstall` removes the unit
+Once installed, a plain `./install.sh` keeps it and updates it. `./lanes/install-video.sh`
+installs or repairs it on its own, and `./lanes/install-video.sh --uninstall` removes the unit
 and the runtime (the checkpoint stays in your HF cache); when the video lane was the one
 the box booted on, the lane it replaced is enabled at boot again. The checkpoint goes to
 the cache the installed unit names (`HF_HOME`), else the one the text lane mounts, else
@@ -45,7 +45,7 @@ from the same Load button in the Lanes view, and it obeys the same rule.
 
 Back is the same three moves the other way. From a terminal the switch is
 `./switch-model.sh video` (or `stock`), and it prints the two commands that follow; a lane
-installed on demand is built first by `./prepare-lane.sh video` (no sudo), which its first Load
+installed on demand is built first by `./lanes/prepare-lane.sh video` (no sudo), which its first Load
 from the cockpit runs.
 
 **Never two engines at once.** The video checkpoint (fl2va partition plus shared

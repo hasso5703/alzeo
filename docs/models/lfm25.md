@@ -37,4 +37,4 @@ license commercial use by a company with an annual revenue of 10 million US doll
 ## In the repo
 
 - [docs/lfm25-lane.md](../lfm25-lane.md), the lane page with its pins, its parsers and what is measured
-- [BENCHMARKS.md](../../BENCHMARKS.md), every number with its method
+- [BENCHMARKS.md](../BENCHMARKS.md), every number with its method

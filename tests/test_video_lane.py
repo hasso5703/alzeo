@@ -27,10 +27,12 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-UNIT_TPL = REPO / "qwen38-video.service.template"
-INSTALLER = REPO / "install-video.sh"
+UNIT_TPL = REPO / "systemd/qwen38-video.service.template"
+INSTALLER = REPO / "lanes/install-video.sh"
 COCKPIT = REPO / "dashboard" / "cockpit.py"
 JS_DIR = REPO / "dashboard" / "static" / "js"
 def PAGE_JS():
@@ -95,7 +97,7 @@ class TheUnit(unittest.TestCase):
         # and the other three lanes name this one back, both directions
         for tpl in ("qwen38-sglang.service.template", "qwen38-sglang-1m.service.template",
                     "qwen38-flash.service.template", "qwen38-image.service.template"):
-            body = (REPO / tpl).read_text()
+            body = (REPO / where(tpl)).read_text()
             self.assertIn("qwen38-video.service", body, tpl)
 
     def test_it_serves_the_cookbook_recipe_and_nothing_else(self):
@@ -139,7 +141,7 @@ class TheUnit(unittest.TestCase):
         for bind, deny, allow, told in (("127.0.0.1", "any", "localhost", False), ("localhost", "any", "localhost", False),
                                         ("127.0.0.2", "any", "localhost", False), ("192.168.1.20", "", "", True)):
             r = subprocess.run(["bash", "-c", 'set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\n'
-                                f'. "{REPO}/lanes.sh"\n' + block + 'echo "deny=$VIDEO_IP_DENY allow=$VIDEO_IP_ALLOW"'],
+                                f'. "{REPO}/lanes/lanes.sh"\n' + block + 'echo "deny=$VIDEO_IP_DENY allow=$VIDEO_IP_ALLOW"'],
                                capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin", "VIDEO_BIND": bind})
             self.assertEqual((r.returncode, r.stdout.splitlines()[-1]), (0, f"deny={deny} allow={allow}"), bind)
             self.assertEqual("30005" in r.stdout, told, bind)
@@ -204,7 +206,7 @@ class TheInstaller(unittest.TestCase):
         """The repo holds FL2VA/ and Ref2VA/ (81 files each) plus a root native layout,
         and --model-variant fl2va roots the pipeline in FL2VA/ alone: fetching the rest
         filled the reference box's disk at 98% and killed the pull."""
-        self.assertIn('"$HERE/ckpt-fetch.py" "$MODEL" "$MODEL_REV" --allow "$ALLOW"', self.text)
+        self.assertIn('"$HERE/lanes/ckpt-fetch.py" "$MODEL" "$MODEL_REV" --allow "$ALLOW"', self.text)
         self.assertIn("FL2VA/*", self.text)
         self.assertIn("Ref2VA/*", self.text)
         self.assertIn("fetching with allow:", self.text)
@@ -216,7 +218,7 @@ class TheInstaller(unittest.TestCase):
         """Left empty, --output-path answers into a temp dir the server deletes when the
         request ends: a video completed in 592 s 404d on download (measured 2026-09-25).
         The lane writes every MP4 to its own outputs dir instead."""
-        tpl = (REPO / "qwen38-video.service.template").read_text()
+        tpl = (REPO / "systemd/qwen38-video.service.template").read_text()
         self.assertIn("--output-path __VIDEO_LANE_DIR__/outputs", tpl)
         self.assertIn('--input-save-path ""', tpl)
 
@@ -230,7 +232,7 @@ class TheInstaller(unittest.TestCase):
         to measure, patch and update, and one idle patch that CI checks against one file."""
         pin = re.compile(r'(?m)^PIN="\$\{SGLANG_DIFFUSION_PIN:-([0-9a-f]{40})\}"$')
         wheel = re.compile(r'(?m)^WHEEL="\$\{SGLANG_DIFFUSION_WHEEL:-([0-9.]+)\}"$')
-        video, image = INSTALLER.read_text(), (REPO / "install-image.sh").read_text()
+        video, image = INSTALLER.read_text(), (REPO / "lanes/install-image.sh").read_text()
         self.assertEqual(pin.search(video).group(1), "e00930c5489053f26d86b179cee0d087f846acbb")
         self.assertEqual(pin.search(video).group(1), pin.search(image).group(1))
         self.assertEqual(wheel.search(video).group(1), "0.5.21")
@@ -296,8 +298,8 @@ class TheInstaller(unittest.TestCase):
         listed = re.search(r"^PATCHES=\((.*)\)$", self.text, re.M).group(1).split()
         self.assertEqual(listed, ["scheduler-idle-poll", "scheduler-loopback"])
         self.assertFalse((REPO / "video-sglang").exists())
-        self.assertIn('PF="$HERE/image-sglang/$P.patch"', self.text)
-        self.assertTrue((REPO / "image-sglang" / "scheduler-idle-poll.patch").is_file())
+        self.assertIn('PF="$HERE/images/image-sglang/$P.patch"', self.text)
+        self.assertTrue((REPO / "images/image-sglang" / "scheduler-idle-poll.patch").is_file())
 
     def test_the_smoke_test_says_when_the_idle_fix_is_not_in_effect(self):
         smoke = self.text[self.text.index('step "6/6'):]
@@ -333,7 +335,7 @@ class TheInstaller(unittest.TestCase):
         end = self.text.index('echo "OK: $(uname -m), key present, checkpoint')
         script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\n'
                   f'HOME="{d}/home"; HF_CACHE="{d}/hf"; LANE_DIR="{d}/lane"; MODEL=MiniMaxAI/MiniMax-H3; MODE=full\n'
-                  f'. "{REPO}/lanes.sh"\n'
+                  f'. "{REPO}/lanes/lanes.sh"\n'
                   + "\n".join(ln for ln in self.text.splitlines() if ln.startswith(("WEIGHTS_GB=",)))
                   + "\n" + self.text[start:end] + 'echo "NEED=$WEIGHTS_NEED"; echo ROOM-OK\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
@@ -405,7 +407,7 @@ class TheInstaller(unittest.TestCase):
 
 
 PATCHED = "python/sglang/multimodal_gen/runtime/managers/scheduler.py"
-LOOPBACK_PATCH = REPO / "image-sglang" / "scheduler-loopback.patch"
+LOOPBACK_PATCH = REPO / "images/image-sglang" / "scheduler-loopback.patch"
 LOOPBACK_PATCHED = "python/sglang/multimodal_gen/runtime/server_args/server_args.py"
 
 
@@ -671,7 +673,7 @@ class TheBootLaneConvergence(unittest.TestCase):
 
 class TheProxyLeavesVideoAlone(unittest.TestCase):
     def setUp(self):
-        self.text = (REPO / "keepalive-proxy.py").read_text()
+        self.text = (REPO / "servers/keepalive-proxy.py").read_text()
 
     def test_a_serving_video_lane_is_named_on_the_error_path(self):
         """With video serving, :30000 is closed: the client is told where the engine

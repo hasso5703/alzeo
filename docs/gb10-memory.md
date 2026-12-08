@@ -13,7 +13,7 @@ power cycle fixes. This repo learned it the hard way.
 What it does about it, with the measurement behind every number, is below. The operative rules:
 
 - the installed units pin the fraction for you: **0.76** in 1m mode (the default since v1.12.1,
-  autotuner disabled), **0.50** in native mode and under `./run.sh`
+  autotuner disabled), **0.50** in native mode and under `./lanes/run.sh`
 - **0.80 was measured crashing** on the 27B under 3 concurrent requests (the flash lane runs 0.85,
   the value of the cookbook's Flash-Next cells, [docs/flash-lane.md](flash-lane.md)). On the
   27B, treat anything past it as livelock territory, and note that the 27B cookbook's 0.80 for DGX

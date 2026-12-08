@@ -19,6 +19,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 
 def _keep_env(cls):
@@ -67,7 +69,7 @@ def load(name, stub_env=None):
     try:
         for k, v in (stub_env or {}).items():
             os.environ.setdefault(k, v)
-        spec = importlib.util.spec_from_file_location(name.replace("-", "_"), REPO / name)
+        spec = importlib.util.spec_from_file_location(name.replace("-", "_"), REPO / where(name))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod
@@ -419,7 +421,7 @@ class BenchAgentTiming(unittest.TestCase):
             os.environ.pop("QWEN38_API_KEY", None)
         self.assertEqual(got, "test-key")
         for tool in ("bench-agent.py", "tools-check.py"):
-            src = (Path(__file__).resolve().parents[1] / tool).read_text()
+            src = (Path(__file__).resolve().parents[1] / where(tool)).read_text()
             self.assertIn('key = os.environ.get("QWEN38_API_KEY") or api_key()', src, tool)
 
     def test_a_missing_key_file_exits_with_an_explanation(self):
@@ -453,7 +455,7 @@ class TheTokenMapIsPutInPlaceWhole(unittest.TestCase):
     the order is read from the script."""
 
     def test_the_map_is_read_back_before_it_replaces_the_one_there(self):
-        main = (REPO / "build-token-map.py").read_text()
+        main = (REPO / "lanes/build-token-map.py").read_text()
         main = main[main.index("def main("):]
         save, load, put = (main.index("torch.save(ids, tmp)"), main.index("torch.load(tmp, weights_only=True)"),
                            main.index("os.replace(tmp, args.out)"))

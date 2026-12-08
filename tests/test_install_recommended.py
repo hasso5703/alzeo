@@ -21,6 +21,8 @@ import shutil
 import subprocess
 import sys
 import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
@@ -168,12 +170,12 @@ class TheOtherRunsTakeIt(Base):
             return r.stdout.strip()
 
         def lines(script, *patterns):
-            text = (REPO / script).read_text().splitlines()
+            text = (REPO / where(script)).read_text().splitlines()
             return "\n".join(next(ln for ln in text if re.search(p, ln)) for p in patterns)
 
         image = lines("install-image.sh", r"^kept_flag\(\)", r'^MODEL="\$\{IMAGE_MODEL:-')
         video = lines("install-video.sh", r"^kept_flag\(\)", r'^VARIANT="\$\{VIDEO_VARIANT:-')
-        kol = (REPO / "install-kolibri.sh").read_text()
+        kol = (REPO / "lanes/install-kolibri.sh").read_text()
         start = kol.index("# ./install.sh --recommended installs the default checkpoint")
         kblock = kol[start:kol.index("esac", start) + 4]
         for rec, want_image, want_video, want_kol in (("1", "Qwen/Qwen-Image-2.1", "fl2va", "fp8"),
