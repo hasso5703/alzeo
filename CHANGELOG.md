@@ -37,16 +37,15 @@ folder for each role.
 - **Tests hold it.** tests/test_layout.py: the root holds its twelve files and its folders; every path cited from the
   root, from the citing file's own folder or from the one its `HERE` names (the root, for a lane's installer and the
   libraries it sources), by a `# shellcheck source=` directive or by a link of the repository to its own files on main
-  exists; no path starts with a folder that moved (`extras/`, `evals/`); and no two paths differ by
-  case alone. Each is red on the tree before its fix (lanes.sh's nine paths one folder too deep, the 37 directives that
-  left shellcheck with 115 warnings of an unused variable, the 64 paths under the old folders, docs/ARCHITECTURE.md beside
-  docs/architecture.md). The tests find
-  a file by its name (tests/layout.py) and build their fake repositories with the folders of the real one; one made of
-  links to the real one took a test's write into it, and emptied lanes/install-video.sh while this release was made:
-  such a view is made of real folders down to the files a test writes.
+  exists; no path starts with a folder that moved (`extras/`, `evals/`); and no two paths differ by case alone. Each is
+  red on the tree before its fix (lanes.sh's nine paths one folder too deep, the 37 directives that left shellcheck with
+  115 warnings of an unused variable, the 64 paths under the old folders, docs/ARCHITECTURE.md beside
+  docs/architecture.md). The tests find a file by its name (tests/layout.py) and build their fake repositories with the
+  folders of the real one; one made of links to the real one took a test's write into it, and emptied
+  lanes/install-video.sh while this release was made: such a view is made of real folders down to the files a test
+  writes.
 - **The six pages moved into docs/ read aloud as its others do**: the map's drawing has its passage in words, and ten
   tables name their first header cell. CONTRIBUTING.md says where a new file goes.
-
 - **What lives on from the release before follows the clone before any download.** get.sh moves the files before
   install.sh runs, and two things named their old places until the run's end: the claude-local launcher, written at step
   7, and the cockpit's process, which runs the code it started with until step 10 restarts it (its Load, Settings and
@@ -59,15 +58,30 @@ folder for each role.
   deletion of Library, a smoke) is left to step 10, as before, its audit log read in the system's time zone, the part
   rotated away included; a Load or a switch stops the update before step 1, as it did. `--plan` changes neither, and
   says what the run would do (tests/test_install_follows_the_clone_early.py, red on the installer before).
+- **Proved on the reference box before the push, as an update and as a new install.** An installed clone was taken
+  through the update as get.sh takes it: installed at v1.64.1, then moved to this release's commit. In between,
+  claude-local failed, its claude-local.py no longer where it named it, and the cockpit ran code older than the clone's.
+  Its install.sh then wrote the launcher anew and restarted the cockpit before step 2; neither the Qwen4 lane nor the
+  proxy restarted; of the 22 units, the embeddings, Clipstral and OCR ones alone changed, by the command their refusal
+  names; the 29 files copied into the config folder (the key and the state aside) stayed the same, byte for byte. The
+  cockpit said 1.64.2, its Library read its 25 models and 38 pins and its recipes opened, Claude Code answered through
+  claude-local, the five views showed no banner and no script error, and the eight clients passed on the Qwen4 lane. The
+  matrix then loaded the Qwen4, 27B and Bolt lanes in turn, as the cockpit's Load does with its scripts at their new
+  places: 24 of 24 at the first try. The new install ran the one-line command as a new user would, from a copy of the
+  repository at this release, on a box whose own install was set aside for it and put back byte for byte after: it took
+  the path of a new 128 GB box and ended in 11 minutes with a new key (mode 600 at a login's umask, 0002), no file
+  missing in its log, the clone at v1.64.2 on the stable channel with its twelve files at the root, the Qwen4 lane
+  serving, the cockpit at 1.64.2 with no banner and no script error, and the eight clients passing, Claude Code through
+  claude-local.
 
-What an update does: get.sh checks the release out, and the files move in the clone; install.sh then rewrites from
-their new places what it installs, the claude-local launcher that named a moved file and a cockpit on older code first. The units of the
-embeddings, Clipstral and OCR lanes change by the command their refusal names (`./lanes/install-<lane>.sh`), which
-sits in their start command: one of them that serves goes on serving, and owes a restart, which its next Load gives.
-Every other unit and every file copied into the config folder stays the same, so the lane that serves goes on serving.
-A command or a script of your own that names a moved file finds it at the place above. Going back to an earlier release
-by its channel moves the files back, and until that release's installer ends, the cockpit's buttons and claude-local
-name the places of this one.
+What an update does: get.sh checks the release out, and the files move in the clone; install.sh then rewrites from their
+new places what it installs, the claude-local launcher that named a moved file and a cockpit on older code first. The
+units of the embeddings, Clipstral and OCR lanes change by the command their refusal names
+(`./lanes/install-<lane>.sh`), which sits in their start command: one of them that serves goes on serving, and owes a
+restart, which its next Load gives. Every other unit and every file copied into the config folder stays the same, so the
+lane that serves goes on serving. A command or a script of your own that names a moved file finds it at the place above.
+Going back to an earlier release by its channel moves the files back, and until that release's installer ends, the
+cockpit's buttons and claude-local name the places of this one.
 
 ## v1.64.1 (2026-12-08): the buttons v1.64.0 left reading alike or unclear say what they act on, and keep the focus
 
