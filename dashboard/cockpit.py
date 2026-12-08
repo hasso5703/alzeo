@@ -8842,27 +8842,49 @@ REVOKED_FILE = "cockpit-revoked"
 REVOKED_LOCK = threading.RLock()     # reentrant: revoke() holds it across write_revoked(), which takes it too
 
 
-def _load_revoked() -> dict:
-    """Entry by entry: a number too big for a float (json reads 400 digits) raised OverflowError at the import, and the
-    cockpit started again every 3 s for ever (sixth code review of v1.64.3). It is a revocation still, held a kept
-    session's 30 days (REMEMBER_S, defined further down), never dropped."""
+def _load_revoked():
+    """The kept sessions signed out, as the file has them, and whether it could be read. A file that is not there is an
+    empty list; one that is there and cannot be read whole (a copy owned by root, a corrupt one, 20,000 brackets deep,
+    which raised RecursionError at the import: seventh code review of v1.64.3) is no list at all, and the cockpit
+    starts on a new secret then (revoked_at_start). Entry by entry: an end that is no finite number (400 digits raised
+    OverflowError at the import: sixth) is held a kept session's 30 days (REMEMBER_S, defined further down), never
+    dropped, as it is a revocation still."""
     try:
         d = json.loads((CONFIG_DIR / REVOKED_FILE).read_text())
-    # any error reading it is no list: a file 20,000 brackets deep raised RecursionError at the import, and the cockpit
-    # started again every 3 s for ever (seventh code review of v1.64.3)
+    except FileNotFoundError:
+        return {}, True
     except Exception:
-        return {}
-    out = {}
-    for k, v in d.items() if isinstance(d, dict) else ():
-        if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool):
-            try:
-                out[k] = float(v)
-            except OverflowError:
-                out[k] = time.time() + 30 * 24 * 3600
-    return out
+        return {}, False
+    if not isinstance(d, dict):
+        return {}, False
+    out, held = {}, time.time() + 30 * 24 * 3600
+    for k, v in d.items():
+        if not isinstance(k, str):
+            continue
+        try:
+            end = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else held
+        except OverflowError:
+            end = held
+        out[k] = end if math.isfinite(end) else held
+    return out, True
 
 
-REVOKED: dict = _load_revoked()
+def revoked_at_start() -> dict:
+    """The list the cockpit starts with. When the file is there and cannot be read, a new secret ends every session: read
+    as an empty list, it let a session signed out before sign in again (tenth code review of v1.64.3). Written when it
+    can be, else in memory alone, which ends them until the next start, which does the same."""
+    global SESSION_SECRET
+    got, read = _load_revoked()
+    if read:
+        return got
+    if not renew_session_secret():
+        SESSION_SECRET = secrets.token_bytes(32)
+    say(f"note: {CONFIG_DIR / REVOKED_FILE} cannot be read, so a new secret ends every session: one signed out before "
+        "would sign in again otherwise. Sign in again.")
+    return {}
+
+
+REVOKED: dict = {}
 
 
 def write_revoked() -> bool:
@@ -8919,6 +8941,10 @@ def revoke(cookie_header: str | None) -> bool:
         for k in new:
             REVOKED.pop(k, None)
         return False
+
+# here, once write_revoked is defined, which a new secret calls: above it, the import died on a list that cannot be read,
+# and the cockpit started again every 3 s (eleventh code review of v1.64.3)
+REVOKED.update(revoked_at_start())
 
 UPSTREAM_CACHE: dict = {"ts": 0.0, "data": None}
 UPSTREAM_LOCK = threading.Lock()
@@ -9885,7 +9911,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # as bytes: compare_digest raises on a str with non-ASCII in it, and {"key": "é"}
             # ended the thread before the attempt was counted or audited (found in review,
             # 2026-09-24)
-            by_key = bool(expected) and hmac.compare_digest(key.encode("utf-8", "replace"), expected.encode())
+            # the key pasted in the code's field, the first one and focused, signs in as the key: it was refused as a
+            # wrong code (tenth code review of v1.64.3)
+            by_key = bool(expected) and any(hmac.compare_digest(v.encode("utf-8", "replace"), expected.encode())
+                                            for v in (key, code) if v)
             if not (by_key or take_code(code or key)):
                 audit({"kind": "login_fail", "ip": ip})
                 return self.send_json({"error": "bad key"}, 403)

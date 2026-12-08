@@ -207,12 +207,14 @@ class ASessionKeptOrACode(Base):
         before = f.read_text() if f.exists() else None
         self.addCleanup(lambda: f.write_text(before) if before is not None else f.unlink(missing_ok=True))
         f.write_text('{"huge": 1' + "0" * 400 + ', "kept": ' + str(time.time() + 3600) + ', "bad": "x", "flag": true}')
-        got = self.cp._load_revoked()
-        self.assertEqual(set(got), {"huge", "kept"})
+        got, read = self.cp._load_revoked()
+        # every entry a revocation still: an end that is no number is held 30 days (tenth code review of v1.64.3)
+        self.assertEqual((set(got), read), ({"huge", "kept", "bad", "flag"}, True))
         self.assertGreater(got["huge"], time.time() + 29 * 24 * 3600)
+        self.assertGreater(got["bad"], time.time() + 29 * 24 * 3600)
         # and a file 20,000 brackets deep is no list, not a cockpit that cannot start (seventh code review of v1.64.3)
         f.write_text("[" * 20000 + "]" * 20000)
-        self.assertEqual(self.cp._load_revoked(), {})
+        self.assertEqual(self.cp._load_revoked(), ({}, False))
 
     def test_no_file_another_hand_wrote_breaks_a_sign_in(self):
         # a lone surrogate in a hash killed every sign-in by code, and a file 20,000 brackets deep the sign-in's thread and
@@ -270,6 +272,53 @@ class ASessionKeptOrACode(Base):
             self.assertTrue(self.cp.write_revoked())
             self.assertTrue(self.cp.drop_codes())
         self.assertEqual({n: (self.tmp / n).read_bytes() if (self.tmp / n).exists() else None for n in files}, files)
+
+    def test_a_revoked_list_that_cannot_be_read_at_the_start_ends_every_session(self):
+        # read as an empty list, it let a session signed out before sign in again (tenth code review of v1.64.3): a new
+        # secret then, which ends every session; a list that is not there is an empty one, and changes nothing
+        import contextlib
+        import io
+        kept = self.req("POST", "/api/login", {"key": API_KEY, "remember": True})[1]["Set-Cookie"].split(";")[0]
+        f = self.tmp / "cockpit-revoked"
+        before = f.read_text() if f.exists() else None
+        self.addCleanup(lambda: f.write_text(before) if before is not None else f.unlink(missing_ok=True))
+        secret = self.cp.SESSION_SECRET
+        f.unlink(missing_ok=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.cp.revoked_at_start(), {})
+        self.assertTrue(self.cp.SESSION_SECRET == secret, "no list: nothing to fear")
+        self.assertEqual(self.state(kept), 200)
+        f.write_text("{not json")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(self.cp.revoked_at_start(), {})
+        self.assertFalse(self.cp.SESSION_SECRET == secret, "a new secret")
+        self.assertIn("cannot be read, so a new secret ends every session", said.getvalue())
+        self.assertEqual(self.state(kept), 401)
+
+    def test_the_cockpit_starts_on_a_revoked_list_that_cannot_be_read(self):
+        # the import itself ran revoked_at_start, which called write_revoked before it was defined: NameError, and the
+        # cockpit started again every 3 s (eleventh code review of v1.64.3). Imported anew, the file in place
+        import shutil
+        import tempfile
+        d = pathlib.Path(tempfile.mkdtemp(prefix="cockpit-revoked-start-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / "api-key").write_text(API_KEY + "\n")
+        (d / "cockpit-revoked").write_text("{not json")
+        code = ("import sys, pathlib; sys.path.insert(0, %r); from test_cockpit_http import load_cockpit; "
+                "cp = load_cockpit(pathlib.Path(%r)); print('revoked', len(cp.REVOKED))") % (str(HERE), str(d))
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180)
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("revoked 0", r.stdout)
+        self.assertIn("cannot be read, so a new secret ends every session", r.stdout)
+        self.assertTrue((d / "cockpit-secret").exists(), "the new secret written")
+
+    def test_the_key_signs_in_from_the_code_s_field(self):
+        # the first field, focused, is the code's: the key pasted there was refused as a wrong code (tenth code review of
+        # v1.64.3)
+        self.assertEqual(self.req("POST", "/api/login", {"code": API_KEY})[0], 200)
+        self.assertEqual([e for e in self.audit() if e.get("kind") == "login"][-1]["by"], "key")
+        self.assertEqual(self.cp.CODE_FAILS, [], "no wrong code counted")
 
     def test_a_used_code_never_signs_in_again_whatever_the_file_says(self):
         # a writer that read the file before the code was used writes it back: the code stays used (review of v1.64.3)
@@ -515,7 +564,7 @@ class ASessionKeptOrACode(Base):
         f = self.tmp / "cockpit-revoked"
         self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
         self.assertIn(kept.split(":")[-1], json.loads(f.read_text()), "kept on disk: a restarted cockpit keeps it out")
-        self.assertIn(kept.split(":")[-1], self.cp._load_revoked())
+        self.assertIn(kept.split(":")[-1], self.cp._load_revoked()[0])
         short = self.login()
         self.req("POST", "/api/logout", {"csrf": self.csrf(short)}, cookie=short)
         self.assertEqual(self.state(short), 200, "a short one's copy: its 12 hours, as before")

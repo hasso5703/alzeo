@@ -21,11 +21,12 @@ started again. Both are simpler now.
   code, five at most (in memory too, when the file cannot be written then); a code drawn after them is not killed by
   them. A code drawn before the cockpit last started signs nothing in, as the count of its wrong codes went with that
   cockpit, and the sign-in page says that a restart ends a code; a spent code typed again, used or drawn before that
-  start, is no wrong guess. Digits typed full width count as digits. The key signs in as before. When both fields are
-  filled, both go, and the key is tried, then the code, as one attempt: a stale key that a password manager filled (a
-  box installed again, two boxes behind one tunnel) went alone and hid a valid code. A file of codes another hand wrote
-  signs nothing in and breaks nothing: an entry is a hash of 64 hexadecimal digits and a finite end, or it is none, and
-  a file that cannot be read (a number too big, 20,000 brackets deep) is none.
+  start, is no wrong guess. Digits typed full width count as digits. The key signs in as before, from either field
+  (pasted in the code's, the first one and focused, it was refused as a wrong code). When both fields are filled, both
+  go, and the key is tried, then the code, as one attempt: a stale key that a password manager filled (a box installed
+  again, two boxes behind one tunnel) went alone and hid a valid code. A file of codes another hand wrote signs nothing
+  in and breaks nothing: an entry is a hash of 64 hexadecimal digits and a finite end, or it is none, and a file that
+  cannot be read (a number too big, 20,000 brackets deep) is none.
 - **The cockpit's address at the end of every install.** A run that did not start the text lane, a new 128 GB box's
   among them (it serves its Qwen4 lane since v1.63.0) and the update of a box served by another lane, ended without it:
   the address came once, in the middle of the log, while the README says the last lines give it; and a run that started
@@ -37,12 +38,14 @@ started again. Both are simpler now.
 - **Keep me signed in on this browser for 30 days.** A box on the sign-in page: the session's cookie then lasts 30 days
   on that browser (`HttpOnly`, `SameSite=Strict`, as before), and Sign out ends it for good: its token, one of its own,
   is refused from then on, kept on disk (mode 600) until its 30 days are over, and read entry by entry when the cockpit
-  starts (a number too big in that file, or a file 20,000 brackets deep, kept it from starting); when that cannot be
-  written, this browser is signed out all the same, and the sign-in page says that a copy of its cookie elsewhere still
-  signs in; a session signed out before stays signed out; two sign-outs of one session at once go one after the other,
-  each said done only once written. Without the box, a session lasts 12 hours and the browser's run, as before, and a
-  page left open past them goes to the sign-in page now, where its figures went on before; an Agent terminal open past
-  them ends with them too.
+  starts, an entry whose end is no number held 30 days; a file that is there and cannot be read (a number too big in it,
+  20,000 brackets deep, a copy owned by root) kept the cockpit from starting, then let the sessions signed out before
+  sign in again: a new secret ends every session then, and the journal says so; when that cannot be written, this
+  browser is signed out all the same, and the sign-in page says that a copy of its cookie elsewhere still signs in; a
+  session signed out before stays signed out; two sign-outs of one session at once go one after the other, each said
+  done only once written. Without the box, a session lasts 12 hours and the browser's run, as before, and a page left
+  open past them goes to the sign-in page now, where its figures went on before; an Agent terminal open past them ends
+  with them too.
 - **Sign out on every browser**, in Settings, for a browser you no longer have, asked first in a window that opens on
   Cancel, and off only while a Load runs, whose window it would take: the codes not used yet go, then a new secret on
   disk (mode 600) ends every session, the kept ones and this one too, with the open streams of the page, a document's
@@ -69,31 +72,32 @@ started again. Both are simpler now.
   writes none of the files of the sessions and codes; it renewed the secret of the cockpit that serves, and wiped its
   codes and its signed-out sessions (found by this release's code review).
 - **Every sign-in in the audit log**, by key or by code, kept or not, with neither the key nor the code in it.
-- **Tests.** dashboard/tests/test_cockpit_signin.py (45, against the real server: the session kept only when asked and
+- **Tests.** dashboard/tests/test_cockpit_signin.py (48, against the real server: the session kept only when asked and
   its 30 days, the short one's 12 hours, a code once within 10 minutes, with spaces, a dash or full-width digits, a
   wrong code in the limit of its address, the 30 wrong codes of a code's life and a code drawn after them, a code drawn
-  before the cockpit started, a spent code typed again, a stale key beside a code, a number too big in the file of
-  codes, a code worn when its file cannot be written, the revoked list read entry by entry, files of codes no other hand
-  can break, the cockpit and the script reading an entry alike, five codes at most and a file that is no list of codes,
-  one bad entry that wipes no live code, a used code written back, a code that cannot be used up, the lock the script
-  waits for and the lock a code does not wait on for ever, nor on this cockpit's own lock, a dry run on the box's own
-  folder, the script that refuses root in a user's folder or under sudo with a folder of root's own, another user's
-  folder and no folder, and gives root its code on a box whose only login is root, the script and the cockpit hashing
-  alike and giving a code the same life, two kept sessions of the same second, a kept session signed out, kept sessions
-  signed out at once, a sign-out that cannot be written, which signs this browser out, and one signed out before it, two
-  sign-outs of one session at once, a short session's sign-out that writes nothing, the sign-out of every browser, the
-  codes it drops first, its refusal when the secret cannot be written, the sessions it ends when the codes cannot go,
-  two of them at once, the secret and the list on disk before they are said done, an open stream it ends, and the audit
-  log); dashboard/tests/test_agent_relay.py (the terminal's tunnel ends with its session and asks it once a period
-  however much flows, the event stream and a long download once a second at most, a WebSocket on the public path, and
-  each way of the relay says whether it checks the session); dashboard/tests/test_ocr_relay.py (a document's pages end
-  with their session, before the next page, which the page is told); the sign-in page, its two fields, both sent when
-  both are filled, and a word the page left, said once it is loaded (test_agent_door_page.py); the calm page, its time
-  of drawing, its first drawing, a restart said at once, a connection lost that stays lost, Refresh that says what is
-  true, and the sign-out's window, its refusal, a browser signed out already, a part that could not be carried to the
-  sign-in page, the caveat on a Load said always, an action running named in it, a window that opens on Cancel by that
-  name, and the button off only while a Load runs (test_a11y_page.py); and the address and the code at the end of an
-  install, on the path that starts the text lane, after a first load of Bolt or Qwen4 (tests/test_spark_64.py,
+  before the cockpit started, a spent code typed again, a stale key beside a code, the key in the code's field, a number
+  too big in the file of codes, a code worn when its file cannot be written, the revoked list read entry by entry, and
+  one that cannot be read at the start, the cockpit imported anew on it, files of codes no other hand can break, the
+  cockpit and the script reading an entry alike, five codes at most and a file that is no list of codes, one bad entry
+  that wipes no live code, a used code written back, a code that cannot be used up, the lock the script waits for and
+  the lock a code does not wait on for ever, nor on this cockpit's own lock, a dry run on the box's own folder, the
+  script that refuses root in a user's folder or under sudo with a folder of root's own, another user's folder and no
+  folder, and gives root its code on a box whose only login is root, the script and the cockpit hashing alike and giving
+  a code the same life, two kept sessions of the same second, a kept session signed out, kept sessions signed out at
+  once, a sign-out that cannot be written, which signs this browser out, and one signed out before it, two sign-outs of
+  one session at once, a short session's sign-out that writes nothing, the sign-out of every browser, the codes it drops
+  first, its refusal when the secret cannot be written, the sessions it ends when the codes cannot go, two of them at
+  once, the secret and the list on disk before they are said done, an open stream it ends, and the audit log);
+  dashboard/tests/test_agent_relay.py (the terminal's tunnel ends with its session and asks it once a period however
+  much flows, the event stream and a long download once a second at most, a WebSocket on the public path, and each way
+  of the relay says whether it checks the session); dashboard/tests/test_ocr_relay.py (a document's pages end with their
+  session, before the next page, which the page is told); the sign-in page, its two fields, both sent when both are
+  filled, and a word the page left, said once it is loaded (test_agent_door_page.py); the calm page, its time of
+  drawing, its first drawing, a restart said at once, a connection lost that stays lost, Refresh that says what is true,
+  and the sign-out's window, its refusal, a browser signed out already, a part that could not be carried to the sign-in
+  page, the caveat on a Load said always, an action running named in it, a window that opens on Cancel by that name, and
+  the button off only while a Load runs (test_a11y_page.py); and the address and the code at the end of an install, on
+  the path that starts the text lane, after a first load of Bolt or Qwen4 (tests/test_spark_64.py,
   tests/test_install_new_box_qwen4.py), and on the one that leaves another lane serving, its address read once the Agent
   tab is installed, the script's refusal said, run as install.sh writes it (tests/test_cockpit_code_install.py).
 - **Docs.** The README, docs/cockpit.md and docs/accessibility.md say the code, the 30 days and the two sign-outs.
