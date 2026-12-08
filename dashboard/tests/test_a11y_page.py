@@ -604,15 +604,21 @@ def _named_where_made(after, var):
     'aria-labelledby') outside comments, at the depth of the making (not in a block, a callback or past the making's own
     block), with no if, else, return, ?, && or || between the making and it, and no empty name in its value (a branch
     '', or || '' and ?? '')."""
-    code = _uncomment(after)
-    s = re.search(r"\b%s\.setAttribute\('aria-label(?:ledby)?'," % re.escape(var), code)
+    code, v = _uncomment(after), re.escape(var)
+    s = re.search(r"\b%s\.setAttribute\('aria-label(?:ledby)?'," % v, code)
     if not s:
         return False
     depth, low = _depth_at(code, s.start())
-    args = _args(code, code.index("(", s.start()))[0]
-    value = args[1] if len(args) > 1 else ""
-    return (depth == 0 and low == 0 and not re.search(r"\b(if|else|return)\b|\?|&&|\|\|", _flat(code, s.start()))
-            and bool(value) and "" not in _words(value) and not re.search(r"(\|\||\?\?)\s*(''|\"\"|``)", value))
+    if depth or low or re.search(r"\b(if|else|return|for|while|do)\b|\?|&&|\|\||=>", _flat(code, s.start())):
+        return False
+    # every naming of it that follows gives a name in every state too, and none takes it away (fifth review)
+    for m in re.finditer(r"\b%s\.setAttribute\('aria-label(?:ledby)?'," % v, code):
+        args = _args(code, code.index("(", m.start()))[0]
+        value = args[1] if len(args) > 1 else ""
+        if (not value or "" in _words(value) or re.search(r"(\|\||\?\?)\s*(''|\"\"|``)", value)
+                or any(not d and value.startswith("&&", j) for j, c, d in _walk(value))):
+            return False
+    return not re.search(r"\b%s\.removeAttribute\('aria-label" % v, code)
 
 
 def _has_literal(expr):
@@ -712,6 +718,14 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
         self.assertFalse(_named_where_made(";\n  x.setAttribute('aria-label', name || '');", "x"))
         self.assertFalse(_named_where_made(";\n  // x.setAttribute('aria-label', 'Remove it');", "x"))
         self.assertTrue(_named_where_made("; x.dataset.fk = `q${i}`; x.setAttribute('aria-label', `Remove ${a ? 'b' : 'c'} ${i}`);", "x"))
+        for form in (";\n  for (const k of ks) x.setAttribute('aria-label', 'Remove it');",
+                     ";\n  while (n--) x.setAttribute('aria-label', 'Remove it');",
+                     ";\n  const later = () => x.setAttribute('aria-label', 'Remove it');",
+                     ";\n  x.setAttribute('aria-label', n && 'Remove it');",
+                     ";\n  x.setAttribute('aria-label', 'Remove it');\n  if (n) x.setAttribute('aria-label', '');",
+                     ";\n  x.setAttribute('aria-label', 'Remove it');\n  if (n) x.removeAttribute('aria-label');"):
+            with self.subTest(form=form):
+                self.assertFalse(_named_where_made(form, "x"))
 
     def test_no_two_buttons_of_a_view_or_a_dialog_read_the_same(self):
         main_at = HTML.index("</main>")
@@ -1217,7 +1231,7 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
           : url === '/api/image/generate' ? (answer ? new Promise(res => { answer = () => res(__response(500, {error: 'boom'})); }) : __response(500, {error: 'boom'}))
           : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
         feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
-        const read = () => ({mode: $('img-screen').dataset.mode, text: $('img-screen').textContent.trim().slice(0, 40),
+        const read = () => ({mode: $('img-screen').dataset.mode, text: $('img-screen').textContent.trim(), svg: $('img-screen').querySelectorAll('svg').length,
           shown: [...$('img-screen').querySelectorAll('img')].map(i => i.getAttribute('aria-label')),
           meta: [...$('img-meta').querySelectorAll('button')].map(b => b.getAttribute('aria-label') || b.textContent)});
         const out = {};
@@ -1232,10 +1246,12 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
         await imgSample(); await __settle(); out.sample = read();
         report(out);
         """)
-        self.assertEqual(r["ring"], {"mode": "", "text": "Your image appears here", "shown": [], "meta": []})
+        # the empty screen the page began with, its picture and its hint with it (fifth review)
+        self.assertEqual(r["ring"], {"mode": "", "text": "Your image appears herePick an example or write a prompt, then generate.",
+                                     "svg": 1, "shown": [], "meta": []})
         buttons = ["Download the image", "Enlarge the image", "Edit this one"]
-        self.assertEqual(r["during"], {"mode": "show", "text": "", "shown": ["The image, made from: a hen. Open it at full size"], "meta": buttons})
-        self.assertEqual(r["sample"], {"mode": "show", "text": "", "shown": ["The image, made from: a fox. Open it at full size"], "meta": buttons})
+        self.assertEqual(r["during"], {"mode": "show", "text": "", "svg": 0, "shown": ["The image, made from: a hen. Open it at full size"], "meta": buttons})
+        self.assertEqual(r["sample"], {"mode": "show", "text": "", "svg": 0, "shown": ["The image, made from: a fox. Open it at full size"], "meta": buttons})
 
     def test_a_history_entry_pushed_out_gives_the_focus_to_the_last(self):
         """Its entry pushed out of the twelve places by a new image or video, the focus fell to the page's top (fourth
@@ -1268,10 +1284,78 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
         feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
         $('img-prompt').value = 'a cat'; imgSync();
         await imgRun(); await __settle();
-        report({tags: [...$('img-meta').querySelectorAll('.tag')].map(t => t.textContent), shown: $('img-screen').querySelectorAll('img').length});
+        const gap = {tags: [...$('img-meta').querySelectorAll('.tag')].map(t => t.textContent), shown: $('img-screen').querySelectorAll('img').length};
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+          : url === '/api/image/generate' ? __response(200, {image: {data: [{b64_json: 'AAAA'}, {b64_json: 'BBBB'}, {}]}, seconds: 1, seed: 10})
+          : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
+        await imgRun(); await __settle();
+        report({gap, tail: [...$('img-meta').querySelectorAll('.tag')].map(t => t.textContent)});
         """)
-        self.assertEqual(r["shown"], 2)
-        self.assertEqual([t for t in r["tags"] if t.startswith("seed")], [], r["tags"])
+        self.assertEqual(r["gap"]["shown"], 2)
+        self.assertEqual([t for t in r["gap"]["tags"] if t.startswith("seed")], [], r["gap"]["tags"])
+        # the images kept are the first ones: their seeds still run on from the first (fifth review)
+        self.assertIn("seeds 10 to 11", r["tail"])
+
+    def test_a_result_button_focused_during_a_run_keeps_the_focus_when_it_ends_with_no_image(self):
+        """Shown again with its buttons, the last image's Download, focused during the run, went with the redraw (fifth
+        review of v1.64.1): the new one takes the focus."""
+        r = run(self, r"""
+        let answer = true;
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+          : url === '/api/image/generate' ? new Promise(res => { answer = () => res(__response(409, {error: 'busy'})); })
+          : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
+        feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
+        imgShow({data: [{b64_json: 'AAAA'}], prompt: 'an ant'}, 'png');
+        $('img-prompt').value = 'a cat'; imgSync();
+        const going = imgRun(); await __settle();
+        const old = [...$('img-meta').querySelectorAll('button')][0]; old.focus();
+        answer(); await going; await __settle();
+        const f = document.activeElement;
+        report({name: f && f.getAttribute('aria-label'), inMeta: $('img-meta').contains(f)});
+        """)
+        # a Download in the row, the one kept or its new copy (the page's DOM keeps a removed one as the focus, outside it)
+        self.assertEqual(r, {"name": "Download the image", "inMeta": True})
+
+    def test_a_ring_put_back_after_a_run_gives_way_once_the_lane_is_idle(self):
+        """After a 504 or a 409 the engine goes on, a poll puts the ring back, and once the lane was idle nothing gave the
+        image back (fifth review of v1.64.1)."""
+        r = run(self, r"""
+        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+          : url === '/api/image/generate' ? __response(504, {error: 'timed out'})
+          : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
+        feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
+        imgShow({data: [{b64_json: 'AAAA'}], prompt: 'an ant'}, 'png');
+        $('img-prompt').value = 'a cat'; imgSync();
+        await imgRun(); await __settle();
+        IS.busy = true; imgProgress({stage: 'denoising', label: 'denoising'});   // the engine still at it
+        const during = $('img-screen').dataset.mode;
+        IS.busy = false; imgProgress(null);                                      // the lane idle
+        report({during, after: $('img-screen').dataset.mode, shown: [...$('img-screen').querySelectorAll('img')].map(i => i.getAttribute('aria-label'))});
+        """)
+        self.assertEqual(r, {"during": "work", "after": "show", "shown": ["The image, made from: an ant. Open it at full size"]})
+
+    def test_a_samples_entries_with_no_data_are_no_image(self):
+        """The sample reference took the answer's first entry and drew every entry, an empty one too (fifth review of
+        v1.64.1)."""
+        r = run(self, r"""
+        const out = {};
+        for (const [k, data] of [['first', [{b64_json: 'XXXX'}, {}]], ['second', [{}, {b64_json: 'YYYY'}]]]){
+          __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+            : url === '/api/image/generate' ? __response(200, {image: {data}, seed: 42})
+            : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
+          feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
+          IS.refs = []; clear($('toasts'));
+          await imgSample(); await __settle();
+          out[k] = {shown: $('img-screen').querySelectorAll('img').length, tags: [...$('img-meta').querySelectorAll('.tag')].map(t => t.textContent),
+                    refs: IS.refs.map(r => r.dataUrl.slice(-4)), toast: toastText()};
+        }
+        report(out);
+        """)
+        self.assertEqual((r["first"]["shown"], r["first"]["refs"]), (1, ["XXXX"]))
+        self.assertIn("seed 42", r["first"]["tags"])
+        self.assertEqual((r["second"]["shown"], r["second"]["refs"]), (1, ["YYYY"]))
+        self.assertEqual([x for x in r["second"]["tags"] if x.startswith("seed")], [])
+        self.assertNotIn("no image", r["second"]["toast"])
 
     def test_a_repositorys_other_revisions_in_two_caches_say_their_cache(self):
         """The rows after the first of a repository in two caches read alike (third review of v1.64.1); a key with a quote

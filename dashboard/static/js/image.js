@@ -285,18 +285,20 @@ function imgShow(out, fmt, remember = true){
       im.style.cssText = 'width:100%; border-radius:10px; cursor:zoom-in'; g.append(im); });
     sc.append(g); }
   else fitScreen(sc, w, h);
-  const meta = $('img-meta'); clear(meta);
+  // its buttons drawn again (a run that ends with no image shows the last one again) give the focus back (fifth review
+  // of v1.64.1: Download, focused during a run, went with the redraw)
+  const meta = $('img-meta'), mfk = focusKey(meta); clear(meta);
   const bytes = imgs.reduce((a, d) => a + (d.b64_json || '').length * 0.75, 0);
-  const dl = el('button', 'btn primary', imgs.length > 1 ? `Download ${imgs.length} images` : 'Download'); dl.type = 'button';
+  const dl = el('button', 'btn primary', imgs.length > 1 ? `Download ${imgs.length} images` : 'Download'); dl.type = 'button'; dl.dataset.fk = 'img-dl';
   dl.setAttribute('aria-label', imgs.length > 1 ? `Download ${imgs.length} images` : 'Download the image');
   dl.addEventListener('click', () => imgs.forEach((d, i) => { const a = document.createElement('a'); a.href = 'data:application/octet-stream;base64,' + d.b64_json;
     a.download = name(i); a.click(); }));
   meta.append(dl);
-  if (imgs.length){ const big = el('button', 'btn', 'Enlarge'); big.type = 'button';
+  if (imgs.length){ const big = el('button', 'btn', 'Enlarge'); big.type = 'button'; big.dataset.fk = 'img-big';
     big.setAttribute('aria-label', imgs.length > 1 ? `Enlarge image 1 of ${imgs.length}` : 'Enlarge the image');   // it opens the first
     big.addEventListener('click', () => { const first = sc.querySelector('img'); if (first) first.click(); });
     meta.append(big); }
-  if (imgs.length){ const again = el('button', 'btn', 'Edit this one'); again.type = 'button';
+  if (imgs.length){ const again = el('button', 'btn', 'Edit this one'); again.type = 'button'; again.dataset.fk = 'img-edit';
     if (imgs.length > 1) again.setAttribute('aria-label', `Edit this one, image 1 of ${imgs.length}`);   // it takes the first
     again.addEventListener('click', () => { if (IS.refs.length >= 10) return toast('Ten references is the maximum.', 'warn');
       imgAddRef('previous-output.png', `data:image/${kind};base64,${imgs[0].b64_json}`, () => { IS.mode = 'edit'; imgSync();
@@ -307,6 +309,7 @@ function imgShow(out, fmt, remember = true){
    // the seed the call used, typed or rolled by the cockpit for an empty box: the lane counts up from it for several images
    imgs.length > 1 ? ['seeds', out.seed == null ? null : `${out.seed} to ${out.seed + imgs.length - 1}`] : ['seed', out.seed]]
     .forEach(([k, v]) => { if (v != null) meta.append(el('span', 'tag', `${k} ${v}`)); });
+  if (mfk) refocus(meta, mfk);
   // shown again from the history, it moves to the front with its key: it was added again, a copy at each press (review
   // of v1.64.1)
   if (remember && imgs.length){ const was = IS.history.find(h => h.out === out);
@@ -334,8 +337,8 @@ function imgHistory(){
 function imgGiveBack(){
   if ($('img-screen').dataset.mode !== 'work') return;
   if (IS.shown) return imgShow(IS.shown.out, IS.shown.fmt, false);
-  const sc = $('img-screen'); clear(sc); sc.dataset.mode = ''; fitScreen(sc);
-  const d = el('div', 'empty'); d.append(el('b', null, 'Your image appears here')); sc.append(d); clear($('img-meta'));
+  // the empty screen the page began with, its picture and its hint with it (fifth review: a word was left of it)
+  const sc = $('img-screen'); clear(sc); sc.dataset.mode = ''; fitScreen(sc); if (IS.empty) sc.append(IS.empty); clear($('img-meta'));
 }
 function imgWorking(label, pct){
   const sc = $('img-screen'); const {w, h} = imgSize(); fitScreen(sc, w, h);
@@ -346,7 +349,9 @@ function imgWorking(label, pct){
 // page's clock against the measured cost, and says "about"
 function imgProgress(p){
   const card = $('img-prog');
-  if (!IS.inflight && !IS.busy){ card.hidden = true; return; }
+  // the lane idle: a ring a poll put back after a run ended (a 504, a 409, a poll in flight as a result came) gives way
+  // to the last image shown (fifth review of v1.64.1: it stayed)
+  if (!IS.inflight && !IS.busy){ card.hidden = true; imgGiveBack(); return; }
   card.hidden = false;
   const bar = $('img-prog-bar');
   if (!p || !p.label){ setText('img-prog-lab', IS.busy ? 'Someone else’s image is being made' : 'Waiting for the lane'); setText('img-prog-eta', ''); bar.className = 'meter indet'; return; }
@@ -430,10 +435,11 @@ async function imgRun(){
     }
     const all = (out.image || out).data || [], imgs = all.filter(d => d && d.b64_json), made = imgs.length;
     // an answer with no image in it is said, and the image before stays: it said "Image ready" and drew a Download of
-    // nothing (review of v1.64.1), where the sample reference said it already; an entry with no data is no image, and with
-    // one dropped the seeds no longer run on from the first: none is claimed (fourth review)
+    // nothing (review of v1.64.1), where the sample reference said it already; an entry with no data is no image, and
+    // once one is left out before another, the seeds no longer run on from the first: none is claimed (fourth and fifth
+    // reviews)
     if (!made){ toast('The lane answered with no image in it.', 'err', 8000); return; }
-    imgShow({...(out.image || out), data: imgs, seed: made === all.length ? out.seed : null, prompt: body.prompt}, body.output_format);
+    imgShow({...(out.image || out), data: imgs, seed: all.slice(0, made).every(d => d && d.b64_json) ? out.seed : null, prompt: body.prompt}, body.output_format);
     // what is ready, said: "Done in 7.5 s." said nothing of it (accessibility audit, 2026-12-07)
     toast(`${made > 1 ? made + ' images' : 'Image'} ready, ${body.width} by ${body.height}, in ${out.seconds != null ? out.seconds.toFixed(1) + ' s' : fmtDur((Date.now() - t0) / 1000)}.`, 'ok', 3000);
   }catch(e){ toast('The cockpit could not reach the image lane: ' + e.message, 'err'); }
@@ -462,8 +468,10 @@ async function imgSample(){
     if (imgTurbo() || imgH3()) delete body.num_inference_steps;   // its grid, or its checkpoint, sets the steps, as for any request
     const {status, ok, out} = await postJSON('/api/image/generate', body);
     if (!ok) return toast(status === 409 ? out.error : 'Could not make a sample: ' + (out.error || status), status === 409 ? 'warn' : 'err', 7000);
-    const first = ((out.image || out).data || [])[0]; if (!first || !first.b64_json) return toast('The lane answered with no image in it.', 'err');
-    imgShow({...(out.image || out), seed: out.seed}, 'png');
+    // entries with no data are no image, as for a run (fifth review of v1.64.1)
+    const all = (out.image || out).data || [], imgs = all.filter(d => d && d.b64_json), first = imgs[0];
+    if (!first) return toast('The lane answered with no image in it.', 'err');
+    imgShow({...(out.image || out), data: imgs, seed: all.slice(0, imgs.length).every(d => d && d.b64_json) ? out.seed : null}, 'png');
     if (IS.refs.length >= 10) return toast('The sample is shown, but ten references is the maximum: it was not added.', 'warn', 7000);
     IS.refs.push({name: 'sample-teapot.png', dataUrl: 'data:image/png;base64,' + first.b64_json, w: 1024, h: 1024}); imgDrawRefs();
     toast(`Sample added as Picture ${IS.refs.length}: a red teapot. The "Local edit" example turns it blue.`, 'ok', 5000);
@@ -471,6 +479,7 @@ async function imgSample(){
   finally{ IS.inflight = null; IS.run = null; $('img-prog').hidden = true; imgGiveBack(); imgLane(); }
 }
 function wireImage(){
+  IS.empty = $('img-screen').firstElementChild;   // the empty screen, given back by imgGiveBack
   imgFillSizes();
   Object.keys(IMG_EXAMPLES).forEach(name => { const b = el('button', null, name); b.type = 'button'; b.setAttribute('aria-pressed', 'false'); b.addEventListener('click', () => imgLoadExample(name)); $('img-examples').append(b); });
   ['img-size', 'img-w', 'img-h', 'img-steps', 'img-n', 'img-fmt', 'img-dev', 'img-seed', 'img-cfg', 'img-neg', 'img-prompt'].forEach(id => {
