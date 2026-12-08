@@ -1,30 +1,40 @@
 # Changelog
 
-## v1.64.1 (2026-12-08): the buttons v1.64.0 left reading alike or unclear say what they act on
+## v1.64.1 (2026-12-08): the buttons v1.64.0 left reading alike or unclear say what they act on, and keep the focus
 
-v1.64.0 audited the cockpit view by view for a screen reader and said that every control says what it acts on. Some
-did not, found once it was out and by the review of this release: a few appear only in a state the audit had not drawn
-(a video frame picked, a scan failed, two works of one prompt), and others read the same as a neighbour.
+v1.64.0 audited the cockpit view by view for a screen reader and said that every control says what it acts on, and
+that a list drawn again gives the focus back to the control that held it. Some did not, found once it was out and by
+the two reviews of this release: a few appear only in a state the audit had not drawn (a video frame picked, a scan
+failed, two works of one prompt), and others read the same as a neighbour.
 
 - **Video.** Once a first or a last frame is picked, its zone shows a Remove button, and both read "Remove": each says
   its frame now ("Remove the first frame, dawn.png"), and pressed, it gives the focus to its frame's picker, where the
   focus fell to the page's top.
 - **Image.** Of several images made, Edit this one takes the first and did not say so, where Enlarge beside it did: it
   reads "Edit this one, image 1 of 2". One image's Download and Enlarge read "Download" and "Enlarge" alone: they read
-  "Download the image" and "Enlarge the image".
-- **The history of Image and of Video.** Two works made from one prompt read the same: each says its place now ("Show
-  again, image 2 of 3: ...", "Play video 1 of 2: ..."). Show again added the image to the history once more at each
-  press, until copies pushed the other images out of its twelve places: it moves the image to the front.
+  "Download the image" and "Enlarge the image". A reference's Remove, pressed, gives the focus to the next reference,
+  else to the one before, else to Add images. An answer of the lane with no image in it said "Image ready" and drew a
+  Download of nothing: it says "The lane answered with no image in it.", and the image before stays.
+- **The history of Image and of Video.** Two works made from one prompt read the same: each says its place in the
+  history now ("Show again, history 2 of 3: ...", "Play 4 s, history 1 of 2: ...", a video's name beginning with the
+  words it shows). Show again added the image to the history once more at each press, until copies pushed the other
+  images out of its twelve places: it moves the image to the front. A history drawn again (a press, a video's
+  thumbnail ready) gives the focus back to the entry that held it.
 - **Library.** Its four header buttons (Recipes' Load, Checkpoints on disk's Scan, Pins against upstream's Check, What
   this repo installed's Scan) did not say what they act on, and all read "Retry" after a failure: each is named by its
-  words and its table's heading ("Scan Checkpoints on disk", "Retry Recipes"). A repository in two caches had a Delete
-  in each, read the same: each says its cache.
-- **Decide.** Each question's Add and each option's or level's remove say their question ("Add an option to question
-  2", "Remove option 1 of question 2"): with two choice questions, they read the same.
-- **Tests hold it.** A button the cockpit's script makes with fixed words is named where it is made, or its words say
-  what it acts on and are listed with why; no two buttons of a view or of a dialog of the page read the same, their
-  names and descriptions read as a screen reader reads them; and none read the same in the states above
-  (dashboard/tests/test_a11y_page.py, each test red on v1.64.0).
+  words and its table's heading ("Scan Checkpoints on disk", "Retry Recipes"). A repository in two caches had two rows
+  alike and a Delete in each, read the same: each row shows its cache, and each Delete says it. A Delete done, Library
+  read its tables again and drew them anew, and the focus the sheet had given back to the Delete fell to the page's
+  top: the same button takes it back, or the Scan once its row is gone.
+- **Decide.** Each question's Add, each option's or level's remove and each field say their question ("Add an option
+  to question 2", "Remove option 1 of question 2", "Option 1 name, question 2"): with two choice questions, they read
+  the same.
+- **Tests hold it.** A button the cockpit's script makes with fixed words is named where it is made, in every state,
+  or its words say what it acts on and are listed with why, and words the reading cannot read fail the test; no two
+  buttons of a view (with the header and the rail beside it) or of a dialog of the page read the same, their names and
+  descriptions read as a screen reader reads them, one pair kept with its reason; and none read the same in the states
+  above (dashboard/tests/test_a11y_page.py, each test of the page red on v1.64.0; four mutations of the page each fail
+  the guard).
 
 What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lane that serves
 goes on serving, and nothing else changes.
