@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.64.1 (2026-12-08): Video's Remove, Image's Edit this one and Download, and Library's Scan say what they act on
+
+v1.64.0 audited the cockpit view by view for a screen reader and said that every control says what it acts on. Six
+buttons did not, found once it was out; two of them appear only once a video frame is picked, a state the audit had not
+drawn.
+
+- **Video's Remove of a frame says which frame.** Once a first or a last frame is picked, its zone shows a Remove button,
+  and both read "Remove". Each is named now, "Remove the first frame, dawn.png", its name beginning with the word it
+  shows.
+- **Image's Edit this one says which image, and one image's Download says what it downloads.** Of several images made,
+  Edit this one takes the first and did not say so, where Enlarge beside it did ("Enlarge image 1 of 2"): it reads
+  "Edit this one, image 1 of 2". One image's Download read "Download" alone: it reads "Download the image".
+- **Library's two Scan say what they scan.** The checkpoints' table and the inventory's each have a Scan button, and
+  both read "Scan". Each is named by its words and its table's heading ("Scan Checkpoints on disk"), so "Scanning…" is
+  said too while it runs.
+- **A test holds it for every view and every state.** A button the cockpit's script makes with fixed words is named by
+  what it acts on, or its words say it and it is listed with why; and no two buttons of one view read the same words
+  (dashboard/tests/test_a11y_page.py, each test red on v1.64.0).
+
+What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lane that serves
+goes on serving, and nothing else changes.
+
 ## v1.64.0 (2026-12-08): the cockpit for a screen reader and the keyboard alone, a Notifications page, and a short README
 
 A user of the project works the cockpit with a screen reader (discussions #78 and #86). Every view was
