@@ -4,7 +4,7 @@
 
 v1.64.0 audited the cockpit view by view for a screen reader and said that every control says what it acts on, and
 that a list drawn again gives the focus back to the control that held it. Some did not, found once it was out and by
-the eight reviews of this release: a few appear only in a state the audit had not drawn (a video frame picked, a scan
+the reviews of this release: a few appear only in a state the audit had not drawn (a video frame picked, a scan
 failed, two works of one prompt), and others read the same as a neighbour.
 
 - **Video.** Once a first or a last frame is picked, its zone shows a Remove button, and both read "Remove": each says
@@ -12,17 +12,15 @@ failed, two works of one prompt), and others read the same as a neighbour.
   focus fell to the page's top.
 - **Image.** Of several images made, Edit this one takes the first and did not say so, where Enlarge beside it did: it
   reads "Edit this one, image 1 of 2". One image's Download and Enlarge read "Download" and "Enlarge" alone: they read
-  "Download the image" and "Enlarge the image". A reference's Remove, pressed, gives the focus to the next reference,
-  else to the one before, else to Add images. A run that ends with no image (refused, timed out, crashed, cancelled,
-  unreachable, an answer with no image in it, or a sample reference that fails) shows again the last image shown, with
-  its buttons and the focus kept on them, or the empty screen the page began with: the screen was emptied while that
-  image's buttons stayed, and an answer with no image said "Image ready" and drew a Download of nothing; it says "The
-  lane answered with no image in it." now. A progress ring a poll put back once the run had ended (or someone else's
-  image) gives way to the last image shown once the lane is idle two polls in a row, the polls going on while it shows:
-  one empty answer amid someone else's image stopped them for good. The viewer open meanwhile, closing it gives the
-  focus to its opener drawn again (the image or Enlarge), else to the result's place. An entry of an answer with no
-  data is no image, for a run and for a sample, and once one is left out before another no range of seeds is
-  claimed.
+  "Download the image" and "Enlarge the image". In edit mode, the main button read "Edit" alone: it reads "Edit the
+  picture" or "Edit the pictures". A reference's Remove, pressed, gives the focus to the next reference, else to the
+  one before, else to Add images. A run that ends with no image (refused, timed out, crashed, cancelled, unreachable, an
+  answer with no image in it, or a sample reference that fails) shows again the last image shown, with its buttons and
+  the focus kept on them, or the empty screen the page began with: the screen was emptied while that image's buttons
+  stayed, and an answer with no image said "Image ready" and drew a Download of nothing; it says "The lane answered with
+  no image in it." now. The viewer open as that happens, closing it gives the focus to its opener drawn again (the image
+  or Enlarge), else to the result's place. An entry of an answer with no data is no image, for a run and for a sample,
+  and once one is left out before another no range of seeds is claimed.
 - **The history of Image and of Video.** Two works made from one prompt read the same: each says its place in the
   history now ("Show again, history 2 of 3: ...", "Play 4 s, history 1 of 2: ...", a video's name holding the words it
   shows). Show again added the image to the history once more at each press, until copies pushed the other images out
@@ -41,14 +39,13 @@ failed, two works of one prompt), and others read the same as a neighbour.
 - **Lanes, the dock and OCR.** A lane's More, open, shows "Less" and its name said "More about ...": it says "Less
   about ..." too. The dock's Stop of a download and OCR's Stop read "Stop" both, shown together: "Stop the download"
   and "Stop reading".
-- **Tests hold it.** A button the cockpit's script makes with fixed words is named where it is made, in every state (not
-  in a block, a callback or under a condition, and never empty), or its words say what it acts on and are listed with
-  why, and words the reading cannot read fail the test; no two buttons of a view (with the header, the rail and the dock
-  beside it) or of a dialog of the page read the same, their names and descriptions read as a screen reader reads them,
-  one pair kept with its reason; and none read the same in the states above. Its reading of the scripts finds where
-  each of their functions ends as node itself does (dashboard/tests/test_a11y_page.py, each test of the page red on
-  v1.64.0, the one of the result's buttons by their names alone: the focus it holds held there, and the first fixes of
-  this release broke it; thirty-one mutations of the page each fail the test that holds them).
+- **Tests hold it.** Each view of the cockpit is drawn in the states above and in its everyday ones (a full and a
+  failed Library, Image, Video, Decide, Lanes with a lane's details open, Notifications, Logs), and shows no two buttons
+  alike and none named by a bare verb that says nothing of what it acts on; no two buttons of a view (with the header,
+  the rail and the dock beside it) or of a dialog of the page read the same. A button is read as a screen reader reads
+  it: its name, after the name of the group it sits in, and its description (dashboard/tests/test_a11y_page.py, each
+  test red on v1.64.0, the one of the result's buttons by their names alone: the focus it holds held there, and the
+  first fixes of this release broke it; seventeen mutations of the page each fail a test).
 
 What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lane that serves
 goes on serving, and nothing else changes.
