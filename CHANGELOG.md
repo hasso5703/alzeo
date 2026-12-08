@@ -1,5 +1,56 @@
 # Changelog
 
+## v1.64.3 (2026-12-08): sign in with an eight-digit code, stay signed in 30 days, and calm figures for a screen reader
+
+People read the cockpit with a screen reader (discussions #78 and #86). Gone through in their place, two things weighed
+on them most: the sign-in page asked for the server's key, 48 characters copied from a terminal, at each start of the
+browser and every 12 hours; and a page whose figures change every two seconds moved the reading under them, which
+started again. Both are simpler now.
+
+- **A sign-in code of eight digits.** The sign-in page has a field for a code, beside the key's: its digits are said by
+  a screen reader, and a password manager does not keep a spent code as the cockpit's password. The end of an install
+  says a code, and `./dashboard/cockpit-code.py` in the install's folder (`~/dgx-spark-qwen38` by default) gives another
+  on the box, run as the cockpit's user (it refuses root, whose code the cockpit would never read). A code signs in
+  once, within 10 minutes; the box keeps five at most, in the config folder (`cockpit-codes`, mode 600), written under a
+  lock the script and the cockpit share and never waited on for ever. A code that cannot be used up (its file not
+  written) signs nothing in, and a used one never signs in again. A code tried counts in the limit of its address as the
+  key does (five a minute), and a code goes after 30 wrong codes tried during its own life, from every address together,
+  so that a guess succeeds at most 30 times in a hundred million; a code drawn after them is not killed by them. Digits
+  typed full width count as digits. The key signs in as before, and goes first when both fields are filled.
+- **Keep me signed in on this browser for 30 days.** A box on the sign-in page: the session's cookie then lasts 30 days
+  on that browser (`HttpOnly`, `SameSite=Strict`, as before), and Sign out ends it for good: its token, one of its own,
+  is refused from then on, kept on disk (mode 600) until its 30 days are over; when that cannot be written, nothing
+  changes and Sign out says the session is still open. Without the box, a session lasts 12 hours and the browser's run,
+  as before, and a page left open past them goes to the sign-in page now, where its figures went on before.
+- **Sign out on every browser**, in Settings, for a browser you no longer have, asked first in a window that opens on
+  Cancel, and off while a load runs, as the top bar's Sign out is: the codes not used yet go, then a new secret on disk
+  (mode 600) ends every session, the kept ones and this one too, with the open streams of the page and the open
+  terminals of the Agent, which read their session as they run (the Agent's event stream at its next event). When the
+  codes or the secret cannot be written, the sessions stay open, and the window says so.
+- **Calm figures.** Settings has Figures: Live, drawn as they come (the default), or Calm, drawn every 30 seconds, when
+  Refresh the figures at the top of the page is pressed, and when a view opens. A lane's state, a lane that restarts and
+  an action blocked or freed, and a job's start and end, are drawn at once, so that what is said of them is said on
+  time; each section says when its figures were drawn, a time that changes only with them. The choice is kept in the
+  browser.
+- **Every sign-in in the audit log**, by key or by code, kept or not, with neither the key nor the code in it.
+- **Tests.** dashboard/tests/test_cockpit_signin.py (26, against the real server: the session kept only when asked and
+  its 30 days, the short one's 12 hours, a code once within 10 minutes, with spaces, a dash or full-width digits, a
+  wrong code in the limit of its address, the 30 wrong codes of a code's life and a code drawn after them, five codes at
+  most and a file that is no list of codes, one bad entry that wipes no live code, a used code written back, a code that
+  cannot be used up, the lock the script waits for and the lock a code does not wait on for ever, the script that
+  refuses root, the script and the cockpit hashing alike and giving a code the same life, two kept sessions of the same
+  second, a kept session signed out, kept sessions signed out at once, a sign-out that cannot be written, the sign-out
+  of every browser, the codes it drops first, its refusal when the secret or the codes cannot be written, an open stream
+  it ends, and the audit log); dashboard/tests/test_agent_relay.py (the terminal's tunnel ends with its session); the
+  sign-in page, its two fields and the key first (test_agent_door_page.py); the calm page, its time of drawing, a
+  restart said at once, and the sign-out's window and refusal (test_a11y_page.py); and the code at the end of an install
+  (tests/test_cockpit_code_install.py).
+- **Docs.** The README, docs/cockpit.md and docs/accessibility.md say the code, the 30 days and the two sign-outs.
+
+What an update does: the cockpit restarts on this release's code, at step 1 (as v1.64.2 made it), and its sessions stay
+valid, as its secret does not change. The end of the install says a sign-in code. No lane, unit, proxy or client
+configuration changes.
+
 ## v1.64.2 (2026-12-08): the repository by role, twelve files at its root
 
 The root of the repository held 140 entries, 132 of them files: a visitor scrolled past the installers, the unit
