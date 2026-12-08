@@ -95,11 +95,24 @@ class OneListenerPerAddress(unittest.TestCase):
     def test_the_loopbacks_ipv6_address_is_served_apart(self):
         if not ar.address_here("::1"):
             self.skipTest("this box has no IPv6 loopback")
-        ln = self.listener(lambda: "::1")
-        self.assertTrue(ln.sync())
-        self.assertEqual(get(ln.server.server_port, host="::1")[0], 200)
-        with self.assertRaises(OSError):            # and nothing of IPv4's with it
-            get(ln.server.server_port, host="127.0.0.1")
+        # and nothing of IPv4's with it, proven by binding 127.0.0.1 on that port, which a relay listening there would
+        # hold: a connection refused there said it by chance only, as another test running beside this one could hold
+        # the port on IPv4 (a failure of the touched tests of v1.64.3); a port another program holds is tried anew
+        for _ in range(5):
+            ln = self.listener(lambda: "::1")
+            self.assertTrue(ln.sync())
+            port = ln.server.server_port
+            self.assertEqual(get(port, host="::1")[0], 200)
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                s.bind(("127.0.0.1", port))
+                break
+            except OSError:
+                continue
+            finally:
+                s.close()
+        else:
+            self.fail("127.0.0.1 held on five ports served on ::1: the relay listens there too")
         self.assertFalse(ar.address_here("2001:db8::7"))
         self.assertEqual((ar.literal("::1"), ar.literal("127.0.0.1")), ("[::1]", "127.0.0.1"))
 
