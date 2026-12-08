@@ -46,6 +46,15 @@ failed, two works of one prompt), and others read the same as a neighbour.
   it: its name, after the name of the group it sits in, and its description (dashboard/tests/test_a11y_page.py, each
   test red on v1.64.0, the one of the result's buttons by their names alone: the focus it holds held there, and the
   first fixes of this release broke it; seventeen mutations of the page each fail a test).
+- **Proved on the reference box before the push**, the release installed from its branch on the box that served the
+  Qwen4 lane on v1.64.0: neither the lane nor the proxy restarted, and every unit but the cockpit's kept its date (the
+  cockpit's changed by its path to the repository alone). The names Chrome's accessibility tree gives, read on the
+  cockpit itself before and after: Video's two Remove of a frame read "Remove" on v1.64.0, "Remove the first frame,
+  dawn.png" and "Remove the last frame, dusk.png" now; Library's four header buttons read "Rescan (4 stray) Checkpoints
+  on disk", "Scan What this repo installed", "Reload Recipes" and "Check Pins against upstream", where they read their
+  words alone. The five views showed no banner and no script error, and the eight clients passed on the Qwen4 lane. The
+  matrix then loaded the Qwen4, 27B and Bolt lanes in turn, as the cockpit's Load does: the eight clients passed on each,
+  24 of 24 at the first try, and the box was given back to the Qwen4 lane.
 
 What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lane that serves
 goes on serving, and nothing else changes.
