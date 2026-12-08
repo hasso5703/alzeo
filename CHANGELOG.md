@@ -13,7 +13,7 @@ failed, two works of one prompt), and others read the same as a neighbour.
 - **Image.** Of several images made, Edit this one takes the first and did not say so, where Enlarge beside it did: it
   reads "Edit this one, image 1 of 2". One image's Download and Enlarge read "Download" and "Enlarge" alone: they read
   "Download the image" and "Enlarge the image". In edit mode, the main button read "Edit" alone: it reads "Edit the
-  picture" or "Edit the pictures". A reference's Remove, pressed, gives the focus to the next reference, else to the
+  picture" or "Edit the pictures" ("Edit, no picture yet" before one is added). A reference's Remove, pressed, gives the focus to the next reference, else to the
   one before, else to Add images. A run that ends with no image (refused, timed out, crashed, cancelled, unreachable, an
   answer with no image in it, or a sample reference that fails) shows again the last image shown, with its buttons and
   the focus kept on them, or the empty screen the page began with: the screen was emptied while that image's buttons
@@ -39,10 +39,10 @@ failed, two works of one prompt), and others read the same as a neighbour.
 - **Lanes, the dock and OCR.** A lane's More, open, shows "Less" and its name said "More about ...": it says "Less
   about ..." too. The dock's Stop of a download and OCR's Stop read "Stop" both, shown together: "Stop the download"
   and "Stop reading".
-- **Tests hold it.** Each view of the cockpit is drawn in the states above and in its everyday ones (a full and a
-  failed Library, Image, Video, Decide, Lanes with a lane's details open, Notifications, Logs), and shows no two buttons
-  alike and none named by a bare verb that says nothing of what it acts on; no two buttons of a view (with the header,
-  the rail and the dock beside it) or of a dialog of the page read the same. A button is read as a screen reader reads
+- **Tests hold it.** Seven views of the cockpit are drawn in the states above and in everyday ones (a full and a failed
+  Library, Image, Video, Decide, Lanes with a lane's details open, Notifications, Logs), and show no two buttons alike
+  and none named by a bare verb that says nothing of what it acts on; no two buttons of a view (with the header, the
+  rail and the dock beside it) or of a dialog of the page, as written in it, read the same. A button is read as a screen reader reads
   it: its name, after the name of the group it sits in, and its description (dashboard/tests/test_a11y_page.py, each
   test red on v1.64.0, the one of the result's buttons by their names alone: the focus it holds held there, and the
   first fixes of this release broke it; seventeen mutations of the page each fail a test).
