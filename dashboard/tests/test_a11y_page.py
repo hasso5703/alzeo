@@ -1460,6 +1460,23 @@ class TheCalmPageStaysStillWhileRead(unittest.TestCase):
         """)
         self.assertEqual(r, {"first": 1, "after2": 1})
 
+    def test_chosen_calm_counts_its_30_seconds_from_the_choice(self):
+        """It counted them from the page's opening: chosen 20 s later, it drew again 10 s after the choice (the proof of
+        v1.64.3 in a real Chrome)."""
+        r = run(self, r"""
+        let shown = null; on('probe', d => { shown = d.v; });
+        const frame = v => wrap({probe: {v}, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        await __advance(60000);      // a page opens long after the clock's start, as the harness's starts at 0
+        setCalm(false);              // the page's own start, which flushes
+        await __advance(20000); applyCalm(frame(1));
+        setCalm(true);
+        await __advance(1000); applyCalm(frame(2));
+        await __advance(12000); const at13 = shown;
+        await __advance(20000); const at33 = shown;
+        report({at13, at33});
+        """)
+        self.assertEqual(r, {"at13": 1, "at33": 2})
+
     def test_refresh_says_what_is_true(self):
         """It said "The figures are refreshed." with nothing new to draw, and with the link lost (second code review of
         v1.64.3)."""

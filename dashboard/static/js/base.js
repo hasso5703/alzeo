@@ -550,7 +550,10 @@ function flushCalm(){
   if (s) apply(s);
 }
 function setCalm(on, persist = true){
-  CALM.on = !!on; if (!CALM.on) flushCalm();
+  // chosen, Calm counts its 30 seconds from the choice: from the page's opening (its first flush), it drew again a few
+  // seconds after it, what Calm is there to spare a screen reader (the proof of v1.64.3 in a real Chrome)
+  const was = CALM.on;
+  CALM.on = !!on; if (!CALM.on) flushCalm(); else if (!was) CALM.last = Date.now();
   const sel = $('calm-select'); if (sel) sel.value = CALM.on ? 'calm' : 'live';
   const b = $('calm-refresh'); if (b) b.hidden = !CALM.on;
   if (persist){ try { localStorage.setItem('cockpit.calm', CALM.on ? '1' : '0'); } catch { /* private mode: for this page */ } }

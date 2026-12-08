@@ -60,12 +60,13 @@ started again. Both are simpler now.
   window that asks first, opens on a button named Cancel (a Load that ended left it named Close). Two at once leave one
   secret; the new secret, as the list of the kept sessions signed out, is on disk before it is said done, so that a
   cut-out of the box right after does not bring the old one back.
-- **Calm figures.** Settings has Figures: Live, drawn as they come (the default), or Calm, drawn every 30 seconds, when
-  Refresh the figures at the top of the page is pressed, and when a view opens. A lane's state, a lane that restarts and
-  an action blocked or freed, and a job's start and end, are drawn at once, so that what is said of them is said on
-  time; each section says when its figures were drawn, a time that changes only with them. The first drawing of a page
-  is Calm's too, and a connection lost stays said lost while Calm draws a frame it held, and Refresh the figures says
-  what is true: refreshed, up to date, or the connection lost. The choice is kept in the browser.
+- **Calm figures.** Settings has Figures: Live, drawn as they come (the default), or Calm, drawn every 30 seconds,
+  counted from when Calm is chosen, when Refresh the figures at the top of the page is pressed, and when a view opens. A
+  lane's state, a lane that restarts and an action blocked or freed, and a job's start and end, are drawn at once, so
+  that what is said of them is said on time; each section says when its figures were drawn, a time that changes only
+  with them. The first drawing of a page is Calm's too, and a connection lost stays said lost while Calm draws a frame
+  it held, and Refresh the figures says what is true: refreshed, up to date, or the connection lost. The choice is kept
+  in the browser.
 - **The Agent's relay**: a WebSocket upgrade on its one public path, the web manifest's, needs a session; it opened a
   tunnel to opencode with the box's credentials and none (an old fault, found by this release's code review).
 - **A dry run beside the cockpit**: one started on the box's own config folder (no `COCKPIT_CONFIG_DIR`), for tests,
@@ -93,13 +94,14 @@ started again. Both are simpler now.
   of the relay says whether it checks the session); dashboard/tests/test_ocr_relay.py (a document's pages end with their
   session, before the next page, which the page is told); the sign-in page, its two fields, both sent when both are
   filled, and a word the page left, said once it is loaded (test_agent_door_page.py); the calm page, its time of
-  drawing, its first drawing, a restart said at once, a connection lost that stays lost, Refresh that says what is true,
-  and the sign-out's window, its refusal, a browser signed out already, a part that could not be carried to the sign-in
-  page, the caveat on a Load said always, an action running named in it, a window that opens on Cancel by that name, and
-  the button off only while a Load runs (test_a11y_page.py); and the address and the code at the end of an install, on
-  the path that starts the text lane, after a first load of Bolt or Qwen4 (tests/test_spark_64.py,
-  tests/test_install_new_box_qwen4.py), and on the one that leaves another lane serving, its address read once the Agent
-  tab is installed, the script's refusal said, run as install.sh writes it (tests/test_cockpit_code_install.py).
+  drawing, its first drawing, its 30 seconds counted from its choice, a restart said at once, a connection lost that
+  stays lost, Refresh that says what is true, and the sign-out's window, its refusal, a browser signed out already, a
+  part that could not be carried to the sign-in page, the caveat on a Load said always, an action running named in it, a
+  window that opens on Cancel by that name, and the button off only while a Load runs (test_a11y_page.py); and the
+  address and the code at the end of an install, on the path that starts the text lane, after a first load of Bolt or
+  Qwen4 (tests/test_spark_64.py, tests/test_install_new_box_qwen4.py), and on the one that leaves another lane serving,
+  its address read once the Agent tab is installed, the script's refusal said, run as install.sh writes it
+  (tests/test_cockpit_code_install.py).
 - **Docs.** The README, docs/cockpit.md and docs/accessibility.md say the code, the 30 days and the two sign-outs.
 
 What an update does: the cockpit restarts on this release's code, at step 1 (as v1.64.2 made it), and its sessions stay
