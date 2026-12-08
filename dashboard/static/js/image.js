@@ -160,6 +160,9 @@ function imgSync(){
   document.querySelectorAll('#img-mode button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === IS.mode))); radioTabs($('img-mode'));
   show('img-refbox', imgEditing());
   setText('img-run', imgEditing() ? 'Edit' : 'Generate');
+  // in edit mode its name says what it edits, the word it shows first: "Edit" alone said nothing of the pictures
+  if (imgEditing()) $('img-run').setAttribute('aria-label', IS.refs.length > 1 ? 'Edit the pictures' : 'Edit the picture');
+  else $('img-run').removeAttribute('aria-label');
   // Under the Turbo the slider shows the eight steps the checkpoint runs, its thumb too (it
   // stayed on the base's 40 beside an 8, seen on the reference box), and keeps the base's
   // setting aside for when the base comes back.
@@ -333,10 +336,10 @@ function imgHistory(){
 // A run that ends with no image (refused, timed out, crashed, cancelled, busy, empty, unreachable, a sample's too) shows
 // again the last image shown, with its buttons, or the empty screen: the screen was emptied while that image's buttons
 // stayed (third review of v1.64.1); given back as the nodes it held before the run, it could bring back a frozen ring,
-// or an image under the buttons of another shown meanwhile from the history (fourth review)
+// or an image under the buttons of another shown meanwhile from the history (fourth review). Under an open viewer too:
+// its opener drawn again is found by its key when the viewer shuts (giveBack). A ring a poll puts back once the lane is
+// free again (someone else's image, a late poll) is left to v1.65.0, with a design of the polls.
 function imgGiveBack(){
-  // under an open viewer too: its opener drawn again is found by its key when the viewer shuts (giveBack); waiting for the
-  // viewer left the ring for good, polling stopped (seventh review of v1.64.1)
   if ($('img-screen').dataset.mode !== 'work') return;
   if (IS.shown) return imgShow(IS.shown.out, IS.shown.fmt, false);
   // the empty screen the page began with, its picture and its hint with it (fifth review: a word was left of it)
@@ -351,11 +354,8 @@ function imgWorking(label, pct){
 // page's clock against the measured cost, and says "about"
 function imgProgress(p){
   const card = $('img-prog');
-  // the lane idle two polls in a row: a ring a poll put back after a run ended (a 504, a 409, a poll in flight as a result
-  // came, someone else's image) gives way to the last image shown (fifth review of v1.64.1: it stayed); one empty answer
-  // amid someone else's image is not enough (sixth and eighth reviews), the polls going on while the ring shows (imgLane)
-  if (!IS.inflight && !IS.busy){ card.hidden = true; if ((IS.idle = (IS.idle || 0) + 1) >= 2) imgGiveBack(); return; }
-  IS.idle = 0; card.hidden = false;
+  if (!IS.inflight && !IS.busy){ card.hidden = true; return; }
+  card.hidden = false;
   const bar = $('img-prog-bar');
   if (!p || !p.label){ setText('img-prog-lab', IS.busy ? 'Someone else’s image is being made' : 'Waiting for the lane'); setText('img-prog-eta', ''); bar.className = 'meter indet'; return; }
   if (p.stage !== IS.stageAt.stage) IS.stageAt = {stage: p.stage, at: Date.now()};
@@ -379,9 +379,7 @@ async function imgLane(){
     IS.busy = !IS.inflight && p.kind === 'stage'; IS.busyLabel = p.label || '';
     IMG_NOW.label = (IS.busy || IS.inflight) && p.label ? p.label : '';
     imgProgress(p.kind === 'boot' ? null : p);
-    // polled on while a ring shows: one empty answer amid someone else's image (a journal read too slow) stopped the polls
-    // for good, the ring with them (eighth review of v1.64.1)
-    imgWatch(IS.busy || !!IS.inflight || $('img-screen').dataset.mode === 'work');
+    imgWatch(IS.busy || !!IS.inflight);
     imgRenderLane(); imgSync();
   }catch{ cap('img-cap', 'unknown', 'warn'); }
 }
