@@ -349,6 +349,55 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
                 self.assertRegex(HTML, r'<button [^>]*id="%s"[^>]*aria-labelledby="%s %s">Scan</button>' % (btn, btn, head))
 
 
+class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
+    """Library's two Scan, a Remove per video frame, Edit this one of several images: each read the same words wherever it
+    was, and the audit, which read each view as it first shows, did not see the last two (they appear once a frame is
+    picked or several images are made; found after v1.64.0 was out). Held for every view and every state: a button the
+    script makes with fixed words is named by what it acts on, or its words say it and it is listed here with why; and no
+    two buttons of one view read the same words."""
+
+    # fixed words that say what they act on, each with why
+    SAYS_IT = {
+        "All notifications": "leads to the Notifications page, the only one",
+        "Load MiniMax-H3": "names its lane",
+        "Play the video that just finished": "says which video",
+        "Log": "named by its job where its row is drawn (ops.js), held by test_a_jobs_state_is_in_words_and_its_log_says_whose",
+    }
+    MADE = re.compile(r"""el\('button',\s*(?:'[^']*'|null|undefined)?,\s*(?:'([^'\\]+)'|`([^`$]+)`)\)""")
+
+    def test_a_button_made_with_fixed_words_is_named_or_says_what_it_acts_on(self):
+        unnamed, seen = [], set()
+        for f in sorted((STATIC / "js").glob("*.js")):
+            lines = f.read_text().splitlines()
+            for i, line in enumerate(lines):
+                for m in self.MADE.finditer(line):
+                    words = m.group(1) or m.group(2)
+                    seen.add(words)
+                    near = "\n".join(lines[i:i + 4])
+                    if not re.search(r"aria-label(ledby)?", near) and words not in self.SAYS_IT:
+                        unnamed.append(f"{f.name}:{i + 1} {words}")
+        self.assertGreater(len(seen), 10, "the pattern still finds the buttons the script makes")
+        self.assertEqual(unnamed, [], "a button made with fixed words says neither what it acts on nor why its words do")
+        self.assertEqual(sorted(set(self.SAYS_IT) - seen), [], "a listed button is no longer made: take it off the list")
+
+    def test_no_two_buttons_of_a_view_read_the_same_words(self):
+        main = HTML[:HTML.index("</main>")]
+        starts = [m.start() for m in re.finditer(r'<section class="view" id="view-', main)]
+        self.assertGreater(len(starts), 10)
+        for a, b in zip(starts, starts[1:] + [len(main)]):
+            chunk = main[a:b]
+            view = re.match(r'<section class="view" id="(view-[a-z0-9-]+)"', chunk).group(1)
+            names = []
+            for attrs, inner in re.findall(r"<button\b([^>]*)>(.*?)</button>", chunk, re.S):
+                label = re.search(r'aria-label="([^"]*)"', attrs)
+                by = re.search(r'aria-labelledby="([^"]*)"', attrs)
+                words = " ".join(re.sub(r"<[^>]+>", " ", inner).split())
+                names.append(label.group(1) if label else "labelledby " + by.group(1) if by else words)
+            twice = sorted({n for n in names if n and names.count(n) > 1})
+            with self.subTest(view=view):
+                self.assertEqual(twice, [], "two buttons of the view read the same words")
+
+
 
 class AResultIsReachedAndSaid(unittest.TestCase):
     """A task's button disabled itself as the task ran and Chrome gave its focus to the page's top; the transcript and the
