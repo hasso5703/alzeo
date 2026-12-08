@@ -4,7 +4,7 @@
 
 v1.64.0 audited the cockpit view by view for a screen reader and said that every control says what it acts on, and
 that a list drawn again gives the focus back to the control that held it. Some did not, found once it was out and by
-the three reviews of this release: a few appear only in a state the audit had not drawn (a video frame picked, a scan
+the four reviews of this release: a few appear only in a state the audit had not drawn (a video frame picked, a scan
 failed, two works of one prompt), and others read the same as a neighbour.
 
 - **Video.** Once a first or a last frame is picked, its zone shows a Remove button, and both read "Remove": each says
@@ -14,14 +14,15 @@ failed, two works of one prompt), and others read the same as a neighbour.
   reads "Edit this one, image 1 of 2". One image's Download and Enlarge read "Download" and "Enlarge" alone: they read
   "Download the image" and "Enlarge the image". A reference's Remove, pressed, gives the focus to the next reference,
   else to the one before, else to Add images. A run that ends with no image (refused, timed out, crashed, cancelled,
-  unreachable, or an answer with no image in it) gives the screen back as it was, with the image before and its
-  buttons: the screen was emptied while that image's buttons stayed, and an answer with no image said "Image ready" and
-  drew a Download of nothing; it says "The lane answered with no image in it." now.
+  unreachable, an answer with no image in it, or a sample reference that fails) shows again the last image shown, with
+  its buttons, or the empty screen: the screen was emptied while that image's buttons stayed, and an answer with no
+  image said "Image ready" and drew a Download of nothing; it says "The lane answered with no image in it." now. An
+  entry of an answer with no data is no image, and with one left out no range of seeds is claimed.
 - **The history of Image and of Video.** Two works made from one prompt read the same: each says its place in the
   history now ("Show again, history 2 of 3: ...", "Play 4 s, history 1 of 2: ...", a video's name holding the words it
   shows). Show again added the image to the history once more at each press, until copies pushed the other images out
   of its twelve places: it moves the image to the front. A history drawn again (a press, a video's thumbnail ready)
-  gives the focus back to the entry that held it.
+  gives the focus back to the entry that held it, or to the last one when that entry was pushed out.
 - **Library.** Its four header buttons (Recipes' Load, Checkpoints on disk's Scan, Pins against upstream's Check, What
   this repo installed's Scan) did not say what they act on, and all read "Retry" after a failure: each is named by its
   words and its table's heading ("Scan Checkpoints on disk", "Retry Recipes"). A repository in two caches had rows alike
@@ -40,7 +41,7 @@ failed, two works of one prompt), and others read the same as a neighbour.
   why, and words the reading cannot read fail the test; no two buttons of a view (with the header, the rail and the dock
   beside it) or of a dialog of the page read the same, their names and descriptions read as a screen reader reads them,
   one pair kept with its reason; and none read the same in the states above (dashboard/tests/test_a11y_page.py, each
-  test of the page red on v1.64.0; eight mutations of the page each fail the test that holds them).
+  test of the page red on v1.64.0; thirteen mutations of the page each fail the test that holds them).
 
 What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lane that serves
 goes on serving, and nothing else changes.
