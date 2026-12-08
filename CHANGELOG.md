@@ -4,7 +4,7 @@
 
 v1.64.0 audited the cockpit view by view for a screen reader and said that every control says what it acts on, and
 that a list drawn again gives the focus back to the control that held it. Some did not, found once it was out and by
-the seven reviews of this release: a few appear only in a state the audit had not drawn (a video frame picked, a scan
+the eight reviews of this release: a few appear only in a state the audit had not drawn (a video frame picked, a scan
 failed, two works of one prompt), and others read the same as a neighbour.
 
 - **Video.** Once a first or a last frame is picked, its zone shows a Remove button, and both read "Remove": each says
@@ -18,7 +18,8 @@ failed, two works of one prompt), and others read the same as a neighbour.
   its buttons and the focus kept on them, or the empty screen the page began with: the screen was emptied while that
   image's buttons stayed, and an answer with no image said "Image ready" and drew a Download of nothing; it says "The
   lane answered with no image in it." now. A progress ring a poll put back once the run had ended (or someone else's
-  image) gives way to the last image shown as soon as the lane is idle. The viewer open meanwhile, closing it gives the
+  image) gives way to the last image shown once the lane is idle two polls in a row, the polls going on while it shows:
+  one empty answer amid someone else's image stopped them for good. The viewer open meanwhile, closing it gives the
   focus to its opener drawn again (the image or Enlarge), else to the result's place. An entry of an answer with no
   data is no image, for a run and for a sample, and once one is left out before another no range of seeds is
   claimed.
@@ -47,7 +48,7 @@ failed, two works of one prompt), and others read the same as a neighbour.
   one pair kept with its reason; and none read the same in the states above. Its reading of the scripts finds where
   each of their functions ends as node itself does (dashboard/tests/test_a11y_page.py, each test of the page red on
   v1.64.0, the one of the result's buttons by their names alone: the focus it holds held there, and the first fixes of
-  this release broke it; twenty-eight mutations of the page each fail the test that holds them).
+  this release broke it; thirty-one mutations of the page each fail the test that holds them).
 
 What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lane that serves
 goes on serving, and nothing else changes.
