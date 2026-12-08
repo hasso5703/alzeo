@@ -270,7 +270,7 @@ function imgShow(out, fmt, remember = true){
   const from = out.prompt ? `, made from: ${out.prompt.length > 160 ? out.prompt.slice(0, 157) + '...' : out.prompt}` : '';
   const zoomable = (im, i) => {
     im.addEventListener('click', () => openViewer(im.src, im.naturalWidth || w, im.naturalHeight || h, name(i)));
-    im.tabIndex = 0; im.setAttribute('role', 'button');
+    im.tabIndex = 0; im.setAttribute('role', 'button'); im.dataset.fk = 'img-shot-' + i;   // the viewer's opener, found again by it
     im.setAttribute('aria-label', `${imgs.length > 1 ? `Image ${i + 1} of ${imgs.length}` : 'The image'}${from}. Open it at full size`);
     im.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); im.click(); } });
     return im;
@@ -335,9 +335,9 @@ function imgHistory(){
 // stayed (third review of v1.64.1); given back as the nodes it held before the run, it could bring back a frozen ring,
 // or an image under the buttons of another shown meanwhile from the history (fourth review)
 function imgGiveBack(){
-  // never under the open viewer: Enlarge, which opened it, would go with the redraw, and the focus with it once the viewer
-  // shuts (sixth review of v1.64.1); an idle lane's next polls give the image back once it is shut
-  if ($('img-screen').dataset.mode !== 'work' || !$('viewer').hidden) return;
+  // under an open viewer too: its opener drawn again is found by its key when the viewer shuts (giveBack); waiting for the
+  // viewer left the ring for good, polling stopped (seventh review of v1.64.1)
+  if ($('img-screen').dataset.mode !== 'work') return;
   if (IS.shown) return imgShow(IS.shown.out, IS.shown.fmt, false);
   // the empty screen the page began with, its picture and its hint with it (fifth review: a word was left of it)
   const sc = $('img-screen'); clear(sc); sc.dataset.mode = ''; fitScreen(sc); if (IS.empty) sc.append(IS.empty); clear($('img-meta'));
@@ -351,11 +351,11 @@ function imgWorking(label, pct){
 // page's clock against the measured cost, and says "about"
 function imgProgress(p){
   const card = $('img-prog');
-  // the lane idle two polls in a row: a ring a poll put back after a run ended (a 504, a 409, a poll in flight as a result
-  // came) gives way to the last image shown (fifth review of v1.64.1: it stayed); one idle answer amid someone else's long
-  // image (a tick, a journal read too slow) is not enough (sixth review)
-  if (!IS.inflight && !IS.busy){ card.hidden = true; if ((IS.idle = (IS.idle || 0) + 1) >= 2) imgGiveBack(); return; }
-  IS.idle = 0; card.hidden = false;
+  // the lane idle: a ring a poll put back after a run ended (a 504, a 409, a poll in flight as a result came, someone
+  // else's image) gives way to the last image shown (fifth review of v1.64.1: it stayed). At once: the first idle answer
+  // stops the polling (imgLane), so a second one never came (seventh review)
+  if (!IS.inflight && !IS.busy){ card.hidden = true; imgGiveBack(); return; }
+  card.hidden = false;
   const bar = $('img-prog-bar');
   if (!p || !p.label){ setText('img-prog-lab', IS.busy ? 'Someone else’s image is being made' : 'Waiting for the lane'); setText('img-prog-eta', ''); bar.className = 'meter indet'; return; }
   if (p.stage !== IS.stageAt.stage) IS.stageAt = {stage: p.stage, at: Date.now()};

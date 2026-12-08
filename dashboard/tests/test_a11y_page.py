@@ -2,8 +2,10 @@
 """The cockpit for a blind user who reads it with a screen reader and works it with the keyboard alone (a user of the
 project asked for it on its forum, 2026-12-07). Each barrier the accessibility audit found is held here once fixed: the
 markup in index.html and the page as it runs in Chrome (same harness as test_page_behaviour.py)."""
+import json
 import pathlib
 import re
+import subprocess
 import sys
 import unittest
 
@@ -478,8 +480,15 @@ def _skip_string(s, i):
         if q == "`" and s.startswith("${", i):
             depth, i = 1, i + 2
             while i < len(s) and depth:
+                j = _skip_comment(s, i)
+                if j != i:
+                    i = j
+                    continue
                 if s[i] in "'\"`":
                     i = _skip_string(s, i)
+                    continue
+                if s[i] == "/" and _regex_starts(s, i):   # a regular expression in ${...}: its quotes are no string
+                    i = _skip_regex(s, i)
                     continue
                 depth += (s[i] == "{") - (s[i] == "}")
                 i += 1
@@ -501,8 +510,37 @@ def _skip_comment(s, i):
     return i
 
 
+def _regex_starts(s, i):
+    """Whether the "/" at s[i] begins a regular expression: after an operator, an opening bracket, a comma, a semicolon,
+    a return or nothing (else it divides)."""
+    before = s[:i].rstrip()
+    return not before or before[-1] in "(,=:[!&|?{};+-*%<>~^" or bool(re.search(r"\b(return|typeof|case|in|of)$", before))
+
+
+def _skip_regex(s, i):
+    """The index after the regular expression literal that begins at s[i] ("/"), its classes and flags with it."""
+    j, klass = i + 1, False
+    while j < len(s) and s[j] != "\n":
+        if s[j] == "\\":
+            j += 2
+            continue
+        if s[j] == "[":
+            klass = True
+        elif s[j] == "]":
+            klass = False
+        elif s[j] == "/" and not klass:
+            j += 1
+            while j < len(s) and s[j].isalpha():
+                j += 1
+            return j
+        j += 1
+    return i + 1
+
+
 def _walk(s, i=0):
-    """Each (index, character) of s from i outside strings and comments, with its bracket depth before it."""
+    """Each (index, character) of s from i outside strings, regular expressions and comments, with its bracket depth
+    before it. A "/" after an operator, an opening bracket, a comma, a semicolon or a return begins a regular expression
+    (seventh review of v1.64.1: a quote or a bracket in one threw the count off)."""
     depth = 0
     while i < len(s):
         j = _skip_comment(s, i)
@@ -510,6 +548,10 @@ def _walk(s, i=0):
             i = j
             continue
         c = s[i]
+        if c == "/" and _regex_starts(s, i):
+            yield i, c, depth
+            i = _skip_regex(s, i)
+            continue
         if c in "'\"`":
             yield i, c, depth
             i = _skip_string(s, i)
@@ -634,7 +676,7 @@ def _named_where_made(after, var, later=None):
         if (not value or any(not w.strip() for w in _words(value)) or re.search(r"(\|\||\?\?)\s*(''|\"\"|``)", value)
                 or any(value.startswith("&&", j) for j, c, d in _walk(value))):
             return False
-    return not re.search(r"\b%s\.(?:(?:removeAttribute|toggleAttribute)\(\s*['\"]aria-label|ariaLabel\s*=)" % v, rest)
+    return not re.search(r"\b%s\.(?:(?:removeAttribute|toggleAttribute)\(\s*['\"]aria-label|ariaLabel\s*=(?!=)\s*(?:''|\"\"|``|null|undefined))" % v, rest)
 
 
 def _has_literal(expr):
@@ -698,7 +740,11 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
                 # on the very button (its variable), and in every state; later namings and removals looked for in the
                 # rest of its function, past the next button's making too (sixth review)
                 fe = _function_end(src, m.start())
-                named = bool(var) and _named_where_made(after, var.group(1), src[end:fe] if fe else None)
+                later = src[end:fe] if fe else None
+                if later is not None and var:   # up to where its name is declared again: another element (seventh review)
+                    again = re.search(r"\b(?:const|let|var)\s+%s\b" % re.escape(var.group(1)), later)
+                    later = later[:again.start()] if again else later
+                named = bool(var) and _named_where_made(after, var.group(1), later)
                 for w in words:
                     seen.add(w)
                     if not named and w not in self.SAYS_IT:
@@ -724,6 +770,9 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
         self.assertTrue(_has_literal("['a', 'b'][i]"))
         self.assertFalse(_has_literal("cap1(words)"))
         self.assertFalse(_has_literal("`Download ${n} images`"))
+        self.assertEqual(_args("el('button', 'btn', s.replace(/[\"']/g, ''))", 2)[0], ["'button'", "'btn'", "s.replace(/[\"']/g, '')"])
+        self.assertTrue(_named_where_made(";\n  x.setAttribute('aria-label', 'Remove it'); if (x.ariaLabel === 'Remove it') y();", "x"))
+        self.assertFalse(_named_where_made(";\n  x.setAttribute('aria-label', 'Remove it'); if (n) x.ariaLabel = '';", "x"))
         self.assertTrue(_named_where_made("; x.type = 'button';\n  x.setAttribute('aria-label', 'Remove it');", "x"))
         self.assertFalse(_named_where_made(";\n  if (n > 1) x.setAttribute('aria-label', 'Remove it');", "x"))
         self.assertFalse(_named_where_made(";\n  if (n > 64){\n    x.setAttribute('aria-label', 'Remove it');\n  }", "x"))
@@ -754,6 +803,34 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
                      ";\n  x.setAttribute('aria-label', 'Remove it');\n  if (n) x.removeAttribute('aria-label');"):
             with self.subTest(form=form):
                 self.assertFalse(_named_where_made(form, "x"))
+
+    def test_the_reading_finds_where_each_function_of_the_cockpit_ends(self):
+        """The guard reads later namings in the rest of a button's function: a quote or a bracket in a regular expression,
+        in a template's ${...} too, threw the count off, and five functions ended elsewhere (seventh review of v1.64.1).
+        Node itself says where each top-level function of the cockpit's scripts ends: its own source text, read in a
+        context of its own where the script's declarations are made before it runs (and stops at the page it lacks)."""
+        js = r"""
+        const vm = require('vm'), fs = require('fs'), src = fs.readFileSync(process.argv[1], 'utf8'), ctx = vm.createContext({});
+        try { vm.runInContext(src, ctx); } catch (e) { /* the page it lacks: its declarations are made already */ }
+        const out = {};
+        for (const m of src.matchAll(/^(?:async\s+)?function\s+(\w+)\s*\(/gm)) if (typeof ctx[m[1]] === 'function') out[m[1]] = ctx[m[1]].toString().length;
+        console.log(JSON.stringify(out));
+        """
+        wrong, n = [], 0
+        for f in sorted((STATIC / "js").glob("*.js")):
+            src = f.read_text()
+            told = json.loads(subprocess.run(["node", "-e", js, str(f)], capture_output=True, text=True, check=True).stdout)
+            starts = list(re.finditer(r"(?m)^(?:async\s+)?function\s+(\w+)\s*\(", src))
+            names = [m.group(1) for m in starts]
+            for m in starts:
+                if names.count(m.group(1)) > 1 or m.group(1) not in told:
+                    continue    # declared twice, the last one wins; or not made by the script
+                _, params_end = _args(src, src.index("(", m.start()))
+                n += 1
+                if _function_end(src, src.index("{", params_end) + 1) != m.start() + told[m.group(1)]:
+                    wrong.append(f"{f.name} {m.group(1)}")
+        self.assertGreater(n, 250, "node and the reading still find the cockpit's functions (297 on 2026-12-08)")
+        self.assertEqual(wrong, [])
 
     def test_no_two_buttons_of_a_view_or_a_dialog_read_the_same(self):
         main_at = HTML.index("</main>")
@@ -1351,46 +1428,64 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
         self.assertEqual(r, [{"name": "Download the image", "inMeta": True}, {"name": "Enlarge the image", "inMeta": True},
                              {"name": "Edit this one", "inMeta": True}])
 
-    def test_an_open_viewer_keeps_its_opener_through_the_give_back(self):
-        """With the viewer open from Enlarge, an idle lane's give-back drew the result's buttons anew: Enlarge, the viewer's
-        opener, went with them, and closing the viewer left the focus nowhere (sixth review of v1.64.1). The give-back
-        waits for the viewer to shut."""
+    def test_the_viewer_gives_the_focus_back_to_its_opener_drawn_again(self):
+        """The viewer's opener (Enlarge, or the image itself) drawn again while it was open (a ring behind it, the image
+        given back) was left detached, and closing the viewer put the focus nowhere; waiting for the viewer to shut before
+        giving the image back left the ring for good (sixth and seventh reviews of v1.64.1). Driven by the lane's polls
+        (imgLane): the opener drawn again is found by its key, else the result's place takes the focus."""
         r = run(self, r"""
-        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        let progress = {};
+        __fetch = async url => url === '/api/image' ? __response(200, {available: true, installed: true, progress}) : new Promise(() => {});
+        feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
+        showView('image'); await __settle();
+        const who = () => { const f = document.activeElement; return f ? (f.getAttribute('aria-label') || f.id) : null; };
+        const place = () => { const f = document.activeElement; return f && ($('img-meta').contains(f) ? 'meta' : $('img-screen').contains(f) ? 'screen' : f.id); };
+        const someone = async () => { progress = {kind: 'stage', stage: 'denoising', label: 'denoising'}; await imgLane(); await __settle(); };
+        const idle = async () => { progress = {}; await imgLane(); await __settle(); };
+        const out = {};
         imgShow({data: [{b64_json: 'AAAA'}], prompt: 'an ant'}, 'png');
         const big = [...$('img-meta').querySelectorAll('button')][1]; big.focus(); big.click(); await __settle();
-        const opened = !$('viewer').hidden;
-        imgWorking('Someone else’s image');                    // a poll puts a ring behind the viewer
-        IS.busy = false; imgProgress(null); imgProgress(null);  // the lane idle while the viewer is open
-        const behind = $('img-screen').dataset.mode;
+        await someone(); await idle();                     // a ring behind the viewer, then the image given back
         closeViewer(); await __settle();
-        const back = document.activeElement === big && $('img-meta').contains(big);   // read before the give-back's redraw
-        imgProgress(null);                                      // idle again, the viewer shut
-        const f = document.activeElement;
-        report({opened, behind, back, after: $('img-screen').dataset.mode,
-                focus: f && f.getAttribute('aria-label'), inMeta: $('img-meta').contains(f)});
+        out.enlarge = {focus: who(), at: place(), mode: $('img-screen').dataset.mode, watching: !!IS.watching};
+        const shot = $('img-screen').querySelector('img'); shot.focus();
+        shot.dispatchEvent({type: 'keydown', key: 'Enter', preventDefault(){}}); await __settle();
+        await someone(); await idle();
+        closeViewer(); await __settle();
+        out.image = {focus: who(), at: place()};
+        const shot2 = $('img-screen').querySelector('img'); shot2.focus();
+        shot2.dispatchEvent({type: 'keydown', key: 'Enter', preventDefault(){}}); await __settle();
+        await someone();                                     // the ring still there when the viewer shuts
+        closeViewer(); await __settle();
+        out.ring = {focus: who(), mode: $('img-screen').dataset.mode};
+        report(out);
         """)
-        self.assertEqual(r, {"opened": True, "behind": "work", "back": True, "after": "show",
-                             "focus": "Enlarge the image", "inMeta": True})
+        self.assertEqual(r["enlarge"], {"focus": "Enlarge the image", "at": "meta", "mode": "show", "watching": False})
+        self.assertEqual(r["image"], {"focus": "The image, made from: an ant. Open it at full size", "at": "screen"})
+        self.assertEqual(r["ring"], {"focus": "Image result", "mode": "work"})   # the result's place, the region named so
 
     def test_a_ring_put_back_after_a_run_gives_way_once_the_lane_is_idle(self):
         """After a 504 or a 409 the engine goes on, a poll puts the ring back, and once the lane was idle nothing gave the
-        image back (fifth review of v1.64.1)."""
+        image back (fifth review of v1.64.1); asked to wait for a second idle poll, it waited for good, the first idle
+        answer stopping the polling (seventh review). Driven by the lane's polls (imgLane)."""
         r = run(self, r"""
+        let progress = {};
         __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
           : url === '/api/image/generate' ? __response(504, {error: 'timed out'})
-          : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
+          : url === '/api/image' ? __response(200, {available: true, installed: true, progress}) : new Promise(() => {});
         feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
+        showView('image'); await __settle();
         imgShow({data: [{b64_json: 'AAAA'}], prompt: 'an ant'}, 'png');
         $('img-prompt').value = 'a cat'; imgSync();
-        await imgRun(); await __settle();
-        IS.busy = true; imgProgress({stage: 'denoising', label: 'denoising'});   // the engine still at it
-        const during = $('img-screen').dataset.mode;
-        IS.busy = false; imgProgress(null); const once = $('img-screen').dataset.mode;   // one idle answer: not enough
-        imgProgress(null);                                                               // idle two polls in a row
-        report({during, once, after: $('img-screen').dataset.mode, shown: [...$('img-screen').querySelectorAll('img')].map(i => i.getAttribute('aria-label'))});
+        progress = {kind: 'stage', stage: 'denoising', label: 'denoising'};   // the engine goes on after the 504
+        await imgRun(); await __settle(); await imgLane(); await __settle();
+        const during = {mode: $('img-screen').dataset.mode, watching: !!IS.watching};
+        progress = {}; await imgLane(); await __settle();                     // the lane idle: one poll, the last
+        report({during, after: $('img-screen').dataset.mode, watching: !!IS.watching,
+                shown: [...$('img-screen').querySelectorAll('img')].map(i => i.getAttribute('aria-label'))});
         """)
-        self.assertEqual(r, {"during": "work", "once": "work", "after": "show", "shown": ["The image, made from: an ant. Open it at full size"]})
+        self.assertEqual(r["during"], {"mode": "work", "watching": True})
+        self.assertEqual((r["after"], r["watching"], r["shown"]), ("show", False, ["The image, made from: an ant. Open it at full size"]))
 
     def test_a_samples_entries_with_no_data_are_no_image(self):
         """The sample reference took the answer's first entry and drew every entry, an empty one too (fifth review of

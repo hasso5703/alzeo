@@ -952,7 +952,18 @@ let SHEET = null;   // {mode: 'one'|'journey', ...}
 // A dialog hands the focus back to what opened it: closing one left it on the body, so a
 // keyboard had to start again from the top of the page.
 const OPENER = {sheet: null, menu: null, viewer: null};
-const giveBack = k => { const e = OPENER[k]; OPENER[k] = null; if (e && e.isConnected && typeof e.focus === 'function') e.focus(); };
+// Drawn again while its dialog was open (Image's result shown again, a ring behind the viewer), an opener is found again
+// by its key (data-fk), else the place it sat in takes the focus: the focus fell to the page's top (seventh review of
+// v1.64.1).
+const OPENER_PLACE = {viewer: 'img-screen'};
+const giveBack = k => {
+  let e = OPENER[k]; OPENER[k] = null;
+  if (e && !e.isConnected){
+    const fk = e.dataset && e.dataset.fk;
+    e = (fk && [...document.querySelectorAll('[data-fk]')].find(x => x.dataset.fk === fk && x.isConnected)) || (OPENER_PLACE[k] && $(OPENER_PLACE[k]));
+  }
+  if (e && e.isConnected && typeof e.focus === 'function') e.focus();
+};
 // While a dialog is open (the sheet, the menu, the viewer) the page behind it is inert, out of Tab and of a screen
 // reader's reach: aria-modal alone left the rail and the page read through it in Chrome (accessibility audit,
 // 2026-12-07). The announcer (#sayer) and the toasts are outside it: they speak over a dialog too.
