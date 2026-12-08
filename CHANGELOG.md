@@ -1,5 +1,74 @@
 # Changelog
 
+## v1.64.2 (2026-12-08): the repository by role, twelve files at its root
+
+The root of the repository held 140 entries, 132 of them files: a visitor scrolled past the installers, the unit
+templates, the servers and the benches before the README, where SGLang, vLLM and Unsloth show ten to eighteen files
+(counted on GitHub the day of this release). It holds twelve now, what a reader and an installer need first, and a
+folder for each role.
+
+- **The root.** README.md, LICENSE, CHANGELOG.md, CITATION.cff, CODE_OF_CONDUCT.md, CONTRIBUTING.md, SECURITY.md,
+  .gitignore, and the four commands, get.sh, install.sh, uninstall.sh and switch-model.sh, which keep their place: the
+  one-line install and every command given for them until now work as before.
+- **The folders.** 124 entries moved: `lanes/` takes the lanes' installers and what they share (lanes.sh, vllm-lane.sh
+  and the other libraries, prepare-lane.sh, run.sh, the fetchers, the patchers, the lane registry), `clients/` what the
+  clients are given (the opencode limits and lane modules, claude-local.py, pi-gen.py, the pair tool), `servers/` the
+  proxy and the lanes' own servers, `systemd/` the 25 unit templates, `tools/` the checks and extras/, `bench/` the
+  instruments and evals/, `images/` the two vendored engine overlays, and `docs/` the pages that sat at the root
+  (BENCHMARKS, ROADMAP, TESTING, LEAN, MIRROR) and the map of the code, docs/repo-map.md: ARCHITECTURE.md until now,
+  which in docs/ sat beside architecture.md, a name that case alone tells apart, and a clone on macOS or Windows kept
+  one of the two. dashboard/ and tests/ stay where they were.
+- **Commands that change.** `./run.sh` is `./lanes/run.sh`, `./bench.sh` is `./bench/bench.sh` (bench-matrix.sh,
+  needle.sh and bench-agent.py beside it), `./prepare-lane.sh` is `./lanes/prepare-lane.sh`, a side lane's
+  `./install-<lane>.sh` is `./lanes/install-<lane>.sh`, `./check-pins.sh` is `./tools/check-pins.sh` and
+  `./ci-local.sh` is `./tools/ci-local.sh`, the extras are under `tools/extras/` (the CVE-2026-98432 mitigation:
+  `tools/extras/cve-2026-98432/setup.sh`); the pair tool is `python3 clients/pair.py`, and its commands for the other
+  box of a pair name both places, as that box may run an earlier release. The docs, the scripts' messages and the
+  commands the cockpit's page shows say the new paths, and a message that said a file was missing "next to this script"
+  says it is missing in this clone.
+- **Every path the repository cites follows**, rewritten by one table of the moves (1,778 lines of 361 files), and the
+  rest by hand, each found by a test that failed or by a reading of the code: the cockpit read the scripts that pin
+  each model by their names alone, at the root, and its Library would have found none of the side lanes' pins (each
+  "not read") and deleted nothing; its Recipes view read the unit templates at the root and could not open; install.sh
+  loaded nine opencode lane modules from their old place; switch-model.sh read the Nemotron lanes' pins from
+  installers it no longer found; lanes.sh looked for boxmem.py and the patchers beside it one folder too deep; the
+  check of the lanes' chat templates read lanes.sh and the installers at the root; and 70 lines of the CI workflow
+  named files at the root.
+- **Tests hold it.** tests/test_layout.py: the root holds its twelve files and its folders; every path cited from the
+  root, from the citing file's own folder or from the one its `HERE` names (the root, for a lane's installer and the
+  libraries it sources), by a `# shellcheck source=` directive or by a link of the repository to its own files on main
+  exists; no path starts with a folder that moved (`extras/`, `evals/`); and no two paths differ by
+  case alone. Each is red on the tree before its fix (lanes.sh's nine paths one folder too deep, the 37 directives that
+  left shellcheck with 115 warnings of an unused variable, the 64 paths under the old folders, docs/ARCHITECTURE.md beside
+  docs/architecture.md). The tests find
+  a file by its name (tests/layout.py) and build their fake repositories with the folders of the real one; one made of
+  links to the real one took a test's write into it, and emptied lanes/install-video.sh while this release was made:
+  such a view is made of real folders down to the files a test writes.
+- **The six pages moved into docs/ read aloud as its others do**: the map's drawing has its passage in words, and ten
+  tables name their first header cell. CONTRIBUTING.md says where a new file goes.
+
+- **What lives on from the release before follows the clone before any download.** get.sh moves the files before
+  install.sh runs, and two things named their old places until the run's end: the claude-local launcher, written at step
+  7, and the cockpit's process, which runs the code it started with until step 10 restarts it (its Load, Settings and
+  the apply of an update named scripts at the root). An update that stopped on the way, at a download or for room, left
+  both failing until a run went to its end. Once sudo is there, at step 1, a launcher that names a file of this clone
+  that is no longer there is written anew (any other change still waits for step 7, so that a run from another clone
+  that a later check refuses never points it there), and the cockpit, when it is this clone's and runs older code than
+  the clone has (its own files, and the modules it loads once, as step 10 reads them), is restarted: the update runs in
+  a terminal, never from the cockpit, and this restart does not cut it. A cockpit running a job of its own process (a
+  deletion of Library, a smoke) is left to step 10, as before, its audit log read in the system's time zone, the part
+  rotated away included; a Load or a switch stops the update before step 1, as it did. `--plan` changes neither, and
+  says what the run would do (tests/test_install_follows_the_clone_early.py, red on the installer before).
+
+What an update does: get.sh checks the release out, and the files move in the clone; install.sh then rewrites from
+their new places what it installs, the claude-local launcher that named a moved file and a cockpit on older code first. The units of the
+embeddings, Clipstral and OCR lanes change by the command their refusal names (`./lanes/install-<lane>.sh`), which
+sits in their start command: one of them that serves goes on serving, and owes a restart, which its next Load gives.
+Every other unit and every file copied into the config folder stays the same, so the lane that serves goes on serving.
+A command or a script of your own that names a moved file finds it at the place above. Going back to an earlier release
+by its channel moves the files back, and until that release's installer ends, the cockpit's buttons and claude-local
+name the places of this one.
+
 ## v1.64.1 (2026-12-08): the buttons v1.64.0 left reading alike or unclear say what they act on, and keep the focus
 
 v1.64.0 audited the cockpit view by view for a screen reader and said that every control says what it acts on, and
