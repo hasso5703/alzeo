@@ -599,26 +599,42 @@ def _flat(s, end):
     return "".join(c if depth == 0 and c not in "'\"`" else " " for j, c, depth in _walk(s) if j < end)
 
 
-def _named_where_made(after, var):
-    """Whether the code after a button's making names it in every state: <var>.setAttribute('aria-label' or
-    'aria-labelledby') outside comments, at the depth of the making (not in a block, a callback or past the making's own
-    block), with no if, else, return, ?, && or || between the making and it, and no empty name in its value (a branch
-    '', or || '' and ?? '')."""
+def _function_end(src, at):
+    """The index after the body of the top-level function that holds src[at], or None when none holds it."""
+    starts = [m for m in re.finditer(r"(?m)^(?:async\s+)?function\s+\w+\s*\(", src) if m.start() < at]
+    if not starts:
+        return None
+    _, params_end = _args(src, src.index("(", starts[-1].start()))
+    body = src.index("{", params_end)
+    for j, c, depth in _walk(src, body):
+        if c == "}" and depth == 1:
+            return j + 1 if j + 1 > at else None
+    return None
+
+
+def _named_where_made(after, var, later=None):
+    """Whether the code after a button's making names it in every state. Its first naming, <var>.setAttribute of
+    aria-label or aria-labelledby (either quote), outside comments, sits at the depth of the making: not in a block, a
+    loop, a callback or past the making's own block, with no if, else, return, for, while, do, ?, &&, || or => between
+    the making and it. That naming and every later one in `later` (the rest of the making's function; `after` when none
+    is given) gives a value with no blank branch, no || '' or ?? '', and no && outside a template; and nothing in it takes
+    the name away (removeAttribute, toggleAttribute, ariaLabel =). Its limits: it reads the source, not a run."""
     code, v = _uncomment(after), re.escape(var)
-    s = re.search(r"\b%s\.setAttribute\('aria-label(?:ledby)?'," % v, code)
+    naming = r"\b%s\.setAttribute\(\s*['\"]aria-label(?:ledby)?['\"]\s*," % v
+    s = re.search(naming, code)
     if not s:
         return False
     depth, low = _depth_at(code, s.start())
     if depth or low or re.search(r"\b(if|else|return|for|while|do)\b|\?|&&|\|\||=>", _flat(code, s.start())):
         return False
-    # every naming of it that follows gives a name in every state too, and none takes it away (fifth review)
-    for m in re.finditer(r"\b%s\.setAttribute\('aria-label(?:ledby)?'," % v, code):
-        args = _args(code, code.index("(", m.start()))[0]
+    rest = _uncomment(later if later is not None else after)
+    for m in re.finditer(naming, rest):
+        args = _args(rest, rest.index("(", m.start()))[0]
         value = args[1] if len(args) > 1 else ""
-        if (not value or "" in _words(value) or re.search(r"(\|\||\?\?)\s*(''|\"\"|``)", value)
-                or any(not d and value.startswith("&&", j) for j, c, d in _walk(value))):
+        if (not value or any(not w.strip() for w in _words(value)) or re.search(r"(\|\||\?\?)\s*(''|\"\"|``)", value)
+                or any(value.startswith("&&", j) for j, c, d in _walk(value))):
             return False
-    return not re.search(r"\b%s\.removeAttribute\('aria-label" % v, code)
+    return not re.search(r"\b%s\.(?:(?:removeAttribute|toggleAttribute)\(\s*['\"]aria-label|ariaLabel\s*=)" % v, rest)
 
 
 def _has_literal(expr):
@@ -679,8 +695,10 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
                 var = re.search(r"\b(\w+)\s*=\s*$", before)
                 nxt = src.find("el('button',", end)
                 after = src[end:min(end + 1500, nxt if nxt >= 0 else len(src))]
-                # on the very button (its variable), and in every state
-                named = bool(var) and _named_where_made(after, var.group(1))
+                # on the very button (its variable), and in every state; later namings and removals looked for in the
+                # rest of its function, past the next button's making too (sixth review)
+                fe = _function_end(src, m.start())
+                named = bool(var) and _named_where_made(after, var.group(1), src[end:fe] if fe else None)
                 for w in words:
                     seen.add(w)
                     if not named and w not in self.SAYS_IT:
@@ -718,7 +736,17 @@ class NoTwoControlsOfAViewReadTheSame(unittest.TestCase):
         self.assertFalse(_named_where_made(";\n  x.setAttribute('aria-label', name || '');", "x"))
         self.assertFalse(_named_where_made(";\n  // x.setAttribute('aria-label', 'Remove it');", "x"))
         self.assertTrue(_named_where_made("; x.dataset.fk = `q${i}`; x.setAttribute('aria-label', `Remove ${a ? 'b' : 'c'} ${i}`);", "x"))
-        for form in (";\n  for (const k of ks) x.setAttribute('aria-label', 'Remove it');",
+        self.assertFalse(_named_where_made(";\n  x.setAttribute('aria-label', 'Remove it');", "x",
+                                           ";\n  x.setAttribute('aria-label', 'Remove it');\n  const y = el('button', 'b', 'Y');\n"
+                                           "  if (n) x.removeAttribute('aria-label');"))
+        for form in (";\n  x.setAttribute('aria-label', (n && 'Remove it'));",
+                     ";\n  x.setAttribute('aria-label', n ? 'Remove it' : (m && 'b'));",
+                     ";\n  x.setAttribute('aria-label', n ? 'Remove it' : ' ');",
+                     ";\n  x.setAttribute('aria-label', 'Remove it'); if (n) x.removeAttribute(\"aria-label\");",
+                     ";\n  x.setAttribute('aria-label', 'Remove it'); if (n) x.setAttribute(\"aria-label\", '');",
+                     ";\n  x.setAttribute('aria-label', 'Remove it'); if (n) x.ariaLabel = '';",
+                     ";\n  x.setAttribute('aria-label', 'Remove it'); x.toggleAttribute('aria-label', n);",
+                     ";\n  for (const k of ks) x.setAttribute('aria-label', 'Remove it');",
                      ";\n  while (n--) x.setAttribute('aria-label', 'Remove it');",
                      ";\n  const later = () => x.setAttribute('aria-label', 'Remove it');",
                      ";\n  x.setAttribute('aria-label', n && 'Remove it');",
@@ -1274,9 +1302,10 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
         self.assertEqual(r["img"], {"inList": True, "name": "Show again, history 12 of 12: image 1"})
         self.assertEqual(r["vid"], {"inList": True, "name": "Play 4 s, history 12 of 12: video 2"})
 
-    def test_the_seeds_are_claimed_only_when_no_image_was_dropped(self):
-        """With an entry of no data dropped, the seeds no longer run on from the first: "seeds 10 to 11" described images
-        of seeds 10 and 12 (fourth review of v1.64.1)."""
+    def test_the_seeds_are_claimed_only_while_the_images_kept_are_the_first(self):
+        """With an entry of no data left out before another, the seeds no longer run on from the first: "seeds 10 to 11"
+        described images of seeds 10 and 12 (fourth review of v1.64.1); left out at the end, the images kept are the first
+        ones and their seeds still run on (fifth review)."""
         r = run(self, r"""
         __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
           : url === '/api/image/generate' ? __response(200, {image: {data: [{b64_json: 'AAAA'}, {}, {b64_json: 'CCCC'}]}, seconds: 1, seed: 10})
@@ -1297,24 +1326,52 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
         self.assertIn("seeds 10 to 11", r["tail"])
 
     def test_a_result_button_focused_during_a_run_keeps_the_focus_when_it_ends_with_no_image(self):
-        """Shown again with its buttons, the last image's Download, focused during the run, went with the redraw (fifth
-        review of v1.64.1): the new one takes the focus."""
+        """Shown again with its buttons, the last image's Download, Enlarge or Edit this one, focused during the run, went
+        with the redraw (fifth review of v1.64.1; each of the three since the sixth): the one kept, or its new copy, holds
+        the focus."""
         r = run(self, r"""
-        let answer = true;
-        __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
-          : url === '/api/image/generate' ? new Promise(res => { answer = () => res(__response(409, {error: 'busy'})); })
-          : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
-        feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
-        imgShow({data: [{b64_json: 'AAAA'}], prompt: 'an ant'}, 'png');
-        $('img-prompt').value = 'a cat'; imgSync();
-        const going = imgRun(); await __settle();
-        const old = [...$('img-meta').querySelectorAll('button')][0]; old.focus();
-        answer(); await going; await __settle();
-        const f = document.activeElement;
-        report({name: f && f.getAttribute('aria-label'), inMeta: $('img-meta').contains(f)});
+        const out = [];
+        for (const i of [0, 1, 2]){
+          let answer = true;
+          __fetch = async url => url === '/api/csrf' ? __response(200, {token: 't'})
+            : url === '/api/image/generate' ? new Promise(res => { answer = () => res(__response(409, {error: 'busy'})); })
+            : url === '/api/image' ? __response(200, {available: true, installed: true, progress: {}}) : new Promise(() => {});
+          feed({lifecycle: life({'qwen38-sglang.service': eng('stopped'), 'qwen38-image.service': eng('ready', {target: 'image'})})});
+          imgShow({data: [{b64_json: 'AAAA'}], prompt: 'an ant'}, 'png');
+          $('img-prompt').value = 'a cat'; imgSync();
+          const going = imgRun(); await __settle();
+          [...$('img-meta').querySelectorAll('button')][i].focus();
+          answer(); await going; await __settle();
+          const f = document.activeElement;
+          out.push({name: f && (f.getAttribute('aria-label') || f.textContent), inMeta: $('img-meta').contains(f)});
+        }
+        report(out);
         """)
-        # a Download in the row, the one kept or its new copy (the page's DOM keeps a removed one as the focus, outside it)
-        self.assertEqual(r, {"name": "Download the image", "inMeta": True})
+        # a button in the row, the one kept or its new copy (the page's DOM keeps a removed one as the focus, outside it)
+        self.assertEqual(r, [{"name": "Download the image", "inMeta": True}, {"name": "Enlarge the image", "inMeta": True},
+                             {"name": "Edit this one", "inMeta": True}])
+
+    def test_an_open_viewer_keeps_its_opener_through_the_give_back(self):
+        """With the viewer open from Enlarge, an idle lane's give-back drew the result's buttons anew: Enlarge, the viewer's
+        opener, went with them, and closing the viewer left the focus nowhere (sixth review of v1.64.1). The give-back
+        waits for the viewer to shut."""
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        imgShow({data: [{b64_json: 'AAAA'}], prompt: 'an ant'}, 'png');
+        const big = [...$('img-meta').querySelectorAll('button')][1]; big.focus(); big.click(); await __settle();
+        const opened = !$('viewer').hidden;
+        imgWorking('Someone else’s image');                    // a poll puts a ring behind the viewer
+        IS.busy = false; imgProgress(null); imgProgress(null);  // the lane idle while the viewer is open
+        const behind = $('img-screen').dataset.mode;
+        closeViewer(); await __settle();
+        const back = document.activeElement === big && $('img-meta').contains(big);   // read before the give-back's redraw
+        imgProgress(null);                                      // idle again, the viewer shut
+        const f = document.activeElement;
+        report({opened, behind, back, after: $('img-screen').dataset.mode,
+                focus: f && f.getAttribute('aria-label'), inMeta: $('img-meta').contains(f)});
+        """)
+        self.assertEqual(r, {"opened": True, "behind": "work", "back": True, "after": "show",
+                             "focus": "Enlarge the image", "inMeta": True})
 
     def test_a_ring_put_back_after_a_run_gives_way_once_the_lane_is_idle(self):
         """After a 504 or a 409 the engine goes on, a poll puts the ring back, and once the lane was idle nothing gave the
@@ -1329,10 +1386,11 @@ class ALibraryButtonAtWorkKeepsTheFocus(unittest.TestCase):
         await imgRun(); await __settle();
         IS.busy = true; imgProgress({stage: 'denoising', label: 'denoising'});   // the engine still at it
         const during = $('img-screen').dataset.mode;
-        IS.busy = false; imgProgress(null);                                      // the lane idle
-        report({during, after: $('img-screen').dataset.mode, shown: [...$('img-screen').querySelectorAll('img')].map(i => i.getAttribute('aria-label'))});
+        IS.busy = false; imgProgress(null); const once = $('img-screen').dataset.mode;   // one idle answer: not enough
+        imgProgress(null);                                                               // idle two polls in a row
+        report({during, once, after: $('img-screen').dataset.mode, shown: [...$('img-screen').querySelectorAll('img')].map(i => i.getAttribute('aria-label'))});
         """)
-        self.assertEqual(r, {"during": "work", "after": "show", "shown": ["The image, made from: an ant. Open it at full size"]})
+        self.assertEqual(r, {"during": "work", "once": "work", "after": "show", "shown": ["The image, made from: an ant. Open it at full size"]})
 
     def test_a_samples_entries_with_no_data_are_no_image(self):
         """The sample reference took the answer's first entry and drew every entry, an empty one too (fifth review of
