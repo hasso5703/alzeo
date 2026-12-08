@@ -309,7 +309,7 @@ function vidHistory(){
     // its name begins with the words it shows, then its place: two videos made from one prompt read the same, and the
     // words shown were not in it (review of v1.64.1)
     const shown = h.req ? `${h.req.seconds} s` : h.id.slice(0, 6);
-    b.setAttribute('aria-label', `Play ${shown}, history ${i + 1} of ${VS.history.length}: ` + (h.req ? h.req.prompt.slice(0, 60) : h.id));
+    b.setAttribute('aria-label', `Play ${shown}, history ${i + 1} of ${VS.history.length}` + (h.req && h.req.prompt ? ': ' + h.req.prompt.slice(0, 60) : ''));
     if (h.thumb){ const im = el('img'); im.src = h.thumb; im.alt = ''; b.append(im); }
     b.append(el('span', null, shown));
     b.addEventListener('click', () => { vidDone(h.id, h.took, h.req); });

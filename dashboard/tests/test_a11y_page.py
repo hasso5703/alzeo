@@ -351,13 +351,14 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
         feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
         const b = $('img-run'), read = () => [b.textContent, b.getAttribute('aria-label')];
         IS.mode = 't2i'; imgSync(); const gen = read();
-        IS.mode = 'edit'; IS.refs = [{name: 'a.jpg', dataUrl: 'data:,', w: 1, h: 1}]; imgDrawRefs(); const one = read();
+        IS.mode = 'edit'; IS.refs = []; imgDrawRefs(); const none = read();
+        IS.refs = [{name: 'a.jpg', dataUrl: 'data:,', w: 1, h: 1}]; imgDrawRefs(); const one = read();
         IS.refs.push({name: 'b.jpg', dataUrl: 'data:,', w: 1, h: 1}); imgDrawRefs(); const two = read();
         IS.mode = 't2i'; imgSync(); const back = read();
-        report({gen, one, two, back});
+        report({gen, none, one, two, back});
         """)
-        self.assertEqual(r, {"gen": ["Generate", None], "one": ["Edit", "Edit the picture"], "two": ["Edit", "Edit the pictures"],
-                             "back": ["Generate", None]})
+        self.assertEqual(r, {"gen": ["Generate", None], "none": ["Edit", "Edit, no picture yet"], "one": ["Edit", "Edit the picture"],
+                             "two": ["Edit", "Edit the pictures"], "back": ["Generate", None]})
 
     def test_librarys_header_buttons_say_what_they_act_on(self):
         """Library had two buttons read "Scan", the checkpoints' and the inventory's (found after v1.64.0 was out), and its
@@ -426,11 +427,19 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
                       {id: 'v1', took: 1, req: {prompt: 'a red fox', seconds: 6}, thumb: null}];
         vidHistory();
         const names = [...$('vid-history').querySelectorAll('button')].map(b => [b.textContent, b.getAttribute('aria-label')]);
+        // no prompt, or no request kept: no colon left hanging, the id not said twice (final review)
+        VS.history = [{id: 'abc123def', took: 1, req: null, thumb: null}, {id: 'v0', took: 1, req: {prompt: '', seconds: 4}, thumb: null}];
+        vidHistory();
+        const bare = [...$('vid-history').querySelectorAll('button')].map(b => b.getAttribute('aria-label'));
+        VS.history = [{id: 'v2', took: 1, req: {prompt: 'a red fox', seconds: 4}, thumb: null},
+                      {id: 'v1', took: 1, req: {prompt: 'a red fox', seconds: 6}, thumb: null}];
+        vidHistory();
         const old = $('vid-history').querySelectorAll('button')[1]; old.focus(); vidHistory();
         const f = document.activeElement;
-        report({names, focus: f && f.getAttribute('aria-label'), inList: f !== old && $('vid-history').contains(f)});
+        report({names, bare, focus: f && f.getAttribute('aria-label'), inList: f !== old && $('vid-history').contains(f)});
         """)
         self.assertEqual(r["names"], [["4 s", "Play 4 s, history 1 of 2: a red fox"], ["6 s", "Play 6 s, history 2 of 2: a red fox"]])
+        self.assertEqual(r["bare"], ["Play abc123, history 1 of 2", "Play 4 s, history 2 of 2"])
         # the page's DOM keeps a removed button as the focus: the new one, in the list, must hold it (third review)
         self.assertEqual((r["focus"], r["inList"]), ("Play 6 s, history 2 of 2: a red fox", True))
 

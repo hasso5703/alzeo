@@ -161,7 +161,7 @@ function imgSync(){
   show('img-refbox', imgEditing());
   setText('img-run', imgEditing() ? 'Edit' : 'Generate');
   // in edit mode its name says what it edits, the word it shows first: "Edit" alone said nothing of the pictures
-  if (imgEditing()) $('img-run').setAttribute('aria-label', IS.refs.length > 1 ? 'Edit the pictures' : 'Edit the picture');
+  if (imgEditing()) $('img-run').setAttribute('aria-label', IS.refs.length > 1 ? 'Edit the pictures' : IS.refs.length ? 'Edit the picture' : 'Edit, no picture yet');
   else $('img-run').removeAttribute('aria-label');
   // Under the Turbo the slider shows the eight steps the checkpoint runs, its thumb too (it
   // stayed on the base's 40 beside an 8, seen on the reference box), and keeps the base's
