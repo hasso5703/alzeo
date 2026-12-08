@@ -1,22 +1,29 @@
 # Changelog
 
-## v1.64.1 (2026-12-08): Video's Remove, Image's Edit this one and Download, and Library's Scan say what they act on
+## v1.64.1 (2026-12-08): the buttons v1.64.0 left reading alike or unclear say what they act on
 
-v1.64.0 audited the cockpit view by view for a screen reader and said that every control says what it acts on. Six
-buttons did not, found once it was out; two of them appear only once a video frame is picked, a state the audit had not
-drawn.
+v1.64.0 audited the cockpit view by view for a screen reader and said that every control says what it acts on. Some
+did not, found once it was out and by the review of this release: a few appear only in a state the audit had not drawn
+(a video frame picked, a scan failed, two works of one prompt), and others read the same as a neighbour.
 
-- **Video's Remove of a frame says which frame.** Once a first or a last frame is picked, its zone shows a Remove button,
-  and both read "Remove". Each is named now, "Remove the first frame, dawn.png", its name beginning with the word it
-  shows.
-- **Image's Edit this one says which image, and one image's Download says what it downloads.** Of several images made,
-  Edit this one takes the first and did not say so, where Enlarge beside it did ("Enlarge image 1 of 2"): it reads
-  "Edit this one, image 1 of 2". One image's Download read "Download" alone: it reads "Download the image".
-- **Library's two Scan say what they scan.** The checkpoints' table and the inventory's each have a Scan button, and
-  both read "Scan". Each is named by its words and its table's heading ("Scan Checkpoints on disk"), so "Scanning…" is
-  said too while it runs.
-- **A test holds it for every view and every state.** A button the cockpit's script makes with fixed words is named by
-  what it acts on, or its words say it and it is listed with why; and no two buttons of one view read the same words
+- **Video.** Once a first or a last frame is picked, its zone shows a Remove button, and both read "Remove": each says
+  its frame now ("Remove the first frame, dawn.png"), and pressed, it gives the focus to its frame's picker, where the
+  focus fell to the page's top.
+- **Image.** Of several images made, Edit this one takes the first and did not say so, where Enlarge beside it did: it
+  reads "Edit this one, image 1 of 2". One image's Download and Enlarge read "Download" and "Enlarge" alone: they read
+  "Download the image" and "Enlarge the image".
+- **The history of Image and of Video.** Two works made from one prompt read the same: each says its place now ("Show
+  again, image 2 of 3: ...", "Play video 1 of 2: ..."). Show again added the image to the history once more at each
+  press, until copies pushed the other images out of its twelve places: it moves the image to the front.
+- **Library.** Its four header buttons (Recipes' Load, Checkpoints on disk's Scan, Pins against upstream's Check, What
+  this repo installed's Scan) did not say what they act on, and all read "Retry" after a failure: each is named by its
+  words and its table's heading ("Scan Checkpoints on disk", "Retry Recipes"). A repository in two caches had a Delete
+  in each, read the same: each says its cache.
+- **Decide.** Each question's Add and each option's or level's remove say their question ("Add an option to question
+  2", "Remove option 1 of question 2"): with two choice questions, they read the same.
+- **Tests hold it.** A button the cockpit's script makes with fixed words is named where it is made, or its words say
+  what it acts on and are listed with why; no two buttons of a view or of a dialog of the page read the same, their
+  names and descriptions read as a screen reader reads them; and none read the same in the states above
   (dashboard/tests/test_a11y_page.py, each test red on v1.64.0).
 
 What an update does: it rewrites the cockpit's page (the cockpit restarts, as at every update); the lane that serves
