@@ -2374,11 +2374,137 @@ if [ -z "$SECONDARY" ] && [ "$NO_SERVICE" -eq 0 ]; then
       --units /etc/systemd/system/ --lane "$LANE" ${CHOSE[@]+"${CHOSE[@]}"} ${REC_FLAG[@]+"${REC_FLAG[@]}"} \
     || echo "NOTE: could not list this box's settings against the recommended ones; the run goes on."
 fi
+# claude-local (discussion #59, 2026-10-23): Claude Code on the lane this box serves, with that
+# lane's context and answer budget, worked out at each launch by claude-local.py (its docstring
+# says how). Installed whether or not the opencode integration is on, since it falls back to a
+# pair that fits every lane; the run for the other text lane leaves it to the run that serves.
+# Never clobbers a claude-local that is not this repo's, but for the one discussion #59's reply of
+# 2026-10-22 gave to copy to that path until this launcher came (known by its first comment and
+# its last line): it is kept beside, in case it was edited, and replaced (2026-10-23).
+# None of it fails the install, as none of opencode's does: a launcher that could not be written
+# stopped a whole run before its units (found in review, 2026-10-24). The same launcher in place is
+# left as it is, and nothing is said (it is written at step 1 since v1.64.2, see there).
+claude_local_text(){   # the launcher as this run writes it
+  cat <<CLWRAP
+#!/bin/bash
+# claude-local launcher installed by dgx-spark-qwen38: Claude Code on the lane this box serves.
+# The key, the model and the limits are read at each launch by claude-local.py in the clone.
+export QWEN38_CONFIG_DIR="\${QWEN38_CONFIG_DIR:-$CONFIG_DIR}"
+export QWEN38_PROXY_URL="\${QWEN38_PROXY_URL:-http://127.0.0.1:$PROXY_PORT}"
+exec python3 -I "$REPO_DIR/clients/claude-local.py" "\$@"
+CLWRAP
+}
+claude_local_will_change(){   # the run would write a launcher in place of this one: this repo's or #59's, not this text
+  local CL_BIN="$HOME/.local/bin/claude-local"
+  [ -z "$SECONDARY" ] && [ -e "$CL_BIN" ] || return 1
+  grep -q 'dgx-spark-qwen38' "$CL_BIN" 2>/dev/null \
+    || { grep -qx '# ~/.local/bin/claude-local: Claude Code on the lane the box serves' "$CL_BIN" && grep -qx 'exec claude "$@"' "$CL_BIN"; } \
+    || return 1
+  [ ! -x "$CL_BIN" ] || [ "$(cat "$CL_BIN")" != "$(claude_local_text)" ]
+}
+# At step 1, before the downloads: this repo's launcher that names a claude-local.py of this clone it no longer has (the
+# root's, before v1.64.2) is written anew; any other change waits for step 7, as before, so that a run from another clone
+# that step 2 refuses never points it there (review of v1.64.2).
+claude_local_repair(){
+  local CL_BIN="$HOME/.local/bin/claude-local" named
+  [ -z "$SECONDARY" ] && [ -f "$CL_BIN" ] && grep -q 'dgx-spark-qwen38' "$CL_BIN" 2>/dev/null || return 0
+  named="$(sed -n 's/^exec python3 -I "\([^"]*\)".*/\1/p' "$CL_BIN" | head -1)"
+  case "$named" in "$REPO_DIR"/*) [ -e "$named" ] || claude_local_launcher ;; esac
+  return 0
+}
+claude_local_launcher(){
+  [ -z "$SECONDARY" ] || return 0
+  local CL_BIN="$HOME/.local/bin/claude-local" new
+  if [ -f "$CL_BIN" ] && grep -qx '# ~/.local/bin/claude-local: Claude Code on the lane the box serves' "$CL_BIN" \
+     && grep -qx 'exec claude "$@"' "$CL_BIN"; then
+    if mv -f "$CL_BIN" "$CL_BIN.from-59"; then
+      echo "the claude-local of discussion #59's reply is kept as $CL_BIN.from-59, and this repo's launcher replaces it"
+    fi
+  fi
+  if [ -e "$CL_BIN" ] && ! grep -q 'dgx-spark-qwen38' "$CL_BIN" 2>/dev/null; then
+    echo "NOTE: an unrelated 'claude-local' exists at $CL_BIN; not installing the launcher."
+    echo "      Launch Claude Code on this box with:  python3 -I $REPO_DIR/clients/claude-local.py"
+    return 0
+  fi
+  new="$(claude_local_text)"
+  [ -f "$CL_BIN" ] && [ -x "$CL_BIN" ] && [ "$(cat "$CL_BIN")" = "$new" ] && return 0
+  if mkdir -p "$HOME/.local/bin" && printf '%s\n' "$new" > "$CL_BIN" && chmod +x "$CL_BIN"; then
+    echo "installed the claude-local launcher at $CL_BIN (Claude Code on the lane that serves)"
+  else
+    echo "NOTE: could not write the claude-local launcher at $CL_BIN (see above); the install goes on."
+    echo "      Launch Claude Code on this box with:  python3 -I $REPO_DIR/clients/claude-local.py"
+  fi
+}
+# The cockpit, when it is this clone's and its process runs older code than the clone's: get.sh moves the files before this
+# run, and that process, until step 10 restarts it, runs the code it started with, whose buttons may name a file at a place
+# it no longer has (v1.64.2 moved 124 of them into folders: Load, Settings and the apply of an update named scripts at the
+# root). It runs this clone's code from now (review of v1.64.2, decision of 2026-12-08). The update runs in a terminal, never
+# from the cockpit, which this restart does not cut.
+cockpit_runs_older(){   # its files: those step 10 compares (dashboard/install-dashboard.sh), its code and what it loads once
+  [ -f /etc/systemd/system/qwen38-dashboard.service ] \
+    && grep -qF "$REPO_DIR/dashboard/cockpit.py" /etc/systemd/system/qwen38-dashboard.service \
+    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/clients/oc-fit-limits.py" \
+         "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" \
+         "$REPO_DIR/lanes/conformity.py" "$REPO_DIR/lanes/boxmem.py" "$REPO_DIR/lanes/lane_registry.py" "$REPO_DIR/CHANGELOG.md"
+}
+# The job the cockpit's process runs now, by its audit log (a job_start since that process started, with no job_end):
+# its action, else nothing and false. A Load, a switch or a fetch never gets here (runs_beside stops the run before), but
+# a deletion of Library, a smoke or a GPU clock cap runs in the cockpit's own process, which a restart ends.
+cockpit_job_runs(){
+  local started
+  started="$(systemctl show -p ExecMainStartTimestamp --value --timestamp=unix qwen38-dashboard.service 2>/dev/null | tr -dc '0-9')"
+  [ -n "$started" ] && [ -f "$CONFIG_DIR/cockpit-audit.log" ] || return 1
+  # the log past its bound is renamed .1 (append_journal): a job begun before that is there. The cockpit writes its times
+  # in the system's zone (its unit sets no TZ), which this shell's TZ may not be
+  # (no .1 yet is the common case: under pipefail a cat of it that fails would make the whole pipe false)
+  { cat "$CONFIG_DIR/cockpit-audit.log.1" 2>/dev/null || true; cat "$CONFIG_DIR/cockpit-audit.log"; } | tail -n 4000 | env -u TZ python3 -I -c '
+import json, sys, time
+started, running = int(sys.argv[1]), {}
+for line in sys.stdin:
+    try:
+        e = json.loads(line)
+        if e.get("kind") not in ("job_start", "job_end") or time.mktime(time.strptime(e["ts"], "%Y-%m-%d %H:%M:%S")) < started:
+            continue
+    except (ValueError, KeyError, TypeError):
+        continue
+    if e["kind"] == "job_start":
+        running[e.get("id")] = e.get("action", "a job")
+    else:
+        running.pop(e.get("id"), None)
+print(", ".join(sorted(set(running.values()))))
+sys.exit(0 if running else 1)' "$started"
+}
+cockpit_follows_clone(){
+  [ "$NO_SERVICE" -eq 0 ] && [ -z "${SECONDARY:-}" ] || return 0
+  cockpit_runs_older || return 0
+  local job
+  if job="$(cockpit_job_runs)"; then
+    echo "NOTE: the cockpit runs older code than this clone's, and a job of its own now ($job): it is left as it is, for step 10."
+    return 0
+  fi
+  echo "The cockpit runs older code than this clone's: restarting it now, so that its buttons run this clone's scripts."
+  sudo systemctl restart qwen38-dashboard.service \
+    || echo "NOTE: could not restart the cockpit now; step 10 does, and until then its buttons may name files that moved."
+}
 # --plan ends here, before the first step: nothing above writes but the marker of --no-cockpit (and
 # --with-cockpit takes it away), which it leaves as it is, as it leaves an older release's --no-<lane>
 # markers, which any other run takes away.
 if [ "$PLAN_ONLY" -eq 1 ]; then
   echo
+  # what still names the places of an older release, which --plan does not change (get.sh moved this clone's files)
+  if claude_local_will_change; then
+    echo "NOTE: the claude-local launcher is not the one this clone writes (it may name a file of an older release); the run"
+    echo "      without --plan rewrites it."
+  fi
+  if [ "$NO_SERVICE" -eq 0 ] && [ -z "$SECONDARY" ] && cockpit_runs_older; then
+    if _job="$(cockpit_job_runs)"; then
+      echo "NOTE: the cockpit runs older code than this clone's, and a job of its own now ($_job): the run without --plan"
+      echo "      leaves it to step 10."
+    else
+      echo "NOTE: the cockpit runs older code than this clone's, and its buttons may name files that moved; the run without"
+      echo "      --plan restarts it before anything else."
+    fi
+  fi
   echo "--plan: nothing was changed. The same command without --plan applies it."
   exit 0
 fi
@@ -2705,6 +2831,10 @@ if [ "$NO_SERVICE" -eq 0 ] && [ -z "${SECONDARY:-}" ]; then
   SUDO_KEEPER=$!
   trap 'kill "$SUDO_KEEPER" 2>/dev/null || true; forget_run_mark' EXIT
 fi
+# What lives on from the release before and names its files' places, brought to this clone now, before any download: an
+# update that stopped on the way left the claude-local launcher and the cockpit naming files that had moved (v1.64.2)
+claude_local_repair
+cockpit_follows_clone
 echo "OK (aarch64, ${TOTAL_GIB} GiB of memory: a ${MEM_CLASS} GB box, ${FREE_DISK_GB} GiB free)"
 # What the image and video lanes build or run with, which DGX OS lacks: Python's headers, which
 # their first Load builds xatlas against, and ffmpeg, which the video pipeline refuses to start
@@ -4318,40 +4448,9 @@ fi
 fi
 # end of step 7
 
-# claude-local (discussion #59, 2026-10-23): Claude Code on the lane this box serves, with that
-# lane's context and answer budget, worked out at each launch by claude-local.py (its docstring
-# says how). Installed whether or not the opencode integration is on, since it falls back to a
-# pair that fits every lane; the run for the other text lane leaves it to the run that serves.
-# Never clobbers a claude-local that is not this repo's, but for the one discussion #59's reply of
-# 2026-10-22 gave to copy to that path until this launcher came (known by its first comment and
-# its last line): it is kept beside, in case it was edited, and replaced (2026-10-23).
-# None of it fails the install, as none of opencode's does: a launcher that could not be written
-# stopped a whole run before its units (found in review, 2026-10-24).
-if [ -z "$SECONDARY" ]; then
-  CL_BIN="$HOME/.local/bin/claude-local"
-  if [ -f "$CL_BIN" ] && grep -qx '# ~/.local/bin/claude-local: Claude Code on the lane the box serves' "$CL_BIN" \
-     && grep -qx 'exec claude "$@"' "$CL_BIN"; then
-    if mv -f "$CL_BIN" "$CL_BIN.from-59"; then
-      echo "the claude-local of discussion #59's reply is kept as $CL_BIN.from-59, and this repo's launcher replaces it"
-    fi
-  fi
-  if [ -e "$CL_BIN" ] && ! grep -q 'dgx-spark-qwen38' "$CL_BIN" 2>/dev/null; then
-    echo "NOTE: an unrelated 'claude-local' exists at $CL_BIN; not installing the launcher."
-    echo "      Launch Claude Code on this box with:  python3 -I $REPO_DIR/clients/claude-local.py"
-  elif mkdir -p "$HOME/.local/bin" && cat > "$CL_BIN" <<CLWRAP && chmod +x "$CL_BIN"; then
-#!/bin/bash
-# claude-local launcher installed by dgx-spark-qwen38: Claude Code on the lane this box serves.
-# The key, the model and the limits are read at each launch by claude-local.py in the clone.
-export QWEN38_CONFIG_DIR="\${QWEN38_CONFIG_DIR:-$CONFIG_DIR}"
-export QWEN38_PROXY_URL="\${QWEN38_PROXY_URL:-http://127.0.0.1:$PROXY_PORT}"
-exec python3 -I "$REPO_DIR/clients/claude-local.py" "\$@"
-CLWRAP
-    echo "installed the claude-local launcher at $CL_BIN (Claude Code on the lane that serves)"
-  else
-    echo "NOTE: could not write the claude-local launcher at $CL_BIN (see above); the install goes on."
-    echo "      Launch Claude Code on this box with:  python3 -I $REPO_DIR/clients/claude-local.py"
-  fi
-fi
+# the claude-local launcher, written here as before v1.64.2 (claude_local_launcher, above step 1); step 1 repaired it
+# already when it named a file of this clone that had moved
+claude_local_launcher
 
 # What this run installed, written down in $CONFIG_DIR/installed.json by conformity.py (since
 # v1.36.0, 2026-10-17): the release and its commit, how the run ended, and the choices made on

@@ -374,8 +374,10 @@ class TheProxyItReaches(unittest.TestCase):
 
 class TheInstallerWritesIt(unittest.TestCase):
     TEXT = (REPO / "install.sh").read_text()
-    START = TEXT.index('if [ -z "$SECONDARY" ]; then\n  CL_BIN=')
-    BLOCK = TEXT[START:TEXT.index("\nfi\n", TEXT.index('echo "installed the claude-local launcher at', START)) + len("\nfi\n")]
+    # a function since v1.64.2, which step 1 calls before the downloads (tests/test_install_follows_the_clone_early.py)
+    START = TEXT.index("\nclaude_local_launcher(){") + 1
+    BLOCK = (TEXT[TEXT.index("\nclaude_local_text(){") + 1:TEXT.index("\n}\n", TEXT.index("\nclaude_local_text(){")) + 3]
+             + TEXT[START:TEXT.index("\n}\n", START) + 3] + "claude_local_launcher\n")
 
     def run_block(self, existing=None):
         home = pathlib.Path(tempfile.mkdtemp(prefix="claude-local-home-"))

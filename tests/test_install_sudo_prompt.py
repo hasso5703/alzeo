@@ -44,6 +44,8 @@ def run(snippet, ticket, answer, no_service=0):
     log = t / "calls"
     script = ("set -euo pipefail\n"
               "die(){ echo \"DIE: $*\"; exit 1; }\nforget_run_mark(){ :; }\n"
+              # what step 1 does once sudo is there (tests/test_install_follows_the_clone_early.py holds it)
+              "claude_local_repair(){ :; }\ncockpit_follows_clone(){ :; }\n"
               f"NO_SERVICE={no_service}\n" + snippet + "\necho REACHED\n")
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{t}:/usr/bin:/bin", "SUDO_LOG": str(log),

@@ -98,7 +98,7 @@ class EveryRunThatEndsWellRecordsIt(unittest.TestCase):
         secondary = TEXT.index('if [ -n "$SECONDARY" ]; then\n  # Installed, not enabled and not started')
         own_exit = TEXT.index("  exit 0\n", secondary)
         self.assertNotIn("record_install", TEXT[secondary:own_exit])
-        plan = TEXT.index('if [ "$PLAN_ONLY" -eq 1 ]; then\n  echo\n  echo "--plan: nothing was changed.')
+        plan = TEXT.index('if [ "$PLAN_ONLY" -eq 1 ]; then\n  echo\n')
         plan_exit = TEXT.index("  exit 0\n", plan)
         self.assertNotIn("record_install", TEXT[plan:plan_exit])
         self.assertLess(plan_exit, TEXT.index('step "1/10 Preflight checks"'), "--plan ends before step 1")
