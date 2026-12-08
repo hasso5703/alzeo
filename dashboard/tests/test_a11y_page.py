@@ -313,6 +313,41 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
     def test_the_seeds_dice_says_what_it_picks(self):
         self.assertIn('<button class="btn" id="vid-dice" type="button" aria-label="Pick one, a random seed">Pick one</button>', HTML)
 
+    def test_a_video_frames_remove_says_which_frame(self):
+        """The first frame's Remove and the last frame's read "Remove" alike (found after v1.64.0 was out: the audit read
+        the view before a frame was picked). Its name begins with the word it shows."""
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        VS.frames.first = {name: 'dawn.png', dataUrl: 'data:,', cut: 0};
+        VS.frames.last = {name: 'dusk.png', dataUrl: 'data:,', cut: 0};
+        vidDrawFrames();
+        report(['first', 'last'].map(t => [...$(`vid-${t}-drop`).querySelectorAll('button')].map(b => [b.textContent, b.getAttribute('aria-label')])));
+        """)
+        self.assertEqual(r, [[["Remove", "Remove the first frame, dawn.png"]], [["Remove", "Remove the last frame, dusk.png"]]])
+
+    def test_an_images_edit_and_download_say_which_image(self):
+        """Of several images made, Edit this one takes the first and did not say so, as Enlarge does; one image's Download
+        said "Download" and not what (found after v1.64.0 was out). Each name begins with the words it shows."""
+        r = run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')})});
+        const named = () => [...$('img-meta').querySelectorAll('button')].map(b => [b.textContent, b.getAttribute('aria-label')]);
+        imgShow({data: [{b64_json: 'AAAA'}, {b64_json: 'AAAA'}], prompt: 'a red fox in the snow'}, 'png');
+        const two = named();
+        imgShow({data: [{b64_json: 'AAAA'}], prompt: 'a red fox in the snow'}, 'png');
+        report({two, one: named()});
+        """)
+        self.assertEqual(r["two"], [["Download 2 images", None], ["Enlarge", "Enlarge image 1 of 2"],
+                                    ["Edit this one", "Edit this one, image 1 of 2"]])
+        self.assertEqual(r["one"], [["Download", "Download the image"], ["Enlarge", None], ["Edit this one", None]])
+
+    def test_librarys_two_scans_say_what_they_scan(self):
+        """Library had two buttons read "Scan", the checkpoints' and the inventory's (found after v1.64.0 was out). Each is
+        named by its own words and its table's heading, so "Scanning…" is said too while it runs."""
+        for btn, head, words in (("reg-btn", "h-reg", "Checkpoints on disk"), ("inv-btn", "h-inv", "What this repo installed")):
+            with self.subTest(button=btn):
+                self.assertIn('<h2 id="%s">%s</h2>' % (head, words), HTML)
+                self.assertRegex(HTML, r'<button [^>]*id="%s"[^>]*aria-labelledby="%s %s">Scan</button>' % (btn, btn, head))
+
 
 
 class AResultIsReachedAndSaid(unittest.TestCase):

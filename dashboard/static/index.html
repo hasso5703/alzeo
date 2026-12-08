@@ -801,7 +801,7 @@
           <p class="help" id="rcp-dir"></p>
         </section>
           <section class="panel">
-            <header><h2>Checkpoints on disk</h2><div class="btn-row"><span class="aside" id="reg-age"></span><button class="btn sm danger" id="reg-del" type="button" hidden>Delete the stray revisions</button><button class="btn sm" id="reg-btn" type="button">Scan</button></div></header>
+            <header><h2 id="h-reg">Checkpoints on disk</h2><div class="btn-row"><span class="aside" id="reg-age"></span><button class="btn sm danger" id="reg-del" type="button" hidden>Delete the stray revisions</button><button class="btn sm" id="reg-btn" type="button" aria-labelledby="reg-btn h-reg">Scan</button></div></header>
 <p class="muted" id="reg-disks" style="margin-bottom:var(--s-3)"></p>
             <div class="scroll-x"><table class="tbl dense stack" id="reg-models" aria-label="Checkpoints on disk"><thead><tr><th>Model</th><th>Revision</th><th class="r">Size</th><th class="r">On disk</th><th>Status</th><th><span class="sr">Delete</span></th></tr></thead><tbody><tr class="empty"><td colspan="6">Scan lists the checkpoints in the Hugging Face cache.</td></tr></tbody></table></div>
             <h3 style="font-size:var(--t-14); margin:var(--s-5) 0 var(--s-2)">What each lane can load</h3>
@@ -822,7 +822,7 @@
               <div class="scroll-x" style="margin-top:var(--s-3)"><table class="tbl dense stack" id="up-table" aria-label="Pins against upstream"><thead><tr><th>Model</th><th>Pinned</th><th>Upstream</th><th>Status</th></tr></thead><tbody><tr class="empty"><td colspan="4">Check compares each pin with the tip of its repository.</td></tr></tbody></table></div>
             </section>
             <section class="panel">
-              <header><h2>What this repo installed</h2><button class="btn sm" id="inv-btn" type="button">Scan</button></header>
+              <header><h2 id="h-inv">What this repo installed</h2><button class="btn sm" id="inv-btn" type="button" aria-labelledby="inv-btn h-inv">Scan</button></header>
               <p class="muted" id="inv-line">The read-only inventory uninstall.sh would work from.</p>
               <div class="scroll-x" style="margin-top:var(--s-3)"><table class="tbl dense" id="inv-table" aria-label="What this repo installed"><thead><tr><th>Kind</th><th>What</th></tr></thead><tbody><tr class="empty"><td colspan="2">Scan reads what this repo put on the box.</td></tr></tbody></table></div>
             </section>

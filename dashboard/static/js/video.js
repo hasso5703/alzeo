@@ -424,6 +424,7 @@ function vidDrawFrames(){
     if (f){
       const im = el('img'); im.src = f.dataUrl; im.alt = `${tag} frame: ${f.name}`; zone.append(im);
       const x = el('button', 'btn sm x', 'Remove'); x.type = 'button';
+      x.setAttribute('aria-label', `Remove the ${tag} frame, ${f.name}`);   // the first's and the last's read "Remove" alike
       x.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); VS.frames[tag] = null; vidDrawFrames(); vidSync(); });
       zone.append(x);
     }

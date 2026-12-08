@@ -285,6 +285,7 @@ function imgShow(out, fmt){
   const meta = $('img-meta'); clear(meta);
   const bytes = imgs.reduce((a, d) => a + (d.b64_json || '').length * 0.75, 0);
   const dl = el('button', 'btn primary', imgs.length > 1 ? `Download ${imgs.length} images` : 'Download'); dl.type = 'button';
+  if (imgs.length === 1) dl.setAttribute('aria-label', 'Download the image');
   dl.addEventListener('click', () => imgs.forEach((d, i) => { const a = document.createElement('a'); a.href = 'data:application/octet-stream;base64,' + d.b64_json;
     a.download = name(i); a.click(); }));
   meta.append(dl);
@@ -293,6 +294,7 @@ function imgShow(out, fmt){
     big.addEventListener('click', () => { const first = sc.querySelector('img'); if (first) first.click(); });
     meta.append(big); }
   if (imgs.length){ const again = el('button', 'btn', 'Edit this one'); again.type = 'button';
+    if (imgs.length > 1) again.setAttribute('aria-label', `Edit this one, image 1 of ${imgs.length}`);   // it takes the first
     again.addEventListener('click', () => { if (IS.refs.length >= 10) return toast('Ten references is the maximum.', 'warn');
       imgAddRef('previous-output.png', `data:image/${kind};base64,${imgs[0].b64_json}`, () => { IS.mode = 'edit'; imgSync();
         toast(`Added as Picture ${IS.refs.length}: describe the change and press Edit.`, 'ok'); }); });
