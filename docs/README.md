@@ -40,6 +40,7 @@ Each lane, its own page (every number, the builds tried and why this one) and it
 | Liquid AI LFM2.5 24B-A2B | [The LFM2.5 lane](lfm25-lane.md) | [Liquid AI LFM2.5 24B-A2B](models/lfm25.md) |
 | Liquid AI LFM3 | [The LFM3 lane](lfm3-lane.md) | [Liquid AI LFM3 1.7B](models/lfm3.md) |
 | Inkling 2 Mini | [The Inkling lane](inkling-lane.md) | [Inkling 2 Mini](models/inkling.md) |
+| Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 on TensorFold, recipe by MiaAI-Lab: the engine, how to build its image, what the units run | [The TensorFold lanes](tensorfold-lanes.md) | [Qwen4 35B-A3B FP8](models/qwen4-35b-fp8.md), [Cyber-Frost 35B FP8](models/cyber-frost-35b.md) |
 | Qwen-Image 2.1: every number, every refusal and how the runtime is pinned | [The image lane](image-lane.md) | [Qwen-Image 2.1](models/qwen-image-21.md) |
 | MiniMax-H3-Image | [The MiniMax-H3-Image lane](image-h3-lane.md) | [MiniMax-H3-Image](models/minimax-h3-image.md) |
 | MiniMax-H3, video with sound: every number, every refusal and how the runtime is pinned | [The video lane](video-lane.md) | [MiniMax-H3](models/minimax-h3.md) |

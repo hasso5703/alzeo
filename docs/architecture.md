@@ -6,7 +6,7 @@ the repository, its state files and the invariants CI holds are in [repo-map.md]
 ## Why this rather than a recipe
 
 **Why this rather than a recipe.** A recipe starts one model. On a Spark the hard part comes
-after: sixteen lanes take turns in one 128 GB pool, SGLang's memory accounting misses 25-40 GB of
+after: eighteen lanes take turns in one 128 GB pool, SGLang's memory accounting misses 25-40 GB of
 transient allocations in it, and a pool pushed to zero freezes the box until a power cycle
 ([the unified-memory trap](gb10-memory.md)). This repo is what lets them live on one box:
 
@@ -31,10 +31,10 @@ instead of generated text), **image generation** (Qwen-Image 2.1) and **video ge
 Bolt** since v1.34, **Nemotron 3.5 Super VL** since v1.35, **NVIDIA's FP4-Local build of the
 Flash-Next** since v1.37, **Ornith AI's Ornith 1.5 122B** since v1.38 and **Liquid AI's LFM3 1.7B** since
 v1.51, with, on SGLang, **Liquid AI's LFM2.5 24B-A2B** since v1.51 too and **Thinking Machines' Inkling 2 Mini**
-since v1.59 and **Qwen's Qwen4 35B-A3B** since v1.62, with **ATH-MaaS's OvisOCR3**, which reads documents on the GPU
+since v1.59 and **Qwen's Qwen4 35B-A3B** since v1.62, on TensorFold as MiaAI-Lab's recipe builds it **Qwen's Qwen4 35B-A3B FP8** and **Blackfrost AI's Cyber-Frost 35B FP8** since v1.65, with **ATH-MaaS's OvisOCR3**, which reads documents on the GPU
 beside the lane that serves, since v1.62 too. The one command installs
 all of it: the lane that serves, proved before the run ends, and every other lane on demand,
-built at its first Load from the cockpit (`--all-weights` builds and proves them all at install). One cockpit drives the nineteen lanes, one Load button moves between the sixteen that take turns on the GPU, and text answers on the same OpenAI-compatible API.
+built at its first Load from the cockpit (`--all-weights` builds and proves them all at install). One cockpit drives the twenty-one lanes, one Load button moves between the eighteen that take turns on the GPU, and text answers on the same OpenAI-compatible API.
 
 Also on the box: Aleph Alpha's **Kolibri-1** for German and English (48 tok/s, 166 at 8
 streams), NVIDIA's **Nemotron 3.5 Bolt**, which reads images and video (140 tok/s alone on code,

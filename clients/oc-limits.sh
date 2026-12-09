@@ -379,6 +379,16 @@ case "$CHOICE" in
     #     823,000 - 20,000 + 43,863 + 200,000 = 1,046,863  <=  1,048,576
     CTX=823000; OUT=200000; LABEL="local, 1M"
     ;;
+  qwen4-35b-fp8|cyber-frost-35b)
+    # The two TensorFold lanes serve a window of 524,288 tokens for each request (their unit's --context, the recipe's),
+    # past which TensorFold refuses a prompt itself, and their page pool held 3,485,952 tokens beside the first request's
+    # window (the engine's start line on the reference box, 2026-12-07): the window decides, by the Liquid AI LFM3
+    # lane's two rules. The answer a quarter of the window, 131,072 tokens, the room Qwen's card asks for a long answer
+    # where a client can say it (the Qwen4 35B-A3B lane's rule up to its 200,000):
+    #     368,000 - 20,000 + 43,863 + 131,072 = 522,935  <=  524,288
+    #     368,000 + 25,000 + 131,072 = 524,072  <=  524,288
+    CTX=368000; OUT=131072; LABEL="local, 524K"
+    ;;
   *) printf 'oc-limits: unknown target "%s"\n' "$CHOICE" >&2; exit 2 ;;
 esac
 

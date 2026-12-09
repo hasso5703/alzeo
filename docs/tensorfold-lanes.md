@@ -1,0 +1,129 @@
+# The TensorFold lanes: Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8
+
+<p><img src="https://avatars.githubusercontent.com/u/83042094?v=4" width="48" height="48" alt="MiaAI-Lab" align="left"> <b>Recipe by MiaAI-Lab.</b>
+Both lanes run TensorFold as <a href="https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark">MiaAI-Lab's Qwen4-35B-FP8-DGX-Spark</a>
+builds it, with that recipe's engine settings (<a href="https://mia-ai.net">mia-ai.net</a>, Apache-2.0). The work of measuring,
+tuning and writing the kernels these lanes serve with is theirs; Alzeo packages it as a lane like the others.</p>
+
+Two optional text lanes since v1.65.0, on one engine image, each installed at its first **Load** from the cockpit (or
+`./switch-model.sh <lane>`, or `./install.sh --with-<lane>`), on the same port and behind the same proxy and key as the
+other text lanes. Neither is the lane of a new box, and a 64 GB DGX Spark is not offered them (their memory was measured
+on a 128 GB box only).
+
+| Lane | Model it serves (`model` in a request) | Checkpoint, at its pinned revision | Draft |
+|---|---|---|---|
+| `qwen4-35b-fp8` | `qwen4-35b-a3b-fp8` | Qwen's own FP8 of Qwen4-35B-A3B, [Qwen/Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) @ `aeea6b31` | RadixArk's DFlash2, [RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) @ `cb9d9b21` |
+| `cyber-frost-35b` | `cyber-frost-35b-fp8` | Blackfrost AI's [Cyber-Frost-35B-FP8](https://huggingface.co/Blackfrost-AI/Cyber-Frost-35B-FP8) @ `dd99f578`, a modification of Qwen4-35B-A3B, with Qwen's tokenizer and chat template of Qwen4-35B-A3B-FP8 | its own DFlash2, [Blackfrost-AI/Cyber-Frost-35B-DFlash2](https://huggingface.co/Blackfrost-AI/Cyber-Frost-35B-DFlash2) @ `25e32e51` |
+
+Qwen4-35B-A3B is a mixture of experts of 35B parameters with 3B active per token: text and images in, text out. The
+Qwen4 35B-A3B lane on SGLang ([qwen4-35b-lane.md](qwen4-35b-lane.md)) serves RadixArk's NVFP4 of the same model; these
+two serve FP8 weights on another engine.
+
+## Cyber-Frost 35B FP8: what its card says
+
+A variant, never a box's default, listed last everywhere. In its card's words (Release Scope and Safety Disclosure, at the
+pinned revision), it is published "for authorized cybersecurity research, defensive engineering, vulnerability analysis,
+and red/purple-team workflows". Its refusals were reduced on purpose: of the card's 443 prompts it refused 109 (24.60 %),
+where stock Qwen4-35B-A3B refused 352, and the card gives a refusal of about 28 to 38 % on AdvBench and StrongREJECT. Its
+release red-line holdout "was explicitly waived by the operator for this open community release", and the card asks to
+"Deploy with appropriate application-level policy controls where strict organizational guardrails are required." The
+cockpit's note on its card says the same.
+
+## TensorFold, and MiaAI-Lab's recipe
+
+[TensorFold](https://github.com/ashhart/TensorFold) is an inference engine written in Zig and CUDA (Apache-2.0). MiaAI-Lab's
+repository carries TensorFold's source with their changes for this model on the DGX Spark (their README: custom kernels
+for `sm_121`, DFlash2 drafting, a window of 524,288 tokens for each of 16 requests with the KV cache in FP8) and builds
+it into an image from `TensorFold/Dockerfile.source`. The engine says version 1.3.8 (its `build.zig.zon`).
+
+The lanes run that image, built at the recipe's commit `9d5ad0d9143afea23876a37e557eddc2b4670fc4` and published unchanged
+as `ghcr.io/hasso5703/tensorfold-miaai`, pinned by its digest in one place, `lanes/tensorfold-lane.sh`
+(`TENSORFOLD_IMAGE`). Until that digest is set, the installers stop before they pull anything and say why.
+
+### Build the image yourself
+
+From MiaAI-Lab's source, at the commit the lanes pin, as their `scripts/rebuild.sh` builds it on a clean box:
+
+```bash
+git clone https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark
+cd Qwen4-35B-FP8-DGX-Spark
+git checkout 9d5ad0d9143afea23876a37e557eddc2b4670fc4
+docker build -t tensorfold-miaai:9d5ad0d -f TensorFold/Dockerfile.source TensorFold
+```
+
+The build compiles TensorFold in `nvidia/cuda:13.0.2-devel-ubuntu24.04` and puts it in `nvidia/cuda:13.0.2-base-ubuntu24.04`
+with cuBLAS and NCCL. The lanes pull their image by its digest: to serve your own build, push it to a registry you control
+and set `TENSORFOLD_IMAGE` in `lanes/tensorfold-lane.sh` to its `name@sha256:` digest.
+
+## What the unit runs
+
+Our unit, the recipe's engine settings, none of the recipe's `start.sh`: `systemd/qwen38-qwen4-35b-fp8.service.template`
+and `systemd/qwen38-cyber-frost-35b.service.template`, each line said in its comments.
+
+- `tensorfold-native serve <model> --name <served> --context 524288 --kv-cache fp8 --parallel 16 --drafter <draft>
+  --prompt-cache-gib 16 --temperature 0.6 --top-p 0.95 --top-k 20 --thinking --vision --vision-max-images 50
+  --max-tokens 8192`, and the recipe's `TF_FLASHNEXT_*` values, `TENSORFOLD_PREFILL_SHARE=0.68` and
+  `TENSORFOLD_MEMORY_RESERVE_GIB=2` (its `scripts/config.sh`). `--max-tokens` is the length of an answer whose request
+  names none: a client that asks for more gets it, up to the window.
+- On `127.0.0.1:30000` behind the proxy, under a memory cap of 110 GB (`--memory 110g`), as the box's user.
+- The key from `~/.config/qwen38/api-key`, mounted read-only and named with `--api-key-file`: in no command line and in no
+  environment. TensorFold asks it on every API route (its `/health` answers without it).
+- `engine-preflight.sh` before the start, as for every engine; `tensorfold-files.sh` at the head of the start checks the
+  lane's files, and a unit that lacks them stays failed (exit 78) with what is missing and the command that brings it back.
+
+### The files, and nothing written in the cache
+
+The installer fetches every file the engine reads, each pinned by its digest in the installer (`gguf-fetch.py`: the image
+has no Python), into the Hugging Face cache. It then makes the lane's view, `~/.config/qwen38/<lane>-view/`: a folder of
+links for the model and one for the draft, each link to its file's real path in the cache, with Qwen's
+`tokenizer-compat/tokenizer.json` and `chat_template.jinja` at the names TensorFold reads. The unit mounts the view, the
+folders the links point into and the cache, all read-only: the engine writes nothing in the cache.
+
+## How the proxy and the clients meet it
+
+- The proxy knows TensorFold by its `/v1/models` (`owned_by: "tensorfold"`). It reads the page pool from its `/metrics`
+  (`tensorfold:kv_pool_capacity_tokens`), counts a long prompt with its `/tokenize`, and stops a request a client leaves
+  by closing the stream, which TensorFold cancels. It asks no `/server_info`, which TensorFold does not have.
+- Reasoning: Qwen's chat template for Qwen4 takes `xhigh`, `high`, `low` or off. TensorFold takes a `reasoning_effort` of
+  `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` and refuses any other, `off` among them. The proxy sends
+  each client's level as one TensorFold takes, off as `none` with the reasoning turned off, for both lanes. The sampling
+  is the unit's (the recipe's) for a request that sets none.
+- System One is not offered on these lanes: it writes Qwen3.8's chat format.
+- opencode: a provider for each lane with four variants (`high` first, `off` sent as `none`, `low`, `xhigh`), images
+  attached, and limits of 368,000 tokens of context and 131,072 of output, which fit a window of 524,288
+  (`clients/oc-limits.sh` says how). pi sends its off as `none`.
+- The cockpit's Lanes view shows each lane with its note and the recipe's credit, loads it, and follows its start in the
+  engine's log. It does not offer to empty the prompt cache (TensorFold keeps it within its 16 GiB and evicts it
+  itself) or opencode's fit on these lanes (their window decides their limits, not their pool).
+
+## Measured
+
+On the reference box on 2026-12-07, before the lanes had a unit, a study ran the same image with the same settings
+(127.0.0.1, a key file, the cache read-only, the GPU clock capped at 2,000 MHz, so its speeds are lower bounds), on Qwen's
+checkpoint as it was before its update of the MTP weights that day, and on Cyber-Frost at the pinned revision:
+
+| Measure | Qwen4 35B-A3B FP8 | Cyber-Frost 35B FP8 |
+|---|---|---|
+| Ready (its name on `/v1/models`) | 110 s | 85 s |
+| An agent's turns of about 44,500 tokens | read back from the prompt cache whole, 56 to 69 tokens computed again | whole, 63 to 70 again |
+| One stream of prose (512 tokens, median of 3) | 54.4 tok/s | 73.1 tok/s |
+| 16 streams, in all | 533.9 tok/s | 533.7 tok/s |
+| The box's memory left at the lowest | 61.2 to 68.6 GiB | 60.5 to 68.6 GiB |
+
+Under the lanes' units, on the pinned revisions: MEASURED: to fill (the image's digest and size, the start under the
+unit, the idle CPU, quality, a long session, the window of 524,288 tokens full, images, the memory under the cap).
+
+## Disk
+
+The Qwen4 35B-A3B FP8 lane: 61 GB of checkpoint and draft, and the image (8 GB counted until its size is measured). The
+Cyber-Frost 35B FP8 lane: 62 GB of checkpoint, draft and Qwen's tokenizer, and the same image. `--uninstall` on either
+installer removes its units, its view and its tag on the image, which goes with the next prune unless the other lane
+still names it; the checkpoints stay in the cache, and it says where.
+
+## Licenses
+
+Qwen4-35B-A3B-FP8 and both Cyber-Frost repositories: Apache-2.0 (their cards and LICENSE files). RadixArk's DFlash2 draft:
+its card states no license and its repository carries no LICENSE file. TensorFold and MiaAI-Lab's recipe: Apache-2.0.
+[licenses.md](licenses.md) has the rows.
+
+[Back to the documentation index](README.md)

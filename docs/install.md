@@ -29,7 +29,7 @@ Requirements: DGX Spark or other GB10 machine (128 GB unified, or a 64 GB DGX Sp
 
 ### Free disk
 
-Free disk for the whole box: about **1424 GB** (1457 with the cache on another disk; GB of 10^9 bytes, rounded up), as `./install.sh --help` counts it; each lane on its own, as measured on the reference box (GB of 10^9 bytes):
+Free disk for the whole box: about **1555 GB** (1588 with the cache on another disk; GB of 10^9 bytes, rounded up), as `./install.sh --help` counts it; each lane on its own, as measured on the reference box (GB of 10^9 bytes):
 
 | Lane | Disk | Shares with |
 |---|---|---|
@@ -49,6 +49,8 @@ Free disk for the whole box: about **1424 GB** (1457 with the cache on another d
 | the Liquid AI LFM3 lane | 41 (2 checkpoint, 39 for its image while it is pulled) ([lfm3-lane.md](lfm3-lane.md)) | nothing |
 | the Inkling 2 Mini lane | 75 (21 checkpoint, 54 for its image while it is pulled) ([inkling-lane.md](inkling-lane.md)) | nothing |
 | the Qwen4 35B-A3B lane | 101 (48 checkpoint and draft, 53 for its image while it is pulled) ([qwen4-35b-lane.md](qwen4-35b-lane.md)) | nothing |
+| the Qwen4 35B-A3B FP8 lane | 69 (61 checkpoint and draft, 8 counted for its image, whose size is measured once it is published) ([tensorfold-lanes.md](tensorfold-lanes.md)) | its image, with the Cyber-Frost 35B FP8 lane |
+| the Cyber-Frost 35B FP8 lane | 62 (its checkpoint, its draft and Qwen's tokenizer) ([tensorfold-lanes.md](tensorfold-lanes.md)) | it runs the Qwen4 35B-A3B FP8 lane's image, 70 without it |
 | the embeddings lane | 3 (its model) ([embed-lane.md](embed-lane.md)) | it runs on the 27B lane's image, 57 without it |
 | the Mistral Multimodal Embed 1B lane | 3 (its model) ([clipstral-lane.md](clipstral-lane.md)) | it runs on the 27B lane's image, 57 without it |
 | the OvisOCR3 lane | 2 (its model and its PDF reader in the Hugging Face cache) ([ocr-lane.md](ocr-lane.md)) | it runs on the 27B lane's image, 56 without it |
@@ -167,6 +169,8 @@ Everything below is optional and combinable. Variables ride on the `bash` side o
 | Liquid AI LFM3 lane | default, or `--no-lfm3` | on demand: its units, built at its first Load | Liquid AI's LFM3 1.7B in its NVFP4, on vLLM's own nightly image: 41 GB (2 checkpoint, 39 for the image while it is pulled). `--with-lfm3` installs it whole now and proves it. [lfm3-lane.md](lfm3-lane.md) |
 | Inkling 2 Mini lane | default, or `--no-inkling` | on demand: its units, built at its first Load | Thinking Machines' Inkling 2 Mini (26.4B, 3.4B active, its middle layers run three times) with the DSpark draft head of its checkpoint, on SGLang in the image its cookbook gives it: 75 GB (21 checkpoint, 54 for the image while it is pulled). `--with-inkling` installs it whole now and proves it. [inkling-lane.md](inkling-lane.md) |
 | Qwen4 35B-A3B lane | default, or `--no-qwen4-35b` | on a new 128 GB box, installed whole and served (since v1.63.0); on a box installed before, on demand: its units, built at its first Load | Qwen's Qwen4 35B-A3B (35B, 3B active, a window of 1,048,576 tokens) in RadixArk's NVFP4 with RadixArk's DFlash2 draft, on SGLang in the image its cookbook gives it: 101 GB (48 checkpoint and draft, 53 for the image while it is pulled; 102 with dealignai's version, `QWEN4_35B_TARGET=qwen4-35b-uncensored`). `--with-qwen4-35b` installs it whole now and proves it. [qwen4-35b-lane.md](qwen4-35b-lane.md) |
+| Qwen4 35B-A3B FP8 lane | default, or `--no-qwen4-35b-fp8` | on demand: its units, built at its first Load | Qwen's FP8 of Qwen4-35B-A3B with RadixArk's DFlash2 draft, on TensorFold as MiaAI-Lab's recipe builds it (recipe by MiaAI-Lab): 61 GB of checkpoint and draft, and the TensorFold image. `--with-qwen4-35b-fp8` installs it whole now and proves it. A 128 GB box only. [tensorfold-lanes.md](tensorfold-lanes.md) |
+| Cyber-Frost 35B FP8 lane | default, or `--no-cyber-frost-35b` | on demand: its units, built at its first Load | Blackfrost AI's variant of Qwen4-35B-A3B, its refusals reduced (its card), never a box's default, on the same image: 62 GB of checkpoint, draft and Qwen's tokenizer. `--with-cyber-frost-35b` installs it whole now and proves it. A 128 GB box only. [tensorfold-lanes.md](tensorfold-lanes.md) |
 | Embeddings lane | default, or `--no-embeddings` | on demand: its units, its model fetched at its first Load | Perplexity's pplx-embed-v1-0.6b on the CPU, beside whichever lane serves, in the 27B lane's image: 2.4 GB beside the 27B lane, 57 without its image. `--with-embeddings` installs it whole now and proves it. [embed-lane.md](embed-lane.md) |
 | Mistral Multimodal Embed 1B lane (Clipstral) | default, or `--no-clipstral` | on demand: its units, its model fetched at its first Load | Mistral's embeddings of texts and images in one space, on the CPU, beside most lanes, in the 27B lane's image: 2.5 GB beside the 27B lane, 57 without its image. `--with-clipstral` installs it whole now and proves it. [clipstral-lane.md](clipstral-lane.md) |
 | OvisOCR3 lane | default, or `--no-ocr` | on demand: its units, its model and its PDF reader fetched at its first Load | ATH-MaaS's OvisOCR3 reading PDFs, scans and photos as text, tables and formulas, on the GPU beside the lane that serves when the box holds both, in its turn otherwise, with a share of the memory of its own, in SGLang's image: 2 GB beside the 27B lane, 56 without its image. `--with-ocr` installs it whole now and proves it. [ocr-lane.md](ocr-lane.md) |
@@ -183,7 +187,7 @@ Combinations that make sense:
 ```bash
 # one-liner forms (variables on the bash side, flags after "bash -s --")
 curl -fsSL https://get.alzeo.ai | bash                                  # a new 128 GB box: Qwen4 35B-A3B serving, opencode, cockpit; every other lane prepared at its first Load (a box installed before keeps the lane it serves)
-curl -fsSL https://get.alzeo.ai | bash -s -- --all-weights              # the whole box now, every lane built and proved (about 1424 GB of disk, as ./install.sh --help counts it)
+curl -fsSL https://get.alzeo.ai | bash -s -- --all-weights              # the whole box now, every lane built and proved (about 1555 GB of disk, as ./install.sh --help counts it)
 curl -fsSL https://get.alzeo.ai | bash -s -- --no-flash --no-video --no-kolibri --no-nemotron --no-nemotron-super --no-flash-local --no-ornith-122b --no-flash-unsloth --no-image-h3 --no-transcribe --no-lfm25 --no-lfm3 --no-inkling --no-qwen4-35b --no-embeddings --no-clipstral --no-ocr   # a smaller disk: the 27B, images and the 2 GB speech lane, on each run that passes them
 curl -fsSL https://get.alzeo.ai | CONTEXT_MODE=native bash              # the 262144 window instead
 curl -fsSL https://get.alzeo.ai | MODEL_CHOICE=flash bash               # Qwen3.8 Flash-Next lane (service only)

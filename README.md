@@ -44,7 +44,7 @@ Alzeo installs, pins and proves a private AI server on an NVIDIA DGX Spark, for 
 own desk: a DGX Spark with 128 GB of unified memory, a 64 GB DGX Spark with the lanes that fit it, or another GB10
 box such as the ASUS Ascent GX10, the box it is measured on.
 
-- **Nineteen lanes** of text, vision, images, video with sound, speech, OCR and embeddings. The engine lanes take
+- **Twenty-one lanes** of text, vision, images, video with sound, speech, OCR and embeddings. The engine lanes take
   turns on the GPU, one Load button moves between them, and the embeddings and OCR lanes serve beside them.
 - **OpenAI- and Anthropic-compatible APIs** for every text lane, through a keepalive proxy built for agent clients:
   opencode, Claude Code, pi, Hermes, LiteLLM and the SDKs point at the box instead of a cloud.
@@ -84,7 +84,7 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 <a id="what-speed-and-quality-to-expect"></a>
 
-Nineteen lanes, each a model pinned and measured on the reference box. A speed is one figure from the lane's page,
+Twenty-one lanes, each a model pinned and measured on the reference box. A speed is one figure from the lane's page,
 measured on one machine; [what speed and quality to expect](docs/performance.md) says how, and what moves it.
 
 | Lane | Model | Engine | Speed | 64 GB | Page |
@@ -101,6 +101,8 @@ measured on one machine; [what speed and quality to expect](docs/performance.md)
 | <a id="the-liquid-ai-lanes-lfm25-24b-a2b-on-sglang-and-lfm3-17b-on-vllm"></a>Liquid AI LFM2.5 24B-A2B | Liquid AI's FP8 with its DSpark draft | SGLang 1.0.0 | 102.2 tok/s, one request | no | [The LFM2.5 lane](docs/lfm25-lane.md) |
 | Liquid AI LFM3 | Liquid AI's LFM3 1.7B in NVFP4 | vLLM | 90.7 tok/s, one stream | no | [The LFM3 lane](docs/lfm3-lane.md) |
 | <a id="inkling-2-mini-a-looped-mixture-of-experts-and-its-1m-window-on-sglang"></a>Inkling 2 Mini | Thinking Machines' looped mixture of experts, its DSpark draft head; text and images in, 1M window | SGLang | 62.6 tok/s, greedy median | no | [The Inkling lane](docs/inkling-lane.md) |
+| Qwen4 35B-A3B FP8 | Qwen's FP8 of Qwen4-35B-A3B, RadixArk's DFlash2 draft; text and images in, a window of 524,288 tokens for each of 16 requests (recipe by [MiaAI-Lab](https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark)) | TensorFold | MEASURED: to fill | no | [The TensorFold lanes](docs/tensorfold-lanes.md) |
+| Cyber-Frost 35B FP8 | Blackfrost AI's variant of Qwen4-35B-A3B for authorized security work, its refusals reduced (its card), never a default | TensorFold | MEASURED: to fill | no | [The TensorFold lanes](docs/tensorfold-lanes.md) |
 | <a id="images-qwen-image-21-on-the-same-box"></a>Qwen-Image 2.1 | Qwen's image model, and its Turbo | SGLang Diffusion | 1024×1024 in 34.3 s, 7.5 s with its Turbo | no | [The image lane](docs/image-lane.md) |
 | MiniMax-H3-Image | MiniMax's image model, up to 16.9 megapixels | SGLang Diffusion | 2048×2048 in 15.6 s | no | [The MiniMax-H3-Image lane](docs/image-h3-lane.md) |
 | <a id="videos-minimax-h3-on-the-same-box"></a>MiniMax-H3 | MiniMax's video model, video and sound made together | SGLang Diffusion | 4 s of 480P video in 623 s, 127 s with its Turbo | no | [The video lane](docs/video-lane.md) |

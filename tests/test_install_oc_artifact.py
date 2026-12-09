@@ -22,7 +22,8 @@ INSTALL = REPO / "install.sh"
 def block() -> str:
     text = INSTALL.read_text()
     start = text.index("OC_27B=0; OC_FLASH=0; OC_KOLIBRI=0; OC_NEMOTRON=0; OC_NEMOTRON_SUPER=0; OC_FLASH_LOCAL=0; OC_ORNITH_122B=0; "
-                       "OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_QWEN4_35B=0\n")
+                       "OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_QWEN4_35B=0; OC_QWEN4_35B_FP8=0; "
+                       "OC_CYBER_FROST_35B=0\n")
     end = text.index("\nPYEOF\n", start) + len("\nPYEOF\n")
     return text[start:end]
 
@@ -40,7 +41,8 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
              unsloth_model="snapshots/" + "d" * 40 + "/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
              unsloth_want=False, unsloth_handed="", lfm25_unit=False, lfm25_boot=False, lfm3_unit=False, lfm3_boot=False,
              inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_unc=False, qwen4_boot=False, major="1", serve_major=None,
-             new_box=False, qwen4_want=True, qwen4_target="", recommended=False):
+             new_box=False, qwen4_want=True, qwen4_target="", recommended=False,
+             tf_unit=False, tf_boot=False, cyber_unit=False, cyber_boot=False):
     t = pathlib.Path(tempfile.mkdtemp(prefix="oc-art-"))
     kolibri = t / "qwen38-kolibri.service"
     if kolibri_unit:
@@ -74,6 +76,14 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
     if qwen4_unit:
         q4repo = "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4" if qwen4_unc else "RadixArk/Qwen4-35B-A3B-NVFP4"
         qwen4.write_text(f"ExecStart=... --model-path {q4repo} --revision 7d83fac3 ...\n")
+    # the two TensorFold lanes (v1.65.0): a unit that is there is all the block reads of them
+    tf = t / "qwen38-qwen4-35b-fp8.service"
+    if tf_unit:
+        tf.write_text("ExecStart=... serve /model/models--Qwen--Qwen4-35B-A3B-FP8/snapshots/" + "a" * 40 + " --name qwen4-35b-a3b-fp8 ...\n")
+    cyber = t / "qwen38-cyber-frost-35b.service"
+    if cyber_unit:
+        cyber.write_text("ExecStart=... serve /model/models--Blackfrost-AI--Cyber-Frost-35B-FP8/snapshots/" + "d" * 40
+                         + " --name cyber-frost-35b-fp8 ...\n")
     if flash_running:
         (t / "launch-flash.sh").write_text(
             "docker run img python3 -m sglang.launch_server --model-path RadixArk/Qwen3.8-Flash-Next-NVFP4 "
@@ -98,6 +108,8 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
               f'LFM3_UNIT_PATH="{lfm3}"; LFM3_BOOT={1 if lfm3_boot else 0}\n'
               f'INKLING_UNIT_PATH="{inkling}"; INKLING_BOOT={1 if inkling_boot else 0}\n'
               f'QWEN4_35B_UNIT_PATH="{qwen4}"; QWEN4_35B_BOOT={1 if qwen4_boot else 0}; NEW_BOX_QWEN4={1 if new_box else 0}\n'
+              f'QWEN4_35B_FP8_UNIT_PATH="{tf}"; QWEN4_35B_FP8_BOOT={1 if tf_boot else 0}\n'
+              f'CYBER_FROST_35B_UNIT_PATH="{cyber}"; CYBER_FROST_35B_BOOT={1 if cyber_boot else 0}\n'
               # whether this run installs the Qwen4 lane, --recommended, and the checkpoint a caller hands its installer
               f'WANT_QWEN4_35B={1 if qwen4_want else 0}; RECOMMENDED={1 if recommended else 0}\n'
               + (f'export QWEN4_35B_TARGET={qwen4_target}\n' if qwen4_target else "")
@@ -562,6 +574,45 @@ class ABoxBootingQwen4(unittest.TestCase):
                              major=major, doc=True)
                 self.assertEqual(d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"], want)
 
+class ABoxBootingATensorFoldLane(unittest.TestCase):
+    """The two TensorFold lanes (v1.65.0), a provider each from oc-tensorfold.py: the one that serves at boot is
+    opencode's default, its compaction sized from its pair; installed beside another lane, offered; with no unit, absent.
+    Qwen's template for Qwen4 reads four levels: four variants, high first, off sent as none, the name TensorFold takes."""
+
+    def test_the_lane_that_serves_is_the_default_with_its_pair(self):
+        for lane, served, title, kw in (("qwen4-35b-fp8", "qwen4-35b-a3b-fp8", "Qwen4 35B-A3B FP8 (DGX Spark)", "tf"),
+                                        ("cyber-frost-35b", "cyber-frost-35b-fp8", "Cyber-Frost 35B FP8 (DGX Spark)", "cyber")):
+            with self.subTest(lane=lane):
+                d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), doc=True,
+                             **{f"{kw}_unit": True, f"{kw}_boot": True})
+                self.assertEqual(d["model"], f"{lane}/{served}")
+                ctx, out, *_ = subprocess.run([str(REPO / "clients/oc-limits.sh"), lane], capture_output=True,
+                                              text=True, check=True).stdout.split()
+                self.assertEqual((ctx, out), ("368000", "131072"))
+                keep = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", ctx], capture_output=True,
+                                          text=True, check=True).stdout)
+                self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
+                m = d["provider"][lane]["models"][served]
+                self.assertEqual(m["limit"], {"context": 368000, "input": 368000, "output": 131072})
+                self.assertEqual(list(m["variants"]), ["high", "off", "low", "xhigh"])
+                self.assertEqual(m["variants"]["off"], {"chat_template_kwargs": {"reasoning_effort": "none"}})
+                self.assertEqual(m["modalities"], {"input": ["text", "image"], "output": ["text"]})
+                self.assertEqual(d["provider"][lane]["name"], title)
+                # the box's key by its file, as every provider of the box names it
+                self.assertEqual(d["provider"][lane]["options"]["apiKey"], d["provider"]["qwen38"]["options"]["apiKey"])
+
+    def test_installed_but_not_at_boot_they_are_offered_and_the_27b_keeps_its_own(self):
+        d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), tf_unit=True, cyber_unit=True, doc=True)
+        self.assertEqual(d["model"], "qwen38/qwen3.8-27b")
+        self.assertIn("qwen4-35b-fp8", d["provider"])
+        self.assertIn("cyber-frost-35b", d["provider"])
+
+    def test_without_their_units_there_is_no_provider(self):
+        d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), qwen4_unit=True, doc=True)
+        self.assertNotIn("qwen4-35b-fp8", d["provider"])
+        self.assertNotIn("cyber-frost-35b", d["provider"])
+
+
 class ABoxBootingFlashUnsloth(unittest.TestCase):
     """The Qwen3.8 Flash-Next Unsloth GGUF lane (llama.cpp, v1.48), its own provider (its own served model): serving at
     boot it is opencode's default, its compaction sized from its window; installed beside another lane it is offered;
@@ -673,7 +724,8 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
             "qwen38": {"models": {"qwen3.8-27b": {"name": "x"}}},
             "flash-unsloth": {"models": {"qwen3.8-flash-next-unsloth": {"name": "y"}}}}}, indent=2) + "\n")
         off = " ".join(f"{lane}_BOOT=0 OC_{lane}=0" for lane in ("KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B",
-                                                                         "LFM25", "LFM3", "INKLING", "QWEN4_35B"))
+                                                                         "LFM25", "LFM3", "INKLING", "QWEN4_35B",
+                                                                         "QWEN4_35B_FP8", "CYBER_FROST_35B"))
         script = "\n".join(["set -euo pipefail", 'die(){ echo "DIE: $*"; exit 1; }', f'REPO_DIR="{REPO}"; CONFIG_DIR="{d}"',
                              "LANE=27b MODEL_CHOICE=stock OC_WINDOW=1010000 " + off,
                              "FLASH_UNSLOTH_BOOT=1 OC_FLASH_UNSLOTH=1 OC_FLASH_UNSLOTH_TARGET=flash-unsloth-iq3 "

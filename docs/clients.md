@@ -118,7 +118,8 @@ Served model names: `qwen3.8-27b` (27B lane, both context modes),
 `qwen3.8-flash-next-unsloth` (Qwen3.8 Flash-Next Unsloth GGUF lane),
 `kolibri-1` (Kolibri lane), `nemotron-3.5-bolt` (Nemotron lane), `nemotron-3.5-super-vl`
 (Nemotron Super lane), `ornith-1.5-122b` (Ornith lane), `lfm2.5-24b-a2b` (Liquid AI LFM2.5 24B-A2B lane),
-`lfm3-1.7b` (Liquid AI LFM3 lane), `inkling-2-mini` (Inkling 2 Mini lane) and `qwen4-35b-a3b` (Qwen4 35B-A3B lane). Send the name, not the checkpoint path. A client set up for one lane
+`lfm3-1.7b` (Liquid AI LFM3 lane), `inkling-2-mini` (Inkling 2 Mini lane), `qwen4-35b-a3b` (Qwen4 35B-A3B lane),
+`qwen4-35b-a3b-fp8` (Qwen4 35B-A3B FP8 lane) and `cyber-frost-35b-fp8` (Cyber-Frost 35B FP8 lane). Send the name, not the checkpoint path. A client set up for one lane
 keeps working on another: SGLang answers any name, and on the vLLM lanes, whose vLLM
 refuses a model it does not serve, the proxy gives such a request the served name
 (proxy v6.37).
@@ -183,6 +184,15 @@ and `ultra` xhigh), top-level or in `chat_template_kwargs`, and `enable_thinking
 `tool_calls`. `/v1/systemone` is not served on it: System One is not measured on Qwen4 yet. Its window
 is 1,048,576 tokens, and its KV cache holds it whole (1,278,336 tokens at its share of 0.72).
 
+The two TensorFold lanes, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 (TensorFold as MiaAI-Lab's recipe builds it,
+[docs/tensorfold-lanes.md](tensorfold-lanes.md)), take text and images (50 a request at most) and render Qwen's chat
+template for Qwen4, with the same four levels. TensorFold takes a `reasoning_effort` of `none`, `minimal`, `low`,
+`medium`, `high`, `xhigh` or `max` and refuses any other, `off` and `ultra` among them: the proxy (v6.71) maps the level a
+client sends onto the template's as on the Qwen4 35B-A3B lane, and writes it at the top of the request, where TensorFold
+reads it first, off as `none` with `enable_thinking` false. A request that sets no sampling gets the recipe's
+(temperature 0.6, top_p 0.95, top_k 20). `/v1/systemone` is not served on them. Each request has a window of 524,288
+tokens, 16 at once.
+
 The Nemotron lanes (vLLM, [docs/nemotron-lane.md](nemotron-lane.md) and
 [docs/nemotron-super-lane.md](nemotron-super-lane.md)) also say their
 reasoning in the `reasoning` field. Their templates read no effort level: each reasons at its
@@ -216,7 +226,8 @@ ceiling (`FLASH_PROMPT_CEILING_TOKENS`, 250,000 by default), which keeps a long
 flash prefill off the memory edge. The engine itself refuses a request whose
 prompt plus `max_tokens` passes its window (262,144 tokens on most lanes;
 1,010,000 on the 27B in 1M mode; 1,048,576 on Super VL, Ornith, and FP4-Local
-with its 1M option, the Inkling 2 Mini lane and the Qwen4 35B-A3B lane; 131,072 on the Liquid AI LFM2.5 24B-A2B lane). A 413 means a body over `MAX_BODY_BYTES` (256 MiB), refused before a
+with its 1M option, the Inkling 2 Mini lane and the Qwen4 35B-A3B lane; 524,288 on the two TensorFold lanes; 131,072 on the
+Liquid AI LFM2.5 24B-A2B lane). A 413 means a body over `MAX_BODY_BYTES` (256 MiB), refused before a
 byte of it is read.
 
 The network's share of the port is bounded (proxy v6.41). Another machine holds

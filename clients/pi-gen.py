@@ -54,7 +54,7 @@ import shlex
 import sys
 
 OURS = ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b", "flash-unsloth",
-        "lfm25", "lfm3", "inkling", "qwen4-35b")
+        "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b")
 RESIZE = {"maxWidth": 1568, "maxHeight": 1568, "maxBytes": 524288, "jpegQuality": 75}
 
 
@@ -180,7 +180,13 @@ EFFORT_FIELD = {"kolibri": ({"off": "none", "minimal": "low", "xhigh": "high"}, 
                 # and the proxy maps those the tokenizer refuses onto its four as SGLang's cookbook does (keepalive-proxy.py,
                 # qwen4_effort: minimal low, medium high), turning enable_thinking off with off as the tokenizer asks; it
                 # starts at high
-                "qwen4-35b": ({"off": "off"}, "high")}
+                "qwen4-35b": ({"off": "off"}, "high"),
+                # The TensorFold lanes render Qwen's chat template for Qwen4 (the same four levels), and TensorFold takes
+                # none, minimal, low, medium, high, xhigh and max (its fields.zig) and refuses off: pi sends its off as
+                # none, which TensorFold reads as the reasoning off, and its other levels as they are, which the proxy
+                # maps onto the template's (keepalive-proxy.py, qwen4_effort); they start at high
+                "qwen4-35b-fp8": ({"off": "none"}, "high"),
+                "cyber-frost-35b": ({"off": "none"}, "high")}
 # The lanes whose template reasons on every request and reads no level and no switch: the one level a client may show
 # is the one the model holds, and no field is sent, since the template reads none. The Liquid AI LFM2.5 24B-A2B lane's
 # chat_template.jinja (at the pinned revision, read 2026-11-16) ends every generation prompt with "<think>", and the

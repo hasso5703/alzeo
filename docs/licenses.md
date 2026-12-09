@@ -4,7 +4,7 @@ Every model, drafter, adapter, engine image and third-party package this repo in
 with the license read at the source: the Hugging Face Hub API's `cardData.license` field, then the
 LICENSE file or the model card at the exact pinned revision, then the engine's or the package's
 own repository. Everything on this page was read on 2026-11-19 and again on 2026-12-01, the rows of a lane added since on the
-day it was added (the OCR lane's on 2026-12-02, the Qwen4 35B-A3B lane's on 2026-12-04); each row names the repository and
+day it was added (the OCR lane's on 2026-12-02, the Qwen4 35B-A3B lane's on 2026-12-04, the TensorFold lanes' on 2026-12-09); each row names the repository and
 the revision the installers pin, so a moved pin is a row to re-read. What could not be read at the
 source is marked **not verified**, never guessed.
 
@@ -60,6 +60,11 @@ The Qwen Community License 1.0 conditions, read in
 | qwen4-35b | Qwen4 35B-A3B NVFP4, Qwen's tokenizer beside it, [RadixArk/Qwen4-35B-A3B-NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4) @ `7d83fac3` | Apache 2.0 (the card's `license` and its License section; the repository holds no LICENSE file, and the model it is quantized from, [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B), holds the Apache License 2.0 itself) | Yes, no condition |
 | qwen4-35b | Qwen4 35B-A3B uncensored NVFP4 (the `qwen4-35b-uncensored` target), Qwen's tokenizer beside it, [dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4](https://huggingface.co/dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4) @ `d5c7e9e0` | DealignAI Community Model License v0.3 (the card's `license_name`, with its LICENSE file) | Personal use and use within your own business, paid work included; no hosted model service, one through which people other than you or your business send it prompts |
 | qwen4-35b | Its DFlash2 draft, [RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) @ `cb9d9b21` | **not verified**: the card states no license and the repository carries no LICENSE file; the model it drafts for, Qwen/Qwen4-35B-A3B, is Apache 2.0 | Not verified |
+| qwen4-35b-fp8 | Qwen4 35B-A3B FP8, Qwen's own, its tokenizer among its files, [Qwen/Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) @ `aeea6b31` | Apache 2.0 (the card's `license` and its LICENSE file) | Yes, no condition |
+| qwen4-35b-fp8 | Its DFlash2 draft, [RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) @ `cb9d9b21`, the Qwen4 35B-A3B lane's | **not verified**, as above | Not verified |
+| cyber-frost-35b | Cyber-Frost 35B FP8, Blackfrost AI's modification of Qwen4-35B-A3B, [Blackfrost-AI/Cyber-Frost-35B-FP8](https://huggingface.co/Blackfrost-AI/Cyber-Frost-35B-FP8) @ `dd99f578` | Apache 2.0 (the card's `license` and its LICENSE file; the card publishes it for authorized cybersecurity research, [tensorfold-lanes.md](tensorfold-lanes.md#cyber-frost-35b-fp8-what-its-card-says)) | Yes, no condition in the license; read the card's scope first |
+| cyber-frost-35b | Its DFlash2 draft, [Blackfrost-AI/Cyber-Frost-35B-DFlash2](https://huggingface.co/Blackfrost-AI/Cyber-Frost-35B-DFlash2) @ `25e32e51` | Apache 2.0 (the card's `license` and its LICENSE file; the card names RadixArk/Qwen4-35B-A3B-Dflash2, whose license is not verified, among its base models) | Yes, no condition |
+| cyber-frost-35b | Qwen's tokenizer and chat template for it, the files of [Qwen/Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) @ `aeea6b31` | Apache 2.0 | Yes, no condition |
 
 The LFM Open License v1.0 condition, read in Liquid AI's LICENSE on 2026-12-01: commercial use is
 licensed only below the Threshold, which the license defines as annual revenue of
@@ -156,6 +161,7 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 | vLLM, [vllm/vllm-openai](https://hub.docker.com/r/vllm/vllm-openai) @ `sha256:1ee85ca8...` (= nightly-77154ca6), the Nemotron lanes | Apache 2.0 | Yes, no condition |
 | vLLM, [vllm/vllm-openai](https://hub.docker.com/r/vllm/vllm-openai) @ `sha256:19cfbac0...` (= nightly 60bd6dd), the LFM3 lane | Apache 2.0 | Yes, no condition |
 | vLLM b12x build, [eugr/spark-vllm-b12x](https://hub.docker.com/r/eugr/spark-vllm-b12x) @ `sha256:03a95654...`, the Flash-Next FP4-Local and Ornith lanes | The Docker Hub repository states no license; what builds it, [eugr/spark-vllm-docker](https://github.com/eugr/spark-vllm-docker), is MIT, and what it packages, vLLM and the b12x wheel, is Apache 2.0 | Its sources and contents: yes; the image itself states nothing |
+| TensorFold 1.3.8 as MiaAI-Lab's recipe builds it, [MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark](https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark) @ `9d5ad0d9`, published unchanged as `ghcr.io/hasso5703/tensorfold-miaai` (its digest pinned once published), the two TensorFold lanes | Apache 2.0 (the recipe's LICENSE, and TensorFold's own in its `TensorFold/` folder; its third-party licenses in `TensorFold/LICENSES`) | Yes, no condition |
 | llama.cpp, [ghcr.io/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) @ `sha256:a5600a59...`, the Flash-Next Unsloth GGUF and Transcribe lanes | MIT ([ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)) | Yes, no condition |
 | llama.cpp source @ `6c59c40`, built on the CPU by the speech lane | MIT | Yes, no condition |
 
