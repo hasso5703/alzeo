@@ -103,6 +103,18 @@ started again. Both are simpler now.
   its address read once the Agent tab is installed, the script's refusal said, run as install.sh writes it
   (tests/test_cockpit_code_install.py).
 - **Docs.** The README, docs/cockpit.md and docs/accessibility.md say the code, the 30 days and the two sign-outs.
+- **Proved on the reference box before the push.** The box at v1.64.2 first, as a witness: eight digits signed nothing
+  in (403), and the key with the 30-day box got a session that ends with the browser (a cookie with no Max-Age). This
+  release then went in as an update: the 21 other units stayed as they were, the cockpit's changed by its path alone,
+  neither the proxy nor the Qwen4 lane restarted, and the cockpit said 1.64.3. The code at the end of the install signed
+  in once (200), then no more (403); a code from `dashboard/cockpit-code.py`, typed with its space and the 30-day box,
+  signed in with a cookie of 30 days (`HttpOnly`, `SameSite=Strict`) that opened the state; the codes file was mode 600,
+  and no code stood in clear in it or in the audit log. In a real Chrome, Settings showed Figures and Sign out on every
+  browser; the lane's line moved in Live, stayed still for twelve seconds in Calm, and Refresh the figures drew it; the
+  sign-in page had the 30-day box and the code's command; five views showed no banner and no script error; the eight
+  clients passed on the Qwen4 lane. The matrix then loaded the Qwen4, 27B and Bolt lanes in turn, as the cockpit's Load
+  does: 24 of 24 at the first try. The two proofs before this one found the end of an install with no address and no
+  code, and Calm counting its 30 seconds from the page's opening: both are fixed above.
 
 What an update does: the cockpit restarts on this release's code, at step 1 (as v1.64.2 made it), and its sessions stay
 valid, as its secret does not change (a sign-in code drawn before a restart signs nothing in after it). The end of the
