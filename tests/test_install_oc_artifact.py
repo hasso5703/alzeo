@@ -39,7 +39,7 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
              unsloth_boot=False, unsloth_slots="-c 524288 -np 2",
              unsloth_model="snapshots/" + "d" * 40 + "/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
              unsloth_want=False, unsloth_handed="", lfm25_unit=False, lfm25_boot=False, lfm3_unit=False, lfm3_boot=False,
-             inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_boot=False, major="1", serve_major=None,
+             inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_unc=False, qwen4_boot=False, major="1", serve_major=None,
              new_box=False):
     t = pathlib.Path(tempfile.mkdtemp(prefix="oc-art-"))
     kolibri = t / "qwen38-kolibri.service"
@@ -72,7 +72,8 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
         inkling.write_text("ExecStart=... --model-path thinkingmachines/Inkling-2-Mini --revision b85c3cfa ...\n")
     qwen4 = t / "qwen38-qwen4-35b.service"
     if qwen4_unit:
-        qwen4.write_text("ExecStart=... --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revision 7d83fac3 ...\n")
+        q4repo = "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4" if qwen4_unc else "RadixArk/Qwen4-35B-A3B-NVFP4"
+        qwen4.write_text(f"ExecStart=... --model-path {q4repo} --revision 7d83fac3 ...\n")
     if flash_running:
         (t / "launch-flash.sh").write_text(
             "docker run img python3 -m sglang.launch_server --model-path RadixArk/Qwen3.8-Flash-Next-NVFP4 "
@@ -510,6 +511,15 @@ class ABoxBootingQwen4(unittest.TestCase):
         self.assertEqual(m["variants"]["off"], {"chat_template_kwargs": {"reasoning_effort": "off"}})
         self.assertEqual(m["modalities"], {"input": ["text", "image"], "output": ["text"]})
         self.assertEqual(d["provider"]["qwen4-35b"]["name"], "Qwen4 35B-A3B (DGX Spark)")
+
+    def test_a_box_serving_the_abliterated_build_is_labelled_as_such(self):
+        # the unit names the lane's abliterated build: the label follows the checkpoint the box serves
+        # (read back the way the lane's installer reads it on an update), so a plain update does not
+        # relabel it as the standard one
+        d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"),
+                     qwen4_unit=True, qwen4_unc=True, doc=True)
+        m = d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]
+        self.assertEqual(m["name"], "Qwen4 35B-A3B abliterated NVFP4 + DFlash2 (local, 1M)")
 
     def test_installed_but_not_at_boot_it_is_offered_and_the_27b_keeps_its_own(self):
         d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), qwen4_unit=True, doc=True)

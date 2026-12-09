@@ -3684,11 +3684,22 @@ fi
 # a new box (NEW_BOX_QWEN4) installs its unit further down this run, and serves it: opencode points at it from the start
 { [ -f "$QWEN4_35B_UNIT_PATH" ] || [ "$NEW_BOX_QWEN4" -eq 1 ]; } && OC_QWEN4_35B=1
 OC_QWEN4_35B_CTX=""; OC_QWEN4_35B_OUT=""; OC_QWEN4_35B_NAME=""
+# Which checkpoint the box serves, read from the installed unit the way the lane's installer
+# reads it back on an update: an update keeps what the box serves, while --recommended and a
+# box with no unit yet get the standard one. Without this, a plain update relabels a box
+# serving the abliterated build as the standard one, in the label and in the picker's choice.
+QWEN4_35B_POINT_CHOICE=qwen4-35b
+if [ "${RECOMMENDED:-0}" -eq 0 ] && [ -f "$QWEN4_35B_UNIT_PATH" ]; then
+  eval "$(grep -E '^QWEN4_35B_UNC_REPO=' "$REPO_DIR/lanes/install-qwen4-35b.sh" || true)"
+  if [ -n "${QWEN4_35B_UNC_REPO:-}" ] && grep -qF -- "$QWEN4_35B_UNC_REPO --revision" "$QWEN4_35B_UNIT_PATH"; then
+    QWEN4_35B_POINT_CHOICE=qwen4-35b-uncensored
+  fi
+fi
 if [ "$OC_QWEN4_35B" -eq 1 ]; then
   OC_QWEN4_35B_PAIR="$("$REPO_DIR/clients/oc-limits.sh" qwen4-35b)" \
     || die "oc-limits.sh refused qwen4-35b (repo bug: please open an issue)"
   OC_QWEN4_35B_CTX="${OC_QWEN4_35B_PAIR%% *}"; OC_QWEN4_35B_OUT="$(echo "$OC_QWEN4_35B_PAIR" | cut -d' ' -f2)"
-  OC_QWEN4_35B_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label qwen4-35b 1048576 || true)"
+  OC_QWEN4_35B_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$QWEN4_35B_POINT_CHOICE" 1048576 || true)"
 fi
 # An earlier fit of its OpenCode 2 limits to this box's pool (the cockpit's automatic fit, its Settings button), the same
 # block in both configs, is kept, as the 27B's fit is (fitted() below), and the compaction goes with it: this run wrote
@@ -4309,7 +4320,7 @@ if [ "$INKLING_BOOT" -eq 1 ] && [ "$OC_INKLING" -eq 1 ]; then
 fi
 if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ]; then
   # the Qwen4 35B-A3B lane is this box's lane: opencode's default stays on it
-  OC_POINT_LANE=qwen4-35b; OC_POINT_CHOICE=qwen4-35b; OC_POINT_WINDOW=1048576
+  OC_POINT_LANE=qwen4-35b; OC_POINT_CHOICE="$QWEN4_35B_POINT_CHOICE"; OC_POINT_WINDOW=1048576
 fi
 python3 "$REPO_DIR/clients/oc-point-default.py" "$CONFIG_DIR/opencode.json" "$OC_POINT_LANE" "$OC_POINT_CHOICE" "$OC_POINT_WINDOW" \
   || die "could not point the generated opencode config at the installed lane"
