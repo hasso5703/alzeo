@@ -138,7 +138,8 @@ beside_engine() {
 remnant() {
   [ ! -d "$PROC/$1" ] && return 0
   [ "$MODE" = beside ] && return 1
-  if [[ "$2" == sglang* ]] || [[ "$3" == *sglang* ]] || [[ "$2" == VLLM::* ]] || [[ "$3" == *vllm\ serve* ]]; then
+  if [[ "$2" == sglang* ]] || [[ "$3" == *sglang* ]] || [[ "$2" == VLLM::* ]] || [[ "$3" == *vllm\ serve* ]] \
+     || [[ "$2" == tensorfold* ]] || [[ "$3" == *tensorfold-native* ]]; then
     ! beside_engine "$1"
     return
   fi
@@ -165,7 +166,8 @@ gpu_holders() {
     comm="$(cat "$PROC/$pid/comm" 2>/dev/null)"
     cmd="$(tr '\0' ' ' < "$PROC/$pid/cmdline" 2>/dev/null)"
     # SGLang's lanes, and the Kolibri lane's vLLM: its engine core is VLLM::EngineCore (the
-    # kernel keeps 15 characters of it) and its API server a python3 running vllm serve. And a
+    # kernel keeps 15 characters of it) and its API server a python3 running vllm serve. The
+    # TensorFold lanes' tensorfold-native (tensorfold-nati in the kernel's 15 characters). And a
     # llama.cpp lane's llama-server, in that lane's container (the speech lane's is built for
     # the CPU, and the driver lists no process of it). Never the engine of a lane beside, in its
     # container, nor, beside, a live process (remnant).

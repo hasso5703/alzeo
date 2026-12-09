@@ -1,0 +1,94 @@
+[Unit]
+Description=Qwen4 35B-A3B FP8 + DFlash2 (TensorFold, capped docker), OpenAI+Anthropic API :__PORT__
+Wants=network-online.target
+Requires=docker.service
+# One engine at a time on this box, said to systemd: starting this lane stops the others
+# and starting another stops this one, the stop finishing before the start in both
+# directions (Conflicts= alone orders nothing, hence After= on the same units).
+Conflicts=qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-cyber-frost-35b.service
+After=network-online.target docker.service qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-cyber-frost-35b.service
+
+[Service]
+Type=simple
+User=__USER__
+Group=__GROUP__
+ExecStartPre=-/usr/bin/docker rm -f qwen38-qwen4-35b-fp8
+# The memory the last engine held has to be back before this one starts (see engine-preflight.sh).
+ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-qwen4-35b-fp8.service
+# What the engine reads has to be there before it runs: tensorfold-files.sh, the head of ExecStart (after the memory
+# guard above) and so the unit's main process, checks the lane's view, the folder of links to the checkpoint's and the
+# draft's files in the cache that the engine loads (it says why), gives a cache on a disk mounted late at boot 90 s, and
+# exits 78 without them, which leaves the unit failed with the reason on the lane's card. The check itself gone, bash
+# exits 78 too, with its line.
+# Qwen's official FP8 of Qwen4-35B-A3B (a mixture of experts, 35B with 3B active per token; text and images in, text
+# out) with RadixArk's DFlash2 draft for it, served by TensorFold's tensorfold-native from the image MiaAI-Lab's recipe
+# builds (github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark, pinned by its digest in lanes/tensorfold-lane.sh), with that
+# recipe's engine settings, as the reference box measured them (2026-12-07, docs/tensorfold-lanes.md):
+#   --context 524288 --kv-cache fp8 --parallel 16: a window of 524,288 tokens for each request, the KV cache in FP8, 16
+#     requests at once, the first with a window of its own and the others taking pages of 256 rows from one pool as they
+#     need them (TF_FLASHNEXT_KV_PAGES, below); 61 to 69 GiB of the box's memory left at the lowest under the bench.
+#   --drafter: the DFlash2 draft, which proposes a block of tokens the model checks (the recipe's default, DFLASH=1);
+#     TF_FLASHNEXT_DECODE_GRAPH=0 goes with it, as the recipe sets it.
+#   --prompt-cache-gib 16: the prompts it keeps for the requests after, 16 GiB at most; an agent's turns came back from it
+#     whole on the reference box (the prefix of 44,500 tokens read again, 56 to 70 computed after the first turn).
+#   --max-tokens 8192: the length of an answer whose request names none, never a cap on one that does (the engine says
+#     "reply at most 524287 tokens (8192 without max_tokens)" at its start).
+#   --temperature 0.6 --top-p 0.95 --top-k 20 --thinking: the recipe's sampling and its reasoning on, for a request that
+#     sets none; a request turns the reasoning off itself (chat_template_kwargs enable_thinking false).
+#   --vision --vision-max-images 50: images in, 50 a request at most, as the recipe serves them.
+#   --name: the name it serves under; --host and --port: the bind of the other text lanes, behind the proxy.
+#   --api-key-file: the box's key, asked on every route but /health, from the file mounted read-only below: a regular
+#     file no other user can read, which TensorFold opens without following a link and reads again when it changes, so
+#     it is in no argv and in no environment.
+# The TF_FLASHNEXT_* values and TENSORFOLD_PREFILL_SHARE are the recipe's (its scripts/config.sh at the pinned commit),
+# TENSORFOLD_MEMORY_RESERVE_GIB its 2 GiB kept from the engine's budget. None of its start.sh runs: it is read, and these
+# settings are taken from it.
+# The model and the draft are the lane's view (tensorfold-lane.sh), mounted read-only under the revision of each, and the
+# folders of blobs their links point into read-only at their own paths; the Hugging Face cache read-only too: nothing is
+# written there. --mount, not -v: a source that is not there fails the start, where -v made a directory in its place,
+# owned by root. HF_HUB_OFFLINE and HF_HOME in the container's /tmp: the engine reads its files by their paths and asks
+# no network. --user: the box's user, the owner of the key file, which the engine then reads (its 0600 refused any
+# other), as lanes.sh's ckpt_fetch_user gives it when the unit is rendered: root inside under rootless Docker, which is
+# this user, its own ids otherwise; HOME in the container's /tmp, for an account the image does not know.
+# --memory 110g: the cap the other lanes on an engine of their own run under (the Qwen3.8 Flash-Next Unsloth GGUF lane's
+# value); the cgroup is not charged for the engine's GPU memory (docs/gb10-memory.md). --ipc=host and the host's network:
+# the recipe's, the engine listening on the bind above alone.
+ExecStart=/bin/bash -c 'check=__HOME__/.config/qwen38/tensorfold-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-qwen4-35b-fp8.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh qwen4-35b-fp8" >&2; exit 78; }; \
+  bash "$$check" qwen38-qwen4-35b-fp8.service qwen4-35b-fp8 __VIEW__ || exit $$?; \
+  exec /usr/bin/docker run --rm --name qwen38-qwen4-35b-fp8 --gpus all \
+  --memory 110g --memory-swap 110g --network host --ipc=host \
+  --user __CKPT_USER__ -e HOME=/tmp -e HF_HOME=/tmp/hf -e HF_HUB_OFFLINE=1 \
+  -e TENSORFOLD_MEMORY_RESERVE_GIB=2 \
+  -e TF_FLASHNEXT_KV_PAGES=256 -e TF_FLASHNEXT_KV_PAGES_ALL=0 \
+  -e TF_FLASHNEXT_CONFIDENCE=-0.35 -e TF_FLASHNEXT_DRAFTS=6 -e TF_FLASHNEXT_DRAFTS_GREEDY=8 \
+  -e TF_FLASHNEXT_GRAPH_TAIL=1 -e TF_FLASHNEXT_DECODE_GRAPH=0 -e TF_FLASHNEXT_WINDOW_GRAPH_PARITY=1 \
+  -e TF_FLASHNEXT_GATHER_EARLY=1 -e TF_FLASHNEXT_PREFILL_MTP_LEAN=1 -e TF_FLASHNEXT_GDN_CHAIN_TPR=0 \
+  -e TF_FLASHNEXT_WARM_AHEAD=1 -e TF_FLASHNEXT_FUSED_SPLIT=1 -e TF_FLASHNEXT_ATTN_LANES=1 \
+  -e TF_FLASHNEXT_DENSE_FP8=1 -e TF_FLASHNEXT_HC_FP8=1 -e TF_FLASHNEXT_HEAD_FP8=1 -e TF_FLASHNEXT_POOLED_FP8=1 \
+  -e TF_FLASHNEXT_MOE_DECODE_FP8=1 -e TF_QMMF_HALF_BN=1 -e TF_FLASHNEXT_CHUNK=4352 -e TENSORFOLD_PREFILL_SHARE=0.68 \
+  -e TF_FLASHNEXT_TAP=6 \
+  -v __HF_CACHE__:/root/.cache/huggingface:ro \
+  --mount type=bind,source=__VIEW__/model,target=__MODEL_DIR__,readonly \
+  --mount type=bind,source=__VIEW__/drafter,target=__DRAFT_DIR__,readonly \
+  __BLOB_MOUNTS__ \
+  --mount type=bind,source=__HOME__/.config/qwen38/api-key,target=/run/alzeo/api-key,readonly \
+  --entrypoint tensorfold-native __IMAGE__ \
+  serve __MODEL_DIR__ \
+    --name qwen4-35b-a3b-fp8 \
+    --context 524288 --kv-cache fp8 --parallel 16 \
+    --max-tokens 8192 --temperature 0.6 --top-p 0.95 --top-k 20 \
+    --prompt-cache-gib 16 --thinking --vision --vision-max-images 50 \
+    --drafter __DRAFT_DIR__ \
+    --api-key-file /run/alzeo/api-key \
+    --host __ENGINE_BIND__ --port __PORT__'
+ExecStop=-/usr/bin/docker stop -t 20 qwen38-qwen4-35b-fp8
+Restart=always
+# 78: what the engine reads is missing (tensorfold-files.sh, the head of ExecStart above and so its main process, the only
+# one this setting holds for), which no new start brings back; the unit stays failed with the reason in its journal
+RestartPreventExitStatus=78
+# docker stops the engine with SIGTERM (143) or SIGKILL (137) on a plain stop: a clean stop, not a failure
+SuccessExitStatus=137 143
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

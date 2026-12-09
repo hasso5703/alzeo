@@ -32,7 +32,8 @@ TEXT_PORT = 30000
 #   engine     sglang (lmsysorg/sglang images: install.sh's two lanes, install-lfm25.sh's on the 27B's image,
 #              and install-inkling.sh's on its own), vllm (the installers that source vllm-lane.sh),
 #              llamacpp (llama.cpp's own llama-server image, the installers that source
-#              llamacpp-lane.sh), diffusion (SGLang Diffusion's wheel in the lane's own venv), own
+#              llamacpp-lane.sh), tensorfold (TensorFold's tensorfold-native, the image MiaAI-Lab's recipe builds:
+#              the installers that source tensorfold-lane.sh), diffusion (SGLang Diffusion's wheel in the lane's own venv), own
 #              (this repo's speech-server.py, in front of llama.cpp's llama-server and Kokoro),
 #              torch (this repo's pplx-server.py and clipstral-server.py, on the PyTorch of the 27B lane's image)
 #   b12x       whether its vLLM engine runs NVIDIA's b12x kernels, as its installer says
@@ -151,6 +152,22 @@ LANES = {
                   "targets": ("qwen4-35b", "qwen4-35b-uncensored"), "heavy_64": (),
                   "served": "qwen4-35b-a3b", "provider": "qwen4-35b", "ports": (TEXT_PORT,), "fits_64": False,
                   "title": "Qwen4 35B-A3B"},
+    # install-qwen4-35b-fp8.sh: TensorFold as MiaAI-Lab's recipe builds it (TENSORFOLD_IMAGE, tensorfold-lane.sh), Qwen's
+    # official FP8 of Qwen4-35B-A3B with RadixArk's DFlash2 draft, on the text lanes' port behind the proxy; its unit's
+    # --name qwen4-35b-a3b-fp8 (TensorFold's served name)
+    "qwen4-35b-fp8": {"unit": "qwen38-qwen4-35b-fp8.service", "installer": "install-qwen4-35b-fp8.sh", "flags": True,
+                      "kind": "text", "engine": "tensorfold", "b12x": False,
+                      "targets": ("qwen4-35b-fp8",), "heavy_64": (),
+                      "served": "qwen4-35b-a3b-fp8", "provider": "qwen4-35b-fp8", "ports": (TEXT_PORT,), "fits_64": False,
+                      "title": "Qwen4 35B-A3B FP8"},
+    # install-cyber-frost-35b.sh: the same image, Blackfrost AI's Cyber-Frost-35B-FP8 (a modification of Qwen4-35B-A3B,
+    # its card says, with refusals reduced on purpose) with its own DFlash2 draft; a variant, never the default, named
+    # last; its unit's --name cyber-frost-35b-fp8
+    "cyber-frost-35b": {"unit": "qwen38-cyber-frost-35b.service", "installer": "install-cyber-frost-35b.sh", "flags": True,
+                        "kind": "text", "engine": "tensorfold", "b12x": False,
+                        "targets": ("cyber-frost-35b",), "heavy_64": (),
+                        "served": "cyber-frost-35b-fp8", "provider": "cyber-frost-35b", "ports": (TEXT_PORT,),
+                        "fits_64": False, "title": "Cyber-Frost 35B FP8"},
     # install-embeddings.sh: this repo's pplx-server.py on the CPU, in the 27B lane's SGLang image, beside any lane like the
     # speech lane, PORT 30028 (EMBED_PORT); Perplexity's pplx-embed-v1-0.6b, served under its own name on /v1/embeddings,
     # which the proxy relays to this lane for every request that names no other (no chat, no switch target, no opencode

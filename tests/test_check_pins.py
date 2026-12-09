@@ -72,13 +72,23 @@ TRANSCRIBE = dict((path.rsplit("/", 1)[-1], sha) for path, sha in re.findall(
 OCR = (REPO / "lanes/install-ocr.sh").read_text()
 OCR_LFS = {f"{pin(OCR, 'OCR_MODEL')}:{name}": sha
            for name, sha in re.findall(r'^\s+"(model\.safetensors|tokenizer\.json)=([0-9a-f]{64}):\d+"', OCR, re.M)}
+# the two TensorFold lanes' LFS files, pinned by their sha256 in their installers' arrays, which the pointer names: by
+# owner/name:file, the two checkpoints' shards having the same names
+TF_LFS = {}
+for _inst in ("install-qwen4-35b-fp8.sh", "install-cyber-frost-35b.sh"):
+    _t = (REPO / "lanes" / _inst).read_text()
+    for _arr, _body in re.findall(r'^([A-Z0-9_]+)_FILES=\((.*?)^\)', _t, re.M | re.S):
+        TF_LFS.update({f"{pin(_t, _arr + '_REPO')}:{path.rsplit('/', 1)[-1]}": sha
+                       for path, sha in re.findall(r'"([^"=]+)=([0-9a-f]{64}):\d+"', _body)})
+    for _path, _sha in re.findall(r'^CYBER_FROST_35B_TOKENIZER_JSON="([^"=]+)=([0-9a-f]{64}):\d+"', _t, re.M):
+        TF_LFS[f"{pin(_t, 'CYBER_FROST_35B_TOKENIZER_REPO')}:{_path.rsplit('/', 1)[-1]}"] = _sha
 # the MiniMax-H3-Image lane's FlashInfer wheels, each fetched from FlashInfer's release by its name and sha256
 H3 = (REPO / "lanes/install-image-h3.sh").read_text()
 # and PyPI publishes the very wheel files the Kolibri and Nemotron builds download, by URL and sha256
 UPSTREAM = {
     "lfs": {**dict(re.findall(r'(?:ASR|MMPROJ)_FILE="([^"]+)"; (?:ASR|MMPROJ)_SHA="([0-9a-f]{64})"', SPEECH)), **UNSLOTH,
             **TRANSCRIBE, **FLOCAL_MTP, **{f"{EMBED_MODEL}:{name}": sha for name, sha in EMBED_FILES.items()},
-            **{f"{CLIPSTRAL_MODEL}:{name}": sha for name, sha in CLIPSTRAL_FILES.items()}, **OCR_LFS},
+            **{f"{CLIPSTRAL_MODEL}:{name}": sha for name, sha in CLIPSTRAL_FILES.items()}, **OCR_LFS, **TF_LFS},
     "assets": {KOKORO_REPO: [{"name": f, "digest": None} for f in KOKORO_FILES],
                "flashinfer-ai/flashinfer": [{"name": pin(H3, f"FLASHINFER_{k}_FILE"), "digest": "sha256:" + pin(H3, f"FLASHINFER_{k}_SHA256")}
                                             for k in ("CUBIN", "JIT")]},
@@ -281,7 +291,7 @@ class TheCheckPins(PinsBase):
         rc, out = self.run_pins(None, "hf_secretvalue123")
         self.assertEqual(rc, 0, out)
         hf = [c for c in self.calls() if c["url"].startswith("https://huggingface.co/")]
-        self.assertEqual(len(hf), 54, hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer) and the OCR lane's two (its weights and its tokenizer)
+        self.assertEqual(len(hf), 54 + 76, hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer) and the OCR lane's two (its weights and its tokenizer)
         for c in hf:
             self.assertIn("Authorization: Bearer hf_secretvalue123", c["stdin"], c)
             self.assertFalse(any("hf_secretvalue123" in a for a in c["argv"]), c["argv"])
@@ -296,7 +306,7 @@ class TheCheckPins(PinsBase):
         r = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         gh = [c for c in self.calls() if c["url"].startswith("https://api.github.com/")]
-        self.assertEqual(len(gh), 10, gh)          # the three source commits, the two opencode releases (1.x and the --opencode 2 pin), llama.cpp's commit, Kokoro's release and FlashInfer's, once per file
+        self.assertEqual(len(gh), 11, gh)          # the three source commits, the two opencode releases (1.x and the --opencode 2 pin), llama.cpp's commit, Kokoro's release and FlashInfer's, once per file, and the commit of MiaAI-Lab's recipe the TensorFold image is built from
         for c in gh:
             self.assertIn(f"Authorization: Bearer {env_tok}", c["stdin"], c)
             self.assertFalse(any(env_tok in a for a in c["argv"]), c["argv"])
@@ -479,6 +489,43 @@ class ThePinsOutsideThePinBlock(PinsBase):
         self.assertTrue(any("Quantinine/Kolibri-1-NVFP4A16-FP8/raw/4a8406455c47" in u for u in urls))
         self.assertIn("https://pypi.org/pypi/aleph-alpha-inference/1.0.0/json", urls)
         self.assertTrue(any("/v2/vllm/vllm-openai/manifests/sha256:18372a72249386" in u for u in urls))
+
+    def test_the_tensorfold_lanes_are_checked_file_by_file(self):
+        # each checkpoint and its draft at their revisions, every LFS file the fetch takes from them by the pointer that
+        # names its sha256, Qwen's tokenizer the Cyber-Frost lane takes from Qwen4-35B-A3B-FP8, and the commit of the
+        # recipe their image is built from (v1.65.0)
+        rc, out = self.run_pins(None, None, "")
+        self.assertEqual(rc, 0, out)
+        for label in ("qwen4-fp8", "qwen4-fp8-draft", "cyber-frost", "cyber-frost-draft", "cyber-frost-tokenizer",
+                      "tensorfold-recipe", "qwen4-fp8:model-00033-of-00033.safetensors", "qwen4-fp8:tokenizer.json",
+                      "cyber-frost:model-00001-of-00033.safetensors", "cyber-frost-draft:model.safetensors"):
+            self.assertRegex(self.line(out, label), OK, out)
+        self.assertEqual(len([ln for ln in out.splitlines() if re.search(r"(qwen4-fp8|cyber-frost)[a-z-]*:", ln)]),
+                         len(TF_LFS), "every LFS file of the two lanes, each once (Qwen's tokenizer.json is one key of them)")
+        urls = [c["url"] for c in self.calls()]
+        self.assertIn("https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/raw/aeea6b313e3ce2b4df043194bcb0aa3a5a25ec9c/"
+                      "tokenizer-compat/tokenizer.json", urls)
+        self.assertIn("https://api.github.com/repos/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark/commits/"
+                      "9d5ad0d9143afea23876a37e557eddc2b4670fc4", urls)
+        # a shard whose pointer names another sum is a pin that no longer resolves
+        rc, out = self.run_pins({"bodies": {"Cyber-Frost-35B-FP8/raw/dd99f578ab0e88d2e55eed13ee297dd5662b9953/model-00007":
+                                            f"version https://git-lfs.github.com/spec/v1\noid sha256:{'f' * 64}\nsize 1\n"}},
+                                None, "cyber-frost")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("its sha256 there is " + "f" * 64, self.line(out, "cyber-frost:model-00007-of-00033.safetensors"), out)
+
+    def test_the_tensorfold_image_is_its_digest_or_said_unpublished(self):
+        # one place declares it (tensorfold-lane.sh), as a full digest of ghcr.io/hasso5703/tensorfold-miaai or as the
+        # placeholder the installers refuse to pull: the latter is no pin to ask, said, and not counted
+        image = re.search(r'^TENSORFOLD_IMAGE="([^"]+)"$', (REPO / "lanes/tensorfold-lane.sh").read_text(), re.M).group(1)
+        self.assertRegex(image, r"^ghcr\.io/hasso5703/tensorfold-miaai@sha256:(?:[0-9a-f]{64}|unpublished)$")
+        rc, out = self.run_pins(None, None, "tensorfold-image")
+        self.assertEqual(rc, 0, out)
+        if image.endswith("@sha256:unpublished"):
+            self.assertIn("not published yet", self.line(out, "tensorfold-image"))
+            self.assertIn("0 pins checked, all resolve", out)
+        else:
+            self.assertRegex(self.line(out, "tensorfold-image"), OK, out)
 
     def test_the_unsloth_gguf_lane_is_checked_file_by_file(self):
         # its four parts and its draft, each by the LFS pointer at its revision, which names the sha256 the fetch
@@ -711,7 +758,7 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         return next(ln for ln in out.splitlines() if f" {label} " in ln)
 
     GITHUB = ("sglang-source", "sglang-source-video", "opencode", "sglang-source-image-h3", "image-h3-cubin", "image-h3-jit",
-              "speech-llama-cpp", "speech-kokoro", "speech-voices")
+              "speech-llama-cpp", "speech-kokoro", "speech-voices", "tensorfold-recipe")
 
     def test_a_github_api_that_answers_504_is_not_a_dead_pin(self):
         rc, out = self.run_pins({"api.github.com": [504, ""], "bodies": {"api.github.com": "<html>504 Gateway Time-out</html>"}})
@@ -719,7 +766,7 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         for label in self.GITHUB:
             self.assertIn("HTTP 504 from the GitHub API, so not checked", self.line(out, label), out)
             self.assertNotIn("no such", self.line(out, label), out)
-        self.assertIn("10 of 86 pins could not be asked about", out)
+        self.assertIn("11 of 163 pins could not be asked about", out)
         self.assertIn("run it again before re-pinning anything", out)
         self.assertNotIn("A removed upstream revision", out)
 

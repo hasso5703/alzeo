@@ -12,7 +12,9 @@ place).
 One exception, the llama.cpp lanes' (v1.48): their GGUF files go through gguf-fetch.py, with Python's standard
 library on the host, since llama.cpp's server image has no Python and a GGUF repository holds every quantization of
 its model, of which a lane takes a few files, each pinned by its sha256. It is held to the same rule: one call, in
-llamacpp-lane.sh, which the lane's installer runs (--fetch, which switch-model.sh runs in turn), and no other.
+llamacpp-lane.sh, which the lane's installer runs (--fetch, which switch-model.sh runs in turn), and no other. The TensorFold
+lanes' (v1.65.0) the same way: their image has no Python either, and each pins every file its engine may read by its digest,
+fetched by one call in tensorfold-lane.sh.
 """
 import pathlib
 import re
@@ -131,8 +133,15 @@ class EveryLaneFetchesThroughIt(unittest.TestCase):
         # weights and its tokenizer by their sha256, its small files by their git oid
         others = [s for s in (*SCRIPTS, *(p.name for p in glob("*.sh")))
                   if s != script and "gguf-fetch.py\" \"$" in text(s)]
-        self.assertEqual(sorted(others), ["install-clipstral.sh", "install-embeddings.sh", "install-ocr.sh"],
+        self.assertEqual(sorted(others), ["install-clipstral.sh", "install-embeddings.sh", "install-ocr.sh", "tensorfold-lane.sh"],
                          "gguf-fetch.py has a caller beyond its lanes")
+        # the TensorFold lanes' files (v1.65.0), every one their engine may read pinned in their installer by its digest: one
+        # call in tensorfold-lane.sh, their image having no Python either, which their installers run (--fetch, which
+        # switch-model.sh runs in turn), the token by name only
+        tf = text("tensorfold-lane.sh")
+        self.assertEqual(tf.count('python3 -I "$HERE/lanes/gguf-fetch.py" "$HF_CACHE" "$@"'), 1)
+        self.assertNotIn("HF_TOKEN=\"", tf)
+        self.assertIn('bash "$REPO_DIR/lanes/$TF_INSTALLER" --fetch', text("switch-model.sh"))
         ocr = text("install-ocr.sh")
         self.assertEqual(ocr.count('python3 -I "$HERE/lanes/gguf-fetch.py" "$HF_CACHE" "$OCR_MODEL" "$OCR_REV" "${OCR_FILES_PINNED[@]}"'), 1)
         self.assertNotIn("HF_TOKEN=\"", ocr)

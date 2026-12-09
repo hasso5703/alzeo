@@ -518,8 +518,16 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
   # gates (a switch, apply_pending) read unit_needs alone, and without this a wait could be posed with its
   # mount absent (third review of v1.52.0, 2026-11-19, GLM 5.3). Line by line as above: the source is one
   # path even with a space in it.
+  # A folder it mounts that is a view of links (a TensorFold lane's, <lane>-view/model and <lane>-view/drafter, made by
+  # tensorfold-lane.sh): each link's file there too, as its start checks them (tensorfold-files.sh). The Library deleted a
+  # checkpoint its view points into, and an update took the lane for whole and put a unit in place that would not start
+  # until a Load. No other folder a unit mounts is read this way.
   while IFS= read -r f; do
-    [ -e "$f" ] || echo "path $f"
+    if [ ! -e "$f" ]; then
+      echo "path $f"
+    elif [ -d "$f" ] && [[ "$f" == *-view/model || "$f" == *-view/drafter ]]; then
+      find "$f" -maxdepth 2 -xtype l 2>/dev/null | head -1 | sed 's/^/path /'
+    fi
   done < <({ grep -oE -- '--mount type=bind,source=[^,]+' "$1" | sed -e 's/.*source=//' | sort -u || true; })
 }
 unit_pending_put(){  # $1 the rendered unit, $2 where it would go: kept beside, what it lacks with it
@@ -591,7 +599,7 @@ patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision
 # memory, or systemd for the next start of one that failed), and is-active does not see it.
 lane_serving(){
   local u
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     case "$(systemctl show -p ActiveState --value "$u" 2>/dev/null)" in
       active|activating|reloading) echo "$u"; return 0 ;;
     esac

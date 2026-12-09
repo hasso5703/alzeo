@@ -492,10 +492,12 @@ jobs:
           # lane's `image-h3` (--with-image-h3), the NVIDIA Nemotron Transcribe lane's `transcribe`
           # (--with-transcribe), the Liquid AI LFM2.5 24B-A2B lane's `lfm25` (--with-lfm25), the Liquid AI
           # LFM3 lane's `lfm3` (--with-lfm3), the Inkling 2 Mini lane's `inkling` (--with-inkling) and the
-          # Qwen4 35B-A3B lane's `qwen4-35b` (--with-qwen4-35b), each switched to like any other, and none a
-          # MODEL_CHOICE (none has a recipe; Kolibri, the Nemotron lanes, Flash FP4-Local and Ornith serve
-          # text from vLLM, the Unsloth GGUF lane from llama.cpp, and the LFM2.5, Inkling and Qwen4 lanes
-          # from SGLang, under their own installers). Both sets are asserted, so a
+          # Qwen4 35B-A3B lane's `qwen4-35b` (--with-qwen4-35b), and the two TensorFold lanes' `qwen4-35b-fp8`
+          # (--with-qwen4-35b-fp8) and `cyber-frost-35b` (--with-cyber-frost-35b), each switched to like any other, and
+          # none a MODEL_CHOICE (none has a recipe; Kolibri, the Nemotron lanes, Flash FP4-Local and Ornith serve
+          # text from vLLM, the Unsloth GGUF lane from llama.cpp, the LFM2.5, Inkling and Qwen4 lanes from SGLang,
+          # and the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes from TensorFold, under their own installers). Both
+          # sets are asserted, so a
           # target added to the switcher and forgotten in the cockpit's enum is
           # still caught.
           # A third kind since the embeddings lane (v1.60): a target the lanes view can Load
@@ -506,7 +508,7 @@ jobs:
           PREPARE_ONLY = ["embeddings", "clipstral", "ocr"]
           FLAG_LANES = ["image", "image-turbo", "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-local",
                         "ornith-122b", "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                        "inkling", "qwen4-35b", "qwen4-35b-uncensored"]
+                        "inkling", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b"]
           ref = choices
           switch_ref = sorted(ref + FLAG_LANES)
           prepare_ref = sorted(switch_ref + PREPARE_ONLY)
@@ -631,6 +633,14 @@ jobs:
           LOW=$(( 1278336 * 92 / 100 * 90 / 100 ))
           [ $(( C + O )) -le "$LOW" ] || { echo "qwen4-35b: $C + $O passes $LOW, its pool less 10 %"; exit 1; }
           [ $(( C - 20000 + 43863 + O )) -le 1048576 ] || { echo "qwen4-35b: past its 1,048,576 window"; exit 1; }
+          # The two TensorFold lanes, at their window of 524,288 tokens a request, which decides (their page pool holds
+          # it several times over), by the Liquid AI LFM3 lane's two rules, the answer a quarter of the window
+          for t in qwen4-35b-fp8 cyber-frost-35b; do
+            [ "$(l "$t")" = "368000 131072 local, 524K" ] || { echo "$t drifted"; exit 1; }
+            read -r C O _ <<<"$(l "$t")"
+            [ $(( C - 20000 + 43863 + O )) -le 524288 ] || { echo "$t: past its 524,288 window"; exit 1; }
+            [ $(( C + 25000 + O )) -le 524288 ] || { echo "$t: past its window by oc-fit-limits.py's rule"; exit 1; }
+          done
           # Nonsense is refused rather than defaulted, or a typo silently serves
           # the wrong budget.
           ! l banana native 2>/dev/null || { echo "an unknown target must be refused"; exit 1; }
@@ -1075,12 +1085,13 @@ jobs:
           script = pathlib.Path("switch-model.sh").read_text()
           alw = pathlib.Path("dashboard/sudoers-cockpit.template").read_text()
           allowed = {m.strip() for m in re.findall(r"NOPASSWD:\s*(.+)$", alw, re.M)}
-          stage = dict(re.findall(r'^(STAGE_UNIT|STAGE_CEIL|IMG_STAGE|KOL_STAGE|NEM_STAGE|NSV_STAGE|FLL_STAGE|ORN_STAGE|FLU_STAGE|VID_STAGE|H3_STAGE|TRANSCRIBE_STAGE|LFM25_STAGE|LFM3_STAGE|INKLING_STAGE|QWEN4_35B_STAGE)="\$CONFIG_DIR/([^"]+)"', script, re.M))
+          stage = dict(re.findall(r'^(STAGE_UNIT|STAGE_CEIL|IMG_STAGE|KOL_STAGE|NEM_STAGE|NSV_STAGE|FLL_STAGE|ORN_STAGE|FLU_STAGE|VID_STAGE|H3_STAGE|TRANSCRIBE_STAGE|LFM25_STAGE|LFM3_STAGE|INKLING_STAGE|QWEN4_35B_STAGE|QWEN4_35B_FP8_STAGE|CYBER_FROST_35B_STAGE)="\$CONFIG_DIR/([^"]+)"', script, re.M))
           units = {"qwen38-sglang.service", "qwen38-flash.service"}
           engines = units | {"qwen38-image.service", "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
                              "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                              "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
-                             "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service"}
+                             "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service",
+                             "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service"}
           values = {
               "TEXT_UNIT_NAME": engines, "TARGET_UNIT_NAME": units, "OTHER_UNIT_NAME": engines,
               "IMAGE_UNIT_NAME": {"qwen38-image.service"},
@@ -1097,6 +1108,8 @@ jobs:
               "LFM3_UNIT_NAME": {"qwen38-lfm3.service"},
               "INKLING_UNIT_NAME": {"qwen38-inkling.service"},
               "QWEN4_35B_UNIT_NAME": {"qwen38-qwen4-35b.service"},
+              "QWEN4_35B_FP8_UNIT_NAME": {"qwen38-qwen4-35b-fp8.service"},
+              "CYBER_FROST_35B_UNIT_NAME": {"qwen38-cyber-frost-35b.service"},
               "TARGET_UNIT": {re.search(r'^SGL_UNIT="([^"]+)"', script, re.M).group(1)},
               "IMAGE_UNIT": {re.search(r'^IMAGE_UNIT="([^"]+)"', script, re.M).group(1)},
               "VIDEO_UNIT": {re.search(r'^VIDEO_UNIT="([^"]+)"', script, re.M).group(1)},
@@ -1112,6 +1125,8 @@ jobs:
               "LFM3_UNIT": {re.search(r'^LFM3_UNIT="([^"]+)"', script, re.M).group(1)},
               "INKLING_UNIT": {re.search(r'^INKLING_UNIT="([^"]+)"', script, re.M).group(1)},
               "QWEN4_35B_UNIT": {re.search(r'^QWEN4_35B_UNIT="([^"]+)"', script, re.M).group(1)},
+              "QWEN4_35B_FP8_UNIT": {re.search(r'^QWEN4_35B_FP8_UNIT="([^"]+)"', script, re.M).group(1)},
+              "CYBER_FROST_35B_UNIT": {re.search(r'^CYBER_FROST_35B_UNIT="([^"]+)"', script, re.M).group(1)},
               "STAGE_UNIT": {"__HOME__/.config/qwen38/" + stage["STAGE_UNIT"]},
               "STAGE_CEIL": {"__HOME__/.config/qwen38/" + stage["STAGE_CEIL"]},
               "IMG_STAGE": {"__HOME__/.config/qwen38/" + stage["IMG_STAGE"]},
@@ -1128,6 +1143,8 @@ jobs:
               "LFM3_STAGE": {"__HOME__/.config/qwen38/" + stage["LFM3_STAGE"]},
               "INKLING_STAGE": {"__HOME__/.config/qwen38/" + stage["INKLING_STAGE"]},
               "QWEN4_35B_STAGE": {"__HOME__/.config/qwen38/" + stage["QWEN4_35B_STAGE"]},
+              "QWEN4_35B_FP8_STAGE": {"__HOME__/.config/qwen38/" + stage["QWEN4_35B_FP8_STAGE"]},
+              "CYBER_FROST_35B_STAGE": {"__HOME__/.config/qwen38/" + stage["CYBER_FROST_35B_STAGE"]},
           }
           seen, bad = 0, []
           for raw in script.splitlines():
@@ -1294,6 +1311,16 @@ jobs:
               m = re.search(rf'^{var}="([^"]+)"', pathlib.Path("lanes/install-qwen4-35b.sh").read_text(), re.M)
               if not m or m.group(1) not in un.split(f'{key}="', 1)[-1].split('"', 1)[0].split():
                   bad.append(f"install-qwen4-35b.sh {var}")
+          # and the two TensorFold lanes' checkpoints, drafts and Qwen's tokenizer repository (their image is read from
+          # tensorfold-lane.sh by uninstall.sh itself: one place pins it)
+          for inst, var in (("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8_REPO"), ("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8_DRAFT_REPO"),
+                            ("install-cyber-frost-35b.sh", "CYBER_FROST_35B_REPO"), ("install-cyber-frost-35b.sh", "CYBER_FROST_35B_DRAFT_REPO"),
+                            ("install-cyber-frost-35b.sh", "CYBER_FROST_35B_TOKENIZER_REPO")):
+              m = re.search(rf'^{var}="([^"]+)"', pathlib.Path(f"lanes/{inst}").read_text(), re.M)
+              if not m or m.group(1) not in un.split('HF_REPOS="', 1)[-1].split('"', 1)[0].split():
+                  bad.append(f"{inst} {var}")
+          if 'lanes/tensorfold-lane.sh' not in un or "TENSORFOLD_IMAGE" not in un:
+              bad.append("uninstall.sh does not read TENSORFOLD_IMAGE from lanes/tensorfold-lane.sh")
           # and the NVIDIA Nemotron Transcribe lane's GGUF repository
           m = re.search(r'^TRANSCRIBE_REPO="([^"]+)"', pathlib.Path("lanes/install-transcribe.sh").read_text(), re.M)
           if not m or m.group(1) not in un.split('HF_REPOS="', 1)[-1].split('"', 1)[0].split():

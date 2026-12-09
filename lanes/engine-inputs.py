@@ -38,9 +38,10 @@ def _read(path):
 # Scripts a unit runs that the engine never reads: the guards run before it starts and are
 # no input to it (engine-preflight.sh, flash-ats-check.sh, which the flash launcher asks before
 # it runs the image, flash-local-files.sh, which the Flash FP4-Local unit asks before it, and
-# llamacpp-files.sh, which the llama.cpp lanes' units ask before theirs), so a new guard never
-# restarts a healthy engine.
-NOT_INPUTS = {"engine-preflight.sh", "flash-ats-check.sh", "flash-local-files.sh", "llamacpp-files.sh"}
+# llamacpp-files.sh, which the llama.cpp lanes' units ask before theirs, and tensorfold-files.sh, the TensorFold
+# lanes'), so a new guard never restarts a healthy engine.
+NOT_INPUTS = {"engine-preflight.sh", "flash-ats-check.sh", "flash-local-files.sh", "llamacpp-files.sh",
+              "tensorfold-files.sh"}
 # The [Unit] lines that name the other lanes order and exclude them, and systemd applies them at
 # its daemon-reload: the engine reads none of them. A lane added to the box changes them in every
 # other unit, and the update that brought it restarted the text lane that served, 5 to 15 min, for
@@ -102,7 +103,9 @@ def inputs(unit, config_dir, hf_cache, ckpts, text=None):
     images = sorted(set(re.findall(r"[a-z0-9][a-z0-9./_-]*@sha256:[0-9a-f]{64}", body))
                     | set(re.findall(r"\bqwen38-[a-z0-9-]+:[A-Za-z0-9._-]+", body))
                     | set(re.findall(r"(?m)([^\s\\]+)\s*\\?\s*\n?\s*python3 -m sglang\.launch_server", body)))
-    containers = sorted(set(re.findall(r"--name[ =]([A-Za-z0-9._-]+)", body)))
+    # docker's --name, every container of this repo named qwen38-: TensorFold's own --name, after its serve, is the
+    # model's served name (the TensorFold lanes' units), no container, and read as one it said the lane never ran
+    containers = sorted(set(re.findall(r"--name[ =](qwen38-[A-Za-z0-9._-]+)", body)))
     return files, images, containers
 
 

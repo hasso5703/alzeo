@@ -26,6 +26,17 @@ class TheRunningCheck(unittest.TestCase):
         self.assertTrue(declared)
         self.assertEqual(declared - checked, set())
 
+    def test_a_text_switch_takes_every_side_lane_off_the_boot(self):
+        """Its step 4, exactly one serving unit enabled at boot: each side lane's unit, when it is there and enabled, is
+        disabled before the target is enabled. The two TensorFold lanes (v1.65.0) were left enabled beside the target."""
+        start = TEXT.index("# 4) exactly one serving unit enabled at boot")
+        block = TEXT[start:TEXT.index('sudo systemctl enable "$TARGET_UNIT_NAME"', start)]
+        disabled = set(re.findall(r'sudo systemctl disable "\$(\w+)"', block))
+        declared = {n for n in re.findall(r'^(\w+_UNIT_NAME)="qwen38-[\w-]+\.service"', TEXT, re.M)
+                    if n not in ("SGL_UNIT_NAME", "FLASH_UNIT_NAME")}   # the text targets: OTHER_UNIT_NAME
+        self.assertIn("QWEN4_35B_FP8_UNIT_NAME", declared)
+        self.assertEqual(declared - disabled, set())
+
 
 class WhatMakesItEffective(unittest.TestCase):
     """Its last words, run as written. A lane that still loads is not in RUNNING (is-active does not see it), and beside

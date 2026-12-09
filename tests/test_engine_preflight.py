@@ -164,6 +164,24 @@ class WhatBlocksAStart(unittest.TestCase):
                 self.assertEqual(rc, 1, out)
                 self.assertIn(named, out)
 
+    def test_what_is_left_of_a_tensorfold_engine_is_a_remnant_too(self):
+        """The two TensorFold lanes (v1.65.0) run tensorfold-native, which holds the GPU as SGLang's scheduler does: the
+        kernel keeps 15 characters of its name, and its command line names it whole. Read as another program's, a lane
+        loaded after one of them started on memory the driver had not given back yet."""
+        self.box.in_container("109", "cd" * 32, comm="tensorfold-nati",
+                              cmd="tensorfold-native\0serve\0/model/x\0--name\0qwen4-35b-a3b-fp8")
+        (self.box.proc / "110").mkdir(parents=True)
+        (self.box.proc / "110" / "comm").write_text("bash\n")
+        (self.box.proc / "110" / "cmdline").write_text("/opt/tensorfold/native/bin/tensorfold-native\0serve\0x\0")
+        for line, named in (('echo "109, tensorfold-native, 61000"', "109 tensorfold-nati 61000 MiB"),
+                            ('echo "110, bash, 9000"', "110 bash 9000 MiB")):
+            with self.subTest(named=named):
+                self.box.smi(line)
+                rc, out, _ = self.box.run()
+                self.assertEqual(rc, 1, out)
+                self.assertIn("what is left of an engine still holds", out)
+                self.assertIn(named, out)
+
     def test_another_programs_llama_server_never_blocks_a_start(self):
         """A llama-server is the llama.cpp lane's engine only in that lane's container: told by
         its name alone, the user's own llama-server on the GPU held every lane's start back

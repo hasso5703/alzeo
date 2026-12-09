@@ -322,13 +322,15 @@ def vllm_lane_disabled(case, lane, secondary, lane_boot):
     for f in ("sudo", "systemctl"):
         (d / f).chmod(0o755)
     boots = {"kolibri": 0, "nemotron": 0, "nemotron-super": 0, "flash-local": 0, "ornith-122b": 0, "flash-unsloth": 0,
-             "image-h3": 0, "transcribe": 0, "lfm25": 0, "lfm3": 0, "inkling": 0, "qwen4-35b": 0, lane: lane_boot}
+             "image-h3": 0, "transcribe": 0, "lfm25": 0, "lfm3": 0, "inkling": 0, "qwen4-35b": 0, "qwen4-35b-fp8": 0,
+             "cyber-frost-35b": 0, lane: lane_boot}
     r = subprocess.run(["bash", "-c", f'set -euo pipefail\nRECOMMENDED=0\nSECONDARY="{secondary}"; KOLIBRI_BOOT={boots["kolibri"]}; '
                         f'NEMOTRON_BOOT={boots["nemotron"]}; NEMOTRON_SUPER_BOOT={boots["nemotron-super"]}; '
                         f'FLASH_LOCAL_BOOT={boots["flash-local"]}; ORNITH_122B_BOOT={boots["ornith-122b"]}; '
                         f'FLASH_UNSLOTH_BOOT={boots["flash-unsloth"]}; IMAGE_H3_BOOT={boots["image-h3"]}; '
                         f'TRANSCRIBE_BOOT={boots["transcribe"]}; LFM25_BOOT={boots["lfm25"]}; LFM3_BOOT={boots["lfm3"]}; '
-                        f'INKLING_BOOT={boots["inkling"]}; QWEN4_35B_BOOT={boots["qwen4-35b"]}\n' + block],
+                        f'INKLING_BOOT={boots["inkling"]}; QWEN4_35B_BOOT={boots["qwen4-35b"]}; '
+                        f'QWEN4_35B_FP8_BOOT={boots["qwen4-35b-fp8"]}; CYBER_FROST_35B_BOOT={boots["cyber-frost-35b"]}\n' + block],
                        capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{d}:/usr/bin:/bin"})
     case.assertEqual(r.returncode, 0, r.stderr)
@@ -704,6 +706,44 @@ class ABoxBootingInkling(unittest.TestCase):
         self.assertEqual(vllm_lane_disabled(self, "inkling", "flash", 0), [], "the run for the other text lane")
 
 
+class ABoxBootingATensorFoldLane(unittest.TestCase):
+    """The two TensorFold lanes (v1.65.0), each under an installer of its own, keep the same promise, each on its own unit."""
+    LANES = (("qwen4-35b-fp8", "Qwen4 35B-A3B FP8"), ("cyber-frost-35b", "Cyber-Frost 35B FP8"))
+
+    def resolve(self, lane, text_lane, env=None):
+        home = tmp(f"lane-{lane}-home-")
+        cfg = home / ".config" / "qwen38"
+        cfg.mkdir(parents=True)
+        (cfg / "text-lane").write_text(text_lane + "\n")      # the record a switch to it wrote
+        (cfg / "launch-flash.sh").write_text(ABoxBootingKolibri.LAUNCHER)
+        units = {"qwen38-sglang.service": SGL_UNIT, "qwen38-flash.service": ABoxBootingKolibri.FLASH_UNIT,
+                 f"qwen38-{lane}.service": "[Service]\n"}
+        rc, out, _ = converge(units, enabled=(f"qwen38-{lane}.service",), env={**SHARED, **(env or {})}, home=home)
+        self.assertEqual(rc, 97, out)
+        return out
+
+    def test_it_stays_the_boot_lane_and_the_flash_before_it_is_brought_up_to_date(self):
+        for lane, title in self.LANES:
+            with self.subTest(lane=lane):
+                out = self.resolve(lane, "qwen38-flash.service")
+                self.assertIn(f"The {title} lane is this box's boot lane", out)
+                self.assertIn("INSTALLED=flash", out)
+
+    def test_an_explicit_target_takes_the_boot_back(self):
+        for lane, title in self.LANES:
+            with self.subTest(lane=lane):
+                out = self.resolve(lane, "qwen38-flash.service", env={"MODEL_CHOICE": "flash"})
+                self.assertIn(f"MODEL_CHOICE=flash given on a box booting the {title} lane", out)
+                self.assertNotIn(f"The {title} lane is this box's boot lane", out)
+
+    def test_the_run_that_takes_the_boot_back_disables_it(self):
+        for lane, _ in self.LANES:
+            with self.subTest(lane=lane):
+                self.assertEqual(vllm_lane_disabled(self, lane, "", 0), [f"sudo systemctl disable qwen38-{lane}.service"])
+                self.assertEqual(vllm_lane_disabled(self, lane, "", 1), [], "the run that keeps it at boot")
+                self.assertEqual(vllm_lane_disabled(self, lane, "flash", 0), [], "the run for the other text lane")
+
+
 class ItLeavesWhatIsSharedToItsParent(unittest.TestCase):
     """What the run for the other lane must not touch, read where it would."""
 
@@ -1048,7 +1088,8 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
             nemotron_image=None, want_flocal=0, with_flocal=0, flocal_rc=0, want_ornith=0, with_ornith=0, ornith_rc=0,
             want_unsloth=0, with_unsloth=0, unsloth_rc=0, want_h3=0, with_h3=0, h3_rc=0, pending_put=0, waits=(), want_tr=0, with_tr=0, tr_rc=0, want_lfm25=0, with_lfm25=0, lfm25_rc=0, want_lfm3=0, with_lfm3=0, lfm3_rc=0,
             want_inkling=0, with_inkling=0, inkling_rc=0, want_qwen4=0, with_qwen4=0, qwen4_rc=0,
-            want_embed=0, with_embed=0, embed_rc=0, want_clip=0, with_clip=0, clip_rc=0, want_ocr=0, with_ocr=0, ocr_rc=0):
+            want_embed=0, with_embed=0, embed_rc=0, want_clip=0, with_clip=0, clip_rc=0, want_ocr=0, with_ocr=0, ocr_rc=0,
+            want_tf=0, with_tf=0, tf_rc=0, want_cyber=0, with_cyber=0, cyber_rc=0):
         t = tmp("lane-end-")
         unit_dir = t / "units"
         unit_dir.mkdir()
@@ -1136,6 +1177,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                          ("install-ornith-122b.sh", ornith_rc), ("install-flash-unsloth.sh", unsloth_rc),
                          ("install-image-h3.sh", h3_rc), ("install-transcribe.sh", tr_rc), ("install-lfm25.sh", lfm25_rc),
                          ("install-lfm3.sh", lfm3_rc), ("install-inkling.sh", inkling_rc), ("install-qwen4-35b.sh", qwen4_rc),
+                         ("install-qwen4-35b-fp8.sh", tf_rc), ("install-cyber-frost-35b.sh", cyber_rc),
                          ("install-embeddings.sh", embed_rc),
                          ("install-clipstral.sh", clip_rc), ("install-ocr.sh", ocr_rc)):
             # a lane in waits: its --units-only leaves its new unit waiting for its Load (lanes.sh's unit_put)
@@ -1186,6 +1228,8 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f'LFM3_UNIT_PATH="{unit_dir}/qwen38-lfm3.service"\n'
                   f'INKLING_UNIT_PATH="{unit_dir}/qwen38-inkling.service"\n'
                   f'QWEN4_35B_UNIT_PATH="{unit_dir}/qwen38-qwen4-35b.service"\n'
+                  f'QWEN4_35B_FP8_UNIT_PATH="{unit_dir}/qwen38-qwen4-35b-fp8.service"\n'
+                  f'CYBER_FROST_35B_UNIT_PATH="{unit_dir}/qwen38-cyber-frost-35b.service"\n'
                   f'EMBEDDINGS_UNIT_PATH="{unit_dir}/qwen38-embed.service"\n'
                   f'CLIPSTRAL_UNIT_PATH="{unit_dir}/qwen38-clipstral.service"\n'
                   f'OCR_UNIT_PATH="{unit_dir}/qwen38-ocr.service"\n'
@@ -1203,6 +1247,8 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f"WANT_LFM3={want_lfm3}; WITH_LFM3={with_lfm3}\n"
                   f"WANT_INKLING={want_inkling}; WITH_INKLING={with_inkling}\n"
                   f"WANT_QWEN4_35B={want_qwen4}; WITH_QWEN4_35B={with_qwen4}\n"
+                  f"WANT_QWEN4_35B_FP8={want_tf}; WITH_QWEN4_35B_FP8={with_tf}\n"
+                  f"WANT_CYBER_FROST_35B={want_cyber}; WITH_CYBER_FROST_35B={with_cyber}\n"
                   f"WANT_EMBEDDINGS={want_embed}; WITH_EMBEDDINGS={with_embed}\n"
                   f"WANT_CLIPSTRAL={want_clip}; WITH_CLIPSTRAL={with_clip}\n"
                   f"WANT_OCR={want_ocr}; WITH_OCR={with_ocr}\n"
@@ -1213,7 +1259,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   + block + '\necho "STATES second=$SECOND_STATE image=$IMAGE_STATE video=$VIDEO_STATE kolibri=$KOLIBRI_STATE'
                   ' nemotron=$NEMOTRON_STATE super=$NEMOTRON_SUPER_STATE flocal=$FLASH_LOCAL_STATE ornith=$ORNITH_122B_STATE'
                   ' unsloth=$FLASH_UNSLOTH_STATE h3=$IMAGE_H3_STATE tr=$TRANSCRIBE_STATE lfm25=$LFM25_STATE lfm3=$LFM3_STATE'
-                  ' inkling=$INKLING_STATE qwen4=$QWEN4_35B_STATE'
+                  ' inkling=$INKLING_STATE qwen4=$QWEN4_35B_STATE tf=$QWEN4_35B_FP8_STATE cyber=$CYBER_FROST_35B_STATE'
                   ' embed=$EMBEDDINGS_STATE clip=$CLIPSTRAL_STATE ocr=$OCR_STATE"\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{bin_}:/usr/bin:/bin"})
@@ -1666,6 +1712,24 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
         self.assertIn("NOTE: the Ornith 1.5 122B lane did not install", out)
         self.assertNotIn("install-ornith-122b.sh ", calls)           # nothing to prove
         self.assertIn("ornith=failed", out)
+
+    def test_the_tensorfold_lanes_get_their_units_only_and_all_weights_installs_them_whole(self):
+        # v1.65.0: on demand like every side lane, their units alone on a run; --all-weights installs them whole and proves
+        # them; one that fails (its image not published yet, its installer refusing) is said and the rest goes on
+        rc, out, calls = self.end(want_tf=1, want_cyber=1)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("install-qwen4-35b-fp8.sh --units-only", calls)
+        self.assertIn("install-cyber-frost-35b.sh --units-only", calls)
+        self.assertIn("tf=units", out)
+        self.assertIn("cyber=units", out)
+        rc, out, calls = self.end(want_tf=1, want_cyber=1, tf_rc=1, all_weights=1)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("install-qwen4-35b-fp8.sh --no-smoke", calls)
+        self.assertIn("NOTE: the Qwen4 35B-A3B FP8 lane did not install", out)
+        self.assertIn("tf=failed", out)
+        self.assertNotIn("install-qwen4-35b-fp8.sh \n", "\n".join(calls) + "\n")   # nothing to prove
+        self.assertIn("install-cyber-frost-35b.sh ", calls)                       # its proof
+        self.assertIn("cyber=proved", out)
 
     def test_a_failed_flash_local_install_is_said_and_the_rest_goes_on(self):
         rc, out, calls = self.end(want_flocal=1, flocal_rc=1, all_weights=1)

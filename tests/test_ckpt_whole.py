@@ -290,7 +290,10 @@ class AWholeCheckpointIsReadWholeEverywhere(unittest.TestCase):
                    "diffbot/Qwen3.8-Flash-Next-FP4-Local-DGX-Spark",
                    # the OCR lane's (v1.62): one safetensors and no index, every file pinned by its sha in install-ocr.sh
                    # (OCR_FILES_PINNED) and named by its unit's preflight, as the embeddings lanes' are (2026-12-04)
-                   "ATH-MaaS/OvisOCR3"}
+                   "ATH-MaaS/OvisOCR3",
+                   # the TensorFold lanes' (v1.65.0): every file their engine may read pinned by its digest in their installer,
+                   # fetched by gguf-fetch.py, and checked through the lane's view at its start (tensorfold-files.sh)
+                   "Qwen/Qwen4-35B-A3B-FP8", "Blackfrost-AI/Cyber-Frost-35B-FP8", "Blackfrost-AI/Cyber-Frost-35B-DFlash2"}
         self.assertEqual(set(layouts()), set(rg.PIN_MODELS.values()) - by_path)
 
     def test_the_names_survive_their_short_form(self):

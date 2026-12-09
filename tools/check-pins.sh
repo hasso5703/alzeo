@@ -97,6 +97,18 @@ eval "$iline"
 # The Qwen4 35B-A3B lane's: RadixArk's NVFP4 and its DFlash2 draft, and SGLang's qwen4 image, pulled as published.
 qline="$(grep -E '^QWEN4_35B_(REPO|REV|UNC_REPO|UNC_REV|DRAFT_REPO|DRAFT_REV|IMAGE)=' "$REPO_DIR/lanes/install-qwen4-35b.sh")"
 eval "$qline"
+# The two TensorFold lanes': each checkpoint and its draft at their revisions, every file the fetch takes from them by
+# the digest pinned in its installer (an array: the LFS files' sha256 read off it), Qwen's two tokenizer files the
+# Cyber-Frost 35B FP8 lane takes from Qwen4-35B-A3B-FP8, the image (tensorfold-lane.sh: TENSORFOLD_IMAGE, which may still
+# be the placeholder no registry resolves) and the commit of MiaAI-Lab's recipe it is built from.
+tfline="$(grep -E '^(QWEN4_35B_FP8_(REPO|REV|DRAFT_REPO|DRAFT_REV)|CYBER_FROST_35B_(REPO|REV|DRAFT_REPO|DRAFT_REV|TOKENIZER_REPO|TOKENIZER_REV|TOKENIZER_JSON|TOKENIZER_TEMPLATE))=' \
+  "$REPO_DIR/lanes/install-qwen4-35b-fp8.sh" "$REPO_DIR/lanes/install-cyber-frost-35b.sh" | cut -d: -f2-)"
+eval "$tfline"
+tfimg="$(grep -E '^(TENSORFOLD_IMAGE|TENSORFOLD_RECIPE_REPO|TENSORFOLD_RECIPE_COMMIT)=' "$REPO_DIR/lanes/tensorfold-lane.sh")"
+eval "$tfimg"
+tf_lfs(){  # $1 the installer, $2 the array: its LFS pins, PATH=SHA256:SIZE, one a line
+  sed -n "/^$2=(/,/^)/p" "$REPO_DIR/lanes/$1" | grep -oE '"[^"=]+=[0-9a-f]{64}:[0-9]+"' | tr -d '"'
+}
 # The OCR lane's: ATH-MaaS's OvisOCR3 at its revision, its weights and its tokenizer by the sha256 install-ocr.sh pins in
 # OCR_FILES_PINNED (an array: its two LFS files read off it), and its image, the 27B lane's, tied to it with the images below.
 oline="$(grep -E '^OCR_(MODEL|REV|IMAGE)=' "$REPO_DIR/lanes/install-ocr.sh")"
@@ -547,6 +559,33 @@ echo "Qwen4 35B-A3B lane"
 check_model  qwen4-35b       "$QWEN4_35B_REPO" "$QWEN4_35B_REV"
 check_model  qwen4-35b-draft "$QWEN4_35B_DRAFT_REPO" "$QWEN4_35B_DRAFT_REV"
 check_model  qwen4-35b-unc  "$QWEN4_35B_UNC_REPO" "$QWEN4_35B_UNC_REV"
+echo "Qwen4 35B-A3B FP8 lane"
+check_model  qwen4-fp8       "$QWEN4_35B_FP8_REPO" "$QWEN4_35B_FP8_REV"
+check_model  qwen4-fp8-draft "$QWEN4_35B_FP8_DRAFT_REPO" "$QWEN4_35B_FP8_DRAFT_REV"
+# each LFS file by its pointer at the revision: the sha256 the fetch checks every byte against
+for tpin in $(tf_lfs install-qwen4-35b-fp8.sh QWEN4_35B_FP8_FILES); do
+  tpath="${tpin%%=*}"; tsha="${tpin##*=}"; tsha="${tsha%%:*}"
+  check_model "qwen4-fp8:${tpath##*/}" "$QWEN4_35B_FP8_REPO" "$QWEN4_35B_FP8_REV" "$tpath" "$tsha"
+done
+for tpin in $(tf_lfs install-qwen4-35b-fp8.sh QWEN4_35B_FP8_DRAFT_FILES); do
+  tpath="${tpin%%=*}"; tsha="${tpin##*=}"; tsha="${tsha%%:*}"
+  check_model "qwen4-fp8-draft:${tpath##*/}" "$QWEN4_35B_FP8_DRAFT_REPO" "$QWEN4_35B_FP8_DRAFT_REV" "$tpath" "$tsha"
+done
+echo "Cyber-Frost 35B FP8 lane"
+check_model  cyber-frost     "$CYBER_FROST_35B_REPO" "$CYBER_FROST_35B_REV"
+check_model  cyber-frost-draft "$CYBER_FROST_35B_DRAFT_REPO" "$CYBER_FROST_35B_DRAFT_REV"
+for tpin in $(tf_lfs install-cyber-frost-35b.sh CYBER_FROST_35B_FILES); do
+  tpath="${tpin%%=*}"; tsha="${tpin##*=}"; tsha="${tsha%%:*}"
+  check_model "cyber-frost:${tpath##*/}" "$CYBER_FROST_35B_REPO" "$CYBER_FROST_35B_REV" "$tpath" "$tsha"
+done
+for tpin in $(tf_lfs install-cyber-frost-35b.sh CYBER_FROST_35B_DRAFT_FILES); do
+  tpath="${tpin%%=*}"; tsha="${tpin##*=}"; tsha="${tsha%%:*}"
+  check_model "cyber-frost-draft:${tpath##*/}" "$CYBER_FROST_35B_DRAFT_REPO" "$CYBER_FROST_35B_DRAFT_REV" "$tpath" "$tsha"
+done
+tsha="${CYBER_FROST_35B_TOKENIZER_JSON##*=}"; tsha="${tsha%%:*}"
+check_model  cyber-frost-tokenizer "$CYBER_FROST_35B_TOKENIZER_REPO" "$CYBER_FROST_35B_TOKENIZER_REV" "${CYBER_FROST_35B_TOKENIZER_JSON%%=*}" "$tsha"
+echo "TensorFold"
+check_commit tensorfold-recipe "$TENSORFOLD_RECIPE_REPO" "$TENSORFOLD_RECIPE_COMMIT"
 echo "OCR lane"
 for opin in $OCR_LFS; do  # model.safetensors -> ocr, tokenizer.json -> ocr-tokenizer
   opath="${opin%%=*}"; osha="${opin##*=}"; osha="${osha%%:*}"; olabel=ocr
@@ -599,6 +638,13 @@ check_image flash-unsloth  "$FLASH_UNSLOTH_IMAGE"
 check_image lfm3           "$LFM3_IMAGE"
 check_image inkling        "$INKLING_IMAGE"
 check_image qwen4-35b-image "$QWEN4_35B_IMAGE"
+# The TensorFold lanes' image, once this project publishes it. Until its digest is pinned there is no pin to ask about:
+# the placeholder is said as such, neither "ok" nor counted, and the lanes' installers refuse to pull it.
+if [[ "$TENSORFOLD_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
+  check_image tensorfold-image "$TENSORFOLD_IMAGE"
+elif [[ tensorfold-image == *"$FILTER"* ]]; then
+  printf '  --    %-14s %s (not published yet: no digest pinned in lanes/tensorfold-lane.sh, nothing to ask)\n' tensorfold-image "$TENSORFOLD_IMAGE"
+fi
 check_image transcribe-image "$TRANSCRIBE_IMAGE"
 
 echo

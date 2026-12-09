@@ -151,6 +151,32 @@ class WhatTheEngineReads(unittest.TestCase):
         check.write_text("#!/bin/bash\necho said otherwise\nexit 0\n")
         self.assertEqual(box.run("fingerprint"), fp)
 
+    def test_a_tensorfold_unit_its_check_and_its_served_name(self):
+        """A TensorFold lane's unit (v1.65.0) asks tensorfold-files.sh before its engine, which the engine never reads,
+        and names the model it serves with TensorFold's own --name after its serve: no container. Read as one, the
+        engine that ran everything its unit names was said to run something else ("container qwen4-35b-a3b-fp8 is not
+        running"), and a new wording of the check asked the lane to restart."""
+        box = Box()
+        check = box.cfg / "tensorfold-files.sh"
+        check.write_text("#!/bin/bash\nexit 0\n")
+        box.unit.write_text(
+            f"[Service]\nExecStart=/bin/bash -c 'bash {check} qwen38-sglang.service t {box.cfg}/v || exit $$?; "
+            f"exec docker run --name qwen38-sglang --mount type=bind,source={box.cfg}/api-key,target=/run/k,readonly "
+            f"--entrypoint tensorfold-native {DIGEST} serve /model/x --name qwen4-35b-a3b-fp8 --api-key-file /run/k'\n")
+        out = subprocess.run([sys.executable, "-c",
+                              "import importlib.util, sys; s = importlib.util.spec_from_file_location('ei', sys.argv[1]); "
+                              "m = importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+                              "f, i, c = m.inputs(sys.argv[2], sys.argv[3], sys.argv[4], []); print(f); print(c)",
+                              str(TOOL), str(box.unit), str(box.cfg), str(box.hf)], capture_output=True, text=True, timeout=30)
+        files, containers = out.stdout.splitlines()[:2]
+        self.assertNotIn("tensorfold-files.sh", files)
+        self.assertIn("api-key", files)
+        self.assertEqual(containers, "['qwen38-sglang']")
+        self.assertEqual(box.run("running"), "yes")
+        fp = box.run("fingerprint")
+        check.write_text("#!/bin/bash\necho said otherwise\nexit 0\n")
+        self.assertEqual(box.run("fingerprint"), fp)
+
     def test_the_flash_unit_brings_in_its_launcher_and_what_it_names(self):
         box = Box(flash=True)
         fp = box.run("fingerprint")

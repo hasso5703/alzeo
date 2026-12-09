@@ -71,10 +71,18 @@ class EveryFetch(unittest.TestCase):
                 continue
             for line in commands((REPO / where(name)).read_text()):
                 if "docker run" in line and re.search(r"(--user|-u)[ =]", line.split("docker run", 1)[1]):
-                    if '--user "$(ckpt_fetch_user)"' not in line:
+                    # a unit template's own placeholder, which its renderer fills with the helper's answer (the
+                    # TensorFold lanes', v1.65.0: tensorfold-lane.sh's tlane_render_unit, checked below)
+                    if '--user "$(ckpt_fetch_user)"' not in line and not (name.endswith(".template")
+                                                                           and "--user __CKPT_USER__ " in line):
                         bad.append(f"{name}: {line.strip()[:120]}")
         self.assertEqual(bad, [], "a docker run that passes its own --user writes the cache as a subordinate id "
                                   "under rootless Docker")
+        renderers = [n for n in files if not n.endswith(".template") and "__CKPT_USER__" in (REPO / where(n)).read_text()]
+        self.assertEqual(renderers, ["lanes/tensorfold-lane.sh"])
+        lib = (REPO / "lanes/tensorfold-lane.sh").read_text()
+        self.assertIn('run_as="$(ckpt_fetch_user)"', lib)
+        self.assertIn('-e "s|__CKPT_USER__|$run_as|g"', lib)
 
     def test_the_twelve_fetches_are_there(self):
         for name, n in self.SITES.items():

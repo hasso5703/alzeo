@@ -212,7 +212,7 @@ class TheRunStartsIt(unittest.TestCase):
     def test_the_new_box_boots_qwen4_and_leaves_the_27b_downloads_out(self):
         self.assertIn("NEW_BOX_QWEN4=1; QWEN4_35B_BOOT=1; WITH_QWEN4_35B=1", TEXT)
         # QWEN4_35B_BOOT counts in SIDE_BOOT, which leaves the 27B lane's downloads out when it is not prepared
-        self.assertRegex(TEXT, r"SIDE_BOOT=\$\(\(.*QWEN4_35B_BOOT\)\)")
+        self.assertRegex(TEXT, r"SIDE_BOOT=\$\(\(.*\bQWEN4_35B_BOOT\b.*\)\)")
         self.assertIn('LEFT_OUT=1; LEFT_WHY="not prepared on this box"', TEXT)
 
 
