@@ -1611,7 +1611,7 @@ jobs:
                  tests/test_proxy_score_guard.py tests/test_proxy_uncountable_shapes.py \
                  tests/test_proxy_unknown_vocab.py tests/test_proxy_video_guard.py \
                  tests/test_proxy_override_headers.py tests/test_proxy_floor_stop.py \
-                 tests/test_proxy_embeddings.py tests/test_proxy_ocr.py \
+                 tests/test_proxy_embeddings.py tests/test_proxy_ocr.py tests/test_proxy_tensorfold.py \
                  tests/test_proxy_tool_targets.py tests/test_tools.py tests/test_oc_fit_limits.py \
                  tests/test_oc_merge_limits.py tests/test_patch_kv.py"
           echo $files | tr ' ' '\n' | xargs -P 4 -n 1 sh -c \

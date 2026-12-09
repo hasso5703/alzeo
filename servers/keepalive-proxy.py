@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM or llama.cpp (v6.70). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp or TensorFold (v6.71). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -61,6 +61,20 @@ Ten roles, nothing else:
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
+
+v6.71: the two TensorFold lanes (v1.65.0), Qwen4 35B-A3B FP8 under the name qwen4-35b-a3b-fp8 and Cyber-Frost 35B FP8
+under cyber-frost-35b-fp8, served by TensorFold's tensorfold-native, which names itself "tensorfold" on /v1/models. It has
+none of SGLang's info, load or abort routes, and it ends a request whose connection closes, streamed or not (its
+chat_generation.zig cancels the engine's request when its client is gone): closing is its abort (CLOSE_ABORTS). Its
+window is its /v1/models max_model_len, its pool the page pool its /metrics publishes (tensorfold:kv_pool_capacity_tokens),
+never less than one window, or without it a window for each of its lanes (tensorfold:lanes), as llama.cpp's slots; a
+prompt is counted by its /tokenize, vLLM's shape (messages or a prompt, {"count": n}). Both lanes render Qwen's Qwen4 chat
+template, which takes the levels xhigh, high, low and off alone, and TensorFold refuses a reasoning_effort outside none,
+minimal, low, medium, high, xhigh and max (its fields.zig, a 400): the box's mapping of the levels (QWEN4_EFFORTS) reaches
+it as a top-level reasoning_effort TensorFold takes, none for off (qwen4_effort). Their sampling is the unit's, TensorFold's
+--temperature, --top-p and --top-k, for every request that sets none: the card's set without the reasoning is SGLang's
+(qwen4_sampling). POST /v1/systemone is refused there, as on llama.cpp. The pair reads their unit's command too: the name
+by TensorFold's --name, the requests at once by its --parallel, the checkpoint by the revision of the folder it serves.
 
 v6.70: the Qwen4 35B-A3B lane, on SGLang under the name qwen4-35b-a3b, is a lane of the pair's routes, and on a lane
 whose served name starts qwen4- a reasoning effort reaches Qwen's tokenizer as one of the four levels it takes (xhigh, high,
@@ -1106,9 +1120,11 @@ QWEN_VLLM_NAMES = frozenset({"qwen3.8-flash-next-fp4"})
 QWEN_LLAMACPP_NAMES = frozenset({"qwen3.8-flash-next-unsloth"})
 # The engines that stop a request whose connection closes, and have none of SGLang's abort routes (v6.55): vLLM
 # (measured 2026-10-14) and llama.cpp's llama-server, whose wait for an answer, streamed or not, ends with its HTTP
-# client and cancels its task (read in its server-context.cpp and server-queue.cpp, b12291, 2026-11-12). Closing is
-# their abort, and draining would keep a generation going for nobody.
-CLOSE_ABORTS = frozenset({"vllm", "llamacpp"})
+# client and cancels its task (read in its server-context.cpp and server-queue.cpp, b12291, 2026-11-12), and TensorFold
+# (v6.71), whose wait for a generation cancels the engine's request once its client is gone (chat_generation.zig, at the
+# commit the TensorFold lanes' image is built from). Closing is their abort, and draining would keep a generation going for
+# nobody.
+CLOSE_ABORTS = frozenset({"vllm", "llamacpp", "tensorfold"})
 # Hard ceiling on one request body, in bytes (0 = none). The oversize guard
 # below measures prompt bodies once they are read; without a cap a lying or broken
 # Content-Length in the gigabytes is allocated before anything is counted,
@@ -1900,9 +1916,9 @@ MESSAGES_AND_COUNT = ("/v1/messages", "/v1/messages/count_tokens")
 def thinking_display(body, path):
     """(the body to forward, True when changed). v6.68: on an SGLang lane, a Messages request whose thinking asks to be
     displayed as "updates" asks no display, which is what Claude Code sends once it was refused. vLLM takes the value
-    (0.34) or does not read the field (0.30 and before), and llama.cpp does not read it: there, and on any doubt, the
-    body goes as it came."""
-    if not body or path.split("?", 1)[0] not in MESSAGES_AND_COUNT or _SERVED["engine"] in ("vllm", "llamacpp"):
+    (0.34) or does not read the field (0.30 and before), and neither llama.cpp nor TensorFold reads it (its anthropic
+    translation takes thinking.type and budget_tokens alone): there, and on any doubt, the body goes as it came."""
+    if not body or path.split("?", 1)[0] not in MESSAGES_AND_COUNT or _SERVED["engine"] in ("vllm", "llamacpp", "tensorfold"):
         return body, False
     if b'"updates"' not in body or b'"display"' not in body:
         return body, False              # hot path: two substring scans, no parse
@@ -2090,9 +2106,24 @@ QWEN4_EFFORTS = {"none": "off", "off": "off", "minimal": "low", "low": "low", "m
                  "xhigh": "xhigh", "max": "xhigh", "ultra": "xhigh"}
 
 
+# v6.71: the lanes that serve a model of the Qwen4 family under a name that does not start qwen4-, with Qwen's chat
+# template for Qwen4: Blackfrost AI's Cyber-Frost 35B FP8, a modification of Qwen4-35B-A3B (its card), whose lane renders
+# the template Qwen ships with Qwen4-35B-A3B-FP8 (tokenizer-compat/chat_template.jinja), as its checkpoint has none.
+QWEN4_FAMILY_NAMES = frozenset({"cyber-frost-35b-fp8"})
+
+
 def qwen4_lane(names) -> bool:
-    """Whether the lane that serves is Qwen4's, by its served names (qwen4-35b-a3b)."""
-    return any(str(n).startswith("qwen4-") for n in names or ())
+    """Whether the lane that serves is a Qwen4 one, by its served names (qwen4-35b-a3b, qwen4-35b-a3b-fp8, and those of
+    QWEN4_FAMILY_NAMES)."""
+    return any(str(n).startswith("qwen4-") or n in QWEN4_FAMILY_NAMES for n in names or ())
+
+
+def qwen4_written(level) -> str:
+    """What qwen4_effort writes for a level of QWEN4_EFFORTS on the engine that serves: the level Qwen's template takes,
+    but on TensorFold, which refuses off (its own levels are none, minimal, low, medium, high, xhigh and max), none for
+    it."""
+    said = QWEN4_EFFORTS[level]
+    return "none" if said == "off" and _SERVED["engine"] == "tensorfold" else said
 
 
 def qwen4_effort(body, path):
@@ -2102,7 +2133,12 @@ def qwen4_effort(body, path):
     tokenizer reads. enable_thinking and the level must agree, or the tokenizer raises ("conflict thinking settings"): an
     off level wins over the request's own enable_thinking, which becomes false (SGLang's reasoning parser reads it), as
     none wins on the Ornith lane; with a level that keeps the reasoning, a request that sends enable_thinking
-    false keeps its choice and the level goes. Any other lane, route, level or shape, any doubt: the body goes as it came."""
+    false keeps its choice and the level goes. On TensorFold (v6.71) the same mapping, written where and as TensorFold
+    reads it: it takes the top-level reasoning_effort before the copy in chat_template_kwargs and refuses off and ultra
+    (fields.zig, a 400), so the level goes at the top, none for off with enable_thinking false beside it, and the copy in
+    chat_template_kwargs goes; and it hands its template a level beside enable_thinking false, which the template refuses
+    ("Conflicting thinking settings"), so there too that level goes. Any other lane, route, level or shape, any doubt: the
+    body goes as it came."""
     if not body or path.split("?", 1)[0] != "/v1/chat/completions" or b'"reasoning_effort"' not in body:
         return body, None
     if not qwen4_lane(_SERVED["names"]):
@@ -2119,9 +2155,26 @@ def qwen4_effort(body, path):
     elif not isinstance(kw, dict):
         return body, None
     level = kw["reasoning_effort"] if kw.get("reasoning_effort") is not None else j.get("reasoning_effort")
+    if _SERVED["engine"] == "tensorfold":
+        # TensorFold reads the top-level level first, and the copy in chat_template_kwargs only without one
+        level = j["reasoning_effort"] if j.get("reasoning_effort") is not None else kw.get("reasoning_effort")
     if not isinstance(level, str) or level not in QWEN4_EFFORTS:
         return body, None
     j.pop("reasoning_effort", None)
+    if _SERVED["engine"] == "tensorfold":
+        had_kwargs = "chat_template_kwargs" in j
+        kw.pop("reasoning_effort", None)
+        if QWEN4_EFFORTS[level] == "off":
+            j["reasoning_effort"] = "none"
+            kw["enable_thinking"] = False
+        elif kw.get("enable_thinking") is not False:
+            j["reasoning_effort"] = QWEN4_EFFORTS[level]
+        if kw or had_kwargs:
+            j["chat_template_kwargs"] = kw
+        try:
+            return rewritten(j), level
+        except Exception:
+            return body, None
     if QWEN4_EFFORTS[level] == "off":
         # enable_thinking false beside it, which the tokenizer takes with off: SGLang's reasoning parser reads
         # enable_thinking, and without it took the whole answer for reasoning (the real Qwen4-35B-A3B, 2026-12-04)
@@ -2154,10 +2207,13 @@ def qwen4_sampling(body, path):
     """(the body to forward, whether it was filled). On the Qwen4 lane, a /v1/chat/completions request whose
     chat_template_kwargs turn the reasoning off (enable_thinking false, which qwen4_effort writes beside an off level, run
     before it) and which sets none of QWEN4_SAMPLING_FIELDS (a null is none) gets QWEN4_NO_THINK_SAMPLING. A request that
-    sets any of them chose its sampling and goes as it came, as any other lane, route, shape or doubt does."""
+    sets any of them chose its sampling and goes as it came, as any other lane, route, shape or doubt does. On SGLang
+    alone (v6.71): the TensorFold lanes start with the sampling of their recipe (temperature 0.6, top_p 0.95, top_k 20 on
+    their unit's command line), which TensorFold applies to a request that sets none, the reasoning on or off, as it
+    served them on the reference box."""
     if not body or path.split("?", 1)[0] != "/v1/chat/completions" or b'"enable_thinking"' not in body:
         return body, False
-    if not qwen4_lane(_SERVED["names"]):
+    if not qwen4_lane(_SERVED["names"]) or _SERVED["engine"] != "sglang":
         return body, False
     try:
         j = json.loads(body)
@@ -3145,6 +3201,28 @@ def vllm_pool_facts(metrics_text, models):
     return pool, served_window(models)
 
 
+# v6.71: TensorFold's pool and lanes on its /metrics (load_metrics.zig): the tokens its page pool holds, with the label of
+# its one pool, and the requests it serves at once.
+_TF_POOL_RE = re.compile(r'^tensorfold:kv_pool_capacity_tokens\{pool="main"\}\s+(\d+)\s*$', re.M)
+_TF_LANES_RE = re.compile(r'^tensorfold:lanes\s+(\d+)\s*$', re.M)
+
+
+def tensorfold_pool_facts(metrics_text, rows):
+    """(pool tokens, window) of a TensorFold engine, from its /metrics text and its /v1/models rows; 0 for what is not
+    there. Its window is its max_model_len, past which it refuses a prompt itself (chat.zig: "exceeds the context
+    window"), so no prompt under it wedges it: it queues a request until a lane and pages are free. Its pool is its page
+    pool's tokens as it publishes them, never less than one window (its first lane holds a window of its own beside the
+    pages, its start line says), or, with no pool published, a window for each of its lanes, as llama.cpp's slots: read as
+    less, a prompt the engine serves would be refused here."""
+    w = served_window(rows)
+    m = _TF_POOL_RE.search(metrics_text or "")
+    if m and int(m.group(1)) > 0:
+        return max(int(m.group(1)), w), w
+    n = _TF_LANES_RE.search(metrics_text or "")
+    lanes = int(n.group(1)) if n and 0 < int(n.group(1)) <= 4096 else 1
+    return w * lanes, w
+
+
 def _vllm_facts(key, timeout):
     """The pool and the window of an engine without SGLang's info routes, and, read on the
     way, its names and what it says it is (served_models' facts, kept as it keeps them)."""
@@ -3177,6 +3255,8 @@ def _vllm_facts(key, timeout):
             slots = None
         slots = slots if isinstance(slots, int) and not isinstance(slots, bool) and 0 < slots <= 4096 else 1
         return w * slots, w
+    if rows and owner == "tensorfold":
+        return tensorfold_pool_facts(text, rows)
     return vllm_pool_facts(text, models)
 
 
@@ -3187,7 +3267,7 @@ def pool_tokens():
     try:
         try:
             if _INFO_ROUTE["path"] is None and _SERVED["engine"] in CLOSE_ABORTS:
-                # v6.39: this engine has neither of SGLang's info routes (vLLM, llama.cpp): its own facts
+                # v6.39: this engine has neither of SGLang's info routes (vLLM, llama.cpp, TensorFold): its own facts
                 raise urllib.error.HTTPError(UPSTREAM, 404, "no SGLang info route", None, None)
             info = _server_info(_api_key(), POOL_READ_TIMEOUT_S)
         except urllib.error.HTTPError as e:
@@ -4391,7 +4471,8 @@ def route_model_name(body, path):
 # the pair port takes the pair's routes only, and this box's own key admits them to its engine.
 LANE_NAMES = frozenset({"qwen3.8-27b", "qwen3.8-flash-next", "qwen3.8-flash-next-fp4", "ornith-1.5-122b",
                         "nemotron-3.5-bolt", "nemotron-3.5-super-vl", "kolibri-1", "qwen3.8-flash-next-unsloth",
-                        "lfm2.5-24b-a2b", "lfm3-1.7b", "inkling-2-mini", "qwen4-35b-a3b"})
+                        "lfm2.5-24b-a2b", "lfm3-1.7b", "inkling-2-mini", "qwen4-35b-a3b", "qwen4-35b-a3b-fp8",
+                        "cyber-frost-35b-fp8"})
 PAIR_FILE = os.path.expanduser(os.environ.get("QWEN38_PAIR_FILE") or "~/.config/qwen38/pair.json")
 PAIR_DIR = os.path.join(os.path.dirname(PAIR_FILE), "pair")
 # made by pair.py, a directory renamed into place whole: a certificate never meets another key
@@ -5222,6 +5303,10 @@ def systemone_model(requested):
         # nothing here was measured on it: the lanes it serves on are named, as on vLLM
         raise SystemOneUsage(f"System One serves on the 27B and the flash lanes (SGLang): this box serves "
                              f"{names[0]} on llama.cpp now. Load one of those lanes from the cockpit.", plain=False)
+    if _SERVED["engine"] == "tensorfold":
+        # v6.71: the same, on TensorFold (the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes): nothing of it measured there
+        raise SystemOneUsage(f"System One serves on the 27B and the flash lanes (SGLang): this box serves "
+                             f"{names[0]} on TensorFold now. Load one of those lanes from the cockpit.", plain=False)
     if _SERVED["engine"] == "vllm":
         # v6.37: its option labels are measured on the Qwen tokenizer, and the Kolibri lane's
         # engine caps top_logprobs far below the fan-out's (it failed as a 502 there). vLLM caps
@@ -6030,6 +6115,22 @@ _REVISION_FLAG = re.compile(r"(?<![\w-])--revision(?:=|[ \t]+)([0-9a-f]{40})(?![
 # them under one name (v1.49.0): the checkpoint of llama-server's -m is the file in the snapshot, said as the 40
 # hexadecimal characters the pair carries, the SHA-1 of the revision and the file's path in it
 _GGUF_FLAG = re.compile(r"(?<![\w-])-m[ \t]+\S*?/snapshots/([0-9a-f]{40})/([^\s'\"]+)")
+# v6.71: a TensorFold lane's command (docker's --entrypoint tensorfold-native, then the image and serve) says each in
+# TensorFold's words after serve, where docker's own --name, the container's, never stands: its requests at once with
+# --parallel, its name with --name, and its checkpoint in the folder it serves, its unit's view of the snapshot of the
+# pinned revision, mounted under that revision (/model/<repository>/snapshots/<revision>; its draft's is --drafter)
+_TF_SERVE = re.compile(r"(?<![\w-])--entrypoint[ \t]+tensorfold-native[ \t].*?(?<![\w-])serve[ \t]+(/\S*)(.*)", re.S)
+_TF_SLOTS_FLAG = re.compile(r"(?<![\w-])--parallel(?:=|[ \t]+)(\d+)(?![\w.])")
+_TF_NAME_FLAG = re.compile(r"(?<![\w-])--name(?:=|[ \t]+)([A-Za-z0-9][\w.:/+-]*)")
+_TF_REVISION = re.compile(r"/snapshots/([0-9a-f]{40})/?$")
+
+
+def tensorfold_serve(text):
+    """(the folder a TensorFold command serves, what follows it) or None when the text runs no tensorfold-native serve."""
+    m = _TF_SERVE.search(text or "")
+    return (m.group(1), m.group(2)) if m else None
+
+
 # What this box says it serves when no unit says it (a proxy run by hand, the tests): a checkpoint's revision, 40
 # hexadecimal characters, or nothing, and a box that says nothing shares no model with the other.
 PAIR_CHECKPOINT = (os.environ.get("PAIR_CHECKPOINT") or "").strip().lower()
@@ -6100,9 +6201,10 @@ def unit_texts():
 
 
 def slots_in(texts):
-    """The requests an engine runs at once as its command says, --max-running-requests (SGLang) or --max-num-seqs
-    (vLLM), or None when it says none, or two values."""
+    """The requests an engine runs at once as its command says, --max-running-requests (SGLang), --max-num-seqs (vLLM),
+    -np (llama.cpp) or --parallel after TensorFold's serve (v6.71), or None when it says none, or two values."""
     found = {int(m.group(1)) for x in texts for m in _SLOTS_FLAG.finditer(x)}
+    found |= {int(m.group(1)) for x in texts for tf in [tensorfold_serve(x)] if tf for m in _TF_SLOTS_FLAG.finditer(tf[1])}
     return found.pop() if len(found) == 1 else None
 
 
@@ -6115,10 +6217,12 @@ def unit_slots():
 
 def revision_in(texts):
     """The checkpoint's revision an engine's command names (--revision, 40 hexadecimal characters, or for llama-server's
-    -m the SHA-1 of its snapshot's revision and the file's path in it, v6.57; a draft model's
-    --speculative-draft-model-revision and llama-server's -md are other flags), or None when it names none, or two."""
+    -m the SHA-1 of its snapshot's revision and the file's path in it, v6.57; for TensorFold's serve the revision of the
+    folder it serves, v6.71; a draft model's --speculative-draft-model-revision, llama-server's -md and TensorFold's
+    --drafter are other flags), or None when it names none, or two."""
     found = {m.group(1) for x in texts for m in _REVISION_FLAG.finditer(x)}
     found |= {hashlib.sha1(f"{m.group(1)}/{m.group(2)}".encode()).hexdigest() for x in texts for m in _GGUF_FLAG.finditer(x)}
+    found |= {m.group(1) for x in texts for tf in [tensorfold_serve(x)] if tf for m in [_TF_REVISION.search(tf[0])] if m}
     return found.pop() if len(found) == 1 else None
 
 
@@ -6127,8 +6231,9 @@ _SERVED_FLAG = re.compile(r"(?<![\w-])--(?:served-model-name|alias)(?:=|[ \t]+)(
 
 def names_in(texts):
     """The names an engine's command serves its model under (--served-model-name; --alias on llama-server, which has
-    no --served-model-name, v6.55)."""
-    return frozenset(m.group(1) for x in texts for m in _SERVED_FLAG.finditer(x))
+    no --served-model-name, v6.55; --name after TensorFold's serve, v6.71)."""
+    return frozenset([m.group(1) for x in texts for m in _SERVED_FLAG.finditer(x)]
+                     + [m.group(1) for x in texts for tf in [tensorfold_serve(x)] if tf for m in _TF_NAME_FLAG.finditer(tf[1])])
 
 
 _LANE_AWAY = {"ts": -1e9, "lane": None}
@@ -7396,7 +7501,8 @@ class H(BaseHTTPRequestHandler):
             # prefilling returns with the first token only (48.5 s at 128K), and vLLM saw nothing until.
             self._aborted = True
             self._shut_upstream()
-            log(f"closing the upstream: {'llama.cpp' if engine == 'llamacpp' else 'vLLM'} stops what it generates for it ({why})")
+            said = {"llamacpp": "llama.cpp", "tensorfold": "TensorFold"}.get(engine, "vLLM")
+            log(f"closing the upstream: {said} stops what it generates for it ({why})")
             return True
         rid = self._abortable_rid()
         if not rid:
@@ -9758,11 +9864,14 @@ class H(BaseHTTPRequestHandler):
             log(f"{self._peer} thinking.display updates is not a value SGLang takes before 1.0.0: relayed without it (its "
                 f"reasoning is sent whichever is asked)")
         body, level = qwen4_effort(body, self.path)
-        # said once per level, and only for a level the tokenizer does not take (high, low, xhigh, off go as they are)
-        if level and QWEN4_EFFORTS[level] != level and _effort_off_logged.first("qwen4 " + level):
-            log(f"{self._peer} reasoning_effort {level} is not a level Qwen4's tokenizer takes: relayed as "
-                + ("reasoning_effort off" if QWEN4_EFFORTS[level] == "off"
-                   else f"reasoning_effort {QWEN4_EFFORTS[level]}, unless the request turns thinking off itself"))
+        # said once per level, and only for a level the tokenizer does not take (high, low, xhigh, off go as they are;
+        # on TensorFold, none for off and off itself: v6.71)
+        if level and qwen4_written(level) != level and _effort_off_logged.first("qwen4 " + level):
+            log(f"{self._peer} reasoning_effort {level} is not a level Qwen4's "
+                + ("chat template on TensorFold takes" if _SERVED["engine"] == "tensorfold" else "tokenizer takes")
+                + ": relayed as "
+                + (f"reasoning_effort {qwen4_written(level)}" if QWEN4_EFFORTS[level] == "off"
+                   else f"reasoning_effort {qwen4_written(level)}, unless the request turns thinking off itself"))
         body, filled = qwen4_sampling(body, self.path)
         if filled and _effort_off_logged.first("qwen4 sampling"):
             log(f"{self._peer} a Qwen4 request with its reasoning off and no sampling of its own: relayed with the card's "
@@ -10676,7 +10785,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.70 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.71 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()
