@@ -41,6 +41,9 @@ class TheEngineBind(unittest.TestCase):
         cfg.mkdir(parents=True)
         (cfg / "api-key").write_text("k\n")
         (cfg / "chat-template-sglang.jinja").write_text("t\n")
+        for f in ("sglang-start.py", "sglang-start.sh"):      # as ./install.sh --no-service puts them (v1.64.4)
+            shutil.copy(REPO / "lanes" / f, cfg / f)
+        self.cfg = cfg
         hub = self.home / ".cache" / "huggingface" / "hub"
         for repo, rev in ((pin("STOCK_REPO"), pin("STOCK_REV")), (pin("DRAFT2_REPO"), pin("DRAFT2_REV"))):
             snap = hub / f"models--{repo.replace('/', '--')}" / "snapshots" / rev
@@ -76,6 +79,28 @@ class TheEngineBind(unittest.TestCase):
         r, argv = self.run_sh(ENGINE_BIND="0.0.0.0")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.host_of(argv), "0.0.0.0")
+
+    def test_the_fixes_are_mounted_as_the_unit_mounts_them(self):
+        """The repository's fixes to the image's code (lanes/sglang-start.*), read-only from the config folder: the
+        image's entrypoint sources the first from /opt/nvidia/entrypoint.d, and no entrypoint is replaced."""
+        r, argv = self.run_sh()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for mount in (f"type=bind,source={self.cfg}/sglang-start.py,target=/opt/alzeo/sglang-start.py,readonly",
+                      f"type=bind,source={self.cfg}/sglang-start.sh,target=/opt/nvidia/entrypoint.d/95-alzeo-sglang-start.sh,"
+                      "readonly"):
+            self.assertIn(mount, argv)
+            self.assertEqual(argv[argv.index(mount) - 1], "--mount")
+        self.assertNotIn("--entrypoint", argv)
+
+    def test_without_the_fixes_installed_it_refuses_and_says_how(self):
+        """A config folder from an install older than the fixes: no start, docker not run, and the way to put them."""
+        (self.cfg / "sglang-start.sh").unlink()
+        r, argv = self.run_sh()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(f"no {self.cfg}/sglang-start.sh, the repository's fixes the start mounts. Run: ./install.sh "
+                      "--no-service", r.stdout + r.stderr)
+        self.assertNotIn("Starting in the foreground", r.stdout)       # refused with the other checks, before the banner
+        self.assertEqual(argv, [])
 
     def test_a_bind_that_is_not_an_address_is_refused(self):
         r, argv = self.run_sh(ENGINE_BIND="0.0.0.0 --api-key x")

@@ -1,8 +1,83 @@
 # Changelog
 
-## v1.64.4 (2026-12-09): the abliterated build of Qwen4 35B-A3B, beside the standard one
+## v1.64.5 (2026-12-09): the abliterated build of Qwen4 35B-A3B, beside the standard one
 
 **One lane, two checkpoints.** `./switch-model.sh qwen4-35b-uncensored` puts dealignai's abliteration of RadixArk's NVFP4 checkpoint into the Qwen4 lane's unit: the same RadixArk DFlash2 draft, the same serving flags and the same served name `qwen4-35b-a3b`, so the proxy, the clients and the cockpit need no other change; its first switch downloads about 49 GB where RadixArk's build downloads about 48 GB. `./switch-model.sh qwen4-35b` is the way back. Which checkpoint a unit names is read back from the unit in place (`lanes/install-qwen4-35b.sh`), so an update keeps what the box already serves and only a new unit takes the lane's default, RadixArk's build. The label and the picker's choice follow the box through an update: after the lane update the served-model name is read from the unit as it stands, so a `--recommended` run installing the standard one over an abliterated build, or a deferred or failed install keeping the old one, leaves the configuration naming what the box actually serves (tests/test_install_oc_artifact.py). The cockpit's **Qwen4 35B-A3B** card lists both versions of the lane (`docs/qwen4-35b-lane.md`).
+
+## v1.64.4 (2026-12-09): the text "<image>" in a conversation no longer refuses its next real image
+
+On the Qwen4 35B-A3B lane, a conversation that carried the text `<image>` got HTTP 400 at its next real image: "Prompt
+has 2 image placeholders but 1 image inputs were provided". An agent meets it without anyone typing it: a web page it
+fetches renders each of its pictures as that text, and the conversation, sent again at each turn, can no longer carry an
+image. Reproduced on the reference box on 2026-12-08, through the proxy: an image alone, answered; the text in one turn
+then a real image, refused; the text with no image, answered. The cause is in SGLang's Qwen-VL processor, which counts
+the literal `<image>` as an image placeholder in any prompt (the "legacy sglang `<image>` sentinel" its pattern matches
+since SGLang pull request #39278; SGLang issue #43979 is open, and none of the pull requests that fix it is merged). The
+27B's image (SGLang 1.0.0) and the flash lane's (the nightly `53295c6`) carry the same code.
+
+- **The fix, made in the container as it starts.** The 27B's three units (its native window, its 1M window, a 64 GB
+  box), the flash lane's launcher and the Qwen4 35B-A3B lane's unit mount two files of the config folder, read-only:
+  `lanes/sglang-start.sh` in `/opt/nvidia/entrypoint.d`, which the image's own entrypoint, NVIDIA's, sources before it
+  runs the server (the three pinned images have the same one), and `lanes/sglang-start.py`, which that runs. The
+  processor's pattern counts the native placeholder alone again, and `/generate`'s `<image>` shorthand stays, in a
+  prompt given as text that comes with images and has no native image placeholder, where it becomes the native one
+  before anything counts; a prompt that mixes a native placeholder with the shorthand counts the native ones alone. Each
+  change is checked against the text it replaces, in the image's own file, never in the image; the lane's journal says
+  what was done on a line that begins with `sglang-start:`, and says so when the fix was not made (a file that does not
+  read as expected: another image, or SGLang fixed it). Nothing is run from the config folder, bash and Python read the
+  two files (python3 with no -I, as the server is run), and a fix that cannot run leaves the server to start as the
+  image has it, the image's file whole (written beside it, then put over it in one step); the image's entrypoint and the
+  command after the image are unchanged, so every reader of the unit (the cockpit, the switch, the recipes,
+  engine-inputs.py) reads it as it did. A first version replaced the image's entrypoint: this release's review found
+  that a box whose home is mounted noexec would no longer start its text lane, and that `lanes/run.sh` wrote the
+  services' copy; its second review, that a write cut short by a full disk could leave the image's file in two.
+- **Left as they are.** The native placeholder spelled out as text (`<|vision_start|><|image_pad|><|vision_end|>`, an
+  agent that reads Qwen's or SGLang's code) still counts as an image: it is the token SGLang reads, and this fix leaves
+  it so. An image whose entrypoint does not source `/opt/nvidia/entrypoint.d` (another base, an image of your own given
+  as `SERVE_IMAGE`) makes no fix and writes no line: the three pinned images all do. The OCR lane serves a model of the
+  same family on the 27B's image, through the same processor, with an entrypoint of its own and the model's own prompts
+  (the names of the fields asked for aside): the fix is not made there. SGLang's token-space processor keeps its own
+  copy of the pattern: it is off unless `--enable-token-space-processor`, which no unit passes, and a test holds that.
+- **Both files are files the engine reads.** Each unit names both, so engine-inputs.py counts them: an update that
+  changes one restarts the 27B or the flash lane that serves, and the cockpit says it changed on a lane that serves with
+  an older one. install.sh puts them in the config folder before it writes any unit that names them, as do the SGLang
+  side lanes' installers and the Qwen4 35B-A3B lane's staging at a Load (a clone ahead of its last install renders a
+  unit that mounts them, and docker refuses a mount whose source is not there), each written whole. Both have to stay
+  there, as the key's yaml does: a unit whose files are missing does not start (docker refuses the mount), and
+  install.sh puts them back. `lanes/run.sh` mounts them as the unit does and refuses to start without them
+  (`./install.sh --no-service` puts them); it never writes them, since the services start with them too.
+- **What an update does.** The 27B or the flash lane that serves restarts once, as at any update that changes what it
+  reads. The Qwen4 35B-A3B lane that serves keeps serving: the cockpit says its unit changed, and its restart or its
+  next Load takes the fix. A lane that does not serve takes it at its next Load.
+- **Tests.** tests/test_sglang_start.py (17): the fix on a processor's text built with the two anchors the pinned images
+  have, a second start that finds it made, a text it does not expect left as it is (SGLang's own fix, another signature,
+  the pattern twice, half a fix), the shorthand kept and the text left as text (8 prompts), the journal's line for each
+  case, a write cut short that leaves the image's file whole, the part the entrypoint sources run as NVIDIA's entrypoint
+  runs it (a failing Python leaves the server to start), the five units (both files mounted, no entrypoint replaced, the
+  image still right before the server's command, no token-space processor), engine-inputs.py counting both for an image
+  named by digest and by a moving tag, install.sh, the side lanes and run.sh. tests/test_qwen4_35b_lane.py: the staged
+  unit mounts both, and the staging puts them in place. tests/test_run_engine_bind.py: the real run.sh mounts both as
+  the unit does, and refuses to start without them, with its other checks and before its banner, saying how to put them.
+  The units', the installers' and the staging's tests fail on the old code. That the anchors are the images' own is
+  shown by running the fix in each image, below, not by these tests.
+- **Checked in the three pinned images**, as the units run them, with copies of both files that nobody may execute: the
+  image's entrypoint makes the fix, a second pass finds it made, the server's command is the container's first process,
+  the file compiles; the flash image's file is its commit's source, byte for byte.
+- **Docs.** docs/upstream.md says the bug, the fix and what it leaves; docs/qwen4-35b-lane.md and docs/repo-map.md say
+  the two files.
+- **Proved on the reference box before the push.** The box at v1.64.3 first, as a witness: on the Qwen4 lane, and on the
+  27B loaded as the cockpit's Load does, a turn carrying the text `<image>` then a real image, and the text beside a
+  real image in one turn, were refused with HTTP 400 ("Prompt has 2 image placeholders but 1 image inputs were
+  provided"), and `/generate`'s `<image>` shorthand was refused too: 400 on the Qwen4 lane (its checkpoint's processor
+  saw no placeholder), 500 on the 27B. This release then went in while the 27B served: the 27B restarted, as at any
+  update that changes what it reads, the proxy with it (install.sh restarts the proxy with the engine that serves, its
+  pool read again), and its journal said the fix was made at its start; the six cases answered 200 with the picture read
+  ("red") wherever one was sent, the shorthand included. The Qwen4 lane, loaded, the same. The prefix cache served each
+  conversation again at its next turns, the one that carries `<image>` included (12,864 to 12,928 tokens read from it on
+  turns 2 and 3). Five views showed no banner and no script error, and the eight clients passed on the Qwen4 lane.
+  Installed again while the Qwen4 lane served, as an update of a user's box: neither it nor the proxy restarted, the
+  installer said it runs older files, and the cockpit said its unit changed. The matrix then loaded the Qwen4, 27B and
+  Bolt lanes in turn on that installation, as the cockpit's Load does: 24 of 24 at the first try.
 
 ## v1.64.3 (2026-12-08): sign in with an eight-digit code, stay signed in 30 days, and calm figures for a screen reader
 

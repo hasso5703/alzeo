@@ -101,6 +101,12 @@ __SPEC_TOKEN_MAP_LINE__
 # The key goes to the server in a file SGLang merges in memory (see engine-secrets.sh),
 # written again here before every start, so it is on no command line.
 /bin/bash __HOME__/.config/qwen38/engine-secrets.sh
+# The repository's fixes to the image's code, made as the container starts, each checked against the text it replaces:
+# the image's own entrypoint, NVIDIA's, sources sglang-start.sh from /opt/nvidia/entrypoint.d before it runs the server,
+# and that runs sglang-start.py from /opt/alzeo, both mounted read-only from the config directory, each by its name so
+# that engine-inputs.py counts it (lanes/sglang-start.*). Today the literal text "<image>" in a conversation, which
+# SGLang counted as an image placeholder (HTTP 400 at the next real image). A fix that cannot be made leaves the server
+# to start as the image has it.
 exec /usr/bin/docker run --rm --name qwen38-flash --gpus all \
   --memory 110g --memory-swap 110g --shm-size 16g --network host --ipc=host \
   -v __HF_CACHE__:/root/.cache/huggingface \
@@ -114,6 +120,8 @@ exec /usr/bin/docker run --rm --name qwen38-flash --gpus all \
   -e SGLANG_QWEN4_PLE_FILE_RSS_BUDGET_GB=__PLE_RSS_BUDGET_GB__ \
   -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
   -e HF_HUB_OFFLINE=1 \
+  --mount type=bind,source=__HOME__/.config/qwen38/sglang-start.py,target=/opt/alzeo/sglang-start.py,readonly \
+  --mount type=bind,source=__HOME__/.config/qwen38/sglang-start.sh,target=/opt/nvidia/entrypoint.d/95-alzeo-sglang-start.sh,readonly \
   __IMAGE__ \
   python3 -m sglang.launch_server \
     --model-path __MODEL__ __MODEL_REV_ARGS__ --tp-size 1 \

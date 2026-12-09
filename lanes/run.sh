@@ -69,6 +69,15 @@ PREP="./install.sh --no-service"
 # ── Everything prepared? ──
 [ -s "$CONFIG_DIR/api-key" ] || die "no API key at $CONFIG_DIR/api-key. Run: $PREP"
 [ -s "$CONFIG_DIR/chat-template-sglang.jinja" ] || die "no patched template in $CONFIG_DIR. Run: $PREP"
+# The repository's fixes to the image's code, made as the container starts, as the unit makes them: sglang-start.sh,
+# which the image's own entrypoint sources from /opt/nvidia/entrypoint.d, and sglang-start.py, which that runs from
+# /opt/alzeo, both as ./install.sh put them in the config directory. Read there, never written from here: the services
+# start with them too.
+for f in sglang-start.sh sglang-start.py; do
+  [ -f "$CONFIG_DIR/$f" ] || die "no $CONFIG_DIR/$f, the repository's fixes the start mounts. Run: $PREP"
+  cmp -s "$REPO_DIR/lanes/$f" "$CONFIG_DIR/$f" \
+    || echo "NOTE: $CONFIG_DIR/$f is not this clone's: the start uses it as installed ($PREP puts this clone's)"
+done
 # Checkpoints: validate the snapshot of the PINNED revision, never
 # "the first snapshot dir": a cache can hold several revisions (an old
 # MODEL_REV=main attempt, an upstream bump), and `ls | head -1` picks
@@ -149,6 +158,8 @@ exec docker run --rm --name qwen38-sglang-run --gpus all \
   -v "$CONFIG_DIR/sglang-cache":/cache \
   -v "$HF_CACHE":/root/.cache/huggingface \
   -v "$CONFIG_DIR":/out:ro \
+  --mount "type=bind,source=$CONFIG_DIR/sglang-start.py,target=/opt/alzeo/sglang-start.py,readonly" \
+  --mount "type=bind,source=$CONFIG_DIR/sglang-start.sh,target=/opt/nvidia/entrypoint.d/95-alzeo-sglang-start.sh,readonly" \
   "$SERVE_IMAGE" \
   python3 -m sglang.launch_server \
     --model-path "$MODEL_REPO" --revision "$MODEL_REV" --tp-size 1 \

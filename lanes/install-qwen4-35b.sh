@@ -180,15 +180,16 @@ fetch_files(){
 }
 
 # --stage: the unit for this box, for switch-model.sh, with no sudo, its cache folders made first (docker would make
-# them as root).
+# them as root), and the fixes it mounts put in place (slane_start_file).
 if [ "$MODE" = stage ]; then
   mkdir -p "${QWEN4_35B_CACHES[@]}"
+  slane_start_file
   render_unit "$STAGE_OUT"
   exit 0
 fi
 
 step "1/5 Preflight (Qwen4 35B-A3B: $MODEL @ ${MODEL_REV:0:12}, $QWEN4_35B_DRAFT_REPO @ ${QWEN4_35B_DRAFT_REV:0:12})"
-vlane_preflight lanes/engine-preflight.sh lanes/engine-secrets.sh lanes/ckpt-fetch.py
+vlane_preflight lanes/engine-preflight.sh lanes/engine-secrets.sh lanes/ckpt-fetch.py lanes/sglang-start.py lanes/sglang-start.sh
 vlane_room "$QWEN4_35B_IMAGE" "$MODEL" "$QWEN4_35B_DRAFT_REPO"
 if [ "$MODE" = units ]; then
   echo "OK: $(uname -m), key present; the image and the checkpoint come with the lane's first Load"

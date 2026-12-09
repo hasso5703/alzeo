@@ -39,6 +39,12 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # draft, and checkpoints kept at every prefix, which v1.0.0 needs to hold v0.5.22's pool and multi-agent
 # rate (measured on the box against v0.5.22 on 2026-12-02: pool 905,273 to 1,102,114 tokens; 24 agents
 # x 4 turns 81.0 to 96.4 tok/s, first token p50 65.2 to 45.4 s; GSM8K 250 0.988 to 0.992).
+# The repository's fixes to the image's code, made as the container starts, each checked against the text it replaces:
+# the image's own entrypoint, NVIDIA's, sources sglang-start.sh from /opt/nvidia/entrypoint.d before it runs the server,
+# and that runs sglang-start.py from /opt/alzeo, both mounted read-only from the config directory, each by its name so
+# that engine-inputs.py counts it (lanes/sglang-start.*). Today the literal text "<image>" in a conversation, which
+# SGLang counted as an image placeholder (HTTP 400 at the next real image). A fix that cannot be made leaves the server
+# to start as the image has it.
 ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-sglang --gpus all \
   --memory 100g --memory-swap 100g --shm-size 16g --network host --ipc=host \
   -e TORCHINDUCTOR_CACHE_DIR=/cache/inductor -e SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1 -e HF_HUB_OFFLINE=1 \
@@ -49,6 +55,8 @@ ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-sglang --gpu
   -v __HOME__/.config/qwen38/sglang-cache:/cache \
   -v __HF_CACHE__:/root/.cache/huggingface \
   -v __HOME__/.config/qwen38:/out:ro \
+  --mount type=bind,source=__HOME__/.config/qwen38/sglang-start.py,target=/opt/alzeo/sglang-start.py,readonly \
+  --mount type=bind,source=__HOME__/.config/qwen38/sglang-start.sh,target=/opt/nvidia/entrypoint.d/95-alzeo-sglang-start.sh,readonly \
   __IMAGE__ \
   python3 -m sglang.launch_server \
     --context-length 1010000 --model-path __MODEL__ __MODEL_REV_ARGS__ --tp-size 1 \
