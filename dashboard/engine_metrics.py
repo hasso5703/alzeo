@@ -86,6 +86,13 @@ cached ones apart, `prompt_tokens_cached_total`) and the time it spent on them, 
 it spent generating them, which make the prefill and the decode speeds with no idle time in them; its draft's
 verification steps and the tokens it accepted, read with vLLM's formula; the requests it serves and defers. It counts
 no request, no first token, no queueing and no abort: the window says those are not counted rather than none.
+TensorFold (the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, v1.65.0) serves its counters as `tensorfold:`, behind
+the box's key too, each counted when a request is done (its metrics.zig): the prompt tokens and those its prompt cache
+gave back, the tokens it generated and the seconds its requests spent decoding them, its first tokens and its queue, the
+prompt tokens it computed and the seconds its prompt passes took (its load ledger's scheduler_tokens_total and
+prefill_busy_seconds_total), its decode rounds and the draft tokens they kept, read with vLLM's formula, and the clients
+that left before their answer; the requests it runs and holds. Its requests_total counts HTTP replies of every route, not
+generations: no request is counted.
 """
 from __future__ import annotations
 
@@ -100,34 +107,44 @@ NAMES = {
     "requests": (("sglang:num_requests_total", None), ("vllm:request_success_total", None)),
     # llama.cpp counts the prompt tokens it computed apart from the cached ones: the two make the prompt
     "prompt": (("sglang:prompt_tokens_total", None), ("vllm:prompt_tokens_total", None),
-               ("llamacpp:prompt_tokens_total", None), ("llamacpp:prompt_tokens_cached_total", None)),
+               ("llamacpp:prompt_tokens_total", None), ("llamacpp:prompt_tokens_cached_total", None),
+               # TensorFold counts every prompt token in one, the cached ones among them
+               ("tensorfold:prompt_tokens_total", None)),
     "cached": (("sglang:cached_tokens_total", None), ("vllm:prompt_tokens_cached_total", None),
-               ("llamacpp:prompt_tokens_cached_total", None)),
+               ("llamacpp:prompt_tokens_cached_total", None), ("tensorfold:prompt_tokens_cached_total", None)),
     "generated": (("sglang:generation_tokens_total", None),
-                  ("vllm:generation_tokens_total", None), ("llamacpp:tokens_predicted_total", None)),
+                  ("vllm:generation_tokens_total", None), ("llamacpp:tokens_predicted_total", None),
+                  ("tensorfold:generation_tokens_total", None)),
     "ttft_sum": (("sglang:time_to_first_token_seconds_sum", None),
-                 ("vllm:time_to_first_token_seconds_sum", None)),
+                 ("vllm:time_to_first_token_seconds_sum", None), ("tensorfold:time_to_first_token_seconds_sum", None)),
     "ttft_count": (("sglang:time_to_first_token_seconds_count", None),
-                   ("vllm:time_to_first_token_seconds_count", None)),
+                   ("vllm:time_to_first_token_seconds_count", None), ("tensorfold:time_to_first_token_seconds_count", None)),
     "itl_sum": (("sglang:inter_token_latency_seconds_sum", None),
                 ("vllm:inter_token_latency_seconds_sum", None),
                 # llama.cpp's own clock of the time it spent generating, the first token included
-                ("llamacpp:tokens_predicted_seconds_total", None)),
+                ("llamacpp:tokens_predicted_seconds_total", None),
+                # TensorFold's: the seconds its finished requests spent decoding (its decode rate's own denominator)
+                ("tensorfold:request_decode_seconds_sum", None)),
     # the drafter's verifications: on SGLang every decode step verifies, so generated tokens
     # over them is the accept length. vLLM drafts only on some steps (on Kolibri 816 of 3,444,
     # fixture vllm-metrics-kolibri.txt), so there the accept length is one plus the tokens
     # accepted over the drafts, as its own spec_accept_len reads it: generated over drafts said
     # 6.22 tokens a step where vLLM's counters say 2.99 (found in review, 2026-10-20)
     "ver": (("sglang:spec_verify_calls_total", None),
-            ("vllm:spec_decode_num_drafts_total", None), ("llamacpp:spec_decode_num_drafts_total", None)),
-    # vLLM's drafted tokens it kept, and llama.cpp's; SGLang's accept length needs none (generated over its verify calls)
-    "acc": (("vllm:spec_decode_num_accepted_tokens_total", None), ("llamacpp:spec_decode_num_accepted_tokens_total", None)),
+            ("vllm:spec_decode_num_drafts_total", None), ("llamacpp:spec_decode_num_drafts_total", None),
+            # TensorFold's decode rounds, each the check of one draft
+            ("tensorfold:decode_rounds_total", None)),
+    # vLLM's drafted tokens it kept, llama.cpp's and TensorFold's; SGLang's accept length needs none (generated over its
+    # verify calls)
+    "acc": (("vllm:spec_decode_num_accepted_tokens_total", None), ("llamacpp:spec_decode_num_accepted_tokens_total", None),
+            ("tensorfold:spec_decode_num_accepted_tokens_total", None)),
     # the decoded tokens the inter-token sum timed, on its clock: SGLang's inter-token
     # count is already tokens (each sample adds the tokens of its output, the first
     # output never sampled); vLLM's is steps, so its name here is the generated tokens,
     # counted per iteration like the sum, with each request's first token in them
     "decoded": (("sglang:inter_token_latency_seconds_count", None),
-                ("vllm:generation_tokens_total", None), ("llamacpp:tokens_predicted_total", None)),
+                ("vllm:generation_tokens_total", None), ("llamacpp:tokens_predicted_total", None),
+                ("tensorfold:generation_tokens_total", None)),
     # those first tokens, which vLLM counts in its generated tokens but never times in
     # the inter-token sum (also per iteration); SGLang's count holds none, so no name
     "first": (("vllm:time_to_first_token_seconds_count", None),),
@@ -136,23 +153,26 @@ NAMES = {
     # no idle time and no cache-served token inflates it. vLLM's pair is both observed
     # per finished request, on one clock (found in review, 2026-10-20)
     "pc": (("sglang:realtime_tokens_total", 'mode="prefill_compute"'),
-           ("vllm:request_prefill_kv_computed_tokens_sum", None), ("llamacpp:prompt_tokens_total", None)),
+           ("vllm:request_prefill_kv_computed_tokens_sum", None), ("llamacpp:prompt_tokens_total", None),
+           ("tensorfold:scheduler_tokens_total", 'mode="prefill_compute"')),
     "fwd": (("sglang:per_stage_req_latency_seconds_sum", 'stage="prefill_forward"'),
-            ("vllm:request_prefill_time_seconds_sum", None), ("llamacpp:prompt_seconds_total", None)),
+            ("vllm:request_prefill_time_seconds_sum", None), ("llamacpp:prompt_seconds_total", None),
+            ("tensorfold:prefill_busy_seconds_total", None)),
     "q_sum": (("sglang:queue_time_seconds_sum", None),
-              ("vllm:request_queue_time_seconds_sum", None)),
+              ("vllm:request_queue_time_seconds_sum", None), ("tensorfold:request_queue_seconds_sum", None)),
     "q_count": (("sglang:queue_time_seconds_count", None),
-                ("vllm:request_queue_time_seconds_count", None)),
+                ("vllm:request_queue_time_seconds_count", None), ("tensorfold:request_queue_seconds_count", None)),
     "idle": (("sglang:scheduler_idle_seconds_total", None),),   # vLLM publishes no idle clock
     # vLLM counts no client that left (see above): no name of its own here, and the window says
     # so instead of a zero (found in review, 2026-10-20)
-    "aborted": (("sglang:num_aborted_requests_total", None),),
+    "aborted": (("sglang:num_aborted_requests_total", None), ("tensorfold:client_disconnections_total", None)),
 }
 # instantaneous levels, not counters: no delta, the window's own peaks of them
 GAUGES = {
     "running": (("sglang:num_running_reqs", None), ("vllm:num_requests_running", None),
-                ("llamacpp:requests_processing", None)),
-    "queued": (("sglang:num_queue_reqs", None), ("vllm:num_requests_waiting", None), ("llamacpp:requests_deferred", None)),
+                ("llamacpp:requests_processing", None), ("tensorfold:requests_running", None)),
+    "queued": (("sglang:num_queue_reqs", None), ("vllm:num_requests_waiting", None), ("llamacpp:requests_deferred", None),
+               ("tensorfold:requests_waiting", None)),
     "pool": (("sglang:full_token_usage", None), ("vllm:kv_cache_usage_perc", None)),
 }
 # each label set is one scheduler: within a DP group the ranks are state-synchronous and
@@ -176,6 +196,7 @@ _IDLE_LINE = re.compile(
     r'(?m)^sglang:scheduler_idle_seconds_total(?:\{[^}\n]*\})?[ \t]+(\S+)(?:[ \t]+\S+)?$')
 _VLLM_LINE = re.compile(r"(?m)^vllm:")
 _LLAMACPP_LINE = re.compile(r"(?m)^llamacpp:")
+_TENSORFOLD_LINE = re.compile(r"(?m)^tensorfold:")
 _SAMPLE = re.compile(r'^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{[^\n]*\})?[ \t]+(\S+)(?:[ \t]+\S+)?$')
 
 
@@ -207,7 +228,7 @@ def _read(text: str, spec_by_name, keys, max_keys=()):
     out = dict.fromkeys(keys, None)
     engine_page = False
     for line in text.splitlines():
-        if "sglang:" in line or "vllm:" in line or "llamacpp:" in line:
+        if "sglang:" in line or "vllm:" in line or "llamacpp:" in line or "tensorfold:" in line:
             engine_page = True
         if not line or line.startswith("#"):
             continue
@@ -246,7 +267,8 @@ def parse(text: str) -> dict | None:
     if out is not None:
         out["idle_seen"] = _idle_seen(text)
         # whose page: a vLLM engine counts no client that left, which a zero would hide, and llama.cpp counts no request
-        out["engine"] = "vllm" if _VLLM_LINE.search(text) else "llamacpp" if _LLAMACPP_LINE.search(text) else "sglang"
+        out["engine"] = ("vllm" if _VLLM_LINE.search(text) else "llamacpp" if _LLAMACPP_LINE.search(text)
+                         else "tensorfold" if _TENSORFOLD_LINE.search(text) else "sglang")
     return out
 
 
@@ -359,10 +381,11 @@ class Window:
 
         out = {
             "watched_s": round(min(self.span, covered), 1),
-            # whose counters: the page says what an engine does not count (vLLM no abort, llama.cpp no request)
+            # whose counters: the page says what an engine does not count (vLLM no abort, llama.cpp and TensorFold no
+            # request)
             "engine": b.get("engine"),
             # llama.cpp counts no request: not counted, said, rather than none
-            "requests": None if b.get("engine") == "llamacpp" else int(round(d["requests"])),
+            "requests": None if b.get("engine") in ("llamacpp", "tensorfold") else int(round(d["requests"])),
             "prompt_tokens": int(round(d["prompt"])),
             "cached_tokens": int(round(d["cached"])),
             "generated_tokens": int(round(d["generated"])),
@@ -384,7 +407,8 @@ class Window:
             # what a step with a draft netted, its own count bearing no idle time: on SGLang the
             # finished tokens over its verifications, on vLLM one plus the accepted tokens per
             # draft (its own formula); a lane without a drafter verifies and drafts never
-            "acc_len": (1 + d["acc"] / d["ver"] if b.get("engine") in ("vllm", "llamacpp") else d["generated"] / d["ver"])
+            "acc_len": (1 + d["acc"] / d["ver"] if b.get("engine") in ("vllm", "llamacpp", "tensorfold")
+                        else d["generated"] / d["ver"])
             if d["ver"] > 0 else None,
             "throughput_tps": d["generated"] / covered if covered > 0 else None,
             # the window's idle share of its span, only when both ends saw the idle

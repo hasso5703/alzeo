@@ -52,6 +52,14 @@ on('decode', d => {
     setText('tr-kv', 'not published by llama.cpp');
     return;
   }
+  if (!d.lane && isTensorfold((servingEngine() || [])[0])){
+    // TensorFold's own counters (tensorfold_load): the mean length a decode round of its DFlash2 draft accepts over the
+    // last seconds, idle when no round came in them; its cache's fullness is a stream's, not one pool's
+    const l = F.load || {};
+    setText('tr-acc', l.accept_len != null ? l.accept_len.toFixed(2) : 'idle');
+    setText('tr-kv', 'not read on TensorFold');
+    return;
+  }
   if (!d.lane){ setText('tr-acc', 'none'); setText('tr-kv', 'none'); return; }
   setText('tr-acc', t ? t.accept_len.toFixed(2) : 'idle');
   setText('tr-kv', t ? (100 * t.token_usage).toFixed(1) + ' %' : u.tokens ? (100 * u.tokens).toFixed(0) + ' %' : 'idle');
@@ -77,8 +85,8 @@ on('metrics', d => {
     // (found in review, 2026-10-14)
     const sv = (servingEngine() || [])[0];
     // and the llama.cpp lanes (v1.48), which serve their counters with the key the cockpit sends
-    const vname = VLLM_LANE_NAME[sv] || (isLlamacpp(sv) ? LANE_NAME[sv] : ''), up = !!vname && textReady();
-    const eng = isLlamacpp(sv) ? 'llama.cpp' : 'vLLM';
+    const vname = VLLM_LANE_NAME[sv] || (isLlamacpp(sv) || isTensorfold(sv) ? LANE_NAME[sv] : ''), up = !!vname && textReady();
+    const eng = isLlamacpp(sv) ? 'llama.cpp' : isTensorfold(sv) ? 'TensorFold' : 'vLLM';
     // while it loads it serves nothing yet, next to a Requests line that says so (review, 2026-10-14)
     cap('wm-cap', up ? `${vname}: ${eng}` : vname ? `${vname}: loading` : 'no text engine', ''); setText('wm-note', '');
     setText('wm-verdict', up ? `The ${vname} lane serves on ${eng}: its counters come with the next read.`
@@ -238,7 +246,8 @@ on('reqguard', d => {
   setText('zg-override', d.override === true ? 'yes' : d.override === false ? 'no' : d.lane ? 'unknown (docker did not answer)'
     : (servingEngine() || [])[0] === KOLIBRI_UNIT ? 'not on the Kolibri-1 lane (an SGLang setting)'
     : isVllmTable((servingEngine() || [])[0]) ? `not on ${b12xName((servingEngine() || [])[0])} (an SGLang setting)`
-    : isLlamacpp((servingEngine() || [])[0]) ? `not on ${llamacppName((servingEngine() || [])[0])} (an SGLang setting)` : 'no engine');
+    : isLlamacpp((servingEngine() || [])[0]) ? `not on ${llamacppName((servingEngine() || [])[0])} (an SGLang setting)`
+    : isTensorfold((servingEngine() || [])[0]) ? `not on ${tensorfoldName((servingEngine() || [])[0])} (an SGLang setting)` : 'no engine');
   const acted = [];
   if (g.aborted) acted.push(`${g.aborted} aborted`);
   if (g.drained) acted.push(`${g.drained} drained${g.drain_max_s != null ? `, longest ${g.drain_max_s.toFixed(0)} s` : ''}`);
@@ -298,12 +307,15 @@ const kolibriHolds = () => (servingEngine() || [])[0] === KOLIBRI_UNIT;
 const nemotronHolds = () => isVllmTable((servingEngine() || [])[0]);
 // and the llama.cpp lanes, which stop a request whose connection closes, as vLLM does (proxy v6.55)
 const llamacppHolds = () => isLlamacpp((servingEngine() || [])[0]);
+// and the TensorFold lanes, which cancel a request whose connection closes (proxy v6.71)
+const tensorfoldHolds = () => isTensorfold((servingEngine() || [])[0]);
 // The floor stops generations through the proxy since v1.40.3, on every lane: vLLM has no route that
 // aborts a generation, and the proxy closes its connection, which vLLM stops (it said "cannot act" there).
 on('engine_fast', d => {
   if (!d.mem_floor) return;
   const f = d.mem_floor, how = kolibriHolds() || nemotronHolds() ? ' (on vLLM, by closing their connections)'
-    : llamacppHolds() ? ' (on llama.cpp, by closing their connections)' : '';
+    : llamacppHolds() ? ' (on llama.cpp, by closing their connections)'
+    : tensorfoldHolds() ? ' (on TensorFold, by closing their connections)' : '';
   setText('mm-floor', `stops generations under ${f.gib} GiB through the proxy${how}`
     + (f.aborts ? `, fired ${f.aborts} time${f.aborts > 1 ? 's' : ''}` : ', never fired'));
 });
@@ -315,6 +327,8 @@ on('lifecycle', d => {
   if (nemotronHolds()){ setText('mm-guard', `not on ${b12xName((servingEngine() || [])[0])}: vLLM has no cache flush route, and evicts its prefix cache by itself`); return; }
   // llama.cpp's neither: the guard, which flushes SGLang's cache, said "armed" on its lane (found by its test, 2026-11-12)
   if (llamacppHolds()){ setText('mm-guard', `not on ${llamacppName((servingEngine() || [])[0])}: llama.cpp has no cache flush route, and evicts its prompt cache by itself`); return; }
+  // and TensorFold, whose prompt cache keeps to its 16 GiB by itself (the cockpit asks it no flush)
+  if (tensorfoldHolds()){ setText('mm-guard', `not on ${tensorfoldName((servingEngine() || [])[0])}: TensorFold keeps its prompt cache within its 16 GiB, and evicts it by itself`); return; }
   setText('mm-guard', !g.enabled ? 'off (COCKPIT_POOL_GUARD=0)' : g.fails ? `cannot flush since ${clockTime(g.last_fail)}: ${g.last_err}`
     : g.flushes ? `${g.flushes} flush${g.flushes > 1 ? 'es' : ''}, last ${clockTime(g.last)}, above ${guardAt(g)}` : `armed at ${guardAt(g)}, never fired`);
 });
@@ -853,7 +867,8 @@ function defaultLogSource(){
     : u === ORNITH_UNIT ? 'qwen38-ornith-122b' : u === FLASH_UNSLOTH_UNIT ? 'qwen38-flash-unsloth'
     : u === TRANSCRIBE_UNIT ? 'qwen38-transcribe'
     : u === LFM25_UNIT ? 'qwen38-lfm25' : u === LFM3_UNIT ? 'qwen38-lfm3' : u === INKLING_UNIT ? 'qwen38-inkling'
-    : u === QWEN4_35B_UNIT ? 'qwen38-qwen4-35b'
+    : u === QWEN4_35B_UNIT ? 'qwen38-qwen4-35b' : u === QWEN4_35B_FP8_UNIT ? 'qwen38-qwen4-35b-fp8'
+    : u === CYBER_FROST_35B_UNIT ? 'qwen38-cyber-frost-35b'
     : BESIDE_UNITS.has(u) ? u.replace(/\.service$/, '') : 'qwen38-sglang';
 }
 let logPicked = false;     // the source was picked with the lanes' states in hand

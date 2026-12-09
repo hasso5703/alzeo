@@ -13,3 +13,10 @@ Qwen-Image 2.1 is published under the Qwen Research License, which grants the us
 purposes only (its section 2a) and is not explicit about who owns what the model makes. This image is part of this
 free and open source project on those terms. The mark it shows belongs to Alibaba Cloud, and the cockpit shows it
 only to say which model the card announces.
+
+`credits/miaai-lab.jpg` is the GitHub avatar of MiaAI-Lab (Mia's AI Lab, the account that publishes the recipe the
+TensorFold lanes' engine is built from, github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark), as GitHub serves it at
+https://avatars.githubusercontent.com/u/83042094?v=4, 128 x 128 (sha256
+c108b7ed6b3c4ab8bf74fa943c824f6be013ac1fb889dca2755ba8b23e51404d). A copy here, since the cockpit loads no image from
+another site (its Content-Security-Policy). It belongs to its owner, and the cockpit shows it only to credit their recipe,
+beside a link to mia-ai.net and to the recipe's repository.

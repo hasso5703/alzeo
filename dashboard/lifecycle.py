@@ -313,6 +313,37 @@ def parse_llamacpp_boot_log(lines: list[str]) -> dict:
     return {"stage": stage, "done": done, "fired_up": fired, "detail": detail}
 
 
+# A TensorFold lane's start (the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, v1.65.0), as its container's log says
+# it on the reference box (2026-12-07): its kernels' settings, the checkpoint's layers one by one, the DFlash2 draft, the
+# KV cache's pages and its windows, then the line that says it serves (TensorFold's serve.zig).
+TENSORFOLD_STAGES = ("init", "loading-weights", "loading-draft", "allocating-kv", "warming-up")
+TENSORFOLD_MARKERS = [
+    ("info: flashnext:", "init", "starting TensorFold"),
+    ("loaded layer ", "loading-weights", "the checkpoint's layers"),
+    ("DFlash2 drafter", "loading-draft", "the DFlash2 draft"),
+    ("KV page groups", "allocating-kv", "the KV cache's pages"),
+    ("streams at once", "allocating-kv", "the KV cache of its windows"),
+    ("[tensorfold] serving ", "warming-up", "ready"),
+]
+
+
+def parse_tensorfold_boot_log(lines: list[str]) -> dict:
+    """A TensorFold lane's container log, in the shape parse_kolibri_boot_log returns: a new container at every start,
+    so the log is this boot's alone; fired up once the engine says it serves. Its stage only moves on: every line of its
+    load says "info: flashnext:", the ones after its draft's too (the log of 2026-12-07), which are no new start."""
+    stage, detail, fired = None, "", False
+    for ln in lines:
+        for needle, st, what in TENSORFOLD_MARKERS:
+            if needle in ln and (stage is None or TENSORFOLD_STAGES.index(st) >= TENSORFOLD_STAGES.index(stage)):
+                stage, detail = st, what
+                if needle == "[tensorfold] serving ":
+                    fired = True
+    done = list(TENSORFOLD_STAGES[:TENSORFOLD_STAGES.index(stage)]) if stage in TENSORFOLD_STAGES else []
+    if fired:
+        done = list(TENSORFOLD_STAGES)
+    return {"stage": stage, "done": done, "fired_up": fired, "detail": detail}
+
+
 def _parse_diffusion_boot_log(lines: list[str], markers: list, stages: tuple) -> dict:
     """A diffusion lane's journal, reduced to the same shape parse_boot_log returns.
 
@@ -590,7 +621,7 @@ ENGINE_UNITS = ("qwen38-sglang.service", "qwen38-flash.service",
                 "qwen38-nemotron.service", "qwen38-nemotron-super.service", "qwen38-flash-local.service",
                 "qwen38-ornith-122b.service", "qwen38-flash-unsloth.service", "qwen38-image-h3.service",
                 "qwen38-transcribe.service", "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service",
-                "qwen38-qwen4-35b.service")
+                "qwen38-qwen4-35b.service", "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service")
 IMAGE_UNIT = "qwen38-image.service"
 IMAGE_H3_UNIT = "qwen38-image-h3.service"
 VIDEO_UNIT = "qwen38-video.service"
@@ -602,6 +633,8 @@ ORNITH_UNIT = "qwen38-ornith-122b.service"
 FLASH_UNSLOTH_UNIT = "qwen38-flash-unsloth.service"
 TRANSCRIBE_UNIT = "qwen38-transcribe.service"
 LFM3_UNIT = "qwen38-lfm3.service"
+QWEN4_35B_FP8_UNIT = "qwen38-qwen4-35b-fp8.service"
+CYBER_FROST_35B_UNIT = "qwen38-cyber-frost-35b.service"
 # The SGLang engines that serve text on ENGINE_BASE: the 27B's, the flash's, the Liquid AI LFM2.5 24B-A2B lane's, on the
 # 27B's image, and the Inkling 2 Mini and Qwen4 35B-A3B lanes', each on its own. Every probe, guard and belt that talks to that port (the generation canary, the pool guard, the
 # wedge autoheal) is about these and only these: with a diffusion lane serving, :30000 is closed, and asking "is an
@@ -609,11 +642,13 @@ LFM3_UNIT = "qwen38-lfm3.service"
 # Kolibri lane serves text on that port too, from vLLM, which none of those belts know
 # (its routes, its log and its model names are not SGLang's): the cockpit follows it on
 # its own facts, as it does the image and the video lanes. So do the Nemotron lanes, the Flash
-# FP4-Local lane, the Ornith lane and the Liquid AI LFM3 lane, vLLM too, and the Unsloth GGUF lane, llama.cpp's; the
-# NVIDIA Nemotron Transcribe lane, llama.cpp's too, serves no text, on a port of its own.
+# FP4-Local lane, the Ornith lane and the Liquid AI LFM3 lane, vLLM too, the Unsloth GGUF lane, llama.cpp's, and the
+# Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, TensorFold's; the NVIDIA Nemotron Transcribe lane, llama.cpp's too,
+# serves no text, on a port of its own.
 TEXT_UNITS = tuple(u for u in ENGINE_UNITS
                    if u not in (IMAGE_UNIT, VIDEO_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT,
-                                ORNITH_UNIT, FLASH_UNSLOTH_UNIT, IMAGE_H3_UNIT, TRANSCRIBE_UNIT, LFM3_UNIT))
+                                ORNITH_UNIT, FLASH_UNSLOTH_UNIT, IMAGE_H3_UNIT, TRANSCRIBE_UNIT, LFM3_UNIT,
+                                QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT))
 
 
 def blocked_reasons(action: str, params: dict, states: dict) -> list[str]:
@@ -716,7 +751,9 @@ REFERENCE_BOOT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.
                     "qwen38-flash-unsloth.service": 420.0, "qwen38-image.service": 70.0,
                     "qwen38-image-h3.service": 451.0, "qwen38-video.service": 720.0, "qwen38-transcribe.service": 15.0,
                     "qwen38-lfm25.service": 290.0, "qwen38-lfm3.service": 160.0, "qwen38-inkling.service": 180.0,
-                    "qwen38-qwen4-35b.service": 580.0}
+                    "qwen38-qwen4-35b.service": 580.0,
+                    # the TensorFold lanes' one start each in the study of 2026-12-07 (their engine's own line, loaded in)
+                    "qwen38-qwen4-35b-fp8.service": 110.0, "qwen38-cyber-frost-35b.service": 85.0}
 
 
 def boot_usual(history: dict, unit: str, target: str | None = None) -> dict:
@@ -1731,7 +1768,8 @@ LANE_PROVIDER = {"qwen38-sglang.service": "qwen38", "qwen38-flash.service": "fla
                  "qwen38-flash-local.service": "flash-local", "qwen38-ornith-122b.service": "ornith-122b",
                  "qwen38-flash-unsloth.service": "flash-unsloth", "qwen38-lfm25.service": "lfm25",
                  "qwen38-lfm3.service": "lfm3", "qwen38-inkling.service": "inkling",
-                 "qwen38-qwen4-35b.service": "qwen4-35b"}
+                 "qwen38-qwen4-35b.service": "qwen4-35b", "qwen38-qwen4-35b-fp8.service": "qwen4-35b-fp8",
+                 "qwen38-cyber-frost-35b.service": "cyber-frost-35b"}
 
 
 def opencode_default_follows(default_model, states: dict) -> tuple:

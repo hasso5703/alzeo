@@ -66,6 +66,14 @@ PIN_MODELS = {
     "QWEN4_35B_DRAFT_REV": "RadixArk/Qwen4-35B-A3B-Dflash2",
     # dealignai's uncensored Qwen4-35B-A3B in its own NVFP4: its weights, Qwen's tokenizer and processor, RadixArk's draft
     "QWEN4_35B_UNC_REV": "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4",
+    # the two TensorFold lanes': Qwen's FP8 and RadixArk's DFlash2 draft (the Qwen4 35B-A3B lane's own, at the same
+    # revision), Blackfrost AI's Cyber-Frost-35B-FP8 and its DFlash2 draft, and Qwen's FP8 again for the two tokenizer files
+    # Cyber-Frost's view takes from it (v1.65.0)
+    "QWEN4_35B_FP8_REV": "Qwen/Qwen4-35B-A3B-FP8",
+    "QWEN4_35B_FP8_DRAFT_REV": "RadixArk/Qwen4-35B-A3B-Dflash2",
+    "CYBER_FROST_35B_REV": "Blackfrost-AI/Cyber-Frost-35B-FP8",
+    "CYBER_FROST_35B_DRAFT_REV": "Blackfrost-AI/Cyber-Frost-35B-DFlash2",
+    "CYBER_FROST_35B_TOKENIZER_REV": "Qwen/Qwen4-35B-A3B-FP8",
     # the two embeddings lanes': Perplexity's pplx-embed and Mistral's Multimodal Embed
     "EMBED_REV": "perplexity-ai/pplx-embed-v1-0.6b",
     "CLIPSTRAL_REV": "mistralai/Mistral-Multimodal-Embed-1B",
@@ -80,7 +88,8 @@ PIN_FILES = ("switch-model.sh", "lanes/run.sh", "install.sh",
              "lanes/install-nemotron-super.sh", "lanes/install-flash-local.sh", "lanes/install-ornith-122b.sh",
              "lanes/install-flash-unsloth.sh", "lanes/install-image-h3.sh", "lanes/install-transcribe.sh", "lanes/install-lfm25.sh",
              "lanes/install-lfm3.sh", "lanes/install-inkling.sh", "lanes/install-qwen4-35b.sh", "lanes/install-embeddings.sh",
-             "lanes/install-clipstral.sh", "lanes/install-ocr.sh")
+             "lanes/install-clipstral.sh", "lanes/install-ocr.sh", "lanes/install-qwen4-35b-fp8.sh",
+             "lanes/install-cyber-frost-35b.sh")
 
 PIN_RE = re.compile(r'^\s*([A-Z][A-Z0-9_]*REV)="?\$?\{?[A-Z0-9_:-]*?([0-9a-f]{40})',
                     re.MULTILINE)
@@ -89,10 +98,11 @@ PIN_RE = re.compile(r'^\s*([A-Z][A-Z0-9_]*REV)="?\$?\{?[A-Z0-9_:-]*?([0-9a-f]{40
 # Nemotron lanes run images built on the box, which carry a tag and no digest: their builds were
 # missing from Library's engine images (found on the reference box, 2026-10-16). The Flash
 # FP4-Local lane runs the community b12x image its model card names, pulled by digest, the Unsloth
-# GGUF lane llama.cpp's own server image, and the embeddings lane ran Hugging Face's TEI in v1.60.0.
+# GGUF lane llama.cpp's own server image, and the embeddings lane ran Hugging Face's TEI in v1.60.0. The TensorFold lanes
+# run the TensorFold image this project publishes of MiaAI-Lab's recipe (v1.65.0).
 ENGINE_IMAGE_RE = re.compile(
     r"^(lmsysorg/sglang|qwen38-flash|qwen38-dflash2|qwen38-sglang|qwen38-kolibri:|qwen38-nemotron:|vllm|eugr/spark-vllm-b12x"
-    r"|ghcr\.io/ggml-org/llama\.cpp|ghcr\.io/huggingface/text-embeddings-inference)")
+    r"|ghcr\.io/ggml-org/llama\.cpp|ghcr\.io/huggingface/text-embeddings-inference|ghcr\.io/hasso5703/tensorfold-miaai)")
 
 
 # Where a lane's unit or launcher says its Hugging Face cache is: a text lane mounts it into

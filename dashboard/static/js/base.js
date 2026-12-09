@@ -108,6 +108,7 @@ const U27 = 'qwen38-sglang.service', UFLASH = 'qwen38-flash.service', IMAGE_UNIT
       ORNITH_UNIT = 'qwen38-ornith-122b.service', FLASH_UNSLOTH_UNIT = 'qwen38-flash-unsloth.service',
       IMAGE_H3_UNIT = 'qwen38-image-h3.service', TRANSCRIBE_UNIT = 'qwen38-transcribe.service',
       LFM25_UNIT = 'qwen38-lfm25.service', LFM3_UNIT = 'qwen38-lfm3.service', INKLING_UNIT = 'qwen38-inkling.service', QWEN4_35B_UNIT = 'qwen38-qwen4-35b.service',
+      QWEN4_35B_FP8_UNIT = 'qwen38-qwen4-35b-fp8.service', CYBER_FROST_35B_UNIT = 'qwen38-cyber-frost-35b.service',
       EMBED_UNIT = 'qwen38-embed.service',
       CLIPSTRAL_UNIT = 'qwen38-clipstral.service', OCR_UNIT = 'qwen38-ocr.service',
       PROXY_UNIT = 'qwen38-keepalive.service', AGENT_UNIT = 'opencode-web.service',
@@ -117,8 +118,10 @@ const U27 = 'qwen38-sglang.service', UFLASH = 'qwen38-flash.service', IMAGE_UNIT
 // (NEW_LANES; 2026-12-04: « tout en haut »), better than the 27B and Flash-Next's equal by its maker's own comparisons;
 // then the text lanes from the most capable model to the least (2026-11-30), roughly: Flash-Next's three builds, Inkling 2 Mini (the 27B's equal by its card), the 27B, Ornith, Super VL,
 // Kolibri, Bolt, and Liquid AI's two small ones; then the images, the video and the speech recognizer,
-// and the two embeddings lanes, on the CPU beside every one of them (v1.60), and the OvisOCR3 lane, beside them on the GPU (v1.62), last
-const LANE_UNITS = [QWEN4_35B_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, INKLING_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
+// and the two embeddings lanes, on the CPU beside every one of them (v1.60), and the OvisOCR3 lane, beside them on the GPU (v1.62), last.
+// The two TensorFold lanes (v1.65.0): Qwen4 35B-A3B FP8 beside the Qwen4 35B-A3B lane, the same model, and Cyber-Frost 35B
+// FP8, a variant whose refusals its authors reduced, last of the text lanes
+const LANE_UNITS = [QWEN4_35B_UNIT, QWEN4_35B_FP8_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, INKLING_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, CYBER_FROST_35B_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
 // Among them, the lanes beside every lane, on the CPU (and the OvisOCR3 lane on the GPU, with a share of its own): a card and a bay like the others, never the lane that serves nor
 // the boot lane, which are the GPU's turn. Taken for them, the embeddings lane running alone was what "served" (a Load
 // of the 27B stopped it first, the text actions read a text engine ready on a closed :30000) and, enabled at boot,
@@ -143,6 +146,24 @@ const isVllmTable = u => isB12x(u) || u === LFM3_UNIT;
 // the llama.cpp lanes (the Unsloth GGUF lane, v1.48): none of SGLang's routes either, its own counters, its own name
 const isLlamacpp = u => u === FLASH_UNSLOTH_UNIT;
 const llamacppName = u => `the ${LANE_NAME[u]} lane`;
+// the TensorFold lanes (v1.65.0): none of SGLang's routes either, their own counters, each its own name
+const isTensorfold = u => u === QWEN4_35B_FP8_UNIT || u === CYBER_FROST_35B_UNIT;
+const tensorfoldName = u => `the ${LANE_NAME[u]} lane`;
+// Their engine, TensorFold, as MiaAI-Lab's recipe builds and sets it: credited on their cards, by the avatar of the
+// account that publishes it (img/credits/miaai-lab.jpg, its source in img/NOTICE.md), with a link to its site and to the
+// recipe's repository
+const TENSORFOLD_CREDIT = {who: 'MiaAI-Lab', avatar: '/static/img/credits/miaai-lab.jpg', site: 'https://mia-ai.net',
+                           repo: 'https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark'};
+const LANE_CREDIT = {[QWEN4_35B_FP8_UNIT]: TENSORFOLD_CREDIT, [CYBER_FROST_35B_UNIT]: TENSORFOLD_CREDIT};
+function creditLine(unit){
+  const c = LANE_CREDIT[unit]; if (!c) return null;
+  const p = el('p', 'muted credit');
+  const img = el('img'); img.src = c.avatar; img.alt = ''; img.width = 20; img.height = 20; img.decoding = 'async';
+  const link = (href, text) => { const a = el('a', null, text); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+  p.append(img, document.createTextNode(` TensorFold, recipe by ${c.who}: `), link(c.site, 'mia-ai.net'),
+           document.createTextNode(', '), link(c.repo, 'its repository'));
+  return p;
+}
 // The lanes' names in sentences, each its family's official name (2026-11-07: no name of
 // our own, neither for a lane nor for its default version)
 const LANE_NAME = {[U27]: 'Qwen3.8 27B', [UFLASH]: 'Qwen3.8 Flash-Next', [FLASH_LOCAL_UNIT]: 'Qwen3.8 Flash-Next FP4-Local',
@@ -151,6 +172,7 @@ const LANE_NAME = {[U27]: 'Qwen3.8 27B', [UFLASH]: 'Qwen3.8 Flash-Next', [FLASH_
                    [IMAGE_UNIT]: 'Qwen-Image 2.1', [IMAGE_H3_UNIT]: 'MiniMax-H3-Image', [VIDEO_UNIT]: 'MiniMax-H3',
                    [TRANSCRIBE_UNIT]: 'NVIDIA Nemotron Transcribe', [LFM25_UNIT]: 'Liquid AI LFM2.5 24B-A2B',
                    [LFM3_UNIT]: 'Liquid AI LFM3', [INKLING_UNIT]: 'Inkling 2 Mini', [QWEN4_35B_UNIT]: 'Qwen4 35B-A3B',
+                   [QWEN4_35B_FP8_UNIT]: 'Qwen4 35B-A3B FP8', [CYBER_FROST_35B_UNIT]: 'Cyber-Frost 35B FP8',
                    [EMBED_UNIT]: 'pplx-embed v1 0.6B',
                    [CLIPSTRAL_UNIT]: 'Mistral Multimodal Embed 1B', [OCR_UNIT]: 'OvisOCR3'};
 // What each lane is, for people: the kind of work it does and the one line that says so.
@@ -167,6 +189,8 @@ const LANE_META = {
   [LFM25_UNIT]: {title: 'Liquid AI LFM2.5 24B-A2B', kind: 'Text, 131K tokens of context', desc: 'Liquid AI’s hybrid mixture of experts, 24B with 2B active, in its official FP8 build with its DSpark draft, served by SGLang. It reasons before every answer, and calls tools.', view: 'agent', lane: 'lfm25', maker: 'liquid'},
   [INKLING_UNIT]: {title: 'Inkling 2 Mini', kind: 'Text and images, 1M tokens of context', desc: 'Thinking Machines’ looped mixture of experts, 26.4B with 3.4B active, its middle layers run three times per token, served by SGLang with the DSpark draft head of its checkpoint, its KV cache holding the model’s whole window. Reasoning at the effort asked, tool calls and vision.', view: 'agent', lane: 'inkling', maker: 'thinkingmachines'},
   [QWEN4_35B_UNIT]: {title: 'Qwen4 35B-A3B', kind: 'Text, images and video, 1M tokens of context', desc: 'Qwen’s mixture of experts, 35B with 3B active, hybrid linear and sparse attention, in RadixArk’s NVFP4 or, its refusals removed, in dealignai’s own NVFP4, served by SGLang with RadixArk’s DFlash2 draft and Qwen’s tokenizer, its KV cache holding the model’s whole window. Reasoning at the effort asked, tool calls and vision.', view: 'agent', lane: 'qwen4-35b', maker: 'qwen'},
+  [QWEN4_35B_FP8_UNIT]: {title: 'Qwen4 35B-A3B FP8', kind: 'Text and images, 524K tokens of context', desc: 'Qwen’s mixture of experts, 35B with 3B active, in Qwen’s own FP8 build, served by TensorFold, an engine with kernels of its own for this GPU, as MiaAI-Lab’s recipe builds and sets it, with RadixArk’s DFlash2 draft: 524,288 tokens for each of 16 requests at once, a prompt cache that gives an agent’s turns back whole. Reasoning, tool calls and images.', view: 'agent', lane: 'qwen4-35b-fp8', maker: 'qwen'},
+  [CYBER_FROST_35B_UNIT]: {title: 'Cyber-Frost 35B FP8', kind: 'Text and images, 524K tokens of context', desc: 'Blackfrost AI’s variant of Qwen4-35B-A3B in FP8, its refusals reduced on purpose for authorized security work (its card), served by TensorFold as MiaAI-Lab’s recipe builds and sets it, with its own DFlash2 draft. Never a box’s default: its note says what its card warns of.', view: 'agent', lane: 'cyber-frost-35b', maker: 'blackfrost'},
   [LFM3_UNIT]: {title: 'Liquid AI LFM3', kind: 'Text, 262K tokens of context', desc: 'Liquid AI’s small hybrid model, 1.7B, in its official NVFP4 build, served by vLLM. Post-trained for agents: reasoning (on or off) and tool calls, many requests at once.', view: 'agent', lane: 'lfm3', maker: 'liquid'},
   [IMAGE_UNIT]: {title: 'Qwen-Image 2.1', kind: 'Images', desc: 'Create, edit with up to ten references, cut out with a real alpha channel.', view: 'image', lane: 'image', maker: 'qwen'},
   [IMAGE_H3_UNIT]: {title: 'MiniMax-H3-Image', kind: 'Images, up to 16.9 megapixels', desc: 'MiniMax’s image model in six steps: create, or edit with up to ten references, at 2K in about 16 s and 4K in about 82 s. Its licence is not granted in the EU, the UK, South Korea or the US.', view: 'image', lane: 'image-h3', maker: 'minimax'},
@@ -186,9 +210,10 @@ function makerMark(unit, cls = 'mark'){
 // How long each lane takes to answer after a start, before the box has seen one of its
 // boots (measured on the reference box). Once a lane booted in front of the cockpit, the
 // median of its own boots replaces these.
-const READY_DEFAULT = {[U27]: 540, [UFLASH]: 780, [FLASH_LOCAL_UNIT]: 1020, [KOLIBRI_UNIT]: 600, [NEMOTRON_UNIT]: 450, [NEMOTRON_SUPER_UNIT]: 660, [ORNITH_UNIT]: 420, [FLASH_UNSLOTH_UNIT]: 420, [IMAGE_UNIT]: 70, [IMAGE_H3_UNIT]: 451, [VIDEO_UNIT]: 720, [TRANSCRIBE_UNIT]: 15, [LFM25_UNIT]: 290, [LFM3_UNIT]: 160, [INKLING_UNIT]: 180, [QWEN4_35B_UNIT]: 580, [EMBED_UNIT]: 10, [CLIPSTRAL_UNIT]: 10, [OCR_UNIT]: 150};
+const READY_DEFAULT = {[U27]: 540, [UFLASH]: 780, [FLASH_LOCAL_UNIT]: 1020, [KOLIBRI_UNIT]: 600, [NEMOTRON_UNIT]: 450, [NEMOTRON_SUPER_UNIT]: 660, [ORNITH_UNIT]: 420, [FLASH_UNSLOTH_UNIT]: 420, [IMAGE_UNIT]: 70, [IMAGE_H3_UNIT]: 451, [VIDEO_UNIT]: 720, [TRANSCRIBE_UNIT]: 15, [LFM25_UNIT]: 290, [LFM3_UNIT]: 160, [INKLING_UNIT]: 180, [QWEN4_35B_UNIT]: 580, [QWEN4_35B_FP8_UNIT]: 110, [CYBER_FROST_35B_UNIT]: 85, [EMBED_UNIT]: 10, [CLIPSTRAL_UNIT]: 10, [OCR_UNIT]: 150};
 const TARGET_UNIT = t => t === 'image' || t === 'image-turbo' ? IMAGE_UNIT : t === 'image-h3' ? IMAGE_H3_UNIT : t === 'video' ? VIDEO_UNIT
   : t === 'transcribe' ? TRANSCRIBE_UNIT : t === 'lfm25' ? LFM25_UNIT : t === 'lfm3' ? LFM3_UNIT : t === 'inkling' ? INKLING_UNIT : t === 'qwen4-35b' || t === 'qwen4-35b-uncensored' ? QWEN4_35B_UNIT
+  : t === 'qwen4-35b-fp8' ? QWEN4_35B_FP8_UNIT : t === 'cyber-frost-35b' ? CYBER_FROST_35B_UNIT
   : String(t).startsWith('kolibri') ? KOLIBRI_UNIT : t === 'nemotron-super' ? NEMOTRON_SUPER_UNIT : String(t).startsWith('nemotron') ? NEMOTRON_UNIT
   : t === 'flash-local' ? FLASH_LOCAL_UNIT : t === 'ornith-122b' ? ORNITH_UNIT : String(t).startsWith('flash-unsloth') ? FLASH_UNSLOTH_UNIT
   : t === 'embeddings' ? EMBED_UNIT : t === 'clipstral' ? CLIPSTRAL_UNIT : t === 'ocr' ? OCR_UNIT : String(t).startsWith('flash') ? UFLASH : U27;
@@ -197,7 +222,8 @@ const LANE_TARGETS = {[U27]: ['stock', 'uncensored', 'fp8', 'uncensored-fp8', 'a
                       [KOLIBRI_UNIT]: ['kolibri', 'kolibri-nvfp4'], [NEMOTRON_UNIT]: ['nemotron'], [NEMOTRON_SUPER_UNIT]: ['nemotron-super'],
                       [ORNITH_UNIT]: ['ornith-122b'], [FLASH_UNSLOTH_UNIT]: ['flash-unsloth-iq3', 'flash-unsloth'], [IMAGE_UNIT]: ['image', 'image-turbo'],
                       [IMAGE_H3_UNIT]: ['image-h3'], [VIDEO_UNIT]: ['video'], [TRANSCRIBE_UNIT]: ['transcribe'], [LFM25_UNIT]: ['lfm25'],
-                      [LFM3_UNIT]: ['lfm3'], [INKLING_UNIT]: ['inkling'], [QWEN4_35B_UNIT]: ['qwen4-35b', 'qwen4-35b-uncensored'], [EMBED_UNIT]: ['embeddings'],
+                      [LFM3_UNIT]: ['lfm3'], [INKLING_UNIT]: ['inkling'], [QWEN4_35B_UNIT]: ['qwen4-35b', 'qwen4-35b-uncensored'],
+                      [QWEN4_35B_FP8_UNIT]: ['qwen4-35b-fp8'], [CYBER_FROST_35B_UNIT]: ['cyber-frost-35b'], [EMBED_UNIT]: ['embeddings'],
                       [CLIPSTRAL_UNIT]: ['clipstral'], [OCR_UNIT]: ['ocr']};
 // Each version's official name: the model, its precision, and who publishes it, read off the repository its
 // installer pins ("abliterated", the word of those builds' own makers, never "uncensored"
@@ -219,6 +245,7 @@ const TARGET_NAME = {stock: 'Qwen3.8 27B NVFP4 · RadixArk', uncensored: 'Qwen3.
                      lfm25: 'LFM2.5 24B-A2B FP8 · Liquid AI', lfm3: 'LFM3 1.7B NVFP4 · Liquid AI',
                      inkling: 'Inkling 2 Mini · Thinking Machines', 'qwen4-35b': 'Qwen4-35B-A3B NVFP4 · RadixArk',
                      'qwen4-35b-uncensored': 'Qwen4-35B-A3B NVFP4 · dealignai',
+                     'qwen4-35b-fp8': 'Qwen4-35B-A3B FP8 · Qwen', 'cyber-frost-35b': 'Cyber-Frost-35B FP8 · Blackfrost AI',
                      embeddings: 'pplx-embed v1 0.6B · Perplexity', clipstral: 'Mistral Multimodal Embed 1B · Mistral AI', ocr: 'OvisOCR3 · ATH-MaaS'};
 // A version's name on its button in Lanes, and the line that tells it apart once chosen. A
 // target is declared in the tables of this block: a page test fails when one lacks a name or a line.
@@ -228,8 +255,8 @@ const TARGET_SHORT_NAME = {stock: 'NVFP4 · RadixArk', uncensored: 'Abliterated 
   'kolibri-nvfp4': 'NVFP4 · Quantinine', nemotron: 'Bolt', 'nemotron-super': 'Super VL', 'flash-local': 'FP4-Local',
   'ornith-122b': '122B', 'flash-unsloth': 'UD-Q4_K_XL · Unsloth', 'flash-unsloth-iq3': 'UD-IQ3_XXS · Unsloth',
   'image-h3': 'H3-Image', transcribe: 'Q8_0', lfm25: 'FP8 · Liquid AI', lfm3: 'NVFP4 · Liquid AI',
-  inkling: 'NVFP4 and MXFP8 · Thinking Machines', 'qwen4-35b': 'NVFP4 · RadixArk',
-  'qwen4-35b-uncensored': 'NVFP4 · dealignai', embeddings: 'pplx-embed', clipstral: 'Clipstral', ocr: 'OvisOCR3'};
+  inkling: 'NVFP4 and MXFP8 · Thinking Machines', 'qwen4-35b': 'NVFP4 · RadixArk', 'qwen4-35b-fp8': 'FP8 · Qwen',
+  'qwen4-35b-uncensored': 'NVFP4 · dealignai', 'cyber-frost-35b': 'FP8 · Blackfrost AI', embeddings: 'pplx-embed', clipstral: 'Clipstral', ocr: 'OvisOCR3'};
 const TARGET_LINE = {
   stock: 'The default: smallest and fastest', uncensored: 'Refusals removed, same size and speed',
   fp8: "Qwen's own weights: the most faithful, and heavier", 'uncensored-fp8': 'Refusals removed, and heavier',
@@ -251,6 +278,8 @@ const TARGET_LINE = {
   inkling: 'The one version: its NVFP4 and MXFP8 experts and its DSpark draft head',
   'qwen4-35b': 'RadixArk’s NVFP4 experts, its DFlash2 draft and Qwen’s tokenizer',
   'qwen4-35b-uncensored': 'Refusals removed, in dealignai’s own NVFP4: the same draft and flags; not for a hosted service',
+  'qwen4-35b-fp8': 'The one version: Qwen’s FP8 and RadixArk’s DFlash2 draft, on TensorFold',
+  'cyber-frost-35b': 'The one version: Blackfrost AI’s FP8 and its DFlash2 draft, on TensorFold; its refusals reduced',
   embeddings: 'The one version: 0.6B in float32, 1024 dimensions',
   clipstral: 'The one version: 1.24B, texts and images in 1024 dimensions',
   ocr: 'The one version: 0.8B in bfloat16, its prompts from its own folder'};
@@ -284,7 +313,9 @@ const TARGET_NOTE = {
   lfm3: 'Liquid AI’s LFM3 1.7B in its official NVFP4 build (ModelOpt, weights and activations by groups of 16), served by vLLM’s own nightly image (LFM3 is in no vLLM release yet) with the model’s whole window, 262,144 tokens, its own chat template and sampling (temperature 0.1, top_k 50, repetition_penalty 1.1), a memory share of 0.75 that keeps the box room (vLLM’s KV cache otherwise grows into all the memory left). It reasons by default and can be asked not to (the none variant, pi’s off): its template reads that switch and no level. Tool calls in Qwen3-Coder’s form, which the engine turns into OpenAI tool calls. Measured on the reference box on 2026-11-16, before its share was set: ready in about 2 min 40 s, GSM8K 89.6 % (250 questions), 87.7 tokens/s alone and 3,912 in all at 128 requests, a prompt of 131,072 tokens computed in 10.2 s, an agent’s next turn served 99 to 100 % from the prefix cache. Its licence, the LFM Open License v1.0, does not grant commercial use to a company with an annual revenue of 10 million US dollars or more. The first switch downloads about 2 GB.',
   inkling: 'Thinking Machines’ Inkling 2 Mini (Apache-2.0, with Thinking Machines’ Model Acceptable Use Policy), a looped mixture of experts: 26.4B parameters with 3.4B active, its middle twelve layers run three times per token (5.4B effective), its experts in NVFP4 and MXFP8. Served by SGLang from the image its cookbook gives the model (it is in no SGLang release yet) with the cookbook’s DGX Spark recipe, a few flags measured on the box and the DSpark draft head of its checkpoint verifying 8 tokens a step, at the Qwen3.8 27B lane’s memory share (0.76), the model’s window of 1,048,576 tokens, its own chat template and sampling (temperature 1.0). It reasons at the effort a request asks, from none to xhigh, high by default; its card says the lowest effort does not turn the reasoning off, and System One does not run on it. It reads images. Measured on the reference box at its share of 0.76 (2026-12-01): ready in 127 to 226 s, a KV cache of 1,196,960 tokens at the least, the window whole, 161.8 tokens/s in all under 48 agents with the GPU clock capped at 2,000 MHz. At the recipe’s share of 0.45 (2026-11-22 to 24): 64.7 tokens/s at bench.sh’s greedy median against 72.3 for the Qwen3.8 27B, 30.3 tokens/s alone and 89.2 in all at 8 requests against 34.0 and 119.0, a prompt of 32,015 tokens computed in 10.0 s, three tool calls of three, GSM8K 98.0 % (250 questions) and HumanEval 97.6 % (164) at its default effort. The first switch downloads about 21 GB.',
   'qwen4-35b-uncensored': 'dealignai’s Qwen4-35B-A3B with its refusals removed, in its own NVFP4: by its card, a Hessian-calibrated GPTQ quantization (NVIDIA ModelOpt 0.48.0) of a BF16 Qwen4-35B-A3B whose refusals were removed, its routed experts in NVFP4, its n-gram table in FP8 and every other tensor in BF16. It is served with the standard version’s recipe: RadixArk’s DFlash2 draft, the same flags and window and the same served name, and Qwen’s tokenizer and processor from its own repository (byte for byte Qwen’s files). Its licence is not Apache-2.0: the DealignAI Community Model License v0.3 allows personal use and use within your own business, and grants no right to run a hosted service, one where people other than you or your business send it prompts. Its repository carries a copy of the draft (0.79 GB) that the lane does not load. The first switch downloads about 49 GB.',
-  'qwen4-35b': 'Qwen’s Qwen4-35B-A3B (Apache-2.0), a mixture of experts: 35B parameters with 3B active per token, a 20B n-gram embedding table beside them, Gated DeltaNet and Qwen Sparse Attention over the model’s window of 1,048,576 tokens; text, images and video in. In RadixArk’s NVFP4 build (its routed experts in NVFP4, the rest as Qwen published it), served by SGLang from the image its cookbook gives Qwen4 (it is in no SGLang release yet) with the DFlash2 arm of the cookbook’s DGX Spark recipe: RadixArk’s DFlash2 draft proposing 7 tokens at a time, its own KV cache in BF16, a memory share of 0.72, and the model’s KV cache in FP8 so that it holds the whole window, Qwen’s tokenizer and the sampling of Qwen’s card (temperature 1.0 when it reasons, 0.7 when it does not). It reasons at the effort a request asks (off, low, high or xhigh, high by default; the proxy maps the other levels clients send onto these four). It reads images. On the reference box (2026-12-04, the GPU clock capped at 2,000 MHz): 61 tok/s on one stream (1,024 tokens in, 512 out), 85 to 127 on bench.sh’s greedy probes and up to 151 on its sampled one, 41 requests at a time, a KV cache of 1,278,336 tokens, a needle found at 900,000 tokens, GSM8K 0.976. The first switch downloads about 48 GB.'};
+  'qwen4-35b': 'Qwen’s Qwen4-35B-A3B (Apache-2.0), a mixture of experts: 35B parameters with 3B active per token, a 20B n-gram embedding table beside them, Gated DeltaNet and Qwen Sparse Attention over the model’s window of 1,048,576 tokens; text, images and video in. In RadixArk’s NVFP4 build (its routed experts in NVFP4, the rest as Qwen published it), served by SGLang from the image its cookbook gives Qwen4 (it is in no SGLang release yet) with the DFlash2 arm of the cookbook’s DGX Spark recipe: RadixArk’s DFlash2 draft proposing 7 tokens at a time, its own KV cache in BF16, a memory share of 0.72, and the model’s KV cache in FP8 so that it holds the whole window, Qwen’s tokenizer and the sampling of Qwen’s card (temperature 1.0 when it reasons, 0.7 when it does not). It reasons at the effort a request asks (off, low, high or xhigh, high by default; the proxy maps the other levels clients send onto these four). It reads images. On the reference box (2026-12-04, the GPU clock capped at 2,000 MHz): 61 tok/s on one stream (1,024 tokens in, 512 out), 85 to 127 on bench.sh’s greedy probes and up to 151 on its sampled one, 41 requests at a time, a KV cache of 1,278,336 tokens, a needle found at 900,000 tokens, GSM8K 0.976. The first switch downloads about 48 GB.',
+  'qwen4-35b-fp8': 'Qwen’s own FP8 of Qwen4-35B-A3B (Apache-2.0), with RadixArk’s DFlash2 draft for it, served by TensorFold (Zig and CUDA, Apache-2.0) from the image MiaAI-Lab’s recipe builds, with that recipe’s settings (recipe by MiaAI-Lab, mia-ai.net, github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark): 524,288 tokens of context for each of 16 requests at once, the KV cache in FP8, a prompt cache of 16 GiB, temperature 0.6, top_p 0.95, top_k 20, reasoning on (off, low, high or xhigh per request), images in. Measured on the reference box (2026-12-07, the checkpoint as it was before Qwen’s update of its MTP weights that day, the GPU clock capped at 2,000 MHz): ready in 110 s, an agent’s turns of 44,500 tokens read back from its cache whole, 54.4 tokens/s on one stream of prose, 533.9 in all at 16, 61 to 69 GiB of the box’s memory left. Its view of the checkpoint is links to the cache, read-only: nothing is written there. The first Load downloads about 61 GB, and the TensorFold image.',
+  'cyber-frost-35b': 'Blackfrost AI’s Cyber-Frost-35B-FP8 (Apache-2.0), a modification of Qwen4-35B-A3B, with its own DFlash2 draft and Qwen’s tokenizer and chat template of Qwen4-35B-A3B-FP8, served by TensorFold as the Qwen4 35B-A3B FP8 lane is (recipe by MiaAI-Lab). Warning, from its card: it is published for authorized cybersecurity research, defensive engineering, vulnerability analysis and red and purple team work; its refusals were reduced on purpose (it refused 24.6 % of the card’s 443 prompts that stock Qwen4-35B-A3B refused 79.5 % of, and 28 to 38 % of AdvBench and StrongREJECT); its release red-line holdout was waived by its operator; deploy it with application-level policy controls where strict organizational guardrails are required. Never a box’s default. Measured on the reference box (2026-12-07, the GPU clock capped at 2,000 MHz): ready in 85 s, an agent’s turns read back from its cache whole, 73.1 tokens/s on one stream of prose, 533.7 in all at 16. The first Load downloads about 62 GB, and the TensorFold image.'};
 // What the first switch to a target downloads, in GB of 10^9, as its note says it
 const targetGB = t => Number((/The first (?:switch|Load) downloads about (\d+) GB/.exec(TARGET_NOTE[t] || '') || [])[1]) || null;
 // What installs a lane this box does not have. Since v1.20 a plain ./install.sh installs
@@ -298,7 +329,8 @@ const LANE_INSTALL = {[U27]: './install.sh --with-27b', [UFLASH]: './install.sh 
                       [FLASH_UNSLOTH_UNIT]: './install.sh --with-flash-unsloth', [IMAGE_H3_UNIT]: './install.sh --with-image-h3',
                       [TRANSCRIBE_UNIT]: './install.sh --with-transcribe', [LFM25_UNIT]: './install.sh --with-lfm25',
                       [LFM3_UNIT]: './install.sh --with-lfm3', [INKLING_UNIT]: './install.sh --with-inkling',
-                      [QWEN4_35B_UNIT]: './install.sh --with-qwen4-35b', [EMBED_UNIT]: './install.sh --with-embeddings',
+                      [QWEN4_35B_UNIT]: './install.sh --with-qwen4-35b', [QWEN4_35B_FP8_UNIT]: './install.sh --with-qwen4-35b-fp8',
+                      [CYBER_FROST_35B_UNIT]: './install.sh --with-cyber-frost-35b', [EMBED_UNIT]: './install.sh --with-embeddings',
                       [CLIPSTRAL_UNIT]: './install.sh --with-clipstral', [OCR_UNIT]: './install.sh --with-ocr'};
 // A lane a 64 GB DGX Spark cannot hold (boxmem.py, which the machine panel carries): where another
 // lane names the command that installs it, it says it needs a 128 GB box. Unknown is no refusal.
@@ -857,10 +889,18 @@ const LFM3_CANNOT = {
 const FLASH_UNSLOTH_CANNOT = {
   flush_cache: 'The Qwen3.8 Flash-Next Unsloth GGUF lane has no cache flush route: llama.cpp keeps and evicts its prompt cache by itself.',
   fit_opencode: 'The Qwen3.8 Flash-Next Unsloth GGUF lane\'s opencode limits are its own, set when it is loaded: its window decides them, not its pool.'};
+// and the two TensorFold lanes, each in its own name (cockpit.py QWEN4_35B_FP8_CANNOT, CYBER_FROST_35B_CANNOT)
+const QWEN4_35B_FP8_CANNOT = {
+  flush_cache: 'The Qwen4 35B-A3B FP8 lane has no cache flush here: TensorFold keeps its prompt cache within its 16 GiB and evicts it by itself.',
+  fit_opencode: 'The Qwen4 35B-A3B FP8 lane\'s opencode limits are its own, set when it is loaded: its window decides them, not its pool.'};
+const CYBER_FROST_35B_CANNOT = {
+  flush_cache: 'The Cyber-Frost 35B FP8 lane has no cache flush here: TensorFold keeps its prompt cache within its 16 GiB and evicts it by itself.',
+  fit_opencode: 'The Cyber-Frost 35B FP8 lane\'s opencode limits are its own, set when it is loaded: its window decides them, not its pool.'};
 function cannotWhy(name){
   const s = servingEngine();
   return !s ? '' : s[0] === KOLIBRI_UNIT ? (KOLIBRI_CANNOT[name] || '') : s[0] === FLASH_LOCAL_UNIT ? (FLASH_LOCAL_CANNOT[name] || '')
     : s[0] === FLASH_UNSLOTH_UNIT ? (FLASH_UNSLOTH_CANNOT[name] || '') : s[0] === LFM3_UNIT ? (LFM3_CANNOT[name] || '')
+    : s[0] === QWEN4_35B_FP8_UNIT ? (QWEN4_35B_FP8_CANNOT[name] || '') : s[0] === CYBER_FROST_35B_UNIT ? (CYBER_FROST_35B_CANNOT[name] || '')
     : s[0] === ORNITH_UNIT ? (ORNITH_CANNOT[name] || '') : s[0] === NEMOTRON_SUPER_UNIT ? (NEMOTRON_SUPER_CANNOT[name] || '')
     : isNemotron(s[0]) ? (NEMOTRON_CANNOT[name] || '') : '';
 }
@@ -912,12 +952,13 @@ const EXPLAIN = {
       : TARGET_UNIT(p.target) === LFM3_UNIT ? `puts in its unit for this checkpoint, and makes ${LANE_NAME[LFM3_UNIT]} opencode's default model, with its compaction`
       : TARGET_UNIT(p.target) === INKLING_UNIT ? `fetches what its checkpoint lacks, puts in its unit for it, and makes ${LANE_NAME[INKLING_UNIT]} opencode's default model, with its compaction`
       : TARGET_UNIT(p.target) === QWEN4_35B_UNIT ? `fetches what its checkpoint and its draft lack, puts in its unit for them, and makes ${LANE_NAME[QWEN4_35B_UNIT]} opencode's default model, with its compaction`
+      : isTensorfold(TARGET_UNIT(p.target)) ? `fetches what its checkpoint and its draft lack, makes its view of them and puts in its unit for it, and makes ${LANE_NAME[TARGET_UNIT(p.target)]} opencode's default model, with its compaction`
       : isNemotron(TARGET_UNIT(p.target)) ? `points its unit at this checkpoint and its memory share, and makes ${LANE_NAME[TARGET_UNIT(p.target)]} opencode's default model, with its compaction`
       : 'rewrites its unit and the opencode default model'}. It never restarts anything.`,
   flush_cache: () => 'Empties the radix cache. Harmless; the engine refuses it while requests run.',
   abort_all: () => { const u = (servingEngine() || [])[0];
     return 'Every running or queued generation stops now, and each client is cut: an agent retries its request (end its turn in the agent).'
-      + (u === KOLIBRI_UNIT || isVllmTable(u) || isLlamacpp(u) ? ` On this lane's engine, ${isLlamacpp(u) ? 'llama.cpp' : 'vLLM'}, the proxy closes each connection it relays: a generation sent to the engine straight goes on.` : ''); },
+      + (u === KOLIBRI_UNIT || isVllmTable(u) || isLlamacpp(u) || isTensorfold(u) ? ` On this lane's engine, ${isLlamacpp(u) ? 'llama.cpp' : isTensorfold(u) ? 'TensorFold' : 'vLLM'}, the proxy closes each connection it relays: a generation sent to the engine straight goes on.` : ''); },
   smoke: () => 'One real generation through the proxy, up to 2,048 tokens, the way a client uses it.',
   diag_bundle: () => 'Collects logs, state and versions into a tarball in your home; the API key is masked everywhere.',
   fit_opencode: () => 'Reads the KV pool of the engine serving now and rewrites only opencode’s context and output limits, so a conversation can never outgrow it. A dated backup is written first. If the Agent server runs, it restarts to read them: a reply it is writing then is cut short.',
@@ -1243,13 +1284,16 @@ const LANE_RUNTIME = {flash: 'its SGLang image (about 16 GB to download), its ch
   lfm3: 'vLLM’s own nightly image, about 11.5 GB to download (28 GB on disk), pulled as published',
   inkling: 'SGLang’s own image for it, about 16.4 GB to download (38.6 GB on disk), pulled as its cookbook names it',
   'qwen4-35b': 'SGLang’s own image for Qwen4, about 16.3 GB to download (37.8 GB on disk), pulled as its cookbook names it',
+  'qwen4-35b-fp8': 'the TensorFold image this project publishes of MiaAI-Lab’s recipe, pulled by its digest (none before it is published: the Load says so and stops)',
+  'cyber-frost-35b': 'the Qwen4 35B-A3B FP8 lane’s TensorFold image, pulled once for the two (none before it is published: the Load says so and stops)',
   embeddings: 'the Qwen3.8 27B lane’s SGLang image (about 17 GB to download, already here on a box that has that lane) and Perplexity’s model (about 2.4 GB), into the Hugging Face cache',
   clipstral: 'the Qwen3.8 27B lane’s SGLang image (about 17 GB to download, already here on a box that has that lane) and Mistral’s model (about 2.5 GB), into the Hugging Face cache',
   ocr: 'SGLang’s image (16.8 GB to download, 38.5 GB on the disk, nothing on a box that has the 27B lane’s image, the same digest), its model (about 1.7 GB) into the Hugging Face cache, and the PDF reader pypdfium2 (about 4 MB)'};
 const SIDE_LANE = {[IMAGE_UNIT]: 'image', [VIDEO_UNIT]: 'video', [KOLIBRI_UNIT]: 'kolibri', [NEMOTRON_UNIT]: 'nemotron',
                    [NEMOTRON_SUPER_UNIT]: 'nemotron-super', [FLASH_LOCAL_UNIT]: 'flash-local', [ORNITH_UNIT]: 'ornith-122b',
                    [FLASH_UNSLOTH_UNIT]: 'flash-unsloth', [IMAGE_H3_UNIT]: 'image-h3', [TRANSCRIBE_UNIT]: 'transcribe',
-                   [LFM25_UNIT]: 'lfm25', [LFM3_UNIT]: 'lfm3', [INKLING_UNIT]: 'inkling', [QWEN4_35B_UNIT]: 'qwen4-35b', [EMBED_UNIT]: 'embeddings', [CLIPSTRAL_UNIT]: 'clipstral', [OCR_UNIT]: 'ocr',
+                   [LFM25_UNIT]: 'lfm25', [LFM3_UNIT]: 'lfm3', [INKLING_UNIT]: 'inkling', [QWEN4_35B_UNIT]: 'qwen4-35b',
+                   [QWEN4_35B_FP8_UNIT]: 'qwen4-35b-fp8', [CYBER_FROST_35B_UNIT]: 'cyber-frost-35b', [EMBED_UNIT]: 'embeddings', [CLIPSTRAL_UNIT]: 'clipstral', [OCR_UNIT]: 'ocr',
                    [UFLASH]: 'flash', [U27]: '27b'};
 // The lanes whose clients follow the window their unit starts with (FLASH_LOCAL_CONTEXT=1m, FLASH_UNSLOTH_CONTEXT=1m):
 // switch-model.sh sets opencode, pi and claude-local for that window, and nothing else does. The Load of such a lane as
@@ -1517,7 +1561,7 @@ function askJourney(target, opts = {}){
   const serving = BESIDE_UNITS.has(unit) ? null : servingEngine();
   const warns = roomWarns(unit, target, steps);
   if (serving && serving[0] === UFLASH && TRANSITIONAL.has(serving[1].state)) warns.push('Flash is booting: stopping now throws that boot away, and the next start takes a whole boot again.');
-  if (serving && serving[0] !== unit && (serving[0] === U27 || serving[0] === UFLASH || serving[0] === LFM25_UNIT || serving[0] === INKLING_UNIT || serving[0] === QWEN4_35B_UNIT || serving[0] === KOLIBRI_UNIT || isVllmTable(serving[0]) || isLlamacpp(serving[0]))) warns.push(`Agent clients on ${proxyPort()} lose their engine until a text lane answers again.`);
+  if (serving && serving[0] !== unit && (serving[0] === U27 || serving[0] === UFLASH || serving[0] === LFM25_UNIT || serving[0] === INKLING_UNIT || serving[0] === QWEN4_35B_UNIT || serving[0] === KOLIBRI_UNIT || isVllmTable(serving[0]) || isLlamacpp(serving[0]) || isTensorfold(serving[0]))) warns.push(`Agent clients on ${proxyPort()} lose their engine until a text lane answers again.`);
   // stopped for another lane, or restarted on its other checkpoint: either ends a generation
   if (serving && (isImageLane(serving[0]) || serving[0] === VIDEO_UNIT) && steps.some(s => s.name === 'unit' && s.params.unit === serving[0]))
     warns.push('A generation in flight on ' + laneLabel(serving[0]) + ' is lost.');

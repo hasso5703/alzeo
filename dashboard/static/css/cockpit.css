@@ -50,7 +50,7 @@
   /* memory that flows, and the pool's quiet parts: page cache (steel), system and apps (slate) */
   --mem:#8ba3f5; --mem-lo:#5b76d8; --steel:rgba(139,163,245,.34); --slate:rgba(208,198,255,.20);
   /* each lane's own hue: its share of the pool, the pool's legend, the head's gauge and its line of light */
-  --lane-27b:#8c6cff; --lane-flash:#38bdf8; --lane-image:#f472b6; --lane-video:#fb923c; --lane-kolibri:#34d399; --lane-nemotron:#84cc16; --lane-nemotron-super:#eab308; --lane-flash-local:#22d3ee; --lane-ornith-122b:#f87171; --lane-flash-unsloth:#c084fc; --lane-image-h3:#e879f9; --lane-transcribe:#2dd4bf; --lane-lfm25:#3b82f6; --lane-lfm3:#818cf8; --lane-inkling:#94a3b8; --lane-qwen4-35b:#4ade80; --lane-embeddings:#a3e635; --lane-clipstral:#ff8a3d; --lane-ocr:#e7b77a;
+  --lane-27b:#8c6cff; --lane-flash:#38bdf8; --lane-image:#f472b6; --lane-video:#fb923c; --lane-kolibri:#34d399; --lane-nemotron:#84cc16; --lane-nemotron-super:#eab308; --lane-flash-local:#22d3ee; --lane-ornith-122b:#f87171; --lane-flash-unsloth:#c084fc; --lane-image-h3:#e879f9; --lane-transcribe:#2dd4bf; --lane-lfm25:#3b82f6; --lane-lfm3:#818cf8; --lane-inkling:#94a3b8; --lane-qwen4-35b:#4ade80; --lane-qwen4-35b-fp8:#86efac; --lane-cyber-frost-35b:#bae6fd; --lane-embeddings:#a3e635; --lane-clipstral:#ff8a3d; --lane-ocr:#e7b77a;
   /* what floats over the page (a sheet, the dock, a toast, the notices, the phone's drawer) is opaque */
   --raised:#1c1437; --raised-hi:#221943;
   --shadow-1:0 0 0 0 transparent;
@@ -885,6 +885,9 @@ button.bay.fresh:hover{border-color:var(--bay-soon-border)}
 .lane-panel .kind{font-size:var(--t-13); color:var(--fg-2); line-height:18px}
 .lane-panel .mark{flex:none; width:40px; height:40px; border-radius:var(--r-ctl); display:grid; place-items:center; background:var(--mark-tile)}
 .lane-panel .mark img{width:24px; height:24px}
+/* the recipe a lane's engine is built from, and who made it (base.js, creditLine): a line under its description */
+.lane-panel .credit{display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12px; margin:6px 0 0}
+.lane-panel .credit img{width:20px; height:20px; border-radius:50%}
 .lane-panel > header .cap{flex-direction:row}   /* the lamps of the cards stand in one column */
 .lane-body{display:grid; grid-template-columns:minmax(0,1fr) minmax(0, 380px); gap:var(--s-7); align-items:start}
 .lane-left{display:flex; flex-direction:column; gap:var(--s-3); min-width:0}

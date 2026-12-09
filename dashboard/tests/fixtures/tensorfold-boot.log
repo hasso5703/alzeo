@@ -1,0 +1,52 @@
+info: flashnext: TF_FLASHNEXT_FUSED_SPLIT=1: split-K lane calls of 2048 columns or more run on the fused form
+info: flashnext: rank 1/1 loaded layer 1/40
+info: flashnext: rank 1/1 loaded layer 2/40
+info: flashnext: rank 1/1 loaded layer 3/40
+info: flashnext: rank 1/1 loaded layer 4/40
+info: flashnext: rank 1/1 loaded layer 5/40
+info: flashnext: rank 1/1 loaded layer 6/40
+info: flashnext: rank 1/1 loaded layer 7/40
+info: flashnext: rank 1/1 loaded layer 8/40
+info: flashnext: rank 1/1 loaded layer 9/40
+info: flashnext: rank 1/1 loaded layer 10/40
+info: flashnext: rank 1/1 loaded layer 11/40
+info: flashnext: rank 1/1 loaded layer 12/40
+info: flashnext: rank 1/1 loaded layer 13/40
+info: flashnext: rank 1/1 loaded layer 14/40
+info: flashnext: rank 1/1 loaded layer 15/40
+info: flashnext: rank 1/1 loaded layer 16/40
+info: flashnext: rank 1/1 loaded layer 17/40
+info: flashnext: rank 1/1 loaded layer 18/40
+info: flashnext: rank 1/1 loaded layer 19/40
+info: flashnext: rank 1/1 loaded layer 20/40
+info: flashnext: rank 1/1 loaded layer 21/40
+info: flashnext: rank 1/1 loaded layer 22/40
+info: flashnext: rank 1/1 loaded layer 23/40
+info: flashnext: rank 1/1 loaded layer 24/40
+info: flashnext: rank 1/1 loaded layer 25/40
+info: flashnext: rank 1/1 loaded layer 26/40
+info: flashnext: rank 1/1 loaded layer 27/40
+info: flashnext: rank 1/1 loaded layer 28/40
+info: flashnext: rank 1/1 loaded layer 29/40
+info: flashnext: rank 1/1 loaded layer 30/40
+info: flashnext: rank 1/1 loaded layer 31/40
+info: flashnext: rank 1/1 loaded layer 32/40
+info: flashnext: rank 1/1 loaded layer 33/40
+info: flashnext: rank 1/1 loaded layer 34/40
+info: flashnext: rank 1/1 loaded layer 35/40
+info: flashnext: rank 1/1 loaded layer 36/40
+info: flashnext: rank 1/1 loaded layer 37/40
+info: flashnext: rank 1/1 loaded layer 38/40
+info: flashnext: rank 1/1 loaded layer 39/40
+info: flashnext: rank 1/1 loaded layer 40/40
+info: flashnext: DFlash2 drafter, block 8, causal block attention, a hold level 0.24 ms
+info: flashnext: a window of one row takes 19.9 ms, 1.25 ms a row more
+info: flashnext: a drafter taps 5 layers (mixed of the streams), 4480 ring rows a stream
+info: KV page groups: one page 3.71 MiB, 256 rows of the full group; full: layers not named, 14.82 KiB a token, 256 rows a page, 0 B padding (0.0 %); state run, in the pool: 263.66 MiB on 72 pages, 3.18 MiB padding (1.2 %)
+[tensorfold] chat template: the checkpoint's
+[tensorfold] open-file limit raised: soft 1024 -> 524288
+[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 38.24 GiB; 16 streams at once, the engine's own at a 524288-token window (7.80 GiB, in the model's), 15 more taking 13617 pages of 256 rows (49.28 GiB) as they need them, 130 MiB fixed each, of 75.0 GiB left after a 2.0 GiB reserve; prompts in passes of up to 4352 rows, a 16.0 GiB prompt cache; own glue kernels
+[tensorfold] profile: stable; registered overrides: TF_FLASHNEXT_KV_PAGES=256 (experimental, env)
+[tensorfold] serving qwen4-35b-a3b-fp8 at http://127.0.0.1:30098/v1 (sampling: temperature 0.6, top_k 20, top_p 0.95; drafts: DFlash2 (/mnt/ssd/huggingface/hub/models--RadixArk--Qwen4-35B-A3B-Dflash2/snapshots/cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7) + copies, draft KV 10567680 bytes, bf16, per stream; context: 524288; loaded in 107.2s)
+[tensorfold] request limits: images 50 per request, videos none; context 524288 tokens; reply at most 524287 tokens (8192 without max_tokens); tools accepted, tool_choice "required" too
+[tensorfold] thinking on (the chat template's default): replies reason in reasoning_content before the answer in content, and max_tokens counts both. --no-thinking turns it off; a request can send chat_template_kwargs {"enable_thinking": false}

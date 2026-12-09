@@ -261,6 +261,7 @@ UNITS = ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-image.service"
          "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
          "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
          "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service",
+         "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service",
          "qwen38-embed.service", "qwen38-clipstral.service", "qwen38-ocr.service", "qwen38-keepalive.service")
 # The speech lane (install-speech.sh): Qwen3-ASR and Kokoro on the CPU, beside whichever engine serves. It is
 # none of the engines that take the GPU in turn (lifecycle.ENGINE_UNITS, UNITS above): no Load, no boot to
@@ -281,7 +282,7 @@ SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkli
 SGL_TEXT_CONTAINERS = tuple(c for c in SGL_CONTAINERS if c != "qwen38-ocr")
 CONTAINERS = SGL_CONTAINERS + ("qwen38-kolibri", "qwen38-nemotron", "qwen38-nemotron-super", "qwen38-flash-local",
                                "qwen38-ornith-122b", "qwen38-flash-unsloth", "qwen38-transcribe", "qwen38-lfm3",
-                               "qwen38-embed", "qwen38-clipstral")
+                               "qwen38-qwen4-35b-fp8", "qwen38-cyber-frost-35b", "qwen38-embed", "qwen38-clipstral")
 
 UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-flash.service": "qwen38-flash",
@@ -296,6 +297,8 @@ UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-lfm3.service": "qwen38-lfm3",
              "qwen38-inkling.service": "qwen38-inkling",
              "qwen38-qwen4-35b.service": "qwen38-qwen4-35b",
+             "qwen38-qwen4-35b-fp8.service": "qwen38-qwen4-35b-fp8",
+             "qwen38-cyber-frost-35b.service": "qwen38-cyber-frost-35b",
              "qwen38-embed.service": "qwen38-embed",
              "qwen38-clipstral.service": "qwen38-clipstral",
              "qwen38-ocr.service": "qwen38-ocr"}
@@ -1324,12 +1327,15 @@ def engine_abort_all(timeout: float = 8.0, why: str = "", floor: bool = True) ->
         # stop that found only those said "no generation ran through the proxy" and no word of them (the 7th review of
         # v1.43.0, 2026-11-04)
         left = f" ({done['finishing']} finished answer(s) left to go out whole)" if done["finishing"] else ""
-        if kolibri_serving() or nemotron_serving() or llamacpp_serving():
+        if kolibri_serving() or nemotron_serving() or llamacpp_serving() or tensorfold_serving():
             if done["stopped"]:
                 return done
             if llamacpp_serving():
                 raise RuntimeError(f"no generation ran through the proxy{left}, and {llamacpp_lane_name()}'s llama.cpp has "
                                    "no route that aborts one sent to it straight (stopping the lane stops them)")
+            if tensorfold_serving():
+                raise RuntimeError(f"no generation ran through the proxy{left}, and {tensorfold_lane_name()}'s TensorFold has "
+                                   "no route that aborts every one sent to it straight (stopping the lane stops them)")
             lane = "the Kolibri-1 lane" if kolibri_serving() else b12x_lane_name()
             raise RuntimeError(f"no generation ran through the proxy{left}, and {lane}'s vLLM has no route that "
                                "aborts one sent to it straight (stopping the lane stops them)")
@@ -1349,6 +1355,9 @@ def engine_abort_all(timeout: float = 8.0, why: str = "", floor: bool = True) ->
                            f"(stopping the lane stops them), and {missed}")
     if llamacpp_serving():
         raise RuntimeError(f"{llamacpp_lane_name()}'s llama.cpp has no route that aborts its generations "
+                           f"(stopping the lane stops them), and {missed}")
+    if tensorfold_serving():
+        raise RuntimeError(f"{tensorfold_lane_name()}'s TensorFold has no route that aborts all its generations "
                            f"(stopping the lane stops them), and {missed}")
     sglang_abort_all(timeout)
     return {"via": "engine", "stopped": None, "missed": missed}
@@ -1437,7 +1446,7 @@ LLAMACPP_CANNOT = {FLASH_UNSLOTH_UNIT: FLASH_UNSLOTH_CANNOT}
 # image and video views ask which one holds the GPU (llm_lane). One tuple, named for its family, where two copies of
 # it were written inline (tests/test_lane_lists_whole.py holds it to that family, v1.48).
 OTHER_TEXT_UNITS = (KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT, ORNITH_UNIT, FLASH_UNSLOTH_UNIT,
-                    LFM3_UNIT)
+                    LFM3_UNIT, "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service")
 
 
 def llamacpp_serving_unit() -> str | None:
@@ -1531,6 +1540,190 @@ def llamacpp_engine_state(unit: str, *, active: str, sub: str, prev_state: str |
     if st["state"] == "ready":
         LLAMACPP_READY_ENTER[unit] = enter_key
     return st, boot, running
+
+
+# ── The TensorFold lanes: tensorfold-native on the text port ───────────────────────────────────────────────────
+# The Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes (v1.65.0), TensorFold as MiaAI-Lab's recipe builds it: none of
+# the routes the SGLang belts read (/v1/loads, /server_info, /flush_cache, /abort_request). Its /health generates nothing
+# and asks no key; every other route asks the box's key, /metrics and /v1/models among them (its server/auth.zig), so the
+# cockpit sends it the key it reads the other routes with. Its counters are tensorfold:*, the requests it runs and holds,
+# its draft's and its prompt cache's among them; one image, one container per lane, each serving one checkpoint.
+QWEN4_35B_FP8_UNIT = "qwen38-qwen4-35b-fp8.service"
+QWEN4_35B_FP8_UNIT_PATH = SYSTEMD_DIR / QWEN4_35B_FP8_UNIT
+CYBER_FROST_35B_UNIT = "qwen38-cyber-frost-35b.service"
+CYBER_FROST_35B_UNIT_PATH = SYSTEMD_DIR / CYBER_FROST_35B_UNIT
+# each lane's container, lane and served model, by unit: the family's one table, Cyber-Frost 35B FP8 last
+TENSORFOLD_LANES = {QWEN4_35B_FP8_UNIT: ("qwen38-qwen4-35b-fp8", "qwen4-35b-fp8", "qwen4-35b-a3b-fp8"),
+                    CYBER_FROST_35B_UNIT: ("qwen38-cyber-frost-35b", "cyber-frost-35b", "cyber-frost-35b-fp8")}
+TENSORFOLD_LANE_NAME = {QWEN4_35B_FP8_UNIT: "the Qwen4 35B-A3B FP8 lane", CYBER_FROST_35B_UNIT: "the Cyber-Frost 35B FP8 lane"}
+TENSORFOLD_READY_ENTER: dict = {}
+_TENSORFOLD_SAMPLE = re.compile(r"^(tensorfold:[a-z_]+)(\{[^}]*\})?\s+(\S+)\s*$", re.M)
+# What a TensorFold lane has no route for here, refused as the page refuses it (base.js, QWEN4_35B_FP8_CANNOT and
+# CYBER_FROST_35B_CANNOT): its own flush waits for every request in flight to end (up to 10 min, its cache_flush.zig),
+# which no cockpit action holds, and its prompt cache keeps to its 16 GiB by itself; its window decides its opencode
+# limits.
+QWEN4_35B_FP8_CANNOT = {
+    "flush_cache": "The Qwen4 35B-A3B FP8 lane has no cache flush here: TensorFold keeps its prompt cache within its 16 GiB and evicts it by itself.",
+    "fit_opencode": "The Qwen4 35B-A3B FP8 lane's opencode limits are its own, set when it is loaded: its window decides them, not its pool.",
+}
+CYBER_FROST_35B_CANNOT = {
+    "flush_cache": "The Cyber-Frost 35B FP8 lane has no cache flush here: TensorFold keeps its prompt cache within its 16 GiB and evicts it by itself.",
+    "fit_opencode": "The Cyber-Frost 35B FP8 lane's opencode limits are its own, set when it is loaded: its window decides them, not its pool.",
+}
+# the two of each TensorFold lane, by its unit
+TENSORFOLD_CANNOT = {QWEN4_35B_FP8_UNIT: QWEN4_35B_FP8_CANNOT, CYBER_FROST_35B_UNIT: CYBER_FROST_35B_CANNOT}
+
+
+def tensorfold_serving_unit() -> str | None:
+    """The TensorFold lane that holds the text port now (from its boot to its stop), or None."""
+    with LIFE_LOCK:
+        states = LIFE.get("states") or {}
+        return next((u for u in TENSORFOLD_LANES if states.get(u) in lc.BUSY_STATES), None)
+
+
+def tensorfold_serving() -> bool:
+    """True while a TensorFold lane holds the text port."""
+    return tensorfold_serving_unit() is not None
+
+
+def tensorfold_lane_name() -> str:
+    """The TensorFold lane that serves, in a sentence ("the lane" when none serves any more)."""
+    return TENSORFOLD_LANE_NAME.get(tensorfold_serving_unit(), "the lane")
+
+
+def tensorfold_cannot(name: str) -> str | None:
+    """Why an action is refused while a TensorFold lane serves, in that lane's name, or None."""
+    return TENSORFOLD_CANNOT.get(tensorfold_serving_unit(), {}).get(name)
+
+
+def tensorfold_window(text: str) -> int | None:
+    """The window one request of a TensorFold unit gets: the --context of its engine, read in the unit's lines, its
+    comments left out; None with none."""
+    cmd = " ".join(ln for ln in (text or "").splitlines() if not ln.lstrip().startswith("#"))
+    m = re.search(r"\s--context\s+(\d+)", cmd)
+    return int(m.group(1)) if m else None
+
+
+def tensorfold_metrics_text(timeout: float) -> str:
+    """TensorFold's /metrics page, read with the key it asks there."""
+    req = urllib.request.Request(ENGINE_BASE + "/metrics", headers={"Authorization": f"Bearer {api_key()}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(2_000_000).decode("utf-8", "replace")
+
+
+def tensorfold_metrics_facts(text: str) -> dict:
+    """What the cockpit reads off TensorFold's /metrics: the requests it runs and holds, its draft's tokens kept and
+    the decode rounds they were checked in (each round keeps those and one token of its own, so 1 + kept / rounds is the
+    mean length a round accepts, as a vLLM lane's drafts give it), the tokens it generated, the prompt tokens it read and
+    those its prompt cache gave back, its lanes and its page pool's tokens (its load_metrics.zig and metrics.zig)."""
+    out = {"running": 0, "waiting": 0, "spec_accepted": 0.0, "spec_drafts": 0.0, "gen": None, "prompt": None,
+           "cached": None, "lanes": None, "pool": None}
+    for name, labels, value in _TENSORFOLD_SAMPLE.findall(text or ""):
+        try:
+            v = float(value)
+        except ValueError:
+            continue
+        if v != v or v in (float("inf"), float("-inf")):
+            continue
+        if name == "tensorfold:requests_running":
+            out["running"] = int(v)
+        elif name == "tensorfold:requests_waiting":
+            out["waiting"] = int(v)
+        elif name == "tensorfold:spec_decode_num_accepted_tokens_total":
+            out["spec_accepted"] = v
+        elif name == "tensorfold:decode_rounds_total":
+            out["spec_drafts"] = v
+        elif name == "tensorfold:generation_tokens_total":
+            out["gen"] = v
+        elif name == "tensorfold:prompt_tokens_total":
+            out["prompt"] = v
+        elif name == "tensorfold:prompt_tokens_cached_total":
+            out["cached"] = v
+        elif name == "tensorfold:lanes":
+            out["lanes"] = int(v)
+        elif name == "tensorfold:kv_pool_capacity_tokens" and 'pool="main"' in (labels or ""):
+            out["pool"] = int(v)
+    return out
+
+
+def tensorfold_load(timeout: float = 3.0):
+    """A TensorFold lane's load in the /get_load shape the rest of the cockpit reads, with its draft's acceptance (the
+    mean length a decode round accepts). No pool use and no prompt progress: TensorFold publishes neither in that shape."""
+    f = tensorfold_metrics_facts(tensorfold_metrics_text(timeout))
+    accept = spec_accept_len(f["spec_accepted"], f["spec_drafts"], time.time())
+    return [{"dp_rank": 0, "num_reqs": f["running"] + f["waiting"], "num_waiting_reqs": f["waiting"],
+             "num_tokens": 0, "num_used_tokens": 0, "num_pending_tokens": 0,
+             "accept_len": accept, "gen_tokens": f["gen"], "prefix_queries": None, "finished": None, "preemptions": None}]
+
+
+def _tensorfold_log(container: str) -> list[str]:
+    """The lane's container log: a new container at every start, so it is this boot's."""
+    return run(["docker", "logs", "--tail", "300", container], timeout=6, merge_err=True).splitlines()
+
+
+def tensorfold_engine_state(unit: str, *, active: str, sub: str, prev_state: str | None,
+                            enter_key: str) -> tuple:
+    """(state, boot, running) for a TensorFold lane, from its own facts, as a llama.cpp lane's: its container, its /health
+    (open, generating nothing), and its boot read in its log while it is not healthy."""
+    container = TENSORFOLD_LANES[unit][0]
+    running = bool(container_id(container))
+    healthy = running and kolibri_healthy()          # its /health, on the same port, asks no key
+    UNHEALTHY_TICKS[unit] = 0 if healthy else UNHEALTHY_TICKS.get(unit, 0) + 1
+    served_here = TENSORFOLD_READY_ENTER.get(unit) == enter_key and enter_key != "0"
+    boot = {"stage": None, "fired_up": False, "done": []}
+    if running and not healthy:
+        if served_here:
+            boot = {"stage": "warming-up", "fired_up": True, "done": list(lc.TENSORFOLD_STAGES)}
+            healthy = UNHEALTHY_TICKS[unit] < 3
+        else:
+            boot = boot_kept(unit, enter_key, _tensorfold_log(container), lc.parse_tensorfold_boot_log)
+    st = lc.derive_state(unit_active=active, unit_sub=sub, container_running=running,
+                         healthy=healthy, boot=boot)
+    if st["state"] == "degraded" and prev_state not in ("ready", "degraded"):
+        st["state"] = "warming-up"
+    if st["state"] == "ready":
+        TENSORFOLD_READY_ENTER[unit] = enter_key
+    return st, boot, running
+
+
+def tensorfold_engine_info(models: list | None = None):
+    """The engine panel's facts for a TensorFold lane, in the names SGLang's /server_info gives them: what it serves and
+    the window of a request (/v1/models), its lanes and its page pool (/metrics), its version (/api/version), and from its
+    unit what the engine does not publish that way: its KV cache's type and its draft. models: /v1/models when the
+    caller has just read it."""
+    if models is None:
+        models = http_json(ENGINE_BASE + "/v1/models", timeout=10).get("data") or [{}]
+    served = str(models[0].get("id") or "")
+    unit = next((u for u, lane in TENSORFOLD_LANES.items() if lane[2] == served), None)
+    window = models[0].get("max_model_len") if isinstance(models[0].get("max_model_len"), int) else None
+    try:
+        facts = tensorfold_metrics_facts(tensorfold_metrics_text(6))
+    except Exception:  # noqa: BLE001 (a panel without the pool rather than none)
+        facts = {}
+    try:
+        version = (http_json(ENGINE_BASE + "/api/version", timeout=6) or {}).get("version")
+    except Exception:  # noqa: BLE001 (the version alone is missing)
+        version = None
+    text = ""
+    if unit:
+        try:
+            text = "\n".join(ln for ln in target_unit(TENSORFOLD_LANES[unit][1]).read_text(errors="replace").splitlines()
+                             if not ln.lstrip().startswith("#"))
+        except OSError:
+            text = ""
+    kv, slots = re.search(r"--kv-cache\s+(\S+)", text), re.search(r"--parallel\s+(\d+)", text)
+    slim = {"model_path": unit_target(unit).get("model") if unit else None,
+            "served_model_name": served or None,
+            "context_length": window or (tensorfold_window(text) if text else None),
+            "max_total_num_tokens": facts.get("pool"),
+            "max_running_requests": facts.get("lanes") or (int(slots.group(1)) if slots else None),
+            "kv_cache_dtype": kv.group(1) if kv else None,
+            "quantization": "fp8" if unit else None,
+            "speculative_algorithm": "DFlash2" if "--drafter" in text else None,
+            "version": version}
+    return {"node_id": "local", "info": slim,
+            "prompt_ceiling_tokens": proxy_prompt_ceiling(served or None, int(window or 0)),
+            "served_target": TENSORFOLD_LANES[unit][1] if unit else None}
 
 
 # ── The NVIDIA Nemotron Transcribe lane: llama-server on a port of its own ──────────────────────────────────────
@@ -1962,7 +2155,8 @@ def collect_engine_fast():
     try:
         # the Kolibri and Nemotron lanes' vLLM answers none of SGLang's load routes (404, twice a second)
         load = (kolibri_load(timeout=3) if kolibri_serving() else nemotron_load(timeout=3) if nemotron_serving()
-                else llamacpp_load(timeout=3) if llamacpp_serving() else engine_load(timeout=3))
+                else llamacpp_load(timeout=3) if llamacpp_serving() else tensorfold_load(timeout=3) if tensorfold_serving()
+                else engine_load(timeout=3))
     except Exception as e:  # noqa: BLE001
         load = None
         if vllm_answered("load", e):
@@ -2104,6 +2298,8 @@ def collect_engine_info():
         return nemotron_engine_info()
     if llamacpp_serving():
         return llamacpp_engine_info()
+    if tensorfold_serving():
+        return tensorfold_engine_info()
     # 10 s, not 6: SGLang's event loop stalls under a long prefill and a late answer is
     # far better than none (measured 30/08: three timeouts in a row at 6 s while the same
     # endpoint answered in 0.19 s between two requests).
@@ -2330,6 +2526,10 @@ def collect_canary():
     if not ready and llama:
         return {"node_id": "local", **CANARY, "skipped": True,
                 "why": f"{LLAMACPP_LANE_NAME[llama]} is checked by llama.cpp's own /health, not by a generation"}
+    tf = next((u for u in TENSORFOLD_LANES if states.get(u) in ("ready", "degraded")), None)
+    if not ready and tf:
+        return {"node_id": "local", **CANARY, "skipped": True,
+                "why": f"{TENSORFOLD_LANE_NAME[tf]} is checked by TensorFold's own /health, not by a generation"}
     why = ("this cockpit is a dry run" if DRY_RUN else "no text engine is ready" if not ready
            else "an action is running" if JOB_LOCK.locked() else "requests are running" if busy
            else "a client was active in the last minute" if recent else "")
@@ -2481,7 +2681,7 @@ def collect_engine_metrics():
     """5 s tier: the serving engine's counters over the last 5 minutes."""
     # the vLLM lanes' too: engine_metrics.py reads their names, and a key taken among the SGLang
     # lanes alone never asked them for a page (found in review, 2026-10-20)
-    key = serving_text_key(lc.TEXT_UNITS + VLLM_UNITS + tuple(LLAMACPP_LANES))
+    key = serving_text_key(lc.TEXT_UNITS + VLLM_UNITS + tuple(LLAMACPP_LANES) + tuple(TENSORFOLD_LANES))
     if key is None:
         return {"node_id": "local", "lane": None}
     started = time.time()
@@ -2915,7 +3115,7 @@ def collect_opencode():
         if key == "real":
             for prov, pv in (cfg.get("provider") or {}).items():
                 if prov not in ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                                "flash-unsloth", "lfm25", "lfm3", "inkling", "qwen4-35b"):
+                                "flash-unsloth", "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b"):
                     continue
                 for mid, mv in (pv.get("models") or {}).items():
                     lim = mv.get("limit") or {}
@@ -2941,7 +3141,8 @@ def collect_opencode():
                 "nemotron-3.5-bolt": "nemotron", "nemotron-3.5-super-vl": "nemotron-super",
                 "qwen3.8-flash-next-fp4": "flash-local", "ornith-1.5-122b": "ornith-122b",
                 "qwen3.8-flash-next-unsloth": "flash-unsloth", "lfm2.5-24b-a2b": "lfm25",
-                "lfm3-1.7b": "lfm3", "inkling-2-mini": "inkling", "qwen4-35b-a3b": "qwen4-35b"}.get(served)
+                "lfm3-1.7b": "lfm3", "inkling-2-mini": "inkling", "qwen4-35b-a3b": "qwen4-35b",
+                "qwen4-35b-a3b-fp8": "qwen4-35b-fp8", "cyber-frost-35b-fp8": "cyber-frost-35b"}.get(served)
         lim = (out["real"]["limits"] or {}).get(f"{prov}/{served}") if prov else None
         if lim and lim.get("context"):
             ctx, outp = int(lim["context"]), int(lim.get("output") or 0)
@@ -3523,6 +3724,16 @@ def unit_target(unit: str) -> dict:
         m = re.search(r"\s-m\s+(/root/\.cache/huggingface/hub/models--([^/\s]+)/snapshots/[0-9a-f]{40}/\S*)", text)
         model = m.group(2).replace("--", "/") if m else None
         return {"model": model, "target": llamacpp_target(unit, m.group(1))[0] if m else None}
+    if unit in TENSORFOLD_LANES:
+        # one checkpoint, one target: the repository of the view its engine serves, which its unit mounts under the
+        # repository's folder in the cache and its revision (/model/models--<repo>/snapshots/<revision>, tensorfold-lane.sh)
+        try:
+            text = on_demand_unit_path(unit).read_text(errors="replace")
+        except OSError:
+            return {"model": None, "target": None}
+        m = re.search(r"\sserve\s+/model/models--([^/\s]+)/snapshots/[0-9a-f]{40}", text)
+        model = m.group(1).replace("--", "/") if m else None
+        return {"model": model, "target": TENSORFOLD_LANES[unit][1] if model else None}
     if unit == TRANSCRIBE_UNIT:
         # one checkpoint, one target: the repository of the GGUF its engine's -m names in the cache's snapshot
         try:
@@ -3781,9 +3992,10 @@ def cgroup_reads(cg: Path | None) -> dict:
 
 def checkpoint_bytes(unit: str) -> int | None:
     """The bytes of the weight files in the snapshot a lane's unit names, None for a lane that loads a part of its
-    repository (the GGUF, video and H3-Image lanes) or a checkpoint that cannot be found."""
+    repository (the GGUF, video and H3-Image lanes, and the TensorFold lanes, which load the files their view links) or a
+    checkpoint that cannot be found."""
     what = unit_target(unit)
-    if what.get("target") in ("video", "image-h3", "transcribe") or unit in LLAMACPP_LANES:
+    if what.get("target") in ("video", "image-h3", "transcribe") or unit in LLAMACPP_LANES or unit in TENSORFOLD_LANES:
         return None
     try:
         text = (UNIT_PATHS.get(unit) or on_demand_unit_path(unit)).read_text(errors="replace")
@@ -3965,6 +4177,7 @@ def collect_lifecycle():
         is_nemotron = unit in TABLE_LANES      # the vLLM lanes on b12x (Nemotron's two, FP4-Local, Ornith) and LFM3
         is_llamacpp = unit in LLAMACPP_LANES      # llama.cpp's: the Unsloth GGUF lane
         is_transcribe = unit == TRANSCRIBE_UNIT   # llama.cpp's too, on a port of its own
+        is_tensorfold = unit in TENSORFOLD_LANES  # TensorFold's: the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes
         # Every lane installed on demand (lane_registry.py's list, each with its own installer;
         # install.sh's two text lanes are the box's own) is a lane a box may not hold: absent, it
         # has no card, no pill and no gate, and its Start is refused before any sudo command
@@ -3973,7 +4186,7 @@ def collect_lifecycle():
         if unit in on_demand_lanes() and not on_demand_unit_path(unit).exists():
             continue                    # not installed: no card, no pill, no gate
         # the lanes the cockpit follows on their own facts, not the SGLang text belts
-        own_facts = is_image or is_video or is_kolibri or is_nemotron or is_llamacpp or is_transcribe
+        own_facts = is_image or is_video or is_kolibri or is_nemotron or is_llamacpp or is_transcribe or is_tensorfold
         # The checkpoint the unit names, read once per unit and per poll; and the one this
         # activation booted, kept from its start: a switch during a boot rewrites the unit,
         # whose file then names the NEXT start's checkpoint, and the boot landed in that
@@ -4012,6 +4225,10 @@ def collect_lifecycle():
                 enter_key=d.get("ActiveEnterTimestampMonotonic", "0"))
         elif is_transcribe:
             st, boot, running = transcribe_engine_state(
+                unit, active=active, sub=d.get("SubState", "?"), prev_state=prev.get(unit),
+                enter_key=d.get("ActiveEnterTimestampMonotonic", "0"))
+        elif is_tensorfold:
+            st, boot, running = tensorfold_engine_state(
                 unit, active=active, sub=d.get("SubState", "?"), prev_state=prev.get(unit),
                 enter_key=d.get("ActiveEnterTimestampMonotonic", "0"))
         else:
@@ -4293,7 +4510,7 @@ def collect_lifecycle():
             served_target = ("image-turbo" if served == IMAGE_TURBO_MODEL else "image") if served else None
         stages = (lc.VIDEO_STAGES if is_video else lc.IMAGE_STAGES if is_image else lc.KOLIBRI_STAGES if is_kolibri
                   else lc.NEMOTRON_STAGES if is_nemotron else lc.LLAMACPP_STAGES if is_llamacpp
-                  else lc.TRANSCRIBE_STAGES if is_transcribe else lc.STAGES)
+                  else lc.TRANSCRIBE_STAGES if is_transcribe else lc.TENSORFOLD_STAGES if is_tensorfold else lc.STAGES)
         engines[unit] = {"state": st["state"],
                          **configured,
                          "served_target": served_target,
@@ -4462,7 +4679,8 @@ def lane_prepared(lane: str):
             "flash-local": FLASH_LOCAL_UNIT_PATH, "ornith-122b": ORNITH_122B_UNIT_PATH,
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
-            "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH,
+            "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
+            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH,
             "embeddings": EMBED_UNIT_PATH, "clipstral": CLIPSTRAL_UNIT_PATH, "ocr": OCR_UNIT_PATH,
             "flash": UNIT_PATHS["qwen38-flash.service"], "27b": UNIT_PATHS["qwen38-sglang.service"]}[lane]
     try:
@@ -4502,11 +4720,14 @@ def lane_prepared(lane: str):
         # and the OCR lane's PDF reader, unpacked from its wheel into the folder its unit names
         pdf = re.search(r"--pdf-lib\s+(\S+)", text)
         return not pdf or (Path(pdf.group(1)) / "pypdfium2" / "__init__.py").is_file()
-    if lane in ("flash-local", "ornith-122b", "flash-unsloth", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b"):
+    if lane in ("flash-local", "ornith-122b", "flash-unsloth", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
+                "qwen4-35b-fp8", "cyber-frost-35b"):
         # its image is pulled as published, by digest: the one digest its unit names (FP4-Local's and Ornith's one,
         # llama.cpp's for the Unsloth GGUF and NVIDIA Nemotron Transcribe lanes, the 27B's for the LFM2.5 lane, whose
         # checkpoints come with its switch, as Ornith's do; vLLM's own nightly for the LFM3 lane; SGLang's
-        # inkling-2-mini image for the Inkling 2 Mini lane, its qwen4 image for the Qwen4 35B-A3B lane)
+        # inkling-2-mini image for the Inkling 2 Mini lane, its qwen4 image for the Qwen4 35B-A3B lane; the TensorFold
+        # image for the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, none before it is published: a unit that names
+        # its placeholder names no digest, and its Load says why it stops)
         m = re.search(r"\S+@sha256:[0-9a-f]{64}", text)
         return bool(m) and run(["docker", "image", "inspect", "--format", "{{.Id}}", m.group(0)],
                                timeout=10).strip().startswith("sha256:")
@@ -4756,14 +4977,16 @@ def collect_lanes_ready():
     runtime first when it is not)."""
     return {lane: lane_prepared(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                                    "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
-                                                   "qwen4-35b", "embeddings", "clipstral", "ocr", "flash", "27b")}
+                                                   "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "embeddings",
+                                                   "clipstral", "ocr", "flash", "27b")}
 
 
 UNIT_OF_LANE = {"image": "qwen38-image.service", "video": "qwen38-video.service", "kolibri": KOLIBRI_UNIT,
                 "nemotron": NEMOTRON_UNIT, "nemotron-super": NEMOTRON_SUPER_UNIT, "flash-local": FLASH_LOCAL_UNIT,
                 "ornith-122b": ORNITH_UNIT, "flash-unsloth": FLASH_UNSLOTH_UNIT, "image-h3": "qwen38-image-h3.service",
                 "transcribe": TRANSCRIBE_UNIT, "lfm25": LFM25_UNIT, "lfm3": LFM3_UNIT, "inkling": INKLING_UNIT,
-                "qwen4-35b": QWEN4_35B_UNIT, "flash": "qwen38-flash.service", "27b": "qwen38-sglang.service"}
+                "qwen4-35b": QWEN4_35B_UNIT, "qwen4-35b-fp8": "qwen38-qwen4-35b-fp8.service",
+                "cyber-frost-35b": "qwen38-cyber-frost-35b.service", "flash": "qwen38-flash.service", "27b": "qwen38-sglang.service"}
 
 
 def served_snapshot(text: str, model: str, allow=None, rev: str | None = None):
@@ -4813,7 +5036,8 @@ def lane_startable(lane: str):
             "flash-local": FLASH_LOCAL_UNIT_PATH, "ornith-122b": ORNITH_122B_UNIT_PATH,
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
-            "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
+            "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
+            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
     try:
         text = path.read_text(errors="replace")
     except OSError:
@@ -4844,6 +5068,24 @@ def lane_startable(lane: str):
         for f in llama.group(2).split():
             try:
                 if Path(f).stat().st_size == 0:
+                    return False
+            except OSError:
+                return False
+        return True
+    # A TensorFold lane's engine reads its view, a folder of links its Load made to the files of the cache
+    # (tensorfold-lane.sh), and its start checks that view before its engine (tensorfold-files.sh, the head of its
+    # ExecStart): the same here, each link to a file there and not empty, and the check itself.
+    tf = re.search(r"check=(/\S+/tensorfold-files\.sh);.*?bash \"\$\$check\" \S+ \S+ (\S+) \|\| exit", text, re.S)
+    if tf:
+        if not Path(tf.group(1)).is_file():
+            return False
+        for part in ("model", "drafter"):
+            folder = Path(tf.group(2)) / part
+            try:
+                links = [f for f in folder.rglob("*") if f.is_symlink()]
+                if not links or not (folder / "config.json").is_file():
+                    return False
+                if any(not f.is_file() or f.stat().st_size == 0 for f in links):
                     return False
             except OSError:
                 return False
@@ -4934,7 +5176,7 @@ def collect_lanes_startable():
     """30 s tier: which side lanes can start as installed (their Start), lane_startable."""
     return {lane: lane_startable(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                                     "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
-                                                    "qwen4-35b", "flash", "27b")}
+                                                    "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "flash", "27b")}
 
 
 def engine_table() -> dict:
@@ -4962,7 +5204,7 @@ def engine_table() -> dict:
         # the window the unit starts its engine with (FLASH_LOCAL_CONTEXT=1m, discussion #63), where the unit says it;
         # a llama.cpp lane's, one request's: its -c, shared with -kvu, or split between its requests without it
         m = re.search(r"--(?:max-model-len|context-length) (\d+)", text)
-        row["window"] = int(m.group(1)) if m else llamacpp_window(text)
+        row["window"] = int(m.group(1)) if m else (tensorfold_window(text) if unit in TENSORFOLD_LANES else llamacpp_window(text))
         try:
             row["pinned"] = en.runs_pin(unit, ei.inputs(str(path), str(CONFIG_DIR), hf, [], text=text)[1])
         except Exception:  # noqa: BLE001
@@ -5160,8 +5402,8 @@ SERVING_UNITS = {"qwen38-sglang.service", "qwen38-flash.service",
                  "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
                  "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                  "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
-                 "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", QWEN4_35B_UNIT, EMBED_UNIT,
-                 CLIPSTRAL_UNIT,
+                 "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", QWEN4_35B_UNIT,
+                 QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT,
                  OCR_UNIT, AGENT_UNIT}
 # enable: an embed lane's Load makes it the boot lane of its own (beside every lane), the one verb
 # the cockpit's Load of a lane with no switch target needs (the switch enables the others); disable
@@ -5179,8 +5421,8 @@ def _lane_unit_texts() -> list[str]:
     for path in (UNIT_PATHS["qwen38-sglang.service"], UNIT_PATHS["qwen38-flash.service"],
                  KOLIBRI_UNIT_PATH, NEMOTRON_UNIT_PATH, NEMOTRON_SUPER_UNIT_PATH, FLASH_LOCAL_UNIT_PATH,
                  ORNITH_122B_UNIT_PATH, FLASH_UNSLOTH_UNIT_PATH, IMAGE_UNIT_PATH, VIDEO_UNIT_PATH, IMAGE_H3_UNIT_PATH,
-                 TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, QWEN4_35B_UNIT_PATH, EMBED_UNIT_PATH,
-                 CLIPSTRAL_UNIT_PATH,
+                 TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, QWEN4_35B_UNIT_PATH,
+                 QWEN4_35B_FP8_UNIT_PATH, CYBER_FROST_35B_UNIT_PATH, EMBED_UNIT_PATH, CLIPSTRAL_UNIT_PATH,
                  OCR_UNIT_PATH):
         try:
             texts.append(path.read_text(errors="replace"))
@@ -5230,7 +5472,7 @@ ACTIONS = {
                               "flash", "flash-nvda", "flash-uncensored", "flash-local", "image", "image-turbo",
                               "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "ornith-122b",
                               "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                              "inkling", "qwen4-35b", "qwen4-35b-uncensored"]},
+                              "inkling", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b"]},
         "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"]],
         # A switch can download a whole checkpoint (JOB_IDLE_S). Past its deadline the job's
         # whole process group is stopped (run_job): the download went on after the job said
@@ -5337,6 +5579,8 @@ def target_lane(target: str) -> str:
         return "inkling"
     if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return "qwen4-35b"
+    if target in ("qwen4-35b-fp8", "cyber-frost-35b"):
+        return target
     if target in ("embeddings", "clipstral", "ocr"):
         return target
     if target == "video":
@@ -5383,7 +5627,8 @@ TARGET_PIN = {"stock": "STOCK_REV", "uncensored": "UNC_REV", "fp8": "FP8_REV", "
               "flash-unsloth-iq3": "FLASH_UNSLOTH_REV",
               "image-h3": "IMAGE_H3_MODEL_PIN_REV", "transcribe": "TRANSCRIBE_REV", "lfm25": "LFM25_REV",
               "lfm3": "LFM3_REV", "inkling": "INKLING_REV", "qwen4-35b": "QWEN4_35B_REV",
-              "qwen4-35b-uncensored": "QWEN4_35B_UNC_REV"}
+              "qwen4-35b-uncensored": "QWEN4_35B_UNC_REV",
+              "qwen4-35b-fp8": "QWEN4_35B_FP8_REV", "cyber-frost-35b": "CYBER_FROST_35B_REV"}
 # The Nemotron lanes load a drafter with the checkpoint, and their Download (the switch's --fetch)
 # fetches both: Library's state of such a target counts its drafter too. Bolt's read whole with its
 # drafter missing, which its Load then fetched (found on the reference box, 2026-10-15). The 27B's
@@ -5397,7 +5642,9 @@ TARGET_DRAFT_PIN = {"nemotron": "NEMOTRON_BOLT_DRAFT_REV", "nemotron-super": "NE
                     "lfm25": "LFM25_DRAFT_REV",
                     # the Qwen4 35B-A3B lane's DFlash2 draft, which its Download fetches with its checkpoint
                     # both checkpoints of the Qwen4 lane take RadixArk's DFlash2 draft
-                    "qwen4-35b": "QWEN4_35B_DRAFT_REV", "qwen4-35b-uncensored": "QWEN4_35B_DRAFT_REV"}
+                    "qwen4-35b": "QWEN4_35B_DRAFT_REV", "qwen4-35b-uncensored": "QWEN4_35B_DRAFT_REV",
+                    # the TensorFold lanes' DFlash2 drafts, which their Download fetches with their checkpoints
+                    "qwen4-35b-fp8": "QWEN4_35B_FP8_DRAFT_REV", "cyber-frost-35b": "CYBER_FROST_35B_DRAFT_REV"}
 # What of a drafter's repository a target loads, when not all of it: the text encoder's folder of MiniMax-H3,
 # whose snapshot holds the video lane's partitions too
 TARGET_DRAFT_ALLOW = {"image-h3": ["text_encoder/*"]}
@@ -5522,6 +5769,10 @@ def target_unit(target: str) -> Path:
         return INKLING_UNIT_PATH
     if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return QWEN4_35B_UNIT_PATH
+    if target == "qwen4-35b-fp8":
+        return QWEN4_35B_FP8_UNIT_PATH
+    if target == "cyber-frost-35b":
+        return CYBER_FROST_35B_UNIT_PATH
     if target.startswith("flash"):
         return UNIT_PATHS["qwen38-flash.service"]
     return UNIT_PATHS["qwen38-sglang.service"]
@@ -5831,6 +6082,9 @@ def served_model_name() -> str:
         return "inkling-2-mini"
     if states.get(QWEN4_35B_UNIT) not in (None, "stopped", "failed"):
         return "qwen4-35b-a3b"
+    for unit, (_, _, served) in TENSORFOLD_LANES.items():
+        if states.get(unit) not in (None, "stopped", "failed"):
+            return served
     return "qwen3.8-27b"
 
 
@@ -7571,6 +7825,9 @@ def job_flush_cache(job: Job):
     if llamacpp_serving():
         return False, [f"{llamacpp_lane_name()}'s llama.cpp has no cache flush route (nothing was flushed); "
                        "llama.cpp keeps and evicts its prompt cache by itself"], {"ok": False, "reason": "unsupported"}
+    if tensorfold_serving():
+        return False, [f"{tensorfold_lane_name()}'s TensorFold has no cache flush here (nothing was flushed); TensorFold "
+                       "keeps its prompt cache within its 16 GiB and evicts it by itself"], {"ok": False, "reason": "unsupported"}
     if kolibri_serving():
         return False, ["the Kolibri-1 lane's vLLM has no cache flush route (nothing was flushed); "
                        "vLLM evicts its prefix cache by itself"], {"ok": False, "reason": "unsupported"}
@@ -7661,6 +7918,8 @@ def job_diag_bundle(job: Job):
         (tdp / "journal-lfm3.txt").write_text(run(["journalctl", "-u", LFM3_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-inkling.txt").write_text(run(["journalctl", "-u", INKLING_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-qwen4-35b.txt").write_text(run(["journalctl", "-u", QWEN4_35B_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
+        for unit, (_, lane, _) in TENSORFOLD_LANES.items():
+            (tdp / f"journal-{lane}.txt").write_text(run(["journalctl", "-u", unit, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         # the speech lane's too (v1.58.0): units.txt said it failed, and the bundle did not hold why
         (tdp / "journal-speech.txt").write_text(run(["journalctl", "-u", SPEECH_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-opencode-web.txt").write_text(run(["journalctl", "-u", AGENT_UNIT, "-n", "200", "--no-pager", "-o", "short-iso"], timeout=15))
@@ -7673,7 +7932,8 @@ def job_diag_bundle(job: Job):
             # the Kolibri and Nemotron lanes' facts are their own: SGLang's route was a 404 there (review, 2026-10-14)
             try:
                 info = (kolibri_engine_info() if kolibri_serving() else nemotron_engine_info() if nemotron_serving()
-                        else llamacpp_engine_info() if llamacpp_serving() else engine_server_info(timeout=6))
+                        else llamacpp_engine_info() if llamacpp_serving()
+                        else tensorfold_engine_info() if tensorfold_serving() else engine_server_info(timeout=6))
             except Exception as e:  # noqa: BLE001
                 if not vllm_answered("info", e):
                     raise
@@ -8713,7 +8973,7 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
     if name in KOLIBRI_CANNOT and kolibri_serving():
         audit({"kind": "action_blocked", "action": name, "params": clean, "reasons": [KOLIBRI_CANNOT[name]]})
         return 409, {"error": "blocked", "reasons": [KOLIBRI_CANNOT[name]]}
-    why_not = b12x_cannot(name) or llamacpp_cannot(name)
+    why_not = b12x_cannot(name) or llamacpp_cannot(name) or tensorfold_cannot(name)
     if why_not:
         audit({"kind": "action_blocked", "action": name, "params": clean, "reasons": [why_not]})
         return 409, {"error": "blocked", "reasons": [why_not]}
@@ -10055,7 +10315,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # Qwen4 card's art; v1.44.2, the licences and notices)
         ctype = {"html": "text/html; charset=utf-8", "css": "text/css",
                  "js": "text/javascript", "svg": "image/svg+xml",
-                 "woff2": "font/woff2", "webp": "image/webp",
+                 "woff2": "font/woff2", "webp": "image/webp", "jpg": "image/jpeg",
                  "txt": "text/plain; charset=utf-8", "md": "text/plain; charset=utf-8"}.get(
                      target.suffix.lstrip("."), "application/octet-stream")
         body = target.read_bytes()

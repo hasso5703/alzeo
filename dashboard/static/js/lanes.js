@@ -57,6 +57,8 @@ function laneCard(unit){
   [[load, 'l-load'], [start, 'l-start'], [stop, 'l-stop'], [boot_, 'l-boot'], [logs, 'l-logs'], [more, 'l-more']].forEach(([b, k]) => b.classList.add(k));
   actions.append(load, start, stop, boot_, logs, more);
   left.append(slot);
+  // the engine's recipe and who made it, on the lanes that run it (LANE_CREDIT: the TensorFold lanes, MiaAI-Lab's recipe)
+  const credit = creditLine(unit); if (credit) left.append(credit);
   const main = el('dl', 'facts main'), right = el('dl', 'facts');
   grid.append(left, main);
   const hist = el('div'), rest = el('div', 'lane-more'); rest.hidden = true;
@@ -329,6 +331,7 @@ on('canary', d => {
   setText('px-last', d.skipped && (servingEngine() || [])[0] === KOLIBRI_UNIT ? 'none on the Kolibri-1 lane'
     : d.skipped && isVllmTable((servingEngine() || [])[0]) ? `none on ${b12xName((servingEngine() || [])[0])}`
     : d.skipped && isLlamacpp((servingEngine() || [])[0]) ? `none on ${llamacppName((servingEngine() || [])[0])}`
+    : d.skipped && isTensorfold((servingEngine() || [])[0]) ? `none on ${tensorfoldName((servingEngine() || [])[0])}`
     : d.last_ok ? clockTime(d.last_ok) : 'never in this cockpit’s life');
 });
 function renderProxy(){

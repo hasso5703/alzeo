@@ -42,3 +42,8 @@ and `icons/mistral-color.svg` of 1.106.0, sha256
 722f74b289d95486b43662fe24fa883b333701296f618406cd0ed502299170b6 as published), the same three attributes removed: the
 embeddings lane serves Perplexity's pplx-embed-v1-0.6b, and the Clipstral lane Mistral AI's Multimodal Embed 1B. The marks
 belong to their owners, and the cockpit shows them only to say which model a lane runs.
+
+`blackfrost.svg` is no maker's mark either: a plain badge of Blackfrost AI's initials, BF, drawn for the cockpit like the
+Thinking Machines one, for the Cyber-Frost 35B FP8 lane. Lobe Icons has no Blackfrost AI icon, and the banner its model's
+repository ships (ASSETS/BLACKFROST-AI-BANNER.png at the lane's pinned revision) is no mark. The name belongs to its owner,
+and the cockpit shows it only to say which model the lane runs.

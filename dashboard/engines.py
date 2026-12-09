@@ -11,7 +11,26 @@ image's Python, or the image's /workspace/build-metadata.yaml), never from a tag
 reports: the version string the engine itself says when it serves the pinned image (SGLang's /server_info, vLLM's
 /version: its package's own version, read in each image the same day, in the image the lane runs; llama.cpp's /props,
 its build_info). The page says the serving lane's engine by what it reports: a version other than this one is an image
-of the operator's. None for the diffusion lanes, whose version the cockpit does not read."""
+of the operator's. None for the diffusion lanes, whose version the cockpit does not read.
+
+The TensorFold lanes' image is read where it is pinned, lanes/tensorfold-lane.sh's TENSORFOLD_IMAGE, rather than written
+here a second time: until this project publishes it, its value is a placeholder that names no image, and a unit that
+names it runs no pin this can tell (runs_pin)."""
+import re
+from pathlib import Path
+
+
+def _tensorfold_image() -> str:
+    """TENSORFOLD_IMAGE as lanes/tensorfold-lane.sh pins it, or '' when that file cannot be read."""
+    try:
+        text = (Path(__file__).resolve().parents[1] / "lanes" / "tensorfold-lane.sh").read_text()
+    except OSError:
+        return ""
+    m = re.search(r'^TENSORFOLD_IMAGE="([^"]+)"$', text, re.M)
+    return m.group(1) if m else ""
+
+
+TENSORFOLD_IMAGE = _tensorfold_image()
 
 ENGINES = {
     # install.sh IMAGE ; the image's sglang distribution says 1.0.0
@@ -88,6 +107,16 @@ ENGINES = {
     "qwen38-qwen4-35b.service": {
         "engine": "SGLang", "version": "dev cd1dc28", "reports": "0.5.24.dev1+gcd1dc28",
         "pin": "lmsysorg/sglang@sha256:ee7b5f2e97a68a122f172f26bbb6bc76f7f3e505999f302059364fd4d44eefaf"},
+    # tensorfold-lane.sh TENSORFOLD_IMAGE: TensorFold as MiaAI-Lab's recipe builds it (their repository at 9d5ad0d, its
+    # TensorFold/Dockerfile.source), its source TensorFold's main at 3d0b1b50 with the recipe's changes, whose build.zig.zon
+    # says 1.3.8, the version its build options give the engine (no -Dversion in that Dockerfile), which its /api/version
+    # and its server_info metric say. The two lanes run the one image.
+    "qwen38-qwen4-35b-fp8.service": {
+        "engine": "TensorFold", "version": "1.3.8 + MiaAI-Lab recipe 9d5ad0d", "reports": "1.3.8",
+        "pin": TENSORFOLD_IMAGE},
+    "qwen38-cyber-frost-35b.service": {
+        "engine": "TensorFold", "version": "1.3.8 + MiaAI-Lab recipe 9d5ad0d", "reports": "1.3.8",
+        "pin": TENSORFOLD_IMAGE},
     # install-embeddings.sh EMBED_IMAGE and install-clipstral.sh CLIPSTRAL_IMAGE: this repo's own servers, on the torch of the
     # 27B lane's image
     "qwen38-embed.service": {
@@ -135,7 +164,8 @@ def runs_pin(unit: str, images) -> "bool | None":
     diffusion lanes). A build tag guessed by its digest's first hex digits held 13 of them for Nemotron, one more
     character in its pins away from failing, and said nothing of its b12x (code review of v1.45.0)."""
     e = ENGINES[unit]
-    if "@sha256:" not in e["pin"] or not images:
+    # a pin by its full digest only: the TensorFold lanes' placeholder, before their image is published, is none
+    if not re.search(r"@sha256:[0-9a-f]{64}$", e["pin"]) or not images:
         return None
     digest = e["pin"].split("@sha256:", 1)[1]
     # or its moving tag, which install.sh itself offers when the digest cannot be pulled (IMAGE=lmsysorg/sglang:v1.0.0)

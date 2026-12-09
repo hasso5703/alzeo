@@ -29,6 +29,8 @@ PINS = {"stock": ("install.sh", "STOCK_REPO"), "uncensored": ("install.sh", "UNC
         "transcribe": ("install-transcribe.sh", "TRANSCRIBE_REPO"), "lfm25": ("install-lfm25.sh", "LFM25_REPO"),
         "lfm3": ("install-lfm3.sh", "LFM3_REPO"), "inkling": ("install-inkling.sh", "INKLING_REPO"),
         "qwen4-35b": ("install-qwen4-35b.sh", "QWEN4_35B_REPO"), "qwen4-35b-uncensored": ("install-qwen4-35b.sh", "QWEN4_35B_UNC_REPO"),
+        "qwen4-35b-fp8": ("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8_REPO"),
+        "cyber-frost-35b": ("install-cyber-frost-35b.sh", "CYBER_FROST_35B_REPO"),
         "embeddings": ("install-embeddings.sh", "EMBED_MODEL"), "clipstral": ("install-clipstral.sh", "CLIPSTRAL_MODEL"),
         "ocr": ("install-ocr.sh", "OCR_MODEL")}
 # a repository's owner on Hugging Face, written as its own pages write its name
@@ -36,7 +38,7 @@ PUBLISHER = {"RadixArk": "RadixArk", "edp1096": "edp1096", "Qwen": "Qwen", "nvid
              "Aleph-Alpha": "Aleph Alpha", "Quantinine": "Quantinine", "ornith-ai": "Ornith AI", "MiniMaxAI": "MiniMax",
              "unsloth": "Unsloth", "atakans": "atakans", "mradermacher": "mradermacher", "LiquidAI": "Liquid AI",
              "thinkingmachines": "Thinking Machines", "perplexity-ai": "Perplexity",
-             "mistralai": "Mistral AI", "ATH-MaaS": "ATH-MaaS"}
+             "mistralai": "Mistral AI", "ATH-MaaS": "ATH-MaaS", "Blackfrost-AI": "Blackfrost AI"}
 # a precision the repository's name does not say: Aleph Alpha's own release of Kolibri-1 is its FP8 build, and
 # Unsloth's GGUF repository holds every quantization of the model, the lane serving its UD-Q4_K_XL folder or its
 # UD-IQ3_XXS one, each read off the folder of the part its installer pins first (PRECISION below); mradermacher's GGUF

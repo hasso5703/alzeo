@@ -130,8 +130,10 @@ class EveryPinIsItsInstallers(unittest.TestCase):
                 self.assertEqual(f["engine"], "own", lane)
                 continue
             text = (REPO / where(f["installer"])).read_text()
-            # an installer that takes another's image reads it there (Ornith's, Super VL's)
+            # an installer that takes another's image reads it there (Ornith's, Super VL's), and one that takes its family's
+            # from the library it sources, the TensorFold lanes' (tensorfold-lane.sh, the one place that pins it)
             text += "".join((REPO / where(s)).read_text() for s in re.findall(r'"\$HERE/lanes/(install-[a-z0-9-]+\.sh)"', text))
+            text += "".join((REPO / where(s)).read_text() for s in re.findall(r'^\. "\$HERE/lanes/(tensorfold-lane\.sh)"$', text, re.M))
             pin = EN.ENGINES[f["unit"]]["pin"]
             with self.subTest(lane=lane):
                 if "@sha256:" in pin:
@@ -188,6 +190,22 @@ class EachVersionIsTheOneInstalled(unittest.TestCase):
                 self.assertEqual(self.pin(other), assigned(script, var))
                 self.assertEqual({k: EN.ENGINES[other][k] for k in ("engine", "version", "reports", "pin")},
                                  {k: EN.ENGINES[unit][k] for k in ("engine", "version", "reports", "pin")})
+
+    def test_the_tensorfold_lanes(self):
+        # one image for the two, read where tensorfold-lane.sh pins it: its full digest, or before it is published the
+        # placeholder, which is no pin a unit can be told to run (runs_pin None)
+        pinned = assigned("lanes/tensorfold-lane.sh", "TENSORFOLD_IMAGE")
+        for unit in ("qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service"):
+            with self.subTest(unit=unit):
+                self.assertEqual(self.pin(unit), pinned)
+                self.assertEqual(EN.ENGINES[unit]["engine"], "TensorFold")
+                self.assertRegex(pinned, r"^ghcr\.io/hasso5703/tensorfold-miaai@sha256:(?:[0-9a-f]{64}|unpublished)$")
+                if pinned.endswith("@sha256:unpublished"):
+                    self.assertIsNone(EN.runs_pin(unit, [pinned]))
+                else:
+                    self.assertTrue(EN.runs_pin(unit, [pinned]))
+        # the version its source says: build.zig.zon's, which no -Dversion overrides in the recipe's Dockerfile.source
+        self.assertEqual(EN.ENGINES["qwen38-qwen4-35b-fp8.service"]["reports"], "1.3.8")
 
     def test_the_diffusion_lanes(self):
         for unit, script in (("qwen38-image.service", "install-image.sh"), ("qwen38-video.service", "install-video.sh")):
