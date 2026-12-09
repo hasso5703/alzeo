@@ -102,6 +102,9 @@ VLLM = family(engine="vllm")
 # the llama.cpp lanes (v1.48): no SGLang route either, an installer that stands on llamacpp-lane.sh, its own opencode
 # provider script, the key on every route but /health
 LLAMACPP = family(engine="llamacpp")
+# the TensorFold lanes (v1.65.0): no SGLang route either, an installer that stands on tensorfold-lane.sh, one opencode
+# provider script for the two, the key on every route but /health
+TENSORFOLD = family(engine="tensorfold")
 SGLANG = family(engine="sglang")
 # SGLang's text lanes: the OCR lane runs SGLang too, and serves no text
 SGLANG_TEXT = [x for x in SGLANG if LANES[x]["kind"] == "text"]
@@ -888,7 +891,7 @@ class TheRegistryIsWellFormed(unittest.TestCase):
             with self.subTest(lane):
                 self.assertEqual(set(f), fields)
                 self.assertIn(f["kind"], ("text", "image", "video", "speech", "transcribe", "embed", "ocr"))
-                self.assertIn(f["engine"], ("sglang", "vllm", "llamacpp", "diffusion", "own", "tei", "torch"))
+                self.assertIn(f["engine"], ("sglang", "vllm", "llamacpp", "tensorfold", "diffusion", "own", "tei", "torch"))
                 self.assertTrue(set(f["heavy_64"]) <= set(f["targets"]))
                 self.assertTrue(f["fits_64"] or not f["heavy_64"], "a lane that does not fit has no heavy target")
                 self.assertTrue(f["engine"] == "vllm" or not f["b12x"], "b12x is vLLM's")
@@ -967,8 +970,8 @@ class ThePartialSourcesSayTheSame(unittest.TestCase):
         where = f"{py_line(rel, 'ENGINES')} ENGINES"
         # every engine the cockpit names, the speech lane's (its own server) not among them
         p.same(where, engines.ENGINES, [UNIT[x] for x in LANES if LANES[x]["engine"] != "own"])
-        label = {"sglang": "SGLang", "vllm": "vLLM", "llamacpp": "llama.cpp", "diffusion": "SGLang Diffusion",
-                 "torch": "PyTorch"}
+        label = {"sglang": "SGLang", "vllm": "vLLM", "llamacpp": "llama.cpp", "tensorfold": "TensorFold",
+                 "diffusion": "SGLang Diffusion", "torch": "PyTorch"}
         for unit, e in engines.ENGINES.items():
             f = LANES.get(LANE_OF_UNIT.get(unit))
             if f and e["engine"] != label.get(f["engine"]):
@@ -1239,8 +1242,10 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
                 continue
             lane, body = LANE_OF_UNIT[unit], t.read_text()
             f = LANES[lane]
-            # llama-server names it with --alias, having no --served-model-name (its common/arg.cpp)
-            served, at = finds(t.name, body, r"--(?:served-model-name|alias) (\S+)")
+            # llama-server names it with --alias, having no --served-model-name (its common/arg.cpp); TensorFold with --name,
+            # on a line of its own, where docker's --name, the container's, never stands
+            served, at = finds(t.name, body, r"--(?:served-model-name|alias) (\S+)|^[ \t]+--name (\S+)")
+            served = [a or b for a, b in served] if served and isinstance(served[0], tuple) else served
             ports, at_port = finds(t.name, body, r"--port ([^\s'\"]+)")
             if f["kind"] == "embed":
                 # their server has its model's name, which clients ask for on /v1/embeddings, in its code
@@ -1266,7 +1271,7 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
         p.same("the text lanes with a template that says a name and a port", sorted(set(says)), sorted(TEXT))
         m, where = one("run.sh", text_of("run.sh"), r"--served-model-name (\S+)")
         p.same(f"{where} --served-model-name (the 27B in the foreground)", [m.group(1)], [LANES["27b"]["served"]])
-        for lane in VLLM + LLAMACPP:
+        for lane in VLLM + LLAMACPP + TENSORFOLD:
             f = LANES[lane]
             # the name its proof asks for, a text lane's only (the NVIDIA Nemotron Transcribe lane proves its own route)
             for var, want in (("VLANE", lane),) + ((("VLANE_SERVED", f["served"]),) if f["kind"] == "text" else ()):
@@ -1519,7 +1524,7 @@ class TheCockpitSaysTheSame(unittest.TestCase):
         # the sources of the Logs view: the containers of the lanes that run in one (SGLang's, vLLM's and llama.cpp's,
         # not the venvs of the diffusion lanes), and the journals of every lane's unit, each by its name
         html = "dashboard/static/index.html"
-        in_one = ("sglang", "vllm", "llamacpp", "tei", "torch")   # the containers of the two lanes beside too
+        in_one = ("sglang", "vllm", "llamacpp", "tensorfold", "tei", "torch")   # the containers of the two lanes beside too
         for group, what, lanes in (("Serving containers", "container", [x for x in TURNS + BESIDE if LANES[x]["engine"] in in_one]),
                                    ("Unit journals", "journal", TURNS + BESIDE)):
             m, where = one(html, text_of(html), rf'<optgroup label="{group}">(.*?)</optgroup>')
@@ -1545,7 +1550,7 @@ class TheCockpitSaysTheSame(unittest.TestCase):
         # the text lanes' (their flush, abort and fit act on the text engine): the NVIDIA Nemotron Transcribe lane, a
         # llama.cpp lane on a port of its own, takes none of those actions
         p.same(f"{py} the lanes of its <LANE>_CANNOT tables", floor(list(tables.values()), f"{py} <LANE>_CANNOT"),
-               among(VLLM + LLAMACPP, TEXT))
+               among(VLLM + LLAMACPP + TENSORFOLD, TEXT))
         got, where = finds(js, text_of(js), r"^const ([A-Z0-9_]+_CANNOT) = \{")
         p.same(f"{where} its <LANE>_CANNOT tables, the server's", got, tables)
         for name, lane in tables.items():
@@ -1771,7 +1776,7 @@ class TheNamesAreTheOfficialOnes(unittest.TestCase):
                         named.setdefault(kind, set()).add(name)
                         if name not in titles:
                             p.append(f"{rel}:{n} says {said!r}, which is no lane's official name")
-            lacks = [LANES[x]["title"] for x in VLLM + LLAMACPP if LANES[x]["title"] not in named.get(kind, ())]
+            lacks = [LANES[x]["title"] for x in VLLM + LLAMACPP + TENSORFOLD if LANES[x]["title"] not in named.get(kind, ())]
             if lacks:
                 p.append(f"no string of the cockpit's {kind} names \"the <name> lane\" of {lacks}")
         p.check(self)

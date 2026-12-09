@@ -56,13 +56,16 @@ VLLM = {f"qwen38-{p.name[len('install-'):-len('.sh')]}.service" for p in glob("i
 # the lanes whose installer stands on llamacpp-lane.sh (llama.cpp's server, v1.48)
 LLAMACPP = {f"qwen38-{p.name[len('install-'):-len('.sh')]}.service" for p in glob("install-*.sh")
             if re.search(r"^\s*(\.|source)\s+\S*llamacpp-lane\.sh", p.read_text(), re.M)}
+# the lanes whose installer stands on tensorfold-lane.sh (TensorFold, v1.65.0)
+TENSORFOLD = {f"qwen38-{p.name[len('install-'):-len('.sh')]}.service" for p in glob("install-*.sh")
+              if re.search(r"^\s*(\.|source)\s+\S*tensorfold-lane\.sh", p.read_text(), re.M)}
 # the lanes a switch away from them leaves a lane-before link for (lanes.sh walks those links)
 LANE_BEFORE = {f"qwen38-{x}.service" for p in glob("*.sh") for x in re.findall(r"lane-before-([a-z0-9-]+)\b", p.read_text())}
 # the units conformity.py reads to say whether a box is in its recommended state
 CONFORMITY = set(UNIT.findall((REPO / "lanes/conformity.py").read_text())) & ENGINE
 # the lanes that are not SGLang's text lanes: the cockpit's canary, pool guard and autoheal leave them out
-NOT_SGLANG = DIFFUSION | VLLM | LLAMACPP
-# the text lanes on another engine than SGLang, vLLM's and llama.cpp's (v1.48): the cockpit adds them to lc.TEXT_UNITS
+NOT_SGLANG = DIFFUSION | VLLM | LLAMACPP | TENSORFOLD
+# the text lanes on another engine than SGLang, vLLM's, llama.cpp's (v1.48) and TensorFold's (v1.65.0): the cockpit adds them to lc.TEXT_UNITS
 # to name every text lane, in a list named for them (OTHER_TEXT_UNITS), held to this family by its name, since without
 # the name a copy that lost the llama.cpp lane would read as the vLLM lanes
 OTHER_TEXT = TEXT & NOT_SGLANG
@@ -93,7 +96,8 @@ CHOICE_LANE = {"kolibri": "qwen38-kolibri.service", "kolibri-nvfp4": "qwen38-kol
                "image-turbo": "qwen38-image.service", "video": "qwen38-video.service",
                "image-h3": "qwen38-image-h3.service", "transcribe": "qwen38-transcribe.service",
                "lfm25": "qwen38-lfm25.service", "lfm3": "qwen38-lfm3.service", "inkling": "qwen38-inkling.service",
-               "qwen4-35b": "qwen38-qwen4-35b.service", "qwen4-35b-uncensored": "qwen38-qwen4-35b.service"}
+               "qwen4-35b": "qwen38-qwen4-35b.service", "qwen4-35b-uncensored": "qwen38-qwen4-35b.service",
+               "qwen4-35b-fp8": "qwen38-qwen4-35b-fp8.service", "cyber-frost-35b": "qwen38-cyber-frost-35b.service"}
 
 
 # The two families one lane apart (the vLLM lanes less Kolibri are the b12x lanes) are told by the
@@ -341,6 +345,9 @@ class TheLanesAreWhatTheTemplatesSay(unittest.TestCase):
         self.assertEqual(LLAMACPP, {"qwen38-flash-unsloth.service", "qwen38-transcribe.service"})
         self.assertLess(TRANSCRIBE, ENGINE)
         self.assertFalse(LLAMACPP & VLLM)
+        # and the TensorFold lanes (v1.65.0), none of another engine
+        self.assertEqual(TENSORFOLD, {"qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service"})
+        self.assertFalse(TENSORFOLD & (VLLM | LLAMACPP))
 
     def test_each_lane_conflicts_with_every_other_and_starts_after_them(self):
         for t in sorted(glob("qwen38-*.service.template")):
@@ -400,8 +407,8 @@ class EveryListNamesThemAll(unittest.TestCase):
                             self.assertEqual(consts.setdefault(t.id, node.value.value), node.value.value, t.id)
         self.assertLessEqual({"IMAGE_UNIT", "VIDEO_UNIT", "KOLIBRI_UNIT", "NEMOTRON_UNIT", "NEMOTRON_SUPER_UNIT",
                               "FLASH_LOCAL_UNIT", "ORNITH_UNIT", "FLASH_UNSLOTH_UNIT", "IMAGE_H3_UNIT", "TRANSCRIBE_UNIT",
-                              "LFM25_UNIT", "LFM3_UNIT", "INKLING_UNIT", "QWEN4_35B_UNIT", "EMBED_UNIT", "CLIPSTRAL_UNIT",
-                              "OCR_UNIT"},
+                              "LFM25_UNIT", "LFM3_UNIT", "INKLING_UNIT", "QWEN4_35B_UNIT", "QWEN4_35B_FP8_UNIT",
+                              "CYBER_FROST_35B_UNIT", "EMBED_UNIT", "CLIPSTRAL_UNIT", "OCR_UNIT"},
                              set(consts), consts)
 
         def unit_of(e):

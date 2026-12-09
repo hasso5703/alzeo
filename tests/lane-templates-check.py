@@ -85,6 +85,15 @@ NATIVE_LANES = {
     "qwen4-35b-uncensored": ("install-qwen4-35b.sh", "QWEN4_35B_UNC", "encoding_qwen4.py",
                              "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7"),
 }
+# How each TensorFold target serves its template (v1.65.0): Qwen's chat template for Qwen4, the file Qwen4-35B-A3B-FP8 keeps
+# in its tokenizer-compat/ folder at the pinned revision, which the lane's view puts at the root, where TensorFold reads it,
+# as published (no fixes; the Cyber-Frost 35B FP8 lane takes the same file, its checkpoint carrying none). TensorFold reads
+# the client's messages and hands them to its own Jinja engine: rendered here as the client sends them, strings and lists
+# of parts both, as for llama.cpp. (installer, the pin prefix of the repository that holds the template, its path.)
+TENSORFOLD_LANES = {
+    "qwen4-35b-fp8": ("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8", "tokenizer-compat/chat_template.jinja"),
+    "cyber-frost-35b": ("install-cyber-frost-35b.sh", "CYBER_FROST_35B_TOKENIZER", "tokenizer-compat/chat_template.jinja"),
+}
 # switch-model.sh's targets that serve no chat template
 NOT_TEXT = {"image", "image-turbo", "video", "image-h3", "transcribe"}
 
@@ -159,10 +168,11 @@ def lane_specs(repo_dir=REPO):
     installers = sorted(f.name for f in (repo_dir / "lanes").glob("install-*.sh")
                         if re.search(r"^[^#\n]*\bvlane_put_unit\b", f.read_text(), re.M))
     known = sorted({f for f, _, _ in VLLM_LANES.values()} | {f for f, _, _, _ in GGUF_LANES.values()}
-                   | {f for f, _, _ in SGLANG_LANES.values()} | {f for f, _, _, _ in NATIVE_LANES.values()})
+                   | {f for f, _, _ in SGLANG_LANES.values()} | {f for f, _, _, _ in NATIVE_LANES.values()}
+                   | {f for f, _, _ in TENSORFOLD_LANES.values()})
     if installers != known:
         raise SystemExit(f"the lanes with an installer of their own are {installers}, this check knows {known}: add the new "
-                         "lane to VLLM_LANES, GGUF_LANES, SGLANG_LANES or NATIVE_LANES")
+                         "lane to VLLM_LANES, GGUF_LANES, SGLANG_LANES, NATIVE_LANES or TENSORFOLD_LANES")
     for name, (installer, prefix, env) in {**VLLM_LANES, **SGLANG_LANES}.items():
         text = (repo_dir / "lanes" / installer).read_text()
         if fixes_of(text, installer) != env:
@@ -183,6 +193,12 @@ def lane_specs(repo_dir=REPO):
         if fixes_of(text, installer) is not None:
             raise SystemExit(f"{installer} patches a chat template, and {name} serves its tokenizer's own encoding")
         specs.append((name, *pin(text, prefix), {"native": encoder, "sha256": sha256}))
+    for name, (installer, prefix, path) in TENSORFOLD_LANES.items():
+        text = (repo_dir / "lanes" / installer).read_text()
+        # the template as published: a fix would patch a file the lane's view does not link
+        if fixes_of(text, installer) is not None:
+            raise SystemExit(f"{installer} patches a chat template, and {name} serves Qwen's as published")
+        specs.append((name, *pin(text, prefix), {"template": path}))
     switch = re.search(r'^case "\$CHOICE" in ([a-z0-9|-]+)\) ;;', (repo_dir / "switch-model.sh").read_text(), re.M)
     if not switch:
         raise SystemExit("switch-model.sh no longer lists its targets the way this check reads them")
@@ -533,6 +549,9 @@ def engine_reads(name, template, env):
         # llama.cpp parses the client's messages and hands its own JSON of them to its jinja engine: rendered here as
         # the client sends them, strings and lists of parts both (the loop below), which its conversion keeps or joins
         return "llamacpp", True
+    if name in TENSORFOLD_LANES:
+        # TensorFold the same way, with a Jinja engine of its own
+        return "tensorfold", True
     return "sglang", sglang_takes_parts(template, env)
 
 
@@ -643,15 +662,19 @@ def main():
                                       f"{', sent as parts' if parts else ''}: {why}")
             continue
         template = (served_gguf(repo, rev, patch) if patch and "gguf" in patch
+                    else get_text(f"https://huggingface.co/{repo}/resolve/{rev}/{patch['template']}") if patch and "template" in patch
                     else served(repo, rev, fetch(repo, rev), patch))
-        how = "as published" if patch is None else f"patched ({patch.get('patches', 'all five fixes')})"
+        if template is None:
+            raise SystemExit(f"{repo}@{rev[:12]} has no {patch['template']}")
+        how = ("as published" if patch is None else f"as published, its {patch['template']}" if "template" in patch
+               else f"patched ({patch.get('patches', 'all five fixes')})")
         reads = {tools is not None: engine_reads(name, pick(template, tools), env) for tools in (None, TOOLS)}
         engine = reads[False][0]
         said = {("vllm", True): "lists of parts", ("sglang", True): "what the client sends",
-                ("llamacpp", True): "what the client sends"}
+                ("llamacpp", True): "what the client sends", ("tensorfold", True): "what the client sends"}
         takes = " and ".join(sorted({said.get(r, "strings") for r in reads.values()}))
         print(f"{name}: {repo}@{rev[:12]}, {how}, {engine}, which hands it {takes}")
-        hands_of = (vllm_hands if engine == "vllm" else (lambda m, _openai: m) if engine == "llamacpp"
+        hands_of = (vllm_hands if engine == "vllm" else (lambda m, _openai: m) if engine in ("llamacpp", "tensorfold")
                     else sglang_hands)
         for shape in shapes:
             for tools in (None, TOOLS):
