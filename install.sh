@@ -3684,12 +3684,12 @@ fi
 # a new box (NEW_BOX_QWEN4) installs its unit further down this run, and serves it: opencode points at it from the start
 { [ -f "$QWEN4_35B_UNIT_PATH" ] || [ "$NEW_BOX_QWEN4" -eq 1 ]; } && OC_QWEN4_35B=1
 OC_QWEN4_35B_CTX=""; OC_QWEN4_35B_OUT=""; OC_QWEN4_35B_NAME=""
-# Which checkpoint the box serves, read from the installed unit the way the lane's installer
-# reads it back on an update: an update keeps what the box serves, while --recommended and a
-# box with no unit yet get the standard one. Without this, a plain update relabels a box
-# serving the abliterated build as the standard one, in the label and in the picker's choice.
+# Which checkpoint the box serves, read from the installed unit as it stands now. The reconcile
+# after the lane update (further down this run) moves the label to the checkpoint that update
+# installed -- an update keeps what the box serves, --recommended installs the standard one --
+# so this reads the unit whatever this run means to install.
 QWEN4_35B_POINT_CHOICE=qwen4-35b
-if [ "${RECOMMENDED:-0}" -eq 0 ] && [ -f "$QWEN4_35B_UNIT_PATH" ]; then
+if [ -f "$QWEN4_35B_UNIT_PATH" ]; then
   eval "$(grep -E '^QWEN4_35B_UNC_REPO=' "$REPO_DIR/lanes/install-qwen4-35b.sh" || true)"
   if [ -n "${QWEN4_35B_UNC_REPO:-}" ] && grep -qF -- "$QWEN4_35B_UNC_REPO --revision" "$QWEN4_35B_UNIT_PATH"; then
     QWEN4_35B_POINT_CHOICE=qwen4-35b-uncensored
@@ -5612,6 +5612,21 @@ except Exception as e:
       if side_install qwen4-35b "$QWEN4_35B_MODE" "$WITH_QWEN4_35B"; then QWEN4_35B_STATE=installed; { [ "$QWEN4_35B_MODE" = --units-only ] || side_waited qwen4-35b; } && QWEN4_35B_STATE=units; else
         QWEN4_35B_STATE=failed
         echo "NOTE: the Qwen4 35B-A3B lane did not install (the lines above say why); the rest goes on."
+      fi
+      # Reconcile the served-model name after the lane update: the update may have moved the box to
+      # a checkpoint other than the one this run's config was written with (--recommended installs
+      # the standard one over an abliterated build, a deferred or failed install keeps the old one).
+      # Read the unit as it stands now and set the name alone, never the selected default model.
+      if [ "$OC_QWEN4_35B" -eq 1 ] && [ -f "$QWEN4_35B_UNIT_PATH" ]; then
+        QWEN4_35B_SERVED=qwen4-35b
+        eval "$(grep -E '^QWEN4_35B_UNC_REPO=' "$REPO_DIR/lanes/install-qwen4-35b.sh" || true)"
+        if [ -n "${QWEN4_35B_UNC_REPO:-}" ] && grep -qF -- "$QWEN4_35B_UNC_REPO --revision" "$QWEN4_35B_UNIT_PATH"; then
+          QWEN4_35B_SERVED=qwen4-35b-uncensored
+        fi
+        if [ "$QWEN4_35B_SERVED" != "$QWEN4_35B_POINT_CHOICE" ]; then
+          python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$CONFIG_DIR/opencode.json" qwen4-35b "$QWEN4_35B_SERVED" 1048576 || true
+          [ -f "$OC_USER_CFG" ] && python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$OC_USER_CFG" qwen4-35b "$QWEN4_35B_SERVED" 1048576 || true
+        fi
       fi
     fi
     if [ "$WANT_EMBEDDINGS" -eq 1 ]; then

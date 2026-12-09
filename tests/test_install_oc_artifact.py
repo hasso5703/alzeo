@@ -546,6 +546,37 @@ class ABoxBootingQwen4(unittest.TestCase):
                              major=major, doc=True)
                 self.assertEqual(d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"], want)
 
+    def test_the_reconcile_moves_the_label_to_the_checkpoint_the_update_installed(self):
+        # --recommended installs the standard checkpoint over a box that served the abliterated build: the
+        # detection read the pre-update unit and wrote the config with the abliterated label, the update put
+        # the standard one in the unit, and the reconcile after the lane update must move the label to the
+        # checkpoint the box now serves.
+        text = INSTALL.read_text()
+        self.assertIn("# Reconcile the served-model name after the lane update", text)
+        start = text.index("# Reconcile the served-model name after the lane update")
+        end = text.index('\n    fi\n    if [ "$WANT_EMBEDDINGS" -eq 1 ]; then', start)
+        block = text[start:end]
+        t = pathlib.Path(tempfile.mkdtemp(prefix="oc-art-"))
+        cfg_dir = t / "config"
+        cfg_dir.mkdir()
+        cfg = cfg_dir / "opencode.json"
+        cfg.write_text(json.dumps({"provider": {"qwen4-35b": {"models": {"qwen4-35b-a3b": {
+            "name": "Qwen4 35B-A3B abliterated NVFP4 + DFlash2 (local, 1M)"}}}}}))
+        unit = t / "qwen38-qwen4-35b.service"
+        unit.write_text("ExecStart=... RadixArk/Qwen4-35B-A3B-NVFP4 --revision 7d83fac3 ...\n")
+        user_cfg = t / "absent.json"
+        script = "\n".join(["OC_QWEN4_35B=1",
+                            f'QWEN4_35B_UNIT_PATH="{unit}"',
+                            f'REPO_DIR="{REPO}"',
+                            f'CONFIG_DIR="{cfg_dir}"',
+                            f'OC_USER_CFG="{user_cfg}"',
+                            "QWEN4_35B_POINT_CHOICE=qwen4-35b-uncensored",
+                            block])
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        m = json.loads(cfg.read_text())["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]
+        self.assertEqual(m["name"], "Qwen4 35B-A3B NVFP4 + DFlash2 (local, 1M)")
+
 class ABoxBootingFlashUnsloth(unittest.TestCase):
     """The Qwen3.8 Flash-Next Unsloth GGUF lane (llama.cpp, v1.48), its own provider (its own served model): serving at
     boot it is opencode's default, its compaction sized from its window; installed beside another lane it is offered;
