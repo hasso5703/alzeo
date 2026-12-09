@@ -766,7 +766,7 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         for label in self.GITHUB:
             self.assertIn("HTTP 504 from the GitHub API, so not checked", self.line(out, label), out)
             self.assertNotIn("no such", self.line(out, label), out)
-        self.assertIn("11 of 163 pins could not be asked about", out)
+        self.assertIn("11 of 164 pins could not be asked about", out)   # the TensorFold image, pinned by its digest
         self.assertIn("run it again before re-pinning anything", out)
         self.assertNotIn("A removed upstream revision", out)
 

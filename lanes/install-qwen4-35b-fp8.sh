@@ -161,8 +161,8 @@ TOKENIZER_JSON="$(printf '%s\n' "${MODEL_FILES[@]}" | grep '^tokenizer-compat/to
 TOKENIZER_TEMPLATE="$(printf '%s\n' "${MODEL_FILES[@]}" | grep '^tokenizer-compat/chat_template\.jinja=')"
 TARGET=qwen4-35b-fp8
 LOCAL_IMAGE="$TENSORFOLD_IMAGE"
-# Its pull at its peak: not measured before the image is published (the build on the reference box was not pulled); a
-# bound, the llama.cpp lanes' image's, which a CUDA runtime and the engine's binaries stay under.
+# Its pull at its peak: the published image is 1.50 GB unpacked and 0.93 GB to download (2026-12-10), 2.3 GiB together,
+# 4 by the rule install-lfm3.sh counts its image by; 8 is kept, a margin the disk check asks for on top.
 IMAGE_GB=8
 
 # The text lanes' cache and port: this lane is one of them for the proxy (vllm-lane.sh).

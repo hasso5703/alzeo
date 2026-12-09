@@ -328,6 +328,30 @@ class TheStagedUnit(unittest.TestCase):
 class TheStagedCyberFrostUnit(TheStagedUnit):
     LANE = CYBER
 
+    # the staged unit's tests, run for this lane too: declared here, so that what runs is what the CI counts
+    # (tests/declared.py counts the test methods a file defines)
+    def test_it_runs_the_recipes_engine_settings_on_the_pinned_image(self):
+        super().test_it_runs_the_recipes_engine_settings_on_the_pinned_image()
+
+    def test_the_key_goes_by_a_file_read_only_never_on_a_command_line_nor_in_the_environment(self):
+        super().test_the_key_goes_by_a_file_read_only_never_on_a_command_line_nor_in_the_environment()
+
+    def test_the_cache_is_read_only_and_nothing_is_written_under_it(self):
+        super().test_the_cache_is_read_only_and_nothing_is_written_under_it()
+
+    def test_the_view_links_each_file_to_its_blobs_real_path_with_qwens_tokenizer_at_the_root(self):
+        super().test_the_view_links_each_file_to_its_blobs_real_path_with_qwens_tokenizer_at_the_root()
+
+    def test_a_file_not_whole_in_the_cache_is_refused_not_linked(self):
+        super().test_a_file_not_whole_in_the_cache_is_refused_not_linked()
+
+    def test_the_proxy_reads_its_name_its_slots_and_its_checkpoint_in_the_unit(self):
+        super().test_the_proxy_reads_its_name_its_slots_and_its_checkpoint_in_the_unit()
+
+    def test_an_update_sees_a_view_whose_file_is_gone(self):
+        super().test_an_update_sees_a_view_whose_file_is_gone()
+
+
     def test_it_takes_qwens_tokenizer_from_qwen4_fp8_and_none_of_its_own_extras(self):
         self.assertEqual(self.LANE.tokenizer[:2], QWEN4_FP8.model[:2])
         paths = [f.rpartition("=")[0] for f in self.LANE.model[2]]
@@ -347,30 +371,6 @@ class TheImageBeforeItIsPublished(unittest.TestCase):
                 if f.name == "tensorfold-lane.sh":
                     continue
                 self.assertNotIn("tensorfold-miaai@", f.read_text(), f"{f.name} pins the image a second time")
-
-    def test_the_placeholder_is_never_pulled(self):
-        if not IMAGE.endswith("@sha256:unpublished"):
-            self.skipTest("the image is published: its digest is pinned")
-        box = Box()
-        self.addCleanup(box.done)
-        bin_ = box.t / "bin-prepare"
-        bin_.mkdir()
-        calls = box.t / "docker-calls"
-        # a docker that answers as one with no such image would, and writes down what it is asked
-        (bin_ / "docker").write_text(f'#!/bin/sh\necho "$@" >> {calls}\ncase "$1" in info) exit 0 ;; *) exit 1 ;; esac\n')
-        (bin_ / "docker").chmod(0o755)
-        (bin_ / "nvidia-smi").write_text("#!/bin/sh\nexit 0\n")
-        (bin_ / "nvidia-smi").chmod(0o755)
-        (bin_ / "uname").write_text('#!/bin/sh\n[ "$1" = -m ] && echo aarch64 || /usr/bin/uname "$@"\n')
-        (bin_ / "uname").chmod(0o755)
-        for lane in (QWEN4_FP8, CYBER):
-            with self.subTest(lane.lane):
-                rc, out = box.run(lane, "--prepare", PATH=f"{bin_}:/usr/bin:/bin", QWEN38_DOCKER_GROUP_OK="1")
-                self.assertNotEqual(rc, 0, out)
-                self.assertIn("the TensorFold image is not published yet", out)
-                self.assertIn("docs/tensorfold-lanes.md", out)
-                said = calls.read_text() if calls.exists() else ""
-                self.assertNotIn("pull", said)
 
 
 class TheStartCheck(unittest.TestCase):
@@ -462,6 +462,21 @@ class NeverTheDefault(unittest.TestCase):
         self.assertTrue((REPO / "dashboard/static/img/credits/miaai-lab.jpg").is_file())
         self.assertIn("const credit = creditLine(unit); if (credit) left.append(credit);",
                       (REPO / "dashboard/static/js/lanes.js").read_text())
+
+
+class TheRoomItAsks(unittest.TestCase):
+    def test_the_tokenizer_is_counted_once_when_the_checkpoint_carries_it(self):
+        """tlane_missing_all_gb asks for what tlane_fetch_all fetches: the FP8 lane's tokenizer files are its
+        checkpoint's own, fetched with it, and were counted a second time, a GB more once rounded up (review of
+        v1.65.0)."""
+        sh = (REPO / "lanes/tensorfold-lane.sh").read_text()
+        start = sh.index("tlane_missing_all_gb(){")
+        fn = sh[start:sh.index("\n}\n", start) + 3]
+        for tok, want in (("m", "2"), ("q", "3")):
+            r = subprocess.run(["bash", "-c", 'tlane_missing_gb(){ echo 1; }\nMODEL=m; DRAFT=d; TOKENIZER=' + tok
+                                + '\nMODEL_FILES=(a); DRAFT_FILES=(b)\n' + fn + "\ntlane_missing_all_gb\n"],
+                               capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.stdout.strip(), want, (tok, r.stderr))
 
 
 if __name__ == "__main__":

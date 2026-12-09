@@ -27,7 +27,8 @@ capped at 2,000 MHz: ready in 85 s, **73.1 tok/s** on one stream of prose, **533
 agent's turns of about 44,500 tokens read back from its prompt cache whole, 60.5 to 68.6 GiB of the box's memory left at
 the lowest.
 
-Under the lane's unit: MEASURED: to fill.
+Under the lane's unit: its speed, its prefix cache, the memory it leaves and the real clients are in v1.65.0's notes
+(CHANGELOG.md). The lane is in beta: its quality was not measured.
 
 ## In the repo
 

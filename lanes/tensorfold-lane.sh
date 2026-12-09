@@ -28,10 +28,10 @@
 # it here. TensorFold as MiaAI-Lab's recipe builds it: their repository github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark at
 # TENSORFOLD_RECIPE_COMMIT (Apache-2.0), its TensorFold/Dockerfile.source (TensorFold's source as the recipe vendors it,
 # built for sm_121 with CUDA 13.0, its vision decoders and its grammar library), built once and published by this project
-# as ghcr.io/hasso5703/tensorfold-miaai, pulled by its digest. Until that digest is pinned here the value is the
-# placeholder below, which no registry resolves, and this refuses to pull it (tlane_image_published): the lanes' units go
-# in, and their first Load says why it stops. docs/tensorfold-lanes.md says how to build the same image from their source.
-TENSORFOLD_IMAGE="ghcr.io/hasso5703/tensorfold-miaai@sha256:unpublished"
+# as ghcr.io/hasso5703/tensorfold-miaai (2026-12-10), pulled by its digest: the recipe's image unchanged, with TensorFold's
+# and the recipe's licences, notices and credit added in /usr/share/doc/tensorfold-miaai. docs/tensorfold-lanes.md says how
+# to build the same image from their source.
+TENSORFOLD_IMAGE="ghcr.io/hasso5703/tensorfold-miaai@sha256:8239a5702aed8df406eae51b2043484c0d7257064a6b22f9fbdeffe7e7715cd5"
 TENSORFOLD_RECIPE_REPO="MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark"
 TENSORFOLD_RECIPE_COMMIT="9d5ad0d9143afea23876a37e557eddc2b4670fc4"
 
@@ -171,8 +171,11 @@ tlane_render_unit(){
 # The room the files still missing need on the cache's disk, said before a byte is downloaded, and their fetch: the
 # checkpoint, the draft and the tokenizer's two files together, so that none finds the disk full after the others came.
 tlane_missing_all_gb(){
-  echo $(( $(tlane_missing_gb "$MODEL" "${MODEL_FILES[@]}") + $(tlane_missing_gb "$DRAFT" "${DRAFT_FILES[@]}") \
-           + $(tlane_missing_gb "$TOKENIZER" "$TOKENIZER_JSON" "$TOKENIZER_TEMPLATE") ))
+  local tok=0
+  # the tokenizer's files counted once: the checkpoint's own when it carries them (the FP8 lane), as tlane_fetch_all
+  # fetches them once (a review of v1.65.0: each count rounds up, so the second asked a GB more)
+  [ "$TOKENIZER" = "$MODEL" ] || tok=$(tlane_missing_gb "$TOKENIZER" "$TOKENIZER_JSON" "$TOKENIZER_TEMPLATE")
+  echo $(( $(tlane_missing_gb "$MODEL" "${MODEL_FILES[@]}") + $(tlane_missing_gb "$DRAFT" "${DRAFT_FILES[@]}") + tok ))
 }
 tlane_fetch_all(){
   tlane_fetch "$MODEL" "$MODEL_REV" "${MODEL_FILES[@]}"

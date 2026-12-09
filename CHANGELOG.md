@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.65.0 (2026-12-10): two TensorFold lanes, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8, recipe by MiaAI-Lab
+## v1.65.0 (2026-12-10): two TensorFold lanes in beta, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8, recipe by MiaAI-Lab
 
 Two optional text lanes on a new engine family, TensorFold, as [MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark)
 builds it and sets it (recipe by MiaAI-Lab, [mia-ai.net](https://mia-ai.net), Apache-2.0): **Qwen4 35B-A3B FP8**, Qwen's own
@@ -35,10 +35,11 @@ the whole of it.
   `tensorfold-files.sh` checks the view at the start: a unit without its files stays failed (78) with what is missing and
   what brings it back, and the cockpit calls such a lane not ready.
 - **The proxy knows TensorFold (v6.71).** By `owned_by: "tensorfold"`: its page pool from `/metrics`, a long prompt
-  counted by its `/tokenize`, a request its client leaves stopped by closing the stream (TensorFold cancels it), no
-  `/server_info` asked. Reasoning: the client's level mapped onto Qwen's four for both lanes and written at the top,
-  where TensorFold reads it first, off as `none` with `enable_thinking` false (TensorFold refuses `off` and `ultra`); the
-  sampling is the unit's; System One is refused. The pair reads each lane's name, slots and revision in its unit.
+  counted by its `/tokenize`, a request its client leaves stopped by closing the stream (TensorFold cancels it),
+  SGLang's `/server_info` asked once, its 404 kept, then never again. Reasoning: the client's level mapped onto Qwen's
+  four for both lanes and written at the top, where TensorFold reads it first, off as `none` with `enable_thinking`
+  false (TensorFold refuses `off` and `ultra`); the sampling is the unit's; System One is refused. The pair reads each
+  lane's name, slots and revision in its unit.
 - **The cockpit.** Both lanes in the Lanes view with their notes, their Load, and the credit line, MiaAI-Lab's avatar
   (vendored, as the page's CSP asks) with links to mia-ai.net and the repository; their start followed in the engine's
   log; their engine panel from `/v1/models`, `/metrics` and `/api/version`; the engines table, the Logs view and the

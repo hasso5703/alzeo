@@ -1,4 +1,7 @@
-# The TensorFold lanes: Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8
+# The TensorFold lanes (beta): Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8
+
+Both lanes are in beta: optional, never a box's default, measured for their speed, their prefix cache, their memory and
+the real clients, not for their quality.
 
 <p><img src="https://avatars.githubusercontent.com/u/83042094?v=4" width="48" height="48" alt="MiaAI-Lab" align="left"> <b>Recipe by MiaAI-Lab.</b>
 Both lanes run TensorFold as <a href="https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark">MiaAI-Lab's Qwen4-35B-FP8-DGX-Spark</a>
@@ -110,8 +113,10 @@ checkpoint as it was before its update of the MTP weights that day, and on Cyber
 | 16 streams, in all | 533.9 tok/s | 533.7 tok/s |
 | The box's memory left at the lowest | 61.2 to 68.6 GiB | 60.5 to 68.6 GiB |
 
-Under the lanes' units, on the pinned revisions: MEASURED: to fill (the image's digest and size, the start under the
-unit, the idle CPU, quality, a long session, the window of 524,288 tokens full, images, the memory under the cap).
+Under the lanes' units, on the pinned revisions, in the published image (1.50 GB unpacked, 0.93 GB to download): their
+speed, their prefix cache, the memory they leave and the real clients, measured before the release, are in v1.65.0's
+notes (CHANGELOG.md). Their quality, a long session and the window of 524,288 tokens full were not measured: the lanes
+are in beta.
 
 ## Disk
 
