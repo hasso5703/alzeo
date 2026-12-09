@@ -14,6 +14,7 @@ fake docker and a systemctl and a sudo that record every call and answer nothing
 """
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -111,6 +112,58 @@ class ClientsOnly(unittest.TestCase):
         self.assertIn("--clients", out)
         self.assertEqual([c.read_bytes() for c in box.configs], before)
         self.assertEqual((runs, [c for c in calls if c.startswith("sudo ")]), ([], []))
+
+
+
+class Qwen4ClientsOnly(unittest.TestCase):
+    """switch-model.sh <qwen4-35b|qwen4-35b-uncensored> --clients: the entry's name for the checkpoint the unit in place
+    names, the default model, the limits, the unit and the boot left as they are; asked for the other checkpoint, refused
+    (review of v1.64.5: install.sh runs it once the lane's installer has put in a unit for the other checkpoint)."""
+
+    def box(self):
+        box = Box()
+        self.addCleanup(shutil.rmtree, box.t, True)
+        cfg = box.home / ".config" / "qwen38"
+        (cfg / "api-key").write_text("k\n")
+        p = box.qwen4_pins
+        text = box.qwen4_unit.read_text()
+        old = f"--model-path {p['QWEN4_35B_REPO']} --revision {p['QWEN4_35B_REV']}"
+        assert old in text
+        box.qwen4_unit.write_text(text.replace(old, f"--model-path {p['QWEN4_35B_UNC_REPO']} --revision {p['QWEN4_35B_UNC_REV']}"))
+        out = subprocess.run([sys.executable, str(REPO / where("oc-qwen4-35b.py")), "http://127.0.0.1:30001/v1",
+                              str(cfg / "api-key"), "823000", "200000", "Qwen4 35B-A3B NVFP4 + DFlash2 (local, 1M)"],
+                             capture_output=True, text=True, check=True)
+        base = {"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {"models": {"qwen3.8-27b": {
+            "name": "x", "limit": {"context": 547000, "output": 182000}}}}, **json.loads(out.stdout)["provider"]}}
+        (box.home / ".config" / "opencode").mkdir(parents=True)
+        box.configs = (cfg / "opencode.json", box.home / ".config" / "opencode" / "opencode.json")
+        for c in box.configs:
+            c.write_text(json.dumps(base, indent=2) + "\n")
+        for f in ("oc-merge-limits.py", "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
+            (mkfile(box.script.parent / where(f))).write_text((REPO / where(f)).read_text())
+        return box
+
+    def test_the_entry_takes_the_name_of_the_checkpoint_its_unit_serves_and_nothing_else_changes(self):
+        box = self.box()
+        unit_before = box.qwen4_unit.read_bytes()
+        rc, out, runs, calls = box.run("qwen4-35b-uncensored", "--clients")
+        self.assertEqual(rc, 0, out)
+        for c in box.configs:
+            d = json.loads(c.read_text())
+            self.assertEqual(d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["name"], "Qwen4 35B-A3B NVFP4 dealignai + DFlash2 (local, 1M)")
+            self.assertEqual(d["model"], "qwen38/qwen3.8-27b")
+        self.assertEqual(box.qwen4_unit.read_bytes(), unit_before)
+        self.assertEqual(runs, [])
+        self.assertFalse([c for c in calls if c.startswith("sudo ")
+                          or re.search(r"\b(enable|disable|daemon-reload|restart|start|stop)\b", c)], calls)
+
+    def test_the_other_checkpoint_is_refused_and_nothing_changes(self):
+        box = self.box()
+        before = [c.read_bytes() for c in box.configs]
+        rc, out, runs, calls = box.run("qwen4-35b", "--clients")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("./switch-model.sh qwen4-35b-uncensored --clients", out)
+        self.assertEqual([c.read_bytes() for c in box.configs], before)
 
 
 if __name__ == "__main__":

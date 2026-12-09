@@ -27,9 +27,12 @@
 #   ./switch-model.sh lfm3            # LiquidAI/LFM3-1.7B-NVFP4 (vLLM's own nightly image)
 #   ./switch-model.sh inkling         # thinkingmachines/Inkling-2-Mini, its DSpark draft head inside (SGLang's own image for it)
 #   ./switch-model.sh qwen4-35b       # RadixArk/Qwen4-35B-A3B-NVFP4 (Qwen's tokenizer inside) and its DFlash2 draft (SGLang's own image for Qwen4)
+#   ./switch-model.sh qwen4-35b-uncensored  # dealignai's uncensored Qwen4-35B-A3B in its own NVFP4, same draft, same flags (SGLang's own image for Qwen4)
 #   ./switch-model.sh <target> --fetch  # that target's checkpoint only, into the cache; nothing else changes
 #   ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3> --clients
 #                                     # that lane's clients for its unit's window; nothing else
+#   ./switch-model.sh <qwen4-35b|qwen4-35b-uncensored> --clients
+#                                     # the Qwen4 35B-A3B entry's name for the checkpoint its unit names; nothing else
 #
 # Within the 27B lane (stock, uncensored, fp8, uncensored-fp8, arete, daisyrose) it does what it
 # always did:
@@ -77,10 +80,12 @@ _ENV_HF_CACHE="${HF_CACHE:-}"      # before the pins below give it install.sh's 
 # 27B lane and restarting what follows it, where the usage was all anyone wanted (found
 # in review, 2026-09-24). MODEL_CHOICE= still names one, as install.sh takes it.
 CHOICE="${1:-${MODEL_CHOICE:-}}"
-case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|qwen4-35b) ;; *) printf 'usage: ./switch-model.sh <stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|qwen4-35b> [--fetch]\n       ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3> --clients\n' >&2; [ -z "$CHOICE" ] && exit 2; die "unknown target: $CHOICE" ;; esac
+case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-uncensored) ;; *) printf 'usage: ./switch-model.sh <stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-uncensored> [--fetch]\n       ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3> --clients\n' >&2; [ -z "$CHOICE" ] && exit 2; die "unknown target: $CHOICE" ;; esac
 # --fetch: the target's checkpoint only, fetched as a switch fetches it (the cache first,
 # resumable, its room checked), and nothing else: no unit, no boot, no engine, no record.
 # Library's Download runs it, and a lane installed without its weights gets them so.
+# --clients for qwen4-35b and qwen4-35b-uncensored: the entry's name for the checkpoint the unit in place names, alone
+# (install.sh runs it once the lane's installer has put in a unit for the other checkpoint; review of v1.64.5).
 # --clients: the clients of a lane that follow its unit's window (FLASH_LOCAL_CONTEXT, FLASH_UNSLOTH_CONTEXT): opencode,
 # and through its config pi and claude-local, set for the window its installed unit starts with, as a switch to it sets
 # them, and nothing else: no fetch, no unit, no boot, no engine, no record. The cockpit's Load of such a lane that serves
@@ -92,9 +97,9 @@ case "${2:-}" in
   "") ;;
   --fetch) FETCH_ONLY=1 ;;
   --clients)
-    case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3) CLIENTS_ONLY=1 ;;
-      *) die "--clients is for flash-local, flash-unsloth and flash-unsloth-iq3, the lanes whose clients follow their unit's window" ;; esac ;;
-  *) die "unknown option: $2 (the options are --fetch, and --clients for flash-local, flash-unsloth and flash-unsloth-iq3)" ;;
+    case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3|qwen4-35b|qwen4-35b-uncensored) CLIENTS_ONLY=1 ;;
+      *) die "--clients is for flash-local, flash-unsloth and flash-unsloth-iq3, the lanes whose clients follow their unit's window, and for qwen4-35b and qwen4-35b-uncensored, whose entry's name follows its unit's checkpoint" ;; esac ;;
+  *) die "unknown option: $2 (the options are --fetch, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, qwen4-35b and qwen4-35b-uncensored)" ;;
 esac
 fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the run ends here
   # The cockpit offers to stop a switch until this line (its Job.committed): past it the unit is rewritten and
@@ -2073,15 +2078,51 @@ fi
 # Rewritten with sudo, so staged at a fixed path the cockpit's exact-argv sudoers allowlist names,
 # as the other lanes' units are.
 QWEN4_35B_STAGE="$CONFIG_DIR/qwen38-qwen4-35b.service.switch-stage"
-if [ "$CHOICE" = "qwen4-35b" ]; then
-  [ -f "$QWEN4_35B_UNIT" ] || die "the Qwen4 35B-A3B lane is not installed on this box (no $QWEN4_35B_UNIT). Install it once: ./install.sh --with-qwen4-35b (about 48 GB, and SGLang's image for Qwen4, 53 GB at its pull's peak)"
+if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
+  [ -f "$QWEN4_35B_UNIT" ] || { [ "$CHOICE" = qwen4-35b-uncensored ] \
+    && die "the Qwen4 35B-A3B lane is not installed on this box (no $QWEN4_35B_UNIT). Install it once with dealignai's checkpoint: QWEN4_35B_TARGET=qwen4-35b-uncensored ./install.sh --with-qwen4-35b (about 49 GB, and SGLang's image for Qwen4, 53 GB at its pull's peak)"; } \
+    || die "the Qwen4 35B-A3B lane is not installed on this box (no $QWEN4_35B_UNIT). Install it once: ./install.sh --with-qwen4-35b (about 48 GB, and SGLang's image for Qwen4, 53 GB at its pull's peak)"
   # The checkpoint and its draft, their pinned revisions, their size and the image, from the lane's installer, the one
   # place each is declared.
-  eval "$(grep -E '^QWEN4_35B_(IMAGE|REPO|REV|DRAFT_REPO|DRAFT_REV|GB)=' "$REPO_DIR/lanes/install-qwen4-35b.sh" || true)"
-  for _v in QWEN4_35B_IMAGE QWEN4_35B_REPO QWEN4_35B_REV QWEN4_35B_DRAFT_REPO QWEN4_35B_DRAFT_REV QWEN4_35B_GB; do
+  eval "$(grep -E '^QWEN4_35B_(IMAGE|REPO|REV|UNC_REPO|UNC_REV|UNC_GB|DRAFT_REPO|DRAFT_REV|GB)=' "$REPO_DIR/lanes/install-qwen4-35b.sh" || true)"
+  for _v in QWEN4_35B_IMAGE QWEN4_35B_REPO QWEN4_35B_REV QWEN4_35B_UNC_REPO QWEN4_35B_UNC_REV QWEN4_35B_UNC_GB QWEN4_35B_DRAFT_REPO QWEN4_35B_DRAFT_REV QWEN4_35B_GB; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-qwen4-35b.sh no longer defines $_v (repo layout changed?)"
   done
   unset _v
+  # --clients: the entry's name for the checkpoint the unit in place names, alone (install.sh runs it once the lane's
+  # installer has put in a unit for the other one, review of v1.64.5): no fetch, no unit, no boot, the default model left
+  # where it is, and the limits as they are (both checkpoints serve the same window).
+  if [ "$CLIENTS_ONLY" -eq 1 ]; then
+    QWEN4_35B_NOW="$(qwen4_35b_target "$QWEN4_35B_UNIT" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
+    [ "$QWEN4_35B_NOW" = "$CHOICE" ] \
+      || die "the unit in place serves $QWEN4_35B_NOW: its clients are named by ./switch-model.sh $QWEN4_35B_NOW --clients"
+    if [ -f "$CONFIG_DIR/opencode.off" ]; then
+      echo "opencode integration is off on this box (./install.sh --no-opencode): nothing to name"; exit 0
+    fi
+    QWEN4_35B_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
+    for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      [ -f "$OC_JSON" ] || continue
+      python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$OC_JSON" qwen4-35b "$CHOICE" 1048576 \
+        || echo "NOTE: could not name the Qwen4 35B-A3B entry in $OC_JSON (hand-edited?)"
+    done
+    if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
+    fi
+    if [ "$QWEN4_35B_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
+       && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
+      sudo systemctl restart opencode-web.service \
+        && echo "opencode-web.service restarted so it reads the new name" \
+        || echo "NOTE: could not restart opencode-web.service; restart it by hand"
+    fi
+    echo "--clients: the clients of $QWEN4_35B_UNIT_NAME name $CHOICE, the checkpoint its unit names; nothing else was changed"
+    exit 0
+  fi
+  # dealignai's checkpoint of the same lane: its own pins, its own size, the one draft of both.
+  QWEN4_35B_MODEL="$CHOICE"
+  if [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
+    QWEN4_35B_REPO="$QWEN4_35B_UNC_REPO"; QWEN4_35B_REV="$QWEN4_35B_UNC_REV"; QWEN4_35B_GB="$QWEN4_35B_UNC_GB"
+  fi
   docker image inspect "$QWEN4_35B_IMAGE" >/dev/null 2>&1 \
     || die "the Qwen4 35B-A3B lane's image (${QWEN4_35B_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh qwen4-35b pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   QWEN4_35B_HF="$(unit_hf_cache "$QWEN4_35B_UNIT")"
@@ -2113,7 +2154,7 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
   fetched "$QWEN4_35B_REPO @ ${QWEN4_35B_REV:0:12} and its draft"
   unset QWEN4_35B_PAIR QWEN4_35B_R QWEN4_35B_V QWEN4_35B_N
   # its unit for these checkpoints
-  HF_CACHE="$QWEN4_35B_HF" bash "$REPO_DIR/lanes/install-qwen4-35b.sh" --stage "$QWEN4_35B_STAGE" \
+  HF_CACHE="$QWEN4_35B_HF" QWEN4_35B_TARGET="$QWEN4_35B_MODEL" bash "$REPO_DIR/lanes/install-qwen4-35b.sh" --stage "$QWEN4_35B_STAGE" \
     || { rm -f "$QWEN4_35B_STAGE"; die "the Qwen4 35B-A3B unit could not be prepared (the lines above say why)"; }
   QWEN4_35B_REWRITTEN=""
   if ! cmp -s "$QWEN4_35B_STAGE" "$QWEN4_35B_UNIT"; then
@@ -2128,6 +2169,10 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
     [ -f "$CONFIG_DIR/pending/$QWEN4_35B_UNIT_NAME" ] && unit_pending_clear "$QWEN4_35B_UNIT"
   fi
   rm -f "$QWEN4_35B_STAGE"
+  # The checkpoint is the operator's choice from here, as Kolibri's is: recorded in an installed.json that exists, erased
+  # when it is the recommended one (conformity.py choose; review of v1.64.5)
+  python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
+    QWEN4_35B_TARGET "$CHOICE" || true
   # Which lane this box served at boot, written down before it is disabled: removing this lane
   # later gives the boot back to it (its installer's --uninstall).
   for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
@@ -2170,7 +2215,7 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
   else
     QWEN4_35B_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
     QWEN4_35B_LIMITS="$("$REPO_DIR/clients/oc-limits.sh" qwen4-35b)" || QWEN4_35B_LIMITS=""
-    QWEN4_35B_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label qwen4-35b 1048576 || true)"
+    QWEN4_35B_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$CHOICE" 1048576 || true)"
     QWEN4_35B_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     QWEN4_35B_SRC="$(mktemp)"
     if [ -n "$QWEN4_35B_LIMITS" ] && python3 "$REPO_DIR/clients/oc-qwen4-35b.py" "http://127.0.0.1:${QWEN4_35B_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
@@ -2188,7 +2233,7 @@ if [ "$CHOICE" = "qwen4-35b" ]; then
           python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" qwen4-35b qwen4-35b-a3b "$QWEN4_35B_LC" "$QWEN4_35B_LO" --input "$QWEN4_35B_LI" >/dev/null \
             || { [ $? -eq 3 ] || echo "NOTE: could not update the Qwen4 35B-A3B limits in $OC_JSON; check them by hand ($QWEN4_35B_LC $QWEN4_35B_LI $QWEN4_35B_LO)"; }
         fi
-        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" qwen4-35b qwen4-35b 1048576 \
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" qwen4-35b "$CHOICE" 1048576 \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
         [ -n "$QWEN4_35B_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$QWEN4_35B_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($QWEN4_35B_KEEP)"; }

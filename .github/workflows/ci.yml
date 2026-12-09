@@ -506,7 +506,7 @@ jobs:
           PREPARE_ONLY = ["embeddings", "clipstral", "ocr"]
           FLAG_LANES = ["image", "image-turbo", "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-local",
                         "ornith-122b", "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                        "inkling", "qwen4-35b"]
+                        "inkling", "qwen4-35b", "qwen4-35b-uncensored"]
           ref = choices
           switch_ref = sorted(ref + FLAG_LANES)
           prepare_ref = sorted(switch_ref + PREPARE_ONLY)

@@ -45,7 +45,9 @@ from huggingface_hub import constants, snapshot_download
 ATTEMPTS = 5
 # What a lane loads that nothing of its repository names, Inkling 2 Mini's draft head: the same table as lanes.sh's and
 # the cockpit's registry.py (tests/test_ckpt_whole.py).
-UNINDEXED = {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors"}
+# dealignai's Qwen4 checkpoint carries a copy of the draft in dflash2/, fetched with it though no unit loads it (v1.64.5)
+UNINDEXED = {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors",
+             "models--dealignai--Qwen4-35B-A3B-UNCENSORED-NVFP4": "dflash2/model.safetensors"}
 
 
 def progress():

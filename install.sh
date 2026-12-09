@@ -121,7 +121,7 @@ if [ -n "${FLASH_UNSLOTH_CONTEXT+set}" ]; then
 fi
 # the side lanes' checkpoints, which their installers read from the environment (2026-10-17)
 _ENV_KOLIBRI_VARIANT="${KOLIBRI_VARIANT:-}"; _ENV_IMAGE_MODEL="${IMAGE_MODEL:-}"; _ENV_VIDEO_VARIANT="${VIDEO_VARIANT:-}"
-_ENV_FLASH_UNSLOTH_TARGET="${FLASH_UNSLOTH_TARGET:-}"
+_ENV_FLASH_UNSLOTH_TARGET="${FLASH_UNSLOTH_TARGET:-}"; _ENV_QWEN4_35B_TARGET="${QWEN4_35B_TARGET:-}"
 # A run installs the text lane that does not serve as well, beside the one it serves: it
 # starts this script again for that lane, with QWEN38_SECONDARY naming it (27b or flash).
 # That run converges on that lane's own installed choices, installs its unit without
@@ -960,6 +960,11 @@ case "$RECOMMENDED" in 0|1) ;; *) die "QWEN38_RECOMMENDED takes 0 or 1 (got: $RE
 case "$_ENV_FLASH_UNSLOTH_TARGET" in
   ""|flash-unsloth|flash-unsloth-iq3) ;;
   *) die "FLASH_UNSLOTH_TARGET takes flash-unsloth (UD-Q4_K_XL) or flash-unsloth-iq3 (UD-IQ3_XXS), got: $_ENV_FLASH_UNSLOTH_TARGET" ;;
+esac
+# and the Qwen4 35B-A3B lane's, refused here rather than by its installer once the rest is installed (review of v1.64.5)
+case "$_ENV_QWEN4_35B_TARGET" in
+  ""|qwen4-35b|qwen4-35b-uncensored) ;;
+  *) die "QWEN4_35B_TARGET takes qwen4-35b (RadixArk's NVFP4) or qwen4-35b-uncensored (dealignai's), got: $_ENV_QWEN4_35B_TARGET" ;;
 esac
 # A terminal opened before its account joined the docker group has none of the group's rights: the
 # run goes on with them from here, where it has printed and exported nothing yet (lanes.sh). An
@@ -2075,6 +2080,20 @@ unsloth_clients_follow(){
   echo "NOTE: the clients still name $OC_FLASH_UNSLOTH_TARGET for the Qwen3.8 Flash-Next Unsloth GGUF lane;"
   echo "      run: ./switch-model.sh $now --clients"
 }
+# The same for the Qwen4 35B-A3B lane's two checkpoints: the entry is written below for the one its unit names when this
+# run begins, and follows the unit once the lane's installer has put in one for the other (QWEN4_35B_TARGET,
+# --recommended); an installer that left the unit as it was (its checkpoint not in the cache yet, a failure) leaves the
+# entry too. A guess of it from QWEN4_35B_TARGET named a checkpoint the box did not serve (review of v1.64.5).
+qwen4_clients_follow(){
+  local now
+  now="$(qwen4_35b_target "$QWEN4_35B_UNIT_PATH" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
+  [ -n "$now" ] && [ "$now" != "$QWEN4_35B_POINT_CHOICE" ] || return 0
+  QWEN4_35B_POINT_CHOICE="$now"; QWEN4_35B_SIZE="$(qwen4_35b_size "$now" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
+  # no entry to name when this run wrote none (the lane's unit absent when it began)
+  [ "${OC_QWEN4_35B:-0}" -eq 1 ] || return 0
+  "$REPO_DIR/switch-model.sh" "$now" --clients && return 0
+  echo "NOTE: the clients still name the other Qwen4 35B-A3B checkpoint; run: ./switch-model.sh $now --clients"
+}
 too_big(){ local l; for l in ${TOO_BIG[@]+"${TOO_BIG[@]}"}; do [ "$l" = "$1" ] && return 0; done; return 1; }   # $1 a lane
 if [ "${#TOO_BIG[@]}" -gt 0 ]; then
   # the lanes that fit, as boxmem.py decides them, rather than a second list of them here (review,
@@ -2357,6 +2376,7 @@ collect_choices() {
   if [ -n "$_ENV_IMAGE_MODEL" ]; then CHOSE+=(--chose "IMAGE_MODEL=$_ENV_IMAGE_MODEL"); fi
   if [ -n "$_ENV_VIDEO_VARIANT" ]; then CHOSE+=(--chose "VIDEO_VARIANT=$_ENV_VIDEO_VARIANT"); fi
   if [ -n "$_ENV_FLASH_UNSLOTH_TARGET" ]; then CHOSE+=(--chose "FLASH_UNSLOTH_TARGET=$_ENV_FLASH_UNSLOTH_TARGET"); fi
+  if [ -n "$_ENV_QWEN4_35B_TARGET" ]; then CHOSE+=(--chose "QWEN4_35B_TARGET=$_ENV_QWEN4_35B_TARGET"); fi
   return 0
 }
 # This box against what this release recommends, in one list before anything changes
@@ -3691,11 +3711,16 @@ fi
 # a new box (NEW_BOX_QWEN4) installs its unit further down this run, and serves it: opencode points at it from the start
 { [ -f "$QWEN4_35B_UNIT_PATH" ] || [ "$NEW_BOX_QWEN4" -eq 1 ]; } && OC_QWEN4_35B=1
 OC_QWEN4_35B_CTX=""; OC_QWEN4_35B_OUT=""; OC_QWEN4_35B_NAME=""
+# Which checkpoint the box serves: the one its installed unit names (an update keeps it), for the label and the picker's
+# choice; the entry follows the unit once the lane's installer has run (qwen4_clients_follow).
+QWEN4_35B_POINT_CHOICE="$(qwen4_35b_target "$QWEN4_35B_UNIT_PATH" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
+QWEN4_35B_POINT_CHOICE="${QWEN4_35B_POINT_CHOICE:-qwen4-35b}"
+QWEN4_35B_SIZE="$(qwen4_35b_size "$QWEN4_35B_POINT_CHOICE" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
 if [ "$OC_QWEN4_35B" -eq 1 ]; then
   OC_QWEN4_35B_PAIR="$("$REPO_DIR/clients/oc-limits.sh" qwen4-35b)" \
     || die "oc-limits.sh refused qwen4-35b (repo bug: please open an issue)"
   OC_QWEN4_35B_CTX="${OC_QWEN4_35B_PAIR%% *}"; OC_QWEN4_35B_OUT="$(echo "$OC_QWEN4_35B_PAIR" | cut -d' ' -f2)"
-  OC_QWEN4_35B_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label qwen4-35b 1048576 || true)"
+  OC_QWEN4_35B_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$QWEN4_35B_POINT_CHOICE" 1048576 || true)"
 fi
 # An earlier fit of its OpenCode 2 limits to this box's pool (the cockpit's automatic fit, its Settings button), the same
 # block in both configs, is kept, as the 27B's fit is (fitted() below), and the compaction goes with it: this run wrote
@@ -4316,7 +4341,7 @@ if [ "$INKLING_BOOT" -eq 1 ] && [ "$OC_INKLING" -eq 1 ]; then
 fi
 if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ]; then
   # the Qwen4 35B-A3B lane is this box's lane: opencode's default stays on it
-  OC_POINT_LANE=qwen4-35b; OC_POINT_CHOICE=qwen4-35b; OC_POINT_WINDOW=1048576
+  OC_POINT_LANE=qwen4-35b; OC_POINT_CHOICE="$QWEN4_35B_POINT_CHOICE"; OC_POINT_WINDOW=1048576
 fi
 python3 "$REPO_DIR/clients/oc-point-default.py" "$CONFIG_DIR/opencode.json" "$OC_POINT_LANE" "$OC_POINT_CHOICE" "$OC_POINT_WINDOW" \
   || die "could not point the generated opencode config at the installed lane"
@@ -5101,6 +5126,8 @@ else
       [ "$NEW_BOX_QWEN4" -eq 0 ] || die "the Qwen4 35B-A3B lane, this new box's serving lane, did not install (see above); retry with ./install.sh"
       echo "NOTE: the Qwen4 35B-A3B lane did not install or update; retry with ./lanes/install-qwen4-35b.sh --no-smoke"
     fi
+    # whatever its installer returned: it may have put in the unit for the other checkpoint before a proof that failed
+    qwen4_clients_follow
   fi
   if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
     side_install embeddings "$(side_mode embeddings "$WITH_EMBEDDINGS")" "$WITH_EMBEDDINGS" \
@@ -5609,6 +5636,8 @@ except Exception as e:
         QWEN4_35B_STATE=failed
         echo "NOTE: the Qwen4 35B-A3B lane did not install (the lines above say why); the rest goes on."
       fi
+      # whatever its installer returned: it may have put in the unit for the other checkpoint before a proof that failed
+      qwen4_clients_follow
     fi
     if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
       step "pplx-embed v1 0.6B lane (embeddings of texts, on the CPU, beside every lane)"
@@ -5854,7 +5883,7 @@ except Exception as e:
     lane_line "LFM2.5     " "$LFM25_STATE" lfm25 lfm25 "80 GB" "$LFM25_UNIT_PATH"
     lane_line "LFM3       " "$LFM3_STATE" lfm3 lfm3 "41 GB" "$LFM3_UNIT_PATH"
     lane_line "Inkling    " "$INKLING_STATE" inkling inkling "75 GB" "$INKLING_UNIT_PATH"
-    lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b qwen4-35b "101 GB" "$QWEN4_35B_UNIT_PATH"
+    lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b "$QWEN4_35B_POINT_CHOICE" "$QWEN4_35B_SIZE" "$QWEN4_35B_UNIT_PATH"
     lane_line "Embeddings " "$EMBEDDINGS_STATE" embeddings - "57 GB" "$EMBEDDINGS_UNIT_PATH"
     lane_line "Clipstral  " "$CLIPSTRAL_STATE" clipstral - "57 GB" "$CLIPSTRAL_UNIT_PATH"
     lane_line "OCR        " "$OCR_STATE" ocr - "56 GB" "$OCR_UNIT_PATH"

@@ -148,7 +148,7 @@ LANES = {
     # --served-model-name qwen4-35b-a3b
     "qwen4-35b": {"unit": "qwen38-qwen4-35b.service", "installer": "install-qwen4-35b.sh", "flags": True, "kind": "text",
                   "engine": "sglang", "b12x": False,
-                  "targets": ("qwen4-35b",), "heavy_64": (),
+                  "targets": ("qwen4-35b", "qwen4-35b-uncensored"), "heavy_64": (),
                   "served": "qwen4-35b-a3b", "provider": "qwen4-35b", "ports": (TEXT_PORT,), "fits_64": False,
                   "title": "Qwen4 35B-A3B"},
     # install-embeddings.sh: this repo's pplx-server.py on the CPU, in the 27B lane's SGLang image, beside any lane like the

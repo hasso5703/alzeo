@@ -1076,13 +1076,21 @@ class InstallShSaysTheSame(unittest.TestCase):
             if lane in LANES and (unit != UNIT[lane] or LANE_OF_VAR.get(var) != lane):
                 p.append(f"{where} side_begun {lane}: probes {unit}, sets {var}_FRESH, the registry says {UNIT[lane]}, {VAR[lane]}")
         # its summary, a line per lane: its flag, a target of its own, its unit
-        lines, where = finds(rel, sh, r'^\s*lane_line "[^"]*" "\$[A-Z0-9_]+" ([a-z0-9-]+) ([a-z0-9-]+) "\d+ GB" (\S+)$')
+        # a target, or the variable that names the one the box serves, its first target by default, and a size, or the
+        # variable that holds it (the Qwen4 35B-A3B lane's two checkpoints, review of v1.64.5)
+        lines, where = finds(rel, sh, r'^\s*lane_line "[^"]*" "\$[A-Z0-9_]+" ([a-z0-9-]+) ([a-z0-9-]+|"\$[A-Z0-9_]+") '
+                                      r'(?:"\d+ GB"|"\$[A-Z0-9_]+") (\S+)$')
         p.same(f"{where} its lane_line calls, their flags", [x[0] for x in floor(lines, f"{rel} lane_line", len(FLAGGED))], FLAGGED)
         for flag, target, unit in lines:
             unit = paths.get(unit.strip('"').lstrip("$").strip("{}"), unit.rsplit("/", 1)[-1])
             if flag in LANES:
                 # a lane the switch does not drive names no target: "-" (the embed lane, beside every lane)
                 want = LANES[flag]["targets"][0] if LANES[flag]["targets"] else "-"
+                if target.startswith('"$'):
+                    var = target.strip('"$')
+                    if not re.search(rf'^{var}="\$\{{{var}:-{re.escape(want)}\}}"$', sh, re.M):
+                        p.append(f"{where} lane_line {flag} {target}: {var} does not default to {want}")
+                    target = want
                 if target != want or unit != UNIT[flag]:
                     p.append(f"{where} lane_line {flag} {target} {unit}: its target is {want}, "
                              f"its unit is {UNIT[flag]}")

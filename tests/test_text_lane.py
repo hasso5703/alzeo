@@ -104,7 +104,7 @@ class Box:
 
 def qwen4_note():
     """switch-model.sh's lines that note the text lane when it switches to the Qwen4 35B-A3B lane: the lane before it."""
-    at = SWITCH.index('if [ "$CHOICE" = "qwen4-35b" ]; then')
+    at = SWITCH.index('if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then')
     m = re.compile(r"\n  for TEXT_UNIT_NAME in [^\n]*; do\n(    \[[^\n]*&& continue[^\n]*\n)?"
                    r"    if systemctl is-enabled --quiet \"\$TEXT_UNIT_NAME\" "
                    r"2>/dev/null; then\n      text_lane_note \"\$TEXT_UNIT_NAME\"(; break[^\n]*)?\n    fi\n  done\n").search(SWITCH, at)

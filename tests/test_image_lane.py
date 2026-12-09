@@ -696,7 +696,11 @@ class TheOneLinerReachesIt(unittest.TestCase):
         self.assertIn(f'lane_line "Qwen3.8 27B" "$SECOND_STATE" 27b stock "{took} GB"', self.text)
         # the lane a new 128 GB box serves since v1.63.0
         asks = re.search(r"Qwen4 35B-A3B lane \(since v1\.63\.0\) asks (\d+) GB of disk", self.text).group(1)
-        self.assertIn(f'lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b qwen4-35b "{asks} GB"', self.text)
+        # the size of the checkpoint the box serves (v1.64.5), RadixArk's the one the help says
+        self.assertIn('lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b "$QWEN4_35B_POINT_CHOICE" "$QWEN4_35B_SIZE"', self.text)
+        size = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; qwen4_35b_size qwen4-35b "{REPO}/lanes/install-qwen4-35b.sh"'],
+                              capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"}).stdout.strip()
+        self.assertEqual(size, f"{asks} GB")
 
 
 class AnUpdateKeepsTheImageLaneAsTheBootLane(unittest.TestCase):

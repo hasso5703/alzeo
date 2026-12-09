@@ -267,7 +267,9 @@ class AWholeCheckpointIsReadWholeEverywhere(unittest.TestCase):
             for n in names:
                 if n.endswith(".safetensors") and named and n not in named:
                     want["models--" + repo.replace("/", "--")] = n
-        self.assertEqual(want, {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors"})
+        self.assertEqual(want, {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors",
+                                # its copy of the draft, fetched with the repository though no unit loads it (v1.64.5)
+                                "models--dealignai--Qwen4-35B-A3B-UNCENSORED-NVFP4": "dflash2/model.safetensors"})
         for f in ("lanes.sh", "ckpt-fetch.py", "dashboard/registry.py"):
             self.assertEqual(json.loads(table.search((REPO / where(f)).read_text()).group(1)), want, f)
 

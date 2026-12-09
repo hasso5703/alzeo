@@ -95,7 +95,7 @@ eval "$l3line"
 iline="$(grep -E '^INKLING_(REPO|REV|IMAGE)=' "$REPO_DIR/lanes/install-inkling.sh")"
 eval "$iline"
 # The Qwen4 35B-A3B lane's: RadixArk's NVFP4 and its DFlash2 draft, and SGLang's qwen4 image, pulled as published.
-qline="$(grep -E '^QWEN4_35B_(REPO|REV|DRAFT_REPO|DRAFT_REV|IMAGE)=' "$REPO_DIR/lanes/install-qwen4-35b.sh")"
+qline="$(grep -E '^QWEN4_35B_(REPO|REV|UNC_REPO|UNC_REV|DRAFT_REPO|DRAFT_REV|IMAGE)=' "$REPO_DIR/lanes/install-qwen4-35b.sh")"
 eval "$qline"
 # The OCR lane's: ATH-MaaS's OvisOCR3 at its revision, its weights and its tokenizer by the sha256 install-ocr.sh pins in
 # OCR_FILES_PINNED (an array: its two LFS files read off it), and its image, the 27B lane's, tied to it with the images below.
@@ -546,6 +546,7 @@ check_model  inkling        "$INKLING_REPO" "$INKLING_REV"
 echo "Qwen4 35B-A3B lane"
 check_model  qwen4-35b       "$QWEN4_35B_REPO" "$QWEN4_35B_REV"
 check_model  qwen4-35b-draft "$QWEN4_35B_DRAFT_REPO" "$QWEN4_35B_DRAFT_REV"
+check_model  qwen4-35b-unc  "$QWEN4_35B_UNC_REPO" "$QWEN4_35B_UNC_REV"
 echo "OCR lane"
 for opin in $OCR_LFS; do  # model.safetensors -> ocr, tokenizer.json -> ocr-tokenizer
   opath="${opin%%=*}"; osha="${opin##*=}"; osha="${osha%%:*}"; olabel=ocr

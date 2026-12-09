@@ -389,6 +389,21 @@
   },
   "rev": "be794b990578ef3031eccf9f28e675a289a09ee9"
  },
+ "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4": {
+  "files": [
+   "config.json",
+   "dflash2/config.json",
+   "dflash2/model.safetensors",
+   "model-{00001..00011}-of-00011.safetensors",
+   "model.safetensors.index.json"
+  ],
+  "indexes": {
+   "model.safetensors.index.json": [
+    "model-{00001..00011}-of-00011.safetensors"
+   ]
+  },
+  "rev": "d5c7e9e04dd78be803bea6836f82159aa1dc822e"
+ },
  "edp1096/Huihui-Qwen3.8-27B-abliterated-FP8": {
   "files": [
    "config.json",

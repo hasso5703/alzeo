@@ -39,8 +39,8 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
              unsloth_boot=False, unsloth_slots="-c 524288 -np 2",
              unsloth_model="snapshots/" + "d" * 40 + "/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
              unsloth_want=False, unsloth_handed="", lfm25_unit=False, lfm25_boot=False, lfm3_unit=False, lfm3_boot=False,
-             inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_boot=False, major="1", serve_major=None,
-             new_box=False):
+             inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_unc=False, qwen4_boot=False, major="1", serve_major=None,
+             new_box=False, qwen4_want=True, qwen4_target="", recommended=False):
     t = pathlib.Path(tempfile.mkdtemp(prefix="oc-art-"))
     kolibri = t / "qwen38-kolibri.service"
     if kolibri_unit:
@@ -72,7 +72,8 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
         inkling.write_text("ExecStart=... --model-path thinkingmachines/Inkling-2-Mini --revision b85c3cfa ...\n")
     qwen4 = t / "qwen38-qwen4-35b.service"
     if qwen4_unit:
-        qwen4.write_text("ExecStart=... --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revision 7d83fac3 ...\n")
+        q4repo = "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4" if qwen4_unc else "RadixArk/Qwen4-35B-A3B-NVFP4"
+        qwen4.write_text(f"ExecStart=... --model-path {q4repo} --revision 7d83fac3 ...\n")
     if flash_running:
         (t / "launch-flash.sh").write_text(
             "docker run img python3 -m sglang.launch_server --model-path RadixArk/Qwen3.8-Flash-Next-NVFP4 "
@@ -97,6 +98,10 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
               f'LFM3_UNIT_PATH="{lfm3}"; LFM3_BOOT={1 if lfm3_boot else 0}\n'
               f'INKLING_UNIT_PATH="{inkling}"; INKLING_BOOT={1 if inkling_boot else 0}\n'
               f'QWEN4_35B_UNIT_PATH="{qwen4}"; QWEN4_35B_BOOT={1 if qwen4_boot else 0}; NEW_BOX_QWEN4={1 if new_box else 0}\n'
+              # whether this run installs the Qwen4 lane, --recommended, and the checkpoint a caller hands its installer
+              f'WANT_QWEN4_35B={1 if qwen4_want else 0}; RECOMMENDED={1 if recommended else 0}\n'
+              + (f'export QWEN4_35B_TARGET={qwen4_target}\n' if qwen4_target else "")
+              +
               # whether this run installs the Unsloth lane, and the target it hands its installer (given or moved, v1.49)
               f'WANT_FLASH_UNSLOTH={1 if unsloth_want else 0}\n'
               + (f'export FLASH_UNSLOTH_TARGET={unsloth_handed}\n' if unsloth_handed else "")
@@ -510,6 +515,27 @@ class ABoxBootingQwen4(unittest.TestCase):
         self.assertEqual(m["variants"]["off"], {"chat_template_kwargs": {"reasoning_effort": "off"}})
         self.assertEqual(m["modalities"], {"input": ["text", "image"], "output": ["text"]})
         self.assertEqual(d["provider"]["qwen4-35b"]["name"], "Qwen4 35B-A3B (DGX Spark)")
+
+    def test_a_box_serving_dealignais_checkpoint_is_labelled_as_such(self):
+        # the unit names dealignai's checkpoint: the label follows the checkpoint the box serves (read back the way the
+        # lane's installer reads it on an update), so a plain update does not relabel it as RadixArk's
+        d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"),
+                     qwen4_unit=True, qwen4_unc=True, doc=True)
+        m = d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]
+        self.assertEqual(m["name"], "Qwen4 35B-A3B NVFP4 dealignai + DFlash2 (local, 1M)")
+
+    def test_the_label_names_the_checkpoint_the_unit_names_when_the_run_begins(self):
+        """The entry is written for the checkpoint the installed unit names, whatever QWEN4_35B_TARGET or --recommended ask
+        of the lane's installer later in the run, which may leave the unit as it is (its checkpoint not in the cache yet):
+        qwen4_clients_follow renames it once the unit has changed (review of v1.64.5: a guess from QWEN4_35B_TARGET named
+        a checkpoint the box did not serve)."""
+        def name(**kw):
+            d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), qwen4_unit=True, doc=True, **kw)
+            return d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["name"]
+        self.assertEqual(name(qwen4_target="qwen4-35b-uncensored"), "Qwen4 35B-A3B NVFP4 + DFlash2 (local, 1M)")
+        self.assertEqual(name(qwen4_unc=True, qwen4_target="qwen4-35b"), "Qwen4 35B-A3B NVFP4 dealignai + DFlash2 (local, 1M)")
+        self.assertEqual(name(qwen4_unc=True, recommended=True), "Qwen4 35B-A3B NVFP4 dealignai + DFlash2 (local, 1M)")
+        self.assertEqual(name(qwen4_unc=True), "Qwen4 35B-A3B NVFP4 dealignai + DFlash2 (local, 1M)")
 
     def test_installed_but_not_at_boot_it_is_offered_and_the_27b_keeps_its_own(self):
         d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), qwen4_unit=True, doc=True)

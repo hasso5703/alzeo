@@ -12,6 +12,13 @@
 #   ./lanes/install-qwen4-35b.sh --stage FILE    the unit for this box, written to FILE with no sudo:
 #                                          switch-model.sh qwen4-35b installs FILE, once it has fetched the
 #                                          checkpoint in the lane's image
+#   QWEN4_35B_TARGET=qwen4-35b-uncensored   serve dealignai's uncensored Qwen4-35B-A3B in its own NVFP4 instead of
+#                                          RadixArk's: its weights and its copy of Qwen's tokenizer, with
+#                                          RadixArk's draft and serving flags, so the lane keeps its one
+#                                          served-model-name either way. Set, it names the checkpoint, the installed
+#                                          unit's too (switch-model.sh sets it); unset, an update keeps the checkpoint
+#                                          the installed unit names, and a new unit, or ./install.sh --recommended,
+#                                          takes RadixArk's.
 #
 # install.sh runs this on every plain install, like the other lanes; ./install.sh --no-qwen4-35b leaves it out of the
 # run that passes it. It takes 47.7 GB of weights (the checkpoint, Qwen's tokenizer inside it, and its 0.8 GB draft) and
@@ -25,7 +32,8 @@
 # the cookbook's DGX Spark recipe names, and RadixArk's DFlash2 draft, the one of the recipe's DFlash2 arm. The checkpoint
 # carries Qwen's tokenizer code as RadixArk copied it from Qwen's repository (the path the cookbook and Qwen's card
 # recommend): it renders a conversation as Qwen's own does, and refuses an argument it does not know, which SGLang never
-# passes it (it hands Qwen4's tokenizer its three thinking arguments alone).
+# passes it (it hands Qwen4's tokenizer its three thinking arguments alone). The later copy dealignai's checkpoint carries
+# renders the same prompts, and ignores such an argument with a warning.
 #
 # ONE ENGINE AT A TIME. The unit says so with Conflicts=: starting it stops whichever lane serves, and starting
 # another lane stops it.
@@ -93,8 +101,43 @@ QWEN4_35B_DRAFT_REV="cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7"
 # The two repositories at these revisions, 46,920,516,696 and 790,333,844 bytes (their files on the reference box and
 # the Hub's API, 2026-12-04), 47.71 GB (10^9 bytes) together, rounded up: the room their fetch asks.
 QWEN4_35B_GB="48"
+# dealignai's uncensored Qwen4-35B-A3B in its own NVFP4: by its card, a Hessian-calibrated GPTQ quantization (NVIDIA ModelOpt 0.48.0) of an uncensored BF16 Qwen4-35B-A3B, at the
+# revision measured on 2026-12-04: its routed experts in NVFP4, its n-gram table in FP8 and every other tensor in BF16,
+# RadixArk's layout, the same architecture and window, so RadixArk's draft and the serving flags serve both (its card
+# says the draft works with it). Its hf_quant_config.json lists no excluded module: SGLang reads config.json's, which
+# has the per-layer map (quantized_layers), and that file alone.
+# Its tokenizer and processor are Qwen's: every file of their code and configuration is, byte for byte, the file of
+# Qwen/Qwen4-35B-A3B (and of RadixArk's checkpoint since its revision of 2026-12-07), a later copy than the one RadixArk's
+# pinned revision carries, which renders the same prompts. Its unit reads them in its own snapshot, as the standard
+# one does, and tests/lane-templates-check.py pins its encoder as it pins RadixArk's. Its config.json names no code (no
+# auto_map) and differs from RadixArk's in its transformers_version alone.
+QWEN4_35B_UNC_REPO="dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4"
+QWEN4_35B_UNC_REV="d5c7e9e04dd78be803bea6836f82159aa1dc822e"
+# its snapshot, its own copy of the draft in dflash2/ (which the unit does not load) included, and RadixArk's
+# draft: 47,710,819,348 + 790,333,844 bytes, 48.50 GB, rounded up
+QWEN4_35B_UNC_GB="49"
+# the target a box comes with, and the one ./install.sh --recommended moves a box back to
+QWEN4_35B_DEFAULT="qwen4-35b"
 LOCAL_IMAGE="$QWEN4_35B_IMAGE"
-MODEL="$QWEN4_35B_REPO"; MODEL_REV="$QWEN4_35B_REV"; WEIGHTS_GB="$QWEN4_35B_GB"
+# The checkpoint: the installed unit's when it names one (an update keeps what the box serves), else QWEN4_35B_TARGET,
+# read the way install-kolibri.sh reads its variant for its two checkpoints.
+# One reading of it for this installer, install.sh and conformity.py (lanes.sh, qwen4_35b_target: its lines, its comments
+# left out; review of v1.64.5)
+INSTALLED_TARGET="$(qwen4_35b_target "$INSTALLED" "${BASH_SOURCE[0]}")"
+# ./install.sh --recommended installs the default checkpoint whatever the installed unit names
+if [ "${QWEN38_RECOMMENDED:-0}" = 1 ]; then INSTALLED_TARGET=""; fi
+# an uninstall serves no checkpoint: a stray QWEN4_35B_TARGET does not stop it (review of v1.64.5)
+[ "$ACTION" != uninstall ] || QWEN4_35B_TARGET=""
+case "${QWEN4_35B_TARGET:-}" in
+  "") TARGET="$QWEN4_35B_DEFAULT"; [ "$INSTALLED_TARGET" = qwen4-35b-uncensored ] && TARGET=qwen4-35b-uncensored ;;
+  qwen4-35b|qwen4-35b-uncensored) TARGET="$QWEN4_35B_TARGET" ;;
+  *) die "QWEN4_35B_TARGET takes qwen4-35b or qwen4-35b-uncensored, got: $QWEN4_35B_TARGET" ;;
+esac
+if [ "$TARGET" = qwen4-35b-uncensored ]; then
+  MODEL="$QWEN4_35B_UNC_REPO"; MODEL_REV="$QWEN4_35B_UNC_REV"; WEIGHTS_GB="$QWEN4_35B_UNC_GB"
+else
+  MODEL="$QWEN4_35B_REPO"; MODEL_REV="$QWEN4_35B_REV"; WEIGHTS_GB="$QWEN4_35B_GB"
+fi
 # Its pull at its peak: 37.8 GB unpacked (docker image inspect on the reference box) and 16.3 GB to download (its arm64
 # build on Docker Hub, read 2026-12-04), which the containerd image store (Docker 29's default on a new install) keeps
 # beside it, 50.4 GiB; ceil(x 1.02) + 1 as df -BG rounds up (install-lfm3.sh counts its image so).
@@ -107,7 +150,7 @@ if [ "$ACTION" = uninstall ]; then
   step "Removing the Qwen4 35B-A3B lane"
   vlane_uninstall_unit
   vlane_uninstall_clients
-  slane_uninstall_runtime "$QWEN4_35B_REPO" "$QWEN4_35B_DRAFT_REPO"
+  slane_uninstall_runtime "$QWEN4_35B_REPO" "$QWEN4_35B_UNC_REPO" "$QWEN4_35B_DRAFT_REPO"
   exit 0
 fi
 
@@ -115,8 +158,8 @@ fi
 render_unit(){
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" -e "s|__HOME__|$HOME|g" \
       -e "s|__IMAGE__|$QWEN4_35B_IMAGE|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
-      -e "s|__MODEL__|$QWEN4_35B_REPO|g" -e "s|__REV__|$QWEN4_35B_REV|g" \
-      -e "s|__TOKENIZER__|/root/.cache/huggingface/hub/models--${QWEN4_35B_REPO//\//--}/snapshots/$QWEN4_35B_REV|g" \
+      -e "s|__MODEL__|$MODEL|g" -e "s|__REV__|$MODEL_REV|g" \
+      -e "s|__TOKENIZER__|/root/.cache/huggingface/hub/models--${MODEL//\//--}/snapshots/$MODEL_REV|g" \
       -e "s|__DRAFT__|$QWEN4_35B_DRAFT_REPO|g" -e "s|__DRAFT_REV__|$QWEN4_35B_DRAFT_REV|g" \
       -e "s|__ENGINE_BIND__|$ENGINE_BIND|g" -e "s|__PORT__|$PORT|g" \
       "$HERE/systemd/$UNIT.template" > "$1"
@@ -135,18 +178,20 @@ install_service(){
   slane_service_files "${QWEN4_35B_CACHES[@]}"
   RENDER="$(mktemp)"; trap 'rm -f "$RENDER"' EXIT
   render_unit "$RENDER"
-  vlane_put_unit "$RENDER"
+  # with the two start files it mounts (slane_service_files writes them above): a lane that serves and started before
+  # either was written runs an older one, which the installer says and vlane_prove restarts for (review of v1.64.5)
+  vlane_put_unit "$RENDER" "$CONFIG_DIR/sglang-start.sh" "$CONFIG_DIR/sglang-start.py"
   # Installed, not switched to: the lane this box serves stays the lane it serves.
   echo "installed as a lane of its own. Switch to it like any lane:"
   echo "  the cockpit: Load on Qwen4 35B-A3B in the Lanes view"
-  echo "  a terminal : ./switch-model.sh qwen4-35b, then the commands it prints"
+  echo "  a terminal : ./switch-model.sh qwen4-35b (or qwen4-35b-uncensored), then the commands it prints"
 }
 
 # The checkpoint and the draft, in the lane's image (vllm-lane.sh's fetch, ckpt-fetch.py), both pinned as refs/main: the
 # unit names each revision, runs with HF_HUB_OFFLINE=1, and SGLang's speculative hook reads the draft's config by its
 # name, through refs/main, which a download by commit never writes (as the Liquid AI LFM2.5 24B-A2B lane's draft).
 fetch_files(){
-  vlane_fetch "$QWEN4_35B_REPO" "$QWEN4_35B_REV" pin
+  vlane_fetch "$MODEL" "$MODEL_REV" pin
   vlane_fetch "$QWEN4_35B_DRAFT_REPO" "$QWEN4_35B_DRAFT_REV" pin
 }
 
@@ -159,16 +204,16 @@ if [ "$MODE" = stage ]; then
   exit 0
 fi
 
-step "1/5 Preflight (Qwen4 35B-A3B: $QWEN4_35B_REPO @ ${QWEN4_35B_REV:0:12}, $QWEN4_35B_DRAFT_REPO @ ${QWEN4_35B_DRAFT_REV:0:12})"
+step "1/5 Preflight (Qwen4 35B-A3B: $MODEL @ ${MODEL_REV:0:12}, $QWEN4_35B_DRAFT_REPO @ ${QWEN4_35B_DRAFT_REV:0:12})"
 vlane_preflight lanes/engine-preflight.sh lanes/engine-secrets.sh lanes/ckpt-fetch.py lanes/sglang-start.py lanes/sglang-start.sh
-vlane_room "$QWEN4_35B_IMAGE" "$QWEN4_35B_REPO" "$QWEN4_35B_DRAFT_REPO"
+vlane_room "$QWEN4_35B_IMAGE" "$MODEL" "$QWEN4_35B_DRAFT_REPO"
 if [ "$MODE" = units ]; then
   echo "OK: $(uname -m), key present; the image and the checkpoint come with the lane's first Load"
   install_service
   step "Done: the Qwen4 35B-A3B lane is installed; its first Load prepares it"
   echo "  the cockpit: Load on Qwen4 35B-A3B in the Lanes view pulls its image (16.3 GB to download), fetches its"
-  echo "               checkpoint and its draft (about $QWEN4_35B_GB GB), then starts it"
-  echo "  a terminal : ./lanes/install-qwen4-35b.sh --prepare, then ./switch-model.sh qwen4-35b and the commands it prints"
+  echo "               checkpoint and its draft (about $WEIGHTS_GB GB), then starts it"
+  echo "  a terminal : ./lanes/install-qwen4-35b.sh --prepare, then ./switch-model.sh qwen4-35b (or qwen4-35b-uncensored) and the commands it prints"
   exit 0
 fi
 
@@ -189,7 +234,7 @@ if [ "$MODE" = prepare ]; then
   exit 0
 fi
 
-step "3/5 Checkpoint and draft ($QWEN4_35B_REPO @ ${QWEN4_35B_REV:0:12}, $QWEN4_35B_DRAFT_REPO @ ${QWEN4_35B_DRAFT_REV:0:12}, resumable)"
+step "3/5 Checkpoint and draft ($MODEL @ ${MODEL_REV:0:12}, $QWEN4_35B_DRAFT_REPO @ ${QWEN4_35B_DRAFT_REV:0:12}, resumable)"
 fetch_files
 
 install_service

@@ -3350,7 +3350,9 @@ def conformity_state():
                                          "qwen38-kolibri.service", "qwen38-image.service", "qwen38-video.service",
                                          # conformity.py's observe reads the Unsloth GGUF lane's unit (v1.49): its mtime
                                          # is part of what the plan depends on, so it busts the cache too
-                                         "qwen38-flash-unsloth.service")]
+                                         "qwen38-flash-unsloth.service",
+                                         # and the Qwen4 35B-A3B lane's, whose checkpoint it reads (v1.64.5)
+                                         "qwen38-qwen4-35b.service")]
                  + [CONFIG_DIR / n for n in ("launch-flash.sh", "installed.json", "api-key", "text-lane", "text-lane-sglang")]
                  # the installers conformity.py reads (its SIDE): a list of them here missed the Unsloth GGUF lane's,
                  # whose default and two targets observe reads (second review of v1.49.0)
@@ -3468,7 +3470,7 @@ def _guard_failed(err: str):
 VAR2TARGET = {"STOCK_REV": "stock", "UNC_REV": "uncensored", "FP8_REV": "fp8",
               "UNCFP8_REV": "uncensored-fp8", "ARETE_REV": "arete", "DAISYROSE_REV": "daisyrose", "FLASH_REV": "flash",
               "FLASH_NVDA_REV": "flash-nvda", "FLASH_UNC_REV": "flash-uncensored", "LFM25_REV": "lfm25",
-              "INKLING_REV": "inkling", "QWEN4_35B_REV": "qwen4-35b"}
+              "INKLING_REV": "inkling", "QWEN4_35B_REV": "qwen4-35b", "QWEN4_35B_UNC_REV": "qwen4-35b-uncensored"}
 UNIT_PATHS = {"qwen38-sglang.service": SYSTEMD_DIR / "qwen38-sglang.service",
               "qwen38-flash.service": CONFIG_DIR / "launch-flash.sh",
               "qwen38-lfm25.service": LFM25_UNIT_PATH,
@@ -5228,7 +5230,7 @@ ACTIONS = {
                               "flash", "flash-nvda", "flash-uncensored", "flash-local", "image", "image-turbo",
                               "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "ornith-122b",
                               "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                              "inkling", "qwen4-35b"]},
+                              "inkling", "qwen4-35b", "qwen4-35b-uncensored"]},
         "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"]],
         # A switch can download a whole checkpoint (JOB_IDLE_S). Past its deadline the job's
         # whole process group is stopped (run_job): the download went on after the job said
@@ -5333,7 +5335,7 @@ def target_lane(target: str) -> str:
         return "lfm3"
     if target == "inkling":
         return "inkling"
-    if target == "qwen4-35b":
+    if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return "qwen4-35b"
     if target in ("embeddings", "clipstral", "ocr"):
         return target
@@ -5380,7 +5382,8 @@ TARGET_PIN = {"stock": "STOCK_REV", "uncensored": "UNC_REV", "fp8": "FP8_REV", "
               # the Unsloth GGUF lane's two targets, two folders of one repository at one revision
               "flash-unsloth-iq3": "FLASH_UNSLOTH_REV",
               "image-h3": "IMAGE_H3_MODEL_PIN_REV", "transcribe": "TRANSCRIBE_REV", "lfm25": "LFM25_REV",
-              "lfm3": "LFM3_REV", "inkling": "INKLING_REV", "qwen4-35b": "QWEN4_35B_REV"}
+              "lfm3": "LFM3_REV", "inkling": "INKLING_REV", "qwen4-35b": "QWEN4_35B_REV",
+              "qwen4-35b-uncensored": "QWEN4_35B_UNC_REV"}
 # The Nemotron lanes load a drafter with the checkpoint, and their Download (the switch's --fetch)
 # fetches both: Library's state of such a target counts its drafter too. Bolt's read whole with its
 # drafter missing, which its Load then fetched (found on the reference box, 2026-10-15). The 27B's
@@ -5393,7 +5396,8 @@ TARGET_DRAFT_PIN = {"nemotron": "NEMOTRON_BOLT_DRAFT_REV", "nemotron-super": "NE
                     # the Liquid AI LFM2.5 24B-A2B lane's DSpark draft, which its Download fetches with its checkpoint
                     "lfm25": "LFM25_DRAFT_REV",
                     # the Qwen4 35B-A3B lane's DFlash2 draft, which its Download fetches with its checkpoint
-                    "qwen4-35b": "QWEN4_35B_DRAFT_REV"}
+                    # both checkpoints of the Qwen4 lane take RadixArk's DFlash2 draft
+                    "qwen4-35b": "QWEN4_35B_DRAFT_REV", "qwen4-35b-uncensored": "QWEN4_35B_DRAFT_REV"}
 # What of a drafter's repository a target loads, when not all of it: the text encoder's folder of MiniMax-H3,
 # whose snapshot holds the video lane's partitions too
 TARGET_DRAFT_ALLOW = {"image-h3": ["text_encoder/*"]}
@@ -5516,7 +5520,7 @@ def target_unit(target: str) -> Path:
         return LFM3_UNIT_PATH
     if target == "inkling":
         return INKLING_UNIT_PATH
-    if target == "qwen4-35b":
+    if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return QWEN4_35B_UNIT_PATH
     if target.startswith("flash"):
         return UNIT_PATHS["qwen38-flash.service"]

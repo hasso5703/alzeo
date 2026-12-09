@@ -12,6 +12,7 @@ import math
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -188,6 +189,41 @@ class TheStagedUnit(unittest.TestCase):
         for f in ("sglang-start.py", "sglang-start.sh"):
             self.assertEqual((self.cfg / f).read_bytes(), (REPO / "lanes" / f).read_bytes(), f)
 
+    def test_dealignais_unit_reads_its_own_snapshot_tokenizer_included(self):
+        """dealignai's checkpoint carries Qwen's tokenizer, byte for byte the files of Qwen/Qwen4-35B-A3B: its unit reads
+        the weights and the tokenizer in its own snapshot, as the standard unit does, and needs no other repository (a
+        tokenizer read in RadixArk's snapshot left a box that never fetched RadixArk's checkpoint unable to switch
+        offline, and a deletion of it in Library unseen: review of pull request #89)."""
+        rc, out = self.stage(QWEN4_35B_TARGET="qwen4-35b-uncensored")
+        self.assertEqual(rc, 0, out)
+        cmd = re.sub(r"\s+", " ", exec_command(self.out.read_text()))
+        repo, rev = PINS["QWEN4_35B_UNC_REPO"], PINS["QWEN4_35B_UNC_REV"]
+        self.assertIn(f"--model-path {repo} --revision {rev} ", cmd)
+        self.assertIn(f"--tokenizer-path /root/.cache/huggingface/hub/models--{repo.replace('/', '--')}/snapshots/{rev} ", cmd)
+        self.assertNotIn("RadixArk--Qwen4-35B-A3B-NVFP4", cmd)
+
+    def test_its_unit_goes_in_with_every_file_of_the_config_folder_it_mounts(self):
+        """vlane_put_unit compares the files it is given with the start of a lane that serves: one the unit mounts and
+        the call leaves out is never seen as newer, and an update that changes it alone says nothing and proves the
+        engine that still runs the older one (review of v1.64.5: the two start files of v1.64.4)."""
+        self.assertEqual(self.stage()[0], 0)
+        mounted = set(re.findall(r"source=[^,\s]*/\.config/qwen38/([A-Za-z0-9._-]+)", self.out.read_text()))
+        self.assertTrue({"sglang-start.sh", "sglang-start.py"} <= mounted, mounted)
+        # but the key's file: engine-secrets.sh writes it before every start of every lane (ExecStartPre), so a key
+        # changed reaches the engine at its next start, and no lane's installer hands it to vlane_put_unit
+        mounted.discard("engine-secrets.yaml")
+        call = re.search(r"^  vlane_put_unit (.*)$", TEXT.split("install_service(){", 1)[1], re.M).group(1)
+        for name in sorted(mounted):
+            self.assertIn(f'"$CONFIG_DIR/{name}"', call, name)
+
+    def test_the_end_of_the_install_names_the_checkpoint_the_box_serves(self):
+        """Its line in the summary of an install offers the switch to the checkpoint the box serves: a box serving the
+        checkpoint of dealignai's was told ./switch-model.sh qwen4-35b, which replaces it (review of v1.64.5)."""
+        line = [ln for ln in (REPO / "install.sh").read_text().splitlines() if ln.strip().startswith('lane_line "Qwen4 35B')]
+        self.assertEqual(len(line), 1, line)
+        # $1 label, $2 state, $3 its flag, $4 its switch target (lane_line in install.sh)
+        self.assertEqual(shlex.split(line[0])[4], "$QWEN4_35B_POINT_CHOICE")
+
     def test_its_engine_is_the_one_engine_on_the_box(self):
         self.assertEqual(self.stage()[0], 0)
         head = self.out.read_text().split("[Service]")[0]
@@ -231,7 +267,12 @@ class TheRoomItsFetchAsks(unittest.TestCase):
         sh = (REPO / "install.sh").read_text()
         total = int(PINS["QWEN4_35B_GB"]) + int(m.group(3))
         self.assertIn(f"--no-qwen4-35b        leave the Qwen4 35B-A3B lane (SGLang, {total} GB)", sh)
-        self.assertIn(f'lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b qwen4-35b "{total} GB"', sh)
+        self.assertIn('lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b "$QWEN4_35B_POINT_CHOICE" "$QWEN4_35B_SIZE"', sh)
+        # the size of the checkpoint the box serves: dealignai's is a GB larger (review of v1.64.5)
+        out = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; inst="{REPO}/lanes/install-qwen4-35b.sh"; '
+                              'qwen4_35b_size qwen4-35b "$inst"; qwen4_35b_size qwen4-35b-uncensored "$inst"'],
+                             capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"}).stdout.split("\n")
+        self.assertEqual(out[:2], [f"{total} GB", f"{int(PINS['QWEN4_35B_UNC_GB']) + int(m.group(3))} GB"])
 
 
 class TheFetch(unittest.TestCase):
@@ -240,14 +281,114 @@ class TheFetch(unittest.TestCase):
         revisions and runs offline, and SGLang's speculative hook reads the draft's config by its name, through refs/main,
         which a download by commit never writes (as the Liquid AI LFM2.5 24B-A2B lane's draft). The installer fetches the
         two, the switch the two in one loop."""
-        self.assertIn('vlane_fetch "$QWEN4_35B_REPO" "$QWEN4_35B_REV" pin', TEXT)
+        self.assertIn('vlane_fetch "$MODEL" "$MODEL_REV" pin', TEXT)
         self.assertIn('vlane_fetch "$QWEN4_35B_DRAFT_REPO" "$QWEN4_35B_DRAFT_REV" pin', TEXT)
         self.assertEqual(TEXT.count("vlane_fetch "), 2)
-        self.assertIn('vlane_room "$QWEN4_35B_IMAGE" "$QWEN4_35B_REPO" "$QWEN4_35B_DRAFT_REPO"', TEXT)
-        block = (REPO / "switch-model.sh").read_text().split('if [ "$CHOICE" = "qwen4-35b" ]; then')[1].split("\nfi\n")[0]
+        self.assertIn('vlane_room "$QWEN4_35B_IMAGE" "$MODEL" "$QWEN4_35B_DRAFT_REPO"', TEXT)
+        block = (REPO / "switch-model.sh").read_text().split('if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then')[1].split("\nfi\n")[0]
         self.assertIn('"$QWEN4_35B_REPO $QWEN4_35B_REV $QWEN4_35B_GB" "$QWEN4_35B_DRAFT_REPO $QWEN4_35B_DRAFT_REV 1"', block)
         self.assertIn('"$QWEN4_35B_R" "$QWEN4_35B_V" --offline-first --refs-main pin', block)
         self.assertEqual(block.count("docker run --rm --init"), 1)
+
+
+class TheTargetGiven(unittest.TestCase):
+    """QWEN4_35B_TARGET: refused by install.sh before its first step when it names no checkpoint, and no obstacle to
+    removing the lane (review of v1.64.5: refused only by the lane's installer, once the rest was installed, and before
+    its --uninstall too)."""
+
+    def test_install_sh_refuses_another_value_before_its_first_step(self):
+        sh = (REPO / "install.sh").read_text()
+        start = sh.index("# and the Qwen4 35B-A3B lane's, refused here")
+        block = sh[start:sh.index("\nesac\n", start) + len("\nesac\n")]
+        self.assertLess(start, sh.index('\nstep "'), "refused after a step began")
+        for value, ok in (("", True), ("qwen4-35b", True), ("qwen4-35b-uncensored", True), ("uncensored", False)):
+            with self.subTest(value=value):
+                r = subprocess.run(["bash", "-c", 'die(){ echo "DIE: $*"; exit 1; }\n'
+                                    f'_ENV_QWEN4_35B_TARGET="{value}"\n' + block + "echo PASSED\n"],
+                                   capture_output=True, text=True, timeout=30)
+                self.assertEqual("PASSED" in r.stdout, ok, r.stdout + r.stderr)
+                if not ok:
+                    self.assertIn("QWEN4_35B_TARGET takes qwen4-35b (RadixArk's NVFP4) or qwen4-35b-uncensored", r.stdout)
+
+    def test_a_stray_value_does_not_stop_an_uninstall(self):
+        d = pathlib.Path(tempfile.mkdtemp(prefix="qwen4-35b-stray-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        units, home, hf, bin_ = d / "units", d / "home", d / "hf", d / "bin"
+        for x in (units, home / ".config/qwen38", hf, bin_):
+            x.mkdir(parents=True)
+        for tool in ("docker", "systemctl", "sudo"):
+            (bin_ / tool).write_text('#!/bin/bash\n[ "$1" = is-enabled ] || [ "$1" = is-active ] && exit 1\n'
+                                     + ('exec "$@"\n' if tool == "sudo" else "exit 0\n"))
+            (bin_ / tool).chmod(0o755)
+        r = subprocess.run(["bash", str(REPO / "lanes/install-qwen4-35b.sh"), "--uninstall"], capture_output=True, text=True,
+                           timeout=120, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(home), "HF_CACHE": str(hf),
+                                             "LANES_UNIT_DIR": str(units), "QWEN38_MEMORY_CLASS": "128",
+                                             "QWEN4_35B_TARGET": "uncensored"})
+        self.assertNotIn("QWEN4_35B_TARGET takes", r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class TheClientsFollow(unittest.TestCase):
+    """install.sh's qwen4_clients_follow, once the lane's installer has run: the unit names the other checkpoint now,
+    ./switch-model.sh <it> --clients renames the entry and the end of the install offers it with its size; the same
+    checkpoint, nothing runs (review of v1.64.5)."""
+
+    def follow(self, unc, choice, oc=1):
+        d = pathlib.Path(tempfile.mkdtemp(prefix="qwen4-35b-follow-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / "lanes").mkdir()
+        (d / "lanes/install-qwen4-35b.sh").write_text(TEXT)
+        log = d / "switch.log"
+        (d / "switch-model.sh").write_text(f'#!/bin/bash\necho "$*" >> "{log}"\n')
+        (d / "switch-model.sh").chmod(0o755)
+        repo = PINS["QWEN4_35B_UNC_REPO"] if unc else PINS["QWEN4_35B_REPO"]
+        unit = d / "qwen38-qwen4-35b.service"
+        unit.write_text(f"# a header naming --model-path {PINS['QWEN4_35B_UNC_REPO']} --revision x\n"
+                        f"ExecStart=/bin/bash -c 'exec docker run x --model-path {repo} --revision y --port 30000'\n")
+        sh = (REPO / "install.sh").read_text()
+        start = sh.index("qwen4_clients_follow(){")
+        fn = sh[start:sh.index("\n}\n", start) + 3]
+        r = subprocess.run(["bash", "-c", f'set -eu\n. "{REPO}/lanes/lanes.sh"\nREPO_DIR="{d}"\n'
+                            f'QWEN4_35B_UNIT_PATH="{unit}"\nQWEN4_35B_POINT_CHOICE={choice}\nQWEN4_35B_SIZE=x\nOC_QWEN4_35B={oc}\n' + fn
+                            + '\nqwen4_clients_follow\necho "NOW=$QWEN4_35B_POINT_CHOICE SIZE=$QWEN4_35B_SIZE"\n'],
+                           capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout, log.read_text() if log.exists() else ""
+
+    def test_the_entry_follows_a_unit_that_names_the_other_checkpoint(self):
+        out, calls = self.follow(unc=True, choice="qwen4-35b")
+        self.assertEqual(calls, "qwen4-35b-uncensored --clients\n")
+        self.assertIn(f"NOW=qwen4-35b-uncensored SIZE={int(PINS['QWEN4_35B_UNC_GB']) + 53} GB", out)
+        out, calls = self.follow(unc=False, choice="qwen4-35b-uncensored")
+        self.assertEqual(calls, "qwen4-35b --clients\n")
+
+    def test_a_run_that_wrote_no_entry_names_none_and_its_summary_follows(self):
+        out, calls = self.follow(unc=True, choice="qwen4-35b", oc=0)
+        self.assertEqual(calls, "")
+        self.assertIn("NOW=qwen4-35b-uncensored", out)
+
+    def test_it_runs_whatever_the_lanes_installer_returned(self):
+        """After the lane's install, outside its success branch: the installer may have put in the unit for the other
+        checkpoint before a proof that failed (third review of v1.64.5)."""
+        sh = (REPO / "install.sh").read_text()
+        for head in ('    if side_install qwen4-35b "$(side_mode', '      if side_install qwen4-35b "$QWEN4_35B_MODE"'):
+            start = sh.index(head)
+            indent = len(head) - len(head.lstrip())
+            close = sh.index("\n" + " " * indent + "fi\n", start) + indent + 4
+            self.assertNotIn("qwen4_clients_follow", sh[start:close])
+            after = [ln.strip() for ln in sh[close:close + 400].splitlines() if ln.strip() and not ln.strip().startswith("#")]
+            self.assertEqual(after[0], "qwen4_clients_follow", sh[close:close + 300])
+
+    def test_a_switch_records_the_checkpoint_as_the_operators_choice(self):
+        block = (REPO / "switch-model.sh").read_text().split(
+            'if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then')[1].split("\nfi\n")[0]
+        self.assertIn('lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \\\n    QWEN4_35B_TARGET "$CHOICE"',
+                      block)
+
+    def test_the_same_checkpoint_runs_nothing(self):
+        out, calls = self.follow(unc=True, choice="qwen4-35b-uncensored")
+        self.assertEqual(calls, "")
+        self.assertIn("NOW=qwen4-35b-uncensored SIZE=x", out)
 
 
 class TheUninstall(unittest.TestCase):
@@ -447,7 +588,7 @@ class ItsClients(unittest.TestCase):
         low = re.search(r"LOW=\$\(\( (\d+) \* 92 / 100 \* 90 / 100 \)\)", "\n".join(block[:4]))
         self.assertIsNotNone(low, "the CI's check of the qwen4-35b pair is no longer where this reads it")
         self.assertEqual(int(low.group(1)), POOL)
-        sh = (REPO / "clients/oc-limits.sh").read_text().split("  qwen4-35b)", 1)[1].split(";;", 1)[0]
+        sh = (REPO / "clients/oc-limits.sh").read_text().split("  qwen4-35b|qwen4-35b-uncensored)", 1)[1].split(";;", 1)[0]
         said = re.search(r"<=\s+([\d,]+) x 0\.92 x 0\.90", sh)
         self.assertIsNotNone(said, "oc-limits.sh's arithmetic for the lane is no longer where this reads it")
         self.assertEqual(int(said.group(1).replace(",", "")), POOL)

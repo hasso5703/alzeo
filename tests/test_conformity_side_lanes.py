@@ -100,6 +100,34 @@ class EachOneIsReadBackFromItsUnit(unittest.TestCase):
         self.assertEqual(classes(units, cfg), {})
 
 
+class TheQwen4Checkpoint(unittest.TestCase):
+    """The Qwen4 35B-A3B lane's checkpoint, read back from its unit: dealignai's is a choice, which --recommended moves
+    back to RadixArk's and says so (review of v1.64.5: it moved without this list saying it)."""
+
+    def units_with(self, repo):
+        units, cfg = box()
+        (pathlib.Path(units) / "qwen38-qwen4-35b.service").write_text(
+            "# its header may name --model-path dealignai/x --revision y\n"
+            f"ExecStart=/bin/bash -c 'exec docker run x --model-path {repo} --revision z --port 30000'\n")
+        return units, cfg
+
+    def test_dealignais_checkpoint_is_a_choice_that_recommended_moves(self):
+        unc = line("install-qwen4-35b.sh", r'^QWEN4_35B_UNC_REPO=').split('"')[1]
+        units, cfg = self.units_with(unc)
+        self.assertEqual(conformity.observe(units, cfg)["QWEN4_35B_TARGET"], "qwen4-35b-uncensored")
+        self.assertEqual(classes(units, cfg), {"QWEN4_35B_TARGET": ("choice", "never-default")})
+        items = conformity.plan(cfg, "27b", {}, units_dir=units, home=HOME, recommended_run=True)
+        self.assertIn("  moves now    Qwen4 35B-A3B checkpoint qwen4-35b-uncensored, to qwen4-35b: --recommended moves it, "
+                      "a choice of yours or not", conformity.plan_lines(items, "v1.64.5"))
+
+    def test_radixarks_checkpoint_is_what_is_recommended(self):
+        std = line("install-qwen4-35b.sh", r'^QWEN4_35B_REPO=').split('"')[1]
+        units, cfg = self.units_with(std)
+        self.assertEqual(conformity.observe(units, cfg)["QWEN4_35B_TARGET"], "qwen4-35b")
+        self.assertEqual(conformity.recommended()["QWEN4_35B_TARGET"], "qwen4-35b")
+        self.assertEqual(classes(units, cfg), {})
+
+
 class RecommendedMovesEveryChoiceButTheSites(unittest.TestCase):
     def setUp(self):
         self.units, self.cfg = box(flash_target="nvidia/Qwen3.8-Flash-Next-NVFP4", kolibri=NVFP4,

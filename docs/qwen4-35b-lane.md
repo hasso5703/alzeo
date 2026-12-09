@@ -192,11 +192,28 @@ Through the proxy on `:30001`, with the box's key, as model `qwen4-35b-a3b`:
 
 The checkpoint is published under the Apache License 2.0, as Qwen's own.
 
+dealignai's version (`qwen4-35b-uncensored`) is not: dealignai publishes it under the DealignAI Community Model
+License v0.3, which allows personal use and use within your own business, paid work included, and grants no right to
+operate a hosted model service, one through which people other than you or your business send it prompts and receive
+its answers. A box whose proxy others reach with its key may be such a service: read the licence in the checkpoint's
+repository before you serve it to anyone else.
+
 ## Switching to it, and back
 
 - The cockpit: **Qwen4 35B-A3B** in the Lanes view, then **Load**. Its first Load pulls its image (16.3 GB to download),
   then fetches its checkpoint and its draft (47.7 GB) in that image.
-- A terminal: `./lanes/prepare-lane.sh qwen4-35b` the first time, then `./switch-model.sh qwen4-35b` and the commands it prints.
+- A terminal: `./lanes/prepare-lane.sh qwen4-35b` the first time, then `./switch-model.sh qwen4-35b` (or `qwen4-35b-uncensored`) and the commands it prints.
+- `qwen4-35b-uncensored` serves dealignai's uncensored Qwen4-35B-A3B in its own NVFP4,
+  `dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4`: by its card, a Hessian-calibrated GPTQ quantization (NVIDIA ModelOpt
+  0.48.0) of an uncensored BF16 Qwen4-35B-A3B, its routed experts in NVFP4, its n-gram table in FP8 and every other
+  tensor in BF16, RadixArk's layout. It runs with the same RadixArk DFlash2 draft, the same serving flags and the same
+  served name `qwen4-35b-a3b`. Its tokenizer and processor are read in its own snapshot, as the standard version's are:
+  every file of their code and configuration is, byte for byte, the file of Qwen/Qwen4-35B-A3B, a later copy than the
+  one RadixArk's pinned revision carries, which renders the same prompts and ignores an argument it does not know, with
+  a warning, where RadixArk's copy refuses it (SGLang hands either one its three thinking arguments alone); the template
+  check pins its encoder too. The cockpit's **Qwen4 35B-A3B** card shows both versions. Its first switch
+  downloads about 49 GB, its repository carrying a copy of the draft (0.79 GB) that the unit does not load. Its licence
+  is not Apache-2.0: see below.
 - A new 128 GB box installs it whole at its first `./install.sh`, enables it at boot, starts it and proves it by one real
   generation (since v1.63.0); its first start builds its kernels, which the installer gives up to 25 minutes, and
   `MODEL_CHOICE=stock ./install.sh` serves the 27B instead. On a box installed before, every plain `./install.sh` puts it on demand (its unit, and its

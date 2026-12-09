@@ -45,7 +45,8 @@ FIRST_RELEASE = "v1.36.0"
 # lane's quantization (v1.49.0), the same way.
 KNOBS = ("target.27b", "target.flash", "DRAFT2", "CONTEXT_MODE", "ENGINE_BIND", "PROXY_BIND",
          "PORT", "PROXY_PORT", "HF_CACHE", "PLE_DIR", "FLASH_TIER", "SPEC_TOKEN_MAP_SIZE",
-         "FLASH_REPLAYSSM_SPEC", "KOLIBRI_VARIANT", "IMAGE_MODEL", "VIDEO_VARIANT", "FLASH_UNSLOTH_TARGET")
+         "FLASH_REPLAYSSM_SPEC", "KOLIBRI_VARIANT", "IMAGE_MODEL", "VIDEO_VARIANT", "FLASH_UNSLOTH_TARGET",
+         "QWEN4_35B_TARGET")
 # Settings that belong to the site rather than to a release: where the checkpoints live, which
 # ports clients were given. Listed apart and never moved by an update (decided 2026-10-16).
 SITE = ("PORT", "PROXY_PORT", "HF_CACHE", "PLE_DIR")
@@ -137,6 +138,9 @@ SIDE = {
     "flash-unsloth-iq3": ("lanes/install-flash-unsloth.sh", r'^FLASH_UNSLOTH_IQ3_PART1="([^/"]+)/'),
     "fp8": ("lanes/install-kolibri.sh", r'^KOLIBRI_FP8_REPO="([^"]+)"'),
     "nvfp4": ("lanes/install-kolibri.sh", r'^KOLIBRI_NVFP4_REPO="([^"]+)"'),
+    # the Qwen4 35B-A3B lane's checkpoint (v1.64.5): its default, and the repository of its second one
+    "QWEN4_35B_TARGET": ("lanes/install-qwen4-35b.sh", r'^QWEN4_35B_DEFAULT="([a-z0-9-]+)"'),
+    "qwen4-35b-uncensored": ("lanes/install-qwen4-35b.sh", r'^QWEN4_35B_UNC_REPO="([^"]+)"'),
 }
 
 
@@ -182,7 +186,7 @@ def recommended(repo_dir=REPO, home=None):
         "SPEC_TOKEN_MAP_SIZE": val("SPEC_TOKEN_MAP_SIZE"),
         "FLASH_REPLAYSSM_SPEC": val("FLASH_REPLAYSSM_SPEC"),
         **{knob: _side(repo_dir, *SIDE[knob]) for knob in ("KOLIBRI_VARIANT", "IMAGE_MODEL", "VIDEO_VARIANT",
-                                                            "FLASH_UNSLOTH_TARGET")},
+                                                            "FLASH_UNSLOTH_TARGET", "QWEN4_35B_TARGET")},
     }
 
 
@@ -284,6 +288,15 @@ def observe(units_dir=UNITS, config_dir=None, lane="27b", repo_dir=REPO):
             if f"/{_side(repo_dir, *SIDE[target])}/" in model:
                 out["FLASH_UNSLOTH_TARGET"] = target
                 break
+    # the Qwen4 35B-A3B lane's checkpoint by its --model-path, as lanes.sh's qwen4_35b_target reads it (review of v1.64.5:
+    # --recommended moved a box from dealignai's checkpoint back to RadixArk's without this list saying so)
+    qwen4 = _read(Path(units_dir) / "qwen38-qwen4-35b.service")
+    if qwen4 is not None:
+        qwen4 = "\n".join(line for line in qwen4.splitlines() if not line.lstrip().startswith("#"))
+        if f"--model-path {_side(repo_dir, *SIDE['qwen4-35b-uncensored'])} --revision" in qwen4:
+            out["QWEN4_35B_TARGET"] = "qwen4-35b-uncensored"
+        elif "--model-path " in qwen4:
+            out["QWEN4_35B_TARGET"] = "qwen4-35b"
     return out
 
 
@@ -454,7 +467,7 @@ def plan(config_dir, lane, chose=None, repo_dir=REPO, units_dir=UNITS, home=None
 # The settings that are no variable of their own, as the list names them.
 PLAN_NAMES = {"target.27b": "27B target", "target.flash": "flash target", "DRAFT2": "27B drafter",
               "KOLIBRI_VARIANT": "Kolibri-1 checkpoint", "IMAGE_MODEL": "image model", "VIDEO_VARIANT": "video variant",
-              "FLASH_UNSLOTH_TARGET": "Unsloth GGUF target"}
+              "FLASH_UNSLOTH_TARGET": "Unsloth GGUF target", "QWEN4_35B_TARGET": "Qwen4 35B-A3B checkpoint"}
 
 
 def plan_lines(items, release):

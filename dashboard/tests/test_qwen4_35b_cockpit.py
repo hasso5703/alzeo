@@ -116,6 +116,12 @@ class ItsUnit(Base):
         self.assertIn(U, self.ck.JOURNAL_UNITS)
         self.assertEqual(self.ck.target_lane("qwen4-35b"), "qwen4-35b")
         self.assertEqual(self.ck.target_unit("qwen4-35b"), self.ck.QWEN4_35B_UNIT_PATH)
+        # dealignai's checkpoint, the same lane; a target of another lane whose name begins the same way is not it
+        # (a prefix match took any qwen4-... for this lane: review of pull request #89)
+        self.assertEqual(self.ck.target_lane("qwen4-35b-uncensored"), "qwen4-35b")
+        self.assertEqual(self.ck.target_unit("qwen4-35b-uncensored"), self.ck.QWEN4_35B_UNIT_PATH)
+        self.assertNotEqual(self.ck.target_lane("qwen4-35b-fp8"), "qwen4-35b")
+        self.assertNotEqual(self.ck.target_unit("qwen4-35b-fp8"), self.ck.QWEN4_35B_UNIT_PATH)
         self.assertEqual(self.ck.ACTIONS["prepare"]["argv"]({"target": "qwen4-35b"})[-1], "qwen4-35b")
         self.assertEqual(self.ck.TARGET_PIN["qwen4-35b"], "QWEN4_35B_REV")
         # its DFlash2 draft, which its Download fetches with its checkpoint, as the Liquid AI LFM2.5 lane's DSpark draft

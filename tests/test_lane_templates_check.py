@@ -26,7 +26,8 @@ class TheLanesItKnows(unittest.TestCase):
         self.assertEqual(sorted(specs), sorted(["stock", "uncensored", "fp8", "uncensored-fp8", "arete", "daisyrose", "flash", "flash-nvda",
                                                 "flash-uncensored", "flash-local", "ornith-122b", "kolibri",
                                                 "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-unsloth",
-                                                "flash-unsloth-iq3", "lfm25", "lfm3", "inkling", "qwen4-35b"]))
+                                                "flash-unsloth-iq3", "lfm25", "lfm3", "inkling", "qwen4-35b",
+                                                "qwen4-35b-uncensored"]))
         # the Liquid AI LFM3 lane's, on vLLM's nightly: its checkpoint's own, as published
         self.assertIsNone(specs["lfm3"])
         # the Liquid AI LFM2.5 24B-A2B lane's, on SGLang under an installer of its own: its checkpoint's own, as published
@@ -37,6 +38,12 @@ class TheLanesItKnows(unittest.TestCase):
         # which renders the conversation with no Jinja template
         self.assertEqual(specs["qwen4-35b"]["native"], "encoding_qwen4.py")
         self.assertRegex(specs["qwen4-35b"]["sha256"], r"^[0-9a-f]{64}$")
+        # the abliterated checkpoint serves its own tokenizer, Qwen's: its encoder at its own pin, the file of
+        # Qwen/Qwen4-35B-A3B (review of pull request #89)
+        pins = {name: (repo, rev) for name, repo, rev, _ in ltc.lane_specs()}
+        text = (REPO / "lanes/install-qwen4-35b.sh").read_text()
+        self.assertEqual(pins["qwen4-35b-uncensored"], ltc.pin(text, "QWEN4_35B_UNC"))
+        self.assertEqual(specs["qwen4-35b-uncensored"], {"native": "encoding_qwen4.py", "sha256": "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7"})
         # the Unsloth GGUF lane's: the template its GGUF's first part carries, patched with the Qwen fixes at lean, the
         # first part of each of its two targets (v1.49)
         self.assertEqual(specs["flash-unsloth"], {"LEAN_DEFAULT": "1", "gguf": "UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"})

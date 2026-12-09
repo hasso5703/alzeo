@@ -64,6 +64,8 @@ PIN_MODELS = {
     # the Qwen4 35B-A3B lane's: RadixArk's NVFP4 (Qwen's tokenizer inside) and RadixArk's DFlash2 draft for it
     "QWEN4_35B_REV": "RadixArk/Qwen4-35B-A3B-NVFP4",
     "QWEN4_35B_DRAFT_REV": "RadixArk/Qwen4-35B-A3B-Dflash2",
+    # dealignai's uncensored Qwen4-35B-A3B in its own NVFP4: its weights, Qwen's tokenizer and processor, RadixArk's draft
+    "QWEN4_35B_UNC_REV": "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4",
     # the two embeddings lanes': Perplexity's pplx-embed and Mistral's Multimodal Embed
     "EMBED_REV": "perplexity-ai/pplx-embed-v1-0.6b",
     "CLIPSTRAL_REV": "mistralai/Mistral-Multimodal-Embed-1B",
@@ -202,7 +204,9 @@ SPLIT_PART_RE = re.compile(r"(.+)-\d{5}-of-(\d{5})\.safetensors")
 
 # What a lane loads that nothing of its repository names, Inkling 2 Mini's draft head: the same table as ckpt-fetch.py's and
 # lanes.sh's (tests/test_ckpt_whole.py).
-UNINDEXED = {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors"}
+# dealignai's Qwen4 checkpoint carries a copy of the draft in dflash2/, fetched with it though no unit loads it (v1.64.5)
+UNINDEXED = {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors",
+             "models--dealignai--Qwen4-35B-A3B-UNCENSORED-NVFP4": "dflash2/model.safetensors"}
 
 
 def component_missing(snap: Path, allow=None) -> bool:

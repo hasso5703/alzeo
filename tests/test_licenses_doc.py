@@ -76,6 +76,15 @@ class LicensesDoc(unittest.TestCase):
                 self.assertTrue(any(re.search(rf"\b{rev}[0-9a-f]*\b", around) for around in near),
                                 f"{rev} is pinned, but not beside {repo}")
 
+    def test_every_checkpoint_of_the_qwen4_lane_has_its_row(self):
+        # dealignai's, the lane's one checkpoint not under Apache 2.0, had none (review of v1.64.5)
+        text = (REPO / "docs/licenses.md").read_text()
+        pins = re.findall(r'^QWEN4_35B_\w*REPO="([^"]+)"', (REPO / "lanes/install-qwen4-35b.sh").read_text(), re.M)
+        self.assertGreaterEqual(len(pins), 3, pins)
+        for repo in pins:
+            with self.subTest(repo=repo):
+                self.assertIn(f"[{repo}](https://huggingface.co/{repo})", text)
+
     def test_every_package_the_speech_lane_pins_has_its_row(self):
         text = DOC.read_text(encoding="utf-8")
         pinned = re.findall(r"^([A-Za-z0-9_.-]+)==([^\s#]+)", (REPO / "servers/speech-requirements.txt").read_text(), re.M)

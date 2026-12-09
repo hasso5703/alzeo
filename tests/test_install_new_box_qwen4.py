@@ -129,7 +129,7 @@ class TheRunStartsIt(unittest.TestCase):
     """Past step 1 the run cannot be walled, so the lines that start the lane are read where they are."""
 
     def block(self):
-        m = re.search(r'if side_install qwen4-35b .*?\n    else\n(.*?)\n    fi\n  fi\n', TEXT, re.S)
+        m = re.search(r'if side_install qwen4-35b .*?\n    else\n(.*?)\n    fi\n(?:    #[^\n]*\n)*    qwen4_clients_follow\n  fi\n', TEXT, re.S)
         self.assertIsNotNone(m, "the side-boot run's Qwen4 install block moved")
         return m.group(0)
 
@@ -165,7 +165,7 @@ class TheRunStartsIt(unittest.TestCase):
         calls = d / "calls"
         (d / "sudo").write_text(f'#!/bin/bash\necho "sudo $*" >> "{calls}"\nexit 0\n')
         (d / "sudo").chmod(0o755)
-        block = re.search(r'(  if \[ "\$WANT_QWEN4_35B" -eq 1 \]; then\n    if side_install qwen4-35b .*?\n    fi\n  fi\n)', TEXT, re.S)
+        block = re.search(r'(  if \[ "\$WANT_QWEN4_35B" -eq 1 \]; then\n    if side_install qwen4-35b .*?\n    fi\n(?:    #[^\n]*\n)*    qwen4_clients_follow\n  fi\n)', TEXT, re.S)
         self.assertIsNotNone(block, "the side-boot run's Qwen4 block moved")
         script = ("set -euo pipefail\n"
                   f'PATH="{d}:$PATH"; PORT=30000; WANT_QWEN4_35B=1; WITH_QWEN4_35B={new}; NEW_BOX_QWEN4={new}\n'
@@ -173,6 +173,8 @@ class TheRunStartsIt(unittest.TestCase):
                   'step(){ echo "== $*"; }\ndie(){ echo "DIE $*"; exit 1; }\n'
                   'side_mode(){ [ "$2" -eq 1 ] && echo --no-smoke || echo --units-only; }\n'
                   f'side_install(){{ echo "side_install $*" >> "{calls}"; return {installs}; }}\n'
+                  # the entry follows the unit after the lane's install (v1.64.5), proved in test_qwen4_35b_lane.py
+                  'qwen4_clients_follow(){ :; }\n'
                   f'prove_text_lane(){{ echo "prove $*" >> "{calls}"; return {proves}; }}\n'
                   f'text_lane_note(){{ echo "note $*" >> "{calls}"; }}\n'
                   + block.group(1) + 'echo "RUN ENDS"\n')

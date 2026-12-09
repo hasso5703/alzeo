@@ -80,6 +80,10 @@ SGLANG_LANES = {
 NATIVE_LANES = {
     "qwen4-35b": ("install-qwen4-35b.sh", "QWEN4_35B", "encoding_qwen4.py",
                   "87779bb0f88dae1a3be428138ca02ea7d4b827fcd41005f1c24a12eac927fd32"),
+    # dealignai's checkpoint's unit reads its own tokenizer: Qwen's, byte for byte the file of Qwen/Qwen4-35B-A3B
+    # (and of RadixArk's checkpoint since its revision of 2026-12-07), a later copy than RadixArk's pinned one
+    "qwen4-35b-uncensored": ("install-qwen4-35b.sh", "QWEN4_35B_UNC", "encoding_qwen4.py",
+                             "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7"),
 }
 # switch-model.sh's targets that serve no chat template
 NOT_TEXT = {"image", "image-turbo", "video", "image-h3", "transcribe"}

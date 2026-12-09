@@ -1,5 +1,63 @@
 # Changelog
 
+## v1.64.5 (2026-12-10): dealignai's uncensored Qwen4 35B-A3B, beside RadixArk's
+
+`./switch-model.sh qwen4-35b-uncensored`, or its version on the cockpit's Qwen4 35B-A3B card, serves dealignai's
+uncensored Qwen4-35B-A3B in its own NVFP4 in the Qwen4 lane: by its card, a Hessian-calibrated GPTQ quantization (NVIDIA
+ModelOpt 0.48.0) of an uncensored BF16 Qwen4-35B-A3B, its routed experts in NVFP4, its n-gram table in FP8 and every
+other tensor in BF16, RadixArk's layout. It runs with RadixArk's DFlash2 draft, the same serving flags and window, and
+the same served name `qwen4-35b-a3b`, so that the proxy and the clients need no change. `./switch-model.sh qwen4-35b` is
+the way back. Contributed by Tedris (pull request #89), reviewed and completed here.
+
+- **Its licence is not Apache-2.0.** dealignai publishes it under the DealignAI Community Model License v0.3: personal
+  use and use within your own business, paid work included, and no right to operate a hosted model service, one through
+  which people other than you or your business send it prompts and receive its answers. The cockpit's note, the lane's
+  page and the licence page say so; a box whose proxy others reach with its key may be such a service.
+- **Its tokenizer is Qwen's.** Its repository carries Qwen's tokenizer and processor: every file of their code and
+  configuration is, byte for byte, the file of Qwen/Qwen4-35B-A3B (and of RadixArk's checkpoint since its revision of
+  2026-12-07), a later copy than the one RadixArk's pinned revision carries. It renders the same prompts, and ignores an
+  argument it does not know, with a warning, where RadixArk's copy refuses it (SGLang hands either one its three
+  thinking arguments alone). Its unit reads them in its own snapshot, as the standard unit does, and
+  tests/lane-templates-check.py pins its encoder by its sha256 as it pins RadixArk's, so that a revision whose code
+  changes fails the CI. A first version of this integration read the tokenizer in RadixArk's snapshot: its review found
+  that a box that never fetched RadixArk's checkpoint could not switch to dealignai's offline, and that a deletion of
+  RadixArk's repository in Library went unseen.
+- **An update keeps what the box serves.** The installed unit names the checkpoint, and the lane's installer keeps it.
+  `QWEN4_35B_TARGET` names the other one (the switch sets it); install.sh refuses any other value before its first step,
+  and the lane's `--uninstall` ignores it. `./install.sh --recommended` puts RadixArk's back when it installs the lane,
+  and the list it prints before its first step says so: the checkpoint is one of the settings it compares, read back
+  from the unit, and a switch records it as the operator's choice. opencode's entry is named for the checkpoint the unit
+  names when a run begins, and follows the unit once the lane's installer has run, whatever it returned (it may have put
+  in the unit before a proof that failed), as the Unsloth GGUF lane's does: `./switch-model.sh <target> --clients` names
+  it alone. The end of an install offers the switch to the checkpoint the box serves, with its size.
+- **The lane's other places.** The cockpit's Qwen4 card shows both versions, dealignai's named by its publisher, as
+  opencode's entry is; Library's pins, the switch with its usage and its targets, the memory fit, the opencode limits
+  pair, the pins check, the uninstall and the CI's check of the switch's targets know the second checkpoint. The cockpit
+  maps the two targets to the lane by name, so that a lane of another engine whose name begins with qwen4 is not taken
+  for this one. The three checks of a whole checkpoint (the fetch, lanes.sh and Library) count the copy of the draft its
+  repository carries, which no index names, and the cockpit's plan follows the Qwen4 unit.
+- **A change of the lane's start files alone is seen.** The Qwen4 lane's unit mounts the two start files of v1.64.4, and
+  its installer now hands them to the comparison with the start of a lane that serves, as it hands the unit: a later
+  release that changes them alone says that the lane runs older files. The cockpit already said so (engine-inputs.py
+  counts them).
+- **What an update does.** The cockpit restarts on its new code; no lane restarts, and the unit of a box serving
+  RadixArk's build does not change. The second version exists once chosen: its first switch downloads about 49 GB, its
+  repository carrying a copy of the draft (0.79 GB) that the lane does not load.
+- **Tests.** tests/test_qwen4_35b_lane.py: dealignai's unit reads its weights and its tokenizer in its own snapshot and
+  names no other repository; the unit goes in with every file of the config folder it mounts, but the key's, which every
+  lane writes before each start; the end of an install offers the switch to the checkpoint the box serves, with its
+  size; install.sh refuses another QWEN4_35B_TARGET before its first step, and the lane's uninstall goes through one;
+  the entry follows a unit that names the other checkpoint, after the lane's install whatever it returned, and runs
+  nothing for the same; a switch records the checkpoint. tests/test_install_oc_artifact.py: the entry is written for the
+  checkpoint the unit names when the run begins, whatever QWEN4_35B_TARGET or --recommended ask.
+  tests/test_switch_clients_only.py: `--clients` names the entry for the unit's checkpoint and changes nothing else, and
+  refuses the other one. tests/test_conformity_side_lanes.py: the checkpoint read back from the unit, dealignai's a
+  choice that --recommended moves and says so, and the cockpit names that setting as install.sh's list does.
+  tests/test_licenses_doc.py: each checkpoint of the lane has its row. dashboard/tests/test_qwen4_35b_cockpit.py: the
+  two targets map to the lane by name. tests/test_lane_templates_check.py: the template check knows the second target
+  and pins its encoder at its own revision. Each fails on the pull request's code as submitted, but the tokenizer test,
+  which holds what it did.
+
 ## v1.64.4 (2026-12-09): the text "<image>" in a conversation no longer refuses its next real image
 
 On the Qwen4 35B-A3B lane, a conversation that carried the text `<image>` got HTTP 400 at its next real image: "Prompt

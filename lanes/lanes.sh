@@ -805,7 +805,9 @@ ckpt_cached(){  # $1 = the repo's cache folder, $2 = the revision (a commit or a
 import fnmatch, json, pathlib, re, sys
 repo, rev, allow = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3].split()
 # what a lane loads that nothing of its repository names: Inkling 2 Mini's draft head
-UNINDEXED = {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors"}
+# dealignai's Qwen4 checkpoint carries a copy of the draft in dflash2/, fetched with it though no unit loads it (v1.64.5)
+UNINDEXED = {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors",
+             "models--dealignai--Qwen4-35B-A3B-UNCENSORED-NVFP4": "dflash2/model.safetensors"}
 ref = repo / "refs" / rev
 snap = repo / "snapshots" / (ref.read_text().strip() if ref.is_file() else rev)
 def covered(p):
@@ -902,6 +904,28 @@ flash_unsloth_target(){  # $1 a unit file, $2 install-flash-unsloth.sh
     case "$m" in */"$dir"/*) [ -z "$dir" ] || { printf '%s\n' "${pair#* }"; return 0; } ;; esac
   done
   return 0
+}
+# The Qwen4 35B-A3B checkpoint a unit names (read in its lines, its comments left out): qwen4-35b-uncensored when its
+# --model-path is dealignai's, as install-qwen4-35b.sh pins it, qwen4-35b for any other; nothing for no unit. One reading
+# for install.sh, which names it to the clients, and for the lane's installer, which keeps it (review of v1.64.5).
+qwen4_35b_target(){  # $1 a unit file, $2 install-qwen4-35b.sh
+  local unc
+  [ -f "$1" ] || return 0
+  unc="$(sed -n 's/^QWEN4_35B_UNC_REPO="\([^"]*\)"$/\1/p' "$2" 2>/dev/null | head -1)"
+  if [ -n "$unc" ] && { grep -v '^[[:space:]]*#' "$1" 2>/dev/null || true; } | grep -qF -- "--model-path $unc --revision"; then
+    echo qwen4-35b-uncensored
+  else
+    echo qwen4-35b
+  fi
+}
+# Its size at the end of an install, for that checkpoint: its checkpoint and draft, and its image at its pull's peak, as
+# its installer counts them (QWEN4_35B_GB or QWEN4_35B_UNC_GB, and IMAGE_GB).
+qwen4_35b_size(){  # $1 qwen4-35b or qwen4-35b-uncensored, $2 install-qwen4-35b.sh
+  local var=QWEN4_35B_GB w i
+  [ "$1" = qwen4-35b-uncensored ] && var=QWEN4_35B_UNC_GB
+  w="$(sed -n "s/^$var=\"\([0-9][0-9]*\)\"$/\1/p" "$2" 2>/dev/null | head -1)"
+  i="$(sed -n 's/^IMAGE_GB=\([0-9][0-9]*\)$/\1/p' "$2" 2>/dev/null | head -1)"
+  echo "$(( ${w:-0} + ${i:-0} )) GB"
 }
 # The target the Unsloth GGUF lane declares as its default: the one line of its installer that sets it (v1.49.0),
 # read by install.sh once and by its clients' block through the same door (independent review of v1.49.0).

@@ -35,7 +35,7 @@ The two Qwen text lanes come with **nine switchable targets**, and speculation c
 The ids in the first column are what `MODEL_CHOICE`, `./switch-model.sh` and the cockpit's API take; they did not change
 when the cockpit took the official names (v1.45.0).
 
-`./switch-model.sh` also takes `image`, `image-turbo`, `video`, `kolibri`, `kolibri-nvfp4`, `nemotron`, `nemotron-super`, `flash-local`, `ornith-122b`, `flash-unsloth`, `flash-unsloth-iq3`, `image-h3`, `transcribe`, `lfm25`, `lfm3`, `inkling` and `qwen4-35b`: each lane's page says what it serves ([the documentation index](README.md) lists them).
+`./switch-model.sh` also takes `image`, `image-turbo`, `video`, `kolibri`, `kolibri-nvfp4`, `nemotron`, `nemotron-super`, `flash-local`, `ornith-122b`, `flash-unsloth`, `flash-unsloth-iq3`, `image-h3`, `transcribe`, `lfm25`, `lfm3`, `inkling`, `qwen4-35b` and `qwen4-35b-uncensored`: each lane's page says what it serves ([the documentation index](README.md) lists them).
 
 ### `flash-uncensored`: the abliterated build of the flash tree
 

@@ -83,7 +83,10 @@ LABEL = {"stock": "Qwen3.8-27B NVFP4 + DFlash2",
          # head of its checkpoint.
          "inkling": "Inkling 2 Mini + DSpark",
          # RadixArk's NVFP4 of Qwen's Qwen4-35B-A3B, a lane of its own on SGLang, with RadixArk's DFlash2 draft for it.
-         "qwen4-35b": "Qwen4 35B-A3B NVFP4 + DFlash2"}
+         "qwen4-35b": "Qwen4 35B-A3B NVFP4 + DFlash2",
+         # dealignai's uncensored Qwen4-35B-A3B in its own NVFP4, the same draft, flags and served name: named by its
+         # publisher, as the cockpit names it ("abliterated" is not its makers' word, and "uncensored" is in no name).
+         "qwen4-35b-uncensored": "Qwen4 35B-A3B NVFP4 dealignai + DFlash2"}
 
 
 def label_for(choice: str, window: str) -> str | None:
