@@ -366,7 +366,7 @@ case "$CHOICE" in
     #     959,000 - 20,000 + 43,863 + 32,000 = 1,014,863  <=  1,048,576
     CTX=959000; OUT=32000; LABEL="local, 1M"
     ;;
-  qwen4-35b)
+  qwen4-35b|qwen4-35b-uncensored)
     # The Qwen4 35B-A3B lane serves the model's window, 1,048,576 tokens (its config's max_position_embeddings, which
     # SGLang takes), and its KV cache held 1,278,336 tokens at the start of the unit's flags on 2026-12-04 (DFlash2, the
     # model's KV in FP8, a share of 0.72), the window whole. Past a native window the pool decides at the fit (oc-fit-limits.py, the lane

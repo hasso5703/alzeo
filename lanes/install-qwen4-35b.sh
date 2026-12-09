@@ -12,6 +12,11 @@
 #   ./lanes/install-qwen4-35b.sh --stage FILE    the unit for this box, written to FILE with no sudo:
 #                                          switch-model.sh qwen4-35b installs FILE, once it has fetched the
 #                                          checkpoint in the lane's image
+#   QWEN4_35B_TARGET=qwen4-35b-uncensored   serve dealignai's abliterated build of the checkpoint instead of RadixArk's
+#                                          standard one: the same layers in the same NVFP4, the same draft, the same
+#                                          serving flags and the same tokenizer path, so the lane keeps its one
+#                                          served-model-name either way. An update keeps the target its installed unit
+#                                          names; QWEN4_35B_TARGET says which one to put in a new unit.
 #
 # install.sh runs this on every plain install, like the other lanes; ./install.sh --no-qwen4-35b leaves it out of the
 # run that passes it. It takes 47.7 GB of weights (the checkpoint, Qwen's tokenizer inside it, and its 0.8 GB draft) and
@@ -93,8 +98,32 @@ QWEN4_35B_DRAFT_REV="cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7"
 # The two repositories at these revisions, 46,920,516,696 and 790,333,844 bytes (their files on the reference box and
 # the Hub's API, 2026-12-04), 47.71 GB (10^9 bytes) together, rounded up: the room their fetch asks.
 QWEN4_35B_GB="48"
+# dealignai's abliteration of RadixArk's NVFP4 export, at the revision measured on 2026-12-04: refusals removed, every
+# other layer as RadixArk quantized it, and a copy of the draft inside the snapshot (its own dflash2 folder). The same
+# architecture, window and tokenizer, so the draft, the serving flags and the tokenizer path below serve both.
+QWEN4_35B_UNC_REPO="dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4"
+QWEN4_35B_UNC_REV="d5c7e9e04dd78be803bea6836f82159aa1dc822e"
+# abliterated's snapshot beside RadixArk's draft, their files read the same way: 47,710,819,348 and 790,333,844 bytes,
+# 48.50 GB together, rounded up (the snapshot's own dflash2 folder is not fetched twice: the unit names RadixArk's).
+QWEN4_35B_UNC_GB="49"
+# the target a box comes with, and the one ./install.sh --recommended moves a box back to
+QWEN4_35B_DEFAULT="qwen4-35b"
 LOCAL_IMAGE="$QWEN4_35B_IMAGE"
-MODEL="$QWEN4_35B_REPO"; MODEL_REV="$QWEN4_35B_REV"; WEIGHTS_GB="$QWEN4_35B_GB"
+# The checkpoint: the installed unit's when it names one (an update keeps what the box serves), else QWEN4_35B_TARGET,
+# read the way install-kolibri.sh reads its variant for its two checkpoints.
+INSTALLED_MODEL="$(grep -m1 -oE -- "(${QWEN4_35B_REPO}|${QWEN4_35B_UNC_REPO}) --revision" "$INSTALLED" 2>/dev/null | awk '{print $1}' || true)"
+# ./install.sh --recommended installs the default checkpoint whatever the installed unit names
+if [ "${QWEN38_RECOMMENDED:-0}" = 1 ]; then INSTALLED_MODEL=""; fi
+case "${QWEN4_35B_TARGET:-}" in
+  "") TARGET="$QWEN4_35B_DEFAULT"; [ "$INSTALLED_MODEL" = "$QWEN4_35B_UNC_REPO" ] && TARGET=qwen4-35b-uncensored ;;
+  qwen4-35b|qwen4-35b-uncensored) TARGET="$QWEN4_35B_TARGET" ;;
+  *) die "QWEN4_35B_TARGET takes qwen4-35b or qwen4-35b-uncensored, got: $QWEN4_35B_TARGET" ;;
+esac
+if [ "$TARGET" = qwen4-35b-uncensored ]; then
+  MODEL="$QWEN4_35B_UNC_REPO"; MODEL_REV="$QWEN4_35B_UNC_REV"; WEIGHTS_GB="$QWEN4_35B_UNC_GB"
+else
+  MODEL="$QWEN4_35B_REPO"; MODEL_REV="$QWEN4_35B_REV"; WEIGHTS_GB="$QWEN4_35B_GB"
+fi
 # Its pull at its peak: 37.8 GB unpacked (docker image inspect on the reference box) and 16.3 GB to download (its arm64
 # build on Docker Hub, read 2026-12-04), which the containerd image store (Docker 29's default on a new install) keeps
 # beside it, 50.4 GiB; ceil(x 1.02) + 1 as df -BG rounds up (install-lfm3.sh counts its image so).
@@ -107,7 +136,7 @@ if [ "$ACTION" = uninstall ]; then
   step "Removing the Qwen4 35B-A3B lane"
   vlane_uninstall_unit
   vlane_uninstall_clients
-  slane_uninstall_runtime "$QWEN4_35B_REPO" "$QWEN4_35B_DRAFT_REPO"
+  slane_uninstall_runtime "$QWEN4_35B_REPO" "$QWEN4_35B_UNC_REPO" "$QWEN4_35B_DRAFT_REPO"
   exit 0
 fi
 
@@ -115,8 +144,8 @@ fi
 render_unit(){
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" -e "s|__HOME__|$HOME|g" \
       -e "s|__IMAGE__|$QWEN4_35B_IMAGE|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
-      -e "s|__MODEL__|$QWEN4_35B_REPO|g" -e "s|__REV__|$QWEN4_35B_REV|g" \
-      -e "s|__TOKENIZER__|/root/.cache/huggingface/hub/models--${QWEN4_35B_REPO//\//--}/snapshots/$QWEN4_35B_REV|g" \
+      -e "s|__MODEL__|$MODEL|g" -e "s|__REV__|$MODEL_REV|g" \
+      -e "s|__TOKENIZER__|/root/.cache/huggingface/hub/models--${MODEL//\//--}/snapshots/$MODEL_REV|g" \
       -e "s|__DRAFT__|$QWEN4_35B_DRAFT_REPO|g" -e "s|__DRAFT_REV__|$QWEN4_35B_DRAFT_REV|g" \
       -e "s|__ENGINE_BIND__|$ENGINE_BIND|g" -e "s|__PORT__|$PORT|g" \
       "$HERE/systemd/$UNIT.template" > "$1"
@@ -139,14 +168,14 @@ install_service(){
   # Installed, not switched to: the lane this box serves stays the lane it serves.
   echo "installed as a lane of its own. Switch to it like any lane:"
   echo "  the cockpit: Load on Qwen4 35B-A3B in the Lanes view"
-  echo "  a terminal : ./switch-model.sh qwen4-35b, then the commands it prints"
+  echo "  a terminal : ./switch-model.sh qwen4-35b (or qwen4-35b-uncensored), then the commands it prints"
 }
 
 # The checkpoint and the draft, in the lane's image (vllm-lane.sh's fetch, ckpt-fetch.py), both pinned as refs/main: the
 # unit names each revision, runs with HF_HUB_OFFLINE=1, and SGLang's speculative hook reads the draft's config by its
 # name, through refs/main, which a download by commit never writes (as the Liquid AI LFM2.5 24B-A2B lane's draft).
 fetch_files(){
-  vlane_fetch "$QWEN4_35B_REPO" "$QWEN4_35B_REV" pin
+  vlane_fetch "$MODEL" "$MODEL_REV" pin
   vlane_fetch "$QWEN4_35B_DRAFT_REPO" "$QWEN4_35B_DRAFT_REV" pin
 }
 
@@ -158,16 +187,16 @@ if [ "$MODE" = stage ]; then
   exit 0
 fi
 
-step "1/5 Preflight (Qwen4 35B-A3B: $QWEN4_35B_REPO @ ${QWEN4_35B_REV:0:12}, $QWEN4_35B_DRAFT_REPO @ ${QWEN4_35B_DRAFT_REV:0:12})"
+step "1/5 Preflight (Qwen4 35B-A3B: $MODEL @ ${MODEL_REV:0:12}, $QWEN4_35B_DRAFT_REPO @ ${QWEN4_35B_DRAFT_REV:0:12})"
 vlane_preflight lanes/engine-preflight.sh lanes/engine-secrets.sh lanes/ckpt-fetch.py
-vlane_room "$QWEN4_35B_IMAGE" "$QWEN4_35B_REPO" "$QWEN4_35B_DRAFT_REPO"
+vlane_room "$QWEN4_35B_IMAGE" "$MODEL" "$QWEN4_35B_DRAFT_REPO"
 if [ "$MODE" = units ]; then
   echo "OK: $(uname -m), key present; the image and the checkpoint come with the lane's first Load"
   install_service
   step "Done: the Qwen4 35B-A3B lane is installed; its first Load prepares it"
   echo "  the cockpit: Load on Qwen4 35B-A3B in the Lanes view pulls its image (16.3 GB to download), fetches its"
-  echo "               checkpoint and its draft (about $QWEN4_35B_GB GB), then starts it"
-  echo "  a terminal : ./lanes/install-qwen4-35b.sh --prepare, then ./switch-model.sh qwen4-35b and the commands it prints"
+  echo "               checkpoint and its draft (about $WEIGHTS_GB GB), then starts it"
+  echo "  a terminal : ./lanes/install-qwen4-35b.sh --prepare, then ./switch-model.sh qwen4-35b (or qwen4-35b-uncensored) and the commands it prints"
   exit 0
 fi
 
@@ -188,7 +217,7 @@ if [ "$MODE" = prepare ]; then
   exit 0
 fi
 
-step "3/5 Checkpoint and draft ($QWEN4_35B_REPO @ ${QWEN4_35B_REV:0:12}, $QWEN4_35B_DRAFT_REPO @ ${QWEN4_35B_DRAFT_REV:0:12}, resumable)"
+step "3/5 Checkpoint and draft ($MODEL @ ${MODEL_REV:0:12}, $QWEN4_35B_DRAFT_REPO @ ${QWEN4_35B_DRAFT_REV:0:12}, resumable)"
 fetch_files
 
 install_service

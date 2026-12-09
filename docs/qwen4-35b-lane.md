@@ -194,7 +194,10 @@ The checkpoint is published under the Apache License 2.0, as Qwen's own.
 
 - The cockpit: **Qwen4 35B-A3B** in the Lanes view, then **Load**. Its first Load pulls its image (16.3 GB to download),
   then fetches its checkpoint and its draft (47.7 GB) in that image.
-- A terminal: `./lanes/prepare-lane.sh qwen4-35b` the first time, then `./switch-model.sh qwen4-35b` and the commands it prints.
+- A terminal: `./lanes/prepare-lane.sh qwen4-35b` the first time, then `./switch-model.sh qwen4-35b` (or `qwen4-35b-uncensored`) and the commands it prints.
+- `qwen4-35b-uncensored` serves dealignai's abliteration of the same checkpoint, `dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4`,
+  with the same RadixArk DFlash2 draft, the same serving flags and the same served name `qwen4-35b-a3b`; its first switch
+  downloads about 49 GB. Only the checkpoint differs, so the cockpit's **Qwen4 35B-A3B** card shows both versions.
 - A new 128 GB box installs it whole at its first `./install.sh`, enables it at boot, starts it and proves it by one real
   generation (since v1.63.0); its first start builds its kernels, which the installer gives up to 25 minutes, and
   `MODEL_CHOICE=stock ./install.sh` serves the 27B instead. On a box installed before, every plain `./install.sh` puts it on demand (its unit, and its

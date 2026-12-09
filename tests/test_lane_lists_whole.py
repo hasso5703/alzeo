@@ -93,7 +93,7 @@ CHOICE_LANE = {"kolibri": "qwen38-kolibri.service", "kolibri-nvfp4": "qwen38-kol
                "image-turbo": "qwen38-image.service", "video": "qwen38-video.service",
                "image-h3": "qwen38-image-h3.service", "transcribe": "qwen38-transcribe.service",
                "lfm25": "qwen38-lfm25.service", "lfm3": "qwen38-lfm3.service", "inkling": "qwen38-inkling.service",
-               "qwen4-35b": "qwen38-qwen4-35b.service"}
+               "qwen4-35b": "qwen38-qwen4-35b.service", "qwen4-35b-uncensored": "qwen38-qwen4-35b.service"}
 
 
 # The two families one lane apart (the vLLM lanes less Kolibri are the b12x lanes) are told by the

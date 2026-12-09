@@ -224,11 +224,11 @@ class TheFetch(unittest.TestCase):
         revisions and runs offline, and SGLang's speculative hook reads the draft's config by its name, through refs/main,
         which a download by commit never writes (as the Liquid AI LFM2.5 24B-A2B lane's draft). The installer fetches the
         two, the switch the two in one loop."""
-        self.assertIn('vlane_fetch "$QWEN4_35B_REPO" "$QWEN4_35B_REV" pin', TEXT)
+        self.assertIn('vlane_fetch "$MODEL" "$MODEL_REV" pin', TEXT)
         self.assertIn('vlane_fetch "$QWEN4_35B_DRAFT_REPO" "$QWEN4_35B_DRAFT_REV" pin', TEXT)
         self.assertEqual(TEXT.count("vlane_fetch "), 2)
-        self.assertIn('vlane_room "$QWEN4_35B_IMAGE" "$QWEN4_35B_REPO" "$QWEN4_35B_DRAFT_REPO"', TEXT)
-        block = (REPO / "switch-model.sh").read_text().split('if [ "$CHOICE" = "qwen4-35b" ]; then')[1].split("\nfi\n")[0]
+        self.assertIn('vlane_room "$QWEN4_35B_IMAGE" "$MODEL" "$QWEN4_35B_DRAFT_REPO"', TEXT)
+        block = (REPO / "switch-model.sh").read_text().split('if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then')[1].split("\nfi\n")[0]
         self.assertIn('"$QWEN4_35B_REPO $QWEN4_35B_REV $QWEN4_35B_GB" "$QWEN4_35B_DRAFT_REPO $QWEN4_35B_DRAFT_REV 1"', block)
         self.assertIn('"$QWEN4_35B_R" "$QWEN4_35B_V" --offline-first --refs-main pin', block)
         self.assertEqual(block.count("docker run --rm --init"), 1)
@@ -431,7 +431,7 @@ class ItsClients(unittest.TestCase):
         low = re.search(r"LOW=\$\(\( (\d+) \* 92 / 100 \* 90 / 100 \)\)", "\n".join(block[:4]))
         self.assertIsNotNone(low, "the CI's check of the qwen4-35b pair is no longer where this reads it")
         self.assertEqual(int(low.group(1)), POOL)
-        sh = (REPO / "clients/oc-limits.sh").read_text().split("  qwen4-35b)", 1)[1].split(";;", 1)[0]
+        sh = (REPO / "clients/oc-limits.sh").read_text().split("  qwen4-35b|qwen4-35b-uncensored)", 1)[1].split(";;", 1)[0]
         said = re.search(r"<=\s+([\d,]+) x 0\.92 x 0\.90", sh)
         self.assertIsNotNone(said, "oc-limits.sh's arithmetic for the lane is no longer where this reads it")
         self.assertEqual(int(said.group(1).replace(",", "")), POOL)

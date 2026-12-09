@@ -64,6 +64,8 @@ PIN_MODELS = {
     # the Qwen4 35B-A3B lane's: RadixArk's NVFP4 (Qwen's tokenizer inside) and RadixArk's DFlash2 draft for it
     "QWEN4_35B_REV": "RadixArk/Qwen4-35B-A3B-NVFP4",
     "QWEN4_35B_DRAFT_REV": "RadixArk/Qwen4-35B-A3B-Dflash2",
+    # its abliteration, the same build by the same recipe from the same publisher line
+    "QWEN4_35B_UNC_REV": "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4",
     # the two embeddings lanes': Perplexity's pplx-embed and Mistral's Multimodal Embed
     "EMBED_REV": "perplexity-ai/pplx-embed-v1-0.6b",
     "CLIPSTRAL_REV": "mistralai/Mistral-Multimodal-Embed-1B",

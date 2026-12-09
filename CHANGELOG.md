@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.64.4 (2026-12-09): the abliterated build of Qwen4 35B-A3B, beside the standard one
+
+**One lane, two checkpoints.** `./switch-model.sh qwen4-35b-uncensored` puts dealignai's abliteration of RadixArk's NVFP4 checkpoint into the Qwen4 lane's unit: the same RadixArk DFlash2 draft, the same serving flags and the same served name `qwen4-35b-a3b`, so the proxy, the clients and the cockpit need no other change; its first switch downloads about 49 GB where RadixArk's build downloads about 48 GB. `./switch-model.sh qwen4-35b` is the way back. Which checkpoint a unit names is read back from the unit in place (`lanes/install-qwen4-35b.sh`), so an update keeps what the box already serves and only a new unit takes the lane's default, RadixArk's build. The cockpit's **Qwen4 35B-A3B** card lists both versions of the lane (`docs/qwen4-35b-lane.md`).
+
 ## v1.64.3 (2026-12-08): sign in with an eight-digit code, stay signed in 30 days, and calm figures for a screen reader
 
 People read the cockpit with a screen reader (discussions #78 and #86). Gone through in their place, two things weighed
