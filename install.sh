@@ -3061,6 +3061,13 @@ bash "$CONFIG_DIR/engine-secrets.sh" || die "could not write the engine's key fi
 # see engine-preflight.sh), so it is in place before any unit that names it can start.
 cmp -s "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" \
   || put_whole "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
+# The repository's fixes to the image's code that the Qwen SGLang lanes' containers make as they start: sglang-start.sh,
+# which the image's own entrypoint sources from /opt/nvidia/entrypoint.d, and sglang-start.py, which that runs from
+# /opt/alzeo (the units mount both, lanes/sglang-start.*). In place before any unit that names them: docker refuses a
+# --mount whose source is not there.
+for f in sglang-start.sh sglang-start.py; do
+  cmp -s "$REPO_DIR/lanes/$f" "$CONFIG_DIR/$f" || put_whole "$REPO_DIR/lanes/$f" "$CONFIG_DIR/$f"
+done
 # The flash launcher asks it before every start (a GB10 outside its ATS addressing mode cannot
 # serve the lane's N-gram table from a file, issue #54); every box gets it, as a flash lane
 # installed on demand starts from its first Load.

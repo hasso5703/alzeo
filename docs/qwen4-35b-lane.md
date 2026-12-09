@@ -104,7 +104,9 @@ python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revi
   SGLang's `qwen4` parser puts the reasoning in `reasoning_content`.
 - **Tool calls**: SGLang's `qwen4` parser turns the model's own tool messages into OpenAI `tool_calls`.
 - **Images**: Qwen's processor (`processing_qwen4.py`); an image costs the tokens the Qwen-VL sizing gives, which the
-  proxy counts. The model reads video too: no video has been measured on the lane yet.
+  proxy counts. The model reads video too: no video has been measured on the lane yet. The literal text `<image>` in a
+  conversation is text: SGLang counted it as an image placeholder, and the next real image got HTTP 400; the container
+  makes the fix as it starts since v1.64.4 ([where the lanes stand against upstream](upstream.md) says how).
 - **Sampling, as Qwen's card gives it for each mode.** With the reasoning: temperature 1.0, top_p 0.95 and top_k 20, the
   checkpoint's `generation_config.json`, which SGLang applies to a request that sets none (min_p 0, presence_penalty 0
   and repetition_penalty 1.0 are SGLang's own defaults). Without it, the card asks temperature 0.7, top_p 0.80 and

@@ -172,6 +172,22 @@ class TheStagedUnit(unittest.TestCase):
         for flag in ("--sleep-on-idle", "--enable-metrics", "--enable-cache-report"):
             self.assertIn(f"{flag} ", cmd, flag)
 
+    def test_its_container_starts_with_the_repositorys_fixes_which_the_stage_puts_in_place(self):
+        """The literal text "<image>" in a conversation got HTTP 400 at the next real image (lanes/sglang-start.py says
+        why): the container makes the fixes as it starts (the image's entrypoint sources sglang-start.sh, which runs
+        sglang-start.py from /opt/alzeo), both mounted read-only from the config directory, where the stage puts them for a
+        Load whose clone moved ahead of its last install, since docker refuses a --mount whose source is not there."""
+        (self.cfg / "sglang-start.py").write_text("an older copy\n")
+        self.assertEqual(self.stage()[0], 0)
+        cmd = re.sub(r"\s+", " ", exec_command(self.out.read_text()))
+        self.assertIn(f"--mount type=bind,source={self.home}/.config/qwen38/sglang-start.py,target=/opt/alzeo/sglang-start.py,"
+                      f"readonly --mount type=bind,source={self.home}/.config/qwen38/sglang-start.sh,"
+                      f"target=/opt/nvidia/entrypoint.d/95-alzeo-sglang-start.sh,readonly {PINS['QWEN4_35B_IMAGE']} "
+                      "python3 -m sglang.launch_server ", cmd)
+        self.assertNotIn("--entrypoint", cmd)
+        for f in ("sglang-start.py", "sglang-start.sh"):
+            self.assertEqual((self.cfg / f).read_bytes(), (REPO / "lanes" / f).read_bytes(), f)
+
     def test_its_engine_is_the_one_engine_on_the_box(self):
         self.assertEqual(self.stage()[0], 0)
         head = self.out.read_text().split("[Service]")[0]
@@ -342,7 +358,7 @@ class TheSwitch(unittest.TestCase):
         (repo / "switch-model.sh").write_text(text)
         (repo / "switch-model.sh").chmod(0o755)
         for f in ("install.sh", "lanes.sh", "boxmem.py", "ckpt-fetch.py", "install-qwen4-35b.sh", "sglang-lane.sh",
-                  "vllm-lane.sh", "qwen38-qwen4-35b.service.template", "oc-limits.sh", "oc-qwen4-35b.py", "oc-merge-limits.py",
+                  "sglang-start.py", "sglang-start.sh", "vllm-lane.sh", "qwen38-qwen4-35b.service.template", "oc-limits.sh", "oc-qwen4-35b.py", "oc-merge-limits.py",
                   # the merger loads its sibling, the server matcher
                   "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
             shutil.copy(REPO / where(f), mkfile(repo / where(f)))

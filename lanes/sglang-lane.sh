@@ -31,10 +31,27 @@ slane_service_files(){  # $1... the lane's cache folders
     || install -m 755 "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
   cmp -s "$HERE/lanes/engine-secrets.sh" "$CONFIG_DIR/engine-secrets.sh" \
     || install -m 755 "$HERE/lanes/engine-secrets.sh" "$CONFIG_DIR/engine-secrets.sh"
+  slane_start_file
   # the yaml the unit mounts, written now: --mount refuses a source that is not there, and the unit writes it
   # again before every start
   bash "$CONFIG_DIR/engine-secrets.sh" "$CONFIG_DIR" \
     || die "the key's yaml could not be written from $CONFIG_DIR/api-key (the line above says why)"
+}
+
+# The repository's fixes to the image's code that the Qwen SGLang lanes' containers make as they start
+# (lanes/sglang-start.sh, which the image's own entrypoint sources from /opt/nvidia/entrypoint.d, and sglang-start.py,
+# which that runs from /opt/alzeo). In place before any unit that names them, a Load's staging included
+# (install-qwen4-35b.sh --stage): a clone that moved ahead of its last install renders a unit that mounts them, and
+# docker refuses a --mount whose source is not there. Written whole (a .new, then mv): install empties its target first,
+# and a disk full then would leave a file cut short.
+slane_start_file(){
+  local f
+  mkdir -p "$CONFIG_DIR"
+  for f in sglang-start.sh sglang-start.py; do
+    cmp -s "$HERE/lanes/$f" "$CONFIG_DIR/$f" && continue
+    install -m 755 "$HERE/lanes/$f" "$CONFIG_DIR/$f.new" && mv -f "$CONFIG_DIR/$f.new" "$CONFIG_DIR/$f" \
+      || { rm -f "$CONFIG_DIR/$f.new"; die "could not write $CONFIG_DIR/$f (is that disk full?): the one in place is kept"; }
+  done
 }
 
 # ── --uninstall ──────────────────────────────────────────────────────────────────────────────
