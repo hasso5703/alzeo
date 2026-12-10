@@ -168,7 +168,7 @@ class Readers(unittest.TestCase):
     def test_apt_check_missing_and_apt_check_failing_are_two_answers(self):
         real_run, real_images, real_check = self.cp.run, self.cp.lane_images, self.cp.APT_CHECK
         self.cp.run, self.cp.lane_images = (lambda argv, timeout=5.0, merge_err=False, errors="strict":
-                                            "E: the lists are locked" if argv[0] == str(self.tmp / "apt-check") else ""), \
+                                            "E: the lists are locked" if argv[-1] == str(self.tmp / "apt-check") else ""), \
             (lambda: [])
         try:
             self.cp.APT_CHECK = self.tmp / "apt-check"
@@ -181,6 +181,28 @@ class Readers(unittest.TestCase):
             self.cp.run, self.cp.lane_images, self.cp.APT_CHECK = real_run, real_images, real_check
             self.cp._UPDATES.update(ts=0.0, facts=None)
             (self.tmp / "apt-check").unlink(missing_ok=True)
+
+    def test_apt_check_counts_no_phased_update(self):
+        # inside the cockpit's service, its own mount namespace, apt did not phase updates as on the box: apt-check said
+        # 100 where the box said 97 (2026-12-10); with phased updates never counted, both say the same
+        asked = []
+        real_run, real_images, real_check = self.cp.run, self.cp.lane_images, self.cp.APT_CHECK
+        self.cp.run = lambda argv, timeout=5.0, merge_err=False, errors="strict": asked.append(argv) or ""
+        self.cp.lane_images = lambda: []
+        try:
+            self.cp.APT_CHECK = self.tmp / "apt-check"
+            (self.tmp / "apt-check").write_text("#!/bin/sh\n")
+            self.cp._UPDATES.update(ts=0.0, facts=None)
+            self.cp.updates_facts(fresh=True)
+        finally:
+            self.cp.run, self.cp.lane_images, self.cp.APT_CHECK = real_run, real_images, real_check
+            self.cp._UPDATES.update(ts=0.0, facts=None)
+            (self.tmp / "apt-check").unlink(missing_ok=True)
+        call = next(a for a in asked if a[-1] == str(self.tmp / "apt-check"))
+        self.assertEqual(call[:2], ["env", f"APT_CONFIG={DASH / 'apt-check.conf'}"])
+        conf = [ln.strip() for ln in (DASH / "apt-check.conf").read_text().splitlines()
+                if ln.strip() and not ln.lstrip().startswith("//")]
+        self.assertEqual(conf, ['APT::Get::Never-Include-Phased-Updates "true";'])
 
     def test_nothing_here_runs_fwupdmgr_or_changes_the_box(self):
         src = (DASH / "cockpit.py").read_text()

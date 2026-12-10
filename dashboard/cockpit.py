@@ -3629,6 +3629,8 @@ DGX_RELEASE = Path("/etc/dgx-release")
 OS_RELEASE = Path("/etc/os-release")
 DMI_DIR = Path("/sys/class/dmi/id")
 APT_CHECK = Path("/usr/lib/update-notifier/apt-check")
+# apt-check reads it through APT_CONFIG: phased updates never counted, inside the service as on the box (the file says why)
+APT_CHECK_CONF = HERE / "apt-check.conf"
 UPDATES_TTL_S = 600.0
 _UPDATES: dict = {"ts": 0.0, "facts": None}
 _UPDATES_LOCK = threading.Lock()
@@ -3737,7 +3739,8 @@ def updates_facts(fresh: bool = False) -> dict:
         listing = run(["env", "LC_ALL=C", "apt", "list", "--upgradable"], timeout=60)
         # apt-check missing (a system without update-notifier) and apt-check failing (its lists locked, its cache not
         # opened) are two answers: the page said the first for both (review of v1.66.0)
-        waiting = apt_waiting(run([str(APT_CHECK)], timeout=60, merge_err=True)) if APT_CHECK.exists() else None
+        waiting = apt_waiting(run(["env", f"APT_CONFIG={APT_CHECK_CONF}", str(APT_CHECK)], timeout=60, merge_err=True)
+                              ) if APT_CHECK.exists() else None
         facts = {"os": {**dgx, "base": base},
                  "packages": waiting,
                  "apt_check": "ok" if waiting else "no answer" if APT_CHECK.exists() else "absent",

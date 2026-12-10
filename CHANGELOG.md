@@ -12,10 +12,12 @@ it runs, the newest one known, and how it is updated, in one table with its colu
 - **NVIDIA driver, CUDA, DGX OS and the firmware**: the driver nvidia-smi reports and the CUDA it serves; DGX OS's
   version (the last OTA update `/etc/dgx-release` records, never the file's other fields, the serial number among them)
   and the system it runs on; how many package updates apt has waiting and how many of them are for security
-  (`apt-check`'s count, the same in every language); NVIDIA's packages among them (the driver, CUDA, DGX OS's own,
-  NVIDIA's kernel, the firmware's managers) with the version installed and the one waiting, and whether the box holds
-  it (`apt-mark hold`); the BIOS version and date. These are updated with NVIDIA's DGX Dashboard or apt on the box,
-  never from the cockpit: it never runs `fwupdmgr`, since a wrong firmware can keep a box from starting.
+  (`apt-check`'s count, the same in every language, Ubuntu's phased updates aside: inside the cockpit's service, its own
+  mount namespace, apt did not phase updates as on the box itself: 100 on the reference box, which says 97 itself,
+  2026-12-10); NVIDIA's packages among them (the driver, CUDA, DGX OS's own, NVIDIA's kernel, the firmware's managers)
+  with the version installed and the one waiting, and whether the box holds it (`apt-mark hold`); the BIOS version and
+  date. These are updated with NVIDIA's DGX Dashboard or apt on the box, never from the cockpit: it never runs
+  `fwupdmgr`, since a wrong firmware can keep a box from starting.
 - **Engine images**: each installed lane's images as its unit names them (`lanes/engine-inputs.py` reads them), short
   by their digest, and whether each is on the disk; the lanes that serve older files after an update are counted.
 
@@ -23,12 +25,13 @@ Read only, and asked of no network: `GET /api/updates` reads files, `apt-check`,
 locale, `apt-mark showhold`, `nvidia-smi` and `docker image inspect`, when the view opens and at most every 10 minutes
 unless Check again asks; the stream gives the rest.
 
-Tests (`dashboard/tests/test_cockpit_updates_page.py`, eleven, all failing on the code before): the DGX OS version is
+Tests (`dashboard/tests/test_cockpit_updates_page.py`, twelve, all failing on the code before): the DGX OS version is
 the last OTA one and the serial number is never in what is read, the build when there was no OTA update; apt-check's
-count and a translated sentence refused, apt-check missing and apt-check failing said apart; NVIDIA's packages and the
-held ones from apt's own listing, a translated line taking nothing; CUDA from nvidia-smi's header; a mount's flag
-(`/qwen38-auth:ro`, which `engine-inputs.py` also matches) never said as an image; the facts kept ten minutes unless
-asked again; and nothing in the readers runs `fwupdmgr`, `sudo`, apt-get or a docker pull.
+count and a translated sentence refused, apt-check missing and apt-check failing said apart, apt-check given
+`dashboard/apt-check.conf`; NVIDIA's packages and the held ones from apt's own listing, a translated line taking
+nothing; CUDA from nvidia-smi's header; a mount's flag (`/qwen38-auth:ro`, which `engine-inputs.py` also matches) never
+said as an image; the facts kept ten minutes unless asked again; and nothing in the readers runs `fwupdmgr`, `sudo`,
+apt-get or a docker pull.
 
 Three tests that could fail by chance, seen in this release's own CI, no longer can: `tests/test_pair_probe.py` looked
 for the words of a key file in a file's whole path, and a temporary folder's random name (`tmp.lakeY8X21i`) held one: it

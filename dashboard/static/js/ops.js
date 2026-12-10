@@ -807,7 +807,7 @@ function drawUpdates(){
   rows.push(['CUDA (the driver’s)', f ? (f.cuda || 'not read: nvidia-smi did not say') : wait, 'comes with the driver', nvidia]);
   const os = (f || {}).os || {}, n = (f || {}).packages;
   rows.push(['DGX OS', f ? [os.name || 'DGX OS', os.version || 'version not read'].join(' ') + (os.base ? `, on ${os.base}` : '') : wait,
-    !f ? wait : n ? `${n.waiting} package updates waiting, ${n.security} of them for security`
+    !f ? wait : n ? `${n.waiting} package updates waiting, ${n.security} of them for security (Ubuntu’s phased updates aside)`
       : f.apt_check === 'absent' ? 'not read: apt-check is not on this box' : 'not read: apt-check did not answer',
     'NVIDIA’s DGX Dashboard, or apt on the box. Never from this cockpit.']);
   const fw = (f || {}).firmware || {};
