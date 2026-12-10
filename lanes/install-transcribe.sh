@@ -35,6 +35,14 @@
 # The engine flags are the ones that measure ran with (--reasoning off -c 65536, essai.log); the model's
 # name in its answers is what llama-server derives from the file, the run's --alias of no consequence to
 # a single-model server (its README: "model" is ignored in single model mode).
+# NO_COLOR set (no-color.org: any value but empty): plain text for a screen reader or a log, no color, no drawn mark,
+# and no progress drawn again in place (docker pull --quiet on a terminal, Hugging Face's bars off). The same block in
+# every script, which uses some of its colors only:
+# shellcheck disable=SC2034
+if [ -n "${NO_COLOR:-}" ]; then C_OFF='' C_STEP='' C_FAIL='' C_ERR='' C_DONE='' C_OK='' C_WARN='' C_MARK='' C_ARROW='' C_CHECK='' C_PULL=''
+  export HF_HUB_DISABLE_PROGRESS_BARS=1
+  if [ -t 1 ]; then C_PULL=1; fi   # docker draws its progress again in place on a terminal only
+else C_OFF=$'\033[0m' C_STEP=$'\033[1;36m' C_FAIL=$'\033[0;31m' C_ERR=$'\033[1;31m' C_DONE=$'\033[1;32m' C_OK=$'\033[0;32m' C_WARN=$'\033[1;33m' C_MARK='── ' C_ARROW='▶ ' C_CHECK='✅ ' C_PULL=; fi
 set -euo pipefail
 # One spelling of the home, without a trailing slash, as install.sh says why: the cockpit's
 # exact-argv sudoers is rendered from it and has to match the cockpit's own calls (2026-10-22).
@@ -43,8 +51,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UNIT=qwen38-transcribe.service
 INSTALLED="${LANES_UNIT_DIR:-/etc/systemd/system}/$UNIT"
 CONTAINER=qwen38-transcribe
-die(){ printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
-step(){ printf '\n\033[1;36m── %s\033[0m\n' "$*"; }
+die(){ printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' %s\n' "$*" >&2; exit 1; }
+step(){ printf '\n'"${C_STEP-}${C_MARK-}"'%s'"${C_OFF-}"'\n' "$*"; }
 
 # Under sudo every path below moves to /root: the cache, the config and the key the unit
 # reads. install.sh refuses the same way, for the same reason.
@@ -219,7 +227,7 @@ step "2/5 Image (${TRANSCRIBE_IMAGE:0:40}...)"
 if docker image inspect "$TRANSCRIBE_IMAGE" >/dev/null 2>&1; then
   echo "already here"
 else
-  docker pull "$TRANSCRIBE_IMAGE" \
+  docker pull ${C_PULL:+--quiet} "$TRANSCRIBE_IMAGE" \
     || die "docker pull of $TRANSCRIBE_IMAGE failed. Causes: no internet, a GitHub Container Registry rate limit (retry in a few minutes), or the digest removed upstream."
 fi
 pin_tag transcribe "$TRANSCRIBE_IMAGE"

@@ -801,8 +801,8 @@ class TheOtherTextLaneOnDemand(unittest.TestCase):
     they take: its first Load brings them (prepare-lane.sh, then its switch)."""
 
     def test_each_heavy_step_is_behind_the_on_demand_guard(self):
-        for marker in ('docker pull "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or \'docker login\'), or the pinned image was removed upstream, its dated tag',
-                       'docker pull "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or \'docker login\'), or the pinned digest was removed upstream: try IMAGE',
+        for marker in ('docker pull ${C_PULL:+--quiet} "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or \'docker login\'), or the pinned image was removed upstream, its dated tag',
+                       'docker pull ${C_PULL:+--quiet} "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or \'docker login\'), or the pinned digest was removed upstream: try IMAGE',
                        'GPU_OUT="$(docker run', 'dl_fetch "$DL_MODEL_REPO" "$MODEL_REV"',
                        'flash_token_map "$FLASH_IMAGE"', 'python3 "$REPO_DIR/lanes/patch-template.py"'):
             with self.subTest(marker=marker[:40]):
@@ -1077,7 +1077,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
     """The end of the run as written, against stub installers and a stub prove_text_lane:
     what is installed and how (whole, or its units only, prepared at its first Load), what is
     proved, in which order, and that the served lane comes back."""
-    BLOCK = between("    # ── Every other lane", "    printf '\\n\\033[1;32m✅ Installed")
+    BLOCK = between("    # ── Every other lane", "    printf '\\n'\"${C_DONE-}${C_CHECK-}\"'Installed")
     # side_install and side_waited (v1.52.0) sit between the two
     MODES = between("side_lane_dir(){", "side_mode(){") + between("side_mode(){", "\n}\n") + "\n}\n"
 

@@ -59,9 +59,17 @@
 # box whose proxy unit is from before v1.18.7, the proxy, the old way of moving its
 # ceiling (since v1.18.7 the ceiling follows the lane that serves). For the 27B lane it
 # rewrites --model-path, --revision and the KV cache line of the unit.
+# NO_COLOR set (no-color.org: any value but empty): plain text for a screen reader or a log, no color, no drawn mark,
+# and no progress drawn again in place (docker pull --quiet on a terminal, Hugging Face's bars off). The same block in
+# every script, which uses some of its colors only:
+# shellcheck disable=SC2034
+if [ -n "${NO_COLOR:-}" ]; then C_OFF='' C_STEP='' C_FAIL='' C_ERR='' C_DONE='' C_OK='' C_WARN='' C_MARK='' C_ARROW='' C_CHECK='' C_PULL=''
+  export HF_HUB_DISABLE_PROGRESS_BARS=1
+  if [ -t 1 ]; then C_PULL=1; fi   # docker draws its progress again in place on a terminal only
+else C_OFF=$'\033[0m' C_STEP=$'\033[1;36m' C_FAIL=$'\033[0;31m' C_ERR=$'\033[1;31m' C_DONE=$'\033[1;32m' C_OK=$'\033[0;32m' C_WARN=$'\033[1;33m' C_MARK='── ' C_ARROW='▶ ' C_CHECK='✅ ' C_PULL=; fi
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-die() { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+die() { printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' %s\n' "$*" >&2; exit 1; }
 # Nemotron 3.5 Super VL and Kolibri-1 FP8 leave the box too little memory for the Clipstral lane beside them: the cockpit's Load of
 # one stops it first, and its unit does not start while one of them serves or boots (its head). A terminal is told.
 beside_note() {
@@ -76,6 +84,8 @@ while [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ "${HOME%/}" != "$HOME" ]; do H
 # cockpit's Load runs this as a job) snapshot_download's own bars go: they count files, a
 # 53 GB safetensors the same as a 2 KB config, and in a job each redraw is one more line.
 DL_NO_BARS=""; [ -t 1 ] || DL_NO_BARS=1
+# plain text (NO_COLOR set, the block above): the bars off on a terminal too, as the scripts' own downloads
+[ -z "${NO_COLOR:-}" ] || DL_NO_BARS=1
 
 _ENV_HF_CACHE="${HF_CACHE:-}"      # before the pins below give it install.sh's default
 # No target, no switch: run bare, this used to switch the box to stock, re-enabling the
@@ -106,8 +116,8 @@ esac
 fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the run ends here
   # The cockpit offers to stop a switch until this line (its Job.committed): past it the unit is rewritten and
   # the boot moved, and a switch stopped between the two leaves a box with no lane at boot.
-  if [ "$FETCH_ONLY" -eq 0 ]; then echo "── $1 is in the cache; switching"; return 0; fi
-  printf '\n\033[1;32m── %s is in the cache; nothing else was changed (--fetch)\033[0m\n' "$1"
+  if [ "$FETCH_ONLY" -eq 0 ]; then echo "${C_MARK-}$1 is in the cache; switching"; return 0; fi
+  printf '\n'"${C_DONE-}${C_MARK-}"'%s is in the cache; nothing else was changed (--fetch)'"${C_OFF-}"'\n' "$1"
   exit 0
 }
 
@@ -212,7 +222,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
     || die "the Kolibri-1 lane's image (${KOL_IMAGE:-none named in its unit}) is missing: ./lanes/prepare-lane.sh kolibri builds it (no sudo; its first Load from the cockpit runs it), then switch again"
   KOL_HF="$(unit_hf_cache "$KOLIBRI_UNIT")"
   KOL_HF="${KOL_HF:-$HF_CACHE}"
-  printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$KOL_MODEL" "${KOL_REV:0:12}"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$KOL_MODEL" "${KOL_REV:0:12}"
   KOL_TOKEN_ARGS=()
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; KOL_TOKEN_ARGS=(-e HF_TOKEN); fi
@@ -329,7 +339,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$KOL_MODEL" "$KOLIBRI_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$KOL_MODEL" "$KOLIBRI_UNIT_NAME"
   # The checkpoint is the operator's choice from here, as a text lane's target (2026-10-17):
   # recorded in an installed.json that exists, erased when it is the recommended one.
   python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
@@ -449,7 +459,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   NEM_ASK="$NEM_NEED_GB"
   for NEM_CKPT in "$NEM_MODEL $NEM_REV" "$NEM_DRAFT $NEM_DREV"; do
     NEM_R="${NEM_CKPT%% *}"; NEM_V="${NEM_CKPT##* }"
-    printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$NEM_R" "${NEM_V:0:12}"
+    printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$NEM_R" "${NEM_V:0:12}"
     docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
       -e HF_HUB_DISABLE_PROGRESS_BARS="$DL_NO_BARS" \
@@ -607,7 +617,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
     [ "$u" = "$NEM_UNIT_NAME" ] && continue
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$NEM_MODEL" "$NEM_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$NEM_MODEL" "$NEM_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $NEM_UNIT_NAME   (or next reboot)"
   elif systemctl is-active --quiet "$NEM_UNIT_NAME" 2>/dev/null; then
@@ -692,7 +702,7 @@ if [ "$CHOICE" = "flash-local" ]; then
     FLL_HF="${FLL_HF:-$HF_CACHE}"
     # the room its table's copies need on their disk, before the download (install-flash-local.sh)
     HF_CACHE="$FLL_HF" bash "$REPO_DIR/lanes/install-flash-local.sh" --room || exit 1
-    printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$FLASH_LOCAL_REPO" "${FLASH_LOCAL_REV:0:12}"
+    printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$FLASH_LOCAL_REPO" "${FLASH_LOCAL_REV:0:12}"
     FLL_TOKEN_ARGS=()
     # by name: docker takes the value from its own environment, so the token is in no argv
     if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; FLL_TOKEN_ARGS=(-e HF_TOKEN); fi
@@ -744,7 +754,7 @@ if [ "$CHOICE" = "flash-local" ]; then
     for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
       systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
     done
-    printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$FLASH_LOCAL_REPO" "$FLASH_LOCAL_UNIT_NAME"
+    printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$FLASH_LOCAL_REPO" "$FLASH_LOCAL_UNIT_NAME"
     if [ -n "$RUNNING" ]; then
       echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $FLASH_LOCAL_UNIT_NAME   (or next reboot)"
     elif systemctl is-active --quiet "$FLASH_LOCAL_UNIT_NAME" 2>/dev/null; then
@@ -839,7 +849,7 @@ if [ "$CHOICE" = "ornith-122b" ]; then
     || die "the Ornith 1.5 122B lane's image (${FLASH_LOCAL_IMAGE:0:40}..., the Qwen3.8 Flash-Next FP4-Local lane's) is missing: ./lanes/prepare-lane.sh ornith-122b pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   ORN_HF="$(unit_hf_cache "$ORNITH_122B_UNIT")"
   ORN_HF="${ORN_HF:-$HF_CACHE}"
-  printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$ORNITH_122B_REPO" "${ORNITH_122B_REV:0:12}"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$ORNITH_122B_REPO" "${ORNITH_122B_REV:0:12}"
   ORN_TOKEN_ARGS=()
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; ORN_TOKEN_ARGS=(-e HF_TOKEN); fi
@@ -891,7 +901,7 @@ if [ "$CHOICE" = "ornith-122b" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$ORNITH_122B_REPO" "$ORNITH_122B_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$ORNITH_122B_REPO" "$ORNITH_122B_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $ORNITH_122B_UNIT_NAME   (or next reboot)"
   elif systemctl is-active --quiet "$ORNITH_122B_UNIT_NAME" 2>/dev/null; then
@@ -971,7 +981,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
     unset _v
     FLU_HF="$(unit_hf_cache "$FLASH_UNSLOTH_UNIT")"
     FLU_HF="${FLU_HF:-$HF_CACHE}"
-    printf '\n\033[1;36m── Verifying %s @ %s and its draft in the cache (resumable)\033[0m\n' "$FLASH_UNSLOTH_REPO" "${FLASH_UNSLOTH_REV:0:12}"
+    printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s and its draft in the cache (resumable)'"${C_OFF-}"'\n' "$FLASH_UNSLOTH_REPO" "${FLASH_UNSLOTH_REV:0:12}"
     # As the user, by the lane's installer: the files pinned there, the room checked before a byte comes, the token
     # read from the environment (gguf-fetch.py), so it is in no argv. The image is not needed for it, so a --fetch
     # of the Library works before the lane's first Load pulled it.
@@ -1012,7 +1022,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
     for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
       systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
     done
-    printf '\n\033[1;32mSwitch queued: %s, %s (%s)\033[0m\n' "$FLASH_UNSLOTH_REPO" "$CHOICE" "$FLASH_UNSLOTH_UNIT_NAME"
+    printf '\n'"${C_DONE-}"'Switch queued: %s, %s (%s)'"${C_OFF-}"'\n' "$FLASH_UNSLOTH_REPO" "$CHOICE" "$FLASH_UNSLOTH_UNIT_NAME"
     # The target is the operator's choice from here, as the Kolibri lane's checkpoint (v1.49.0): recorded in an
     # installed.json that exists, erased when it is the recommended one, so an update moves no chosen UD-Q4_K_XL.
     python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
@@ -1166,7 +1176,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
     IMG_WHY="$("$IMG_PY" "$REPO_DIR/images/image-sglang/turbo-grid-check.py" 2>&1)" \
       || die "the image lane's runtime cannot sample on the Turbo's eight-step grid (${IMG_WHY:-no reason given}). Update it first: ./install.sh (or ./lanes/install-image.sh), then switch again."
   fi
-  printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$IMG_MODEL" "$IMG_REV"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$IMG_MODEL" "$IMG_REV"
   # The same two lessons the text lanes learned: Xet stalls on this box, and an
   # unauthenticated pull gets throttled. ckpt-fetch.py, the one fetch of every lane: the
   # cache first, so a complete one answers without touching the network at all; both
@@ -1286,7 +1296,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$IMG_MODEL" "$IMAGE_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$IMG_MODEL" "$IMAGE_UNIT_NAME"
   # Its checkpoint is the operator's choice from here, as Kolibri's (2026-10-17).
   python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
     IMAGE_MODEL "$IMG_MODEL" || true
@@ -1329,7 +1339,7 @@ if [ "$CHOICE" = "video" ]; then
   VID_MODEL="$(grep -oE -- '--model-path [^ ]+' "$VID_SRC" | head -1 | cut -d' ' -f2 || true)"
   VID_MODEL="${VID_MODEL:-MiniMaxAI/MiniMax-H3}"
   VID_HF="$(grep -m1 -E '^Environment=HF_HOME=' "$VID_SRC" | cut -d= -f3- || true)"
-  printf '\n\033[1;36m── Verifying %s in the cache (resumable)\033[0m\n' "$VID_MODEL"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s in the cache (resumable)'"${C_OFF-}"'\n' "$VID_MODEL"
   echo "MiniMax-H3: its licence, the MiniMax H3 Community License, is not granted in the European Union, the United Kingdom, South Korea or the United States (its Excluded Territories: definition 5 and clause V.4 of its LICENSE)."
   # Only the partition the installed unit serves is verified and fetched, by the same
   # allowlist as install-video.sh: a complete fl2va cache answers without touching the
@@ -1465,7 +1475,7 @@ if [ "$CHOICE" = "video" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$VID_MODEL" "$VIDEO_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$VID_MODEL" "$VIDEO_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $VIDEO_UNIT_NAME   (or next reboot)"
   else
@@ -1531,7 +1541,7 @@ if [ "$CHOICE" = "image-h3" ]; then
   H3_FREE="$(dl_free_gb "${H3_HF:-$HF_CACHE}")"
   [ "${H3_FREE:-0}" -ge "$H3_NEED" ] \
     || die "not enough room for $H3_MODEL and its text encoder under HF_HOME=${H3_HF:-$HF_CACHE}: ${H3_FREE:-?} GiB free, about $H3_NEED GiB needed (nothing was changed). Free some space first, or point HF_HOME at a bigger disk."
-  printf '\n\033[1;36m── Verifying %s @ %s and its text encoder in the cache (resumable)\033[0m\n' "$H3_MODEL" "${H3_REV:0:12}"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s and its text encoder in the cache (resumable)'"${C_OFF-}"'\n' "$H3_MODEL" "${H3_REV:0:12}"
   echo "MiniMax-H3-Image: its licence, the MiniMax-H3-Image Community License, is not granted in the European Union, the United Kingdom, South Korea or the United States (its Excluded Territories: definition 5 and clause V.4 of its LICENSE)."
   # ckpt-fetch.py, the one fetch of every lane: the cache first, then what is missing, Xet off.
   HF_HOME="${H3_HF:-$HF_CACHE}" HF_HUB_DOWNLOAD_TIMEOUT=30 HF_HUB_DISABLE_XET=1 \
@@ -1585,7 +1595,7 @@ if [ "$CHOICE" = "image-h3" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$H3_MODEL" "$IMAGE_H3_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$H3_MODEL" "$IMAGE_H3_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $IMAGE_H3_UNIT_NAME   (or next reboot)"
   else
@@ -1611,7 +1621,7 @@ if [ "$CHOICE" = "transcribe" ]; then
   unset _v
   TR_HF="$(unit_hf_cache "$TRANSCRIBE_UNIT")"
   TR_HF="${TR_HF:-$HF_CACHE}"
-  printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$TRANSCRIBE_REPO" "${TRANSCRIBE_REV:0:12}"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$TRANSCRIBE_REPO" "${TRANSCRIBE_REV:0:12}"
   HF_CACHE="$TR_HF" bash "$REPO_DIR/lanes/install-transcribe.sh" --fetch \
     || die "the NVIDIA Nemotron Transcribe files could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$TRANSCRIBE_REPO @ ${TRANSCRIBE_REV:0:12}"
@@ -1652,7 +1662,7 @@ if [ "$CHOICE" = "transcribe" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$TRANSCRIBE_REPO" "$TRANSCRIBE_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$TRANSCRIBE_REPO" "$TRANSCRIBE_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $TRANSCRIBE_UNIT_NAME   (or next reboot)"
   elif systemctl is-active --quiet "$TRANSCRIBE_UNIT_NAME" 2>/dev/null; then
@@ -1692,7 +1702,7 @@ if [ "$CHOICE" = "lfm25" ]; then
     || die "the Liquid AI LFM2.5 24B-A2B lane's image (${LFM25_IMAGE:0:40}..., the 27B lane's) is missing: ./lanes/prepare-lane.sh lfm25 pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   LFM25_HF="$(unit_hf_cache "$LFM25_UNIT")"
   LFM25_HF="${LFM25_HF:-$HF_CACHE}"
-  printf '\n\033[1;36m── Verifying %s @ %s and its draft in the cache (resumable)\033[0m\n' "$LFM25_REPO" "${LFM25_REV:0:12}"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s and its draft in the cache (resumable)'"${C_OFF-}"'\n' "$LFM25_REPO" "${LFM25_REV:0:12}"
   LFM25_TOKEN_ARGS=()
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; LFM25_TOKEN_ARGS=(-e HF_TOKEN); fi
@@ -1755,7 +1765,7 @@ if [ "$CHOICE" = "lfm25" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$LFM25_REPO" "$LFM25_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$LFM25_REPO" "$LFM25_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $LFM25_UNIT_NAME   (or next reboot)"
   elif systemctl is-active --quiet "$LFM25_UNIT_NAME" 2>/dev/null; then
@@ -1830,7 +1840,7 @@ if [ "$CHOICE" = "lfm3" ]; then
     || die "the Liquid AI LFM3 lane's image (${LFM3_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh lfm3 pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   LFM3_HF="$(unit_hf_cache "$LFM3_UNIT")"
   LFM3_HF="${LFM3_HF:-$HF_CACHE}"
-  printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$LFM3_REPO" "${LFM3_REV:0:12}"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$LFM3_REPO" "${LFM3_REV:0:12}"
   LFM3_TOKEN_ARGS=()
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; LFM3_TOKEN_ARGS=(-e HF_TOKEN); fi
@@ -1888,7 +1898,7 @@ if [ "$CHOICE" = "lfm3" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$LFM3_REPO" "$LFM3_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$LFM3_REPO" "$LFM3_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $LFM3_UNIT_NAME   (or next reboot)"
   elif systemctl is-active --quiet "$LFM3_UNIT_NAME" 2>/dev/null; then
@@ -1964,7 +1974,7 @@ if [ "$CHOICE" = "inkling" ]; then
     || die "the Inkling 2 Mini lane's image (${INKLING_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh inkling pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   INKLING_HF="$(unit_hf_cache "$INKLING_UNIT")"
   INKLING_HF="${INKLING_HF:-$HF_CACHE}"
-  printf '\n\033[1;36m── Verifying %s @ %s in the cache (resumable)\033[0m\n' "$INKLING_REPO" "${INKLING_REV:0:12}"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$INKLING_REPO" "${INKLING_REV:0:12}"
   INKLING_TOKEN_ARGS=()
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; INKLING_TOKEN_ARGS=(-e HF_TOKEN); fi
@@ -2022,7 +2032,7 @@ if [ "$CHOICE" = "inkling" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$INKLING_REPO" "$INKLING_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$INKLING_REPO" "$INKLING_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $INKLING_UNIT_NAME   (or next reboot)"
   elif systemctl is-active --quiet "$INKLING_UNIT_NAME" 2>/dev/null; then
@@ -2133,7 +2143,7 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
     || die "the Qwen4 35B-A3B lane's image (${QWEN4_35B_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh qwen4-35b pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   QWEN4_35B_HF="$(unit_hf_cache "$QWEN4_35B_UNIT")"
   QWEN4_35B_HF="${QWEN4_35B_HF:-$HF_CACHE}"
-  printf '\n\033[1;36m── Verifying %s @ %s and its draft in the cache (resumable)\033[0m\n' "$QWEN4_35B_REPO" "${QWEN4_35B_REV:0:12}"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s and its draft in the cache (resumable)'"${C_OFF-}"'\n' "$QWEN4_35B_REPO" "${QWEN4_35B_REV:0:12}"
   QWEN4_35B_TOKEN_ARGS=()
   # by name: docker takes the value from its own environment, so the token is in no argv
   if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; QWEN4_35B_TOKEN_ARGS=(-e HF_TOKEN); fi
@@ -2201,7 +2211,7 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$QWEN4_35B_REPO" "$QWEN4_35B_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$QWEN4_35B_REPO" "$QWEN4_35B_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $QWEN4_35B_UNIT_NAME   (or next reboot)"
   elif systemctl is-active --quiet "$QWEN4_35B_UNIT_NAME" 2>/dev/null; then
@@ -2291,7 +2301,7 @@ if [ "$CHOICE" = "qwen4-35b-fp8" ] || [ "$CHOICE" = "cyber-frost-35b" ]; then
   [ -n "${TENSORFOLD_IMAGE:-}" ] || die "tensorfold-lane.sh no longer defines TENSORFOLD_IMAGE (repo layout changed?)"
   TF_HF="$(unit_hf_cache "$TF_UNIT")"
   TF_HF="${TF_HF:-$HF_CACHE}"
-  printf '\n\033[1;36m── Verifying %s @ %s and its draft in the cache (resumable)\033[0m\n' "$TF_REPO" "${TF_REV:0:12}"
+  printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s and its draft in the cache (resumable)'"${C_OFF-}"'\n' "$TF_REPO" "${TF_REV:0:12}"
   # As the user, by the lane's installer: the files pinned there, the room checked before a byte comes, the token read
   # from the environment (gguf-fetch.py), so it is in no argv. The image is not needed for it, so a --fetch of the
   # Library works before the lane's first Load pulled it.
@@ -2346,7 +2356,7 @@ if [ "$CHOICE" = "qwen4-35b-fp8" ] || [ "$CHOICE" = "cyber-frost-35b" ]; then
     [ "$u" = "$TF_UNIT_NAME" ] && continue
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$TF_REPO" "$TF_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$TF_REPO" "$TF_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $TF_UNIT_NAME   (or next reboot)"
   elif systemctl is-active --quiet "$TF_UNIT_NAME" 2>/dev/null; then
@@ -2559,7 +2569,7 @@ else
 fi
 
 # 1) checkpoint in cache (docker + pinned image python, same as install.sh step 4)
-printf '\n\033[1;36m── Verifying/downloading %s @ %s (resumable)\033[0m\n' "$TARGET_REPO" "$TARGET_REV"
+printf '\n'"${C_STEP-}${C_MARK-}"'Verifying/downloading %s @ %s (resumable)'"${C_OFF-}"'\n' "$TARGET_REPO" "$TARGET_REV"
 # Room first, as install.sh does: a cockpit button can start this, and a download that
 # fills the disk under a serving engine is a failure of everything on it, while the old
 # message blamed an HF_TOKEN (found in review, 2026-09-24). What the cache already holds
@@ -2713,7 +2723,7 @@ else
   LAUNCH_IMAGE="$(grep -oE '^[[:space:]]*(qwen38-flash:[A-Za-z0-9._-]+|lmsysorg/sglang@sha256:[0-9a-f]{64})' "$FLASH_LAUNCH" | tr -d '[:space:]' | head -1 || true)"
   WANT_IMAGE="${FLASH_IMAGE:-}"
   if [ -n "$LAUNCH_IMAGE" ] && [ -n "$WANT_IMAGE" ] && [ "$LAUNCH_IMAGE" != "$WANT_IMAGE" ]; then
-    printf '\n\033[1;33mWARNING:\033[0m this box serves flash from %s, but this repo pins %s.\n' \
+    printf '\n'"${C_WARN-}"'WARNING:'"${C_OFF-}"' this box serves flash from %s, but this repo pins %s.\n' \
       "$LAUNCH_IMAGE" "$WANT_IMAGE"
     printf '         The serving image is where the kernel fixes live, and only the installer adopts it.\n'
     printf '         Run ./install.sh to adopt the pinned image before relying on this lane.\n'
@@ -2948,7 +2958,7 @@ systemctl is-active --quiet "$INKLING_UNIT_NAME" 2>/dev/null && RUNNING="$INKLIN
 systemctl is-active --quiet "$QWEN4_35B_UNIT_NAME" 2>/dev/null && RUNNING="$QWEN4_35B_UNIT_NAME"
 systemctl is-active --quiet "$QWEN4_35B_FP8_UNIT_NAME" 2>/dev/null && RUNNING="$QWEN4_35B_FP8_UNIT_NAME"
 systemctl is-active --quiet "$CYBER_FROST_35B_UNIT_NAME" 2>/dev/null && RUNNING="$CYBER_FROST_35B_UNIT_NAME"
-printf '\n\033[1;32mSwitch queued: %s (%s)\033[0m\n' "$TARGET_REPO" "$TARGET_UNIT_NAME"
+printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$TARGET_REPO" "$TARGET_UNIT_NAME"
 # The target is the operator's choice from here (2026-10-17): an installed.json that a run of
 # v1.36.0 or later wrote records it, and a switch back to the recommended target erases the
 # entry (conformity.py choose). Never fatal: the next ./install.sh classes what the unit serves.

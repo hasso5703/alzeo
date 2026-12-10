@@ -10,6 +10,12 @@ Spark, and every choice the installer takes.
 curl -fsSL https://get.alzeo.ai | bash
 ```
 
+For a screen reader or a log, in plain text (no color, no drawn mark, no progress drawn again in place):
+
+```bash
+curl -fsSL https://get.alzeo.ai | NO_COLOR=1 bash
+```
+
 Prefer to read it before it runs? Clone the repo into `~/dgx-spark-qwen38`, the folder the one-liner
 uses, and run `./install.sh` there: the one-liner does that, on the latest published release (a fresh
 clone is on main, which can be ahead of it: [Quickstart](#quickstart)).

@@ -841,7 +841,7 @@ class ReadRoutes(Base):
         caches, what takes the most room after the weights, were dropped (discussion 78, 2026-11-30)."""
         text = (REPO / "uninstall.sh").read_text()
         printed = set(re.findall(r'echo "  ([a-z-]+) +',
-                                 text[text.index('echo "── Inventory'):text.index('echo "──"\n')]))
+                                 text[text.index('echo "${C_MARK-}Inventory'):text.index('echo "${C_MARK:+──}"\n')]))
         self.assertGreaterEqual(len(printed), 21, printed)
         self.box.table = {"uninstall.sh --list": "".join(f"  {k:<9} what of {k}\n" for k in sorted(printed))}
         try:

@@ -9,15 +9,23 @@
 # had stayed behind were measured rather than restated (see the IMAGE pin below).
 # The flash lane's old overlay files stay in images/flash-sglang/ as the record of what
 # upstream replaced; nothing builds them since v1.18.7 (see OVERLAY_FLASH below).
+# NO_COLOR set (no-color.org: any value but empty): plain text for a screen reader or a log, no color, no drawn mark,
+# and no progress drawn again in place (docker pull --quiet on a terminal, Hugging Face's bars off). The same block in
+# every script, which uses some of its colors only:
+# shellcheck disable=SC2034
+if [ -n "${NO_COLOR:-}" ]; then C_OFF='' C_STEP='' C_FAIL='' C_ERR='' C_DONE='' C_OK='' C_WARN='' C_MARK='' C_ARROW='' C_CHECK='' C_PULL=''
+  export HF_HUB_DISABLE_PROGRESS_BARS=1
+  if [ -t 1 ]; then C_PULL=1; fi   # docker draws its progress again in place on a terminal only
+else C_OFF=$'\033[0m' C_STEP=$'\033[1;36m' C_FAIL=$'\033[0;31m' C_ERR=$'\033[1;31m' C_DONE=$'\033[1;32m' C_OK=$'\033[0;32m' C_WARN=$'\033[1;33m' C_MARK='── ' C_ARROW='▶ ' C_CHECK='✅ ' C_PULL=; fi
 set -euo pipefail
-trap 'printf "\n\033[1;31mInstall failed at line %s (command: %s).\033[0m\nRe-running ./install.sh is safe: completed steps are skipped.\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
+trap 'printf "\n'"${C_ERR-}"'Install failed at line %s (command: %s).'"${C_OFF-}"'\nRe-running ./install.sh is safe: completed steps are skipped.\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
 # die() is the first thing this file defines, not something down at the steps:
 # the refusal below is the first thing that can reject an invocation, and
 # calling a function the shell has not seen yet printed "command not found" and
 # exited through the ERR trap, losing the message that names the problem
 # (tests/test_install_preflight.py pins that failure mode on the port checks).
-die()  { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+die()  { printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' %s\n' "$*" >&2; exit 1; }
 # $2 replaced by $1 whole, or not at all: install(1) empties the file first, and a disk that filled left the proxy cut
 # short, the box's API gone at its next start (2026-11-30).
 put_whole(){
@@ -2421,7 +2429,7 @@ if [ "$NO_SERVICE" -eq 1 ] && [ "$LANE" = "flash" ]; then
   printf -- 'The flash targets are service-only in this release (the lane was validated as a systemd unit).\nDrop --no-service, or install one of the 27B targets for the foreground ./lanes/run.sh path.\n' >&2; exit 1
 fi
 
-step() { printf '\n\033[1;36m── %s%s\033[0m\n' "${SECONDARY:+${SECONDARY/27b/27B} lane, }" "$*"; }
+step() { printf '\n'"${C_STEP-}${C_MARK-}"'%s%s'"${C_OFF-}"'\n' "${SECONDARY:+${SECONDARY/27b/27B} lane, }" "$*"; }
 # True (0) when a service has to be restarted to run what is on disk: it is not running,
 # or it started before the last change of one of the files it reads. The files are only
 # rewritten when their content changes (cmp before install), so a date that moved is a
@@ -2995,11 +3003,11 @@ if [ "$UNITS_ONLY" -eq 1 ]; then
   PULLED_IMAGE="$PULL_TARGET"
 elif [ "$LANE" = "flash" ]; then
   step "2/10 Pulling the official SGLang Flash-Next image (~16 GB to download, 35 GB on disk, one-time, resumable)"
-  have_image "$PULL_TARGET" || docker pull "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or 'docker login'), or the pinned image was removed upstream, its dated tag (lmsysorg/sglang:nightly-cu134-20261011-53295c6) with it: update this repo, or open an issue on GitHub if it is up to date"
+  have_image "$PULL_TARGET" || docker pull ${C_PULL:+--quiet} "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or 'docker login'), or the pinned image was removed upstream, its dated tag (lmsysorg/sglang:nightly-cu134-20261011-53295c6) with it: update this repo, or open an issue on GitHub if it is up to date"
   PULLED_IMAGE="$PULL_TARGET"
 else
   step "2/10 Pulling the SGLang image (~17 GB to download, 39 GB on disk, one-time, resumable)"
-  have_image "$PULL_TARGET" || docker pull "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or 'docker login'), or the pinned digest was removed upstream: try IMAGE=lmsysorg/sglang:v1.0.0 ./install.sh, the moving tag of the same release"
+  have_image "$PULL_TARGET" || docker pull ${C_PULL:+--quiet} "$PULL_TARGET" || die "docker pull failed. Causes: no internet, Docker Hub rate limit (retry in a few minutes or 'docker login'), or the pinned digest was removed upstream: try IMAGE=lmsysorg/sglang:v1.0.0 ./install.sh, the moving tag of the same release"
   PULLED_IMAGE="$PULL_TARGET"
 fi
 # pin_tag, the local tag a digest pull needs to survive a docker image prune: in lanes.sh
@@ -3084,10 +3092,10 @@ DL_PROGRESS_ARGS=()
 [ -f "$REPO_DIR/lanes/hf-progress.py" ] && DL_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
 dl_fetch(){  # $1 repo, $2 revision; an empty repo is a kept custom model (already in cache) or flash's drafter (none)
   [ -n "$1" ] || return 0
-  echo "── $1 @ $2"
+  echo "${C_MARK-}$1 @ $2"
   docker run --rm --network host --user "$(ckpt_fetch_user)" \
     --entrypoint python3 \
-    -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
+    -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 -e HF_HUB_DISABLE_PROGRESS_BARS \
     "${DL_TOKEN_ARGS[@]}" "${DL_PROGRESS_ARGS[@]}" \
     -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
     -v "$HF_CACHE":/hf \
@@ -4783,7 +4791,7 @@ open_the_cockpit() {
   local port
   [ -n "${COCKPIT_URL:-}" ] || return 0
   port="${COCKPIT_URL##*:}"
-  printf '\n\033[1;36m  ▶ OPEN THE COCKPIT:  %s\033[0m\n' "$COCKPIT_URL"
+  printf '\n'"${C_STEP-}"'  '"${C_ARROW-}"'OPEN THE COCKPIT:  %s'"${C_OFF-}"'\n' "$COCKPIT_URL"
   case "$COCKPIT_URL" in
     http://127.0.0.1:*) echo "    (this box's own screen; elsewhere, through SSH: ssh -N -L $port:127.0.0.1:$port $(id -un)@<this box>)" ;;
     *) echo "    on this box's own screen: http://localhost:$port" ;;
@@ -4824,7 +4832,7 @@ record_install() {  # $1 how the run ended: full, side-boot, no-start or no-serv
 
 if [ "$NO_SERVICE" -eq 1 ]; then
   apply_context_configs
-  printf '\n\033[1;32m✅ Prepared (no systemd, nothing needed sudo).\033[0m\n'
+  printf '\n'"${C_DONE-}${C_CHECK-}"'Prepared (no systemd, nothing needed sudo).'"${C_OFF-}"'\n'
   echo "  Run in the foreground: ./lanes/run.sh     (Ctrl+C stops it; first boot ≈ 9 min)"
   # Not just two folders: the summary said so, and left out the serving image, opencode,
   # the oc launcher and the provider this box adds to the user's opencode config, which
@@ -5964,7 +5972,7 @@ except Exception as e:
       fi
     fi
 
-    printf '\n\033[1;32m✅ Installed, verified, and enabled at boot.\033[0m\n'
+    printf '\n'"${C_DONE-}${C_CHECK-}"'Installed, verified, and enabled at boot.'"${C_OFF-}"'\n'
     echo
     # the cockpit's address and a sign-in code come last (open_the_cockpit), after a first load of Bolt or Qwen4 that
     # can take longer than the code's 10 minutes (code review of v1.64.3)

@@ -150,5 +150,21 @@ class GetShRefusesRootBeforeTheClone(unittest.TestCase):
         self.assertEqual(os.listdir(home), [])
 
 
+
+class ThePlainTextRefusal(unittest.TestCase):
+    """With NO_COLOR set the refusal is read as words, its escape codes gone; a terminal keeps its colors (v1.66.1)."""
+
+    def test_install_sh(self):
+        _, out, _ = run("install.sh", sudo_user="alice", NO_COLOR="1")
+        self.assertIn("ERROR:", out)
+        self.assertNotIn("\x1b", out)
+        _, out, _ = run("install.sh", sudo_user="alice", TERM="xterm-256color")
+        self.assertIn("\x1b[1;31mERROR:\x1b[0m", out)
+
+    def test_get_sh(self):
+        _, out, _ = run("get.sh", sudo_user="alice", NO_COLOR="1")
+        self.assertIn("ERROR:", out)
+        self.assertNotIn("\x1b", out)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

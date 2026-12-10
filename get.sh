@@ -13,6 +13,14 @@
 #   curl -fsSL https://get.alzeo.ai | bash -s -- --edge
 # Env overrides pass through (PORT=, HF_CACHE=, DIR= for a custom clone location).
 # Everything is wrapped in main() so nothing runs on a partial download.
+# NO_COLOR set (no-color.org: any value but empty): plain text for a screen reader or a log, no color, no drawn mark,
+# and no progress drawn again in place (docker pull --quiet on a terminal, Hugging Face's bars off). The same block in
+# every script, which uses some of its colors only:
+# shellcheck disable=SC2034
+if [ -n "${NO_COLOR:-}" ]; then C_OFF='' C_STEP='' C_FAIL='' C_ERR='' C_DONE='' C_OK='' C_WARN='' C_MARK='' C_ARROW='' C_CHECK='' C_PULL=''
+  export HF_HUB_DISABLE_PROGRESS_BARS=1
+  if [ -t 1 ]; then C_PULL=1; fi   # docker draws its progress again in place on a terminal only
+else C_OFF=$'\033[0m' C_STEP=$'\033[1;36m' C_FAIL=$'\033[0;31m' C_ERR=$'\033[1;31m' C_DONE=$'\033[1;32m' C_OK=$'\033[0;32m' C_WARN=$'\033[1;33m' C_MARK='── ' C_ARROW='▶ ' C_CHECK='✅ ' C_PULL=; fi
 set -euo pipefail
 # One spelling of the home, without a trailing slash, as install.sh says why: the cockpit's
 # exact-argv sudoers is rendered from it and has to match the cockpit's own calls (2026-10-22).
@@ -29,7 +37,7 @@ main() {
   # before anything is written, and names the command that was actually typed.
   if [ "$(id -u)" = "0" ]; then
     if [ -n "${SUDO_USER:-}" ]; then
-      printf '\n\033[1;31mERROR:\033[0m do not pipe this into "sudo bash" (your login is %s).\n\n' "$SUDO_USER" >&2
+      printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' do not pipe this into "sudo bash" (your login is %s).\n\n' "$SUDO_USER" >&2
       printf '  run : curl -fsSL https://get.alzeo.ai | bash\n' >&2
       printf '        (no sudo in front: the installer calls sudo itself, for the steps that need it)\n\n' >&2
       printf 'Under sudo, HOME is /root: the clone and the API key land there, the units point\n' >&2
@@ -38,7 +46,7 @@ main() {
       exit 1
     fi
     if [ "${ALLOW_ROOT:-0}" != "1" ]; then
-      printf '\n\033[1;31mERROR:\033[0m run this as the user who will use the box, not as root.\n' >&2
+      printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' run this as the user who will use the box, not as root.\n' >&2
       printf '  everything it installs is addressed from $HOME, which as root is /root.\n' >&2
       printf '  if this box genuinely has no other user: ALLOW_ROOT=1 before the pipe.\n' >&2
       exit 1
@@ -89,8 +97,8 @@ main() {
       echo "ERROR: $DIR exists but is not a clone of this repo. Move it, or rerun with DIR=/path/to/clone" >&2
       exit 1
     else
-      echo "── Cloning $REPO_URL into $DIR"
-      git clone "$REPO_URL" "$DIR"
+      echo "${C_MARK-}Cloning $REPO_URL into $DIR"
+      git clone ${C_PULL:+--quiet} "$REPO_URL" "$DIR"
     fi
   fi
 
@@ -116,7 +124,7 @@ main() {
     echo "ERROR: $DIR is not a clone of this repo (origin: ${SHOWN:-none}). Refusing to touch it." >&2; exit 1
   fi
 
-  echo "── Repo: $DIR"
+  echo "${C_MARK-}Repo: $DIR"
 
   # ── The channel: stable (the latest published release) by default, edge (main) opted into ──
   # --stable and --edge are consumed here (never passed to install.sh) and the choice is kept in
@@ -145,7 +153,7 @@ main() {
   write_channel() {
     if [ ! -s "$CHANNEL_FILE" ] || [ "$(tr -d '[:space:]' < "$CHANNEL_FILE" 2>/dev/null)" != "$CHANNEL" ]; then
       mkdir -p "$HOME/.config/qwen38" && printf '%s\n' "$CHANNEL" > "$CHANNEL_FILE" \
-        || echo "── NOTE: could not write the channel to $CHANNEL_FILE (this update still follows $CHANNEL)"
+        || echo "${C_MARK-}NOTE: could not write the channel to $CHANNEL_FILE (this update still follows $CHANNEL)"
     fi
   }
 
@@ -167,7 +175,7 @@ main() {
   # was first cloned at (v1.19.0 on the reference box running v1.20.1, 2026-10-01). A tag of
   # the same name made on this box is kept, and the update goes on.
   git -C "$DIR" fetch -q --tags origin 2>/dev/null \
-    || echo "── NOTE: the release tags did not all come (a tag of the same name exists here?); the update goes on"
+    || echo "${C_MARK-}NOTE: the release tags did not all come (a tag of the same name exists here?); the update goes on"
 
   # What this update installs: origin/main on the edge channel, the latest published release on
   # the stable one. Three sources in order (DESIGN): GitHub's own "latest
@@ -220,9 +228,9 @@ main() {
     # highest tag, which may be a tag pushed before its release exists (or never): the line
     # says which one this is, never "published" for a tag nothing published (review, 2026-11-20)
     if [ -n "$TAG_KNOWN_PUBLISHED" ]; then
-      echo "── Channel: stable (the latest published release, $TAG)"
+      echo "${C_MARK-}Channel: stable (the latest published release, $TAG)"
     else
-      echo "── Channel: stable (the highest tag, $TAG, which may not be a published release yet)"
+      echo "${C_MARK-}Channel: stable (the highest tag, $TAG, which may not be a published release yet)"
     fi
     # A clone that runs ahead of the release (edge at main's tip, or main past the tag before a
     # box's first stable update) moves BACK to the tag: said before it happens, with how many
@@ -234,14 +242,14 @@ main() {
       NOW=$(awk '/^## v[0-9]/ { if (match($0, /v[0-9]+(\.[0-9]+)+/)) { print substr($0, RSTART, RLENGTH); exit } }' \
              "$DIR/CHANGELOG.md" 2>/dev/null)
       [ -n "$NOW" ] || NOW=$(git -C "$DIR" rev-parse --short HEAD)
-      echo "── NOTE: this update moves the clone back $BACK commit(s), from $NOW to the release $TAG:"
+      echo "${C_MARK-}NOTE: this update moves the clone back $BACK commit(s), from $NOW to the release $TAG:"
       echo "     the files main added past the release leave the working tree (your branch is kept)."
       echo "     to follow main again:  bash -s -- --edge"
     fi
   else
     TARGET_BRANCH=main
     TARGET_REF=origin/main
-    echo "── Channel: edge (main)"
+    echo "${C_MARK-}Channel: edge (main)"
   fi
 
   # Must be on a branch this script follows (a detached HEAD or a side branch would silently
@@ -264,7 +272,7 @@ main() {
   # FORCE_UPDATE, swept it into a stash the user never asked for.
   if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then
     if [ "${FORCE_UPDATE:-0}" = "1" ]; then
-      echo "── FORCE_UPDATE=1: stashing your tracked changes (recoverable: git stash list)"
+      echo "${C_MARK-}FORCE_UPDATE=1: stashing your tracked changes (recoverable: git stash list)"
       git -C "$DIR" stash push -m "get.sh auto-stash before update"
     else
       echo "ERROR: $DIR has modified tracked files, refusing to install a stale or altered version." >&2
@@ -330,7 +338,7 @@ main() {
   say_kept() {   # said once, as soon as the copies are made: a switch that fails after them still leaves this said
     [ "$NKEPT" -gt 0 ] && [ -z "$SAID_KEPT" ] || return 0
     SAID_KEPT=1
-    echo "── $NKEPT file(s) of yours where this release puts its own, copied aside first to:"
+    echo "${C_MARK-}$NKEPT file(s) of yours where this release puts its own, copied aside first to:"
     echo "     $KEPT"
     printf '%s' "$KEPTLIST" | sed -n '1,5s/^/     /p'
     [ "$NKEPT" -le 5 ] || echo "     ... and $((NKEPT - 5)) more, in that folder"
@@ -344,7 +352,7 @@ main() {
     if [ "$CUR" = "DETACHED" ]; then
       BK="backup-$(git -C "$DIR" rev-parse --short HEAD)"
       git -C "$DIR" branch -f "$BK" >/dev/null
-      echo "── FORCE_UPDATE=1: the detached commit is kept on branch '$BK'"
+      echo "${C_MARK-}FORCE_UPDATE=1: the detached commit is kept on branch '$BK'"
     fi
     # a stable branch that holds commits of its own (past origin/main, which a stable clone at
     # its tag never has) would be moved by the checkout below: they are kept on a branch first
@@ -352,7 +360,7 @@ main() {
       if [ "$(git -C "$DIR" rev-list --count origin/main..stable 2>/dev/null || echo 1)" != "0" ]; then
         BK="backup-$(git -C "$DIR" rev-parse --short stable)"
         git -C "$DIR" branch -f "$BK" stable >/dev/null
-        echo "── the branch 'stable' held commits of its own: kept on branch '$BK'"
+        echo "${C_MARK-}the branch 'stable' held commits of its own: kept on branch '$BK'"
       fi
     fi
     # the checkout below writes the target branch over ignored files too, and the reset then
@@ -362,7 +370,7 @@ main() {
     else
       keep_aside_against "$TARGET_REF"
     fi
-    echo "── switching from '$CUR' to $TARGET_BRANCH (your branch is kept)"
+    echo "${C_MARK-}switching from '$CUR' to $TARGET_BRANCH (your branch is kept)"
     # forced from a side branch, or a change of channel: the tracked changes are stashed above
     # and every file of the user's in its way copied aside
     if [ "$TARGET_BRANCH" = main ]; then
@@ -377,7 +385,7 @@ main() {
     if [ "${FORCE_UPDATE:-0}" = "1" ]; then
       BK="backup-$(git -C "$DIR" rev-parse --short HEAD)"
       git -C "$DIR" branch -f "$BK" >/dev/null
-      echo "── FORCE_UPDATE=1: local commits kept on branch '$BK', resetting to $TARGET_BRANCH"
+      echo "${C_MARK-}FORCE_UPDATE=1: local commits kept on branch '$BK', resetting to $TARGET_BRANCH"
     else
       echo "ERROR: $DIR has local commits not on origin/main, refusing to install a stale version." >&2
       echo "  keep your commits aside :  FORCE_UPDATE=1  then rerun (they stay on a backup branch)" >&2
@@ -400,14 +408,14 @@ main() {
     NUNTRACKED=$((NUNTRACKED + 1)); [ "$NUNTRACKED" -gt 5 ] || UNTRACKED+="     $u"$'\n'
   done < <(git -C "$DIR" ls-files -z --others --exclude-standard --directory)
   if [ "$NUNTRACKED" -gt 0 ]; then
-    echo "── Untracked files kept in place (not part of the update):"
+    echo "${C_MARK-}Untracked files kept in place (not part of the update):"
     printf '%s' "$UNTRACKED"
     [ "$NUNTRACKED" -le 5 ] || echo "     ... and $((NUNTRACKED - 5)) more"
   fi
   # Tree verified clean and no local commits (or backed up): hard sync is lossless
   # and, unlike ff-only, immune to shallow-clone ancestry gaps.
   git -C "$DIR" reset -q --hard "$TARGET_REF"
-  echo "── At: $(git -C "$DIR" log -1 --format='%h %s')"
+  echo "${C_MARK-}At: $(git -C "$DIR" log -1 --format='%h %s')"
   # every refusal is past: the channel this run followed is the one the box keeps
   write_channel
 

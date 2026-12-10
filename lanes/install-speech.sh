@@ -22,6 +22,14 @@
 # leaves it out of a run), whole on a box without the lane, with --no-smoke on one that has
 # it. It is not started at boot unless SPEECH_BOOT=1: running, it holds 2.5 to 2.7 GB of
 # host memory (4.2 with the 1.7B) that a flash lane's long prompts also want.
+# NO_COLOR set (no-color.org: any value but empty): plain text for a screen reader or a log, no color, no drawn mark,
+# and no progress drawn again in place (docker pull --quiet on a terminal, Hugging Face's bars off). The same block in
+# every script, which uses some of its colors only:
+# shellcheck disable=SC2034
+if [ -n "${NO_COLOR:-}" ]; then C_OFF='' C_STEP='' C_FAIL='' C_ERR='' C_DONE='' C_OK='' C_WARN='' C_MARK='' C_ARROW='' C_CHECK='' C_PULL=''
+  export HF_HUB_DISABLE_PROGRESS_BARS=1
+  if [ -t 1 ]; then C_PULL=1; fi   # docker draws its progress again in place on a terminal only
+else C_OFF=$'\033[0m' C_STEP=$'\033[1;36m' C_FAIL=$'\033[0;31m' C_ERR=$'\033[1;31m' C_DONE=$'\033[1;32m' C_OK=$'\033[0;32m' C_WARN=$'\033[1;33m' C_MARK='── ' C_ARROW='▶ ' C_CHECK='✅ ' C_PULL=; fi
 set -euo pipefail
 # One spelling of the home, without a trailing slash, as install.sh says why: the cockpit's
 # exact-argv sudoers is rendered from it and has to match the cockpit's own calls (2026-10-22).
@@ -29,8 +37,8 @@ while [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ "${HOME%/}" != "$HOME" ]; do H
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UNIT=qwen38-speech.service
 INSTALLED="/etc/systemd/system/$UNIT"
-die(){ printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
-step(){ printf '\n\033[1;36m── %s\033[0m\n' "$*"; }
+die(){ printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' %s\n' "$*" >&2; exit 1; }
+step(){ printf '\n'"${C_STEP-}${C_MARK-}"'%s'"${C_OFF-}"'\n' "$*"; }
 # what the lanes' installers share; this one takes host_packages from it
 # shellcheck source=lanes/lanes.sh
 . "$HERE/lanes/lanes.sh"

@@ -27,14 +27,22 @@
 # review, 2026-10-15). The lane and the target are arguments of their own: the cockpit's
 # actions never build one argument out of a parameter (dashboard/tests/test_cockpit_http.py
 # holds them to that).
+# NO_COLOR set (no-color.org: any value but empty): plain text for a screen reader or a log, no color, no drawn mark,
+# and no progress drawn again in place (docker pull --quiet on a terminal, Hugging Face's bars off). The same block in
+# every script, which uses some of its colors only:
+# shellcheck disable=SC2034
+if [ -n "${NO_COLOR:-}" ]; then C_OFF='' C_STEP='' C_FAIL='' C_ERR='' C_DONE='' C_OK='' C_WARN='' C_MARK='' C_ARROW='' C_CHECK='' C_PULL=''
+  export HF_HUB_DISABLE_PROGRESS_BARS=1
+  if [ -t 1 ]; then C_PULL=1; fi   # docker draws its progress again in place on a terminal only
+else C_OFF=$'\033[0m' C_STEP=$'\033[1;36m' C_FAIL=$'\033[0;31m' C_ERR=$'\033[1;31m' C_DONE=$'\033[1;32m' C_OK=$'\033[0;32m' C_WARN=$'\033[1;33m' C_MARK='── ' C_ARROW='▶ ' C_CHECK='✅ ' C_PULL=; fi
 set -euo pipefail
 # One spelling of the home, without a trailing slash, as install.sh says why: the cockpit's
 # exact-argv sudoers is rendered from it and has to match the cockpit's own calls (2026-10-22).
 while [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ "${HOME%/}" != "$HOME" ]; do HOME="${HOME%/}"; done; export HOME
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 usage(){ echo "usage: ./lanes/prepare-lane.sh <image|video|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|image-h3|transcribe|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|embeddings|clipstral|ocr> | <flash|27b> [<target>]" >&2; exit 2; }
-die(){ printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
-section(){ printf '\n\033[1;36m── %s\033[0m\n' "$*"; }
+die(){ printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' %s\n' "$*" >&2; exit 1; }
+section(){ printf '\n'"${C_STEP-}${C_MARK-}"'%s'"${C_OFF-}"'\n' "$*"; }
 case "${1:-}" in
   image|video|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|image-h3|transcribe|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|embeddings|clipstral|ocr) [ "$#" -eq 1 ] || usage ;;
   flash|27b) [ "$#" -le 2 ] || usage ;;
@@ -70,7 +78,7 @@ pull_image(){  # $1 image, $2 the lane (its local tag), $3 the room its pull nee
     echo "already here"
   else
     room_or_die "$3" "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)" "its image"
-    docker pull "$1" || die "docker pull of $1 failed (no internet, or a Docker Hub rate limit: retry in a few minutes)"
+    docker pull ${C_PULL:+--quiet} "$1" || die "docker pull of $1 failed (no internet, or a Docker Hub rate limit: retry in a few minutes)"
   fi
   pin_tag "$2" "$1"
 }
@@ -173,7 +181,7 @@ prepare_flash(){
     flash_token_map "$img" "$hf" "$model" "$rev" "${map%.pt}" "its checkpoint did not come: re-run ./lanes/prepare-lane.sh flash" \
       || die "building the reduced draft vocabulary failed (the lines above say why): this Load stops here, and a Load again tries again (./lanes/prepare-lane.sh flash $target in a terminal)"
   fi
-  printf '\n\033[1;32m── Done: the flash lane is prepared; its Load switches to it and starts it\033[0m\n'
+  printf '\n'"${C_DONE-}${C_MARK-}"'Done: the flash lane is prepared; its Load switches to it and starts it'"${C_OFF-}"'\n'
 }
 
 prepare_27b(){
@@ -249,7 +257,7 @@ prepare_27b(){
     if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; tok=(-e HF_TOKEN); fi
     # --init: a job the cockpit stops takes its container with it (switch-model.sh says why)
     docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
-      -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 ${tok[@]+"${tok[@]}"} \
+      -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 -e HF_HUB_DISABLE_PROGRESS_BARS ${tok[@]+"${tok[@]}"} \
       -v "$HERE/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" -v "$hf":/hf \
       "$img" /opt/qwen38/ckpt-fetch.py "$draft" "${drev:-main}" --offline-first --refs-main fill \
       || die "the DFlash2 draft did not come (no internet, or HuggingFace throttling: set HF_TOKEN, or Load again: downloads resume)"
@@ -275,7 +283,7 @@ prepare_27b(){
   # patch_served_checkpoint), never now, while the unit in place still serves the same snapshot with
   # another window (seventh pass of the v1.52.0 reviews, 2026-11-19: a patch here left a 1M lane
   # that no longer loads if it restarts before the pose).
-  printf '\n\033[1;32m── Done: the 27B lane is prepared; its Load switches to it and starts it\033[0m\n'
+  printf '\n'"${C_DONE-}${C_MARK-}"'Done: the 27B lane is prepared; its Load switches to it and starts it'"${C_OFF-}"'\n'
 }
 
 case "$1" in

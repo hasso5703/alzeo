@@ -107,7 +107,7 @@ class SwitchModelCallsIt(unittest.TestCase):
     TEXT = (REPO / "switch-model.sh").read_text()
 
     def test_the_text_switch_records_the_target_once_queued_and_never_fails_for_it(self):
-        queued = self.TEXT.index('Switch queued: %s (%s)\\033[0m\\n\' "$TARGET_REPO" "$TARGET_UNIT_NAME"')
+        queued = self.TEXT.index('Switch queued: %s (%s)\'"${C_OFF-}"\'\\n\' "$TARGET_REPO" "$TARGET_UNIT_NAME"')
         call = re.search(r'python3 "\$REPO_DIR/lanes/conformity\.py" choose --config-dir "\$CONFIG_DIR" '
                          r'--repo-dir "\$REPO_DIR" \\\n  "target\.\$TARGET_LANE" "\$CHOICE" \|\| true\n',
                          self.TEXT[queued:])
@@ -151,7 +151,7 @@ class TheSideLanesRecordTheirCheckpoint(unittest.TestCase):
                               'KOLIBRI_VARIANT "$([ "$KOL_MODEL" = "$KOLIBRI_NVFP4_REPO" ] && echo nvfp4 || echo fp8)" || true\n'),
                              ('"$IMG_MODEL" "$IMAGE_UNIT_NAME"', 'IMAGE_MODEL "$IMG_MODEL" || true\n')):
             with self.subTest(call=call.split()[0]):
-                at = self.TEXT.index("Switch queued: %s (%s)\\033[0m\\n' " + queued)
+                at = self.TEXT.index("Switch queued: %s (%s)'\"${C_OFF-}\"'\\n' " + queued)
                 tail = self.TEXT[at:at + 500]
                 self.assertIn('python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \\\n', tail)
                 self.assertIn(call, tail)

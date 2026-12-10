@@ -95,7 +95,7 @@ class AnImageNamedByItsDigestIsNotPulledAgain(Tmp):
         self.assertNotEqual(self.have("lmsysorg/sglang:v0.5.22", True).returncode, 0)
 
     def test_both_pulls_ask_it(self):
-        self.assertEqual(re.findall(r'(?m)^\s*(.*?)docker pull "\$PULL_TARGET"', INSTALL),
+        self.assertEqual(re.findall(r'(?m)^\s*(.*?)docker pull \$\{C_PULL:\+--quiet\} "\$PULL_TARGET"', INSTALL),
                          ['have_image "$PULL_TARGET" || '] * 2)
 
 

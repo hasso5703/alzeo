@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.66.1 (2026-12-10): the installer in plain text for a screen reader or a log, with NO_COLOR set
+
+A person who listens to the installer heard its color codes and its drawn marks read aloud, and docker's and Hugging
+Face's progress drawn again in place, line over line. With `NO_COLOR` set (any value but empty, as no-color.org says),
+the installer and every script it runs write words alone:
+
+```bash
+curl -fsSL https://get.alzeo.ai | NO_COLOR=1 bash
+```
+
+- **No color code, no drawn mark.** The 32 shell scripts that color their output (`install.sh`, `get.sh`,
+  `switch-model.sh`, `uninstall.sh`, the lanes' installers and preparations, `tools/check-pins.sh`) take their codes
+  and their marks ("──", "▶", "✅", which a screen reader says) from one block of `C_*` variables at their top, the same
+  in each, empty in plain text. A terminal keeps its colors as before; an empty `NO_COLOR` is no `NO_COLOR`, and
+  `TERM=dumb` alone changes nothing (tests and tools set it).
+- **No progress drawn again in place.** In plain text on a terminal every `docker pull` is `--quiet`, as is `get.sh`'s
+  first `git clone` (the scripts' other clones, fetches, builds and pip installs already were); off a terminal docker
+  writes plain lines anyway, and the pulls the cockpit's jobs run keep them. `HF_HUB_DISABLE_PROGRESS_BARS=1` turns
+  Hugging Face's bars off for the downloads the scripts run, and every container that downloads from Hugging Face now
+  hears it (`-e HF_HUB_DISABLE_PROGRESS_BARS`: their bars came through docker to the terminal, carriage returns and
+  all); `switch-model.sh`'s downloads, which took them off off a terminal only, take them off with `NO_COLOR` too. The
+  lines `hf-progress.py` writes every 10 seconds stay: they are lines, said once each.
+- `docs/install.md` and `docs/accessibility.md` give the command.
+
+Tests (`tests/test_plain_text.py`, and two in `tests/test_install_root_refusal.py`, failing on the code before): no
+color code and no drawn mark written in place in any shell script of the repo, the block defined before any use and the
+same everywhere, every pull quiet in plain text and `get.sh`'s first clone too, every Hugging Face container given the
+bars' switch; each script's block, `die()` and `step()` run under `NO_COLOR=1` and, on a terminal, `NO_COLOR=yes` print
+no code and no mark (quiet pulls on the terminal only), and keep their colors in a terminal, with an empty `NO_COLOR`
+and with `TERM=dumb`; the root refusal of `install.sh` and `get.sh` is plain with `NO_COLOR=1`, colored otherwise. Seven
+tests that read the scripts' exact text follow it.
+
 ## v1.66.0 (2026-12-10): an Updates page in the cockpit, each part of the box with its version and the newest one known
 
 The cockpit gets an **Updates** view in Maintain, under Library (discussion #87): each part of the box with the version

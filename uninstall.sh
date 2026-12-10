@@ -12,6 +12,14 @@
 #   ./uninstall.sh --yes     same, config removed without asking
 #
 # One model, engine image, runtime or cache, the rest kept: the cockpit's Library view (docs/cockpit.md, Storage).
+# NO_COLOR set (no-color.org: any value but empty): plain text for a screen reader or a log, no color, no drawn mark,
+# and no progress drawn again in place (docker pull --quiet on a terminal, Hugging Face's bars off). The same block in
+# every script, which uses some of its colors only:
+# shellcheck disable=SC2034
+if [ -n "${NO_COLOR:-}" ]; then C_OFF='' C_STEP='' C_FAIL='' C_ERR='' C_DONE='' C_OK='' C_WARN='' C_MARK='' C_ARROW='' C_CHECK='' C_PULL=''
+  export HF_HUB_DISABLE_PROGRESS_BARS=1
+  if [ -t 1 ]; then C_PULL=1; fi   # docker draws its progress again in place on a terminal only
+else C_OFF=$'\033[0m' C_STEP=$'\033[1;36m' C_FAIL=$'\033[0;31m' C_ERR=$'\033[1;31m' C_DONE=$'\033[1;32m' C_OK=$'\033[0;32m' C_WARN=$'\033[1;33m' C_MARK='── ' C_ARROW='▶ ' C_CHECK='✅ ' C_PULL=; fi
 set -euo pipefail
 # One spelling of the home, without a trailing slash, as install.sh says why: the cockpit's
 # exact-argv sudoers is rendered from it and has to match the cockpit's own calls (2026-10-22).
@@ -72,7 +80,7 @@ done
 # A terminal opened before the account joined the docker group sees none of its images: the
 # inventory below skipped them all (docker info failed) and left them on the disk. It goes on
 # with the group (lanes.sh).
-die(){ printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+die(){ printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' %s\n' "$*" >&2; exit 1; }
 # shellcheck source=lanes/lanes.sh
 . "$REPO_DIR/lanes/lanes.sh"
 docker_session bash "$REPO_DIR/${BASH_SOURCE[0]##*/}" "$@"
@@ -135,7 +143,7 @@ rm_cmd() {
   if [ -n "$(find "$1" -type d ! -writable -print -quit 2>/dev/null)" ]; then echo "sudo rm -rf"; else echo "rm -rf"; fi
 }
 
-echo "── Inventory (everything any version of this repo may have left here) ──"
+echo "${C_MARK-}Inventory (everything any version of this repo may have left here)${C_MARK:+ ──}"
 for u in qwen38-sglang.service qwen38-flash.service qwen38-keepalive.service qwen38-dashboard.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-embed.service qwen38-clipstral.service qwen38-ocr.service qwen38-speech.service opencode-web.service; do
   if [ -f "$SYSTEMD_DIR/$u" ]; then
     STATE="$(systemctl is-enabled "$u" 2>/dev/null || true)/$(systemctl is-active "$u" 2>/dev/null || true)"
@@ -245,7 +253,7 @@ while IFS= read -r p; do
 done <<< "$FL_TABLE_DIRS"
 if [ -d "$SPILL_DIR" ]; then echo "  spill     $SPILL_DIR ($(dir_size "$SPILL_DIR"), the diffusion runtime's transformed weights)"; fi
 if [ -d "$DIFF_CACHE" ]; then echo "  cache     $DIFF_CACHE ($(dir_size "$DIFF_CACHE"), the diffusion runtime's converted weights and compile caches)"; fi
-echo "──"
+echo "${C_MARK:+──}"
 
 if [ "$LIST_ONLY" -eq 1 ]; then
   echo "Inventory only: nothing was changed. Remove services+config with ./uninstall.sh;"

@@ -16,6 +16,14 @@
 # release and when an install fails on a fresh box. The "pin watch" scheduled
 # workflow runs it daily and files a labeled issue when a pin dies: a watch,
 # never a gate; the build stays offline-honest either way.
+# NO_COLOR set (no-color.org: any value but empty): plain text for a screen reader or a log, no color, no drawn mark,
+# and no progress drawn again in place (docker pull --quiet on a terminal, Hugging Face's bars off). The same block in
+# every script, which uses some of its colors only:
+# shellcheck disable=SC2034
+if [ -n "${NO_COLOR:-}" ]; then C_OFF='' C_STEP='' C_FAIL='' C_ERR='' C_DONE='' C_OK='' C_WARN='' C_MARK='' C_ARROW='' C_CHECK='' C_PULL=''
+  export HF_HUB_DISABLE_PROGRESS_BARS=1
+  if [ -t 1 ]; then C_PULL=1; fi   # docker draws its progress again in place on a terminal only
+else C_OFF=$'\033[0m' C_STEP=$'\033[1;36m' C_FAIL=$'\033[0;31m' C_ERR=$'\033[1;31m' C_DONE=$'\033[1;32m' C_OK=$'\033[0;32m' C_WARN=$'\033[1;33m' C_MARK='── ' C_ARROW='▶ ' C_CHECK='✅ ' C_PULL=; fi
 set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FILTER="${1:-}"
@@ -180,7 +188,7 @@ check_model() {  # $1 label, $2 repo, $3 revision, [$4 a file at its root, defau
       loc="$(hf_location "$url")"
       case "$loc" in
         "")
-          printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (HTTP %s, and its Location could not be read, so not checked)\n' \
+          printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s @ %s (HTTP %s, and its Location could not be read, so not checked)\n' \
             "$1" "$2" "${3:0:12}" "$code"; unasked; return 0 ;;
         /[!/]*/*/raw/"$3"/*)
           moved="${loc#/}"; moved="${moved%%/raw/*}"
@@ -192,27 +200,27 @@ check_model() {  # $1 label, $2 repo, $3 revision, [$4 a file at its root, defau
   sum="$(sed -n 's/^oid sha256:\([0-9a-f]*\)$/\1/p' <<<"$answer")"
   case "$code:$err" in
     200:*) if [ -z "${5:-}" ] || [ "$sum" = "$5" ]; then
-             printf '  \033[0;32mok\033[0m    %-14s %s @ %s%s\n' "$1" "$2" "${3:0:12}" \
+             printf '  '"${C_OK-}"'ok'"${C_OFF-}"'    %-14s %s @ %s%s\n' "$1" "$2" "${3:0:12}" \
                "${moved:+ (renamed upstream to $moved: installs still fetch it under this name)}"
            elif [ -z "$sum" ]; then
-             printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s %s (no LFS pointer for it from Hugging Face, so its sha256 was not checked)%s\n' "$1" "$2" "${3:0:12}" "$4" "$note"; unasked
+             printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s @ %s %s (no LFS pointer for it from Hugging Face, so its sha256 was not checked)%s\n' "$1" "$2" "${3:0:12}" "$4" "$note"; unasked
            else
-             printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s %s (its sha256 there is %s: installs refuse it)%s\n' "$1" "$2" "${3:0:12}" "$4" "$sum" "$note"; failed
+             printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s @ %s %s (its sha256 there is %s: installs refuse it)%s\n' "$1" "$2" "${3:0:12}" "$4" "$sum" "$note"; failed
            fi ;;
     40[13]:GatedRepo)
       # the repo exists, and a fresh install without a token that accepted its terms cannot
       # download it: nothing in this repo expects a gated checkpoint
       if [ -n "${HF_TOKEN:-}" ]; then
-        printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (gated: accept its terms on huggingface.co with the account of HF_TOKEN)%s\n' "$1" "$2" "${3:0:12}" "$note"
+        printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s @ %s (gated: accept its terms on huggingface.co with the account of HF_TOKEN)%s\n' "$1" "$2" "${3:0:12}" "$note"
       else
-        printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (gated: a fresh install needs an HF_TOKEN that accepted its terms)%s\n' "$1" "$2" "${3:0:12}" "$note"
+        printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s @ %s (gated: a fresh install needs an HF_TOKEN that accepted its terms)%s\n' "$1" "$2" "${3:0:12}" "$note"
       fi
       failed ;;
-    40[13]:*) printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (HTTP %s: the repo is gone or private)%s\n' "$1" "$2" "${3:0:12}" "$code" "$note"; failed ;;
+    40[13]:*) printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s @ %s (HTTP %s: the repo is gone or private)%s\n' "$1" "$2" "${3:0:12}" "$code" "$note"; failed ;;
     *) if no_answer "$code"; then
-         printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (%s from Hugging Face, so not checked)%s\n' "$1" "$2" "${3:0:12}" "$(said "$code")" "$note"; unasked
+         printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s @ %s (%s from Hugging Face, so not checked)%s\n' "$1" "$2" "${3:0:12}" "$(said "$code")" "$note"; unasked
        else
-         printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (HTTP %s)%s\n' "$1" "$2" "${3:0:12}" "$code" "$note"; failed
+         printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s @ %s (HTTP %s)%s\n' "$1" "$2" "${3:0:12}" "$code" "$note"; failed
        fi ;;
   esac
 }
@@ -258,7 +266,7 @@ check_image() {  # $1 label, $2 image reference (name@sha256:... or name:tag): i
   token="$(curl -s -m 25 "$auth" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
   if [ -z "$token" ]; then
     # not asked is not resolved: an offline run must not end in "all resolve"
-    printf '  \033[0;31mFAIL\033[0m  %-14s %s (no registry token, so not checked: offline?)\n' "$1" "$2"
+    printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (no registry token, so not checked: offline?)\n' "$1" "$2"
     unasked
     return 0
   fi
@@ -271,9 +279,9 @@ check_image() {  # $1 label, $2 image reference (name@sha256:... or name:tag): i
   code="${answer##*$'\n'}"
   if [ "$code" != 200 ]; then
     if no_answer "$code"; then
-      printf '  \033[0;31mFAIL\033[0m  %-14s %s (%s from the registry, so not checked)\n' "$1" "$2" "$(said "$code")"; unasked
+      printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (%s from the registry, so not checked)\n' "$1" "$2" "$(said "$code")"; unasked
     else
-      printf '  \033[0;31mFAIL\033[0m  %-14s %s (HTTP %s)\n' "$1" "$2" "$code"; failed
+      printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (HTTP %s)\n' "$1" "$2" "$code"; failed
     fi
     return 0
   fi
@@ -290,18 +298,18 @@ check_image() {  # $1 label, $2 image reference (name@sha256:... or name:tag): i
       code="${answer##*$'\n'}"
       if [ "$code" != 200 ]; then
         if no_answer "$code"; then
-          printf '  \033[0;31mFAIL\033[0m  %-14s %s (%s from the registry for its config, so not checked)\n' "$1" "$2" "$(said "$code")"; unasked
+          printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (%s from the registry for its config, so not checked)\n' "$1" "$2" "$(said "$code")"; unasked
         else
-          printf '  \033[0;31mFAIL\033[0m  %-14s %s (HTTP %s for its config)\n' "$1" "$2" "$code"; failed
+          printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (HTTP %s for its config)\n' "$1" "$2" "$code"; failed
         fi
         return 0
       fi
       what="$(printf '%s' "${answer%$'\n'*}" | platform_of)" ;;
   esac
   case "$what" in
-    linux/arm64) printf '  \033[0;32mok\033[0m    %-14s %s (linux/arm64)\n' "$1" "$2" ;;
-    "not json") printf '  \033[0;31mFAIL\033[0m  %-14s %s (the registry answered something that is not JSON, so not checked)\n' "$1" "$2"; unasked ;;
-    *) printf '  \033[0;31mFAIL\033[0m  %-14s %s (no linux/arm64 image: %s, and the box is aarch64)\n' "$1" "$2" "$what"; failed ;;
+    linux/arm64) printf '  '"${C_OK-}"'ok'"${C_OFF-}"'    %-14s %s (linux/arm64)\n' "$1" "$2" ;;
+    "not json") printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (the registry answered something that is not JSON, so not checked)\n' "$1" "$2"; unasked ;;
+    *) printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (no linux/arm64 image: %s, and the box is aarch64)\n' "$1" "$2" "$what"; failed ;;
   esac
 }
 
@@ -309,9 +317,9 @@ check_same_image() {  # $1 label, $2 the lane's image, $3 the image it is pinned
   case "$1" in *"$FILTER"*) ;; *) return 0 ;; esac
   CHECKED=$((CHECKED + 1))
   if [ "$2" != "$3" ]; then
-    printf '  \033[0;31mFAIL\033[0m  %-14s %s is not the image it shares by design (%s)\n' "$1" "$2" "$3"; failed
+    printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s is not the image it shares by design (%s)\n' "$1" "$2" "$3"; failed
   else
-    printf '  \033[0;32mok\033[0m    %-14s %s (the same image as %s)\n' "$1" "$2" "$3"
+    printf '  '"${C_OK-}"'ok'"${C_OFF-}"'    %-14s %s (the same image as %s)\n' "$1" "$2" "$3"
   fi
 }
 
@@ -322,11 +330,11 @@ check_commit() {  # $1 label, $2 owner/repo on GitHub, $3 commit: install-image.
   read -r code left <<<"$(gh_api "https://api.github.com/repos/$2/commits/$3" \
     '%{http_code} %header{x-ratelimit-remaining}' nobody)"
   case "$code" in
-    200) printf '  \033[0;32mok\033[0m    %-14s %s @ %s\n' "$1" "$2" "${3:0:12}" ;;
+    200) printf '  '"${C_OK-}"'ok'"${C_OFF-}"'    %-14s %s @ %s\n' "$1" "$2" "${3:0:12}" ;;
     *) if no_answer "$code" "$left"; then
-         printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (%s from the GitHub API, so not checked)\n' "$1" "$2" "${3:0:12}" "$(said "$code")"; unasked
+         printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s @ %s (%s from the GitHub API, so not checked)\n' "$1" "$2" "${3:0:12}" "$(said "$code")"; unasked
        else
-         printf '  \033[0;31mFAIL\033[0m  %-14s %s @ %s (HTTP %s from the GitHub API: no such commit)\n' "$1" "$2" "${3:0:12}" "$code"; failed
+         printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s @ %s (HTTP %s from the GitHub API: no such commit)\n' "$1" "$2" "${3:0:12}" "$code"; failed
        fi ;;
   esac
 }
@@ -360,9 +368,9 @@ check_wheel() {  # $1 label, $2 package, $3 version: released on PyPI, with a fi
   local why
   why="$(wheel_why "$2" "$3" ${4:+"$4" "$5"})"
   if [ -z "$why" ]; then
-    printf '  \033[0;32mok\033[0m    %-14s %s==%s\n' "$1" "$2" "$3"
+    printf '  '"${C_OK-}"'ok'"${C_OFF-}"'    %-14s %s==%s\n' "$1" "$2" "$3"
   else
-    printf '  \033[0;31mFAIL\033[0m  %-14s %s==%s (%s)\n' "$1" "$2" "$3" "$why"
+    printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s==%s (%s)\n' "$1" "$2" "$3" "$why"
     case "$why" in *"so not checked"*) unasked ;; *) failed ;; esac
   fi
 }
@@ -394,13 +402,13 @@ else:
                 for m in [re.match(r"cuda[-_.]tile *== *([^ ;,]+)", r, re.I)] if m), ""))
 ' "$2")"
   case "$ver" in
-    "?") printf '  \033[0;31mFAIL\033[0m  %-14s cuda-tile of sglang==%s (no answer from PyPI, so not checked)\n' "$1" "$2"; unasked; return 0 ;;
-    -) printf '  \033[0;31mFAIL\033[0m  %-14s cuda-tile of sglang==%s (sglang==%s is not on PyPI)\n' "$1" "$2" "$2"; failed; return 0 ;;
-    "") printf '  \033[0;31mFAIL\033[0m  %-14s cuda-tile of sglang==%s (sglang==%s requires no cuda-tile: this check watches nothing, update it)\n' "$1" "$2" "$2"; failed; return 0 ;;
+    "?") printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s cuda-tile of sglang==%s (no answer from PyPI, so not checked)\n' "$1" "$2"; unasked; return 0 ;;
+    -) printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s cuda-tile of sglang==%s (sglang==%s is not on PyPI)\n' "$1" "$2" "$2"; failed; return 0 ;;
+    "") printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s cuda-tile of sglang==%s (sglang==%s requires no cuda-tile: this check watches nothing, update it)\n' "$1" "$2" "$2"; failed; return 0 ;;
   esac
   why="$(wheel_why cuda-tile "$ver")"
   if [ -n "$why" ]; then
-    printf "  \033[0;31mFAIL\033[0m  %-14s cuda-tile==%s (PyPI's stub: %s)\n" "$1" "$ver" "$why"
+    printf "  ${C_FAIL-}FAIL${C_OFF-}  %-14s cuda-tile==%s (PyPI's stub: %s)\n" "$1" "$ver" "$why"
     case "$why" in *"so not checked"*) unasked ;; *) failed ;; esac
     return 0
   fi
@@ -408,9 +416,9 @@ else:
   code="${answer##*$'\n'}"
   if [ "$code" != 200 ]; then
     if no_answer "$code"; then
-      printf '  \033[0;31mFAIL\033[0m  %-14s cuda-tile==%s (%s from pypi.nvidia.com, so not checked)\n' "$1" "$ver" "$(said "$code")"; unasked
+      printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s cuda-tile==%s (%s from pypi.nvidia.com, so not checked)\n' "$1" "$ver" "$(said "$code")"; unasked
     else
-      printf '  \033[0;31mFAIL\033[0m  %-14s cuda-tile==%s (HTTP %s from pypi.nvidia.com for its index)\n' "$1" "$ver" "$code"; failed
+      printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s cuda-tile==%s (HTTP %s from pypi.nvidia.com for its index)\n' "$1" "$ver" "$code"; failed
     fi
     return 0
   fi
@@ -424,17 +432,17 @@ for href in re.findall(r"href=\"([^\"#]+)", sys.stdin.read()):
         break
 ' "$ver")"
   if [ -z "$wheel" ]; then
-    printf '  \033[0;31mFAIL\033[0m  %-14s cuda-tile==%s (pypi.nvidia.com lists no cp312 aarch64 wheel of it: a fresh image or video lane cannot install)\n' "$1" "$ver"; failed
+    printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s cuda-tile==%s (pypi.nvidia.com lists no cp312 aarch64 wheel of it: a fresh image or video lane cannot install)\n' "$1" "$ver"; failed
     return 0
   fi
   case "$wheel" in https://*) ;; /*) wheel="https://pypi.nvidia.com$wheel" ;; *) wheel="https://pypi.nvidia.com/cuda-tile/$wheel" ;; esac
   code="$(curl -s -I -L -o /dev/null -m 25 -w '%{http_code}' "$wheel")"
   if [ "$code" = 200 ]; then
-    printf '  \033[0;32mok\033[0m    %-14s cuda-tile==%s, %s on pypi.nvidia.com\n' "$1" "$ver" "${wheel##*/}"
+    printf '  '"${C_OK-}"'ok'"${C_OFF-}"'    %-14s cuda-tile==%s, %s on pypi.nvidia.com\n' "$1" "$ver" "${wheel##*/}"
   elif no_answer "$code"; then
-    printf '  \033[0;31mFAIL\033[0m  %-14s cuda-tile==%s (%s from pypi.nvidia.com for %s, so not checked)\n' "$1" "$ver" "$(said "$code")" "${wheel##*/}"; unasked
+    printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s cuda-tile==%s (%s from pypi.nvidia.com for %s, so not checked)\n' "$1" "$ver" "$(said "$code")" "${wheel##*/}"; unasked
   else
-    printf '  \033[0;31mFAIL\033[0m  %-14s cuda-tile==%s (HTTP %s from pypi.nvidia.com for %s)\n' "$1" "$ver" "$code" "${wheel##*/}"; failed
+    printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s cuda-tile==%s (HTTP %s from pypi.nvidia.com for %s)\n' "$1" "$ver" "$code" "${wheel##*/}"; failed
   fi
 }
 
@@ -457,20 +465,20 @@ except ValueError:
 print(next((a.get("digest") or "none" for a in d.get("assets") or [] if a.get("name") == sys.argv[1]), "absent"))
 ' "$4")"
   if [ "$code" != 200 ] && no_answer "$code" "$left"; then
-    printf '  \033[0;31mFAIL\033[0m  %-14s %s %s %s (%s from the GitHub API, so not checked)\n' "$1" "$2" "$3" "$4" "$(said "$code")"; unasked
+    printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s %s %s (%s from the GitHub API, so not checked)\n' "$1" "$2" "$3" "$4" "$(said "$code")"; unasked
     return 0
   fi
   case "$code:$digest" in
-    "200:sha256:$5") printf '  \033[0;32mok\033[0m    %-14s %s %s %s\n' "$1" "$2" "$3" "$4" ;;
-    200:absent) printf '  \033[0;31mFAIL\033[0m  %-14s %s %s %s (the release has no such asset)\n' "$1" "$2" "$3" "$4"; failed ;;
+    "200:sha256:$5") printf '  '"${C_OK-}"'ok'"${C_OFF-}"'    %-14s %s %s %s\n' "$1" "$2" "$3" "$4" ;;
+    200:absent) printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s %s %s (the release has no such asset)\n' "$1" "$2" "$3" "$4"; failed ;;
     200:none) if [ "${6:-}" = undigested ]; then
-                printf '  \033[0;32mok\033[0m    %-14s %s %s %s (no digest on GitHub: the install checks its sha256)\n' "$1" "$2" "$3" "$4"
+                printf '  '"${C_OK-}"'ok'"${C_OFF-}"'    %-14s %s %s %s (no digest on GitHub: the install checks its sha256)\n' "$1" "$2" "$3" "$4"
               else
-                printf '  \033[0;31mFAIL\033[0m  %-14s %s %s %s (GitHub publishes no digest for it: not checked)\n' "$1" "$2" "$3" "$4"; failed
+                printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s %s %s (GitHub publishes no digest for it: not checked)\n' "$1" "$2" "$3" "$4"; failed
               fi ;;
-    "200:not json") printf '  \033[0;31mFAIL\033[0m  %-14s %s %s %s (the GitHub API answered something that is not JSON, so not checked)\n' "$1" "$2" "$3" "$4"; unasked ;;
-    200:*) printf '  \033[0;31mFAIL\033[0m  %-14s %s %s %s (its digest is now %s: installs refuse it)\n' "$1" "$2" "$3" "$4" "$digest"; failed ;;
-    *) printf '  \033[0;31mFAIL\033[0m  %-14s %s %s %s (HTTP %s from the GitHub API: no such release)\n' "$1" "$2" "$3" "$4" "$code"; failed ;;
+    "200:not json") printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s %s %s (the GitHub API answered something that is not JSON, so not checked)\n' "$1" "$2" "$3" "$4"; unasked ;;
+    200:*) printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s %s %s (its digest is now %s: installs refuse it)\n' "$1" "$2" "$3" "$4" "$digest"; failed ;;
+    *) printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s %s %s (HTTP %s from the GitHub API: no such release)\n' "$1" "$2" "$3" "$4" "$code"; failed ;;
   esac
 }
 
@@ -649,12 +657,12 @@ check_image transcribe-image "$TRANSCRIBE_IMAGE"
 
 echo
 if [ "$FAIL" -eq 0 ]; then
-  printf '\033[0;32m%s pins checked, all resolve.\033[0m\n' "$CHECKED"
+  printf ''"${C_OK-}"'%s pins checked, all resolve.'"${C_OFF-}"'\n' "$CHECKED"
 elif [ "$UNASKED" -eq "$FAILED" ]; then
-  printf '\033[0;31m%s of %s pins could not be asked about.\033[0m That says nothing about the pins\n' "$UNASKED" "$CHECKED"
+  printf ''"${C_FAIL-}"'%s of %s pins could not be asked about.'"${C_OFF-}"' That says nothing about the pins\n' "$UNASKED" "$CHECKED"
   printf '(no answer, or an error on the other side): run it again before re-pinning anything.\n'
 else
-  printf '\033[0;31mSome pins do not resolve.\033[0m A removed upstream revision is not fixable\n'
+  printf ''"${C_FAIL-}"'Some pins do not resolve.'"${C_OFF-}"' A removed upstream revision is not fixable\n'
   printf 'from here: open an issue, and in the meantime MODEL_REV=main ./install.sh serves\n'
   printf 'the current revision instead of the validated one.\n'
 fi

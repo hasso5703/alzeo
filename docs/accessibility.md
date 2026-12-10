@@ -31,6 +31,10 @@ each barrier found was fixed with a test that fails without the fix (`dashboard/
   are buttons named by their prompt, and the thumbnails say what a press does. The Agent's fullscreen makes the page
   behind it inert, its frame is named, and the way back is said. The sign-in page has a heading in a main landmark, and
   its error is tied to the key field.
+- **The installer in plain text.** With `NO_COLOR` set (any value but empty, as no-color.org says), the installer and
+  every script it runs write words alone: no color code, no drawn mark ("──", "▶", "✅"), and on a terminal `docker pull
+  --quiet` and Hugging Face's progress bars off, so nothing is drawn again in place, line over line: `curl -fsSL
+  https://get.alzeo.ai | NO_COLOR=1 bash` (v1.66.1).
 - **Signing in, simply.** A code of eight digits signs in in place of the key of 48 characters, in a field of its own
   whose digits a screen reader says: the end of an install says one, and `./dashboard/cockpit-code.py` in the install's
   folder (`~/dgx-spark-qwen38` by default) gives another on the box, valid once within 10 minutes.

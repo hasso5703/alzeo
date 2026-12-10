@@ -184,7 +184,7 @@ class TheInstaller(Box):
     def test_a_flash_install_asks_before_its_first_download(self):
         line = 'if [ "$LANE" = "flash" ] && ATS_CANNOT="$(flash_cannot_start)"; then'
         self.assertEqual(self.TEXT.count(line), 1)
-        self.assertLess(self.TEXT.index(line), self.TEXT.index('docker pull "$PULL_TARGET"'))
+        self.assertLess(self.TEXT.index(line), self.TEXT.index('docker pull ${C_PULL:+--quiet} "$PULL_TARGET"'))
         self.assertLess(self.TEXT.index(line), self.TEXT.index("dl_fetch(){"))
 
     def step_one(self, mode, installed, secondary="", units_only=0):
