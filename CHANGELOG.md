@@ -43,6 +43,14 @@ the way back. Contributed by Tedris (pull request #89), reviewed and completed h
 - **What an update does.** The cockpit restarts on its new code; no lane restarts, and the unit of a box serving
   RadixArk's build does not change. The second version exists once chosen: its first switch downloads about 49 GB, its
   repository carrying a copy of the draft (0.79 GB) that the lane does not load.
+- **Proved on the reference box before the push.** Installed while the Qwen4 lane served RadixArk's checkpoint, as an
+  update of a user's box: neither it nor the proxy restarted, the installer said nothing of older files (its unit does
+  not change), engine-inputs.py said it serves what is installed, and the cockpit said 1.64.5. dealignai's checkpoint
+  then loaded as the cockpit's Load does: the eight clients passed on it, its unit read its own tokenizer, the `<image>`
+  fix of v1.64.4 was made at its start, and opencode's entry took its name. bench.sh's greedy median, three runs each in
+  the same session with the GPU clock capped at 2,000 MHz: 113.4 tokens/s on dealignai's checkpoint, 114.7 on RadixArk's
+  once the cockpit's switch put it back, opencode's entry following it. The matrix then loaded the Qwen4, 27B and Bolt
+  lanes in turn on that installation, as the cockpit's Load does: 24 of 24 at the first try.
 - **Tests.** tests/test_qwen4_35b_lane.py: dealignai's unit reads its weights and its tokenizer in its own snapshot and
   names no other repository; the unit goes in with every file of the config folder it mounts, but the key's, which every
   lane writes before each start; the end of an install offers the switch to the checkpoint the box serves, with its
