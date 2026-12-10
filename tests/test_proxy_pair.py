@@ -1127,6 +1127,12 @@ class ThePairsPieces(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def setUp(self):
+        # a peer's list read in the background for a test before (_peer_models_soon, a held port that never answers:
+        # up to 5 s) ended inside the next one and wrote over the list that test had just set: run in one process,
+        # beside the four-at-a-time pass, test_the_union_and_the_served_map lost spark2's models (CI of v1.66.0)
+        for t in threading.enumerate():
+            if t.name.startswith("pair-list-"):
+                t.join(15)
         self.pair_file.unlink(missing_ok=True)
         self.mod._PAIR.update(seen=0.0, stamp=None, conf=None)
 

@@ -1448,12 +1448,19 @@ class TheTerminalEndsWithItsSession(unittest.TestCase):
         import socket as so
         a, b = so.socketpair()
         c, d = so.socketpair()
-        asked, drained, stop = [], [], threading.Event()
+        # a small pipe to the reader, so that what is left when the writer stops has to wait for it: a reader stopped
+        # with the writer left the pump blocked on a full pipe, alive past its join, once the box was loaded (CI of
+        # v1.66.0); the reader now reads until the pump has ended
+        for s in (c, d):
+            s.setsockopt(so.SOL_SOCKET, so.SO_SNDBUF, 4096)
+            s.setsockopt(so.SOL_SOCKET, so.SO_RCVBUF, 4096)
+        asked, drained, writing, reading = [], [], threading.Event(), threading.Event()
+        writing.set(); reading.set()
         t = threading.Thread(target=ar.pump, args=(a, c), daemon=True,
                              kwargs={"alive": lambda: asked.append(1) or True, "every": 0.3})
 
         def write():
-            while not stop.is_set():
+            while writing.is_set():
                 try:
                     b.sendall(b"x" * 512)
                 except OSError:
@@ -1462,7 +1469,7 @@ class TheTerminalEndsWithItsSession(unittest.TestCase):
         def drain():
             d.settimeout(0.2)
             got = 0
-            while not stop.is_set():
+            while reading.is_set():
                 try:
                     got += len(d.recv(65536))
                 except OSError:
@@ -1471,15 +1478,18 @@ class TheTerminalEndsWithItsSession(unittest.TestCase):
         w, r = threading.Thread(target=write, daemon=True), threading.Thread(target=drain, daemon=True)
         t.start(); w.start(); r.start()
         time.sleep(1.0)                      # a second of a big output
-        stop.set()
-        b.close()                            # its side closes: the pump ends
-        t.join(3)
+        n = len(asked)
+        writing.clear()
+        w.join(2)
+        b.close()                            # its side closes: the pump ends once it has passed on what was left
+        t.join(10)
+        reading.clear()                      # read until then
         r.join(2)
         for s in (a, c, d):
             s.close()
         self.assertFalse(t.is_alive())
         self.assertGreater(drained[0] if drained else 0, 100 * 512, "bytes flowed all the while")
-        self.assertLessEqual(len(asked), 5, f"asked {len(asked)} times in a second: once a period, not at each chunk")
+        self.assertLessEqual(n, 5, f"asked {n} times in a second: once a period, not at each chunk")
         self.assertGreaterEqual(len(asked), 2, "and asked all the same")
 
     def test_pump_without_a_check_waits_for_a_side_to_close(self):

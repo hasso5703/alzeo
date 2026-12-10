@@ -30,6 +30,15 @@ held ones from apt's own listing, a translated line taking nothing; CUDA from nv
 (`/qwen38-auth:ro`, which `engine-inputs.py` also matches) never said as an image; the facts kept ten minutes unless
 asked again; and nothing in the readers runs `fwupdmgr`, `sudo`, apt-get or a docker pull.
 
+Three tests that could fail by chance, seen in this release's own CI, no longer can: `tests/test_pair_probe.py` looked
+for the words of a key file in a file's whole path, and a temporary folder's random name (`tmp.lakeY8X21i`) held one: it
+reads each file's own name now, and a test gives it such a folder; the pair tests of `tests/test_proxy_pair.py` wait,
+each before it starts, for the peers' lists that a test before them still reads in the background (one was seen alive at
+a later test's start, and in one process under load it wrote over the list `test_the_union_and_the_served_map` had just
+set); and the Agent relay's test of a big output (`dashboard/tests/test_agent_relay.py`) reads until the pump has ended,
+where its reader stopped with the writer and left the pump blocked on a full pipe under load: a small pipe makes that
+case certain, red on the old order three times in three.
+
 ## v1.65.0 (2026-12-10): two TensorFold lanes in beta, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8, recipe by MiaAI-Lab
 
 Two optional text lanes on a new engine family, TensorFold, as [MiaAI-Lab's

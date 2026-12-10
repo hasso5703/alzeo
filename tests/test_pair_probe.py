@@ -300,7 +300,7 @@ class TheSoftware(unittest.TestCase):
 
 
 class WhatItNeverOpens(unittest.TestCase):
-    def test_no_file_that_holds_a_key(self):
+    def opened(self):
         opened = []
         real_open, real_read = builtins.open, pathlib.Path.read_text
 
@@ -314,9 +314,24 @@ class WhatItNeverOpens(unittest.TestCase):
         with mock.patch("builtins.open", spy_open), mock.patch.object(pathlib.Path, "read_text", spy_read), \
                 mock.patch("sys.stdout", io.StringIO()):
             P.main(["--json"])
+        return opened
+
+    def no_key_file(self, opened):
         cfg = str(P.CFG)
         self.assertEqual([f for f in opened if f.startswith(cfg)], [str(P.CFG / "installed.json")])
-        self.assertFalse([f for f in opened if re.search(r"key|secret|token|\.env\b|password", f, re.I)], opened)
+        # each file's own name, not the folders it sits in: a home under a temporary folder whose random name held the
+        # letters of "key" (/tmp/tmp.lakeY8X21i, the CI of v1.66.0) was read as a file that holds a key
+        self.assertFalse([f for f in opened if re.search(r"key|secret|token|\.env\b|password", os.path.basename(f), re.I)],
+                         opened)
+
+    def test_no_file_that_holds_a_key(self):
+        self.no_key_file(self.opened())
+
+    def test_a_home_whose_folder_names_a_key_is_no_key_file(self):
+        home = tmpdir(self) / "tmp.lakeY8X21i" / "home"
+        (home / ".config" / "qwen38").mkdir(parents=True)
+        with mock.patch.object(P, "HOME", str(home)), mock.patch.object(P, "CFG", home / ".config" / "qwen38"):
+            self.no_key_file(self.opened())
 
 
 SERIAL = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', P.read("/etc/dgx-release"), re.M)).get("DGX_SERIAL_NUMBER", "")
