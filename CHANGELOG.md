@@ -2,27 +2,27 @@
 
 ## v1.65.0 (2026-12-10): two TensorFold lanes in beta, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8, recipe by MiaAI-Lab
 
-Two optional text lanes on a new engine family, TensorFold, as [MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark)
-builds it and sets it (recipe by MiaAI-Lab, [mia-ai.net](https://mia-ai.net), Apache-2.0): **Qwen4 35B-A3B FP8**, Qwen's own
-FP8 of Qwen4-35B-A3B (`Qwen/Qwen4-35B-A3B-FP8` at `aeea6b31`) with RadixArk's DFlash2 draft (`cb9d9b21`), served as
-`qwen4-35b-a3b-fp8`, and **Cyber-Frost 35B FP8**, Blackfrost AI's modification of the same model (`dd99f578`) with its
-own DFlash2 draft (`25e32e51`) and Qwen's tokenizer and chat template of the FP8, served as `cyber-frost-35b-fp8`. Each
-is installed at its first Load (or `./switch-model.sh qwen4-35b-fp8`, `./switch-model.sh cyber-frost-35b`,
-`--with-qwen4-35b-fp8`, `--with-cyber-frost-35b`); a new box's lane is unchanged, a 64 GB box is not offered them, and
-Cyber-Frost is never a default anywhere and is listed last. [docs/tensorfold-lanes.md](docs/tensorfold-lanes.md) has
-the whole of it.
+Two optional text lanes on a new engine family, TensorFold, as [MiaAI-Lab's
+recipe](https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark) builds it and sets it (recipe by MiaAI-Lab,
+[mia-ai.net](https://mia-ai.net), Apache-2.0): **Qwen4 35B-A3B FP8**, Qwen's own FP8 of Qwen4-35B-A3B
+(`Qwen/Qwen4-35B-A3B-FP8` at `aeea6b31`) with RadixArk's DFlash2 draft (`cb9d9b21`), served as `qwen4-35b-a3b-fp8`, and
+**Cyber-Frost 35B FP8**, Blackfrost AI's modification of the same model (`dd99f578`) with its own DFlash2 draft
+(`25e32e51`) and Qwen's tokenizer and chat template of the FP8, served as `cyber-frost-35b-fp8`. Each is installed at
+its first Load (or `./switch-model.sh qwen4-35b-fp8`, `./switch-model.sh cyber-frost-35b`, `--with-qwen4-35b-fp8`,
+`--with-cyber-frost-35b`); a new box's lane is unchanged, a 64 GB box is not offered them, and Cyber-Frost is never a
+default anywhere and is listed last. [docs/tensorfold-lanes.md](docs/tensorfold-lanes.md) has the whole of it.
 
 - **Cyber-Frost 35B FP8, in its card's words.** Published for authorized cybersecurity research, defensive engineering,
   vulnerability analysis and red and purple team work; its refusals reduced on purpose (it refused 109 of the card's 443
   prompts, where stock Qwen4-35B-A3B refused 352, and about 28 to 38 % on AdvBench and StrongREJECT); its release
-  red-line holdout waived by its operator; to deploy with application-level policy controls where strict
-  organizational guardrails are required. Its card in the cockpit and its pages say so.
+  red-line holdout waived by its operator; to deploy with application-level policy controls where strict organizational
+  guardrails are required. Its card in the cockpit and its pages say so.
 - **The engine, one image for the two.** TensorFold (Zig and CUDA, version 1.3.8) built from the recipe's source at
-  `9d5ad0d` (`TensorFold/Dockerfile.source`) and published unchanged as `ghcr.io/hasso5703/tensorfold-miaai`, pinned by
-  its digest in one place, `lanes/tensorfold-lane.sh`. While that place holds the placeholder, the installers stop
-  before they pull anything and say why (a Load from the cockpit stops there, in those words), and `tools/check-pins.sh`
-  says it is not published yet. MEASURED: to
-  fill (the image's digest and its size; 8 GB counted for it until then). The lanes' page says how to build it yourself.
+  `9d5ad0d` (`TensorFold/Dockerfile.source`) and published as `ghcr.io/hasso5703/tensorfold-miaai`, public: the recipe's
+  build unchanged, with TensorFold's and the recipe's licences, notices and credit added in
+  `/usr/share/doc/tensorfold-miaai`, pinned by its digest (`sha256:8239a570`) in one place, `lanes/tensorfold-lane.sh`.
+  It is 1.50 GB unpacked and 0.93 GB to download; its pull counts 8 GB, a margin. The lanes' page says how to build it
+  yourself.
 - **Our unit, the recipe's settings.** A window of 524,288 tokens for each of 16 requests, the KV cache in FP8, the
   DFlash2 draft, a prompt cache of 16 GiB, the recipe's `TF_FLASHNEXT_*` values, temperature 0.6, top_p 0.95, top_k 20,
   reasoning on, up to 50 images a request; none of the recipe's `start.sh` runs. `--max-tokens 8192` is the answer of a
@@ -32,8 +32,8 @@ the whole of it.
 - **Nothing written in the cache.** Every file the engine reads is pinned by its digest in its installer and fetched by
   `gguf-fetch.py`; the lane's view (`~/.config/qwen38/<lane>-view`) links each one by its real path, Qwen's tokenizer at
   the names TensorFold reads; the view, the folders its links point into and the cache are mounted read-only.
-  `tensorfold-files.sh` checks the view at the start: a unit without its files stays failed (78) with what is missing and
-  what brings it back, and the cockpit calls such a lane not ready.
+  `tensorfold-files.sh` checks the view at the start: a unit without its files stays failed (78) with what is missing
+  and what brings it back, and the cockpit calls such a lane not ready.
 - **The proxy knows TensorFold (v6.71).** By `owned_by: "tensorfold"`: its page pool from `/metrics`, a long prompt
   counted by its `/tokenize`, a request its client leaves stopped by closing the stream (TensorFold cancels it),
   SGLang's `/server_info` asked once, its 404 kept, then never again. Reasoning: the client's level mapped onto Qwen's
@@ -48,14 +48,23 @@ the whole of it.
   `off` sent as `none`, images attached, limits of 368,000 tokens of context and 131,072 of output (`oc-limits.sh` says
   why). pi sends its off as `none`.
 - **Like the other lanes.** `switch-model.sh`, `prepare-lane.sh`, `--no-<lane>` and `--with-<lane>`, the uninstall (the
-  checkpoints kept, and said), the sudoers allowlist, `tools/check-pins.sh` (every file of the two lanes, file by file, and the
-  recipe's commit), `lanes/engine-inputs.py`, the preflight's remnants, the CI's lists. The whole box needs about
-  1555 GB of disk now (1588 with the cache on another disk).
+  checkpoints kept, and said), the sudoers allowlist, `tools/check-pins.sh` (every file of the two lanes, file by file,
+  and the recipe's commit), `lanes/engine-inputs.py`, the preflight's remnants, the CI's lists. The whole box needs
+  about 1555 GB of disk now (1588 with the cache on another disk).
 - **Measured.** A study on 2026-12-07 ran the same image with the same settings before the lanes had a unit (the GPU
   clock capped at 2,000 MHz): ready in 110 s and 85 s, an agent's turns read back from the prompt cache whole, 54.4 and
-  73.1 tok/s on one stream of prose, 533.9 and 533.7 in all at 16, 61.2 and 60.5 GiB of memory left at the lowest; Qwen's
-  checkpoint was then the one before its MTP update. Under the units: MEASURED: to fill (the start under the unit, the
-  idle CPU, quality, a long session, the window of 524,288 tokens full, images, the memory under the cap).
+  73.1 tok/s on one stream of prose, 533.9 and 533.7 in all at 16, 61.2 and 60.5 GiB of memory left at the lowest;
+  Qwen's checkpoint was then the one before its MTP update. Under the units, on the pinned revisions, before the
+  release, the GPU clock capped at 2,000 MHz: each lane loaded as the cockpit's Load does, from the published image, and
+  the eight clients passed on both. bench.sh's greedy median, three runs: 112.1 tok/s on Qwen4 35B-A3B FP8, 135.7 on
+  Cyber-Frost; one stream of prose, 49.6 and 52.3 tok/s; 16 requests, 266.2 and 523.6 in all. At 16 requests TensorFold
+  gives about 265 or about 530 in all from one run to the next on the same checkpoint (the recipe's own launcher gave
+  262 then 520 on Qwen's earlier revision, 412 then 533 on the pinned one), a mode not explained yet, one reason the
+  lanes are in beta. An agent's turns of 44,500 tokens were read back from the prompt cache whole, 100 % at turns 2 to
+  6, the first token in 0.12 to 0.20 s. The box kept 62.8 GiB of its memory at the lowest with Cyber-Frost serving, 69.5
+  with Qwen4 35B-A3B FP8 under the recipe's launcher; five views of the cockpit showed no banner and no script error
+  with each lane serving. Not measured: their quality, a long session, the full window, images. The matrix then loaded
+  the Qwen4, 27B and Bolt lanes in turn through this release's proxy: 24 of 24 at the first try.
 
 ## v1.64.5 (2026-12-10): dealignai's uncensored Qwen4 35B-A3B, beside RadixArk's
 
