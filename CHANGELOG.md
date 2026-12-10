@@ -29,9 +29,9 @@ Tests (`dashboard/tests/test_cockpit_updates_page.py`, twelve, all failing on th
 the last OTA one and the serial number is never in what is read, the build when there was no OTA update; apt-check's
 count and a translated sentence refused, apt-check missing and apt-check failing said apart, apt-check given
 `dashboard/apt-check.conf`; NVIDIA's packages and the held ones from apt's own listing, a translated line taking
-nothing; CUDA from nvidia-smi's header; a mount's flag (`/qwen38-auth:ro`, which `engine-inputs.py` also matches) never
-said as an image; the facts kept ten minutes unless asked again; and nothing in the readers runs `fwupdmgr`, `sudo`,
-apt-get or a docker pull.
+nothing; CUDA from nvidia-smi's header; the system's own name from /etc/os-release; a mount's flag (`/qwen38-auth:ro`,
+which `engine-inputs.py` also matches) never said as an image; the facts kept ten minutes unless asked again; and
+nothing in the readers runs `fwupdmgr`, `sudo`, apt-get or a docker pull.
 
 Three tests that could fail by chance, seen in this release's own CI, no longer can: `tests/test_pair_probe.py` looked
 for the words of a key file in a file's whole path, and a temporary folder's random name (`tmp.lakeY8X21i`) held one: it
@@ -41,6 +41,14 @@ a later test's start, and in one process under load it wrote over the list `test
 set); and the Agent relay's test of a big output (`dashboard/tests/test_agent_relay.py`) reads until the pump has ended,
 where its reader stopped with the writer and left the pump blocked on a full pipe under load: a small pipe makes that
 case certain, red on the old order three times in three.
+
+Proven on the reference box before the release, the GPU clock capped at 2,000 MHz: this release installed over v1.65.0
+while the Qwen4 35B-A3B lane served, which went on serving, neither it nor the proxy restarted; the Updates view of the
+installed cockpit, on a desktop and a phone, checked against what the box says of itself (nvidia-smi,
+`/etc/dgx-release`, DMI, apt-check given the same configuration, apt's own listing): 35 checks, none off, no script
+error, the serial number nowhere in the page or its answer. That check is what found the count of 100 in the cockpit's
+service where the box said 97, fixed before the release. The matrix then loaded the Qwen4, 27B and Bolt lanes in turn as
+the cockpit's Load does: 24 of 24 at the first try.
 
 ## v1.65.0 (2026-12-10): two TensorFold lanes in beta, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8, recipe by MiaAI-Lab
 
