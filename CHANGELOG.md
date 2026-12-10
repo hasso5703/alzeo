@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.66.0 (2026-12-10): an Updates page in the cockpit, each part of the box with its version and the newest one known
+
+The cockpit gets an **Updates** view in Maintain, under Library (discussion #87): each part of the box with the version
+it runs, the newest one known, and how it is updated, in one table with its columns headed.
+
+- **Alzeo**: the version and channel, the latest release (or why it is not known: the update check off, GitHub not
+  answering), and whether the installer runs now. The update stays the one command under the table, run in a terminal
+  on the box: the installer asks sudo for a password there. The rail entry says when a release is out.
+- **opencode**: the version the Agent runs and the one this release installs.
+- **NVIDIA driver, CUDA, DGX OS and the firmware**: the driver nvidia-smi reports and the CUDA it serves; DGX OS's
+  version (the last OTA update `/etc/dgx-release` records, never the file's other fields, the serial number among them)
+  and the system it runs on; how many package updates apt has waiting and how many of them are for security
+  (`apt-check`'s count, the same in every language); NVIDIA's packages among them (the driver, CUDA, DGX OS's own,
+  NVIDIA's kernel, the firmware's managers) with the version installed and the one waiting, and whether the box holds
+  it (`apt-mark hold`); the BIOS version and date. These are updated with NVIDIA's DGX Dashboard or apt on the box,
+  never from the cockpit: it never runs `fwupdmgr`, since a wrong firmware can keep a box from starting.
+- **Engine images**: each installed lane's images as its unit names them (`lanes/engine-inputs.py` reads them), short
+  by their digest, and whether each is on the disk; the lanes that serve older files after an update are counted.
+
+Read only, and asked of no network: `GET /api/updates` reads files, `apt-check`, `apt list --upgradable` in the C
+locale, `apt-mark showhold`, `nvidia-smi` and `docker image inspect`, when the view opens and at most every 10 minutes
+unless Check again asks; the stream gives the rest.
+
+Tests (`dashboard/tests/test_cockpit_updates_page.py`, eleven, all failing on the code before): the DGX OS version is
+the last OTA one and the serial number is never in what is read, the build when there was no OTA update; apt-check's
+count and a translated sentence refused, apt-check missing and apt-check failing said apart; NVIDIA's packages and the
+held ones from apt's own listing, a translated line taking nothing; CUDA from nvidia-smi's header; a mount's flag
+(`/qwen38-auth:ro`, which `engine-inputs.py` also matches) never said as an image; the facts kept ten minutes unless
+asked again; and nothing in the readers runs `fwupdmgr`, `sudo`, apt-get or a docker pull.
+
 ## v1.65.0 (2026-12-10): two TensorFold lanes in beta, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8, recipe by MiaAI-Lab
 
 Two optional text lanes on a new engine family, TensorFold, as [MiaAI-Lab's

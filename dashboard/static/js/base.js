@@ -673,7 +673,7 @@ async function postJSON(path, body){
 }
 
 // ── router: views, the rail, the phone menu ───────────────────────────────────
-const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'agent', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'logs', 'settings'];
+const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'agent', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'updates', 'logs', 'settings'];
 // the old tab names still land: links in the docs and bookmarks say #agent, #engines
 const ALIAS = {overview: 'now', engines: 'lanes', requests: 'traffic', systemone: 'decide', models: 'library', setup: 'settings'};
 const ON_SHOW = {};

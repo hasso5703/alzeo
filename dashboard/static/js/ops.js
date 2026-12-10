@@ -764,6 +764,78 @@ async function scanInventory(){
   }catch(e){ setText(b, 'Retry'); setText('inv-line', 'The scan failed: ' + e.message); }
   finally{ setOff(b, ''); }
 }
+// ── Updates (discussion #87): each part of this box, the version it runs and the newest one known ──────────────────
+// Alzeo, opencode and the NVIDIA driver come with the stream; DGX OS, its packages, CUDA, the firmware and the lanes'
+// images from /api/updates, read when the view opens (the box keeps them 10 minutes) and when Check again asks. Nothing
+// here changes the box: Alzeo's update is the command under the table, DGX OS and the firmware are NVIDIA's to update.
+const UPD = {facts: null, agent: null, driver: null};
+on('agent', d => { UPD.agent = d; drawUpdates(); });
+on('gpu', d => { if ((d.driver || null) !== UPD.driver){ UPD.driver = d.driver || null; drawUpdates(); } });
+// the release that is out, alone: "v1.66.1 is out" was cut to "v1.66.1 is…" on the rail (its capture, 2026-12-10)
+on('update', d => { badge('updates', d.behind && d.latest ? d.latest : '', 'warn'); drawUpdates(); });
+on('config', d => { setText('upd-cmd', updateCmd(d)); drawUpdates(); });
+// an image by its digest said by its first 12 hex, as docker does: 64 read aloud are noise
+function shortImage(ref){ return String(ref || '').replace(/@sha256:([0-9a-f]{12})[0-9a-f]{52}$/, '@sha256:$1'); }
+function updRows(tb, rows, cols, none){
+  clear(tb);
+  rows.forEach(r => { const tr = tb.insertRow(); r.forEach(c => { tr.insertCell().textContent = c; }); });
+  if (!rows.length) emptyRow(tb, cols, none);
+  labelCells(tb.parentElement);
+}
+function drawUpdates(){
+  const t = $('upd-table'); if (!t) return;
+  const u = F.update || {}, c = F.config || {}, a = UPD.agent || {}, f = UPD.facts, pk = (f || {}).nvidia_packages || [];
+  const wait = f ? '' : 'read when this page opens';
+  const rows = [];
+  // the release the last install that ended well recorded, as Settings says it and as "behind" counts from: the
+  // clone's own version, beside a "behind" counted from the record, said a box ran v1.66.0 with v1.65.0 out
+  const ver = /^v?\d+\.\d+\.\d+$/.test(u.installed || '') ? u.installed
+    : u.installed || (c.version ? 'v' + String(c.version).replace(/^v/, '') : 'not read yet');
+  const run = u.install_running;
+  rows.push(['Alzeo', `${ver}, ${c.channel === 'edge' ? 'edge channel (main)' : 'stable channel'}`,
+    u.checked === false ? 'not checked: the update check is off' : u.latest ? `${u.latest}, the latest release` : 'not known: GitHub did not answer',
+    run ? (run.to ? `Installing ${run.to} now.` : 'The installer is running now.')
+      : u.behind ? `${u.latest} is out: the command under this table updates the box, in a terminal on it.`
+      : u.latest ? 'Up to date.' : 'The command under this table updates the box, in a terminal on it.']);
+  const oc = (a.server || {}).version || a.binary;
+  rows.push(['opencode', oc || (a.enabled === false ? 'not set up as the Agent' : 'not read yet'),
+    a.pinned ? `${a.pinned}, the version this release installs` : 'not known', 'Alzeo’s update installs the version it pins.']);
+  const drv = pk.find(p => /^nvidia-driver-/.test(p.name));
+  const nvidia = 'With DGX OS’s updates: NVIDIA’s DGX Dashboard, or apt on the box. Never from this cockpit.';
+  rows.push(['NVIDIA driver', UPD.driver || 'not read yet',
+    drv ? `${drv.waiting} waiting (${drv.name}${drv.held ? ', held on this box' : ''})` : wait || 'no newer package waiting', nvidia]);
+  rows.push(['CUDA (the driver’s)', f ? (f.cuda || 'not read: nvidia-smi did not say') : wait, 'comes with the driver', nvidia]);
+  const os = (f || {}).os || {}, n = (f || {}).packages;
+  rows.push(['DGX OS', f ? [os.name || 'DGX OS', os.version || 'version not read'].join(' ') + (os.base ? `, on ${os.base}` : '') : wait,
+    !f ? wait : n ? `${n.waiting} package updates waiting, ${n.security} of them for security`
+      : f.apt_check === 'absent' ? 'not read: apt-check is not on this box' : 'not read: apt-check did not answer',
+    'NVIDIA’s DGX Dashboard, or apt on the box. Never from this cockpit.']);
+  const fw = (f || {}).firmware || {};
+  rows.push(['Firmware', !f ? wait : fw.bios ? `BIOS ${fw.bios}` + (fw.date ? `, ${fw.date}` : '') : 'not read',
+    'not read here', 'NVIDIA’s DGX Dashboard. This cockpit never updates the firmware: a wrong one can keep the box from starting.']);
+  const im = (f || {}).images || [], lanes = new Set(im.map(i => i.unit)), owed = Object.keys(u.stale_engines || {});
+  rows.push(['Engine images', !f ? wait : `${im.length} for ${lanes.size} installed lanes, ${im.filter(i => i.here).length} on this disk`,
+    'the ones this release pins',
+    'Alzeo’s update moves a pin; the lane takes its image at its next Load.'
+      + (owed.length ? ` ${owed.length === 1 ? 'One lane serves' : owed.length + ' lanes serve'} older files: Load ${owed.length === 1 ? 'it' : 'them'} again.` : '')]);
+  updRows(t.tBodies[0], rows, 4, '');
+  if (!f) return;
+  updRows($('upd-nv').tBodies[0], pk.map(p => [p.name, p.installed, p.waiting, p.held ? 'held (apt-mark hold)' : 'not held']), 4,
+    'No package of NVIDIA’s waiting.');
+  updRows($('upd-img').tBodies[0], im.map(i => [(LANE_META[i.unit] || {}).title || i.unit, shortImage(i.image),
+    i.here ? 'yes' : 'no: its next Load pulls or builds it']), 3, 'No lane installed.');
+}
+async function checkUpdates(fresh){
+  const b = $('upd-btn'); setText(b, 'Checking…'); setOff(b, 'Reading the versions: wait for it to finish.');
+  try{
+    const r = await fetch('/api/updates' + (fresh ? '?refresh=1' : '')); if (r.status === 401) return login(); if (!r.ok) throw new Error('HTTP ' + r.status);
+    UPD.facts = await r.json(); drawUpdates();
+    setText('upd-line', `Read at ${new Date(UPD.facts.read * 1000).toLocaleTimeString([], {hour12: false})}. Nothing on this page changes the box.`);
+    setText(b, 'Check again');
+  }catch(e){ setText(b, 'Retry'); setText('upd-line', 'The check failed: ' + e.message); }
+  finally{ setOff(b, ''); }
+}
+onShow('updates', () => checkUpdates(false));
 // A job that changes the lanes or the caches: Library reads them again, at once when it is open,
 // else at its next opening. The checkpoints were read once per page, so a Load or a Download
 // made elsewhere left Library saying what was there before (found in review, 2026-10-15).
@@ -1050,6 +1122,8 @@ on('config', d => {
 afterApply(() => { setText('ck-ceiling', !textReady() ? 'set when a text lane serves' : F.ceiling > 0 ? fmtN(F.ceiling) + ' tokens (proxy)' : 'none: the pool share only'); });
 function wireOps(){
   wireCopyButton($('st-copy'), () => $('st-update').textContent, 'Copy the update command');
+  wireCopyButton($('upd-copy'), () => $('upd-cmd').textContent, 'Copy the update command');
+  $('upd-btn').addEventListener('click', () => checkUpdates(true));
   wireCopyButton($('cf-rec-copy'), () => $('cf-rec-cmd').textContent, 'Copy the recommended command');
   $('rcp-btn').addEventListener('click', loadRecipes);
   $('reg-btn').addEventListener('click', () => scanRegistry(true));

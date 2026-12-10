@@ -3620,6 +3620,136 @@ def collect_update():
     return out
 
 
+# ── The Updates page (discussion #87): each part of the box, the version it runs and the newest one known ─────────────
+# Alzeo, opencode and the NVIDIA driver come with the page's stream (update, agent, gpu); this reads the rest when the
+# page asks, at most every UPDATES_TTL_S: DGX OS and the packages apt has waiting, CUDA, the firmware, each lane's engine
+# image. It changes nothing and asks no network: apt's lists are the ones the box's own timers refresh, and fwupdmgr is
+# never run from the cockpit, for the firmware or anything else (a wrong firmware can keep the box from starting).
+DGX_RELEASE = Path("/etc/dgx-release")
+OS_RELEASE = Path("/etc/os-release")
+DMI_DIR = Path("/sys/class/dmi/id")
+APT_CHECK = Path("/usr/lib/update-notifier/apt-check")
+UPDATES_TTL_S = 600.0
+_UPDATES: dict = {"ts": 0.0, "facts": None}
+_UPDATES_LOCK = threading.Lock()
+# NVIDIA's stack among the packages apt has waiting: the driver and its libraries, CUDA, DGX OS's own (its OTA meta
+# package), the kernel NVIDIA builds for the box (linux-*nvidia*), the firmware's managers
+NVIDIA_PKG_RE = re.compile(r"[a-z0-9.+-]*nvidia[a-z0-9.+-]*|cuda-[a-z0-9.+-]+|libcudnn[a-z0-9.+-]*|dgx-[a-z0-9.+-]+")
+APT_UPGRADABLE_RE = re.compile(r"([a-z0-9][a-z0-9.+-]*)/\S+ (\S+) \S+ \[upgradable from: ([^\]]+)\]")
+
+
+def dgx_os(text: str) -> dict:
+    """DGX OS's name and version from /etc/dgx-release. Each OTA update appends its DGX_OTA_VERSION, so the last one is
+    the version that runs (the reference box's file names four, 7.3.1 to 7.6.0, 2026-12-10); without one, the software build
+    the box shipped with. Nothing else of the file is kept: it holds the box's serial number, which the page never says."""
+    name = build = ota = None
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        value = value.strip().strip('"')
+        if key == "DGX_PRETTY_NAME":
+            name = value or None
+        elif key == "DGX_SWBUILD_VERSION":
+            build = value or None
+        elif key == "DGX_OTA_VERSION" and value:
+            ota = value
+    return {"name": name, "version": ota or build}
+
+
+def os_pretty(text: str) -> str | None:
+    """The system's own name from /etc/os-release (PRETTY_NAME): "Ubuntu 24.04.5 LTS" under DGX OS."""
+    m = re.search(r'^PRETTY_NAME="?([^"\n]*)"?\s*$', text, re.M)
+    return (m.group(1).strip() or None) if m else None
+
+
+def apt_waiting(said: str) -> dict | None:
+    """apt-check's count of the updates apt can apply now and of the security ones among them: it writes "97;75" on its
+    stderr in every language, where update-notifier's sentence is translated."""
+    m = re.fullmatch(r"\s*(\d+);(\d+)\s*", said or "")
+    return {"waiting": int(m.group(1)), "security": int(m.group(2))} if m else None
+
+
+def apt_nvidia(listing: str, held: set) -> list:
+    """NVIDIA's packages among those `apt list --upgradable` names (in the C locale), each with the version installed,
+    the one waiting, and whether this box holds it (apt-mark hold: the reference box holds its kernel)."""
+    out = []
+    for line in listing.splitlines():
+        m = APT_UPGRADABLE_RE.fullmatch(line.strip())
+        if m and NVIDIA_PKG_RE.fullmatch(m.group(1)):
+            out.append({"name": m.group(1), "installed": m.group(3), "waiting": m.group(2), "held": m.group(1) in held})
+    return out
+
+
+def cuda_version(smi: str) -> str | None:
+    """The CUDA version the driver serves, as nvidia-smi's header says it ("CUDA Version: 13.2")."""
+    m = re.search(r"CUDA Version:\s*(\d+(?:\.\d+)+)", smi or "")
+    return m.group(1) if m else None
+
+
+def _first_line(path: Path) -> str | None:
+    try:
+        return path.read_text(errors="replace").strip().splitlines()[0].strip() or None
+    except (OSError, IndexError):
+        return None
+
+
+def lane_images() -> list:
+    """Each installed lane's engine images as engine-inputs.py reads them from its unit and the scripts it runs (by
+    digest, by this repo's local tags, or whatever sits before the server command), and whether docker has each here: an
+    image that is not here is pulled or built again by the lane's next Load. Empty when engine-inputs.py cannot be read."""
+    try:
+        ei = _engine_inputs()
+    except Exception:  # noqa: BLE001
+        return []
+    out, hf = [], str(Path.home() / ".cache/huggingface")
+    for unit in UNITS:
+        path = UNIT_DIR / unit
+        if unit == "qwen38-keepalive.service" or not path.is_file():
+            continue
+        try:
+            _files, images, _containers = ei.inputs(str(path), str(CONFIG_DIR), hf, [])
+        except Exception:  # noqa: BLE001
+            continue
+        for image in images:
+            # a mount's target and its flag that engine-inputs.py's local-tag pattern also takes (Kolibri's
+            # /qwen38-auth:ro), no image: said as one, it was "not on this disk" on every box
+            if re.search(r":(?:ro|rw)$", image):
+                continue
+            here = bool(run(["docker", "image", "inspect", "--format", "{{.Id}}", image], timeout=10).strip())
+            out.append({"unit": unit, "image": image, "here": here})
+    return out
+
+
+def updates_facts(fresh: bool = False) -> dict:
+    """What the Updates page reads besides the stream: DGX OS, the packages apt has waiting, CUDA, the firmware, each
+    lane's engine images. Read again past UPDATES_TTL_S, or when the page's Check asks."""
+    with _UPDATES_LOCK:
+        if not fresh and _UPDATES["facts"] is not None and time.time() - _UPDATES["ts"] < UPDATES_TTL_S:
+            return _UPDATES["facts"]
+        try:
+            dgx = dgx_os(DGX_RELEASE.read_text(errors="replace"))
+        except OSError:
+            dgx = {"name": None, "version": None}
+        try:
+            base = os_pretty(OS_RELEASE.read_text(errors="replace"))
+        except OSError:
+            base = None
+        held = set(run(["apt-mark", "showhold"], timeout=20).split())
+        listing = run(["env", "LC_ALL=C", "apt", "list", "--upgradable"], timeout=60)
+        # apt-check missing (a system without update-notifier) and apt-check failing (its lists locked, its cache not
+        # opened) are two answers: the page said the first for both (review of v1.66.0)
+        waiting = apt_waiting(run([str(APT_CHECK)], timeout=60, merge_err=True)) if APT_CHECK.exists() else None
+        facts = {"os": {**dgx, "base": base},
+                 "packages": waiting,
+                 "apt_check": "ok" if waiting else "no answer" if APT_CHECK.exists() else "absent",
+                 "nvidia_packages": apt_nvidia(listing, held),
+                 "cuda": cuda_version(run(["nvidia-smi"], timeout=15)),
+                 "firmware": {"bios": _first_line(DMI_DIR / "bios_version"), "date": _first_line(DMI_DIR / "bios_date")},
+                 "images": lane_images(),
+                 "read": time.time()}
+        _UPDATES.update(ts=time.time(), facts=facts)
+        return facts
+
+
 @guard
 def collect_repo():
     def g(*args):
@@ -9955,6 +10085,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({n: {"danger": s["danger"],
                                        "params": s["params"]}
                                    for n, s in ACTIONS.items()})
+        if path == "/api/updates":
+            try:
+                return self.send_json(updates_facts(fresh))
+            except Exception as e:  # noqa: BLE001
+                return self.send_json({"error": str(e)[:200]}, 500)
         if path == "/api/upstream":
             try:
                 return self.send_json(upstream_snapshot(max_age=0.0 if fresh else 3600.0))

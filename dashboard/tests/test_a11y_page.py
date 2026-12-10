@@ -90,7 +90,7 @@ class ASwitchOfViewIsSaid(unittest.TestCase):
     def test_each_rail_button_reads_its_badge(self):
         """Its aria-label covered the badge: "Lanes" where the page showed "Lanes, failed"."""
         buttons = re.findall(r'<button class="nav" data-view="([a-z]+)"[^>]*>', HTML)
-        self.assertEqual(len(buttons), 14)
+        self.assertEqual(len(buttons), 15)   # Updates' since v1.66.0
         for view in buttons:
             with self.subTest(view=view):
                 self.assertRegex(HTML, r'<button class="nav" data-view="%s"[^>]*aria-describedby="bdg-%s"' % (view, view))
