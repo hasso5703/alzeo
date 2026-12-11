@@ -32,6 +32,14 @@ no code and no mark (quiet pulls on the terminal only), and keep their colors in
 and with `TERM=dumb`; the root refusal of `install.sh` and `get.sh` is plain with `NO_COLOR=1`, colored otherwise. Seven
 tests that read the scripts' exact text follow it.
 
+Proven on the reference box before the release: this branch installed over v1.66.0 while the Qwen4 35B-A3B lane served,
+which went on serving, neither it nor the proxy restarted, and the cockpit answered 1.66.1. That run's own log, with
+`NO_COLOR=1` in a real terminal: 32,851 bytes, not one escape byte, not one drawn mark, and the lane's opencode entry
+still at its RadixArk name. The same installation without `NO_COLOR` wrote 124 step titles in colour, the look of
+before. tests-touches saw 282 files and no failure; the release CI ran the suite twice, the grouped pass 57 ok and the
+one-process pass ok, no step skipped. The matrix then loaded the Qwen4, 27B and Bolt lanes in turn as the cockpit's Load
+does: 24 of 24; the box was given back to v1.66.0 by the same installer.
+
 ## v1.66.0 (2026-12-10): an Updates page in the cockpit, each part of the box with its version and the newest one known
 
 The cockpit gets an **Updates** view in Maintain, under Library (discussion #87): each part of the box with the version
