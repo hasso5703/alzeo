@@ -38,6 +38,7 @@ TEXT = (REPO / "install.sh").read_text()
 # the lanes that take the GPU in turn, each unit in Conflicts= with the others
 LANES = [f["unit"] for f in lane_registry.LANES.values() if f["kind"] != "speech"]
 SGL, FLASH, FP4 = "qwen38-sglang.service", "qwen38-flash.service", "qwen38-flash-local.service"
+QWEN4_35B = "qwen38-qwen4-35b.service"
 STEP_9 = '[ "$ENGINE_KEEP" -eq 1 ] || { sudo systemctl stop "$UNIT_NAME"; sudo systemctl start "$UNIT_NAME"; }\n'
 STARTED = "WALL: the run started its engine"
 PORT, STOCK = 31000, ("RadixArk/Qwen3.8-27B-NVFP4", "52d1adc5f38aa5ebf099c29ed7025ba34cfbb854")
@@ -246,6 +247,34 @@ class NoLaneAtBoot(unittest.TestCase):
         self.assertIn("  load one  : Load on a lane in the cockpit's Lanes view, or ./switch-model.sh <target> and the "
                       "command it prints: it starts at boot from then on", u.out)
         self.assertIn("  for now   : sudo systemctl start <its unit> starts a lane that is ready, and leaves the boot as it is", u.out)
+
+    def test_no_opencode_runs_to_the_record_with_the_qwen4_unit_here(self):
+        """Issue #91 (11/12/2026): with --no-opencode on a box that has the Qwen4 lane's unit, this run died on
+        QWEN4_35B_POINT_CHOICE, a variable only step 7's opencode branch set, and installed.json was never written."""
+        u = Update(units=(SGL, FLASH, FP4, QWEN4_35B), opencode=None)
+        self.beside(u)
+        self.assertNotIn("unbound variable", u.out)
+        self.assertTrue(any("install-qwen4-35b.sh" in c for c in u.calls), u.calls[-20:])
+        # the record is this run's, not the one the box came with (the fixture seeds v1.59.0)
+        release = re.search(r"^## (v[0-9.]+) ", (REPO / "CHANGELOG.md").read_text(), re.M).group(1)
+        self.assertEqual(json.loads((u.cfg / "installed.json").read_text())["release"], release)
+
+    def test_the_qwen4_checkpoint_is_read_on_every_path_not_in_step_7(self):
+        """Issue #91: both readings are top-level assignments, before every reader. Inside step 7's opencode branch, a
+        run with --no-opencode, or the one for the other text lane, died on the first of them under set -u."""
+        lines = TEXT.splitlines()
+        for var in ("QWEN4_35B_POINT_CHOICE", "QWEN4_35B_SIZE"):
+            borne = [i for i, l in enumerate(lines) if l.startswith(var + "=")]
+            self.assertTrue(borne, var)
+            lecteurs = [i for i, l in enumerate(lines) if var in l and not l.startswith(var + "=")]
+            self.assertTrue(lecteurs, var)
+            self.assertLess(max(borne), min(lecteurs), f"{var} read before it is assigned")
+
+    def test_the_other_text_lane_run_with_no_opencode_ends_too(self):
+        """The run for the other text lane skips step 7's opencode branch as well (issue #91)."""
+        u = Update(units=(SGL, FLASH, FP4, QWEN4_35B), args=("--with-flash",), opencode=None)
+        self.beside(u)
+        self.assertNotIn("unbound variable", u.out)
 
     def test_weights_deleted_from_library_are_not_fetched_again(self):
         u = Update(prepared=())

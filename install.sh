@@ -1051,6 +1051,13 @@ CYBER_FROST_35B_UNIT_PATH="/etc/systemd/system/qwen38-cyber-frost-35b.service"
 EMBEDDINGS_UNIT_PATH="/etc/systemd/system/qwen38-embed.service"
 CLIPSTRAL_UNIT_PATH="/etc/systemd/system/qwen38-clipstral.service"
 OCR_UNIT_PATH="/etc/systemd/system/qwen38-ocr.service"
+# Which checkpoint the Qwen4 35B-A3B lane serves, and its size, read once here from its unit (qwen4_clients_follow reads
+# them again after the lane's installer). They are read on every path: a run with --no-opencode, or the one for the other
+# text lane, skips step 7's opencode branch, and the lane's step and the closing list read them either way (issue #91:
+# written inside that branch, such a run died on the first reader, then never recorded installed.json).
+QWEN4_35B_POINT_CHOICE="$(qwen4_35b_target "$QWEN4_35B_UNIT_PATH" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
+QWEN4_35B_POINT_CHOICE="${QWEN4_35B_POINT_CHOICE:-qwen4-35b}"
+QWEN4_35B_SIZE="$(qwen4_35b_size "$QWEN4_35B_POINT_CHOICE" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
 for _p in "$SGL_UNIT_PATH" "$FLASH_UNIT_PATH"; do
   if [ -f "$_p" ] && [ ! -r "$_p" ]; then
     echo "NOTE: an installed unit ($_p) exists but is not readable (pre-v1.2.3 installs used mode 600),"
@@ -3820,11 +3827,6 @@ fi
 # a new box (NEW_BOX_QWEN4) installs its unit further down this run, and serves it: opencode points at it from the start
 { [ -f "$QWEN4_35B_UNIT_PATH" ] || [ "$NEW_BOX_QWEN4" -eq 1 ]; } && OC_QWEN4_35B=1
 OC_QWEN4_35B_CTX=""; OC_QWEN4_35B_OUT=""; OC_QWEN4_35B_NAME=""
-# Which checkpoint the box serves: the one its installed unit names (an update keeps it), for the label and the picker's
-# choice; the entry follows the unit once the lane's installer has run (qwen4_clients_follow).
-QWEN4_35B_POINT_CHOICE="$(qwen4_35b_target "$QWEN4_35B_UNIT_PATH" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
-QWEN4_35B_POINT_CHOICE="${QWEN4_35B_POINT_CHOICE:-qwen4-35b}"
-QWEN4_35B_SIZE="$(qwen4_35b_size "$QWEN4_35B_POINT_CHOICE" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
 if [ "$OC_QWEN4_35B" -eq 1 ]; then
   OC_QWEN4_35B_PAIR="$("$REPO_DIR/clients/oc-limits.sh" qwen4-35b)" \
     || die "oc-limits.sh refused qwen4-35b (repo bug: please open an issue)"

@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.66.2 (2026-12-12): an update with --no-opencode ends, and records itself, on a box with the Qwen4 lane
+
+A box installed with `--no-opencode` could not be updated any more since v1.64.5: the installer ended with
+`QWEN4_35B_POINT_CHOICE: unbound variable` once its lanes were installed, `~/.config/qwen38/installed.json` was never
+written, the cockpit kept offering the newer release while the box stayed on the one it ran (v1.64.3 on his), and
+every run failed the same way (issue #91, DarthyX, 11/12/2026, seen on v1.66.0).
+
+- **The cause.** Which checkpoint the Qwen4 35B-A3B lane serves, and its size, were read inside step 7's opencode branch
+  only. Two readers live outside it: `qwen4_clients_follow`, which makes the clients' entry follow the lane's unit, and
+  the run's closing list. With the integration off, or in the run for the other text lane, that branch is skipped, and
+  under `set -euo pipefail` the first of the two readings ended the run.
+- **The fix.** Both readings happen once, as the box's unit paths are read and before step 7 picks its path, so every
+  path has them, and the closing list names the Qwen4 lane's checkpoint whether opencode is on or off.
+
+Tests (`tests/test_update_no_boot_lane.py`, three, all failing on v1.66.0's own tree):
+`test_no_opencode_runs_to_the_record_with_the_qwen4_unit_here` runs the installer whole behind the suite's fence with
+`--no-opencode` and the lane's unit on the box, and ends on the wall after `record_install side-boot` with this release's
+record written, where it died on `unbound variable`; `test_the_other_text_lane_run_with_no_opencode_ends_too` does the
+same for the run that installs the other text lane; `test_the_qwen4_checkpoint_is_read_on_every_path_not_in_step_7` keeps
+both readings at the top level of the script and before every reader.
 ## v1.66.1 (2026-12-10): the installer in plain text for a screen reader or a log, with NO_COLOR set
 
 A person who listens to the installer heard its color codes and its drawn marks read aloud, and docker's and Hugging

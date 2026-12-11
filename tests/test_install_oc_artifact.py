@@ -29,8 +29,14 @@ def block() -> str:
 
 
 PINS = "\n".join(line for line in INSTALL.read_text().splitlines()
-                 if line.startswith(("STOCK_REPO=", "UNC_REPO=", "FP8_REPO=", "UNCFP8_REPO=", "ARETE_REPO=", "DAISYROSE_REPO=",
-                                     "FLASH_REPO=", "FLASH_UNC_REPO=", "FLASH_NVDA_REPO=")))
+                  if line.startswith(("STOCK_REPO=", "UNC_REPO=", "FP8_REPO=", "UNCFP8_REPO=", "ARETE_REPO=", "DAISYROSE_REPO=",
+                                      "FLASH_REPO=", "FLASH_UNC_REPO=", "FLASH_NVDA_REPO=")))
+
+# install.sh reads the Qwen4 checkpoint and its size once, at the top level with the box's unit paths (issue #91) : the
+# generated script takes the very same lines, so a run that forgot them fails here too
+Q4_READS = "".join(l + "\n" for l in INSTALL.read_text().splitlines()
+                    if l.startswith(("QWEN4_35B_POINT_CHOICE=", "QWEN4_35B_SIZE=")))
+assert Q4_READS.count("\n") == 3 and Q4_READS.startswith("QWEN4_35B_POINT_CHOICE="), "install.sh no longer reads the Qwen4 checkpoint at the top level"
 
 
 def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.8-27B-NVFP4",
@@ -125,7 +131,7 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
               f'REPO_DIR="{REPO}"; CONFIG_DIR="{t}"; OC_PORT=30001; OC_CTX={ctx}; OC_OUT={out}\n'
               f'OPENCODE_MAJOR={major}\n'
               + (f'OC_SERVE_MAJOR={serve_major}\n' if serve_major else "")
-              + 'OC_LABEL=local; OPENCODE_PIN=1\n' + block())
+              + 'OC_LABEL=local; OPENCODE_PIN=1\n' + Q4_READS + block())
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                        env={"PATH": "/usr/bin:/bin", "HOME": str(t)})
     assert r.returncode == 0, r.stdout + r.stderr
