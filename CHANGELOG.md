@@ -14,6 +14,13 @@
   the text: zero while Calm keeps the page still for twelve seconds, at least one on the refresh. Verified twice on
   the reference box: 0 then 1, no JS error.
 
+Proven before the release: the race was reproduced on purpose, with the proxy's line delayed 0.6 s in throwaway
+copies of the tree: the old assertion failed 3 out of 3 there, the new wait passed 3 out of 3, and the whole file then
+passed 3 out of 3 at rest (19 tests, 51 subtests). tests-touches saw 14 files and no failure on this tree; the release
+CI ran the suite twice on it, the grouped pass 57 ok, 0 failures and the one-process pass ok, no step skipped. The Calm
+check was run twice in a real Chrome on the reference box while its lane served at rest: zero redraws during the twelve
+seconds of Calm, one on the refresh, no JS error, both times.
+
 ## v1.66.2 (2026-12-12): an update with --no-opencode ends, and records itself, on a box with the Qwen4 lane
 
 A box installed with `--no-opencode` could not be updated any more since v1.64.5: the installer ended with
