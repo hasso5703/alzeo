@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.66.3 (2026-12-12): two checks that could fail at random now wait for what they read
+
+- The test that closes a streaming request mid-flight read the proxy's log the instant the engine saw the close. Under
+  CI load (several suites side by side on the box) the line « closing the upstream: TensorFold stops what it
+  generates » can land a moment later, and the test failed at random there (once in v1.66.2's first CI pass, green
+  three times out of three at rest). It now waits for the line, five seconds, exactly like it already waits for the
+  engine's close. Proven both ways with the line delayed 0.6 s on purpose: the old assertion fails 3 out of 3, the new
+  one passes 3 out of 3, and the whole file passes 3 out of 3 at rest (19 tests, 51 subtests).
+- The Calm figure check in a real Chrome compared the redrawn text after « Refresh the figures ». On an idle box the
+  only figure that moves is the uptime, in whole minutes, so two runs in a row could see the same text and the
+  check failed at random (twice on 12/12, during the after-update proofs). It now counts the redraws themselves, not
+  the text: zero while Calm keeps the page still for twelve seconds, at least one on the refresh. Verified twice on
+  the reference box: 0 then 1, no JS error.
+
 ## v1.66.2 (2026-12-12): an update with --no-opencode ends, and records itself, on a box with the Qwen4 lane
 
 A box installed with `--no-opencode` could not be updated any more since v1.64.5: the installer ended with
