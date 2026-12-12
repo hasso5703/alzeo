@@ -20,6 +20,15 @@ Tests (`tests/test_update_no_boot_lane.py`, three, all failing on v1.66.0's own 
 record written, where it died on `unbound variable`; `test_the_other_text_lane_run_with_no_opencode_ends_too` does the
 same for the run that installs the other text lane; `test_the_qwen4_checkpoint_is_read_on_every_path_not_in_step_7` keeps
 both readings at the top level of the script and before every reader.
+
+Proven on the reference box before the release: this branch installed over v1.66.1 while the Qwen4 35B-A3B lane served,
+which went on serving, neither it nor the proxy restarted, and the cockpit answered 1.66.2. That run's own log, with
+`NO_COLOR=1` in a real terminal: 36,582 bytes, not one escape byte, not one drawn mark; the same installation without
+`NO_COLOR` wrote 144 step titles in colour. tests-touches saw 172 files and no failure on this tree; the release CI ran
+the suite twice on it, the grouped pass 57 ok, 0 failures and the one-process pass ok, no step skipped (the first grouped
+pass had one failure, the known flaky test_proxy_tensorfold under load, green three times out of three at rest, fixed for
+good in v1.66.3). The matrix then loaded the Qwen4, 27B and Bolt lanes in turn as the cockpit's Load does: 24 of 24;
+the box was given back to v1.66.1 by the same installer.
 ## v1.66.1 (2026-12-10): the installer in plain text for a screen reader or a log, with NO_COLOR set
 
 A person who listens to the installer heard its color codes and its drawn marks read aloud, and docker's and Hugging
