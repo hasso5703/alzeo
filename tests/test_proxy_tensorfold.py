@@ -404,6 +404,12 @@ class TheLane(unittest.TestCase):
         self.assertIn("slow essay", FakeTensorFold.closed_at, "the engine never saw its connection close")
         self.assertLess(FakeTensorFold.closed_at["slow essay"] - t0, 2.0)
         self.assertEqual(FakeTensorFold.aborts, [])
+        # the proxy logs that line from its own thread, after the engine saw the close: under load (CI runs
+        # several suites side by side) it can land after the assert read self.lines, and the test failed at
+        # random there (12/12, v1.66.2's CI) ; wait for it, like the engine's close above, not an immediate read
+        end = time.time() + 5
+        while time.time() < end and "closing the upstream: TensorFold stops what it generates" not in "\n".join(self.lines):
+            time.sleep(0.05)
         self.assertIn("closing the upstream: TensorFold stops what it generates", "\n".join(self.lines))
 
     def test_an_off_level_reaches_it_as_none(self):
