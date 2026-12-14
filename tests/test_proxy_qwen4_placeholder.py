@@ -112,7 +112,7 @@ class TheEscape(unittest.TestCase):
                 self.mod._SERVED.update(names=names, engine=engine)
                 self.assertEqual(self.go(raw), (raw, 0))
         self.mod._SERVED.update(names=(QWEN4,), engine="sglang")
-        for path in ("/v1/completions", "/v1/responses", "/generate", "/v1/embeddings"):
+        for path in ("/v1/completions", "/generate", "/v1/embeddings"):
             with self.subTest(path=path):
                 self.assertEqual(self.go(raw, path), (raw, 0))
 
@@ -139,6 +139,32 @@ class TheEscape(unittest.TestCase):
                           "tools": [{"type": "function", "function": {"name": "x", "parameters": {
                               "type": "object", "properties": {"kind": {"type": "image"}}}}}]}).encode()
         self.assertEqual(self.go(raw), (raw, 0))
+
+
+    def test_a_responses_input_image_is_escaped(self):
+        raw = json.dumps({"model": QWEN4, "max_output_tokens": 8, "input": [
+            {"role": "user", "content": [
+                {"type": "input_text", "text": f"code: {PAD}"},
+                {"type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo="}]}]}).encode()
+        out, n = self.go(raw, "/v1/responses")
+        self.assertEqual(n, 1)
+        self.assertIn(ESCAPED_PAD, json.loads(out)["input"][0]["content"][0]["text"])
+
+    def test_a_video_alone_is_escaped(self):
+        raw = json.dumps({"model": QWEN4, "max_tokens": 8, "messages": [{"role": "user", "content": [
+            {"type": "text", "text": f"code: {PAD}"},
+            {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAAA"}}]}]}).encode()
+        out, n = self.go(raw)
+        self.assertEqual(n, 1)
+        self.assertIn(ESCAPED_PAD, json.loads(out)["messages"][0]["content"][0]["text"])
+
+    def test_the_escaped_json_spelling_is_escaped_too(self):
+        raw = ('{"model": "qwen4-35b-a3b", "max_tokens": 8, "messages": [{"role": "user", "content": ['
+               '{"type": "text", "text": "code: \\u003c|vision_start|\\u003e\\u003c|image_pad|\\u003e\\u003c|vision_end|\\u003e"},'
+               '{"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}]}]}').encode()
+        out, n = self.go(raw)
+        self.assertEqual(n, 1)
+        self.assertIn(ESCAPED_PAD, json.loads(out)["messages"][0]["content"][0]["text"])
 
 
 class ThroughTheProxy(unittest.TestCase):

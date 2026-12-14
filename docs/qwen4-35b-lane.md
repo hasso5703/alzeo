@@ -108,9 +108,9 @@ python3 -m sglang.launch_server --model-path RadixArk/Qwen4-35B-A3B-NVFP4 --revi
   conversation is text: SGLang counted it as an image placeholder, and the next real image got HTTP 400; the container
   makes the fix as it starts since v1.64.4 ([where the lanes stand against upstream](upstream.md) says how). The native
   spelling of that placeholder (`<|vision_start|><|image_pad|><|vision_end|>`, or a bare `<|image_pad|>`, which an agent
-  reads in Qwen's or SGLang's code) is text too, escaped by the proxy since v6.72 when the request carries an image:
-  SGLang would otherwise count it as an image placeholder and refuse the request ([SGLang issue
-  #57308](https://github.com/sgl-project/sglang/issues/57308)).
+  reads in Qwen's or SGLang's code) is text too, escaped by the proxy since v6.72 when the request carries media (an
+  image, a video, or a responses `input_image`): SGLang would otherwise count it as an image placeholder and refuse the
+  request ([SGLang issue #57308](https://github.com/sgl-project/sglang/issues/57308)).
 - **Sampling, as Qwen's card gives it for each mode.** With the reasoning: temperature 1.0, top_p 0.95 and top_k 20, the
   checkpoint's `generation_config.json`, which SGLang applies to a request that sets none (min_p 0, presence_penalty 0
   and repetition_penalty 1.0 are SGLang's own defaults). Without it, the card asks temperature 0.7, top_p 0.80 and
