@@ -106,6 +106,7 @@ class TheEscape(unittest.TestCase):
         raw = json.dumps(chat(f"code: {PAD}")).encode()
         for names, engine in ((("qwen3.8-27b",), "sglang"), (("qwen3.8-flash-next",), "sglang"),
                               (("qwen4-35b-a3b-fp8",), "tensorfold"), (("cyber-frost-35b-fp8",), "tensorfold"),
+                              (("qwen4-35b-a3b",), "vllm"), (("qwen4-35b-a3b",), "llamacpp"),
                               ((), "")):
             with self.subTest(names=names, engine=engine):
                 self.mod._SERVED.update(names=names, engine=engine)
@@ -116,9 +117,27 @@ class TheEscape(unittest.TestCase):
                 self.assertEqual(self.go(raw, path), (raw, 0))
 
     def test_a_body_that_is_not_json_or_has_no_placeholder_goes_as_it_came(self):
-        raw = b'{"model": "qwen4-35b-a3b", "messages": ['
+        raw = b'{"model": "qwen4-35b-a3b", "messages": [{"role": "user", "content": "<|image_pad|>"}'
         self.assertEqual(self.go(raw), (raw, 0))
         raw = json.dumps(chat("hi")).encode()
+        self.assertEqual(self.go(raw), (raw, 0))
+
+
+    def test_an_image_inside_a_tool_result_is_found(self):
+        raw = json.dumps({"model": QWEN4, "max_tokens": 8,
+                          "messages": [{"role": "user", "content": [
+                              {"type": "tool_result", "tool_use_id": "t1", "content": [
+                                  {"type": "text", "text": f"read {PAD}"}, ANTHROPIC_IMAGE]}]}]}).encode()
+        out, n = self.go(raw, MESSAGES)
+        self.assertEqual(n, 1)
+        j = json.loads(out)
+        self.assertEqual(j["messages"][0]["content"][0]["content"][0]["text"], "read " + ESCAPED_PAD)
+
+    def test_a_tool_schema_that_says_image_is_not_an_image(self):
+        raw = json.dumps({"model": QWEN4, "max_tokens": 8,
+                          "messages": [{"role": "user", "content": f"code: {PAD}"}],
+                          "tools": [{"type": "function", "function": {"name": "x", "parameters": {
+                              "type": "object", "properties": {"kind": {"type": "image"}}}}}]}).encode()
         self.assertEqual(self.go(raw), (raw, 0))
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp or TensorFold (v6.71). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp or TensorFold (v6.72). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -2249,14 +2249,14 @@ def qwen4_sampling(body, path):
 # "Prompt has 2 image placeholders but 1 image inputs were provided". A text-only request never runs the processor, so
 # it is fine. The fix is made before the engine renders the template: on the SGLang Qwen4 lane alone, when the request
 # carries an image, a zero-width space after the "<" of every <|image_pad|> makes it text to the processor, and the
-# model reads the same characters. The template's own placeholders are written after this and keep their token. Every
+# model reads the same text, with one invisible character more. The template's own placeholders are written after this and keep their token. Every
 # other lane, engine, route, body without an image, or doubt goes as it came, byte for byte.
 NATIVE_PAD = b"<|image_pad|>"
 NATIVE_PAD_ESCAPED = b"<\xe2\x80\x8b|image_pad|>"       # U+200B after the "<"
 
 
 def _carries_image(j):
-    """Whether a chat or messages body has an image part, the OpenAI or the Anthropic shape. Walked
+    """Whether a chat or messages body's messages have an image part, the OpenAI or the Anthropic shape. Walked
     iteratively: a body from a client is not trusted with the interpreter's stack."""
     stack = [j]
     while stack:
@@ -2285,7 +2285,7 @@ def escape_native_placeholder(body, path):
         j = json.loads(body)
     except Exception:
         return body, 0
-    if not isinstance(j, dict) or not _carries_image(j):
+    if not isinstance(j, dict) or not _carries_image(j.get("messages")):
         return body, 0
     return body.replace(NATIVE_PAD, NATIVE_PAD_ESCAPED), body.count(NATIVE_PAD)
 
@@ -9955,7 +9955,7 @@ class H(BaseHTTPRequestHandler):
                    else "enable_thinking true, unless the request names enable_thinking itself"))
         body, escaped = escape_native_placeholder(body, self.path)
         if escaped and _native_escaped_logged.first("qwen4 native placeholder"):
-            log(f"{self._peer} a Qwen4 request carrying an image and the native placeholder in its text: "
+            log(f"{self._peer} a Qwen4 request carrying an image and the native placeholder in its text or tools: "
                 f"{escaped} placeholder(s) escaped, so the engine reads them as text (sglang#57308)")
         return body
 
@@ -10848,7 +10848,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.71 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.72 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()

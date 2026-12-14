@@ -133,6 +133,8 @@ class FakeVllm(http.server.BaseHTTPRequestHandler):
                                                   "value=[999999999])", "type": "BadRequestError", "code": 400}})
             return
         prompt = body["messages"][0]["content"]
+        if not isinstance(prompt, str):
+            prompt = ""                 # a content list (an image beside the text): nothing to prefill
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
