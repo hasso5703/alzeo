@@ -69,6 +69,18 @@ BIND = os.environ.get("COCKPIT_BIND", "127.0.0.1") or "0.0.0.0"
 PORT = int(os.environ.get("COCKPIT_PORT", "30090"))
 
 
+def _real_unit_lines(text: str):
+    """A unit's lines as systemd reads them: blank lines and comments (a line whose first
+    non-blank character is # or ;, systemd.unit(5)) carry no directive. A reader that took
+    them could trust an old port or path a comment names over the one the unit passes
+    (review 2026-12-14, the same trap on every unit reader here). The speech launcher is
+    read the same way: a line starting with ; is no shell there either."""
+    for line in (text or "").splitlines():
+        s = line.lstrip()
+        if s and not s.startswith(("#", ";")):
+            yield line
+
+
 def proxy_unit_bases() -> tuple:
     """(engine, proxy): where the keepalive proxy's unit says each answers, its file then its drop-ins (systemctl edit),
     the last word of each; the defaults on a box with no such unit. PORT=, PROXY_PORT= and a certificate of the operator's
@@ -77,7 +89,7 @@ def proxy_unit_bases() -> tuple:
     unit, lines = SYSTEMD_DIR / "qwen38-keepalive.service", []
     for path in [unit, *sorted(Path(f"{unit}.d").glob("*.conf"))]:
         try:
-            lines += [ln for ln in path.read_text(errors="replace").splitlines() if not ln.lstrip().startswith(("#", ";"))]
+            lines += list(_real_unit_lines(path.read_text(errors="replace")))
         except OSError:
             continue
 
@@ -1404,7 +1416,7 @@ def llamacpp_window(text: str) -> int | None:
     """The window one request of a llama.cpp unit gets: the -c of its engine, which its requests at once share with -kvu
     (one request may take it whole), or which holds a window for each of its -np requests without it (lanes.sh's
     llamacpp_window, the same rule). Read in the unit's lines, its comments left out; None with no -c."""
-    cmd = " ".join(ln for ln in (text or "").splitlines() if not ln.lstrip().startswith("#"))
+    cmd = " ".join(_real_unit_lines(text))
     c, np_ = re.search(r" -c (\d+)", cmd), re.search(r" -np (\d+)", cmd)
     if not c:
         return None
@@ -1599,7 +1611,7 @@ def tensorfold_cannot(name: str) -> str | None:
 def tensorfold_window(text: str) -> int | None:
     """The window one request of a TensorFold unit gets: the --context of its engine, read in the unit's lines, its
     comments left out; None with none."""
-    cmd = " ".join(ln for ln in (text or "").splitlines() if not ln.lstrip().startswith("#"))
+    cmd = " ".join(_real_unit_lines(text))
     m = re.search(r"\s--context\s+(\d+)", cmd)
     return int(m.group(1)) if m else None
 
@@ -1707,8 +1719,7 @@ def tensorfold_engine_info(models: list | None = None):
     text = ""
     if unit:
         try:
-            text = "\n".join(ln for ln in target_unit(TENSORFOLD_LANES[unit][1]).read_text(errors="replace").splitlines()
-                             if not ln.lstrip().startswith("#"))
+            text = "\n".join(_real_unit_lines(target_unit(TENSORFOLD_LANES[unit][1]).read_text(errors="replace")))
         except OSError:
             text = ""
     kv, slots = re.search(r"--kv-cache\s+(\S+)", text), re.search(r"--parallel\s+(\d+)", text)
@@ -1763,6 +1774,7 @@ def embed_unit_model(text: str):
     in the cache the unit mounts (/root/.cache/huggingface/hub/models--<owner>--<name>/snapshots/<rev>), whose folder its
     server reads (the TEI of v1.60.0 fetched a repository id from the Hub at every start: the review of v1.60.0), or, for the
     OCR lane's front, on the host, in the cache itself."""
+    text = "\n".join(_real_unit_lines(text))
     m = re.search(r"--model-id\s+\S*?/hub/models--([^/\s]+)/snapshots/[0-9a-f]{40}\b", text)
     return m.group(1).replace("--", "/", 1) if m else None
 
@@ -1771,6 +1783,7 @@ def embed_unit_files(text: str) -> list:
     """The files a lane beside's unit checks before its engine starts, where it checks them: the head of its
     ExecStart names the snapshot on the host and each file of it the engine reads (snap="..."; for f in ...; do
     [ -f "$snap/$f" ]), and its start stops at 78 without any of them. [] for a unit that checks none."""
+    text = "\n".join(_real_unit_lines(text))
     m = re.search(r'snap="([^"]+)"; for f in ([^;]+); do \[ -f "\$snap/\$f" \]', text)
     return [Path(m.group(1)) / f for f in m.group(2).split()] if m else []
 
@@ -1781,17 +1794,13 @@ def embed_port(unit: str = EMBED_UNIT) -> int:
     try:
         text = beside_path(unit).read_text(errors="replace")
     except OSError:
-        return BESIDE_PORTS[unit]
+        return BESIDE_PORTS.get(unit, BESIDE_PORTS.get(OCR_UNIT, 30032))
     if unit == OCR_UNIT:
         return ocr_view.unit_port(text, BESIDE_PORTS[unit])
-    for line in text.splitlines():
-        s = line.strip()
-        if not s or s.startswith("#"):
-            continue
-        m = re.search(r"--port\s+(\d+)", s)
-        if m:
-            return int(m.group(1))
-    return BESIDE_PORTS[unit]
+    m = re.search(r"--port\s+(\d+)", "\n".join(_real_unit_lines(text)))
+    if m:
+        return int(m.group(1))
+    return BESIDE_PORTS.get(unit, BESIDE_PORTS.get(OCR_UNIT, 30032))
 
 
 def embed_healthy(unit: str = EMBED_UNIT) -> bool:
@@ -1831,7 +1840,7 @@ def transcribe_flag(flag: str, fallback: str) -> str:
     except OSError:
         return fallback
     found = re.findall(rf"(?<!\S){re.escape(flag)}\s+([^\s'\\]+)", "\n".join(
-        ln for ln in text.splitlines() if not ln.lstrip().startswith("#")))
+        _real_unit_lines(text)))
     return found[-1] if found else fallback
 
 
@@ -1934,7 +1943,7 @@ def speech_flags(*flags: str) -> dict:
         text = SPEECH_LAUNCHER.read_text(errors="replace")
     except OSError:
         return {}
-    text = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
+    text = "\n".join(_real_unit_lines(text))
     out = {}
     for flag in flags:
         found = re.findall(rf"(?<!\S){re.escape(flag)}\s+([^\s'\\]+)", text)
@@ -2120,8 +2129,7 @@ def llamacpp_engine_info(models: list | None = None):
         try:
             # the unit's lines, its comments left out: its header comment says "-m naming", and the whole-file
             # reads below would take that -m for the engine's (lanes.sh and conformity.py strip them too)
-            text = "\n".join(ln for ln in FLASH_UNSLOTH_UNIT_PATH.read_text(errors="replace").splitlines()
-                             if not ln.lstrip().startswith("#"))
+            text = "\n".join(_real_unit_lines(FLASH_UNSLOTH_UNIT_PATH.read_text(errors="replace")))
         except OSError:
             text = ""
     ctx, kv, draft = (re.search(r" -c (\d+)", text), re.search(r" -ctk (\S+)", text),
@@ -3839,7 +3847,7 @@ def unit_target(unit: str) -> dict:
             text = KOLIBRI_UNIT_PATH.read_text(errors="replace")
         except OSError:
             return {"model": None, "target": None}
-        m = re.search(r"(\S+) --revision [0-9a-f]{40}", text)
+        m = re.search(r"(\S+) --revision [0-9a-f]{40}", "\n".join(_real_unit_lines(text)))
         model = m.group(1) if m else None
         target = ("kolibri-nvfp4" if model and "NVFP4" in model.upper() else "kolibri") if model else None
         return {"model": model, "target": target}
@@ -3849,7 +3857,7 @@ def unit_target(unit: str) -> dict:
             text = nemotron_unit_path(unit).read_text(errors="replace")
         except OSError:
             return {"model": None, "target": None}
-        m = re.search(r"(\S+) --revision [0-9a-f]{40}", text)
+        m = re.search(r"(\S+) --revision [0-9a-f]{40}", "\n".join(_real_unit_lines(text)))
         model = m.group(1) if m else None
         return {"model": model, "target": TABLE_LANES[unit][1] if model else None}
     if unit in LLAMACPP_LANES:
@@ -3860,7 +3868,7 @@ def unit_target(unit: str) -> dict:
             text = FLASH_UNSLOTH_UNIT_PATH.read_text(errors="replace")
         except OSError:
             return {"model": None, "target": None}
-        m = re.search(r"\s-m\s+(/root/\.cache/huggingface/hub/models--([^/\s]+)/snapshots/[0-9a-f]{40}/\S*)", text)
+        m = re.search(r"\s-m\s+(/root/\.cache/huggingface/hub/models--([^/\s]+)/snapshots/[0-9a-f]{40}/\S*)", "\n".join(_real_unit_lines(text)))
         model = m.group(2).replace("--", "/") if m else None
         return {"model": model, "target": llamacpp_target(unit, m.group(1))[0] if m else None}
     if unit in TENSORFOLD_LANES:
@@ -3870,7 +3878,7 @@ def unit_target(unit: str) -> dict:
             text = on_demand_unit_path(unit).read_text(errors="replace")
         except OSError:
             return {"model": None, "target": None}
-        m = re.search(r"\sserve\s+/model/models--([^/\s]+)/snapshots/[0-9a-f]{40}", text)
+        m = re.search(r"\sserve\s+/model/models--([^/\s]+)/snapshots/[0-9a-f]{40}", "\n".join(_real_unit_lines(text)))
         model = m.group(1).replace("--", "/") if m else None
         return {"model": model, "target": TENSORFOLD_LANES[unit][1] if model else None}
     if unit == TRANSCRIBE_UNIT:
@@ -3879,7 +3887,7 @@ def unit_target(unit: str) -> dict:
             text = TRANSCRIBE_UNIT_PATH.read_text(errors="replace")
         except OSError:
             return {"model": None, "target": None}
-        m = re.search(r"\s-m\s+/root/\.cache/huggingface/hub/models--([^/\s]+)/snapshots/[0-9a-f]{40}/\S*", text)
+        m = re.search(r"\s-m\s+/root/\.cache/huggingface/hub/models--([^/\s]+)/snapshots/[0-9a-f]{40}/\S*", "\n".join(_real_unit_lines(text)))
         model = m.group(1).replace("--", "/") if m else None
         return {"model": model, "target": "transcribe" if model else None}
     if unit in BESIDE_LANES.values():
@@ -3910,7 +3918,7 @@ def unit_target(unit: str) -> dict:
         text = path.read_text(errors="replace")
     except OSError:
         return {"model": None, "target": None}
-    m = re.search(r"--model-path\s+(\S+)", text)
+    m = re.search(r"--model-path\s+(\S+)", "\n".join(_real_unit_lines(text)))
     model = m.group(1) if m else None
     target = None
     for var, repo in rg.PIN_MODELS.items():
@@ -4942,7 +4950,7 @@ def pending_target(unit: str) -> str | None:
         text = src.read_text(errors="replace")
     except OSError:
         return None
-    m = re.search(r"--model-path\s+(\S+)", text)
+    m = re.search(r"--model-path\s+(\S+)", "\n".join(_real_unit_lines(text)))
     model = m.group(1) if m else None
     if not model:
         return None
@@ -5181,6 +5189,7 @@ def lane_startable(lane: str):
         text = path.read_text(errors="replace")
     except OSError:
         return None
+    text = "\n".join(_real_unit_lines(text))
     # a path in quotes, as a unit edited by hand may write it, read without them; the mount
     # read-only too (:ro), as the engines have it since 2026-10-18
     # (--chat-template-file on a llama.cpp lane)
@@ -5342,7 +5351,7 @@ def engine_table() -> dict:
             continue
         # the window the unit starts its engine with (FLASH_LOCAL_CONTEXT=1m, discussion #63), where the unit says it;
         # a llama.cpp lane's, one request's: its -c, shared with -kvu, or split between its requests without it
-        m = re.search(r"--(?:max-model-len|context-length) (\d+)", text)
+        m = re.search(r"--(?:max-model-len|context-length) (\d+)", "\n".join(_real_unit_lines(text)))
         row["window"] = int(m.group(1)) if m else (tensorfold_window(text) if unit in TENSORFOLD_LANES else llamacpp_window(text))
         try:
             row["pinned"] = en.runs_pin(unit, ei.inputs(str(path), str(CONFIG_DIR), hf, [], text=text)[1])
@@ -6472,10 +6481,8 @@ def _image_unit_flag(flag: str, fallback: str, path: Path | None = None) -> str:
     IMAGE_BIND, so a lane bound elsewhere must not be probed on a loopback port that
     nothing is listening on: the tab would read "loading weights" forever on a lane that
     is serving fine."""
-    for line in _image_unit_text(path).splitlines():
+    for line in _real_unit_lines(_image_unit_text(path)):
         text = line.strip()
-        if not text or text.startswith("#"):
-            continue
         if flag in text:
             parts = text.split(flag, 1)[1].split()
             if parts:
@@ -7060,10 +7067,8 @@ def _video_unit_flag(flag: str, fallback: str) -> str:
     """What the installed unit passes, not what this file assumes. Only real
     directives count: a comment naming the flag must not win, and a flag left
     with no value must fall back instead of raising (review, 2026-09-29)."""
-    for line in _video_unit_text().splitlines():
+    for line in _real_unit_lines(_video_unit_text()):
         text = line.strip()
-        if not text or text.startswith("#"):
-            continue
         if flag in text:
             parts = text.split(flag, 1)[1].split()
             if parts:
@@ -9502,7 +9507,8 @@ def lane_caches() -> list[str]:
 def video_variant():
     """The weights the video lane's unit serves (--model-variant), None when it names none."""
     try:
-        m = re.search(r"--model-variant\s+(\S+)", VIDEO_UNIT_PATH.read_text(errors="replace"))
+        m = re.search(r"--model-variant\s+(\S+)",
+                      "\n".join(_real_unit_lines(VIDEO_UNIT_PATH.read_text(errors="replace"))))
     except OSError:
         return None
     return m.group(1) if m else None

@@ -21,8 +21,12 @@ SAVE_DIR = Path(os.environ.get("COCKPIT_OCR_DIR") or Path.home() / "ocr")
 
 
 def unit_port(unit_text: str, fallback: int = 30032) -> int:
-    """The front's --port, as the lane's unit says it (ocr-server.py's flag, its last word)."""
-    found = re.findall(r"ocr-server\.py\b[^']*?--port\s+(\d+)", unit_text or "")
+    """The front's --port, as the lane's unit says it (ocr-server.py's flag, its last word).
+    The two comment forms are filtered here, not through cockpit._real_unit_lines: this
+    module is imported by cockpit.py, so it cannot import it back."""
+    text = "\n".join(ln for ln in (unit_text or "").splitlines()
+                     if ln.lstrip() and not ln.lstrip().startswith(("#", ";")))
+    found = re.findall(r"ocr-server\.py\b[^']*?--port\s+(\d+)", text)
     try:
         return int(found[-1]) if found else fallback
     except ValueError:
