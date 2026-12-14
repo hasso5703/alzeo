@@ -94,6 +94,16 @@ class TheEscape(unittest.TestCase):
         self.assertEqual(out.count(ESCAPED_PAD.encode()), 3)
         self.assertNotIn(PAD.encode(), out)
 
+    def test_a_video_pad_in_the_text_is_escaped_too(self):
+        # Qwen4's video token is <|video_pad|>; the processor counts it like the image pad, so a
+        # video request whose text carries it was refused the same way.
+        raw = json.dumps({"model": QWEN4, "max_tokens": 8, "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "code: <|video_pad|>"},
+            {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAAA"}}]}]}).encode()
+        out, n = self.go(raw)
+        self.assertEqual(n, 1)
+        self.assertIn("<\u200b|video_pad|>", json.loads(out)["messages"][0]["content"][0]["text"])
+
     def test_the_same_body_without_an_image_goes_as_it_came(self):
         raw = json.dumps(chat(f"code: {PAD}", image=False)).encode()
         self.assertEqual(self.go(raw), (raw, 0))
@@ -204,6 +214,16 @@ class ThroughTheProxy(unittest.TestCase):
             FakeVllm.bodies.clear()
         self.mod.invalidate_pool()
         self.mod.served_models()
+        self.mod._native_escaped_logged._seen.clear()
+
+    def test_a_cold_proxy_reads_the_lane_before_the_gate(self):
+        # A fresh proxy, or one whose lane facts a switch dropped: the first request carrying media
+        # and a native pad used to go unescaped, because the gate read _SERVED before _open filled it.
+        self.mod._SERVED.update(names=(), engine="", window=0, ts=0.0)
+        raw = json.dumps(chat(f"code: {PAD}")).encode()
+        out, n = self.mod.escape_native_placeholder(raw, CHAT)
+        self.assertEqual(n, 1)
+        self.assertIn(ESCAPED_PAD.encode(), out)
 
     def post(self, body):
         raw = json.dumps(body).encode()

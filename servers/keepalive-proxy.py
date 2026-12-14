@@ -67,10 +67,11 @@ text spells the native placeholder (<|vision_start|><|image_pad|><|vision_end|>,
 agent reading Qwen's or SGLang's code puts there, as < or the JSON escape \u003c) was refused by the engine's Qwen-VL
 processor: "Prompt has 2 image placeholders but 1 image inputs were provided" (sgl-project/sglang#57308, the same cause
 as #43979 for <image>), because the processor decodes the prompt and counts the placeholder the template wrote and the
-one in the text alike. The proxy escapes the "<" of every <|image_pad|> in that request's text with a zero-width space
-before the engine renders the template (escape_native_placeholder), on the SGLang Qwen4 lane alone and only when the
-request carries media: a text-only request never runs the processor and goes as it came, and the template's own
-placeholders are written after it.
+one in the text alike. The proxy escapes the "<" of every <|image_pad|> and every <|video_pad|> in that request's text
+with a zero-width space before the engine renders the template (escape_native_placeholder), on the SGLang Qwen4 lane
+alone and only when the request carries media: a text-only request never runs the processor and goes as it came, and the
+template's own placeholders are written after it. The lane's facts are read before the gate when the pool has none, so
+the first request after a start or a switch is escaped too.
 
 v6.71: the two TensorFold lanes (v1.65.0), Qwen4 35B-A3B FP8 under the name qwen4-35b-a3b-fp8 and Cyber-Frost 35B FP8
 under cyber-frost-35b-fp8, served by TensorFold's tensorfold-native, which names itself "tensorfold" on /v1/models. It has
@@ -2246,17 +2247,24 @@ def qwen4_sampling(body, path):
 # sgl-project/sglang#57308 (2026-12-14): SGLang's Qwen-VL processor decodes the prompt and splits it with its own
 # placeholder regex (multimodal/processors/qwen_vl.py, image_token_regex), so the placeholder the chat template wrote
 # and the same characters in a message's text are one text. A request that carries media (an image, a video, or a
-# responses input_image) and whose text holds <|image_pad|> (the bare token, or the whole native spelling an agent reads
-# in Qwen's or SGLang's code, as < or the JSON escape \u003c) is refused: "Prompt has 2 image placeholders but 1 image
-# inputs were provided". A text-only request never runs the processor, so it is fine. The fix is made before the engine
-# renders the template: on the SGLang Qwen4 lane alone, when the request carries media, a zero-width space after the "<"
-# of every <|image_pad|> makes it text to the processor, and the model reads the same text, with one invisible
-# character more. The template's own placeholders are written after this and keep their token. Every other lane,
-# engine, route, body without media, or doubt goes as it came, byte for byte.
-NATIVE_PAD = b"<|image_pad|>"
+# responses input_image) and whose text holds <|image_pad|> or <|video_pad|> (the bare token, or the whole native
+# spelling an agent reads in Qwen's or SGLang's code, as < or the JSON escape \u003c) is refused: "Prompt has 2 image
+# placeholders but 1 image inputs were provided". A text-only request never runs the processor, so it is fine. The fix
+# is made before the engine renders the template: on the SGLang Qwen4 lane alone, when the request carries media, a
+# zero-width space after the "<" of every native pad makes it text to the processor, and the model reads the same text,
+# with one invisible character more. The template's own placeholders are written after this and keep their token. Every
+# other lane, engine, route, body without media, or doubt goes as it came, byte for byte. The 27B and the flash lane
+# read images through the same processor (docs/upstream.md), so the same refusal can reach them: the escape is scoped
+# to the Qwen4 lane for now, and extending it to the other two is a follow-up.
+NATIVE_PADS = (b"<|image_pad|>", b"<|video_pad|>")
+NATIVE_PAD = NATIVE_PADS[0]
 NATIVE_PAD_ESCAPED = b"<\xe2\x80\x8b|image_pad|>"       # U+200B after the "<"
 PLACEHOLDER_MEDIA = MEDIA_BLOCKS + ("input_image",)
-ESCAPED_PAD_OPEN = re.compile(rb"\\u003[cC]\|image_pad\|")
+ESCAPED_PAD_OPEN = re.compile(rb"\\u003[cC]\|(?:image|video)_pad\|")
+
+
+def _escaped_token(token: bytes) -> bytes:
+    return token[:1] + b"\xe2\x80\x8b" + token[1:]
 
 
 def _carries_media(parts):
@@ -2282,15 +2290,25 @@ def _escaped_pad(m):
 
 
 def escape_native_placeholder(body, path):
-    """(the body to forward, how many <|image_pad|> were escaped). The same bytes on any lane that is not
+    """(the body to forward, how many native pads were escaped). The same bytes on any lane that is not
     the SGLang Qwen4 one, any route but chat, messages or responses, a body without media or without the
     placeholder, and any body that is not JSON: the engine's Qwen-VL processor would otherwise count the
-    placeholder in the text as an image and refuse the request (sglang#57308)."""
-    if not body or _SERVED["engine"] != "sglang" or not qwen4_lane(_SERVED["names"]):
+    placeholder in the text as an image (or a video) and refuse the request (sglang#57308)."""
+    if not body:
+        return body, 0
+    if not _SERVED["engine"]:
+        # A fresh proxy, or one whose pool a switch dropped: the lane's facts are not read yet, and the
+        # first request carrying media and a native pad would go unescaped (fail-open, found in review
+        # 2026-12-14). Read them now, as _open does, and let an unreachable engine take its 503 there.
+        try:
+            served_models()
+        except EngineUnreachable:
+            pass
+    if _SERVED["engine"] != "sglang" or not qwen4_lane(_SERVED["names"]):
         return body, 0
     if path.split("?", 1)[0] not in ("/v1/chat/completions", "/v1/messages", "/v1/responses"):
         return body, 0
-    if NATIVE_PAD not in body and b"\\u003" not in body:
+    if not any(pad in body for pad in NATIVE_PADS) and b"\\u003" not in body:
         return body, 0
     try:
         j = json.loads(body)
@@ -2298,8 +2316,10 @@ def escape_native_placeholder(body, path):
         return body, 0
     if not isinstance(j, dict) or not _carries_media(j.get("messages", j.get("input"))):
         return body, 0
-    n = body.count(NATIVE_PAD)
-    body = body.replace(NATIVE_PAD, NATIVE_PAD_ESCAPED)
+    n = 0
+    for pad in NATIVE_PADS:
+        n += body.count(pad)
+        body = body.replace(pad, _escaped_token(pad))
     body, k = ESCAPED_PAD_OPEN.subn(_escaped_pad, body)
     return body, n + k
 
