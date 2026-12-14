@@ -62,6 +62,15 @@ Ten roles, nothing else:
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
 
+v6.72: a Qwen4 35B-A3B request on SGLang that carries an image and whose text spells the native placeholder
+(<|vision_start|><|image_pad|><|vision_end|>, or the bare <|image_pad|>, which an agent reading Qwen's or SGLang's code
+puts there) was refused by the engine's Qwen-VL processor: "Prompt has 2 image placeholders but 1 image inputs were
+provided" (sgl-project/sglang#57308, the same cause as #43979 for <image>), because the processor decodes the prompt and
+counts the placeholder the template wrote and the one in the text alike. The proxy escapes the "<" of every
+<|image_pad|> in that request's text with a zero-width space before the engine renders the template
+(escape_native_placeholder), on the SGLang Qwen4 lane alone and only when the request carries an image: a text-only
+request never runs the processor and goes as it came, and the template's own placeholders are written after it.
+
 v6.71: the two TensorFold lanes (v1.65.0), Qwen4 35B-A3B FP8 under the name qwen4-35b-a3b-fp8 and Cyber-Frost 35B FP8
 under cyber-frost-35b-fp8, served by TensorFold's tensorfold-native, which names itself "tensorfold" on /v1/models. It has
 none of SGLang's info, load or abort routes, and it ends a request whose connection closes, streamed or not (its
@@ -1786,6 +1795,7 @@ _effort_off_logged = _LoggedOnce()
 _display_logged = _LoggedOnce()
 _unread_logged = _LoggedOnce()
 _schema_mend_logged = _LoggedOnce()
+_native_escaped_logged = _LoggedOnce()
 
 
 def _prune_patterns(node, dropped, depth=0, abandoned=None):
@@ -2230,6 +2240,55 @@ def qwen4_sampling(body, path):
         return rewritten(j), True
     except Exception:
         return body, False
+
+
+# sgl-project/sglang#57308 (2026-12-14): SGLang's Qwen-VL processor decodes the prompt and splits it with its own
+# placeholder regex (multimodal/processors/qwen_vl.py, image_token_regex), so the placeholder the chat template wrote
+# and the same characters in a message's text are one text. A request that carries an image and whose text holds
+# <|image_pad|> (the bare token, or the whole native spelling an agent reads in Qwen's or SGLang's code) is refused:
+# "Prompt has 2 image placeholders but 1 image inputs were provided". A text-only request never runs the processor, so
+# it is fine. The fix is made before the engine renders the template: on the SGLang Qwen4 lane alone, when the request
+# carries an image, a zero-width space after the "<" of every <|image_pad|> makes it text to the processor, and the
+# model reads the same characters. The template's own placeholders are written after this and keep their token. Every
+# other lane, engine, route, body without an image, or doubt goes as it came, byte for byte.
+NATIVE_PAD = b"<|image_pad|>"
+NATIVE_PAD_ESCAPED = b"<\xe2\x80\x8b|image_pad|>"       # U+200B after the "<"
+
+
+def _carries_image(j):
+    """Whether a chat or messages body has an image part, the OpenAI or the Anthropic shape. Walked
+    iteratively: a body from a client is not trusted with the interpreter's stack."""
+    stack = [j]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if node.get("type") in IMAGE_BLOCKS:
+                return True
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return False
+
+
+def escape_native_placeholder(body, path):
+    """(the body to forward, how many <|image_pad|> were escaped). The same bytes on any lane that is not
+    the SGLang Qwen4 one, any route but chat or messages, a body without an image or without the
+    placeholder, and any body that is not JSON: the engine's Qwen-VL processor would otherwise count the
+    placeholder in the text as an image and refuse the request (sglang#57308)."""
+    if not body or _SERVED["engine"] != "sglang" or not qwen4_lane(_SERVED["names"]):
+        return body, 0
+    if path.split("?", 1)[0] not in ("/v1/chat/completions", "/v1/messages"):
+        return body, 0
+    if NATIVE_PAD not in body:
+        return body, 0
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, 0
+    if not isinstance(j, dict) or not _carries_image(j):
+        return body, 0
+    return body.replace(NATIVE_PAD, NATIVE_PAD_ESCAPED), body.count(NATIVE_PAD)
+
 
 # OpenAI documents top_logprobs as "an integer between 0 and 20". SGLang declares it
 # Optional[int] with no constraint at all (checked in the served image: both
@@ -9847,8 +9906,8 @@ class H(BaseHTTPRequestHandler):
 
     def _served_name(self, body):
         """The body as the engine that serves now takes it (route_model_name, thinking_display, qwen4_effort,
-        qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort), and the media its model does not read said in
-        words (unread_media), each change said once."""
+        qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort, escape_native_placeholder), and the media its
+        model does not read said in words (unread_media), each change said once."""
         body, unread = unread_media(body, self.path)
         for kind in unread:
             if _unread_logged.first(kind):
@@ -9894,6 +9953,10 @@ class H(BaseHTTPRequestHandler):
                 "template reads: relayed as "
                 + ("enable_thinking false" if ORNITH_EFFORTS[level] == "off"
                    else "enable_thinking true, unless the request names enable_thinking itself"))
+        body, escaped = escape_native_placeholder(body, self.path)
+        if escaped and _native_escaped_logged.first("qwen4 native placeholder"):
+            log(f"{self._peer} a Qwen4 request carrying an image and the native placeholder in its text: "
+                f"{escaped} placeholder(s) escaped, so the engine reads them as text (sglang#57308)")
         return body
 
     def _embed_relay(self, body, unit, upstream):
