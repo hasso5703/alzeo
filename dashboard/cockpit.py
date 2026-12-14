@@ -1784,8 +1784,14 @@ def embed_port(unit: str = EMBED_UNIT) -> int:
         return BESIDE_PORTS[unit]
     if unit == OCR_UNIT:
         return ocr_view.unit_port(text, BESIDE_PORTS[unit])
-    m = re.search(r"--port\s+(\d+)", text)
-    return int(m.group(1)) if m else BESIDE_PORTS[unit]
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        m = re.search(r"--port\s+(\d+)", s)
+        if m:
+            return int(m.group(1))
+    return BESIDE_PORTS[unit]
 
 
 def embed_healthy(unit: str = EMBED_UNIT) -> bool:
@@ -6467,8 +6473,13 @@ def _image_unit_flag(flag: str, fallback: str, path: Path | None = None) -> str:
     nothing is listening on: the tab would read "loading weights" forever on a lane that
     is serving fine."""
     for line in _image_unit_text(path).splitlines():
-        if flag in line:
-            return line.split(flag, 1)[1].split()[0]
+        text = line.strip()
+        if not text or text.startswith("#"):
+            continue
+        if flag in text:
+            parts = text.split(flag, 1)[1].split()
+            if parts:
+                return parts[0]
     return fallback
 
 
