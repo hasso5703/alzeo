@@ -43,6 +43,7 @@ const UNITS = {units: {'qwen38-sglang.service': {active: 'active', enabled: 'ena
                        'qwen38-qwen4-35b.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-qwen4-35b-fp8.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-cyber-frost-35b.service': {active: 'inactive', enabled: 'disabled'},
+                       'qwen38-mistral-5-nano.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-deepseek-v41.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-embed.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-clipstral.service': {active: 'inactive', enabled: 'disabled'},
@@ -1922,7 +1923,7 @@ class AnEmptyStateIsSaidNotPending(unittest.TestCase):
                 embed: installed('qwen38-embed.service')});
         """)
         self.assertNotIn("…", r["cps"], r)
-        self.assertEqual(sorted(r["cps"]), ["not installed"] * 20 + ["unknown"] * 2, r)
+        self.assertEqual(sorted(r["cps"]), ["not installed"] * 21 + ["unknown"] * 2, r)
         self.assertEqual((r["image"], r["video"], r["kolibri"], r["nemotron"], r["nsuper"], r["flocal"], r["ornith"], r["u27"],
                           r["flash"], r["embed"]), (False, False, False, False, False, False, False, True, True, False), r)
 
@@ -1966,6 +1967,7 @@ class TheBootLaneIsSaidOnlyWhenOneIs(unittest.TestCase):
                      'qwen38-ornith-122b.service', 'qwen38-flash-unsloth.service', 'qwen38-image-h3.service',
                      'qwen38-transcribe.service', 'qwen38-lfm25.service', 'qwen38-lfm3.service', 'qwen38-inkling.service',
                      'qwen38-qwen4-35b.service', 'qwen38-qwen4-35b-fp8.service', 'qwen38-cyber-frost-35b.service',
+                     'qwen38-mistral-5-nano.service',
                      'qwen38-deepseek-v41.service', 'qwen38-embed.service', 'qwen38-clipstral.service', 'qwen38-ocr.service'])
       if (%s !== null) units.units[u].enabled = %s;
     feed({config: CONFIG, units, lifecycle: life({'qwen38-sglang.service': eng('stopped', {target: 'uncensored'}),
@@ -1987,7 +1989,7 @@ class TheBootLaneIsSaidOnlyWhenOneIs(unittest.TestCase):
         r = self.page("'disabled'")
         self.assertEqual(r["sub"], "no lane starts at boot; load one from Lanes", r)
         self.assertTrue(r["atBoot"] and all(a == "manual start" for a in r["atBoot"]), r["atBoot"])
-        self.assertEqual(r["notes"], ["manual start"] * 22, r["notes"])   # each of the twenty-two lanes
+        self.assertEqual(r["notes"], ["manual start"] * 23, r["notes"])   # each of the twenty-three lanes
         self.assertIn("Boot lanenone", r["facts"])
         self.assertEqual(len(r["steps"]), 2, r["steps"])
         self.assertIn("switch-model.sh uncensored", r["steps"][0])
@@ -3134,20 +3136,21 @@ class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
             at = [next(i for i, s in enumerate(seen) if s.startswith(t)) for t in r["titles"]]
             self.assertEqual(at, sorted(at), seen)
         text = [u.removeprefix("qwen38-").removesuffix(".service") for u in r["units"]]
-        # the Qwen4 35B-A3B FP8 lane beside the Qwen4 35B-A3B lane, the same model; then the DeepSeek V4.1 Flash 1214 lane,
+        # the Qwen4 35B-A3B FP8 lane beside the Qwen4 35B-A3B lane, the same model; then the Mistral 5 Nano lane, in beta,
+        # the checkpoint Mistral published on 2026-12-17 and this box's newest lane; then the DeepSeek V4.1 Flash 1214 lane,
         # in beta, and Cyber-Frost 35B FP8, a variant whose refusals were reduced (v1.65.0), before the Flash-Next builds
-        self.assertEqual(text[:15], ["qwen4-35b", "qwen4-35b-fp8", "deepseek-v41", "cyber-frost-35b", "flash-local", "flash",
-                                     "flash-unsloth", "inkling", "sglang", "ornith-122b", "nemotron-super", "kolibri", "nemotron",
-                                     "lfm25", "lfm3"])
-        self.assertEqual(text[15:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral", "ocr"])
+        self.assertEqual(text[:16], ["qwen4-35b", "qwen4-35b-fp8", "mistral-5-nano", "deepseek-v41", "cyber-frost-35b",
+                                     "flash-local", "flash", "flash-unsloth", "inkling", "sglang", "ornith-122b",
+                                     "nemotron-super", "kolibri", "nemotron", "lfm25", "lfm3"])
+        self.assertEqual(text[16:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral", "ocr"])
 
 
 class ALaneToComeFollowsTheNewLane(unittest.TestCase):
     """Asked on 2026-10-25: a card says Qwen4 27B is coming. From 2026-11-06 ("en tout premier,
     avant qwen3.8 27b") it opened the rack; since 2026-12-04 it follows the Qwen4 35B-A3B lane, which opens
     it, once, however often the rack renders, says no date and no architecture (Qwen published neither),
-    and loads nothing: a click only says it is not out. Since 2026-12-17 a second card to come follows it,
-    NemoChonk-Nano-95B-A7B-Preview, before the Qwen4 35B-A3B FP8 lane."""
+    and loads nothing: a click only says it is not out. The second card to come, NemoChonk-Nano-95B-A7B-Preview of
+    2026-12-17, became the Mistral 5 Nano lane on 2026-12-20 and left the list."""
 
     def test_the_card_follows_the_new_lane_and_loads_nothing(self):
         r = run(self, r"""
@@ -3165,14 +3168,14 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
                 fetched: __fetches.slice(before).map(x => x.url), aria: card.getAttribute('aria-label'),
                 room: [card.querySelector('.foot .act').style.visibility, card.querySelector('.foot .act').getAttribute('aria-hidden')]});
         """)
-        self.assertEqual(r["n"], 2)
+        self.assertEqual(r["n"], 1)
         self.assertEqual(r["at"], 1)
         self.assertTrue(r["before"].startswith("Qwen4"), r["before"])
-        # the card after it: NemoChonk-Nano-95B-A7B-Preview, to come too; then the Qwen4 35B-A3B FP8 lane, the same model
-        # as the lane that opens the rack, on TensorFold (v1.65.0)
-        self.assertTrue(r["next"].startswith("NemoChonk-Nano-95B-A7B-Preview"), r["next"])
-        self.assertTrue(r["lane"].startswith("Qwen4 35B-A3B FP8"), r["lane"])
-        self.assertEqual(r["bays"], 24)   # the twenty-two lanes and the two cards to come
+        # the card that follows the one to come is the Qwen4 35B-A3B FP8 lane, the same model as the lane that opens the
+        # rack (v1.65.0), and after it the Mistral 5 Nano lane, which took the second card to come's place (2026-12-20)
+        self.assertTrue(r["next"].startswith("Qwen4 35B-A3B FP8"), r["next"])
+        self.assertTrue(r["lane"].startswith("Mistral 5 Nano"), r["lane"])
+        self.assertEqual(r["bays"], 24)   # the twenty-three lanes and the one card to come
         self.assertEqual((r["title"], r["cap"], r["lamp"]), ("Qwen4 27B", "coming soon", 0))
         self.assertIn("not released yet", r["text"])
         self.assertIn("no date yet", r["text"])
@@ -3209,8 +3212,10 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertTrue(r["aria"].startswith("Qwen4 35B-A3B, new: "), r["aria"])
         self.assertEqual((r["card"], r["cardFresh"], r["cardPill"]), ("Qwen4 35B-A3B", True, "New"))
         self.assertTrue(r["ariaDs"].startswith("DeepSeek V4.1 Flash 1214, new, beta: "), r["ariaDs"])
-        # New on Qwen4 35B-A3B; New and Beta on DeepSeek V4.1 Flash 1214; in Now, then in Lanes; the art is Qwen4's alone
-        mine = [["Qwen4 35B-A3B", "New"], ["DeepSeek V4.1 Flash 1214", "New"], ["DeepSeek V4.1 Flash 1214", "Beta"]]
+        # New on Qwen4 35B-A3B; Beta on Mistral 5 Nano; New and Beta on DeepSeek V4.1 Flash 1214; in Now, then in Lanes;
+        # the art is Qwen4's alone
+        mine = [["Qwen4 35B-A3B", "New"], ["Mistral 5 Nano", "Beta"],
+                ["DeepSeek V4.1 Flash 1214", "New"], ["DeepSeek V4.1 Flash 1214", "Beta"]]
         self.assertEqual(r["pills"], mine + mine)
         self.assertEqual(r["fresh"], 2, "the art is the Qwen4 lane's alone")
 
@@ -3247,10 +3252,11 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
                 hidden: [...document.querySelectorAll('#rack .mark, #lanes-list .mark')].map(m => m.getAttribute('aria-hidden')),
                 none, flash, video});
         """)
-        lanes = ["qwen.svg", "qwen.svg", "deepseek.svg", "blackfrost.svg", "nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg",
+        lanes = ["qwen.svg", "qwen.svg", "mistral.svg", "deepseek.svg", "blackfrost.svg", "nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg",
                  "qwen.svg", "ornith.svg", "nvidia.svg", "alephalpha.svg", "nvidia.svg", "liquid.svg", "liquid.svg", "qwen.svg", "minimax.svg",
                  "minimax.svg", "nvidia.svg", "perplexity.svg", "mistral.svg", "ovis.svg"]   # Qwen4 35B-A3B, Qwen4 35B-A3B FP8,
-        # DeepSeek V4.1 Flash 1214 (beta), Blackfrost AI's Cyber-Frost 35B FP8, Flash FP4-Local, flash, Unsloth GGUF, Inkling 2 Mini,
+        # Mistral 5 Nano (beta, its maker's mark beside the embeddings lane's), DeepSeek V4.1 Flash 1214 (beta),
+        # Blackfrost AI's Cyber-Frost 35B FP8, Flash FP4-Local, flash, Unsloth GGUF, Inkling 2 Mini,
         # the 27B, Ornith, Super VL, Kolibri, Bolt, Liquid AI's LFM2.5 and LFM3, the two image lanes (Qwen-Image 2.1, MiniMax-H3-Image), video, NVIDIA's
         # speech recognizer (NVIDIA Nemotron Transcribe), Perplexity's embeddings model and Mistral's (both on the CPU), OvisOCR3
         self.assertEqual(r["bays"], lanes)
@@ -3276,7 +3282,7 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
         lanes = set(re.findall(r"lane: '([a-z0-9-]+)'", (pagejs.STATIC / "js" / "base.js").read_text()))
         self.assertEqual(lanes, {"27b", "flash", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                  "flash-unsloth", "image", "video", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
-                                 "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings", "clipstral", "ocr"})
+                                 "qwen4-35b-fp8", "mistral-5-nano", "cyber-frost-35b", "deepseek-v41", "embeddings", "clipstral", "ocr"})
         for lane in lanes:
             self.assertRegex(css, r"--lane-%s:#[0-9a-f]{6};" % lane)
 
@@ -3395,6 +3401,7 @@ class TheBoxItIs(unittest.TestCase):
     const BIG = ['qwen38-flash.service', 'qwen38-image.service', 'qwen38-video.service', 'qwen38-kolibri.service',
                  'qwen38-nemotron-super.service', 'qwen38-flash-local.service', 'qwen38-ornith-122b.service',
                  'qwen38-flash-unsloth.service', 'qwen38-qwen4-35b-fp8.service', 'qwen38-cyber-frost-35b.service',
+                 'qwen38-mistral-5-nano.service',
                  'qwen38-deepseek-v41.service'];
     for (const u of BIG) units.units[u].enabled = '';
     const fits = %s === '64' ? ['qwen38-nemotron.service', 'qwen38-sglang.service', 'qwen38-embed.service'] : Object.keys(units.units);
@@ -3426,10 +3433,10 @@ class TheBoxItIs(unittest.TestCase):
 
     def test_a_64_gb_box_says_what_it_cannot_hold_and_which_box_it_is(self):
         r = self.page("64", 57.6)
-        # the two TensorFold lanes among them (v1.65.0): measured on a 128 GB box only; and the DeepSeek lane, whose
-        # weights alone hold 105.75 GiB on ds4-dfm-rs
-        self.assertEqual(r["notes"], ["needs a 128 GB DGX Spark"] * 11, r)
-        self.assertEqual(r["install"], ["needs a 128 GB DGX Spark"] * 11, r)   # the embed lane fits a 64 GB box
+        # the two TensorFold lanes among them (v1.65.0): measured on a 128 GB box only; the Mistral 5 Nano lane, whose
+        # weights alone are 63.3 GB of files (its card); and the DeepSeek lane, whose weights hold 105.75 GiB on ds4-dfm-rs
+        self.assertEqual(r["notes"], ["needs a 128 GB DGX Spark"] * 12, r)
+        self.assertEqual(r["install"], ["needs a 128 GB DGX Spark"] * 12, r)   # the embed lane fits a 64 GB box
         self.assertEqual(r["pool"], "Unified memory of this ASUS Ascent GX10, 64 GB, shared by CPU and GPU")
         self.assertEqual(r["box"], "ASUS Ascent GX10, 64 GB: the lanes that fit it, the others say they need 128 GB")
         self.assertIn("is not installed on this box. It needs a 128 GB DGX Spark, and this box is a 64 GB one.", r["toast"])

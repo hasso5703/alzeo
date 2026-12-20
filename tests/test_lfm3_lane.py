@@ -215,7 +215,9 @@ class TheUninstall(unittest.TestCase):
         self.assertFalse((self.cfg / "vllm-auth").exists(), "no other vLLM lane is installed")
 
     def test_the_middleware_stays_while_another_vllm_lane_reads_it(self):
-        (self.sd / "qwen38-kolibri.service").write_text("ExecStart=/bin/true\n")
+        # a unit that mounts the middleware, as every vLLM lane's template does: the keep reads the mount
+        (self.sd / "qwen38-kolibri.service").write_text(
+            "ExecStart=/bin/bash -c 'exec /usr/bin/docker run -v $HOME/.config/qwen38/vllm-auth:/opt/qwen38-auth:ro x'\n")
         out, _ = self.run_block()
         self.assertTrue((self.cfg / "vllm-auth").is_dir())
         self.assertIn("vllm-auth kept: another vLLM lane uses it too", out)
@@ -223,7 +225,8 @@ class TheUninstall(unittest.TestCase):
     def test_another_vllm_lanes_uninstall_keeps_it_while_this_lane_reads_it(self):
         """vllm-lane.sh's list of the units that read the middleware names this lane's: without it, an uninstall of the
         Ornith lane took the middleware from a box whose LFM3 lane still started with it."""
-        self.unit.write_text("ExecStart=/bin/true\n")
+        # this lane's own unit mounts the middleware (its template's line): the other lane's uninstall reads it
+        self.unit.write_text("ExecStart=/bin/bash -c 'exec /usr/bin/docker run -v $HOME/.config/qwen38/vllm-auth:/opt/qwen38-auth:ro x'\n")
         script = "\n".join(["set -euo pipefail", "step(){ :; }", f'LANES_UNIT_DIR="{self.sd}"', f'HERE="{REPO}"',
                             f'. "{REPO}/lanes/lanes.sh"', f'. "{REPO}/lanes/vllm-lane.sh"', "VLANE=ornith-122b",
                             "UNIT=qwen38-ornith-122b.service", "CONTAINER=qwen38-ornith-122b", f'CONFIG_DIR="{self.cfg}"',

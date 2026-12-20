@@ -17,7 +17,7 @@ import time
 import unittest
 from pathlib import Path
 __import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[2] / 'tests'))
-from layout import glob  # noqa: E402  (v1.64.2: each file in its role's folder)
+from layout import glob, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
@@ -323,11 +323,21 @@ class WhatIsListedWithNoDelete(Box):
         self.assertNotIn("nemotron-cache", self.rows())
 
     def test_every_compile_cache_the_units_mount_is_one_of_the_items(self):
-        # a lane added with a cache of its own is listed, its unit beside it
+        # a lane added with a cache of its own is listed, its unit beside it. A unit that mounts its cache by a
+        # placeholder (__CACHE_DIR__, the Mistral 5 Nano lane's) names the folder in its installer, where the install
+        # substitutes it: read there, so such a lane is held to the same list
         mounted = {}
         for f in sorted(glob("qwen38-*.service.template")):
+            unit = re.sub(r"-(1m|64)\.service", ".service", f.name[:-len(".template")])
             for name in re.findall(r"-v __HOME__/\.config/qwen38/([a-z0-9-]+-cache)(?=[/:])", f.read_text()):
-                mounted.setdefault(name, re.sub(r"-(1m|64)\.service", ".service", f.name[:-len(".template")]))
+                mounted.setdefault(name, unit)
+            if "__CACHE_DIR__/" in f.read_text():
+                # the installer's own substitution: -e "s|__CACHE_DIR__|$CONFIG_DIR/<lane>-cache|g"
+                from layout import where
+                text = (REPO / where(f"install-{unit[len('qwen38-'):-len('.service')]}.sh")).read_text()
+                name = re.search(r's\|__CACHE_DIR__\|\$CONFIG_DIR/([a-z0-9-]+-cache)\|', text)
+                self.assertIsNotNone(name, f"{f.name} mounts __CACHE_DIR__ but its installer names no folder for it")
+                mounted.setdefault(name.group(1), unit)
         self.assertGreaterEqual(len(mounted), 9, mounted)
         self.assertEqual(self.cp.COMPILE_CACHES, mounted)
 

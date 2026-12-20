@@ -98,6 +98,12 @@ DEEPSEEK_V41_FILES=()
 while read -r kind spec; do
   case "$kind" in part|vision|engram) DEEPSEEK_V41_FILES+=("$kind $spec") ;; esac
 done < "$REPO_DIR/lanes/deepseek-v41-files.txt"
+# The Mistral 5 Nano lane's: Mistral's NemoChonk checkpoint at its revision, the five files its install
+# fetches by their sha256 (lanes/mistral-5-nano/weights.sha256, "SHA256  name": the four parts of the model
+# and its tekken.json), the fork commit the venv checks out and the precompiled wheel's commit it builds
+# against, the patch's sha256, and Mistral's image of the fork.
+m5line="$(grep -E '^MISTRAL_5_NANO_(REPO|REV|IMAGE|FORK_URL|FORK_COMMIT|PRECOMPILED_COMMIT|PATCH_SHA256)=' "$REPO_DIR/lanes/install-mistral-5-nano.sh")"
+eval "$m5line"
 # The NVIDIA Nemotron Transcribe lane's: mradermacher's GGUF at its revision, its Q8_0 and its projector each by its sha256
 # (PATH=SHA256:SIZE); its image is the Unsloth GGUF lane's, by the same digest, checked below.
 tline="$(grep -E '^TRANSCRIBE_(REPO|REV|FILE|MMPROJ|IMAGE)=' "$REPO_DIR/lanes/install-transcribe.sh")"
@@ -573,6 +579,22 @@ for f in "${DEEPSEEK_V41_FILES[@]}"; do
   case "$kind" in part) np=$((np + 1)); n=$np ;; vision) nv=$((nv + 1)); n=$nv ;; *) ne=$((ne + 1)); n=$ne ;; esac
   check_model "deepseek-$kind$n" "$DEEPSEEK_V41_REPO" "$DEEPSEEK_V41_REV" "${spec%=*}" "$sha"
 done
+echo "Mistral 5 Nano lane"
+# the checkpoint at its revision, and each file the fetch brings by the sha256 its install checks every
+# byte against (lanes/mistral-5-nano/weights.sha256, one "SHA256  name" a line)
+check_model  mistral-5-nano  "$MISTRAL_5_NANO_REPO" "$MISTRAL_5_NANO_REV"
+n=0
+while read -r sha name; do
+  n=$((n + 1))
+  check_model "mistral-weight$n" "$MISTRAL_5_NANO_REPO" "$MISTRAL_5_NANO_REV" "$name" "$sha"
+done < "$REPO_DIR/lanes/mistral-5-nano/weights.sha256"
+# The two commits the engine image is built from, asked of the repo each belongs to. The fork's own is
+# asked of the URL the build clones; the precompiled kernels are vLLM's published wheel, whose commit is
+# of vllm-project/vllm and not of the fork (asked both ways on the box, 2026-12-20: 200 for the one, 422
+# for the other), so it is named here rather than derived from the fork's URL.
+m5fork="${MISTRAL_5_NANO_FORK_URL#https://github.com/}"; m5fork="${m5fork%.git}"
+check_commit mistral-fork "$m5fork" "$MISTRAL_5_NANO_FORK_COMMIT"
+check_commit mistral-precompiled vllm-project/vllm "$MISTRAL_5_NANO_PRECOMPILED_COMMIT"
 echo "NVIDIA Nemotron Transcribe lane"
 # its two files by the LFS pointer at the revision: the sha256 the fetch checks every byte against
 sha="${TRANSCRIBE_FILE##*=}"; sha="${sha%%:*}"
@@ -667,6 +689,7 @@ check_image nemotron-base  "$NEMOTRON_BASE_IMAGE"
 check_image flash-local    "$FLASH_LOCAL_IMAGE"
 check_image flash-unsloth  "$FLASH_UNSLOTH_IMAGE"
 check_image deepseek-v41   "$DEEPSEEK_V41_IMAGE"
+check_image mistral-5-nano "$MISTRAL_5_NANO_IMAGE"
 check_image lfm3           "$LFM3_IMAGE"
 check_image inkling        "$INKLING_IMAGE"
 check_image qwen4-35b-image "$QWEN4_35B_IMAGE"

@@ -103,7 +103,7 @@ CHOICE_LANE = {"kolibri": "qwen38-kolibri.service", "kolibri-nvfp4": "qwen38-kol
                "lfm25": "qwen38-lfm25.service", "lfm3": "qwen38-lfm3.service", "inkling": "qwen38-inkling.service",
                "qwen4-35b": "qwen38-qwen4-35b.service", "qwen4-35b-uncensored": "qwen38-qwen4-35b.service",
                "qwen4-35b-fp8": "qwen38-qwen4-35b-fp8.service", "cyber-frost-35b": "qwen38-cyber-frost-35b.service",
-               "deepseek-v41": "qwen38-deepseek-v41.service"}
+               "deepseek-v41": "qwen38-deepseek-v41.service", "mistral-5-nano": "qwen38-mistral-5-nano.service"}
 
 
 # The two families one lane apart (the vLLM lanes less Kolibri are the b12x lanes) are told by the
@@ -350,9 +350,12 @@ class TheLanesAreWhatTheTemplatesSay(unittest.TestCase):
         self.assertTrue(DIFFUSION <= ENGINE)
         self.assertEqual(VLLM, {"qwen38-kolibri.service", "qwen38-nemotron.service",
                                 "qwen38-nemotron-super.service", "qwen38-flash-local.service",
-                                "qwen38-ornith-122b.service", "qwen38-lfm3.service"})
-        # the Liquid AI LFM3 lane runs vLLM's own nightly, without b12x, as the Kolibri lane runs none
-        self.assertEqual(B12X, VLLM - {"qwen38-kolibri.service", "qwen38-lfm3.service"})
+                                "qwen38-ornith-122b.service", "qwen38-lfm3.service",
+                                "qwen38-mistral-5-nano.service"})
+        # the Liquid AI LFM3 lane runs vLLM's own nightly, without b12x, as the Kolibri lane runs none, and
+        # so the Mistral 5 Nano lane on Mistral's fork: it follows the community recipe's sm_121 route, not the
+        # b12x kernels
+        self.assertEqual(B12X, VLLM - {"qwen38-kolibri.service", "qwen38-lfm3.service", "qwen38-mistral-5-nano.service"})
         # and the llama.cpp lanes, none of them a vLLM lane
         self.assertEqual(LLAMACPP, {"qwen38-flash-unsloth.service", "qwen38-transcribe.service", "qwen38-deepseek-v41.service"})
         self.assertLess(TRANSCRIBE, ENGINE)

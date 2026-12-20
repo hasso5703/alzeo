@@ -217,7 +217,10 @@ class TheUninstall(UninstallHarness):
                             ("nemotron", "qwen38-nemotron-super.service"), ("kolibri", "qwen38-nemotron-super.service"),
                             ("nemotron-super", "qwen38-kolibri.service"), ("nemotron-super", "qwen38-nemotron.service")):
             with self.subTest(lane=lane):
-                cfg = self.run_block(lane=lane, units=("qwen38-sglang.service", other))
+                # the other lane's unit mounts the middleware, as its template does: the keep reads the mount
+                cfg = self.run_block(lane=lane, units=("qwen38-sglang.service", other),
+                                     unit_texts={other: "ExecStart=/bin/bash -c 'exec /usr/bin/docker run "
+                                                 "-v $HOME/.config/qwen38/vllm-auth:/opt/qwen38-auth:ro x'\n"})
                 self.assertTrue((cfg / "vllm-auth" / "vllm_engine_auth.py").exists(),
                                 f"the {other} engine would start without its middleware")
                 self.assertIn("vllm-auth kept", self.out)

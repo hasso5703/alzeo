@@ -260,7 +260,8 @@ class TheUninstalls(unittest.TestCase):
         unit = self.sd / f"qwen38-{lane}.service"
         unit.write_text("ExecStart=/bin/bash -c 'exec /usr/bin/docker run x'\n")
         for o in others:
-            (self.sd / f"qwen38-{o}.service").write_text("ExecStart=/bin/true\n")
+            # a real vLLM lane's unit mounts the key's middleware: vlane_uninstall_runtime reads that mount
+            (self.sd / f"qwen38-{o}.service").write_text("ExecStart=/bin/bash -c 'exec /usr/bin/docker run -v $HOME/.config/qwen38/vllm-auth:/opt/qwen38-auth:ro x'\n")
         script = "\n".join(["set -euo pipefail", "step(){ :; }", f'LANES_UNIT_DIR="{self.sd}"',
                             f'. "{REPO}/lanes/lanes.sh"', f'. "{REPO}/lanes/vllm-lane.sh"', *pins, f'HERE="{REPO}"',
                             "ACTION=uninstall", f"UNIT=qwen38-{lane}.service", f'INSTALLED="{unit}"',

@@ -178,6 +178,19 @@ LANES = {
                      "targets": ("deepseek-v41",), "heavy_64": (),
                      "served": "deepseek-v4.1-flash", "provider": "deepseek-v41", "ports": (TEXT_PORT,),
                      "fits_64": False, "title": "DeepSeek V4.1 Flash 1214"},
+    # install-mistral-5-nano.sh: Mistral's own vLLM fork (its commit, patched for the GB10's sm_121 by the
+    # community recipe tonyd2wild/Mistral5-NemoChonk-Nano-DGX-Spark, Apache-2.0, vendored at
+    # lanes/mistral-5-nano/ and pinned by sha256), mistralai/NemoChonk-Nano-95B-A7B-Preview at its revision
+    # of 2026-12-18, on the vllm-omni nightly image by its digest, in a venv that reuses the image's torch
+    # and the fork editable on its precompiled aarch64 CUDA 13.2 kernels, all mounted at /work, on the text
+    # lanes' port behind the proxy, the engine on the loopback alone (it asks no key, as the DeepSeek V4.1
+    # lane's); its unit's --served-model-name mistral-5-nano. Twelve agents of 524,288 tokens each are the
+    # lane's shape, the twelve the pool this box measured at 0.90 holds
+    "mistral-5-nano": {"unit": "qwen38-mistral-5-nano.service", "installer": "install-mistral-5-nano.sh",
+                       "flags": True, "kind": "text", "engine": "vllm", "b12x": False,
+                       "targets": ("mistral-5-nano",), "heavy_64": (),
+                       "served": "mistral-5-nano", "provider": "mistral-5-nano", "ports": (TEXT_PORT,),
+                       "fits_64": False, "title": "Mistral 5 Nano"},
     # install-embeddings.sh: this repo's pplx-server.py on the CPU, in the 27B lane's SGLang image, beside any lane like the
     # speech lane, PORT 30028 (EMBED_PORT); Perplexity's pplx-embed-v1-0.6b, served under its own name on /v1/embeddings,
     # which the proxy relays to this lane for every request that names no other (no chat, no switch target, no opencode

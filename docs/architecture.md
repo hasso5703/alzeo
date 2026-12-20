@@ -34,7 +34,7 @@ v1.51, with, on SGLang, **Liquid AI's LFM2.5 24B-A2B** since v1.51 too and **Thi
 since v1.59 and **Qwen's Qwen4 35B-A3B** since v1.62, on TensorFold as MiaAI-Lab's recipe builds it **Qwen's Qwen4 35B-A3B FP8** and **Blackfrost AI's Cyber-Frost 35B FP8** since v1.65, with **ATH-MaaS's OvisOCR3**, which reads documents on the GPU
 beside the lane that serves, since v1.62 too. The one command installs
 all of it: the lane that serves, proved before the run ends, and every other lane on demand,
-built at its first Load from the cockpit (`--all-weights` builds and proves them all at install). One cockpit drives the twenty-two lanes, one Load button moves between the nineteen that take turns on the GPU, and text answers on the same OpenAI-compatible API.
+built at its first Load from the cockpit (`--all-weights` builds and proves them all at install). One cockpit drives the twenty-three lanes, one Load button moves between the nineteen that take turns on the GPU, and text answers on the same OpenAI-compatible API.
 
 Also on the box: Aleph Alpha's **Kolibri-1** for German and English (48 tok/s, 166 at 8
 streams), NVIDIA's **Nemotron 3.5 Bolt**, which reads images and video (140 tok/s alone on code,

@@ -323,7 +323,7 @@ def vllm_lane_disabled(case, lane, secondary, lane_boot):
         (d / f).chmod(0o755)
     boots = {"kolibri": 0, "nemotron": 0, "nemotron-super": 0, "flash-local": 0, "ornith-122b": 0, "flash-unsloth": 0,
              "image-h3": 0, "transcribe": 0, "lfm25": 0, "lfm3": 0, "inkling": 0, "qwen4-35b": 0, "qwen4-35b-fp8": 0,
-             "cyber-frost-35b": 0, "deepseek-v41": 0, lane: lane_boot}
+             "cyber-frost-35b": 0, "deepseek-v41": 0, "mistral-5-nano": 0, lane: lane_boot}
     r = subprocess.run(["bash", "-c", f'set -euo pipefail\nRECOMMENDED=0\nSECONDARY="{secondary}"; KOLIBRI_BOOT={boots["kolibri"]}; '
                         f'NEMOTRON_BOOT={boots["nemotron"]}; NEMOTRON_SUPER_BOOT={boots["nemotron-super"]}; '
                         f'FLASH_LOCAL_BOOT={boots["flash-local"]}; ORNITH_122B_BOOT={boots["ornith-122b"]}; '
@@ -331,7 +331,7 @@ def vllm_lane_disabled(case, lane, secondary, lane_boot):
                         f'TRANSCRIBE_BOOT={boots["transcribe"]}; LFM25_BOOT={boots["lfm25"]}; LFM3_BOOT={boots["lfm3"]}; '
                         f'INKLING_BOOT={boots["inkling"]}; QWEN4_35B_BOOT={boots["qwen4-35b"]}; '
                         f'QWEN4_35B_FP8_BOOT={boots["qwen4-35b-fp8"]}; CYBER_FROST_35B_BOOT={boots["cyber-frost-35b"]}; '
-                        f'DEEPSEEK_V41_BOOT={boots["deepseek-v41"]}\n' + block],
+                        f'DEEPSEEK_V41_BOOT={boots["deepseek-v41"]}; MISTRAL_5_NANO_BOOT={boots["mistral-5-nano"]}\n' + block],
                        capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{d}:/usr/bin:/bin"})
     case.assertEqual(r.returncode, 0, r.stderr)
@@ -1097,7 +1097,8 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
             want_inkling=0, with_inkling=0, inkling_rc=0, want_qwen4=0, with_qwen4=0, qwen4_rc=0,
             want_embed=0, with_embed=0, embed_rc=0, want_clip=0, with_clip=0, clip_rc=0, want_ocr=0, with_ocr=0, ocr_rc=0,
             want_tf=0, with_tf=0, tf_rc=0, want_cyber=0, with_cyber=0, cyber_rc=0,
-            want_deepseek=0, with_deepseek=0, deepseek_rc=0, beside=()):
+            want_deepseek=0, with_deepseek=0, deepseek_rc=0,
+            want_m5n=0, with_m5n=0, m5n_rc=0, beside=()):
         t = tmp("lane-end-")
         unit_dir = t / "units"
         unit_dir.mkdir()
@@ -1186,7 +1187,8 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                          ("install-image-h3.sh", h3_rc), ("install-transcribe.sh", tr_rc), ("install-lfm25.sh", lfm25_rc),
                          ("install-lfm3.sh", lfm3_rc), ("install-inkling.sh", inkling_rc), ("install-qwen4-35b.sh", qwen4_rc),
                          ("install-qwen4-35b-fp8.sh", tf_rc), ("install-cyber-frost-35b.sh", cyber_rc),
-                         ("install-deepseek-v41.sh", deepseek_rc), ("install-embeddings.sh", embed_rc),
+                         ("install-deepseek-v41.sh", deepseek_rc), ("install-mistral-5-nano.sh", m5n_rc),
+                         ("install-embeddings.sh", embed_rc),
                          ("install-clipstral.sh", clip_rc), ("install-ocr.sh", ocr_rc)):
             # a lane in waits: its --units-only leaves its new unit waiting for its Load (lanes.sh's unit_put)
             lane = name[len("install-"):-len(".sh")]
@@ -1251,6 +1253,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f'QWEN4_35B_FP8_UNIT_PATH="{unit_dir}/qwen38-qwen4-35b-fp8.service"\n'
                   f'CYBER_FROST_35B_UNIT_PATH="{unit_dir}/qwen38-cyber-frost-35b.service"\n'
                   f'DEEPSEEK_V41_UNIT_PATH="{unit_dir}/qwen38-deepseek-v41.service"\n'
+                  f'MISTRAL_5_NANO_UNIT_PATH="{unit_dir}/qwen38-mistral-5-nano.service"\n'
                   f'EMBEDDINGS_UNIT_PATH="{unit_dir}/qwen38-embed.service"\n'
                   f'CLIPSTRAL_UNIT_PATH="{unit_dir}/qwen38-clipstral.service"\n'
                   f'OCR_UNIT_PATH="{unit_dir}/qwen38-ocr.service"\n'
@@ -1271,6 +1274,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f"WANT_QWEN4_35B_FP8={want_tf}; WITH_QWEN4_35B_FP8={with_tf}\n"
                   f"WANT_CYBER_FROST_35B={want_cyber}; WITH_CYBER_FROST_35B={with_cyber}\n"
                   f"WANT_DEEPSEEK_V41={want_deepseek}; WITH_DEEPSEEK_V41={with_deepseek}\n"
+                  f"WANT_MISTRAL_5_NANO={want_m5n}; WITH_MISTRAL_5_NANO={with_m5n}\n"
                   f"WANT_EMBEDDINGS={want_embed}; WITH_EMBEDDINGS={with_embed}\n"
                   f"WANT_CLIPSTRAL={want_clip}; WITH_CLIPSTRAL={with_clip}\n"
                   f"WANT_OCR={want_ocr}; WITH_OCR={with_ocr}\n"
@@ -1282,7 +1286,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   ' nemotron=$NEMOTRON_STATE super=$NEMOTRON_SUPER_STATE flocal=$FLASH_LOCAL_STATE ornith=$ORNITH_122B_STATE'
                   ' unsloth=$FLASH_UNSLOTH_STATE h3=$IMAGE_H3_STATE tr=$TRANSCRIBE_STATE lfm25=$LFM25_STATE lfm3=$LFM3_STATE'
                   ' inkling=$INKLING_STATE qwen4=$QWEN4_35B_STATE tf=$QWEN4_35B_FP8_STATE cyber=$CYBER_FROST_35B_STATE'
-                  ' deepseek=$DEEPSEEK_V41_STATE'
+                  ' deepseek=$DEEPSEEK_V41_STATE mistral=$MISTRAL_5_NANO_STATE'
                   ' embed=$EMBEDDINGS_STATE clip=$CLIPSTRAL_STATE ocr=$OCR_STATE"\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{bin_}:/usr/bin:/bin"})

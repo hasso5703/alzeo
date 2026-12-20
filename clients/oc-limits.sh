@@ -406,6 +406,23 @@ case "$CHOICE" in
       *) printf 'oc-limits: unknown window "%s" for deepseek-v41 (its clients get 512k)\n' "$SELECTOR" >&2; exit 2 ;;
     esac
     ;;
+  mistral-5-nano)
+    # The Mistral 5 Nano lane serves a window of 524,288 tokens (--max-model-len, half the checkpoint's
+    # 1,048,576: twelve agents of half a million tokens each fit the KV pool at the share the unit starts
+    # the engine with, the whole window would not; its twelve requests get a window each, so a request is
+    # bounded by it, not by the pool), and vLLM refuses any request whose prompt + max_tokens passes it.
+    # Its clients get that window: the pair by the Liquid AI LFM3 lane's two rules (the worst agent step,
+    # and oc-fit-limits.py's margin), the answer 64,000 tokens, the pair the DeepSeek V4.1 lane's beside
+    # the same window, where 64,000 leaves opencode 2's compaction point where the window puts it
+    # (v2_input's cap: up to about 73,000).
+    #     435,000 - 20,000 + 43,863 + 64,000 = 522,863  <=  524,288
+    #     435,000 + 25,000 + 64,000 = 524,000  <=  524,288
+    # --from (a unit) changes nothing: the window is the lane's, not its unit's.
+    case "${SELECTOR:-512k}" in
+      512k) CTX=435000; OUT=64000; LABEL="local, 524K" ;;
+      *) printf 'oc-limits: unknown window "%s" for mistral-5-nano (its clients get 512k)\n' "$SELECTOR" >&2; exit 2 ;;
+    esac
+    ;;
   *) printf 'oc-limits: unknown target "%s"\n' "$CHOICE" >&2; exit 2 ;;
 esac
 

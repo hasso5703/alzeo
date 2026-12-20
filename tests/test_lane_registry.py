@@ -128,11 +128,14 @@ def units_of(lanes):
 # ---------------------------------------------------------------------------------------------------
 # Drifts this test finds and step 1 of the lane factory leaves as they are (2026-11-10), each to
 # decide: (file, construct, key) -> the exact value found there. Any other value there still fails.
-# None today: the last six, the b12x lanes in a sentence in the cockpit and its page (the two Nemotron
-# lanes under their family's name, Ornith under a short one), were decided on 2026-11-10, the
-# official names there as everywhere.
+# One today: the Mistral 5 Nano lane (2026-12-19) leaves the cockpit behind, as its owner adds its
+# engine and its constants with the cockpit's own next change. The last six, the b12x lanes in a
+# sentence in the cockpit and its page (the two Nemotron lanes under their family's name, Ornith
+# under a short one), were decided on 2026-11-10, the official names there as everywhere.
 
-TO_DECIDE = {}
+TO_DECIDE = {
+    ("tests/test_lane_lists_whole.py", "the cockpit's lane constants it requires", "mistral-5-nano"): "absent",
+}
 
 
 def excuses(*where):

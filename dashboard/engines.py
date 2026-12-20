@@ -118,6 +118,18 @@ ENGINES = {
     "qwen38-cyber-frost-35b.service": {
         "engine": "TensorFold", "version": "1.3.8 + MiaAI-Lab recipe 9d5ad0d", "reports": "1.3.8",
         "pin": TENSORFOLD_IMAGE},
+    # install-mistral-5-nano.sh: Mistral's own fork of vLLM (MISTRAL_5_NANO_FORK_URL at MISTRAL_5_NANO_FORK_COMMIT), its
+    # patch by MISTRAL_5_NANO_PATCH_SHA256, built into an image of its own on the vllm-omni base the installer pins by
+    # digest (MISTRAL_5_NANO_IMAGE, lanes/mistral-5-nano/Dockerfile). The base is what the pin names, as Kolibri's and
+    # Nemotron's pins name the base each build stands on; the exact tag of the build is the unit_image, the name the
+    # unit starts. It is vLLM, patched, so the engine says vLLM and the version says which fork: reports is None,
+    # because what this fork's /version says has never been read on a box (the Dockerfile says it checks no version at
+    # build), so the cockpit names the engine outright until a box reads a version from it, as it does the DeepSeek
+    # lane's (code review of v1.70.0 said to say it plainly, not to guess a string for one)
+    "qwen38-mistral-5-nano.service": {
+        "engine": "vLLM", "version": "fork 16916ca8", "reports": None,
+        "pin": "vllm/vllm-omni@sha256:1d7eac304a83716f29254befd22426305bc4b34cec471f865507982d070014fe",
+        "unit_image": "qwen38-mistral-5-nano-engine:16916ca8d880-4bca1f46d25c"},
     # install-deepseek-v41.sh DEEPSEEK_V41_IMAGE: ds4-dfm-rs's server image for arm64, as its project publishes it, by its
     # digest. It carries no version of its own (its labels name its maintainer and the version of its Ubuntu base, 24.04),
     # and the engine says none, neither in its log nor on its routes: the version is the image's digest, and reports None,

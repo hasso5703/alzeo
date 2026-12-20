@@ -63,8 +63,19 @@ class WhatEachEngineReports(unittest.TestCase):
                 if e["reports"] is None:
                     # the cockpit reads no version there: the engine is named outright (the
                     # diffusion lanes, and the PyTorch of the 27B lane's image, which the two embeddings lanes run on),
-                    # and ds4-dfm-rs, whose image and engine say no version (the DeepSeek lane)
-                    self.assertIn(e["engine"], ("SGLang Diffusion", "PyTorch", "ds4-dfm-rs"), e["engine"])
+                    # and ds4-dfm-rs, whose image and engine say no version (the DeepSeek lane). The Mistral 5 Nano
+                    # lane's fork of vLLM says a version on /version, but no box has read what it says yet: the cockpit
+                    # reads none until one does (v1.70.0), and names the engine outright until then. Named unit by unit,
+                    # because an engine of its own says nothing about the other lanes' engines losing their version
+                    self.assertIn((unit, e["engine"]),
+                                  (("qwen38-image.service", "SGLang Diffusion"),
+                                   ("qwen38-image-h3.service", "SGLang Diffusion"),
+                                   ("qwen38-video.service", "SGLang Diffusion"),
+                                   ("qwen38-embed.service", "PyTorch"),
+                                   ("qwen38-clipstral.service", "PyTorch"),
+                                   ("qwen38-deepseek-v41.service", "ds4-dfm-rs"),
+                                   ("qwen38-mistral-5-nano.service", "vLLM")),
+                                  (unit, e["engine"]))
                     continue
                 said = said_instead.get(unit) or e["version"].split(" + ")[0].split()[-1]   # 1.0.0, 53295c6, 0.29.0
                 self.assertIn(said, e["reports"], (e["version"], e["reports"]))

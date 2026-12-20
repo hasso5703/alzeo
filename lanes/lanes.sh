@@ -602,7 +602,7 @@ patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision
 # memory, or systemd for the next start of one that failed), and is-active does not see it.
 lane_serving(){
   local u
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service; do
     case "$(systemctl show -p ActiveState --value "$u" 2>/dev/null)" in
       active|activating|reloading) echo "$u"; return 0 ;;
     esac
@@ -819,6 +819,12 @@ repo, rev, allow = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3].split()
 # dealignai's Qwen4 checkpoint carries a copy of the draft in dflash2/, fetched with it though no unit loads it (v1.64.5)
 UNINDEXED = {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors",
              "models--dealignai--Qwen4-35B-A3B-UNCENSORED-NVFP4": "dflash2/model.safetensors"}
+# and a checkpoint whose weights hang on an index of the model's own name instead of
+# model.safetensors.index.json: Mistral's NemoChonk-Nano, five files whose index is
+# consolidated.safetensors.index.json and whose four shards are the consolidated-NNNNN-of-00004 beside it, which
+# the fork of vLLM that runs them loads by that name. Read by the standard name alone it was missing on a box that
+# had it whole, and every check of its unit said so (found adding the lane, 2026-12-20)
+INDEXED = {"models--mistralai--NemoChonk-Nano-95B-A7B-Preview": "consolidated.safetensors.index.json"}
 ref = repo / "refs" / rev
 snap = repo / "snapshots" / (ref.read_text().strip() if ref.is_file() else rev)
 def covered(p):
@@ -828,8 +834,9 @@ def served(name):
 def shards(index):
     return [index.parent / s for s in set(json.loads(index.read_text())["weight_map"].values())]
 try:
-    if (snap / "model.safetensors.index.json").is_file():
-        files = shards(snap / "model.safetensors.index.json")
+    index = snap / INDEXED.get(repo.name, "model.safetensors.index.json")
+    if index.is_file():
+        files = shards(index)
     elif (snap / "model_index.json").is_file():
         # a diffusion repository: its weights are in the folders that hold a config.json, at any depth, behind an
         # index of either name, or in one file; a part of a split asks for the others until its index, which comes

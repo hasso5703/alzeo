@@ -88,6 +88,11 @@ for _inst in ("install-qwen4-35b-fp8.sh", "install-cyber-frost-35b.sh"):
                        for path, sha in re.findall(r'"([^"=]+)=([0-9a-f]{64}):\d+"', _body)})
     for _path, _sha in re.findall(r'^CYBER_FROST_35B_TOKENIZER_JSON="([^"=]+)=([0-9a-f]{64}):\d+"', _t, re.M):
         TF_LFS[f"{pin(_t, 'CYBER_FROST_35B_TOKENIZER_REPO')}:{_path.rsplit('/', 1)[-1]}"] = _sha
+# the Mistral 5 Nano lane's five files of the NemoChonk checkpoint its install fetches
+# (lanes/mistral-5-nano/weights.sha256, one "SHA256  name" a line)
+M5N = (REPO / "lanes/install-mistral-5-nano.sh").read_text()
+M5N_FILES = re.findall(r'^([0-9a-f]{64})  (\S+)$', (REPO / "lanes/mistral-5-nano/weights.sha256").read_text(), re.M)
+MISTRAL_LFS = {f"{pin(M5N, 'MISTRAL_5_NANO_REPO')}:{name}": sha for sha, name in M5N_FILES}
 # the MiniMax-H3-Image lane's FlashInfer wheels, each fetched from FlashInfer's release by its name and sha256
 H3 = (REPO / "lanes/install-image-h3.sh").read_text()
 # and PyPI publishes the very wheel files the Kolibri and Nemotron builds download, by URL and sha256
@@ -95,7 +100,7 @@ UPSTREAM = {
     "lfs": {**dict(re.findall(r'(?:ASR|MMPROJ)_FILE="([^"]+)"; (?:ASR|MMPROJ)_SHA="([0-9a-f]{64})"', SPEECH)), **UNSLOTH,
             **TRANSCRIBE, **FLOCAL_MTP, **{f"{EMBED_MODEL}:{name}": sha for name, sha in EMBED_FILES.items()},
             **{f"{CLIPSTRAL_MODEL}:{name}": sha for name, sha in CLIPSTRAL_FILES.items()}, **OCR_LFS, **TF_LFS,
-            **DEEPSEEK_LFS},
+            **DEEPSEEK_LFS, **MISTRAL_LFS},
     "assets": {KOKORO_REPO: [{"name": f, "digest": None} for f in KOKORO_FILES],
                "flashinfer-ai/flashinfer": [{"name": pin(H3, f"FLASHINFER_{k}_FILE"), "digest": "sha256:" + pin(H3, f"FLASHINFER_{k}_SHA256")}
                                             for k in ("CUBIN", "JIT")]},
@@ -300,7 +305,7 @@ class TheCheckPins(PinsBase):
         # the Hub's files, not the anonymous token of its container registry, which no Hub token goes to (check_image)
         hf = [c for c in self.calls() if c["url"].startswith("https://huggingface.co/")
               and not c["url"].startswith("https://huggingface.co/api/registry/token")]
-        self.assertEqual(len(hf), 54 + 119, hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer), the OCR lane's two (its weights and its tokenizer) and the DeepSeek V4.1 Flash 1214 lane's forty-three (the forty ranges of its model, its vision tower and its two Engram tables)
+        self.assertEqual(len(hf), 54 + 125, hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer), the OCR lane's two (its weights and its tokenizer), the DeepSeek V4.1 Flash 1214 lane's forty-three (the forty ranges of its model, its vision tower and its two Engram tables) and the Mistral 5 Nano lane's six (its checkpoint and the five files its install fetches by sha256)
         for c in hf:
             self.assertIn("Authorization: Bearer hf_secretvalue123", c["stdin"], c)
             self.assertFalse(any("hf_secretvalue123" in a for a in c["argv"]), c["argv"])
@@ -315,7 +320,7 @@ class TheCheckPins(PinsBase):
         r = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         gh = [c for c in self.calls() if c["url"].startswith("https://api.github.com/")]
-        self.assertEqual(len(gh), 11, gh)          # the three source commits, the two opencode releases (1.x and the --opencode 2 pin), llama.cpp's commit, Kokoro's release and FlashInfer's, once per file, and the commit of MiaAI-Lab's recipe the TensorFold image is built from
+        self.assertEqual(len(gh), 13, gh)          # the three source commits, the two opencode releases (1.x and the --opencode 2 pin), llama.cpp's commit, Kokoro's release and FlashInfer's, once per file, the commit of MiaAI-Lab's recipe the TensorFold image is built from, and the two commits the Mistral 5 Nano engine image is built from: the fork's and vLLM's of the precompiled kernels
         for c in gh:
             self.assertIn(f"Authorization: Bearer {env_tok}", c["stdin"], c)
             self.assertFalse(any(env_tok in a for a in c["argv"]), c["argv"])
@@ -797,7 +802,7 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         return next(ln for ln in out.splitlines() if f" {label} " in ln)
 
     GITHUB = ("sglang-source", "sglang-source-video", "opencode", "sglang-source-image-h3", "image-h3-cubin", "image-h3-jit",
-              "speech-llama-cpp", "speech-kokoro", "speech-voices", "tensorfold-recipe")
+              "speech-llama-cpp", "speech-kokoro", "speech-voices", "tensorfold-recipe", "mistral-fork", "mistral-precompiled")
 
     def test_a_github_api_that_answers_504_is_not_a_dead_pin(self):
         rc, out = self.run_pins({"api.github.com": [504, ""], "bodies": {"api.github.com": "<html>504 Gateway Time-out</html>"}})
@@ -805,7 +810,7 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         for label in self.GITHUB:
             self.assertIn("HTTP 504 from the GitHub API, so not checked", self.line(out, label), out)
             self.assertNotIn("no such", self.line(out, label), out)
-        self.assertIn("11 of 208 pins could not be asked about", out)   # the TensorFold image, pinned by its digest
+        self.assertIn("13 of 217 pins could not be asked about", out)   # the TensorFold image, pinned by its digest
         self.assertIn("run it again before re-pinning anything", out)
         self.assertNotIn("A removed upstream revision", out)
 

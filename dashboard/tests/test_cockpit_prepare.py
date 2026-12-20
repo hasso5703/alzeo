@@ -79,7 +79,8 @@ class Prepare(unittest.TestCase):
                                                           "nemotron-super": None, "flash-local": None, "ornith-122b": None,
                                                           "flash-unsloth": None, "image-h3": None, "transcribe": None,
                                                           "lfm25": None, "lfm3": None, "inkling": None, "qwen4-35b": None,
-                                                          "qwen4-35b-fp8": None, "cyber-frost-35b": None, "deepseek-v41": None,
+                                                          "qwen4-35b-fp8": None, "cyber-frost-35b": None, "mistral-5-nano": None,
+                                                          "deepseek-v41": None,
                                                           "embeddings": None,
                                                           "clipstral": None, "ocr": None,
                                                           "flash": None, "27b": None})
@@ -87,6 +88,15 @@ class Prepare(unittest.TestCase):
         self.assertIs(self.cp.collect_lanes_ready()["kolibri"], False)
         self.images.add("qwen38-kolibri:1.0")
         self.assertIs(self.cp.collect_lanes_ready()["kolibri"], True)
+
+    def test_the_mistral_5_nano_lane_is_prepared_by_the_tag_its_unit_names(self):
+        # its engine is built on the box, so its unit names a tag and no digest: the digest of a published image
+        # would never be there, and its Load would wait for one that cannot come (v1.70.0)
+        (self.units / "qwen38-mistral-5-nano.service").write_text(
+            "ExecStart=/usr/bin/docker run qwen38-mistral-5-nano-engine:16916ca8d880-4bca1f46d25c\n")
+        self.assertIs(self.cp.collect_lanes_ready()["mistral-5-nano"], False)
+        self.images.add("qwen38-mistral-5-nano-engine:16916ca8d880-4bca1f46d25c")
+        self.assertIs(self.cp.collect_lanes_ready()["mistral-5-nano"], True)
 
     def test_the_nvidia_nemotron_transcribe_lane_is_prepared_by_its_image(self):
         # llama.cpp's image, pulled by the digest its unit names, as the Unsloth GGUF lane's (v1.51)

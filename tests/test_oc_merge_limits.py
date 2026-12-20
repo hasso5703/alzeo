@@ -760,6 +760,65 @@ def main() -> None:
     rc, out = deny2(p)
     assert rc == 0 and jsonc(p)["permissions"] == [{"action": "edit", "resource": "*.env", "effect": "deny"}] + expected2, jsonc(p)
 
+    # 13. --refresh-providers: an entry of one of this repo's lanes, in the file opencode really
+    #     reads, when the artifact moved under it. add_providers adds what is missing and never
+    #     overwrites, which is right for a file the operator keeps and wrong for the part of it that
+    #     is generated: a lane whose effort levels changed kept the old ones in the picker, the way
+    #     "lean" once did (2026-12-20, the Mistral 5 Nano entry written while its levels were none,
+    #     low and high, when the engine's fork reads low, high and max alone). The entry comes back
+    #     from the artifact; the box's default model and everything else in the file do not move.
+    def refresh(path, source):
+        r = subprocess.run([sys.executable, SCRIPT, path, "--refresh-providers", source],
+                           capture_output=True, text=True)
+        return r.returncode, (r.stdout + r.stderr).strip()
+
+    def entry(variants):
+        return {"npm": "@ai-sdk/openai-compatible", "name": "Mistral 5 Nano (DGX Spark)",
+                "options": {"baseURL": "http://127.0.0.1:30001/v1", "apiKey": "{file:/k}"},
+                "models": {"mistral-5-nano": {
+                    "name": "Mistral 5 Nano (preview) (local, 524K)",
+                    "limit": {"context": 519000, "input": 518000, "output": 64000},
+                    "variants": {v: {"chat_template_kwargs": {"reasoning_effort": v}} for v in variants}}}}
+
+    gen_m5n = os.path.join(tmp, "m5n.json")
+    with open(gen_m5n, "w") as f:
+        json.dump({"provider": {"mistral-5-nano": entry(("high", "low", "max"))}}, f, indent=2)
+
+    def m5n_config(model="flash-local/qwen3.8-flash-next-fp4", variants=("none", "low", "high")):
+        return ("{\n  // the operator's own file, with a comment of theirs\n"
+                f'  "model": "{model}",\n  "provider": {{\n'
+                '    "flash-local": {"models": {"qwen3.8-flash-next-fp4": {"limit": {"context": 1, "input": 1, "output": 1}}}},\n'
+                '    "anthropic": {"models": {"claude-sonnet-4-5": {"limit": {"context": 9}}}},\n'
+                '    "mistral-5-nano": ' + json.dumps(entry(variants)) + '\n  }\n}\n')
+
+    p = write(tmp, m5n_config())
+    before = doc_of(p)
+    rc, out = refresh(p, gen_m5n)
+    assert rc == 0 and "mistral-5-nano/mistral-5-nano refreshed" in out, out
+    after = doc_of(p)
+    assert after["provider"]["mistral-5-nano"] == entry(("high", "low", "max")), "the entry did not come from the artifact"
+    assert after["model"] == before["model"], "the box's default model moved"
+    for other in ("flash-local", "anthropic"):
+        assert after["provider"][other] == before["provider"][other], f"{other} moved"
+    assert "// the operator's own file" in open(p).read(), "a comment was dropped"
+    body = open(p, "rb").read()
+    rc, out = refresh(p, gen_m5n)
+    assert rc == 0 and "unchanged" in out, out
+    assert open(p, "rb").read() == body, "an unchanged entry was written again"
+
+    # The default model is the operator's choice: its entry is left with a note, as are the entries of
+    # a provider this repo does not own and of a lane the file has yet to be given (add_providers').
+    p = write(tmp, m5n_config(model="mistral-5-nano/mistral-5-nano"))
+    rc, out = refresh(p, gen_m5n)
+    assert rc == 0 and "is the box's model" in out, out
+    assert doc_of(p)["provider"]["mistral-5-nano"] == entry(("none", "low", "high")), "the default model's entry was rewritten"
+    p = write(tmp, '{\n  "provider": {\n    "anthropic": {"models": {"claude-sonnet-4-5": {"limit": {}}}},\n'
+                   '    "mistral-5-nano": {"npm": "@ai-sdk/openai-compatible"}\n  }\n}\n')
+    rc, out = refresh(p, gen_m5n)
+    assert rc == 0 and "unchanged" in out, out
+    assert doc_of(p)["provider"]["mistral-5-nano"] == {"npm": "@ai-sdk/openai-compatible"}, \
+        "a provider with no models of ours was filled in"
+
     print("test_oc_merge_limits: OK")
 
 

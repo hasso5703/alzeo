@@ -424,15 +424,15 @@ class FetchOnly(unittest.TestCase):
         self.assertEqual((runs, calls), ([], []))
 
     def test_every_lane_stops_right_after_its_own_download(self):
-        # the thirteen fetch calls of the switch: the eleven branches that fetch (Kolibri, Nemotron, Flash FP4-Local, Ornith,
+        # the fourteen fetch calls of the switch: the twelve branches that fetch (Kolibri, Nemotron, Flash FP4-Local, Ornith,
         # image, video, the text lanes, Liquid AI's LFM2.5 24B-A2B and LFM3 lanes, the Inkling 2 Mini and Qwen4 35B-A3B
-        # lanes) and
+        # lanes, the Mistral 5 Nano lane) and
         # MiniMax-H3-Image's two (its checkpoint,
         # then its text encoder), that pair ending with ONE stop (v1.50); each call is followed at once by the --fetch
         # stop, before anything it writes; the Nemotron lane's loop over its model and its drafter ends first, with
         # nothing else in it, and so does the LFM2.5 lane's over its checkpoint and its draft
         calls = [m.start() for m in re.finditer(r"ckpt-fetch\.py\"? \"\$", SWITCH)]
-        self.assertEqual(len(calls), 13)
+        self.assertEqual(len(calls), 14)
         for at in calls:
             rest = SWITCH[at:]
             die = rest.index("|| die ")

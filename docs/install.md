@@ -35,7 +35,7 @@ Requirements: DGX Spark or other GB10 machine (128 GB unified, or a 64 GB DGX Sp
 
 ### Free disk
 
-Free disk for the whole box: about **1877 GB** (1910 with the cache on another disk; GB of 10^9 bytes, rounded up), as `./install.sh --help` counts it; each lane on its own, as measured on the reference box (GB of 10^9 bytes):
+Free disk for the whole box: about **2020 GB** (2053 with the cache on another disk; GB of 10^9 bytes, rounded up), as `./install.sh --help` counts it; each lane on its own, as measured on the reference box (GB of 10^9 bytes):
 
 | Lane | Disk | Shares with |
 |---|---|---|
@@ -57,6 +57,7 @@ Free disk for the whole box: about **1877 GB** (1910 with the cache on another d
 | the Qwen4 35B-A3B lane | 101 (48 checkpoint and draft, 53 for its image while it is pulled) ([qwen4-35b-lane.md](qwen4-35b-lane.md)) | nothing |
 | the Qwen4 35B-A3B FP8 lane | 69 (61 checkpoint and draft, 8 counted for its image, whose size is measured once it is published) ([tensorfold-lanes.md](tensorfold-lanes.md)) | its image, with the Cyber-Frost 35B FP8 lane |
 | the Cyber-Frost 35B FP8 lane | 62 (its checkpoint, its draft and Qwen's tokenizer) ([tensorfold-lanes.md](tensorfold-lanes.md)) | it runs the Qwen4 35B-A3B FP8 lane's image, 70 without it |
+| the Mistral 5 Nano lane | 143 (in beta: 64 for its five weight files, 79 for the engine image this project builds from the fork and the kernels the recipe pins, on the 78 GB base image it is built on, whose layers the two share) ([mistral-5-nano-lane.md](mistral-5-nano-lane.md)) | nothing |
 | the DeepSeek V4.1 Flash 1214 lane | 322 (in beta: 317.6 for its files, the model 113.6 and DeepSeek's two Engram tables 203.1 among them, 3.7 for its image), and one part of the model more (2.8) while its install assembles it ([deepseek-v41-lane.md](deepseek-v41-lane.md)) | nothing |
 | the embeddings lane | 3 (its model) ([embed-lane.md](embed-lane.md)) | it runs on the 27B lane's image, 57 without it |
 | the Mistral Multimodal Embed 1B lane | 3 (its model) ([clipstral-lane.md](clipstral-lane.md)) | it runs on the 27B lane's image, 57 without it |

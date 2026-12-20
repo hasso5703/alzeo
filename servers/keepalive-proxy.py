@@ -2047,6 +2047,126 @@ def ds4_reasoning(body, path):
 EFFORT_NONE_NAMES = frozenset({"inkling-2-mini"})
 
 
+# The Mistral 5 Nano lane, whose engine is Mistral's own fork of vLLM. It reads a chat request's reasoning effort at its
+# top (its entrypoints/openai/chat_completion/protocol.py: a ReasoningEffort of none, minimal, low, medium, high, xhigh or
+# max) and hands chat_template_kwargs to tekken's apply_chat_template exactly as they came (its renderers/mistral.py, with
+# renderers/params.py's get_apply_chat_template_kwargs), where an unknown keyword is refused: the level on every lane of
+# this box lives in chat_template_kwargs, so on this engine that is a 400 on the picker. And its tekken.json settings
+# allow low, high and max alone, mistral_common refusing the rest (its protocol/instruct/validator.py: "reasoning_effort=…
+# is not supported for this model"), so the reasoning cannot be switched off at all — the recipe's own checks expect a 400
+# for none, and say so ("Reasoning cannot be switched off"). A level of the house's names therefore moves to the top, onto
+# the three the model takes: none and minimal to its lowest, which is all that can be asked of a model that always
+# reasons, medium to high, xhigh to max, and a name of neither becomes the model's own default. What the client put at the
+# top itself goes as it came, and the engine's 400 says what the model does not take. Any other lane, route or shape, any
+# doubt: the body as it came.
+MISTRAL_NANO_NAMES = frozenset({"mistral-5-nano", "nemochonk-nano", "nemochonk-nano-95b-a7b-preview",
+                                "mistralai/NemoChonk-Nano-95B-A7B-Preview"})
+MISTRAL_NANO_EFFORTS = {"none": "low", "minimal": "low", "low": "low", "medium": "high",
+                        "high": "high", "xhigh": "max", "max": "max"}
+MISTRAL_NANO_DEFAULT = "high"           # what the model reasons at unasked
+MISTRAL_NANO_LOWEST = "low"             # the most that can be asked of a model that cannot stop reasoning
+
+
+# the same names, folded: a client writes the model as the checkpoint's own repo id, capitals and all
+MISTRAL_NANO_NAMES_FOLDED = frozenset(n.lower() for n in MISTRAL_NANO_NAMES)
+
+
+def _mistral_nano_serves(path, j=None) -> bool:
+    """Whether the lane serves the route whose request model carries the keys. Only that one: the fork's
+    entrypoints/openai/chat_completion/protocol.py and tokenizers/mistral.py are what was read, and the house's
+    other route converts before it gets there.
+
+    What the engine says it serves decides, whenever it has said: the names are read off /v1/models and kept 600 s.
+    The request's own model name decides only when the proxy holds none, which is the one case that has been wrong
+    here before (a failed read of /v1/models leaves the names empty while the pool is kept: found in review,
+    2026-10-14, read at route_model_name), and an empty list must not be what lets chat_template through to the one
+    engine that refuses it by its presence. A request that names this lane while another lane's names are known is
+    that other lane's (route_model_name renames it to what is served), and the other lanes read these keys: it goes
+    as it came."""
+    if path.split("?", 1)[0] != "/v1/chat/completions":
+        return False
+    names = _SERVED["names"]
+    if names:
+        return bool({str(n).lower() for n in names} & MISTRAL_NANO_NAMES_FOLDED)
+    return isinstance(j, dict) and isinstance(j.get("model"), str) and j["model"].lower() in MISTRAL_NANO_NAMES_FOLDED
+
+
+def mistral_nano_effort(body, path):
+    """(the body to forward, the level moved or None). MISTRAL_NANO_EFFORTS: a chat_template_kwargs level relayed to the
+    top of the request for the Mistral 5 Nano lane's fork, which reads its effort at the top (mistral_nano_template,
+    which runs after this one, is what takes the block away)."""
+    if not body or path.split("?", 1)[0] != "/v1/chat/completions":
+        return body, None
+    if b'"chat_template_kwargs"' not in body:
+        return body, None               # hot path: one substring scan, no parse
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, None
+    if not isinstance(j, dict) or not isinstance(j.get("chat_template_kwargs"), dict) or not _mistral_nano_serves(path, j):
+        return body, None
+    kw = j["chat_template_kwargs"]
+    level = kw.pop("reasoning_effort", None)
+    switch = kw.pop("enable_thinking", None) if level is None else kw.get("enable_thinking")
+    if not isinstance(level, str) and not isinstance(switch, bool):
+        return body, None
+    if not kw:
+        del j["chat_template_kwargs"]   # the block held only what the engine reads elsewhere: tekken never sees it
+    top = j.get("reasoning_effort")
+    if isinstance(top, str):
+        try:                            # the client named its own level at the top: it stays, the copy goes
+            return rewritten(j), top
+        except Exception:
+            return body, None
+    # enable_thinking alone, which is how a client that knows no other door asks for less reasoning: this model has no
+    # off, so its lowest level is the answer (vllm#75632, the upstream patch for #75417, maps it the same way)
+    asked = None
+    if level is None:
+        asked = f"enable_thinking={switch}"
+        level = MISTRAL_NANO_LOWEST if switch is False else MISTRAL_NANO_DEFAULT
+    j["reasoning_effort"] = sent = MISTRAL_NANO_EFFORTS.get(level) or \
+        (level if level in ("low", "high", "max") else MISTRAL_NANO_DEFAULT)
+    try:
+        if asked:                         # the client spoke of the switch, so that is what the journal says it sent
+            return rewritten(j), f"{asked} as {sent}"
+        return rewritten(j), level if sent == level else f"{level} as {sent}"
+    except Exception:
+        return body, None
+
+
+# ...and the two keys themselves. The same file's validate_request_params refuses their presence before anything is read,
+# an empty object included, so a client that sends chat_template_kwargs on every request — every lane of this box carries
+# its level there, and Claude Code and the SDKs send the template key too — is refused on this lane and nowhere else.
+# Upstream knows: vllm#75417, filed 2026-12-18 against a NemoChonk preview checkpoint, with vllm#75632 open as a draft
+# to accept the block; until a fork carries it, the block goes here, once its level and its switch have been read above.
+MISTRAL_NANO_TEMPLATE_KEYS = ("chat_template", "chat_template_kwargs")
+
+
+def mistral_nano_template(body, path):
+    """(the body to forward, the keys dropped or None). chat_template and chat_template_kwargs are what this engine
+    cannot read at all (vllm/tokenizers/mistral.py's validate_request_params): the level that meant something is already
+    at the top (mistral_nano_effort), and what is left would only be a 400."""
+    if not body or path.split("?", 1)[0] != "/v1/chat/completions":
+        return body, None
+    if b'"chat_template' not in body:
+        return body, None               # hot path: one substring scan, no parse
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, None
+    if not isinstance(j, dict) or not _mistral_nano_serves(path, j):
+        return body, None
+    dropped = [k for k in MISTRAL_NANO_TEMPLATE_KEYS if k in j]
+    if not dropped:
+        return body, None
+    for k in dropped:
+        del j[k]
+    try:
+        return rewritten(j), "+".join(dropped)
+    except Exception:
+        return body, None
+
+
 # v6.68: the display a Messages request asks of its thinking. SGLang names two values up to 0.5.23 ("summarized",
 # "omitted": AnthropicThinkingParam, its protocol.py) and answers 400 to a third. Claude Code in a session asks "updates"
 # (2.1.330, captured on 2026-12-01; claude -p asks "omitted"), takes the 400, asks again without it and remembers: two
@@ -5143,7 +5263,7 @@ def route_model_name(body, path):
 LANE_NAMES = frozenset({"qwen3.8-27b", "qwen3.8-flash-next", "qwen3.8-flash-next-fp4", "ornith-1.5-122b",
                         "nemotron-3.5-bolt", "nemotron-3.5-super-vl", "kolibri-1", "qwen3.8-flash-next-unsloth",
                         "lfm2.5-24b-a2b", "lfm3-1.7b", "inkling-2-mini", "qwen4-35b-a3b", "qwen4-35b-a3b-fp8",
-                        "cyber-frost-35b-fp8", "deepseek-v4.1-flash"})
+                        "cyber-frost-35b-fp8", "deepseek-v4.1-flash", "mistral-5-nano"})
 PAIR_FILE = os.path.expanduser(os.environ.get("QWEN38_PAIR_FILE") or "~/.config/qwen38/pair.json")
 PAIR_DIR = os.path.join(os.path.dirname(PAIR_FILE), "pair")
 # made by pair.py, a directory renamed into place whole: a certificate never meets another key
@@ -10554,7 +10674,8 @@ class H(BaseHTTPRequestHandler):
 
     def _served_name(self, body):
         """The body as the engine that serves now takes it (route_reasoning_effort, ds4_effort, ds4_reasoning,
-        route_model_name, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
+        mistral_nano_effort, route_model_name, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none,
+        nemotron_effort, ornith_effort,
         escape_native_placeholder, ds4_image_token), and the media its model does not read said in words (unread_media,
         ds4_images), each change said once. Before a hold and again once its engine answers, from the body its client
         sent: the engine that came back may be another."""
@@ -10578,6 +10699,14 @@ class H(BaseHTTPRequestHandler):
         if ds4_reason is not None and _effort_move_logged.first(f"ds4 reasoning {ds4_reason}"):   # once per kind
             log(f"{self._peer} reasoning on ds4-dfm-rs: {ds4_reason} (DeepSeek V4.1 reasons only when asked, as its "
                 f"engine reads the request)")
+        body, m5n_level = mistral_nano_effort(body, self.path)
+        if m5n_level is not None and _effort_move_logged.first(f"mistral {m5n_level!r}"):   # once per level
+            log(f"{self._peer} reasoning effort {str(m5n_level)[:40]!r} relayed at the top of the request: Mistral's "
+                f"fork reads it at the top and hands chat_template_kwargs to the tekken template, which refuses it")
+        body, m5n_gone = mistral_nano_template(body, self.path)
+        if m5n_gone is not None and _effort_move_logged.first(f"mistral template {m5n_gone}"):   # once per kind
+            log(f"{self._peer} dropped {m5n_gone} from a Mistral 5 Nano request: vllm/tokenizers/mistral.py's "
+                f"validate_request_params refuses chat_template and chat_template_kwargs outright, {m5n_gone} included")
         if moved_effort and _effort_move_logged.first(moved_effort):   # once per level, not per request
             shown = repr(moved_effort[:40]) + ("..." if len(moved_effort) > 40 else "")
             log(f"{self._peer} reasoning_effort={shown} is not in SGLang's enum; "

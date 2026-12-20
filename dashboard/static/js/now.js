@@ -172,17 +172,13 @@ function renderRack(){
 // Lanes to come (2026-10-25): cards right after the rack's first bay that say no more than that and load nothing; the
 // release that serves one replaces its card with its lane. Qwen named a Qwen4 27B at Apsara (22/09) with no date and has
 // not published its weights: its card opened the rack (2026-11-06), and follows the Qwen4 35B-A3B lane since that lane
-// came (2026-12-04). Mistral AI published NemoChonk-Nano-95B-A7B-Preview (2026-12-17), which this project brings to the
-// GB10: its card follows Qwen4 27B's, with Mistral's mark and none of Qwen's art (`art`, the art behind .bay.soon).
+// came (2026-12-04). Mistral AI's NemoChonk-Nano-95B-A7B-Preview had a card here from 2026-12-17; the lane that serves it,
+// Mistral 5 Nano, took its place on 2026-12-20, so one card is left.
 const SOONS = [
   {maker: 'qwen', art: true, title: 'Qwen4 27B', kind: 'Text, not released yet',
    desc: "Qwen's next 27B. It arrives here as a lane, measured on this box, the day Qwen publishes its weights.",
    note: 'announced by Qwen, no date yet', said: 'coming soon, not released yet',
    toast: 'Qwen4 27B is not released yet. It comes in an update.'},
-  {maker: 'mistral', art: false, title: 'NemoChonk-Nano-95B-A7B-Preview', kind: 'Text and images, not in Alzeo yet',
-   desc: "Mistral AI's preview, pretrained with NVIDIA: a mixture of experts, 95B with 7B active. It arrives here as a lane, measured on this box, once it runs on the GB10.",
-   note: 'published by Mistral AI, no date here yet', said: 'coming soon, not in Alzeo yet',
-   toast: 'NemoChonk-Nano-95B-A7B-Preview is not in Alzeo yet. It comes in an update.'},
 ];
 const SOON_BAYS = [];
 function soonBay(s){

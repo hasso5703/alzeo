@@ -16,6 +16,7 @@ Usage: oc-merge-limits.py <target opencode.json> <provider> <model id> <context>
        oc-merge-limits.py --deny-permission
        oc-merge-limits.py --deny-permissions
        oc-merge-limits.py <target opencode.json> --add-providers <generated opencode.json>
+       oc-merge-limits.py <target opencode.json> --refresh-providers <generated opencode.json>
        oc-merge-limits.py <target opencode.json> --remove-providers <API key file>
        oc-merge-limits.py <target opencode.json> --remove-provider <provider id>
 
@@ -1207,7 +1208,7 @@ def add_variant(path: str, provider: str, model: str, level: str) -> int:
 
 
 OURS = ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b", "flash-unsloth",
-        "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41")
+        "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano")
 
 
 def _added_ok(text: str, before: dict, blocks: dict) -> str:
@@ -1274,6 +1275,72 @@ def add_providers(path: str, source: str) -> int:
     if not _landed(path, saved, bad, f"the {', '.join(blocks)} provider"):
         return 1
     print(f"{', '.join(blocks)} provider added to {path}, for the lane installed since (backup {saved})")
+    return 0
+
+
+def refresh_providers(path: str, source: str) -> int:
+    """Bring the model entries of this repo's providers in an opencode.json up to the artifact.
+
+    add_providers adds what is missing and never overwrites, which is right for a file the
+    operator keeps by hand and wrong for the part of it that is not theirs: a lane's name, its
+    limits and the effort levels its picker offers all come from clients/oc-<lane>.py. A lane
+    whose levels changed therefore kept the old ones in the file opencode reads, the way "lean"
+    once did before add_variant (found 2026-12-20 on the Mistral 5 Nano lane, whose entry had
+    been written while its levels were still none, low and high, and stayed there after the
+    engine's fork showed it knows low, high and max alone). This rewrites an entry that differs
+    from the artifact's: only one of this repo's own providers, and only one the box does not
+    name as its default model, since that entry carries the operator's choice as much as the
+    generated one does and gets a note instead of a rewrite.
+    """
+    opened = _open(path)
+    if opened is None:
+        return 1
+    text, doc = opened
+    try:
+        src = json.loads(read(source))
+    except (OSError, ValueError) as e:
+        print(f"{source} is not valid JSON: {e}")
+        return 1
+    have = doc.get("provider") if isinstance(doc.get("provider"), dict) else {}
+    entries = {}
+    for p, blk in (src.get("provider") or {}).items():
+        # a provider the file lacks is add_providers' work, and one outside OURS is the user's
+        if p not in OURS or not isinstance(blk, dict) or not isinstance(have.get(p), dict):
+            continue
+        models = have[p].get("models")
+        if not isinstance(models, dict):
+            continue
+        for m, entry in (blk.get("models") or {}).items():
+            if models.get(m) == entry:
+                continue
+            for k in ("model", "small_model"):
+                named = doc.get(k)
+                if isinstance(named, str) and named.split("/", 1) == [p, m]:
+                    print(f"{path}: {p}/{m} is the box's {k}; its entry is left as it is")
+                    break
+            else:
+                entries[(p, m)] = entry
+    if not entries:
+        print(f"{path} already has the entries {source} generates: unchanged")
+        return 0
+    new_text = text
+    for (p, m), entry in entries.items():
+        new_text = set_member(new_text, ["provider", p, "models"], m, json.dumps(entry, indent=2))
+    want = copy.deepcopy(doc)
+    for (p, m), entry in entries.items():
+        want["provider"][p]["models"][m] = copy.deepcopy(entry)
+    saved, bad = commit(path, new_text, want)
+    if bad:
+        print(f"{path}: refused, {bad}; unchanged.")
+        return 1
+    named = ", ".join(f"{p}/{m}" for p, m in entries)
+    try:
+        bad = "" if _reread(path) == want else "does not read back as intended"
+    except ValueError as e:
+        bad = str(e)
+    if not _landed(path, saved, bad, f"{named} entry"):
+        return 1
+    print(f"{named} refreshed in {path} from {source} (backup {saved})")
     return 0
 
 
@@ -1471,6 +1538,8 @@ def edit(argv: list[str]) -> int:
         return 0
     if len(argv) == 4 and argv[2] == "--add-providers":
         return add_providers(argv[1], argv[3])
+    if len(argv) == 4 and argv[2] == "--refresh-providers":
+        return refresh_providers(argv[1], argv[3])
     if len(argv) == 4 and argv[2] == "--remove-providers":
         return remove_providers(argv[1], argv[3])
     if len(argv) == 4 and argv[2] == "--remove-provider":
