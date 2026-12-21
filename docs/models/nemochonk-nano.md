@@ -29,15 +29,16 @@ this box builds from the fork and the kernels the recipe pins, then the checkpoi
   the `chat_template` and `chat_template_kwargs` keys the fork refuses by their presence
   ([`servers/keepalive-proxy.py`](../../servers/keepalive-proxy.py), `mistral_nano_effort` and `mistral_nano_template`).
 - **Tool calls**, parsed by the fork's mistral parser.
-- **A window of 524,288 tokens for each of twelve requests at once**, which is what the pool this box measured at
-  0.90 of the GPU holds: 8,335,245 tokens, and the engine counts its own ceiling at 15.90 requests of a whole window.
-  The model serves 1,048,576; twelve whole windows are three quarters of the pool.
+- **A window of 1,048,576 tokens and sixteen requests at once**, the recipe's own shape, at 0.85 of the GPU. The
+  sixteen share a KV pool, a ceiling on how many run and not a window each: at the lane's first shape (0.90,
+  524,288 tokens, twelve) this box's pool held 8,335,245 tokens and its usage peaked at 7.7% under up to eleven
+  agents, and 0.90 left only 3.3 GiB of memory free, so the share moved to 0.85, which gives back about 6 GiB.
 - **No images in practice.** The checkpoint ships a vision encoder and the recipe runs it on `TORCH_SDPA`; this lane
   has not exercised it, so its card says text.
 
 ## Measured on our box (DGX Spark, 128 GB)
 
-The first run, 2026-12-20, at the lane's shape: answering **202 s** after systemd started it, of which 49.7 s reading
+The first run, 2026-12-20, at the lane's first shape (0.90, 524,288 tokens, twelve requests): answering **202 s** after systemd started it, of which 49.7 s reading
 the weights; **54.63 GiB** of weights in memory with the MTP head; a KV pool of **50.61 GiB**, **8,335,245 tokens**;
 the drafter's mean acceptance length **1.88 to 2.65** over the requests it carried. The online quantization is what the
 fork says it is: `VLLM_ML5_ONLINE_INT4=1 (g32): loading unscaled DeltaNet and latent-MoE projections as online INT4`,

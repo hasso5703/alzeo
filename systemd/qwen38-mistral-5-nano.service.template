@@ -21,8 +21,8 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-mistra
 # lanes/install-mistral-5-nano.sh: the fork's reference engine supports sm_90 and the datacenter
 # Blackwells only, and its MoE path is a CuTe-DSL W4A8 kernel that needs tcgen05, which the GB10's
 # sm_121 does not have. docs/mistral-5-nano-lane.md says what the patches do, what was measured, and
-# where each line below comes from; the shape is the box's agent lane, eight requests of half a million
-# tokens each, at the share that leaves the KV pool the 4,194,304 tokens they need whole.
+# where each line below comes from; the shape is the recipe's own, sixteen requests and the checkpoint's
+# whole window of 1,048,576 tokens, at a share that leaves the host its memory (the installer says why).
 # The command is the recipe's serve.sh (tonyd2wild/Mistral5-NemoChonk-Nano-DGX-Spark, Apache-2.0) with
 # this lane's shape and nothing else: --tokenizer-mode/--config-format/--load-format mistral, because
 # the checkpoint ships a tekken tokenizer rather than a HF one, the mistral reasoning and tool parsers,

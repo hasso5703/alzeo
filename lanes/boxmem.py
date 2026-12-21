@@ -41,8 +41,8 @@ MIN_64_GIB = 48
 # 2026-12-07): no 64 GB run was made, so no 64 GB share is claimed; nor the DeepSeek V4.1 Flash 1214 lane, whose model
 # holds 105.75 GiB in the GPU's memory once loaded (its engine's own count, 2026-12-16), more than a 64 GB box has;
 # nor the Mistral 5 Nano lane, whose five weight files alone are 63.32 GB (its usedStorage on the Hub,
-# 63,324,110,958 bytes) before the twelve windows of 524,288 tokens its unit starts with, and whose container is capped at
-# 116 of the box's 128 GB at its share of 0.90 of the GPU (lanes/install-mistral-5-nano.sh): no 64 GB run was made, so no
+# 63,324,110,958 bytes) before the sixteen requests of up to 1,048,576 tokens its unit starts with, and whose container is capped at
+# 116 of the box's 128 GB at its share of 0.85 of the GPU (lanes/install-mistral-5-nano.sh): no 64 GB run was made, so no
 # 64 GB share is claimed; nor
 # were
 # the embeddings lane, on the CPU beside the lane that serves, and the

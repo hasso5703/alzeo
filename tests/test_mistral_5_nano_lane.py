@@ -4,8 +4,8 @@
 The lane serves Mistral's NemoChonk-Nano-95B-A7B-Preview with Mistral's own vLLM fork, patched for
 the GB10's sm_121 and installed in a venv that reuses the pinned image's torch, all of it mounted at
 /work. These run the installer as written, in a throwaway home, and hold the unit to the shape the
-lane is for: twelve agents of 524,288 tokens each, at a share of the GPU's memory that leaves the KV
-pool room for them, with the allocator's collection under it.
+lane is for: sixteen requests at once and the checkpoint's whole window of 1,048,576 tokens, at a share of
+the GPU's memory that leaves the box its own, with the allocator's collection under it.
 
 The numbers beside the assertions are measured by the upstream recipe (tonyd2wild/
 Mistral5-NemoChonk-Nano-DGX-Spark, Apache-2.0, its README and results/concurrency) on a DGX Spark;
@@ -30,14 +30,31 @@ SERVED = "mistral-5-nano"
 # a pin that moves names an image that has to be built again.
 ENGINE_IMAGE = (f"{PINS['MISTRAL_5_NANO_ENGINE']}:{PINS['MISTRAL_5_NANO_FORK_COMMIT'][:12]}"
                 f"-{PINS['MISTRAL_5_NANO_PATCH_SHA256'][:12]}")
-# what this box's own boot reported at 0.90 of the GPU and a 524,288-token window: 8,335,245 tokens of
-# KV pool, "Maximum concurrency for 524,288 tokens per request: 15.90x" (kv_cache_utils.py:1200, read
-# on this box 2026-12-20). The recipe's own boot at 0.75 and the model's whole 1,048,576-token window
-# reported 5,060,578 to 5,418,328. The lane's shape has to fit the pool this box measured, at the share
-# it runs at; twelve whole windows are 6,291,456 of those tokens, three quarters of the pool.
+# what this box measured at 0.90 of the GPU, the lane's first share (2026-12-20): a KV pool of 8,335,245 tokens in
+# 50.61 GiB, and its engine's own warning "keeping 3.32 GiB of free device memory", 0.3 GiB above the keepalive
+# proxy's floor of 3.0 GiB, which ten agents then crossed. Under up to eleven requests running the pool's usage
+# peaked at 7.7% over 110 samples of the engine's log, about 640,000 tokens. The recipe's own boot at 0.75 and the
+# whole window reported 5,060,578 to 5,418,328. Sixteen whole windows are 16,777,216 tokens, twice that pool: the
+# sixteen are a ceiling on the requests, not a reservation of windows, and what the lane's share has to leave is
+# the box its own memory, and the pool one whole window and several times what real agents held.
 POOL_AT_090 = 8_335_245
-AGENTS = 12
-WINDOW = 524_288
+POOL_GIB_AT_090 = 50.61
+GPU_GIB = 121.69
+PEAK_LIVE_TOKENS = 640_000
+FLOOR_GIB = 3.0
+FREE_GIB_AT_090 = 3.32
+REQUESTS = 16
+WINDOW = 1_048_576
+
+
+def pool_at(share):
+    """The KV pool a share leaves, projected from the 0.90 boot: a hundredth of the share is 1.22 GiB, all of it KV."""
+    gib = POOL_GIB_AT_090 - (0.90 - share) * GPU_GIB
+    return POOL_AT_090 * gib / POOL_GIB_AT_090
+
+
+def free_gib_at(share):
+    return FREE_GIB_AT_090 + (0.90 - share) * GPU_GIB
 
 
 class Box:
@@ -114,18 +131,31 @@ class TheStagedUnit(unittest.TestCase):
         r = subprocess.run(["bash", "-n", "-c", cmd], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
-    def test_it_serves_twelve_agents_of_half_a_million_tokens(self):
-        # The lane is the box's agent lane: twelve of them, each with a 524,288-token window. The pool
-        # has to hold the twelve whole, or the twelfth agent waits for the first to finish.
+    def test_it_serves_sixteen_requests_in_the_whole_window(self):
+        # The recipe's own shape: sixteen requests, the checkpoint's whole window. The window is the most one
+        # request may hold and the sixteen share the pool, which holds what they hold and not a window each.
         cmd = exec_command(self.stage())
-        self.assertEqual(int(re.search(r"--max-num-seqs (\d+)", cmd).group(1)), AGENTS)
+        self.assertEqual(int(re.search(r"--max-num-seqs (\d+)", cmd).group(1)), REQUESTS)
         self.assertEqual(int(re.search(r"--max-model-len (\d+)", cmd).group(1)), WINDOW)
         self.assertEqual(int(re.search(r"--max-num-batched-tokens (\d+)", cmd).group(1)), 8192)
         # the MTP head the checkpoint ships, drafting three: where the recipe's 71.5 tok/s comes from
         self.assertEqual(re.search(r"--speculative-config\.num_speculative_tokens (\d+)", cmd).group(1), "3")
         share = float(re.search(r"--gpu-memory-utilization (\S+)", cmd).group(1))
-        self.assertGreaterEqual(share, 0.9, "the share the twelve windows were counted against")
-        self.assertLessEqual(AGENTS * WINDOW, POOL_AT_090, "twelve windows do not fit the pool this box measured")
+        # the pool at this share holds one whole window several times over, and many times what agents held
+        pool = pool_at(share)
+        self.assertGreaterEqual(pool / WINDOW, 5, f"a pool of {pool:,.0f} tokens holds fewer than five whole windows")
+        self.assertGreaterEqual(pool / PEAK_LIVE_TOKENS, 8, "the pool is not several times what real agents held")
+        # sixteen whole windows are not what it holds, and that is the design: said here so a "fix" of the
+        # share to make them fit (which no share of this GPU can do) is read as the mistake it is
+        self.assertGreater(REQUESTS * WINDOW, POOL_AT_090)
+
+    def test_the_share_leaves_the_box_clear_of_the_proxys_memory_floor(self):
+        # At 0.90 the engine said "keeping 3.32 GiB of free device memory", 0.3 GiB above the proxy's floor of
+        # 3.0 GiB, and ten agents at once crossed it: the proxy stopped every generation. The lane's share
+        # keeps the engine's own free figure well past the floor, at least twice it.
+        share = float(re.search(r"--gpu-memory-utilization (\S+)", exec_command(self.stage())).group(1))
+        self.assertLess(share, 0.90, "the share the proxy's floor was crossed at")
+        self.assertGreaterEqual(free_gib_at(share), 2 * FLOOR_GIB, (share, free_gib_at(share)))
 
     def test_the_allocator_follows_the_share_and_the_share_is_this_runs(self):
         # The same rule the Qwen3.8 Flash-Next FP4-Local lane's unit carries: a ceiling of 0.95 of the GPU,

@@ -184,8 +184,8 @@ LANES = {
     # of 2026-12-18, on the vllm-omni nightly image by its digest, in a venv that reuses the image's torch
     # and the fork editable on its precompiled aarch64 CUDA 13.2 kernels, all mounted at /work, on the text
     # lanes' port behind the proxy, the engine on the loopback alone (it asks no key, as the DeepSeek V4.1
-    # lane's); its unit's --served-model-name mistral-5-nano. Twelve agents of 524,288 tokens each are the
-    # lane's shape, the twelve the pool this box measured at 0.90 holds
+    # lane's); its unit's --served-model-name mistral-5-nano. Sixteen requests and the checkpoint's whole
+    # window of 1,048,576 tokens are the lane's shape, the recipe's own, at a share of 0.85 of the GPU
     "mistral-5-nano": {"unit": "qwen38-mistral-5-nano.service", "installer": "install-mistral-5-nano.sh",
                        "flags": True, "kind": "text", "engine": "vllm", "b12x": False,
                        "targets": ("mistral-5-nano",), "heavy_64": (),

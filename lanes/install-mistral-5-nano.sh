@@ -107,30 +107,36 @@ VLANE=mistral-5-nano; VLANE_SHORT="Mistral 5 Nano"
 MISTRAL_5_NANO_REPO="mistralai/NemoChonk-Nano-95B-A7B-Preview"
 MISTRAL_5_NANO_REV="8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07"
 MISTRAL_5_NANO_IMAGE="vllm/vllm-omni@sha256:1d7eac304a83716f29254befd22426305bc4b34cec471f865507982d070014fe"
-# The share of the GPU's memory the engine takes (--gpu-memory-utilization). 0.90, not the recipe's
-# 0.75: this lane is the box's agent lane, and twelve agents at 524,288 tokens each want 6,291,456
-# tokens of KV cache, which the recipe's 0.75 never leaves (its own boot reported 5,060,578 tokens
-# there, four full 1M requests); this box's 0.90 boot reported 8,335,245, which holds the twelve with
-# a quarter of the pool spare. The share moves with MISTRAL_5_NANO_MEMORY_SHARE, 0.5 to 0.92, below.
-MISTRAL_5_NANO_GMU="0.9"
+# The share of the GPU's memory the engine takes (--gpu-memory-utilization). 0.85: between the recipe's 0.75
+# and the 0.90 this lane first ran at. At 0.90 this box's boot reported a KV pool of 8,335,245 tokens (50.61 GiB)
+# and its own warning said "keeping 3.32 GiB of free device memory", 0.3 GiB above the keepalive proxy's floor of
+# 3.0 GiB (PROXY_MEM_FLOOR_GIB): ten agents at once, beside a parallel test run, took the box under it and the
+# proxy stopped all ten (2026-12-20). The pool was not what ran short. Over 110 samples of the engine's own log (17 minutes, up to eleven
+# requests running at once) its usage peaked at 7.7%, about 640,000 tokens live. A hundredth of the share is 1.22 GiB
+# on this box, so 0.85 gives back about 6 GiB and leaves a pool of about 7.3M tokens (projected from the 0.90 boot:
+# the first boot at 0.85 reports it), seven whole 1M windows and ten times what was seen. The share moves with
+# MISTRAL_5_NANO_MEMORY_SHARE, 0.5 to 0.92, below.
+MISTRAL_5_NANO_GMU="0.85"
 # the checkpoint's five files, 63.32 GB (its usedStorage on the Hub, 63,324,110,958 bytes), rounded up
 MISTRAL_5_NANO_GB="64"
-# eight requests at a time: the lane's shape is agents, not a crowd. Twelve is what this box's own pool
-# says: its boot at 0.90 reported 8,335,245 tokens of KV cache and "Maximum concurrency for 524,288
-# tokens per request: 15.90x" (kv_cache_utils.py:1200, 2026-12-20), so twelve whole windows are
-# 6,291,456 of them, three quarters of the pool with 2.04M spare, and the fourteenth and fifteenth are
-# what the engine itself says is the ceiling. The checkpoint's card measured 25 tok/s to each of eight
-# and 168 in all, 16 each and 220 in all at sixteen: past the twelve the aggregate is bought with each
-# agent's own speed, which is the trade this lane is not for.
-MISTRAL_5_NANO_SEQS="12"
-# 524,288 tokens, half the model's 1,048,576: twelve of them fit the KV pool at the share above, a
-# whole window each does not, and the agents this lane is for do not ask for more.
-MISTRAL_5_NANO_MAXLEN="524288"
+# sixteen requests at a time, the recipe's own default (its --max-num-seqs). A ceiling and not a reservation: the
+# pool is shared by what the requests actually hold, and a request holds its prompt and what it has answered,
+# which was about 80,000 tokens each here (7.7% of 8.34M tokens across eight running), nowhere near a window.
+# Sixteen whole windows would be 16,777,216 tokens, twice any pool this box can have (the weights take 54.63 GiB
+# of its 121.7), so when enough long prompts overlap the engine queues the last of them or preempts one, and
+# what this lane no longer promises is that twelve of them always fit. The checkpoint's card measured 25 tok/s
+# to each of eight and 168 in all, 16 each and 220 in all at sixteen: the aggregate past eight is bought with each
+# agent's own speed.
+MISTRAL_5_NANO_SEQS="16"
+# 1,048,576 tokens, the model's whole window and the recipe's default. It is the most one request may hold, and
+# one request holding all of it fits the pool at the share above with six to spare; the recipe measured a
+# 1,048,085-token prompt passing at 0.75, 810 s to its first token.
+MISTRAL_5_NANO_MAXLEN="1048576"
 MISTRAL_5_NANO_MAXBATCHED="8192"
 # the MTP head the checkpoint ships, drafting three tokens (the recipe's default, its acceptance 2.32
 # to 2.36 tokens a step, which is where its 71.5 tok/s single-user comes from)
 MISTRAL_5_NANO_SPEC="3"
-# the container's cap: 116 of the box's 128 GB, the engine's 0.90 of the GPU whole inside it, with the
+# the container's cap: 116 of the box's 128 GB, the engine's 0.85 of the GPU whole inside it, with the
 # host's own 11 GB outside it (the recipe held 22.2 GiB of MemAvailable at its 0.75 share and 1M window)
 MISTRAL_5_NANO_MEMORY_GB="116"
 # the engine: Mistral's fork, the commit the vendored patches are made against, and the precompiled
@@ -237,19 +243,21 @@ mistral_nano_weights(){
 # The share of the GPU's memory the engine takes, the same path the Qwen3.8 Flash-Next FP4-Local lane
 # has (install-flash-local.sh says why each of these lines is there): MISTRAL_5_NANO_MEMORY_SHARE when
 # this run's shell gives one, else the one the installed unit already names, else the pin above. Past
-# the weights a share is KV cache, and this lane's shape is eight prompts of 524,288 tokens: 0.90 is
-# what leaves the pool the 4,194,304 tokens they need, and 0.92 is the ceiling because the GPU's memory
-# is the machine's, which keeps what the engine does not take. Four decimals, the last of them worth
-# 120 MiB, about 6K tokens of a window.
+# the weights a share is KV cache, and what this lane asks of the pool is what its requests hold, not a
+# window each (MISTRAL_5_NANO_SEQS above): 0.85 leaves it about 7.3M tokens, and 0.92 is the ceiling because
+# the GPU's memory is the machine's, which keeps what the engine does not take (and the keepalive proxy's floor
+# is 3.0 GiB of it). Four decimals, the last of them worth 120 MiB, about 6K tokens of a window. NOTE: the
+# installed unit's share outranks the pin above, so a box that ran at 0.90 keeps it until this run is given
+# MISTRAL_5_NANO_MEMORY_SHARE.
 INSTALLED_SHARE="$( { grep -o -- '--gpu-memory-utilization [0-9.]*' "${INSTALLED:-/nonexistent}" 2>/dev/null || true; } | head -1 | awk '{print $2}' )"
 case "${MISTRAL_5_NANO_MEMORY_SHARE:-}" in
   "") GMU="${INSTALLED_SHARE:-$GMU}" ;;
   *) case "$MISTRAL_5_NANO_MEMORY_SHARE" in
        0.[0-9]|0.[0-9][0-9]|0.[0-9][0-9][0-9]|0.[0-9][0-9][0-9][0-9]) ;;
-       *) die "MISTRAL_5_NANO_MEMORY_SHARE takes a share of the GPU's memory from 0.5 to 0.92 with one to four decimals (this lane's is 0.9), got: $MISTRAL_5_NANO_MEMORY_SHARE" ;;
+       *) die "MISTRAL_5_NANO_MEMORY_SHARE takes a share of the GPU's memory from 0.5 to 0.92 with one to four decimals (this lane's is 0.85), got: $MISTRAL_5_NANO_MEMORY_SHARE" ;;
      esac
      awk -v x="$MISTRAL_5_NANO_MEMORY_SHARE" 'BEGIN { exit !(x + 0 >= 0.5 && x + 0 <= 0.92) }' \
-       || die "MISTRAL_5_NANO_MEMORY_SHARE takes a share of the GPU's memory from 0.5 to 0.92 with one to four decimals (this lane's is 0.9), got: $MISTRAL_5_NANO_MEMORY_SHARE"
+       || die "MISTRAL_5_NANO_MEMORY_SHARE takes a share of the GPU's memory from 0.5 to 0.92 with one to four decimals (this lane's is 0.85), got: $MISTRAL_5_NANO_MEMORY_SHARE"
      GMU="$MISTRAL_5_NANO_MEMORY_SHARE" ;;
 esac
 # PyTorch's collection follows the share, 0.04 of the GPU under it over the ceiling of 0.95, so it never

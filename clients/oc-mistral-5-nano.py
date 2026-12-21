@@ -30,10 +30,10 @@ import sys
 # so, "Reasoning cannot be switched off", and its checks.py expects a 400 for none). Three variants, the model's default
 # first as a picker lists it, the recipe's own measurements at low beside it.
 LEVELS = ("high", "low", "max")
-# The lane's window, 524,288 tokens, half the checkpoint's 1,048,576: twelve agents of it each fit the KV pool at the
-# share the unit starts the engine with, the whole checkpoint's window would not (install-mistral-5-nano.sh,
-# MISTRAL_5_NANO_MAXLEN, which says why). Its clients are given this window, not the checkpoint's.
-WINDOW = 524_288
+# The lane's window, 1,048,576 tokens, the checkpoint's own: sixteen requests share the KV pool and one whole window
+# fits it with six to spare at the share the unit starts the engine with (install-mistral-5-nano.sh,
+# MISTRAL_5_NANO_MAXLEN, which says why). Its clients are given this window.
+WINDOW = 1_048_576
 
 
 def _module(name, file):
@@ -55,8 +55,7 @@ def limits(ctx, out, major):
 
 
 def provider(base_url, key_file, ctx, out, name, major=None):
-    """The provider block. Text only: nothing the recipe or the model card shows says the model reads
-    images, so opencode is told not to attach one."""
+    """The provider block. The model reads images, so opencode may attach one."""
     major = major if major is not None else os.environ.get("OC_MAJOR", "1")
     return {
         "npm": "@ai-sdk/openai-compatible",
@@ -66,8 +65,8 @@ def provider(base_url, key_file, ctx, out, name, major=None):
             "name": name,
             "limit": limits(ctx, out, major),
             "variants": {lvl: {"chat_template_kwargs": {"reasoning_effort": lvl}} for lvl in LEVELS},
-            "attachment": False,
-            "modalities": {"input": ["text"], "output": ["text"]},
+            "attachment": True,
+            "modalities": {"input": ["text", "image"], "output": ["text"]},
         }},
     }
 

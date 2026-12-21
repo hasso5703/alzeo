@@ -2658,7 +2658,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     fi
   fi
   # the window its clients are given (clients/oc-mistral-5-nano.py, WINDOW)
-  M5N_WINDOW=524288
+  M5N_WINDOW=1048576
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
   # generated config and of the one opencode reads, and the server that reads them restarts when
   # they changed. A box installed with --no-opencode is left alone.
@@ -2672,7 +2672,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     M5N_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     M5N_SRC="$(mktemp)"
     if [ -n "$M5N_PAIR" ] && python3 "$REPO_DIR/clients/oc-mistral-5-nano.py" "http://127.0.0.1:${M5N_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
-         "$M5N_CTX" "$M5N_OUT" "${M5N_NAME:-Mistral 5 Nano (local, 524K)}" > "$M5N_SRC"; then
+         "$M5N_CTX" "$M5N_OUT" "${M5N_NAME:-Mistral 5 Nano (local, 1M)}" > "$M5N_SRC"; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       M5N_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$M5N_CTX")" || M5N_KEEP=""

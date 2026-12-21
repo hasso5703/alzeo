@@ -3936,12 +3936,12 @@ if [ "$OC_DEEPSEEK_V41" -eq 1 ]; then
   OC_DEEPSEEK_V41_CTX="${OC_DEEPSEEK_V41_PAIR%% *}"; OC_DEEPSEEK_V41_OUT="$(echo "$OC_DEEPSEEK_V41_PAIR" | cut -d' ' -f2)"
   OC_DEEPSEEK_V41_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label deepseek-v41 "$OC_DEEPSEEK_V41_WINDOW" || true)"
 fi
-# The Mistral 5 Nano lane, its own provider with its unit, at the window its clients are given, 524,288
+# The Mistral 5 Nano lane, its own provider with its unit, at the window its clients are given, 1,048,576
 # tokens (clients/oc-mistral-5-nano.py, WINDOW, says why).
 [ -f "$MISTRAL_5_NANO_UNIT_PATH" ] && OC_MISTRAL_5_NANO=1
 OC_MISTRAL_5_NANO_CTX=""; OC_MISTRAL_5_NANO_OUT=""; OC_MISTRAL_5_NANO_NAME=""; OC_MISTRAL_5_NANO_WINDOW=""
 if [ "$OC_MISTRAL_5_NANO" -eq 1 ]; then
-  OC_MISTRAL_5_NANO_WINDOW=524288
+  OC_MISTRAL_5_NANO_WINDOW=1048576
   OC_MISTRAL_5_NANO_PAIR="$("$REPO_DIR/clients/oc-limits.sh" mistral-5-nano)" \
     || die "oc-limits.sh refused mistral-5-nano (repo bug: please open an issue)"
   OC_MISTRAL_5_NANO_CTX="${OC_MISTRAL_5_NANO_PAIR%% *}"; OC_MISTRAL_5_NANO_OUT="$(echo "$OC_MISTRAL_5_NANO_PAIR" | cut -d' ' -f2)"
@@ -4365,7 +4365,7 @@ if os.environ.get("OC_MISTRAL_5_NANO") == "1":
     spec.loader.exec_module(ocms)
     providers["mistral-5-nano"] = ocms.provider(base_url, f"{cfg_dir}/api-key",
                                                 int(os.environ["OC_MISTRAL_5_NANO_CTX"]), int(os.environ["OC_MISTRAL_5_NANO_OUT"]),
-                                                os.environ.get("OC_MISTRAL_5_NANO_NAME") or "Mistral 5 Nano (local, 524K)")
+                                                os.environ.get("OC_MISTRAL_5_NANO_NAME") or "Mistral 5 Nano (local, 1M)")
 
 default = "flashnext/qwen3.8-flash-next" if lane == "flash" else "qwen38/qwen3.8-27b"
 if os.environ.get("OC_KOLIBRI_BOOT") == "1" and "kolibri" in providers:
@@ -4662,7 +4662,7 @@ if [ "$DEEPSEEK_V41_BOOT" -eq 1 ] && [ "$OC_DEEPSEEK_V41" -eq 1 ]; then
 fi
 if [ "$MISTRAL_5_NANO_BOOT" -eq 1 ] && [ "$OC_MISTRAL_5_NANO" -eq 1 ]; then
   # the Mistral 5 Nano lane is this box's lane, as its operator chose: opencode's default stays on it
-  OC_POINT_LANE=mistral-5-nano; OC_POINT_CHOICE=mistral-5-nano; OC_POINT_WINDOW="${OC_MISTRAL_5_NANO_WINDOW:-524288}"
+  OC_POINT_LANE=mistral-5-nano; OC_POINT_CHOICE=mistral-5-nano; OC_POINT_WINDOW="${OC_MISTRAL_5_NANO_WINDOW:-1048576}"
 fi
 python3 "$REPO_DIR/clients/oc-point-default.py" "$CONFIG_DIR/opencode.json" "$OC_POINT_LANE" "$OC_POINT_CHOICE" "$OC_POINT_WINDOW" \
   || die "could not point the generated opencode config at the installed lane"
@@ -6063,7 +6063,7 @@ except Exception as e:
       fi
     fi
     if [ "$WANT_MISTRAL_5_NANO" -eq 1 ]; then
-      step "Mistral 5 Nano lane (Mistral's own vLLM fork, patched for the GB10 by the community recipe, serving mistralai/NemoChonk-Nano-95B-A7B-Preview as eight agents of 524,288 tokens)"
+      step "Mistral 5 Nano lane (Mistral's own vLLM fork, patched for the GB10 by the community recipe, serving mistralai/NemoChonk-Nano-95B-A7B-Preview, sixteen requests at once and a window of 1,048,576 tokens)"
       MISTRAL_5_NANO_MODE="$(side_mode mistral-5-nano "$WITH_MISTRAL_5_NANO")"
       if side_install mistral-5-nano "$MISTRAL_5_NANO_MODE" "$WITH_MISTRAL_5_NANO"; then MISTRAL_5_NANO_STATE=installed; { [ "$MISTRAL_5_NANO_MODE" = --units-only ] || side_waited mistral-5-nano; } && MISTRAL_5_NANO_STATE=units; else
         MISTRAL_5_NANO_STATE=failed
