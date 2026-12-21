@@ -8,7 +8,8 @@
 #   ./lanes/install-speech.sh --uninstall     remove the unit and the runtime (models kept)
 #
 # Variables: SPEECH_ASR (0.6b, the default, or 1.7b: French WER 9.7% against 5.6% here,
-# 2.7 GB against 4.2 GB, half of real time against real time), SPEECH_VOICE (af_heart; GET /v1/voices lists the 41, by language),
+# 2.7 GB against 4.2 GB, half of real time against real time; or cohere-nano, Cohere Transcribe
+# 2.0 Nano, 14 languages, on a newer llama.cpp of its own), SPEECH_VOICE (af_heart; GET /v1/voices lists the 41, by language),
 # SPEECH_PORT (30024), SPEECH_BIND (127.0.0.1), SPEECH_BOOT=1 (start it with the box),
 # SPEECH_LANE_DIR (~/.local/share/qwen38-speech).
 #
@@ -74,13 +75,16 @@ ASR_PORT=$((PORT + 1))
 VOICE="${SPEECH_VOICE:-$(launcher_flag --default-voice)}"; VOICE="${VOICE:-af_heart}"
 ASR_SIZE="${SPEECH_ASR:-}"
 if [ -z "$ASR_SIZE" ]; then
-  case "$(launcher_flag --asr-name)" in qwen3-asr-1.7b) ASR_SIZE=1.7b ;; *) ASR_SIZE=0.6b ;; esac
+  case "$(launcher_flag --asr-name)" in qwen3-asr-1.7b) ASR_SIZE=1.7b ;; cohere-transcribe-2.0-nano) ASR_SIZE=cohere-nano ;; *) ASR_SIZE=0.6b ;; esac
 fi
 
 # The pins. llama.cpp is the commit the lane was measured with (master on 2026-10-05,
 # which carries Qwen3-ASR since #19441 and /v1/audio/transcriptions since #21863). The
 # recognizer's GGUF are ggml-org's, at the revision measured, each file checked by sha256.
 LLAMA_CPP_PIN="${SPEECH_LLAMA_CPP_PIN:-6c59c40076c00eab49754dc955d7652d93f9e125}"
+# Cohere Transcribe needs #34034 (2026-12-11); master on 2026-12-20 also has the short-clip fixes #34578 and #34993.
+# Its own pin, so that the Qwen3-ASR recognizers keep the commit they were measured with.
+COHERE_LLAMA_CPP_PIN="6a72ead8115d17ffe8d37bd32d49cd1135548f96"
 case "$ASR_SIZE" in
   0.6b)
     ASR_REPO="ggml-org/Qwen3-ASR-0.6B-GGUF"; ASR_REV="928ab958557df9aa2ef1c93e0e83c7ad0933fae2"
@@ -92,10 +96,19 @@ case "$ASR_SIZE" in
     ASR_FILE="Qwen3-ASR-1.7B-Q8_0.gguf"; ASR_SHA="58e22d0532d4eacaf034cfac17a6fed159f37c41390c710186783be439d1fc57"
     MMPROJ_FILE="mmproj-Qwen3-ASR-1.7B-Q8_0.gguf"; MMPROJ_SHA="46c1d533af3f354ceb37ce855dbceff7da7fa7cf1e6a523df3b13440bd164c0d"
     MEM_HIGH=6G; MEM_MAX=7G; MEM_NOTE="about 4.2 GB with the 1.7B"; MODELS_GB=3 ;;
-  *) die "SPEECH_ASR takes 0.6b or 1.7b, got: $ASR_SIZE" ;;
+  cohere-nano)
+    ASR_REPO="ggml-org/cohere-transcribe-2.0-nano-GGUF"; ASR_REV="b136349f147af4160b079e667e00601eda37a4a8"
+    ASR_FILE="cohere-transcribe-2.0-nano-Q8_0.gguf"; ASR_SHA="f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7"
+    MMPROJ_FILE="mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"; MMPROJ_SHA="8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c"
+    LLAMA_CPP_PIN="${SPEECH_LLAMA_CPP_PIN:-$COHERE_LLAMA_CPP_PIN}"
+    # ponytail: the 0.6B's caps, from 0.9 GB resident for the recognizer on a Mac (2026-12-21); measure the lane on the box
+    MEM_HIGH=4G; MEM_MAX=5G; MEM_NOTE="about what the 0.6B takes (not yet measured on the box)"; MODELS_GB=1 ;;
+  *) die "SPEECH_ASR takes 0.6b, 1.7b or cohere-nano, got: $ASR_SIZE" ;;
 esac
-ASR_NAME="qwen3-asr-$ASR_SIZE"
+case "$ASR_SIZE" in cohere-nano) ASR_NAME=cohere-transcribe-2.0-nano ;; *) ASR_NAME="qwen3-asr-$ASR_SIZE" ;; esac
 ASR_CTX=8192   # tokens: about seven minutes of speech in one pass; the routes send pieces of 30 s
+# Cohere's slot holds its training context, 4096 (about 15 audio tokens a second): the routes' guard has to know it
+[ "$ASR_SIZE" = cohere-nano ] && ASR_CTX=4096
 # Kokoro-82M (Apache-2.0) as kokoro-onnx publishes it, checked by sha256.
 KOKORO_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 KOKORO_MODEL_FILE="kokoro-v1.0.onnx"; KOKORO_MODEL_SHA="7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
@@ -283,8 +296,8 @@ fetch(){  # $1 url, $2 file, $3 sha256: download once, check, keep only a file t
 fetch "https://huggingface.co/$ASR_REPO/resolve/$ASR_REV/$ASR_FILE" "$ASR_FILE" "$ASR_SHA"
 fetch "https://huggingface.co/$ASR_REPO/resolve/$ASR_REV/$MMPROJ_FILE" "$MMPROJ_FILE" "$MMPROJ_SHA"
 fetch "$KOKORO_URL/$KOKORO_MODEL_FILE" "$KOKORO_MODEL_FILE" "$KOKORO_MODEL_SHA"
-# The recognizer of the other size, after a SPEECH_ASR change: only the files this lane names.
-for f in "$MODELS"/Qwen3-ASR-*.gguf "$MODELS"/mmproj-Qwen3-ASR-*.gguf; do
+# The other recognizer, after a SPEECH_ASR change: only the files this lane names.
+for f in "$MODELS"/Qwen3-ASR-*.gguf "$MODELS"/mmproj-Qwen3-ASR-*.gguf "$MODELS"/*cohere-transcribe-*.gguf; do
   [ -e "$f" ] || continue
   case "$(basename "$f")" in "$ASR_FILE"|"$MMPROJ_FILE") ;; *) rm -f "$f"; echo "   removed $(basename "$f"), not the recognizer this run installs" ;; esac
 done
