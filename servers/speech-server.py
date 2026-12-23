@@ -56,6 +56,15 @@ PIECE_S = 30
 SEARCH_S = 7.5
 # Qwen3-ASR writes the language it heard before the text, and llama-server passes it on.
 PREFIX = re.compile(r"^\s*language\s+([^<\s]*)\s*<asr_text>")
+# Cohere Transcribe 2 writes no such prefix, and takes its language another way: as a token of its decoder's
+# prompt, where llama.cpp writes whatever the request says between "<|" and "|>" (common_chat_get_asr_prompt, at
+# the lane's pin for this recognizer). The model's own chat template refuses anything but these 14, the languages
+# of its card; llama.cpp's does not. So "en-US" or "english" became text that no token says, and "ru" a token of
+# its vocabulary (which names 183 languages) that it was never trained on. The routes send one of these codes, or
+# nothing, which lets the model detect the language, and refuse the rest (review of PR #103, 2026-12-23).
+COHERE_LANGUAGES = {"ar": "arabic", "de": "german", "el": "greek", "en": "english", "es": "spanish",
+                    "fr": "french", "it": "italian", "ja": "japanese", "ko": "korean", "nl": "dutch",
+                    "pl": "polish", "pt": "portuguese", "vi": "vietnamese", "zh": "chinese"}
 # OpenAI's voice names, which clients such as Open WebUI send, and the Kokoro voice each one
 # answers with. All eleven answered with the lane's default voice, so a picker of those names
 # changed nothing anyone could hear (issue #53, whose author drew up this table, each voice
@@ -100,6 +109,20 @@ def split_prefix(text):
 
 def strip_prefix(text):
     return split_prefix(text)[1]
+
+
+def cohere_language(asked):
+    """The code Cohere's recognizer is given for the language a client asked for: "" for none, or "auto", which
+    lets the model detect it; None for one it was not trained on. A code may come with its region ("en-US",
+    "pt_BR"), or as the language's English name, which the speech route takes too."""
+    name = asked.strip().lower().replace("_", "-")
+    if name in ("", "auto"):
+        return ""
+    for code, full in COHERE_LANGUAGES.items():
+        if name == full:
+            return code
+    code = name.split("-", 1)[0]
+    return code if code in COHERE_LANGUAGES and re.fullmatch(r"[a-z]{2}(-[a-z0-9]{1,8})*", name) else None
 
 
 # The container demuxers an upload may be, and no others: an upload is a sound file, and some
@@ -237,6 +260,8 @@ def make_handler(tts, asr_url, default_voice, asr_name, tts_name="kokoro-82m", a
     """decode: the upload to 16 kHz mono samples, or None to send it as it came, in one pass."""
     asr_lock = threading.Lock()
     by_language = voices_by_language(tts.voices)
+    # which recognizer answers behind asr_url, by the name install-speech.sh gives it (its ASR_NAME)
+    cohere = asr_name.startswith("cohere-transcribe")
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "qwen38-speech"
@@ -416,6 +441,12 @@ def make_handler(tts, asr_url, default_voice, asr_name, tts_name="kokoro-82m", a
             fmt = form.get("response_format", (None, b"json"))[1].decode(errors="replace").strip() or "json"
             if fmt not in ("json", "text", "verbose_json"):
                 return self._err(400, f"'response_format' {fmt!r}: json, text or verbose_json")
+            if cohere:
+                code = cohere_language(language)
+                if code is None:
+                    return self._err(400, f"'language' {language[:40]!r}: this recognizer hears "
+                                          f"{', '.join(COHERE_LANGUAGES)}; leave it out and it detects the language")
+                language = code
             duration = None
             if decode is None:
                 parts = [(filename or "audio", data, None)]

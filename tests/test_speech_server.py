@@ -374,6 +374,85 @@ class Routes(unittest.TestCase):
         self.assertEqual(self.call("/nowhere")[0], 404)
 
 
+class CohereRecognizer(unittest.TestCase):
+    """Cohere Transcribe 2 takes its language as a token of its decoder's prompt, and llama.cpp writes whatever the
+    request says between "<|" and "|>" (common_chat_get_asr_prompt at the lane's pin). The model's own template
+    refuses anything but its 14 languages; llama.cpp's does not, and the routes passed the client's words on: "en-US"
+    and "english" became text no token says, "ru" a token the model was never trained on (review of PR #103)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.asr = serve(FakeASR)
+        asr_url = f"http://127.0.0.1:{cls.asr.server_address[1]}"
+        cls.front = serve(ss.make_handler(FakeTTS(), asr_url, "af_heart", "cohere-transcribe-2.0-nano", asr_ctx=4096,
+                                          decode=None))
+        cls.qwen = serve(ss.make_handler(FakeTTS(), asr_url, "af_heart", "qwen3-asr-0.6b", decode=None))
+        cls.base = f"http://127.0.0.1:{cls.front.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        for s in (cls.front, cls.qwen, cls.asr):
+            s.shutdown(); s.server_close()
+
+    def setUp(self):
+        FakeASR.seen.clear(); FakeASR.status = 200; FakeASR.used = 300
+        FakeASR.answer = "Hello there."                  # this model writes no "language X<asr_text>" before its text
+
+    def transcribe(self, base=None, **fields):
+        ctype, body = form(fields)
+        req = urllib.request.Request((base or self.base) + "/v1/audio/transcriptions", data=body,
+                                     headers={"Content-Type": ctype})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_the_recognizer_is_given_the_code_of_one_of_its_languages(self):
+        for said, code in (("fr", "fr"), ("FR", "fr"), (" de ", "de"), ("en-US", "en"), ("pt_BR", "pt"),
+                           ("zh-Hans-CN", "zh"), ("French", "fr"), ("japanese", "ja")):
+            with self.subTest(said=said):
+                FakeASR.seen.clear()
+                code_, out = self.transcribe(language=said, response_format="verbose_json")
+                self.assertEqual(code_, 200, out)
+                self.assertEqual(FakeASR.seen[0]["language"][1], code.encode())
+                # the model names no language: the answer says the one it was given
+                self.assertEqual(out, {"text": "Hello there.", "task": "transcribe", "language": code})
+
+    def test_no_language_and_auto_let_the_model_detect_it(self):
+        for fields in ({}, {"language": ""}, {"language": "auto"}, {"language": " Auto "}):
+            with self.subTest(fields=fields):
+                FakeASR.seen.clear()
+                code, out = self.transcribe(response_format="verbose_json", **fields)
+                self.assertEqual((code, out), (200, {"text": "Hello there.", "task": "transcribe", "language": None}))
+                self.assertNotIn("language", FakeASR.seen[0])
+
+    def test_a_language_it_was_not_trained_on_is_refused_before_the_recognizer_runs(self):
+        # "ru" and "hi" are tokens of its vocabulary, which names 183 languages: no reason to send them
+        for said in ("ru", "hi", "xx", "klingon", "e", "fr-", "en|><|fr", "en|><|nopnc", "<|fr|>", "unklang", "en fr"):
+            with self.subTest(said=said):
+                code, out = self.transcribe(language=said)
+                self.assertEqual(code, 400, out)
+                self.assertIn("ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi, zh", out["error"]["message"])
+                self.assertIn("leave it out", out["error"]["message"])
+        self.assertEqual(FakeASR.seen, [])
+
+    def test_its_languages_are_the_fourteen_of_its_card(self):
+        self.assertEqual(sorted(ss.COHERE_LANGUAGES),
+                         ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"])
+        self.assertEqual(len(set(ss.COHERE_LANGUAGES.values())), 14)
+
+    def test_the_qwen3_asr_recognizers_keep_the_hint_as_it_was_sent(self):
+        # llama.cpp at their pin appends it to the prompt as words, " (language: en-US)": nothing to refuse there
+        base = f"http://127.0.0.1:{self.qwen.server_address[1]}"
+        for said in ("en-US", "English", "ru", "auto"):
+            with self.subTest(said=said):
+                FakeASR.seen.clear()
+                code, out = self.transcribe(base, language=said)
+                self.assertEqual(code, 200, out)
+                self.assertEqual(FakeASR.seen[0]["language"][1], said.encode())
+
+
 def tone_wav(seconds, quiet=(), rate=16000):
     """A WAV of a loud tone, silent over the (start, end) spans in quiet."""
     samples = []
