@@ -76,6 +76,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-flash-
 # /v1/messages, input_tokens then counting the rest), which the engine counts anyway: discussion #49.
 ExecStart=/bin/bash -c 'check=__HOME__/.config/qwen38/flash-local-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-flash-local.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh flash-local" >&2; exit 78; }; \
   bash "$$check" __CHECKPOINT_INDEX__ __TABLE_SOURCES__ || exit $$?; \
+  /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-flash-local.service room; [ $$? = 78 ] && exit 78; \
   /usr/bin/docker run --rm --name qwen38-flash-local --gpus all \
   --memory 110g --memory-swap 110g --shm-size 16g --network host --ipc=host \
   --ulimit memlock=-1 --ulimit stack=67108864 \
@@ -123,8 +124,9 @@ ExecStop=-/bin/bash -c 'touch "$$RUNTIME_DIRECTORY/stopping"'
 ExecStop=-/usr/bin/docker stop -t 20 qwen38-flash-local
 Restart=always
 # 78: what the engine reads is missing (flash-local-files.sh, the head of ExecStart above and so its
-# main process, the only one this setting holds for), which no new start brings back; the unit stays
-# failed with the reason in its journal
+# main process, the only one this setting holds for), which no new start brings back, or the box has too
+# little memory for the share its engine asks (engine-preflight.sh room); the unit stays failed with the
+# reason in its journal
 RestartPreventExitStatus=78
 # docker stops vLLM with SIGTERM (143) or SIGKILL (137) on a plain stop: a clean stop, not a failure.
 # A stop while the engine loads: vLLM turns the SIGTERM into KeyboardInterrupt("terminated") until it

@@ -148,7 +148,11 @@ class TheStagedUnit(unittest.TestCase):
         """The check at the head of the unit's ExecStart, as bash runs it, with its tries of 3 s set."""
         cmd = exec_command(unit)
         self.assertIn("/usr/bin/docker run", cmd)
-        head = cmd[:cmd.index("/usr/bin/docker run")].strip()
+        # the room the engine asks is checked next, before it (engine-preflight.sh room, v1.70.1): the files' check ends there
+        room = f"/bin/bash {self.box.home}/.config/qwen38/engine-preflight.sh qwen38-flash-local.service room; [ $? = 78 ] && exit 78;"
+        self.assertIn(room, cmd)
+        self.assertLess(cmd.index(room), cmd.index("/usr/bin/docker run"))
+        head = cmd[:cmd.index(room)].strip()
         script = f"{self.box.home}/.config/qwen38/flash-local-files.sh"
         # the check named once, there before it runs (else 78 and its line), then run
         self.assertTrue(head.startswith(f"check={script}; ") and 'bash "$check" ' in head, head)

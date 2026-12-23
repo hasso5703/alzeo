@@ -50,7 +50,8 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # --enable-prompt-tokens-details: each answer says how much of its prompt the prefix cache served
 # (usage.prompt_tokens_details.cached_tokens, and cache_read_input_tokens beside input_tokens on
 # /v1/messages, input_tokens then counting the rest), which the engine counts anyway: discussion #49.
-ExecStart=/bin/bash -c '/usr/bin/docker run --rm --name qwen38-nemotron --gpus all \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-nemotron.service room; [ $$? = 78 ] && exit 78; \
+  /usr/bin/docker run --rm --name qwen38-nemotron --gpus all \
   --memory 100g --memory-swap 100g --shm-size 16g --network host --ipc=host \
   -e HF_HUB_OFFLINE=1 -e VLLM_NO_USAGE_STATS=1 -e DO_NOT_TRACK=1 -e VLLM_USE_V2_MODEL_RUNNER=1 \
   -e PYTHONDONTWRITEBYTECODE=1 -e HF_MODULES_CACHE=/tmp/hf-modules \
@@ -85,6 +86,8 @@ ExecStart=/bin/bash -c '/usr/bin/docker run --rm --name qwen38-nemotron --gpus a
 ExecStop=-/bin/bash -c 'touch "$$RUNTIME_DIRECTORY/stopping"'
 ExecStop=-/usr/bin/docker stop -t 20 qwen38-nemotron
 Restart=always
+# a start the box has too little memory for (engine-preflight.sh room) is refused once, not again every 15 s
+RestartPreventExitStatus=78
 # docker stops vLLM with SIGTERM (143) or SIGKILL (137) on a plain stop: a clean stop, not a failure.
 # A stop while the engine loads: vLLM turns the SIGTERM into KeyboardInterrupt("terminated") until it
 # serves and, PID 1 in its container, exits 1, which left the unit failed after a plain stop (the

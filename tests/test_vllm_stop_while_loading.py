@@ -67,6 +67,8 @@ class Unit:
         (home / ".config" / "qwen38").mkdir(parents=True)
         # the check of the lane's files at the head of flash-local's ExecStart: there, and passed
         (home / ".config" / "qwen38" / "flash-local-files.sh").write_text("exit 0\n")
+        # the room its engine asks, checked inside the ExecStart before it (engine-preflight.sh room, v1.70.1): there
+        (home / ".config" / "qwen38" / "engine-preflight.sh").write_text("exit 0\n")
         self.text = self.text.replace("__HOME__", str(home))
         # systemd makes the unit's runtime directory, empty, at each start, and names it to every command
         self.run_dir = self.t / "run" / name
@@ -138,6 +140,36 @@ class AStopWhileTheEngineLoads(unittest.TestCase):
                 self.assertEqual(len(stops), 2, stops)
                 self.assertTrue(stops[0].startswith("-") and "$RUNTIME_DIRECTORY/stopping" in stops[0], stops)
                 self.assertEqual(stops[1], f"-/usr/bin/docker stop -t 20 {u.name}")
+
+
+class TheRoomCheckAloneStopsAStart(unittest.TestCase):
+    """The room its engine asks, checked inside ExecStart before it (engine-preflight.sh room, v1.70.1): its refusal,
+    78, ends the start there, which RestartPreventExitStatus keeps from starting again; any other failure of the guard
+    (an older one without the mode, a bash error) lets the engine start as it did before, which checks itself."""
+
+    def setUp(self):
+        self.units = [Unit(name) for name in VLLM_UNITS]
+
+    def tearDown(self):
+        for u in self.units:
+            shutil.rmtree(u.t, ignore_errors=True)
+
+    def guard(self, u, rc):
+        (u.t / "home" / ".config" / "qwen38" / "engine-preflight.sh").write_text(f"exit {rc}\n")
+
+    def test_a_refusal_never_reaches_the_engine_and_another_failure_does(self):
+        for u in self.units:
+            with self.subTest(unit=u.name):
+                self.guard(u, 78)
+                (start,) = unit_lines(u.text, "ExecStart")
+                r = subprocess.run(u.argv(start), env=u.env, capture_output=True, timeout=60)
+                self.assertEqual(r.returncode, 78, r.stderr)
+                self.assertFalse((u.state / "loading").exists(), "the engine ran after a refusal")
+                self.assertIn(78, {int(c) for line in unit_lines(u.text, "RestartPreventExitStatus") for c in line.split()})
+                self.guard(u, 2)
+                p = u.start()           # the engine started
+                u.stop()
+                self.assertEqual(p.wait(timeout=60), 143)
 
 
 if __name__ == "__main__":

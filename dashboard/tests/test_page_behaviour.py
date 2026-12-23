@@ -1834,6 +1834,37 @@ class TheStartGuardAndALostSchedulerAreSaidAsTheyAre(unittest.TestCase):
         self.assertTrue(any(re.search(r"overflow-wrap:\s*anywhere", d) and re.search(r"min-width:\s*0\b", d)
                             for d in decls), decls)
 
+    def test_a_vllm_lane_refused_for_room_says_so_while_nothing_else_serves(self):
+        """The room its engine asks (engine-preflight.sh room, v1.70.1): a lane meant to serve that its guard refused for
+        too little memory got no banner at all, made for the lanes beside every lane, whose card says it. Now it does,
+        once, until another lane serves; a lane beside still gets none."""
+        room = ("its engine needs 100.3 GiB available to start (80% of the memory and what its own processes take first) "
+                "and the box has 71.2 GiB. The largest other holders: ollama 30.0 GiB. Close what is not needed, or Load "
+                "the lane with a smaller memory setting where it has one, then start it again")
+        r = run(self, r"""
+        const room = %s;
+        const refused = eng('failed', {restarting: false, room});
+        const alone = {units: Object.assign({}, UNITS.units, {'qwen38-kolibri.service': {active: 'failed', enabled: 'disabled'}})};
+        feed({config: CONFIG, units: alone, lifecycle: life({'qwen38-kolibri.service': refused})});
+        const first = txt('banners'), why = laneCard('qwen38-kolibri.service').why.textContent,
+              card = laneCard('qwen38-kolibri.service').state.textContent;
+        const served = {units: Object.assign({}, alone.units, {'qwen38-sglang.service': {active: 'active', enabled: 'enabled'}})};
+        feed({config: CONFIG, units: served, lifecycle: life({'qwen38-kolibri.service': refused, 'qwen38-sglang.service': eng('ready')})});
+        const then = txt('banners');
+        const beside = {units: Object.assign({}, UNITS.units, {'qwen38-clipstral.service': {active: 'failed', enabled: 'disabled'}})};
+        feed({config: CONFIG, units: beside, lifecycle: life({'qwen38-clipstral.service': refused})});
+        report({first, why, card, then, beside: txt('banners')});
+        """ % json.dumps(room))
+        self.assertIn("Kolibri-1 did not start: too little memory.", r["first"])
+        self.assertIn("Its engine needs 100.3 GiB available to start", r["first"])
+        self.assertIn("then start it again.", r["first"])
+        self.assertNotIn("again..", r["first"])
+        self.assertNotIn("keeps crashing", r["first"])
+        self.assertEqual(r["card"], "not started: too little memory")
+        self.assertIn("Its engine needs 100.3 GiB", r["why"])
+        self.assertNotIn("too little memory.", r["then"])
+        self.assertNotIn("too little memory.", r["beside"])
+
     def test_its_banner_goes_once_another_lane_serves(self):
         """The banner says to load another lane, and a unit that exited 78 stays failed until a
         reboot (systemd 255 on the reference box, 2026-10-19: a Conflicts= start and a stop leave

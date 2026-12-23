@@ -31,13 +31,24 @@
 # across attempts, since each unit starts again 15 s after a failed one. The lines it
 # writes start with "preflight:", and the cockpit reads them to say why a lane is not up.
 #
-# usage: engine-preflight.sh <unit name> [beside]
+# A vLLM lane also runs it with "room", inside its ExecStart and before its engine (v1.70.1): vLLM asks for a fixed share
+# of the memory, MemTotal x --gpu-memory-utilization to the byte, and stops at once when it finds less available
+# (vllm/v1/worker/utils.py, "Free memory on device ... is less than desired GPU memory utilization"; on GB10 it reads
+# what is free as MemAvailable, by psutil). The guard above lets other programs' memory through, as SGLang sizes its pool
+# to what it finds, so such a start died and systemd started it again every 15 s, for good. Room reads the share in the
+# unit's own command, the one a Load wrote, adds what the engine's own processes take before they measure, waits a little
+# for memory still coming back, and refuses with exit 78, which the units do not restart, and a "lacks room" line the
+# cockpit shows, with what holds the memory. Not for an engine whose extensible KV cache skips that check and sizes itself
+# to what it finds (Mistral 5 Nano's and LFM3's vLLM, where it is on by default): there this check would refuse a start
+# it makes. Kolibri's vLLM 0.29.0, Nemotron's nightly 77154ca6 and the b12x fork of FP4-Local and Ornith raise instead.
+#
+# usage: engine-preflight.sh <unit name> [beside|room]
 set -u
 # a decimal comma from awk (mawk under fr_FR) read as a string past every bound below, and a start was refused
 export LC_ALL=C
 LANE="${1:-engine}"
 MODE="${2:-}"
-case "$MODE" in ""|beside) ;; *) echo "preflight: usage: engine-preflight.sh <unit name> [beside]" >&2; exit 2 ;; esac
+case "$MODE" in ""|beside|room) ;; *) echo "preflight: usage: engine-preflight.sh <unit name> [beside|room]" >&2; exit 2 ;; esac
 WAIT_S="${QWEN38_PREFLIGHT_WAIT_S:-60}"
 HELD_MIB_MAX="${QWEN38_PREFLIGHT_HELD_MIB:-2048}"
 ORPHAN_GIB_MAX="${QWEN38_PREFLIGHT_ORPHAN_GIB:-16}"
@@ -46,6 +57,14 @@ SMI="${QWEN38_PREFLIGHT_SMI:-nvidia-smi}"
 PROC="${QWEN38_PREFLIGHT_PROC:-/proc}"
 STEP_S="${QWEN38_PREFLIGHT_STEP_S:-2}"
 SMI_TIMEOUT_S="${QWEN38_PREFLIGHT_SMI_TIMEOUT_S:-10}"
+# room: what the engine's own processes take before vLLM measures (its API server and engine core, their imports and the
+# CUDA context and docker: 2.0 to 2.4 GiB on the reference box between this point of a start and the vLLM engine's own
+# measure, 117.5 or 117.1 then 115.1 GiB available, 2026-12-23, and the rest for the other images; an engine that would
+# pass with less than that left gives the box under 1 GiB once it holds its share), how long memory still coming back is
+# waited for (after the wait above), and the systemctl that shows the unit's command
+ROOM_EXTRA_MIB="${QWEN38_PREFLIGHT_ROOM_EXTRA_MIB:-3072}"
+ROOM_WAIT_S="${QWEN38_PREFLIGHT_ROOM_WAIT_S:-10}"
+SYSTEMCTL="${QWEN38_PREFLIGHT_SYSTEMCTL:-systemctl}"
 # The llama.cpp lanes' containers, and the docker that says their ids (2026-11-12; every lane
 # of that engine since 2026-11-19, the transcribe lane's included): read in the units' directory,
 # where each llama.cpp lane's unit runs the files' check (llamacpp-files.sh, the marker the
@@ -189,6 +208,43 @@ orphan_gib() {  # $1: MiB held by the listed processes
 }
 
 avail_gib() { awk '/^MemAvailable:/ {printf "%.1f\n", $2 / 1048576}' "$MEMINFO"; }
+
+gib() { awk -v k="$1" 'BEGIN {printf "%.1f\n", k / 1048576}'; }   # KiB as GiB
+
+if [ "$MODE" = room ]; then
+  cmd="$(timeout -k 2 10 "$SYSTEMCTL" show -p ExecStart --value "$LANE" 2>/dev/null)" || cmd=""
+  # the engine's own flag, the last one when a command names it twice
+  share="$(grep -oE -- '--gpu-memory-utilization[ =]+[0-9]*\.?[0-9]+' <<< "$cmd" | tail -1 | grep -oE '[0-9]*\.?[0-9]+$')"
+  # what vLLM asks: ceil(MemTotal in bytes x share), in KiB rounded up, as MemAvailable is
+  need="$(awk -v s="${share:-0}" '/^MemTotal:/ {b = $2 * 1024 * s; c = int(b); if (c < b) c++; printf "%d\n", int((c + 1023) / 1024); exit}' "$MEMINFO")"
+  if [ -z "$share" ] || [ -z "$need" ] || [ "$need" -le 0 ]; then
+    echo "preflight: $LANE starts: no memory share read in its command, its engine checks its room itself" >&2
+    exit 0
+  fi
+  want=$((need + ROOM_EXTRA_MIB * 1024)); pct="$(awk -v s="$share" 'BEGIN {printf "%g\n", s * 100}')"; t0=$SECONDS
+  while :; do
+    have="$(awk '/^MemAvailable:/ {print $2; exit}' "$MEMINFO")"
+    case "$have" in ''|*[!0-9]*) echo "preflight: $LANE starts: MemAvailable not read, its engine checks its room itself" >&2; exit 0 ;; esac
+    if [ "$have" -ge "$want" ]; then
+      echo "preflight: $LANE starts: room for its engine, $(gib "$have") GiB available for the $(gib "$need") GiB it takes ($pct% of the memory)" >&2
+      exit 0
+    fi
+    [ $((SECONDS - t0)) -ge "$ROOM_WAIT_S" ] && break
+    sleep "$STEP_S"
+  done
+  # what holds the memory: the largest processes by resident memory, and the GPU memory the driver lists for others
+  # (cat goes on past a process gone since the glob, where gawk stops at the first file it cannot open; a name keeps its
+  # spaces)
+  big="$(cat "$PROC"/[0-9]*/status 2>/dev/null | awk '/^Name:/ {n = substr($0, 7)} /^VmRSS:/ {print $2 "\t" n}' | sort -rn \
+         | awk -F '\t' '$1 >= 1048576 && k < 3 {printf "%s%s %.1f GiB", (k ? ", " : ""), $2, $1 / 1048576; k++}')"
+  gpu=""; if h="$(gpu_holders)"; then IFS=$'\x1f' read -r _ _ rem oth <<< "$h"; gpu="${rem}${oth}"; fi
+  held="${big}${gpu:+${big:+, }GPU: ${gpu%; }}"
+  echo "preflight: $LANE lacks room: its engine needs $(gib "$want") GiB available to start ($pct% of the memory and what" \
+       "its own processes take first) and the box has $(gib "$have") GiB.${held:+ The largest other holders: $held.}" \
+       "Close what is not needed, or Load the lane with a smaller memory setting where it has one, then start it again" >&2
+  sleep 1
+  exit 78
+fi
 
 start=$SECONDS; said=""; oth=""
 while :; do

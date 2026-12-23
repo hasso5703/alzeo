@@ -398,7 +398,7 @@ class TheEngineOfALaneBeside(unittest.TestCase):
         self.box.smi("exit 0")
         rc, out, _ = self.box.run(mode="alone")
         self.assertEqual(rc, 2, out)
-        self.assertIn("usage: engine-preflight.sh <unit name> [beside]", out)
+        self.assertIn("usage: engine-preflight.sh <unit name> [beside|room]", out)
 
     def test_its_unit_runs_it_beside_and_its_installer_puts_it_in_place(self):
         text = (REPO / "systemd/qwen38-ocr.service.template").read_text()
@@ -507,6 +507,189 @@ class TheCockpitReadsWhatItWrites(unittest.TestCase):
         rc, out, _ = self.box.run()
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.lc.parse_preflight(out.splitlines())["verdict"], "starts")
+
+    def test_a_start_refused_for_room_is_what_the_cockpit_shows(self):
+        """The room a vLLM engine asks (TheRoomAVllmEngineAsks): the cockpit reads "lacks room", flags the failed lane
+        with the reason, and ends that reason with its own period."""
+        self.box.smi("exit 0")
+        (self.box.t / "systemctl").write_text("#!/bin/sh\necho '{ argv[]=/bin/bash -c docker run --gpu-memory-utilization 0.74 ; }'\n")
+        (self.box.t / "systemctl").chmod(0o755)
+        (self.box.t / "meminfo").write_text("MemTotal:       127535268 kB\nMemAvailable:   74629120 kB\n")
+        rc, out, _ = self.box.run(mode="room", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                       "QWEN38_PREFLIGHT_ROOM_WAIT_S": "0"})
+        self.assertEqual(rc, 78, out)
+        said = self.lc.parse_preflight(out.splitlines())
+        self.assertEqual(said["verdict"], "lacks room", out)
+        self.assertTrue(said["reason"].startswith("its engine needs 93.0 GiB available to start"), said)
+        self.assertFalse(said["reason"].endswith("."), "the cockpit adds the period: a second one read \"..\"")
+        flags = self.lc.preflight_flags({"state": "failed"}, unit_sub="dead", preflight=said)
+        self.assertEqual(flags.get("room"), said["reason"])
+
+
+# The reference box's MemTotal: 127,535,268 KiB, 130,596,114,432 bytes, the device total torch reports on GB10 (read in the
+# Nano's container, 2026-12-23), and the 3 GiB the guard adds for the engine's own processes (engine-preflight.sh)
+BOX_TOTAL_KIB = 127535268
+EXTRA_KIB = 3072 * 1024
+
+
+def vllm_asks_kib(share):
+    """What vLLM asks for at its start, ceil(MemTotal in bytes x share) (vllm/v1/worker/utils.py, request_memory), in KiB
+    rounded up as MemAvailable counts: in exact decimals here, not in the guard's floating point."""
+    from decimal import Decimal
+    b = Decimal(BOX_TOTAL_KIB * 1024) * Decimal(share)
+    c = int(b) + (b != int(b))
+    return -(-c // 1024)
+
+
+class TheRoomAVllmEngineAsks(unittest.TestCase):
+    """vLLM without an extensible KV cache asks for MemTotal x --gpu-memory-utilization at its start and stops at once when
+    less is available; the guard let other programs' memory through, so such a start died and systemd started it again
+    every 15 s, for good. Room, run inside the unit's ExecStart, refuses that start with exit 78, which the units do not
+    restart, and says what the engine needs, what the box has and what holds it."""
+
+    def setUp(self):
+        self.box = Box()
+        self.addCleanup(self.box.done)
+        self.box.smi("exit 0")
+        self.unit_command(share="0.74")
+
+    def unit_command(self, share=None, body=None, rc=0):
+        """The systemctl that shows the unit's command, as systemctl show -p ExecStart --value prints it."""
+        cmd = body if body is not None else (f"/bin/bash -c docker run x --max-model-len 524288 "
+                                             f"--gpu-memory-utilization {share} --max-num-seqs 32")
+        (self.box.t / "systemctl").write_text(f"#!/bin/sh\necho '{{ path=/bin/bash ; argv[]={cmd} ; }}'\nexit {rc}\n")
+        (self.box.t / "systemctl").chmod(0o755)
+
+    def mem(self, avail_kib, total_kib=BOX_TOTAL_KIB):
+        (self.box.t / "meminfo").write_text(f"MemTotal:       {total_kib} kB\nMemFree:        1000 kB\n"
+                                            f"MemAvailable:   {avail_kib} kB\n")
+
+    def room(self, wait_s=0):
+        return self.box.run(mode="room", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                "QWEN38_PREFLIGHT_ROOM_WAIT_S": str(wait_s)})
+
+    def test_what_vllm_asks_and_its_own_processes_start_and_a_kib_less_is_refused(self):
+        """To the KiB, for each share a lane's unit or a Nano setting writes: the bound is vLLM's own arithmetic."""
+        for share in ("0.615", "0.62", "0.635", "0.66", "0.70", "0.74", "0.75", "0.8", "0.80", "0.82"):
+            with self.subTest(share=share):
+                self.unit_command(share=share)
+                want = vllm_asks_kib(share) + EXTRA_KIB
+                self.mem(want)
+                rc, out, _ = self.room()
+                self.assertEqual(rc, 0, out)
+                self.assertIn("starts: room for its engine", out)
+                self.mem(want - 1)
+                rc, out, _ = self.room()
+                self.assertEqual(rc, 78, out)
+                self.assertIn("lacks room", out)
+
+    def test_a_box_short_of_room_is_refused_and_told_what_holds_the_memory(self):
+        for pid, name, kib in (("103", "python3", 26214400), ("107", "llama-server", 2097152), ("101", "sglang", 524288)):
+            (self.box.proc / pid / "status").write_text(f"Name:\t{name}\nVmRSS:\t{kib} kB\n")
+        self.box.smi('echo "103, python3, 30000"')
+        self.mem(74629120)
+        rc, out, _ = self.room()
+        self.assertEqual(rc, 78, out)
+        self.assertIn("preflight: qwen38-test.service lacks room: its engine needs 93.0 GiB available to start (74% of the "
+                      "memory and what its own processes take first) and the box has 71.2 GiB.", out)
+        self.assertIn("The largest other holders: python3 25.0 GiB, llama-server 2.0 GiB, GPU: 103 python3 30000 MiB.", out)
+        self.assertNotIn("sglang", out, "under 1 GiB, a process is not named")
+        self.assertIn("Load the lane with a smaller memory setting where it has one, then start it again", out)
+
+    def test_the_holders_are_named_whole_past_a_process_gone_and_with_the_engines_on_the_gpu(self):
+        """A process gone between the glob and its read (the cockpit forks often) stopped awk at that file, and the list
+        was cut short or empty; a name with a space kept its first word; and an engine holding GPU memory (an SGLang
+        scheduler, counted apart as a remnant) was never named."""
+        (self.box.proc / "100").mkdir()
+        (self.box.proc / "100" / "status").symlink_to(self.box.t / "gone")
+        (self.box.proc / "103" / "status").write_text("Name:\tWeb Content\nVmRSS:\t26214400 kB\n")
+        (self.box.proc / "107" / "status").write_text("Name:\tllama-server\nVmRSS:\t2097152 kB\n")
+        self.box.smi('printf "101, sglang::scheduler, 4000\\n103, python3, 30000\\n"')
+        self.mem(74629120)
+        rc, out, _ = self.room()
+        self.assertEqual(rc, 78, out)
+        self.assertIn("The largest other holders: Web Content 25.0 GiB, llama-server 2.0 GiB, "
+                      "GPU: 101 sglang::schedul 4000 MiB; 103 python3 30000 MiB.", out)
+
+    def test_the_share_is_the_units_own_command_and_its_last_flag(self):
+        """The setting a Load wrote in the unit is the one checked: read from the command systemd runs, never a copy."""
+        self.unit_command(body="/bin/bash -c docker run --gpu-memory-utilization=0.5 x --gpu-memory-utilization 0.82 y")
+        want = vllm_asks_kib("0.82") + EXTRA_KIB
+        self.mem(want - 1)
+        self.assertEqual(self.room()[0], 78)
+        self.mem(want)
+        self.assertEqual(self.room()[0], 0)
+
+    def test_no_share_read_leaves_the_engine_to_check_itself(self):
+        """A command without the flag, or a systemctl that does not answer: the start goes on as before this guard."""
+        self.mem(1048576)
+        for body, rc in (("/bin/bash -c docker run x --max-model-len 8192", 0), ("", 1)):
+            with self.subTest(body=body, rc=rc):
+                self.unit_command(body=body, rc=rc)
+                code, out, _ = self.room()
+                self.assertEqual(code, 0, out)
+                self.assertIn("its engine checks its room itself", out)
+
+    def test_memory_coming_back_is_waited_for(self):
+        """The lane that served before gives its memory back within seconds: a start a little early is not refused."""
+        import threading
+        want = vllm_asks_kib("0.74") + EXTRA_KIB
+        self.mem(want - 1048576)
+        threading.Timer(1.5, self.mem, (want,)).start()
+        rc, out, secs = self.room(wait_s=6)
+        self.assertEqual(rc, 0, out)
+        self.assertGreater(secs, 1.0, out)
+
+
+class TheVllmUnitsCheckTheirRoom(unittest.TestCase):
+    """Every lane whose engine asks for a fixed share of the memory (--gpu-memory-utilization) runs the room check inside
+    its ExecStart, before its engine, and exits 78 when it lacks room. A lane added later with that flag and no check
+    fails here. The two lanes beside every lane check their own room in their units (their own lines, their own floor).
+    Mistral 5 Nano's and Liquid AI LFM3's engines size an extensible KV cache, on by default in their vLLM, to the memory
+    they find: they skip that start check (vllm/config/vllm.py, vllm/v1/worker/utils.py), the Nano started on the
+    reference box with 97.0 GiB available for a 99.7 GiB share (2026-12-23) and LFM3's journal says it "extends it into"
+    the memory free, so this check would refuse starts they make. Kolibri's vLLM 0.29.0, Nemotron's nightly 77154ca6 and
+    the b12x fork of FP4-Local and Ornith raise at their start instead (their utils.py, read at the units' images)."""
+    BESIDE = {"qwen38-ocr.service.template", "qwen38-clipstral.service.template"}
+    EXTENSIBLE = {"qwen38-mistral-5-nano.service.template", "qwen38-lfm3.service.template"}
+
+    def test_an_extensible_kv_cache_is_not_checked_for_a_share_it_does_not_ask_at_once(self):
+        for name in sorted(self.EXTENSIBLE):
+            with self.subTest(template=name):
+                text = (REPO / "systemd" / name).read_text(encoding="utf-8")
+                self.assertIn("--gpu-memory-utilization", text)
+                self.assertNotIn(".service room", text)
+
+    def exec_start(self, text):
+        joined = re.sub(r"\\\n", " ", text)
+        return next(line for line in joined.splitlines() if line.startswith("ExecStart="))
+
+    def test_each_one_checks_before_its_engine(self):
+        found = []
+        for p in sorted((REPO / "systemd").glob("*.service.template")):
+            text = p.read_text(encoding="utf-8")
+            if "--gpu-memory-utilization" not in text or p.name in self.BESIDE | self.EXTENSIBLE:
+                continue
+            unit = p.name[: -len(".template")]
+            found.append(unit)
+            with self.subTest(unit=unit):
+                start = self.exec_start(text)
+                # only its refusal stops the start: any other failure of the guard (an older one without this mode,
+                # a bash error) lets the engine start as before it, which checks itself
+                call = f"engine-preflight.sh {unit} room; [ $$? = 78 ] && exit 78;"
+                self.assertIn(call, start)
+                self.assertLess(start.index(call), start.index("/usr/bin/docker run"), "before its engine")
+                if "systemd-notify --ready" in start:
+                    self.assertLess(start.index(call), start.index("systemd-notify --ready"), "within the start")
+                self.assertIn(f"ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh {unit}\n", text)
+                # the refusal is the main process's exit, which systemd starts again unless told: refused once
+                self.assertIn("\nRestart=always\n", text)
+                self.assertRegex(text, r"\nRestartPreventExitStatus=([0-9 ]* )?78( [0-9 ]*)?\n")
+                # bash stays the main process, so the stop's mapping after the engine (exit 143) still runs
+                self.assertNotIn("exec /usr/bin/docker run", start)
+        self.assertEqual(found, ["qwen38-flash-local.service", "qwen38-kolibri.service",
+                                 "qwen38-nemotron-super.service", "qwen38-nemotron.service",
+                                 "qwen38-ornith-122b.service"])
 
 
 if __name__ == "__main__":

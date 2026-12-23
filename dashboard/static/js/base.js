@@ -2235,8 +2235,9 @@ function renderBanners(state, errors){
     // and stays failed, and its Load fetches the file again (its switch step, laneJourneySteps)
     // (a lane beside every lane starts whichever lane is up: that its model is missing is said all the same)
     else if (e.state === 'failed' && e.lacks) { if (BESIDE_UNITS.has(n) || !otherUp(n)) add('err', `${name} cannot start: a file it reads is missing.`, `${sentence(e.lacks)}.`); }
-    // a start the box had too little memory for is refused, not broken: its card and its bay say it
-    else if (e.state === 'failed' && e.room) { /* nothing */ }
+    // a start the box had too little memory for is refused, not broken: a lane beside every lane's card and bay say it, and a
+    // vLLM lane's guard (engine-preflight.sh room, v1.70.1) refused the lane meant to serve, which nothing else does then
+    else if (e.state === 'failed' && e.room) { if (!BESIDE_UNITS.has(n) && !otherUp(n)) add('err', `${name} did not start: too little memory.`, `${sentence(e.room)}.`); }
     else if (e.state === 'failed' && e.refused) add('err', `${name} is not starting.`, `${sentence(e.refused)}. ` + (e.restarting ? 'systemd checks again every 15 s and starts it once that memory is back; if nothing holds it, a reboot frees it.' : 'Start it again from Lanes once that memory is back; if nothing holds it, a reboot frees it.'));
     else if (e.state === 'failed' && e.restarting && e.crashed_serving) add('warn', `${name} stopped while it was serving and is starting again.`, 'systemd starts it again 15 s after it stops, and the lane comes back by itself. Its journal in Logs says why it stopped.');
     else if (e.state === 'failed' && e.restarting) add('err', `${name} keeps crashing.`, `It dies during startup and systemd relaunches it every 15 s${e.restarts ? ` (${e.restarts} so far)` : ''}. Stop it from Lanes to end the loop; its journal is in Logs.`);
