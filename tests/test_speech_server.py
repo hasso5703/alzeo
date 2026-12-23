@@ -555,6 +555,88 @@ class Pieces(unittest.TestCase):
         self.assertIn("filled the recognizer's context", out["error"]["message"])
 
 
+def pcm_wav(samples, rate=16000):
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+        w.writeframes(b"".join(x.to_bytes(2, "little", signed=True) for x in samples))
+    return buf.getvalue()
+
+
+class CoherePieces(unittest.TestCase):
+    """Cohere Transcribe 2 answered "Okay." to 0.3 s of silence (PR #103), and the routes cut a recording into pieces
+    without leaving any out: every piece of a silent end was one more word nobody said. A piece with nothing in it is
+    not sent to that recognizer. The Qwen3-ASR recognizers, which answer silence with no text, hear every piece as
+    before."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.asr = serve(FakeASR)
+        asr_url = f"http://127.0.0.1:{cls.asr.server_address[1]}"
+        fronts = {name: serve(ss.make_handler(FakeTTS(), asr_url, "af_heart", name, decode=wav_decoder,
+                                              piece_s=1.2, search_s=0.5))
+                  for name in ("cohere-transcribe-2.0-nano", "qwen3-asr-0.6b")}
+        cls.fronts = fronts
+        cls.cohere, cls.qwen = (f"http://127.0.0.1:{f.server_address[1]}" for f in fronts.values())
+
+    @classmethod
+    def tearDownClass(cls):
+        for s in (*cls.fronts.values(), cls.asr):
+            s.shutdown(); s.server_close()
+
+    def setUp(self):
+        FakeASR.seen.clear(); FakeASR.status = 200; FakeASR.used = 300
+        FakeASR.answer = lambda n: f"part {n}"
+
+    def transcribe(self, base, data, **fields):
+        ctype, body = form(fields, "talk.wav", data)
+        req = urllib.request.Request(base + "/v1/audio/transcriptions", data=body, headers={"Content-Type": ctype})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, json.loads(r.read())
+
+    def test_the_silent_end_of_a_recording_is_not_sent_to_cohere(self):
+        talk = tone_wav(3.5, [(1.0, 3.5)])                 # a second of sound, then nothing at all
+        code, out = self.transcribe(self.cohere, talk, response_format="verbose_json", language="en")
+        self.assertEqual((code, out), (200, {"text": "part 1", "task": "transcribe", "language": "en", "duration": 3.5}))
+        self.assertEqual(len(FakeASR.seen), 1)
+        with wave.open(io.BytesIO(FakeASR.seen[0]["file"][1])) as w:
+            heard = w.readframes(w.getnframes())
+        self.assertGreater(max(heard), 0)                  # the piece that was sent is the one with the sound
+        # the same recording through a Qwen3-ASR recognizer: its four pieces, as before
+        FakeASR.seen.clear()
+        FakeASR.answer = lambda n: ("language English" if n == 1 else "language None") + "<asr_text>" + ("part 1" if n == 1 else "")
+        code, out = self.transcribe(self.qwen, talk)
+        self.assertEqual((code, out, len(FakeASR.seen)), (200, {"text": "part 1"}, 4))
+
+    def test_a_recording_with_nothing_in_it_is_no_text_and_no_pass(self):
+        for samples in ([0] * 4800, [0] * 40000, [7] * 4800, [0, 1, -1, 2, -2] * 960):
+            with self.subTest(first=samples[:5], n=len(samples)):
+                FakeASR.seen.clear()
+                code, out = self.transcribe(self.cohere, pcm_wav(samples), response_format="verbose_json")
+                self.assertEqual((code, out["text"], out["language"], out["duration"]),
+                                 (200, "", None, round(len(samples) / 16000, 2)))
+                self.assertEqual(FakeASR.seen, [])
+
+    def test_the_faintest_sound_is_still_sent(self):
+        # nothing is judged to be speech or not here: only samples that are all but the same are left out
+        quiet_tone = [int(40 * math.sin(2 * math.pi * 440 * i / 16000)) for i in range(8000)]
+        for samples in (quiet_tone, [0, 3, -3] * 1600, [0] * 4799 + [9]):
+            with self.subTest(first=samples[:3]):
+                FakeASR.seen.clear()
+                code, out = self.transcribe(self.cohere, pcm_wav(samples))
+                self.assertEqual((code, out, len(FakeASR.seen)), (200, {"text": "part 1"}, 1))
+
+    def test_silent_reads_the_span_of_the_samples(self):
+        pcm = lambda xs: b"".join(x.to_bytes(2, "little", signed=True) for x in xs)
+        self.assertTrue(ss.silent(pcm([0] * 100)))
+        self.assertTrue(ss.silent(pcm([-2, 2] * 50)))
+        self.assertTrue(ss.silent(pcm([1000] * 100)))      # a level that never moves carries no sound either
+        self.assertFalse(ss.silent(pcm([-3, 2] * 50)))
+        self.assertFalse(ss.silent(pcm([0] * 99 + [5])))
+        self.assertTrue(ss.silent(b""))
+        self.assertLessEqual(ss.SILENCE_SPAN, 8)           # digital silence, not a judgment on quiet speech
+
+
 class Helpers(unittest.TestCase):
     def test_strip_prefix(self):
         for raw, want in (("language French<asr_text>Bonjour.", "Bonjour."),

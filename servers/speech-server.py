@@ -177,6 +177,22 @@ def pieces(pcm, rate=RATE, piece_s=PIECE_S, search_s=SEARCH_S):
     return out
 
 
+# A piece with nothing in it, which Cohere's recognizer is not sent: 0.3 s of silence came back from it as a word
+# ("Okay.", PR #103's author, on a Mac), so every piece of a recording's silent end would add one that nobody
+# said. The likely cause, read in the source and not measured: its features are normalized per mel bin, and
+# llama.cpp's port leaves out the dither the reference adds before them (mtmd-audio.cpp, "no dither here, the
+# reference adds 1e-5 seeded noise"), so samples that are all the same reach the model as features that are all
+# zero, which it never saw. The span is what a decoder leaves of digital silence, not a judgment on quiet speech:
+# the quietest tenth of a second of this lane's own voice peaked at 67 (one recording of 4.3 s). The Qwen3-ASR
+# recognizers answer silence with no text ("language None<asr_text>"), and hear every piece as before.
+SILENCE_SPAN = 4                  # between the highest and the lowest of a piece's 16-bit samples
+
+
+def silent(pcm):
+    samples = array.array("h", pcm[:len(pcm) // 2 * 2])
+    return not samples or max(samples) - min(samples) <= SILENCE_SPAN
+
+
 # Chinese and Japanese write no space between words, so neither between two pieces.
 NO_SPACE = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]")
 
@@ -458,10 +474,12 @@ def make_handler(tts, asr_url, default_voice, asr_name, tts_name="kokoro-82m", a
                 if len(pcm) < 2:
                     return self._err(400, "the file holds no audio")
                 duration = len(pcm) / 2 / RATE
-                parts = [(f"piece-{i}.wav", wav_bytes(p, RATE), len(p) / 2 / RATE)
+                parts = [(f"piece-{i}.wav", None if cohere and silent(p) else wav_bytes(p, RATE), len(p) / 2 / RATE)
                          for i, p in enumerate(pieces(pcm, RATE, piece_s, search_s))]
             texts, heard = [], None
             for name, audio, seconds in parts:
+                if audio is None:                   # nothing in it to hear (silent, above)
+                    continue
                 # one piece at a time in the recognizer, and a short request can take its
                 # turn between two pieces of a long one
                 with asr_lock:
