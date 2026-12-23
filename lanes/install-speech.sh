@@ -9,7 +9,7 @@
 #
 # Variables: SPEECH_ASR (0.6b, the default, or 1.7b: French WER 9.7% against 5.6% here,
 # 2.7 GB against 4.2 GB, half of real time against real time; or cohere-nano, Cohere Transcribe
-# 2.0 Nano, 14 languages, on a newer llama.cpp of its own), SPEECH_VOICE (af_heart; GET /v1/voices lists the 41, by language),
+# 2.0 Nano, 14 languages, on a newer llama.cpp built beside the other), SPEECH_VOICE (af_heart; GET /v1/voices lists the 41, by language),
 # SPEECH_PORT (30024), SPEECH_BIND (127.0.0.1), SPEECH_BOOT=1 (start it with the box),
 # SPEECH_LANE_DIR (~/.local/share/qwen38-speech).
 #
@@ -109,13 +109,15 @@ case "$ASR_SIZE" in
     ASR_FILE="cohere-transcribe-2.0-nano-Q8_0.gguf"; ASR_SHA="f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7"
     MMPROJ_FILE="mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"; MMPROJ_SHA="8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c"
     LLAMA_CPP_PIN="${SPEECH_LLAMA_CPP_PIN:-$COHERE_LLAMA_CPP_PIN}"; LLAMA_FLAVOR="-cohere"
-    # ponytail: the 0.6B's caps, from 0.9 GB resident for the recognizer on a Mac (2026-12-21); measure the lane on the box
-    MEM_HIGH=4G; MEM_MAX=5G; MEM_NOTE="about what the 0.6B takes (not yet measured on the box)"; MODELS_GB=1 ;;
+    # The 0.6B's caps: the recognizer alone held 0.88 GB on a DGX Spark where the 0.6B's held 2.12 (the author of PR #103,
+    # 2026-12-22); the lane whole, with the voice, is not measured yet.
+    MEM_HIGH=4G; MEM_MAX=5G; MEM_NOTE="less than with the 0.6B (its recognizer held 0.9 GB against 2.1)"; MODELS_GB=1 ;;
   *) die "SPEECH_ASR takes 0.6b, 1.7b or cohere-nano, got: $ASR_SIZE" ;;
 esac
 case "$ASR_SIZE" in cohere-nano) ASR_NAME=cohere-transcribe-2.0-nano ;; *) ASR_NAME="qwen3-asr-$ASR_SIZE" ;; esac
 ASR_CTX=8192   # tokens: about seven minutes of speech in one pass; the routes send pieces of 30 s
-# Cohere's slot holds its training context, 4096 (about 15 audio tokens a second): the routes' guard has to know it
+# Cohere's slot holds its training context, 4096 (its config's max_position_embeddings; 12.5 audio tokens a second,
+# 100 frames taken one in eight): llama-server caps the slot there, and the routes' guard has to know where it ends
 [ "$ASR_SIZE" = cohere-nano ] && ASR_CTX=4096
 # Kokoro-82M (Apache-2.0) as kokoro-onnx publishes it, checked by sha256.
 KOKORO_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"

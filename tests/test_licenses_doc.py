@@ -85,6 +85,16 @@ class LicensesDoc(unittest.TestCase):
             with self.subTest(repo=repo):
                 self.assertIn(f"[{repo}](https://huggingface.co/{repo})", text)
 
+    def test_every_recognizer_of_the_speech_lane_has_its_row(self):
+        # a recognizer is a branch of install-speech.sh's case on SPEECH_ASR, and the lane had its row already: a
+        # third one came with no license read (review of PR #103)
+        text = DOC.read_text(encoding="utf-8")
+        pins = re.findall(r'ASR_REPO="([^"]+)"; ASR_REV="([0-9a-f]{40})"', (REPO / "lanes/install-speech.sh").read_text())
+        self.assertGreaterEqual(len(pins), 3, pins)
+        for repo, rev in pins:
+            with self.subTest(repo=repo):
+                self.assertRegex(text, rf"(?m)^\| speech \|[^\n]*\[{re.escape(repo)}\]\(https://huggingface\.co/{re.escape(repo)}\) @ `{rev[:8]}`")
+
     def test_every_package_the_speech_lane_pins_has_its_row(self):
         text = DOC.read_text(encoding="utf-8")
         pinned = re.findall(r"^([A-Za-z0-9_.-]+)==([^\s#]+)", (REPO / "servers/speech-requirements.txt").read_text(), re.M)

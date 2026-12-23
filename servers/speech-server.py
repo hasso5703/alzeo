@@ -7,7 +7,9 @@
                                  heard by the llama-server that runs Qwen3-ASR beside this
                                  process, with the model's own "language French<asr_text>"
                                  prefix taken off (verbose_json reports that language and
-                                 the duration, as OpenAI does).
+                                 the duration, as OpenAI does). Or by Cohere Transcribe 2
+                                 (SPEECH_ASR=cohere-nano), which is given one of its 14
+                                 languages or none, and no piece with nothing in it.
   POST /v1/audio/speech          JSON: input, voice, speed, response_format (wav, pcm),
                                  language. Spoken by Kokoro-82M in this process.
   GET  /v1/models, /v1/voices, /health
