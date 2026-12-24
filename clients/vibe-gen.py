@@ -11,7 +11,7 @@ config.toml, and writes to none of them (since 3.2.4). This owns one file there 
 It holds a provider, this box's proxy, and a model with the window the installed unit serves. The user's default model,
 telemetry and other settings are not in it, and whatever config.toml says of this provider or this model wins.
 
-Nothing is written on a box without the vibe command. The file goes when the lane does (no unit in DIR,
+The file is created only where the vibe command is found, then kept current wherever this runs. It goes when the lane does (no unit in DIR,
 /etc/systemd/system by default) or with --remove. A file of that name this did not write is left alone. The installer,
 switch-model.sh and the uninstallers run this; docs/vibe.md is the page. Exit 0 when done or with nothing to do, 1 on a
 failed read or write, 2 on usage errors, 3 on a unit whose window is not one of the lane's.
@@ -93,8 +93,9 @@ def main():
         print(f"left as it is: {path} (not written by Alzeo)")
         return
     if not args.remove and unit.is_file():
-        # uv installs vibe in ~/.local/bin, which the PATH of a service does not hold
-        if not (shutil.which("vibe") or shutil.which(str(Path.home() / ".local/bin/vibe"))):
+        # uv installs vibe in ~/.local/bin, which the PATH of a service does not hold. Asked before the first write only:
+        # a file already there follows the lane, wherever vibe is
+        if old is None and not (shutil.which("vibe") or shutil.which(str(Path.home() / ".local/bin/vibe"))):
             return
         text = render(args.units, unit)
     if text == old:

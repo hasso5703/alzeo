@@ -116,6 +116,15 @@ class Generator(VibeBox):
         self.gen()
         self.assertTrue(self.file.is_file())
 
+    def test_its_own_file_follows_the_lane_where_vibe_is_not_found(self):
+        # vibe in a folder the caller's PATH does not hold (a venv, brew, UV_TOOL_BIN_DIR): written from the user's
+        # shell at 1M, the file kept that window once the cockpit had loaded the lane at 128K, and nothing was said
+        self.gen()
+        (self.bindir / "vibe").unlink()
+        self.served("128k")
+        self.assertIn("wrote", self.gen())
+        self.assertEqual(self.read()["models"][0]["max_context_length"], 131_072)
+
     def test_vibe_home_is_followed(self):
         self.env["VIBE_HOME"] = str(self.root / "elsewhere")
         self.gen()
