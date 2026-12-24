@@ -628,6 +628,15 @@ jobs:
           LOW=$(( 1196960 * 92 / 100 * 90 / 100 ))
           [ $(( C + O )) -le "$LOW" ] || { echo "inkling: $C + $O passes $LOW, its pool less 10 %"; exit 1; }
           [ $(( C - 20000 + 43863 + O )) -le 1048576 ] || { echo "inkling: past its 1,048,576 window"; exit 1; }
+          # The Muse Glimmer 1.5 30B lane (beta), at its window of 1,048,576 tokens, which the pool its unit asks decides
+          # (--max-total-tokens 1064960, what its contributor's box got): the pair fits that pool less the proxy's 8 % and
+          # 10 %, and the window the prompt at opencode's compaction point, one agent step and the answer
+          [ "$(l muse-glimmer)" = "817000 64000 local, 1M" ] || { echo "muse-glimmer drifted"; exit 1; }
+          read -r C O _ <<<"$(l muse-glimmer)"
+          POOL="$(grep -m1 -oE -- '--max-total-tokens [0-9]+' systemd/qwen38-muse-glimmer.service.template | awk '{print $2}')"
+          LOW=$(( POOL * 92 / 100 * 90 / 100 ))
+          [ $(( C + O )) -le "$LOW" ] || { echo "muse-glimmer: $C + $O passes $LOW, its pool less 10 %"; exit 1; }
+          [ $(( C - 20000 + 43863 + O )) -le 1048576 ] || { echo "muse-glimmer: past its 1,048,576 window"; exit 1; }
           # The Qwen4 35B-A3B lane, at its window of 1,048,576 tokens, its pair the fit of the least pool measured (1,278,336
           # tokens at the unit's share): the pair fits that pool less the proxy's 8 % and 10 %, and the window the prompt
           # at opencode's compaction point, one agent step and the answer
@@ -930,7 +939,8 @@ jobs:
           # so the flag is a gate now, not a habit.
           for f in systemd/qwen38-sglang.service.template systemd/qwen38-sglang-1m.service.template \
                    systemd/qwen38-flash-launch.sh.template lanes/run.sh systemd/qwen38-image-h3.service.template \
-                   systemd/qwen38-lfm25.service.template systemd/qwen38-inkling.service.template systemd/qwen38-qwen4-35b.service.template; do
+                   systemd/qwen38-lfm25.service.template systemd/qwen38-inkling.service.template systemd/qwen38-qwen4-35b.service.template \
+                   systemd/qwen38-muse-glimmer.service.template; do
             grep -q -- '--sleep-on-idle' "$f" || { echo "$f does not park its scheduler when idle"; exit 1; }
           done
           # The image and video lanes' runtime (v0.5.21) has no such flag: their scheduler-idle-poll
@@ -947,7 +957,8 @@ jobs:
           # whole surface already assumes a trusted network: SECURITY.md).
           for f in systemd/qwen38-sglang.service.template systemd/qwen38-sglang-1m.service.template \
                    systemd/qwen38-flash-launch.sh.template lanes/run.sh systemd/qwen38-lfm25.service.template \
-                   systemd/qwen38-inkling.service.template systemd/qwen38-qwen4-35b.service.template; do
+                   systemd/qwen38-inkling.service.template systemd/qwen38-qwen4-35b.service.template \
+                   systemd/qwen38-muse-glimmer.service.template; do
             grep -q -- '--enable-metrics' "$f" || { echo "$f exports no metrics"; exit 1; }
           done
 
@@ -1341,6 +1352,13 @@ jobs:
               m = re.search(rf'^{var}="([^"]+)"', pathlib.Path("lanes/install-qwen4-35b.sh").read_text(), re.M)
               if not m or m.group(1) not in un.split(f'{key}="', 1)[-1].split('"', 1)[0].split():
                   bad.append(f"install-qwen4-35b.sh {var}")
+          # and the Muse Glimmer lane's checkpoint and assistant (its image is read from its installer by uninstall.sh itself)
+          for var in ("MUSE_REPO", "MUSE_DRAFT_REPO"):
+              m = re.search(rf'^{var}="([^"]+)"', pathlib.Path("lanes/install-muse-glimmer.sh").read_text(), re.M)
+              if not m or m.group(1) not in un.split('HF_REPOS="', 1)[-1].split('"', 1)[0].split():
+                  bad.append(f"install-muse-glimmer.sh {var}")
+          if "^MUSE_IMAGE=" not in un or "lanes/install-muse-glimmer.sh" not in un:
+              bad.append("uninstall.sh does not read MUSE_IMAGE from lanes/install-muse-glimmer.sh")
           # and the two TensorFold lanes' checkpoints, drafts and Qwen's tokenizer repository (their image is read from
           # tensorfold-lane.sh by uninstall.sh itself: one place pins it)
           for inst, var in (("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8_REPO"), ("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8_DRAFT_REPO"),
