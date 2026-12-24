@@ -25,6 +25,7 @@ set -euo pipefail
 # exact-argv sudoers is rendered from it and has to match the cockpit's own calls (2026-10-22).
 while [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ "${HOME%/}" != "$HOME" ]; do HOME="${HOME%/}"; done; export HOME
 CONFIG_DIR="$HOME/.config/qwen38"
+LANE_STATE_DIR="$HOME/.local/state/qwen38"   # what the lanes' heads and the start guard note (v1.70.2)
 SYSTEMD_DIR=/etc/systemd/system
 SUDOERS_FILE=/etc/sudoers.d/qwen38-cockpit
 PYSPY_WRAPPER=/usr/local/bin/qwen38-pyspy-scheduler
@@ -211,6 +212,7 @@ fi
 for f in "$CONFIG_DIR"/*.bak-preupdate; do
   [ -f "$f" ] && echo "  backup    $f (pre-update unit backup)"
 done
+[ -d "$LANE_STATE_DIR" ] && echo "  state     $LANE_STATE_DIR ($(dir_size "$LANE_STATE_DIR")): what the lanes' starts left written, to stop one that cannot succeed"
 if [ -d "$CONFIG_DIR" ]; then
   echo "  config    $CONFIG_DIR ($(dir_size "$CONFIG_DIR")): api-key and the engine's copy of it, patched templates, opencode.json, pi/omp agent configs, launch scripts, the views of the files of the two lanes on TensorFold (links into the cache), compile cache"
   [ -f "$CONFIG_DIR/opencode-web.env" ] && echo "  config    $CONFIG_DIR/opencode-web.env (Agent view: credentials of the opencode web server)"
@@ -444,6 +446,7 @@ if [ "$PURGE_CONFIG" -eq 1 ]; then
   # the first of them under set -e, a thousand "Permission denied" lines in, before
   # the reclaim commands (reference box, 2026-09-23). What it cannot remove, sudo does.
   case "$CONFIG_DIR" in */.config/qwen38) ;; *) echo "refusing to delete $CONFIG_DIR" >&2; exit 1 ;; esac
+  rm -rf "$LANE_STATE_DIR" 2>/dev/null || true
   if rm -rf "$CONFIG_DIR" 2>/dev/null || sudo rm -rf --one-file-system "$CONFIG_DIR"; then
     echo "config removed."
   else
