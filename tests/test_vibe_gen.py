@@ -7,6 +7,7 @@ where Vibe is installed.
 """
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tomllib
@@ -19,8 +20,8 @@ from test_mistral_5_nano_lane import DOCKER, INSTALL, NAME, REPO  # noqa: E402
 
 GEN = REPO / "clients/vibe-gen.py"
 ALIAS = "mistral-5-nano-local"
-# the window of each profile and the prompt that leaves room for a whole answer and one more step (oc-mistral-5-nano.py)
-PROFILES = {"128k": (131_072, 74_000), "256k": (262_144, 173_000), "512k": (524_288, 435_000), "1m": (1_048_576, 959_000)}
+PAGE = REPO / "docs/vibe.md"
+WINDOWS = {"128k": 131_072, "256k": 262_144, "512k": 524_288, "1m": 1_048_576}
 
 
 class VibeBox(unittest.TestCase):
@@ -68,15 +69,19 @@ class Generator(VibeBox):
         self.assertEqual(out.stdout.strip(), "test-only")
 
     def test_the_window_and_the_compaction_follow_the_unit(self):
-        for size, (window, prompt) in PROFILES.items():
+        compact = runpy.run_path(str(GEN))["COMPACT_AT"]
+        self.assertEqual(set(compact), set(WINDOWS))
+        for size, window in WINDOWS.items():
             with self.subTest(size=size):
                 self.served(size)
                 self.gen()
                 model = self.read()["models"][0]
-                self.assertEqual((model["max_context_length"], model["auto_compact_threshold"]), (window, prompt))
-                # Vibe clamps a threshold outside these bounds (its bounds.py, 3.2.7 and 3.2.9)
-                self.assertLessEqual(min(50_000, window // 2), prompt)
-                self.assertLessEqual(prompt, window - min(24_000, window // 4))
+                self.assertEqual((model["max_context_length"], model["auto_compact_threshold"]), (window, compact[size]))
+                # outside these bounds (threshold_bounds in its bounds.py) Vibe moves the threshold inside and says so
+                # (its _completion_facts.py, 3.2.7 to 3.2.9)
+                self.assertLessEqual(min(50_000, window // 2), compact[size])
+                self.assertLessEqual(compact[size], window - min(24_000, window // 4))
+                self.assertIn(f"{compact[size]:,}", PAGE.read_text(), "the page gives another number")
 
     def test_the_port_is_the_installed_proxys(self):
         (self.units / "qwen38-keepalive.service").write_text(

@@ -26,6 +26,9 @@ import sys
 from pathlib import Path
 
 ALIAS = "mistral-5-nano-local"     # Mistral's own catalog lists mistral-5-nano, the hosted model
+# The prompt at which Vibe compacts, by window: OpenCode's budgets for this lane (oc-mistral-5-nano.py), which leave room
+# for a whole answer and one more step. docs/vibe.md gives the same numbers.
+COMPACT_AT = {"128k": 74_000, "256k": 173_000, "512k": 435_000, "1m": 959_000}
 MARK = "# Written by Alzeo's clients/vibe-gen.py"
 
 
@@ -45,7 +48,7 @@ def read(path):
 
 def render(units, unit):
     lane = nano()
-    window, prompt, *_ = lane.WINDOWS[lane.installed(unit)[0]]
+    profile = lane.installed(unit)[0]
     port = re.search(r"PROXY_PORT=(\d+)|keepalive-proxy\.py (\d+)", read(units / "qwen38-keepalive.service") or "")
     port = (port[1] or port[2]) if port else "30001"
     key = Path.home() / ".config/qwen38/api-key"
@@ -74,9 +77,9 @@ thinking_levels = ["low", "high", "max"]
 supports_images = true
 # as many as Mistral's API takes for this model: Vibe keeps 8 for a model on a server it does not know
 max_images = 100
-max_context_length = {window}
-# leaves room for a whole answer and one more step: Vibe's own default stops at 256,000
-auto_compact_threshold = {prompt}
+max_context_length = {lane.WINDOWS[profile][0]}
+# the conversation length at which Vibe compacts: by itself, it would at 256,000 tokens at most
+auto_compact_threshold = {COMPACT_AT[profile]}
 """
 
 
@@ -93,8 +96,8 @@ def main():
         print(f"left as it is: {path} (not written by Alzeo)")
         return
     if not args.remove and unit.is_file():
-        # uv installs vibe in ~/.local/bin, which the PATH of a service does not hold. Asked before the first write only:
-        # a file already there follows the lane, wherever vibe is
+        # Asked before the first write only: a file already there follows the lane, wherever vibe is. uv installs it in
+        # ~/.local/bin, which the PATH of a service does not hold
         if old is None and not (shutil.which("vibe") or shutil.which(str(Path.home() / ".local/bin/vibe"))):
             return
         text = render(args.units, unit)
@@ -109,7 +112,8 @@ def main():
         print(f"removed {path}")
         config = path.parents[1] / "config.toml"
         if re.search(rf"""^\s*active_model\s*=\s*["']{ALIAS}["']""", read(config) or "", re.MULTILINE):
-            print(f"NOTE: {config} still has it as active_model: Vibe runs its own default, hosted by Mistral, until you change it")
+            print(f"NOTE: {config} still names it as active_model.\n"
+                  "      Vibe runs its own default, a model hosted by Mistral, until you change that line.")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")     # Vibe reads *.toml only, and a half-written one would stop it
