@@ -3290,3 +3290,44 @@ class TheResentLinesAsTheBannerReadsThem(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TheRoomALoadNeeds(unittest.TestCase):
+    """v1.70.2: before a Load stops the lane that serves, it works out whether the new lane
+    fits once the old one is gone, from the new lane's measured need (its lowest point at its start or in service,
+    from an empty box), what is available now and what the serving lane's own processes hold. Short of room, the Load
+    is refused and the old lane keeps serving."""
+
+    GIB = 1024
+
+    def test_it_fits_when_the_lowest_point_keeps_the_floor_and_the_margin(self):
+        v = lc.room_check(need_mib=100 * self.GIB, avail_mib=20 * self.GIB, serving_mib=90 * self.GIB,
+                          floor_mib=3 * self.GIB, margin_mib=1 * self.GIB)
+        self.assertTrue(v["fits"], v)
+        self.assertEqual(v["free_after_mib"], 110 * self.GIB)
+        self.assertEqual(v["lowest_mib"], 10 * self.GIB)
+        self.assertEqual(v["short_mib"], 0)
+
+    def test_it_is_refused_short_of_room_with_how_much_is_missing(self):
+        v = lc.room_check(need_mib=116 * self.GIB, avail_mib=20 * self.GIB, serving_mib=90 * self.GIB,
+                          floor_mib=3 * self.GIB, margin_mib=1 * self.GIB)
+        self.assertFalse(v["fits"], v)
+        self.assertEqual(v["short_mib"], 10 * self.GIB)
+
+    def test_the_edge_fits_exactly_and_one_mib_less_does_not(self):
+        kw = dict(serving_mib=0, floor_mib=3 * self.GIB, margin_mib=1 * self.GIB)
+        self.assertTrue(lc.room_check(need_mib=96 * self.GIB, avail_mib=100 * self.GIB, **kw)["fits"])
+        self.assertFalse(lc.room_check(need_mib=96 * self.GIB + 1, avail_mib=100 * self.GIB, **kw)["fits"])
+
+    def test_no_lane_serving_and_no_reading(self):
+        self.assertTrue(lc.room_check(need_mib=50 * self.GIB, avail_mib=110 * self.GIB)["fits"])
+        # no reading of the box's memory, or no measured need: the check says it cannot tell, and does not refuse
+        for kw in ({"need_mib": None, "avail_mib": 100 * self.GIB}, {"need_mib": 50 * self.GIB, "avail_mib": None}):
+            v = lc.room_check(**kw)
+            self.assertIsNone(v["fits"], v)
+
+    def test_negative_or_odd_inputs_are_not_taken_for_room(self):
+        # a serving lane said to hold less than nothing adds nothing
+        v = lc.room_check(need_mib=100 * self.GIB, avail_mib=50 * self.GIB, serving_mib=-30 * self.GIB)
+        self.assertEqual(v["free_after_mib"], 50 * self.GIB)
+        self.assertFalse(v["fits"])

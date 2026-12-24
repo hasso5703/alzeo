@@ -1068,6 +1068,29 @@ def zombie_plan(*, state: str, scheduler_alive: bool | None, since: float | None
     return {"zombie": True, "since": since, "restart": restart, "in": left}
 
 
+# ── the room a Load needs (pure) ────────────────────────────────────────────────────────────
+# v1.70.2: a Load stopped the lane that served, then started the new one, which could find
+# too little memory (another program, a lane beside it) and fail its start over and over, the old lane gone. Now the
+# Load works this out first, from the new lane's MEASURED need (its lowest point at its start or in service, from an
+# empty box: lanes/room.json), what the box has available and what the serving lane's own processes hold.
+ROOM_FLOOR_MIB = 3 * 1024    # the cockpit's memory floor (MEM_FLOOR_GIB): under it, generations are aborted
+ROOM_MARGIN_MIB = 1 * 1024   # what a measured lowest point moves from one start to the next
+
+
+def room_check(*, need_mib: int | None, avail_mib: int | None, serving_mib: int | None = 0,
+               floor_mib: int = ROOM_FLOOR_MIB, margin_mib: int = ROOM_MARGIN_MIB) -> dict:
+    """Whether a lane that needs NEED (MiB, its measured lowest point from an empty box) fits once the serving lane,
+    whose own processes hold SERVING, is stopped: {"fits": True | False | None, "free_after_mib", "lowest_mib",
+    "short_mib"}. It fits when the box's lowest point (free after the stop, less the need) keeps the floor and the
+    margin. None when it cannot tell (no measured need, no reading of the box): the caller does not refuse then."""
+    if need_mib is None or avail_mib is None:
+        return {"fits": None, "free_after_mib": None, "lowest_mib": None, "short_mib": 0}
+    free_after = int(avail_mib) + max(0, int(serving_mib or 0))
+    lowest = free_after - int(need_mib)
+    short = max(0, int(floor_mib) + int(margin_mib) - lowest)
+    return {"fits": short == 0, "free_after_mib": free_after, "lowest_mib": lowest, "short_mib": short}
+
+
 # ── a start, watched: what moves, and when it barely does (pure) ────────────────────────────────────────
 # On 2026-11-29, under NVIDIA driver 615.71.09, the Inkling 2 Mini lane sat in its weights for 7 min 33 s, then for
 # 6 min 41 s, where 232 s is usual: no log line, 3 MiB/s of memory, the GPU at 942 MHz and 5 W, nothing read from the
