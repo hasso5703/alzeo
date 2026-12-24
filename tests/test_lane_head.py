@@ -8,7 +8,6 @@ and writes a witness tied to the start), when its port is taken by another progr
 same start. A start by hand, a Load or a boot (NRestarts at 0) starts from zero.
 These run the head as written against a fake systemctl, a fake curl or a real HTTP server, and a fake ss."""
 import http.server
-import os
 import pathlib
 import shutil
 import socket
