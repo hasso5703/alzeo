@@ -117,9 +117,9 @@ if [ "$TARGET" = muse-glimmer-derisked ]; then
 else
   MODEL="$MUSE_REPO"; MODEL_REV="$MUSE_REV"; WEIGHTS_GB="$MUSE_GB"; MEM_SHARE=0.54
 fi
-# An estimate until its pull is measured here: 18.33 GB to download (the layers of its arm64 manifest, 18,326,484,404
-# bytes), and the two other SGLang images of a lane's own take 2.3 times their download once unpacked (37.8 GB for 16.3,
-# 38.6 for 16.4), the two together while it is pulled, in GiB as df -BG counts, with the other lanes' margin.
+# Its pull on the reference box (2026-12-24): 18.33 GB to download (the layers of its arm64 manifest, 18,326,484,404 bytes) and
+# 41.76 GB unpacked (docker's own size), the two together while it is pulled, in GiB as df -BG counts, with the other lanes'
+# margin.
 IMAGE_GB=60
 vlane_engine_env "${MUSE_PORT:-}"
 

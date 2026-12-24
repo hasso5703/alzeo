@@ -22,7 +22,7 @@ branch of its own ([SGLang pull request #59492](https://github.com/sgl-project/s
 own request to main, [SGLang pull request #59635](https://github.com/sgl-project/sglang/pull/59635), was open on
 2026-12-24. SGLang's cookbook serves the model from `lmsysorg/sglang:dev-muse-glimmer-15`, a development image. The lane
 pins its arm64 build by digest (`sha256:cb274be032b4430ab38383ef7ae80b16ef3e9db783088dc5e64b0aef79ff6b7c`), built from
-commit `871b8b40` of 2026-12-18: 18.3 GB to download, its size on disk to be measured. There is no other image for this
+commit `871b8b40` of 2026-12-18: 18.3 GB to download, 41.8 GB on disk. There is no other image for this
 model, and the lane moves to a released one once there is.
 
 Three open changes upstream are followed for this lane:
@@ -180,7 +180,7 @@ its prefix cache in long agent sessions. The page gets each figure as it is meas
 Every install sets up the lane's unit, on demand: its first Load from the cockpit pulls the image, fetches the checkpoint
 and the assistant (19.3 GB), and starts it. `./install.sh --with-muse-glimmer` installs it whole and proves it,
 `--no-muse-glimmer` leaves it out of a run. The installer asks 85 GB of disk: 20 for the two checkpoints and 65 for the
-image while it is pulled, an estimate. From a terminal:
+image while it is pulled. From a terminal:
 
 ```bash
 ./lanes/prepare-lane.sh muse-glimmer     # its image, once

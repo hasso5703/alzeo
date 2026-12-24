@@ -272,7 +272,7 @@ class AWeightIsOneFigureInItsUnit(unittest.TestCase):
         self.assertEqual((weight_gb, image), (20, 65))
         page = (REPO / "docs/install.md").read_text()
         self.assertIn(f"| the Muse Glimmer 1.5 30B lane | {weight_gb + image} ({weight_gb} checkpoint and assistant, "
-                      f"{image} for its image while it is pulled, an estimate)", page)
+                      f"{image} for its image while it is pulled)", page)
         self.assertIn(f"lane (SGLang, {weight_gb + image} GB) out", (REPO / "install.sh").read_text())
         # and with its other checkpoint, which each of its pages gives with the lane's
         derisked = int(re.search(r'^MUSE_DERISKED_GB="(\d+)"$', installer, re.M).group(1))

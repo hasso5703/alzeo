@@ -54,7 +54,7 @@ Free disk for the whole box: about **2061 GB** (2094 with the cache on another d
 | the Liquid AI LFM2.5 24B-A2B lane | 26 (its checkpoint and its draft) ([lfm25-lane.md](lfm25-lane.md)) | it runs in the 27B lane's image, 80 without it |
 | the Liquid AI LFM3 lane | 41 (2 checkpoint, 39 for its image while it is pulled) ([lfm3-lane.md](lfm3-lane.md)) | nothing |
 | the Inkling 2 Mini lane | 75 (21 checkpoint, 54 for its image while it is pulled) ([inkling-lane.md](inkling-lane.md)) | nothing |
-| the Muse Glimmer 1.5 30B lane | 85 (20 checkpoint and assistant, 65 for its image while it is pulled, an estimate) ([muse-glimmer-lane.md](muse-glimmer-lane.md)) | nothing |
+| the Muse Glimmer 1.5 30B lane | 85 (20 checkpoint and assistant, 65 for its image while it is pulled) ([muse-glimmer-lane.md](muse-glimmer-lane.md)) | nothing |
 | the Qwen4 35B-A3B lane | 101 (48 checkpoint and draft, 53 for its image while it is pulled) ([qwen4-35b-lane.md](qwen4-35b-lane.md)) | nothing |
 | the Qwen4 35B-A3B FP8 lane | 69 (61 checkpoint and draft, 8 counted for its image, whose size is measured once it is published) ([tensorfold-lanes.md](tensorfold-lanes.md)) | its image, with the Cyber-Frost 35B FP8 lane |
 | the Cyber-Frost 35B FP8 lane | 62 (its checkpoint, its draft and Qwen's tokenizer) ([tensorfold-lanes.md](tensorfold-lanes.md)) | it runs the Qwen4 35B-A3B FP8 lane's image, 70 without it |
