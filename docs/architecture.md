@@ -6,7 +6,7 @@ the repository, its state files and the invariants CI holds are in [repo-map.md]
 ## Why this rather than a recipe
 
 **Why this rather than a recipe.** A recipe starts one model. On a Spark the hard part comes
-after: eighteen lanes take turns in one 128 GB pool, SGLang's memory accounting misses 25-40 GB of
+after: twenty-one lanes take turns in one 128 GB pool, SGLang's memory accounting misses 25-40 GB of
 transient allocations in it, and a pool pushed to zero freezes the box until a power cycle
 ([the unified-memory trap](gb10-memory.md)). This repo is what lets them live on one box:
 
@@ -22,7 +22,7 @@ transient allocations in it, and a pool pushed to zero freezes the box until a p
 
 ## What the box serves
 
-Alzeo runs on a single DGX Spark. On a 128 GB box the cockpit lists 23 lanes. Twenty take turns on
+Alzeo runs on a single DGX Spark. On a 128 GB box the cockpit lists 24 lanes. Twenty-one take turns on
 the GPU. The two embedding services and [OvisOCR3](ocr-lane.md) can run beside compatible lanes.
 [Mistral 5 Nano](mistral-5-nano-lane.md#load-it) always takes turns with OCR, even at 128K.
 The installer normally prepares and checks the selected model first. Choosing **Load** in the cockpit
@@ -31,7 +31,8 @@ prepares other lanes on demand. Use `--all-weights` to prepare and test the full
 Each lane supplies its own serving engine.
 
 - **SGLang** serves the nine Qwen3.8 targets, including the 27B and Flash-Next. It also serves
-  Liquid AI's LFM2.5 24B-A2B (v1.51), Thinking Machines' Inkling 2 Mini (v1.59) and Qwen4 35B-A3B (v1.62).
+  Liquid AI's LFM2.5 24B-A2B (v1.51), Thinking Machines' Inkling 2 Mini (v1.59) and Qwen4 35B-A3B (v1.62),
+  and Meta Models' Muse Glimmer 1.5 30B (beta).
 - **vLLM** serves Kolibri-1 (v1.29), Nemotron 3.5 Bolt (v1.34), Super VL (v1.35), Flash-Next FP4-Local
   (v1.37), Ornith 1.5 122B (v1.38) and LFM3 1.7B (v1.51).
 - **Alzeo GB10 Engine** serves [Mistral 5 Nano](mistral-5-nano-lane.md). It builds on Mistral's vLLM fork
@@ -55,6 +56,7 @@ a mixture of experts with vision and a 1M-token window (42 tok/s alone, 90 in al
 (87.7 tok/s alone and 3,912 in all at 128 requests, measured before its memory share was set), Thinking
 Machines' **Inkling 2 Mini** (a looped mixture of experts, its KV cache holding its whole 1M-token window, images in), Qwen's
 **Qwen4 35B-A3B** (a mixture of experts with 3B active and a DFlash2 draft, its KV cache holding its whole 1M-token window, text, images and video in),
+Meta Models' **Muse Glimmer 1.5 30B** in beta (for agents and coding, with its DFlash-2 assistant and a 1M-token window, text in),
 ATH-MaaS's **OvisOCR3**, which reads PDFs, scans and photos on the GPU, **speech** on
 the CPU (Qwen3-ASR hears 30 languages, Kokoro speaks seven), and a **System One** endpoint that answers with calibrated
 probabilities instead of text.

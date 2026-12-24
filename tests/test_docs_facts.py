@@ -332,7 +332,7 @@ class BenchShsReferenceLineIsNoMeasure(unittest.TestCase):
 
 NUMBERS = {w: n for n, w in enumerate(
     ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
-     "seventeen eighteen nineteen twenty").split())}
+     "seventeen eighteen nineteen twenty").split() + [f"twenty-{w}" for w in "one two three four five six seven eight nine".split()])}
 
 
 def count(word):
@@ -516,6 +516,27 @@ class ThePagesNameEveryLane(unittest.TestCase):
         named = set(re.findall(r"qwen38-[a-z0-9-]+", "\n".join(ln.split("#")[0] for ln in block.splitlines() if ln.startswith("systemctl status"))))
         want = {f["unit"][:-len(".service")] for f in lane_registry.LANES.values()} | {"qwen38-keepalive", "qwen38-dashboard"}
         self.assertEqual(named, want)
+
+    def test_the_clients_page_names_every_served_model_and_the_agents_page_every_provider(self):
+        """docs/clients.md's served names and docs/agents-and-network.md's provider names were written by hand: Muse
+        Glimmer was in neither, and four providers of ours were missing from the second."""
+        text = (REPO / "docs" / "clients.md").read_text()
+        said = re.search(r"Served model names: (.+?) Send the name", text, re.S).group(1)
+        self.assertEqual(set(re.findall(r"`([^`]+)`", said)), {f["served"] for f in lane_registry.LANES.values() if f["served"]})
+        text = (REPO / "docs" / "agents-and-network.md").read_text()
+        said = re.search(r"none of this repo's provider names \(([^)]+)\)", text).group(1)
+        self.assertEqual(set(re.findall(r"`([^`]+)`", said)), {f["provider"] for f in lane_registry.LANES.values() if f.get("provider")})
+
+    def test_the_counts_of_lanes_are_the_registrys(self):
+        """The README's two counts, its table's rows, and the cockpit's: every lane but speech, which runs beside any."""
+        lanes = len(lane_registry.LANES) - 1
+        readme = (REPO / "README.md").read_text()
+        table = readme[readme.index("| Lane | Model | Engine |"):readme.index("The [speech lane](docs/speech-lane.md)")]
+        self.assertEqual(len([ln for ln in table.splitlines() if ln.startswith("| ")]) - 1, lanes)
+        said = re.findall(r"\b([A-Z][a-z]+(?:-[a-z]+)?)(?: lanes\*\* of text| lanes, each pinned)", readme)
+        said += re.findall(r"the cockpit lists (\d+) lanes", (REPO / "docs/architecture.md").read_text())
+        said += re.findall(r"the (\d+) lanes with their engines", (REPO / "docs/cockpit.md").read_text())
+        self.assertEqual([count(word) for word in said], [lanes] * 4, said)
 
     def test_the_opencode_the_agents_page_speaks_of_is_the_one_pinned(self):
         install = (REPO / "install.sh").read_text()

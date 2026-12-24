@@ -30,7 +30,7 @@ does.
 
 ## The start guard (`engine-preflight.sh`)
 
-Every engine unit (the 27B, the flash lane, the Liquid AI LFM2.5 24B-A2B lane, the Inkling 2 Mini lane, the Qwen4 35B-A3B lane, the two TensorFold lanes, the llama.cpp lane, the seven vLLM lanes, image and video) runs it before its engine. It waits up to 60 s
+Every engine unit (the 27B, the flash lane, the Liquid AI LFM2.5 24B-A2B lane, the Inkling 2 Mini lane, the Muse Glimmer 1.5 30B lane, the Qwen4 35B-A3B lane, the two TensorFold lanes, the llama.cpp lane, the seven vLLM lanes, image and video) runs it before its engine. It waits up to 60 s
 and refuses the start while it finds:
 
 - **GPU memory still held by what is left of an engine**: an engine process (SGLang's title is

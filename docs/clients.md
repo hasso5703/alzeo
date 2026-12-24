@@ -109,7 +109,7 @@ On `/v1/messages`, a file the served model does not read is said to it in words
 where a tool gave it back (v6.63): a PDF, which Claude Code's Read sends as a
 `document` block and no engine here reads, with the way to read it
 (`pdftotext`), and an image on the lanes that read text only (Kolibri, the two
-Liquid AI lanes, the Unsloth GGUF lane). Until then SGLang refused the request
+Liquid AI lanes, the Unsloth GGUF lane, Muse Glimmer). Until then SGLang refused the request
 and every turn after it. What you attach yourself is refused by the engine on
 that turn, and said in words after it.
 
@@ -119,6 +119,7 @@ Served model names: `qwen3.8-27b` (27B lane, both context modes),
 `kolibri-1` (Kolibri lane), `nemotron-3.5-bolt` (Nemotron lane), `nemotron-3.5-super-vl`
 (Nemotron Super lane), `ornith-1.5-122b` (Ornith lane), `lfm2.5-24b-a2b` (Liquid AI LFM2.5 24B-A2B lane),
 `lfm3-1.7b` (Liquid AI LFM3 lane), `inkling-2-mini` (Inkling 2 Mini lane), `qwen4-35b-a3b` (Qwen4 35B-A3B lane),
+`muse-glimmer-1.5-30b` (Muse Glimmer 1.5 30B lane, beta),
 `qwen4-35b-a3b-fp8` (Qwen4 35B-A3B FP8 lane), `cyber-frost-35b-fp8` (Cyber-Frost 35B FP8 lane),
 `mistral-5-nano` (Mistral 5 Nano) and
 `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214 lane, beta). Send the name, not the checkpoint path. A client set up for one lane
@@ -176,6 +177,18 @@ answer and its `inkling2` parser turns its tool calls into OpenAI `tool_calls` (
 the engine alone). Its window is 1,048,576 tokens, and its KV cache holds 1,197,056 at its share of 0.76: the window whole.
 Claude Code, opencode, Hermes, pi, LiteLLM, the OpenAI and Anthropic SDKs and fetch from Node and from Bun ran on it
 through the proxy (2026-11-24, [inkling-lane.md](inkling-lane.md)).
+
+The Muse Glimmer 1.5 30B lane (beta, SGLang, the image SGLang's cookbook gives the model,
+[docs/muse-glimmer-lane.md](muse-glimmer-lane.md)) takes text, and reasons on every request, at one of four levels:
+`low`, `medium`, `high` and `xhigh`, `xhigh` when a request names none. Its template refuses any other, so the proxy
+(v6.76) maps the levels clients send onto those four, on the chat, Messages, count and Responses routes: `none`, `off`
+and `minimal` become `low`, `max` and `ultra` `xhigh`, and a request that turns the reasoning off gets `low`, since
+nothing turns it off: `thinking` disabled, `enable_thinking` false on the chat route, or no `thinking` field on the
+Messages route, as Claude Code sends it with its thinking off. The tools Claude Code's ToolSearch loads reach the model
+by their names and with their parameters, which its template would leave out. The reasoning counts in an answer's
+tokens. SGLang's `muse` parsers take it apart from the answer and turn the tool calls into OpenAI `tool_calls`, and an
+argument whose schema says string reaches the client as the text the model wrote. `/v1/systemone` is not served on it.
+Its window is 1,048,576 tokens. No client has run on it on the reference box yet.
 
 The Qwen4 35B-A3B lane (SGLang, the image SGLang's cookbook gives the model, [docs/qwen4-35b-lane.md](qwen4-35b-lane.md))
 takes text and images, and reasons at the effort a request asks. Qwen's tokenizer for it takes four levels, `xhigh`,
@@ -245,7 +258,7 @@ flash prefill off the memory edge.
 
 The prompt and reply share the model's window. Nano uses the window selected at load, from
 131,072 to 1,048,576 tokens. Flash-Next and Nemotron Bolt have 262,144 tokens. The 27B
-in 1M mode has 1,010,000. Super VL, Ornith, Inkling 2 Mini and Qwen4 35B-A3B support
+in 1M mode has 1,010,000. Super VL, Ornith, Inkling 2 Mini, Muse Glimmer 1.5 and Qwen4 35B-A3B support
 1,048,576, as do FP4-Local and Flash-Next Unsloth with their 1M options. The limit is
 524,288 on the two TensorFold lanes and DeepSeek V4.1 Flash, and 131,072 on the
 Liquid AI LFM2.5 24B-A2B lane. A 413 means a body over `MAX_BODY_BYTES` (256 MiB), refused before a
