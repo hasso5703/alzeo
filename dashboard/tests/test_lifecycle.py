@@ -2799,6 +2799,24 @@ class TheGuardsFlags(unittest.TestCase):
         for said in (self.W, {"verdict": "starts", "reason": "x"}):
             self.assertEqual(lc.preflight_flags({"state": "failed"}, unit_sub="failed", preflight=said), {"state": "failed"})
 
+
+    def test_deepseeks_memory_gate_is_read_as_lacking_room(self):
+        """The DeepSeek V4.1 unit's memory gate (its ExecStart, exit 78) writes « memory gate: <unit> needs N GiB ... »,
+        not the guard's « preflight: » words: the cockpit said nothing of that refusal (found in the v1.70.2 design,
+        2026-12-24). It reads it now as the lanes beside every lane say theirs: lacks room."""
+        line = ("memory gate: qwen38-deepseek-v41.service needs 116 GiB of memory available before it loads its model "
+                "(about 108 GiB once loaded, and its session and its 4 GiB floor beside it), and this box has 80 GiB "
+                "available now. Stop what else holds memory")
+        said = lc.parse_preflight(["Started qwen38-deepseek-v41.service", line])
+        self.assertEqual(said["verdict"], "lacks room")
+        self.assertTrue(said["reason"].startswith("needs 116 GiB of memory available"), said)
+        self.assertIn("this box has 80 GiB available now", said["reason"])
+        self.assertEqual(lc.preflight_flags({"state": "failed"}, unit_sub="failed", preflight=said),
+                         {"state": "failed", "room": said["reason"]})
+        self.assertEqual(lc.preflight_flags({"state": "starting"}, unit_sub="start", preflight=said), {"state": "starting"})
+        # the guard's last word holds: a start after the refusal is not taken for it
+        self.assertEqual(lc.parse_preflight([line, "preflight: qwen38-deepseek-v41.service starts: the box is free"])["verdict"],
+                         "starts")
     def test_cannot_only_on_a_failed_unit_and_never_as_memory_held(self):
         c = {"verdict": "cannot start", "reason": "the GPU's addressing mode is None"}
         out = lc.preflight_flags({"state": "failed"}, unit_sub="failed", preflight=c)

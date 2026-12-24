@@ -993,8 +993,11 @@ def wedge_plan(*, decided: bool, prev_state: str | None, wedged_since: float | N
 # the unit's journal, never in a container's log, and while it waits there is no container:
 # without them the lane read "starting" while it was held, and "keeps crashing" when it was
 # refused, which sends the operator after the wrong thing.
+# The DeepSeek V4.1 unit's memory gate (its ExecStart, exit 78) says « memory gate: <unit> needs N GiB ... », read as the
+# lanes beside every lane say « lacks room » (the cockpit said nothing of that refusal before v1.70.2).
 PREFLIGHT_RE = re.compile(r"preflight: (?:NOT starting (\S+): (.+?), still after \d+ s\."
-                          r"|(\S+) (waits|starts|cannot start|lacks its files|lacks its model|lacks room): (.+))")
+                          r"|(\S+) (waits|starts|cannot start|lacks its files|lacks its model|lacks room): (.+))"
+                          r"|memory gate: (\S+) (needs .+)")
 
 
 def parse_preflight(lines: list[str]) -> dict | None:
@@ -1011,6 +1014,8 @@ def parse_preflight(lines: list[str]) -> dict | None:
             continue
         if m.group(1) is not None:
             last = {"verdict": "refused", "reason": m.group(2)}
+        elif m.group(6) is not None:
+            last = {"verdict": "lacks room", "reason": m.group(7)}
         else:
             last = {"verdict": m.group(4), "reason": m.group(5)}
     return last
