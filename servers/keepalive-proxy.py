@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.74). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.75). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -61,6 +61,13 @@ Ten roles, nothing else:
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
+
+v6.75: on the Mistral 5 Nano lane, every user message that ends on a word, a digit or a comma gets a final newline
+(nano_turn_end): at a very long context the preview's weights continued such a sentence (", tout doit bien s'afficher"
+became " everything must ... everything everything everything") instead of starting their turn with [THINK], on
+Mistral's own API too (mistral/Mistral5-NemoChonk-Preview#41); with the newline the same request starts with [THINK] at
+1.0. The history's messages get it too, so the prompt the engine renders stays the same from one turn to the next, and
+its prefix cache with it.
 
 v6.74: a conversation on a TensorFold lane past the images one request takes (--vision-max-images after its serve, 20
 on both lanes, and 20 MiB of them, 10 MiB each, its server/images.zig), on its chat, messages and responses routes,
@@ -2119,6 +2126,62 @@ def nano_effort(body, path):
         return rewritten(doc), level
     except (ValueError, TypeError, RecursionError, OverflowError):
         return body, None
+
+
+# v1.70.2: Mistral 5 Nano's preview weights, at a very long context (most of the time around 500K tokens), continue the
+# user's last sentence when it ends without punctuation on a clause they can continue (", tout doit bien s'afficher"
+# became " everything must ... everything everything everything"), instead of starting their turn with [THINK]: 12 of 20
+# replies collapsed on Mistral's own API with the same request (reported: mistral/Mistral5-NemoChonk-Preview#41). The
+# same request with a final newline renders one token more and starts with [THINK] at 1.0 instead of 0.23 (the engine's
+# chat route, 2026-12-24). The newline goes to every user message that ends on a word, a digit or a comma, the history's
+# too: the prompt the engine renders stays the same from one turn to the next, and its prefix cache with it.
+_TURN_END_ROUTES = ("/v1/chat/completions", "/tokenize", "/v1/tokenize") + MESSAGES_AND_COUNT
+
+
+def _open_end(text):
+    """True when this text ends on a clause the model could continue: a letter or a digit of any script, or a comma,
+    after its spaces; a newline, a stop, a question, a closing mark or a symbol end it."""
+    if not isinstance(text, str) or text.endswith(("\n", "\r")):
+        return False
+    last = text.rstrip(" \t")[-1:]
+    return bool(last) and (last.isalnum() or last == ",")
+
+
+def nano_turn_end(body, path):
+    """(the body to forward, how many user messages got a final newline): on the Mistral 5 Nano lane only, every user
+    message of a chat, Messages, count or tokenize request whose text, or last part when it is text, ends on a word, a
+    digit or a comma. Anything it cannot read goes as it came."""
+    if not body or path.partition("?")[0] not in _TURN_END_ROUTES:
+        return body, 0
+    names = _SERVED["names"]
+    if names and "mistral-5-nano" not in names:
+        return body, 0
+    if b'"user"' not in body:
+        return body, 0                  # hot path: one substring scan, no parse
+    try:
+        doc = json.loads(body)
+        if not isinstance(doc, dict) or (not names and doc.get("model") != "mistral-5-nano"):
+            return body, 0
+        messages = doc.get("messages")
+        if not isinstance(messages, list):
+            return body, 0
+        n = 0
+        for m in messages:
+            if not isinstance(m, dict) or m.get("role") != "user":
+                continue
+            content = m.get("content")
+            if isinstance(content, str):
+                if _open_end(content):
+                    m["content"] = content + "\n"
+                    n += 1
+            elif isinstance(content, list) and content:
+                part = content[-1]
+                if isinstance(part, dict) and part.get("type") == "text" and _open_end(part.get("text")):
+                    part["text"] += "\n"
+                    n += 1
+        return (rewritten(doc), n) if n else (body, 0)
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        return body, 0
 
 
 def thinking_display(body, path):
@@ -10961,6 +11024,11 @@ class H(BaseHTTPRequestHandler):
         body, nano_level = nano_effort(body, self.path)
         if nano_level and _effort_move_logged.first("nano " + nano_level):
             log(f"{self._peer} Mistral 5 Nano reasoning effort mapped to {nano_level}")
+        body, ended = nano_turn_end(body, self.path)
+        if ended and _effort_move_logged.first("nano turn end"):
+            log(f"{self._peer} Mistral 5 Nano: a user message that ends on a word, a digit or a comma gets a final newline "
+                f"(the preview's weights continue such a sentence at a long context instead of starting their turn: "
+                f"mistral/Mistral5-NemoChonk-Preview#41)")
         body, undisplayed = thinking_display(body, self.path)
         if undisplayed and _display_logged.first("updates"):
             log(f"{self._peer} thinking.display updates is not a value SGLang takes before 1.0.0: relayed without it (its "
@@ -11904,7 +11972,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.74 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.75 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()
