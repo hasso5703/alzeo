@@ -782,7 +782,7 @@ class WhereItIsSwitchedOn(unittest.TestCase):
                       f'qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service '
                       f'qwen38-flash-unsloth.service qwen38-lfm25.service qwen38-lfm3.service '
                       f'qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service '
-                      f'qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service"\n', tpl)
+                      f'qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service"\n', tpl)
 
     def test_its_startup_line_says_what_it_holds(self):
         box = Box(self)

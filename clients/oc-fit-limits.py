@@ -87,15 +87,18 @@ _MARGIN_FLOOR = max(0, WORST_STEP - COMPACTION_RESERVE)
 CEILING_MARGIN = int(os.environ.get("OC_CEILING_MARGIN") or
                      -(-_MARGIN_FLOOR // 5000) * 5000)
 # The SGLang lanes, by the name each serves under: the two install.sh serves, the Liquid AI LFM2.5 24B-A2B lane
-# (install-lfm25.sh), the Inkling 2 Mini lane (install-inkling.sh) and the Qwen4 35B-A3B lane (install-qwen4-35b.sh), whose
+# (install-lfm25.sh), the Inkling 2 Mini lane (install-inkling.sh), the Muse Glimmer lane
+# (install-muse-glimmer.sh) and the Qwen4 35B-A3B lane (install-qwen4-35b.sh), whose
 # engines say their pool the same way.
 LANE_MODEL = {"qwen3.8-27b": "qwen38", "qwen3.8-flash-next": "flashnext", "lfm2.5-24b-a2b": "lfm25",
-              "inkling-2-mini": "inkling", "qwen4-35b-a3b": "qwen4-35b"}
+              "inkling-2-mini": "inkling", "muse-glimmer-1.5-30b": "muse-glimmer",
+              "qwen4-35b-a3b": "qwen4-35b"}
 # The lanes whose pair (oc-limits.sh) stays a ceiling whatever their window, not only on a native one: the Inkling 2
 # Mini lane, whose card recommends limits on output tokens (the model can loop in its reasoning). Its window of
 # 1,048,576 tokens would otherwise give its answer a quarter of the pool (OUTPUT_SHARE) up to OUTPUT_CAP, 200,000 tokens
-# on the pool the reference box measured, where its pair keeps the 32,000 of the other lanes.
-ANSWER_CAPPED = frozenset({"inkling-2-mini"})
+# on the pool the reference box measured, where its pair keeps the 32,000 of the other lanes. Muse keeps its existing
+# 4,096-token answer limit until a larger one is measured.
+ANSWER_CAPPED = frozenset({"inkling-2-mini", "muse-glimmer-1.5-30b"})
 AGENT_UNIT = "opencode-web.service"
 # The engine's window is the third bound, and it holds the prompt PLUS the answer:
 # SGLang refuses any request where input + max_new_tokens exceeds its context_length
@@ -113,6 +116,7 @@ NATIVE_WINDOW = 262_144
 SGL_UNIT = Path(os.environ.get("OC_SGL_UNIT", "/etc/systemd/system/qwen38-sglang.service"))
 LFM25_UNIT = Path(os.environ.get("OC_LFM25_UNIT", "/etc/systemd/system/qwen38-lfm25.service"))
 INKLING_UNIT = Path(os.environ.get("OC_INKLING_UNIT", "/etc/systemd/system/qwen38-inkling.service"))
+MUSE_GLIMMER_UNIT = Path(os.environ.get("OC_MUSE_GLIMMER_UNIT", "/etc/systemd/system/qwen38-muse-glimmer.service"))
 QWEN4_35B_UNIT = Path(os.environ.get("OC_QWEN4_35B_UNIT", "/etc/systemd/system/qwen38-qwen4-35b.service"))
 
 
@@ -258,6 +262,19 @@ def step_margin(output: int) -> int:
     return -(-floor // 5000) * 5000
 
 
+def window_holds_measured_step(window: int) -> bool:
+    """Whether the configured window is larger than the largest measured single-step growth."""
+    return window > WORST_STEP
+
+
+def step_window_warning(window: int) -> str:
+    if window > 0 and not window_holds_measured_step(window):
+        return (f"WARNING: engine window {window:,} is no larger than the measured worst step "
+                f"({WORST_STEP:,}); a positive fit can bound one prompt plus its answer, "
+                "but cannot guarantee that the following compaction step fits.")
+    return ""
+
+
 def lane_cap(served: str) -> tuple[int, int] | None:
     """The static pair oc-limits.sh gives the lane that serves, read from its installed
     invocation (the flash tier from the launcher, the 27B mode from the unit). A lane on
@@ -269,6 +286,7 @@ def lane_cap(served: str) -> tuple[int, int] | None:
                           "qwen3.8-flash-next": ("flash", CONFIG_DIR / "launch-flash.sh"),
                           "lfm2.5-24b-a2b": ("lfm25", LFM25_UNIT),
                           "inkling-2-mini": ("inkling", INKLING_UNIT),
+                          "muse-glimmer-1.5-30b": ("muse-glimmer", MUSE_GLIMMER_UNIT),
                           "qwen4-35b-a3b": ("qwen4-35b", QWEN4_35B_UNIT)}.get(served, (None, None))
     if not choice:
         return None
@@ -420,8 +438,13 @@ def models_window(base: str, served: str = "") -> int:
 
 def fit(pool: int, ceiling: int = 0, window: int = 0,
         cap: tuple[int, int] | None = None) -> tuple[int, int]:
-    """(context, output) that one request can always hold: in this pool, under the lane's
-    prompt ceiling, inside the engine's window, and at most the lane's own pair `cap`."""
+    """(context, output) bounded by the pool, lane ceiling, engine window, and optional pair cap.
+
+    Normally the window also leaves room for one measured worst compaction step. If a
+    capped lane's window is no larger than that step and the margin leaves no context,
+    retain only a direct prompt-plus-answer bound; that fallback cannot guarantee the
+    next compaction step will fit.
+    """
     budget = int(pool * USABLE * (1.0 - BOOT_MARGIN))
     output = min(OUTPUT_CAP, int(budget * OUTPUT_SHARE))
     context = budget - output
@@ -431,7 +454,13 @@ def fit(pool: int, ceiling: int = 0, window: int = 0,
     if ceiling > 0:                      # a per-lane prompt ceiling caps the context too
         context = min(context, max(0, ceiling - CEILING_MARGIN))
     if window > 0:                       # and the window holds the prompt and the answer
-        context = min(context, max(0, window - step_margin(output) - output))
+        window_context = window - step_margin(output) - output
+        # When the measured step itself is at least as large as the window, its guarantee
+        # is impossible. A capped lane can still fit one prompt and answer, but not the
+        # following worst-step growth; main() reports that lost guarantee explicitly.
+        if window_context <= 0 and cap and not window_holds_measured_step(window):
+            window_context = window - output
+        context = min(context, max(0, window_context))
     return (context // 1000) * 1000, (output // 1000) * 1000
 
 
@@ -520,6 +549,9 @@ def main(argv: list[str]) -> int:
     window = int(info.get("context_length") or 0) or models_window(base, served)
     ceiling = ceiling_from_env(env, served, window)
     cap = cap_for(served, window)
+    warning = step_window_warning(window)
+    if warning:
+        print(warning, file=sys.stderr)
     context, output = fit(pool, ceiling, window, cap)
     # on a box that serves OpenCode 2, a lane of V2_WINDOW gets its v2 limits fitted to this pool (v2_fit), the pair
     # above when they do not hold

@@ -169,13 +169,14 @@ class TheDiskNeedsAreThePreflights(unittest.TestCase):
                 .replace("qwen4-35b-a3b-fp8", "qwen4-35b-fp8").replace("cyber-frost-35b-fp8", "cyber-frost-35b")
                 .replace("qwen4-35b-a3b", "qwen4-35b").replace("deepseek-v4.1-flash-1214", "deepseek-v41")
                 .replace("pplx-embed-v1-0.6b", "embeddings")
-                .replace("mistral-multimodal-embed-1b", "clipstral").replace("ovisocr3", "ocr"):
+                .replace("mistral-multimodal-embed-1b", "clipstral").replace("ovisocr3", "ocr")
+                .replace("muse-glimmer-1.5-30b", "muse-glimmer"):
                 re.findall(r"\d+", inside.split(";")[0])[-1] for name, inside in
                 re.findall(r"the (image|video|Kolibri|Nemotron Super|Nemotron|Flash\s+FP4-Local|Ornith\s+122B"
                            r"|Qwen3\.8\s+Flash-Next\s+Unsloth\s+GGUF|MiniMax-H3-Image"
                            r"|NVIDIA\s+Nemotron\s+Transcribe|Liquid\s+AI\s+LFM2\.5\s+24B-A2B|Liquid\s+AI\s+LFM3|Inkling\s+2\s+Mini"
                            r"|Qwen4\s+35B-A3B\s+FP8|Cyber-Frost\s+35B\s+FP8|Qwen4\s+35B-A3B|DeepSeek\s+V4\.1\s+Flash\s+1214"
-                           r"|Mistral\s+5\s+Nano"
+                           r"|Mistral\s+5\s+Nano|Muse\s+Glimmer\s+1\.5\s+30B"
                            r"|pplx-embed\s+v1\s+0\.6B|Mistral\s+Multimodal\s+Embed\s+1B|OvisOCR3) lane\s+\(([^)]*)\)", overview)}
         # A new engine label used to make the match borrow the size of the next flag.
         # Keep each option and its continuation lines together. Read the names from the overview.
@@ -191,7 +192,7 @@ class TheDiskNeedsAreThePreflights(unittest.TestCase):
             flags[entry[1]] = sizes[0]
         self.assertEqual(set(said), {"image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                      "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
-                                     "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano", "embeddings", "clipstral", "ocr"}, overview)
+                                     "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano", "muse-glimmer", "embeddings", "clipstral", "ocr"}, overview)
         self.assertEqual(said, flags)
         # and its summary at the end of a run (lane_line) the same: the DeepSeek lane's said 250 GB, its llama.cpp pack's,
         # once the lane ran on ds4-dfm-rs (2026-12-17); the Qwen4 35B-A3B lane's size follows its point (a variable)
@@ -261,6 +262,22 @@ class AWeightIsOneFigureInItsUnit(unittest.TestCase):
             self.assertEqual(m.group(2), "GiB", f"{at}: {m.group(0)}")
             self.assertIn(int(m.group(1)), (weights - 1, weights), f"{at}: to the nearest GiB, whose ceiling WEIGHTS_GB is")
 
+    def test_muse_disk_estimate_uses_the_preflight_gib_units(self):
+        installer = (REPO / "lanes/install-muse-glimmer.sh").read_text()
+        weight_gb = int(re.search(r"^MUSE_GB=(\d+)$", installer, re.M).group(1))
+        image_gib = int(re.search(r"^IMAGE_GB=(\d+)$", installer, re.M).group(1))
+        weight_gib = math.ceil(weight_gb * 10**9 / 2**30)
+        total_gib = weight_gib + image_gib
+        total_decimal_gb = math.ceil(total_gib * 2**30 / 10**9)
+        self.assertEqual((weight_gib, image_gib, total_decimal_gb), (20, 60, 86))
+
+        page = (REPO / "docs/install.md").read_text()
+        lane_page = (REPO / "docs/muse-glimmer-lane.md").read_text()
+        self.assertIn("20 GiB for the NVFP4 target and DFlash-2 assistant", page)
+        self.assertIn("60 GiB image budget", page)
+        self.assertIn("about 85.9 decimal GB", page)
+        self.assertIn("20 GiB for the checkpoints plus 60 GiB", lane_page)
+        self.assertIn("about 85.9 decimal GB", lane_page)
 
 
     def test_the_whole_box_total_counts_every_lane(self):

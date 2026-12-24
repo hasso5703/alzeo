@@ -61,6 +61,9 @@ PIN_MODELS = {
     "LFM3_REV": "LiquidAI/LFM3-1.7B-NVFP4",
     # the Inkling 2 Mini lane's: Thinking Machines' checkpoint, its DSpark draft head inside
     "INKLING_REV": "thinkingmachines/Inkling-2-Mini",
+    # Muse Glimmer's NVFP4 target and matching DFlash-2 assistant
+    "MUSE_REV": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+    "MUSE_DRAFT_REV": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
     # the Qwen4 35B-A3B lane's: RadixArk's NVFP4 (Qwen's tokenizer inside) and RadixArk's DFlash2 draft for it
     "QWEN4_35B_REV": "RadixArk/Qwen4-35B-A3B-NVFP4",
     "QWEN4_35B_DRAFT_REV": "RadixArk/Qwen4-35B-A3B-Dflash2",
@@ -94,7 +97,8 @@ PIN_FILES = ("switch-model.sh", "lanes/run.sh", "install.sh",
              "lanes/install-image.sh", "lanes/install-video.sh", "lanes/install-kolibri.sh", "lanes/install-nemotron.sh",
              "lanes/install-nemotron-super.sh", "lanes/install-flash-local.sh", "lanes/install-ornith-122b.sh",
              "lanes/install-flash-unsloth.sh", "lanes/install-image-h3.sh", "lanes/install-transcribe.sh", "lanes/install-lfm25.sh",
-             "lanes/install-lfm3.sh", "lanes/install-inkling.sh", "lanes/install-qwen4-35b.sh", "lanes/install-embeddings.sh",
+             "lanes/install-lfm3.sh", "lanes/install-inkling.sh", "lanes/install-muse-glimmer.sh",
+             "lanes/install-qwen4-35b.sh", "lanes/install-embeddings.sh",
              "lanes/install-clipstral.sh", "lanes/install-ocr.sh", "lanes/install-qwen4-35b-fp8.sh",
              "lanes/install-cyber-frost-35b.sh", "lanes/install-deepseek-v41.sh",
              "lanes/install-mistral-5-nano.sh")

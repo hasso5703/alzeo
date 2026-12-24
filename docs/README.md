@@ -40,6 +40,7 @@ Each lane, its own page (every number, the builds tried and why this one) and it
 | Liquid AI LFM2.5 24B-A2B | [The LFM2.5 lane](lfm25-lane.md) | [Liquid AI LFM2.5 24B-A2B](models/lfm25.md) |
 | Liquid AI LFM3 | [The LFM3 lane](lfm3-lane.md) | [Liquid AI LFM3 1.7B](models/lfm3.md) |
 | Inkling 2 Mini | [The Inkling lane](inkling-lane.md) | [Inkling 2 Mini](models/inkling.md) |
+| Muse Glimmer 1.5 30B | [The Muse Glimmer lane](muse-glimmer-lane.md) | [Muse Glimmer 1.5 30B](models/muse-glimmer.md) |
 | Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 on TensorFold, recipe by MiaAI-Lab: the engine, how to build its image, what the units run | [The TensorFold lanes](tensorfold-lanes.md) | [Qwen4 35B-A3B FP8](models/qwen4-35b-fp8.md), [Cyber-Frost 35B FP8](models/cyber-frost-35b.md) |
 | Mistral 5 Nano (preview), text and images on a 128 GB Spark | [Load, warm up and manage Nano](mistral-5-nano-lane.md) · [how it was built](mistral-5-nano-building.md) | [Mistral 5 Nano](models/mistral-5-nano.md) |
 | DeepSeek V4.1 Flash 1214 (beta), Baekpica's hVQ pack on ds4-dfm-rs: its files and the Engram on a fast disk, its window of 524,288 tokens and why, the memory it leaves, its reasoning, tool calls and images | [The DeepSeek V4.1 Flash 1214 lane](deepseek-v41-lane.md) | [DeepSeek V4.1 Flash 1214](models/deepseek-v41.md) |
