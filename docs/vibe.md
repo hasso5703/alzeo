@@ -45,11 +45,11 @@ thinking = "high"
 
 On the 512K and 1M windows, `auto_compact_threshold = 256000` in that block compacts as early as Vibe does by itself. It is above what the smaller windows take.
 
-A provider is replaced whole. For a proxy with [TLS](clients.md#optional-tls-v616) or [a key per client](clients.md#optional-per-client-identity-v616), give all four lines:
+A provider is replaced whole by the one of the same name in your `config.toml`. This one is `alzeo-nano`, so a provider of your own called `alzeo` stays yours and leaves the lane's alone. For a proxy with [TLS](clients.md#optional-tls-v616) or [a key per client](clients.md#optional-per-client-identity-v616), give all four lines:
 
 ```toml
 [[providers]]
-name = "alzeo"
+name = "alzeo-nano"
 api_base = "https://spark.example:30001/v1"
 credential_command = ["head", "-n", "1", "/home/you/spark-key"]
 reasoning_field_name = "reasoning"
