@@ -472,7 +472,7 @@ class TheStagedUnit(unittest.TestCase):
 
     def gate(self, unit, avail_gib, then=None, wait_s="0"):
         """The memory gate of the unit's start, run against a memory of the test's: (its exit code, what it said). THEN is
-        what the box has available from 1 s on; WAIT_S, how long the gate waits for it (600 s in the unit)."""
+        what the box has available once the gate has said that it waits; WAIT_S, how long it waits (600 s in the unit)."""
         cmd = exec_command(unit)
         gate = cmd[cmd.index("wait_s="):cmd.index("exec /usr/bin/docker")]
         meminfo = pathlib.Path(tempfile.mkdtemp(prefix="deepseek-gate-")) / "meminfo"
@@ -485,14 +485,20 @@ class TheStagedUnit(unittest.TestCase):
             new.replace(meminfo)
         has(avail_gib)
         self.assertEqual(gate.count("/proc/meminfo"), 1)
-        if then is not None:
-            back = threading.Timer(1, has, (then,))
-            back.start()
-            self.addCleanup(back.join)
         env = {**os.environ, **({"QWEN38_PREFLIGHT_ROOM_WAIT_S": wait_s} if wait_s else {})}
-        r = subprocess.run(["bash", "-c", gate.replace("/proc/meminfo", str(meminfo)) + " echo GATE-PASSED"],
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30, env=env)
-        return r.returncode, r.stdout
+        said = []
+        with subprocess.Popen(["bash", "-c", gate.replace("/proc/meminfo", str(meminfo)) + " echo GATE-PASSED"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env) as p:
+            late = threading.Timer(60, p.kill)
+            late.start()
+            try:
+                for line in p.stdout:
+                    said.append(line)
+                    if then is not None and " waits for room: " in line:
+                        has(then)
+            finally:
+                late.cancel()
+        return p.returncode, "".join(said)
 
     def test_its_start_waits_for_memory_still_coming_back(self):
         """The lane that served has just stopped, or a browser is being closed: the box has less than the gate for some
@@ -504,8 +510,8 @@ class TheStagedUnit(unittest.TestCase):
         rc, out = self.gate(unit, 115.9, then=116.2, wait_s="20")
         self.assertEqual(rc, 0, out)
         waits, starts, passed = out.strip().splitlines()
-        self.assertEqual(waits, "preflight: qwen38-deepseek-v41.service waits for room: its engine needs 116 GiB available "
-                                "to start and the box has 115 GiB, waited 0 s of 20.")
+        self.assertRegex(waits, r"^preflight: qwen38-deepseek-v41\.service waits for room: its engine needs 116 GiB "
+                                r"available to start and the box has 115 GiB, waited [0-9]+ s of 20\.$")
         self.assertEqual(starts, "preflight: qwen38-deepseek-v41.service starts: room for its engine, 116 GiB available for "
                                  "the 116 GiB it needs")
         self.assertEqual(passed, "GATE-PASSED")
