@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.75). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.76). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -61,6 +61,11 @@ Ten roles, nothing else:
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
+
+v6.76: a body over MAX_BODY_BYTES is refused in words Mistral Vibe acts on too (too_large): "input too large", on which it
+compacts its session, where "body_too_large" stopped its turn and every one after it, the session still holding the same
+images. The type is Anthropic's for it, request_too_large. And a user message whose role is written with a JSON escape gets v6.75's
+final newline too.
 
 v6.75: on the Mistral 5 Nano lane, every user message that ends on a word, a digit or a comma gets a final newline
 (nano_turn_end): at a very long context the preview's weights continued such a sentence (", tout doit bien s'afficher"
@@ -2156,8 +2161,8 @@ def nano_turn_end(body, path):
     names = _SERVED["names"]
     if names and "mistral-5-nano" not in names:
         return body, 0
-    if b'"user"' not in body:
-        return body, 0                  # hot path: one substring scan, no parse
+    if b'"user"' not in body and b"\\u" not in body:
+        return body, 0                  # hot path: a substring scan, no parse (an escape may hold the role's letters)
     try:
         doc = json.loads(body)
         if not isinstance(doc, dict) or (not names and doc.get("model") != "mistral-5-nano"):
@@ -3393,6 +3398,12 @@ def parse_body_length(value):
     except (ValueError, TypeError):
         return None
     return n if n >= 0 else None
+
+
+def too_large(why):
+    """What a 413 says: "input too large", on which Mistral Vibe compacts its session, where "body_too_large" stopped its
+    turn, and Anthropic's own type for it. opencode, pi and Hermes act on the 413 itself (2026-12-24)."""
+    return json.dumps({"error": {"type": "request_too_large", "message": f"keepalive-proxy: input too large: {why}"}}).encode()
 
 
 def body_over_cap(n):
@@ -8141,8 +8152,7 @@ class H(BaseHTTPRequestHandler):
             log(f"{self.client_address[0]}:{self.client_address[1]} REFUSED body {n}b over the "
                 f"{MAX_BODY_BYTES}b cap, before it was sent")
             self._plain(413, {"Content-Type": "application/json"},
-                        json.dumps({"error": {"type": "body_too_large",
-                                              "message": f"keepalive-proxy: request body {n}b exceeds the {MAX_BODY_BYTES}b cap"}}).encode())
+                        too_large(f"request body {n}b exceeds the {MAX_BODY_BYTES}b cap"))
             return False
         path, suspect = canonical_path(self.path)
         route = path.split("?")[0]
@@ -9514,8 +9524,7 @@ class H(BaseHTTPRequestHandler):
         if with_body and cap > 0 and n > cap:
             log(f"{self._peer} REFUSED body {n}b over the {cap}b cap")
             self._plain(413, {"Content-Type": "application/json"},
-                        json.dumps({"error": {"type": "body_too_large",
-                                              "message": f"keepalive-proxy: request body {n}b exceeds the {cap}b cap"}}).encode())
+                        too_large(f"request body {n}b exceeds the {cap}b cap"))
             self._done("413 body over cap"); return
         if with_body and n and not self._body_admitted(n):
             self._over_budget(n); return
@@ -9536,9 +9545,8 @@ class H(BaseHTTPRequestHandler):
                     self.close_connection = True
                     self._done("CLIENT GONE before its body"); return
                 log(f"{self._peer} REFUSED a chunked body: {why}")
-                self._plain(status, {"Content-Type": "application/json"},
-                            json.dumps({"error": {"type": "body_too_large" if status == 413 else "invalid_request",
-                                                  "message": f"keepalive-proxy: {why}"}}).encode())
+                self._plain(status, {"Content-Type": "application/json"}, too_large(why) if status == 413 else
+                            json.dumps({"error": {"type": "invalid_request", "message": f"keepalive-proxy: {why}"}}).encode())
                 self._done("413 body over cap" if status == 413 else "400 bad body framing"); return
             except (socket.timeout, TimeoutError):
                 log(f"{self._peer} let go: no byte of its body for {wait_s:g} s"
@@ -11972,7 +11980,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.75 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.76 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()
