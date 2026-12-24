@@ -2,12 +2,44 @@
 
 ## Unreleased
 
-- Add the Muse Glimmer 1.5 30B NVFP4 text lane with its DFlash-2 assistant on 128 GB
-  DGX Spark systems. The first Load downloads the pinned checkpoints and image; installing
-  the lane does not change the default model. Eight requests share one 1,064,960-token KV
-  pool, so they cannot each use a near-1M context at the same time. Image and video input,
-  the BF16 model and the DERISKED alternative are not supported by this lane.
-  See [the lane guide](docs/muse-glimmer-lane.md) for measurements and limits.
+**Muse Glimmer 1.5 30B, a new lane in beta**, contributed by [@erikvullings](https://github.com/erikvullings)
+([#107](https://github.com/hasso5703/alzeo/pull/107)): Meta Models' 30B for agents and coding, in its own NVFP4 with its
+DFlash-2 assistant, on SGLang, with a window of 1,048,576 tokens its KV cache holds whole. Text in, tool calls, and
+reasoning on every request. It joins each 128 GB box on demand and is never a default; its first Load downloads 19.3 GB of
+weights and an 18.3 GB image. Its contributor measured it on his own DGX Spark; the reference box's measurements are still
+to be made, which is why it is in beta ([the lane](docs/muse-glimmer-lane.md)).
+
+- **The lane.** SGLang's cookbook recipe for the DGX Spark, in the cookbook's development image pinned by digest (the
+  model is in no SGLang release yet), at a memory share of 0.54, where the recipe's 0.38 held less than the window on the
+  contributor's box. Eight requests share one pool of 1,064,960 tokens. Its unit runs the start guard and the lane head
+  as every main lane's, and a 64 GB box is refused before anything is downloaded.
+- **Its clients** get a context of 817,000 tokens and 64,000 for an answer, the reasoning included: the pair the pool
+  holds less the proxy's 8 % and 10 % for a start that gets less. opencode, pi and Claude Code take it from
+  `clients/oc-limits.sh`, as for the other lanes, and pi starts at `high`.
+- **Its reasoning levels** (proxy v6.76). Its template takes `low`, `medium`, `high` and `xhigh` and refuses any other,
+  and SGLang writes `max` for an `xhigh` on `/v1/messages`: Claude Code's two highest levels would be refused at every
+  request. On this lane the proxy turns `none`, `off` and `minimal` into `low`, `max` and `ultra` into `xhigh`, on the
+  chat, Messages, count and Responses routes. Nothing turns the reasoning off, so a request that asks it gets `low`: a
+  Messages request with no `thinking` field too, which is what Claude Code sends with its thinking off. System One is
+  refused on it, as on the other lanes that begin every answer with their reasoning.
+- **The tools Claude Code's ToolSearch loads reach the model.** Its template writes nothing for the `tool_reference` blocks
+  a search answers with, and hides the parameters of the tools it loads: the model would read an empty result. The proxy
+  writes each block as the text the Qwen lanes' templates write, and shows the parameters of the tools a conversation
+  loaded.
+- **A tool argument that is text stays text.** SGLang's detector for this model reads every argument as JSON when it can
+  ([sgl-project/sglang#43017](https://github.com/sgl-project/sglang/issues/43017)): a `package.json` an agent writes came
+  out as an object, the text `true` as a boolean. The lane fixes it in the container at each start
+  (`lanes/sglang-start-muse.py`), checked against the text it replaces: where the tool's schema says `string`, the client
+  gets the exact text ([upstream.md](docs/upstream.md) says what a union, a null or no schema gives).
+
+What an update does: it puts in the lane's unit, on demand, and the proxy and the cockpit restart. The lane that serves
+goes on: no file its engine reads changes.
+
+Tests: `tests/test_proxy_muse_glimmer.py` (each level on each route, the tools of a search, System One),
+`tests/test_muse_glimmer_lane.py` (the unit, the pair, the switch run whole, while the engine loads and with an opencode
+file that cannot be read),
+`tests/test_sglang_start_muse.py` (a string, a union, a number, a null, no schema, and that no Qwen lane's engine reads
+the file), and `dashboard/tests/test_muse_glimmer_cockpit.py`.
 
 ## v1.70.2 (2026-12-24): a Load that would not fit is refused before anything stops, a start that cannot succeed stops instead of looping, and Mistral 5 Nano no longer continues an unterminated sentence
 
