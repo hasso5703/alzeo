@@ -99,6 +99,24 @@ class TheStagedUnit(unittest.TestCase):
         self.assertNotIn("--enable-multimodal", command)
         self.assertNotIn("DERISKED", TEXT)
 
+    def test_its_container_makes_the_repositorys_fix_as_it_starts(self):
+        """The image's detector read a tool argument whose schema says string as JSON when it could (lanes/sglang-start-muse.py
+        says it): the unit mounts that file and the one that runs it, which the stage puts in place, as docker refuses a
+        source that is not there."""
+        result = self.stage()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        cfg = self.home / ".config/qwen38"
+        command = re.sub(r"\s+", " ", exec_command(self.output.read_text()))
+        self.assertIn(f"--mount type=bind,source={cfg}/sglang-start-muse.py,target=/opt/alzeo/sglang-start.py,readonly "
+                      f"--mount type=bind,source={cfg}/sglang-start.sh,"
+                      f"target=/opt/nvidia/entrypoint.d/95-alzeo-sglang-start.sh,readonly {PINS['MUSE_IMAGE']} python3 -m ", command)
+        for f in ("sglang-start-muse.py", "sglang-start.sh"):
+            self.assertEqual((cfg / f).read_bytes(), (REPO / "lanes" / f).read_bytes())
+        self.assertFalse((cfg / "sglang-start.py").exists(), "the Qwen lanes' fixes, which this lane does not mount")
+        self.assertIn('SLANE_START_PY=sglang-start-muse.py\n', TEXT)
+        self.assertIn('vlane_put_unit "$RENDER" "$CONFIG_DIR/sglang-start.sh" "$CONFIG_DIR/$SLANE_START_PY"\n', TEXT,
+                      "a lane that serves with an older one is said and restarted for its proof")
+
     def test_the_unit_cache_reader_resolves_its_absolute_dflash_snapshot(self):
         result = self.stage()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -163,6 +181,8 @@ class TheServiceInstaller(unittest.TestCase):
             home, units, hf, bin_ = (root / name for name in ("home", "units", "hf", "bin"))
             for path in (home / ".config/qwen38", units, hf, bin_):
                 path.mkdir(parents=True)
+            for name in ("sglang-start-muse.py", "sglang-start.py", "sglang-start.sh"):
+                (home / ".config/qwen38" / name).write_text("installed\n")
             for tool in ("docker", "systemctl", "sudo"):
                 executable = bin_ / tool
                 executable.write_text(
@@ -178,6 +198,8 @@ class TheServiceInstaller(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn("──", result.stdout + result.stderr)
+            self.assertEqual({f.name for f in (home / ".config/qwen38").glob("sglang-start*")}, {"sglang-start.py", "sglang-start.sh"},
+                             "its own file goes, the two the Qwen lanes mount stay")
 
     def test_temporary_unit_is_removed_after_install_success_or_failure(self):
         function = "install_service(){\n" + TEXT.split("install_service(){\n", 1)[1].split("\nfetch_files(){", 1)[0]
@@ -190,7 +212,7 @@ class TheServiceInstaller(unittest.TestCase):
                         "slane_service_files(){ :; }",
                         'render_unit(){ echo unit > "$1"; }',
                         f"vlane_put_unit(){{ return {status}; }}",
-                        "MUSE_CACHES=(cache)",
+                        "MUSE_CACHES=(cache); CONFIG_DIR=config; SLANE_START_PY=start.py",    # the installer sets them above it
                         function,
                         "install_service",
                     ))
@@ -277,7 +299,7 @@ class TheSwitch(unittest.TestCase):
         self.script.write_text(text)
         self.script.chmod(0o755)
         for f in ("install.sh", "lanes.sh", "boxmem.py", "ckpt-fetch.py", "install-muse-glimmer.sh", "sglang-lane.sh",
-                  "sglang-start.sh", "sglang-start.py", "vllm-lane.sh", UNIT + ".template", "oc-limits.sh",
+                  "sglang-start.sh", "sglang-start-muse.py", "vllm-lane.sh", UNIT + ".template", "oc-limits.sh",
                   "oc-muse-glimmer.py", "oc-merge-limits.py", "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
             shutil.copy(REPO / where(f), mkfile(repo / where(f)))
         self.unit = self.units / UNIT

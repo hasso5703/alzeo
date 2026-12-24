@@ -45,7 +45,7 @@ CONFIG_DIR="$HOME/.config/qwen38"
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits muse-glimmer || die "The Muse Glimmer 1.5 30B lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
 docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "$@"
 . "$HERE/lanes/sglang-lane.sh"
-VLANE=muse-glimmer; VLANE_SHORT="Muse Glimmer 1.5 30B"
+VLANE=muse-glimmer; VLANE_SHORT="Muse Glimmer 1.5 30B"; SLANE_START_PY=sglang-start-muse.py
 
 MUSE_IMAGE="lmsysorg/sglang@sha256:cb274be032b4430ab38383ef7ae80b16ef3e9db783088dc5e64b0aef79ff6b7c"
 MUSE_REPO="meta-models/Muse-Glimmer-1.5-30B-NVFP4"
@@ -69,6 +69,7 @@ if [ "$ACTION" = uninstall ]; then
   vlane_uninstall_unit
   vlane_uninstall_clients
   slane_uninstall_runtime "$MUSE_REPO" "$MUSE_DRAFT_REPO"
+  rm -f "$CONFIG_DIR/$SLANE_START_PY"    # its own; sglang-start.sh is the Qwen lanes' too
   step "Done: the Muse Glimmer 1.5 30B lane was removed"
   exit 0
 fi
@@ -89,7 +90,9 @@ install_service(){
   slane_service_files "${MUSE_CACHES[@]}"
   RENDER="$(mktemp)"; trap 'rm -f "$RENDER"' EXIT
   render_unit "$RENDER"
-  vlane_put_unit "$RENDER"
+  # with the two start files it mounts: a lane that serves and started before either was written runs an older one,
+  # which the installer says and vlane_prove restarts for
+  vlane_put_unit "$RENDER" "$CONFIG_DIR/sglang-start.sh" "$CONFIG_DIR/$SLANE_START_PY"
   echo "installed as a separate lane; switch with ./switch-model.sh muse-glimmer"
 }
 fetch_files(){
@@ -99,12 +102,13 @@ fetch_files(){
 
 if [ "$MODE" = stage ]; then
   mkdir -p "${MUSE_CACHES[@]}"
+  slane_start_file
   render_unit "$STAGE_OUT"
   exit 0
 fi
 
 step "1/5 Preflight (Muse Glimmer 1.5 30B: $MODEL @ ${MODEL_REV:0:12}, DFlash-2 @ ${DRAFT_REV:0:12})"
-vlane_preflight lanes/engine-preflight.sh lanes/engine-secrets.sh lanes/ckpt-fetch.py
+vlane_preflight lanes/engine-preflight.sh lanes/engine-secrets.sh lanes/ckpt-fetch.py "lanes/$SLANE_START_PY" lanes/sglang-start.sh
 vlane_room "$MUSE_IMAGE" "$MODEL" "$DRAFT_REPO"
 if [ "$MODE" = units ]; then
   install_service

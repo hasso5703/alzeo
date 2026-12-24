@@ -46,11 +46,12 @@ slane_service_files(){  # $1... the lane's cache folders
 # which that runs from /opt/alzeo). In place before any unit that names them, a Load's staging included
 # (install-qwen4-35b.sh --stage): a clone that moved ahead of its last install renders a unit that mounts them, and
 # docker refuses a --mount whose source is not there. Written whole (a .new, then mv): install empties its target first,
-# and a disk full then would leave a file cut short.
+# and a disk full then would leave a file cut short. A lane whose fixes are its own names their file first
+# (SLANE_START_PY: sglang-start-muse.py), which its unit mounts in the place of sglang-start.py.
 slane_start_file(){
   local f
   mkdir -p "$CONFIG_DIR"
-  for f in sglang-start.sh sglang-start.py; do
+  for f in sglang-start.sh "${SLANE_START_PY:-sglang-start.py}"; do
     cmp -s "$HERE/lanes/$f" "$CONFIG_DIR/$f" && continue
     install -m 755 "$HERE/lanes/$f" "$CONFIG_DIR/$f.new" && mv -f "$CONFIG_DIR/$f.new" "$CONFIG_DIR/$f" \
       || { rm -f "$CONFIG_DIR/$f.new"; die "could not write $CONFIG_DIR/$f (is that disk full?): the one in place is kept"; }

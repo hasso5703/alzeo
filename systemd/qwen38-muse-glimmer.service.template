@@ -14,6 +14,12 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-muse-g
 ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0: GET /health answers from the server's state.
 # SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE: the rendezvous of the engine's one process uses a container-local file.
+# Of the config directory, the files the engine reads, read-only: the key's yaml, and the repository's fix to the image's
+# code, made as the container starts (the image's own entrypoint, NVIDIA's, sources sglang-start.sh from
+# /opt/nvidia/entrypoint.d before it runs the server, and that runs /opt/alzeo/sglang-start.py, which is
+# lanes/sglang-start-muse.py on this lane): a tool argument whose schema says string stays the text the model wrote, where
+# SGLang's detector read it as JSON when it could (a package.json came out as an object). --mount, not -v: a source that
+# is not there fails the start, where -v made a directory in its place, owned by root.
 ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-muse-glimmer --gpus all \
   --memory 100g --memory-swap 100g --shm-size 16g --network host --ipc=host \
   -e TORCHINDUCTOR_CACHE_DIR=/cache/inductor \
@@ -26,6 +32,8 @@ ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-muse-glimmer
   -v __HOME__/.config/qwen38/muse-glimmer-cache/sglang:/root/.cache/sglang \
   -v __HF_CACHE__:/root/.cache/huggingface \
   --mount type=bind,source=__HOME__/.config/qwen38/engine-secrets.yaml,target=/out/engine-secrets.yaml,readonly \
+  --mount type=bind,source=__HOME__/.config/qwen38/sglang-start-muse.py,target=/opt/alzeo/sglang-start.py,readonly \
+  --mount type=bind,source=__HOME__/.config/qwen38/sglang-start.sh,target=/opt/nvidia/entrypoint.d/95-alzeo-sglang-start.sh,readonly \
   __IMAGE__ \
   python3 -m sglang.launch_server \
     --model-path __MODEL__ --revision __REV__ --tp 1 --ep 1 \
