@@ -23,6 +23,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import stat
 import tempfile
@@ -106,9 +107,11 @@ def walled(script="install.sh", at=None, after=False, units=None):
     # GGUF lane's (v1.49.0), and the list before step 1 failed on any box with that lane's unit
     for side in side_installers():
         put(side, (REPO / where(side)).read_text())
-    # and the head of the CHANGELOG, whose first heading names the release the list before
-    # step 1 compares the box with (since v1.36.0)
-    (d / "CHANGELOG.md").write_text("".join((REPO / "CHANGELOG.md").read_text().splitlines(keepends=True)[:3]))
+    # and the head of the CHANGELOG, down to the first heading that names a release, which the list before
+    # step 1 compares the box with (since v1.36.0): what is not released yet has a section above it, "## Unreleased",
+    # which every reader of the release passes over; its first three lines alone gave the run no release at all
+    log = (REPO / "CHANGELOG.md").read_text()
+    (d / "CHANGELOG.md").write_text(log[:re.search(r"^## v.*\n", log, re.M).end()])
     return str(copy)
 
 
