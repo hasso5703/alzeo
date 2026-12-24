@@ -175,8 +175,10 @@ EFFORT_FIELD = {"kolibri": ({"off": "none", "minimal": "low", "xhigh": "high"}, 
                 # 2026-11-24), and reasons at high unasked: pi sends its levels as they are, its off as none (the
                 # template's lowest, which the model's card says does not turn the reasoning off), and starts at high
                 "inkling": ({"off": "none"}, "high"),
-                # Muse Glimmer accepts low, medium, high and xhigh; pi hides levels outside that set.
-                "muse-glimmer": ({"xhigh": "xhigh"}, "low"),
+                # Muse Glimmer's template takes low, medium, high and xhigh, reasons at xhigh unasked, and its card asks high
+                # or xhigh for coding and agentic tasks: pi sends its levels as they are (xhigh is only offered when named),
+                # hides the ones outside those four (HELD_LEVELS), and starts at high, as on the other lanes with levels
+                "muse-glimmer": ({"xhigh": "xhigh"}, "high"),
                 # Qwen4's tokenizer (its encoding_qwen4.py at the pinned revision, read 2026-12-04) takes xhigh, high, low
                 # and off by name, and reasons at high unasked: pi sends its off as off and its other levels as they are,
                 # and the proxy maps those the tokenizer refuses onto its four as SGLang's cookbook does (keepalive-proxy.py,

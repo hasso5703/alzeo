@@ -159,7 +159,8 @@ class PiGen(unittest.TestCase):
         self.assertEqual(shown, ["low", "medium", "high", "xhigh"])
         self.assertEqual(mapping["xhigh"], "xhigh")
         self.assertIsNone(mapping["max"])
-        self.assertEqual(settings["modelThinkingLevels"]["muse-glimmer/muse-glimmer-1.5-30b"], "low")
+        self.assertEqual(settings["modelThinkingLevels"]["muse-glimmer/muse-glimmer-1.5-30b"], "high",
+                         "its card asks high or xhigh for coding and agentic tasks; low is a strength of 8 of 512")
 
     def test_the_tokens_a_compaction_keeps_are_read_from_either_opencode_s_key(self):
         """OpenCode 2, the default since v1.56.0, writes compaction.keep.tokens: pi's settings held none of it,
