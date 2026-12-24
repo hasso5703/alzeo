@@ -1,5 +1,5 @@
 {
-  "about": "The message roles each real client sends on the OpenAI route, never their content: captured on the reference box on 2026-10-24 through a relay in front of the proxy (opencode 1.19.4, Hermes Agent, pi, the OpenAI SDK, fetch under Node and Bun, LiteLLM), and opencode 2.3.2 and 2.4.3, the same one as the other, in a sandbox on 2026-12-01, and 2.5.1 on 2026-12-13 through the same relay on the reference box: the same two shapes as 2.4.3 captured side by side that day (['system','user'], then ['system','user','assistant','tool','user']), so no new shape. tests/lane-templates-check.py renders each shape, with tools and without, through every text lane's chat template as its installer serves it. assistant_tool_call is an assistant turn that calls a tool, tool the tool's answer. A shape marked derived was not captured as such: the note says what it stands for.",
+  "about": "The message roles each real client sends on the OpenAI route, never their content: captured on the reference box on 2026-10-24 through a relay in front of the proxy (opencode 1.19.4, Hermes Agent, pi, the OpenAI SDK, fetch under Node and Bun, LiteLLM), and opencode 2.3.2 and 2.4.3, the same one as the other, in a sandbox on 2026-12-01, and 2.5.1 on 2026-12-13 through the same relay on the reference box: the same two shapes as 2.4.3 captured side by side that day (['system','user'], then ['system','user','assistant','tool','user']), so no new shape. Mistral Vibe 3.2.7 on 2026-12-24, against a scripted server in a sandbox without a network. tests/lane-templates-check.py renders each shape, with tools and without, through every text lane's chat template as its installer serves it. assistant_tool_call is an assistant turn that calls a tool, tool the tool's answer. A shape marked derived was not captured as such: the note says what it stands for.",
   "shapes": [
     {"client": "opencode 1.19.4", "roles": ["system", "system", "user"]},
     {"client": "opencode 1.19.4, its second request", "roles": ["system", "system", "user", "user"]},
@@ -7,6 +7,8 @@
      "derived": "its first request, followed by the tool round the agents below send"},
     {"client": "Hermes Agent, pi and opencode 2", "roles": ["system", "user"]},
     {"client": "Hermes Agent, pi and opencode 2, a tool round", "roles": ["system", "user", "assistant_tool_call", "tool"]},
+    {"client": "Mistral Vibe, a tool round and the request for a summary", "roles": ["system", "user", "assistant_tool_call", "tool", "user"]},
+    {"client": "Mistral Vibe, a tool round after a compaction", "roles": ["system", "user", "user", "user", "assistant_tool_call", "tool"]},
     {"client": "the OpenAI SDK, fetch under Node and Bun, LiteLLM", "roles": ["user"]},
     {"client": "an agent's reminder after its first turn", "roles": ["system", "user", "assistant", "system", "user"],
      "derived": "what patch-template.py's system-reminder fix is for: a system message injected after the first turn"}
