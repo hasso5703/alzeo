@@ -15,6 +15,7 @@ step runs, and the way to change its settings.
 ```bash
 ./lanes/install-speech.sh                    # Qwen3-ASR 0.6B and Kokoro-82M, proved before it ends
 SPEECH_ASR=1.7b ./lanes/install-speech.sh    # the larger recognizer: French WER 5.6% against 9.7%, at real time
+SPEECH_ASR=cohere-nano ./lanes/install-speech.sh   # Cohere Transcribe 2.0 Nano instead: 14 languages, faster, smaller (below)
 SPEECH_BOOT=1 ./lanes/install-speech.sh      # start it now, and with the box
 ./lanes/install-speech.sh --uninstall        # the unit and the runtime; the models stay
 ```
@@ -88,6 +89,32 @@ language itself ([its model card](https://huggingface.co/Qwen/Qwen3-ASR-0.6B)). 
 here on recorded speech in French and English (below), and on the lane's own speech in the
 seven languages of the voices, where it named the language right each time, unasked.
 
+**Heard by Cohere Transcribe 2.0 Nano instead** (`SPEECH_ASR=cohere-nano`, [its model
+card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), Apache-2.0, 450M parameters), a third
+recognizer contributed in [pull request #103](https://github.com/hasso5703/alzeo/pull/103): 14 languages (ar, de,
+el, en, es, fr, it, ja, ko, nl, pl, pt, vi, zh), where Qwen3-ASR hears 30.
+
+- **`language`** is one of the 14: its code, with a region or not (`en`, `en-US`, `pt_BR`), or its English name
+  (`french`). Left out, empty or `auto`, the model detects the language; its card says to pass it for clips under
+  4 s, where detection is weaker. Any other language is refused with a 400 that lists the 14: the language is a
+  token of the model's prompt, and one it was not trained on would be sent as it came. The model does not say
+  which language it heard, so `verbose_json` returns the code it was given, or null.
+- **Its llama.cpp** is a later commit than the Qwen3-ASR recognizers' (`COHERE_LLAMA_CPP_PIN`, which has
+  [llama.cpp pull request #34034](https://github.com/ggml-org/llama.cpp/pull/34034)), built beside theirs in the
+  same folder (`llama.cpp/build-cohere`), so they keep the commit they were measured with. The first change of
+  recognizer builds it (168 s on five cores for its contributor); going back builds nothing. A change that fails,
+  on a download or on the build, leaves the installed recognizer as it was: the launcher names the new one last.
+- **Its files** are ggml-org's Q8_0 GGUF and its audio encoder (0.5 GB together, checked by sha256). Its slot
+  holds 4,096 tokens, the model's own limit, which a 30 s piece stays far under (12.5 audio tokens a second).
+- **Silence.** 0.3 s of silence came back from it as a word ("Okay.", on its contributor's Mac). A piece whose
+  samples are all but the same, digital silence, is not sent to it and counts as no text; a quiet room is sent
+  like any sound, and the model's card gives 0.61% of non-speech clips answered with text.
+- **Measured by its contributor** on a DGX Spark on 2026-12-22, beside a serving lane, one run each, on this
+  lane's own voice (so a rough check, not a benchmark on recorded speech), against the 0.6B: a 129 s recording
+  in 36.5 s where the 0.6B took 63.3 s (0.28 of real time against 0.49), with a WER of 1.3% against 0.0%; a
+  sentence of 2.5 to 4.6 s in 0.5 to 0.9 s against 1.6 to 2.5 s; five short sentences in five languages word for
+  word; and 0.88 GB resident for the recognizer against 2.12 GB. Not measured on the reference box yet.
+
 **Spoken.** Kokoro-82M speaks seven languages with 41 voices, at about 0.4 of real time on
 its five cores. Each language below said one sentence through the lane, and its recognizer
 heard it back, on the reference box on 2026-10-05:
@@ -138,7 +165,8 @@ the length of the recording, at a WER of 6.3% end to end on the 291 s.
 
 A box without ffmpeg (the installer asks for it) sends the upload as it came, in one pass:
 WAV, MP3 or FLAC only, and a recording that fills the context is refused with a 413 rather
-than returned cut.
+than returned cut. Cohere's recognizer takes 30 s at most that way: llama.cpp cuts a longer
+recording itself and then refuses it, an encoder-decoder model taking one piece a request.
 
 ## How it runs
 
@@ -155,7 +183,7 @@ One unit, two processes, the launcher starting both and ending both if either en
   Cortex-X925 (the CPU-pinning A/B of discussion #11). Each engine has cores of its own:
   sharing them made the recognizer ten times slower (below).
 - **Memory**: ordinary host memory, which the unit's cgroup holds (`MemoryHigh` 4G and
-  `MemoryMax` 5G with the 0.6B, 6G and 7G with the 1.7B), so that a runaway stops there
+  `MemoryMax` 5G with the 0.6B and with Cohere's, 6G and 7G with the 1.7B), so that a runaway stops there
   and not at the box's memory edge. llama-server's prompt cache in host memory is off
   (`--cache-ram 0`): it keeps up to 8 GiB by default, which no recording hits twice, and it
   had taken the lane from 1.6 to 4 GiB in an afternoon.

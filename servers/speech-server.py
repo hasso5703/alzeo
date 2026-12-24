@@ -7,7 +7,9 @@
                                  heard by the llama-server that runs Qwen3-ASR beside this
                                  process, with the model's own "language French<asr_text>"
                                  prefix taken off (verbose_json reports that language and
-                                 the duration, as OpenAI does).
+                                 the duration, as OpenAI does). Or by Cohere Transcribe 2
+                                 (SPEECH_ASR=cohere-nano), which is given one of its 14
+                                 languages or none, and no piece with nothing in it.
   POST /v1/audio/speech          JSON: input, voice, speed, response_format (wav, pcm),
                                  language. Spoken by Kokoro-82M in this process.
   GET  /v1/models, /v1/voices, /health
@@ -56,6 +58,15 @@ PIECE_S = 30
 SEARCH_S = 7.5
 # Qwen3-ASR writes the language it heard before the text, and llama-server passes it on.
 PREFIX = re.compile(r"^\s*language\s+([^<\s]*)\s*<asr_text>")
+# Cohere Transcribe 2 writes no such prefix, and takes its language another way: as a token of its decoder's
+# prompt, where llama.cpp writes whatever the request says between "<|" and "|>" (common_chat_get_asr_prompt, at
+# the lane's pin for this recognizer). The model's own chat template refuses anything but these 14, the languages
+# of its card; llama.cpp's does not. So "en-US" or "english" became text that no token says, and "ru" a token of
+# its vocabulary (which names 183 languages) that it was never trained on. The routes send one of these codes, or
+# nothing, which lets the model detect the language, and refuse the rest (review of PR #103, 2026-12-23).
+COHERE_LANGUAGES = {"ar": "arabic", "de": "german", "el": "greek", "en": "english", "es": "spanish",
+                    "fr": "french", "it": "italian", "ja": "japanese", "ko": "korean", "nl": "dutch",
+                    "pl": "polish", "pt": "portuguese", "vi": "vietnamese", "zh": "chinese"}
 # OpenAI's voice names, which clients such as Open WebUI send, and the Kokoro voice each one
 # answers with. All eleven answered with the lane's default voice, so a picker of those names
 # changed nothing anyone could hear (issue #53, whose author drew up this table, each voice
@@ -100,6 +111,20 @@ def split_prefix(text):
 
 def strip_prefix(text):
     return split_prefix(text)[1]
+
+
+def cohere_language(asked):
+    """The code Cohere's recognizer is given for the language a client asked for: "" for none, or "auto", which
+    lets the model detect it; None for one it was not trained on. A code may come with its region ("en-US",
+    "pt_BR"), or as the language's English name, which the speech route takes too."""
+    name = asked.strip().lower().replace("_", "-")
+    if name in ("", "auto"):
+        return ""
+    for code, full in COHERE_LANGUAGES.items():
+        if name == full:
+            return code
+    code = name.split("-", 1)[0]
+    return code if code in COHERE_LANGUAGES and re.fullmatch(r"[a-z]{2}(-[a-z0-9]{1,8})*", name) else None
 
 
 # The container demuxers an upload may be, and no others: an upload is a sound file, and some
@@ -152,6 +177,22 @@ def pieces(pcm, rate=RATE, piece_s=PIECE_S, search_s=SEARCH_S):
         start = best
     out.append(samples[start:].tobytes())
     return out
+
+
+# A piece with nothing in it, which Cohere's recognizer is not sent: 0.3 s of silence came back from it as a word
+# ("Okay.", PR #103's author, on a Mac), so every piece of a recording's silent end would add one that nobody
+# said. The likely cause, read in the source and not measured: its features are normalized per mel bin, and
+# llama.cpp's port leaves out the dither the reference adds before them (mtmd-audio.cpp, "no dither here, the
+# reference adds 1e-5 seeded noise"), so samples that are all the same reach the model as features that are all
+# zero, which it never saw. The span is what a decoder leaves of digital silence, not a judgment on quiet speech:
+# the quietest tenth of a second of this lane's own voice peaked at 67 (one recording of 4.3 s). The Qwen3-ASR
+# recognizers answer silence with no text ("language None<asr_text>"), and hear every piece as before.
+SILENCE_SPAN = 4                  # between the highest and the lowest of a piece's 16-bit samples
+
+
+def silent(pcm):
+    samples = array.array("h", pcm[:len(pcm) // 2 * 2])
+    return not samples or max(samples) - min(samples) <= SILENCE_SPAN
 
 
 # Chinese and Japanese write no space between words, so neither between two pieces.
@@ -237,6 +278,8 @@ def make_handler(tts, asr_url, default_voice, asr_name, tts_name="kokoro-82m", a
     """decode: the upload to 16 kHz mono samples, or None to send it as it came, in one pass."""
     asr_lock = threading.Lock()
     by_language = voices_by_language(tts.voices)
+    # which recognizer answers behind asr_url, by the name install-speech.sh gives it (its ASR_NAME)
+    cohere = asr_name.startswith("cohere-transcribe")
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "qwen38-speech"
@@ -416,6 +459,12 @@ def make_handler(tts, asr_url, default_voice, asr_name, tts_name="kokoro-82m", a
             fmt = form.get("response_format", (None, b"json"))[1].decode(errors="replace").strip() or "json"
             if fmt not in ("json", "text", "verbose_json"):
                 return self._err(400, f"'response_format' {fmt!r}: json, text or verbose_json")
+            if cohere:
+                code = cohere_language(language)
+                if code is None:
+                    return self._err(400, f"'language' {language[:40]!r}: this recognizer hears "
+                                          f"{', '.join(COHERE_LANGUAGES)}; leave it out and it detects the language")
+                language = code
             duration = None
             if decode is None:
                 parts = [(filename or "audio", data, None)]
@@ -427,10 +476,12 @@ def make_handler(tts, asr_url, default_voice, asr_name, tts_name="kokoro-82m", a
                 if len(pcm) < 2:
                     return self._err(400, "the file holds no audio")
                 duration = len(pcm) / 2 / RATE
-                parts = [(f"piece-{i}.wav", wav_bytes(p, RATE), len(p) / 2 / RATE)
+                parts = [(f"piece-{i}.wav", None if cohere and silent(p) else wav_bytes(p, RATE), len(p) / 2 / RATE)
                          for i, p in enumerate(pieces(pcm, RATE, piece_s, search_s))]
             texts, heard = [], None
             for name, audio, seconds in parts:
+                if audio is None:                   # nothing in it to hear (silent, above)
+                    continue
                 # one piece at a time in the recognizer, and a short request can take its
                 # turn between two pieces of a long one
                 with asr_lock:

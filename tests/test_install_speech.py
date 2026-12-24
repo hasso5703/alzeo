@@ -46,9 +46,9 @@ class Pins(unittest.TestCase):
         self.assertRegex(SCRIPT, r'LLAMA_CPP_PIN="\$\{SPEECH_LLAMA_CPP_PIN:-[0-9a-f]{40}\}"')
         revs = re.findall(r'ASR_REV="([0-9a-f]+)"', SCRIPT)
         shas = re.findall(r'_SHA="([0-9a-f]+)"', SCRIPT)
-        self.assertEqual(len(revs), 2)
+        self.assertEqual(len(revs), 3)
         self.assertTrue(all(len(r) == 40 for r in revs), revs)
-        self.assertEqual(len(shas), 6)                 # two recognizers x (model, mmproj), Kokoro x 2
+        self.assertEqual(len(shas), 8)                 # three recognizers x (model, mmproj), Kokoro x 2
         self.assertTrue(all(len(s) == 64 for s in shas), shas)
         fetches = re.findall(r'^fetch "([^"]+)" "([^"]+)" "([^"]+)"$', SCRIPT, re.M)
         self.assertEqual(len(fetches), 4)
@@ -137,6 +137,146 @@ class TheSmallCores(unittest.TestCase):
                               'echo "$ASR_CPUS|$TTS_CPUS|$ASR_THREADS|$TTS_THREADS|$UNIT_CPUS"', GB10)
         self.assertEqual(code, 0, err)
         self.assertEqual(out.strip(), "0,1,2,3,4|10,11,12,13,14|5|5|0 1 2 3 4 10 11 12 13 14")
+
+
+QWEN_PIN = re.search(r'^LLAMA_CPP_PIN="\$\{SPEECH_LLAMA_CPP_PIN:-([0-9a-f]{40})\}"', SCRIPT, re.M).group(1)
+COHERE_PIN = re.search(r'^COHERE_LLAMA_CPP_PIN="([0-9a-f]{40})"', SCRIPT, re.M).group(1)
+# the recognizer's settings (the pins and the case on SPEECH_ASR), and the step that builds llama.cpp, as written
+SETTINGS = SCRIPT[SCRIPT.index("# The pins. llama.cpp is the commit"):SCRIPT.index("# Kokoro-82M (Apache-2.0)")]
+BUILD_STEP = SCRIPT[SCRIPT.index('step "2/6 llama.cpp at'):SCRIPT.index('step "3/6 Python runtime')]
+# git fetches nothing, and cmake's build writes a llama-server that says which commit it was built at, where a
+# real build writes its own: in the directory it is given
+BUILD_STUBS = """
+CHANGED=0; ASR_CPUS=0; TTS_CPUS=1; CORE_LIST=(0 1)
+step(){ :; }; die(){ echo "DIE: $*" >&2; exit 1; }
+git(){ echo "git $*" >> "$CALLS"; }
+taskset(){ shift 2; "$@"; }
+cmake(){
+  echo "cmake $*" >> "$CALLS"
+  if [ "$1" = --build ]; then
+    [ "${BUILD_FAILS:-0}" = 0 ] || return 1
+    mkdir -p "$2/bin"; echo "built at $LLAMA_CPP_PIN" > "$2/bin/llama-server"; chmod +x "$2/bin/llama-server"
+  fi
+}
+"""
+
+
+class TheRecognizers(unittest.TestCase):
+    """SPEECH_ASR changes the recognizer of an installed lane, and Cohere's needs a llama.cpp of another commit than
+    the Qwen3-ASR ones. That change built the new commit over the llama-server the lane runs, in step 2, and removed
+    the lane's models in step 4, before the launcher named anything else: a run that stopped after either (a model
+    that does not download, a voice the lane lacks) left the installed recognizer on a llama.cpp it was not measured
+    with, or a launcher that names files that are gone (review of PR #103)."""
+
+    def lane(self, built_at=QWEN_PIN):
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(d)])
+        bin_ = d / "lane/llama.cpp/build/bin"
+        bin_.mkdir(parents=True)
+        (bin_ / "llama-server").write_text(f"built at {built_at}\n")
+        (bin_ / "llama-server").chmod(0o755)
+        (d / "lane/llama.cpp/.qwen38-built").write_text(built_at + "\n")
+        return d
+
+    def build(self, d, size, fails=0):
+        (d / "calls").write_text("")
+        code, out, err = bash(f'CALLS="{d}/calls"; BUILD_FAILS={fails}; LANE_DIR="{d}/lane"; LLAMA_DIR="$LANE_DIR/llama.cpp"\n'
+                              f'ASR_SIZE={size}\n' + BUILD_STUBS + SETTINGS + BUILD_STEP + 'echo "SERVER=$LLAMA_SERVER"\n')
+        return code, out, err, (d / "calls").read_text()
+
+    def test_cohere_is_built_beside_the_llama_server_the_installed_lane_runs(self):
+        d = self.lane()
+        installed = d / "lane/llama.cpp/build/bin/llama-server"
+        code, out, err, calls = self.build(d, "cohere-nano")
+        self.assertEqual(code, 0, err)
+        server = pathlib.Path(re.search(r"^SERVER=(.+)$", out, re.M).group(1))
+        self.assertEqual(server.read_text(), f"built at {COHERE_PIN}\n")
+        # the lane's own, which its launcher names until step 5 writes another: as it was, and so is its stamp
+        self.assertEqual(installed.read_text(), f"built at {QWEN_PIN}\n")
+        self.assertEqual((d / "lane/llama.cpp/.qwen38-built").read_text(), QWEN_PIN + "\n")
+        self.assertNotEqual(server, installed)
+        # inside llama.cpp/ all the same: both uninstalls remove that folder whole, and upstream's .gitignore has /build*
+        self.assertEqual(server.parent.parent.parent, d / "lane/llama.cpp")
+        self.assertTrue(server.parent.parent.name.startswith("build"), server)
+        self.assertIn(f"fetch -q --depth 1 https://github.com/ggml-org/llama.cpp.git {COHERE_PIN}", calls)
+
+    def test_a_build_that_fails_leaves_the_installed_recognizer_its_llama_server(self):
+        d = self.lane()
+        code, out, err, _ = self.build(d, "cohere-nano", fails=1)
+        self.assertEqual(code, 1, out)
+        self.assertIn("DIE: the llama.cpp build failed", err)
+        self.assertEqual((d / "lane/llama.cpp/build/bin/llama-server").read_text(), f"built at {QWEN_PIN}\n")
+        self.assertEqual((d / "lane/llama.cpp/.qwen38-built").read_text(), QWEN_PIN + "\n")
+        # and the installed recognizer is not built again by the next run without SPEECH_ASR
+        code, out, err, calls = self.build(d, "0.6b")
+        self.assertEqual((code, calls), (0, ""), err)
+        self.assertIn("already built at the pin", out)
+
+    def test_each_one_built_once_going_back_builds_nothing(self):
+        d = self.lane()
+        self.assertEqual(self.build(d, "cohere-nano")[0], 0)
+        for size in ("0.6b", "cohere-nano", "1.7b"):
+            with self.subTest(size=size):
+                code, out, err, calls = self.build(d, size)
+                self.assertEqual((code, calls), (0, ""), err)
+                self.assertIn("already built at the pin", out)
+
+    def test_an_installed_qwen3_asr_lane_keeps_its_build_and_its_stamp_where_they_are(self):
+        # every box that has the lane: an update that moved either would build llama.cpp again, 2 min 20 s of ten cores
+        for size in ("0.6b", "1.7b"):
+            with self.subTest(size=size):
+                d = self.lane()
+                code, out, err, calls = self.build(d, size)
+                self.assertEqual((code, calls), (0, ""), err)
+                self.assertIn(f"SERVER={d}/lane/llama.cpp/build/bin/llama-server", out)
+
+    def test_coheres_settings(self):
+        code, out, err = bash('LANE_DIR=/l; LLAMA_DIR=/l/llama.cpp; ASR_SIZE=cohere-nano\ndie(){ exit 1; }\n' + SETTINGS +
+                              'echo "$ASR_NAME|$ASR_CTX|$LLAMA_CPP_PIN|$ASR_REPO|$MEM_HIGH|$MEM_MAX"')
+        self.assertEqual(code, 0, err)
+        name, ctx, pin, repo, high, top = out.strip().split("|")
+        # the model's training context (its config's max_position_embeddings): llama-server caps the slot there, and
+        # the routes' "context filled" guard has to know where it ends
+        self.assertEqual((ctx, pin, repo, high, top), ("4096", COHERE_PIN, "ggml-org/cohere-transcribe-2.0-nano-GGUF", "4G", "5G"))
+        # the routes know the recognizer by this name: its languages, and its silent pieces (speech-server.py)
+        self.assertTrue(name.startswith("cohere-transcribe"), name)
+        self.assertIn('asr_name.startswith("cohere-transcribe")', (REPO / "servers/speech-server.py").read_text())
+        # and a run without SPEECH_ASR reads it back from the launcher
+        self.assertIn(f"{name}) ASR_SIZE=cohere-nano ;;", SCRIPT)
+
+    REMOVAL = "# The other recognizer's files, after a SPEECH_ASR change"
+
+    def removal(self):
+        start = SCRIPT.index(self.REMOVAL)
+        return SCRIPT[start:SCRIPT.index("\ndone\n", start) + 6]
+
+    def test_the_other_recognizers_files_go_and_no_others(self):
+        qwen = ["Qwen3-ASR-0.6B-Q8_0.gguf", "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf"]
+        cohere = ["cohere-transcribe-2.0-nano-Q8_0.gguf", "mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"]
+        others = ["kokoro-v1.0.onnx", "voices-v1.0.bin", "my-cohere-transcribe-notes.gguf", "Qwen3-ASR-0.6B-Q8_0.gguf.part"]
+        for kept, gone in ((cohere, qwen), (qwen, cohere)):
+            with self.subTest(kept=kept[0]):
+                d = pathlib.Path(tempfile.mkdtemp())
+                self.addCleanup(subprocess.run, ["rm", "-rf", str(d)])
+                for f in qwen + cohere + others:
+                    (d / f).write_text("x")
+                code, out, err = bash(f'MODELS="{d}"; ASR_FILE={kept[0]}; MMPROJ_FILE={kept[1]}\n' + self.removal())
+                self.assertEqual(code, 0, err)
+                self.assertEqual(sorted(f.name for f in d.iterdir()), sorted(kept + others))
+                for f in gone:
+                    self.assertIn(f"removed {f}, not the recognizer this run installs", out)
+
+    def test_they_go_once_the_launcher_names_this_runs_recognizer(self):
+        removal = SCRIPT.index(self.REMOVAL)
+        self.assertEqual(SCRIPT.count(self.REMOVAL), 1)
+        # after everything that can stop a run before the launcher is written: the downloads, the voice check, the renders
+        for before in ('fetch "$KOKORO_URL/$KOKORO_VOICES_FILE"', 'die "SPEECH_VOICE=$VOICE is not one of the voices',
+                       'die "a template still holds an unsubstituted placeholder',
+                       'install -m 755 "$RENDER_LAUNCH" "$LAUNCHER"'):
+            with self.subTest(before=before):
+                self.assertLess(SCRIPT.index(before), removal)
+        # and before the restart that makes a running lane read the launcher again
+        self.assertLess(removal, SCRIPT.index('sudo systemctl restart "$UNIT"'))
 
 
 RENDER_ENV = """
@@ -242,13 +382,13 @@ class TheGuards(unittest.TestCase):
         # "latest": the day upstream's UI changed its files, the pinned commit's own check refused them
         # ("UI: missing required asset(s)") and every new install of the lane failed. The lane serves an API,
         # never that page: the build asks for no prebuilt UI, and none is built with npm either.
-        build = SCRIPT[SCRIPT.index('cmake -S "$LLAMA_DIR"'):SCRIPT.index("--target llama-server")]
+        build = SCRIPT[SCRIPT.index('cmake -S "$LLAMA_DIR" -B "$LLAMA_BUILD"'):SCRIPT.index("--target llama-server")]
         self.assertIn("-DLLAMA_USE_PREBUILT_UI=OFF", build)
         self.assertIn("-DLLAMA_BUILD_UI=OFF", build)
         # a build directory that failed on those files keeps them, and the build embeds what it finds
         # there even with the download off (measured 2026-11-23: "embedding stale assets", same error):
         # they are removed before the configure step
-        self.assertLess(SCRIPT.index('rm -rf "$LLAMA_DIR/build/tools/ui"'), SCRIPT.index('cmake -S "$LLAMA_DIR"'))
+        self.assertLess(SCRIPT.index('rm -rf "$LLAMA_BUILD/tools/ui"'), SCRIPT.index('cmake -S "$LLAMA_DIR" -B "$LLAMA_BUILD"'))
 
     def test_it_is_not_started_at_boot_unless_asked(self):
         self.assertIn('if [ "${SPEECH_BOOT:-0}" = "1" ]; then\n  sudo systemctl enable --now "$UNIT"', SCRIPT)

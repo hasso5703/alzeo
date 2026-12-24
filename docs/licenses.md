@@ -131,6 +131,7 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 |---|---|---|---|
 | speech | Qwen3-ASR 0.6B GGUF, [ggml-org/Qwen3-ASR-0.6B-GGUF](https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF) @ `928ab958` | The card states no license at the pinned revision and Apache 2.0 since (read on 2026-12-01); the base model, Qwen/Qwen3-ASR-0.6B, is Apache 2.0 | Yes, by the card since |
 | speech | Qwen3-ASR 1.7B GGUF, [ggml-org/Qwen3-ASR-1.7B-GGUF](https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF) @ `36a67868` | As above; the base model, Qwen/Qwen3-ASR-1.7B, is Apache 2.0 | Yes, by the card since |
+| speech | Cohere Transcribe 2.0 Nano GGUF, [ggml-org/cohere-transcribe-2.0-nano-GGUF](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF) @ `b136349f` | Apache 2.0, by the card at the pinned revision (read on 2026-12-23); the base model, CohereLabs/cohere-transcribe-2.0-nano, is Apache 2.0 | Yes, no condition |
 | speech | Kokoro v1.0 ONNX voice, [thewh1teagle/kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) release `model-files-v1.0` | The Kokoro weights are Apache 2.0 ([hexgrad/Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)); the kokoro-onnx code is MIT | Yes, no condition |
 
 ## Transcription lane
