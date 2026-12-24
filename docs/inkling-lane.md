@@ -19,8 +19,9 @@ not depend on the share; the memory and the pool do.
 
 ## Why SGLang, and this image
 
-Inkling 2 Mini is in no SGLang release yet. SGLang's cookbook serves it from the `lmsysorg/sglang:inkling-2-mini` image
-(its support is pull request sgl-project/sglang#51926) and gives a recipe for each platform, the DGX Spark's among
+The first SGLang release that serves Inkling 2 Mini is v1.0.1 (2026-12-22), later than this lane (2026-11-24). SGLang's
+cookbook served it from the `lmsysorg/sglang:inkling-2-mini` image, which the lane keeps
+(its support is pull request sgl-project/sglang#51926), and gives a recipe for each platform, the DGX Spark's among
 them, with and without DSpark. The lane pins the arm64 build of that image by its digest (its build label says
 `nightly-dev-20261120-03fde9cc`), 38.6 GB unpacked and 16.4 GB to download, and runs the cookbook's DGX Spark recipe
 with DSpark, word for word but for its memory share and, since v1.60.0, five flags and a variable measured on the box

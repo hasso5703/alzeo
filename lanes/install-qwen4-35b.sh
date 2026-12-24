@@ -25,9 +25,10 @@
 # an SGLang image of its own (37.8 GB unpacked); when the disk does not have the room, this refuses before downloading
 # anything.
 #
-# WHY SGLANG, AND THIS IMAGE. Qwen4 is in no SGLang release yet: SGLang's cookbook serves it from the lmsysorg/sglang:qwen4
-# image, pinned here by the digest of its arm64 build, with the cookbook's DGX Spark recipe (docs/qwen4-35b-lane.md says
-# each flag and what the reference box measured with it), and Qwen's card names SGLang first among the engines for it.
+# WHY SGLANG, AND THIS IMAGE. The lane is older than the first SGLang release that serves Qwen4 (v1.0.1, 2026-12-22):
+# SGLang's cookbook served it from the lmsysorg/sglang:qwen4 image, pinned here by the digest of its arm64 build, with the
+# cookbook's DGX Spark recipe (docs/qwen4-35b-lane.md says each flag and what the reference box measured with it), and
+# Qwen's card names SGLang first among the engines for it.
 # The weights are RadixArk's NVFP4 (the routed experts in NVFP4, everything else as Qwen published it), the checkpoint
 # the cookbook's DGX Spark recipe names, and RadixArk's DFlash2 draft, the one of the recipe's DFlash2 arm. The checkpoint
 # carries Qwen's tokenizer code as RadixArk copied it from Qwen's repository (the path the cookbook and Qwen's card

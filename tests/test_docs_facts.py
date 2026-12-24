@@ -485,6 +485,32 @@ class TheOpencode2DefaultInOpencodeMdIsComplete(unittest.TestCase):
         self.assertIn("writes nothing for the other major", s)
 
 
+class NoSentenceWaitsForARelease(unittest.TestCase):
+    """"In no SGLang release yet" turns false the day a release has it, and nothing in this repository moves that day: fourteen
+    such sentences, three of them on the cockpit's page, were false on 2026-12-24, one since 2026-10-19. A sentence names
+    the release and its date instead, which stay true. The changelog tells what was true at each version, and stays."""
+    WAITS = re.compile(r"\bno (?:\w+ )?release (?:yet|carries)\b|\bnot (?:in|part of) (?:a|any) (?:\w+ )?release yet\b", re.I)
+
+    def waiting(self, text):
+        # a comment's sentence goes on after its marker, a page's on its next line
+        return self.WAITS.findall(re.sub(r"\s*\n[ \t]*(?:#|//|\*)?[ \t]*", " ", text))
+
+    def test_no_page_script_or_view_says_a_release_is_still_to_come(self):
+        files = [p for p in tracked("*.md", "*.sh", "*.py", "*.js", "*.html", "*.yml", "*.template")
+                 if p.name != "CHANGELOG.md" and "tests" not in p.relative_to(REPO).parts]
+        self.assertGreater(len(files), 150)
+        told = {str(p.relative_to(REPO)): found for p in files
+                if (found := self.waiting(p.read_text(encoding="utf-8", errors="replace")))}
+        self.assertEqual(told, {}, "name the first release that has it, and its date")
+
+    def test_the_rule_reads_a_sentence_over_two_lines(self):
+        for text in ("it is in no SGLang release yet", "# (PR 1, in no\n# release yet)", "no vLLM\nrelease carries it",
+                     "not in any release yet"):
+            with self.subTest(text=text):
+                self.assertTrue(self.waiting(text))
+        self.assertEqual(self.waiting("first released in v1.0.1 on 2026-12-22, no release notes yet"), [])
+
+
 class ThePagesNameEveryLane(unittest.TestCase):
     """The lists a page writes by hand stopped at the lanes there were when it was written: docs/pair.md at seven text lanes
     of eleven, the README's Operations without MiniMax-H3-Image, and docs/agents-and-network.md called opencode 1.19.6 the

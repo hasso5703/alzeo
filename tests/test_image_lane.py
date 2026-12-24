@@ -359,7 +359,7 @@ def pre_image(patch: pathlib.Path) -> str:
 
 
 class TheTurboPatches(unittest.TestCase):
-    """sgl-project/sglang#43391 (merged 2026-10-10, in no release yet), its runtime part
+    """sgl-project/sglang#43391 (merged 2026-10-10, first released in v0.5.22), its runtime part
     backported to the v0.5.21 pin, one file per patch as CI requires: the Turbo's
     eight-step sigma grid goes from its model_index.json to the sampler. The upstream tests
     of that PR passed on the backport (58 of 58, 2026-10-10)."""

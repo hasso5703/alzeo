@@ -18,9 +18,10 @@
 # install.sh says so and goes on, and ./install.sh --no-image-h3 leaves the lane out of the run
 # that passes it.
 #
-# WHY A LANE OF ITS OWN. SGLang serves this model from its main branch only (sgl-project/sglang
-# PR 49552, merged on 2026-11-10, in no release yet), and the Qwen-Image 2.1 lane runs the v0.5.21
-# release: two runtimes, so two venvs, two units and two ports. The release wheel goes in first,
+# WHY A LANE OF ITS OWN. When it was measured (2026-11-11), SGLang served this model from its main
+# branch only (sgl-project/sglang PR 49552, merged on 2026-11-10, first released in v1.0.0 on
+# 2026-12-04), and the Qwen-Image 2.1 lane runs the v0.5.21 release: two runtimes, so two venvs,
+# two units and two ports. The release wheel goes in first,
 # v0.5.23, whose torch, kernels and transformers are the ones that main asks for, then the source
 # at the commit measured on the reference box (2026-11-11), then the kernel packages of SGLang's
 # DGX Spark recipe for this model.

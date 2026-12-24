@@ -36,7 +36,7 @@ does it all at install and proves it serves; `--no-image-h3` leaves it out of th
   no other lane: its unit's `Conflicts=` stops the lane that serves, and a 64 GB DGX Spark is refused.
 - **The runtime:** the `sglang[diffusion]` 0.5.23 wheel, whose torch (2.14.1), sglang-kernel (0.4.10),
   transformers (5.19.0) and diffusers (0.37.0) are the ones SGLang's main asks for, then SGLang's main
-  at `49f1a44ee348` (the support for this model, PR 49552, is in no release yet), then the kernel
+  at `49f1a44ee348` (the support for this model, PR 49552, came after 0.5.23, first released in v1.0.0), then the kernel
   packages of SGLang's DGX Spark recipe: flash-attn-4 4.0.0b38 and FlashInfer 0.7.2's cubins and its
   jit-cache package for CUDA 13.0, each FlashInfer wheel checked by the sha256 its release publishes.
 
