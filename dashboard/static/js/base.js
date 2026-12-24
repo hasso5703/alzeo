@@ -612,7 +612,7 @@ function apply(state){
       }catch(e){
         if (!errors[name]) renderErr[name] = e.message;   // a bug here, not a dead source
         warnOnce(name, e.message);
-        if (name === 'engine_info') try { (HANDLERS.engine_info_down || []).forEach(f => f()); } catch { /* keep going */ }
+        try { (HANDLERS[name + '_down'] || []).forEach(f => f()); } catch { /* keep going */ }   // engine_info, room
       }
     }
   }
@@ -2731,10 +2731,10 @@ on('update', d => { F.update = d || {}; });
 on('lanes_ready', d => { F.lanesReady = d || {}; });
 on('lanes_startable', d => { F.lanesStartable = d || {}; });
 // the room a Load needs (v1.70.2): the cockpit's verdict for each lane of lanes/room.json, and what holds the memory
-on('room', d => {
-  F.room = d && !d.error ? d : null;
-  if (SHEET && SHEET.nano) $('sh-nano').onroom();
-});
+const roomSays = d => { F.room = d; if (SHEET && SHEET.nano) $('sh-nano').onroom(); };
+on('room', roomSays);
+// a reading that failed: the last verdict is no longer the box's, and went on refusing a Load once the memory was freed
+on('room_down', () => roomSays(null));
 // an update that waits for a lane's Load: {unit: [what its new unit lacks]} (cockpit.py, pending_units)
 on('pending', d => { F.pending = d || {}; });
 // the target each waiting unit serves (cockpit.py, pending_target): a Load toward another target neither

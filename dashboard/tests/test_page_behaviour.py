@@ -723,6 +723,21 @@ class TheLoadWeighsItsOwnJourney(unittest.TestCase):
             self.assertIn("already serving", r["toast"])
         self.assertNotIn("short.", r["toast"])
 
+    def test_a_reading_of_the_room_that_fails_refuses_nothing(self):
+        """The page kept the last verdict when a reading failed: with the memory freed since, it went on refusing the Load
+        until a good reading or a reload (found in review of v1.70.2). The lane's own start still checks its room."""
+        r = run(self, r"""
+        const unit = 'qwen38-qwen4-35b-fp8.service';
+        feed({room: {serving: null, avail_mib: 8192, holders: [], keep_mib: 4096, mem_total_mib: 124546,
+                     units: {[unit]: {fits: false, verdict: 'no', free_after_mib: 8192, short_mib: 43752, need_mib: 47848, kind: 'fixed'}}}});
+        const kept = !!F.room;
+        feed({room: {error: 'the collector failed'}});
+        const cleared = F.room;
+        feed({room: {serving: null, avail_mib: 90000, holders: [], units: {}}});
+        report({kept, cleared, back: !!F.room});
+        """)
+        self.assertEqual(r, {"kept": True, "cleared": None, "back": True})
+
     def test_the_room_is_weighed_again_right_before_the_serving_lane_stops(self):
         """Its switch can download for an hour, and the box fill meanwhile: weighed once, when the window opened, the Load
         then stopped the lane that served and its own start was refused, no lane left (second code review of v1.70.2)."""
