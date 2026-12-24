@@ -2720,7 +2720,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
   if [ "$NANO_BOOT_ONLY" -eq 1 ]; then exit 0; fi
   # Mistral Vibe, on a box that has it (docs/vibe.md): a file of its own, whether or not this box uses OpenCode.
   python3 -IB "$REPO_DIR/clients/vibe-gen.py" --units "${MISTRAL_5_NANO_UNIT%/*}" \
-    || echo "NOTE: Vibe keeps its previous settings for this lane; run ./clients/vibe-gen.py by hand"
+    || echo "NOTE: Vibe keeps its previous settings for this lane (why is said above)"
   if [ -f "$CONFIG_DIR/opencode.off" ]; then
     echo "OpenCode integration is off on this box. The default stays unchanged."
   else

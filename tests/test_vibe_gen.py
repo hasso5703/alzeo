@@ -148,8 +148,26 @@ class Generator(VibeBox):
         self.gen()
         before = self.file.read_bytes()
         self.unit.write_text(re.sub(r"--max-model-len[= ]\S+", "--max-model-len 99999", self.unit.read_text()))
-        self.assertIn("window", self.gen(rc=3))
+        said = self.gen(rc=3)
+        self.assertIn("--nano-load", said, "running it again would say the same: a profile is what is missing")
         self.assertEqual(self.file.read_bytes(), before)
+        self.invoke("switch-model.sh", NAME, "--clients", ok=False)       # OpenCode's part refuses such a unit too
+        self.assertIn("--nano-load", self.output)
+        self.assertNotIn("by hand", self.output)
+
+    def test_it_says_which_vibe_reads_the_file(self):
+        self.assertIn("3.2.4", self.gen(), "an older Vibe has no config.d, and no such model under /model")
+
+    def test_a_removal_says_that_vibe_still_starts_on_the_model(self):
+        # Vibe then runs its own default, a model hosted by Mistral
+        config = self.vibe / "config.toml"
+        for line, told in ((f'active_model = "{ALIAS}"', True), (f"active_model='{ALIAS}'  # mine", True),
+                           ('active_model = "devstral"', False), (f'# active_model = "{ALIAS}"', False)):
+            with self.subTest(line=line):
+                self.gen()
+                config.write_text(line + "\n")
+                self.assertEqual("active_model" in self.gen("--remove"), told)
+                self.assertEqual(config.read_text(), line + "\n")
 
     def test_dry_run_writes_nothing(self):
         self.assertIn("would write", self.gen("--dry-run"))
@@ -198,7 +216,7 @@ class Followed(VibeBox):
     def test_a_refusal_never_fails_the_switch(self):
         self.vibe.write_text("not a folder")
         self.invoke("switch-model.sh", NAME, "--clients")
-        self.assertIn("vibe-gen.py", self.output)
+        self.assertIn("Vibe keeps its previous settings", self.output)
 
     def follow(self, **env):
         """install.sh's nano_clients_follow, as written, on this test's unit."""

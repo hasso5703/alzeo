@@ -2395,7 +2395,7 @@ nano_clients_follow(){
   else
     # Mistral Vibe, on a box that has it (docs/vibe.md): the switch above does it itself
     python3 -IB "$REPO_DIR/clients/vibe-gen.py" --units "${MISTRAL_5_NANO_UNIT_PATH%/*}" \
-      || echo "NOTE: Vibe keeps its previous settings for the Mistral 5 Nano lane; run ./clients/vibe-gen.py by hand"
+      || echo "NOTE: Vibe keeps its previous settings for the Mistral 5 Nano lane (why is said above)"
   fi
 }
 side_install(){  # $1 lane, $2 its mode (side_mode), $3 1 when named (--with-<lane>): runs its installer
