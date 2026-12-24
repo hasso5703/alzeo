@@ -2800,6 +2800,21 @@ class TheGuardsFlags(unittest.TestCase):
             self.assertEqual(lc.preflight_flags({"state": "failed"}, unit_sub="failed", preflight=said), {"state": "failed"})
 
 
+    def test_a_lane_that_waits_for_room_in_its_start_is_held_with_its_numbers(self):
+        """v1.70.2: the room mode waits up to 10 min inside the unit's ExecStart, where a
+        Type=simple unit already reads active and running: the lane is held there too, with the guard's numbers, and a
+        start after the wait is not taken for it."""
+        line = ("preflight: qwen38-sglang.service waits for room: its engine needs 54.0 GiB available to start and the box "
+                "has 40.2 GiB, waited 30 s of 600. The largest other holders: python3 25.0 GiB")
+        said = lc.parse_preflight([line])
+        self.assertEqual(said, {"verdict": "waits for room", "reason": line.split("waits for room: ", 1)[1]})
+        for sub in ("running", "start", "start-pre"):
+            self.assertEqual(lc.preflight_flags({"state": "starting"}, unit_sub=sub, preflight=said),
+                             {"state": "starting", "held": said["reason"]}, sub)
+        self.assertNotIn("held", lc.preflight_flags({"state": "ready"}, unit_sub="running", preflight=said))
+        later = lc.parse_preflight([line, "preflight: qwen38-sglang.service starts: room for its engine, 60.0 GiB available"])
+        self.assertEqual(later["verdict"], "starts")
+
     def test_deepseeks_memory_gate_is_read_as_lacking_room(self):
         """The DeepSeek V4.1 unit's memory gate (its ExecStart, exit 78) writes « memory gate: <unit> needs N GiB ... »,
         not the guard's « preflight: » words: the cockpit said nothing of that refusal (found in the v1.70.2 design,

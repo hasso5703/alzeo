@@ -996,13 +996,14 @@ def wedge_plan(*, decided: bool, prev_state: str | None, wedged_since: float | N
 # The DeepSeek V4.1 unit's memory gate (its ExecStart, exit 78) says « memory gate: <unit> needs N GiB ... », read as the
 # lanes beside every lane say « lacks room » (the cockpit said nothing of that refusal before v1.70.2).
 PREFLIGHT_RE = re.compile(r"preflight: (?:NOT starting (\S+): (.+?), still after \d+ s\."
-                          r"|(\S+) (waits|starts|cannot start|lacks its files|lacks its model|lacks room): (.+))"
+                          r"|(\S+) (waits for room|waits|starts|cannot start|lacks its files|lacks its model|lacks room): (.+))"
                           r"|memory gate: (\S+) (needs .+)")
 
 
 def parse_preflight(lines: list[str]) -> dict | None:
     """The guard's last word among these journal lines: {"verdict": "waits" | "refused" |
-    "starts" | "cannot start" | "lacks its files" | "lacks its model" | "lacks room", "reason": str}, or None when it said nothing.
+    "starts" | "cannot start" | "lacks its files" | "lacks its model" | "lacks room" | "waits for room", "reason": str}, or
+    None when it said nothing.
     "cannot start" is the flash launcher's: a GPU outside its ATS addressing mode, which no wait
     or reboot changes (flash-ats-check.sh, issue #54). "lacks its files" is the Flash FP4-Local
     unit's: its checkpoint or a copy of its n-gram table is missing, which its Load brings back; "lacks its model" and "lacks
@@ -1037,6 +1038,10 @@ def preflight_flags(state: dict, *, unit_sub: str, preflight: dict | None) -> di
         return state
     out = dict(state)
     if preflight["verdict"] == "waits" and unit_sub == "start-pre" and state.get("state") == "starting":
+        out["held"] = preflight["reason"]
+    # the room mode waits inside the unit's ExecStart (v1.70.2), where a Type=simple unit already reads running
+    elif preflight["verdict"] == "waits for room" and unit_sub in ("start-pre", "start", "running") \
+            and state.get("state") == "starting":
         out["held"] = preflight["reason"]
     elif preflight["verdict"] == "refused" and state.get("state") == "failed":
         out["refused"] = preflight["reason"]

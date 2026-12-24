@@ -13,6 +13,7 @@ for, or while nvidia-smi does not answer, and lets anything else through.
 These run the guard as written against a fake /proc/meminfo, a fake nvidia-smi and a fake
 /proc, and pin where the units and the installers put it."""
 import importlib.util
+import json
 import pathlib
 import re
 import shutil
@@ -113,7 +114,9 @@ class Box:
                "QWEN38_PREFLIGHT_SMI_TIMEOUT_S": str(smi_timeout_s),
                "QWEN38_PREFLIGHT_DOCKER": str(self.t / "docker"),
                # the repository's registry, named: the script looks for nothing beside itself
-               "QWEN38_PREFLIGHT_REGISTRY": str(REPO / "lanes/lane_registry.py"), **(extra or {})}
+               "QWEN38_PREFLIGHT_REGISTRY": str(REPO / "lanes/lane_registry.py"),
+               # the room mode's table of measured needs: none unless a test writes one (room.json in the box)
+               "QWEN38_PREFLIGHT_ROOM_FILE": str(self.t / "room.json"), **(extra or {})}
         t0 = time.monotonic()
         r = subprocess.run(["bash", str(GUARD), "qwen38-test.service"] + ([mode] if mode else []), capture_output=True,
                            text=True, env=env, timeout=120)
@@ -526,6 +529,26 @@ class TheCockpitReadsWhatItWrites(unittest.TestCase):
         self.assertEqual(flags.get("room"), said["reason"])
 
 
+    def test_a_wait_for_room_is_what_the_cockpit_shows_as_held(self):
+        """The room mode's calm wait (v1.70.2): the cockpit reads its line as the lane held, with the guard's numbers."""
+        self.box.smi("exit 0")
+        (self.box.t / "systemctl").write_text("#!/bin/sh\necho '{ argv[]=/bin/bash -c docker run x ; }'\n")
+        (self.box.t / "systemctl").chmod(0o755)
+        (self.box.t / "room.json").write_text(json.dumps({"units": {"qwen38-test.service": {"need_mib": 96 * 1024}}}))
+        (self.box.t / "meminfo").write_text("MemTotal:       127535268 kB\nMemAvailable:   62914560 kB\n")
+        rc, out, _ = self.box.run(mode="room", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                       "QWEN38_PREFLIGHT_ROOM_WAIT_S": "2", "QWEN38_PREFLIGHT_ROOM_SAY_S": "1"})
+        self.assertEqual(rc, 78, out)
+        waiting = [ln for ln in out.splitlines() if "waits for room" in ln]
+        self.assertTrue(waiting, out)
+        said = self.lc.parse_preflight(waiting)
+        self.assertEqual(said["verdict"], "waits for room", out)
+        self.assertTrue(said["reason"].startswith("its engine needs 100.0 GiB available to start and the box has 60.0 GiB"), said)
+        flags = self.lc.preflight_flags({"state": "starting"}, unit_sub="running", preflight=said)
+        self.assertEqual(flags.get("held"), said["reason"])
+        # and once it gave up, the last word is the refusal
+        self.assertEqual(self.lc.parse_preflight(out.splitlines())["verdict"], "lacks room")
+
 # The reference box's MemTotal: 127,535,268 KiB, 130,596,114,432 bytes, the device total torch reports on GB10 (read in the
 # Nano's container, 2026-12-23), and the 3 GiB the guard adds for the engine's own processes (engine-preflight.sh)
 BOX_TOTAL_KIB = 127535268
@@ -639,6 +662,93 @@ class TheRoomAVllmEngineAsks(unittest.TestCase):
         rc, out, secs = self.room(wait_s=6)
         self.assertEqual(rc, 0, out)
         self.assertGreater(secs, 1.0, out)
+
+
+class TheMeasuredRoomOfALane(unittest.TestCase):
+    """v1.70.2: the room mode reads the lane's need MEASURED on the reference box
+    (room.json beside the guard: its lowest point from an empty box, and the least a lane that sizes its pool to what it
+    finds starts with), keeps the cockpit's 3 GiB floor and a 1 GiB margin, waits calmly with its numbers (rule 3), and
+    refuses with exit 78 and what holds the memory."""
+
+    GIB = 1048576  # KiB
+
+    def setUp(self):
+        self.box = Box()
+        self.addCleanup(self.box.done)
+        self.box.smi("exit 0")
+        # no share in the command: only the measured need decides
+        (self.box.t / "systemctl").write_text("#!/bin/sh\necho '{ argv[]=/bin/bash -c docker run x ; }'\n")
+        (self.box.t / "systemctl").chmod(0o755)
+
+    def table(self, entry):
+        (self.box.t / "room.json").write_text(json.dumps({"units": {"qwen38-test.service": entry}}))
+
+    def mem(self, avail_gib):
+        (self.box.t / "meminfo").write_text(f"MemTotal:       {BOX_TOTAL_KIB} kB\nMemFree:        1000 kB\n"
+                                            f"MemAvailable:   {int(avail_gib * self.GIB)} kB\n")
+
+    def room(self, wait_s=0, say_s=30):
+        return self.box.run(mode="room", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                "QWEN38_PREFLIGHT_ROOM_WAIT_S": str(wait_s),
+                                                "QWEN38_PREFLIGHT_ROOM_SAY_S": str(say_s)})
+
+    def test_the_measured_need_and_the_floor_and_margin_decide_to_the_kib(self):
+        self.table({"need_mib": 96 * 1024})
+        self.mem(100)
+        rc, out, _ = self.room()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("starts: room for its engine, 100.0 GiB available for the 100.0 GiB it needs", out)
+        (self.box.t / "meminfo").write_text(f"MemTotal:       {BOX_TOTAL_KIB} kB\nMemAvailable:   {100 * self.GIB - 1} kB\n")
+        rc, out, _ = self.room()
+        self.assertEqual(rc, 78, out)
+        self.assertIn("preflight: qwen38-test.service lacks room: its engine needs 100.0 GiB available to start (what it took "
+                      "at its lowest point from an empty box, measured on the reference box, and a 4 GiB margin)", out)
+
+    def test_a_lane_that_sizes_its_pool_starts_smaller_above_its_minimum(self):
+        self.table({"need_mib": 96 * 1024, "min_need_mib": 50 * 1024})
+        self.mem(70)
+        rc, out, _ = self.room()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("starts: room for a smaller pool, 70.0 GiB available, its full pool needs 100.0 GiB", out)
+        self.mem(53.9)
+        rc, out, _ = self.room()
+        self.assertEqual(rc, 78, out)
+        self.assertIn("its engine needs 54.0 GiB available to start", out)
+
+    def test_it_waits_calmly_with_its_numbers_and_starts_once_the_memory_is_back(self):
+        import threading
+        self.table({"need_mib": 96 * 1024})
+        self.mem(60)
+        threading.Timer(2.5, self.mem, (101,)).start()
+        rc, out, secs = self.room(wait_s=20, say_s=1)
+        self.assertEqual(rc, 0, out)
+        self.assertGreater(secs, 2.0, out)
+        self.assertIn("preflight: qwen38-test.service waits for room: its engine needs 100.0 GiB available to start and the "
+                      "box has 60.0 GiB, waited 0 s of 20.", out)
+        self.assertGreaterEqual(out.count("waits for room"), 2, "said again while it waits")
+        self.assertIn("starts: room for its engine", out)
+
+    def test_a_table_it_cannot_read_or_without_the_lane_falls_back_to_the_share(self):
+        (self.box.t / "systemctl").write_text("#!/bin/sh\necho '{ argv[]=/bin/bash -c docker run --gpu-memory-utilization 0.74 ; }'\n")
+        want = vllm_asks_kib("0.74") + EXTRA_KIB
+        for text in ("not json", json.dumps({"units": {"qwen38-other.service": {"need_mib": 10}}}),
+                     json.dumps({"units": {"qwen38-test.service": {"need_mib": "96"}}})):
+            with self.subTest(table=text[:30]):
+                (self.box.t / "room.json").write_text(text)
+                (self.box.t / "meminfo").write_text(f"MemTotal:       {BOX_TOTAL_KIB} kB\nMemAvailable:   {want} kB\n")
+                self.assertEqual(self.room()[0], 0)
+                (self.box.t / "meminfo").write_text(f"MemTotal:       {BOX_TOTAL_KIB} kB\nMemAvailable:   {want - 1} kB\n")
+                self.assertEqual(self.room()[0], 78)
+
+    def test_a_vllm_lanes_own_extra_from_the_table(self):
+        """What a vLLM engine's own processes take before it measures, lane by lane (Bolt 5.3 GiB)."""
+        (self.box.t / "systemctl").write_text("#!/bin/sh\necho '{ argv[]=/bin/bash -c docker run --gpu-memory-utilization 0.74 ; }'\n")
+        self.table({"extra_mib": 6 * 1024})
+        want = vllm_asks_kib("0.74") + 6 * self.GIB
+        (self.box.t / "meminfo").write_text(f"MemTotal:       {BOX_TOTAL_KIB} kB\nMemAvailable:   {want} kB\n")
+        self.assertEqual(self.room()[0], 0)
+        (self.box.t / "meminfo").write_text(f"MemTotal:       {BOX_TOTAL_KIB} kB\nMemAvailable:   {want - 1} kB\n")
+        self.assertEqual(self.room()[0], 78)
 
 
 class TheVllmUnitsCheckTheirRoom(unittest.TestCase):
