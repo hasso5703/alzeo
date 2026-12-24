@@ -392,7 +392,7 @@ class TheUnitsRunTheHeadFirst(unittest.TestCase):
                 if "TemporaryFileSystem=__HOME__/.config/qwen38:ro" in text:
                     self.assertIn("\nBindReadOnlyPaths=-__HOME__/.config/qwen38/lane-head.sh\n", text)
                 seen.append(name)
-        self.assertEqual(len(seen), 22, seen)
+        self.assertEqual(len(seen), 23, seen)
 
     def test_every_installer_that_puts_the_guard_in_place_puts_the_head_beside_it(self):
         import re
