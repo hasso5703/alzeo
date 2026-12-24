@@ -9,6 +9,7 @@ written in chat_template_kwargs (SGLang's enum has no "off"); an off level sets 
 request's own, and a level that keeps the reasoning leaves a request's enable_thinking false alone (the tokenizer raises on
 the two disagreeing). Every other lane, route or doubt goes as it came. And POST /v1/systemone is refused on a Qwen4 lane
 (2026-12-04): nothing of it is measured there, and its levers write Qwen3.8's chat format."""
+import http.client
 import http.server
 import io
 import json
@@ -265,6 +266,28 @@ class ThroughTheProxy(unittest.TestCase):
             FakeVllm.bodies.clear()
         self.mod.invalidate_pool()
         self.mod.served_models()
+
+    def answered(self, path, body):
+        """(status, JSON body) of one request through the proxy."""
+        raw = json.dumps(body).encode()
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        try:
+            c.request("POST", path, raw, {"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"})
+            r = c.getresponse()
+            return r.status, json.loads(r.read())
+        finally:
+            c.close()
+
+    def test_a_request_system_one_would_refuse_at_its_schema_hears_first_that_the_lane_does_not_answer_it(self):
+        """The cockpit's probe: no state, so that no model runs. It got the schema's 422, which says "served"."""
+        probe = {"model": "jev-latest", "questions": {}}
+        status, out = self.answered("/v1/systemone", probe)
+        self.assertEqual(status, 400, out)
+        self.assertIn(f"this box serves {QWEN4} now, a Qwen4 lane", out["detail"]["message"])
+        FakeVllm.served = "qwen3.8-27b"
+        self.mod.invalidate_pool()
+        status, out = self.answered("/v1/systemone", probe)
+        self.assertEqual((status, out["detail"][0]["loc"]), (422, ["body", "state"]))
 
     def post(self, body):
         raw = json.dumps(body).encode()

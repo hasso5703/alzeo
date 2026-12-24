@@ -7020,8 +7020,9 @@ def systemone_available(max_age: float = 60.0) -> dict:
     """Does the proxy in front of this box answer /v1/systemone, and which lane does it
     answer for? Asked with a request that cannot reach the model: no `state`, which a
     proxy that serves the route refuses at the schema with 422, and a proxy that does not
-    relays to the engine, where the path does not exist. So the probe costs no inference
-    either way, and the answer is cached for a minute.
+    relays to the engine, where the path does not exist. On a lane System One does not
+    serve on, the proxy says so first, 400 with its reason (v6.77). So the probe costs no
+    inference either way, and the answer is cached for a minute.
 
     The proxy refuses that probe at the schema with or without an engine behind it, and
     served_model_name() falls back to the 27B's name when no engine gives one: with nothing
@@ -7062,25 +7063,6 @@ def systemone_available(max_age: float = 60.0) -> dict:
         return {"available": False, "lane": "", "status": None,
                 "reason": f"{DS4_LANE_NAME[ds4]} is serving: System One is answered by {who}, "
                           f"on SGLang, so load {one}"}
-    if text and text[0] == LFM25_UNIT:
-        # the proxy refuses it there (v6.60): its template begins every answer with its reasoning, so the token System
-        # One reads is never an option's label. An SGLang text lane, and the proxy's schema refuses the probe below
-        # before it reads the lane: the probe would have said it serves.
-        return {"available": False, "lane": "", "status": None,
-                "reason": f"the Liquid AI LFM2.5 24B-A2B lane is serving: System One is answered by {who} "
-                          f"(its chat template begins every answer with its reasoning), so load {one}"}
-    if text and text[0] == INKLING_UNIT:
-        # the proxy refuses it there (v6.62): its card says its lowest reasoning effort does not turn the reasoning
-        # off, so the token System One reads is its thought's, never an option's label. An SGLang text lane, refused
-        # here before the probe below, as the LFM2.5 lane is.
-        return {"available": False, "lane": "", "status": None,
-                "reason": f"the Inkling 2 Mini lane is serving: System One is answered by {who} "
-                          f"(it reasons before every answer, at any effort), so load {one}"}
-    if text and text[0] == MUSE_GLIMMER_UNIT:
-        # the proxy refuses it there (v6.77), for the same reason: the model writes its reasoning's channel first
-        return {"available": False, "lane": "", "status": None,
-                "reason": f"the Muse Glimmer 1.5 30B lane is serving: System One is answered by {who} "
-                          f"(it reasons before every answer, at any effort), so load {one}"}
     b12x = next((u for u in TABLE_LANES if states.get(u) in lc.BUSY_STATES), None)
     if text is None and b12x:
         # the proxy refuses it on every vLLM lane (v6.43), the Liquid AI LFM3 lane's included
@@ -7111,8 +7093,13 @@ def systemone_available(max_age: float = 60.0) -> dict:
             out["reason"] = str(e)
         except urllib.error.HTTPError as e:
             out["status"] = e.code
-            if e.code in (400, 422):
+            if e.code == 422:
                 out["available"] = True
+            elif e.code == 400:                          # the lane that serves does not answer it (proxy v6.77), in its words
+                try:
+                    out["reason"] = str(json.loads(e.read(65536))["detail"]["message"])
+                except Exception:  # noqa: BLE001
+                    out["reason"] = "the proxy refuses System One on the lane that serves"
             elif e.code == 404:
                 out["reason"] = ("the proxy in front of this box does not serve /v1/systemone. "
                                  "It arrives with keepalive-proxy v6.19; run ./install.sh to "

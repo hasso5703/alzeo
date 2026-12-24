@@ -189,23 +189,6 @@ class TheTwentySevenBsFactsAreNotItsOwn(Base):
                 with self.ck.STATE_LOCK:
                     self.ck.STATE["engine_info"] = saved
 
-    def test_system_one_is_said_unavailable_without_asking_the_proxy(self):
-        """The proxy refuses it on this lane (v6.60), but its schema refuses the cockpit's probe first, with the 422
-        that reads as "it serves": the cockpit says why before any probe."""
-        self.lane_serving()
-        asked = []
-        saved = self.ck.urllib.request.urlopen
-        self.ck.urllib.request.urlopen = lambda req, timeout=None: asked.append(req.full_url)
-        self.ck.SYSTEMONE_CACHE.update(data=None, ts=0.0, key=None)
-        try:
-            out = self.ck.systemone_available(max_age=0)
-        finally:
-            self.ck.urllib.request.urlopen = saved
-        self.assertFalse(out["available"])
-        self.assertIn("the Liquid AI LFM2.5 24B-A2B lane is serving", out["reason"])
-        self.assertIn("begins every answer with its reasoning", out["reason"])
-        self.assertEqual(asked, [])
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -46,6 +46,11 @@ touches nothing the installed lane runs before the new one is ready ([speech-lan
 **The cockpit's generation probe** passes as soon as a lane begins to serve: Now went on saying "no text engine is ready" of it
 for up to 90 s after each start.
 
+**System One is no longer offered on the Qwen4 35B-A3B lane**, which does not answer it: the Decide view said it was there, and
+its first question was refused. The cockpit's probe carries no state, so that no model runs, and the proxy refused it at the
+schema before it looked at the lane, which reads as "served". The proxy (v6.77) now says first that the lane does not answer it
+and why, the cockpit shows those words, and three lanes lose the special case they had against it.
+
 What an update does: it puts in the Muse Glimmer lane's unit, on demand, and the proxy and the cockpit restart. The lane that
 serves goes on: no file its engine reads changes. A speech lane keeps its recognizer.
 

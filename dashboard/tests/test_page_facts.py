@@ -8,6 +8,8 @@ environment pointed at a throwaway box, and nothing here reaches the network.
 """
 import html.parser
 import importlib.util
+import io
+import json
 import os
 import shutil
 import sys
@@ -202,6 +204,32 @@ class SystemOneIsAnsweredByATextLane(Base):
         self.assertTrue(out["available"])
         self.assertEqual(out["lane"], "qwen3.8-flash-next")
         self.assertEqual(len(self.asked), 1)
+
+    def test_a_lane_the_proxy_refuses_it_on_is_said_in_the_proxys_words(self):
+        """The probe was refused at the schema on every lane, which says "served": the Decide view offered System One on
+        the Qwen4 35B-A3B lane, and three other lanes had a branch of their own here against it. The proxy now refuses the
+        lane before the schema, and what it says is what the tab shows."""
+        spec = importlib.util.spec_from_file_location("kproxy_page_facts", REPO / "servers/keepalive-proxy.py")
+        kp = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(kp)
+        kp._SERVED["engine"] = "sglang"
+        for unit, name in (("qwen38-qwen4-35b.service", "qwen4-35b-a3b"), ("qwen38-lfm25.service", "lfm2.5-24b-a2b"),
+                           ("qwen38-inkling.service", "inkling-2-mini"), ("qwen38-muse-glimmer.service", "muse-glimmer-1.5-30b")):
+            with self.subTest(lane=name):
+                with self.assertRaises(kp.SystemOneUsage) as refused:
+                    kp.systemone_lane((name,))
+                said = str(refused.exception)
+                body = json.dumps({"detail": {"error_type": refused.exception.error_type, "message": said}}).encode()
+
+                def refuse(req, timeout=None, body=body):
+                    raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(body))
+
+                self.ck.urllib.request.urlopen = refuse
+                with self.ck.LIFE_LOCK:
+                    self.ck.LIFE["states"] = {unit: "ready"}
+                out = self.ck.systemone_available(max_age=0.0)
+                self.assertEqual((out["available"], out["reason"]), (False, said))
+                self.assertIn(f"this box serves {name} now", said)
 
     def test_the_minute_of_cache_ends_with_the_lane(self):
         self.states(sglang="ready")

@@ -70,7 +70,9 @@ the Anthropic routes SGLang writes max for xhigh, which the template refuses: an
 level, which the template reads as xhigh, and a request with its thinking off (disabled, which SGLang refuses, or no
 thinking field, as Claude Code sends it) goes out as low. The tools Claude Code's ToolSearch loads can be
 called on it too (loaded_tools, v6.76), where its template wrote nothing for them. POST /v1/systemone is refused on the
-lane, as on the others that begin every answer with their reasoning.
+lane, as on the others that begin every answer with their reasoning. And every refusal of a lane there comes before the
+request's schema is read (systemone_lane): the cockpit's probe, which has no state, got the schema's 422, which reads as
+"served", on lanes that do not answer it.
 
 v6.76: a body over MAX_BODY_BYTES is refused in words Mistral Vibe acts on too (too_large): "input too large", on which it
 compacts its session, where "body_too_large" stopped its turn and every one after it, the session still holding the same
@@ -6495,6 +6497,17 @@ def systemone_model(requested):
         # name its model is worse than a wait.
         raise SystemOneHold("this lane has not named itself yet: GET /v1/models did not answer, so no "
                             "answer here could say which model produced it; retry in a few seconds")
+    systemone_lane(names)
+    if requested in SYSTEMONE_ALIASES or requested in names:
+        return names[0] if requested in SYSTEMONE_ALIASES else requested
+    raise SystemOneUsage(f"Unknown model: {requested}", plain=False)
+
+
+def systemone_lane(names):
+    """The refusal of a lane System One does not serve on, by the names it serves, whatever it is asked. v6.77: said before
+    the request's schema is read too (_systemone_inner). The cockpit's probe carries no state, so that no model runs: it was
+    refused at the schema on every lane, 422, which says "served", and the Decide view offered System One on the Qwen4
+    35B-A3B lane, whose first question was then refused."""
     if _SERVED["engine"] == "llamacpp":
         # v6.55: its option labels are read off top_logprobs as SGLang gives them, which llama.cpp gives otherwise, and
         # nothing here was measured on it: the lanes it serves on are named, as on vLLM
@@ -6523,9 +6536,6 @@ def systemone_model(requested):
         raise SystemOneUsage(f"System One serves on the 27B and the flash lanes (SGLang): this box serves "
                              f"{names[0]} now, which begins every answer with its reasoning, so its first "
                              f"token is never an option's label. Load one of those lanes from the cockpit.", plain=False)
-    if requested in SYSTEMONE_ALIASES or requested in names:
-        return names[0] if requested in SYSTEMONE_ALIASES else requested
-    raise SystemOneUsage(f"Unknown model: {requested}", plain=False)
 
 
 def systemone_guard(plan):
@@ -11682,6 +11692,10 @@ class H(BaseHTTPRequestHandler):
     def _systemone_inner(self, body, json_hdr):
         cancel, live = threading.Event(), set()
         try:
+            try:
+                systemone_lane(served_models())
+            except EngineUnreachable:
+                pass                     # no engine to name a lane: the schema first, as the hosted API
             req = systemone_parse(body)
             plan = systemone_plan(req)
             model = systemone_model(req["model"])
