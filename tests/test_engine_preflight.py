@@ -727,8 +727,9 @@ class TheMeasuredRoomOfALane(unittest.TestCase):
         rc, out, secs = self.room(wait_s=20, say_s=1)
         self.assertEqual(rc, 0, out)
         self.assertGreater(secs, 2.0, out)
-        self.assertIn("preflight: qwen38-test.service waits for room: its engine needs 100.0 GiB available to start and the "
-                      "box has 60.0 GiB, waited 0 s of 20.", out)
+        # 1 s on a slow runner (GitHub's, 2026-12-25)
+        self.assertRegex(out, r"preflight: qwen38-test\.service waits for room: its engine needs 100\.0 GiB available to start and the "
+                              r"box has 60\.0 GiB, waited [01] s of 20\.")
         self.assertGreaterEqual(out.count("waits for room"), 2, "said again while it waits")
         self.assertIn("starts: room for its engine", out)
 

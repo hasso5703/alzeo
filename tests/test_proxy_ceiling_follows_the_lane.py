@@ -14,6 +14,7 @@ import importlib.util
 import io
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -192,9 +193,11 @@ class ASwitchLeavesThatProxyAlone(unittest.TestCase):
 
     def test_opencode_web_is_restarted_only_for_new_limits(self):
         text = self.TEXT
-        i = text.index('sudo systemctl restart opencode-web.service \\\n      && echo "opencode-web.service restarted')
-        guard = text[text.rfind("\n  if ", 0, i):i]
-        self.assertIn('"$(oc_configs_sum)" != "$SW_OC_SUM_BEFORE"', guard)
+        restart = 'sudo systemctl restart opencode-web.service \\\n      && echo "opencode-web.service restarted'
+        guards = [text[text.rfind("\n  if ", 0, m.start()):m.start()] for m in re.finditer(re.escape(restart), text)]
+        self.assertEqual(len(guards), 2, "the switch of the 27B lane's targets, and name_clients")
+        self.assertIn('if [ "$before" != "$({ cat "$CONFIG_DIR/opencode.json"', guards[0])
+        self.assertIn('"$(oc_configs_sum)" != "$SW_OC_SUM_BEFORE"', guards[1])
         self.assertLess(text.index('SW_OC_SUM_BEFORE="$(oc_configs_sum)"'), text.index("if read -r SW_CTX SW_OUT _SW_LABEL"))
 
 
