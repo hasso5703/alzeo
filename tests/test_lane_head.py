@@ -8,6 +8,7 @@ and writes a witness tied to the start), when its port is taken by another progr
 same start. A start by hand, a Load or a boot (NRestarts at 0) starts from zero.
 These run the head as written against a fake systemctl, a fake curl or a real HTTP server, and a fake ss."""
 import http.server
+import os
 import pathlib
 import shutil
 import socket
@@ -394,16 +395,47 @@ class TheUnitsRunTheHeadFirst(unittest.TestCase):
                 seen.append(name)
         self.assertEqual(len(seen), 22, seen)
 
-    def test_every_installer_that_puts_the_guard_in_place_puts_the_head_beside_it(self):
+    def test_every_installer_puts_the_guard_the_head_and_the_table_in_place_together(self):
+        """lanes.sh's lane_start_files_put, before the unit: the guard reads the table of the needs beside itself, which
+        ./install.sh alone put there. A lane's installer run on its own left another version's table, or none (found in
+        review of v1.70.2)."""
         import re
-        for f in [REPO / "install.sh"] + sorted((REPO / "lanes").glob("*.sh")):
-            text = f.read_text(encoding="utf-8")
-            if f.name == "install-ocr.sh" or not re.search(r'cmp -s "\$(HERE|REPO_DIR)/lanes/engine-preflight\.sh"', text):
-                continue   # the OCR lane runs beside every lane, with no head
-            with self.subTest(installer=f.name):
-                guard = re.search(r'cmp -s "\$(HERE|REPO_DIR)/lanes/engine-preflight\.sh"', text).start()
-                head = text.find("/lanes/lane-head.sh\" \"$CONFIG_DIR/lane-head.sh\"")
-                self.assertGreater(head, guard, "the head in place beside the guard")
+        texts = {f.name: f.read_text(encoding="utf-8") for f in sorted((REPO / "lanes").glob("*.sh"))}
+        calls = {name for name, text in texts.items() if re.search(r"^ *lane_start_files_put( |$)", text, re.M)}
+        self.assertEqual(calls, {"install-image.sh", "install-image-h3.sh", "install-ocr.sh", "install-video.sh", "llamacpp-lane.sh",
+                                 "sglang-lane.sh", "tensorfold-lane.sh", "vllm-lane.sh"})
+        own = {name for name, text in texts.items() if re.search(r"install -m 755 .*/engine-preflight\.sh", text)}
+        self.assertEqual(own, set(), "the guard is every lane's: no installer writes over it in place")
+        d = pathlib.Path(tempfile.mkdtemp(prefix="start-files-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        cfg = d / "cfg"
+        run = ["bash", "-c", 'set -euo pipefail; . "$HERE/lanes/lanes.sh"; lane_start_files_put']
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(d), "HERE": str(REPO), "CONFIG_DIR": str(cfg)}
+        r = subprocess.run(run, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        put = {f.name: oct(f.stat().st_mode & 0o777) for f in cfg.iterdir()}
+        self.assertEqual(put, {"engine-preflight.sh": "0o755", "lane-head.sh": "0o755", "room.json": "0o644"})
+        for name in put:
+            self.assertEqual((cfg / name).read_bytes(), (REPO / "lanes" / name).read_bytes(), name)
+        # a file already the same keeps its date, which says whether a serving lane started after it; another is replaced
+        (cfg / "room.json").write_text("{}")
+        for name in put:
+            os.utime(cfg / name, (1_700_000_000, 1_700_000_000))
+        subprocess.run(run, env=env, check=True, timeout=30)
+        self.assertEqual([int((cfg / n).stat().st_mtime) for n in ("engine-preflight.sh", "lane-head.sh")], [1_700_000_000] * 2)
+        self.assertEqual((cfg / "room.json").read_bytes(), (REPO / "lanes" / "room.json").read_bytes())
+        # a disk that fills while one is written: the one in place stays whole, and the installer stops with its reason
+        fake = d / "bin"
+        fake.mkdir()
+        (fake / "install").write_text('#!/bin/bash\nhead -c 100 "${@: -2:1}" > "${@: -1}"; echo "No space left on device" >&2; exit 1\n')
+        (fake / "install").chmod(0o755)
+        (cfg / "engine-preflight.sh").write_text("# the guard of another version\n")
+        run[2] = 'die(){ echo "ERROR: $*" >&2; exit 1; }; ' + run[2]
+        r = subprocess.run(run, env=dict(env, PATH=f"{fake}:/usr/bin:/bin"), capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("the one in place is kept", r.stderr)
+        self.assertEqual((cfg / "engine-preflight.sh").read_text(), "# the guard of another version\n")
+        self.assertEqual([f.name for f in cfg.iterdir() if f.name.endswith(".new")], [])
         text = (REPO / "install.sh").read_text(encoding="utf-8")
         self.assertIn('put_whole "$REPO_DIR/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"', text)
         self.assertLess(text.index('"$CONFIG_DIR/lane-head.sh"'), text.index('render_tpl "$UNIT_TPL"') if 'render_tpl "$UNIT_TPL"' in text else len(text))

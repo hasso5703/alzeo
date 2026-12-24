@@ -410,8 +410,7 @@ class TheEngineOfALaneBeside(unittest.TestCase):
         self.assertLess(text.index("ExecStartPre=-/usr/bin/docker rm -f qwen38-ocr\n"), text.index(line))
         self.assertLess(text.index(line), text.index("ExecStart="))
         inst = (REPO / "lanes/install-ocr.sh").read_text()
-        self.assertIn('cmp -s "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', inst)
-        self.assertIn('install -m 755 "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', inst)
+        self.assertIn("\n  lane_start_files_put\n", inst.split("\nput_code(){")[1].split("\n}\n")[0])
         # the container the guard asks docker about is the one the unit names
         guard = GUARD.read_text()
         self.assertIn('BESIDE_CONTAINERS="${QWEN38_PREFLIGHT_BESIDE_CONTAINER:-qwen38-ocr}"', guard)
@@ -450,19 +449,16 @@ class WhereItRuns(unittest.TestCase):
 
     def test_every_installer_that_writes_such_a_unit_puts_it_in_place(self):
         """Run on its own, install-image.sh or install-video.sh would leave a unit naming a
-        script that is not there, and the lane would never start."""
-        for inst, src in (("install.sh", "$REPO_DIR"), ("install-image.sh", "$HERE"), ("install-video.sh", "$HERE"),
-                          ("vllm-lane.sh", "$HERE")):
-            with self.subTest(inst=inst):
-                text = (REPO / where(inst)).read_text()
-                put = "put_whole" if inst == "install.sh" else "install -m 755"
-                self.assertIn(f'{put} "{src}/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
-                # written only when it changed, so an unchanged run rewrites nothing
-                self.assertIn(f'cmp -s "{src}/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
-        for inst in ("install-image.sh", "install-video.sh"):
+        script that is not there, and the lane would never start. A main lane's installer puts it in place through
+        lanes.sh's lane_start_files_put, which tests/test_lane_head.py runs (written only when it changed)."""
+        text = (REPO / "install.sh").read_text()
+        self.assertIn('put_whole "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
+        self.assertIn('cmp -s "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
+        for inst in ("install-image.sh", "install-video.sh", "install-image-h3.sh"):
             text = (REPO / where(inst)).read_text()
             # in place before the unit naming it is rendered ("$HERE/systemd/$UNIT.template")
-            self.assertLess(text.index("engine-preflight.sh"), text.index('"$HERE/systemd/$UNIT.template"'), inst)
+            self.assertLess(text.index("\n  lane_start_files_put\n"), text.index('"$HERE/systemd/$UNIT.template"'), inst)
+        self.assertIn("\n  lane_start_files_put\n", (REPO / where("vllm-lane.sh")).read_text().split("vlane_service_files(){")[1])
         # the vLLM lanes put it in place through vllm-lane.sh's service step, before their render
         for inst in ("install-kolibri.sh", "install-nemotron.sh", "install-nemotron-super.sh"):
             text = (REPO / where(inst)).read_text()

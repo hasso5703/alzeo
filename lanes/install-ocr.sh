@@ -171,8 +171,7 @@ put_code(){
   mkdir -p "$CODE_DIR"
   for f in "${CODE_FILES[@]}"; do cmp -s "$HERE/servers/$f" "$CODE_DIR/$f" || install -m 644 "$HERE/servers/$f" "$CODE_DIR/$f"; done
   # the guard its unit runs before the engine starts (engine-preflight.sh, "beside"), as every engine lane's installer puts it
-  cmp -s "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" \
-    || install -m 755 "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
+  lane_start_files_put
   # the engine's compiled kernels: made here, the user's, before docker would make it root's
   mkdir -p "$CONFIG_DIR/ocr-cache"
 }

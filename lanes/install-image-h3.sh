@@ -225,11 +225,7 @@ install_service(){
   # The unit runs engine-preflight.sh before every start: run on its own, this installer
   # must put it in place, or the lane would never start.
   mkdir -p "$CONFIG_DIR"
-  cmp -s "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" \
-    || install -m 755 "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
-  # the head of the unit's ExecStart (v1.70.2), which the unit names too
-  cmp -s "$HERE/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh" \
-    || install -m 755 "$HERE/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"
+  lane_start_files_put
   RENDER="$(mktemp)"; trap 'rm -f "$RENDER"' EXIT
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" \
       -e "s|__IMAGE_H3_LANE_DIR__|$LANE_DIR|g" -e "s|__IMAGE_H3_VENV__|$VENV|g" \

@@ -189,11 +189,7 @@ vlane_uninstall_runtime(){  # $1 the image's repository, $2 the base image, $3..
 # as root when it mounts them.
 vlane_service_files(){  # $1... the lane's cache folders
   mkdir -p "$CONFIG_DIR" "$@"
-  cmp -s "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" \
-    || install -m 755 "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
-  # the head of the unit's ExecStart (v1.70.2), which the unit names too
-  cmp -s "$HERE/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh" \
-    || install -m 755 "$HERE/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"
+  lane_start_files_put
   cmp -s "$HERE/lanes/engine-secrets.sh" "$CONFIG_DIR/engine-secrets.sh" \
     || install -m 755 "$HERE/lanes/engine-secrets.sh" "$CONFIG_DIR/engine-secrets.sh"
   mkdir -p "$CONFIG_DIR/vllm-auth"

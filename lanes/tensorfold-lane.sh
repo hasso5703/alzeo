@@ -189,11 +189,7 @@ tlane_fetch_all(){
 # engine reads (tensorfold-files.sh). No key middleware: TensorFold asks the key itself.
 tlane_service_files(){
   mkdir -p "$CONFIG_DIR"
-  cmp -s "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" \
-    || install -m 755 "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
-  # the head of the unit's ExecStart (v1.70.2), which the unit names too
-  cmp -s "$HERE/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh" \
-    || install -m 755 "$HERE/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"
+  lane_start_files_put
   cmp -s "$HERE/lanes/tensorfold-files.sh" "$CONFIG_DIR/tensorfold-files.sh" \
     || install -m 755 "$HERE/lanes/tensorfold-files.sh" "$CONFIG_DIR/tensorfold-files.sh"
 }

@@ -652,6 +652,23 @@ beside_port_moved(){  # $1 a unit beside every lane, $2 its port before this run
   else echo "NOTE: $1 still answers on port $2, and its unit names $3 now: sudo systemctl restart $1"; fi
 }
 
+# What every main lane starts with, put in place together in the config folder before its unit names it: the start guard,
+# the head of its ExecStart (v1.70.2) and the table of the needs the guard reads beside itself. A file already the same
+# keeps its date, which lane_serves_older reads.
+# Each is written beside the old one, then put over it in one step: install empties the file it replaces first, and a disk that
+# fills would leave the guard every lane starts with cut short.
+lane_start_files_put(){
+  local f mode
+  mkdir -p "$CONFIG_DIR"
+  for f in engine-preflight.sh lane-head.sh room.json; do
+    cmp -s "$HERE/lanes/$f" "$CONFIG_DIR/$f" && continue
+    mode=755; [ "$f" != room.json ] || mode=644
+    install -m "$mode" "$HERE/lanes/$f" "$CONFIG_DIR/$f.new" && mv -f "$CONFIG_DIR/$f.new" "$CONFIG_DIR/$f" && continue
+    rm -f "$CONFIG_DIR/$f.new"
+    die "could not write $CONFIG_DIR/$f (is that disk full?): the one in place is kept"
+  done
+}
+
 lane_serves_older(){  # $1 unit, $2... its files: true when it serves and one of them is newer than its start
   local unit="$1" started f; shift
   [ "$(systemctl show -p ActiveState --value "$unit" 2>/dev/null)" = active ] || return 1
