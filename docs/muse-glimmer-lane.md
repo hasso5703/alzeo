@@ -140,7 +140,7 @@ kind of schema gives.
 
 Claude Code's ToolSearch (its search for the tools of MCP servers) answers with `tool_reference` blocks, for which the
 model's template writes nothing, and it hides the parameters of the tools they load. On `/v1/messages` the proxy writes the
-tools' definitions in the search's result, as on the Mistral 5 Nano lane, and shows the model the tools the conversation loaded
+tools' definitions in the search's result, as on the other lanes, and shows the model the tools the conversation loaded
 that way. A tool the search has not loaded stays hidden. Tools stand at the head of the prompt, so the turn after a search
 reads the conversation again.
 

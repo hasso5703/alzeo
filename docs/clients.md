@@ -350,8 +350,13 @@ below (`0` turns a ceiling off).
   with settings of your own, it passes none, and these are yours to set. A settings
   file of yours that sets its own `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_MODEL` still wins
   (the key never rides on the command line): leave them out of it. Your own MCP
-  servers stay. Claude Code's built-in WebSearch runs at Anthropic and does not work on
-  a local model: an MCP server of your own does the searching instead.
+  servers stay. Claude Code loads their tools through a search of its own (ToolSearch), and
+  since v1.71.0 (proxy v6.76) the definition of a tool it loads reaches the model on every
+  text lane, measured on the 27B, Qwen4 35B-A3B, both TensorFold lanes and the Mistral 5 Nano.
+  The tools stand at the head of the prompt (but on the LFM3 lane), so the turn after a search
+  reads the conversation again: for a long session, `ENABLE_TOOL_SEARCH=false claude-local`
+  loads them all at the start. Claude Code's built-in WebSearch runs at Anthropic and does not
+  work on a local model: an MCP server of your own does the searching instead.
 
   By hand, the env block that makes it behave (the last two lines keep it off
   Anthropic, with `"skipWebFetchPreflight": true` in your settings, the same variables

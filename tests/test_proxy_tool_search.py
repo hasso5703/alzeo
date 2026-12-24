@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The tools Claude Code's ToolSearch loads can be called, on the lanes where they could not (proxy v6.76).
+"""The definitions of the tools Claude Code's ToolSearch loads reach the model, on every lane (proxy v6.76).
 
 Claude Code answers a ToolSearch call with tool_reference blocks, and from then on names each tool it loaded in `tools`, with
 defer_loading: Anthropic's API expands them. The Mistral 5 Nano lane's engine answered 400, "'tool_reference' is not a valid
@@ -7,8 +7,9 @@ ChunkTypes", five times in a row, and Claude Code gave its search up for the ses
 a real MCP server of 31 tools, captured on 2026-12-24: SEARCHED below is that request, shortened). TensorFold writes the
 definition in the result but keeps the tool out of the prompt's list: on its two lanes the model ran shell commands in circles
 in its place, or searched again, for as long as the session was left to run. The name alone in the result was not enough on the
-Nano: ToolSearch's description, in the same request, tells the model that a tool is callable once its schema appears in that
-result, and it called the tool with no argument, or searched again."""
+Nano, nor on the 27B, whose template writes it there: ToolSearch's description, in the same request, tells the model that a
+tool is callable once its schema appears in that result, and it called the tool with no argument, guessed one, or searched
+again."""
 import http.server
 import io
 import json
@@ -25,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_proxy_vllm_lane import KEY, FakeVllm, _keep_env, load_proxy  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
-NAME, MUSE = "mistral-5-nano", "muse-glimmer-1.5-30b"
+NAME = "mistral-5-nano"
 MESSAGES, COUNT = "/v1/messages", "/v1/messages/count_tokens"
 PRESS, DIAL = "mcp__panel__press", "mcp__panel__dial_1"
 
@@ -82,9 +83,8 @@ class TheToolsASearchLoaded(unittest.TestCase):
         return json.loads(out), n
 
     def test_the_searchs_result_holds_the_definitions_it_promises(self):
-        for lane, path in ((NAME, MESSAGES), (NAME, COUNT), (NAME, MESSAGES + "?beta=true"), (MUSE, MESSAGES), (MUSE, COUNT)):
-            with self.subTest(lane=lane, path=path):
-                self.proxy._SERVED.update(names=(lane,), engine="vllm" if lane == NAME else "sglang")
+        for path in (MESSAGES, COUNT, MESSAGES + "?beta=true"):
+            with self.subTest(path=path):
                 got, n = self.loaded(SEARCHED, path)
                 self.assertEqual(n, 2)
                 self.assertEqual(got["messages"][3]["content"][0], {**SEARCHED["messages"][3]["content"][0],
@@ -129,27 +129,27 @@ class TheToolsASearchLoaded(unittest.TestCase):
             plain = json.dumps(searched("in words")).encode()
             self.assertEqual(self.proxy.loaded_tools(plain, MESSAGES), (plain, 0))
 
-    def test_the_tensorfold_lanes_get_the_same_whatever_they_serve(self):
-        for name in ("qwen4-35b-a3b-fp8", "cyber-frost-35b-fp8", "another"):
-            with self.subTest(name=name):
-                self.proxy._SERVED.update(names=(name,), engine="tensorfold")
-                got, n = self.loaded(SEARCHED)
+    def test_every_lane_gets_the_same_and_an_engine_that_has_not_named_itself_yet(self):
+        """The 27B, the default lane, called the tool with no argument or guessed ones: the lanes were named one by one, and
+        it was not among them. A lane that comes later has nothing to add."""
+        for names, engine in ((("qwen3.8-27b",), "sglang"), (("qwen4-35b-a3b",), "sglang"), (("qwen4-35b-a3b-fp8",), "tensorfold"),
+                              (("cyber-frost-35b-fp8",), "tensorfold"), (("nemotron-3.5-bolt",), "vllm"), (("muse-glimmer-1.5-30b",), "sglang"),
+                              (("another",), "llamacpp"),
+                              ((), None), (None, None)):
+            with self.subTest(names=names):
+                self.proxy._SERVED.update(names=names, engine=engine)
+                got, n = self.loaded({**SEARCHED, "model": (names or ("qwen3.8-27b",))[0]})
                 self.assertEqual((n, got["messages"][3]["content"][0]["content"][0]["text"]), (2, written(PRESS, DIAL)))
                 self.assertEqual(got["tools"], [tool("ToolSearch"), tool(DIAL), PLACEHOLDER, tool(PRESS)])
 
-    def test_another_lane_is_left_alone(self):
-        raw = json.dumps(SEARCHED).encode()
-        for names, engine in ((("qwen3.8-27b",), "sglang"), (("qwen4-35b-a3b",), "sglang")):
-            self.proxy._SERVED.update(names=names, engine=engine)
-            self.assertEqual(self.proxy.loaded_tools(raw, MESSAGES), (raw, 0), names)
-
-    def test_before_the_engine_has_named_itself_the_clients_model_tells(self):
-        """An engine slow to answer /v1/models: the request goes on all the same, and a reference in it is a 400 on the Nano."""
-        other = json.dumps({**SEARCHED, "model": "qwen3.8-27b"}).encode()
-        for names in ((), None):
-            self.proxy._SERVED.update(names=names, engine=None)
-            self.assertEqual(self.loaded(SEARCHED)[1], 2)
-            self.assertEqual(self.proxy.loaded_tools(other, MESSAGES), (other, 0))
+    def test_a_lane_whose_template_loads_them_by_itself_is_left_to_it(self):
+        """LFM3 writes a referenced tool's definition in place and keeps a deferred one out of the list at the prompt's head,
+        where writing it moves every token after it: the turn after a search read the whole conversation again."""
+        lfm3 = {**SEARCHED, "model": "lfm3-1.7b"}
+        for names, engine in ((("lfm3-1.7b",), "vllm"), ((), None), (None, None)):
+            with self.subTest(names=names):
+                self.proxy._SERVED.update(names=names, engine=engine)
+                self.assertEqual(self.loaded(lfm3)[1], 0)
 
     def test_a_body_made_for_it_stays_within_bounds(self):
         """One definition of 200 KB named again and again: once in a result, and never more than the bound in a request."""

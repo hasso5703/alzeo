@@ -62,21 +62,25 @@ clients' entry that follows),
 the file), `dashboard/tests/test_muse_glimmer_cockpit.py`, `tests/test_install_speech.py` and `tests/test_speech_server.py` (the
 recognizer's build, its languages, its silent pieces), and a new case in `dashboard/tests/test_cockpit_collectors.py`.
 
-## v1.71.0 (2026-12-25): Claude Code's MCP tools work on the TensorFold and Mistral 5 Nano lanes, and Mistral Vibe finds the Nano by itself
+## v1.71.0 (2026-12-25): Claude Code's MCP tools reach the model on every text lane, and Mistral Vibe finds the Nano by itself
 
-- **Claude Code's MCP tools can be called on the Mistral 5 Nano and TensorFold lanes** (proxy v6.76). With MCP servers,
-  Claude Code loads its tools through a search (ToolSearch), whose answer Anthropic's API turns into the tools' definitions.
-  Measured with Claude Code 2.1.352 and a real MCP server of 31 tools that refuses a wrong argument, one tool to find and call:
+- **Claude Code's MCP tools reach the model on every text lane** (proxy v6.76). With MCP servers, Claude Code loads its tools
+  through a search (ToolSearch), whose answer Anthropic's API turns into the tools' definitions. Measured with Claude Code
+  2.1.352 and a real MCP server of 31 tools that refuses a wrong argument, one tool to find and call:
+  - The 27B, the default lane: the tool was found, then called thirteen times with no argument or guessed ones, never the
+    right one, in the five minutes the session was given. With this version, 4 of 4, in 12 to 48 s.
   - Cyber-Frost 35B FP8: not called in two tries, one that ran 428 shell commands in its place in five minutes, one stopped
     after a minute and 85. With this version, 4 of 4, in about 5 s.
   - Qwen4 35B-A3B FP8: called in 2 of 3 tries, once after two minutes, and the third had not ended after 15. With this
     version, 4 of 4, in about 14 s.
-  - Mistral 5 Nano: the request refused five times in a row, until Claude Code gave the search up for the session and sent
-    every tool whole. With this version, 10 of 10, in about 14 s.
+  - Mistral 5 Nano, and Qwen4 35B-A3B on SGLang: the request refused five times in a row, until Claude Code gave the search up
+    for the session and sent every tool whole. With this version, 10 of 10 on the first and 4 of 4 on the second, in about 14 s.
 
-  The Nano's engine refuses the search's answer. TensorFold writes a tool's definition there, but keeps the tool out of the
-  list the model calls from. On these lanes the proxy now does both, and the turn after a search reads the conversation
-  again. The Qwen4 35B-A3B lane on SGLang needed nothing (4 of 4).
+  The engines of the last two refuse the search's answer. TensorFold writes a tool's definition there, but keeps the tool out
+  of the list the model calls from. The 27B had it in that list, but the answer gave its name alone, where Claude Code tells the
+  model to look for the definition. The proxy now does both, and the turn after a search reads the conversation again. The LFM3
+  lane is left as it was, its chat template does this by itself. The text lanes not named here get the same as these, without
+  a measure of their own.
 - **Mistral Vibe** ([vibe.md](docs/vibe.md)). Where its `vibe` command is installed, Mistral's coding agent now lists the
   Mistral 5 Nano lane under `/model`: the installer, an update and a switch to the lane write one file of their own,
   `~/.vibe/config.d/alzeo.toml` (`clients/vibe-gen.py`), and removing the lane takes it away. Vibe reads that folder
