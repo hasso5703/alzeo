@@ -64,7 +64,10 @@ Ten roles, nothing else:
 
 v6.76: a body over MAX_BODY_BYTES is refused in words Mistral Vibe acts on too (too_large): "input too large", on which it
 compacts its session, where "body_too_large" stopped its turn and every one after it, the session still holding the same
-images. The type is Anthropic's for it, request_too_large. And a user message whose role is written with a JSON escape gets v6.75's
+images. The type is Anthropic's for it, request_too_large. The tools Claude Code's ToolSearch loads can be called on the
+Mistral 5 Nano and TensorFold lanes (loaded_tools): the first one's engine refused each request after a search, five times
+in a row, until Claude Code gave its search up and sent every tool whole; on the others the model ran shell commands in
+circles in the place of the tool it had loaded. And a user message whose role is written with a JSON escape gets v6.75's
 final newline too.
 
 v6.75: on the Mistral 5 Nano lane, every user message that ends on a word, a digit or a comma gets a final newline
@@ -2186,6 +2189,74 @@ def nano_turn_end(body, path):
                     n += 1
         return (rewritten(doc), n) if n else (body, 0)
     except (ValueError, TypeError, RecursionError, OverflowError):
+        return body, 0
+
+
+# v6.76: the lanes on which a tool that Claude Code's ToolSearch loaded could not be called, measured on 2026-12-24 with the real
+# client and an MCP server of 31 tools. Mistral 5 Nano, by its served name: vLLM hands the tool_reference blocks to Mistral's own
+# tokenizer, which answers 400, "'tool_reference' is not a valid ChunkTypes". And TensorFold's (1.3.8), by their engine: it
+# writes the tool's definition in the result but keeps a tool sent with defer_loading out of the prompt's list of tools
+# (its server/deferred_tools.zig), and the model called another one of the list instead: 428 shell commands in five minutes on
+# Cyber-Frost 35B. SGLang's Qwen4 35B-A3B lane, tried the same way, calls it.
+TOOL_REFERENCE_NAMES = frozenset({"mistral-5-nano"})
+# The most characters of definitions one request gets. A search loads a few tools; a body made for it, one definition of 200 KB
+# named by 300 results, grew from 241 KB to 60 MB (third review of v1.71.0).
+_DEFINITIONS_MAX = 16 * 1024 * 1024
+
+
+def _tool_definitions(names, tools):
+    """What Claude Code's ToolSearch promises the model in its result: one line a tool, in a <functions> block, with its
+    description, its name and its parameters, each tool once. A tool the request does not list is named in words."""
+    lines, unlisted = [], []
+    for name in dict.fromkeys(names):
+        t = tools.get(name)
+        if t is None:
+            unlisted.append(f"[tool available: {name}]")
+        else:
+            lines.append("<function>" + json.dumps({"description": t.get("description") or "", "name": name,
+                                                    "parameters": t.get("input_schema") or {}}, ensure_ascii=False) + "</function>")
+    return "\n".join((["<functions>", *lines, "</functions>"] if lines else []) + unlisted)
+
+
+def loaded_tools(body, path):
+    """(the body to forward, how many tools a search loaded). v6.76, on the Anthropic routes of the lanes TOOL_REFERENCE_NAMES
+    tells of: Claude Code's ToolSearch answers with tool_reference blocks, which name the tools it loaded, and those tools
+    carry defer_loading in every request after it (2.1.352, captured on 2026-12-24), for Anthropic's API to write their
+    definitions there. The references of a tool_result become these definitions, from the request's own tools
+    (_tool_definitions), and a tool so loaded loses the flag. Its name alone in the result was not enough on the Nano:
+    ToolSearch tells the model that it can call a tool once its schema appears there. A deferred tool nothing names keeps the
+    flag. Any other shape or doubt: the body goes as it came."""
+    if not body or b'"tool_reference"' not in body or path.partition("?")[0] not in MESSAGES_AND_COUNT:
+        return body, 0                  # hot path: a substring scan, no parse
+    names = _SERVED["names"]
+    if names and _SERVED["engine"] != "tensorfold" and not TOOL_REFERENCE_NAMES.intersection(names):
+        return body, 0
+    try:
+        j = json.loads(body)
+        if not names and j.get("model") not in TOOL_REFERENCE_NAMES:
+            return body, 0              # the engine has not named itself yet: the client's word, as nano_effort takes it
+        tools = {t.get("name"): t for t in j.get("tools") or ()}
+        loaded, written = set(), 0
+        for message in j["messages"]:
+            for block in message["content"] if isinstance(message["content"], list) else ():
+                result = block.get("content") if block["type"] == "tool_result" else None
+                at = [i for i, part in enumerate(result if isinstance(result, list) else ()) if part["type"] == "tool_reference"]
+                named = [result[i].get("tool_name") or result[i].get("name") for i in at]
+                if not named:
+                    continue
+                if not all(isinstance(n, str) and n for n in named):
+                    return body, 0
+                text = _tool_definitions(named, tools)
+                written += len(text)
+                if written > _DEFINITIONS_MAX:
+                    return body, 0
+                result[at[0]], others = {"type": "text", "text": text}, set(at[1:])
+                block["content"] = [part for i, part in enumerate(result) if i not in others]
+                loaded.update(named)
+        for name in loaded:
+            tools.get(name, {}).pop("defer_loading", None)
+        return (rewritten(j), len(loaded)) if loaded else (body, 0)
+    except (AttributeError, KeyError, ValueError, TypeError, RecursionError, OverflowError):
         return body, 0
 
 
@@ -10964,7 +11035,7 @@ class H(BaseHTTPRequestHandler):
 
     def _served_name(self, body):
         """The body as the engine that serves now takes it (route_reasoning_effort, ds4_effort, ds4_reasoning,
-        route_model_name, nano_effort, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
+        route_model_name, nano_effort, loaded_tools, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
         escape_native_placeholder, ds4_image_token), and the media its model does not read said in words (unread_media,
         ds4_images, tensorfold_images), each change said once. Before a hold and again once its engine answers, from the body its client
         sent: the engine that came back may be another."""
@@ -11037,6 +11108,10 @@ class H(BaseHTTPRequestHandler):
             log(f"{self._peer} Mistral 5 Nano: a user message that ends on a word, a digit or a comma gets a final newline "
                 f"(the preview's weights continue such a sentence at a long context instead of starting their turn: "
                 f"mistral/Mistral5-NemoChonk-Preview#41)")
+        body, searched = loaded_tools(body, self.path)
+        if searched and _effort_move_logged.first("tools loaded"):
+            log(f"{self._peer} the tools Claude Code's ToolSearch loaded are written in its result with their parameters, and "
+                f"among the tools the model may call: this lane's engine does not do both")
         body, undisplayed = thinking_display(body, self.path)
         if undisplayed and _display_logged.first("updates"):
             log(f"{self._peer} thinking.display updates is not a value SGLang takes before 1.0.0: relayed without it (its "

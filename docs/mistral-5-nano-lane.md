@@ -172,6 +172,12 @@ a memory path before listing its tools. Add `--include-home-path` to the project
 to include your `/home/USER` path in that local prompt. The probe creates an empty home
 with that name. It never mounts your actual home. This flag requires `--project`.
 
+With MCP servers, Claude Code loads its tools through a search, and adds each one it loads to
+the list at the top of the prompt. Nano then reads the whole conversation again, about
+[4 minutes for 393,000 tokens](mistral-5-nano-evidence.md#long-context-and-prefix-sharing).
+For a long session, start it with `ENABLE_TOOL_SEARCH=false claude-local`: every tool is
+there from the first request, and nothing is read twice.
+
 ## Context and memory
 
 In **Now** or **Lanes**, choose **Load** and check **Context & memory**.

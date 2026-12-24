@@ -126,6 +126,10 @@ folders the links point into and the cache, all read-only: the engine writes not
   `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` and refuses any other, `off` among them. The proxy sends
   each client's level as one TensorFold takes, off as `none` with the reasoning turned off, for both lanes. The sampling
   is the unit's (the models' own) for a request that sets none.
+- Claude Code with MCP servers: a tool its ToolSearch loads joins the list the model calls from (v6.76), where TensorFold
+  leaves it out and the model ran other tools in circles in its place. The list stands at the head of the prompt, so the
+  turn after a search reads the conversation again. To load every tool at the start instead:
+  `ENABLE_TOOL_SEARCH=false claude-local`.
 - System One is not offered on these lanes: it writes Qwen3.8's chat format.
 - opencode: a provider for each lane with four variants (`high` first, `off` sent as `none`, `low`, `xhigh`), images
   attached, and limits of 368,000 tokens of context and 131,072 of output, which fit a window of 524,288
