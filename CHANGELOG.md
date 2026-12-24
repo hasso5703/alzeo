@@ -36,15 +36,26 @@ to be made, which is why it is in beta ([the lane](docs/muse-glimmer-lane.md)).
   The option and its first documentation come from [@erikvullings](https://github.com/erikvullings)
   ([#110](https://github.com/hasso5703/alzeo/pull/110)).
 
-What an update does: it puts in the lane's unit, on demand, and the proxy and the cockpit restart. The lane that serves
-goes on: no file its engine reads changes.
+**Cohere Transcribe 2.0 Nano, a third recognizer for the speech lane**, contributed by [@dabde](https://github.com/dabde)
+([#103](https://github.com/hasso5703/alzeo/pull/103)): `SPEECH_ASR=cohere-nano ./lanes/install-speech.sh`. 450M parameters and 14
+languages, on the CPU as the two others, with a llama.cpp build of its own. Its contributor measured it on a DGX Spark: 0.28 of
+real time against 0.49 for Qwen3-ASR 0.6B, 0.88 GB of memory against 2.12, and 1.3 % of the words wrong on a recording of 129 s
+where the other had none. A language it was not trained on is refused, a silent piece is not sent, and a change of recognizer
+touches nothing the installed lane runs before the new one is ready ([speech-lane.md](docs/speech-lane.md)). The default stays.
+
+**The cockpit's generation probe** passes as soon as a lane begins to serve: Now went on saying "no text engine is ready" of it
+for up to 90 s after each start.
+
+What an update does: it puts in the Muse Glimmer lane's unit, on demand, and the proxy and the cockpit restart. The lane that
+serves goes on: no file its engine reads changes. A speech lane keeps its recognizer.
 
 Tests: `tests/test_proxy_muse_glimmer.py` (each level on each route, System One),
 `tests/test_muse_glimmer_lane.py` (the unit, the pair, the switch run whole, while the engine loads and with an opencode
 file that cannot be read, and the second checkpoint: its unit, an update that keeps it, a switch there and back, the
 clients' entry that follows),
 `tests/test_sglang_start_muse.py` (a string, a union, a number, a null, no schema, and that no Qwen lane's engine reads
-the file), and `dashboard/tests/test_muse_glimmer_cockpit.py`.
+the file), `dashboard/tests/test_muse_glimmer_cockpit.py`, `tests/test_install_speech.py` and `tests/test_speech_server.py` (the
+recognizer's build, its languages, its silent pieces), and a new case in `dashboard/tests/test_cockpit_collectors.py`.
 
 ## v1.71.0 (2026-12-25): Claude Code's MCP tools work on the TensorFold and Mistral 5 Nano lanes, and Mistral Vibe finds the Nano by itself
 
