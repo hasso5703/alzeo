@@ -17,8 +17,8 @@
   The engines of the last two refuse the search's answer. TensorFold writes a tool's definition there, but keeps the tool out
   of the list the model calls from. The 27B had it in that list, but the answer gave its name alone, where Claude Code tells the
   model to look for the definition. The proxy now does both, and the turn after a search reads the conversation again. The LFM3
-  lane is left as it was, its chat template does this by itself. The text lanes not named here get the same as these, without
-  a measure of their own.
+  lane is left as it was, its chat template does this by itself. The other text lanes get the same as these: on DeepSeek V4.1
+  Flash the tool is called 4 of 4, the rest have no measure of their own.
 - **Mistral Vibe** ([vibe.md](docs/vibe.md)). Where its `vibe` command is installed, Mistral's coding agent now lists the
   Mistral 5 Nano lane under `/model`: the installer, an update and a switch to the lane write one file of their own,
   `~/.vibe/config.d/alzeo.toml` (`clients/vibe-gen.py`), and removing the lane takes it away. Vibe reads that folder
@@ -65,6 +65,16 @@
 What an update does: it writes Vibe's file where Vibe and the lane are installed, and restarts the cockpit and the proxy. No
 lane that serves is restarted. DeepSeek V4.1, whose unit changed, goes on with the one it started with until its next Load,
 which the installer and the cockpit say.
+
+Proven on the reference box before the release, with this tree installed as an update while the Mistral 5 Nano lane served, which
+was not restarted by it. The update wrote Vibe's file for the lane's 1M window and left the user's own settings as they were.
+Through the updated proxy, Claude Code found and called its MCP tool with no request refused, and a request announced at 300 MiB
+was refused in the new words. The lane then restarted through its start guard and served again 153 s later. Six text lanes were
+loaded in turn as the cockpit's Load does, stock (qwen3.8-27b), qwen4-35b, qwen4-35b-fp8, cyber-frost-35b, deepseek-v41 and
+mistral-5-nano. Each served the eight clients (Claude Code, opencode, Hermes, pi, the Anthropic SDK for Python, fetch in Node and in
+Bun, and LiteLLM), then Claude Code with the MCP server above, four times, and the Mistral 5 Nano lane served Vibe too:
+55 of 55. The Nano's ten ran on this tree, the others on the commit before the last two, which change the LFM3 lane's
+requests, Vibe's file and the pages alone.
 
 Tests: `tests/test_vibe_gen.py` (the file, the boxes where it is written, the thresholds the page announces),
 `tests/test_proxy_tool_search.py` (the request captured from Claude Code, through the real proxy too), a new case in
