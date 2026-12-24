@@ -49,7 +49,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-transc
 # cockpit and the install proof ask /health on the lane's port.
 # --memory 110g: the cap every engine lane of this box runs under (flash-unsloth's value); the measured
 # run left 81 GiB available at ready and 76 at the lowest, far under it (essai.log, 2026-11-14).
-ExecStart=/bin/bash -c 'check=__HOME__/.config/qwen38/llamacpp-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-transcribe.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh transcribe" >&2; exit 78; }; \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-transcribe.service http://__ENGINE_BIND__:__TRANSCRIBE_PORT__/health; [ $$? = 78 ] && exit 78; check=__HOME__/.config/qwen38/llamacpp-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-transcribe.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh transcribe" >&2; exit 78; }; \
   bash "$$check" qwen38-transcribe.service transcribe __FILES__ || exit $$?; \
   exec /usr/bin/docker run --rm --name qwen38-transcribe --gpus all \
   --memory 110g --memory-swap 110g --network host --no-healthcheck \

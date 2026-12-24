@@ -26,7 +26,7 @@ RuntimeDirectoryMode=0700
 ExecStartPre=-/usr/bin/docker rm -f qwen38-mistral-5-nano
 ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-mistral-5-nano.service
 # Warmup uses the loopback interface. It ends with this unit and never holds the proxy at startup.
-ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/nano-preflight.sh __IMAGE__ __BUILD__ || exit 78; \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-mistral-5-nano.service http://__ENGINE_BIND__:__PORT__/health; [ $$? = 78 ] && exit 78; /bin/bash __HOME__/.config/qwen38/nano-preflight.sh __IMAGE__ __BUILD__ || exit 78; \
   files="$$(/bin/bash __HOME__/.config/qwen38/nano-preflight.sh --mounts __HF_CACHE__ __REV__ /checkpoint)" || exit 78; \
   read -r -a mounts <<< "$$files"; [ "$${#mounts[@]}" = 8 ] || exit 78; \
   /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-mistral-5-nano.service room; [ $$? = 78 ] && exit 78; \

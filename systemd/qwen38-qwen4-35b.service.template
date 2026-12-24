@@ -93,7 +93,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # the tokenizer's code transformers copies (HF_MODULES_CACHE).
 # --memory 100g: the 27B lane's cap, on the same engine. The cgroup is not charged for the engine's GPU memory
 # (docs/gb10-memory.md): the static share bounds that.
-ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-qwen4-35b.service room-measured; [ $$? = 78 ] && exit 78; exec /usr/bin/docker run --rm --name qwen38-qwen4-35b --gpus all \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-qwen4-35b.service http://__ENGINE_BIND__:__PORT__/health; [ $$? = 78 ] && exit 78; /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-qwen4-35b.service room-measured; [ $$? = 78 ] && exit 78; exec /usr/bin/docker run --rm --name qwen38-qwen4-35b --gpus all \
   --memory 100g --memory-swap 100g --shm-size 16g --network host --ipc=host \
   -e HF_MODULES_CACHE=/cache/hf_modules \
   -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \

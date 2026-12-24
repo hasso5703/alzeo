@@ -32,6 +32,7 @@ import lane_registry  # noqa: E402
 UNITS = tuple(lane_registry.LANES[lane]["unit"] + ".template" for lane in lane_registry.lanes(engine="diffusion"))
 CONFIG = "__HOME__/.config/qwen38"
 PREFLIGHT = CONFIG + "/engine-preflight.sh"
+HEAD = PREFLIGHT.replace("engine-preflight.sh", "lane-head.sh")
 
 
 def service_section(text):
@@ -77,7 +78,8 @@ class SideLanesConfigReadOnly(unittest.TestCase):
             with self.subTest(unit=name):
                 lines = service_section((REPO / where(name)).read_text())
                 self.assertIn(CONFIG + ":ro", values(lines, "TemporaryFileSystem"))
-                self.assertEqual([b for b in bound(lines) if under(b, CONFIG)], [PREFLIGHT])
+                # the guard, and the head of its ExecStart (v1.70.2): two scripts, no secret
+                self.assertEqual([b for b in bound(lines) if under(b, CONFIG)], [PREFLIGHT, HEAD])
                 self.assertEqual([b for b in values(lines, "BindPaths") if under(b.lstrip("-"), CONFIG)], [],
                                  "a writable bind into the config directory")
 

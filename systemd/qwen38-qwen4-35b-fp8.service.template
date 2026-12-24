@@ -73,7 +73,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-qwen4-
 # --memory 110g: the cap the other lanes on an engine of their own run under (the Qwen3.8 Flash-Next Unsloth GGUF lane's
 # value); the cgroup is not charged for the engine's GPU memory (docs/gb10-memory.md). --ipc=host and the host's network:
 # the recipe's, the engine listening on the bind above alone.
-ExecStart=/bin/bash -c 'check=__HOME__/.config/qwen38/tensorfold-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-qwen4-35b-fp8.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh qwen4-35b-fp8" >&2; exit 78; }; \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-qwen4-35b-fp8.service http://__ENGINE_BIND__:__PORT__/health; [ $$? = 78 ] && exit 78; check=__HOME__/.config/qwen38/tensorfold-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-qwen4-35b-fp8.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh qwen4-35b-fp8" >&2; exit 78; }; \
   bash "$$check" qwen38-qwen4-35b-fp8.service qwen4-35b-fp8 __VIEW__ || exit $$?; \
   /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-qwen4-35b-fp8.service room-measured; [ $$? = 78 ] && exit 78; exec /usr/bin/docker run --rm --name qwen38-qwen4-35b-fp8 --gpus all \
   --memory 110g --memory-swap 110g --network host --ipc=host \

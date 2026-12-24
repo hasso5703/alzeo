@@ -42,6 +42,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-image.
 # preflight needs nothing else there.
 TemporaryFileSystem=__HOME__/.config/qwen38:ro
 BindReadOnlyPaths=-__HOME__/.config/qwen38/engine-preflight.sh
+BindReadOnlyPaths=-__HOME__/.config/qwen38/lane-head.sh
 # Nor the identity wall's client keys, which docs/clients.md installs in /etc/qwen38 readable by
 # this user (2026-10-17). "-": most boxes have no such directory; one made while the lane runs
 # shows to it until its next start.
@@ -72,13 +73,15 @@ IPAddressDeny=__IMAGE_IP_DENY__
 # repository by its name, offline, so refs/main is what it serves, and neither an update nor a Load could see a pin
 # that had moved (2026-11-30). systemd ignores a key of the X- prefix.
 X-Checkpoint=__IMAGE_MODEL__@__IMAGE_REV__
-ExecStart=__IMAGE_VENV__/bin/sglang serve \
+ExecStart=/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-image.service http://__IMAGE_BIND__:__IMAGE_PORT__/health -- __IMAGE_VENV__/bin/sglang serve \
   --model-path __IMAGE_MODEL__ \
   --performance-mode speed \
   --output-path "" \
   --input-save-path "" \
   --host __IMAGE_BIND__ --port __IMAGE_PORT__
 Restart=on-failure
+# a refusal of its start (exit 78: its head, the guard's room check, a file it lacks) is not started again (v1.70.2)
+RestartPreventExitStatus=78
 RestartSec=15
 # No TimeoutStartSec: systemd counts a Type=simple unit started once its process runs,
 # so the setting never bounded the ~77 s it takes to load 31 GB of weights (found in

@@ -3299,6 +3299,10 @@ bash "$CONFIG_DIR/engine-secrets.sh" || die "could not write the engine's key fi
 # see engine-preflight.sh), so it is in place before any unit that names it can start.
 cmp -s "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" \
   || put_whole "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
+# The head of every main lane's ExecStart (v1.70.2): it stops a start that cannot succeed with exit 78, which the units
+# do not start again (lanes/lane-head.sh). In place with the guard, before any unit that names it.
+cmp -s "$REPO_DIR/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh" \
+  || put_whole "$REPO_DIR/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"
 # Beside it, the needs of each lane measured on the reference box, which its room mode reads (v1.70.2): put in place
 # with it, so a unit that asks for its measured room never runs against an older table.
 cmp -s "$REPO_DIR/lanes/room.json" "$CONFIG_DIR/room.json" \

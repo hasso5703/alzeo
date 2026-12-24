@@ -755,6 +755,19 @@ class TheMeasuredRoomOfALane(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("starts: room for its engine", out)
 
+    def test_more_than_the_box_can_ever_have_is_refused_at_once(self):
+        """A need beyond the whole memory of this box less 2 GiB: no wait frees that, so it is refused at once, not after
+        10 min."""
+        self.table({"kind": "fixed", "need_mib": 120 * 1024})
+        self.mem(110)
+        rc, out, secs = self.box.run(mode="room-measured", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                                   "QWEN38_PREFLIGHT_ROOM_WAIT_S": "600"})
+        self.assertEqual(rc, 78, out)
+        self.assertLess(secs, 10, "no wait")
+        self.assertIn("lacks room: its engine needs 124.0 GiB available to start", out)
+        self.assertIn("more than this box can ever have with 121.6 GiB of memory in all", out)
+        self.assertNotIn("waits for room", out)
+
     def test_a_need_measured_with_other_settings_is_not_used(self):
         """The 27B's unit is installed from three templates (262K, 1M, 64 GB) under one name: its need, measured with
         the 1M one, names the settings it was measured with, and a unit without them is left to its engine."""
@@ -912,6 +925,173 @@ class TheMainUnitsCheckTheirMeasuredRoom(unittest.TestCase):
                     self.assertRegex(text, r"\nRestartPreventExitStatus=([0-9 ]* )?78( [0-9 ]*)?\n")
         for name in [tpl for tpl, _ in self.MEASURED] + ["qwen38-mistral-5-nano"]:
             self.assertIn(name, seen)
+
+
+USER_ID, OURS_ID, GONE_ID = "1f" * 32, "2e" * 32, "3d" * 32
+
+
+class TheUsersOwnEngineIsNoRemnant(unittest.TestCase):
+    """v1.70.2: a vLLM or an SGLang of the user's held every lane's start back after 60 s, then again every 15 s, for good,
+    with advice to reboot that changed nothing. An engine is a remnant only when it is Alzeo's: in a lane's container
+    (qwen38-*), in a native lane's unit, in a container docker no longer knows; and, prudence, when its cgroup cannot be
+    read or docker does not answer. The user's own, on the machine or in a container of theirs, is another program."""
+
+    def setUp(self):
+        self.box = Box()
+        self.addCleanup(self.box.done)
+        self.box.docker(f"""if [ "$1" = inspect ] && [ "$3" = '{{{{.Name}}}}' ]; then
+  case "$4" in {USER_ID}) echo /my-vllm ;; {OURS_ID}) echo /qwen38-kolibri ;;
+    *) echo "Error: No such object: $4" >&2; exit 1 ;; esac
+  exit 0
+fi
+exit 1""")
+
+    def engine(self, pid, cgroup):
+        (self.box.proc / pid).mkdir(parents=True)
+        (self.box.proc / pid / "comm").write_text("VLLM::EngineCor\n")
+        (self.box.proc / pid / "cmdline").write_text("VLLM::EngineCore\0")
+        (self.box.proc / pid / "cgroup").write_text(f"0::{cgroup}\n")
+        self.box.smi(f'echo "{pid}, VLLM::EngineCore, 50000"')
+
+    def test_the_users_engine_on_the_machine_or_in_a_container_of_theirs_lets_a_start_through(self):
+        for pid, cg in (("201", "/user.slice/user-1000.slice/session-2.scope"),
+                        ("202", f"/system.slice/docker-{USER_ID}.scope"),
+                        ("203", "/user.slice/user-1000.slice/user@1000.service/app.slice/libpod-ab12.scope")):
+            with self.subTest(cgroup=cg):
+                self.engine(pid, cg)
+                rc, out, _ = self.box.run()
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"other programs hold GPU memory: {pid} VLLM::EngineCor 50000 MiB", out)
+
+    def test_alzeos_own_engines_and_what_docker_no_longer_knows_are_remnants(self):
+        for pid, cg in (("211", f"/system.slice/docker-{OURS_ID}.scope"),
+                        ("212", f"/system.slice/docker-{GONE_ID}.scope"),
+                        ("213", "/system.slice/qwen38-video.service"),
+                        ("214", f"/docker/{OURS_ID}")):
+            with self.subTest(cgroup=cg):
+                self.engine(pid, cg)
+                rc, out, _ = self.box.run()
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"what is left of an engine still holds 48 GiB of GPU memory: {pid} VLLM::EngineCor", out)
+
+    def test_a_docker_that_does_not_answer_or_a_cgroup_unread_stays_prudent(self):
+        self.box.docker("sleep 5")
+        self.engine("221", f"/system.slice/docker-{USER_ID}.scope")
+        rc, out, _ = self.box.run(extra={"QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S": "1"})
+        self.assertEqual(rc, 1, out)
+        self.assertIn("what is left of an engine", out)
+        self.box.smi('echo "104, VLLM::EngineCore, 50000"')   # 104 has no cgroup file
+        rc, out, _ = self.box.run()
+        self.assertEqual(rc, 1, out)
+
+
+class TheGuardGivesUpAtTwoRefusalsInARow(unittest.TestCase):
+    """v1.70.2: the same lane refused at two starts in a row stops there, with what to do, instead of being tried again
+    every 15 s for good (a GPU driver that did not answer never came back by itself on the reference box, only a reboot
+    ended it). The guard, an ExecStartPre whose exit 78 systemd starts again all the same, lets that start through to the
+    head of the unit's ExecStart (lane-head.sh), which stops it with the guard's words. Only where the unit runs that
+    head; a start by hand, a Load or a boot (NRestarts at 0) starts from zero."""
+
+    INV = ("a1" * 16, "b2" * 16, "c3" * 16)
+
+    def setUp(self):
+        self.box = Box()
+        self.addCleanup(self.box.done)
+        self.state = self.box.t / "state"
+        self.box.smi("exit 1")   # the GPU driver does not answer
+        self.restarts(0)
+        self.head(True)
+        (self.box.t / "systemctl").write_text(f"""#!/bin/sh
+case "$3" in NRestarts) cat {self.box.t}/nrestarts ;; ExecStart) cat {self.box.t}/execstart ;; esac
+""")
+        (self.box.t / "systemctl").chmod(0o755)
+
+    def restarts(self, n):
+        (self.box.t / "nrestarts").write_text(f"{n}\n")
+
+    def head(self, yes):
+        (self.box.t / "execstart").write_text(
+            "{ path=/bin/bash ; argv[]=/bin/bash -c " + ("/bin/bash /h/.config/qwen38/lane-head.sh qwen38-test.service "
+                                                          "http://127.0.0.1:30000/health; " if yes else "")
+            + "exec docker run x ; }\n")
+
+    def run_guard(self, inv, mode=None):
+        return self.box.run(wait_s=1, mode=mode, extra={"INVOCATION_ID": inv, "QWEN38_LANE_STATE": str(self.state),
+                                                        "QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl")})
+
+    def file(self, name):
+        p = self.state / "qwen38-test.service" / name
+        return p.read_text().strip() if p.exists() else None
+
+    def test_a_driver_that_does_not_answer_at_two_starts_in_a_row_needs_a_reboot(self):
+        rc, out, _ = self.run_guard(self.INV[0])
+        self.assertEqual(rc, 1, out)
+        self.assertIn("preflight: NOT starting qwen38-test.service: the GPU driver does not answer nvidia-smi", out)
+        self.assertEqual(self.file("refused"), "the GPU driver does not answer nvidia-smi")
+        self.restarts(1)
+        rc, out, _ = self.run_guard(self.INV[1])
+        self.assertEqual(rc, 0, "let through to the head, which stops it")
+        said = ("preflight: qwen38-test.service needs a reboot: the GPU driver does not answer nvidia-smi, at two starts in "
+                "a row. Alzeo never reboots the box by itself: reboot it, and the lane starts at boot or with a Load")
+        self.assertIn(said, out)
+        self.assertNotIn("NOT starting", out)
+        self.assertEqual(self.file("give-up"), f"{self.INV[1]} {said}")
+        self.assertIsNone(self.file("refused"))
+
+    def test_the_head_stops_that_start_with_the_guards_words(self):
+        self.run_guard(self.INV[0])
+        self.restarts(1)
+        rc, out, _ = self.run_guard(self.INV[1])
+        self.assertEqual(rc, 0, out)
+        env = {"PATH": "/usr/bin:/bin", "INVOCATION_ID": self.INV[1], "QWEN38_LANE_STATE": str(self.state),
+               "QWEN38_HEAD_SYSTEMCTL": str(self.box.t / "systemctl"), "QWEN38_HEAD_CURL": "/bin/false",
+               "QWEN38_HEAD_SS": "/bin/true", "QWEN38_HEAD_WATCH_S": "1"}
+        r = subprocess.run(["bash", str(REPO / "lanes" / "lane-head.sh"), "qwen38-test.service", "http://127.0.0.1:30000/health"],
+                           capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.returncode, 78, r.stderr)
+        self.assertIn("needs a reboot: the GPU driver does not answer nvidia-smi, at two starts in a row", r.stderr)
+
+    def test_a_start_by_hand_a_unit_without_the_head_and_a_lane_beside_never_give_up(self):
+        self.run_guard(self.INV[0])
+        rc, out, _ = self.run_guard(self.INV[1])           # NRestarts 0: a start by hand
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn("needs a reboot", out)
+        self.restarts(1)
+        self.head(False)
+        rc, out, _ = self.run_guard(self.INV[2])
+        self.assertEqual(rc, 1, "without the head, a start let through would reach its engine")
+        self.assertNotIn("needs a reboot", out)
+        self.head(True)
+        rc, out, _ = self.run_guard(self.INV[2], mode="beside")
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn("needs a reboot", out)
+
+    def test_a_start_that_goes_ahead_forgets_the_refusal_before_it(self):
+        self.run_guard(self.INV[0])
+        self.assertTrue(self.file("refused"))
+        self.box.smi("exit 0")
+        rc, out, _ = self.run_guard(self.INV[1])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("starts: no GPU memory held from before", out)
+        self.assertIsNone(self.file("refused"))
+
+    def test_what_is_left_of_an_engine_twice_gives_up_and_memory_no_process_accounts_for_needs_a_reboot(self):
+        self.box.smi('echo "101, sglang::scheduler, 89531"')
+        self.run_guard(self.INV[0])
+        self.restarts(1)
+        rc, out, _ = self.run_guard(self.INV[1])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("preflight: qwen38-test.service gave up: what is left of an engine still holds 87 GiB of GPU memory: "
+                      "101 sglang::schedul 89531 MiB, at two starts in a row. Stop what holds it, or reboot the box if "
+                      "nothing does, then Load the lane again", out)
+        self.restarts(0)
+        self.box.smi("exit 0")
+        self.box.meminfo(20)
+        self.run_guard(self.INV[0])
+        self.restarts(1)
+        rc, out, _ = self.run_guard(self.INV[2])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("needs a reboot: the GPU driver holds", out)
 
 
 if __name__ == "__main__":

@@ -31,7 +31,8 @@ class EachUnit(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual([x for x in lines(text, "ExecStartPre") if re.search(r"\b78\b", x)], [])
                 if "78" in " ".join(lines(text, "RestartPreventExitStatus")):
-                    self.assertRegex(" ".join(lines(text, "ExecStart")), r"exit 78|-files\.sh|launch-|engine-preflight", name)
+                    # lane-head.sh exits 78 itself where the ExecStart runs the engine directly (v1.70.2)
+                    self.assertRegex(" ".join(lines(text, "ExecStart")), r"exit 78|-files\.sh|launch-|engine-preflight|lane-head\.sh", name)
 
     def test_a_hybrid_model_on_sglang_keeps_a_state_at_every_chunk(self):
         """A hybrid model (Gated DeltaNet, Mamba or short-convolution layers beside attention) reuses a cached prefix only

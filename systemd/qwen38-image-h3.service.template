@@ -34,6 +34,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-image-
 # into it, as for the image and video lanes (qwen38-image.service.template says why).
 TemporaryFileSystem=__HOME__/.config/qwen38:ro
 BindReadOnlyPaths=-__HOME__/.config/qwen38/engine-preflight.sh
+BindReadOnlyPaths=-__HOME__/.config/qwen38/lane-head.sh
 InaccessiblePaths=-/etc/qwen38
 # The runtime's own sockets: the bootstrap of its process group on lo and, with the loopback bind
 # this lane takes (install-image-h3.sh), no traffic but loopback's: no fetch of an image by its URL.
@@ -60,7 +61,7 @@ IPAddressDeny=any
 # --output-path "" and --input-save-path "": by default the server writes every image it makes
 # and every reference it is sent under its working directory, forever (12.6 MB each at 2048 x
 # 2048, 50.5 MB at 4736 x 3552); the answer carries the pixels.
-ExecStart=__IMAGE_H3_VENV__/bin/sglang serve \
+ExecStart=/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-image-h3.service http://__IMAGE_H3_BIND__:__IMAGE_H3_PORT__/health -- __IMAGE_H3_VENV__/bin/sglang serve \
   --model-path __IMAGE_H3_MODEL__ \
   --text-encoder-path __IMAGE_H3_ENCODER__ \
   --sleep-on-idle \
@@ -69,6 +70,8 @@ ExecStart=__IMAGE_H3_VENV__/bin/sglang serve \
   --input-save-path "" \
   --host __IMAGE_H3_BIND__ --port __IMAGE_H3_PORT__
 Restart=on-failure
+# a refusal of its start (exit 78: its head, the guard's room check, a file it lacks) is not started again (v1.70.2)
+RestartPreventExitStatus=78
 RestartSec=15
 # No TimeoutStartSec: systemd counts a Type=simple unit started once its process runs, so the
 # setting never bounded the minutes it takes to load the checkpoint and the text encoder (451 s

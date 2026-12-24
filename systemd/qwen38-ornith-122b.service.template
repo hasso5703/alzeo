@@ -90,7 +90,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ornith
 # for 277,608 tokens, 416 s before). A share of "auto" served them less well (86 s at the median, 161 s at
 # worst), and steps of 8,192 tokens made a prompt alone 5 % faster but kept 8 requests of 80 waiting 668 to
 # 777 s for their first token (docs/ornith-lane.md).
-ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ornith-122b.service room; [ $$? = 78 ] && exit 78; \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-ornith-122b.service http://__ENGINE_BIND__:__PORT__/health; [ $$? = 78 ] && exit 78; /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ornith-122b.service room; [ $$? = 78 ] && exit 78; \
   /usr/bin/docker run --rm --name qwen38-ornith-122b --gpus all \
   --memory 110g --memory-swap 110g --shm-size 16g --network host --ipc=host \
   --ulimit memlock=-1 --ulimit stack=67108864 \

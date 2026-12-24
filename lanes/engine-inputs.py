@@ -39,9 +39,10 @@ def _read(path):
 # no input to it (engine-preflight.sh, flash-ats-check.sh, which the flash launcher asks before
 # it runs the image, flash-local-files.sh, which the Flash FP4-Local unit asks before it, and
 # llamacpp-files.sh, which the llama.cpp lanes' units ask before theirs, and tensorfold-files.sh, the TensorFold
-# lanes'), so a new guard never restarts a healthy engine.
+# lanes', and lane-head.sh, the head of every main lane's ExecStart, v1.70.2, which stops a start that cannot succeed and
+# then hands over to the engine), so a new guard never restarts a healthy engine.
 NOT_INPUTS = {"engine-preflight.sh", "flash-ats-check.sh", "flash-local-files.sh", "llamacpp-files.sh",
-              "tensorfold-files.sh"}
+              "tensorfold-files.sh", "lane-head.sh"}
 # The [Unit] lines that name the other lanes order and exclude them, and systemd applies them at
 # its daemon-reload: the engine reads none of them. A lane added to the box changes them in every
 # other unit, and the update that brought it restarted the text lane that served, 5 to 15 min, for

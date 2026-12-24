@@ -153,6 +153,11 @@ class TheStagedUnit(unittest.TestCase):
         self.assertIn(room, cmd)
         self.assertLess(cmd.index(room), cmd.index("/usr/bin/docker run"))
         head = cmd[:cmd.index(room)].strip()
+        # the lane's head first (v1.70.2), then the files' check, run here alone
+        lane_head = (f"/bin/bash {self.box.home}/.config/qwen38/lane-head.sh qwen38-flash-local.service "
+                     f"http://127.0.0.1:30000/health; [ $? = 78 ] && exit 78;")
+        self.assertTrue(head.startswith(lane_head), head)
+        head = head[len(lane_head):].strip()
         script = f"{self.box.home}/.config/qwen38/flash-local-files.sh"
         # the check named once, there before it runs (else 78 and its line), then run
         self.assertTrue(head.startswith(f"check={script}; ") and 'bash "$check" ' in head, head)

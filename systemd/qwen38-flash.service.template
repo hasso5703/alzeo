@@ -18,7 +18,7 @@ ExecStartPre=-/usr/bin/docker rm -f qwen38-flash
 # The memory the last engine held has to be back before this one starts: a start piled on
 # memory the driver kept is how sglang#40948 froze a DGX Spark (see engine-preflight.sh).
 ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-flash.service
-ExecStart=/bin/bash __HOME__/.config/qwen38/launch-flash.sh
+ExecStart=/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-flash.service http://__ENGINE_BIND__:__PORT__/health -- /bin/bash __HOME__/.config/qwen38/launch-flash.sh
 ExecStop=-/usr/bin/docker stop -t 20 qwen38-flash
 Restart=always
 # 78: the launcher found a GPU outside its ATS addressing mode, which no new start changes

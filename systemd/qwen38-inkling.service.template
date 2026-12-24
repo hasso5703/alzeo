@@ -69,7 +69,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # them (379 s to the first answer at the first start there, when they were compiled, 222 s at the next).
 # --memory 100g: the 27B lane's cap, on the same engine. The cgroup is not charged for the engine's GPU memory
 # (docs/gb10-memory.md): the static share bounds that.
-ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-inkling --gpus all \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-inkling.service http://__ENGINE_BIND__:__PORT__/health; [ $$? = 78 ] && exit 78; exec /usr/bin/docker run --rm --name qwen38-inkling --gpus all \
   --memory 100g --memory-swap 100g --shm-size 16g --network host --ipc=host \
   -e TORCHINDUCTOR_CACHE_DIR=/cache/inductor \
   -e MAX_JOBS=4 -e MALLOC_MMAP_THRESHOLD_=1048576 \
@@ -102,6 +102,8 @@ ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-inkling --gp
     --host __ENGINE_BIND__ --port __PORT__'
 ExecStop=-/usr/bin/docker stop -t 20 qwen38-inkling
 Restart=always
+# a refusal of its start (exit 78: its head, the guard's room check, a file it lacks) is not started again (v1.70.2)
+RestartPreventExitStatus=78
 # docker kills SGLang with SIGKILL (137) or SIGTERM (143) on a plain stop; that is
 # a clean stop, not a failure
 SuccessExitStatus=137 143

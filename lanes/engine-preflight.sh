@@ -157,6 +157,44 @@ beside_engine() {
   return 1
 }
 
+# The name docker gives the container whose id is $1 ("/qwen38-sglang"), in cname: "" for a container it does not know,
+# "?" when it did not answer (a pull or a prune it is busy with, its daemon gone). Asked once a pass for each id, kept in
+# gpu_holders' container_names: called as is, never in a $( ), which would lose what it keeps.
+container_name() {
+  local out rc
+  if [ -z "${container_names[$1]+x}" ]; then
+    out="$(timeout -k 2 "$DOCKER_TIMEOUT_S" "$DOCKER" inspect -f '{{.Name}}' "$1" 2>&1)"; rc=$?
+    if [ "$rc" = 0 ] && [[ "$out" == /* ]]; then container_names[$1]="${out%%$'\n'*}"
+    elif [[ "$out" == *"No such object"* || "$out" == *"No such container"* ]]; then container_names[$1]=""
+    else container_names[$1]="?"
+    fi
+  fi
+  cname="${container_names[$1]}"
+}
+
+# True when the process $1 is one of Alzeo's engines: in a lane's container (qwen38-*), in a native lane's unit
+# (/system.slice/qwen38-*.service), or in a container docker no longer knows; and, prudence, when its cgroup cannot be
+# read or docker does not answer. False for the user's own (v1.70.2): on the machine, or in a container of theirs, a vLLM
+# or an SGLang of theirs held every lane's start back after 60 s, then again every 15 s, for good, with advice to reboot
+# that changed nothing. It is another program now, named in the journal, and the room check decides.
+ours_engine() {
+  local cg id name cname=""
+  cg="$(tail -n 1 "$PROC/$1/cgroup" 2>/dev/null)"; cg="${cg#*::}"
+  [ -n "$cg" ] || return 0
+  case "$cg" in
+    /system.slice/qwen38-*.service|/system.slice/qwen38-*.service/*) return 0 ;;
+    */docker-*.scope|*/docker-*.scope/*) id="${cg##*/docker-}"; id="${id%%.scope*}" ;;
+    /docker/*) id="${cg#/docker/}"; id="${id%%/*}" ;;
+    *) return 1 ;;
+  esac
+  case "$id" in ''|*[!0-9a-f]*) return 0 ;; esac
+  container_name "$id"; name="$cname"
+  case "$name" in
+    ""|"?"|/qwen38-*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # True when the process $1 (its comm $2, its command line $3) is what is left of an engine. Beside, a live process is the
 # lane that serves: only one the system no longer has is.
 remnant() {
@@ -164,7 +202,7 @@ remnant() {
   [ "$MODE" = beside ] && return 1
   if [[ "$2" == sglang* ]] || [[ "$3" == *sglang* ]] || [[ "$2" == VLLM::* ]] || [[ "$3" == *vllm\ serve* ]] \
      || [[ "$2" == tensorfold* ]] || [[ "$3" == *tensorfold-native* ]]; then
-    ! beside_engine "$1"
+    ! beside_engine "$1" && ours_engine "$1"
     return
   fi
   [[ "$2" == llama-server ]] && ours_llamacpp "$1"
@@ -175,7 +213,7 @@ remnant() {
 # remnants, the others. Returns 1 when the driver does not answer.
 gpu_holders() {
   local out line pid name mib comm cmd eng=0 all=0 rem="" oth=""
-  local -A llamacpp_ids=()
+  local -A llamacpp_ids=() container_names=()
   local llamacpp_asked=""
   out="$(timeout -k 2 "$SMI_TIMEOUT_S" "$SMI" --query-compute-apps=pid,process_name,used_memory \
            --format=csv,noheader,nounits 2>/dev/null)" || return 1
@@ -308,6 +346,14 @@ print(kib("need_mib"), kib("min_need_mib"), kib("extra_mib"), k if k in ("fixed"
     gpu=""; if h="$(gpu_holders)"; then IFS=$'\x1f' read -r _ _ rem oth <<< "$h"; gpu="${rem}${oth}"; fi
     printf '%s' "${big}${gpu:+${big:+, }GPU: ${gpu%; }}"
   }
+  # more than this box can ever have, even empty (its whole memory less 2 GiB the system keeps): refused at once, no wait
+  total="$(awk '/^MemTotal:/ {print $2; exit}' "$MEMINFO")"
+  case "$total" in ''|*[!0-9]*) total="" ;; esac
+  if [ -n "$total" ] && [ "$want" -gt $((total - 2 * 1048576)) ]; then
+    echo "preflight: $LANE lacks room: its engine needs $(gib "$want") GiB available to start ($what), more than this box can ever have with $(gib "$total") GiB of memory in all. Load the lane with a smaller memory setting where it has one" >&2
+    sleep 1
+    exit 78
+  fi
   t0=$SECONDS; told=-1
   while :; do
     have="$(awk '/^MemAvailable:/ {print $2; exit}' "$MEMINFO")"
@@ -336,6 +382,36 @@ print(kib("need_mib"), kib("min_need_mib"), kib("extra_mib"), k if k in ("fixed"
   sleep 1
   exit 78
 fi
+
+# v1.70.2: the same lane refused at two starts in a row stops there, with what to do, instead of being tried again every
+# 15 s for good (26 times on the reference box between 2026-11-30 and 2026-12-24: a GPU driver that did not answer never
+# came back by itself, only a reboot ended it). The guard runs as ExecStartPre, whose exit 78 systemd starts again all the
+# same: at the second refusal it lets the start through to the head of the unit's ExecStart (lane-head.sh), which reads
+# what it wrote for this same start ($INVOCATION_ID) and stops it with exit 78. Only for a main lane whose ExecStart runs
+# that head: elsewhere a start let through would reach its engine. A start by hand, a Load or a boot (NRestarts at 0)
+# starts from zero. The state is kept with the head's, outside the config folder.
+STATE_DIR="${QWEN38_LANE_STATE:-${HOME:-/nonexistent}/.local/state/qwen38/lanes}/$LANE"
+give_up() {  # $1 the reason; returns only when this start is not given up
+  local inv="${INVOCATION_ID:-}" n prev="" msg
+  [ -z "$MODE" ] || return 0
+  case "$inv" in ''|*[!0-9a-f]*) return 0 ;; esac
+  mkdir -p "$STATE_DIR" 2>/dev/null || return 0
+  n="$(timeout -k 2 10 "$SYSTEMCTL" show -p NRestarts --value "$LANE" 2>/dev/null)" || n=""
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  [ -f "$STATE_DIR/refused" ] && IFS= read -r prev < "$STATE_DIR/refused"
+  if [ "$n" -gt 0 ] && [ -n "$prev" ] \
+     && timeout -k 2 10 "$SYSTEMCTL" show -p ExecStart --value "$LANE" 2>/dev/null | grep -qF 'lane-head.sh'; then
+    case "$1" in
+      "the GPU driver"*) msg="preflight: $LANE needs a reboot: $1, at two starts in a row. Alzeo never reboots the box by itself: reboot it, and the lane starts at boot or with a Load" ;;
+      *) msg="preflight: $LANE gave up: $1, at two starts in a row. Stop what holds it, or reboot the box if nothing does, then Load the lane again" ;;
+    esac
+    printf '%s %s\n' "$inv" "$msg" > "$STATE_DIR/give-up"
+    rm -f "$STATE_DIR/refused"
+    echo "$msg"
+    exit 0
+  fi
+  printf '%s\n' "$1" > "$STATE_DIR/refused"
+}
 
 start=$SECONDS; said=""; oth=""
 while :; do
@@ -371,11 +447,13 @@ while :; do
       fi
     fi
     # -- end of main lanes only --
+    [ -z "$MODE" ] && rm -f "$STATE_DIR/refused" 2>/dev/null
     echo "preflight: $LANE starts: no GPU memory held from before, $(avail_gib) GiB available" \
          "($((SECONDS - start)) s)${oth:+; other programs hold GPU memory: ${oth%; }}"
     exit 0
   fi
   if [ $((SECONDS - start)) -ge "$WAIT_S" ]; then
+    give_up "$reason"
     echo "preflight: NOT starting $LANE: $reason, still after ${WAIT_S} s. Starting into memory" \
          "the driver has not given back is how sglang#40948 froze a DGX Spark until a power" \
          "cycle. Stop what holds it, or reboot if nothing does; systemd tries again in 15 s."

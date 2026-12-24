@@ -50,7 +50,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # --enable-prompt-tokens-details: each answer says how much of its prompt the prefix cache served
 # (usage.prompt_tokens_details.cached_tokens, and cache_read_input_tokens beside input_tokens on
 # /v1/messages, input_tokens then counting the rest), which the engine counts anyway: discussion #49.
-ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-nemotron.service room; [ $$? = 78 ] && exit 78; \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-nemotron.service http://__ENGINE_BIND__:__PORT__/health; [ $$? = 78 ] && exit 78; /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-nemotron.service room; [ $$? = 78 ] && exit 78; \
   /usr/bin/docker run --rm --name qwen38-nemotron --gpus all \
   --memory 100g --memory-swap 100g --shm-size 16g --network host --ipc=host \
   -e HF_HUB_OFFLINE=1 -e VLLM_NO_USAGE_STATS=1 -e DO_NOT_TRACK=1 -e VLLM_USE_V2_MODEL_RUNNER=1 \

@@ -58,7 +58,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-deepse
 # --no-healthcheck: the image has none of use here; the proxy and the cockpit ask /v1/models on the lane's port.
 # The box is this lane's alone while it serves: the lanes beside every lane refuse to start beside it or while it is the
 # boot lane (their units' heads), and its Load from the cockpit stops them first.
-ExecStart=/bin/bash -c 'check=__HOME__/.config/qwen38/llamacpp-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-deepseek-v41.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh deepseek-v41" >&2; exit 78; }; \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-deepseek-v41.service http://__ENGINE_BIND__:__PORT__/v1/models; [ $$? = 78 ] && exit 78; check=__HOME__/.config/qwen38/llamacpp-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-deepseek-v41.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh deepseek-v41" >&2; exit 78; }; \
   bash "$$check" qwen38-deepseek-v41.service __TARGET__ __FILES__ || exit $$?; \
   [ -f "__PINS_MARK__" ] || { echo "preflight: qwen38-deepseek-v41.service lacks its files: they were not checked against the pins of this version (__PINS_MARK__ is missing). Load the lane from the cockpit, or run ./switch-model.sh deepseek-v41"; exit 78; }; \
   avail=0; while read -r key kib _; do [ "$$key" = MemAvailable: ] && avail=$$((kib / 1048576)); done < /proc/meminfo; \

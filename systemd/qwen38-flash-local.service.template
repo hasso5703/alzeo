@@ -74,7 +74,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-flash-
 # --enable-prompt-tokens-details: each answer says how much of its prompt the prefix cache served
 # (usage.prompt_tokens_details.cached_tokens, and cache_read_input_tokens beside input_tokens on
 # /v1/messages, input_tokens then counting the rest), which the engine counts anyway: discussion #49.
-ExecStart=/bin/bash -c 'check=__HOME__/.config/qwen38/flash-local-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-flash-local.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh flash-local" >&2; exit 78; }; \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-flash-local.service http://__ENGINE_BIND__:__PORT__/health; [ $$? = 78 ] && exit 78; check=__HOME__/.config/qwen38/flash-local-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-flash-local.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh flash-local" >&2; exit 78; }; \
   bash "$$check" __CHECKPOINT_INDEX__ __TABLE_SOURCES__ || exit $$?; \
   /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-flash-local.service room; [ $$? = 78 ] && exit 78; \
   /usr/bin/docker run --rm --name qwen38-flash-local --gpus all \
