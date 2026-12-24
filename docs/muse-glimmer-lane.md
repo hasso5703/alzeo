@@ -92,8 +92,7 @@ that is the only supported target today. Unknown target names are refused, not i
 arbitrary checkpoint URLs. The default pairs the target and draft revisions listed above. A future
 fine-tune must be added as a separately named, pinned target with a verified compatible draft and
 its own fetch, switch, client and cockpit paths; sharing the Muse name alone does not establish
-tokenizer, quantization or drafter compatibility. Follow the repository's `add-model-lane` skill
-to validate it and preserve the existing default. No alternative checkpoint is included here.
+tokenizer, quantization or drafter compatibility. No alternative checkpoint is included here.
 
 ## Validation and benchmark status
 
