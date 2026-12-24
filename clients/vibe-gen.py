@@ -27,7 +27,7 @@ from pathlib import Path
 
 ALIAS = "mistral-5-nano-local"     # Mistral's own catalog lists mistral-5-nano, the hosted model
 # The prompt at which Vibe compacts, by window: OpenCode's budgets for this lane (oc-mistral-5-nano.py), which leave room
-# for a whole answer and one more step. docs/vibe.md gives the same numbers.
+# for a whole answer and one more step. A test holds docs/vibe.md to these numbers.
 COMPACT_AT = {"128k": 74_000, "256k": 173_000, "512k": 435_000, "1m": 959_000}
 MARK = "# Written by Alzeo's clients/vibe-gen.py"
 

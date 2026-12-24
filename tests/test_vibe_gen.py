@@ -81,7 +81,9 @@ class Generator(VibeBox):
                 # (its _completion_facts.py, 3.2.7 to 3.2.9)
                 self.assertLessEqual(min(50_000, window // 2), compact[size])
                 self.assertLessEqual(compact[size], window - min(24_000, window // 4))
-                self.assertIn(f"{compact[size]:,}", PAGE.read_text(), "the page gives another number")
+        *first, last = (f"{compact[size]:,}" for size in WINDOWS)
+        self.assertIn(f"| `auto_compact_threshold` | {', '.join(first)} or {last} tokens for 128K, 256K, 512K or 1M |",
+                      PAGE.read_text())
 
     def test_the_port_is_the_installed_proxys(self):
         (self.units / "qwen38-keepalive.service").write_text(

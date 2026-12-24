@@ -10,6 +10,8 @@ On a box that has both the lane and the `vibe` command, the installer, an update
 vibe --model mistral-5-nano-local
 ```
 
+The lane has to be the one that serves. While another one is loaded, that one answers under this name.
+
 Without a Mistral account, make it your default first: Vibe checks the key of the default model before it reads `--model`. Put this line in `~/.vibe/config.toml`, above any `[section]`:
 
 ```toml
@@ -18,46 +20,78 @@ active_model = "mistral-5-nano-local"
 
 ## What is written
 
-One file, `~/.vibe/config.d/alzeo.toml` (under `VIBE_HOME` if you set it). Vibe reads that folder beneath your `config.toml` and never writes to it. Your `config.toml`, your default model and your other providers are not touched.
+One file, `~/.vibe/config.d/alzeo.toml`. Vibe reads that folder beneath your `config.toml` and never writes to it. Your `config.toml`, your default model and your other providers are not touched.
+
+- **To refuse it**, leave an empty file of that name: `mkdir -p ~/.vibe/config.d && : > ~/.vibe/config.d/alzeo.toml`. Alzeo only writes over its own.
+- **With `VIBE_HOME`**, the file goes there. The cockpit does not know a `VIBE_HOME` set in your shell alone, and writes under `~/.vibe`: after a change of window made there, run `./clients/vibe-gen.py` from that shell.
 
 | Setting | Value | Why |
 |---|---|---|
 | `api_base` | the box's proxy, `http://127.0.0.1:30001/v1` unless you moved it | the address the other clients use |
 | `credential_command` | reads `~/.config/qwen38/api-key` | no copy of the key, and a new key is picked up |
 | `reasoning_field_name` | `reasoning` | vLLM's name for the model's thoughts. Vibe shows them and sends them back with each tool round |
-| `thinking`, `thinking_levels` | `max`, out of `low`, `high` and `max` | the three levels of the model |
+| `thinking`, `thinking_levels` | `max`, out of `low`, `high` and `max` | the effort of the [published result of Vibe with this model](https://artificialanalysis.ai/agents/coding-agents/mistral-vibe) (preview build `3.2.7-w5rc1-nano-max`). pi starts at `high` |
 | `max_context_length` | the window the installed unit serves | follows a change of window |
 | `auto_compact_threshold` | 74,000, 173,000, 435,000 or 959,000 tokens for 128K, 256K, 512K or 1M | leaves room for a whole answer and one more step. Vibe's own default stops at 256,000 |
 | `max_images` | 100 | what Mistral's API takes for this model. Vibe keeps 8 on a server it does not know |
 
-To change one of them, name the model in your `config.toml` with only what differs. It wins over the file above:
+To change a setting of the model, name it in your `config.toml` with only what differs. This runs it at `high`:
 
 ```toml
 [[models]]
 alias = "mistral-5-nano-local"
 thinking = "high"
-auto_compact_threshold = 256000
+```
+
+On the 512K and 1M windows, `auto_compact_threshold = 256000` in that block compacts as early as Vibe does by itself. It is above what the smaller windows take.
+
+A provider is replaced whole. For a proxy with [TLS](clients.md#optional-tls-v616) or [a key per client](clients.md#optional-per-client-identity-v616), give all four lines:
+
+```toml
+[[providers]]
+name = "alzeo"
+api_base = "https://spark.example:30001/v1"
+credential_command = ["head", "-n", "1", "/home/you/spark-key"]
+reasoning_field_name = "reasoning"
 ```
 
 `python3 clients/vibe-gen.py --dry-run` says what a run would change. `--remove` takes the file away, as removing the lane does.
 
 ## What still leaves the box
 
-The session's own requests go to the proxy. With a Mistral account signed in, Vibe also asks a small model at Mistral for session titles, the smart approve check and prompt suggestions, even when the session runs on this lane. To keep those on the box too:
+The session, its compactions, its titles and `/btw` stay on the lane. This is what Vibe 3.2.7 to 3.2.9 sends elsewhere:
+
+| What | Where | When | Turned off by |
+|---|---|---|---|
+| The conversation and the command to judge | a small Mistral model | under the `smart-approve` policy, with a Mistral key or sign-in | `allowed_models` |
+| Your first message, to name a worktree | the same | `vibe --worktree` without a name, or a worktree the agent opens without one, with a Mistral key or sign-in | `allowed_models`, or a name |
+| Your messages and the last reply, to suggest the next one | the same | in a client that shows suggestions. The `vibe` command does not | `allowed_models` |
+| Web searches, and your Mistral connectors | Mistral | **on by default** with a Mistral key or sign-in | `enable_connectors = false` |
+| The list of Mistral's models | Mistral | **on by default** with a Mistral key or sign-in | `enable_model_catalog = false` |
+| Usage telemetry and experiments, crash reports | Mistral and its providers | **on by default**, crash reports even without an account | `enable_telemetry = false` |
+| The search for a new version | PyPI | **on by default** | `enable_update_checks = false` |
+| The state of a session's pull requests, through `gh` or `glab` | GitHub, GitLab | **on by default** once a session opens one | `enable_pr_monitoring = false` |
+
+To keep all of it on the box, put these lines at the top of `~/.vibe/config.toml`:
 
 ```toml
-[utility_models]
-title = "active"
-smart_approve = "active"
-prompt_suggestion = "active"
+active_model = "mistral-5-nano-local"
+allowed_models = ["mistral-5-nano"]
+enable_connectors = false
+enable_model_catalog = false
+enable_telemetry = false
+enable_update_checks = false
+enable_pr_monitoring = false
 ```
 
-Web search, connectors and telemetry follow Vibe's own settings.
+`allowed_models` also hides every model of another name, Mistral's hosted ones included, until you remove it. What the agent itself fetches or runs still goes where it points.
+
+With these lines and no Mistral key or sign-in, Vibe asks for no outside address. With one, it still reads your account at Mistral (who you are, your plan, your organization's settings), and those requests carry nothing of the session. Both were seen on 3.2.7 in a sandbox that records every request, and the same settings were read in the source of 3.2.8 and 3.2.9.
 
 ## Limits
 
 - Vibe sends no cap on the answer: only the window bounds it. `agent_max_output_tokens` sets one, for every model.
-- Vibe waits 12 minutes for the first token (`api_timeout = 720`). Reading a full 1M window with nothing cached [took about 15](mistral-5-nano-evidence.md#long-context-and-prefix-sharing). Raise it if you resume very long sessions after a restart of the engine.
+- Vibe waits 12 minutes for the first token (`api_timeout = 720`). The second half of a 1M window, with the first half cached, [took 10](mistral-5-nano-evidence.md#long-context-and-prefix-sharing). Raise it to resume a very long session after a restart of the engine, which empties the cache.
 - Before 3.2.8, an image returned by a tool, such as `read_file` on a PNG, reaches the model as the text `[Image]`.
 
 Checked on 2026-12-24 with Vibe 3.2.7 and a scripted server, without a network: the file is read, the key command works, and a tool round and a compaction complete. The settings were also read in the source of 3.2.9.
