@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""clients/vibe-gen.py: the Mistral 5 Nano lane in Mistral Vibe's own config.
+
+Vibe reads every config.d/*.toml of its folder beneath the user's config.toml and never writes there. The generator owns
+one file of that folder: these tests hold it to that file, to the window the installed unit serves, and to the boxes
+where Vibe is installed.
+"""
+import os
+import re
+import subprocess
+import sys
+import tomllib
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_mistral_5_nano_lane as nano  # noqa: E402  (its box alone: its class would bring its tests here)
+from test_mistral_5_nano_lane import INSTALL, NAME, REPO  # noqa: E402
+
+GEN = REPO / "clients/vibe-gen.py"
+ALIAS = "mistral-5-nano-local"
+# the window of each profile and the prompt that leaves room for a whole answer and one more step (oc-mistral-5-nano.py)
+PROFILES = {"128k": (131_072, 74_000), "256k": (262_144, 173_000), "512k": (524_288, 435_000), "1m": (1_048_576, 959_000)}
+
+
+class VibeBox(unittest.TestCase):
+    fake, invoke, render = nano.NanoBox.fake, nano.NanoBox.invoke, nano.NanoBox.render
+
+    def setUp(self):
+        nano.NanoBox.setUp(self)
+        self.vibe = self.home / ".vibe"
+        self.file = self.vibe / "config.d/alzeo.toml"
+        self.fake("vibe", "exit 97")          # installed, and never run by the generator
+
+    def gen(self, *args, rc=0):
+        r = subprocess.run([sys.executable, "-B", str(GEN), "--units", str(self.units), *args], env=self.env,
+                           text=True, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        self.assertEqual(r.returncode, rc, r.stdout)
+        self.assertNotIn("test-only", r.stdout, "the key was printed")
+        return r.stdout
+
+    def read(self):
+        return tomllib.loads(self.file.read_text(encoding="utf-8"))
+
+    def served(self, size, memory="dedicated"):
+        self.invoke(INSTALL, "--stage", str(self.unit), "--profile", size, memory)
+
+
+class Generator(VibeBox):
+    def test_the_lane_as_vibe_reads_it(self):
+        self.gen()
+        doc = self.read()
+        self.assertEqual(set(doc), {"providers", "models"}, "a setting of the user's would be decided here")
+        (provider,), (model,) = doc["providers"], doc["models"]
+        # vLLM names the field reasoning: under Vibe's default, reasoning_content, the thoughts were lost both ways
+        self.assertEqual(provider, {"name": "alzeo", "api_base": "http://127.0.0.1:30001/v1",
+                                    "credential_command": ["head", "-n", "1", str(self.key)],
+                                    "reasoning_field_name": "reasoning"})
+        self.assertEqual((model["name"], model["provider"], model["alias"]), (NAME, "alzeo", ALIAS))
+        self.assertEqual((model["thinking"], model["thinking_levels"]), ("max", ["low", "high", "max"]))
+        self.assertIs(model["supports_images"], True)
+        self.assertGreater(model["max_images"], 8, "what Vibe allows by itself")
+        self.assertNotIn("test-only", self.file.read_text(), "the key was copied")
+
+    def test_the_key_command_prints_the_key(self):
+        self.gen()
+        out = subprocess.run(self.read()["providers"][0]["credential_command"], capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.strip(), "test-only")
+
+    def test_the_window_and_the_compaction_follow_the_unit(self):
+        for size, (window, prompt) in PROFILES.items():
+            with self.subTest(size=size):
+                self.served(size)
+                self.gen()
+                model = self.read()["models"][0]
+                self.assertEqual((model["max_context_length"], model["auto_compact_threshold"]), (window, prompt))
+                # Vibe clamps a threshold outside these bounds (its bounds.py, 3.2.7 and 3.2.9)
+                self.assertLessEqual(min(50_000, window // 2), prompt)
+                self.assertLessEqual(prompt, window - min(24_000, window // 4))
+
+    def test_the_port_is_the_installed_proxys(self):
+        (self.units / "qwen38-keepalive.service").write_text(
+            "[Service]\nExecStart=/usr/bin/python3 /home/u/.config/qwen38/keepalive-proxy.py 31001\n")
+        self.gen()
+        self.assertEqual(self.read()["providers"][0]["api_base"], "http://127.0.0.1:31001/v1")
+
+    def test_run_again_it_changes_nothing_and_touches_no_other_file(self):
+        self.vibe.mkdir()
+        mine = {self.vibe / "config.toml": 'active_model = "devstral"\n', self.vibe / "config.d/zz.toml": "vim_mode = true\n"}
+        for path, text in mine.items():
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(text)
+        self.gen()
+        before, when = self.file.read_bytes(), self.file.stat().st_mtime_ns
+        self.assertIn("left as it is", self.gen())
+        self.assertEqual((self.file.read_bytes(), self.file.stat().st_mtime_ns), (before, when))
+        self.assertEqual({p: p.read_text() for p in mine}, mine)
+        self.assertEqual({p for p in self.vibe.rglob("*") if p.is_file()}, {*mine, self.file})
+
+    def test_a_file_of_that_name_it_did_not_write_is_the_users(self):
+        self.file.parent.mkdir(parents=True)
+        self.file.write_text("vim_mode = true\n")
+        for args in ((), ("--remove",)):
+            self.assertIn("left as it is", self.gen(*args))
+            self.assertEqual(self.file.read_text(), "vim_mode = true\n")
+
+    def test_no_vibe_no_file(self):
+        (self.bindir / "vibe").unlink()
+        self.assertEqual(self.gen(), "")
+        self.assertFalse(self.vibe.exists())
+        # uv puts it in ~/.local/bin, which a service's PATH does not hold
+        uv = self.home / ".local/bin/vibe"
+        uv.parent.mkdir(parents=True)
+        uv.write_text("#!/bin/sh\nexit 97\n")
+        uv.chmod(0o755)
+        self.gen()
+        self.assertTrue(self.file.is_file())
+
+    def test_vibe_home_is_followed(self):
+        self.env["VIBE_HOME"] = str(self.root / "elsewhere")
+        self.gen()
+        self.assertTrue((self.root / "elsewhere/config.d/alzeo.toml").is_file())
+        self.assertFalse(self.vibe.exists())
+
+    def test_it_goes_with_the_lane_even_once_vibe_is_gone(self):
+        for how in ("no unit", "--remove"):
+            with self.subTest(how=how):
+                self.fake("vibe", "exit 97")
+                self.render()
+                self.gen()
+                (self.bindir / "vibe").unlink()
+                if how == "no unit":
+                    self.unit.unlink()
+                self.assertIn("removed", self.gen(*(["--remove"] if how == "--remove" else [])))
+                self.assertFalse(self.file.exists())
+                self.assertEqual(self.gen("--remove"), "")
+
+    def test_a_unit_set_by_hand_leaves_the_file_alone(self):
+        self.gen()
+        before = self.file.read_bytes()
+        self.unit.write_text(re.sub(r"--max-model-len[= ]\S+", "--max-model-len 99999", self.unit.read_text()))
+        self.assertIn("window", self.gen(rc=3))
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_dry_run_writes_nothing(self):
+        self.assertIn("would write", self.gen("--dry-run"))
+        self.assertFalse(self.vibe.exists())
+        self.gen()
+        self.assertIn("would remove", self.gen("--remove", "--dry-run"))
+        self.assertTrue(self.file.is_file())
+
+    def test_a_failed_write_keeps_the_last_file(self):
+        self.gen()
+        before = self.file.read_bytes()
+        self.served("128k")
+        (self.file.parent / "alzeo.toml.tmp").mkdir()
+        self.assertIn("could not", self.gen(rc=1))
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_it_is_executable(self):
+        self.assertTrue(os.access(GEN, os.X_OK))
+
+
+if __name__ == "__main__":
+    unittest.main()
