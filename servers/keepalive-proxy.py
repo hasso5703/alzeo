@@ -2165,12 +2165,15 @@ def muse_effort(body, path):
     messages = route in MESSAGES_AND_COUNT
     if not body or not (messages or route in ("/v1/chat/completions", "/v1/responses", "/tokenize", "/v1/tokenize")):
         return body, None
-    if "muse-glimmer-1.5-30b" not in (_SERVED["names"] or ()):
+    names = _SERVED["names"]
+    if names and "muse-glimmer-1.5-30b" not in names:
         return body, None
     if not messages and not any(k in body for k in (b'effort"', b'"disabled"', b'"enable_thinking"')):
         return body, None               # hot path: substring scans, no parse
     try:
         j = json.loads(body)
+        if not names and j.get("model") != "muse-glimmer-1.5-30b":
+            return body, None           # the engine has not named itself yet: the client's word, as nano_effort takes it
         place, name = ("output_config", "effort") if messages else ("chat_template_kwargs", "reasoning_effort")
         conf, think, said = j.get(place) or {}, j.get("thinking"), None
         if not isinstance(conf, dict):

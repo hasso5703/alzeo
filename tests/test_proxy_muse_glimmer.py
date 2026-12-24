@@ -167,6 +167,15 @@ class TheLevels(Base):
             raw = json.dumps(self.body(**more)).encode()
             self.assertEqual(self.kp.muse_effort(raw, path), (raw, None))
 
+    def test_before_the_engine_has_named_itself_the_clients_model_tells(self):
+        """An engine slow to answer /v1/models: the request goes on all the same, and an xhigh in it is a 400."""
+        self.serving(())
+        raw = json.dumps({**self.body(output_config={"effort": "xhigh"}, thinking={"type": "adaptive"}), "model": SERVED}).encode()
+        out, said = self.kp.muse_effort(raw, MESSAGES)
+        self.assertEqual((said, json.loads(out).get("output_config")), ("xhigh", {}))
+        other = json.dumps({**json.loads(raw), "model": "qwen3.8-27b"}).encode()
+        self.assertEqual(self.kp.muse_effort(other, MESSAGES), (other, None))
+
 
 class TheLane(Base):
     def test_its_name_is_a_lane_of_the_pair(self):
