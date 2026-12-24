@@ -69,7 +69,8 @@ one of the four on every route that renders the template (muse_effort): none, of
 the Anthropic routes SGLang writes max for xhigh, which the template refuses: an xhigh or max there goes out with no
 level, which the template reads as xhigh, and a request with its thinking off (disabled, which SGLang refuses, or no
 thinking field, as Claude Code sends it) goes out as low. There too, the tools Claude Code's ToolSearch loads are named in
-words and shown with their parameters (muse_tool_search), where the template wrote nothing for them.
+words and shown with their parameters (muse_tool_search), where the template wrote nothing for them. POST /v1/systemone
+is refused on the lane, as on the others that begin every answer with their reasoning.
 
 v6.75: on the Mistral 5 Nano lane, every user message that ends on a word, a digit or a comma gets a final newline
 (nano_turn_end): at a very long context the preview's weights continued such a sentence (", tout doit bien s'afficher"
@@ -6412,7 +6413,10 @@ SYSTEMONE_ALIASES = ("jev-latest", "jev-preview", "jev-1.13.0")
 # decision.
 # v6.62: the Inkling 2 Mini lane, whose card says that its lowest reasoning effort does not turn the reasoning off
 # (Thinking Machines' model card at the pinned revision): the same.
-SYSTEMONE_REFUSED_NAMES = frozenset({"lfm2.5-24b-a2b", "inkling-2-mini"})
+# v6.76: the Muse Glimmer 1.5 30B lane, whose template ends the prompt on "<|start|>assistant" (its chat_template.jinja at
+# the pinned revision): the model writes the channel of its message first, " to=self<|message|>", its reasoning, before
+# any answer. The first token is never a label, at any effort.
+SYSTEMONE_REFUSED_NAMES = frozenset({"lfm2.5-24b-a2b", "inkling-2-mini", "muse-glimmer-1.5-30b"})
 # v6.70: a Qwen4 lane (its served name starts qwen4-). Its first token after an empty thought could be a
 # label (Qwen's encoder ends a prompt with the reasoning off on "<think></think>", the answer right after it), but nothing
 # of System One is measured on it, and its two levers write Qwen3.8's format, where Qwen4's encoder writes a client's
@@ -6461,7 +6465,7 @@ def systemone_model(requested):
                              f"from the cockpit.", plain=False)
     if set(names) & SYSTEMONE_REFUSED_NAMES:
         raise SystemOneUsage(f"System One serves on the 27B and the flash lanes (SGLang): this box serves "
-                             f"{names[0]} now, whose chat template begins every answer with its reasoning, so its first "
+                             f"{names[0]} now, which begins every answer with its reasoning, so its first "
                              f"token is never an option's label. Load one of those lanes from the cockpit.", plain=False)
     if requested in SYSTEMONE_ALIASES or requested in names:
         return names[0] if requested in SYSTEMONE_ALIASES else requested

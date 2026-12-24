@@ -7038,6 +7038,11 @@ def systemone_available(max_age: float = 60.0) -> dict:
         return {"available": False, "lane": "", "status": None,
                 "reason": f"the Inkling 2 Mini lane is serving: System One is answered by {who} "
                           f"(it reasons before every answer, at any effort), so load {one}"}
+    if text and text[0] == MUSE_GLIMMER_UNIT:
+        # the proxy refuses it there (v6.76), for the same reason: the model writes its reasoning's channel first
+        return {"available": False, "lane": "", "status": None,
+                "reason": f"the Muse Glimmer 1.5 30B lane is serving: System One is answered by {who} "
+                          f"(it reasons before every answer, at any effort), so load {one}"}
     b12x = next((u for u in TABLE_LANES if states.get(u) in lc.BUSY_STATES), None)
     if text is None and b12x:
         # the proxy refuses it on every vLLM lane (v6.43), the Liquid AI LFM3 lane's included

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The proxy and the Muse Glimmer 1.5 30B lane (keepalive-proxy v6.76): its served name is a lane of the pair's routes, a
-request's reasoning level reaches its chat template as one of the four it takes, and the tools Claude Code's ToolSearch
-loads reach it in words.
+request's reasoning level reaches its chat template as one of the four it takes, the tools Claude Code's ToolSearch loads
+reach it in words, and System One is refused on it.
 
 What the engine does with each level, read in SGLang at the image's commit (871b8b40) and in the checkpoint's
 chat_template.jinja: the template takes low, medium, high and xhigh, raises on any other (SGLang answers 400), and
@@ -247,6 +247,21 @@ class TheToolsASearchLoaded(Base):
 class TheLane(Base):
     def test_its_name_is_a_lane_of_the_pair(self):
         self.assertIn(SERVED, self.kp.LANE_NAMES)
+
+    def test_system_one_is_refused_on_it_with_the_lanes_it_serves_on_named(self):
+        """The model writes the channel of its message first: the one token System One reads is never an option's label."""
+        for asked in ("jev-latest", SERVED):
+            with self.subTest(model=asked), self.assertRaises(self.kp.SystemOneUsage) as e:
+                self.kp.systemone_model(asked)
+            self.assertIn(f"this box serves {SERVED} now, which begins every answer with its reasoning", str(e.exception))
+            self.assertIn("the 27B and the flash lanes", str(e.exception))
+        self.serving(("qwen3.8-27b",))
+        self.assertEqual(self.kp.systemone_model("jev-latest"), "qwen3.8-27b")
+
+    def test_its_vocabulary_is_no_smaller_than_the_floor(self):
+        """An id under UNKNOWN_VOCAB_FLOOR is relayed before the served vocabulary is learned: every lane's vocabulary
+        must hold it, and Muse Glimmer's is 202,048 (its config.json at the pinned revision)."""
+        self.assertLessEqual(self.kp.UNKNOWN_VOCAB_FLOOR, 202048)
 
 
 if __name__ == "__main__":

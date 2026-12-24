@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The Muse Glimmer Start check includes its DFlash assistant in the unit's mounted HF cache."""
+"""The cockpit and the Muse Glimmer 1.5 30B lane: its Start asks for its DFlash assistant in the unit's mounted HF cache, and
+System One is said unavailable on it."""
 import importlib.util
 import json
 import os
@@ -100,6 +101,23 @@ class MuseGlimmerStartable(unittest.TestCase):
         self.unit_path.write_text(text)
 
         self.assertFalse(self.ck.lane_startable("muse-glimmer"))
+
+    def test_system_one_is_said_unavailable_without_asking_the_proxy(self):
+        """The proxy refuses it on this lane (v6.76), and answers the cockpit's probe at its schema before it reads the lane:
+        the Decide view would have offered it."""
+        asked = []
+        saved = self.ck.urllib.request.urlopen, dict(self.ck.LIFE.get("states", {}))
+        self.ck.urllib.request.urlopen = lambda *a, **kw: asked.append(a)
+        self.ck.LIFE["states"] = {UNIT: "ready"}
+        self.ck.SYSTEMONE_CACHE.update(data=None, ts=0, key=None)
+        try:
+            out = self.ck.systemone_available(max_age=0)
+        finally:
+            self.ck.urllib.request.urlopen, self.ck.LIFE["states"] = saved
+            self.ck.SYSTEMONE_CACHE.update(data=None, ts=0, key=None)
+        self.assertEqual((out["available"], asked), (False, []))
+        self.assertIn("the Muse Glimmer 1.5 30B lane is serving", out["reason"])
+        self.assertIn("it reasons before every answer, at any effort", out["reason"])
 
 
 if __name__ == "__main__":
