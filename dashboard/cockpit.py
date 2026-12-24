@@ -4520,7 +4520,7 @@ ROOM_MEMINFO = Path("/proc/meminfo")
 # it, that memory is the serving engine's and its stop gives it back.
 DRIVER_IDLE_MIB = 1126
 # The same for two of the kernel's categories, where an engine's GPU memory weighs too: the IOMMU's page tables, 8 bytes for
-# each of its 4 KiB pages (SecPageTables), and the driver's lists of those pages. These weigh 1.3 to 2.0% of that memory,
+# each of its 4 KiB pages (SecPageTables), and the driver's lists of those pages. These weigh 1.0 to 1.8% of that memory,
 # in SUnreclaim for an engine that takes it in small blocks (1.7% with Qwen4 35B-A3B), outside every category for large
 # ones (os_alloc_mem: the kernel's slab up to 128 KiB, vmalloc above). MiB with no engine, on the reference box on
 # 2026-12-24.

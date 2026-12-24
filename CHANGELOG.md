@@ -5,23 +5,26 @@
 A Load stopped the lane that served and then started the new one, which could find too little memory and fail after
 minutes, or start and push other programs' memory to swap; and a unit whose start could not succeed was started again
 every 15 s, for good: 18 times for a user whose box held its memory elsewhere (discussion #99), 26 times on the
-reference box between November 30 and December 24. Now the cockpit works out whether a lane fits before a Load stops
-anything, and says what it needs and what holds the memory; each lane checks the same at its start and waits up to 10
-minutes for memory coming back; and a start that cannot succeed stops with what to do. On the Mistral 5 Nano lane, the
-proxy (v6.75) ends a user message with a newline when it ends on a word: at a very long context the preview's weights
-continued such a sentence instead of answering it.
+reference box between November 30 and December 24. Now, for the eleven lanes whose need is known, the cockpit works out
+whether the lane fits before a Load stops anything, and says what it needs and what holds the memory; the lane checks
+the same at its start and waits up to 10 minutes for memory coming back. On every main lane, a start that cannot
+succeed stops with what to do. On the Mistral 5 Nano lane, the proxy (v6.75) ends a user message with a newline when it
+ends on a word: at a very long context the preview's weights continued such a sentence instead of answering it.
 
-- **The room a Load needs** ([#99](https://github.com/hasso5703/alzeo/discussions/99)). `lanes/room.json` holds each
-  lane's need, measured on the reference box (a GX10, 121.6 GiB of memory): the lowest point of the memory available
-  from an empty box, at its start and under a real request. TensorFold's Qwen4 35B-A3B FP8 46.7 GiB and Cyber-Frost
-  46.5 GiB, DeepSeek V4.1 111.7 GiB (and its own gate, 116 GiB available), the 27B's 1M unit 97.9 GiB and Qwen4
-  35B-A3B 98.5 GiB; for a vLLM lane, its share of the memory (its unit's `--gpu-memory-utilization`) and what its own
-  processes take beyond it (Bolt and Super VL 6.5 GiB, FP4-Local and Ornith 4.0, Kolibri 3.0, Mistral 5 Nano 4.0).
+- **The room a Load needs** ([#99](https://github.com/hasso5703/alzeo/discussions/99)). `lanes/room.json` holds the
+  need of eleven lanes, measured on the reference box (a GX10, 121.6 GiB of memory): the lowest point of the memory
+  available from an empty box, at its start and under a real request. TensorFold's Qwen4 35B-A3B FP8 46.7 GiB and
+  Cyber-Frost 46.5 GiB, DeepSeek V4.1 111.7 GiB (and its own gate, 116 GiB available), the 27B's 1M unit 97.9 GiB and
+  Qwen4 35B-A3B 98.5 GiB; for a vLLM lane, its share of the memory (its unit's `--gpu-memory-utilization`) and what its
+  own processes take beyond it (Bolt and Super VL 6.5 GiB, FP4-Local and Ornith 4.0, Kolibri 3.0, Mistral 5 Nano 4.0;
+  Super VL's is Bolt's and Ornith's is FP4-Local's, the lane on the same engine, their weights not being on that box).
   Each need holds for the settings it was measured with, which the table names: the 27B's unit is installed from three
-  templates under one name, and its 1M need is never applied to its 262K or 64 GB unit. Before a Load stops the lane
+  templates under one name, and its 1M need is never applied to its 262K or 64 GB unit. Those two units and the lanes
+  outside the table (the two other Flash-Next lanes, Inkling, LFM, image, video and transcription) load as before,
+  checked by their engine alone. Before a Load stops the lane
   that serves, the cockpit compares that need, and 4 GiB beside it for the box, with what the box would have once that
   lane stops: what is available now and what its stop gives back (its container's memory, its processes' GPU memory,
-  and what the GPU driver and the kernel keep for them, 1.5 to 2.2% of it). Read against six real stops of six lanes
+  and what the GPU driver and the kernel keep for them, 1.2 to 2.0% of it). Read against six real stops of six lanes
   on the reference box, one reading a second, that estimate is within 0.45 GiB of what the box then had. A lane that
   does not fit is refused there, nothing stops, and the cockpit says what it needs, what is missing and the largest
   other programs that hold memory. The verdict is weighed for the Load's own journey: the lanes beside that it stops
@@ -29,17 +32,18 @@ continued such a sentence instead of answering it.
   target is weighed by the target it loads (Kolibri-1: FP8 0.80, NVFP4 0.55), and a lane with its own memory gate by
   that gate, as its box set it. A lane that sizes its pool to what it finds (the 27B, Qwen4 35B-A3B) is never refused,
   since a smaller pool still serves: the Load says the numbers.
-- **The same at its start.** Each main unit runs the check inside its ExecStart, before its engine (the Nano's after
-  it tells systemd it is ready, so that a Load does not wait on it): a lane short of its need waits up to 10 minutes,
-  saying the numbers every 30 s (the cockpit shows "waiting for memory" with them and counts none of that wait as the
-  lane's start), starts as soon as the memory is back, and otherwise stops with exit 78 and what to close (`lacks
-  room`); a need beyond what the box can ever have is refused at once. DeepSeek V4.1's own gate, 116 GiB available,
+- **The same at its start.** The units of those lanes run the check inside their ExecStart, before their engine (the
+  Nano's after it tells systemd it is ready, so that a Load does not wait on it): a lane short of its need waits up to
+  10 minutes, saying the numbers every 30 s (the cockpit shows "waiting for memory" with them and counts none of that
+  wait as the lane's start), starts as soon as the memory is back, and otherwise stops with exit 78 and what to close
+  (`lacks room`); a need beyond what the box can ever have is refused at once. The 27B and Qwen4 35B-A3B, which size
+  their pool, start at once and write the numbers in their journal. DeepSeek V4.1's own gate, 116 GiB available,
   waits the same way, where it refused at once, and the cockpit reads its refusal, which it did not. A unit whose
   start can refuse with 78 keeps that refusal from being started again (`RestartPreventExitStatus=78`).
 - **Mistral 5 Nano's room.** Its extensible KV cache skips vLLM's own check at its start: started in Balanced 512K
   with 85 GiB available, the rest held by another program, it pushed 32 GiB of that program to swap and left the box
-  3.3 GiB. It now needs its share, its 4.0 GiB of extra and 4 GiB for the box: 107.7 GiB available for Maximum, 98.0
-  for Balanced, 85.2 for Compact at 512K, on the reference box (measured beyond its share: up to 3.57 GiB, Balanced
+  3.3 GiB. It now needs its share, its 4.0 GiB of extra and 4 GiB for the box: 107.8 GiB available for Maximum, 98.1
+  for Balanced, 85.3 for Compact at 512K, on the reference box (measured beyond its share: up to 3.57 GiB, Balanced
   512K under a 451,640-token request). Its Load window weighs each budget against what the box would have, says which
   do not fit now, weighs them again as the memory moves, and refuses Load for one that does not, before anything
   stops, where the check refused it before the window where a smaller budget is chosen had opened.
@@ -78,11 +82,12 @@ continued such a sentence instead of answering it.
   message (5 min 27 s for that request), and its cache serves again after it.
 
 What an update does: it puts `lanes/lane-head.sh` and `lanes/room.json` beside the start guard and writes the new
-units of the installed main lanes, which run the head first. A lane runs its new unit from its next start: the 27B and
-flash lanes that serve are started again by the update, as for any change of their unit (about 3.5 min for the 27B),
-and so are an image, video or transcribe lane that serves; a vLLM lane that serves goes on serving until its next
-Load, as the installer's note says. The cockpit and the proxy restart. A start refused now stays failed until a Load,
-where it was tried again every 15 s.
+units of the installed main lanes, which run the head first. A lane runs its new unit from its next start: the 27B lane
+or the flash lane (Qwen3.8 Flash-Next on SGLang) that serves is started again by the update, as for any change of its
+unit (about 3.5 min for the 27B), and so is an image lane that serves (about 70 s). Any other main lane that serves
+goes on with what it started with until its next Load, which the cockpit says, and the installer's output too,
+transcription aside. The cockpit and the proxy restart. A start refused now stays failed until a Load, where it was
+tried again every 15 s.
 
 Tests: `tests/test_room_table.py` (the table against the units and templates it names), `tests/test_lane_head.py` (the
 head, its witness with a real HTTP answer, its port check, the guard's words, every unit and installer),

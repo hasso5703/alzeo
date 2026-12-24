@@ -109,12 +109,13 @@ An engine that answered once is started again as often as it stops, as before. T
 both: a watcher asks the engine's health URL every 5 s until its first answer, and keeps what it saw in
 `~/.local/state/qwen38/lanes/`.
 
-**Its room** (`engine-preflight.sh room` and `room-measured`, with the needs of `lanes/room.json`): a lane
-short of the memory it needs waits up to 10 minutes, saying the numbers every 30 s, starts as soon as the
-memory is back, and otherwise stops with what to close. The cockpit shows the wait as **waiting for memory**,
-with those numbers, and counts none of it as the lane's start. The 27B's 1M unit and the Qwen4 35B-A3B lane size
-their pool to what they find and are never refused. The cockpit makes the same check before a Load stops
-the lane that serves, so a lane that would not fit is refused while the other one still serves.
+**Its room** (`engine-preflight.sh room` and `room-measured`, for the eleven lanes whose need is in
+`lanes/room.json`; the others are checked by their engine alone): a lane short of the memory it needs waits up
+to 10 minutes, saying the numbers every 30 s, starts as soon as the memory is back, and otherwise stops with
+what to close. The cockpit shows the wait as **waiting for memory**, with those numbers, and counts none of it
+as the lane's start. The 27B's 1M unit and the Qwen4 35B-A3B lane size their pool to what they find and are
+never refused. The cockpit makes the same check before a Load stops the lane that serves, so a lane that would
+not fit is refused while the other one still serves.
 
 Settings, for a test or a box that needs them: `QWEN38_PREFLIGHT_WAIT_S` (60),
 `QWEN38_PREFLIGHT_HELD_MIB` (2048), `QWEN38_PREFLIGHT_ORPHAN_GIB` (16), set in a drop-in.
