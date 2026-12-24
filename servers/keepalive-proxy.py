@@ -68,7 +68,8 @@ and reasons at xhigh, its highest, when a request names none; nothing turns its 
 one of the four on every route that renders the template (muse_effort): none, off and minimal low, max and ultra xhigh. On
 the Anthropic routes SGLang writes max for xhigh, which the template refuses: an xhigh or max there goes out with no
 level, which the template reads as xhigh, and a request with its thinking off (disabled, which SGLang refuses, or no
-thinking field, as Claude Code sends it) goes out as low.
+thinking field, as Claude Code sends it) goes out as low. There too, the tools Claude Code's ToolSearch loads are named in
+words and shown with their parameters (muse_tool_search), where the template wrote nothing for them.
 
 v6.75: on the Mistral 5 Nano lane, every user message that ends on a word, a digit or a comma gets a final newline
 (nano_turn_end): at a very long context the preview's weights continued such a sentence (", tout doit bien s'afficher"
@@ -2187,6 +2188,37 @@ def muse_effort(body, path):
         return (rewritten(j), said) if said else (body, None)
     except (AttributeError, ValueError, TypeError, RecursionError, OverflowError):
         return body, None
+
+
+def muse_tool_search(body, path):
+    """(the body to forward, whether it changed). v6.76, on the Muse Glimmer 1.5 30B lane alone, on the Anthropic routes:
+    Claude Code's ToolSearch answers with tool_reference blocks, which name the tools it loaded, and those tools carry
+    defer_loading in the request. SGLang hands both to the chat template, which writes nothing for such a block and, for
+    such a tool, a note to search for it in the place of its parameters: the model read an empty result and never saw how
+    to call the tool. Each reference of a tool_result becomes the text the Qwen lanes' templates write for it
+    (lanes/patch-template.py), and a tool the conversation names that way loses the flag. A deferred tool nothing names
+    keeps it. Any other shape or doubt: the body goes as it came."""
+    if not body or b'"tool_reference"' not in body or path.partition("?")[0] not in MESSAGES_AND_COUNT:
+        return body, False              # hot path: a substring scan, no parse
+    if "muse-glimmer-1.5-30b" not in (_SERVED["names"] or ()):
+        return body, False
+    try:
+        j = json.loads(body)
+        loaded = set()
+        for message in j["messages"]:
+            for block in message["content"] if isinstance(message["content"], list) else ():
+                result = block.get("content") if block["type"] == "tool_result" else None
+                for i, part in enumerate(result if isinstance(result, list) else ()):
+                    named = part["type"] == "tool_reference" and (part.get("tool_name") or part.get("name"))
+                    if named:
+                        result[i] = {"type": "text", "text": f"[tool available: {named}]"}
+                        loaded.add(named)
+        for tool in j.get("tools") or ():
+            if tool.get("name") in loaded:
+                tool.pop("defer_loading", None)
+        return (rewritten(j), True) if loaded else (body, False)
+    except (AttributeError, KeyError, ValueError, TypeError, RecursionError, OverflowError):
+        return body, False
 
 
 # v1.70.2: Mistral 5 Nano's preview weights, at a very long context (most of the time around 500K tokens), continue the
@@ -11018,7 +11050,7 @@ class H(BaseHTTPRequestHandler):
 
     def _served_name(self, body):
         """The body as the engine that serves now takes it (route_reasoning_effort, ds4_effort, ds4_reasoning,
-        route_model_name, nano_effort, muse_effort, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
+        route_model_name, nano_effort, muse_effort, muse_tool_search, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
         escape_native_placeholder, ds4_image_token), and the media its model does not read said in words (unread_media,
         ds4_images, tensorfold_images), each change said once. Before a hold and again once its engine answers, from the body its client
         sent: the engine that came back may be another."""
@@ -11090,6 +11122,10 @@ class H(BaseHTTPRequestHandler):
         if asked and _effort_move_logged.first("muse " + asked):   # once per level, of the closed set above
             log(f"{self._peer} reasoning asked as {asked}, which Muse Glimmer does not take as it is: relayed as its "
                 + ("highest level, xhigh" if MUSE_EFFORTS.get(asked) == "xhigh" else "lowest, low (it always reasons)"))
+        body, loaded = muse_tool_search(body, self.path)
+        if loaded and _effort_move_logged.first("muse tool search"):
+            log(f"{self._peer} the tools a client's search loaded are named to Muse Glimmer in words, and shown with their "
+                f"parameters: its chat template writes nothing for a tool_reference block")
         body, ended = nano_turn_end(body, self.path)
         if ended and _effort_move_logged.first("nano turn end"):
             log(f"{self._peer} Mistral 5 Nano: a user message that ends on a word, a digit or a comma gets a final newline "
