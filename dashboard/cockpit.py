@@ -4651,7 +4651,7 @@ def collect_room():
         if not isinstance(e, dict) or not (e.get("kind") == "share" or e.get("measured_with")):
             continue
         try:
-            text = (UNIT_DIR / unit).read_text()
+            text = lc.unit_command((UNIT_DIR / unit).read_text())   # never what its comments say of a flag
         except OSError:
             continue
         configs[unit] = text

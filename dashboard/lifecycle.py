@@ -1120,6 +1120,28 @@ def room_check(*, need_mib: int | None, avail_mib: int | None, serving_mib: int 
     return {"fits": False, "verdict": "no", "free_after_mib": free_after, "lowest_mib": lowest, "short_mib": short}
 
 
+def unit_command(text: str) -> str:
+    """A unit's text without its comments, its continued lines joined: what systemd runs and sets."""
+    return "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith(("#", ";"))).replace("\\\n", " ")
+
+
+def has_setting(command: str, setting: str) -> bool:
+    """Whether a command gives a setting ("--parallel 16", "NAME=value") as whole words, its last one when it is given
+    twice, as the engine reads it (engine-preflight.sh has the same rule): "--parallel 160" is not "--parallel 16"."""
+    def words(s):
+        out = []
+        for w in s.replace("\\\n", " ").split():
+            w = w.strip("'\"")
+            out += w.split("=", 1) if w.startswith("--") else [w]
+        return out
+    have, want = words(command), words(setting)
+    if len(want) == 1:                              # an environment variable, NAME=value
+        given = [w for w in have if w.partition("=")[0] == want[0].partition("=")[0] and "=" in w]
+        return bool(given) and given[-1] == want[0]
+    given = [have[i:i + len(want)] for i, w in enumerate(have) if want and w == want[0]]
+    return bool(given) and given[-1] == want
+
+
 def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None, serving_holds_mib: int | None,
                holders: list[str], shares: dict | None = None, mem_total_mib: int | None = None,
                configs: dict | None = None, others: list | None = None, side_holds: dict | None = None,
@@ -1145,8 +1167,7 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
         mw = e.get("measured_with")
         if isinstance(mw, list) and mw:
             text = (configs or {}).get(unit)
-            have = " ".join(str(text).replace("\\\n", " ").split()) if isinstance(text, str) else ""
-            if not have or any(not isinstance(f, str) or " ".join(f.split()) not in have for f in mw):
+            if not isinstance(text, str) or any(not isinstance(f, str) or not has_setting(text, f) for f in mw):
                 continue
         kind = e.get("kind")
         mn = e.get("min_need_mib") if isinstance(e.get("min_need_mib"), int) else None

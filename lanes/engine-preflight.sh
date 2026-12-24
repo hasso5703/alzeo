@@ -292,9 +292,23 @@ except Exception:
     e = {}
 miss = "-"
 mw = e.get("measured_with")
+def words(s):
+    out = []
+    for w in s.split():
+        w = w.strip("\x27\"")
+        out += w.split("=", 1) if w.startswith("--") else [w]
+    return out
+def given(f):
+    # whole words, the last one when it is given twice, as the engine reads it (lifecycle.py has_setting, the same rule)
+    want = words(f)
+    if len(want) == 1:
+        g = [w for w in have if "=" in w and w.partition("=")[0] == want[0].partition("=")[0]]
+        return bool(g) and g[-1] == want[0]
+    g = [have[i:i + len(want)] for i, w in enumerate(have) if want and w == want[0]]
+    return bool(g) and g[-1] == want
 if isinstance(mw, list) and mw:
-    have = " ".join(os.environ.get("ROOM_CMD", "").split())
-    lost = [f for f in mw if not isinstance(f, str) or " ".join(f.split()) not in have]
+    have = words(os.environ.get("ROOM_CMD", ""))
+    lost = [f for f in mw if not isinstance(f, str) or not given(f)]
     if lost:
         miss = "?" if not have else " ".join(str(lost[0]).split())
         e = {}

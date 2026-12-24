@@ -327,6 +327,27 @@ class TheRoomCollector(unittest.TestCase):
         self.assertEqual(r["side_holds_mib"], {"qwen38-ocr.service": None})
         self.assertIn({"name": "sglang::scheduler", "pid": 401, "mib": 11000, "gpu": True}, r["others"])
 
+    def test_a_units_comments_say_nothing_of_its_settings(self):
+        """TensorFold's unit explains its flags above its command ("--prompt-cache-gib 16: ..."): with the flag changed in the
+        command alone, the comment still held the measured one, and a Load was refused on a need that is not this unit's.
+        A share quoted in a comment is none either (found in review of v1.70.2)."""
+        cp = self.cp
+        saved = cp.UNIT_DIR
+        self.addCleanup(setattr, cp, "UNIT_DIR", saved)
+        cp.UNIT_DIR = self.t / "units"
+        cp.UNIT_DIR.mkdir()
+        cp.ROOM_TABLE.write_text(json.dumps({"units": {
+            "qwen38-qwen4-35b-fp8.service": {"kind": "fixed", "need_mib": 47848, "measured_with": ["--prompt-cache-gib 16"]},
+            "qwen38-mistral-5-nano.service": {"kind": "share", "extra_mib": 4096}}}))
+        tf, nano = (cp.UNIT_DIR / f"qwen38-{u}.service" for u in ("qwen4-35b-fp8", "mistral-5-nano"))
+        nano.write_text("[Service]\nExecStart=/bin/x --gpu-memory-utilization 0.82 \\\n  --port 30000\n"
+                        "# --gpu-memory-utilization 0.30 was tried\n")
+        for gib, there in ((16, True), (8, False)):
+            tf.write_text(f"[Service]\n#   --prompt-cache-gib 16: the prompts it keeps\nExecStart=/bin/x \\\n  --prompt-cache-gib {gib}\n")
+            r = self.collect()
+            self.assertEqual("qwen38-qwen4-35b-fp8.service" in r["units"], there, gib)
+            self.assertEqual(r["units"]["qwen38-mistral-5-nano.service"]["share"], 0.82)
+
     def cannot_tell(self, r):
         self.assertTrue(r["units"] and all(v["fits"] is None for v in r["units"].values()), r)
         # unknown is said as unknown: at 0, the pool of Now took the lane's own engine for another program's

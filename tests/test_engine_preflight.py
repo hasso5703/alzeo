@@ -769,6 +769,20 @@ class TheMeasuredRoomOfALane(unittest.TestCase):
         self.assertIn("more than this box can ever have with 121.6 GiB of memory in all", out)
         self.assertNotIn("waits for room", out)
 
+    def test_a_setting_is_read_whole_and_as_the_engine_reads_it(self):
+        """The cockpit's rule (dashboard/tests/test_lifecycle.py): a whole word, the last one when it is given twice."""
+        self.table({"kind": "fixed", "need_mib": 96 * 1024, "measured_with": ["--parallel 16", "TF_PAGES=256"]})
+        self.mem(60)
+        for command, holds in (("--parallel 16 -e TF_PAGES=256", True), ("--parallel=16 -e TF_PAGES=256", True),
+                               ("--parallel 160 -e TF_PAGES=256", False), ("--parallel 16 -e TF_PAGES=2560", False),
+                               ("--parallel 8 --parallel 16 -e TF_PAGES=256", True), ("--parallel 16 --parallel 8 -e TF_PAGES=256", False)):
+            with self.subTest(command=command):
+                (self.box.t / "systemctl").write_text(
+                    f"#!/bin/sh\necho '{{ argv[]=/bin/bash -c docker run x {command} ; }}'\n")
+                rc, out, _ = self.box.run(mode="room-measured", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                                        "QWEN38_PREFLIGHT_ROOM_WAIT_S": "0"})
+                self.assertEqual(rc, 78 if holds else 0, out)
+
     def test_a_need_measured_with_other_settings_is_not_used(self):
         """The 27B's unit is installed from three templates (262K, 1M, 64 GB) under one name: its need, measured with
         the 1M one, names the settings it was measured with, and a unit without them is left to its engine."""
