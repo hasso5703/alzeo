@@ -288,6 +288,14 @@ class TheRoomCollector(unittest.TestCase):
         cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "ready", "qwen38-ocr.service": "ready"}
         r = self.collect()
         self.assertEqual(r["side_holds_mib"].get("qwen38-ocr.service"), 2048 + 11000)
+        # named as the lane it is, once and whole: the pool of Now and a refusal said "sglang::scheduler 10.7 GiB on the GPU"
+        # of a lane the page shows running (found in review of v1.70.2)
+        self.assertEqual([o for o in r["others"] if o.get("unit")],
+                         [{"name": "the OvisOCR3 lane", "pid": None, "mib": 2048 + 11000, "gpu": False, "unit": "qwen38-ocr.service"}])
+        self.assertFalse([o for o in r["others"] if o["pid"] == 401], r["others"])
+        self.assertEqual(r["others_mib"], 25600 + 4096 + 2048 + 11000)
+        self.assertIn("the OvisOCR3 lane 12.7 GiB", r["holders"])
+        self.assertFalse([h for h in r["holders"] if "401" in h], r["holders"])
         # its id is asked of docker once, and again when its container is another one (it stopped and started)
         self.collect()
         self.assertEqual(len(self.asked), 1, self.asked)
@@ -305,6 +313,40 @@ class TheRoomCollector(unittest.TestCase):
             self.assertEqual(self.collect()["side_holds_mib"].get("qwen38-speech.service"), 2560)
         finally:
             cp.STATE.clear(); cp.STATE.update(saved)
+
+    def test_a_lane_beside_that_cannot_be_counted_leaves_its_processes_named(self):
+        """Its cgroup gone or not found yet: what it holds is not known, and its GPU memory is still somebody's."""
+        cp = self.cp
+        d = cp.ROOM_PROC / "401"
+        d.mkdir(parents=True)
+        (d / "status").write_text(f"Name:\tsglang::schedul\nRssAnon:\t{GIB_KIB // 2} kB\n")
+        (d / "cgroup").write_text("0::/system.slice/docker-0c0c0c0c.scope\n")
+        cp.STATE["gpu"]["data"]["procs"].append({"pid": 401, "mem": "11000 MiB", "name": "sglang::scheduler"})
+        cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "ready", "qwen38-ocr.service": "ready"}
+        r = self.collect()
+        self.assertEqual(r["side_holds_mib"], {"qwen38-ocr.service": None})
+        self.assertIn({"name": "sglang::scheduler", "pid": 401, "mib": 11000, "gpu": True}, r["others"])
+
+    def test_a_units_comments_say_nothing_of_its_settings(self):
+        """TensorFold's unit explains its flags above its command ("--prompt-cache-gib 16: ..."): with the flag changed in the
+        command alone, the comment still held the measured one, and a Load was refused on a need that is not this unit's.
+        A share quoted in a comment is none either (found in review of v1.70.2)."""
+        cp = self.cp
+        saved = cp.UNIT_DIR
+        self.addCleanup(setattr, cp, "UNIT_DIR", saved)
+        cp.UNIT_DIR = self.t / "units"
+        cp.UNIT_DIR.mkdir()
+        cp.ROOM_TABLE.write_text(json.dumps({"units": {
+            "qwen38-qwen4-35b-fp8.service": {"kind": "fixed", "need_mib": 47848, "measured_with": ["--prompt-cache-gib 16"]},
+            "qwen38-mistral-5-nano.service": {"kind": "share", "extra_mib": 4096}}}))
+        tf, nano = (cp.UNIT_DIR / f"qwen38-{u}.service" for u in ("qwen4-35b-fp8", "mistral-5-nano"))
+        nano.write_text("[Service]\nExecStart=/bin/x --gpu-memory-utilization 0.82 \\\n  --port 30000\n"
+                        "# --gpu-memory-utilization 0.30 was tried\n")
+        for gib, there in ((16, True), (8, False)):
+            tf.write_text(f"[Service]\n#   --prompt-cache-gib 16: the prompts it keeps\nExecStart=/bin/x \\\n  --prompt-cache-gib {gib}\n")
+            r = self.collect()
+            self.assertEqual("qwen38-qwen4-35b-fp8.service" in r["units"], there, gib)
+            self.assertEqual(r["units"]["qwen38-mistral-5-nano.service"]["share"], 0.82)
 
     def cannot_tell(self, r):
         self.assertTrue(r["units"] and all(v["fits"] is None for v in r["units"].values()), r)
@@ -394,6 +436,30 @@ class TheRoomCollector(unittest.TestCase):
             self.assertEqual(self.collect()["units"]["qwen38-mistral-5-nano.service"]["verdict"], "fits")
         finally:
             cp.UNIT_DIR = saved
+
+    def test_a_share_set_in_a_drop_in_is_the_one_weighed(self):
+        """As systemd runs the unit, and as the start guard reads it: `systemctl edit` with a smaller share left the cockpit
+        refusing a Load for the share of the unit's own file (review of v1.71.0)."""
+        cp = self.cp
+        saved = cp.UNIT_DIR
+        self.addCleanup(setattr, cp, "UNIT_DIR", saved)
+        cp.UNIT_DIR = self.t / "units"
+        unit, more = cp.UNIT_DIR / "qwen38-nemotron.service", cp.UNIT_DIR / "qwen38-nemotron.service.d"
+        more.mkdir(parents=True)
+        unit.write_text("[Service]\nExecStartPre=/bin/true\nExecStart=/bin/bash -c 'docker run x --gpu-memory-utilization 0.70'\n")
+        cp.ROOM_TABLE.write_text(json.dumps({"units": {unit.name: {"kind": "share", "extra_mib": 6656}}}))
+        cp.LIFE["states"] = {}
+        self.mem(90)
+        need = lambda share: -(-int(124546 * 1024 * share) // 1024) + 6656
+        (more / "disk.conf").write_text("[Unit]\nRequiresMountsFor=/mnt/ssd\n# ExecStart=\n")
+        v = self.collect()["units"][unit.name]
+        self.assertEqual((v["need_mib"], v["verdict"]), (need(0.70), "no"), "a drop-in that gives no command changes none")
+        (more / "share.conf").write_text("[Service]\nExecStart=\nExecStart=/bin/bash -c 'docker run x \\\n  --gpu-memory-utilization 0.50'\n")
+        v = self.collect()["units"][unit.name]
+        self.assertEqual((v["need_mib"], v["verdict"]), (need(0.50), "fits"))
+        said = cp.unit_in_force(unit.name)
+        self.assertNotIn("0.70", said)
+        self.assertIn("ExecStartPre=/bin/true", said)
 
     def test_the_repositorys_table_is_read_against_the_installed_units(self):
         cp = self.cp

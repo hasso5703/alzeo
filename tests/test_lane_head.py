@@ -8,6 +8,7 @@ and writes a witness tied to the start), when its port is taken by another progr
 same start. A start by hand, a Load or a boot (NRestarts at 0) starts from zero.
 These run the head as written against a fake systemctl, a fake curl or a real HTTP server, and a fake ss."""
 import http.server
+import os
 import pathlib
 import shutil
 import socket
@@ -169,6 +170,30 @@ class TheHead(unittest.TestCase):
         self.assertEqual(self.h.run(INV[0], extra=NO_WATCH)[0], 0, "a start by hand starts from zero")
         self.assertFalse(self.h.file("short"))
 
+    def test_the_wait_for_memory_is_no_part_of_the_engines_life(self):
+        """The room check runs after the head and waits up to 10 minutes: two engines that stopped at once after two minutes of
+        it were counted as two that stopped while they loaded, and the lane was given up at its third start instead of being
+        tried for ten minutes (found in review of v1.70.2). What waited says when the engine begins."""
+        def began(inv):
+            env = {"PATH": "/usr/bin:/bin", "HOME": str(self.h.t), "QWEN38_LANE_STATE": str(self.h.state), "INVOCATION_ID": inv,
+                   "QWEN38_HEAD_UPTIME": str(self.h.t / "uptime")}
+            r = subprocess.run(["bash", str(HEAD), UNIT, "began"], capture_output=True, text=True, env=env, timeout=30)
+            self.assertEqual((r.returncode, r.stdout + r.stderr), (0, ""))
+        began(INV[0])                                   # no start noted yet: nothing to say
+        self.assertIsNone(self.h.file("run"))
+        for i in range(3):
+            self.h.restarts(i); self.h.uptime(5000 + 200 * i)
+            rc, out = self.h.run(INV[i], extra=NO_WATCH)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual("stopped within seconds" in out, i > 0, out)
+            self.h.uptime(5000 + 200 * i + 150)         # 150 s of wait, then the engine, which stops 5 s later
+            began(INV[3])                               # another start's word is none of this one's
+            self.assertEqual(self.h.file("run"), f"{INV[i]} {5000 + 200 * i}")
+            began(INV[i])
+            self.assertEqual(self.h.file("run"), f"{INV[i]} {5000 + 200 * i + 150}")
+            (self.h.state / UNIT / "alive").write_text(f"{INV[i]} {5000 + 200 * i + 155}\n")
+        self.assertEqual(self.h.file("fails"), "0")
+
     def test_a_stop_within_seconds_between_two_while_loading_does_not_forgive_them(self):
         self.h.lived(INV[0], 5000, 200)
         self.h.restarts(1); self.h.uptime(5215)
@@ -308,6 +333,16 @@ class TheHead(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("gave up", out)
 
+    def test_the_wait_for_its_port_is_no_part_of_the_engines_life(self):
+        """18 s of it and 105 s of engine passed for the 120 s that say it was loading, and two such starts ended a lane that
+        has ten minutes of tries (review of v1.71.0)."""
+        t = self.h.t
+        self.h.uptime(5000)
+        self.h.script("ss", f'[ -f {t}/once ] && {{ echo "5018.00 1.0" > {t}/uptime; exit 0; }}; touch {t}/once; echo "LISTEN 0 4096 *:30000 *:*"')
+        rc, out = self.h.run(INV[0], extra={"QWEN38_HEAD_PORT_WAIT_S": "10", **NO_WATCH})
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.h.file("run"), f"{INV[0]} 5018")
+
     def test_its_guard_giving_up_at_this_same_start_stops_it_with_the_guards_words(self):
         said = ("preflight: qwen38-test.service needs a reboot: the GPU driver does not answer nvidia-smi, at two starts "
                 "in a row. Alzeo never reboots the box by itself: reboot it, and the lane starts at boot or with a Load")
@@ -394,34 +429,72 @@ class TheUnitsRunTheHeadFirst(unittest.TestCase):
                 seen.append(name)
         self.assertEqual(len(seen), 23, seen)
 
-    def test_every_installer_that_puts_the_guard_in_place_puts_the_head_beside_it(self):
+    def test_every_installer_puts_the_guard_the_head_and_the_table_in_place_together(self):
+        """lanes.sh's lane_start_files_put, before the unit: the guard reads the table of the needs beside itself, which
+        ./install.sh alone put there. A lane's installer run on its own left another version's table, or none (found in
+        review of v1.70.2)."""
         import re
-        for f in [REPO / "install.sh"] + sorted((REPO / "lanes").glob("*.sh")):
-            text = f.read_text(encoding="utf-8")
-            if f.name == "install-ocr.sh" or not re.search(r'cmp -s "\$(HERE|REPO_DIR)/lanes/engine-preflight\.sh"', text):
-                continue   # the OCR lane runs beside every lane, with no head
-            with self.subTest(installer=f.name):
-                guard = re.search(r'cmp -s "\$(HERE|REPO_DIR)/lanes/engine-preflight\.sh"', text).start()
-                head = text.find("/lanes/lane-head.sh\" \"$CONFIG_DIR/lane-head.sh\"")
-                self.assertGreater(head, guard, "the head in place beside the guard")
+        texts = {f.name: f.read_text(encoding="utf-8") for f in sorted((REPO / "lanes").glob("*.sh"))}
+        calls = {name for name, text in texts.items() if re.search(r"^ *lane_start_files_put( |$)", text, re.M)}
+        self.assertEqual(calls, {"install-image.sh", "install-image-h3.sh", "install-ocr.sh", "install-video.sh", "llamacpp-lane.sh",
+                                 "sglang-lane.sh", "tensorfold-lane.sh", "vllm-lane.sh"})
+        own = {name for name, text in texts.items() if re.search(r"install -m 755 .*/engine-preflight\.sh", text)}
+        self.assertEqual(own, set(), "the guard is every lane's: no installer writes over it in place")
+        d = pathlib.Path(tempfile.mkdtemp(prefix="start-files-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        cfg = d / "cfg"
+        run = ["bash", "-c", 'set -euo pipefail; . "$HERE/lanes/lanes.sh"; lane_start_files_put']
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(d), "HERE": str(REPO), "CONFIG_DIR": str(cfg)}
+        r = subprocess.run(run, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        put = {f.name: oct(f.stat().st_mode & 0o777) for f in cfg.iterdir()}
+        self.assertEqual(put, {"engine-preflight.sh": "0o755", "lane-head.sh": "0o755", "room.json": "0o644"})
+        for name in put:
+            self.assertEqual((cfg / name).read_bytes(), (REPO / "lanes" / name).read_bytes(), name)
+        # a file already the same keeps its date, which says whether a serving lane started after it; another is replaced
+        (cfg / "room.json").write_text("{}")
+        for name in put:
+            os.utime(cfg / name, (1_700_000_000, 1_700_000_000))
+        subprocess.run(run, env=env, check=True, timeout=30)
+        self.assertEqual([int((cfg / n).stat().st_mtime) for n in ("engine-preflight.sh", "lane-head.sh")], [1_700_000_000] * 2)
+        self.assertEqual((cfg / "room.json").read_bytes(), (REPO / "lanes" / "room.json").read_bytes())
+        # a disk that fills while one is written: the one in place stays whole, and the installer stops with its reason
+        fake = d / "bin"
+        fake.mkdir()
+        (fake / "install").write_text('#!/bin/bash\nhead -c 100 "${@: -2:1}" > "${@: -1}"; echo "No space left on device" >&2; exit 1\n')
+        (fake / "install").chmod(0o755)
+        (cfg / "engine-preflight.sh").write_text("# the guard of another version\n")
+        run[2] = 'die(){ echo "ERROR: $*" >&2; exit 1; }; ' + run[2]
+        r = subprocess.run(run, env=dict(env, PATH=f"{fake}:/usr/bin:/bin"), capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("the one in place is kept", r.stderr)
+        self.assertEqual((cfg / "engine-preflight.sh").read_text(), "# the guard of another version\n")
+        self.assertEqual([f.name for f in cfg.iterdir() if f.name.endswith(".new")], [])
         text = (REPO / "install.sh").read_text(encoding="utf-8")
         self.assertIn('put_whole "$REPO_DIR/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"', text)
         self.assertLess(text.index('"$CONFIG_DIR/lane-head.sh"'), text.index('render_tpl "$UNIT_TPL"') if 'render_tpl "$UNIT_TPL"' in text else len(text))
 
-    def test_a_new_head_never_restarts_or_flags_a_serving_engine(self):
-        """It runs before the engine and hands over to it: no input of the engine (engine-inputs.py, which says when a
-        serving engine runs older files and the update restarts it), and in no installer's list of what a lane runs."""
+    def test_a_new_head_or_guard_never_restarts_or_flags_a_serving_engine(self):
+        """They run before the engine and hand over to it: no input of the engine (engine-inputs.py, which says when a serving
+        engine runs older files and the update restarts it), and in no installer's list of what a lane runs. The guard was
+        in each of those lists: an update that changed it alone restarted the Qwen-Image lane that served, the image being
+        made lost, and told every other lane's user to restart it, for a script its next start reads anyway (review of
+        v1.71.0)."""
         import importlib.util
         import re
         spec = importlib.util.spec_from_file_location("engine_inputs", REPO / "lanes" / "engine-inputs.py")
         ei = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ei)
-        self.assertIn("lane-head.sh", ei.NOT_INPUTS)
+        self.assertLessEqual({"lane-head.sh", "engine-preflight.sh"}, ei.NOT_INPUTS)
+        lists = 0
         for f in sorted((REPO / "lanes").glob("*.sh")):
-            for line in f.read_text(encoding="utf-8").splitlines():
-                if re.match(r"\s*(LANE_FILES|[A-Z_]*PROVE_FILES)=\(", line):
-                    with self.subTest(installer=f.name):
-                        self.assertNotIn("lane-head.sh", line)
+            text = f.read_text(encoding="utf-8").replace("\\\n", " ")
+            for said in re.findall(r"^\s*(?:LANE_FILES|[A-Z_]*PROVE_FILES)\+?=\([^)]*\)|lane_serves_older \"\$UNIT\"[^;]*;", text, re.M):
+                lists += 1
+                for guard in ei.NOT_INPUTS:
+                    with self.subTest(installer=f.name, guard=guard):
+                        self.assertNotIn(guard, said)
+        self.assertGreaterEqual(lists, 12)
 
 
 if __name__ == "__main__":

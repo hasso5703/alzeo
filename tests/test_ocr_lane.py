@@ -341,7 +341,7 @@ class AnUpdateKeepsTheCodeTheFrontRuns(Staged):
         fake = (f'systemctl(){{ case "$*" in "show -p MainPID --value qwen38-ocr.service") echo {mainpid} ;; '
                 f'*) return 3 ;; esac; }}; ')
         script = (f'set -euo pipefail\nHERE="{REPO}"; CONFIG_DIR="{cfg}"; INSTALLED="{installed}"; UNIT=qwen38-ocr.service\n'
-                  f'PDF_WHEEL_SHA256="{wheel}"\n{fake}{body}\nput_code; drop_old_code\n')
+                  f'PDF_WHEEL_SHA256="{wheel}"\n. "$HERE/lanes/lanes.sh"\n{fake}{body}\nput_code; drop_old_code\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
 
@@ -366,6 +366,7 @@ class AnUpdateKeepsTheCodeTheFrontRuns(Staged):
         self.assertFalse(old.exists())
         self.assertFalse(nobody.exists())
         self.assertTrue((cfg / "ocr" / self.code_id() / "ocr-server.py").exists())
+        self.assertEqual((cfg / "engine-preflight.sh").read_bytes(), (REPO / "lanes/engine-preflight.sh").read_bytes(), "the guard its unit runs")
         # a front in service, its command line naming the old folder's ocr-server.py: the folder stays
         old.mkdir()
         (old / "ocr_pages.py").write_text("x")

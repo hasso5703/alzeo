@@ -74,6 +74,7 @@ the legacy `config.json` for provider exclusions and custom providers using the 
 The [Agent tab and the oc launcher](opencode.md) load the box's own defaults over the global files.
 A running OpenCode web service may restart to read its new settings.
 `claude-local` discovers the model through the proxy.
+[Mistral Vibe](vibe.md) lists it under `/model`.
 
 For a **persistent switch**, `./switch-model.sh mistral-5-nano` verifies the checkpoint, selects
 the lane for boot and prints the commands to change the running model. To refresh client limits
@@ -170,6 +171,12 @@ For a project outside your home, Claude can miss much of the cache because it in
 a memory path before listing its tools. Add `--include-home-path` to the project command
 to include your `/home/USER` path in that local prompt. The probe creates an empty home
 with that name. It never mounts your actual home. This flag requires `--project`.
+
+With MCP servers, Claude Code loads its tools through a search, and adds each one it loads to
+the list at the top of the prompt. Nano then reads the whole conversation again, about
+[4 minutes for 393,000 tokens](mistral-5-nano-evidence.md#long-context-and-prefix-sharing).
+For a long session, start it with `ENABLE_TOOL_SEARCH=false claude-local`: every tool is
+there from the first request, and nothing is read twice.
 
 ## Context and memory
 

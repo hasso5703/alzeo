@@ -103,7 +103,7 @@ class MuseGlimmerStartable(unittest.TestCase):
         self.assertFalse(self.ck.lane_startable("muse-glimmer"))
 
     def test_system_one_is_said_unavailable_without_asking_the_proxy(self):
-        """The proxy refuses it on this lane (v6.76), and answers the cockpit's probe at its schema before it reads the lane:
+        """The proxy refuses it on this lane (v6.77), and answers the cockpit's probe at its schema before it reads the lane:
         the Decide view would have offered it."""
         asked = []
         saved = self.ck.urllib.request.urlopen, dict(self.ck.LIFE.get("states", {}))

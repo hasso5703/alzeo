@@ -159,11 +159,16 @@ beside_engine() {
 
 # The name docker gives the container whose id is $1 ("/qwen38-sglang"), in cname: "" for a container it does not know,
 # "?" when it did not answer (a pull or a prune it is busy with, its daemon gone). Asked once a pass for each id, kept in
-# gpu_holders' container_names: called as is, never in a $( ), which would lose what it keeps.
+# gpu_holders' container_names: called as is, never in a $( ), which would lose what it keeps. One that did not answer in
+# time is not asked again in that pass: at 7 s an id, a few engines outlasted the unit's start timeout, and the guard was
+# killed before it said why (review of v1.71.0).
 container_name() {
-  local out rc
+  local out="" rc=124
   if [ -z "${container_names[$1]+x}" ]; then
-    out="$(timeout -k 2 "$DOCKER_TIMEOUT_S" "$DOCKER" inspect -f '{{.Name}}' "$1" 2>&1)"; rc=$?
+    if [ -z "${container_names[silent]:-}" ]; then
+      out="$(timeout -k 2 "$DOCKER_TIMEOUT_S" "$DOCKER" inspect -f '{{.Name}}' "$1" 2>&1)"; rc=$?
+      case "$rc" in 124|137) container_names[silent]=1 ;; esac
+    fi
     if [ "$rc" = 0 ] && [[ "$out" == /* ]]; then container_names[$1]="${out%%$'\n'*}"
     elif [[ "${out,,}" == *"no such object"* ]]; then container_names[$1]=""   # docker 29.0 dropped its capital
     else container_names[$1]="?"
@@ -292,9 +297,23 @@ except Exception:
     e = {}
 miss = "-"
 mw = e.get("measured_with")
+def words(s):
+    out = []
+    for w in s.split():
+        w = w.strip("\x27\"")
+        out += w.split("=", 1) if w.startswith("--") else [w]
+    return out
+def given(f):
+    # whole words, the last one when it is given twice, as the engine reads it (lifecycle.py has_setting, the same rule)
+    want = words(f)
+    if len(want) == 1:
+        g = [w for w in have if "=" in w and w.partition("=")[0] == want[0].partition("=")[0]]
+        return bool(g) and g[-1] == want[0]
+    g = [have[i:i + len(want)] for i, w in enumerate(have) if want and w == want[0]]
+    return bool(g) and g[-1] == want
 if isinstance(mw, list) and mw:
-    have = " ".join(os.environ.get("ROOM_CMD", "").split())
-    lost = [f for f in mw if not isinstance(f, str) or " ".join(f.split()) not in have]
+    have = words(os.environ.get("ROOM_CMD", ""))
+    lost = [f for f in mw if not isinstance(f, str) or not given(f)]
     if lost:
         miss = "?" if not have else " ".join(str(lost[0]).split())
         e = {}
@@ -365,17 +384,18 @@ print(kib("need_mib"), kib("min_need_mib"), kib("extra_mib"), k if k in ("fixed"
     sleep 1
     exit 78
   fi
+  began(){ [ "$told" -lt 0 ] || [ ! -f "${0%/*}/lane-head.sh" ] || bash "${0%/*}/lane-head.sh" "$LANE" began 2>/dev/null; }   # after a wait
   t0=$SECONDS; told=-1
   while :; do
     have="$(awk '/^MemAvailable:/ {print $2; exit}' "$MEMINFO")"
-    case "$have" in ''|*[!0-9]*) echo "preflight: $LANE starts: MemAvailable not read, its engine checks its room itself" >&2; exit 0 ;; esac
+    case "$have" in ''|*[!0-9]*) echo "preflight: $LANE starts: MemAvailable not read, its engine checks its room itself" >&2; began; exit 0 ;; esac
     if [ "$have" -ge "$full" ]; then
       echo "preflight: $LANE starts: room for its engine, $(gib "$have") GiB available for the $(gib "$full") GiB it needs ($what)" >&2
-      exit 0
+      began; exit 0
     fi
     if [ "$have" -ge "$want" ]; then
       echo "preflight: $LANE starts: room for a smaller pool, $(gib "$have") GiB available, its full pool needs $(gib "$full") GiB ($what); it starts with less" >&2
-      exit 0
+      began; exit 0
     fi
     [ $((SECONDS - t0)) -ge "$ROOM_WAIT_S" ] && break
     # a calm wait for memory still coming back or being freed, said with the numbers

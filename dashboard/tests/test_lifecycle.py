@@ -3476,6 +3476,20 @@ class TheRoomOfEveryLane(unittest.TestCase):
                            mem_total_mib=total)
         self.assertNotIn("qwen38-mistral-5-nano.service", st["units"])
 
+    def test_a_setting_is_read_whole_and_as_the_engine_reads_it(self):
+        """Found in review of v1.70.2: "--parallel 160" held "--parallel 16", and a need measured with other settings refused
+        a Load. A setting counts as a whole word, its last one when it is given twice, on either side of an equal sign."""
+        table = {"units": {"u.service": {"kind": "fixed", "need_mib": 47848, "measured_with": ["--parallel 16", "TF_PAGES=256"]}}}
+        for command, holds in (("serve --parallel 16 -e TF_PAGES=256 --port 1", True), ("serve --parallel=16 -e TF_PAGES=256'", True),
+                               ("serve --parallel 160 -e TF_PAGES=256", False), ("serve --parallel 16 -e TF_PAGES=2560", False),
+                               ("serve --parallel 8 --parallel 16 -e TF_PAGES=256", True),
+                               ("serve --parallel 16 --parallel 8 -e TF_PAGES=256", False),
+                               ("serve -e TF_PAGES=256 --no-parallel 16", False), ("serve -e MY_TF_PAGES=256 --parallel 16", False)):
+            with self.subTest(command=command):
+                st = lc.room_state(table, avail_mib=10 * self.GIB, serving=None, serving_holds_mib=0, holders=[],
+                                   configs={"u.service": "[Service]\nExecStart=" + command + "\n"})
+                self.assertEqual("u.service" in st["units"], holds)
+
     def test_a_need_holds_only_where_the_installed_unit_has_the_settings_it_was_measured_with(self):
         """The 27B's unit is installed from three templates under one name: its need, measured with the 1M one, says
         what it was measured with (measured_with), and the Load says nothing of it on a box whose unit lacks that."""

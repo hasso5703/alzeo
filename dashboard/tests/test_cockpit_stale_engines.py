@@ -147,12 +147,12 @@ class AnUpdateOwedToAServingEngine(unittest.TestCase):
 
     def test_those_files_are_the_vllm_installers_own_list(self):
         # vllm-lane.sh's LANE_FILES: the unit and engine-secrets.sh (which every vLLM unit runs,
-        # so engine-inputs.py finds them), the start guard (no input of the engine, which
-        # engine-inputs.py leaves out by design), and the file the cockpit adds; nothing else
+        # so engine-inputs.py finds them) and the file the cockpit adds; nothing else, the start guard
+        # least of all (no input of the engine, which engine-inputs.py leaves out by design)
         text = (DASH.parent / "lanes/vllm-lane.sh").read_text()
         line = next(ln for ln in text.splitlines() if ln.strip().startswith("LANE_FILES=("))
         named = set(re.findall(r'\$CONFIG_DIR/([A-Za-z0-9._/-]+)', line))
-        self.assertEqual(named - {"engine-secrets.sh", "engine-preflight.sh"}, set(self.cp.VLLM_LANE_FILES))
+        self.assertEqual(named - {"engine-secrets.sh"}, set(self.cp.VLLM_LANE_FILES))
         for tpl in ("qwen38-kolibri.service.template", "qwen38-nemotron.service.template",
                     "qwen38-nemotron-super.service.template"):
             self.assertIn("engine-secrets.sh", (DASH.parent / "systemd" / tpl).read_text(), tpl)

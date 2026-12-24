@@ -47,6 +47,26 @@ class TheRefusalArrives(unittest.TestCase):
         cls.proxy.wait(10)
         shutil.rmtree(cls.home, ignore_errors=True)
 
+    def the_agents_words(self, answer):
+        """Mistral Vibe compacts its session on one of its own list of words ("input too large" is on it): the proxy's own
+        "body_too_large" stopped its turn, and every turn after it, as the session still held the same images (read in its
+        source, 2026-12-24). The type is Anthropic's for a 413."""
+        error = json.loads(answer)["error"]
+        self.assertEqual(error["type"], "request_too_large")
+        self.assertIn("input too large", error["message"])
+        self.assertIn(f"{CAP}b cap", error["message"])
+
+    def test_a_chunked_body_over_the_cap_gets_the_same_words(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        try:
+            c.request("POST", "/v1/chat/completions", iter([b"x" * CAP, b"x"]), {"Content-Type": "application/json",
+                      "Authorization": f"Bearer {KEY}"})
+            r = c.getresponse()
+            self.assertEqual(r.status, 413)
+            self.the_agents_words(r.read())
+        finally:
+            c.close()
+
     def test_a_client_that_just_sends_reads_the_413(self):
         body = b"x" * (20 * CAP)
         for _ in range(5):
@@ -56,7 +76,7 @@ class TheRefusalArrives(unittest.TestCase):
                                                                  "Authorization": f"Bearer {KEY}"})
                 r = c.getresponse()
                 self.assertEqual(r.status, 413)
-                self.assertIn(b"body_too_large", r.read())
+                self.the_agents_words(r.read())
             finally:
                 c.close()
 

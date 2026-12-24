@@ -7,13 +7,13 @@ its draft model, on the same port and behind the same proxy and key as the other
 `muse-glimmer-1.5-30b`. It reads text only.
 
 The lane was contributed by [@erikvullings](https://github.com/erikvullings)
-([pull request #107](https://github.com/hasso5703/alzeo/pull/107)), who measured it on his own DGX Spark. **It is in beta**:
+([pull request #107](https://github.com/hasso5703/alzeo/pull/107)), who measured it on their own DGX Spark. **It is in beta**:
 the reference box's own measurements are still to be made ([below](#not-measured-yet)), and the figures on this page are
-his, said as his. It is never a box's default: a Load, or a switch, is what puts it on.
+theirs, said as theirs. It is never a box's default: a Load, or a switch, is what puts it on.
 
 ## Why SGLang, and this image
 
-Muse Glimmer 1.5 is in no SGLang release yet, and not in SGLang's main branch either: its support was merged into a
+SGLang 1.0.1 (2026-12-22) does not have Muse Glimmer 1.5, nor did its main branch on 2026-12-24: its support was merged into a
 branch of its own ([SGLang pull request #59492](https://github.com/sgl-project/sglang/pull/59492), on 2026-12-19), whose
 own request to main, [SGLang pull request #59635](https://github.com/sgl-project/sglang/pull/59635), was open on
 2026-12-24. SGLang's cookbook serves the model from `lmsysorg/sglang:dev-muse-glimmer-15`, a development image. The lane
@@ -62,7 +62,7 @@ A 64 GB DGX Spark is refused before anything is downloaded.
 ## Reasoning levels
 
 The model's template takes `low`, `medium`, `high` and `xhigh`, `xhigh` when a request names none, and refuses any other
-value. Nothing turns the reasoning off. Its card asks `high` or `xhigh` for coding and agentic tasks. The proxy (v6.76)
+value. Nothing turns the reasoning off. Its card asks `high` or `xhigh` for coding and agentic tasks. The proxy (v6.77)
 turns what clients send into those four:
 
 | What a client sends | What the model gets |
@@ -89,10 +89,10 @@ checked against the text it replaces, and the journal says so:
 kind of schema gives.
 
 Claude Code's ToolSearch (its search for the tools of MCP servers) answers with `tool_reference` blocks, for which the
-model's template writes nothing, and it hides the parameters of the tools they load. On `/v1/messages` the proxy writes
-each block as the text `[tool available: <name>]`, as on the Qwen lanes, and shows the model the parameters of the tools the
-conversation loaded that way. A tool the search has not loaded stays hidden. Tools stand at the head of the prompt, so the
-turn after a search reads the conversation again.
+model's template writes nothing, and it hides the parameters of the tools they load. On `/v1/messages` the proxy writes the
+tools' definitions in the search's result, as on the Mistral 5 Nano lane, and shows the model the tools the conversation loaded
+that way. A tool the search has not loaded stays hidden. Tools stand at the head of the prompt, so the turn after a search
+reads the conversation again.
 
 ## Your clients' limits
 
@@ -104,7 +104,7 @@ model's first is never an answer.
 
 ## Measured by its contributor
 
-On his DGX Spark (128 GB, Ubuntu 24.04, NVIDIA driver 580.178.04), from 2026-12-21 to 2026-12-23, with the image and the
+On their DGX Spark (128 GB, Ubuntu 24.04, NVIDIA driver 580.178.04), from 2026-12-21 to 2026-12-23, with the image and the
 revisions pinned here. Conditions and more figures are in [BENCHMARKS.md](BENCHMARKS.md#muse-glimmer-15-30b-nvfp4).
 
 | Measure | Result |

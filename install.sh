@@ -811,6 +811,9 @@ without a terminal.
                         and disables its startup. Finish active turns first.
                         Remembered by later runs.
   --with-opencode       re-enable it after a --no-opencode
+                        (Mistral Vibe, on a box that has it, gets the Mistral 5
+                        Nano lane as one of its models: docs/vibe.md says what
+                        is written and how to refuse it)
   --opencode 2|1        which OpenCode this box serves: 2 is the default (the pinned
                         OPENCODE2_VERSION), 1 goes back to the pinned 1.x
                         (OPENCODE_VERSION): the oc launcher, the Agent view and its
@@ -2428,9 +2431,20 @@ SIDE_WAITED=" "
 # Clients are initially generated before the side units exist. Add the
 # provider only after the new unit has landed, leaving the active model alone.
 nano_clients_follow(){
-  [ "${OPENCODE:-0}" -eq 1 ] && [ "${OC_MISTRAL_5_NANO:-0}" -eq 0 ] && [ "${NANO_UNIT_OWN:-0}" -eq 0 ] || return 0
   [ -f "$MISTRAL_5_NANO_UNIT_PATH" ] || return 0
-  bash "$REPO_DIR/switch-model.sh" mistral-5-nano --clients
+  # The clone whose clients/oc-on-start.py the start guard runs, and whether the lane starts at boot: written by the last
+  # switch to it. An update from another clone (the first one moved, or cloned again) takes it over (2026-12-24).
+  local mark="$CONFIG_DIR/nano-client-on-start"
+  if [ -f "$mark" ] && [ "$(head -n 1 "$mark")" != "$REPO_DIR" ]; then
+    printf '%s\n' "$REPO_DIR" "$(sed -n '2s/^1$/1/p' "$mark" | grep . || echo 0)" > "$mark.new" && mv -f "$mark.new" "$mark"
+  fi
+  if [ "${OPENCODE:-0}" -eq 1 ] && [ "${OC_MISTRAL_5_NANO:-0}" -eq 0 ] && [ "${NANO_UNIT_OWN:-0}" -eq 0 ]; then
+    bash "$REPO_DIR/switch-model.sh" mistral-5-nano --clients
+  else
+    # Mistral Vibe, on a box that has it (docs/vibe.md): the switch above does it itself
+    python3 -IB "$REPO_DIR/clients/vibe-gen.py" --units "${MISTRAL_5_NANO_UNIT_PATH%/*}" \
+      || echo "NOTE: Vibe keeps its previous settings for the Mistral 5 Nano lane (why is said above)"
+  fi
 }
 side_install(){  # $1 lane, $2 its mode (side_mode), $3 1 when named (--with-<lane>): runs its installer
   local unit="/etc/systemd/system/qwen38-$1.service"

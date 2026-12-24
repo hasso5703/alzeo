@@ -18,7 +18,8 @@
 # run that passes it. It takes 20.2 GB of weights (one checkpoint, the draft head inside it) and an SGLang image of its
 # own (38.6 GB unpacked); when the disk does not have the room, this refuses before downloading anything.
 #
-# WHY SGLANG, AND THIS IMAGE. Inkling 2 Mini is in no SGLang release yet: SGLang's cookbook serves it from the
+# WHY SGLANG, AND THIS IMAGE. The lane is older than the first SGLang release that serves Inkling 2 Mini (v1.0.1,
+# 2026-12-22): SGLang's cookbook served it from the
 # lmsysorg/sglang:inkling-2-mini image (pull request sgl-project/sglang#51926), pinned here by the digest of its arm64
 # build, with the cookbook's DGX Spark recipe and its DSpark draft, at the 27B lane's memory share (0.76, where the recipe
 # gives 0.45), so that its KV cache holds the model's whole window of 1,048,576 tokens. On the reference box

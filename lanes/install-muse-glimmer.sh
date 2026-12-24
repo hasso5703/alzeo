@@ -19,7 +19,7 @@
 # run that passes it. It takes 19.3 GB of weights and an SGLang image of its own (18.3 GB to download); when the disk does
 # not have the room, this refuses before downloading anything.
 #
-# WHY SGLANG, AND THIS IMAGE. Muse Glimmer 1.5 is in no SGLang release yet: SGLang's cookbook serves it from the
+# WHY SGLANG, AND THIS IMAGE. SGLang 1.0.1 (2026-12-22) does not have Muse Glimmer 1.5: SGLang's cookbook serves it from the
 # lmsysorg/sglang:dev-muse-glimmer-15 image, a development build, pinned here by the digest of its arm64 build, with the
 # cookbook's DGX Spark recipe for the NVFP4 checkpoint (docs/muse-glimmer-lane.md says what is followed upstream).
 #

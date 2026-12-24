@@ -27,7 +27,8 @@ serves Nemotron 3.5 Bolt.
 
 ## Why SGLang, and this image
 
-Qwen4 is in no SGLang release yet. SGLang's cookbook serves it from the `lmsysorg/sglang:qwen4` image and gives a recipe
+SGLang serves Qwen4 in its releases since v1.0.1 (2026-12-22); the lane was built before it, on the image SGLang's
+cookbook served it from, `lmsysorg/sglang:qwen4`, and keeps that image until a release is measured here. The cookbook gives a recipe
 for each platform, the DGX Spark's among them, for the BF16, FP8 and NVFP4 checkpoints, with no draft, with the model's
 MTP head, or with RadixArk's DFlash2 draft. Qwen's card names SGLang first among the engines for it. The lane pins the
 arm64 build of that image by its digest (its engine says `0.5.24.dev1+gcd1dc28`), 37.8 GB unpacked and 16.3 GB to

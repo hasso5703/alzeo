@@ -17,8 +17,9 @@
 # It takes a checkpoint of 1.83 GB and vLLM's nightly image, 28 GB (11.5 to download): when the disk does not have the
 # room, this refuses before downloading anything.
 #
-# WHY THIS IMAGE. LFM3 came to vLLM on 2026-11-06 (PR 65826), in no release yet: the nightly image of commit 60bd6dd
-# (vLLM 0.34.0rc1.dev571, CUDA 13.2, arm64) serves it, and started on the box's driver (CUDA 13.0) on 2026-11-16, its
+# WHY THIS IMAGE. LFM3 came to vLLM on 2026-11-06 (PR 65826), first released in 0.34.0 on 2026-11-16, the day this lane
+# was measured on the nightly image of commit 60bd6dd (vLLM 0.34.0rc1.dev571, CUDA 13.2, arm64), which it keeps: it
+# serves LFM3, and started on the box's driver (CUDA 13.0) that day, its
 # NVFP4 read by FlashInfer. As the reference box measured it then, before LFM3_GMU below was set
 # (2026-11-16): GSM8K 250 at 0.896 (llama.cpp's Q8_0 of the same model: 0.844), 87.7
 # tokens/s alone and 3,912 in all at 128 requests, the whole window of 262,144 tokens, an agent's next turn served 99

@@ -240,6 +240,8 @@ function markOf(maker, cls = 'mark'){
 // boots (measured on the reference box). Once a lane booted in front of the cockpit, the
 // median of its own boots replaces these.
 const READY_DEFAULT = {[U27]: 540, [UFLASH]: 780, [FLASH_LOCAL_UNIT]: 1020, [KOLIBRI_UNIT]: 600, [NEMOTRON_UNIT]: 450, [NEMOTRON_SUPER_UNIT]: 660, [ORNITH_UNIT]: 420, [FLASH_UNSLOTH_UNIT]: 420, [IMAGE_UNIT]: 70, [IMAGE_H3_UNIT]: 451, [VIDEO_UNIT]: 720, [TRANSCRIBE_UNIT]: 15, [LFM25_UNIT]: 290, [LFM3_UNIT]: 160, [INKLING_UNIT]: 180, [MUSE_GLIMMER_UNIT]: 250, [QWEN4_35B_UNIT]: 580, [QWEN4_35B_FP8_UNIT]: 110, [CYBER_FROST_35B_UNIT]: 85, [DEEPSEEK_V41_UNIT]: 180, [MISTRAL_5_NANO_UNIT]: 280, [EMBED_UNIT]: 10, [CLIPSTRAL_UNIT]: 10, [OCR_UNIT]: 150};
+// the clients a Load sets for its lane's window: Mistral Vibe has the Nano among its models (docs/vibe.md)
+const clientsSet = unit => unit === MISTRAL_5_NANO_UNIT ? 'opencode, pi, Vibe and claude-local' : 'opencode, pi and claude-local';
 const TARGET_UNIT = t => t === 'image' || t === 'image-turbo' ? IMAGE_UNIT : t === 'image-h3' ? IMAGE_H3_UNIT : t === 'video' ? VIDEO_UNIT
   : t === 'transcribe' ? TRANSCRIBE_UNIT : t === 'lfm25' ? LFM25_UNIT : t === 'lfm3' ? LFM3_UNIT : t === 'inkling' ? INKLING_UNIT : t === 'muse-glimmer' ? MUSE_GLIMMER_UNIT : t === 'qwen4-35b' || t === 'qwen4-35b-uncensored' ? QWEN4_35B_UNIT
   : t === 'qwen4-35b-fp8' ? QWEN4_35B_FP8_UNIT : t === 'mistral-5-nano' ? MISTRAL_5_NANO_UNIT : t === 'cyber-frost-35b' ? CYBER_FROST_35B_UNIT : t === 'deepseek-v41' ? DEEPSEEK_V41_UNIT
@@ -348,11 +350,11 @@ const TARGET_NOTE = {
   'image-h3': 'MiniMax’s MiniMax-H3-Image, served by SGLang Diffusion from its main branch: text to image and editing with up to ten references, six steps fixed by the checkpoint with no guidance, from 2048 × 2048 to 16.9 megapixels (4736 × 3552, 6272 × 2688), one image per call. Measured on the reference box at this lane’s SGLang commit: 2048 × 2048 in 15.6 s, 4736 × 3552 in 81 s, an edit at 2048 × 2048 with a 1024-pixel reference in 24 s, the engine at 92.3 GB at its peak: it fits beside no other lane. Its text encoder is MiniMax-H3’s, the video lane’s, fetched with it when the video lane has not. Its licence, the MiniMax-H3-Image Community License, is not granted in the European Union, the United Kingdom, South Korea or the United States; elsewhere commercial use above USD 1 million of annual revenue, or as a service hosted for others, needs MiniMax’s written authorization. The first switch downloads about 69 GB, and 67 more without the video lane.',
   transcribe: 'NVIDIA’s Nemotron-3.5-Transcribe-30B-A4B in mradermacher’s GGUF Q8_0 with its F16 projector (36.5 GB), served by llama.cpp’s own server in the Qwen3.8 Flash-Next Unsloth GGUF lane’s image, on a port of its own (30036) with the box’s key: /v1/audio/transcriptions and the /v1/realtime websocket, reasoning off, a window of 65,536 tokens, as the reference box measured it (French WER 2.76 % over 20 excerpts, English 0.40 %, ready in 15 s once its files are on disk). The proxy and opencode are text clients and do not reach it. It fits beside no text lane. The first switch downloads about 37 GB.',
   lfm25: 'Liquid AI’s LFM2.5 24B-A2B in its official FP8 build (its linear weights in FP8 by blocks of 128 × 128), with its official DSpark draft, served by SGLang in the Qwen3.8 27B lane’s image as Liquid AI’s card gives the command: 131,072 tokens of context, the draft proposing blocks of 9 tokens, its own chat template and sampling (temperature 0.1, top_k 50, repetition_penalty 1.05). Its template opens a reasoning block at every answer, whatever a request asks: no effort or switch turns it off, and System One does not run on it. Tool calls in its own format, which the engine turns into OpenAI tool calls. Measured on the reference box on 2026-11-14: ready in 286 s, GSM8K 91.2 % (250 questions, 8 requests at once), 362 tokens/s in all at the median under those 8, the draft accepting 5.28 tokens at the median, a KV cache of 1,667,049 tokens, the box keeping 24 GiB available at the lowest. Its licence, the LFM Open License v1.0, does not grant commercial use to a company with an annual revenue of 10 million US dollars or more. The first switch downloads about 26 GB.',
-  lfm3: 'Liquid AI’s LFM3 1.7B in its official NVFP4 build (ModelOpt, weights and activations by groups of 16), served by vLLM’s own nightly image (LFM3 is in no vLLM release yet) with the model’s whole window, 262,144 tokens, its own chat template and sampling (temperature 0.1, top_k 50, repetition_penalty 1.1), a memory share of 0.75 that keeps the box room (vLLM’s KV cache otherwise grows into all the memory left). It reasons by default and can be asked not to (the none variant, pi’s off): its template reads that switch and no level. Tool calls in Qwen3-Coder’s form, which the engine turns into OpenAI tool calls. Measured on the reference box on 2026-11-16, before its share was set: ready in about 2 min 40 s, GSM8K 89.6 % (250 questions), 87.7 tokens/s alone and 3,912 in all at 128 requests, a prompt of 131,072 tokens computed in 10.2 s, an agent’s next turn served 99 to 100 % from the prefix cache. Its licence, the LFM Open License v1.0, does not grant commercial use to a company with an annual revenue of 10 million US dollars or more. The first switch downloads about 2 GB.',
-  inkling: 'Thinking Machines’ Inkling 2 Mini (Apache-2.0, with Thinking Machines’ Model Acceptable Use Policy), a looped mixture of experts: 26.4B parameters with 3.4B active, its middle twelve layers run three times per token (5.4B effective), its experts in NVFP4 and MXFP8. Served by SGLang from the image its cookbook gives the model (it is in no SGLang release yet) with the cookbook’s DGX Spark recipe, a few flags measured on the box and the DSpark draft head of its checkpoint verifying 8 tokens a step, at the Qwen3.8 27B lane’s memory share (0.76), the model’s window of 1,048,576 tokens, its own chat template and sampling (temperature 1.0). It reasons at the effort a request asks, from none to xhigh, high by default; its card says the lowest effort does not turn the reasoning off, and System One does not run on it. It reads images. Measured on the reference box at its share of 0.76 (2026-12-01): ready in 127 to 226 s, a KV cache of 1,196,960 tokens at the least, the window whole, 161.8 tokens/s in all under 48 agents with the GPU clock capped at 2,000 MHz. At the recipe’s share of 0.45 (2026-11-22 to 24): 64.7 tokens/s at bench.sh’s greedy median against 72.3 for the Qwen3.8 27B, 30.3 tokens/s alone and 89.2 in all at 8 requests against 34.0 and 119.0, a prompt of 32,015 tokens computed in 10.0 s, three tool calls of three, GSM8K 98.0 % (250 questions) and HumanEval 97.6 % (164) at its default effort. The first switch downloads about 21 GB.',
-  'muse-glimmer': 'Beta. Meta Models’ Muse Glimmer 1.5 30B (Apache-2.0, with Meta’s usage policy) in its own NVFP4 build, with its DFlash-2 assistant as its draft, served by SGLang from the image its cookbook gives the model (it is in no SGLang release yet) with the cookbook’s DGX Spark recipe, at a memory share of 0.54 so that its KV cache holds the model’s window of 1,048,576 tokens whole. It reasons on every request, at low, medium, high or xhigh, xhigh by default: nothing turns it off, and System One does not run on it. Tool calls; it reads no images. Contributed by @erikvullings, who measured 58.6 tokens/s on his own DGX Spark (greedy median, 2026-12-21); the reference box has not measured it yet, its quality included. The first switch downloads about 20 GB.',
+  lfm3: 'Liquid AI’s LFM3 1.7B in its official NVFP4 build (ModelOpt, weights and activations by groups of 16), served by vLLM’s own nightly image with the model’s whole window, 262,144 tokens, its own chat template and sampling (temperature 0.1, top_k 50, repetition_penalty 1.1), a memory share of 0.75 that keeps the box room (vLLM’s KV cache otherwise grows into all the memory left). It reasons by default and can be asked not to (the none variant, pi’s off): its template reads that switch and no level. Tool calls in Qwen3-Coder’s form, which the engine turns into OpenAI tool calls. Measured on the reference box on 2026-11-16, before its share was set: ready in about 2 min 40 s, GSM8K 89.6 % (250 questions), 87.7 tokens/s alone and 3,912 in all at 128 requests, a prompt of 131,072 tokens computed in 10.2 s, an agent’s next turn served 99 to 100 % from the prefix cache. Its licence, the LFM Open License v1.0, does not grant commercial use to a company with an annual revenue of 10 million US dollars or more. The first switch downloads about 2 GB.',
+  inkling: 'Thinking Machines’ Inkling 2 Mini (Apache-2.0, with Thinking Machines’ Model Acceptable Use Policy), a looped mixture of experts: 26.4B parameters with 3.4B active, its middle twelve layers run three times per token (5.4B effective), its experts in NVFP4 and MXFP8. Served by SGLang from the image its cookbook gives the model with the cookbook’s DGX Spark recipe, a few flags measured on the box and the DSpark draft head of its checkpoint verifying 8 tokens a step, at the Qwen3.8 27B lane’s memory share (0.76), the model’s window of 1,048,576 tokens, its own chat template and sampling (temperature 1.0). It reasons at the effort a request asks, from none to xhigh, high by default; its card says the lowest effort does not turn the reasoning off, and System One does not run on it. It reads images. Measured on the reference box at its share of 0.76 (2026-12-01): ready in 127 to 226 s, a KV cache of 1,196,960 tokens at the least, the window whole, 161.8 tokens/s in all under 48 agents with the GPU clock capped at 2,000 MHz. At the recipe’s share of 0.45 (2026-11-22 to 24): 64.7 tokens/s at bench.sh’s greedy median against 72.3 for the Qwen3.8 27B, 30.3 tokens/s alone and 89.2 in all at 8 requests against 34.0 and 119.0, a prompt of 32,015 tokens computed in 10.0 s, three tool calls of three, GSM8K 98.0 % (250 questions) and HumanEval 97.6 % (164) at its default effort. The first switch downloads about 21 GB.',
+  'muse-glimmer': 'Beta. Meta Models’ Muse Glimmer 1.5 30B (Apache-2.0, with Meta’s usage policy) in its own NVFP4 build, with its DFlash-2 assistant as its draft, served by SGLang from the image its cookbook gives the model (SGLang 1.0.1, of 2026-12-22, does not have it) with the cookbook’s DGX Spark recipe, at a memory share of 0.54 so that its KV cache holds the model’s window of 1,048,576 tokens whole. It reasons on every request, at low, medium, high or xhigh, xhigh by default: nothing turns it off, and System One does not run on it. Tool calls; it reads no images. Contributed by @erikvullings, who measured 58.6 tokens/s on their own DGX Spark (greedy median, 2026-12-21); the reference box has not measured it yet, its quality included. The first switch downloads about 20 GB.',
   'qwen4-35b-uncensored': 'dealignai’s Qwen4-35B-A3B with its refusals removed, in its own NVFP4: by its card, a Hessian-calibrated GPTQ quantization (NVIDIA ModelOpt 0.48.0) of a BF16 Qwen4-35B-A3B whose refusals were removed, its routed experts in NVFP4, its n-gram table in FP8 and every other tensor in BF16. It is served with the standard version’s recipe: RadixArk’s DFlash2 draft, the same flags and window and the same served name, and Qwen’s tokenizer and processor from its own repository (byte for byte Qwen’s files). Its licence is not Apache-2.0: the DealignAI Community Model License v0.3 allows personal use and use within your own business, and grants no right to run a hosted service, one where people other than you or your business send it prompts. Its repository carries a copy of the draft (0.79 GB) that the lane does not load. The first switch downloads about 49 GB.',
-  'qwen4-35b': 'Qwen’s Qwen4-35B-A3B (Apache-2.0), a mixture of experts: 35B parameters with 3B active per token, a 20B n-gram embedding table beside them, Gated DeltaNet and Qwen Sparse Attention over the model’s window of 1,048,576 tokens; text, images and video in. In RadixArk’s NVFP4 build (its routed experts in NVFP4, the rest as Qwen published it), served by SGLang from the image its cookbook gives Qwen4 (it is in no SGLang release yet) with the DFlash2 arm of the cookbook’s DGX Spark recipe: RadixArk’s DFlash2 draft proposing 7 tokens at a time, its own KV cache in BF16, a memory share of 0.72, and the model’s KV cache in FP8 so that it holds the whole window, Qwen’s tokenizer and the sampling of Qwen’s card (temperature 1.0 when it reasons, 0.7 when it does not). It reasons at the effort a request asks (off, low, high or xhigh, high by default; the proxy maps the other levels clients send onto these four). It reads images. On the reference box (2026-12-04, the GPU clock capped at 2,000 MHz): 61 tok/s on one stream (1,024 tokens in, 512 out), 85 to 127 on bench.sh’s greedy probes and up to 151 on its sampled one, 41 requests at a time, a KV cache of 1,278,336 tokens, a needle found at 900,000 tokens, GSM8K 0.976. The first switch downloads about 48 GB.',
+  'qwen4-35b': 'Qwen’s Qwen4-35B-A3B (Apache-2.0), a mixture of experts: 35B parameters with 3B active per token, a 20B n-gram embedding table beside them, Gated DeltaNet and Qwen Sparse Attention over the model’s window of 1,048,576 tokens; text, images and video in. In RadixArk’s NVFP4 build (its routed experts in NVFP4, the rest as Qwen published it), served by SGLang from the image its cookbook gives Qwen4 with the DFlash2 arm of the cookbook’s DGX Spark recipe: RadixArk’s DFlash2 draft proposing 7 tokens at a time, its own KV cache in BF16, a memory share of 0.72, and the model’s KV cache in FP8 so that it holds the whole window, Qwen’s tokenizer and the sampling of Qwen’s card (temperature 1.0 when it reasons, 0.7 when it does not). It reasons at the effort a request asks (off, low, high or xhigh, high by default; the proxy maps the other levels clients send onto these four). It reads images. On the reference box (2026-12-04, the GPU clock capped at 2,000 MHz): 61 tok/s on one stream (1,024 tokens in, 512 out), 85 to 127 on bench.sh’s greedy probes and up to 151 on its sampled one, 41 requests at a time, a KV cache of 1,278,336 tokens, a needle found at 900,000 tokens, GSM8K 0.976. The first switch downloads about 48 GB.',
   'qwen4-35b-fp8': 'Qwen’s own FP8 of Qwen4-35B-A3B (Apache-2.0), with RadixArk’s DFlash2 draft for it, served by TensorFold (Zig and CUDA, Apache-2.0) from the image MiaAI-Lab’s recipe builds, with all but two of that recipe’s settings, which Alzeo changed (recipe by MiaAI-Lab, mia-ai.net, github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark): 524,288 tokens of context for each of 16 requests at once, the KV cache in FP8, a prompt cache of 16 GiB, Qwen’s sampling for each mode (temperature 1.0, top_p 0.95, top_k 20 with the reasoning, 0.7, 0.8 and 20 without it, where the recipe set 0.6 for both), reasoning on (off, low, high or xhigh per request), images in, 20 a request at most (the most at which every image fits its share of the engine’s visual tokens, where the recipe allowed 50). Measured on the reference box (2026-12-07, the checkpoint as it was before Qwen’s update of its MTP weights that day, the GPU clock capped at 2,000 MHz): ready in 110 s, an agent’s turns of 44,500 tokens read back from its cache whole, 54.4 tokens/s on one stream of prose, greedy, 533.9 in all at 16, 61 to 69 GiB of the box’s memory left. Its view of the checkpoint is links to the cache, read-only: nothing is written there. The first Load downloads about 61 GB, and the TensorFold image.',
   'cyber-frost-35b': 'Blackfrost AI’s Cyber-Frost-35B-FP8 (Apache-2.0), a modification of Qwen4-35B-A3B, with its own DFlash2 draft and Qwen’s tokenizer and chat template of Qwen4-35B-A3B-FP8, served by TensorFold as the Qwen4 35B-A3B FP8 lane is (recipe by MiaAI-Lab, two settings changed by Alzeo: temperature 1.0, its card’s, and 20 images a request at most). Warning, from its card: it is published for authorized cybersecurity research, defensive engineering, vulnerability analysis and red and purple team work; its refusals were reduced on purpose (it refused 24.6 % of the card’s 443 prompts that stock Qwen4-35B-A3B refused 79.5 % of, and 28 to 38 % of AdvBench and StrongREJECT); its release red-line holdout was waived by its operator; deploy it with application-level policy controls where strict organizational guardrails are required. Never a box’s default. Measured on the reference box (2026-12-07, the GPU clock capped at 2,000 MHz): ready in 85 s, an agent’s turns read back from its cache whole, 73.1 tokens/s on one stream of prose, 533.7 in all at 16. The first Load downloads about 62 GB, and the TensorFold image.',
   'mistral-5-nano': 'Mistral AI’s NemoChonk-Nano-95B-A7B-Preview. The Mistral 5 Ecosystem Open-Weight License applies. Supports text, images and tools. Allow 32 GiB on Docker’s disk for the runtime build.',
@@ -617,7 +619,7 @@ function apply(state){
       }catch(e){
         if (!errors[name]) renderErr[name] = e.message;   // a bug here, not a dead source
         warnOnce(name, e.message);
-        if (name === 'engine_info') try { (HANDLERS.engine_info_down || []).forEach(f => f()); } catch { /* keep going */ }
+        try { (HANDLERS[name + '_down'] || []).forEach(f => f()); } catch { /* keep going */ }   // engine_info, room
       }
     }
   }
@@ -1065,7 +1067,7 @@ const EXPLAIN = {
   smoke: () => 'One real generation through the proxy, up to 2,048 tokens, the way a client uses it.',
   diag_bundle: () => 'Collects logs, state and versions into a tarball in your home; the API key is masked everywhere.',
   fit_opencode: () => 'Reads the KV pool of the engine serving now and rewrites only opencode’s context and output limits, so a conversation can never outgrow it. A dated backup is written first. If the Agent server runs, it restarts to read them: a reply it is writing then is cut short.',
-  clients: p => `switch-model.sh ${p.target} --clients sets the limits of opencode, pi and claude-local for ${windowOf(TARGET_UNIT(p.target))}, `
+  clients: p => `switch-model.sh ${p.target} --clients sets the limits of ${clientsSet(TARGET_UNIT(p.target))} for ${windowOf(TARGET_UNIT(p.target))}, `
     + 'with the lane’s name in opencode. opencode’s default model and its compaction stay with the lane the boot names, and nothing else changes: '
     + 'no fetch, no unit, no boot, no engine. ' + AGENT_RESTART,
   // what the cap cost and gave on the reference box, and its limits (ops.js, the Machine view)
@@ -1416,12 +1418,12 @@ const WINDOW_CLIENTS = new Set([MISTRAL_5_NANO_UNIT, FLASH_LOCAL_UNIT, FLASH_UNS
 const windowOf = unit => isDs4(unit) ? `the 512K window ${LANE_NAME[unit]} gives its clients`
   : `the window ${LANE_NAME[unit]}’s unit starts with`;
 const clientsStep = (unit, target) => ({name: 'switch', params: {target}, title: `Set the clients for ${LANE_NAME[unit]}’s window`,
-  desc: `Verifies its files and sets opencode, pi and claude-local for ${windowOf(unit)}. The lane does not restart. ` + AGENT_RESTART});
+  desc: `Verifies its files and sets ${clientsSet(unit)} for ${windowOf(unit)}. The lane does not restart. ` + AGENT_RESTART});
 // The same clients for a lane that serves without being the boot lane, whose switch would point the boot at it: the
 // clients alone (switch-model.sh --clients). The Load of an update to it set none, and a window chosen with
 // --units-only reached the engine at its restart and not the clients (review of v1.48.0, 2026-11-13).
 const clientsOnlyStep = (unit, target) => ({name: 'clients', params: {target}, title: `Set the clients for ${LANE_NAME[unit]}’s window`,
-  desc: `Sets the limits of opencode, pi and claude-local, and the lane’s name in opencode, for ${windowOf(unit)}; the boot and `
+  desc: `Sets the limits of ${clientsSet(unit)}, and the lane’s name in opencode, for ${windowOf(unit)}; the boot and `
     + 'opencode’s default model stay where they are, and the lane does not restart. ' + AGENT_RESTART});
 // The Load of a lane beside every lane (the embeddings lane, the Clipstral lane): no switch target and no GPU to take in
 // turn. Its preparation pulls its image and fetches its model (its installer's --prepare, no sudo), an update that
@@ -1778,7 +1780,7 @@ function pickNano(target, opts){
     const cap = F.globalPromptCeiling;
     const fits = Object.values(cfg.windows).filter(o => o.tokens <= cap).sort((a,b) => b.tokens - a.tokens)[0];
     const client = cap > 0 && cap < info.tokens
-      ? 'The proxy limits prompts to ' + fmtN(cap) + ' tokens. OpenCode, pi/omp and claude-local can exceed this before compaction. '
+      ? 'The proxy limits prompts to ' + fmtN(cap) + ' tokens. OpenCode, pi/omp, Vibe and claude-local can exceed this before compaction. '
         + (fits ? 'Choose ' + (fits.tokens / 1024) + 'K or smaller.' : 'No Nano window fits this limit.')
       : F.ocEnabled === false ? 'OpenCode integration is off.'
       : major && threshold ? 'OpenCode ' + major + ' normally compacts near ' + fmtN(threshold) + '.'
@@ -1818,7 +1820,7 @@ function askJourney(target, opts = {}){
   // the Nano's window is where a smaller budget is chosen: it opens, and weighs each budget itself (pickNano, drawJourney)
   const plan = unit === MISTRAL_5_NANO_UNIT ? [] : laneJourneySteps(target, null);
   const room = startsLane(plan, unit) ? roomJourney(target, unit, plan) : null;
-  if (room && room.verdict === 'no') return toast(roomRefusal(target, unit, room), 'err', 14000);
+  if (room && room.verdict === 'no') return toast(roomRefusal(target, unit, room, plan), 'err', 14000);
   drawJourney(target, opts, pickNano(target, opts), false);
 }
 // What a budget of the Nano asks once the serving lane stops, as the cockpit weighs a share lane (its share of the memory,
@@ -1833,13 +1835,13 @@ function nanoRoom(fraction, steps){
   if (freed == null) return null;
   const free = v.free_after_mib + freed;
   const short = Math.max(0, need + keep - free);
-  return {need, keep, short, fits: short === 0, free};
+  return {need, keep, short, fits: short === 0, free, steps};
 }
 function nanoRoomSaid(label, nr){
   const serving = F.room && F.room.serving && F.room.serving !== MISTRAL_5_NANO_UNIT ? F.room.serving : null;
   return `${label} needs ${roomUp(nr.need)} GiB and ${roomGiB(nr.keep)} GiB beside it, and the box `
     + (serving ? `would have ${roomDown(nr.free)} GiB once ${laneLabel(serving)} stops` : `has ${roomDown(nr.free)} GiB available`)
-    + `: ${roomUp(nr.short)} GiB short.${roomHolders()} Choose a smaller budget, or close what is not needed.`;
+    + `: ${roomUp(nr.short)} GiB short.${roomHolders(nr.steps)} Choose a smaller budget, or close what is not needed.`;
 }
 // The cockpit's verdict of a Load for this lane now (collect_room, lifecycle.room_check), null when it has none.
 function roomVerdict(unit){
@@ -1871,7 +1873,7 @@ function roomBeforeStop(S, st){
     return nr && !nr.fits ? nanoRoomSaid(nanoBudgetLabel[S.nano.nano_budget], nr) : null;
   }
   const room = roomJourney(S.target, unit, S.steps);
-  return room && room.verdict === 'no' ? roomRefusal(S.target, unit, room) : null;
+  return room && room.verdict === 'no' ? roomRefusal(S.target, unit, room, S.steps) : null;
 }
 // The cockpit's verdict weighed for this Load's own journey (code review of v1.70.2): the share of the target it loads,
 // where a lane's share changes with its target (Kolibri's FP8 0.80 and NVFP4 0.55), and what its journey's stops of the
@@ -1882,7 +1884,8 @@ function roomJourney(target, unit, steps){
   if (!v || typeof v.free_after_mib !== 'number' || typeof v.need_mib !== 'number') return v;
   let need = v.need_mib;
   if (v.kind === 'share' && unit !== MISTRAL_5_NANO_UNIT){
-    const ts = v.target_shares ? v.target_shares[target] : undefined;
+    // the target its unit holds is weighed by the cockpit already, with the share in force (a drop-in of the user's own included)
+    const other = (engines()[unit] || {}).target !== target, ts = other && v.target_shares ? v.target_shares[target] : undefined;
     if (typeof ts === 'number' && r.mem_total_mib > 0 && typeof v.extra_mib === 'number')
       need = Math.ceil(Math.floor(r.mem_total_mib * 1024 * ts) / 1024) + v.extra_mib;
     else if ((engines()[unit] || {}).target && engines()[unit].target !== target) return null;
@@ -1898,16 +1901,20 @@ function roomJourney(target, unit, steps){
 const roomGiB = mib => (mib / 1024).toFixed(1);
 // in a refusal what is needed rounds up and what there is down: 15 MiB short read "116.0 GiB needed, would have 116.0: 0.0 short"
 const roomUp = mib => (Math.ceil(mib * 10 / 1024) / 10).toFixed(1), roomDown = mib => (Math.floor(mib * 10 / 1024) / 10).toFixed(1);
-function roomHolders(){
-  const h = (F.room && F.room.holders) || [];
+// but for a lane beside that these steps stop: its memory is counted as back already, and named, it was closed by hand for the
+// same refusal (review of v1.71.0)
+function roomHolders(steps){
+  const r = F.room || {}, stops = (steps || []).filter(s => s.name === 'unit' && s.params && s.params.verb === 'stop').map(s => s.params.unit);
+  const back = (r.others || []).filter(o => o.unit && stops.includes(o.unit)).map(o => o.name + ' ');
+  const h = (r.holders || []).filter(w => !back.some(n => w.startsWith(n)));
   return h.length ? ` The largest other holders: ${h.join(', ')}.` : '';
 }
-function roomRefusal(target, unit, v){
+function roomRefusal(target, unit, v, steps){
   const serving = F.room && F.room.serving && F.room.serving !== unit ? F.room.serving : null;
   const need = v.min_need_mib || v.need_mib;
   return `${TARGET_NAME[target]} needs ${roomUp(need)} GiB of memory at its lowest point and 4 GiB beside it, and the box `
     + (serving ? `would have ${roomDown(v.free_after_mib)} GiB once ${laneLabel(serving)} stops` : `has ${roomDown(v.free_after_mib)} GiB available`)
-    + `: ${roomUp(v.short_mib)} GiB short.${roomHolders()} Close what is not needed, then load it again.`
+    + `: ${roomUp(v.short_mib)} GiB short.${roomHolders(steps)} Close what is not needed, then load it again.`
     + (serving ? ` ${laneLabel(serving)} keeps serving.` : '');
 }
 function drawJourney(target, opts, nano, refresh){
@@ -1928,10 +1935,10 @@ function drawJourney(target, opts, nano, refresh){
   if (room && room.verdict === 'warn')
     warns.push(`${TARGET_NAME[target]} takes ${roomGiB(room.need_mib)} GiB from an empty box, and the box would have `
       + `${roomGiB(room.free_after_mib)} GiB: it starts with a smaller pool, and other programs' memory may go to swap, `
-      + `which slows them.${roomHolders()}`);
+      + `which slows them.${roomHolders(steps)}`);
   if (room && room.verdict === 'smaller')
     warns.push(`${TARGET_NAME[target]} starts with a smaller pool: the box would have ${roomGiB(room.free_after_mib)} GiB, `
-      + `${roomGiB(room.short_mib)} GiB less than its full size takes, so it holds fewer tokens at once.${roomHolders()}`);
+      + `${roomGiB(room.short_mib)} GiB less than its full size takes, so it holds fewer tokens at once.${roomHolders(steps)}`);
   if (nano){
     setText('sh-lede', 'Text and images · Up to 32 simultaneous requests. The Mistral 5 Ecosystem Open-Weight License applies.'
       + (steps.some(s => s.name === 'prepare') ? ` First build needs about ${NANO_BUILD_GIB} GiB on Docker’s disk.` : '')
@@ -1977,7 +1984,7 @@ function drawJourney(target, opts, nano, refresh){
     setText('sh-status', `Too little memory for ${nanoBudgetLabel[nano.nano_budget]} now: choose a smaller budget, or close what `
       + 'is not needed. Nothing has stopped.');
   }
-  SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose, nano};
+  SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose, nano, short: !!(nr && !nr.fits)};
   if (!refresh) openSheet(nano ? 'sh-nano-window' : 'sh-go');
   if (steps.some(s => s.name === 'switch' || s.name === 'prepare')) journeyPlan(SHEET, unit);
 }
@@ -2038,7 +2045,8 @@ async function journeyPlan(sheet, unit){
   const room = [plan.free != null ? `${fmtGB(plan.free)} on ${plan.mount} (its checkpoint)` : '',
                 build && dockerFree != null && !plan.shared_disk ? `${fmtGB(dockerFree)} on Docker’s disk` : ''].filter(Boolean);
   const downloads = plan.state !== 'complete' || sheet.steps.some(s => s.name === 'prepare');
-  setText('sh-status', journeyTime(sheet.steps, unit, sheet.target, plan) + (downloads && room.length ? `. Free now: ${room.join(', ')}` : ''));
+  // too little memory for this budget: why Load is off stays beside it
+  if (!sheet.short) setText('sh-status', journeyTime(sheet.steps, unit, sheet.target, plan) + (downloads && room.length ? `. Free now: ${room.join(', ')}` : ''));
   if (detailed){
     const message = nanoSpaceWarning(plan, build);
     if (message){
@@ -2734,10 +2742,10 @@ on('update', d => { F.update = d || {}; });
 on('lanes_ready', d => { F.lanesReady = d || {}; });
 on('lanes_startable', d => { F.lanesStartable = d || {}; });
 // the room a Load needs (v1.70.2): the cockpit's verdict for each lane of lanes/room.json, and what holds the memory
-on('room', d => {
-  F.room = d && !d.error ? d : null;
-  if (SHEET && SHEET.nano) $('sh-nano').onroom();
-});
+const roomSays = d => { F.room = d; if (SHEET && SHEET.nano) $('sh-nano').onroom(); };
+on('room', roomSays);
+// a reading that failed: the last verdict is no longer the box's, and went on refusing a Load once the memory was freed
+on('room_down', () => roomSays(null));
 // an update that waits for a lane's Load: {unit: [what its new unit lacks]} (cockpit.py, pending_units)
 on('pending', d => { F.pending = d || {}; });
 // the target each waiting unit serves (cockpit.py, pending_target): a Load toward another target neither

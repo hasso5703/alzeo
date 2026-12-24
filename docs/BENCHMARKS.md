@@ -29,7 +29,7 @@ The 27B's earlier headlines, kept as history: 71.4 tok/s greedy median on `./ben
 
 ## Muse Glimmer 1.5 30B NVFP4
 
-Measured by the lane's contributor, [@erikvullings](https://github.com/erikvullings), on his own DGX Spark (GB10, 128 GB,
+Measured by the lane's contributor, [@erikvullings](https://github.com/erikvullings), on their own DGX Spark (GB10, 128 GB,
 Ubuntu 24.04, NVIDIA driver 580.178.04), not on the reference box, whose measurements are still to be made. The image and
 the revisions the lane pins, DFlash with 16 draft tokens, BF16 KV caches, a window of 1,048,576 tokens, a memory share of
 0.54, a KV cache of 1,064,960 tokens, on the engine's own port:

@@ -90,13 +90,13 @@ class EachVersionHasItsOfficialName(unittest.TestCase):
                 self.assertEqual("abliterated" in model.lower(), "abliterated" in name, (name, repo))
 
     def test_muses_words_say_its_beta_its_text_and_what_is_not_measured(self):
-        """No BF16 and no images claimed, and the one speed told is its contributor's, said as his."""
+        """No BF16 and no images claimed, and the one speed told is its contributor's, said as theirs."""
         card = re.search(r"\[MUSE_GLIMMER_UNIT\]: \{([^\n]+)\}", BASE).group(1)
         for said in ("kind: 'Text, 1M tokens of context'", "desc: 'Beta. ", "NVFP4", "Text only", "not measured on the reference box yet"):
             self.assertIn(said, card)
         self.assertNotIn("BF16", card)
         note = table("TARGET_NOTE")["muse-glimmer"]
-        for said in ("Beta. ", "it reads no images", "@erikvullings, who measured 58.6 tokens/s on his own DGX Spark",
+        for said in ("Beta. ", "it reads no images", "@erikvullings, who measured 58.6 tokens/s on their own DGX Spark",
                      "the reference box has not measured it yet, its quality included"):
             self.assertIn(said, note)
         self.assertEqual(self.short["muse-glimmer"], "NVFP4 · Meta Models")

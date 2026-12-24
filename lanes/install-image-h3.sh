@@ -18,9 +18,10 @@
 # install.sh says so and goes on, and ./install.sh --no-image-h3 leaves the lane out of the run
 # that passes it.
 #
-# WHY A LANE OF ITS OWN. SGLang serves this model from its main branch only (sgl-project/sglang
-# PR 49552, merged on 2026-11-10, in no release yet), and the Qwen-Image 2.1 lane runs the v0.5.21
-# release: two runtimes, so two venvs, two units and two ports. The release wheel goes in first,
+# WHY A LANE OF ITS OWN. When it was measured (2026-11-11), SGLang served this model from its main
+# branch only (sgl-project/sglang PR 49552, merged on 2026-11-10, first released in v1.0.0 on
+# 2026-12-04), and the Qwen-Image 2.1 lane runs the v0.5.21 release: two runtimes, so two venvs,
+# two units and two ports. The release wheel goes in first,
 # v0.5.23, whose torch, kernels and transformers are the ones that main asks for, then the source
 # at the commit measured on the reference box (2026-11-11), then the kernel packages of SGLang's
 # DGX Spark recipe for this model.
@@ -225,11 +226,7 @@ install_service(){
   # The unit runs engine-preflight.sh before every start: run on its own, this installer
   # must put it in place, or the lane would never start.
   mkdir -p "$CONFIG_DIR"
-  cmp -s "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" \
-    || install -m 755 "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
-  # the head of the unit's ExecStart (v1.70.2), which the unit names too
-  cmp -s "$HERE/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh" \
-    || install -m 755 "$HERE/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"
+  lane_start_files_put
   RENDER="$(mktemp)"; trap 'rm -f "$RENDER"' EXIT
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" \
       -e "s|__IMAGE_H3_LANE_DIR__|$LANE_DIR|g" -e "s|__IMAGE_H3_VENV__|$VENV|g" \
@@ -252,9 +249,9 @@ install_service(){
   esac
   # A lane that serves goes on serving the unit and the runtime it started with: said here when
   # no proof follows to restart it (a boot is minutes, and an image being made is lost).
-  LANE_FILES=("$INSTALLED" "$RUNTIME_NOTE" "$WHEEL_NOTE" "$SOURCE_NOTE" "$CONFIG_DIR/engine-preflight.sh")
+  LANE_FILES=("$INSTALLED" "$RUNTIME_NOTE" "$WHEEL_NOTE" "$SOURCE_NOTE")
   if [ "$SMOKE" -eq 0 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then
-    echo "NOTE: The MiniMax-H3-Image lane runs older files than the ones installed now (its unit, its runtime or its start scripts); it runs these after: sudo systemctl restart $UNIT   (or Load it again from the cockpit)"
+    echo "NOTE: The MiniMax-H3-Image lane runs older files than the ones installed now (its unit or its runtime); it runs these after: sudo systemctl restart $UNIT   (or Load it again from the cockpit)"
   fi
   # Installed, not switched to: the lane this box serves stays the lane it serves.
   echo "installed as a lane of its own. Switch to it like any lane:"
@@ -500,7 +497,7 @@ restore_other_lane() {
 trap restore_other_lane EXIT
 # A lane that runs older files than the ones installed now restarts for the proof.
 if [ "$WAS_H3" -eq 1 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then
-  echo "The MiniMax-H3-Image lane runs older files than the ones installed now (its unit, its runtime or its start scripts): it restarts to prove these"
+  echo "The MiniMax-H3-Image lane runs older files than the ones installed now (its unit or its runtime): it restarts to prove these"
   sudo systemctl restart "$UNIT"
 else
   sudo systemctl start "$UNIT"

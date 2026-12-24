@@ -74,7 +74,7 @@ class Box:
             assert old in text, f"{installer} no longer names its unit that way"
             mkfile(repo / where(installer)).write_text(text.replace(old, f'"{self.units}/$UNIT"'))
         for f in glob("*"):
-            if f.name != installer and (f.suffix in (".sh", ".py", ".template") or f.name.endswith(".service.template")):
+            if f.name != installer and (f.suffix in (".sh", ".py", ".template") or f.name == "room.json" or f.name.endswith(".service.template")):
                 mkfile(repo / f.relative_to(REPO)).write_text(f.read_text())
         for d in ("image-sglang", "video-sglang"):
             if (REPO / where(d)).is_dir():

@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 __import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
@@ -410,8 +411,7 @@ class TheEngineOfALaneBeside(unittest.TestCase):
         self.assertLess(text.index("ExecStartPre=-/usr/bin/docker rm -f qwen38-ocr\n"), text.index(line))
         self.assertLess(text.index(line), text.index("ExecStart="))
         inst = (REPO / "lanes/install-ocr.sh").read_text()
-        self.assertIn('cmp -s "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', inst)
-        self.assertIn('install -m 755 "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', inst)
+        self.assertIn("\n  lane_start_files_put\n", inst.split("\nput_code(){")[1].split("\n}\n")[0])
         # the container the guard asks docker about is the one the unit names
         guard = GUARD.read_text()
         self.assertIn('BESIDE_CONTAINERS="${QWEN38_PREFLIGHT_BESIDE_CONTAINER:-qwen38-ocr}"', guard)
@@ -450,19 +450,16 @@ class WhereItRuns(unittest.TestCase):
 
     def test_every_installer_that_writes_such_a_unit_puts_it_in_place(self):
         """Run on its own, install-image.sh or install-video.sh would leave a unit naming a
-        script that is not there, and the lane would never start."""
-        for inst, src in (("install.sh", "$REPO_DIR"), ("install-image.sh", "$HERE"), ("install-video.sh", "$HERE"),
-                          ("vllm-lane.sh", "$HERE")):
-            with self.subTest(inst=inst):
-                text = (REPO / where(inst)).read_text()
-                put = "put_whole" if inst == "install.sh" else "install -m 755"
-                self.assertIn(f'{put} "{src}/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
-                # written only when it changed, so an unchanged run rewrites nothing
-                self.assertIn(f'cmp -s "{src}/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
-        for inst in ("install-image.sh", "install-video.sh"):
+        script that is not there, and the lane would never start. A main lane's installer puts it in place through
+        lanes.sh's lane_start_files_put, which tests/test_lane_head.py runs (written only when it changed)."""
+        text = (REPO / "install.sh").read_text()
+        self.assertIn('put_whole "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
+        self.assertIn('cmp -s "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"', text)
+        for inst in ("install-image.sh", "install-video.sh", "install-image-h3.sh"):
             text = (REPO / where(inst)).read_text()
             # in place before the unit naming it is rendered ("$HERE/systemd/$UNIT.template")
-            self.assertLess(text.index("engine-preflight.sh"), text.index('"$HERE/systemd/$UNIT.template"'), inst)
+            self.assertLess(text.index("\n  lane_start_files_put\n"), text.index('"$HERE/systemd/$UNIT.template"'), inst)
+        self.assertIn("\n  lane_start_files_put\n", (REPO / where("vllm-lane.sh")).read_text().split("vlane_service_files(){")[1])
         # the vLLM lanes put it in place through vllm-lane.sh's service step, before their render
         for inst in ("install-kolibri.sh", "install-nemotron.sh", "install-nemotron-super.sh"):
             text = (REPO / where(inst)).read_text()
@@ -773,6 +770,51 @@ class TheMeasuredRoomOfALane(unittest.TestCase):
         self.assertIn("more than this box can ever have with 121.6 GiB of memory in all", out)
         self.assertNotIn("waits for room", out)
 
+    def test_a_start_that_waited_for_its_room_begins_its_engines_life_then(self):
+        """lane-head.sh counts how long an engine lived from the start of the unit: the guard tells it when a wait is over, and
+        says nothing when there was none (found in review of v1.70.2)."""
+        self.table({"kind": "fixed", "need_mib": 96 * 1024})
+        state = self.box.t / "state" / "qwen38-test.service"
+        state.mkdir(parents=True)
+        (self.box.t / "uptime").write_text("5150.42 1.0\n")
+        inv = "a" * 32
+        env = {"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"), "QWEN38_PREFLIGHT_ROOM_WAIT_S": "20",
+               "QWEN38_LANE_STATE": str(self.box.t / "state"), "QWEN38_HEAD_UPTIME": str(self.box.t / "uptime"), "INVOCATION_ID": inv}
+        (state / "run").write_text(f"{inv} 5000\n")
+        self.mem(100)
+        rc, out, _ = self.box.run(mode="room", extra=env)
+        self.assertEqual((rc, (state / "run").read_text()), (0, f"{inv} 5000\n"), out)
+        self.mem(60)
+        back = threading.Timer(1.5, self.mem, (100,))
+        back.start()
+        self.addCleanup(back.join)
+        rc, out, _ = self.box.run(mode="room", extra=env)
+        self.assertIn("waits for room", out)
+        self.assertEqual((rc, (state / "run").read_text()), (0, f"{inv} 5150\n"), out)
+        # a wait that ends because the memory can no longer be read is over too
+        (state / "run").write_text(f"{inv} 5000\n")
+        self.mem(60)
+        lost = threading.Timer(1.5, (self.box.t / "meminfo").write_text, ("MemTotal: x kB\n",))
+        lost.start()
+        self.addCleanup(lost.join)
+        rc, out, _ = self.box.run(mode="room", extra=env)
+        self.assertIn("MemAvailable not read", out)
+        self.assertEqual((rc, (state / "run").read_text()), (0, f"{inv} 5150\n"), out)
+
+    def test_a_setting_is_read_whole_and_as_the_engine_reads_it(self):
+        """The cockpit's rule (dashboard/tests/test_lifecycle.py): a whole word, the last one when it is given twice."""
+        self.table({"kind": "fixed", "need_mib": 96 * 1024, "measured_with": ["--parallel 16", "TF_PAGES=256"]})
+        self.mem(60)
+        for command, holds in (("--parallel 16 -e TF_PAGES=256", True), ("--parallel=16 -e TF_PAGES=256", True),
+                               ("--parallel 160 -e TF_PAGES=256", False), ("--parallel 16 -e TF_PAGES=2560", False),
+                               ("--parallel 8 --parallel 16 -e TF_PAGES=256", True), ("--parallel 16 --parallel 8 -e TF_PAGES=256", False)):
+            with self.subTest(command=command):
+                (self.box.t / "systemctl").write_text(
+                    f"#!/bin/sh\necho '{{ argv[]=/bin/bash -c docker run x {command} ; }}'\n")
+                rc, out, _ = self.box.run(mode="room-measured", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                                        "QWEN38_PREFLIGHT_ROOM_WAIT_S": "0"})
+                self.assertEqual(rc, 78 if holds else 0, out)
+
     def test_a_need_measured_with_other_settings_is_not_used(self):
         """The 27B's unit is installed from three templates (262K, 1M, 64 GB) under one name: its need, measured with
         the 1M one, names the settings it was measured with, and a unit without them is left to its engine."""
@@ -1036,6 +1078,21 @@ exit 1""")
                 (self.box.proc / pid / "cgroup").write_text((cg if ":" in cg.split("/")[0] else "0::" + cg) + "\n")
                 code, out, _ = self.box.run()
                 self.assertEqual(code, rc, out)
+
+    def test_a_docker_that_does_not_answer_is_asked_once_a_pass(self):
+        """Three engines in three containers and a docker busy with a pull: asked for each, one pass took three timeouts, and
+        with the real 7 s the guard outlasted the 90 s systemd gives a start (review of v1.71.0)."""
+        calls = self.box.t / "docker-calls"
+        self.box.docker(f'echo "$*" >> {calls}; exec sleep 5')
+        ids = [c * 64 for c in "abd"]
+        for pid, cid in zip(("231", "232", "233"), ids):
+            self.engine(pid, f"/system.slice/docker-{cid}.scope")
+        self.box.smi("".join(f'echo "{pid}, VLLM::EngineCore, 20000"; ' for pid in ("231", "232", "233")))
+        rc, out, _ = self.box.run(wait_s=1, extra={"QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S": "1"})
+        self.assertEqual(rc, 1, out)
+        named = [ln for ln in calls.read_text().splitlines() if any(cid in ln for cid in ids)]
+        self.assertLessEqual(len(named), 2, "one a pass, and two passes at most in that wait")
+        self.assertEqual(len(set(named)), 1, named)
 
     def test_a_docker_that_does_not_answer_or_a_cgroup_unread_stays_prudent(self):
         self.box.docker("sleep 5")

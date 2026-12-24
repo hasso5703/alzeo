@@ -614,6 +614,10 @@ class TheLoadWeighsItsOwnJourney(unittest.TestCase):
         r = self.page("kolibri", "qwen38-kolibri.service", room)
         self.assertFalse(r["open"])
         self.assertIn("short.", r["toast"])
+        # the installed target with its share lowered by a drop-in, 0.60: the cockpit weighed that one, not the table's 0.80
+        lowered = {**room["units"]["qwen38-kolibri.service"], "share": 0.6, "need_mib": 77800, "verdict": "fits", "fits": True, "short_mib": 0}
+        r = self.page("kolibri", "qwen38-kolibri.service", dict(room, units={"qwen38-kolibri.service": lowered}))
+        self.assertTrue(r["open"], r["toast"])
         # a share lane whose other target has no share in the table: no verdict, its start checks itself
         room2 = dict(room, units={"qwen38-kolibri.service": {k: x for k, x in room["units"]["qwen38-kolibri.service"].items()
                                                              if k != "target_shares"}})
@@ -723,6 +727,21 @@ class TheLoadWeighsItsOwnJourney(unittest.TestCase):
         if r["steps"] == 0:
             self.assertIn("already serving", r["toast"])
         self.assertNotIn("short.", r["toast"])
+
+    def test_a_reading_of_the_room_that_fails_refuses_nothing(self):
+        """The page kept the last verdict when a reading failed: with the memory freed since, it went on refusing the Load
+        until a good reading or a reload (found in review of v1.70.2). The lane's own start still checks its room."""
+        r = run(self, r"""
+        const unit = 'qwen38-qwen4-35b-fp8.service';
+        feed({room: {serving: null, avail_mib: 8192, holders: [], keep_mib: 4096, mem_total_mib: 124546,
+                     units: {[unit]: {fits: false, verdict: 'no', free_after_mib: 8192, short_mib: 43752, need_mib: 47848, kind: 'fixed'}}}});
+        const kept = !!F.room;
+        feed({room: {error: 'the collector failed'}});
+        const cleared = F.room;
+        feed({room: {serving: null, avail_mib: 90000, holders: [], units: {}}});
+        report({kept, cleared, back: !!F.room});
+        """)
+        self.assertEqual(r, {"kept": True, "cleared": None, "back": True})
 
     def test_the_room_is_weighed_again_right_before_the_serving_lane_stops(self):
         """Its switch can download for an hour, and the box fill meanwhile: weighed once, when the window opened, the Load
@@ -5227,6 +5246,21 @@ class TheLoadKnowsTheRoom(unittest.TestCase):
         self.assertIn(f"would have 40.0 GiB once {r['label']} stops: 11.0 GiB short.", r["toast"])
         self.assertIn("The largest other holders: python3 25.0 GiB.", r["toast"])
         self.assertIn(f"{r['label']} keeps serving.", r["toast"])
+
+    def test_a_lane_beside_that_the_load_stops_is_not_named_as_one_to_close(self):
+        """DeepSeek V4.1 takes the box alone: its Load stops the OCR lane first and counts its memory as back, and the refusal
+        named it still. Closed by hand, it changed nothing (review of v1.71.0)."""
+        r = run(self, r"""
+        F.room = {holders: ['the OvisOCR3 lane 12.7 GiB', 'python3 9.0 GiB'], units: {},
+                  others: [{name: 'the OvisOCR3 lane', mib: 13005, gpu: false, unit: 'qwen38-ocr.service'}, {name: 'python3', mib: 9216, gpu: false}]};
+        const stop = u => ({name: 'unit', params: {verb: 'stop', unit: u}});
+        report({stops: roomHolders([stop('qwen38-ocr.service')]), keeps: roomHolders([stop('qwen38-sglang.service')]), none: roomHolders(),
+                nano: nanoRoomSaid('Maximum', {need: 100000, keep: 4096, short: 5000, free: 99096, steps: [stop('qwen38-ocr.service')]})});
+        """)
+        self.assertEqual(r["stops"], " The largest other holders: python3 9.0 GiB.")
+        self.assertEqual(r["keeps"], " The largest other holders: the OvisOCR3 lane 12.7 GiB, python3 9.0 GiB.")
+        self.assertEqual(r["none"], r["keeps"])
+        self.assertNotIn("OvisOCR3", r["nano"])
 
     def test_a_lane_a_few_mib_short_says_numbers_that_add_up(self):
         """DeepSeek V4.1, 15 MiB short of its own gate on the reference box (2026-12-24): "116.0 GiB needed, would have

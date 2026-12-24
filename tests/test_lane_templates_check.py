@@ -417,6 +417,13 @@ class TheShapesItRenders(unittest.TestCase):
         shapes = json.loads(ltc.SHAPES.read_text())["shapes"]
         self.assertIn(["system", "system", "user", "user"], [s["roles"] for s in shapes])
 
+    def test_vibes_compaction_is_there(self):
+        # its request for a summary ends on a user message right after a tool's answer, and the next request opens on
+        # three user messages in a row: the ones it kept, then the summary (captured on 2026-12-24)
+        shapes = [s["roles"] for s in json.loads(ltc.SHAPES.read_text())["shapes"]]
+        self.assertIn(["system", "user", "assistant_tool_call", "tool", "user"], shapes)
+        self.assertIn(["system", "user", "user", "user", "assistant_tool_call", "tool"], shapes)
+
     def test_a_tool_round_is_a_call_and_its_answer(self):
         m = ltc.messages(["system", "user", "assistant_tool_call", "tool"])
         self.assertEqual([x["role"] for x in m], ["system", "user", "assistant", "tool"])

@@ -6,7 +6,7 @@
 ([#107](https://github.com/hasso5703/alzeo/pull/107)): Meta Models' 30B for agents and coding, in its own NVFP4 with its
 DFlash-2 assistant, on SGLang, with a window of 1,048,576 tokens its KV cache holds whole. Text in, tool calls, and
 reasoning on every request. It joins each 128 GB box on demand and is never a default; its first Load downloads 19.3 GB of
-weights and an 18.3 GB image. Its contributor measured it on his own DGX Spark; the reference box's measurements are still
+weights and an 18.3 GB image. Its contributor measured it on their own DGX Spark; the reference box's measurements are still
 to be made, which is why it is in beta ([the lane](docs/muse-glimmer-lane.md)).
 
 - **The lane.** SGLang's cookbook recipe for the DGX Spark, in the cookbook's development image pinned by digest (the
@@ -16,16 +16,12 @@ to be made, which is why it is in beta ([the lane](docs/muse-glimmer-lane.md)).
 - **Its clients** get a context of 817,000 tokens and 64,000 for an answer, the reasoning included: the pair the pool
   holds less the proxy's 8 % and 10 % for a start that gets less. opencode, pi and Claude Code take it from
   `clients/oc-limits.sh`, as for the other lanes, and pi starts at `high`.
-- **Its reasoning levels** (proxy v6.76). Its template takes `low`, `medium`, `high` and `xhigh` and refuses any other,
+- **Its reasoning levels** (proxy v6.77). Its template takes `low`, `medium`, `high` and `xhigh` and refuses any other,
   and SGLang writes `max` for an `xhigh` on `/v1/messages`: Claude Code's two highest levels would be refused at every
   request. On this lane the proxy turns `none`, `off` and `minimal` into `low`, `max` and `ultra` into `xhigh`, on the
   chat, Messages, count and Responses routes. Nothing turns the reasoning off, so a request that asks it gets `low`: a
   Messages request with no `thinking` field too, which is what Claude Code sends with its thinking off. System One is
   refused on it, as on the other lanes that begin every answer with their reasoning.
-- **The tools Claude Code's ToolSearch loads reach the model.** Its template writes nothing for the `tool_reference` blocks
-  a search answers with, and hides the parameters of the tools it loads: the model would read an empty result. The proxy
-  writes each block as the text the Qwen lanes' templates write, and shows the parameters of the tools a conversation
-  loaded.
 - **A tool argument that is text stays text.** SGLang's detector for this model reads every argument as JSON when it can
   ([sgl-project/sglang#43017](https://github.com/sgl-project/sglang/issues/43017)): a `package.json` an agent writes came
   out as an object, the text `true` as a boolean. The lane fixes it in the container at each start
@@ -35,11 +31,79 @@ to be made, which is why it is in beta ([the lane](docs/muse-glimmer-lane.md)).
 What an update does: it puts in the lane's unit, on demand, and the proxy and the cockpit restart. The lane that serves
 goes on: no file its engine reads changes.
 
-Tests: `tests/test_proxy_muse_glimmer.py` (each level on each route, the tools of a search, System One),
+Tests: `tests/test_proxy_muse_glimmer.py` (each level on each route, System One),
 `tests/test_muse_glimmer_lane.py` (the unit, the pair, the switch run whole, while the engine loads and with an opencode
 file that cannot be read),
 `tests/test_sglang_start_muse.py` (a string, a union, a number, a null, no schema, and that no Qwen lane's engine reads
 the file), and `dashboard/tests/test_muse_glimmer_cockpit.py`.
+
+## v1.71.0 (2026-12-25): Claude Code's MCP tools work on the TensorFold and Mistral 5 Nano lanes, and Mistral Vibe finds the Nano by itself
+
+- **Claude Code's MCP tools can be called on the Mistral 5 Nano and TensorFold lanes** (proxy v6.76). With MCP servers,
+  Claude Code loads its tools through a search (ToolSearch), whose answer Anthropic's API turns into the tools' definitions.
+  Measured with Claude Code 2.1.352 and a real MCP server of 31 tools that refuses a wrong argument, one tool to find and call:
+  - Cyber-Frost 35B FP8: not called in two tries, one that ran 428 shell commands in its place in five minutes, one stopped
+    after a minute and 85. With this version, 4 of 4, in about 5 s.
+  - Qwen4 35B-A3B FP8: called in 2 of 3 tries, once after two minutes, and the third had not ended after 15. With this
+    version, 4 of 4, in about 14 s.
+  - Mistral 5 Nano: the request refused five times in a row, until Claude Code gave the search up for the session and sent
+    every tool whole. With this version, 10 of 10, in about 14 s.
+
+  The Nano's engine refuses the search's answer. TensorFold writes a tool's definition there, but keeps the tool out of the
+  list the model calls from. On these lanes the proxy now does both, and the turn after a search reads the conversation
+  again. The Qwen4 35B-A3B lane on SGLang needed nothing (4 of 4).
+- **Mistral Vibe** ([vibe.md](docs/vibe.md)). Where its `vibe` command is installed, Mistral's coding agent now lists the
+  Mistral 5 Nano lane under `/model`: the installer, an update and a switch to the lane write one file of their own,
+  `~/.vibe/config.d/alzeo.toml` (`clients/vibe-gen.py`), and removing the lane takes it away. Vibe reads that folder
+  beneath your `config.toml` and never writes there: your default model, your providers and your settings stay as they
+  are, and an empty file of that name refuses it. It carries the window the lane serves, its reasoning levels, the
+  budgets at which this lane's other agents compact (959,000 tokens at 1M, where Vibe stops at 256,000 by itself), and as
+  many images as the engine takes. The page also says what Vibe still sends off the box, and the lines that keep it all
+  there.
+- **A request over 256 MiB** (proxy v6.76) was refused with a type of the proxy's own, `body_too_large`, on which Vibe
+  stopped its turn, and every turn after it, its session still holding the same images. It now says "input too large", on
+  which Vibe compacts its session, with Anthropic's type for it, `request_too_large`. opencode, pi and Hermes act on the
+  413 itself, as before.
+- **A new start guard restarts nothing.** Each start of a lane reads the guard anew, yet every installer counted it among
+  the files a serving lane runs: an update that changed it alone restarted a Qwen-Image lane that served, the image being
+  made lost, and told the other lanes' users to restart theirs.
+- **What the reviews of v1.70.2 had left.**
+  - A lane whose engine stops at once after a wait for memory is tried for its ten minutes: the wait counted as the
+    engine's life, and two such starts passed for two stops while loading, which end it. The room check, and DeepSeek
+    V4.1's gate, now say when the engine begins (`lane-head.sh <unit> began`), and the wait for a port no longer counts.
+  - The cockpit weighs a Load on the unit as systemd runs it, your own drop-ins included, as the start guard does: with a
+    memory share lowered by `systemctl edit`, it refused the Load for the share of the unit's file.
+  - The memory a lane needs is compared with its unit's settings as whole words: `--parallel 160` passed for
+    `--parallel 16`, and a comment of TensorFold's unit for its command.
+  - Among the other programs that hold memory, the cockpit names a lane beside the one that serves (OCR, embeddings,
+    speech) as that lane, with all it holds, where it gave its process's name and a part of it. A refused Load no longer
+    names one that its own steps stop.
+  - A reading of the room that fails no longer leaves the last refusal in place: the page went on refusing a Load once the
+    memory was freed. And the Nano's window keeps saying why its Load is off, where the download's size took that line.
+  - A docker busy with a pull is asked twice at most by each pass of the start guard, where one question per engine could
+    outlast the start's own timeout.
+  - For the first 90 s of the cockpit, so after each update, Now said "no text engine is ready" of the generation probe
+    while the lane served. It waits for the lanes' first reading.
+  - Every main lane's installer, and the OCR lane's, puts the start guard, the lanes' head and the table of the needs in place
+    together, each replaced whole: run on its own, it left another version's table, or none.
+  - An update says when a transcription lane that serves goes on with its older files, as for the other main lanes, and
+    `uninstall.sh` lists and removes what the lanes' starts left written (`~/.local/state/qwen38`).
+  - A user message whose role is written with a JSON escape gets v1.70.2's final newline on the Nano lane too.
+  - An update from another clone of the repository takes over what the Nano's start runs for its clients: each start went on
+    running the first clone's, or said it could not refresh them once that clone was gone.
+- **Pages.** Qwen4 and Inkling 2 are in SGLang since v1.0.1 (2026-12-22), LFM3 in vLLM since 0.34.0, MiniMax-H3-Image in
+  SGLang since v1.0.0: the cockpit and the lanes' pages still said that no release had them. The DFlash2 draft of the Qwen4 lanes
+  is under Apache 2.0 since 2026-12-07, its weights unchanged, where the licenses page said not verified.
+
+What an update does: it writes Vibe's file where Vibe and the lane are installed, and restarts the cockpit and the proxy. No
+lane that serves is restarted. DeepSeek V4.1, whose unit changed, goes on with the one it started with until its next Load,
+which the installer and the cockpit say.
+
+Tests: `tests/test_vibe_gen.py` (the file, the boxes where it is written, the thresholds the page announces),
+`tests/test_proxy_tool_search.py` (the request captured from Claude Code, through the real proxy too), a new case in
+`tests/test_proxy_refusal_reaches_client.py`, `tests/test_lane_head.py`, `tests/test_engine_preflight.py`,
+`tests/test_deepseek_lane.py`, `tests/test_docs_facts.py` and `dashboard/tests/test_page_behaviour.py`; each fails on
+v1.70.2's code.
 
 ## v1.70.2 (2026-12-24): a Load that would not fit is refused before anything stops, a start that cannot succeed stops instead of looping, and Mistral 5 Nano no longer continues an unterminated sentence
 
@@ -72,7 +136,7 @@ ends on a word: at a very long context the preview's weights continued such a se
   first give their memory back (a lane that takes the box alone stops them all), a lane whose share changes with its
   target is weighed by the target it loads (Kolibri-1: FP8 0.80, NVFP4 0.55), and a lane with its own memory gate by
   that gate, as its box set it. A lane that sizes its pool to what it finds (the 27B, Qwen4 35B-A3B) is never refused,
-  since a smaller pool still serves: the Load says the numbers.
+  since a smaller pool still serves: the Load says the numbers, and that the memory of other programs may go to swap.
 - **The same at its start.** The units of those lanes run the check inside their ExecStart, before their engine (the
   Nano's after it tells systemd it is ready, so that a Load does not wait on it): a lane short of its need waits up to
   10 minutes, saying the numbers every 30 s (the cockpit shows "waiting for memory" with them and counts none of that
@@ -129,6 +193,14 @@ unit (about 3.5 min for the 27B), and so is an image lane that serves (about 70 
 goes on with what it started with until its next Load, which the cockpit says, and the installer's output too,
 transcription aside. The cockpit and the proxy restart. A start refused now stays failed until a Load, where it was
 tried again every 15 s.
+
+Proven on the reference box before the release, with this tree installed as an update while the Mistral 5 Nano lane
+served, which was not restarted by it. Through the updated proxy, the long request above, unchanged, began with `[THINK]`
+at 1.0000 at least in 3 tries of 3, and 5 real replies of 5 were sound. The lane then restarted on its new unit, passed its
+room check, served again 148 s later, and its first answer was noted. The cockpit weighed the eleven lanes against the
+box as it was. The matrix then loaded six text lanes in turn as the cockpit's Load does, stock (qwen3.8-27b), qwen4-35b,
+qwen4-35b-fp8, cyber-frost-35b, deepseek-v41 and mistral-5-nano, and each served the eight clients (Claude Code, opencode,
+Hermes, pi, the Anthropic SDK for Python, fetch in Node and in Bun, and LiteLLM): 48 of 48 at the first try.
 
 Tests: `tests/test_room_table.py` (the table against the units and templates it names), `tests/test_lane_head.py` (the
 head, its witness with a real HTTP answer, its port check, the guard's words, every unit and installer),

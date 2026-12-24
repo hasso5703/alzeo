@@ -166,9 +166,8 @@ render_unit(){
 }
 
 # The one part that needs root: the unit and its start scripts. A lane loaded on demand takes the new
-# unit whenever it changes: it serves nothing between Loads, and its next Load starts what this run
-# installed (the note vlane_put_unit keeps for a serving lane cannot apply to a stopped one, and this
-# lane is not a text lane: no boot record, no clients of the proxy to follow).
+# unit whenever it changes: its next Load starts what this run installed. This lane is not a text lane: no
+# boot record, no clients of the proxy to follow.
 install_service(){
   step "4/5 Service"
   llane_service_files
@@ -183,6 +182,11 @@ install_service(){
     *)    sudo systemctl daemon-reload
           echo "unit installed at $INSTALLED" ;;
   esac
+  # With no proof to follow, as at an update, a lane that serves goes on with what it started with: said, as the other
+  # lanes' installers say it (found in review of v1.70.2: this one said nothing)
+  if [ "$SMOKE" -eq 0 ] && lane_serves_older "$UNIT" "$INSTALLED"; then
+    echo "NOTE: $VLANE_SHORT runs an older unit than the one installed now; it runs this one after: sudo systemctl restart $UNIT   (or Load it again from the cockpit)"
+  fi
 }
 
 # The room the files still missing need on the cache's disk, said before a byte is downloaded.
@@ -271,12 +275,12 @@ SMOKE_DIR="$(mktemp -d)"
 # A lane that serves older files than the ones this run put in place restarts for the proof: the
 # engine that runs proved nothing about what this run installed, and a start on an active unit is
 # a no-op systemd answers with success (vlane_prove's own reason, found in review, 2026-10-14;
-# this proof was written without it, found in review, 2026-11-19). Its files: the unit, the start
-# scripts its ExecStart reads, and the two GGUF this run fetched.
-TRANSCRIBE_PROVE_FILES=("$INSTALLED" "$CONFIG_DIR/llamacpp-files.sh" "$CONFIG_DIR/engine-preflight.sh"
+# this proof was written without it, found in review, 2026-11-19). Its files: the unit and the two GGUF
+# this run fetched.
+TRANSCRIBE_PROVE_FILES=("$INSTALLED"
                         "$(model_host "$TRANSCRIBE_FILE")" "$(model_host "$TRANSCRIBE_MMPROJ")")
 if [ "$WAS_SELF" -eq 1 ] && lane_serves_older "$UNIT" "${TRANSCRIBE_PROVE_FILES[@]}"; then
-  echo "the lane runs older files than the ones installed now (its unit, its start scripts or its GGUF): it restarts to prove these"
+  echo "the lane runs older files than the ones installed now (its unit or its GGUF): it restarts to prove these"
   sudo systemctl restart "$UNIT"
 elif [ "$WAS_SELF" -eq 0 ]; then
   sudo systemctl start "$UNIT"

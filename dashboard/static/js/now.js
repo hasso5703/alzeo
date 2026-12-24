@@ -345,6 +345,11 @@ function renderApi(){
     ['Model', modelSaid],
     ['Key', keySaid, 'wrap'],
     ['Claude Code', 'claude-local', 'wrap', 'claude-local', 'Copy the Claude Code launcher'],
+    // one of Vibe's own models once Vibe is on the box (clients/vibe-gen.py, docs/vibe.md): what is written there names the
+    // box's own key and plain http, so behind client keys or a certificate the page to read, and no command to copy
+    !(s && s[0] === MISTRAL_5_NANO_UNIT) ? [null, null]
+      : d.client_keys || d.tls ? ['Mistral Vibe', `on this box it needs ${d.client_keys ? 'a client key of its own' : 'the https address'} first: docs/vibe.md`, 'wrap']
+      : ['Mistral Vibe', 'vibe --model mistral-5-nano-local', 'wrap', 'vibe --model mistral-5-nano-local', 'Copy the Mistral Vibe command'],
     // the test is offered only when a model is known: copied with "MODEL" in it, it would be refused by a
     // proxy with no text lane behind it (review of v1.53.0, 2026-11-19)
     model ? ['Test call', d.client_keys ? 'a curl call, with your client key in $YOUR_CLIENT_KEY' : 'a curl call, with the key read from its file on the box', 'wrap', testCmd, 'Copy a test call']

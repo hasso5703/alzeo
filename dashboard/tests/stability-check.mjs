@@ -64,6 +64,11 @@ const PAGE = `window.__story = () => {
   step('readings: back', read(12, 1.2, 34.2, 61, 7, 2411, 127, 0, 0, []));
   step('memory: 0.4 to 121 GiB', () => { M.mem.MemAvailable = 0.4 * G; M.mem.Cached = 0.2 * G; });
   step('memory: back', () => { M.mem.MemAvailable = 114 * G; M.mem.Cached = 40 * G; });
+  // the reservoir's legend at its most: the lane, the other programs, the system, the cache, what is free and the swap
+  const others = list => ({serving: null, serving_holds_mib: 0, avail_mib: 1, mem_total_mib: 124518, units: {}, holders: [], others: list, others_mib: list.reduce((a, o) => a + o.mib, 0)});
+  step('other programs, swap in use', () => { M.mem.MemAvailable = 60 * G; M.mem.SwapFree = 20 * G; s.room = others([{name: 'a-program-of-a-long-name', mib: 30720, gpu: false}, {name: 'python3', mib: 8192, gpu: true}]); });
+  step('swap in use, no other program', () => { s.room = others([]); });
+  step('no swap in use', () => { M.mem.SwapFree = 32 * G; M.mem.MemAvailable = 114 * G; });
   // a Load: its jobs, then its boot, stage by stage
   const job = (id, action, params, elapsed, lines) => ({id, action, params, status: 'running', started: now() - elapsed, elapsed, lines, argv: ['bash', 'x']});
   step('job: switch', () => { s.job.current = job('a', 'switch', {target: 'stock'}, 1, []); });
@@ -231,6 +236,16 @@ try {
       // the whole life of a box under the score the web calls good for a page's load: what is left is words that end at a
       // fixed edge (0.57 to 3.0 on the page before)
       if (theme === 'indigo') ok(`${w} px, ${view}: what the browser counts as layout shift stays under 0.1`, r.shift < 0.1, r.shift);
+    }
+    // the boxes keep their place, and what they say has to fit them: the legend's six figures, and the four labels that are
+    // no program's or lane's name, at this width and at those between two of the list
+    for (const at of w === 1366 ? [1620, 1440, 1280, 1000, 820] : [w]) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: at, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone });
+      const cut = await evalJs(`(() => { showView('now'); window.__put(window.__story().find(s => s[0] === 'other programs, swap in use')[1]);
+        const places = [...document.querySelectorAll('#pool-legend > span')], wide = e => e.scrollWidth > e.clientWidth;
+        return (places.length === 6 ? [] : [places.length + ' places']).concat(places.map(s => s.querySelector('b')).filter(wide).map(b => b.textContent),
+          places.slice(2).filter(wide).map(s => s.textContent)); })()`);
+      ok(`${at} px: the pool's legend shows its six places whole`, cut.length === 0, 'cut: ' + cut.join(' | '));
     }
   }
   const errs = events.filter(m => m.method === 'Runtime.exceptionThrown').map(m => m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text);

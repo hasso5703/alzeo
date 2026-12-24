@@ -766,8 +766,8 @@ details.why > div{margin-top:var(--s-3); color:var(--fg-2); font-size:var(--t-14
   background:repeating-linear-gradient(135deg, color-mix(in srgb, var(--bad) 30%, transparent) 0 4px, transparent 4px 8px)}
 .reservoir .ticks{position:absolute; inset:0; pointer-events:none; z-index:2;
   background:repeating-linear-gradient(90deg, transparent 0, transparent calc(var(--tick) - 1px), var(--tick-ink) calc(var(--tick) - 1px), var(--tick-ink) var(--tick))}
-/* five places, whether or not each holds something */
-.pool-legend{display:grid; grid-template-columns:minmax(0,1.5fr) repeat(4, minmax(0,1fr)); gap:var(--s-2) var(--s-4); margin-top:var(--s-3); font-size:var(--t-12); color:var(--fg-3)}
+/* six places, whether or not each holds something: the other programs or the swap took a second row, and moved the rack */
+.pool-legend{display:grid; grid-template-columns:minmax(0,1.5fr) repeat(5, minmax(0,1fr)); gap:var(--s-2) var(--s-4); margin-top:var(--s-3); font-size:var(--t-12); color:var(--fg-3)}
 .pool-legend span{position:relative; padding-left:17px; min-width:0; min-height:38px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .pool-legend i{position:absolute; left:0; top:4px; width:9px; height:9px; border-radius:3px}
 .pool-legend b{display:block; color:var(--fg-1); font-size:var(--t-14); font-weight:520}
@@ -1365,6 +1365,8 @@ body.agentmax .view{animation:none}
   .wide4{grid-template-columns:repeat(4, minmax(0,1fr))}   /* narrower, the memory's floor belt line was cut */
 }
 @media (max-width:1620px){
+  /* two rows of three: six in a row left 48 px a place at 1,280, which cut the figures (review of v1.71.0) */
+  .pool-legend{grid-template-columns:minmax(0,1.5fr) repeat(2, minmax(0,1fr)); grid-auto-rows:38px; height:84px}
   .rack{grid-template-columns:repeat(2, minmax(0,1fr))}
   #view-now.active{grid-template-columns:minmax(0,1fr) minmax(0, 350px)}
 }

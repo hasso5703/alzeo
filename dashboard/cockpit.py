@@ -3748,8 +3748,8 @@ _ENGINE_INPUTS: dict = {}
 # The vLLM lanes read one file their unit does not name, the auth middleware they mount from a
 # folder (vllm-lane.sh's LANE_FILES): without it here, an update of it got its NOTE from the
 # installer and nothing from the cockpit (found in review, 2026-10-16). Their start guard is in
-# that list too and stays out here, as engine-inputs.py has it: it runs before the engine and is
-# no input of it, so a new guard restarts nothing (docs/engine-restarts.md).
+# neither, as engine-inputs.py has it: it runs before the engine and is no input of it, so a new
+# guard restarts nothing (docs/engine-restarts.md).
 VLLM_UNITS = ("qwen38-kolibri.service", "qwen38-nemotron.service", "qwen38-nemotron-super.service",
               "qwen38-flash-local.service", "qwen38-ornith-122b.service", "qwen38-lfm3.service",
               "qwen38-mistral-5-nano.service")
@@ -4536,6 +4536,8 @@ DRIVER_IDLE_MIB = 1126
 SEC_PAGE_TABLES_IDLE_MIB, SLAB_IDLE_MIB = 18, 512
 # the lanes beside every lane, and the speech lane, which a Load's journey may stop first (base.js laneJourneySteps)
 ROOM_SIDE_UNITS = ("qwen38-ocr.service", "qwen38-clipstral.service", "qwen38-embed.service", "qwen38-speech.service")
+ROOM_SIDE_NAME = {OCR_UNIT: "the OvisOCR3 lane", CLIPSTRAL_UNIT: "the Mistral Multimodal Embed 1B lane",
+                  EMBED_UNIT: "the pplx-embed v1 0.6B lane", SPEECH_UNIT: "the speech lane"}
 # the kernel's categories of memory: on this unified memory a GPU allocation is in none of them, so MemTotal less all of
 # them is what the driver holds (engine-preflight.sh orphan_gib)
 _KERNEL_CATEGORIES = ("MemFree", "Buffers", "Cached", "SwapCached", "AnonPages", "KReclaimable", "SUnreclaim",
@@ -4600,11 +4602,17 @@ def lane_holds_mib(unit: str, gpu_procs: list | None, state: str | None = None) 
     return own // 1048576 + gpu, pids, rel
 
 
-def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | None = None) -> tuple[list[str], list[dict]]:
+def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | None = None,
+                 beside: dict | None = None) -> tuple[list[str], list[dict]]:
     """(the largest other holders in words, every other holder of 1 GiB or more as {name, pid, mib, gpu}): the anonymous
     memory of the processes that are not the serving lane's (RssAnon: what closing one gives back, never the file pages
-    the pool shows as page cache), and the GPU memory the driver lists for processes that are not the lane's."""
-    rows = []
+    the pool shows as page cache), and the GPU memory the driver lists for processes that are not the lane's. A lane
+    beside whose memory is known (BESIDE, {unit: (MiB, its pids on the GPU, its cgroup)}) is one of them, under its
+    name and whole, with its unit, and none of its processes is named apart."""
+    rows = [{"name": ROOM_SIDE_NAME[unit], "pid": None, "mib": mib, "gpu": False, "unit": unit}
+            for unit, (mib, _pids, _cg) in (beside or {}).items() if mib >= 1024]
+    lane_pids = lane_pids.union(*(pids for _mib, pids, _cg in (beside or {}).values()))
+    cgs = [cg for cg in [lane_cg, *(cg for _mib, _pids, cg in (beside or {}).values())] if cg]
     for st in ROOM_PROC.glob("[0-9]*/status"):
         try:
             txt = st.read_text()
@@ -4613,10 +4621,12 @@ def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | N
         name = re.search(r"^Name:\s*(.+)$", txt, re.M)
         anon = re.search(r"^RssAnon:\s*(\d+) kB", txt, re.M)
         pid = st.parent.name
-        # the serving lane's own processes, its GPU ones and the rest of its cgroup (an API server, a tokenizer): in its
-        # own memory already, never another program's (code review of v1.70.2)
-        own = lane_cg and (lambda c: c == lane_cg or str(c).startswith(lane_cg + "/"))(_pid_cgroup(pid))
-        if name and anon and int(anon.group(1)) >= 1048576 and int(pid) not in lane_pids and not own:
+        if not name or not anon or int(anon.group(1)) < 1048576 or int(pid) in lane_pids:
+            continue
+        # a lane's own processes, its GPU ones and the rest of its cgroup (an API server, a tokenizer): in its own memory
+        # already, never another program's (code review of v1.70.2)
+        cg = str(_pid_cgroup(pid))
+        if not any(cg == c or cg.startswith(c + "/") for c in cgs):
             rows.append({"name": name.group(1).strip(), "pid": int(pid), "mib": int(anon.group(1)) // 1024, "gpu": False})
     rows.sort(key=lambda r: -r["mib"])
     # one that is gone since nvidia-smi was read (the lane's own engine, just stopped) is no program to close; one gone by
@@ -4627,6 +4637,19 @@ def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | N
     words = [f"{r['name']} {r['mib'] / 1024:.1f} GiB" for r in rows[:top]]
     words += [f"GPU: {g['pid']} {g['name']} {g['mib'] / 1024:.1f} GiB" for g in gpu]
     return words, rows + gpu
+
+
+def unit_in_force(unit: str) -> str:
+    """What systemd runs and sets for an installed unit: its file without its comments, then each of its drop-ins (systemctl
+    edit), an empty ExecStart= taking the earlier commands away. The start guard asks systemd: a share lowered in a drop-in
+    was weighed here by the file's own, and its Load refused in a room its engine fits (review of v1.71.0)."""
+    said = []
+    for path in [UNIT_DIR / unit, *sorted((UNIT_DIR / f"{unit}.d").glob("*.conf"))]:
+        for ln in lc.unit_command(path.read_text(errors="replace")).splitlines():
+            if re.fullmatch(r"\s*ExecStart\s*=\s*", ln):
+                said = [x for x in said if not re.match(r"\s*ExecStart\s*=", x)]
+            said.append(ln)
+    return "\n".join(said)
 
 
 @guard
@@ -4650,7 +4673,7 @@ def collect_room():
         if not isinstance(e, dict) or not (e.get("kind") == "share" or e.get("measured_with")):
             continue
         try:
-            text = (UNIT_DIR / unit).read_text()
+            text = unit_in_force(unit)              # never what its comments say of a flag
         except OSError:
             continue
         configs[unit] = text
@@ -4668,7 +4691,7 @@ def collect_room():
     # what each lane beside holds, which a Load stops first when its lane takes the box alone or leaves them too little
     # (the page's journey weighs that): its cgroup's anonymous memory and its processes' GPU memory, None when it cannot
     # be read
-    side, side_pids = {}, {}
+    side, side_pids, beside = {}, {}, {}
     with STATE_LOCK:
         speech = (STATE.get("speech") or {}).get("data") or {}
     for unit in ROOM_SIDE_UNITS:
@@ -4680,7 +4703,9 @@ def collect_room():
             # its cgroup is not known, or gone with a container before (third code review of v1.70.2: never counted)
             if unit in UNIT2CONT and lane_cgroup(unit) is None:
                 container_id(UNIT2CONT[unit])
-            side[unit], side_pids[unit], _cg = lane_holds_mib(unit, procs, states.get(unit))
+            side[unit], side_pids[unit], cg = lane_holds_mib(unit, procs, states.get(unit))
+            if side[unit] is not None:
+                beside[unit] = (side[unit], side_pids[unit], cg)
     extra, extra_sides = 0, None
     listed = sum(_gpu_mib(proc.get("mem")) for proc in gpu)
     if serving and holds is None:
@@ -4707,7 +4732,7 @@ def collect_room():
         else:
             holds, extra = holds + extra, 0
     # with the lane's own processes unknown, none is told from another program's: nothing is named
-    words, others = room_holders(pids, gpu, lane_cg=lane_cg) if holds is not None else ([], [])
+    words, others = room_holders(pids, gpu, lane_cg=lane_cg, beside=beside) if holds is not None else ([], [])
     return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds, holders=words,
                          shares=shares, mem_total_mib=total, configs=configs, others=others, side_holds=side,
                          driver_extra_mib=extra, driver_extra_sides=extra_sides)
@@ -7040,7 +7065,7 @@ def systemone_available(max_age: float = 60.0) -> dict:
                 "reason": f"the Inkling 2 Mini lane is serving: System One is answered by {who} "
                           f"(it reasons before every answer, at any effort), so load {one}"}
     if text and text[0] == MUSE_GLIMMER_UNIT:
-        # the proxy refuses it there (v6.76), for the same reason: the model writes its reasoning's channel first
+        # the proxy refuses it there (v6.77), for the same reason: the model writes its reasoning's channel first
         return {"available": False, "lane": "", "status": None,
                 "reason": f"the Muse Glimmer 1.5 30B lane is serving: System One is answered by {who} "
                           f"(it reasons before every answer, at any effort), so load {one}"}
@@ -9600,7 +9625,7 @@ def disk_rows(caches: list, runtimes: list) -> list[dict]:
 # nowhere in a panel that says it is the inventory (found with discussion 78, 2026-11-30).
 INVENTORY_KINDS = ("unit", "drop-ins", "sudoers", "wrapper", "runtime", "weights", "backup", "config", "record", "legacy",
                    "pair", "marker", "setting", "launcher", "kept", "opencode", "image", "ple-file", "table", "spill",
-                   "cache")
+                   "cache", "state", "vibe")
 # Library's runtimes and disks, apart from the registry's scan: they walk the venvs (hundreds of thousands of files,
 # 1.75 s on the reference box) and ask docker, which every Delete's plan, rescanning the registry, did again under its
 # lock (code review of v1.51.0). Read by Library's view only, kept STORAGE_TTL.
@@ -11385,7 +11410,9 @@ def start_samplers(tiers=None, first="engine_fast", wait_s=None, spawn=None) -> 
     "unhealthy", drew a serving engine as warming up, and logged a "warming-up -> ready"
     two seconds after every cockpit restart (five in the event log of 2026-09-29/30). The
     other tiers now start once that sample is in, or after wait_s, from a thread of their
-    own: the HTTP server does not wait for them."""
+    own: the HTTP server does not wait for them. The generation probe starts last, once the
+    lifecycle has read the lanes: started with it, its first pass found none and Now said
+    "no text engine is ready" of a lane that served, until the next one 90 s later (2026-12-24)."""
     tiers = TIERS if tiers is None else tiers
     wait_s = FIRST_HEALTH_WAIT_S if wait_s is None else wait_s
     spawn = spawn or (lambda period, cols: threading.Thread(target=sampler, args=(period, cols),
@@ -11395,15 +11422,24 @@ def start_samplers(tiers=None, first="engine_fast", wait_s=None, spawn=None) -> 
     for period, cols in head:
         spawn(period, cols)
 
-    def _rest():
+    def sampled(name):
         deadline = time.time() + wait_s
-        while head and time.time() < deadline:
+        while time.time() < deadline:
             with STATE_LOCK:
-                if first in STATE:
-                    break
+                if name in STATE:
+                    return
             time.sleep(0.05)
+
+    def _rest():
+        if head:
+            sampled(first)
         for period, cols in rest:
-            spawn(period, cols)
+            if "canary" not in cols:
+                spawn(period, cols)
+        for period, cols in rest:
+            if "canary" in cols:
+                sampled("lifecycle")
+                spawn(period, cols)
     threading.Thread(target=_rest, daemon=True).start()
 
 

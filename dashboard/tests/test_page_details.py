@@ -1253,6 +1253,18 @@ class AClientIsToldWhereToSendItsRequests(unittest.TestCase):
                                        "Copy the Claude Code launcher", "Copy a test call"])
         self.assertEqual(r["links"], ["Every client, step by step"])
 
+    def test_mistral_vibe_is_offered_while_the_nano_serves(self):
+        """The Mistral 5 Nano lane is one of Vibe's models on a box that has Vibe (clients/vibe-gen.py, docs/vibe.md): its
+        command, beside Claude Code's, while that lane serves, and for no other lane."""
+        stock = self.BODY % ("'100.101.102.103'", "'0.0.0.0'", "false")
+        nano = stock.replace("'qwen38-sglang.service': eng('ready')", "'qwen38-mistral-5-nano.service': eng('ready', {target: 'mistral-5-nano'})")
+        nano = nano.replace("'stock'", "'mistral-5-nano'").replace("qwen3.8-27b", "mistral-5-nano")
+        r = run(self, nano)
+        self.assertIn("Mistral Vibevibe --model mistral-5-nano-local", r["facts"])
+        self.assertIn("Copy the Mistral Vibe command", r["copies"])
+        r = run(self, stock)
+        self.assertNotIn("Vibe", r["facts"])
+
     def test_a_proxy_on_the_box_alone_says_so_and_tls_is_https(self):
         r = run(self, self.BODY % ("'100.101.102.103'", "'127.0.0.1'", "false"))
         self.assertIn("OpenAI APIhttp://127.0.0.1:30001/v1", r["facts"])

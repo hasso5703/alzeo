@@ -48,7 +48,7 @@ class UninstallLeavesOpencodeStartable(unittest.TestCase):
             oc.parent.mkdir(parents=True)
             oc.write_text(user_cfg(str(cfg / "api-key")))
         cfgs = " ".join(f'"{oc.parent / n}"' for n in ("config.json", "opencode.json", "opencode.jsonc"))
-        script = (f'set -euo pipefail\nPURGE_CONFIG={purge}; CONFIG_DIR="{cfg}"; OC_USER_CFGS=({cfgs}); '
+        script = (f'set -euo pipefail\nPURGE_CONFIG={purge}; CONFIG_DIR="{cfg}"; LANE_STATE_DIR="{home}/.local/state/qwen38"; OC_USER_CFGS=({cfgs}); '
                   f'REPO_DIR="{REPO}"\n' + purge_block())
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                            env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
@@ -179,7 +179,7 @@ class UninstallLeavesOpencodeStartable(unittest.TestCase):
         jsonc.write_text('{\n  // mine\n  "provider": {"qwen38": ' + json.dumps(box(str(cfg / "api-key")))
                          + ', "x": {}}\n}\n')
         cfgs = " ".join(f'"{jsonc.parent / n}"' for n in ("config.json", "opencode.json", "opencode.jsonc"))
-        r = subprocess.run(["bash", "-c", f'set -euo pipefail\nPURGE_CONFIG=1; CONFIG_DIR="{cfg}"; '
+        r = subprocess.run(["bash", "-c", f'set -euo pipefail\nPURGE_CONFIG=1; CONFIG_DIR="{cfg}"; LANE_STATE_DIR="{home}/.local/state/qwen38"; '
                             f'OC_USER_CFGS=({cfgs}); REPO_DIR="{REPO}"\n' + purge_block()],
                            capture_output=True, text=True, env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -201,7 +201,7 @@ class UninstallLeavesOpencodeStartable(unittest.TestCase):
                                    'chmod -R u+w "$4" && exec "$@"\n')
         (fake / "sudo").chmod(0o755)
         cfgs = " ".join(f'"{home / ".config" / "opencode" / n}"' for n in ("config.json", "opencode.json", "opencode.jsonc"))
-        r = subprocess.run(["bash", "-c", f'set -euo pipefail\nPURGE_CONFIG=1; CONFIG_DIR="{cfg}"; '
+        r = subprocess.run(["bash", "-c", f'set -euo pipefail\nPURGE_CONFIG=1; CONFIG_DIR="{cfg}"; LANE_STATE_DIR="{home}/.local/state/qwen38"; '
                             f'OC_USER_CFGS=({cfgs}); REPO_DIR="{REPO}"\n' + purge_block()],
                            capture_output=True, text=True, env={"HOME": str(home), "PATH": f"{fake}:/usr/bin:/bin"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

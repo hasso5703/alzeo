@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.76). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.77). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -62,15 +62,23 @@ Ten roles, nothing else:
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
 
-v6.76: the Muse Glimmer 1.5 30B lane (beta), on SGLang under the name muse-glimmer-1.5-30b, one of this box's lanes for a
+v6.77: the Muse Glimmer 1.5 30B lane (beta), on SGLang under the name muse-glimmer-1.5-30b, one of this box's lanes for a
 pair (LANE_NAMES). Its chat template takes the reasoning levels low, medium, high and xhigh, refuses any other (a 400),
 and reasons at xhigh, its highest, when a request names none; nothing turns its reasoning off. A request's level becomes
 one of the four on every route that renders the template (muse_effort): none, off and minimal low, max and ultra xhigh. On
 the Anthropic routes SGLang writes max for xhigh, which the template refuses: an xhigh or max there goes out with no
 level, which the template reads as xhigh, and a request with its thinking off (disabled, which SGLang refuses, or no
-thinking field, as Claude Code sends it) goes out as low. There too, the tools Claude Code's ToolSearch loads are named in
-words and shown with their parameters (muse_tool_search), where the template wrote nothing for them. POST /v1/systemone
-is refused on the lane, as on the others that begin every answer with their reasoning.
+thinking field, as Claude Code sends it) goes out as low. The tools Claude Code's ToolSearch loads can be
+called on it too (loaded_tools, v6.76), where its template wrote nothing for them. POST /v1/systemone is refused on the
+lane, as on the others that begin every answer with their reasoning.
+
+v6.76: a body over MAX_BODY_BYTES is refused in words Mistral Vibe acts on too (too_large): "input too large", on which it
+compacts its session, where "body_too_large" stopped its turn and every one after it, the session still holding the same
+images. The type is Anthropic's for it, request_too_large. The tools Claude Code's ToolSearch loads can be called on the
+Mistral 5 Nano and TensorFold lanes (loaded_tools): the first one's engine refused each request after a search, five times
+in a row, until Claude Code gave its search up and sent every tool whole; on the others the model ran shell commands in
+circles in the place of the tool it had loaded. And a user message whose role is written with a JSON escape gets v6.75's
+final newline too.
 
 v6.75: on the Mistral 5 Nano lane, every user message that ends on a word, a digit or a comma gets a final newline
 (nano_turn_end): at a very long context the preview's weights continued such a sentence (", tout doit bien s'afficher"
@@ -2138,14 +2146,14 @@ def nano_effort(body, path):
         return body, None
 
 
-# v6.76: what the Muse Glimmer 1.5 30B lane's chat template takes for each level it refuses (its chat_template.jinja at
+# v6.77: what the Muse Glimmer 1.5 30B lane's chat template takes for each level it refuses (its chat_template.jinja at
 # the pinned revision: low, medium, high and xhigh, as strengths of 8, 32, 256 and 512, xhigh when none is named, and an
 # exception on any other, SGLang's 400). The model always reasons: its lowest level is what a request for none gets.
 MUSE_EFFORTS = {"none": "low", "off": "low", "minimal": "low", "xhigh": "xhigh", "max": "xhigh", "ultra": "xhigh"}
 
 
 def muse_effort(body, path):
-    """(the body to forward, what it asked that the lane does not take, or None). v6.76, on the Muse Glimmer 1.5 30B lane
+    """(the body to forward, what it asked that the lane does not take, or None). v6.77, on the Muse Glimmer 1.5 30B lane
     alone: each level a chat, Responses or tokenize request names, wherever SGLang reads one, becomes one its template
     takes (MUSE_EFFORTS). On the Anthropic routes SGLang (anthropic/serving.py) turns output_config.effort xhigh into max,
     so there the highest level is said by naming none. A request that turns the reasoning off gets low, over any level
@@ -2191,37 +2199,6 @@ def muse_effort(body, path):
         return body, None
 
 
-def muse_tool_search(body, path):
-    """(the body to forward, whether it changed). v6.76, on the Muse Glimmer 1.5 30B lane alone, on the Anthropic routes:
-    Claude Code's ToolSearch answers with tool_reference blocks, which name the tools it loaded, and those tools carry
-    defer_loading in the request. SGLang hands both to the chat template, which writes nothing for such a block and, for
-    such a tool, a note to search for it in the place of its parameters: the model read an empty result and never saw how
-    to call the tool. Each reference of a tool_result becomes the text the Qwen lanes' templates write for it
-    (lanes/patch-template.py), and a tool the conversation names that way loses the flag. A deferred tool nothing names
-    keeps it. Any other shape or doubt: the body goes as it came."""
-    if not body or b'"tool_reference"' not in body or path.partition("?")[0] not in MESSAGES_AND_COUNT:
-        return body, False              # hot path: a substring scan, no parse
-    if "muse-glimmer-1.5-30b" not in (_SERVED["names"] or ()):
-        return body, False
-    try:
-        j = json.loads(body)
-        loaded = set()
-        for message in j["messages"]:
-            for block in message["content"] if isinstance(message["content"], list) else ():
-                result = block.get("content") if block["type"] == "tool_result" else None
-                for i, part in enumerate(result if isinstance(result, list) else ()):
-                    named = part["type"] == "tool_reference" and (part.get("tool_name") or part.get("name"))
-                    if named:
-                        result[i] = {"type": "text", "text": f"[tool available: {named}]"}
-                        loaded.add(named)
-        for tool in j.get("tools") or ():
-            if tool.get("name") in loaded:
-                tool.pop("defer_loading", None)
-        return (rewritten(j), True) if loaded else (body, False)
-    except (AttributeError, KeyError, ValueError, TypeError, RecursionError, OverflowError):
-        return body, False
-
-
 # v1.70.2: Mistral 5 Nano's preview weights, at a very long context (most of the time around 500K tokens), continue the
 # user's last sentence when it ends without punctuation on a clause they can continue (", tout doit bien s'afficher"
 # became " everything must ... everything everything everything"), instead of starting their turn with [THINK]: 12 of 20
@@ -2250,8 +2227,8 @@ def nano_turn_end(body, path):
     names = _SERVED["names"]
     if names and "mistral-5-nano" not in names:
         return body, 0
-    if b'"user"' not in body:
-        return body, 0                  # hot path: one substring scan, no parse
+    if b'"user"' not in body and b"\\u" not in body:
+        return body, 0                  # hot path: a substring scan, no parse (an escape may hold the role's letters)
     try:
         doc = json.loads(body)
         if not isinstance(doc, dict) or (not names and doc.get("model") != "mistral-5-nano"):
@@ -2275,6 +2252,76 @@ def nano_turn_end(body, path):
                     n += 1
         return (rewritten(doc), n) if n else (body, 0)
     except (ValueError, TypeError, RecursionError, OverflowError):
+        return body, 0
+
+
+# v6.76: the lanes on which a tool that Claude Code's ToolSearch loaded could not be called, measured on 2026-12-24 with the real
+# client and an MCP server of 31 tools. Mistral 5 Nano, by its served name: vLLM hands the tool_reference blocks to Mistral's own
+# tokenizer, which answers 400, "'tool_reference' is not a valid ChunkTypes". And TensorFold's (1.3.8), by their engine: it
+# writes the tool's definition in the result but keeps a tool sent with defer_loading out of the prompt's list of tools
+# (its server/deferred_tools.zig), and the model called another one of the list instead: 428 shell commands in five minutes on
+# Cyber-Frost 35B. SGLang's Qwen4 35B-A3B lane, tried the same way, calls it. Muse Glimmer 1.5 30B (v6.77), by its served name:
+# its chat template writes nothing for a tool_reference block and, in the place of a deferred tool's parameters, a note to
+# search for it.
+TOOL_REFERENCE_NAMES = frozenset({"mistral-5-nano", "muse-glimmer-1.5-30b"})
+# The most characters of definitions one request gets. A search loads a few tools; a body made for it, one definition of 200 KB
+# named by 300 results, grew from 241 KB to 60 MB (third review of v1.71.0).
+_DEFINITIONS_MAX = 16 * 1024 * 1024
+
+
+def _tool_definitions(names, tools):
+    """What Claude Code's ToolSearch promises the model in its result: one line a tool, in a <functions> block, with its
+    description, its name and its parameters, each tool once. A tool the request does not list is named in words."""
+    lines, unlisted = [], []
+    for name in dict.fromkeys(names):
+        t = tools.get(name)
+        if t is None:
+            unlisted.append(f"[tool available: {name}]")
+        else:
+            lines.append("<function>" + json.dumps({"description": t.get("description") or "", "name": name,
+                                                    "parameters": t.get("input_schema") or {}}, ensure_ascii=False) + "</function>")
+    return "\n".join((["<functions>", *lines, "</functions>"] if lines else []) + unlisted)
+
+
+def loaded_tools(body, path):
+    """(the body to forward, how many tools a search loaded). v6.76, on the Anthropic routes of the lanes TOOL_REFERENCE_NAMES
+    tells of: Claude Code's ToolSearch answers with tool_reference blocks, which name the tools it loaded, and those tools
+    carry defer_loading in every request after it (2.1.352, captured on 2026-12-24), for Anthropic's API to write their
+    definitions there. The references of a tool_result become these definitions, from the request's own tools
+    (_tool_definitions), and a tool so loaded loses the flag. Its name alone in the result was not enough on the Nano:
+    ToolSearch tells the model that it can call a tool once its schema appears there. A deferred tool nothing names keeps the
+    flag. Any other shape or doubt: the body goes as it came."""
+    if not body or b'"tool_reference"' not in body or path.partition("?")[0] not in MESSAGES_AND_COUNT:
+        return body, 0                  # hot path: a substring scan, no parse
+    names = _SERVED["names"]
+    if names and _SERVED["engine"] != "tensorfold" and not TOOL_REFERENCE_NAMES.intersection(names):
+        return body, 0
+    try:
+        j = json.loads(body)
+        if not names and j.get("model") not in TOOL_REFERENCE_NAMES:
+            return body, 0              # the engine has not named itself yet: the client's word, as nano_effort takes it
+        tools = {t.get("name"): t for t in j.get("tools") or ()}
+        loaded, written = set(), 0
+        for message in j["messages"]:
+            for block in message["content"] if isinstance(message["content"], list) else ():
+                result = block.get("content") if block["type"] == "tool_result" else None
+                at = [i for i, part in enumerate(result if isinstance(result, list) else ()) if part["type"] == "tool_reference"]
+                named = [result[i].get("tool_name") or result[i].get("name") for i in at]
+                if not named:
+                    continue
+                if not all(isinstance(n, str) and n for n in named):
+                    return body, 0
+                text = _tool_definitions(named, tools)
+                written += len(text)
+                if written > _DEFINITIONS_MAX:
+                    return body, 0
+                result[at[0]], others = {"type": "text", "text": text}, set(at[1:])
+                block["content"] = [part for i, part in enumerate(result) if i not in others]
+                loaded.update(named)
+        for name in loaded:
+            tools.get(name, {}).pop("defer_loading", None)
+        return (rewritten(j), len(loaded)) if loaded else (body, 0)
+    except (AttributeError, KeyError, ValueError, TypeError, RecursionError, OverflowError):
         return body, 0
 
 
@@ -3487,6 +3534,12 @@ def parse_body_length(value):
     except (ValueError, TypeError):
         return None
     return n if n >= 0 else None
+
+
+def too_large(why):
+    """What a 413 says: "input too large", on which Mistral Vibe compacts its session, where "body_too_large" stopped its
+    turn, and Anthropic's own type for it. opencode, pi and Hermes act on the 413 itself (2026-12-24)."""
+    return json.dumps({"error": {"type": "request_too_large", "message": f"keepalive-proxy: input too large: {why}"}}).encode()
 
 
 def body_over_cap(n):
@@ -6413,7 +6466,7 @@ SYSTEMONE_ALIASES = ("jev-latest", "jev-preview", "jev-1.13.0")
 # decision.
 # v6.62: the Inkling 2 Mini lane, whose card says that its lowest reasoning effort does not turn the reasoning off
 # (Thinking Machines' model card at the pinned revision): the same.
-# v6.76: the Muse Glimmer 1.5 30B lane, whose template ends the prompt on "<|start|>assistant" (its chat_template.jinja at
+# v6.77: the Muse Glimmer 1.5 30B lane, whose template ends the prompt on "<|start|>assistant" (its chat_template.jinja at
 # the pinned revision): the model writes the channel of its message first, " to=self<|message|>", its reasoning, before
 # any answer. The first token is never a label, at any effort.
 SYSTEMONE_REFUSED_NAMES = frozenset({"lfm2.5-24b-a2b", "inkling-2-mini", "muse-glimmer-1.5-30b"})
@@ -8239,8 +8292,7 @@ class H(BaseHTTPRequestHandler):
             log(f"{self.client_address[0]}:{self.client_address[1]} REFUSED body {n}b over the "
                 f"{MAX_BODY_BYTES}b cap, before it was sent")
             self._plain(413, {"Content-Type": "application/json"},
-                        json.dumps({"error": {"type": "body_too_large",
-                                              "message": f"keepalive-proxy: request body {n}b exceeds the {MAX_BODY_BYTES}b cap"}}).encode())
+                        too_large(f"request body {n}b exceeds the {MAX_BODY_BYTES}b cap"))
             return False
         path, suspect = canonical_path(self.path)
         route = path.split("?")[0]
@@ -9612,8 +9664,7 @@ class H(BaseHTTPRequestHandler):
         if with_body and cap > 0 and n > cap:
             log(f"{self._peer} REFUSED body {n}b over the {cap}b cap")
             self._plain(413, {"Content-Type": "application/json"},
-                        json.dumps({"error": {"type": "body_too_large",
-                                              "message": f"keepalive-proxy: request body {n}b exceeds the {cap}b cap"}}).encode())
+                        too_large(f"request body {n}b exceeds the {cap}b cap"))
             self._done("413 body over cap"); return
         if with_body and n and not self._body_admitted(n):
             self._over_budget(n); return
@@ -9634,9 +9685,8 @@ class H(BaseHTTPRequestHandler):
                     self.close_connection = True
                     self._done("CLIENT GONE before its body"); return
                 log(f"{self._peer} REFUSED a chunked body: {why}")
-                self._plain(status, {"Content-Type": "application/json"},
-                            json.dumps({"error": {"type": "body_too_large" if status == 413 else "invalid_request",
-                                                  "message": f"keepalive-proxy: {why}"}}).encode())
+                self._plain(status, {"Content-Type": "application/json"}, too_large(why) if status == 413 else
+                            json.dumps({"error": {"type": "invalid_request", "message": f"keepalive-proxy: {why}"}}).encode())
                 self._done("413 body over cap" if status == 413 else "400 bad body framing"); return
             except (socket.timeout, TimeoutError):
                 log(f"{self._peer} let go: no byte of its body for {wait_s:g} s"
@@ -11054,7 +11104,7 @@ class H(BaseHTTPRequestHandler):
 
     def _served_name(self, body):
         """The body as the engine that serves now takes it (route_reasoning_effort, ds4_effort, ds4_reasoning,
-        route_model_name, nano_effort, muse_effort, muse_tool_search, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
+        route_model_name, nano_effort, muse_effort, loaded_tools, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
         escape_native_placeholder, ds4_image_token), and the media its model does not read said in words (unread_media,
         ds4_images, tensorfold_images), each change said once. Before a hold and again once its engine answers, from the body its client
         sent: the engine that came back may be another."""
@@ -11126,15 +11176,15 @@ class H(BaseHTTPRequestHandler):
         if asked and _effort_move_logged.first("muse " + asked):   # once per level, of the closed set above
             log(f"{self._peer} reasoning asked as {asked}, which Muse Glimmer does not take as it is: relayed as its "
                 + ("highest level, xhigh" if MUSE_EFFORTS.get(asked) == "xhigh" else "lowest, low (it always reasons)"))
-        body, loaded = muse_tool_search(body, self.path)
-        if loaded and _effort_move_logged.first("muse tool search"):
-            log(f"{self._peer} the tools a client's search loaded are named to Muse Glimmer in words, and shown with their "
-                f"parameters: its chat template writes nothing for a tool_reference block")
         body, ended = nano_turn_end(body, self.path)
         if ended and _effort_move_logged.first("nano turn end"):
             log(f"{self._peer} Mistral 5 Nano: a user message that ends on a word, a digit or a comma gets a final newline "
                 f"(the preview's weights continue such a sentence at a long context instead of starting their turn: "
                 f"mistral/Mistral5-NemoChonk-Preview#41)")
+        body, searched = loaded_tools(body, self.path)
+        if searched and _effort_move_logged.first("tools loaded"):
+            log(f"{self._peer} the tools Claude Code's ToolSearch loaded are written in its result with their parameters, and "
+                f"among the tools the model may call: this lane's engine does not do both")
         body, undisplayed = thinking_display(body, self.path)
         if undisplayed and _display_logged.first("updates"):
             log(f"{self._peer} thinking.display updates is not a value SGLang takes before 1.0.0: relayed without it (its "
@@ -12078,7 +12128,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.76 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.77 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()

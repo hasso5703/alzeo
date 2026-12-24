@@ -181,11 +181,10 @@ through the proxy (2026-11-24, [inkling-lane.md](inkling-lane.md)).
 The Muse Glimmer 1.5 30B lane (beta, SGLang, the image SGLang's cookbook gives the model,
 [docs/muse-glimmer-lane.md](muse-glimmer-lane.md)) takes text, and reasons on every request, at one of four levels:
 `low`, `medium`, `high` and `xhigh`, `xhigh` when a request names none. Its template refuses any other, so the proxy
-(v6.76) maps the levels clients send onto those four, on the chat, Messages, count and Responses routes: `none`, `off`
+(v6.77) maps the levels clients send onto those four, on the chat, Messages, count and Responses routes: `none`, `off`
 and `minimal` become `low`, `max` and `ultra` `xhigh`, and a request that turns the reasoning off gets `low`, since
 nothing turns it off: `thinking` disabled, `enable_thinking` false on the chat route, or no `thinking` field on the
-Messages route, as Claude Code sends it with its thinking off. The tools Claude Code's ToolSearch loads reach the model
-by their names and with their parameters, which its template would leave out. The reasoning counts in an answer's
+Messages route, as Claude Code sends it with its thinking off. The reasoning counts in an answer's
 tokens. SGLang's `muse` parsers take it apart from the answer and turn the tool calls into OpenAI `tool_calls`, and an
 argument whose schema says string reaches the client as the text the model wrote. `/v1/systemone` is not served on it.
 Its window is 1,048,576 tokens. No client has run on it on the reference box yet.
@@ -262,7 +261,8 @@ in 1M mode has 1,010,000. Super VL, Ornith, Inkling 2 Mini, Muse Glimmer 1.5 and
 1,048,576, as do FP4-Local and Flash-Next Unsloth with their 1M options. The limit is
 524,288 on the two TensorFold lanes and DeepSeek V4.1 Flash, and 131,072 on the
 Liquid AI LFM2.5 24B-A2B lane. A 413 means a body over `MAX_BODY_BYTES` (256 MiB), refused before a
-byte of it is read.
+byte of it is read: opencode 2 leaves its oldest images out and tries again, opencode 1 and Mistral Vibe
+compact their session.
 
 The network's share of the port is bounded (proxy v6.41). Another machine holds
 at most 64 connections open at a time (`PROXY_MAX_CONN_PER_ADDRESS`) and the
@@ -434,6 +434,10 @@ the claims below about the engine side are the ones this repo has verified:
   key. Vision requests pass the proxy's media pricing (each image is priced
   from its own header with the vision tower's geometry, measured at twelve sizes: CHANGELOG
   v1.10.1, "an image costs what it costs").
+
+**Mistral Vibe** needs none of that by hand: where its `vibe` command is installed, the
+[Mistral 5 Nano lane](mistral-5-nano-lane.md) is added to its models, with the window it
+serves. What is written, and what Vibe still sends to Mistral: [vibe.md](vibe.md).
 
 If you run one of these in anger and it disagrees with something here, a
 box-report issue with the client's exact request body is the contribution

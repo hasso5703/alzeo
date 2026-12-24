@@ -52,6 +52,15 @@ class NanoTurnEnd(unittest.TestCase):
                 doc, n = self.end({"model": NAME, "messages": [{"role": "user", "content": text}]})
                 self.assertEqual((doc["messages"][0]["content"], n), (text + "\n", 1))
 
+    def test_a_role_written_with_an_escape_is_the_same_role(self):
+        """JSON may write any letter as \\uXXXX: the body's quick look for "user" missed that one (review of v1.70.2)."""
+        body = b'{"model": "mistral-5-nano", "messages": [{"role": "\\u0075ser", "content": "dis bonjour"}]}'
+        out, n = self.proxy.nano_turn_end(body, CHAT)
+        self.assertEqual((n, json.loads(out)["messages"][0]["content"]), (1, "dis bonjour\n"))
+        # no user message at all, and an escape elsewhere: read, and left as it came
+        body = b'{"model": "mistral-5-nano", "messages": [{"role": "system", "content": "caf\\u00e9"}]}'
+        self.assertEqual(self.proxy.nano_turn_end(body, CHAT), (body, 0))
+
     def test_a_message_that_ends_otherwise_is_left_as_it_is(self):
         for text in (OPEN + ".", "et maintenant ?", "vas-y !", "```\nprint(1)\n```", "(voir la capture)", "« fini »",
                      "merci 🙂", OPEN + "\n", "", "   "):

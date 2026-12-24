@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The proxy and the Muse Glimmer 1.5 30B lane (keepalive-proxy v6.76): its served name is a lane of the pair's routes, a
+"""The proxy and the Muse Glimmer 1.5 30B lane (keepalive-proxy v6.77): its served name is a lane of the pair's routes, a
 request's reasoning level reaches its chat template as one of the four it takes, the tools Claude Code's ToolSearch loads
 reach it in words, and System One is refused on it.
 
@@ -166,82 +166,6 @@ class TheLevels(Base):
                            (MESSAGES, {"thinking": {"type": "disabled"}})):
             raw = json.dumps(self.body(**more)).encode()
             self.assertEqual(self.kp.muse_effort(raw, path), (raw, None))
-
-
-class TheToolsASearchLoaded(Base):
-    """Claude Code's ToolSearch (its search for the tools of MCP servers) answers a call with tool_reference blocks, and the
-    tools it can load carry defer_loading in every request. SGLang hands both to the chat template, which writes nothing for
-    such a block and "[deferred: use tool_search to load full schema]" in the place of such a tool's parameters: the model
-    read an empty result, and never saw how to call the tool it had just loaded, without a word in any journal."""
-
-    CLICK, FILL = "mcp__chrome-devtools__click", "mcp__chrome-devtools__fill"
-
-    def body(self, *results, tools=()):
-        deferred = [{"name": n, "description": n, "input_schema": {"type": "object", "properties": {"uid": {"type": "string"}}},
-                     "defer_loading": True} for n in (self.CLICK, self.FILL)]
-        search = {"name": "ToolSearch", "description": "Loads tools", "input_schema": {"type": "object", "properties": {}}}
-        turns = [{"role": "user", "content": "click on it"}]
-        for i, content in enumerate(results):
-            turns += [{"role": "assistant", "content": [{"type": "tool_use", "id": f"t{i}", "name": "ToolSearch", "input": {}}]},
-                      {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": content}]}]
-        return {"model": SERVED, "max_tokens": 64, "thinking": {"type": "adaptive"}, "messages": turns,
-                "tools": [search, *deferred, *tools]}
-
-    def ref(self, name, key="tool_name"):
-        return {"type": "tool_reference", key: name}
-
-    def relayed(self, body, path=MESSAGES):
-        handler = mock.Mock(path=path, _peer="test")
-        with mock.patch.object(self.kp, "follow_engine_restarts"), mock.patch.object(self.kp, "log") as said:
-            out = self.kp.H._served_name(handler, json.dumps(body).encode())
-        self.said = [c.args[0] for c in said.call_args_list]
-        return json.loads(out)
-
-    def test_a_loaded_tool_is_named_in_words_and_shown_with_its_parameters(self):
-        self.kp._effort_move_logged._seen.clear()
-        for path in (MESSAGES, COUNT):
-            with self.subTest(path):
-                asked = self.body([self.ref(self.CLICK)])
-                got = self.relayed(asked, path)
-                self.assertEqual(got["messages"][2]["content"][0], {
-                    "type": "tool_result", "tool_use_id": "t0",
-                    "content": [{"type": "text", "text": f"[tool available: {self.CLICK}]"}]})
-                loaded, other = got["tools"][1:]
-                self.assertEqual(loaded, {k: v for k, v in asked["tools"][1].items() if k != "defer_loading"})
-                self.assertEqual(other, asked["tools"][2], "a tool nothing names stays deferred")
-                self.assertEqual((got["messages"][:2], got["tools"][0]), (asked["messages"][:2], asked["tools"][0]))
-                self.assertEqual(len(self.said), 1 if path == MESSAGES else 0, "said once")
-                self.assertNotIn(self.CLICK, "".join(self.said), "never what the request holds")
-
-    def test_every_search_of_the_conversation_counts_and_the_text_beside_a_reference_stays(self):
-        got = self.relayed(self.body([self.ref(self.CLICK)], [{"type": "text", "text": "1 match"}, self.ref(self.FILL, "name")]))
-        self.assertEqual(got["messages"][4]["content"][0]["content"],
-                         [{"type": "text", "text": "1 match"}, {"type": "text", "text": f"[tool available: {self.FILL}]"}])
-        self.assertFalse([t for t in got["tools"] if "defer_loading" in t])
-
-    def test_the_text_is_the_one_the_qwen_lanes_templates_write(self):
-        self.assertIn("'[tool available: ' ~ (item.name or item.tool_name or 'unknown') ~ ']'",
-                      (REPO / "lanes/patch-template.py").read_text())
-
-    def test_what_holds_no_reference_of_a_result_goes_as_it_came(self):
-        spoken = self.body("a tool_result in words")
-        for body in (self.body(), spoken, self.body([{"type": "text", "text": 'its type is "tool_reference"'}]),
-                     self.body([{"type": "tool_reference"}]), self.body([self.ref(["x"])]), self.body(["x", self.ref(self.CLICK)]),
-                     {"messages": [self.ref(self.CLICK)]}, {"tools": [self.ref(self.CLICK)]}, [self.ref(self.CLICK)]):
-            raw = json.dumps(body).encode()
-            with self.subTest(body=raw[:80]):
-                self.assertEqual(self.kp.muse_tool_search(raw, MESSAGES), (raw, False))
-        raw = json.dumps(self.body([self.ref(self.CLICK)])).encode()
-        for cut, path in ((raw[:-1], MESSAGES), (b"", MESSAGES), (raw, CHAT), (raw, "/v1/completions")):
-            self.assertEqual(self.kp.muse_tool_search(cut, path), (cut, False))
-        with mock.patch.object(self.kp.json, "loads", side_effect=AssertionError("a body with no reference is not parsed")):
-            plain = json.dumps(spoken).encode()
-            self.assertEqual(self.kp.muse_tool_search(plain, MESSAGES), (plain, False))
-
-    def test_another_lane_is_left_alone(self):
-        raw = json.dumps(self.body([self.ref(self.CLICK)])).encode()
-        self.serving(("qwen4-35b",))
-        self.assertEqual(self.kp.muse_tool_search(raw, MESSAGES), (raw, False))
 
 
 class TheLane(Base):

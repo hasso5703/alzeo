@@ -208,11 +208,7 @@ install_service(){
   # The unit runs engine-preflight.sh before every start: run on its own, this installer
   # must put it in place, or the lane would never start.
   mkdir -p "$CONFIG_DIR"
-  cmp -s "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" \
-    || install -m 755 "$HERE/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
-  # the head of the unit's ExecStart (v1.70.2), which the unit names too
-  cmp -s "$HERE/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh" \
-    || install -m 755 "$HERE/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"
+  lane_start_files_put
   RENDER="$(mktemp)"; trap 'rm -f "$RENDER"' EXIT
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" \
       -e "s|__IMAGE_LANE_DIR__|$LANE_DIR|g" -e "s|__IMAGE_VENV__|$VENV|g" \
@@ -248,14 +244,14 @@ install_service(){
   # or an earlier update changed them (said nothing for the image and video lanes until found in review,
   # 2026-10-14). The runtime's dates: runtime-changed, touched at each change since v1.30, and the notes
   # of the wheel, which said the changes before.
-  LANE_FILES=("$INSTALLED" "$RUNTIME_NOTE" "$WHEEL_NOTE" "$SOURCE_NOTE" "$CONFIG_DIR/engine-preflight.sh")
+  LANE_FILES=("$INSTALLED" "$RUNTIME_NOTE" "$WHEEL_NOTE" "$SOURCE_NOTE")
   # A serving image lane restarts to run them (2026-10-30, v1.40.6): about 70 s, and an image being made
   # then is lost. Its own sockets' filter came in with a unit, which a lane that kept serving never read. The
   # video lane, 12 to 15 min to boot, keeps its NOTE.
   if [ "$SMOKE" -eq 0 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then
     # not under a run of install.sh that starts and stops no lane (QWEN38_KEEPS_SERVING)
     [ -z "${QWEN38_KEEPS_SERVING:-}" ] || echo "NOTE: the image lane, started by hand, goes on serving with the files it started with: its next start takes the new ones"
-    [ -n "${QWEN38_KEEPS_SERVING:-}" ] || echo "the image lane serves older files than the ones installed now (its unit, its runtime or its start scripts): restarting it (about 70 s)"
+    [ -n "${QWEN38_KEEPS_SERVING:-}" ] || echo "the image lane serves older files than the ones installed now (its unit or its runtime): restarting it (about 70 s)"
     [ -n "${QWEN38_KEEPS_SERVING:-}" ] || sudo systemctl restart "$UNIT" \
       || echo "NOTE: the image lane did not restart; it runs the older files until: sudo systemctl restart $UNIT"
   fi
@@ -525,7 +521,7 @@ trap restore_text_lane EXIT
 # A lane that runs older files than the ones installed now restarts for the proof: the engine that
 # runs proved nothing about what this run installed (found in review, 2026-10-14).
 if [ "$WAS_IMAGE" -eq 1 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then
-  echo "The image lane runs older files than the ones installed now (its unit, its runtime or its start scripts): it restarts to prove these"
+  echo "The image lane runs older files than the ones installed now (its unit or its runtime): it restarts to prove these"
   sudo systemctl restart "$UNIT"
 else
   sudo systemctl start "$UNIT"
