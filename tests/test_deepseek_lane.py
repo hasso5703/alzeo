@@ -23,6 +23,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -469,18 +470,51 @@ class TheStagedUnit(unittest.TestCase):
         self.assertNotIn("0.0.0.0", exec_command(unit))
         self.assertIn("has no key of its own: it listens on 127.0.0.1, not on 0.0.0.0", said)
 
-    def gate(self, unit, avail_gib):
-        """The memory gate of the unit's start, run against a memory of the test's: (its exit code, what it said)."""
+    def gate(self, unit, avail_gib, then=None, wait_s="0"):
+        """The memory gate of the unit's start, run against a memory of the test's: (its exit code, what it said). THEN is
+        what the box has available from 1 s on; WAIT_S, how long the gate waits for it (600 s in the unit)."""
         cmd = exec_command(unit)
-        gate = cmd[cmd.index("avail=0;"):cmd.index("exec /usr/bin/docker")]
+        gate = cmd[cmd.index("wait_s="):cmd.index("exec /usr/bin/docker")]
         meminfo = pathlib.Path(tempfile.mkdtemp(prefix="deepseek-gate-")) / "meminfo"
         self.addCleanup(shutil.rmtree, meminfo.parent, True)
-        meminfo.write_text(f"MemTotal:       127535444 kB\nMemFree:         2000000 kB\n"
-                           f"MemAvailable:   {int(avail_gib * 1048576)} kB\nBuffers:            1000 kB\n")
+
+        def has(gib):
+            new = meminfo.with_name("new")
+            new.write_text(f"MemTotal:       127535444 kB\nMemFree:         2000000 kB\n"
+                           f"MemAvailable:   {int(gib * 1048576)} kB\nBuffers:            1000 kB\n")
+            new.replace(meminfo)
+        has(avail_gib)
         self.assertEqual(gate.count("/proc/meminfo"), 1)
+        if then is not None:
+            back = threading.Timer(1, has, (then,))
+            back.start()
+            self.addCleanup(back.join)
+        env = {**os.environ, **({"QWEN38_PREFLIGHT_ROOM_WAIT_S": wait_s} if wait_s else {})}
         r = subprocess.run(["bash", "-c", gate.replace("/proc/meminfo", str(meminfo)) + " echo GATE-PASSED"],
-                           capture_output=True, text=True, timeout=30)
-        return r.returncode, r.stdout + r.stderr
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30, env=env)
+        return r.returncode, r.stdout
+
+    def test_its_start_waits_for_memory_still_coming_back(self):
+        """The lane that served has just stopped, or a browser is being closed: the box has less than the gate for some
+        seconds. The start waits, 10 minutes at most, as the guard does for every other lane, and says so in the words the
+        cockpit reads; refused at once, it had the lane that served stopped for nothing (fifth code review of v1.70.2)."""
+        box = Sandbox(self)
+        unit, _ = self.stage(box)
+        self.assertIn("wait_s=${QWEN38_PREFLIGHT_ROOM_WAIT_S:-600};", exec_command(unit))
+        rc, out = self.gate(unit, 115.9, then=116.2, wait_s="20")
+        self.assertEqual(rc, 0, out)
+        waits, starts, passed = out.strip().splitlines()
+        self.assertEqual(waits, "preflight: qwen38-deepseek-v41.service waits for room: its engine needs 116 GiB available "
+                                "to start and the box has 115 GiB, waited 0 s of 20.")
+        self.assertEqual(starts, "preflight: qwen38-deepseek-v41.service starts: room for its engine, 116 GiB available for "
+                                 "the 116 GiB it needs")
+        self.assertEqual(passed, "GATE-PASSED")
+        # the cockpit's reading of the two: held while it waits, and no more once it goes on
+        sys.path.insert(0, str(REPO / "dashboard"))
+        self.addCleanup(sys.path.remove, str(REPO / "dashboard"))
+        import lifecycle as lc
+        self.assertEqual(lc.parse_preflight([waits])["verdict"], "waits for room")
+        self.assertEqual(lc.parse_preflight([waits, starts])["verdict"], "starts")
 
     def test_its_start_stops_before_the_model_without_the_memory_it_needs(self):
         box = Sandbox(self)
@@ -491,7 +525,8 @@ class TheStagedUnit(unittest.TestCase):
         self.assertIn("this box has 115 GiB available now", out)
         self.assertNotIn("GATE-PASSED", out)
         rc, out = self.gate(unit, 116.0)
-        self.assertEqual((rc, out.strip()), (0, "GATE-PASSED"))
+        self.assertEqual((rc, out.strip().splitlines()[-1]), (0, "GATE-PASSED"))
+        self.assertNotIn("waits", out)
         # the operator's own gate, a number of GiB only, kept for the runs after: a Load from the cockpit renders the unit
         # with none of the user's environment, and put the gate back at 116 (found in review, 2026-12-17)
         record = box.cfg / "deepseek-v41-mem-gate"
@@ -876,7 +911,7 @@ class AnUpdateOfIt(unittest.TestCase):
         unit = self.staged(box, "unit.service").read_text()
         cmd = exec_command(unit)
         mark = re.search(r'\[ -f "([^"$]+/pins-[0-9a-f]{16})" \] \|\| \{ echo "preflight:', unit).group(1)
-        head = cmd[cmd.index(f'[ -f "{mark}" ]'):cmd.index("avail=0;")]
+        head = cmd[cmd.index(f'[ -f "{mark}" ]'):cmd.index("wait_s=")]
         r = subprocess.run(["bash", "-c", head + " echo MARK-FOUND"], capture_output=True, text=True, timeout=30)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "MARK-FOUND"), r.stderr)
         pathlib.Path(mark).unlink()

@@ -770,6 +770,7 @@ class ThePoolShowsTheOtherPrograms(unittest.TestCase):
               gpu: {procs: [{pid: 11, mem: '60000 MiB'}, {pid: 302, mem: '4096 MiB'}]}, room: %s});
         report({legend: txt('pool-legend'), sub: txt('pool-sub'), progs: $('seg-progs').title,
                 progsW: $('seg-progs').style.flexBasis, lane: $('seg-lane').title, other: $('seg-other').title,
+                drawn: ['lane', 'progs', 'other', 'cache', 'free'].filter(k => !$('seg-' + k).hidden),
                 aria: $('reservoir').getAttribute('aria-label')});
         """ % (life_js, self.MEM, room_js))
 
@@ -783,6 +784,17 @@ class ThePoolShowsTheOtherPrograms(unittest.TestCase):
         self.assertIn("system 2 GiB", r["other"], "the rest of what is in use")
         self.assertIn("60 GiB", r["lane"], "its own processes, not every GPU allocation")
         self.assertIn("other programs 29.0 GiB", r["aria"])
+        self.assertEqual(r["drawn"], ["lane", "progs", "other", "cache", "free"])
+
+    def test_a_part_that_holds_nothing_is_not_drawn(self):
+        """Its padding alone kept a part of 0 bytes 20 px wide: the bar showed other programs for good where there were
+        none (seen on the reference box's own page, 2026-12-24), and a lane where none served."""
+        r = self.pool("{'qwen38-sglang.service': eng('ready')}",
+                      "{serving: 'qwen38-sglang.service', serving_holds_mib: 61440, others_mib: 0, others: [], units: {}}")
+        self.assertEqual(r["drawn"], ["lane", "other", "cache", "free"])
+        r = self.pool("{'qwen38-sglang.service': eng('stopped')}",
+                      "{serving: null, serving_holds_mib: 0, others_mib: 0, others: [], units: {}}")
+        self.assertEqual(r["drawn"], ["other", "cache", "free"])
 
     def test_with_no_lane_they_say_who_holds_the_memory(self):
         r = self.pool("{'qwen38-sglang.service': eng('stopped')}",

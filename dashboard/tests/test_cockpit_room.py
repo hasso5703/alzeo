@@ -169,7 +169,10 @@ class TheRoomCollector(unittest.TestCase):
                 cp.LIFE["states"] = {lane: "ready"}
                 self.categories(mib.pop("MemAvailable"), **mib)
                 told = self.collect()["free_after_mib"]
-                self.assertLess(abs(told - stop["free_after_mib"]), 512, f"told {told}, the box had {stop['free_after_mib']}")
+                # never more than the 0.45 GiB MemAvailable moves by itself on that box: said to fit, a lane whose start asks
+                # for memory the box does not get back would stop the one that serves for nothing
+                self.assertLess(told - stop["free_after_mib"], 460, f"told {told}, the box had {stop['free_after_mib']}")
+                self.assertLess(stop["free_after_mib"] - told, 300, f"told {told}, the box had {stop['free_after_mib']}")
                 self.assertGreaterEqual(stop["free_after_mib"], 116 * 1024)
                 self.assertGreaterEqual(told, 116 * 1024, "DeepSeek V4.1 fits, and was refused")
 
@@ -185,9 +188,29 @@ class TheRoomCollector(unittest.TestCase):
         # never more than such tables weigh for that memory: a file server's or a virtual machine's stay
         self.categories(16 * 1024, DRIVER=96000 + cp.DRIVER_IDLE_MIB, SecPageTables=18 + 900, SUnreclaim=512 + 3000)
         self.assertEqual(self.collect()["serving_holds_mib"], own + 96000 // 512 + 96000 // 50)
+        # nor when the lists show outside every category too: the two are one thing, read in two places
+        self.categories(16 * 1024, DRIVER=96000 + cp.DRIVER_IDLE_MIB + 1500, SUnreclaim=512 + 3000)
+        self.assertEqual(self.collect()["serving_holds_mib"], own + 96000 // 50)
         # an idle kernel's own, less than on the reference box: nothing is taken off
         self.categories(16 * 1024, DRIVER=96000 + 700, SecPageTables=2, SUnreclaim=200)
         self.assertEqual(self.collect()["serving_holds_mib"], own)
+
+    def test_what_a_dead_engine_left_on_the_gpu_is_nobodys_to_give_back(self):
+        """An engine killed hard can leave its GPU memory with the driver, listed for no process (sglang#40948): no stop
+        gives that back, and only the lane's own lists come with it. Counted whole, 16 GiB of it had the lane that serves
+        stopped for one that did not fit (fifth code review of v1.70.2). While the lane loads, nvidia-smi lists its GPU
+        memory late, by tens of GiB for some seconds: all of it is the lane's."""
+        cp = self.cp
+        left = 16 * 1024
+        cp.STATE["gpu"] = {"data": {"procs": [{"pid": 201, "mem": "96000 MiB", "name": "VLLM::EngineCor"}]}}
+        self.categories(4 * 1024, DRIVER=96000 + cp.DRIVER_IDLE_MIB + left)
+        self.assertEqual(self.collect()["serving_holds_mib"], 4 * 1024 + 96000 + 96000 // 50)
+        cp.STATE["gpu"] = {"data": {"procs": [{"pid": 201, "mem": "30000 MiB", "name": "VLLM::EngineCor"}]}}
+        for state, holds in (("ready", 30000 + 30000 // 50), ("loading-weights", 30000 + left), ("stopping", 30000 + left)):
+            with self.subTest(state=state):
+                cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": state}
+                self.categories(70 * 1024, DRIVER=30000 + cp.DRIVER_IDLE_MIB + left)
+                self.assertEqual(self.collect()["serving_holds_mib"], 4 * 1024 + holds)
 
     def test_the_drivers_part_of_a_lane_beside_alone_is_handed_to_the_page(self):
         """No engine serves and the OCR lane is alone on the GPU: a Load whose journey stops it gets the driver's part back
@@ -200,10 +223,13 @@ class TheRoomCollector(unittest.TestCase):
         (cp.ROOM_PROC / "301" / "cgroup").write_text("0::/system.slice/docker-0c0c0c0c.scope\n")
         cp.STATE["gpu"] = {"data": {"procs": [{"pid": 301, "mem": "11000 MiB", "name": "sglang::scheduler"}]}}
         cp.LIFE["states"] = {"qwen38-ocr.service": "ready"}
-        self.categories(100 * 1024, DRIVER=11000 + cp.DRIVER_IDLE_MIB + 500)
+        self.categories(100 * 1024, DRIVER=11000 + cp.DRIVER_IDLE_MIB + 150)
         r = self.collect()
         self.assertEqual((r["serving"], r["serving_holds_mib"], r["side_holds_mib"]), (None, 0, {"qwen38-ocr.service": 2048 + 11000}))
-        self.assertEqual((r["driver_extra_mib"], r["driver_extra_sides"]), (500, ["qwen38-ocr.service"]))
+        self.assertEqual((r["driver_extra_mib"], r["driver_extra_sides"]), (150, ["qwen38-ocr.service"]))
+        # what an engine that ended left beside it is not
+        self.categories(100 * 1024, DRIVER=11000 + cp.DRIVER_IDLE_MIB + 16 * 1024)
+        self.assertEqual(self.collect()["driver_extra_mib"], 11000 // 50)
 
     def test_the_other_holders_are_named_and_the_lanes_own_are_not(self):
         r = self.collect()
@@ -211,6 +237,18 @@ class TheRoomCollector(unittest.TestCase):
         self.assertIn("GPU: 301 python3 4.0 GiB", r["holders"])
         self.assertFalse(any("VLLM" in h for h in r["holders"]), r["holders"])
         self.assertFalse(any("small" in h for h in r["holders"]), "under 1 GiB, not named")
+
+    def test_a_dead_engine_the_driver_still_lists_is_named_and_one_just_stopped_is_not(self):
+        """nvidia-smi goes on listing an engine that is gone while its memory is held (sglang#40948): it had no name left
+        when the GPU was read, and it is what holds the memory. One that had its name then and is gone now is the lane's
+        own, just stopped (fifth code review of v1.70.2)."""
+        self.cp.STATE["gpu"] = {"data": {"procs": [{"pid": 201, "mem": "96000 MiB", "name": "VLLM::EngineCor"},
+                                                   {"pid": 777, "mem": "16384 MiB", "name": ""},
+                                                   {"pid": 778, "mem": "9000 MiB", "name": "sglang::schedul"}]}}
+        r = self.collect()
+        self.assertIn("GPU: 777 ? 16.0 GiB", r["holders"])
+        self.assertIn({"name": "?", "pid": 777, "mib": 16384, "gpu": True}, r["others"])
+        self.assertFalse([o for o in r["others"] if o["pid"] == 778], r["others"])
 
     def test_the_other_programs_are_counted_for_the_pool_with_their_names(self):
         """v1.70.2 (discussion #99): the pool of Now showed another program's memory as the system's, or the lane's when it

@@ -74,6 +74,7 @@ function renderPool(){
                  ['seg-free', p.free, `free ${fmtGiB(p.free, 0)}`]];
   parts.forEach(([id, v, lab]) => {
     const e = $(id); const pct = 100 * v / p.total;
+    e.hidden = !(v > 0);   // its padding alone would draw a part that holds nothing
     e.style.flexBasis = pct.toFixed(2) + '%'; e.style.flexGrow = '0'; e.style.flexShrink = '0';
     const span = e.firstChild; setText(span, pct > 9 ? lab : '');
     e.title = lab;

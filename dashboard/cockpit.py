@@ -4520,7 +4520,7 @@ ROOM_MEMINFO = Path("/proc/meminfo")
 # it, that memory is the serving engine's and its stop gives it back.
 DRIVER_IDLE_MIB = 1126
 # The same for two of the kernel's categories, where an engine's GPU memory weighs too: the IOMMU's page tables, 8 bytes for
-# each of its 4 KiB pages (SecPageTables), and the driver's lists of those pages. These weigh 1.3 to 2.1% of that memory,
+# each of its 4 KiB pages (SecPageTables), and the driver's lists of those pages. These weigh 1.3 to 2.0% of that memory,
 # in SUnreclaim for an engine that takes it in small blocks (1.7% with Qwen4 35B-A3B), outside every category for large
 # ones (os_alloc_mem: the kernel's slab up to 128 KiB, vmalloc above). MiB with no engine, on the reference box on
 # 2026-12-24.
@@ -4610,10 +4610,11 @@ def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | N
         if name and anon and int(anon.group(1)) >= 1048576 and int(pid) not in lane_pids and not own:
             rows.append({"name": name.group(1).strip(), "pid": int(pid), "mib": int(anon.group(1)) // 1024, "gpu": False})
     rows.sort(key=lambda r: -r["mib"])
-    # one that is gone since nvidia-smi was read (the lane's own engine, just stopped) is no program to close
+    # one that is gone since nvidia-smi was read (the lane's own engine, just stopped) is no program to close; one gone by
+    # then already (no name) still holds its memory with the driver (sglang#40948), and is what to name
     gpu = [{"name": proc.get("name") or "?", "pid": proc.get("pid"), "mib": _gpu_mib(proc.get("mem")), "gpu": True}
            for proc in gpu_procs or [] if proc.get("pid") not in lane_pids and _gpu_mib(proc.get("mem")) >= 1024
-           and _pid_cgroup(proc.get("pid"))]
+           and (not proc.get("name") or _pid_cgroup(proc.get("pid")))]
     words = [f"{r['name']} {r['mib'] / 1024:.1f} GiB" for r in rows[:top]]
     words += [f"GPU: {g['pid']} {g['name']} {g['mib'] / 1024:.1f} GiB" for g in gpu]
     return words, rows + gpu
@@ -4682,10 +4683,14 @@ def collect_room():
         # process there, nothing tells their parts apart, and an over-count would stop the lane that serves for one that
         # does not fit: not counted, but handed to the page with the lanes beside whose stop leaves none (None: another
         # program's stays). With nobody holding any, it is what an engine left behind, and no stop gives that back.
+        # Never more than the lists of that memory weigh, outside the categories and in the slab together: the rest is what
+        # a dead engine left with the driver, or another program's slab. But while the lane loads or stops, nvidia-smi
+        # lists its GPU memory late, by tens of GiB for some seconds: all of it is the lane's then.
         driver = (kib["MemTotal"] - sum(kib[k] for k in _KERNEL_CATEGORIES)) // 1024
-        extra = (max(0, driver - listed - DRIVER_IDLE_MIB)
-                 + min(max(0, kib["SecPageTables"] // 1024 - SEC_PAGE_TABLES_IDLE_MIB), listed // 512)
-                 + min(max(0, kib["SUnreclaim"] // 1024 - SLAB_IDLE_MIB), listed // 50))
+        extra = max(0, driver - listed - DRIVER_IDLE_MIB) + max(0, kib["SUnreclaim"] // 1024 - SLAB_IDLE_MIB)
+        if states.get(serving) not in lc.TRANSITIONAL:
+            extra = min(extra, listed // 50)
+        extra += min(max(0, kib["SecPageTables"] // 1024 - SEC_PAGE_TABLES_IDLE_MIB), listed // 512)
         rest = {proc.get("pid") for proc in gpu if _gpu_mib(proc.get("mem"))} - pids
         if rest:
             sides = [u for u, own in side_pids.items() if own & rest]

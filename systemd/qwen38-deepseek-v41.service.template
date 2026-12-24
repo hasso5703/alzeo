@@ -26,7 +26,8 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-deepse
 # 109.2 GiB over twelve starts on the reference box, 2026-12-16 and 2026-12-17), and the engine holds a conversation
 # beside it only with its session (sized for the model's window whatever the prompt) and its floor (--mem-floor-gb,
 # 4 GiB) still free: it started and served a 515,543-token prompt from 116.0 GiB available. Under __MEM_GATE_GIB__ GiB
-# available (MemAvailable, whole GiB) the start stops there with exit 78 and the reason, instead of loading a model
+# available (MemAvailable, whole GiB) the start waits for memory still coming back, 10 minutes at most, as the guard does
+# for the other lanes and in its words, then stops there with exit 78 and the reason, instead of loading a model
 # that the box could hold only at its memory's edge (where a unified-memory box can freeze) or that would then refuse
 # every request; another start is no cure, freeing memory is (the lanes beside, a browser on the box, another engine).
 # DeepSeek V4.1-Flash-1214 in the hVQ pack of ds4-dfm-rs (IN BETA): its routed experts vector-quantized to about 1.6 bits
@@ -61,8 +62,13 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-deepse
 ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-deepseek-v41.service http://__ENGINE_BIND__:__PORT__/v1/models; [ $$? = 78 ] && exit 78; check=__HOME__/.config/qwen38/llamacpp-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-deepseek-v41.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh deepseek-v41" >&2; exit 78; }; \
   bash "$$check" qwen38-deepseek-v41.service __TARGET__ __FILES__ || exit $$?; \
   [ -f "__PINS_MARK__" ] || { echo "preflight: qwen38-deepseek-v41.service lacks its files: they were not checked against the pins of this version (__PINS_MARK__ is missing). Load the lane from the cockpit, or run ./switch-model.sh deepseek-v41"; exit 78; }; \
-  avail=0; while read -r key kib _; do [ "$$key" = MemAvailable: ] && avail=$$((kib / 1048576)); done < /proc/meminfo; \
-  [ "$$avail" -ge __MEM_GATE_GIB__ ] || { echo "memory gate: qwen38-deepseek-v41.service needs __MEM_GATE_GIB__ GiB of memory available before it loads its model (about 108 GiB once loaded, and its session and its 4 GiB floor beside it), and this box has $$avail GiB available now. Stop what else holds memory (the lanes beside it, a browser or another engine on the box), then Load the lane again." >&2; exit 78; }; \
+  wait_s=$${QWEN38_PREFLIGHT_ROOM_WAIT_S:-600}; from=$$SECONDS; said=-30; while :; do \
+    avail=0; while read -r key kib _; do [ "$$key" = MemAvailable: ] && avail=$$((kib / 1048576)); done < /proc/meminfo; \
+    waited=$$((SECONDS - from)); [ "$$avail" -ge __MEM_GATE_GIB__ ] && break; \
+    [ "$$waited" -lt "$$wait_s" ] || { echo "memory gate: qwen38-deepseek-v41.service needs __MEM_GATE_GIB__ GiB of memory available before it loads its model (about 108 GiB once loaded, and its session and its 4 GiB floor beside it), and this box has $$avail GiB available now, after a wait of $$waited s. Stop what else holds memory (the lanes beside it, a browser or another engine on the box), then Load the lane again." >&2; exit 78; }; \
+    [ $$((waited - said)) -lt 30 ] || { said=$$waited; echo "preflight: qwen38-deepseek-v41.service waits for room: its engine needs __MEM_GATE_GIB__ GiB available to start and the box has $$avail GiB, waited $$waited s of $$wait_s." >&2; }; \
+    sleep 2; done; \
+  echo "preflight: qwen38-deepseek-v41.service starts: room for its engine, $$avail GiB available for the __MEM_GATE_GIB__ GiB it needs" >&2; \
   exec /usr/bin/docker run --rm --name qwen38-deepseek-v41 --gpus all \
   --network host --ipc host --ulimit memlock=-1 --no-healthcheck \
   --security-opt seccomp=__SECCOMP__ \

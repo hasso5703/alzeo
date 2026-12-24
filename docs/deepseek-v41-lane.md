@@ -98,9 +98,9 @@ the registry; it ran on the reference box's driver of the 580 branch (CUDA 13.0)
 | `--kv-disk-dir /kv --kv-disk-space 16G` | the conversations' KV checkpoints kept on disk, in the lane's folder: a conversation an agent comes back to after another one starts from its checkpoint |
 | no `--ctx` | the window is the header's, one request at a time (the engine's serial lane for V4.1) |
 
-The unit starts it only when the box has 116 GiB available (`DEEPSEEK_V41_MEM_GATE_GIB`, kept for the runs after), and
-says why otherwise: the lane takes 107.6 to 109.2 GiB once ready (twelve starts, 2026-12-16 and 2026-12-17), and a start
-from 116.0 GiB served a prompt of 515,543 tokens. The sampling
+The unit starts it only when the box has 116 GiB available (`DEEPSEEK_V41_MEM_GATE_GIB`, kept for the runs after): it
+waits 10 minutes at most for memory still coming back, then stops and says why. The lane takes 107.6 to 109.2 GiB once
+ready (twelve starts, 2026-12-16 and 2026-12-17), and a start from 116.0 GiB served a prompt of 515,543 tokens. The sampling
 a request does not set is DeepSeek's (temperature 1.0, top_p 1.0), the engine's own default. The engine has no key of
 its own: it listens on the loopback only, behind the proxy.
 
