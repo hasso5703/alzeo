@@ -145,7 +145,7 @@ class PiGen(unittest.TestCase):
         spec.loader.exec_module(muse)
         art = json.loads(json.dumps(ARTIFACT))
         art["provider"]["muse-glimmer"] = muse.provider(
-            "http://127.0.0.1:30001/v1", "/keys/api-key", 877000, 4096, "Muse Glimmer")
+            "http://127.0.0.1:30001/v1", "/keys/api-key", 817000, 64000, "Muse Glimmer")
         art["model"] = "muse-glimmer/muse-glimmer-1.5-30b"
         with open(self.art, "w") as f:
             f.write(json.dumps(art))

@@ -12,7 +12,7 @@ This is not a quality evaluation or a comparison against another lane.
 - Switch: prepare with `./lanes/prepare-lane.sh muse-glimmer`, then run `./switch-model.sh muse-glimmer`.
   This enables Muse at boot; run the printed stop/start commands or reboot to load it now.
   Alternatively use cockpit Load.
-- Context: 1,048,576 tokens in the engine; OpenCode defaults to 877,000 with earlier compaction
+- Context: 1,048,576 tokens in the engine; OpenCode defaults to 817,000 with 64,000 for an answer, and compacts earlier
 - Benchmark details: [Spark-1 results](../BENCHMARKS.md#muse-glimmer-15-30b-nvfp4-on-spark-1-2026-12-21)
 - Deployment: systemd unit enabled and started on Spark-1; reboot and switching back not tested
 - Source, exact pins, and serving settings: [the lane page](../muse-glimmer-lane.md#engine-and-spark-configuration)

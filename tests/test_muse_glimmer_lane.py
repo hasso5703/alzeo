@@ -200,7 +200,7 @@ class TheClientConfiguration(unittest.TestCase):
         merge_spec = importlib.util.spec_from_file_location("oc_merge_limits", REPO / "clients/oc-merge-limits.py")
         merge = importlib.util.module_from_spec(merge_spec)
         merge_spec.loader.exec_module(merge)
-        provider = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 877000, 4096, "Muse")
+        provider = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 817000, 64000, "Muse")
         doc = {"model": "muse-glimmer/muse-glimmer-1.5-30b", "provider": {"muse-glimmer": provider}}
         self.assertTrue(merge.manages_selection("/tmp/muse-opencode.json", doc))
         doc["model"] = "muse-glimmer/custom"
@@ -234,7 +234,7 @@ class TheClientConfiguration(unittest.TestCase):
             for path in (config / "opencode.json", user_file):
                 text = path.read_text().removeprefix("// keep this comment\n")
                 limits = json.loads(text)["provider"]["muse-glimmer"]["models"][model]["limit"]
-                self.assertEqual(limits, {"context": 877000, "input": 877000, "output": 4096})
+                self.assertEqual(limits, {"context": 817000, "input": 817000, "output": 64000})
 
             # The post-start reconciliation updates limits only: it must not reset a
             # user's model choice or global compaction preference.
@@ -256,7 +256,7 @@ class TheClientConfiguration(unittest.TestCase):
             self.assertEqual(user_doc["model"], "someone-elses/custom")
             self.assertEqual(user_doc["compaction"], {"keep": {"tokens": 1234}})
             self.assertEqual(user_doc["provider"]["muse-glimmer"]["models"][model]["limit"],
-                             {"context": 877000, "input": 877000, "output": 4096})
+                             {"context": 817000, "input": 817000, "output": 64000})
 
             artifact_doc = json.loads((config / "opencode.json").read_text())
             artifact_doc["provider"]["muse-glimmer"]["models"][model]["limit"] = {
@@ -274,30 +274,33 @@ class TheClientConfiguration(unittest.TestCase):
             self.assertIn("was not restarted", result.stdout)
 
     def test_opencode_exposes_the_context_and_only_verified_input_types(self):
-        result = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 877000, 4096, "Muse Glimmer")
+        result = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 817000, 64000, "Muse Glimmer")
         self.assertIn("NVFP4", result["name"])
         model = result["models"]["muse-glimmer-1.5-30b"]
-        self.assertEqual(model["limit"], {"context": 877000, "input": 877000, "output": 4096})
+        self.assertEqual(model["limit"], {"context": 817000, "input": 817000, "output": 64000})
         self.assertEqual(model["modalities"], {"input": ["text"], "output": ["text"]})
         self.assertEqual(set(model["variants"]), {"xhigh", "high", "medium", "low"})
         for variant in model["variants"].values():
             self.assertIn(variant["chat_template_kwargs"]["reasoning_effort"], {"xhigh", "high", "medium", "low"})
 
-    def test_the_shared_limit_table_leaves_room_in_the_measured_pool(self):
+    def test_the_pair_leaves_the_model_room_to_reason_and_answer_in_the_pool_and_the_window(self):
+        """The model always reasons, in the answer's budget: 4,096 tokens for both cut every long answer, with no text at
+        all when the reasoning filled them. The pair fits the pool less the proxy's 8 % and 10 % for a boot that gets
+        less, and the window holds the prompt at opencode's compaction point, one worst step and the answer."""
         result = subprocess.run(["bash", str(REPO / "clients/oc-limits.sh"), "muse-glimmer"], capture_output=True,
                                 text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         context, output = map(int, result.stdout.split()[:2])
-        self.assertEqual((context, output), (877000, 4096))
+        self.assertEqual((context, output), (817000, 64000))
         self.assertLessEqual(context + output, int(1064960 * 0.92 * 0.90))
-        self.assertLessEqual(context - output + 43863 + output, 1048576)
+        self.assertLessEqual(context - 20000 + 43863 + output, 1048576)
 
     def test_opencode_2_compacts_before_one_large_step_exhausts_the_pool_budget(self):
         result = subprocess.run(["bash", str(REPO / "clients/oc-limits.sh"), "muse-glimmer"], capture_output=True,
                                 text=True, timeout=30, check=True)
         context, output = map(int, result.stdout.split()[:2])
         threshold = oc_fit_limits.v2_ceiling(context, context)
-        self.assertEqual(threshold, 745450)
+        self.assertEqual(threshold, 694450)
         self.assertLessEqual(threshold + oc_fit_limits.WORST_STEP + output, int(1064960 * 0.92 * 0.90))
 
     def test_the_restored_32k_unit_keeps_its_smaller_client_limit(self):
@@ -315,9 +318,9 @@ class TheClientConfiguration(unittest.TestCase):
             with mock.patch.object(oc_fit_limits, "MUSE_GLIMMER_UNIT", unit):
                 unit.write_text("ExecStart=engine --context-length 1048576\n")
                 cap = oc_fit_limits.cap_for("muse-glimmer-1.5-30b", 1048576)
-                self.assertEqual(cap, (877000, 4096))
+                self.assertEqual(cap, (817000, 64000))
                 context, output = oc_fit_limits.fit(1064960, window=1048576, cap=cap)
-                self.assertEqual((context, output), (877000, 4000))
+                self.assertEqual((context, output), (817000, 64000))
                 unit.write_text("ExecStart=engine --context-length 32768\n")
                 cap = oc_fit_limits.cap_for("muse-glimmer-1.5-30b", 32768)
                 self.assertEqual(cap, (24000, 4096))
@@ -347,8 +350,6 @@ class TheClientConfiguration(unittest.TestCase):
         self.assertLessEqual(sum(inkling_fit), 40000)
         self.assertGreater(oc_fit_limits.step_margin(32000) + 32000, 40000)
         self.assertEqual(oc_fit_limits.fit(1064960, window=32768)[0], 0)
-        self.assertEqual(context, 877000)
-        self.assertLessEqual(output, 4096)
 
     def test_switch_uses_the_running_window_before_raising_client_limits(self):
         switch = (REPO / "switch-model.sh").read_text()

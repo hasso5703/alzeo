@@ -57,9 +57,9 @@ SGLang reported a 1,048,576-token context and 1,048,570-token maximum input. Thi
 does not establish general long-context quality. Other requests queued behind the probe.
 The engine window is not the usable OpenCode prompt limit. With the observed pool and the
 proxy's default 8% margin, the proxy's counted-prompt ceiling is 979,763 tokens. The repository's
-OpenCode defaults also reserve boot headroom: context and input limits of 877,000 and an output
-limit of 4,096. OpenCode 2.5.1's compaction rule puts its threshold at about 745,450 tokens;
-the OpenCode 1.x rule puts it at about 872,904. These are calculated thresholds, not a promise
+OpenCode defaults also reserve boot headroom: context and input limits of 817,000 and an output
+limit of 64,000, the reasoning included. OpenCode 2's compaction rule puts its threshold at about
+694,450 tokens; the OpenCode 1.x rule puts it at 797,000. These are calculated thresholds, not a promise
 that a prompt exactly at either threshold will be accepted. The 998,061-token retrieval bypassed
 both proxy and OpenCode. On 2026-12-22, both Spark-1 OpenCode JSON configurations were updated
 to these limits with backups; OpenCode 2.5.1 recognized them in its standalone configuration.

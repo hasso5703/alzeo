@@ -96,8 +96,8 @@ LANE_MODEL = {"qwen3.8-27b": "qwen38", "qwen3.8-flash-next": "flashnext", "lfm2.
 # The lanes whose pair (oc-limits.sh) stays a ceiling whatever their window, not only on a native one: the Inkling 2
 # Mini lane, whose card recommends limits on output tokens (the model can loop in its reasoning). Its window of
 # 1,048,576 tokens would otherwise give its answer a quarter of the pool (OUTPUT_SHARE) up to OUTPUT_CAP, 200,000 tokens
-# on the pool the reference box measured, where its pair keeps the 32,000 of the other lanes. Muse keeps its existing
-# 4,096-token answer limit until a larger one is measured.
+# on the pool the reference box measured, where its pair keeps the 32,000 of the other lanes. And the Muse Glimmer 1.5
+# 30B lane, whose pair keeps 64,000 for the reasoning and the answer and leaves the rest of its pool to the prompt.
 ANSWER_CAPPED = frozenset({"inkling-2-mini", "muse-glimmer-1.5-30b"})
 AGENT_UNIT = "opencode-web.service"
 # The engine's window is the third bound, and it holds the prompt PLUS the answer:

@@ -367,9 +367,14 @@ case "$CHOICE" in
     CTX=959000; OUT=32000; LABEL="local, 1M"
     ;;
   muse-glimmer)
-    # Leave room for the answer in the measured 1,064,960-token pool, after the
-    # proxy's 8% reserve and the fit's 10% boot margin: 877,000 + 4,096 < 881,787.
-    # A restored 32K unit must keep its smaller client limits.
+    # The Muse Glimmer 1.5 30B lane (beta) serves the model's window, 1,048,576 tokens (the unit's --context-length), and
+    # its unit asks a KV cache of 1,064,960 tokens (--max-total-tokens), what its contributor's box got (2026-12-23): the
+    # window 1.02 times over, so the pool decides, by the Inkling 2 Mini lane's rule: less the proxy's 8 % and 10 % for a
+    # boot that gets less, and the window holding the prompt at opencode's compaction point, one worst step and the
+    # answer. The answer is 64,000 tokens, which oc-fit-limits.py holds as this lane's ceiling (ANSWER_CAPPED): the model
+    # always reasons, in the answer's budget, and at its highest level when a request names none (its chat template).
+    #     817,000 + 64,000 = 881,000  <=  1,064,960 x 0.92 x 0.90 = 881,786
+    #     817,000 - 20,000 + 43,863 + 64,000 = 904,863  <=  1,048,576
     case "$SELECTOR" in
       "") MUSE_WINDOW="$(flag '--context-length')" ;;
       *[!0-9]*) echo "oc-limits: Muse context must be a token count" >&2; exit 2 ;;
@@ -380,7 +385,7 @@ case "$CHOICE" in
       CTX=$((MUSE_WINDOW - 8192)); [ "$CTX" -le 24000 ] || CTX=24000
       OUT=4096; LABEL="local, ${MUSE_WINDOW} tokens"
     else
-      CTX=877000; OUT=4096; LABEL="local, 1M"
+      CTX=817000; OUT=64000; LABEL="local, 1M"
     fi
     ;;
   qwen4-35b|qwen4-35b-uncensored)
