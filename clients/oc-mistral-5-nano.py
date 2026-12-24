@@ -164,7 +164,7 @@ def main():
                 fits = [k.upper() for k, row in WINDOWS.items() if row[0] <= cap]
                 action = f"Choose {fits[-1]} or smaller." if fits else "No Nano window fits this ceiling."
                 print(f"Warning: PROMPT_CEILING_TOKENS={cap} limits requests through this proxy. "
-                      f"OpenCode, pi/omp and claude-local can exceed it before compaction. {action}",
+                      f"OpenCode, pi/omp, Vibe and claude-local can exceed it before compaction. {action}",
                       file=sys.stderr)
         return
     if len(sys.argv) == 3 and sys.argv[1] == "--installed":

@@ -805,6 +805,9 @@ without a terminal.
                         and disables its startup. Finish active turns first.
                         Remembered by later runs.
   --with-opencode       re-enable it after a --no-opencode
+                        (Mistral Vibe, on a box that has it, gets the Mistral 5
+                        Nano lane as one of its models: docs/vibe.md says what
+                        is written and how to refuse it)
   --opencode 2|1        which OpenCode this box serves: 2 is the default (the pinned
                         OPENCODE2_VERSION), 1 goes back to the pinned 1.x
                         (OPENCODE_VERSION): the oc launcher, the Agent view and its

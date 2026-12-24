@@ -24,6 +24,17 @@ PAGE = REPO / "docs/vibe.md"
 WINDOWS = {"128k": 131_072, "256k": 262_144, "512k": 524_288, "1m": 1_048_576}
 
 
+class TheClientIsNamedWhereTheOthersAre(unittest.TestCase):
+    def test_the_installers_help_and_the_cockpit_name_it(self):
+        helped = subprocess.run(["bash", str(REPO / "install.sh"), "--help"], capture_output=True, text=True, timeout=60).stdout
+        self.assertIn("docs/vibe.md", helped)
+        base = (REPO / "dashboard/static/js/base.js").read_text(encoding="utf-8")
+        self.assertIn("unit === MISTRAL_5_NANO_UNIT ? 'opencode, pi, Vibe and claude-local' : 'opencode, pi and claude-local'", base)
+        self.assertEqual(base.count("opencode, pi and claude-local"), 2, "the others go through clientsSet: the rule and its comment")
+        now = (REPO / "dashboard/static/js/now.js").read_text(encoding="utf-8")
+        self.assertIn(f"vibe --model {ALIAS}", now, "the name vibe-gen.py gives the model")
+
+
 class VibeBox(unittest.TestCase):
     fake, invoke, render = nano.NanoBox.fake, nano.NanoBox.invoke, nano.NanoBox.render
 

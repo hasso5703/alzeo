@@ -238,6 +238,8 @@ function markOf(maker, cls = 'mark'){
 // boots (measured on the reference box). Once a lane booted in front of the cockpit, the
 // median of its own boots replaces these.
 const READY_DEFAULT = {[U27]: 540, [UFLASH]: 780, [FLASH_LOCAL_UNIT]: 1020, [KOLIBRI_UNIT]: 600, [NEMOTRON_UNIT]: 450, [NEMOTRON_SUPER_UNIT]: 660, [ORNITH_UNIT]: 420, [FLASH_UNSLOTH_UNIT]: 420, [IMAGE_UNIT]: 70, [IMAGE_H3_UNIT]: 451, [VIDEO_UNIT]: 720, [TRANSCRIBE_UNIT]: 15, [LFM25_UNIT]: 290, [LFM3_UNIT]: 160, [INKLING_UNIT]: 180, [QWEN4_35B_UNIT]: 580, [QWEN4_35B_FP8_UNIT]: 110, [CYBER_FROST_35B_UNIT]: 85, [DEEPSEEK_V41_UNIT]: 180, [MISTRAL_5_NANO_UNIT]: 280, [EMBED_UNIT]: 10, [CLIPSTRAL_UNIT]: 10, [OCR_UNIT]: 150};
+// the clients a Load sets for its lane's window: Mistral Vibe has the Nano among its models (docs/vibe.md)
+const clientsSet = unit => unit === MISTRAL_5_NANO_UNIT ? 'opencode, pi, Vibe and claude-local' : 'opencode, pi and claude-local';
 const TARGET_UNIT = t => t === 'image' || t === 'image-turbo' ? IMAGE_UNIT : t === 'image-h3' ? IMAGE_H3_UNIT : t === 'video' ? VIDEO_UNIT
   : t === 'transcribe' ? TRANSCRIBE_UNIT : t === 'lfm25' ? LFM25_UNIT : t === 'lfm3' ? LFM3_UNIT : t === 'inkling' ? INKLING_UNIT : t === 'qwen4-35b' || t === 'qwen4-35b-uncensored' ? QWEN4_35B_UNIT
   : t === 'qwen4-35b-fp8' ? QWEN4_35B_FP8_UNIT : t === 'mistral-5-nano' ? MISTRAL_5_NANO_UNIT : t === 'cyber-frost-35b' ? CYBER_FROST_35B_UNIT : t === 'deepseek-v41' ? DEEPSEEK_V41_UNIT
@@ -1059,7 +1061,7 @@ const EXPLAIN = {
   smoke: () => 'One real generation through the proxy, up to 2,048 tokens, the way a client uses it.',
   diag_bundle: () => 'Collects logs, state and versions into a tarball in your home; the API key is masked everywhere.',
   fit_opencode: () => 'Reads the KV pool of the engine serving now and rewrites only opencode’s context and output limits, so a conversation can never outgrow it. A dated backup is written first. If the Agent server runs, it restarts to read them: a reply it is writing then is cut short.',
-  clients: p => `switch-model.sh ${p.target} --clients sets the limits of opencode, pi and claude-local for ${windowOf(TARGET_UNIT(p.target))}, `
+  clients: p => `switch-model.sh ${p.target} --clients sets the limits of ${clientsSet(TARGET_UNIT(p.target))} for ${windowOf(TARGET_UNIT(p.target))}, `
     + 'with the lane’s name in opencode. opencode’s default model and its compaction stay with the lane the boot names, and nothing else changes: '
     + 'no fetch, no unit, no boot, no engine. ' + AGENT_RESTART,
   // what the cap cost and gave on the reference box, and its limits (ops.js, the Machine view)
@@ -1409,12 +1411,12 @@ const WINDOW_CLIENTS = new Set([MISTRAL_5_NANO_UNIT, FLASH_LOCAL_UNIT, FLASH_UNS
 const windowOf = unit => isDs4(unit) ? `the 512K window ${LANE_NAME[unit]} gives its clients`
   : `the window ${LANE_NAME[unit]}’s unit starts with`;
 const clientsStep = (unit, target) => ({name: 'switch', params: {target}, title: `Set the clients for ${LANE_NAME[unit]}’s window`,
-  desc: `Verifies its files and sets opencode, pi and claude-local for ${windowOf(unit)}. The lane does not restart. ` + AGENT_RESTART});
+  desc: `Verifies its files and sets ${clientsSet(unit)} for ${windowOf(unit)}. The lane does not restart. ` + AGENT_RESTART});
 // The same clients for a lane that serves without being the boot lane, whose switch would point the boot at it: the
 // clients alone (switch-model.sh --clients). The Load of an update to it set none, and a window chosen with
 // --units-only reached the engine at its restart and not the clients (review of v1.48.0, 2026-11-13).
 const clientsOnlyStep = (unit, target) => ({name: 'clients', params: {target}, title: `Set the clients for ${LANE_NAME[unit]}’s window`,
-  desc: `Sets the limits of opencode, pi and claude-local, and the lane’s name in opencode, for ${windowOf(unit)}; the boot and `
+  desc: `Sets the limits of ${clientsSet(unit)}, and the lane’s name in opencode, for ${windowOf(unit)}; the boot and `
     + 'opencode’s default model stay where they are, and the lane does not restart. ' + AGENT_RESTART});
 // The Load of a lane beside every lane (the embeddings lane, the Clipstral lane): no switch target and no GPU to take in
 // turn. Its preparation pulls its image and fetches its model (its installer's --prepare, no sudo), an update that
@@ -1771,7 +1773,7 @@ function pickNano(target, opts){
     const cap = F.globalPromptCeiling;
     const fits = Object.values(cfg.windows).filter(o => o.tokens <= cap).sort((a,b) => b.tokens - a.tokens)[0];
     const client = cap > 0 && cap < info.tokens
-      ? 'The proxy limits prompts to ' + fmtN(cap) + ' tokens. OpenCode, pi/omp and claude-local can exceed this before compaction. '
+      ? 'The proxy limits prompts to ' + fmtN(cap) + ' tokens. OpenCode, pi/omp, Vibe and claude-local can exceed this before compaction. '
         + (fits ? 'Choose ' + (fits.tokens / 1024) + 'K or smaller.' : 'No Nano window fits this limit.')
       : F.ocEnabled === false ? 'OpenCode integration is off.'
       : major && threshold ? 'OpenCode ' + major + ' normally compacts near ' + fmtN(threshold) + '.'
