@@ -52,7 +52,9 @@ MUSE_REPO="meta-models/Muse-Glimmer-1.5-30B-NVFP4"
 MUSE_REV="10be8b0abc62ea899ac715f7d9ad29517b203604"
 MUSE_DRAFT_REPO="meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant"
 MUSE_DRAFT_REV="29586efd3008f8df8f0c6fd573ec283e3cd85e43"
-MUSE_GB=21
+# The two repositories at these revisions, 17,430,148,363 and 1,870,271,176 bytes (the Hub's API, 2026-12-24), 19.30 GB
+# (10^9 bytes) together, rounded up: the room their fetch asks.
+MUSE_GB="20"
 LOCAL_IMAGE="$MUSE_IMAGE"
 case "$TARGET" in
   muse-glimmer)
@@ -61,6 +63,9 @@ case "$TARGET" in
     ;;
 esac
 DRAFT_PATH="/root/.cache/huggingface/hub/models--${DRAFT_REPO//\//--}/snapshots/$DRAFT_REV"
+# An estimate until its pull is measured here: 18.33 GB to download (the layers of its arm64 manifest, 18,326,484,404
+# bytes), and the two other SGLang images of a lane's own take 2.3 times their download once unpacked (37.8 GB for 16.3,
+# 38.6 for 16.4), the two together while it is pulled, in GiB as df -BG counts, with the other lanes' margin.
 IMAGE_GB=60
 vlane_engine_env "${MUSE_PORT:-}"
 

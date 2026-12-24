@@ -2120,7 +2120,7 @@ fi
 # an install would. Rewritten with sudo, so staged at a fixed path the cockpit's exact-argv sudoers allowlist names.
 MUSE_GLIMMER_STAGE="$CONFIG_DIR/qwen38-muse-glimmer.service.switch-stage"
 if [ "$CHOICE" = "muse-glimmer" ]; then
-  [ -f "$MUSE_GLIMMER_UNIT" ] || die "the Muse Glimmer 1.5 30B lane is not installed on this box. Install it once: ./install.sh --with-muse-glimmer (20 GiB of weights and a 60 GiB image budget)"
+  [ -f "$MUSE_GLIMMER_UNIT" ] || die "the Muse Glimmer 1.5 30B lane is not installed on this box. Install it once: ./install.sh --with-muse-glimmer (about 20 GB, and SGLang's image for it, 18.3 GB to download)"
   eval "$(grep -E '^MUSE_(IMAGE|REPO|REV|DRAFT_REPO|DRAFT_REV|GB)=' "$REPO_DIR/lanes/install-muse-glimmer.sh" || true)"
   for _v in MUSE_IMAGE MUSE_REPO MUSE_REV MUSE_DRAFT_REPO MUSE_DRAFT_REV MUSE_GB; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-muse-glimmer.sh no longer defines $_v (repo layout changed?)"
@@ -2136,9 +2136,9 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
   if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
     MUSE_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
   fi
-  for _muse_kind in target draft; do
-    if [ "$_muse_kind" = target ]; then _muse_repo="$MUSE_REPO"; _muse_rev="$MUSE_REV"
-    else _muse_repo="$MUSE_DRAFT_REPO"; _muse_rev="$MUSE_DRAFT_REV"; fi
+  # The room is asked for the two at the first fetch; the assistant's own, 1.87 GB, rounded to 2.
+  for _muse_pair in "$MUSE_REPO $MUSE_REV $MUSE_GB" "$MUSE_DRAFT_REPO $MUSE_DRAFT_REV 2"; do
+    read -r _muse_repo _muse_rev _muse_gb <<< "$_muse_pair"
     printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$_muse_repo" "${_muse_rev:0:12}"
     docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
@@ -2146,8 +2146,8 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
       "${MUSE_TOKEN_ARGS[@]}" "${MUSE_PROGRESS_ARGS[@]}" \
       -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
       -v "$MUSE_GLIMMER_HF":/hf "$MUSE_IMAGE" /opt/qwen38/ckpt-fetch.py "$_muse_repo" "$_muse_rev" --offline-first --refs-main pin \
-      --need-gb "$MUSE_GB" --free-gb "$(dl_free_gb "$MUSE_GLIMMER_HF")" \
-      || die "the Muse Glimmer $_muse_kind checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
+      --need-gb "$_muse_gb" --free-gb "$(dl_free_gb "$MUSE_GLIMMER_HF")" \
+      || die "$_muse_repo could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   done
   fetched "$MUSE_REPO @ ${MUSE_REV:0:12} and $MUSE_DRAFT_REPO @ ${MUSE_DRAFT_REV:0:12}"
   HF_CACHE="$MUSE_GLIMMER_HF" MUSE_GLIMMER_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-muse-glimmer.sh" --stage "$MUSE_GLIMMER_STAGE" \

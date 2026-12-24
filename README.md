@@ -78,7 +78,7 @@ curl -fsSL https://get.alzeo.ai | bash
 
 - **The box**: a DGX Spark or another GB10 box on stock DGX OS, with its Docker CE and NVIDIA Container Toolkit.
 - **Disk space** depends on the lanes you use. On a new 128 GB box the default Qwen4 35B-A3B setup downloads
-  about 64 GB. Allow about 2057 GB of disk for `--all-weights`, including Nano's build space.
+  about 64 GB. Allow about 2061 GB of disk for `--all-weights`, including Nano's build space.
   [Check space for individual lanes](docs/install.md#free-disk).
 - **You, not root**: run it in a terminal on the box or over SSH, with no `sudo` in front; it asks for your password
   once, for its own `sudo` steps.

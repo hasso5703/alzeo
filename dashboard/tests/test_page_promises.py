@@ -163,7 +163,8 @@ class TheLoadSheetSaysItsDownload(unittest.TestCase):
                                     ("install-flash-unsloth.sh", "FLASH_UNSLOTH_IQ3_GB", "flash-unsloth-iq3"), ("install-transcribe.sh", "TRANSCRIBE_GB", "transcribe"),
                                     ("install-lfm25.sh", "LFM25_GB", "lfm25"), ("install-lfm3.sh", "LFM3_GB", "lfm3"), ("install-inkling.sh", "INKLING_GB", "inkling"),
                                     ("install-ocr.sh", "OCR_GB", "ocr"), ("install-deepseek-v41.sh", "DEEPSEEK_V41_GB", "deepseek-v41"),
-                                    ("install-mistral-5-nano.sh", "MISTRAL_5_NANO_GB", "mistral-5-nano")):
+                                    ("install-mistral-5-nano.sh", "MISTRAL_5_NANO_GB", "mistral-5-nano"),
+                                    ("install-muse-glimmer.sh", "MUSE_GB", "muse-glimmer")):
             m = re.search(rf'^{var}="(\d+)"', (REPO / where(script)).read_text(), re.M)
             self.assertEqual(r[target], int(m.group(1)), target)
 

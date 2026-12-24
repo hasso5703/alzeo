@@ -432,6 +432,7 @@ class FetchOnly(unittest.TestCase):
         self.assertIn(f"--need-gb {pins['MUSE_GB']} ", runs[0])
         self.assertIn(f" {pins['MUSE_IMAGE']} ", runs[0], "in its own SGLang image, by digest")
         self.assertIn(f"/opt/qwen38/ckpt-fetch.py {pins['MUSE_DRAFT_REPO']} {pins['MUSE_DRAFT_REV']} ", runs[1])
+        self.assertIn("--need-gb 2 ", runs[1], "the assistant's own 1.87 GB, not the checkpoint's room again")
         self.assertEqual(box.muse_glimmer_unit.read_bytes(), unit_before)
         self.assertFalse([c for c in calls if re.search(r"\b(enable|disable|daemon-reload|restart|start|stop)\b", c)], calls)
 

@@ -73,7 +73,7 @@ CALLS = {
                             '    --need-gb "$ORNITH_122B_GB" --free-gb "$(dl_free_gb "$ORN_HF")"'),
     "switch-model.sh, the Muse Glimmer checkpoint and assistant":
         ("switch-model.sh", '"$MUSE_IMAGE" /opt/qwen38/ckpt-fetch.py "$_muse_repo" "$_muse_rev" --offline-first --refs-main pin \\\n'
-                            '      --need-gb "$MUSE_GB" --free-gb "$(dl_free_gb "$MUSE_GLIMMER_HF")"'),
+                            '      --need-gb "$_muse_gb" --free-gb "$(dl_free_gb "$MUSE_GLIMMER_HF")"'),
 }
 SCRIPTS = ("install.sh", "switch-model.sh", "install-image.sh", "install-video.sh", "install-kolibri.sh",
            "install-nemotron.sh", "install-nemotron-super.sh", "install-flash-local.sh", "install-ornith-122b.sh",
