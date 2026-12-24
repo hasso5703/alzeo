@@ -65,10 +65,10 @@ class Generator(VibeBox):
         self.assertEqual(set(doc), {"providers", "models"}, "a setting of the user's would be decided here")
         (provider,), (model,) = doc["providers"], doc["models"]
         # vLLM names the field reasoning: under Vibe's default, reasoning_content, the thoughts were lost both ways
-        self.assertEqual(provider, {"name": "alzeo", "api_base": "http://127.0.0.1:30001/v1",
+        self.assertEqual(provider, {"name": "alzeo-nano", "api_base": "http://127.0.0.1:30001/v1",
                                     "credential_command": ["head", "-n", "1", str(self.key)],
                                     "reasoning_field_name": "reasoning"})
-        self.assertEqual((model["name"], model["provider"], model["alias"]), (NAME, "alzeo", ALIAS))
+        self.assertEqual((model["name"], model["provider"], model["alias"]), (NAME, "alzeo-nano", ALIAS))
         self.assertEqual((model["thinking"], model["thinking_levels"]), ("max", ["low", "high", "max"]))
         self.assertIs(model["supports_images"], True)
         # past it Vibe compacts the session: Mistral's API's 100 summed up a session the lane still held whole
@@ -76,6 +76,18 @@ class Generator(VibeBox):
         self.assertNotIn("--limit-mm-per-prompt", (REPO / "systemd/qwen38-mistral-5-nano.service.template").read_text(),
                          "the unit sets another bound: Vibe's max_images and docs/vibe.md follow it")
         self.assertNotIn("test-only", self.file.read_text(), "the key was copied")
+
+    def test_a_provider_of_the_users_called_alzeo_does_not_take_this_ones_place(self):
+        """Vibe merges [[providers]] by name, config.toml's replacing one whole. A user's own "alzeo", with its key in the
+        environment, replaced this provider: once the Nano was the default model, Vibe stopped at each start on "the API key
+        for provider "alzeo" is still missing" (seen with Vibe 3.2.9 on 2026-12-25)."""
+        self.gen()
+        doc = self.read()
+        own = {"name": "alzeo", "api_base": "http://127.0.0.1:30001/v1", "api_key_env_var": "ALZEO_API_KEY", "backend": "generic"}
+        merged = {p["name"]: p for p in [*doc["providers"], own]}
+        self.assertEqual(merged[doc["models"][0]["provider"]]["credential_command"], ["head", "-n", "1", str(self.key)])
+        page = (REPO / "docs/vibe.md").read_text(encoding="utf-8")
+        self.assertIn(f'name = "{doc["providers"][0]["name"]}"\n', page, "the block to copy names another provider")
 
     def test_the_key_command_prints_the_key(self):
         self.gen()

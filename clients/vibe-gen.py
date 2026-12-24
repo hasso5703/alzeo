@@ -26,6 +26,9 @@ import sys
 from pathlib import Path
 
 ALIAS = "mistral-5-nano-local"     # Mistral's own catalog lists mistral-5-nano, the hosted model
+# Not plain "alzeo": Vibe replaces a provider whole by the one of the same name in config.toml. One written there by hand,
+# with a key in the environment, took this one's place, and Vibe no longer started once the model was the default.
+PROVIDER = "alzeo-nano"
 # The prompt at which Vibe compacts, by window: OpenCode's budgets for this lane (oc-mistral-5-nano.py), which leave room
 # for a whole answer and one more step. A test holds docs/vibe.md to these numbers.
 COMPACT_AT = {"128k": 74_000, "256k": 173_000, "512k": 435_000, "1m": 959_000}
@@ -60,7 +63,7 @@ def render(units, unit):
 # Your own choices go in config.toml, which Vibe reads after this file (docs/vibe.md in the Alzeo repository).
 
 [[providers]]
-name = "alzeo"
+name = {q(PROVIDER)}
 api_base = "http://127.0.0.1:{port}/v1"
 # the box's key, read when Vibe needs it: no copy here, and a new key is picked up
 credential_command = {q(["head", "-n", "1", str(key)])}
@@ -69,7 +72,7 @@ reasoning_field_name = "reasoning"
 
 [[models]]
 name = {q(lane.MODEL)}
-provider = "alzeo"
+provider = {q(PROVIDER)}
 alias = {q(ALIAS)}
 display_name = "Mistral 5 Nano (DGX Spark)"
 thinking = "max"
