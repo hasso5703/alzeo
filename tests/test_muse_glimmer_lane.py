@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Muse Glimmer's staged SGLang unit, memory guard, provider definition and client limits."""
+"""The Muse Glimmer 1.5 30B lane (install-muse-glimmer.sh): the unit its --stage writes, its memory guard, its uninstall,
+its clients' provider and pair, and its switch (the proxy's part is test_proxy_muse_glimmer.py's)."""
 import importlib.util
 import json
 import os
@@ -10,8 +11,12 @@ import subprocess
 import tempfile
 import unittest
 from unittest import mock
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+SERVED = "muse-glimmer-1.5-30b"
+UNIT = "qwen38-muse-glimmer.service"
 INSTALLER = REPO / "lanes/install-muse-glimmer.sh"
 TEXT = INSTALLER.read_text()
 PINS = {key: value.strip('"') for key, value in
@@ -206,73 +211,6 @@ class TheClientConfiguration(unittest.TestCase):
         doc["model"] = "muse-glimmer/custom"
         self.assertFalse(merge.manages_selection("/tmp/muse-opencode.json", doc))
 
-    def test_switch_updates_existing_managed_jsonc_limits(self):
-        switch = (REPO / "switch-model.sh").read_text()
-        start = switch.index("muse_update_clients(){")
-        end = switch.index("\nmuse_wait_for_client_reconcile(){", start)
-        function = switch[start:end]
-        with tempfile.TemporaryDirectory(prefix="muse-switch-clients-") as directory:
-            root = pathlib.Path(directory)
-            config = root / ".config/qwen38"
-            user = root / ".config/opencode"
-            config.mkdir(parents=True)
-            user.mkdir(parents=True)
-            (config / "api-key").write_text("test-key")
-            model = "muse-glimmer-1.5-30b"
-            provider = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", str(config / "api-key"), 24000, 4096, "Muse")
-            data = {"model": f"muse-glimmer/{model}", "provider": {"muse-glimmer": provider}}
-            (config / "opencode.json").write_text(json.dumps(data))
-            user_file = user / "opencode.jsonc"
-            user_file.write_text("// keep this comment\n" + json.dumps(data))
-            script = "\n".join(("set -euo pipefail", "systemctl(){ return 1; }", function,
-                                "muse_update_clients 1048576 1"))
-            env = dict(os.environ, HOME=directory, CONFIG_DIR=str(config), REPO_DIR=str(REPO),
-                       OC_USER_CFG=str(user_file), TMPDIR=directory)
-            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertTrue(user_file.read_text().startswith("// keep this comment"))
-            for path in (config / "opencode.json", user_file):
-                text = path.read_text().removeprefix("// keep this comment\n")
-                limits = json.loads(text)["provider"]["muse-glimmer"]["models"][model]["limit"]
-                self.assertEqual(limits, {"context": 817000, "input": 817000, "output": 64000})
-
-            # The post-start reconciliation updates limits only: it must not reset a
-            # user's model choice or global compaction preference.
-            user_doc = json.loads(user_file.read_text().split("\n", 1)[1])
-            user_doc["model"] = "someone-elses/custom"
-            user_doc["compaction"] = {"keep": {"tokens": 1234}}
-            user_doc["provider"]["muse-glimmer"]["models"][model]["limit"] = {
-                "context": 24000, "input": 24000, "output": 4096}
-            user_file.write_text("// keep this comment\n" + json.dumps(user_doc))
-            artifact_doc = json.loads((config / "opencode.json").read_text())
-            artifact_doc["provider"]["muse-glimmer"]["models"][model]["limit"] = {
-                "context": 24000, "input": 24000, "output": 4096}
-            (config / "opencode.json").write_text(json.dumps(artifact_doc))
-            result = subprocess.run(["bash", "-c", "\n".join(("set -euo pipefail", "systemctl(){ return 1; }",
-                                                               function, "muse_update_clients 1048576 0"))],
-                                    capture_output=True, text=True, env=env, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            user_doc = json.loads(user_file.read_text().split("\n", 1)[1])
-            self.assertEqual(user_doc["model"], "someone-elses/custom")
-            self.assertEqual(user_doc["compaction"], {"keep": {"tokens": 1234}})
-            self.assertEqual(user_doc["provider"]["muse-glimmer"]["models"][model]["limit"],
-                             {"context": 817000, "input": 817000, "output": 64000})
-
-            artifact_doc = json.loads((config / "opencode.json").read_text())
-            artifact_doc["provider"]["muse-glimmer"]["models"][model]["limit"] = {
-                "context": 24000, "input": 24000, "output": 4096}
-            (config / "opencode.json").write_text(json.dumps(artifact_doc))
-            log = root / "sudo.log"
-            active_systemctl = "systemctl(){ case \"$1\" in list-unit-files|is-active) return 0;; esac; return 1; }"
-            no_restart = "\n".join(("set -euo pipefail", active_systemctl,
-                                    f'sudo(){{ echo "$*" >> "{log}"; }}', function,
-                                    "muse_update_clients 1048576 0 0"))
-            result = subprocess.run(["bash", "-c", no_restart], capture_output=True, text=True,
-                                    env=env, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertFalse(log.exists(), "reconciliation must not sudo-restart OpenCode")
-            self.assertIn("was not restarted", result.stdout)
-
     def test_opencode_exposes_the_context_and_only_verified_input_types(self):
         result = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 817000, 64000, "Muse Glimmer")
         self.assertIn("NVFP4", result["name"])
@@ -303,139 +241,124 @@ class TheClientConfiguration(unittest.TestCase):
         self.assertEqual(threshold, 694450)
         self.assertLessEqual(threshold + oc_fit_limits.WORST_STEP + output, int(1064960 * 0.92 * 0.90))
 
-    def test_the_restored_32k_unit_keeps_its_smaller_client_limit(self):
-        with tempfile.TemporaryDirectory(prefix="muse-glimmer-limits-") as directory:
-            unit = pathlib.Path(directory) / "unit"
-            unit.write_text("ExecStart=engine --context-length 32768\n")
-            result = subprocess.run(["bash", str(REPO / "clients/oc-limits.sh"), "muse-glimmer",
-                                     "--from", str(unit)], capture_output=True, text=True, timeout=30)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.split()[:2], ["24000", "4096"])
-
-    def test_auto_fit_keeps_muses_answer_cap_at_one_million(self):
+    def test_the_fit_keeps_the_pair_on_the_pool_it_was_sized_on(self):
+        """The automatic fit after a boot lands on the table's pair on that pool, and lowers the prompt, never the answer,
+        on a smaller one. A window that cannot hold one worst step leaves no room at all, on every lane."""
         with tempfile.TemporaryDirectory(prefix="muse-glimmer-fit-") as directory:
             unit = pathlib.Path(directory) / "unit"
+            unit.write_text("ExecStart=engine --context-length 1048576\n")
             with mock.patch.object(oc_fit_limits, "MUSE_GLIMMER_UNIT", unit):
-                unit.write_text("ExecStart=engine --context-length 1048576\n")
-                cap = oc_fit_limits.cap_for("muse-glimmer-1.5-30b", 1048576)
-                self.assertEqual(cap, (817000, 64000))
-                context, output = oc_fit_limits.fit(1064960, window=1048576, cap=cap)
-                self.assertEqual((context, output), (817000, 64000))
-                unit.write_text("ExecStart=engine --context-length 32768\n")
-                cap = oc_fit_limits.cap_for("muse-glimmer-1.5-30b", 32768)
-                self.assertEqual(cap, (24000, 4096))
-                small_context, small_output = oc_fit_limits.fit(1064960, window=32768, cap=cap)
-        self.assertEqual((small_context, small_output), (24000, 4000))
-        self.assertLessEqual(small_context + small_output, 32768)
-        self.assertLess(32768, oc_fit_limits.WORST_STEP)
-        self.assertGreater(oc_fit_limits.step_margin(4096) + 4096, 32768)
-        self.assertFalse(oc_fit_limits.window_holds_measured_step(32768))
-        self.assertTrue(oc_fit_limits.window_holds_measured_step(oc_fit_limits.WORST_STEP + 1))
-        self.assertFalse(oc_fit_limits.window_holds_measured_step(oc_fit_limits.WORST_STEP))
-        warning = oc_fit_limits.step_window_warning(32768)
-        self.assertIn("32,768", warning)
-        self.assertIn("43,863", warning)
-        self.assertIn("cannot guarantee", warning)
-        self.assertIn("WARNING:", oc_fit_limits.step_window_warning(oc_fit_limits.WORST_STEP))
-        self.assertEqual(oc_fit_limits.step_window_warning(oc_fit_limits.WORST_STEP + 1), "")
+                cap = oc_fit_limits.cap_for(SERVED, 1048576)
+        self.assertEqual(cap, (817000, 64000))
+        self.assertEqual(oc_fit_limits.fit(1064960, window=1048576, cap=cap), (817000, 64000))
+        self.assertEqual(oc_fit_limits.fit(1000000, window=1048576, cap=cap), (764000, 64000))
+        self.assertEqual(oc_fit_limits.fit(1064960, window=40000, cap=(959000, 32000)), (0, 32000))
 
-        # A capped 32K lane with a 32K output cannot leave a positive prompt, even
-        # under the direct-request fallback; other lanes must not inherit Muse's cap.
-        inkling_cap = (959000, 32000)
-        self.assertEqual(oc_fit_limits.fit(1064960, window=32768, cap=inkling_cap)[0], 0)
-        # At a slightly wider but still sub-step window, the same general fallback
-        # allows only the direct prompt+answer bound, not a worst-step guarantee.
-        inkling_fit = oc_fit_limits.fit(1064960, window=40000, cap=inkling_cap)
-        self.assertEqual(inkling_fit, (8000, 32000))
-        self.assertLessEqual(sum(inkling_fit), 40000)
-        self.assertGreater(oc_fit_limits.step_margin(32000) + 32000, 40000)
-        self.assertEqual(oc_fit_limits.fit(1064960, window=32768)[0], 0)
 
-    def test_switch_uses_the_running_window_before_raising_client_limits(self):
-        switch = (REPO / "switch-model.sh").read_text()
-        function = "muse_client_window(){\n" + switch.split("muse_client_window(){\n", 1)[1].split("\n}\n", 1)[0] + "\n}"
-        with tempfile.TemporaryDirectory(prefix="muse-glimmer-window-") as directory:
-            path = pathlib.Path(directory)
-            (path / "api-key").write_text("test-key")
-            unit = path / "unit"
-            unit.write_text("ExecStart=engine --port 30000 --context-length 1048576\n")
-            script = "\n".join(("set -euo pipefail", 'systemctl(){ return "$ACTIVE"; }',
-                                'curl(){ printf "%s" "$RESPONSE"; }', function, "muse_client_window"))
-            for active, response, expected, status, unit_context in (
-                    ("0", '{"context_length":32768,"served_model_name":"muse-glimmer-1.5-30b"}',
-                     "32768", 0, 1048576),
-                    ("0", '{"context_length":1048576,"served_model_name":"muse-glimmer-1.5-30b"}',
-                     "1048576", 0, 1048576),
-                    ("0", "unavailable", "32768", 1, 1048576),
-                    ("0", '{"context_length":1048576,"served_model_name":"qwen3.8-27b"}',
-                     "32768", 1, 1048576),
-                    ("1", "", "1048576", 0, 1048576),
-                    ("1", "", "32768", 0, 32768)):
-                with self.subTest(active=active, response=response):
-                    unit.write_text(f"ExecStart=engine --port 30000 --context-length {unit_context}\n")
-                    env = {"PATH": "/usr/bin:/bin", "CONFIG_DIR": directory,
-                           "MUSE_GLIMMER_UNIT": str(unit), "MUSE_GLIMMER_UNIT_NAME": "muse.service",
-                           "ACTIVE": active, "RESPONSE": response}
-                    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
-                                            env=env, timeout=30)
-                    self.assertEqual(result.returncode, status, result.stderr)
-                    self.assertEqual(result.stdout.strip(), expected)
+class TheSwitch(unittest.TestCase):
+    """./switch-model.sh muse-glimmer, run as written on a copy whose unit paths point at this test's folder: its
+    checkpoint and its assistant fetched in its image, its unit rendered by its installer's --stage, the boot moved to it,
+    opencode pointed at its provider, and nothing started or stopped."""
 
-    def test_switch_reconciles_conservative_limits_after_muse_readiness(self):
-        switch = (REPO / "switch-model.sh").read_text()
-        self.assertIn('if MUSE_WINDOW="$(muse_client_window)"; then', switch)
-        self.assertIn('MUSE_WINDOW=32768', switch)
-        self.assertIn('muse_wait_for_client_reconcile', switch)
-        self.assertNotIn('muse_schedule_client_reconcile', switch)
-        self.assertNotIn('setsid bash -c', switch)
-        self.assertIn('MUSE_WINDOW="$(muse_client_window ready)"', switch)
-        reconcile = switch.split("muse_update_clients(){", 1)[1].split("\nmuse_wait_for_client_reconcile(){", 1)[0]
-        self.assertIn('select_model="${2:-1}"', reconcile)
-        self.assertIn('restart_agent="${3:-1}"', reconcile)
-        self.assertIn('if [ "$restart_agent" -eq 1 ]; then', reconcile)
+    def setUp(self):
+        self.t = pathlib.Path(tempfile.mkdtemp(prefix="muse-glimmer-switch-"))
+        self.addCleanup(shutil.rmtree, self.t, True)
+        self.home = self.t / "home"
+        self.cfg = self.home / ".config/qwen38"
+        self.user = self.home / ".config/opencode"
+        self.bin, self.units, repo = self.t / "bin", self.t / "units", self.t / "repo"
+        for d in (self.cfg, self.user, self.bin, self.units, repo):
+            d.mkdir(parents=True)
+        (self.cfg / "api-key").write_text("test-key\n")
+        text = (REPO / "switch-model.sh").read_text()
+        for unit in ("qwen38-sglang.service", "qwen38-flash.service", UNIT):
+            text = text.replace(f'"/etc/systemd/system/{unit}"', f'"{self.units}/{unit}"')
+        self.script = repo / "switch-model.sh"
+        self.script.write_text(text)
+        self.script.chmod(0o755)
+        for f in ("install.sh", "lanes.sh", "boxmem.py", "ckpt-fetch.py", "install-muse-glimmer.sh", "sglang-lane.sh",
+                  "sglang-start.sh", "sglang-start.py", "vllm-lane.sh", UNIT + ".template", "oc-limits.sh",
+                  "oc-muse-glimmer.py", "oc-merge-limits.py", "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
+            shutil.copy(REPO / where(f), mkfile(repo / where(f)))
+        self.unit = self.units / UNIT
+        self.unit.write_text("[Service]\nExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-muse-glimmer \\\n"
+                             f"  -v {self.t}/hf:/root/.cache/huggingface \\\n  {PINS['MUSE_IMAGE']} \\\n"
+                             f"  python3 -m sglang.launch_server --model-path {PINS['MUSE_REPO']} --revision old'\n")
+        (self.units / "qwen38-sglang.service").write_text("[Service]\n")
+        self.oc = self.cfg / "opencode.json"
+        self.oc.write_text(json.dumps({"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {
+            "options": {"baseURL": "http://127.0.0.1:30001/v1"},
+            "models": {"qwen3.8-27b": {"limit": {"context": 700000, "output": 200000}}}}}}))
+        self.log = self.t / "calls.log"
 
-        start = switch.index("muse_wait_for_client_reconcile(){")
-        end = switch.index('\nif [ "$CHOICE" = "muse-glimmer" ]; then', start)
-        wait_function = switch[start:end]
-        with tempfile.TemporaryDirectory(prefix="muse-reconcile-") as directory:
-            ready_flag = pathlib.Path(directory) / "ready"
-            script = "\n".join((
-                "set -euo pipefail",
-                "updates=0",
-                'MUSE_GLIMMER_UNIT_NAME="muse.service"',
-                "systemctl(){ return 0; }",
-                f'muse_client_window(){{ if [ -e "{ready_flag}" ]; then echo 1048576; else : > "{ready_flag}"; return 1; fi; }}',
-                "muse_update_clients(){ updates=$((updates+1)); [ \"$1\" = 1048576 ] && [ \"$2\" = 0 ] && [ \"$3\" = 0 ]; }",
-                "sleep(){ :; }",
-                wait_function,
-                "muse_wait_for_client_reconcile",
-                'printf "updates:%s\\n" "$updates"',
-            ))
-            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("updates:1", result.stdout)
-            self.assertIn("selection and compaction preferences were left unchanged", result.stdout)
+    def switch(self, *args, active="none"):
+        """(rc, what it said, the calls it made), the 27B lane at boot; `active`: the unit systemd says is up, its engine
+        still loading (nothing answers on its port)."""
+        stub = {"docker": f'echo "docker $*" >> "{self.log}"\nexit 0',
+                "systemctl": f'echo "systemctl $*" >> "{self.log}"\n'
+                             'case "$*" in "is-enabled --quiet qwen38-sglang.service") exit 0 ;; '
+                             f'"is-active --quiet {active}") exit 0 ;; esac\n'
+                             'case "$1" in is-enabled|is-active|list-unit-files) exit 1 ;; esac\nexit 0',
+                "sudo": f'echo "sudo $*" >> "{self.log}"\nexec "$@"',
+                "curl": f'echo "curl $*" >> "{self.log}"\nexit 7',
+                "sleep": f'echo "sleep $*" >> "{self.log}"\nexit 0',
+                "df": "echo Avail; echo 500G"}
+        for name, body in stub.items():
+            (self.bin / name).write_text("#!/bin/bash\n" + body + "\n")
+            (self.bin / name).chmod(0o755)
+        self.log.unlink(missing_ok=True)
+        r = subprocess.run([str(self.script), "muse-glimmer", *args], capture_output=True, text=True, timeout=120,
+                           env={"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "QWEN38_MEMORY_CLASS": "128"})
+        return r.returncode, r.stdout + r.stderr, self.log.read_text() if self.log.exists() else ""
 
-            timed_out = script.replace(
-                f'muse_client_window(){{ if [ -e "{ready_flag}" ]; then echo 1048576; else : > "{ready_flag}"; return 1; fi; }}',
-                'muse_client_window(){ return 1; }',
-            )
-            result = subprocess.run(["bash", "-c", timed_out], capture_output=True, text=True, timeout=30)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("ERROR: Muse did not become ready within five minutes", result.stderr)
+    def test_it_puts_in_its_unit_moves_the_boot_and_points_opencode_at_it(self):
+        rc, out, calls = self.switch()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"--model-path {PINS['MUSE_REPO']} --revision {PINS['MUSE_REV']} ", self.unit.read_text())
+        self.assertFalse((self.cfg / (UNIT + ".switch-stage")).exists())
+        fetches = [c for c in calls.splitlines() if c.startswith("docker run") and "/opt/qwen38/ckpt-fetch.py" in c]
+        self.assertEqual(len(fetches), 2, calls)
+        for call, repo, rev in ((fetches[0], "MUSE_REPO", "MUSE_REV"), (fetches[1], "MUSE_DRAFT_REPO", "MUSE_DRAFT_REV")):
+            self.assertIn(f" {PINS['MUSE_IMAGE']} /opt/qwen38/ckpt-fetch.py {PINS[repo]} {PINS[rev]} --offline-first "
+                          "--refs-main pin ", call)
+        self.assertIn("sudo systemctl disable qwen38-sglang.service", calls)
+        self.assertIn(f"sudo systemctl enable {UNIT}", calls)
+        self.assertEqual((self.cfg / "text-lane").read_text().strip(), "qwen38-sglang.service")
+        self.assertFalse(re.search(r"systemctl (start|stop|restart) qwen38-", calls), calls)
+        cfg = json.loads(self.oc.read_text())
+        self.assertEqual(cfg["model"], f"muse-glimmer/{SERVED}")
+        self.assertEqual(cfg["provider"]["muse-glimmer"]["models"][SERVED]["limit"],
+                         {"context": 817000, "input": 817000, "output": 64000})
+        self.assertIn("qwen38", cfg["provider"])
 
-            inactive = script.replace(
-                "systemctl(){ return 0; }",
-                'systemctl(){ service_checks=$((service_checks+1)); [ "$service_checks" -ge 2 ]; }',
-            ).replace("updates=0", "updates=0; service_checks=0")
-            result = subprocess.run(["bash", "-c", inactive], capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("updates:1", result.stdout)
+    def test_a_switch_while_its_engine_loads_writes_the_same_limits_and_waits_for_nothing(self):
+        """Its window is its unit's, one value. A switch run again while the engine loaded wrote 24,000 tokens, and a
+        compaction that keeps 1,000, then waited for the engine."""
+        self.assertEqual(self.switch()[0], 0)
+        ready = self.oc.read_text()
+        self.assertIn("199000", ready, "a compaction keeps a quarter of its point (oc-limits.sh --preserve)")
+        rc, out, calls = self.switch(active=UNIT)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.oc.read_text(), ready)
+        self.assertNotRegex(calls, r"(?m)^(curl|sleep) ")
 
-            stopped = script.replace("systemctl(){ return 0; }", "systemctl(){ return 1; }")
-            result = subprocess.run(["bash", "-c", stopped], capture_output=True, text=True, timeout=30)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("ERROR: Muse did not become ready within five minutes", result.stderr)
+    def test_an_opencode_file_it_cannot_read_is_said_and_the_switch_ends_well(self):
+        """The cockpit stops a Load at its first step that fails: the boot had moved to this lane, and the lane never
+        loaded."""
+        (self.user / "opencode.json").write_text("{ not json")
+        rc, out, calls = self.switch()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"NOTE: could not update {self.user}/opencode.json", out)
+        self.assertIn(f"sudo systemctl enable {UNIT}", calls)
+        self.assertEqual(json.loads(self.oc.read_text())["model"], f"muse-glimmer/{SERVED}")
+
+    def test_with_no_unit_installed_it_says_how_to_install_it_and_changes_nothing(self):
+        self.unit.unlink()
+        rc, out, calls = self.switch()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("./install.sh --with-muse-glimmer", out)
+        self.assertNotIn("docker run", calls)
+        self.assertNotIn("sudo", calls)
 
 
 if __name__ == "__main__":

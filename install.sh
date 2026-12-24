@@ -4027,16 +4027,14 @@ if [ "$OC_INKLING" -eq 1 ]; then
   OC_INKLING_CTX="${OC_INKLING_PAIR%% *}"; OC_INKLING_OUT="$(echo "$OC_INKLING_PAIR" | cut -d' ' -f2)"
   OC_INKLING_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label inkling 1048576 || true)"
 fi
-# The Muse Glimmer 1.5 30B lane, its own provider with the installed unit's window.
+# The Muse Glimmer 1.5 30B lane, its own provider (its own served model) with its unit, at its one window.
 [ -f "$MUSE_GLIMMER_UNIT_PATH" ] && OC_MUSE_GLIMMER=1
-OC_MUSE_GLIMMER_CTX=""; OC_MUSE_GLIMMER_OUT=""; OC_MUSE_GLIMMER_NAME=""; OC_MUSE_GLIMMER_WINDOW=1048576
+OC_MUSE_GLIMMER_CTX=""; OC_MUSE_GLIMMER_OUT=""; OC_MUSE_GLIMMER_NAME=""
 if [ "$OC_MUSE_GLIMMER" -eq 1 ]; then
-  OC_MUSE_GLIMMER_WINDOW="$({ grep -oE -- '--context-length [0-9]+' "$MUSE_GLIMMER_UNIT_PATH" || true; } | head -1 | awk '{print $2}')"
-  [ -n "$OC_MUSE_GLIMMER_WINDOW" ] || OC_MUSE_GLIMMER_WINDOW=1048576
-  OC_MUSE_GLIMMER_PAIR="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer --from "$MUSE_GLIMMER_UNIT_PATH")" \
+  OC_MUSE_GLIMMER_PAIR="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer)" \
     || die "oc-limits.sh refused muse-glimmer (repo bug: please open an issue)"
   OC_MUSE_GLIMMER_CTX="${OC_MUSE_GLIMMER_PAIR%% *}"; OC_MUSE_GLIMMER_OUT="$(echo "$OC_MUSE_GLIMMER_PAIR" | cut -d' ' -f2)"
-  OC_MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label muse-glimmer "$OC_MUSE_GLIMMER_WINDOW" || true)"
+  OC_MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label muse-glimmer 1048576 || true)"
 fi
 # The two TensorFold lanes' pairs: each its window, 524,288 tokens a request (oc-limits.sh says why), from one provider
 # script for the two (oc-tensorfold.py).
@@ -4841,7 +4839,7 @@ if [ "$INKLING_BOOT" -eq 1 ] && [ "$OC_INKLING" -eq 1 ]; then
 fi
 if [ "$MUSE_GLIMMER_BOOT" -eq 1 ] && [ "$OC_MUSE_GLIMMER" -eq 1 ]; then
   # the Muse Glimmer lane is this box's lane: opencode's default stays on it
-  OC_POINT_LANE=muse-glimmer; OC_POINT_CHOICE=muse-glimmer; OC_POINT_WINDOW="$OC_MUSE_GLIMMER_WINDOW"
+  OC_POINT_LANE=muse-glimmer; OC_POINT_CHOICE=muse-glimmer; OC_POINT_WINDOW=1048576
 fi
 if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ]; then
   # the Qwen4 35B-A3B lane is this box's lane: opencode's default stays on it

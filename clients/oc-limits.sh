@@ -375,18 +375,7 @@ case "$CHOICE" in
     # always reasons, in the answer's budget, and at its highest level when a request names none (its chat template).
     #     817,000 + 64,000 = 881,000  <=  1,064,960 x 0.92 x 0.90 = 881,786
     #     817,000 - 20,000 + 43,863 + 64,000 = 904,863  <=  1,048,576
-    case "$SELECTOR" in
-      "") MUSE_WINDOW="$(flag '--context-length')" ;;
-      *[!0-9]*) echo "oc-limits: Muse context must be a token count" >&2; exit 2 ;;
-      *) MUSE_WINDOW="$SELECTOR" ;;
-    esac
-    if [ -n "$MUSE_WINDOW" ] && [ "$MUSE_WINDOW" -lt 1048576 ]; then
-      [ "$MUSE_WINDOW" -gt 8192 ] || { echo "oc-limits: Muse context is too small" >&2; exit 2; }
-      CTX=$((MUSE_WINDOW - 8192)); [ "$CTX" -le 24000 ] || CTX=24000
-      OUT=4096; LABEL="local, ${MUSE_WINDOW} tokens"
-    else
-      CTX=817000; OUT=64000; LABEL="local, 1M"
-    fi
+    CTX=817000; OUT=64000; LABEL="local, 1M"
     ;;
   qwen4-35b|qwen4-35b-uncensored)
     # The Qwen4 35B-A3B lane serves the model's window, 1,048,576 tokens (its config's max_position_embeddings, which
