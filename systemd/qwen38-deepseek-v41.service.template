@@ -68,6 +68,7 @@ ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-de
     [ "$$waited" -lt "$$wait_s" ] || { echo "memory gate: qwen38-deepseek-v41.service needs __MEM_GATE_GIB__ GiB of memory available before it loads its model (about 108 GiB once loaded, and its session and its 4 GiB floor beside it), and this box has $$avail GiB available now, after a wait of $$waited s. Stop what else holds memory (the lanes beside it, a browser or another engine on the box), then Load the lane again." >&2; exit 78; }; \
     [ $$((waited - said)) -lt 30 ] || { said=$$waited; echo "preflight: qwen38-deepseek-v41.service waits for room: its engine needs __MEM_GATE_GIB__ GiB available to start and the box has $$avail GiB, waited $$waited s of $$wait_s." >&2; }; \
     sleep 2; done; \
+  [ "$$waited" -gt 0 ] && /bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-deepseek-v41.service began 2>/dev/null; \
   echo "preflight: qwen38-deepseek-v41.service starts: room for its engine, $$avail GiB available for the __MEM_GATE_GIB__ GiB it needs" >&2; \
   exec /usr/bin/docker run --rm --name qwen38-deepseek-v41 --gpus all \
   --network host --ipc host --ulimit memlock=-1 --no-healthcheck \

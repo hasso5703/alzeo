@@ -379,17 +379,18 @@ print(kib("need_mib"), kib("min_need_mib"), kib("extra_mib"), k if k in ("fixed"
     sleep 1
     exit 78
   fi
+  began(){ [ "$told" -lt 0 ] || [ ! -f "${0%/*}/lane-head.sh" ] || bash "${0%/*}/lane-head.sh" "$LANE" began 2>/dev/null; }   # after a wait
   t0=$SECONDS; told=-1
   while :; do
     have="$(awk '/^MemAvailable:/ {print $2; exit}' "$MEMINFO")"
-    case "$have" in ''|*[!0-9]*) echo "preflight: $LANE starts: MemAvailable not read, its engine checks its room itself" >&2; exit 0 ;; esac
+    case "$have" in ''|*[!0-9]*) echo "preflight: $LANE starts: MemAvailable not read, its engine checks its room itself" >&2; began; exit 0 ;; esac
     if [ "$have" -ge "$full" ]; then
       echo "preflight: $LANE starts: room for its engine, $(gib "$have") GiB available for the $(gib "$full") GiB it needs ($what)" >&2
-      exit 0
+      began; exit 0
     fi
     if [ "$have" -ge "$want" ]; then
       echo "preflight: $LANE starts: room for a smaller pool, $(gib "$have") GiB available, its full pool needs $(gib "$full") GiB ($what); it starts with less" >&2
-      exit 0
+      began; exit 0
     fi
     [ $((SECONDS - t0)) -ge "$ROOM_WAIT_S" ] && break
     # a calm wait for memory still coming back or being freed, said with the numbers

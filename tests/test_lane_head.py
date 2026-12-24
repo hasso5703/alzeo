@@ -170,6 +170,30 @@ class TheHead(unittest.TestCase):
         self.assertEqual(self.h.run(INV[0], extra=NO_WATCH)[0], 0, "a start by hand starts from zero")
         self.assertFalse(self.h.file("short"))
 
+    def test_the_wait_for_memory_is_no_part_of_the_engines_life(self):
+        """The room check runs after the head and waits up to 10 minutes: two engines that stopped at once after two minutes of
+        it were counted as two that stopped while they loaded, and the lane was given up at its third start instead of being
+        tried for ten minutes (found in review of v1.70.2). What waited says when the engine begins."""
+        def began(inv):
+            env = {"PATH": "/usr/bin:/bin", "HOME": str(self.h.t), "QWEN38_LANE_STATE": str(self.h.state), "INVOCATION_ID": inv,
+                   "QWEN38_HEAD_UPTIME": str(self.h.t / "uptime")}
+            r = subprocess.run(["bash", str(HEAD), UNIT, "began"], capture_output=True, text=True, env=env, timeout=30)
+            self.assertEqual((r.returncode, r.stdout + r.stderr), (0, ""))
+        began(INV[0])                                   # no start noted yet: nothing to say
+        self.assertIsNone(self.h.file("run"))
+        for i in range(3):
+            self.h.restarts(i); self.h.uptime(5000 + 200 * i)
+            rc, out = self.h.run(INV[i], extra=NO_WATCH)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual("stopped within seconds" in out, i > 0, out)
+            self.h.uptime(5000 + 200 * i + 150)         # 150 s of wait, then the engine, which stops 5 s later
+            began(INV[3])                               # another start's word is none of this one's
+            self.assertEqual(self.h.file("run"), f"{INV[i]} {5000 + 200 * i}")
+            began(INV[i])
+            self.assertEqual(self.h.file("run"), f"{INV[i]} {5000 + 200 * i + 150}")
+            (self.h.state / UNIT / "alive").write_text(f"{INV[i]} {5000 + 200 * i + 155}\n")
+        self.assertEqual(self.h.file("fails"), "0")
+
     def test_a_stop_within_seconds_between_two_while_loading_does_not_forgive_them(self):
         self.h.lived(INV[0], 5000, 200)
         self.h.restarts(1); self.h.uptime(5215)

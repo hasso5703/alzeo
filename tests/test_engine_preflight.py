@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 __import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
@@ -768,6 +769,37 @@ class TheMeasuredRoomOfALane(unittest.TestCase):
         self.assertIn("lacks room: its engine needs 124.0 GiB available to start", out)
         self.assertIn("more than this box can ever have with 121.6 GiB of memory in all", out)
         self.assertNotIn("waits for room", out)
+
+    def test_a_start_that_waited_for_its_room_begins_its_engines_life_then(self):
+        """lane-head.sh counts how long an engine lived from the start of the unit: the guard tells it when a wait is over, and
+        says nothing when there was none (found in review of v1.70.2)."""
+        self.table({"kind": "fixed", "need_mib": 96 * 1024})
+        state = self.box.t / "state" / "qwen38-test.service"
+        state.mkdir(parents=True)
+        (self.box.t / "uptime").write_text("5150.42 1.0\n")
+        inv = "a" * 32
+        env = {"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"), "QWEN38_PREFLIGHT_ROOM_WAIT_S": "20",
+               "QWEN38_LANE_STATE": str(self.box.t / "state"), "QWEN38_HEAD_UPTIME": str(self.box.t / "uptime"), "INVOCATION_ID": inv}
+        (state / "run").write_text(f"{inv} 5000\n")
+        self.mem(100)
+        rc, out, _ = self.box.run(mode="room", extra=env)
+        self.assertEqual((rc, (state / "run").read_text()), (0, f"{inv} 5000\n"), out)
+        self.mem(60)
+        back = threading.Timer(1.5, self.mem, (100,))
+        back.start()
+        self.addCleanup(back.join)
+        rc, out, _ = self.box.run(mode="room", extra=env)
+        self.assertIn("waits for room", out)
+        self.assertEqual((rc, (state / "run").read_text()), (0, f"{inv} 5150\n"), out)
+        # a wait that ends because the memory can no longer be read is over too
+        (state / "run").write_text(f"{inv} 5000\n")
+        self.mem(60)
+        lost = threading.Timer(1.5, (self.box.t / "meminfo").write_text, ("MemTotal: x kB\n",))
+        lost.start()
+        self.addCleanup(lost.join)
+        rc, out, _ = self.box.run(mode="room", extra=env)
+        self.assertIn("MemAvailable not read", out)
+        self.assertEqual((rc, (state / "run").read_text()), (0, f"{inv} 5150\n"), out)
 
     def test_a_setting_is_read_whole_and_as_the_engine_reads_it(self):
         """The cockpit's rule (dashboard/tests/test_lifecycle.py): a whole word, the last one when it is given twice."""

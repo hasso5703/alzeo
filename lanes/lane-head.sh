@@ -24,6 +24,8 @@
 # usage: lane-head.sh <unit> <health url>                 (inside a bash -c ExecStart, "; [ $$? = 78 ] && exit 78;")
 #        lane-head.sh <unit> <health url> -- <command...> (the head of an ExecStart that runs its engine directly: it
 #                                                         then execs that command, its argv untouched)
+#        lane-head.sh <unit> began                        (after this head, a wait for memory is over: the engine's life
+#                                                         counts from now, not from the start of the unit)
 set -u
 export LC_ALL=C
 UNIT="${1:-}"
@@ -37,7 +39,7 @@ elif [ $# -gt 0 ]; then
   echo "preflight: usage: lane-head.sh <unit> <health url> [-- <command...>]" >&2; exit 2
 fi
 case "$UNIT" in qwen38-*.service) ;; *) echo "preflight: usage: lane-head.sh <unit> <health url> [-- <command...>]" >&2; exit 2 ;; esac
-case "$URL" in http://*) ;; *) echo "preflight: usage: lane-head.sh <unit> <health url> [-- <command...>]" >&2; exit 2 ;; esac
+case "$URL" in http://*) ;; began) [ "$CMD" = 0 ] || exit 2 ;; *) echo "preflight: usage: lane-head.sh <unit> <health url> [-- <command...>]" >&2; exit 2 ;; esac
 
 SYSTEMCTL="${QWEN38_HEAD_SYSTEMCTL:-systemctl}"
 CURL="${QWEN38_HEAD_CURL:-curl}"
@@ -58,6 +60,14 @@ case "$INV" in *[!0-9a-f]*) INV="" ;; esac
 up() { local u="" _; read -r u _ < "$UPTIME" 2>/dev/null; number "${u%%.*}"; }
 number() { case "$1" in ''|*[!0-9]*) printf 0 ;; *) printf '%s' "$1" ;; esac; }
 noted() { local l=""; [ -f "$STATE/$1" ] && IFS= read -r l < "$STATE/$1"; printf '%s' "$l"; }   # a file's first line
+
+# what waited for memory after this head (the guard's room check, DeepSeek V4.1's own gate) says when the wait is over: two
+# engines that stopped at once after two minutes of it counted as two that stopped while they loaded (review of v1.70.2)
+if [ "$URL" = began ]; then
+  run="$(noted run)"
+  [ -n "$INV" ] && [ "${run%% *}" = "$INV" ] && printf '%s %s\n' "$INV" "$(up)" > "$STATE/run"
+  exit 0
+fi
 
 go() {  # the start goes on: the command after "--", or back to the unit's own script
   if [ "$CMD" = 1 ]; then exec "$@"; fi

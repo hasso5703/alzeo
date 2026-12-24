@@ -515,6 +515,8 @@ class TheStagedUnit(unittest.TestCase):
         self.assertEqual(starts, "preflight: qwen38-deepseek-v41.service starts: room for its engine, 116 GiB available for "
                                  "the 116 GiB it needs")
         self.assertEqual(passed, "GATE-PASSED")
+        self.assertRegex(exec_command(unit), r'\[ "\$waited" -gt 0 \] && /bin/bash \S+/lane-head\.sh qwen38-deepseek-v41\.service '
+                                             r"began 2>/dev/null; ", "its engine's life begins once the wait is over")
         # the cockpit's reading of the two: held while it waits, and no more once it goes on
         sys.path.insert(0, str(REPO / "dashboard"))
         self.addCleanup(sys.path.remove, str(REPO / "dashboard"))
