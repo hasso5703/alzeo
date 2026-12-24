@@ -166,9 +166,8 @@ render_unit(){
 }
 
 # The one part that needs root: the unit and its start scripts. A lane loaded on demand takes the new
-# unit whenever it changes: it serves nothing between Loads, and its next Load starts what this run
-# installed (the note vlane_put_unit keeps for a serving lane cannot apply to a stopped one, and this
-# lane is not a text lane: no boot record, no clients of the proxy to follow).
+# unit whenever it changes: its next Load starts what this run installed. This lane is not a text lane: no
+# boot record, no clients of the proxy to follow.
 install_service(){
   step "4/5 Service"
   llane_service_files
@@ -183,6 +182,11 @@ install_service(){
     *)    sudo systemctl daemon-reload
           echo "unit installed at $INSTALLED" ;;
   esac
+  # With no proof to follow, as at an update, a lane that serves goes on with what it started with: said, as the other
+  # lanes' installers say it (found in review of v1.70.2: this one said nothing)
+  if [ "$SMOKE" -eq 0 ] && lane_serves_older "$UNIT" "$INSTALLED" "$CONFIG_DIR/llamacpp-files.sh" "$CONFIG_DIR/engine-preflight.sh"; then
+    echo "NOTE: $VLANE_SHORT runs older files than the ones installed now (its unit or its start scripts); it runs these after: sudo systemctl restart $UNIT   (or Load it again from the cockpit)"
+  fi
 }
 
 # The room the files still missing need on the cache's disk, said before a byte is downloaded.
