@@ -217,13 +217,19 @@ try {
     await cdp('Page.navigate', { url: BASE + '/#now' });
     for (let i = 0; i < 100; i++) { try { if (await evalJs("document.readyState === 'complete' && typeof apply === 'function' && typeof startTransport === 'function'")) break; } catch { /* navigating */ } await sleep(100); }
     await evalJs(PAGE + '\ndocument.fonts.ready.then(() => 1)');
+    // the parts of the pool's gauge are the reading it shows, and slide with it: out of what the browser counts, the gauge
+    // itself staying among the boxes. Counted, a part that a reading of 0.4 GiB pushed past the gauge's edge weighed nothing,
+    // and the same part kept in sight (v1.70.2: an empty part takes no room any more) made the page read as less stable
+    const parts = await evalJs("(document.head.append(Object.assign(document.createElement('style'), {textContent: "
+      + "'.reservoir > .seg-m{display:none !important}'})), document.querySelectorAll('.reservoir > .seg-m').length)");
+    if (!parts) throw new Error('the pool gauge has no part under .reservoir > .seg-m: the shift below would count them');
     for (const theme of THEMES) for (const view of VIEWS) {
       if (theme !== 'indigo' && !['now', 'lanes'].includes(view)) continue;   // the other views share their parts with these two
       await evalJs(`(applyTheme('${theme}', false), showView('${view}'), window.scrollTo(0, 0), 1)`);
       const r = await evalJs(`window.__run(${theme === 'indigo'})`);
       ok(`${w} px, ${theme}, ${view}: none of its ${r.n} boxes moves through ${r.steps} snapshots`, r.n > 20 && r.steps > 50 && r.moved === 0, `${r.moved} moved: ${r.worst.join('; ')}`);
-      // the whole life of a box under the score the web calls good for a page's load: what is left is the pool's own gauge,
-      // whose parts are the reading, and words that end at a fixed edge (0.57 to 3.0 on the page before)
+      // the whole life of a box under the score the web calls good for a page's load: what is left is words that end at a
+      // fixed edge (0.57 to 3.0 on the page before)
       if (theme === 'indigo') ok(`${w} px, ${view}: what the browser counts as layout shift stays under 0.1`, r.shift < 0.1, r.shift);
     }
   }
