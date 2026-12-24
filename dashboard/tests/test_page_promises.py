@@ -110,6 +110,23 @@ class TheLoadSheetSaysItsDownload(unittest.TestCase):
         self.assertIn("Keeps the current startup settings", r["step"])
         self.assertNotIn("enabled at boot", r["step"])
 
+    def test_a_budget_that_does_not_fit_keeps_its_reason_once_the_plan_is_read(self):
+        """Load is off for the memory, and the time and the disk took the place of the reason a moment later (review of
+        v1.71.0)."""
+        room = """room: {serving: 'qwen38-sglang.service', avail_mib: 16384, mem_total_mib: 124546, keep_mib: 4096, holders: [], others: [],
+          units: {'qwen38-mistral-5-nano.service': {fits: false, verdict: 'no', kind: 'share', extra_mib: 4096, need_mib: 106224,
+                                                    free_after_mib: %d, short_mib: 0}}}, lanes_ready: {flash: true}"""
+        plan = "{target:'mistral-5-nano', state:'absent', need_bytes:63.4e9, mount:'/mnt/ssd', free:200e9, docker_free:80e9, shared_disk:false}"
+        whole = self.SHEET
+        self.addCleanup(setattr, type(self), "SHEET", whole)
+        said = {}
+        for free in (60000, 118000):
+            type(self).SHEET = whole.replace("lanes_ready: {flash: true}", room % free)
+            said[free] = self.nano_sheet(plan)
+        self.assertIn("Too little memory for", said[60000]["before"]["status"])
+        self.assertEqual(said[60000]["status"], said[60000]["before"]["status"])
+        self.assertIn("of weights to download", said[118000]["status"])
+
     def test_nano_load_counts_the_runtime_once_on_the_right_disk(self):
         plan = """{target:'mistral-5-nano', state:'absent', need_bytes:63.4e9,
                     mount:'/mnt/ssd', free:80e9, docker_free:80e9, shared_disk:true}"""

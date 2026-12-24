@@ -1977,7 +1977,7 @@ function drawJourney(target, opts, nano, refresh){
     setText('sh-status', `Too little memory for ${nanoBudgetLabel[nano.nano_budget]} now: choose a smaller budget, or close what `
       + 'is not needed. Nothing has stopped.');
   }
-  SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose, nano};
+  SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose, nano, short: !!(nr && !nr.fits)};
   if (!refresh) openSheet(nano ? 'sh-nano-window' : 'sh-go');
   if (steps.some(s => s.name === 'switch' || s.name === 'prepare')) journeyPlan(SHEET, unit);
 }
@@ -2038,7 +2038,8 @@ async function journeyPlan(sheet, unit){
   const room = [plan.free != null ? `${fmtGB(plan.free)} on ${plan.mount} (its checkpoint)` : '',
                 build && dockerFree != null && !plan.shared_disk ? `${fmtGB(dockerFree)} on Docker’s disk` : ''].filter(Boolean);
   const downloads = plan.state !== 'complete' || sheet.steps.some(s => s.name === 'prepare');
-  setText('sh-status', journeyTime(sheet.steps, unit, sheet.target, plan) + (downloads && room.length ? `. Free now: ${room.join(', ')}` : ''));
+  // too little memory for this budget: why Load is off stays beside it
+  if (!sheet.short) setText('sh-status', journeyTime(sheet.steps, unit, sheet.target, plan) + (downloads && room.length ? `. Free now: ${room.join(', ')}` : ''));
   if (detailed){
     const message = nanoSpaceWarning(plan, build);
     if (message){
