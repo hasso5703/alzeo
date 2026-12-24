@@ -4859,5 +4859,66 @@ class TheTranscriptionTab(unittest.TestCase):
         self.assertGreater(r["sentLen"], 100000)      # the whole WAV went out, not a stub
 
 
+class TheLoadKnowsTheRoom(unittest.TestCase):
+    """v1.70.2: a lane that would not fit once the serving lane stops is refused before any
+    step runs, with the numbers and what holds the memory, and the lane that serves keeps serving; one that would start
+    with a smaller pool says so in the Load's window; a lane the cockpit has no verdict for loads as before."""
+
+    def page(self, target, unit, verdict):
+        return run(self, r"""
+        const units = JSON.parse(JSON.stringify(UNITS));
+        units.units['qwen38-sglang.service'] = {active: 'inactive', enabled: 'disabled'};
+        units.units['qwen38-mistral-5-nano.service'] = {active: 'active', enabled: 'enabled'};
+        const now = Date.now() / 1000, args = %s;
+        const room = {serving: 'qwen38-mistral-5-nano.service', avail_mib: 16384, holders: ['python3 25.0 GiB'], units: {}};
+        if (args.v) room.units[args.unit] = args.v;
+        apply({config: {data: CONFIG, ts: now}, units: {data: units, ts: now},
+               lifecycle: {data: life({'qwen38-mistral-5-nano.service': eng('ready', {target: 'mistral-5-nano'}),
+                                       'qwen38-sglang.service': eng('stopped', {target: 'stock'})}), ts: now},
+               room: {data: room, ts: now}});
+        showView('lanes');
+        askJourney(args.target);
+        report({open: !$('scrim').hidden, toast: toastText(), warns: txt('sh-warns') || '',
+                label: laneLabel('qwen38-mistral-5-nano.service'), name: TARGET_NAME[args.target],
+                steps: [...$('sh-journey').children].map(li => li.textContent)});
+        """ % json.dumps({"target": target, "unit": unit, "v": verdict}))
+
+    def test_a_lane_that_does_not_fit_is_refused_before_anything_stops(self):
+        r = self.page("qwen4-35b-fp8", "qwen38-qwen4-35b-fp8.service",
+                      {"fits": False, "verdict": "no", "free_after_mib": 40960, "short_mib": 11264, "need_mib": 47848,
+                       "min_need_mib": None})
+        self.assertFalse(r["open"], "no step offered: nothing stops")
+        self.assertIn(f"{r['name']} needs 46.7 GiB of memory at its lowest point and 4 GiB beside it", r["toast"])
+        self.assertIn(f"would have 40.0 GiB once {r['label']} stops: 11.0 GiB short.", r["toast"])
+        self.assertIn("The largest other holders: python3 25.0 GiB.", r["toast"])
+        self.assertIn(f"{r['label']} keeps serving.", r["toast"])
+
+    def test_a_lane_that_starts_smaller_says_so_in_its_load(self):
+        r = self.page("stock", "qwen38-sglang.service",
+                      {"fits": True, "verdict": "smaller", "free_after_mib": 71680, "short_mib": 30720,
+                       "need_mib": 100352, "min_need_mib": 60000})
+        self.assertTrue(r["open"], r)
+        self.assertIn("starts with a smaller pool: the box would have 70.0 GiB, 30.0 GiB less than its full size takes", r["warns"])
+        self.assertTrue(r["steps"], r)
+
+    def test_a_lane_whose_minimum_is_not_measured_is_warned_of_and_loads(self):
+        r = self.page("stock", "qwen38-sglang.service",
+                      {"fits": True, "verdict": "warn", "free_after_mib": 71680, "short_mib": 32666, "need_mib": 100250,
+                       "min_need_mib": None, "kind": "adaptive"})
+        self.assertTrue(r["open"], "never refused")
+        self.assertIn("takes 97.9 GiB from an empty box, and the box would have 70.0 GiB: it starts with a smaller pool, "
+                      "and other programs' memory may go to swap", r["warns"])
+        self.assertIn("The largest other holders: python3 25.0 GiB.", r["warns"])
+
+    def test_a_lane_that_fits_or_has_no_verdict_loads_as_before(self):
+        for v in ({"fits": True, "verdict": "fits", "free_after_mib": 116736, "short_mib": 0, "need_mib": 47848,
+                   "min_need_mib": None}, None):
+            with self.subTest(verdict=v and v["verdict"]):
+                r = self.page("qwen4-35b-fp8", "qwen38-qwen4-35b-fp8.service", v)
+                self.assertTrue(r["open"], r)
+                self.assertNotIn("smaller pool", r["warns"])
+                self.assertNotIn("short.", r["toast"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1110,6 +1110,56 @@ def room_check(*, need_mib: int | None, avail_mib: int | None, serving_mib: int 
     return {"fits": False, "verdict": "no", "free_after_mib": free_after, "lowest_mib": lowest, "short_mib": short}
 
 
+def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None, serving_holds_mib: int | None,
+               holders: list[str], shares: dict | None = None, mem_total_mib: int | None = None,
+               configs: dict | None = None) -> dict:
+    """The cockpit's room collector, pure: for every lane of lanes/room.json, the verdict of a Load now (room_check), from
+    what is available, what the serving lane's own processes hold (freed by its stop, and by its own restart) and the
+    largest other holders, which the page names when it refuses. By the lane's kind:
+      fixed    : its measured need; short of it, refused ("no");
+      share    : a vLLM engine that asks MemTotal x its share (SHARES, read in its unit) at its start, and its own
+                 processes' measured extra; short of it, refused; its share unread, nothing is said of it;
+      adaptive : a lane that sizes its pool to what it finds; with its measured minimum, "smaller" between the two;
+                 WITHOUT one it is never refused, told instead ("warn", fits stays True): the steps of 2026-12-24 under
+                 occupied memory pushed the occupier to swap, so its true minimum is not measured.
+    A need measured with given settings of its unit (measured_with) holds only where CONFIGS, the installed units' text,
+    has them all: the 27B's unit is installed from three templates under one name; otherwise nothing is said of it."""
+    units = {}
+    serve = serving_holds_mib if serving else 0
+    for unit, e in ((table or {}).get("units") or {}).items():
+        if not isinstance(e, dict):
+            continue
+        mw = e.get("measured_with")
+        if isinstance(mw, list) and mw:
+            text = (configs or {}).get(unit)
+            have = " ".join(str(text).replace("\\\n", " ").split()) if isinstance(text, str) else ""
+            if not have or any(not isinstance(f, str) or " ".join(f.split()) not in have for f in mw):
+                continue
+        kind = e.get("kind")
+        mn = e.get("min_need_mib") if isinstance(e.get("min_need_mib"), int) else None
+        if kind == "share":
+            share = (shares or {}).get(unit)
+            if not isinstance(share, (int, float)) or not mem_total_mib or not isinstance(e.get("extra_mib"), int):
+                continue
+            need = -(-int(int(mem_total_mib) * 1024 * float(share)) // 1024) + e["extra_mib"]
+        elif isinstance(e.get("need_mib"), int):
+            need = e["need_mib"]
+            # a lane with its own memory gate in its unit (DeepSeek V4.1: '"$$avail" -ge N', N GiB available, a box's
+            # own choice): at least that gate, so a Load never stops the serving lane for a start the gate refuses
+            gate = re.search(r'"\$\$avail" -ge (\d+) \]', (configs or {}).get(unit) or "") if e.get("own_gate") else None
+            if gate:
+                need = max(need, int(gate.group(1)) * 1024 - (ROOM_FLOOR_MIB + ROOM_MARGIN_MIB))
+        else:
+            continue
+        v = room_check(need_mib=need, avail_mib=avail_mib, serving_mib=serve, min_need_mib=mn if kind == "adaptive" else None)
+        if kind == "adaptive" and mn is None and v["fits"] is False:
+            v = {**v, "fits": True, "verdict": "warn"}
+        units[unit] = {**v, "need_mib": need, "min_need_mib": mn, "kind": kind}
+    free_after = None if avail_mib is None else int(avail_mib) + (max(0, int(serving_holds_mib or 0)) if serving else 0)
+    return {"avail_mib": avail_mib, "serving": serving, "serving_holds_mib": serve, "free_after_mib": free_after,
+            "holders": list(holders or []), "units": units}
+
+
 # ── a start, watched: what moves, and when it barely does (pure) ────────────────────────────────────────
 # On 2026-11-29, under NVIDIA driver 615.71.09, the Inkling 2 Mini lane sat in its weights for 7 min 33 s, then for
 # 6 min 41 s, where 232 s is usual: no log line, 3 MiB/s of memory, the GPU at 942 MHz and 5 W, nothing read from the

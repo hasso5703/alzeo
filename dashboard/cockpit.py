@@ -4503,6 +4503,141 @@ def cgroup_reads(cg: Path | None) -> dict:
     return out
 
 
+# ── the room a Load needs (v1.70.2) ───────────────────────────────────────────────
+# lanes/room.json: each lane's need measured on the reference box. Every 5 s the cockpit works out the verdict of a
+# Load for each of those lanes (lc.room_state), from what is available, what the serving lane's OWN processes hold
+# (its container's anonymous memory and the GPU memory of its processes: the page cache, already counted available,
+# is not counted twice) and the largest other holders, which the page names when it refuses. The paths are here for
+# the tests.
+ROOM_TABLE = REPO_DIR / "lanes" / "room.json"
+ROOM_PROC = Path("/proc")
+ROOM_MEMINFO = Path("/proc/meminfo")
+_ROOM = {"key": None, "table": None}
+
+
+def room_table() -> dict | None:
+    try:
+        st = ROOM_TABLE.stat()
+    except OSError:
+        return None
+    key = (str(ROOM_TABLE), st.st_mtime_ns, st.st_size)
+    if key != _ROOM["key"]:
+        try:
+            _ROOM["table"] = json.loads(ROOM_TABLE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _ROOM["table"] = None
+        _ROOM["key"] = key
+    return _ROOM["table"]
+
+
+def _gpu_mib(mem) -> int:
+    m = re.match(r"\s*(\d+)", str(mem or ""))
+    return int(m.group(1)) if m else 0
+
+
+def _pid_cgroup(pid) -> str | None:
+    try:
+        return (ROOM_PROC / str(pid) / "cgroup").read_text().strip().splitlines()[-1].rsplit(":", 1)[-1]
+    except (OSError, IndexError):
+        return None
+
+
+def lane_holds_mib(unit: str, gpu_procs: list) -> tuple[int | None, set]:
+    """(MiB the lane's own processes hold, their pids on the GPU): its cgroup's anonymous memory and the GPU memory of
+    the processes in it. A little less than its stop frees, never more (the driver's own memory for it and the cgroup's
+    kernel memory are not listed by process: 99.5 GiB counted for Mistral 5 Nano in 1m dedicated, about 100.7 freed by
+    its stop, on the reference box on 2026-12-24), so the check errs on the side of refusing. None when its cgroup is not
+    found: the caller then cannot tell what its stop frees."""
+    cg = lane_cgroup(unit)
+    if cg is None:
+        return None, set()
+    try:
+        rel = "/" + str(cg.relative_to(CGROUP_DIR))
+    except ValueError:
+        return None, set()
+    anon = None
+    try:
+        for ln in (cg / "memory.stat").read_text().splitlines():
+            k, _, v = ln.partition(" ")
+            if k == "anon":
+                anon = int(v)
+                break
+    except (OSError, ValueError):
+        anon = None
+    if anon is None:
+        return None, set()
+    pids, gpu = set(), 0
+    for proc in gpu_procs or []:
+        pc = _pid_cgroup(proc.get("pid"))
+        if pc and (pc == rel or pc.startswith(rel + "/")):
+            pids.add(proc.get("pid"))
+            gpu += _gpu_mib(proc.get("mem"))
+    return anon // 1048576 + gpu, pids
+
+
+def room_holders(lane_pids: set, gpu_procs: list, top: int = 3) -> list[str]:
+    """The largest other holders of the memory: processes of 1 GiB or more of resident memory, and the GPU memory the
+    driver lists for processes that are not the serving lane's."""
+    rows = []
+    for st in ROOM_PROC.glob("[0-9]*/status"):
+        try:
+            txt = st.read_text()
+        except OSError:
+            continue
+        name = re.search(r"^Name:\s*(.+)$", txt, re.M)
+        rss = re.search(r"^VmRSS:\s*(\d+) kB", txt, re.M)
+        pid = st.parent.name
+        if name and rss and int(rss.group(1)) >= 1048576 and int(pid) not in lane_pids:
+            rows.append((int(rss.group(1)), name.group(1).strip()))
+    rows.sort(reverse=True)
+    out = [f"{n} {k / 1048576:.1f} GiB" for k, n in rows[:top]]
+    for proc in gpu_procs or []:
+        if proc.get("pid") not in lane_pids and _gpu_mib(proc.get("mem")) >= 1024:
+            out.append(f"GPU: {proc.get('pid')} {proc.get('name') or '?'} {_gpu_mib(proc.get('mem')) / 1024:.1f} GiB")
+    return out
+
+
+@guard
+def collect_room():
+    """5 s tier: the verdict of a Load for each lane of lanes/room.json, and what holds the memory (lc.room_state)."""
+    avail, total = None, None
+    try:
+        for ln in ROOM_MEMINFO.read_text().splitlines():
+            if ln.startswith("MemAvailable:"):
+                avail = int(ln.split()[1]) // 1024
+            elif ln.startswith("MemTotal:"):
+                total = int(ln.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        avail = None
+    table = room_table()
+    # the installed units: a share lane's share, the one its unit gives its engine (the last flag, as the start guard
+    # reads it), and the settings a need was measured with (lc.room_state skips a need its installed unit lacks)
+    shares, configs = {}, {}
+    for unit, e in ((table or {}).get("units") or {}).items():
+        if not isinstance(e, dict) or not (e.get("kind") == "share" or e.get("measured_with")):
+            continue
+        try:
+            text = (UNIT_DIR / unit).read_text()
+        except OSError:
+            continue
+        configs[unit] = text
+        if e.get("kind") == "share":
+            found = re.findall(r"--gpu-memory-utilization[ =]+([0-9]*\.?[0-9]+)", text)
+            if found:
+                shares[unit] = float(found[-1])
+    with LIFE_LOCK:
+        states = dict(LIFE.get("states") or {})
+    serving = next((u for u in lc.ENGINE_UNITS if states.get(u) in lc.BUSY_STATES), None)
+    with STATE_LOCK:
+        gpu = ((STATE.get("gpu") or {}).get("data") or {}).get("procs")
+    gpu = list(gpu or [])
+    holds, pids = (lane_holds_mib(serving, gpu) if serving else (0, set()))
+    if serving and holds is None:
+        avail = None   # what its stop frees cannot be read: the check says it cannot tell, and refuses nothing
+    return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds or 0,
+                         holders=room_holders(pids, gpu), shares=shares, mem_total_mib=total, configs=configs)
+
+
 def checkpoint_bytes(unit: str) -> int | None:
     """The bytes of the weight files in the snapshot a lane's unit names, None for a lane that loads a part of its
     repository (the GGUF, video and H3-Image lanes, and the TensorFold lanes, which load the files their view links), the
@@ -5873,6 +6008,8 @@ TIERS = [
     (5.0, {"transcribe": collect_transcribe}),
     # the other box of a pair, its own thread too: a box that went holds its read 8 s
     (5.0, {"pair": collect_pair}),
+    # the room a Load needs (v1.70.2): its own thread, as it reads every process's status
+    (5.0, {"room": collect_room}),
     (30.0, {"engine_info": collect_engine_info, "engine_table": collect_engine_table, "api": collect_api,
             "repo": collect_repo,
             "kernel": collect_kernel,

@@ -3363,3 +3363,102 @@ class TheRoomALoadNeeds(unittest.TestCase):
         v = lc.room_check(need_mib=100 * self.GIB, avail_mib=50 * self.GIB, serving_mib=-30 * self.GIB)
         self.assertEqual(v["free_after_mib"], 50 * self.GIB)
         self.assertFalse(v["fits"])
+
+class TheRoomOfEveryLane(unittest.TestCase):
+    """The cockpit's room collector (v1.70.2): for every lane of lanes/room.json with a measured need, the verdict of a
+    Load now (room_check), from what is available, the serving lane's own holdings (freed by its stop; a lane's own
+    restart frees them too) and the largest other holders, which the page names when it refuses."""
+    GIB = 1024
+    TABLE = {"units": {
+        "qwen38-qwen4-35b-fp8.service": {"kind": "fixed", "need_mib": 47848},
+        "qwen38-sglang.service": {"kind": "adaptive", "need_mib": 100352, "min_need_mib": 60000},
+        "qwen38-nemotron.service": {"kind": "share", "extra_mib": 6656}}}
+
+    def test_each_lane_with_a_need_gets_its_verdict_and_a_share_lane_none(self):
+        st = lc.room_state(self.TABLE, avail_mib=16 * self.GIB, serving="qwen38-mistral-5-nano.service",
+                           serving_holds_mib=100 * self.GIB, holders=["python3 25.0 GiB"])
+        self.assertEqual(st["free_after_mib"], 116 * self.GIB)
+        self.assertEqual(st["units"]["qwen38-qwen4-35b-fp8.service"]["verdict"], "fits")
+        self.assertEqual(st["units"]["qwen38-sglang.service"]["verdict"], "fits")
+        self.assertNotIn("qwen38-nemotron.service", st["units"], "its unit checks the share itself")
+        self.assertEqual(st["holders"], ["python3 25.0 GiB"])
+
+    def test_a_box_held_by_other_programs_refuses_and_says_smaller(self):
+        st = lc.room_state(self.TABLE, avail_mib=10 * self.GIB, serving="qwen38-mistral-5-nano.service",
+                           serving_holds_mib=60 * self.GIB, holders=["Web Content 40.0 GiB"])
+        self.assertEqual(st["units"]["qwen38-qwen4-35b-fp8.service"]["verdict"], "fits")
+        self.assertEqual(st["units"]["qwen38-sglang.service"]["verdict"], "smaller")
+        st = lc.room_state(self.TABLE, avail_mib=10 * self.GIB, serving=None, serving_holds_mib=0, holders=[])
+        self.assertEqual(st["units"]["qwen38-qwen4-35b-fp8.service"]["verdict"], "no")
+
+    def test_a_lane_that_sizes_its_pool_without_a_measured_minimum_is_warned_of_not_refused(self):
+        """Its minimum is not measured (the 24/12 steps under occupied memory pushed the occupier to swap): a Load is
+        never refused for it, it is told the numbers instead (verdict "warn", fits stays True)."""
+        table = {"units": {"qwen38-sglang.service": {"kind": "adaptive", "need_mib": 100250}}}
+        st = lc.room_state(table, avail_mib=10 * self.GIB, serving="qwen38-mistral-5-nano.service",
+                           serving_holds_mib=60 * self.GIB, holders=[])
+        v = st["units"]["qwen38-sglang.service"]
+        self.assertEqual((v["fits"], v["verdict"]), (True, "warn"), v)
+        self.assertGreater(v["short_mib"], 0)
+        st = lc.room_state(table, avail_mib=40 * self.GIB, serving="qwen38-mistral-5-nano.service",
+                           serving_holds_mib=80 * self.GIB, holders=[])
+        self.assertEqual(st["units"]["qwen38-sglang.service"]["verdict"], "fits")
+
+    def test_a_share_lanes_need_is_its_share_of_the_memory_and_its_measured_extra(self):
+        """A vLLM engine with a fixed share asks MemTotal x share at its start (its unit's --gpu-memory-utilization):
+        the Load checks that and its own processes' measured extra before it stops the serving lane."""
+        table = {"units": {"qwen38-mistral-5-nano.service": {"kind": "share", "extra_mib": 4096}}}
+        total = 124546   # MiB, the reference box's MemTotal (127,535,268 KiB)
+        st = lc.room_state(table, avail_mib=10 * self.GIB, serving="qwen38-qwen4-35b-fp8.service",
+                           serving_holds_mib=45 * self.GIB, holders=[], shares={"qwen38-mistral-5-nano.service": 0.82},
+                           mem_total_mib=total)
+        v = st["units"]["qwen38-mistral-5-nano.service"]
+        need = -(-int(total * 0.82 * 1024) // 1024) + 4096
+        self.assertEqual(v["need_mib"], need)
+        self.assertEqual(v["verdict"], "no", v)
+        st = lc.room_state(table, avail_mib=60 * self.GIB, serving="qwen38-qwen4-35b-fp8.service",
+                           serving_holds_mib=50 * self.GIB, holders=[], shares={"qwen38-mistral-5-nano.service": 0.82},
+                           mem_total_mib=total)
+        self.assertEqual(st["units"]["qwen38-mistral-5-nano.service"]["verdict"], "fits")
+        # its share unread (no unit file): nothing said of it
+        st = lc.room_state(table, avail_mib=60 * self.GIB, serving=None, serving_holds_mib=0, holders=[], shares={},
+                           mem_total_mib=total)
+        self.assertNotIn("qwen38-mistral-5-nano.service", st["units"])
+
+    def test_a_need_holds_only_where_the_installed_unit_has_the_settings_it_was_measured_with(self):
+        """The 27B's unit is installed from three templates under one name: its need, measured with the 1M one, says
+        what it was measured with (measured_with), and the Load says nothing of it on a box whose unit lacks that."""
+        table = {"units": {"qwen38-sglang.service": {"kind": "adaptive", "need_mib": 100255,
+                                                     "measured_with": ["--context-length 1010000", "--mem-fraction-static 0.76"]}}}
+        kw = dict(avail_mib=10 * self.GIB, serving=None, serving_holds_mib=0, holders=[])
+        st = lc.room_state(table, configs={"qwen38-sglang.service": "x --mem-fraction-static 0.65 y"}, **kw)
+        self.assertNotIn("qwen38-sglang.service", st["units"], "the 64 GB template: the Load goes as before")
+        self.assertNotIn("qwen38-sglang.service", lc.room_state(table, **kw)["units"], "its unit unread: nothing said")
+        st = lc.room_state(table, configs={"qwen38-sglang.service": "x --context-length  1010000 \\\n  --mem-fraction-static 0.76"},
+                           **kw)
+        self.assertEqual(st["units"]["qwen38-sglang.service"]["verdict"], "warn")
+
+    def test_a_lane_with_its_own_memory_gate_is_checked_against_that_gate_too(self):
+        """DeepSeek V4.1's unit refuses its own start under its gate (116 GiB available by default, a box's own choice
+        otherwise, in its installed unit): the Load asks at least that, or it would stop the serving lane for a start
+        the gate then refuses."""
+        table = {"units": {"qwen38-deepseek-v41.service": {"kind": "fixed", "need_mib": 114346, "own_gate": True,
+                                                           "measured_with": ["--mem-budget-mb 110000"]}}}
+        unit = 'x --mem-budget-mb 110000 y; [ "$$avail" -ge 116 ] || { echo "memory gate: ..."; exit 78; }'
+        kw = dict(serving="qwen38-mistral-5-nano.service", serving_holds_mib=100 * self.GIB, holders=[])
+        # 115.8 GiB once the Nano stops: the measured need and 4 GiB beside it fit, the gate does not
+        st = lc.room_state(table, avail_mib=int(15.8 * self.GIB), configs={"qwen38-deepseek-v41.service": unit}, **kw)
+        v = st["units"]["qwen38-deepseek-v41.service"]
+        self.assertEqual((v["verdict"], v["need_mib"]), ("no", 116 * self.GIB - 4096), v)
+        st = lc.room_state(table, avail_mib=16 * self.GIB, configs={"qwen38-deepseek-v41.service": unit}, **kw)
+        self.assertEqual(st["units"]["qwen38-deepseek-v41.service"]["verdict"], "fits")
+        # a box that chose a lower gate: the measured need decides
+        st = lc.room_state(table, avail_mib=int(15.8 * self.GIB),
+                           configs={"qwen38-deepseek-v41.service": unit.replace("-ge 116", "-ge 112")}, **kw)
+        self.assertEqual(st["units"]["qwen38-deepseek-v41.service"]["need_mib"], 114346)
+
+    def test_no_reading_tells_nothing(self):
+        st = lc.room_state(self.TABLE, avail_mib=None, serving=None, serving_holds_mib=0, holders=[])
+        self.assertTrue(all(v["fits"] is None for v in st["units"].values()), st)
+        self.assertEqual(lc.room_state(None, avail_mib=50 * self.GIB, serving=None, serving_holds_mib=0, holders=[])["units"], {})
+

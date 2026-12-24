@@ -1792,7 +1792,29 @@ function askJourney(target, opts = {}){
   if (!installed(unit)) return toast(`${LANE_NAME[unit]} is not installed on this box. ${installHint(unit)}`, 'warn', 7000);
   if (unit === CLIPSTRAL_UNIT && servingEngine()?.[0] === MISTRAL_5_NANO_UNIT)
     return toast('Stop Nano before starting Clipstral. ' + NANO_CLIPSTRAL_NOTE, 'warn', 7000);
+  // v1.70.2: a lane that would not fit once the serving lane stops is refused BEFORE any
+  // step runs, so the lane that serves keeps serving, and the numbers say what to close
+  const room = roomVerdict(unit);
+  if (room && room.verdict === 'no') return toast(roomRefusal(target, unit, room), 'err', 14000);
   drawJourney(target, opts, pickNano(target, opts), false);
+}
+// The cockpit's verdict of a Load for this lane now (collect_room, lifecycle.room_check), null when it has none.
+function roomVerdict(unit){
+  const v = F.room && F.room.units ? F.room.units[unit] : null;
+  return v && v.verdict ? v : null;
+}
+const roomGiB = mib => (mib / 1024).toFixed(1);
+function roomHolders(){
+  const h = (F.room && F.room.holders) || [];
+  return h.length ? ` The largest other holders: ${h.join(', ')}.` : '';
+}
+function roomRefusal(target, unit, v){
+  const serving = F.room && F.room.serving && F.room.serving !== unit ? F.room.serving : null;
+  const need = v.min_need_mib || v.need_mib;
+  return `${TARGET_NAME[target]} needs ${roomGiB(need)} GiB of memory at its lowest point and 4 GiB beside it, and the box `
+    + (serving ? `would have ${roomGiB(v.free_after_mib)} GiB once ${laneLabel(serving)} stops` : `has ${roomGiB(v.free_after_mib)} GiB available`)
+    + `: ${roomGiB(v.short_mib)} GiB short.${roomHolders()} Close what is not needed, then load it again.`
+    + (serving ? ` ${laneLabel(serving)} keeps serving.` : '');
 }
 function drawJourney(target, opts, nano, refresh){
   // A generic switch would change the boot lane without the Nano opt-in.
@@ -1807,6 +1829,15 @@ function drawJourney(target, opts, nano, refresh){
   // which are a Load's that takes that turn from the lane that serves, is true of it (code review of v1.60.0)
   const serving = BESIDE_UNITS.has(unit) ? null : servingEngine();
   const warns = roomWarns(unit, target, steps);
+  const room = roomVerdict(unit);
+  // a lane that sizes its pool to what it finds, its minimum not measured: never refused, told the numbers
+  if (room && room.verdict === 'warn')
+    warns.push(`${TARGET_NAME[target]} takes ${roomGiB(room.need_mib)} GiB from an empty box, and the box would have `
+      + `${roomGiB(room.free_after_mib)} GiB: it starts with a smaller pool, and other programs' memory may go to swap, `
+      + `which slows them.${roomHolders()}`);
+  if (room && room.verdict === 'smaller')
+    warns.push(`${TARGET_NAME[target]} starts with a smaller pool: the box would have ${roomGiB(room.free_after_mib)} GiB, `
+      + `${roomGiB(room.short_mib)} GiB less than its full size takes, so it holds fewer tokens at once.${roomHolders()}`);
   if (nano){
     setText('sh-lede', 'Text and images · Up to 32 simultaneous requests. The Mistral 5 Ecosystem Open-Weight License applies.'
       + (steps.some(s => s.name === 'prepare') ? ` First build needs about ${NANO_BUILD_GIB} GiB on Docker’s disk.` : '')
@@ -2592,6 +2623,8 @@ on('update', d => { F.update = d || {}; });
 // runtime at the first Load): true, false, or null for a lane not installed
 on('lanes_ready', d => { F.lanesReady = d || {}; });
 on('lanes_startable', d => { F.lanesStartable = d || {}; });
+// the room a Load needs (v1.70.2): the cockpit's verdict for each lane of lanes/room.json, and what holds the memory
+on('room', d => { F.room = d && !d.error ? d : null; });
 // an update that waits for a lane's Load: {unit: [what its new unit lacks]} (cockpit.py, pending_units)
 on('pending', d => { F.pending = d || {}; });
 // the target each waiting unit serves (cockpit.py, pending_target): a Load toward another target neither
