@@ -3326,6 +3326,23 @@ class TheRoomALoadNeeds(unittest.TestCase):
             v = lc.room_check(**kw)
             self.assertIsNone(v["fits"], v)
 
+    def test_a_lane_that_sizes_its_pool_to_what_it_finds_starts_smaller_between_its_minimum_and_its_full_need(self):
+        """SGLang (kv_cache_configurator.py, 1.0.0) and the Nano's extensible cache take most of what they find: their
+        measured need from an empty box is their full size, not their floor. Between the two the Load says the lane
+        starts with a smaller pool; under the minimum it is refused."""
+        kw = dict(serving_mib=0, floor_mib=3 * self.GIB, margin_mib=1 * self.GIB, min_need_mib=50 * self.GIB)
+        full = lc.room_check(need_mib=96 * self.GIB, avail_mib=110 * self.GIB, **kw)
+        self.assertEqual((full["fits"], full["verdict"]), (True, "fits"))
+        smaller = lc.room_check(need_mib=96 * self.GIB, avail_mib=70 * self.GIB, **kw)
+        self.assertEqual((smaller["fits"], smaller["verdict"]), (True, "smaller"), smaller)
+        self.assertEqual(smaller["short_mib"], 30 * self.GIB, "what the full pool lacks")
+        no = lc.room_check(need_mib=96 * self.GIB, avail_mib=53 * self.GIB, **kw)
+        self.assertEqual((no["fits"], no["verdict"]), (False, "no"), no)
+        self.assertEqual(no["short_mib"], 1 * self.GIB, "what the minimum lacks")
+        # without a minimum, the measured need is the bound: no "smaller" state is made up
+        two = lc.room_check(need_mib=96 * self.GIB, avail_mib=70 * self.GIB, serving_mib=0)
+        self.assertEqual((two["fits"], two["verdict"]), (False, "no"))
+
     def test_negative_or_odd_inputs_are_not_taken_for_room(self):
         # a serving lane said to hold less than nothing adds nothing
         v = lc.room_check(need_mib=100 * self.GIB, avail_mib=50 * self.GIB, serving_mib=-30 * self.GIB)

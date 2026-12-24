@@ -1078,17 +1078,31 @@ ROOM_MARGIN_MIB = 1 * 1024   # what a measured lowest point moves from one start
 
 
 def room_check(*, need_mib: int | None, avail_mib: int | None, serving_mib: int | None = 0,
-               floor_mib: int = ROOM_FLOOR_MIB, margin_mib: int = ROOM_MARGIN_MIB) -> dict:
+               floor_mib: int = ROOM_FLOOR_MIB, margin_mib: int = ROOM_MARGIN_MIB,
+               min_need_mib: int | None = None) -> dict:
     """Whether a lane that needs NEED (MiB, its measured lowest point from an empty box) fits once the serving lane,
-    whose own processes hold SERVING, is stopped: {"fits": True | False | None, "free_after_mib", "lowest_mib",
-    "short_mib"}. It fits when the box's lowest point (free after the stop, less the need) keeps the floor and the
-    margin. None when it cannot tell (no measured need, no reading of the box): the caller does not refuse then."""
+    whose own processes hold SERVING, is stopped: {"fits": True | False | None, "verdict": "fits" | "smaller" | "no" |
+    None, "free_after_mib", "lowest_mib", "short_mib"}. It fits when the box's lowest point (free after the stop, less
+    the need) keeps the floor and the margin. A lane that sizes its pool to what it finds (SGLang, the Nano's extensible
+    cache) has a MINIMUM below its full need: between the two it starts with a smaller pool ("smaller", fits still,
+    short_mib what the full pool lacks); under the minimum it does not ("no", short_mib what the minimum lacks). Without a
+    minimum the measured need is the bound. None when it cannot tell (no measured need, no reading of the box): the
+    caller does not refuse then."""
     if need_mib is None or avail_mib is None:
-        return {"fits": None, "free_after_mib": None, "lowest_mib": None, "short_mib": 0}
+        return {"fits": None, "verdict": None, "free_after_mib": None, "lowest_mib": None, "short_mib": 0}
     free_after = int(avail_mib) + max(0, int(serving_mib or 0))
+    keep = int(floor_mib) + int(margin_mib)
     lowest = free_after - int(need_mib)
-    short = max(0, int(floor_mib) + int(margin_mib) - lowest)
-    return {"fits": short == 0, "free_after_mib": free_after, "lowest_mib": lowest, "short_mib": short}
+    short = max(0, keep - lowest)
+    if short == 0:
+        return {"fits": True, "verdict": "fits", "free_after_mib": free_after, "lowest_mib": lowest, "short_mib": 0}
+    if min_need_mib is not None and int(min_need_mib) < int(need_mib):
+        short_min = max(0, keep - (free_after - int(min_need_mib)))
+        if short_min == 0:
+            return {"fits": True, "verdict": "smaller", "free_after_mib": free_after, "lowest_mib": lowest, "short_mib": short}
+        return {"fits": False, "verdict": "no", "free_after_mib": free_after, "lowest_mib": free_after - int(min_need_mib),
+                "short_mib": short_min}
+    return {"fits": False, "verdict": "no", "free_after_mib": free_after, "lowest_mib": lowest, "short_mib": short}
 
 
 # ── a start, watched: what moves, and when it barely does (pure) ────────────────────────────────────────
