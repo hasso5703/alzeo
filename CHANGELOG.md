@@ -27,13 +27,22 @@ to be made, which is why it is in beta ([the lane](docs/muse-glimmer-lane.md)).
   out as an object, the text `true` as a boolean. The lane fixes it in the container at each start
   (`lanes/sglang-start-muse.py`), checked against the text it replaces: where the tool's schema says `string`, the client
   gets the exact text ([upstream.md](docs/upstream.md) says what a union, a null or no schema gives).
+- **A second checkpoint, by choice: Blackfrost AI's DERISKED version** (`muse-glimmer-derisked`), Muse Glimmer 1.5 30B with
+  its refusals removed by its publisher, for authorized security research. It is never a default. The cockpit's card
+  offers both versions, as do `./switch-model.sh` and `MUSE_GLIMMER_TARGET`, and an update keeps the one the box serves. It
+  runs in the publisher's own NVFP4 (25.3 GB), with the same assistant, flags and served name, at a memory share of 0.59, a
+  calculation. **Nothing of it is measured here yet.** Meta's usage policy for the model asks not to remove its safety
+  measures: [the lane's page](docs/muse-glimmer-lane.md#the-derisked-version) quotes that point, to read before a Load.
+  The option and its first documentation come from [@erikvullings](https://github.com/erikvullings)
+  ([#110](https://github.com/hasso5703/alzeo/pull/110)).
 
 What an update does: it puts in the lane's unit, on demand, and the proxy and the cockpit restart. The lane that serves
 goes on: no file its engine reads changes.
 
 Tests: `tests/test_proxy_muse_glimmer.py` (each level on each route, System One),
 `tests/test_muse_glimmer_lane.py` (the unit, the pair, the switch run whole, while the engine loads and with an opencode
-file that cannot be read),
+file that cannot be read, and the second checkpoint: its unit, an update that keeps it, a switch there and back, the
+clients' entry that follows),
 `tests/test_sglang_start_muse.py` (a string, a union, a number, a null, no schema, and that no Qwen lane's engine reads
 the file), and `dashboard/tests/test_muse_glimmer_cockpit.py`.
 
