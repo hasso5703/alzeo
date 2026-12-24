@@ -401,7 +401,7 @@ class TheEngineOfALaneBeside(unittest.TestCase):
         self.box.smi("exit 0")
         rc, out, _ = self.box.run(mode="alone")
         self.assertEqual(rc, 2, out)
-        self.assertIn("usage: engine-preflight.sh <unit name> [beside|room]", out)
+        self.assertIn("usage: engine-preflight.sh <unit name> [beside|room|room-measured]", out)
 
     def test_its_unit_runs_it_beside_and_its_installer_puts_it_in_place(self):
         text = (REPO / "systemd/qwen38-ocr.service.template").read_text()
@@ -523,7 +523,7 @@ class TheCockpitReadsWhatItWrites(unittest.TestCase):
         self.assertEqual(rc, 78, out)
         said = self.lc.parse_preflight(out.splitlines())
         self.assertEqual(said["verdict"], "lacks room", out)
-        self.assertTrue(said["reason"].startswith("its engine needs 93.0 GiB available to start"), said)
+        self.assertTrue(said["reason"].startswith("its engine needs 97.0 GiB available to start"), said)
         self.assertFalse(said["reason"].endswith("."), "the cockpit adds the period: a second one read \"..\"")
         flags = self.lc.preflight_flags({"state": "failed"}, unit_sub="dead", preflight=said)
         self.assertEqual(flags.get("room"), said["reason"])
@@ -553,6 +553,8 @@ class TheCockpitReadsWhatItWrites(unittest.TestCase):
 # Nano's container, 2026-12-23), and the 3 GiB the guard adds for the engine's own processes (engine-preflight.sh)
 BOX_TOTAL_KIB = 127535268
 EXTRA_KIB = 3072 * 1024
+# and the box's floor and margin (3 + 1 GiB), which the room mode keeps beside every engine since v1.70.2
+KEEP_KIB = 4 * 1048576
 
 
 def vllm_asks_kib(share):
@@ -596,7 +598,7 @@ class TheRoomAVllmEngineAsks(unittest.TestCase):
         for share in ("0.615", "0.62", "0.635", "0.66", "0.70", "0.74", "0.75", "0.8", "0.80", "0.82"):
             with self.subTest(share=share):
                 self.unit_command(share=share)
-                want = vllm_asks_kib(share) + EXTRA_KIB
+                want = vllm_asks_kib(share) + EXTRA_KIB + KEEP_KIB
                 self.mem(want)
                 rc, out, _ = self.room()
                 self.assertEqual(rc, 0, out)
@@ -613,8 +615,8 @@ class TheRoomAVllmEngineAsks(unittest.TestCase):
         self.mem(74629120)
         rc, out, _ = self.room()
         self.assertEqual(rc, 78, out)
-        self.assertIn("preflight: qwen38-test.service lacks room: its engine needs 93.0 GiB available to start (74% of the "
-                      "memory and what its own processes take first) and the box has 71.2 GiB.", out)
+        self.assertIn("preflight: qwen38-test.service lacks room: its engine needs 97.0 GiB available to start (74% of the "
+                      "memory, what its own processes take first and 4 GiB for the box) and the box has 71.2 GiB.", out)
         self.assertIn("The largest other holders: python3 25.0 GiB, llama-server 2.0 GiB, GPU: 103 python3 30000 MiB.", out)
         self.assertNotIn("sglang", out, "under 1 GiB, a process is not named")
         self.assertIn("Load the lane with a smaller memory setting where it has one, then start it again", out)
@@ -637,7 +639,7 @@ class TheRoomAVllmEngineAsks(unittest.TestCase):
     def test_the_share_is_the_units_own_command_and_its_last_flag(self):
         """The setting a Load wrote in the unit is the one checked: read from the command systemd runs, never a copy."""
         self.unit_command(body="/bin/bash -c docker run --gpu-memory-utilization=0.5 x --gpu-memory-utilization 0.82 y")
-        want = vllm_asks_kib("0.82") + EXTRA_KIB
+        want = vllm_asks_kib("0.82") + EXTRA_KIB + KEEP_KIB
         self.mem(want - 1)
         self.assertEqual(self.room()[0], 78)
         self.mem(want)
@@ -656,7 +658,7 @@ class TheRoomAVllmEngineAsks(unittest.TestCase):
     def test_memory_coming_back_is_waited_for(self):
         """The lane that served before gives its memory back within seconds: a start a little early is not refused."""
         import threading
-        want = vllm_asks_kib("0.74") + EXTRA_KIB
+        want = vllm_asks_kib("0.74") + EXTRA_KIB + KEEP_KIB
         self.mem(want - 1048576)
         threading.Timer(1.5, self.mem, (want,)).start()
         rc, out, secs = self.room(wait_s=6)
@@ -730,7 +732,7 @@ class TheMeasuredRoomOfALane(unittest.TestCase):
 
     def test_a_table_it_cannot_read_or_without_the_lane_falls_back_to_the_share(self):
         (self.box.t / "systemctl").write_text("#!/bin/sh\necho '{ argv[]=/bin/bash -c docker run --gpu-memory-utilization 0.74 ; }'\n")
-        want = vllm_asks_kib("0.74") + EXTRA_KIB
+        want = vllm_asks_kib("0.74") + EXTRA_KIB + KEEP_KIB
         for text in ("not json", json.dumps({"units": {"qwen38-other.service": {"need_mib": 10}}}),
                      json.dumps({"units": {"qwen38-test.service": {"need_mib": "96"}}})):
             with self.subTest(table=text[:30]):
@@ -740,11 +742,60 @@ class TheMeasuredRoomOfALane(unittest.TestCase):
                 (self.box.t / "meminfo").write_text(f"MemTotal:       {BOX_TOTAL_KIB} kB\nMemAvailable:   {want - 1} kB\n")
                 self.assertEqual(self.room()[0], 78)
 
+    def test_a_lane_that_sizes_its_pool_without_a_measured_minimum_is_never_refused(self):
+        self.table({"kind": "adaptive", "need_mib": 96 * 1024})
+        self.mem(40)
+        rc, out, secs = self.room(wait_s=30)
+        self.assertEqual(rc, 0, out)
+        self.assertLess(secs, 10, "no wait either")
+        self.assertIn("starts: with less than its full size, 40.0 GiB available where it takes 100.0 GiB from an empty box; "
+                      "it starts with a smaller pool, and other programs' memory may go to swap", out)
+        self.mem(101)
+        rc, out, _ = self.room()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("starts: room for its engine", out)
+
+    def test_a_need_measured_with_other_settings_is_not_used(self):
+        """The 27B's unit is installed from three templates (262K, 1M, 64 GB) under one name: its need, measured with
+        the 1M one, names the settings it was measured with, and a unit without them is left to its engine."""
+        self.table({"kind": "fixed", "need_mib": 96 * 1024,
+                    "measured_with": ["--context-length 1010000", "--mem-fraction-static 0.76"]})
+        self.mem(60)
+        (self.box.t / "systemctl").write_text(
+            "#!/bin/sh\necho '{ argv[]=/bin/bash -c docker run x --mem-fraction-static 0.65 ; }'\n")
+        rc, out, _ = self.box.run(mode="room-measured", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                                "QWEN38_PREFLIGHT_ROOM_WAIT_S": "0"})
+        self.assertEqual(rc, 0, out)
+        self.assertIn("starts: its unit is not set as its need was measured (--context-length 1010000 is not in its "
+                      "command), its engine checks its room itself", out)
+        (self.box.t / "systemctl").write_text(
+            "#!/bin/sh\necho '{ argv[]=/bin/bash -c docker run x --context-length   1010000 --mem-fraction-static 0.76 ; }'\n")
+        rc, out, _ = self.box.run(mode="room-measured", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                                "QWEN38_PREFLIGHT_ROOM_WAIT_S": "0"})
+        self.assertEqual(rc, 78, out)
+        self.assertIn("lacks room: its engine needs 100.0 GiB available to start", out)
+
+    def test_room_measured_never_reads_the_share(self):
+        """An engine that sizes its pool to what it finds, or whose extensible cache skips vLLM's check, says so in its
+        unit (room-measured): without a measured need it starts, whatever its command's share, so a missing or older
+        room.json never refuses a start the Nano makes."""
+        (self.box.t / "systemctl").write_text("#!/bin/sh\necho '{ argv[]=/bin/bash -c docker run --gpu-memory-utilization 0.82 ; }'\n")
+        self.mem(60)
+        rc, out, _ = self.box.run(mode="room-measured", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                                "QWEN38_PREFLIGHT_ROOM_WAIT_S": "0"})
+        self.assertEqual(rc, 0, out)
+        self.assertIn("starts: no measured need, its engine checks its room itself", out)
+        self.table({"need_mib": 96 * 1024})
+        rc, out, _ = self.box.run(mode="room-measured", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                                "QWEN38_PREFLIGHT_ROOM_WAIT_S": "0"})
+        self.assertEqual(rc, 78, out)
+        self.assertIn("lacks room: its engine needs 100.0 GiB available to start", out)
+
     def test_a_vllm_lanes_own_extra_from_the_table(self):
         """What a vLLM engine's own processes take before it measures, lane by lane (Bolt 5.3 GiB)."""
         (self.box.t / "systemctl").write_text("#!/bin/sh\necho '{ argv[]=/bin/bash -c docker run --gpu-memory-utilization 0.74 ; }'\n")
         self.table({"extra_mib": 6 * 1024})
-        want = vllm_asks_kib("0.74") + 6 * self.GIB
+        want = vllm_asks_kib("0.74") + 6 * self.GIB + KEEP_KIB
         (self.box.t / "meminfo").write_text(f"MemTotal:       {BOX_TOTAL_KIB} kB\nMemAvailable:   {want} kB\n")
         self.assertEqual(self.room()[0], 0)
         (self.box.t / "meminfo").write_text(f"MemTotal:       {BOX_TOTAL_KIB} kB\nMemAvailable:   {want - 1} kB\n")
@@ -759,16 +810,20 @@ class TheVllmUnitsCheckTheirRoom(unittest.TestCase):
     they find: they skip that start check (vllm/config/vllm.py, vllm/v1/worker/utils.py), the Nano started on the
     reference box with 97.0 GiB available for a 99.7 GiB share (2026-12-23) and LFM3's journal says it "extends it into"
     the memory free, so this check would refuse starts they make. Kolibri's vLLM 0.29.0, Nemotron's nightly 77154ca6 and
-    the b12x fork of FP4-Local and Ornith raise at their start instead (their utils.py, read at the units' images)."""
+    the b12x fork of FP4-Local and Ornith raise at their start instead (their utils.py, read at the units' images).
+    v1.70.2: Mistral 5 Nano runs the share check after all, with its measured extra (lanes/room.json): on 2026-12-24,
+    started in 512k shared with 85 GiB available (the rest held by a program's memory), its extensible cache took that
+    program's place and pushed 32 GiB of it to swap, the box down to 3.3 GiB available. LFM3 stays out (not measured)."""
     BESIDE = {"qwen38-ocr.service.template", "qwen38-clipstral.service.template"}
-    EXTENSIBLE = {"qwen38-mistral-5-nano.service.template", "qwen38-lfm3.service.template"}
+    EXTENSIBLE = {"qwen38-lfm3.service.template"}
 
     def test_an_extensible_kv_cache_is_not_checked_for_a_share_it_does_not_ask_at_once(self):
         for name in sorted(self.EXTENSIBLE):
             with self.subTest(template=name):
                 text = (REPO / "systemd" / name).read_text(encoding="utf-8")
                 self.assertIn("--gpu-memory-utilization", text)
-                self.assertNotIn(".service room", text)
+                # never the share's check; the measured one (room-measured) is theirs, which never reads the share
+                self.assertNotIn(".service room;", text)
 
     def exec_start(self, text):
         joined = re.sub(r"\\\n", " ", text)
@@ -797,9 +852,66 @@ class TheVllmUnitsCheckTheirRoom(unittest.TestCase):
                 self.assertRegex(text, r"\nRestartPreventExitStatus=([0-9 ]* )?78( [0-9 ]*)?\n")
                 # bash stays the main process, so the stop's mapping after the engine (exit 143) still runs
                 self.assertNotIn("exec /usr/bin/docker run", start)
-        self.assertEqual(found, ["qwen38-flash-local.service", "qwen38-kolibri.service",
+        self.assertEqual(found, ["qwen38-flash-local.service", "qwen38-kolibri.service", "qwen38-mistral-5-nano.service",
                                  "qwen38-nemotron-super.service", "qwen38-nemotron.service",
                                  "qwen38-ornith-122b.service"])
+
+
+class TheMainUnitsCheckTheirMeasuredRoom(unittest.TestCase):
+    """v1.70.2: the lanes whose need is measured on the reference box (lanes/room.json) run the measured room check
+    inside their ExecStart, before their engine (the Nano before it tells systemd it is ready, its start's timeout past
+    the 10 min wait), and every main engine unit keeps a refusal (exit 78) from being started again."""
+    # (template, unit): the 27B's need was measured with its 1M template, which install.sh installs as qwen38-sglang
+    MEASURED = (("qwen38-sglang-1m", "qwen38-sglang"), ("qwen38-qwen4-35b", "qwen38-qwen4-35b"),
+                ("qwen38-qwen4-35b-fp8", "qwen38-qwen4-35b-fp8"), ("qwen38-cyber-frost-35b", "qwen38-cyber-frost-35b"))
+    NOT_ENGINES = {"qwen38-keepalive", "qwen38-speech"}
+    BESIDE = {"qwen38-ocr", "qwen38-clipstral", "qwen38-embed"}
+
+    def exec_start(self, text):
+        joined = re.sub(r"\\\n", " ", text)
+        return next(line for line in joined.splitlines() if line.startswith("ExecStart="))
+
+    def test_each_measured_lane_checks_before_its_engine(self):
+        for tpl, name in self.MEASURED:
+            with self.subTest(template=tpl):
+                text = (REPO / "systemd" / f"{tpl}.service.template").read_text(encoding="utf-8")
+                start = self.exec_start(text)
+                call = f"engine-preflight.sh {name}.service room-measured; [ $$? = 78 ] && exit 78;"
+                self.assertIn(call, start)
+                engine = start.index("docker run")
+                self.assertLess(start.index(call), engine, "before its engine")
+                if "systemd-notify --ready" in start:
+                    self.assertLess(start.index(call), start.index("systemd-notify --ready"), "before it says it is ready")
+                    m = re.search(r"\nTimeoutStartSec=(\d+)min\n", text)
+                    self.assertTrue(m and int(m.group(1)) * 60 > 600, "its start's timeout covers the 10 min wait")
+                self.assertRegex(text, r"\nRestartPreventExitStatus=([0-9 ]* )?78( [0-9 ]*)?\n")
+
+    def test_the_nano_checks_its_share_before_it_says_it_is_ready_and_its_timeout_covers_the_wait(self):
+        text = (REPO / "systemd" / "qwen38-mistral-5-nano.service.template").read_text(encoding="utf-8")
+        start = self.exec_start(text)
+        call = "engine-preflight.sh qwen38-mistral-5-nano.service room; [ $$? = 78 ] && exit 78;"
+        self.assertIn(call, start)
+        self.assertLess(start.index(call), start.index("systemd-notify --ready"))
+        m = re.search(r"\nTimeoutStartSec=(\d+)min\n", text)
+        self.assertTrue(m and int(m.group(1)) * 60 > 600)
+
+    def test_a_unit_whose_start_can_refuse_with_78_is_not_started_again_after_it(self):
+        """The converse of test_unit_lessons.py's lesson (RestartPreventExitStatus=78 only where the main process can exit
+        78): every engine unit whose ExecStart can refuse with 78 (the room check, a file it lacks) keeps that refusal
+        from being started again every RestartSec."""
+        seen = []
+        for p in sorted((REPO / "systemd").glob("qwen38-*.service.template")):
+            name = p.name[: -len(".service.template")]
+            if name in self.NOT_ENGINES | self.BESIDE:
+                continue
+            text = p.read_text(encoding="utf-8")
+            start = self.exec_start(text)
+            if re.search(r"exit 78|\.service room", start):
+                seen.append(name)
+                with self.subTest(unit=name):
+                    self.assertRegex(text, r"\nRestartPreventExitStatus=([0-9 ]* )?78( [0-9 ]*)?\n")
+        for name in [tpl for tpl, _ in self.MEASURED] + ["qwen38-mistral-5-nano"]:
+            self.assertIn(name, seen)
 
 
 if __name__ == "__main__":

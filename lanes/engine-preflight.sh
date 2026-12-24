@@ -39,17 +39,18 @@
 # to what it finds, so such a start died and systemd started it again every 15 s, for good. Room reads the share in the
 # unit's own command, the one a Load wrote, adds what the engine's own processes take before they measure, waits a little
 # for memory still coming back, and refuses with exit 78, which the units do not restart, and a "lacks room" line the
-# cockpit shows, with what holds the memory. Not for an engine whose extensible KV cache skips that check and sizes itself
-# to what it finds (Mistral 5 Nano's and LFM3's vLLM, where it is on by default): there this check would refuse a start
-# it makes. Kolibri's vLLM 0.29.0, Nemotron's nightly 77154ca6 and the b12x fork of FP4-Local and Ornith raise instead.
+# cockpit shows, with what holds the memory. Kolibri's vLLM 0.29.0, Nemotron's nightly 77154ca6 and the b12x fork of
+# FP4-Local and Ornith raise at that check. An engine whose extensible KV cache skips it and sizes itself to what it finds
+# (Mistral 5 Nano's and LFM3's vLLM, where it is on by default) would start under its share: the Nano did, and pushed
+# another program's memory to swap (2026-12-24), so its unit runs room too; LFM3, not measured, does not.
 #
-# usage: engine-preflight.sh <unit name> [beside|room]
+# usage: engine-preflight.sh <unit name> [beside|room|room-measured]
 set -u
 # a decimal comma from awk (mawk under fr_FR) read as a string past every bound below, and a start was refused
 export LC_ALL=C
 LANE="${1:-engine}"
 MODE="${2:-}"
-case "$MODE" in ""|beside|room) ;; *) echo "preflight: usage: engine-preflight.sh <unit name> [beside|room]" >&2; exit 2 ;; esac
+case "$MODE" in ""|beside|room|room-measured) ;; *) echo "preflight: usage: engine-preflight.sh <unit name> [beside|room|room-measured]" >&2; exit 2 ;; esac
 WAIT_S="${QWEN38_PREFLIGHT_WAIT_S:-60}"
 HELD_MIB_MAX="${QWEN38_PREFLIGHT_HELD_MIB:-2048}"
 ORPHAN_GIB_MAX="${QWEN38_PREFLIGHT_ORPHAN_GIB:-16}"
@@ -215,35 +216,76 @@ avail_gib() { awk '/^MemAvailable:/ {printf "%.1f\n", $2 / 1048576}' "$MEMINFO";
 
 gib() { awk -v k="$1" 'BEGIN {printf "%.1f\n", k / 1048576}'; }   # KiB as GiB
 
-if [ "$MODE" = room ]; then
-  # v1.70.2: a lane's MEASURED need first, from room.json beside this script (lanes/
-  # room.json in the repository, put in place by install.sh; read in this mode only, which the lanes beside every lane
-  # never run): its lowest point at its start or in service from an empty box (need_mib) and, for a lane that sizes its
-  # pool to what it finds, the least it starts with (min_need_mib). The start needs that, the cockpit's 3 GiB floor and a
-  # 1 GiB margin; between the minimum and the full need it starts with a smaller pool and says so. Without a measured
-  # need, the share a vLLM engine asks in its unit's command (and, from room.json, what its own processes take first,
-  # measured lane by lane: Kolibri 2.0 GiB, FP4-Local 3.3, Bolt 5.3). Without either, its engine checks itself.
+if [ "$MODE" = room ] || [ "$MODE" = room-measured ]; then
+  # v1.70.2: a lane's MEASURED need first, from room.json beside this script (lanes/room.json in the repository, put in
+  # place by install.sh; read in these modes only, which the lanes beside every lane never run), by the lane's kind:
+  #   fixed: its lowest point at its start or in service from an empty box (need_mib), the cockpit's 3 GiB floor and a
+  #     1 GiB margin; still short after a calm wait, refused;
+  #   adaptive (an engine that sizes its pool to what it finds): the same need and, when measured, the least it starts
+  #     with (min_need_mib), between the two it starts with a smaller pool and says so; with no measured minimum it is
+  #     never refused, it says the numbers;
+  #   share (room mode): the share a vLLM engine asks in its unit's command, what it takes beyond that share (extra_mib,
+  #     measured lane by lane: Kolibri 2.0 GiB, FP4-Local 3.3, Bolt 5.3) and the same 4 GiB. Mistral 5 Nano runs it too:
+  #     its extensible KV cache skips vLLM's own start check, and started under its share it pushed another program's
+  #     memory to swap (2026-12-24).
+  # room-measured never reads the share (for SGLang and TensorFold it would refuse starts they make): the unit says so
+  # itself, so a missing or older room.json never brings that refusal back. Without either, its engine checks itself.
   room_file="${QWEN38_PREFLIGHT_ROOM_FILE:-${0%/*}/room.json}"
-  rneed=""; rmin=""; rextra=""
+  # the unit's command as systemd runs it: the share a vLLM engine asks, and the settings a need was measured with
+  cmd="$(timeout -k 2 10 "$SYSTEMCTL" show -p ExecStart --value "$LANE" 2>/dev/null)" || cmd=""
+  rneed=""; rmin=""; rextra=""; rkind=""; rmiss=""
   if [ -f "$room_file" ] && command -v python3 >/dev/null 2>&1; then
-    read -r rneed rmin rextra <<< "$(python3 -I -c 'import json, sys
+    # a need holds only where the unit has every setting it was measured with (measured_with: the 27B's unit is
+    # installed from three templates under one name); the first one missing comes last, spaces and all
+    read -r rneed rmin rextra rkind rmiss <<< "$(ROOM_CMD="$cmd" python3 -I -c 'import json, os, sys
 try:
     e = (json.load(open(sys.argv[1])).get("units") or {}).get(sys.argv[2]) or {}
 except Exception:
     e = {}
+miss = "-"
+mw = e.get("measured_with")
+if isinstance(mw, list) and mw:
+    have = " ".join(os.environ.get("ROOM_CMD", "").split())
+    lost = [f for f in mw if not isinstance(f, str) or " ".join(f.split()) not in have]
+    if lost:
+        miss = "?" if not have else " ".join(str(lost[0]).split())
+        e = {}
 def kib(k):
     v = e.get(k)
     return str(int(v) * 1024) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else "-"
-print(kib("need_mib"), kib("min_need_mib"), kib("extra_mib"))' "$room_file" "$LANE" 2>/dev/null)"
-    [ "$rneed" = "-" ] && rneed=""; [ "$rmin" = "-" ] && rmin=""; [ "$rextra" = "-" ] && rextra=""
+k = e.get("kind")
+print(kib("need_mib"), kib("min_need_mib"), kib("extra_mib"), k if k in ("fixed", "adaptive", "share") else "-", miss)' "$room_file" "$LANE" 2>/dev/null)"
+    [ "$rneed" = "-" ] && rneed=""; [ "$rmin" = "-" ] && rmin=""; [ "$rextra" = "-" ] && rextra=""; [ "$rkind" = "-" ] && rkind=""
+    [ "$rmiss" = "-" ] && rmiss=""
   fi
   keep=$(( (ROOM_FLOOR_MIB + ROOM_MARGIN_MIB) * 1024 ))
+  if [ -n "$rneed" ] && [ "$rkind" = adaptive ] && [ -z "$rmin" ]; then
+    # a lane that sizes its pool to what it finds, its minimum not measured (the steps of 2026-12-24 under occupied
+    # memory pushed the occupier to swap): never refused, told the numbers
+    full=$((rneed + keep))
+    have="$(awk '/^MemAvailable:/ {print $2; exit}' "$MEMINFO")"
+    case "$have" in ''|*[!0-9]*) echo "preflight: $LANE starts: MemAvailable not read, its engine checks its room itself" >&2; exit 0 ;; esac
+    if [ "$have" -ge "$full" ]; then
+      echo "preflight: $LANE starts: room for its engine, $(gib "$have") GiB available for the $(gib "$full") GiB it needs (what it took at its lowest point from an empty box, measured on the reference box, and a 4 GiB margin)" >&2
+    else
+      echo "preflight: $LANE starts: with less than its full size, $(gib "$have") GiB available where it takes $(gib "$full") GiB from an empty box; it starts with a smaller pool, and other programs' memory may go to swap" >&2
+    fi
+    exit 0
+  fi
   if [ -n "$rneed" ]; then
     full=$((rneed + keep)); want=$(( ${rmin:-$rneed} + keep ))
     [ "$want" -gt "$full" ] && want=$full
     what="what it took at its lowest point from an empty box, measured on the reference box, and a 4 GiB margin"
+  elif [ "$MODE" = room-measured ]; then
+    if [ "$rmiss" = "?" ]; then
+      echo "preflight: $LANE starts: its command could not be read, its engine checks its room itself" >&2
+    elif [ -n "$rmiss" ]; then
+      echo "preflight: $LANE starts: its unit is not set as its need was measured ($rmiss is not in its command), its engine checks its room itself" >&2
+    else
+      echo "preflight: $LANE starts: no measured need, its engine checks its room itself" >&2
+    fi
+    exit 0
   else
-    cmd="$(timeout -k 2 10 "$SYSTEMCTL" show -p ExecStart --value "$LANE" 2>/dev/null)" || cmd=""
     # the engine's own flag, the last one when a command names it twice
     share="$(grep -oE -- '--gpu-memory-utilization[ =]+[0-9]*\.?[0-9]+' <<< "$cmd" | tail -1 | grep -oE '[0-9]*\.?[0-9]+$')"
     # what vLLM asks: ceil(MemTotal in bytes x share), in KiB rounded up, as MemAvailable is
@@ -252,9 +294,11 @@ print(kib("need_mib"), kib("min_need_mib"), kib("extra_mib"))' "$room_file" "$LA
       echo "preflight: $LANE starts: no measured need and no memory share read in its command, its engine checks its room itself" >&2
       exit 0
     fi
-    want=$((need + ${rextra:-$((ROOM_EXTRA_MIB * 1024))})); full=$want
+    # the share, what its own processes take first, and the box's 4 GiB: with the share and the extra alone the engine
+    # starts and leaves the box near 0 GiB available once it holds its share (v1.70.2, measured 2026-12-24)
+    want=$((need + ${rextra:-$((ROOM_EXTRA_MIB * 1024))} + keep)); full=$want
     pct="$(awk -v s="$share" 'BEGIN {printf "%g\n", s * 100}')"
-    what="$pct% of the memory and what its own processes take first"
+    what="$pct% of the memory, what its own processes take first and 4 GiB for the box"
   fi
   holders(){  # the largest processes by resident memory, and the GPU memory the driver lists for others (cat goes on
     # past a process gone since the glob, where gawk stops at the first file it cannot open; a name keeps its spaces)

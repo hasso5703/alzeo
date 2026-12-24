@@ -75,7 +75,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-qwen4-
 # the recipe's, the engine listening on the bind above alone.
 ExecStart=/bin/bash -c 'check=__HOME__/.config/qwen38/tensorfold-files.sh; [ -f "$$check" ] || { echo "preflight: qwen38-qwen4-35b-fp8.service lacks its files: $$check is missing (the check of its files). Load the lane from the cockpit, or run ./switch-model.sh qwen4-35b-fp8" >&2; exit 78; }; \
   bash "$$check" qwen38-qwen4-35b-fp8.service qwen4-35b-fp8 __VIEW__ || exit $$?; \
-  exec /usr/bin/docker run --rm --name qwen38-qwen4-35b-fp8 --gpus all \
+  /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-qwen4-35b-fp8.service room-measured; [ $$? = 78 ] && exit 78; exec /usr/bin/docker run --rm --name qwen38-qwen4-35b-fp8 --gpus all \
   --memory 110g --memory-swap 110g --network host --ipc=host \
   --user __CKPT_USER__ -e HOME=/tmp -e HF_HOME=/tmp/hf -e HF_HUB_OFFLINE=1 \
   -e TENSORFOLD_MEMORY_RESERVE_GIB=2 \

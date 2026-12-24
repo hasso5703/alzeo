@@ -3299,6 +3299,10 @@ bash "$CONFIG_DIR/engine-secrets.sh" || die "could not write the engine's key fi
 # see engine-preflight.sh), so it is in place before any unit that names it can start.
 cmp -s "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" \
   || put_whole "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh"
+# Beside it, the needs of each lane measured on the reference box, which its room mode reads (v1.70.2): put in place
+# with it, so a unit that asks for its measured room never runs against an older table.
+cmp -s "$REPO_DIR/lanes/room.json" "$CONFIG_DIR/room.json" \
+  || put_whole "$REPO_DIR/lanes/room.json" "$CONFIG_DIR/room.json"
 # The repository's fixes to the image's code that the Qwen SGLang lanes' containers make as they start: sglang-start.sh,
 # which the image's own entrypoint sources from /opt/nvidia/entrypoint.d, and sglang-start.py, which that runs from
 # /opt/alzeo (the units mount both, lanes/sglang-start.*). In place before any unit that names them: docker refuses a

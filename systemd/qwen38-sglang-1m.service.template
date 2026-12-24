@@ -45,7 +45,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # that engine-inputs.py counts it (lanes/sglang-start.*). Today the literal text "<image>" in a conversation, which
 # SGLang counted as an image placeholder (HTTP 400 at the next real image). A fix that cannot be made leaves the server
 # to start as the image has it.
-ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-sglang --gpus all \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-sglang.service room-measured; [ $$? = 78 ] && exit 78; exec /usr/bin/docker run --rm --name qwen38-sglang --gpus all \
   --memory 100g --memory-swap 100g --shm-size 16g --network host --ipc=host \
   -e TORCHINDUCTOR_CACHE_DIR=/cache/inductor -e SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1 -e HF_HUB_OFFLINE=1 \
   -e SGLANG_ENABLE_REQUEST_HEADER_OVERRIDES=1 \
@@ -79,6 +79,8 @@ ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-sglang --gpu
     --host __ENGINE_BIND__ --port __PORT__'
 ExecStop=-/usr/bin/docker stop -t 20 qwen38-sglang
 Restart=always
+# a refusal of its start (exit 78: the guard's room check, a file it lacks) is not started again (v1.70.2)
+RestartPreventExitStatus=78
 # docker kills SGLang with SIGKILL (137) or SIGTERM (143) on a plain stop; that is
 # a clean stop, not a failure (v1.5.5: the cockpit showed 'failed' after every stop)
 SuccessExitStatus=137 143

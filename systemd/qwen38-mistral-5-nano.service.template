@@ -13,6 +13,9 @@ Before=qwen38-clipstral.service
 # readiness is checked separately via the API, as for the other engines.
 Type=notify
 NotifyAccess=all
+# The room check before --ready waits up to 10 min for memory (engine-preflight.sh room, v1.70.2): the start's
+# timeout covers it, systemd's default of 90 s would end that wait.
+TimeoutStartSec=15min
 User=__USER__
 Group=__GROUP__
 Environment=HF_HOME=__HF_CACHE__
@@ -26,6 +29,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-mistra
 ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/nano-preflight.sh __IMAGE__ __BUILD__ || exit 78; \
   files="$$(/bin/bash __HOME__/.config/qwen38/nano-preflight.sh --mounts __HF_CACHE__ __REV__ /checkpoint)" || exit 78; \
   read -r -a mounts <<< "$$files"; [ "$${#mounts[@]}" = 8 ] || exit 78; \
+  /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-mistral-5-nano.service room; [ $$? = 78 ] && exit 78; \
   /usr/bin/systemd-notify --ready || exit 78; \
   /usr/bin/python3 -IB __HOME__/.config/qwen38/nano-warmup.py __PORT__ & \
   /usr/bin/docker run --pull=never --rm --name qwen38-mistral-5-nano --gpus all \

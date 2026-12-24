@@ -1,0 +1,87 @@
+{
+  "about": "The memory each lane needs, measured on the reference box (a GX10 with 121.6 GiB of memory). Read by the start guard's room mode (engine-preflight.sh room and room-measured, inside each unit's ExecStart) and by the cockpit's Load before it stops the lane that serves. Each check keeps 4 GiB for the box beside the lane. kind fixed: need_mib, the lane's lowest point from an empty box, at its start or in service (MemAvailable then, less MemAvailable at its lowest), measured by loading it alone and sending it a real request; short of it, the Load and the start are refused. kind share: a vLLM lane whose engine asks MemTotal x its share (--gpu-memory-utilization in its unit); extra_mib, what it takes beyond that share (its own processes before vLLM measures free memory, read in its journal, or its lowest point from an empty box less its share); short of the share and the extra, refused. kind adaptive: a lane that sizes its pool to what it finds; min_need_mib, the least it starts with, when measured; without it the lane is never refused, the Load and its start say the numbers instead. measured_with: the settings of its unit the need was measured with; where the installed unit lacks one of them (the 27B's unit is installed from three templates under one name), the need is not used. A lane absent from this table, or whose unit is not set as it was measured, is checked by its engine alone, as before v1.70.2.",
+  "units": {
+    "qwen38-qwen4-35b-fp8.service": {
+      "kind": "fixed",
+      "need_mib": 47848,
+      "measured_with": [
+        "--context 524288",
+        "--kv-cache fp8",
+        "--parallel 16",
+        "--prompt-cache-gib 16",
+        "TF_FLASHNEXT_KV_PAGES=256"
+      ],
+      "source": "measured on 2026-12-24 on the reference box: 117.3 GiB free with no lane, 72.0 at the lowest of its start (345 s), 70.6 at the lowest of a 25,220-token request; TensorFold sizes its cache to a fixed size, not to what it finds"
+    },
+    "qwen38-nemotron.service": {
+      "kind": "share",
+      "extra_mib": 6656,
+      "source": "Nemotron 3.5 Bolt: the guard's reading less vLLM's own (Free memory on device) on 6 starts in its journal from 2026-12-09 to 2026-12-12: 5.32 to 6.01 GiB; 6.5 GiB kept"
+    },
+    "qwen38-nemotron-super.service": {
+      "kind": "share",
+      "extra_mib": 6656,
+      "source": "not measured (its weights are not on the reference box): the same image as Bolt, Bolt's 6.5 GiB kept"
+    },
+    "qwen38-flash-local.service": {
+      "kind": "share",
+      "extra_mib": 4096,
+      "source": "Qwen3.8 Flash-Next FP4-Local: the guard's reading less vLLM's own (Free memory on device) on 7 starts in its journal from 2026-12-03 to 2026-12-14: 2.86 to 3.53 GiB; 4.0 GiB kept"
+    },
+    "qwen38-ornith-122b.service": {
+      "kind": "share",
+      "extra_mib": 4096,
+      "source": "not measured (its weights are not on the reference box): the same b12x fork as FP4-Local, FP4-Local's 4.0 GiB kept"
+    },
+    "qwen38-kolibri.service": {
+      "kind": "share",
+      "extra_mib": 3072,
+      "source": "Kolibri-1: the guard's reading less vLLM's own on its 1 start in its journal (2026-12-14): 2.04 GiB; the 3 GiB the guard kept before v1.70.2"
+    },
+    "qwen38-cyber-frost-35b.service": {
+      "kind": "fixed",
+      "need_mib": 47579,
+      "measured_with": [
+        "--context 524288",
+        "--kv-cache fp8",
+        "--parallel 16",
+        "--prompt-cache-gib 16",
+        "TF_FLASHNEXT_KV_PAGES=256"
+      ],
+      "source": "measured on 2026-12-24 on the reference box: 117.2 GiB free with no lane, 72.5 at the lowest of its start (123 s), 70.7 at the lowest of a 25,220-token request; TensorFold, a fixed size"
+    },
+    "qwen38-deepseek-v41.service": {
+      "kind": "fixed",
+      "need_mib": 114346,
+      "own_gate": true,
+      "measured_with": [
+        "--mem-budget-mb 110000",
+        "--mem-floor-gb 4"
+      ],
+      "source": "measured on 2026-12-24 on the reference box: 117.2 GiB free with no lane, 7.9 at the lowest of its start (194 s), 5.5 at the lowest of a 25,220-token request; its unit keeps its own memory gate (116 GiB available), this need is the cockpit's Load check"
+    },
+    "qwen38-sglang.service": {
+      "kind": "adaptive",
+      "need_mib": 100255,
+      "measured_with": [
+        "--context-length 1010000",
+        "--mem-fraction-static 0.76"
+      ],
+      "source": "measured on 2026-12-24 on the reference box: 116.3 GiB free with no lane, 20.2 at the lowest of its start (214 s), 18.4 at the lowest of a 25,220-token request; its 1M unit (qwen38-sglang-1m.service.template: --context-length 1010000, --mem-fraction-static 0.76; the 262K and 64 GB templates are not measured), SGLang 1.0.0 sizes its pool to what it finds; its minimum is not measured (under occupied memory the engine pushed the occupier to swap, 2026-12-24), so a Load is told the numbers, never refused"
+    },
+    "qwen38-qwen4-35b.service": {
+      "kind": "adaptive",
+      "need_mib": 100870,
+      "measured_with": [
+        "--mem-fraction-static 0.72",
+        "--kv-cache-dtype fp8_e4m3"
+      ],
+      "source": "measured on 2026-12-24 on the reference box: 116.6 GiB free with no lane, 18.2 at the lowest of its start (254 s), 18.1 at the lowest of a 25,220-token request; SGLang, --mem-fraction-static 0.72 sizes its pool to what it finds; its minimum is not measured (under occupied memory the engine pushed the occupier to swap, 2026-12-24), so a Load is told the numbers, never refused"
+    },
+    "qwen38-mistral-5-nano.service": {
+      "kind": "share",
+      "extra_mib": 4096,
+      "source": "measured on 2026-12-24 on the reference box, each profile from an empty box: its lowest point at its start, at rest and under a request, less its share (MemTotal x --gpu-memory-utilization). Under 24,081 tokens: 1m dedicated (0.82) +1.75 GiB, 512k shared (0.74) +2.07, 1m shared (0.74) +2.24, 512k compact (0.635) +1.27. Under long requests: 1m dedicated at 695,393 tokens +1.90, 512k shared at 451,640 tokens +3.57 (its engine's GPU memory at rest 1.0 GiB above the earlier start of the same profile). 4.0 GiB kept. Its extensible KV cache skips vLLM's own start check: started in 512k shared with 85 GiB available (the rest held by a program), it pushed 32 GiB of that program to swap and the box to 3.3 GiB available (2026-12-24)"
+    }
+  }
+}
