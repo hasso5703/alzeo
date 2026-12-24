@@ -1537,14 +1537,15 @@ def outcome_kind(outcome: str) -> str:
 def mark_probes(rows: list[dict], path: str, size: int) -> list[dict]:
     """The cockpit's own probe of a route, in the request log: a request from this box to
     `path` carrying the probe's exact body, refused with a 422 at the schema as designed
-    (it has no state, so no model runs). It read as a failed client request, in red, once
+    (it has no state, so no model runs), or with a 400 on a lane that does not answer the
+    route (proxy v6.77). It read as a failed client request, in red, once
     a minute while the Decide view was open (2026-09-30). Rows are marked in place."""
     for r in rows:
         if (r.get("path") == path and r.get("bytes") == size
                 and str(r.get("peer", "")).startswith("127.0.0.1:")
-                and str(r.get("outcome", "")).startswith("422")):
+                and str(r.get("outcome", ""))[:3] in ("422", "400")):
             r["kind"] = "probe"
-            r["outcome"] = "422 as designed: the cockpit's probe"
+            r["outcome"] = f"{r['outcome'][:3]} as designed: the cockpit's probe"
     return rows
 
 

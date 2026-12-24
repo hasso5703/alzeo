@@ -2703,8 +2703,14 @@ class TheCockpitsRouteProbeIsNotAFailure(unittest.TestCase):
         self.assertEqual(r["kind"], "probe")
         self.assertTrue(r["outcome"].startswith("422"), "the status stays in the words")
 
+    def test_the_probe_refused_by_the_lane_is_the_cockpits_own_too(self):
+        """A lane System One does not serve on is said before the schema (proxy v6.77), with a 400."""
+        r = self.row(outcome="400 systemone refused")
+        self.assertEqual((r["kind"], r["outcome"]), ("probe", "400 as designed: the cockpit's probe"))
+
     def test_the_same_refusal_from_a_client_is_still_a_failure(self):
         self.assertEqual(self.row(peer="100.78.198.77:51000")["kind"], "fail")
+        self.assertEqual(self.row(peer="100.78.198.77:51000", outcome="400 systemone refused")["kind"], "fail")
 
     def test_a_request_from_this_box_that_is_not_the_probe_body_is_still_a_failure(self):
         self.assertEqual(self.row(size=57)["kind"], "fail")

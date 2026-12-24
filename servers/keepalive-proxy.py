@@ -6481,15 +6481,16 @@ SYSTEMONE_REFUSED_NAMES = frozenset({"lfm2.5-24b-a2b", "inkling-2-mini", "muse-g
 # text as text: the answer prefix after "\n</think>\n\n", the thought closed by it. Refused until a study measures it.
 
 
-def systemone_model(requested):
+def systemone_model(requested, names=None):
     """Jev's three aliases (jev-latest is the SDK default) resolve to whatever this lane
     serves, so code written for the hosted API runs here with one base URL changed, and
     the lane's own name is served as itself. Every other name is refused the way the
     hosted API refuses it, 400 "Unknown model", because answering a question for a model
     the caller did not ask for is worse than saying no: jev-9, jev-1.12.0, jev and
     JEV-LATEST are all refused there, case included. With no engine to ask, the name
-    goes through and the call fails on its own terms."""
-    names = served_models()
+    goes through and the call fails on its own terms. names: what the lane serves, when it
+    was just asked: a silent engine is waited for once."""
+    names = served_models() if names is None else names
     if not names:
         # SGLang echoes whatever model name it is sent (checked live), so falling back to
         # the caller's alias produced answers that claimed `"model": "jev-latest"`, a name
@@ -6507,7 +6508,9 @@ def systemone_lane(names):
     """The refusal of a lane System One does not serve on, by the names it serves, whatever it is asked. v6.77: said before
     the request's schema is read too (_systemone_inner). The cockpit's probe carries no state, so that no model runs: it was
     refused at the schema on every lane, 422, which says "served", and the Decide view offered System One on the Qwen4
-    35B-A3B lane, whose first question was then refused."""
+    35B-A3B lane, whose first question was then refused. No name yet: nothing to refuse."""
+    if not names:
+        return
     if _SERVED["engine"] == "llamacpp":
         # v6.55: its option labels are read off top_logprobs as SGLang gives them, which llama.cpp gives otherwise, and
         # nothing here was measured on it: the lanes it serves on are named, as on vLLM
@@ -11691,14 +11694,16 @@ class H(BaseHTTPRequestHandler):
 
     def _systemone_inner(self, body, json_hdr):
         cancel, live = threading.Event(), set()
+        names = None
         try:
             try:
-                systemone_lane(served_models())
+                names = served_models()
+                systemone_lane(names)
             except EngineUnreachable:
                 pass                     # no engine to name a lane: the schema first, as the hosted API
             req = systemone_parse(body)
             plan = systemone_plan(req)
-            model = systemone_model(req["model"])
+            model = systemone_model(req["model"], names)
             systemone_guard(plan)
             auth = _upstream_auth(self)
             watcher = threading.Thread(target=self._systemone_watch, args=(cancel, live, auth), daemon=True)

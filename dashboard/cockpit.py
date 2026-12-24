@@ -7075,11 +7075,14 @@ def systemone_available(max_age: float = 60.0) -> dict:
                 and time.time() - SYSTEMONE_CACHE["ts"] < max_age):
             return SYSTEMONE_CACHE["data"]
         if not text or text[1] != "ready":
-            lane = "flash" if text and "flash" in text[0] else "27B"
-            out = {"available": False, "lane": "", "status": None,
-                   "reason": (f"the {lane} lane is {text[1]}: System One answers once it is ready" if text
-                              else f"no text lane is serving: System One is answered by {who}, "
-                                   f"so start {one} (the image lane cannot answer it)")}
+            if text is None:
+                why = (f"no text lane is serving: System One is answered by {who}, so start {one} "
+                       f"(the image lane cannot answer it)")
+            elif text[0] in ("qwen38-sglang.service", "qwen38-flash.service"):
+                why = f"the {'flash' if 'flash' in text[0] else '27B'} lane is {text[1]}: System One answers once it is ready"
+            else:       # another SGLang lane, which the proxy refuses it on once it is ready (systemone_lane)
+                why = f"{key[1]} is {text[1]}: System One is answered by {who}, so load {one}"
+            out = {"available": False, "lane": "", "status": None, "reason": why}
             SYSTEMONE_CACHE.update(data=out, ts=time.time(), key=key)
             return out
         out = {"available": False, "lane": key[1], "reason": "", "status": None}

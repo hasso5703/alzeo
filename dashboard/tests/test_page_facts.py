@@ -196,6 +196,19 @@ class SystemOneIsAnsweredByATextLane(Base):
         self.assertFalse(out["available"])
         self.assertIn("loading-weights", out["reason"])
 
+    def test_a_lane_that_will_not_answer_it_is_named_and_promises_nothing_while_it_loads(self):
+        """Once its own branch was gone, an Inkling lane that loaded read "the 27B lane is loading-weights: System One
+        answers once it is ready", and the opposite a minute later."""
+        for lane, name in (("inkling", "inkling-2-mini"), ("lfm25", "lfm2.5-24b-a2b"), ("qwen4-35b", "qwen4-35b-a3b"),
+                           ("muse-glimmer", "muse-glimmer-1.5-30b")):
+            with self.subTest(lane=lane):
+                self.states(**{lane: "loading-weights"})
+                out = self.ck.systemone_available(max_age=0.0)
+                self.assertFalse(out["available"])
+                self.assertTrue(out["reason"].startswith(f"{name} is loading-weights: System One is answered by the 27B"), out["reason"])
+                self.assertNotIn("once it is ready", out["reason"])
+        self.assertEqual(self.asked, [])
+
     def test_a_ready_lane_is_probed_and_named(self):
         self.states(flash="ready")
         with self.ck.STATE_LOCK:
