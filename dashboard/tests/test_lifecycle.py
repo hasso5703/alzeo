@@ -3328,9 +3328,6 @@ class TheResentLinesAsTheBannerReadsThem(unittest.TestCase):
         self.assertEqual(out["count"], 3)
         self.assertEqual(out["last"]["hosts"], "100.100.100.200")
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class TheRoomALoadNeeds(unittest.TestCase):
     """v1.70.2: before a Load stops the lane that serves, it works out whether the new lane
@@ -3389,6 +3386,18 @@ class TheRoomALoadNeeds(unittest.TestCase):
         self.assertEqual(v["free_after_mib"], 50 * self.GIB)
         self.assertFalse(v["fits"])
 
+    def test_its_numbers_are_exact_to_the_mib(self):
+        for serving in ({}, {"serving_mib": None}, {"serving_mib": 0}):
+            with self.subTest(serving=serving):
+                self.assertEqual(lc.room_check(need_mib=1000, avail_mib=9000, **serving),
+                                 {"fits": True, "verdict": "fits", "free_after_mib": 9000, "lowest_mib": 8000, "short_mib": 0})
+        self.assertEqual(lc.room_check(need_mib=1000, avail_mib=None),
+                         {"fits": None, "verdict": None, "free_after_mib": None, "lowest_mib": None, "short_mib": 0})
+        # under the minimum of a lane that sizes its pool, the lowest point said is the one that minimum would leave
+        self.assertEqual(lc.room_check(need_mib=9000, min_need_mib=5000, avail_mib=6000, floor_mib=3000, margin_mib=1000),
+                         {"fits": False, "verdict": "no", "free_after_mib": 6000, "lowest_mib": 1000, "short_mib": 3000})
+
+
 class TheRoomOfEveryLane(unittest.TestCase):
     """The cockpit's room collector (v1.70.2): for every lane of lanes/room.json with a measured need, the verdict of a
     Load now (room_check), from what is available, the serving lane's own holdings (freed by its stop; a lane's own
@@ -3398,6 +3407,23 @@ class TheRoomOfEveryLane(unittest.TestCase):
         "qwen38-qwen4-35b-fp8.service": {"kind": "fixed", "need_mib": 47848},
         "qwen38-sglang.service": {"kind": "adaptive", "need_mib": 100352, "min_need_mib": 60000},
         "qwen38-nemotron.service": {"kind": "share", "extra_mib": 6656}}}
+
+    def test_what_nothing_holds_is_zero_and_a_table_written_wrong_gives_nothing(self):
+        st = lc.room_state({"units": {"u.service": {"kind": "fixed", "need_mib": 1000, "measured_with": []}}}, avail_mib=9000,
+                           serving=None, serving_holds_mib=5000, holders=[], others=[{"mib": None}, {"mib": 7}, "x"])
+        self.assertEqual((st["serving_holds_mib"], st["free_after_mib"], st["driver_extra_mib"], st["others_mib"]), (0, 9000, 0, 7))
+        self.assertEqual(st["units"]["u.service"]["lowest_mib"], 8000, "a need that names no setting holds for every unit")
+        st = lc.room_state({"units": {}}, avail_mib=9000, serving="u.service", serving_holds_mib=None, holders=[],
+                           driver_extra_mib=None)
+        self.assertEqual((st["serving_holds_mib"], st["free_after_mib"], st["driver_extra_mib"]), (None, 9000, 0))
+        st = lc.room_state({"units": {"a.service": "x", "b.service": {"kind": "fixed"}, "c.service": {"kind": "fixed", "need_mib": 1}}},
+                           avail_mib=9000, serving=None, serving_holds_mib=0, holders=[])
+        self.assertEqual(list(st["units"]), ["c.service"], "an entry that is no table, or names no need, is no lane's")
+        for shares in ({"kolibri": "0.8"}, {"kolibri": True}, {1: 0.8}, [0.8]):
+            with self.subTest(target_shares=shares):
+                st = lc.room_state({"units": {"k.service": {"kind": "share", "extra_mib": 1, "target_shares": shares}}}, avail_mib=9000,
+                                   serving=None, serving_holds_mib=0, holders=[], shares={"k.service": 0.5}, mem_total_mib=1000)
+                self.assertNotIn("target_shares", st["units"]["k.service"])
 
     def test_each_lane_with_a_need_gets_its_verdict_and_a_share_lane_none(self):
         st = lc.room_state(self.TABLE, avail_mib=16 * self.GIB, serving="qwen38-mistral-5-nano.service",
@@ -3516,3 +3542,6 @@ class TheRoomOfEveryLane(unittest.TestCase):
         self.assertTrue(all(v["fits"] is None for v in st["units"].values()), st)
         self.assertEqual(lc.room_state(None, avail_mib=50 * self.GIB, serving=None, serving_holds_mib=0, holders=[])["units"], {})
 
+
+if __name__ == '__main__':
+    unittest.main()

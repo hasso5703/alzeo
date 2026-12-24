@@ -12,10 +12,14 @@ import pathlib
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import localports  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 HEAD = REPO / "lanes" / "lane-head.sh"
@@ -290,10 +294,11 @@ class TheHead(unittest.TestCase):
         if not ss:
             self.skipTest("no ss on this machine")
         for address, rc in (("127.0.0.2", 0), ("127.0.0.1", 78), ("0.0.0.0", 78)):
+            port = localports.held(self, address)
             with self.subTest(address=address), socket.socket() as other:
-                other.bind((address, 0))
+                other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)   # shared with the socket that keeps the port
+                other.bind((address, port))
                 other.listen()
-                port = other.getsockname()[1]
                 got, out = self.h.run(INV[0], url=f"http://127.0.0.1:{port}/health", extra={**NO_WATCH, "QWEN38_HEAD_SS": ss})
                 self.assertEqual(got, rc, out)
 
