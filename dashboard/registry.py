@@ -61,9 +61,10 @@ PIN_MODELS = {
     "LFM3_REV": "LiquidAI/LFM3-1.7B-NVFP4",
     # the Inkling 2 Mini lane's: Thinking Machines' checkpoint, its DSpark draft head inside
     "INKLING_REV": "thinkingmachines/Inkling-2-Mini",
-    # Muse Glimmer's NVFP4 target and matching DFlash-2 assistant
+    # Muse Glimmer's NVFP4 target and matching DFlash-2 assistant, and Blackfrost AI's DERISKED build of it in its own NVFP4
     "MUSE_REV": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
     "MUSE_DRAFT_REV": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+    "MUSE_DERISKED_REV": "Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
     # the Qwen4 35B-A3B lane's: RadixArk's NVFP4 (Qwen's tokenizer inside) and RadixArk's DFlash2 draft for it
     "QWEN4_35B_REV": "RadixArk/Qwen4-35B-A3B-NVFP4",
     "QWEN4_35B_DRAFT_REV": "RadixArk/Qwen4-35B-A3B-Dflash2",

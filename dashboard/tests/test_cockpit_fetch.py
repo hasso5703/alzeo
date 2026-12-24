@@ -129,15 +129,19 @@ class Fetch(unittest.TestCase):
         self.assertEqual(self.targets()["stock"]["state"], "complete")
 
     def test_muse_glimmer_target_is_incomplete_until_its_assistant_is_whole(self):
-        model = self.cp.rg.PIN_MODELS[self.cp.TARGET_PIN["muse-glimmer"]]
-        draft = self.cp.rg.PIN_MODELS[self.cp.TARGET_DRAFT_PIN["muse-glimmer"]]
-        self.snap(model, self.pins["MUSE_REV"])
-        self.assertEqual(self.targets()["muse-glimmer"]["state"], "incomplete")
-        self.snap(draft, self.pins["MUSE_DRAFT_REV"], whole=False)
-        self.assertEqual(self.targets()["muse-glimmer"]["state"], "incomplete")
-        shutil.rmtree(self.hub / ("models--" + draft.replace("/", "--")))
-        self.snap(draft, self.pins["MUSE_DRAFT_REV"])
-        self.assertEqual(self.targets()["muse-glimmer"]["state"], "complete")
+        for target, other in (("muse-glimmer", "muse-glimmer-derisked"), ("muse-glimmer-derisked", "muse-glimmer")):
+            with self.subTest(target=target):
+                self.setUp()
+                pin, dpin = self.cp.TARGET_PIN[target], self.cp.TARGET_DRAFT_PIN[target]
+                model, draft = self.cp.rg.PIN_MODELS[pin], self.cp.rg.PIN_MODELS[dpin]
+                self.snap(model, self.pins[pin])
+                self.assertEqual(self.targets()[target]["state"], "incomplete")
+                self.snap(draft, self.pins[dpin], whole=False)
+                self.assertEqual(self.targets()[target]["state"], "incomplete")
+                shutil.rmtree(self.hub / ("models--" + draft.replace("/", "--")))
+                self.snap(draft, self.pins[dpin])
+                self.assertEqual(self.targets()[target]["state"], "complete")
+                self.assertNotEqual(self.targets()[other]["state"], "complete", "the one assistant of both is not the other checkpoint")
 
     def test_the_unsloth_lanes_two_targets_each_count_their_own_parts(self):
         # UD-Q4_K_XL and UD-IQ3_XXS, two folders of one repository at one revision (v1.49): either read whole once the

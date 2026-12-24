@@ -4,6 +4,7 @@ System One is said unavailable on it."""
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -101,6 +102,19 @@ class MuseGlimmerStartable(unittest.TestCase):
         self.unit_path.write_text(text)
 
         self.assertFalse(self.ck.lane_startable("muse-glimmer"))
+
+    def test_its_two_checkpoints_are_one_lanes_and_each_is_read_from_the_unit(self):
+        """Blackfrost AI's DERISKED build: a switch target of this lane, told from Meta Models' by the unit's --model-path."""
+        self.addCleanup(self.unit_path.write_text, self.unit_path.read_text())
+        for target, var in (("muse-glimmer", "MUSE"), ("muse-glimmer-derisked", "MUSE_DERISKED")):
+            with self.subTest(target=target):
+                self.assertIn(target, self.ck.ACTIONS["switch"]["params"]["target"])
+                self.assertEqual((self.ck.target_lane(target), self.ck.target_unit(target)), ("muse-glimmer", self.unit_path))
+                self.unit_path.write_text(re.sub(r"--model-path \S+ --revision [0-9a-f]{40}",
+                                                 f"--model-path {PINS[var + '_REPO']} --revision {PINS[var + '_REV']}",
+                                                 self.unit_path.read_text()))
+                self.ck.UNIT_TARGET_CACHE.clear()
+                self.assertEqual(self.ck.unit_target(UNIT), {"model": PINS[var + "_REPO"], "target": target})
 
     def test_system_one_is_said_unavailable_without_asking_the_proxy(self):
         """The proxy refuses it on this lane (v6.77), and answers the cockpit's probe at its schema before it reads the lane:

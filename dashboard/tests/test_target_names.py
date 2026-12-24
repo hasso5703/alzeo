@@ -29,6 +29,7 @@ PINS = {"stock": ("install.sh", "STOCK_REPO"), "uncensored": ("install.sh", "UNC
         "transcribe": ("install-transcribe.sh", "TRANSCRIBE_REPO"), "lfm25": ("install-lfm25.sh", "LFM25_REPO"),
         "lfm3": ("install-lfm3.sh", "LFM3_REPO"), "inkling": ("install-inkling.sh", "INKLING_REPO"),
         "muse-glimmer": ("install-muse-glimmer.sh", "MUSE_REPO"),
+        "muse-glimmer-derisked": ("install-muse-glimmer.sh", "MUSE_DERISKED_REPO"),
         "qwen4-35b": ("install-qwen4-35b.sh", "QWEN4_35B_REPO"), "qwen4-35b-uncensored": ("install-qwen4-35b.sh", "QWEN4_35B_UNC_REPO"),
         "qwen4-35b-fp8": ("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8_REPO"),
         "cyber-frost-35b": ("install-cyber-frost-35b.sh", "CYBER_FROST_35B_REPO"),
@@ -42,7 +43,7 @@ PUBLISHER = {"RadixArk": "RadixArk", "edp1096": "edp1096", "Qwen": "Qwen", "nvid
              "unsloth": "Unsloth", "atakans": "atakans", "mradermacher": "mradermacher", "LiquidAI": "Liquid AI",
              "thinkingmachines": "Thinking Machines", "perplexity-ai": "Perplexity",
              "mistralai": "Mistral AI", "ATH-MaaS": "ATH-MaaS", "Blackfrost-AI": "Blackfrost AI",
-             "Baekpica": "Baekpica", "meta-models": "Meta Models"}
+             "Baekpica": "Baekpica", "meta-models": "Meta Models", "Blackfrost-Research": "Blackfrost AI"}
 # a precision the repository's name does not say: Aleph Alpha's own release of Kolibri-1 is its FP8 build, and
 # Unsloth's GGUF repository holds every quantization of the model, the lane serving its UD-Q4_K_XL folder or its
 # UD-IQ3_XXS one, each read off the folder of the part its installer pins first (PRECISION below); mradermacher's GGUF
@@ -103,9 +104,24 @@ class EachVersionHasItsOfficialName(unittest.TestCase):
         self.assertIn("NVFP4", table("TARGET_LINE")["muse-glimmer"])
         self.assertIn("text only", table("TARGET_LINE")["muse-glimmer"])
 
+    def test_the_derisked_versions_words_say_what_it_is_before_it_is_loaded(self):
+        """Its refusals were removed by its publisher, which the model's usage policy forbids: its button's line and its note
+        say so, for what it is offered, that it is no default, and that nothing of it is measured here; no figure of its card."""
+        line, note = table("TARGET_LINE")["muse-glimmer-derisked"], table("TARGET_NOTE")["muse-glimmer-derisked"]
+        self.assertIn("Refusals removed", line)
+        for said in ("Beta. ", "its refusals removed by its publisher", "For security research you are authorized to do",
+                     "never a box’s default", "usage policy for the model asks not to remove its safety measures (point 8",
+                     "Nothing of it is measured on the reference box yet"):
+            self.assertIn(said, note)
+        self.assertNotRegex(note, r"tok(en)?s?/s|\d%|B300")
+        gb = int(re.search(r'^MUSE_DERISKED_GB="(\d+)"$', (REPO / "lanes/install-muse-glimmer.sh").read_text(), re.M).group(1))
+        said = int(re.search(r"The first switch downloads about (\d+) GB", note).group(1))
+        self.assertIn(said, (gb - 1, gb), "to the nearest GB, whose ceiling the installer asks")
+
     def test_a_versions_button_says_its_precision_and_its_publisher_where_its_lane_has_several(self):
         for target in ("stock", "uncensored", "fp8", "uncensored-fp8", "arete", "daisyrose", "flash", "flash-uncensored",
-                       "flash-nvda", "kolibri", "kolibri-nvfp4", "flash-unsloth", "flash-unsloth-iq3"):
+                       "flash-nvda", "kolibri", "kolibri-nvfp4", "flash-unsloth", "flash-unsloth-iq3", "muse-glimmer",
+                       "muse-glimmer-derisked"):
             with self.subTest(target=target):
                 pub = self.name[target].rsplit(" · ", 1)[1]
                 self.assertTrue(self.short[target].endswith(" · " + pub), self.short[target])
