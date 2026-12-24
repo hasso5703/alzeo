@@ -136,6 +136,33 @@ fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the r
   exit 0
 }
 
+# --clients of a lane with two checkpoints of one window: the entry's name for the one its unit names, and nothing else (no
+# fetch, no unit, no boot, the default model and the limits left as they are). The run ends here.
+name_clients(){  # $1 the target asked, $2 the one the unit in place names, $3 its provider, $4 its window, $5 the lane, $6 its unit
+  local json before
+  [ "$2" = "$1" ] || die "the unit in place serves $2: its clients are named by ./switch-model.sh $2 --clients"
+  if [ -f "$CONFIG_DIR/opencode.off" ]; then
+    echo "opencode integration is off on this box (./install.sh --no-opencode): nothing to name"; exit 0
+  fi
+  before="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
+  for json in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
+    [ -f "$json" ] || continue
+    python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$json" "$3" "$1" "$4" \
+      || echo "NOTE: could not name the $5 entry in $json (hand-edited?)"
+  done
+  if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
+    python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+      || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
+  fi
+  if [ "$before" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
+     && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
+    sudo systemctl restart opencode-web.service \
+      && echo "opencode-web.service restarted so it reads the new name" \
+      || echo "NOTE: could not restart opencode-web.service; restart it by hand"
+  fi
+  echo "--clients: the clients of $6 name $1, the checkpoint its unit names; nothing else was changed"
+  exit 0
+}
 
 PINS="$(grep -E '^(IMAGE|STOCK_REPO|STOCK_REV|UNC_REPO|UNC_REV|FP8_REPO|FP8_REV|UNCFP8_REPO|UNCFP8_REV|ARETE_REPO|ARETE_REV|DAISYROSE_REPO|DAISYROSE_REV|FLASH_REPO|FLASH_REV|FLASH_NVDA_REPO|FLASH_NVDA_REV|FLASH_UNC_REPO|FLASH_UNC_REV|FLASH_IMAGE|FLASH_SERVE_IMAGE|SERVE_IMAGE|MODEL_CHOICE|HF_CACHE|CONFIG_DIR)=' "$REPO_DIR/install.sh" || true)"
 # A count of matched lines was the old check, and adding a pin broke both scripts
@@ -2253,34 +2280,9 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
     eval "[ -n \"\${$_v:-}\" ]" || die "install-qwen4-35b.sh no longer defines $_v (repo layout changed?)"
   done
   unset _v
-  # --clients: the entry's name for the checkpoint the unit in place names, alone (install.sh runs it once the lane's
-  # installer has put in a unit for the other one, review of v1.64.5): no fetch, no unit, no boot, the default model left
-  # where it is, and the limits as they are (both checkpoints serve the same window).
   if [ "$CLIENTS_ONLY" -eq 1 ]; then
-    QWEN4_35B_NOW="$(qwen4_35b_target "$QWEN4_35B_UNIT" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
-    [ "$QWEN4_35B_NOW" = "$CHOICE" ] \
-      || die "the unit in place serves $QWEN4_35B_NOW: its clients are named by ./switch-model.sh $QWEN4_35B_NOW --clients"
-    if [ -f "$CONFIG_DIR/opencode.off" ]; then
-      echo "opencode integration is off on this box (./install.sh --no-opencode): nothing to name"; exit 0
-    fi
-    QWEN4_35B_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
-      [ -f "$OC_JSON" ] || continue
-      python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$OC_JSON" qwen4-35b "$CHOICE" 1048576 \
-        || echo "NOTE: could not name the Qwen4 35B-A3B entry in $OC_JSON (hand-edited?)"
-    done
-    if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
-    fi
-    if [ "$QWEN4_35B_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
-       && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
-      sudo systemctl restart opencode-web.service \
-        && echo "opencode-web.service restarted so it reads the new name" \
-        || echo "NOTE: could not restart opencode-web.service; restart it by hand"
-    fi
-    echo "--clients: the clients of $QWEN4_35B_UNIT_NAME name $CHOICE, the checkpoint its unit names; nothing else was changed"
-    exit 0
+    name_clients "$CHOICE" "$(qwen4_35b_target "$QWEN4_35B_UNIT" "$REPO_DIR/lanes/install-qwen4-35b.sh")" qwen4-35b 1048576 \
+      "Qwen4 35B-A3B" "$QWEN4_35B_UNIT_NAME"
   fi
   # dealignai's checkpoint of the same lane: its own pins, its own size, the one draft of both.
   QWEN4_35B_MODEL="$CHOICE"
