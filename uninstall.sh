@@ -259,6 +259,10 @@ for f in "${OC_USER_CFGS[@]}"; do
     echo "  opencode  $f (opencode's own config: lists providers that read this box's API key)"
   fi
 done
+VIBE_FILE="${VIBE_HOME:-$HOME/.vibe}/config.d/alzeo.toml"
+if grep -qsF 'clients/vibe-gen.py' "$VIBE_FILE"; then
+  echo "  vibe      $VIBE_FILE (the Mistral 5 Nano lane in Mistral Vibe's settings; goes with the lane)"
+fi
 inventory_images
 for entry in ${FOUND_IMAGES[@]+"${FOUND_IMAGES[@]}"}; do
   IFS='|' read -r ref size refs <<< "$entry"

@@ -9571,7 +9571,7 @@ def disk_rows(caches: list, runtimes: list) -> list[dict]:
 # nowhere in a panel that says it is the inventory (found with discussion 78, 2026-11-30).
 INVENTORY_KINDS = ("unit", "drop-ins", "sudoers", "wrapper", "runtime", "weights", "backup", "config", "record", "legacy",
                    "pair", "marker", "setting", "launcher", "kept", "opencode", "image", "ple-file", "table", "spill",
-                   "cache", "state")
+                   "cache", "state", "vibe")
 # Library's runtimes and disks, apart from the registry's scan: they walk the venvs (hundreds of thousands of files,
 # 1.75 s on the reference box) and ask docker, which every Delete's plan, rescanning the registry, did again under its
 # lock (code review of v1.51.0). Read by Library's view only, kept STORAGE_TTL.

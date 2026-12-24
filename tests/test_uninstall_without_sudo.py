@@ -144,6 +144,23 @@ class TheSpeechLane(unittest.TestCase):
         self.assertIn(f"weights   {lane}/models", out)
 
 
+class VibesFile(unittest.TestCase):
+    """The Mistral 5 Nano lane's file in Mistral Vibe's settings (clients/vibe-gen.py): outside this box's folders, so the
+    inventory names it. A file of that name the user wrote is not this repository's."""
+
+    def test_the_inventory_names_it_and_not_the_users(self):
+        for text, listed in (("# Written by Alzeo's clients/vibe-gen.py\n", True), ("vim_mode = true\n", False)):
+            with self.subTest(text=text):
+                box = Box(units=("qwen38-mistral-5-nano.service",))
+                f = box.home / ".vibe/config.d/alzeo.toml"
+                f.parent.mkdir(parents=True)
+                f.write_text(text)
+                rc, out, _ = box.run("--list")
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(f"  vibe      {f}" in out, listed, out)
+                self.assertEqual(f.read_text(), text)
+
+
 class WhereOneItemIsDeleted(unittest.TestCase):
     """Library, in the cockpit, deletes one model, image, runtime or cache since v1.51.0, and nothing here said so:
     "uninstall.sh gives me a list, but there is no option to uninstall a single image" (discussion 78, 2026-11-30)."""
