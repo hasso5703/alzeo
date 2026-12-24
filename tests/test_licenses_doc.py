@@ -87,15 +87,24 @@ class LicensesDoc(unittest.TestCase):
 
     def test_a_model_whose_card_names_a_usage_policy_says_so_in_its_rows_and_in_the_cockpit(self):
         """Inkling 2 Mini's card and Muse Glimmer's ask that their use keep to a policy of their makers' beside the Apache
-        License: "Yes, no condition" left it out for Muse Glimmer, whose two repositories carry it."""
+        License: "Yes, no condition" left it out for Muse Glimmer, whose two repositories carry it. The lane's other
+        checkpoint is made from the same model with its refusals removed, which that policy forbids, and its repository
+        carries no word of it: the row and the page say so, with the policy's own words."""
         rows = [ln for ln in DOC.read_text(encoding="utf-8").splitlines() if re.match(r"\| (inkling|muse-glimmer) \| (Ink|Muse)", ln)]
-        self.assertEqual(len(rows), 3, rows)
+        self.assertEqual(len(rows), 4, rows)
         for row in rows:
             with self.subTest(row=row[:60]):
                 self.assertRegex(row, r"\[[^]]*(Usage|Use) Policy\]\(https://")
-                self.assertTrue(row.endswith("| Yes, within that policy |"), row[-60:])
+                if "DERISKED" not in row:
+                    self.assertTrue(row.endswith("| Yes, within that policy |"), row[-60:])
+        derisked = next(row for row in rows if "DERISKED" in row)
+        point = "to intentionally circumvent or remove usage restrictions or other safety measures"
+        page = " ".join((REPO / "docs/muse-glimmer-lane.md").read_text(encoding="utf-8").replace("\n> ", " ").split())
+        for text in (derisked, page):
+            self.assertIn(point, text)
+        self.assertNotRegex(derisked, r"\| Yes[^|]*\|$")
         js = (REPO / "dashboard/static/js/base.js").read_text(encoding="utf-8")
-        for target in ("inkling", "'muse-glimmer'"):
+        for target in ("inkling", "'muse-glimmer'", "'muse-glimmer-derisked'"):
             self.assertRegex(js, rf"\n  {target}: '[^\n]*(?i:us(e|age) policy)", target)
 
     def test_every_package_the_speech_lane_pins_has_its_row(self):

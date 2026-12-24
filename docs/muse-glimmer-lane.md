@@ -11,6 +11,10 @@ The lane was contributed by [@erikvullings](https://github.com/erikvullings)
 the reference box's own measurements are still to be made ([below](#not-measured-yet)), and the figures on this page are
 theirs, said as theirs. It is never a box's default: a Load, or a switch, is what puts it on.
 
+The lane has a second checkpoint, an option to choose: [Blackfrost AI's DERISKED version](#the-derisked-version), whose
+refusals its publisher removed, for authorized security research. Everything below is about Meta Models' own, unless it
+says otherwise.
+
 ## Why SGLang, and this image
 
 SGLang 1.0.1 (2026-12-22) does not have Muse Glimmer 1.5, nor did its main branch on 2026-12-24: its support was merged into a
@@ -58,6 +62,52 @@ python3 -m sglang.launch_server --model-path meta-models/Muse-Glimmer-1.5-30B-NV
   ids need, the offline cache, the scheduler parked when idle, the metrics and the cache report, the key by `--config`.
 
 A 64 GB DGX Spark is refused before anything is downloaded.
+
+## The DERISKED version
+
+`muse-glimmer-derisked` serves [Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4](https://huggingface.co/Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4)
+in the place of Meta Models' checkpoint. It is the same model with **its refusals removed by its publisher**, Blackfrost AI
+("refusal-bias removal", in the words of the card of the BF16 release it is made from), in the publisher's own NVFP4. The
+publisher's cards name no intended use. This project offers it for security research you are authorized to do. It is never
+a default, and no install or update puts it on by itself.
+
+**Read Meta's policy before you load it.** Meta's
+[Muse Glimmer Usage Policy](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/blob/10be8b0abc62ea899ac715f7d9ad29517b203604/USAGE_POLICY.md)
+applies to the use of the model. It lists what Muse Glimmer should not be used to do, and point 8 of its first section is:
+
+> Engage in any action, or facilitate any action, to intentionally circumvent or remove usage restrictions or other safety
+> measures, or to enable functionality disabled by Meta
+
+This version's repository is under the Apache License 2.0 and does not carry that policy. Whether your use keeps to it is
+yours to judge before you load it.
+
+To choose it, and to go back:
+
+- The cockpit: the **Muse Glimmer 1.5 30B** card in Lanes shows both versions. Choose one, then **Load**.
+- A terminal: `./switch-model.sh muse-glimmer-derisked`, or `./switch-model.sh muse-glimmer` to go back, then the commands
+  it prints.
+- At install: `MUSE_GLIMMER_TARGET=muse-glimmer-derisked ./install.sh --with-muse-glimmer`.
+
+An update keeps the version the box serves, and `./install.sh --recommended` goes back to Meta Models'.
+
+What is the same: the image, the DFlash-2 assistant, the flags, the window, the reasoning levels, your clients' limits and
+the served name, `muse-glimmer-1.5-30b`. Its chat template, its tokenizer and its processor are Meta Models' files, byte
+for byte. The name your clients show says which version is served.
+
+What differs:
+
+- **Its weights**: 25.3 GB where Meta Models' are 17.4, its attention in FP8, its MLP in NVFP4, its embeddings and its head
+  in BF16. The first switch downloads about 27 GB with the assistant, 25 where the assistant is already there. The
+  installer asks 93 GB with the DERISKED checkpoint, its image included.
+- **Its memory share, 0.59**: its text weights are 5.4 GiB larger, and SGLang takes them out of the share before the KV
+  cache. At 0.54 the cache would hold less than the window. 0.59 is a calculation, not a measurement.
+
+**Nothing of it is measured by this project yet**: neither its start, its pool and its speed, nor its answers, nor how many
+of the assistant's drafts it accepts, an assistant made for Meta Models' checkpoint. No measured figure on this page is this
+version's. Its card recommends a temperature of 0.9, a top_p of 0.95 and a top_k of 64.
+
+The option and its first documentation come from [@erikvullings](https://github.com/erikvullings)
+([pull request #110](https://github.com/hasso5703/alzeo/pull/110)).
 
 ## Reasoning levels
 
@@ -122,7 +172,8 @@ A long prompt holds up the short ones beside it: with one of 94,396 tokens, seve
 
 On the reference box, before the lane leaves beta: its start, its memory and its pool, its speed, its quality against the
 original BF16 checkpoint (GSM8K, HumanEval), Claude Code, opencode, Hermes, pi, LiteLLM and the SDKs through the proxy, and
-its prefix cache in long agent sessions. The page gets each figure as it is measured.
+its prefix cache in long agent sessions. The page gets each figure as it is measured. The
+[DERISKED version](#the-derisked-version) has all of it to be measured too, and the pool at its own memory share first.
 
 ## Install, load, remove
 
@@ -137,11 +188,13 @@ image while it is pulled, an estimate. From a terminal:
 ```
 
 `./lanes/install-muse-glimmer.sh --uninstall` removes it and keeps the checkpoints. `MUSE_GLIMMER_TARGET` names the
-checkpoint, `muse-glimmer` alone today.
+checkpoint: `muse-glimmer`, the default, or `muse-glimmer-derisked` ([above](#the-derisked-version)).
 
 ## Licence
 
-Both checkpoints are published under the Apache License 2.0, and their card asks that the model be used within Meta's
+Meta Models' two checkpoints, the model and its assistant, are published under the Apache License 2.0, and their card asks
+that the model be used within Meta's
 [Muse Glimmer Usage Policy](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/USAGE_POLICY.md), which their
-repositories carry (`USAGE_POLICY.md`). Read it before you serve the model to others. [licenses.md](licenses.md) lists every
-lane's.
+repositories carry (`USAGE_POLICY.md`). Read it before you serve the model to others. The DERISKED checkpoint is under the
+Apache License 2.0 too, its repository does not carry that policy, and point 8 of the policy speaks of removing safety
+measures ([above](#the-derisked-version)). [licenses.md](licenses.md) lists every lane's.

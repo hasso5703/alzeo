@@ -13,6 +13,10 @@ assistant. Text in, tool calls, and reasoning on every request, at `low`, `mediu
 The one-line install sets up its unit and its first Load prepares it (85 GB with its image, an estimate).
 `./install.sh --with-muse-glimmer` installs it at install and proves it.
 
+`./switch-model.sh muse-glimmer-derisked` serves Blackfrost AI's DERISKED version in its place: its refusals removed by its
+publisher, for authorized security research, never a default, and not measured here yet.
+[What it is, and Meta's usage policy](../muse-glimmer-lane.md#the-derisked-version), to read first.
+
 ## Measured by its contributor
 
 On [@erikvullings](https://github.com/erikvullings)' own DGX Spark (128 GB), not on our box, whose measurements are still
