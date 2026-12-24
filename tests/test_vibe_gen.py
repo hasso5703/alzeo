@@ -60,7 +60,10 @@ class Generator(VibeBox):
         self.assertEqual((model["name"], model["provider"], model["alias"]), (NAME, "alzeo", ALIAS))
         self.assertEqual((model["thinking"], model["thinking_levels"]), ("max", ["low", "high", "max"]))
         self.assertIs(model["supports_images"], True)
-        self.assertEqual(model["max_images"], 100, "what docs/vibe.md says, Mistral's own limit for this model")
+        # past it Vibe compacts the session: Mistral's API's 100 summed up a session the lane still held whole
+        self.assertEqual(model["max_images"], 999, "what docs/vibe.md says, the engine's own bound for one request")
+        self.assertNotIn("--limit-mm-per-prompt", (REPO / "systemd/qwen38-mistral-5-nano.service.template").read_text(),
+                         "the unit sets another bound: Vibe's max_images and docs/vibe.md follow it")
         self.assertNotIn("test-only", self.file.read_text(), "the key was copied")
 
     def test_the_key_command_prints_the_key(self):

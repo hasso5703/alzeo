@@ -33,7 +33,7 @@ One file, `~/.vibe/config.d/alzeo.toml`. Vibe reads that folder beneath your `co
 | `thinking`, `thinking_levels` | `max`, out of `low`, `high` and `max` | the effort of the [published result of Vibe with this model](https://artificialanalysis.ai/agents/coding-agents/mistral-vibe) (preview build `3.2.7-w5rc1-nano-max`). pi starts at `high` |
 | `max_context_length` | the window the installed unit serves | follows a change of window |
 | `auto_compact_threshold` | 74,000, 173,000, 435,000 or 959,000 tokens for 128K, 256K, 512K or 1M | leaves room for a whole answer and one more step. Vibe's own default stops at 256,000 |
-| `max_images` | 100 | what Mistral's API takes for this model. Vibe keeps 8 on a server it does not know |
+| `max_images` | 999 | what the lane's engine takes in one request. Past it, Vibe compacts the session (before 3.2.8, it leaves the oldest images out). By itself it keeps 8 on a server it does not know |
 
 To change a setting of the model, name it in your `config.toml` with only what differs. This runs it at `high`:
 
@@ -92,6 +92,7 @@ With these lines and no Mistral key or sign-in, Vibe asks for no outside address
 
 - Vibe sends no cap on the answer: only the window bounds it. `agent_max_output_tokens` sets one, for every model.
 - Vibe waits 12 minutes for the first token (`api_timeout = 720`). The second half of a 1M window, with the first half cached, [took 10](mistral-5-nano-evidence.md#long-context-and-prefix-sharing). Raise it to resume a very long session after a restart of the engine, which empties the cache.
+- One request holds at most 256 MiB, images included. The proxy refuses a larger one, and Vibe then compacts the session.
 - Before 3.2.8, an image returned by a tool, such as `read_file` on a PNG, reaches the model as the text `[Image]`.
 
 Checked on 2026-12-24 with Vibe 3.2.7 and 3.2.9 on the lane itself, at its 1M window: a file read with its tool, an image read, and a session that compacted on its way through six files (with a lower `auto_compact_threshold`) and still gave the number each one held. With a scripted server, a request past the proxy's limit compacts the session in both, and the turn finishes.

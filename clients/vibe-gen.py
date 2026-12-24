@@ -75,8 +75,8 @@ display_name = "Mistral 5 Nano (DGX Spark)"
 thinking = "max"
 thinking_levels = ["low", "high", "max"]
 supports_images = true
-# as many as Mistral's API takes for this model: Vibe keeps 8 for a model on a server it does not know
-max_images = 100
+# what the lane's engine takes in one request: past it Vibe compacts the session, and it keeps 8 on a server it does not know
+max_images = 999
 max_context_length = {lane.WINDOWS[profile][0]}
 # the conversation length at which Vibe compacts: by itself, it would at 256,000 tokens at most
 auto_compact_threshold = {COMPACT_AT[profile]}
