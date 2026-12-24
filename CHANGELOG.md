@@ -31,7 +31,7 @@ ends on a word: at a very long context the preview's weights continued such a se
   first give their memory back (a lane that takes the box alone stops them all), a lane whose share changes with its
   target is weighed by the target it loads (Kolibri-1: FP8 0.80, NVFP4 0.55), and a lane with its own memory gate by
   that gate, as its box set it. A lane that sizes its pool to what it finds (the 27B, Qwen4 35B-A3B) is never refused,
-  since a smaller pool still serves: the Load says the numbers.
+  since a smaller pool still serves: the Load says the numbers, and that the memory of other programs may go to swap.
 - **The same at its start.** The units of those lanes run the check inside their ExecStart, before their engine (the
   Nano's after it tells systemd it is ready, so that a Load does not wait on it): a lane short of its need waits up to
   10 minutes, saying the numbers every 30 s (the cockpit shows "waiting for memory" with them and counts none of that
@@ -88,6 +88,14 @@ unit (about 3.5 min for the 27B), and so is an image lane that serves (about 70 
 goes on with what it started with until its next Load, which the cockpit says, and the installer's output too,
 transcription aside. The cockpit and the proxy restart. A start refused now stays failed until a Load, where it was
 tried again every 15 s.
+
+Proven on the reference box before the release, with this tree installed as an update while the Mistral 5 Nano lane
+served, which was not restarted by it. Through the updated proxy, the long request above, unchanged, began with `[THINK]`
+at 1.0000 at least in 3 tries of 3, and 5 real replies of 5 were sound. The lane then restarted on its new unit, passed its
+room check, served again 148 s later, and its first answer was noted. The cockpit weighed the eleven lanes against the
+box as it was. The matrix then loaded six text lanes in turn as the cockpit's Load does, stock (qwen3.8-27b), qwen4-35b,
+qwen4-35b-fp8, cyber-frost-35b, deepseek-v41 and mistral-5-nano, and each served the eight clients (Claude Code, opencode,
+Hermes, pi, the Anthropic SDK for Python, fetch in Node and in Bun, and LiteLLM): 48 of 48 at the first try.
 
 Tests: `tests/test_room_table.py` (the table against the units and templates it names), `tests/test_lane_head.py` (the
 head, its witness with a real HTTP answer, its port check, the guard's words, every unit and installer),
