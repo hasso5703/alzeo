@@ -186,8 +186,10 @@ class AnImage(Base):
                            {"role": "assistant", "content": [text("cannot read")]},
                            {"role": "user", "content": "continue"}])
         self.assertNotIn("image", self.kinds(raw))
+        # the picture of the message sent now goes as it came. A Messages request with no thinking field is one with the
+        # reasoning off, which this lane says by its lowest level: the proxy adds that, and nothing else (muse_effort)
         raw, body = self.ask([{"role": "user", "content": [PNG, text("describe")]}])
-        self.assertEqual(raw, body)
+        self.assertEqual(json.loads(raw), {**json.loads(body), "output_config": {"effort": "low"}})
 
     def test_on_a_lane_that_reads_images_nothing_changes(self):
         for name, engine in (("qwen3.8-27b", "sglang"), ("qwen3.8-flash-next", "sglang"), ("inkling-2-mini", "sglang"),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.75). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.76). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -61,6 +61,14 @@ Ten roles, nothing else:
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
+
+v6.76: the Muse Glimmer 1.5 30B lane (beta), on SGLang under the name muse-glimmer-1.5-30b, one of this box's lanes for a
+pair (LANE_NAMES). Its chat template takes the reasoning levels low, medium, high and xhigh, refuses any other (a 400),
+and reasons at xhigh, its highest, when a request names none; nothing turns its reasoning off. A request's level becomes
+one of the four on every route that renders the template (muse_effort): none, off and minimal low, max and ultra xhigh. On
+the Anthropic routes SGLang writes max for xhigh, which the template refuses: an xhigh or max there goes out with no
+level, which the template reads as xhigh, and a request with its thinking off (disabled, which SGLang refuses, or no
+thinking field, as Claude Code sends it) goes out as low.
 
 v6.75: on the Mistral 5 Nano lane, every user message that ends on a word, a digit or a comma gets a final newline
 (nano_turn_end): at a very long context the preview's weights continued such a sentence (", tout doit bien s'afficher"
@@ -2125,6 +2133,59 @@ def nano_effort(body, path):
             doc["reasoning_effort"] = level
         return rewritten(doc), level
     except (ValueError, TypeError, RecursionError, OverflowError):
+        return body, None
+
+
+# v6.76: what the Muse Glimmer 1.5 30B lane's chat template takes for each level it refuses (its chat_template.jinja at
+# the pinned revision: low, medium, high and xhigh, as strengths of 8, 32, 256 and 512, xhigh when none is named, and an
+# exception on any other, SGLang's 400). The model always reasons: its lowest level is what a request for none gets.
+MUSE_EFFORTS = {"none": "low", "off": "low", "minimal": "low", "xhigh": "xhigh", "max": "xhigh", "ultra": "xhigh"}
+
+
+def muse_effort(body, path):
+    """(the body to forward, what it asked that the lane does not take, or None). v6.76, on the Muse Glimmer 1.5 30B lane
+    alone: each level a chat, Responses or tokenize request names, wherever SGLang reads one, becomes one its template
+    takes (MUSE_EFFORTS). On the Anthropic routes SGLang (anthropic/serving.py) turns output_config.effort xhigh into max,
+    so there the highest level is said by naming none. A request that turns the reasoning off gets low, over any level
+    beside it: enable_thinking false or thinking disabled, which SGLang refuses on the Anthropic routes ("always-on") and
+    the template does not read on the chat's; and, on the Anthropic routes, no thinking field at all, which is off in the
+    Messages API: Claude Code with its thinking off sends its effort alone (captured on 2026-12-17: ds4_reasoning above),
+    and the model reasoned at that level, or at its highest. Any other shape or doubt: the body goes as it came."""
+    route = path.partition("?")[0]
+    messages = route in MESSAGES_AND_COUNT
+    if not body or not (messages or route in ("/v1/chat/completions", "/v1/responses", "/tokenize", "/v1/tokenize")):
+        return body, None
+    if "muse-glimmer-1.5-30b" not in (_SERVED["names"] or ()):
+        return body, None
+    if not messages and not any(k in body for k in (b'effort"', b'"disabled"', b'"enable_thinking"')):
+        return body, None               # hot path: substring scans, no parse
+    try:
+        j = json.loads(body)
+        place, name = ("output_config", "effort") if messages else ("chat_template_kwargs", "reasoning_effort")
+        conf, think, said = j.get(place) or {}, j.get("thinking"), None
+        if not isinstance(conf, dict):
+            return body, None           # the engine refuses it in its own words
+        if isinstance(think, dict) and think.get("type") == "disabled":
+            del j["thinking"]
+            said = "off (thinking disabled)"
+        elif messages and think is None and conf.get("effort") != "low":
+            said = "off (no thinking field)"
+        if not messages and conf.get("enable_thinking") is False:
+            del conf["enable_thinking"]
+            said = said or "off (enable_thinking false)"
+        if said:
+            j[place] = {**conf, name: "low"}
+        for at, key in ((j.get(place), name), (j, "reasoning_effort"), (j.get("reasoning"), "effort"),
+                        (j.get("reasoning"), "reasoning_effort"), (j.get("thinking"), "effort")):
+            level = at.get(key) if isinstance(at, dict) else None
+            if not isinstance(level, str) or level not in MUSE_EFFORTS or (level == "xhigh" and not messages):
+                continue
+            at[key] = MUSE_EFFORTS[level]
+            if messages and at[key] == "xhigh":
+                del at[key]
+            said = said or level
+        return (rewritten(j), said) if said else (body, None)
+    except (AttributeError, ValueError, TypeError, RecursionError, OverflowError):
         return body, None
 
 
@@ -10957,7 +11018,7 @@ class H(BaseHTTPRequestHandler):
 
     def _served_name(self, body):
         """The body as the engine that serves now takes it (route_reasoning_effort, ds4_effort, ds4_reasoning,
-        route_model_name, nano_effort, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
+        route_model_name, nano_effort, muse_effort, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
         escape_native_placeholder, ds4_image_token), and the media its model does not read said in words (unread_media,
         ds4_images, tensorfold_images), each change said once. Before a hold and again once its engine answers, from the body its client
         sent: the engine that came back may be another."""
@@ -11025,6 +11086,10 @@ class H(BaseHTTPRequestHandler):
         body, nano_level = nano_effort(body, self.path)
         if nano_level and _effort_move_logged.first("nano " + nano_level):
             log(f"{self._peer} Mistral 5 Nano reasoning effort mapped to {nano_level}")
+        body, asked = muse_effort(body, self.path)
+        if asked and _effort_move_logged.first("muse " + asked):   # once per level, of the closed set above
+            log(f"{self._peer} reasoning asked as {asked}, which Muse Glimmer does not take as it is: relayed as its "
+                + ("highest level, xhigh" if MUSE_EFFORTS.get(asked) == "xhigh" else "lowest, low (it always reasons)"))
         body, ended = nano_turn_end(body, self.path)
         if ended and _effort_move_logged.first("nano turn end"):
             log(f"{self._peer} Mistral 5 Nano: a user message that ends on a word, a digit or a comma gets a final newline "
@@ -11973,7 +12038,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.75 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.76 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()
