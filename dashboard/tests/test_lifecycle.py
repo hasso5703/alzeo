@@ -3415,6 +3415,9 @@ class TheRoomOfEveryLane(unittest.TestCase):
         st = lc.room_state({"units": {}}, avail_mib=9000, serving="u.service", serving_holds_mib=None, holders=[],
                            driver_extra_mib=None)
         self.assertEqual((st["serving_holds_mib"], st["free_after_mib"], st["driver_extra_mib"]), (None, 9000, 0))
+        st = lc.room_state({"units": {"a.service": "x", "b.service": {"kind": "fixed"}, "c.service": {"kind": "fixed", "need_mib": 1}}},
+                           avail_mib=9000, serving=None, serving_holds_mib=0, holders=[])
+        self.assertEqual(list(st["units"]), ["c.service"], "an entry that is no table, or names no need, is no lane's")
         for shares in ({"kolibri": "0.8"}, {"kolibri": True}, {1: 0.8}, [0.8]):
             with self.subTest(target_shares=shares):
                 st = lc.room_state({"units": {"k.service": {"kind": "share", "extra_mib": 1, "target_shares": shares}}}, avail_mib=9000,
