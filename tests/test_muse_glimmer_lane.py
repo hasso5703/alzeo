@@ -159,6 +159,15 @@ class TheStagedUnit(unittest.TestCase):
 
 
 class TheServiceInstaller(unittest.TestCase):
+    def test_its_help_names_every_option_it_takes(self):
+        result = subprocess.run(["bash", str(INSTALLER), "--help"], capture_output=True, text=True, timeout=30,
+                                env={"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        options = re.findall(r"^  (--[a-z-]+)\)", TEXT, re.M)
+        self.assertEqual(len(options), 5, options)
+        for option in options:
+            self.assertIn(f"install-muse-glimmer.sh {option}", result.stdout)
+
     def test_main_installer_refuses_an_unknown_target_before_any_install_step(self):
         install = (REPO / "install.sh").read_text()
         start = install.index('case "$_ENV_MUSE_GLIMMER_TARGET" in')
@@ -239,6 +248,7 @@ class TheClientConfiguration(unittest.TestCase):
         model = result["models"]["muse-glimmer-1.5-30b"]
         self.assertEqual(model["limit"], {"context": 817000, "input": 817000, "output": 64000})
         self.assertEqual(model["modalities"], {"input": ["text"], "output": ["text"]})
+        self.assertIs(model["attachment"], False, "opencode offered to attach an image to a lane that reads text only")
         self.assertEqual(set(model["variants"]), {"xhigh", "high", "medium", "low"})
         for variant in model["variants"].values():
             self.assertIn(variant["chat_template_kwargs"]["reasoning_effort"], {"xhigh", "high", "medium", "low"})

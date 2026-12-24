@@ -50,7 +50,7 @@ python3 -m sglang.launch_server --model-path meta-models/Muse-Glimmer-1.5-30B-NV
 - **The memory share, 0.54**, where the recipe gives 0.38: on the contributor's box the recipe's share held a KV cache of
   628,144 tokens, less than the model's window, and 0.54 the 1,064,960 the unit asks (`--max-total-tokens`), the window
   whole.
-- **`--swa-full-tokens-ratio 0.1`**: three of the model's four layers attend to a sliding window of 2,048 tokens. Their
+- **`--swa-full-tokens-ratio 0.1`**: three of every four layers of the model attend to a sliding window of 2,048 tokens. Their
   pool is a tenth of the full one, where SGLang's default is 0.8: that memory goes to the full attention's.
 - **`--max-running-requests 8`**: they share that one pool, so eight conversations of a million tokens never fit at once.
 - **What every SGLang lane of this box passes besides**, as the 27B's unit says why: the health route that generates

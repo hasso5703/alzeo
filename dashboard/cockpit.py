@@ -4319,10 +4319,11 @@ def monotonic_now() -> float:
 # The Liquid AI LFM2.5 24B-A2B lane's, its one boot measured (286 s on 2026-11-14), until the box records its own; the
 # Inkling 2 Mini lane's, the middle of its five starts rounded up (median 179 s, 127 to 226 s on 2026-12-01); the Qwen4
 # 35B-A3B lane's, the middle of its five starts with its DFlash2 draft rounded up (median 571 s, 549 to 583 s on
-# 2026-12-04, in a container of the bench's own with the unit's flags).
+# 2026-12-04, in a container of the bench's own with the unit's flags); the Muse Glimmer 1.5 30B lane's, the slower of its
+# contributor's two starts (2026-12-21, an earlier 32K setting), until the reference box's are measured.
 TEXT_BOOT_DEFAULT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.0,
                        "qwen38-lfm25.service": 290.0, "qwen38-inkling.service": 180.0,
-                       "qwen38-muse-glimmer.service": 600.0,
+                       "qwen38-muse-glimmer.service": 250.0,
                        "qwen38-qwen4-35b.service": 580.0}
 WARMUP_GRACE_S = 300.0
 # How long the other sampler tiers wait for the first health sample (start_samplers): the

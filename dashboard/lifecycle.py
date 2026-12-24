@@ -812,8 +812,9 @@ REFERENCE_BOOT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.
                     "qwen38-flash-unsloth.service": 420.0, "qwen38-image.service": 70.0,
                     "qwen38-image-h3.service": 451.0, "qwen38-video.service": 720.0, "qwen38-transcribe.service": 15.0,
                     "qwen38-lfm25.service": 290.0, "qwen38-lfm3.service": 160.0, "qwen38-inkling.service": 180.0,
-                    # Provisional readiness budget; no Spark startup time has been measured.
-                    "qwen38-muse-glimmer.service": 600.0,
+                    # the slower of its contributor's two starts, on his own Spark (2 min 08 s and 4 min 10 s, 2026-12-21,
+                    # an earlier 32K setting), until the reference box's are measured
+                    "qwen38-muse-glimmer.service": 250.0,
                     "qwen38-qwen4-35b.service": 580.0,
                     # the TensorFold lanes' one start each in the study of 2026-12-07 (their engine's own line, loaded in)
                     "qwen38-qwen4-35b-fp8.service": 110.0, "qwen38-cyber-frost-35b.service": 85.0,

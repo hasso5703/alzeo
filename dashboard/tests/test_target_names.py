@@ -89,13 +89,16 @@ class EachVersionHasItsOfficialName(unittest.TestCase):
                     self.assertTrue(w in said or w in UNSAID.get(target, ()), (target, w, repo))
                 self.assertEqual("abliterated" in model.lower(), "abliterated" in name, (name, repo))
 
-    def test_muse_card_does_not_claim_bf16_or_multimodal_serving(self):
+    def test_muses_words_say_its_beta_its_text_and_what_is_not_measured(self):
+        """No BF16 and no images claimed, and the one speed told is its contributor's, said as his."""
         card = re.search(r"\[MUSE_GLIMMER_UNIT\]: \{([^\n]+)\}", BASE).group(1)
-        self.assertIn("NVFP4", card)
-        self.assertIn("Text only", card)
-        self.assertIn("1M context", card)
-        self.assertIn("image and video input are not enabled", card)
-        self.assertIn("Quality against BF16 has not been measured", card)
+        for said in ("kind: 'Text, 1M tokens of context'", "desc: 'Beta. ", "NVFP4", "Text only", "not measured on the reference box yet"):
+            self.assertIn(said, card)
+        self.assertNotIn("BF16", card)
+        note = table("TARGET_NOTE")["muse-glimmer"]
+        for said in ("Beta. ", "it reads no images", "@erikvullings, who measured 58.6 tokens/s on his own DGX Spark",
+                     "the reference box has not measured it yet, its quality included"):
+            self.assertIn(said, note)
         self.assertEqual(self.short["muse-glimmer"], "NVFP4 · Meta Models")
         self.assertIn("NVFP4", table("TARGET_LINE")["muse-glimmer"])
         self.assertIn("text only", table("TARGET_LINE")["muse-glimmer"])

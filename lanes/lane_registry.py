@@ -145,8 +145,9 @@ LANES = {
                 "targets": ("inkling",), "heavy_64": (),
                 "served": "inkling-2-mini", "provider": "inkling", "ports": (TEXT_PORT,), "fits_64": False,
                 "title": "Inkling 2 Mini"},
-    # install-muse-glimmer.sh: SGLang's Muse Glimmer 1.5 image by arm64 digest, the upstream NVFP4 checkpoint and
-    # matching DFlash-2 assistant; its Spark recipe uses BF16 KV and a conservative 32K context cap.
+    # install-muse-glimmer.sh (beta): SGLang's own dev-muse-glimmer-15 image (by its arm64 digest), Meta Models' Muse Glimmer
+    # 1.5 30B in NVFP4 with its DFlash-2 assistant, on the text lanes' port behind the proxy; its unit's
+    # --served-model-name muse-glimmer-1.5-30b
     "muse-glimmer": {"unit": "qwen38-muse-glimmer.service", "installer": "install-muse-glimmer.sh", "flags": True,
                      "kind": "text", "engine": "sglang", "b12x": False,
                      "targets": ("muse-glimmer",), "heavy_64": (),

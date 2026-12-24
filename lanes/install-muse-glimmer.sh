@@ -1,5 +1,30 @@
 #!/usr/bin/env bash
-# Install the Muse Glimmer 1.5 30B NVFP4 + DFlash-2 lane on an ARM64 DGX Spark.
+# Install the Muse Glimmer 1.5 30B lane (beta): Meta Models' Muse Glimmer 1.5 (30B, for agents and coding, a window of
+# 1,048,576 tokens; text in and out here) in their NVFP4 of it, with their DFlash-2 assistant as its draft, served by
+# SGLang on the text lanes' port behind the proxy and its key. Contributed by @erikvullings (#107). Idempotent, and safe
+# to run alone.
+#
+#   ./lanes/install-muse-glimmer.sh                 first install, or update in place
+#   ./lanes/install-muse-glimmer.sh --no-smoke      skip the proof at the end
+#   ./lanes/install-muse-glimmer.sh --uninstall     remove the unit (the checkpoints and the image kept, said)
+#   ./lanes/install-muse-glimmer.sh --units-only    the unit alone: no image, no checkpoint (install.sh, on demand)
+#   ./lanes/install-muse-glimmer.sh --prepare       its image, pulled with no sudo: the cockpit's first Load
+#                                             runs it (./lanes/prepare-lane.sh muse-glimmer)
+#   ./lanes/install-muse-glimmer.sh --stage FILE    the unit for this box, written to FILE with no sudo:
+#                                             switch-model.sh muse-glimmer installs FILE, once it has fetched the
+#                                             checkpoints in the lane's image
+#   MUSE_GLIMMER_TARGET=muse-glimmer          the checkpoint to serve: this one alone today
+#
+# install.sh runs this on every plain install, like the other lanes; ./install.sh --no-muse-glimmer leaves it out of the
+# run that passes it. It takes 19.3 GB of weights and an SGLang image of its own (18.3 GB to download); when the disk does
+# not have the room, this refuses before downloading anything.
+#
+# WHY SGLANG, AND THIS IMAGE. Muse Glimmer 1.5 is in no SGLang release yet: SGLang's cookbook serves it from the
+# lmsysorg/sglang:dev-muse-glimmer-15 image, a development build, pinned here by the digest of its arm64 build, with the
+# cookbook's DGX Spark recipe for the NVFP4 checkpoint (docs/muse-glimmer-lane.md says what is followed upstream).
+#
+# ONE ENGINE AT A TIME. The unit says so with Conflicts=: starting it stops whichever lane serves, and starting
+# another lane stops it.
 # NO_COLOR set (no-color.org: any value but empty): plain text for a screen reader or a log, no color, no drawn mark,
 # and no progress drawn again in place (docker pull --quiet on a terminal, Hugging Face's bars off). The same block in
 # every script, which uses some of its colors only:
@@ -40,13 +65,16 @@ esac
 
 CONFIG_DIR="$HOME/.config/qwen38"
 . "$HERE/lanes/lanes.sh"
-# A 64 GB DGX Spark cannot hold this lane.
-
+# A 64 GB DGX Spark cannot hold this lane as it is set (boxmem.py): its share, 0.54 of the memory, is a 128 GB box's, and no
+# 64 GB run was made. Refused there before anything is fetched; --uninstall still takes away what was put.
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits muse-glimmer || die "The Muse Glimmer 1.5 30B lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
+# A terminal opened before the account joined the docker group: the run goes on with it (lanes.sh).
 docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "$@"
 . "$HERE/lanes/sglang-lane.sh"
 VLANE=muse-glimmer; VLANE_SHORT="Muse Glimmer 1.5 30B"; SLANE_START_PY=sglang-start-muse.py
 
+# SGLang's dev-muse-glimmer-15 image, by the digest of its arm64 build (its label: commit 871b8b40, 2026-12-18), and the
+# two checkpoints, at the revisions its contributor measured (2026-12-21).
 MUSE_IMAGE="lmsysorg/sglang@sha256:cb274be032b4430ab38383ef7ae80b16ef3e9db783088dc5e64b0aef79ff6b7c"
 MUSE_REPO="meta-models/Muse-Glimmer-1.5-30B-NVFP4"
 MUSE_REV="10be8b0abc62ea899ac715f7d9ad29517b203604"
@@ -142,12 +170,11 @@ if [ "$SMOKE" -eq 0 ]; then step "Done (proof skipped)"; exit 0; fi
 
 step "5/5 Proving the text and tool-call APIs"
 VLANE_SERVED=muse-glimmer-1.5-30b
-VLANE_KWARGS='{"reasoning_effort":"low"}'
-VLANE_REPLY_TOKENS=2048
-VLANE_PARSERS="SGLang's Muse reasoning and tool-call parsers"
-VLANE_BOOT="unmeasured on DGX Spark"; VLANE_WAIT_MIN=30
+# its lowest level: nothing turns its reasoning off, so the reply has room for it
+VLANE_KWARGS='{"reasoning_effort":"low"}'; VLANE_REPLY_TOKENS=2048
+VLANE_PARSERS="the muse parsers are"; VLANE_BOOT="a start not measured yet"; VLANE_WAIT_MIN=30
 vlane_prove
 
-step "Done: the Muse Glimmer 1.5 30B lane is responding on $ENGINE_BIND:$PORT"
+step "Done: the Muse Glimmer 1.5 30B lane is installed and proved it serves on $ENGINE_BIND:$PORT"
 echo "  switch to it : ./switch-model.sh muse-glimmer"
 echo "  served model : muse-glimmer-1.5-30b"

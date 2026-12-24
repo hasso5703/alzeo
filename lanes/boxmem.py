@@ -34,9 +34,10 @@ MIN_64_GIB = 48
 # available at its lowest on a 128 GB box (2026-11-14), nor the Liquid AI LFM3 lane, whose share of 0.75 of the memory
 # the engine sees is about 91 GiB on a 128 GB box: no 64 GB share was measured; nor the Inkling 2 Mini lane, which held
 # 84.4 GiB of GPU memory once ready on a 128 GB box at its share of 0.76 (2026-11-24): no 64 GB run was made, so no
-# 64 GB share is claimed; nor the Qwen4 35B-A3B lane, whose weights alone take 44.7 GiB once loaded in NVFP4 and 54.0 GiB
-# in FP8 (the engine's journal at its load on a 128 GB box, 2026-12-04): no 64 GB run was made, so no 64 GB share is
-# claimed; nor the two TensorFold lanes, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8, whose weights take 38.2 GiB once loaded
+# 64 GB share is claimed; nor the Muse Glimmer 1.5 30B lane, whose share of 0.54 was chosen on a 128 GB box for a KV cache
+# of 1,064,960 tokens (2026-12-21): the same; nor the Qwen4 35B-A3B lane, whose weights alone take 44.7 GiB once loaded
+# in NVFP4 and 54.0 GiB in FP8 (the engine's journal at its load on a 128 GB box, 2026-12-04): no 64 GB run was made, so
+# no 64 GB share is claimed; nor the two TensorFold lanes, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8, whose weights take 38.2 GiB once loaded
 # and whose 16 windows of 524,288 tokens a pool of 49.3 GiB beside them (the engine's start line on a 128 GB box,
 # 2026-12-07): no 64 GB run was made, so no 64 GB share is claimed; nor the DeepSeek V4.1 Flash 1214 lane, whose model
 # holds 105.75 GiB in the GPU's memory once loaded (its engine's own count, 2026-12-16), more than a 64 GB box has; nor
