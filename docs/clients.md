@@ -249,7 +249,8 @@ in 1M mode has 1,010,000. Super VL, Ornith, Inkling 2 Mini and Qwen4 35B-A3B sup
 1,048,576, as do FP4-Local and Flash-Next Unsloth with their 1M options. The limit is
 524,288 on the two TensorFold lanes and DeepSeek V4.1 Flash, and 131,072 on the
 Liquid AI LFM2.5 24B-A2B lane. A 413 means a body over `MAX_BODY_BYTES` (256 MiB), refused before a
-byte of it is read.
+byte of it is read: opencode 2 leaves its oldest images out and tries again, opencode 1 and Mistral Vibe
+compact their session.
 
 The network's share of the port is bounded (proxy v6.41). Another machine holds
 at most 64 connections open at a time (`PROXY_MAX_CONN_PER_ADDRESS`) and the
