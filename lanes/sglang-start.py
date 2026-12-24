@@ -16,6 +16,13 @@ read, in a prompt given as text that comes with images and has no native image p
 one before anything counts (a prompt that mixes a native placeholder with the shorthand counts the native ones alone).
 The token-space processor's own copy of the pattern (multimodal/token_space_mm_process, off unless
 --enable-token-space-processor, which no unit of this repository passes, a test holds that) is left as it is.
+
+A tool call the model leaves without </function>. The Qwen3-Coder detector (function_call/qwen3_coder_detector.py, the
+27B's and the flash's parser; the same file in SGLang 1.0.0, 1.0.1 and main on 2026-12-25) sends the closing brace of the
+arguments when it reads </function>, and never when the model goes straight to </tool_call> or to its next call: the
+streamed arguments stay '{"city": "Paris"', which Claude Code refuses, where the same text read whole gives the call. In a
+session of Claude Code on the 27B (2026-12-24), three calls that another one followed came so. The detector now closes the
+call at either.
 """
 import importlib.util
 import os
@@ -50,25 +57,71 @@ def fix_qwen_vl(text: str):
     return text.replace(PATTERN_OLD, PATTERN_NEW).replace(ENTRY, ENTRY + SHORTHAND), "fixed"
 
 
-def qwen_vl_file():
-    """The image's Qwen-VL processor, found where its sglang package is, without importing it; None if there is none."""
+NEXT_CALL = """                    self.current_tool_id += 1
+                    self.current_tool_name_sent = True
+"""
+CALL_END = """            if current_slice.startswith(self.tool_call_end_token):
+                self.parsed_pos += len(self.tool_call_end_token)
+"""
+CLOSE = """# Alzeo's sglang-start.py: the model left </function> out, and the call before ends all the same
+if self.current_func_name is not None:
+    calls.append(ToolCallItem(tool_index=self.current_tool_id, parameters="}" if self.json_started else "{}"))
+    self.current_func_name = None
+"""
+
+
+def fix_tool_calls(text: str):
+    """(the text, what was done), as fix_qwen_vl."""
+    def indented(n):
+        return "".join(" " * n + line for line in CLOSE.splitlines(keepends=True))
+    head, rest = CALL_END.split("\n", 1)
+    made = ((NEXT_CALL, indented(20) + NEXT_CALL), (CALL_END, head + "\n" + indented(16) + rest))
+    if all(text.count(new) == 1 for _, new in made):
+        return text, "already"
+    if any(text.count(old) != 1 for old, _ in made) or CLOSE.splitlines()[0] in text:
+        return text, "not as expected"
+    for old, new in made:
+        text = text.replace(old, new)
+    return text, "fixed"
+
+
+def sglang_file(*parts):
+    """A file of the image's own sglang, found where the package is, without importing it; None if there is none."""
     spec = importlib.util.find_spec("sglang")
     if spec is None or not spec.origin:
         return None
-    f = Path(spec.origin).parent / "srt" / "multimodal" / "processors" / "qwen_vl.py"
+    f = Path(spec.origin).parent.joinpath("srt", *parts)
     return f if f.is_file() else None
 
 
+def qwen_vl_file():
+    return sglang_file("multimodal", "processors", "qwen_vl.py")
+
+
+def qwen3_coder_file():
+    return sglang_file("function_call", "qwen3_coder_detector.py")
+
+
 def fix() -> str:
-    """Makes the fix in this container's own sglang, and says what it did; never raises."""
+    return make("the <image> fix", "the Qwen-VL processor", qwen_vl_file, fix_qwen_vl,
+                "the literal <image> is text, not an image placeholder")
+
+
+def fix_calls() -> str:
+    return make("the tool call fix", "the Qwen3-Coder detector", qwen3_coder_file, fix_tool_calls,
+                "a tool call left without </function> ends all the same")
+
+
+def make(name, what, find, change, says) -> str:
+    """Makes one fix in this container's own sglang, and says what it did; never raises."""
     try:
-        f = qwen_vl_file()
+        f = find()
         if f is None:
-            return ("sglang-start: the <image> fix was NOT made: no Qwen-VL processor where this image's sglang "
+            return (f"sglang-start: {name} was NOT made: no {what.removeprefix('the ')} where this image's sglang "
                     "keeps it; the server starts as the image has it")
-        text, done = fix_qwen_vl(f.read_text(encoding="utf-8"))
+        text, done = change(f.read_text(encoding="utf-8"))
         if done == "not as expected":
-            return (f"sglang-start: the <image> fix was NOT made: the Qwen-VL processor does not read as expected "
+            return (f"sglang-start: {name} was NOT made: {what} does not read as expected "
                     f"({f}); the server starts as the image has it")
         if done == "fixed":
             # beside it, then over it in one step: a write cut short (a disk full in the container's layer) leaves the
@@ -79,12 +132,12 @@ def fix() -> str:
                 os.replace(new, f)
             finally:
                 new.unlink(missing_ok=True)
-        return f"sglang-start: the literal <image> is text, not an image placeholder: {done} ({f})"
+        return f"sglang-start: {says}: {done} ({f})"
     except Exception as e:      # never the reason a lane does not start
-        return (f"sglang-start: the <image> fix was NOT made ({type(e).__name__}: {e}); "
+        return (f"sglang-start: {name} was NOT made ({type(e).__name__}: {e}); "
                 "the server starts as the image has it")
 
 
 if __name__ == "__main__":
-    print(fix(), flush=True)
+    print(fix(), fix_calls(), sep="\n", flush=True)
     sys.exit(0)

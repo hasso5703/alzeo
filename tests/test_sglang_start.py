@@ -102,6 +102,110 @@ class TheFix(unittest.TestCase):
                 self.assertEqual(asyncio.run(p.process_mm_data_async(images, prompt, None)), expected)
 
 
+def detector(next_call=None, call_end=None):
+    """The Qwen3-Coder detector cut to what the fix touches, its two anchors as SGLang 1.0.0 has them: one tag a step, the
+    text between tags dropped, a parameter's value read whole."""
+    return ("""import json
+import re
+from collections import namedtuple
+
+ToolCallItem = namedtuple("ToolCallItem", "tool_index name parameters", defaults=(None, ""))
+
+
+class Detector:
+    tool_call_start_token, tool_call_end_token = "<tool_call>", "</tool_call>"
+    tool_call_prefix, function_end_token = "<function=", "</function>"
+
+    def __init__(self):
+        self.parsed_pos, self.current_tool_id = 0, -1
+        self.json_started, self.current_func_name, self.current_tool_name_sent = False, None, False
+
+    def parse(self, text):
+        calls = []
+        while self.parsed_pos < len(text):
+            current_slice = text[self.parsed_pos :]
+            if current_slice.startswith(self.tool_call_prefix):
+                end_angle = current_slice.find(">")
+                if end_angle != -1:
+""" + (START.NEXT_CALL if next_call is None else next_call) + """                    self.json_started = False
+                    self.current_func_name = current_slice[len(self.tool_call_prefix) : end_angle]
+                    calls.append(ToolCallItem(self.current_tool_id, self.current_func_name))
+                    self.parsed_pos += end_angle + 1
+                    continue
+            m = re.match(r"<parameter=(\\w+)>\\n(.*?)\\n</parameter>", current_slice, re.DOTALL)
+            if m:
+                calls.append(ToolCallItem(self.current_tool_id, None, ("" if self.json_started else "{") + json.dumps(m[1]) + ": " + json.dumps(m[2])))
+                self.json_started = True
+                self.parsed_pos += m.end()
+                continue
+            if current_slice.startswith(self.function_end_token):
+                calls.append(ToolCallItem(self.current_tool_id, None, "}" if self.json_started else "{}"))
+                self.current_func_name = None
+                self.parsed_pos += len(self.function_end_token)
+                continue
+""" + (START.CALL_END if call_end is None else call_end) + """                continue
+            self.parsed_pos += 1
+        return calls
+""")
+
+
+def called(text, reply):
+    """The arguments each call of a reply is given, as the client puts the pieces together."""
+    ns = {}
+    exec(compile(text, "qwen3_coder_detector.py", "exec"), ns)
+    args = {}
+    for c in ns["Detector"]().parse(reply):
+        args[c.tool_index] = args.get(c.tool_index, "") + c.parameters
+    return list(args.values())
+
+
+class TheCallLeftOpen(unittest.TestCase):
+    """The 27B in Claude Code, 2026-12-24: of its calls followed by another in one message, three came with no closing
+    brace, and Claude Code refused them. The detector sends it on </function> alone, which the model had left out."""
+    WHOLE = "<tool_call>\n<function=press>\n<parameter=ref>\n{}\n</parameter>\n</function>\n</tool_call>\n"
+    OPEN = WHOLE.replace("</function>\n", "")
+
+    def test_it_ends_at_the_end_of_the_block_and_at_the_next_call(self):
+        fixed, done = START.fix_tool_calls(detector())
+        self.assertEqual(done, "fixed")
+        self.assertEqual(START.fix_tool_calls(fixed), (fixed, "already"))
+        bare = "<tool_call>\n<function=press>\n</tool_call>\n"
+        no_block = "<function=press>\n<parameter=ref>\na\n</parameter>\n<function=press>\n<parameter=ref>\nb\n</parameter>\n</function>"
+        for reply, before, after in (
+                (self.OPEN.format("a") + self.WHOLE.format("b"), ['{"ref": "a"', '{"ref": "b"}'], ['{"ref": "a"}', '{"ref": "b"}']),
+                (self.OPEN.format("a") + self.OPEN.format("b"), ['{"ref": "a"', '{"ref": "b"'], ['{"ref": "a"}', '{"ref": "b"}']),
+                (bare + self.WHOLE.format("b"), ["", '{"ref": "b"}'], ["{}", '{"ref": "b"}']),
+                (no_block, ['{"ref": "a"', '{"ref": "b"}'], ['{"ref": "a"}', '{"ref": "b"}'])):
+            with self.subTest(reply=reply):
+                self.assertEqual(called(detector(), reply), before, "the defect, as the images have it")
+                self.assertEqual(called(fixed, reply), after)
+
+    def test_a_reply_as_it_should_be_gives_the_same_calls(self):
+        fixed = START.fix_tool_calls(detector())[0]
+        for reply in (self.WHOLE.format("a"), "Pressing.\n" + "".join(self.WHOLE.format(v) for v in "abc"), "no call", ""):
+            with self.subTest(reply=reply):
+                self.assertEqual(called(fixed, reply), called(detector(), reply))
+
+    def test_a_text_it_does_not_expect_is_left_as_it_is(self):
+        fixed = START.fix_tool_calls(detector())[0]
+        half = detector(next_call=fixed[fixed.index("                    # Alzeo"):fixed.index("                    self.json_started")])
+        for why, text in (("an anchor changed", detector(call_end=START.CALL_END.replace("tool_call_end_token", "end_token"))),
+                          ("an anchor twice", detector() + START.NEXT_CALL), ("half fixed", half)):
+            with self.subTest(why):
+                self.assertEqual(START.fix_tool_calls(text), (text, "not as expected"))
+
+    def test_it_says_so_on_a_line_of_its_own(self):
+        f = pathlib.Path(tempfile.mkdtemp(prefix="sglang-start-calls-")) / "qwen3_coder_detector.py"
+        self.addCleanup(shutil.rmtree, f.parent, True)
+        f.write_text(detector())
+        with unittest.mock.patch.object(START, "qwen3_coder_file", lambda: f):
+            self.assertEqual(START.fix_calls(), f"sglang-start: a tool call left without </function> ends all the same: fixed ({f})")
+            self.assertEqual(START.fix_tool_calls(f.read_text())[1], "already")
+        with unittest.mock.patch.object(START, "qwen3_coder_file", lambda: None):
+            self.assertEqual(START.fix_calls(), "sglang-start: the tool call fix was NOT made: no Qwen3-Coder detector where this "
+                                                "image's sglang keeps it; the server starts as the image has it")
+
+
 class WhatItSays(unittest.TestCase):
     """fix() says what it did on one line of the lane's journal, a line that never claims a fix not made."""
 
