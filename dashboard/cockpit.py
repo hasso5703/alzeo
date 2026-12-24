@@ -5345,6 +5345,8 @@ def collect_lifecycle():
                     LIFE["witnessed"][unit] = False
     with LIFE_LOCK:
         LIFE["states"] = states
+    if prev and any(s == "ready" and prev.get(u) not in ("ready", "degraded") for u, s in states.items()):
+        CANARY_DUE.set()
     blocked = {}
     for unit in lc.ENGINE_UNITS + lc.NANO_SEPARATE:
         r = lc.blocked_reasons("unit", {"unit": unit, "verb": "start"}, states)
@@ -6185,6 +6187,11 @@ STATE["config"] = {"data": {"usable_frac": USABLE_FRAC, "version": VERSION, "dry
                    "ts": time.time()}
 
 
+# A lane has just begun to serve: the generation probe passes then. Every 90 s alone, its last reading, taken while the lane was
+# starting, said "no text engine is ready" of a lane that served, for up to 90 s after each start (2026-12-24).
+CANARY_DUE = threading.Event()
+
+
 def sampler(period: float, collectors: dict):
     """One tier. A collector that raises is that collector's error, never the tier's: the
     thread had no try, so one exception ended it and froze every panel of its tier until
@@ -6201,7 +6208,11 @@ def sampler(period: float, collectors: dict):
                 STATE[name] = {"data": snap, "ts": time.time()}
         with EVENT:
             EVENT.notify_all()
-        time.sleep(max(0.2, period - (time.time() - t0)))
+        left = max(0.2, period - (time.time() - t0))
+        if "canary" not in collectors:
+            time.sleep(left)
+        elif CANARY_DUE.wait(left):
+            CANARY_DUE.clear()
 
 
 def state_changes(state: dict, sent: dict) -> dict:

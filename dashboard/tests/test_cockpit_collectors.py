@@ -1505,6 +1505,33 @@ class ACockpitRestartFacingAServingEngine(Base):
         d = self.tick(healthy=False, age_s=3 * 3600)
         self.assertEqual(d["engines"][self.U]["state"], "warming-up")
 
+    def test_a_lane_that_begins_to_serve_has_its_probe_run_then(self):
+        """Every 90 s alone, the generation probe went on saying "no text engine is ready", read while the lane was starting, of a
+        lane that served (2026-12-24)."""
+        import threading
+        import time
+        due = self.cp.CANARY_DUE
+        due.clear()
+        self.assertEqual(self.tick(healthy=False, age_s=60)["engines"][self.U]["state"], "warming-up")
+        self.assertFalse(due.is_set(), "nothing serves yet")
+        self.assertEqual(self.tick(healthy=True, age_s=65)["engines"][self.U]["state"], "ready")
+        self.assertTrue(due.is_set())
+        due.clear()
+        self.tick(healthy=True, age_s=70)
+        self.assertFalse(due.is_set(), "once a start, not at every pass")
+        calls = []
+
+        def probe():
+            calls.append(time.time())
+            if len(calls) == 2:
+                raise SystemExit        # ends the thread: a tier loops for as long as the cockpit runs
+            due.set()
+        t = threading.Thread(target=self.cp.sampler, args=(60.0, {"canary": probe}), daemon=True)
+        t.start()
+        t.join(10)
+        self.assertEqual(len(calls), 2, "the second pass waited for its minute")
+        self.assertLess(calls[1] - calls[0], 5)
+
     def test_the_line_is_the_boxs_own_median_boot_plus_the_grace(self):
         (self.tmp / self.cp.HISTORY_FILE_NAME).write_text(json.dumps({self.U: [600.0, 610.0, 620.0]}))
         edge = 610.0 + self.cp.WARMUP_GRACE_S
