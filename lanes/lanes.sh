@@ -459,7 +459,14 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
          || echo "checkpoint $repo@${rev:-main}" ;;
   esac
   if ! draft_in_cache "$1"; then
-    echo "draft $({ grep -m1 -oE -- '--speculative-draft-model-path [^ ]+' "$1" || true; } | cut -d' ' -f2)@$({ grep -m1 -oE -- '--speculative-draft-model-revision [^ ]+' "$1" || true; } | cut -d' ' -f2)"
+    repo="$({ grep -m1 -oE -- '--speculative-draft-model-path [^ ]+' "$1" || true; } | cut -d' ' -f2)"
+    rev="$({ grep -m1 -oE -- '--speculative-draft-model-revision [^ ]+' "$1" || true; } | cut -d' ' -f2)"
+    # named by its snapshot's folder (the Muse Glimmer unit's): said by its repository and revision too, not by a path of
+    # the container's
+    case "$repo" in */models--*/snapshots/*)
+      rev="${repo##*/}"; repo="${repo#*/models--}"; repo="${repo%%/snapshots/*}"; repo="${repo/--//}" ;;
+    esac
+    echo "draft $repo@$rev"
   fi
   # vLLM's drafter, the Nemotron lanes': --speculative-config.model and .revision (Vibe's blind review of v1.52.0,
   # GLM 5.3: a new drafter pin went in place unseen, and the lane found it nowhere at its next start)

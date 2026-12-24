@@ -96,6 +96,16 @@ class UnitNeeds(unittest.TestCase):
         self.assertEqual(self.b.needs(self.b.text()),
                          [f"draft maurienne-ai/Qwen3.8-27B-DFlash2-NVFP4-RTNcal@{DREV}"])
 
+    def test_a_draft_named_by_its_snapshots_folder_is_said_by_its_repository_and_revision(self):
+        """The Muse Glimmer unit's. Missing, the cockpit and the installer said a path of the container's and an empty "@"."""
+        text = self.b.text().replace("--speculative-draft-model-path maurienne-ai/Qwen3.8-27B-DFlash2-NVFP4-RTNcal "
+                                     f"--speculative-draft-model-revision {DREV}",
+                                     "--speculative-draft-model-path /root/.cache/huggingface/hub/"
+                                     f"models--meta-models--Muse-assistant/snapshots/{REV2}")
+        self.assertEqual(self.b.needs(text), [f"draft meta-models/Muse-assistant@{REV2}"])
+        self.b.ckpt("meta-models/Muse-assistant", REV2)
+        self.assertEqual(self.b.needs(text), [])
+
     def test_a_checkpoint_begun_is_not_whole(self):
         snap = self.b.hf / "hub" / "models--RadixArk--Qwen3.8-27B-NVFP4" / "snapshots" / REV1
         (snap / "model.safetensors.index.json").write_text(json.dumps({"weight_map": {"a": "m-1.safetensors",
