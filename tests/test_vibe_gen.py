@@ -60,7 +60,7 @@ class Generator(VibeBox):
         self.assertEqual((model["name"], model["provider"], model["alias"]), (NAME, "alzeo", ALIAS))
         self.assertEqual((model["thinking"], model["thinking_levels"]), ("max", ["low", "high", "max"]))
         self.assertIs(model["supports_images"], True)
-        self.assertGreater(model["max_images"], 8, "what Vibe allows by itself")
+        self.assertEqual(model["max_images"], 100, "what docs/vibe.md says, Mistral's own limit for this model")
         self.assertNotIn("test-only", self.file.read_text(), "the key was copied")
 
     def test_the_key_command_prints_the_key(self):
@@ -245,6 +245,25 @@ class Followed(VibeBox):
         self.unit.unlink()
         self.follow(OPENCODE="1")
         self.assertFalse(self.file.exists(), "no lane, no file")
+
+    def test_an_update_goes_on_when_vibes_file_cannot_be_written(self):
+        # a failure of nano_clients_follow counts as a failed install of the lane
+        self.vibe.write_text("not a folder")
+        self.assertIn("Vibe keeps its previous settings", self.follow(OPENCODE="0"))
+
+    def test_an_update_goes_on_past_a_unit_set_by_hand(self):
+        self.gen()
+        before = self.file.read_bytes()
+        self.unit.write_text(re.sub(r"--max-model-len[= ]\S+", "--max-model-len 99999", self.unit.read_text()))
+        # what install.sh sets on such a unit: the switch would refuse it, and the lane would count as failed
+        self.assertIn("--nano-load", self.follow(OPENCODE="1", OC_MISTRAL_5_NANO="0", NANO_UNIT_OWN="1"))
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_choosing_the_boot_lane_alone_touches_no_client(self):
+        self.fake("sudo", 'echo "sudo $*" >>"$LOG"')
+        log = self.invoke("switch-model.sh", NAME, "--nano-boot-only")
+        self.assertIn("sudo systemctl enable qwen38-mistral-5-nano.service", log)
+        self.assertFalse(self.vibe.exists())
 
     def test_the_lanes_uninstall_takes_it_away(self):
         self.gen()
