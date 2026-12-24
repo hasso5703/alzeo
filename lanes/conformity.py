@@ -46,7 +46,7 @@ FIRST_RELEASE = "v1.36.0"
 KNOBS = ("target.27b", "target.flash", "DRAFT2", "CONTEXT_MODE", "ENGINE_BIND", "PROXY_BIND",
          "PORT", "PROXY_PORT", "HF_CACHE", "PLE_DIR", "FLASH_TIER", "SPEC_TOKEN_MAP_SIZE",
          "FLASH_REPLAYSSM_SPEC", "KOLIBRI_VARIANT", "IMAGE_MODEL", "VIDEO_VARIANT", "FLASH_UNSLOTH_TARGET",
-         "QWEN4_35B_TARGET")
+         "QWEN4_35B_TARGET", "MUSE_GLIMMER_TARGET")
 # Settings that belong to the site rather than to a release: where the checkpoints live, which
 # ports clients were given. Listed apart and never moved by an update (decided 2026-10-16).
 SITE = ("PORT", "PROXY_PORT", "HF_CACHE", "PLE_DIR")
@@ -141,6 +141,9 @@ SIDE = {
     # the Qwen4 35B-A3B lane's checkpoint (v1.64.5): its default, and the repository of its second one
     "QWEN4_35B_TARGET": ("lanes/install-qwen4-35b.sh", r'^QWEN4_35B_DEFAULT="([a-z0-9-]+)"'),
     "qwen4-35b-uncensored": ("lanes/install-qwen4-35b.sh", r'^QWEN4_35B_UNC_REPO="([^"]+)"'),
+    # and the Muse Glimmer 1.5 30B lane's, the same two
+    "MUSE_GLIMMER_TARGET": ("lanes/install-muse-glimmer.sh", r'^MUSE_GLIMMER_DEFAULT="([a-z0-9-]+)"'),
+    "muse-glimmer-derisked": ("lanes/install-muse-glimmer.sh", r'^MUSE_DERISKED_REPO="([^"]+)"'),
 }
 
 
@@ -186,7 +189,8 @@ def recommended(repo_dir=REPO, home=None):
         "SPEC_TOKEN_MAP_SIZE": val("SPEC_TOKEN_MAP_SIZE"),
         "FLASH_REPLAYSSM_SPEC": val("FLASH_REPLAYSSM_SPEC"),
         **{knob: _side(repo_dir, *SIDE[knob]) for knob in ("KOLIBRI_VARIANT", "IMAGE_MODEL", "VIDEO_VARIANT",
-                                                            "FLASH_UNSLOTH_TARGET", "QWEN4_35B_TARGET")},
+                                                            "FLASH_UNSLOTH_TARGET", "QWEN4_35B_TARGET",
+                                                            "MUSE_GLIMMER_TARGET")},
     }
 
 
@@ -290,13 +294,18 @@ def observe(units_dir=UNITS, config_dir=None, lane="27b", repo_dir=REPO):
                 break
     # the Qwen4 35B-A3B lane's checkpoint by its --model-path, as lanes.sh's qwen4_35b_target reads it (review of v1.64.5:
     # --recommended moved a box from dealignai's checkpoint back to RadixArk's without this list saying so)
-    qwen4 = _read(Path(units_dir) / "qwen38-qwen4-35b.service")
-    if qwen4 is not None:
-        qwen4 = "\n".join(line for line in qwen4.splitlines() if not line.lstrip().startswith("#"))
-        if f"--model-path {_side(repo_dir, *SIDE['qwen4-35b-uncensored'])} --revision" in qwen4:
-            out["QWEN4_35B_TARGET"] = "qwen4-35b-uncensored"
-        elif "--model-path " in qwen4:
-            out["QWEN4_35B_TARGET"] = "qwen4-35b"
+    # and the Muse Glimmer 1.5 30B lane's, by the same rule (muse_glimmer_target)
+    for knob, unit, lane, other in (
+            ("QWEN4_35B_TARGET", "qwen38-qwen4-35b.service", "qwen4-35b", "qwen4-35b-uncensored"),
+            ("MUSE_GLIMMER_TARGET", "qwen38-muse-glimmer.service", "muse-glimmer", "muse-glimmer-derisked")):
+        unit = _read(Path(units_dir) / unit)
+        if unit is None:
+            continue
+        unit = "\n".join(line for line in unit.splitlines() if not line.lstrip().startswith("#"))
+        if f"--model-path {_side(repo_dir, *SIDE[other])} --revision" in unit:
+            out[knob] = other
+        elif "--model-path " in unit:
+            out[knob] = lane
     return out
 
 
@@ -467,7 +476,8 @@ def plan(config_dir, lane, chose=None, repo_dir=REPO, units_dir=UNITS, home=None
 # The settings that are no variable of their own, as the list names them.
 PLAN_NAMES = {"target.27b": "27B target", "target.flash": "flash target", "DRAFT2": "27B drafter",
               "KOLIBRI_VARIANT": "Kolibri-1 checkpoint", "IMAGE_MODEL": "image model", "VIDEO_VARIANT": "video variant",
-              "FLASH_UNSLOTH_TARGET": "Unsloth GGUF target", "QWEN4_35B_TARGET": "Qwen4 35B-A3B checkpoint"}
+              "FLASH_UNSLOTH_TARGET": "Unsloth GGUF target", "QWEN4_35B_TARGET": "Qwen4 35B-A3B checkpoint",
+              "MUSE_GLIMMER_TARGET": "Muse Glimmer 1.5 30B checkpoint"}
 
 
 def plan_lines(items, release):

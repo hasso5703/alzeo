@@ -111,7 +111,7 @@ class TheSwitch(unittest.TestCase):
                              ("uncensored-fp8", False), ("flash", False), ("image-turbo", False),
                              ("video", False), ("kolibri-nvfp4", False), ("nemotron-super", False),
                              ("flash-local", False), ("ornith-122b", False), ("flash-unsloth", False),
-                             ("muse-glimmer", False)):
+                             ("muse-glimmer", False), ("muse-glimmer-derisked", False)):
             with self.subTest(choice):
                 rc, out, err = bash(f'CHOICE={choice}\n{after[1]}\necho "went on"', "64")
                 self.assertEqual(rc == 0 and out == "went on\n", goes, err)

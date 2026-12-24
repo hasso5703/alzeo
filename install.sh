@@ -1031,8 +1031,8 @@ case "$_ENV_QWEN4_35B_TARGET" in
   *) die "QWEN4_35B_TARGET takes qwen4-35b (RadixArk's NVFP4) or qwen4-35b-uncensored (dealignai's), got: $_ENV_QWEN4_35B_TARGET" ;;
 esac
 case "$_ENV_MUSE_GLIMMER_TARGET" in
-  ""|muse-glimmer) ;;
-  *) die "MUSE_GLIMMER_TARGET takes muse-glimmer, got: $_ENV_MUSE_GLIMMER_TARGET" ;;
+  ""|muse-glimmer|muse-glimmer-derisked) ;;
+  *) die "MUSE_GLIMMER_TARGET takes muse-glimmer (Meta Models' NVFP4) or muse-glimmer-derisked (Blackfrost AI's), got: $_ENV_MUSE_GLIMMER_TARGET" ;;
 esac
 # A terminal opened before its account joined the docker group has none of the group's rights: the
 # run goes on with them from here, where it has printed and exported nothing yet (lanes.sh). An
@@ -1102,6 +1102,10 @@ OCR_UNIT_PATH="/etc/systemd/system/qwen38-ocr.service"
 QWEN4_35B_POINT_CHOICE="$(qwen4_35b_target "$QWEN4_35B_UNIT_PATH" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
 QWEN4_35B_POINT_CHOICE="${QWEN4_35B_POINT_CHOICE:-qwen4-35b}"
 QWEN4_35B_SIZE="$(qwen4_35b_size "$QWEN4_35B_POINT_CHOICE" "$REPO_DIR/lanes/install-qwen4-35b.sh")"
+# and the Muse Glimmer 1.5 30B lane's, the same way (muse_clients_follow)
+MUSE_GLIMMER_POINT_CHOICE="$(muse_glimmer_target "$MUSE_GLIMMER_UNIT_PATH" "$REPO_DIR/lanes/install-muse-glimmer.sh")"
+MUSE_GLIMMER_POINT_CHOICE="${MUSE_GLIMMER_POINT_CHOICE:-muse-glimmer}"
+MUSE_GLIMMER_SIZE="$(muse_glimmer_size "$MUSE_GLIMMER_POINT_CHOICE" "$REPO_DIR/lanes/install-muse-glimmer.sh")"
 for _p in "$SGL_UNIT_PATH" "$FLASH_UNIT_PATH"; do
   if [ -f "$_p" ] && [ ! -r "$_p" ]; then
     echo "NOTE: an installed unit ($_p) exists but is not readable (pre-v1.2.3 installs used mode 600),"
@@ -2293,6 +2297,16 @@ qwen4_clients_follow(){
   "$REPO_DIR/switch-model.sh" "$now" --clients && return 0
   echo "NOTE: the clients still name the other Qwen4 35B-A3B checkpoint; run: ./switch-model.sh $now --clients"
 }
+# and for the Muse Glimmer 1.5 30B lane's two (MUSE_GLIMMER_TARGET, --recommended)
+muse_clients_follow(){
+  local now
+  now="$(muse_glimmer_target "$MUSE_GLIMMER_UNIT_PATH" "$REPO_DIR/lanes/install-muse-glimmer.sh")"
+  [ -n "$now" ] && [ "$now" != "$MUSE_GLIMMER_POINT_CHOICE" ] || return 0
+  MUSE_GLIMMER_POINT_CHOICE="$now"; MUSE_GLIMMER_SIZE="$(muse_glimmer_size "$now" "$REPO_DIR/lanes/install-muse-glimmer.sh")"
+  [ "${OC_MUSE_GLIMMER:-0}" -eq 1 ] || return 0
+  "$REPO_DIR/switch-model.sh" "$now" --clients && return 0
+  echo "NOTE: the clients still name the other Muse Glimmer 1.5 30B checkpoint; run: ./switch-model.sh $now --clients"
+}
 too_big(){ local l; for l in ${TOO_BIG[@]+"${TOO_BIG[@]}"}; do [ "$l" = "$1" ] && return 0; done; return 1; }   # $1 a lane
 if [ "${#TOO_BIG[@]}" -gt 0 ]; then
   # the lanes that fit, as boxmem.py decides them, rather than a second list of them here (review,
@@ -2639,6 +2653,7 @@ collect_choices() {
   if [ -n "$_ENV_VIDEO_VARIANT" ]; then CHOSE+=(--chose "VIDEO_VARIANT=$_ENV_VIDEO_VARIANT"); fi
   if [ -n "$_ENV_FLASH_UNSLOTH_TARGET" ]; then CHOSE+=(--chose "FLASH_UNSLOTH_TARGET=$_ENV_FLASH_UNSLOTH_TARGET"); fi
   if [ -n "$_ENV_QWEN4_35B_TARGET" ]; then CHOSE+=(--chose "QWEN4_35B_TARGET=$_ENV_QWEN4_35B_TARGET"); fi
+  if [ -n "$_ENV_MUSE_GLIMMER_TARGET" ]; then CHOSE+=(--chose "MUSE_GLIMMER_TARGET=$_ENV_MUSE_GLIMMER_TARGET"); fi
   return 0
 }
 # This box against what this release recommends, in one list before anything changes
@@ -4048,7 +4063,7 @@ if [ "$OC_MUSE_GLIMMER" -eq 1 ]; then
   OC_MUSE_GLIMMER_PAIR="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer)" \
     || die "oc-limits.sh refused muse-glimmer (repo bug: please open an issue)"
   OC_MUSE_GLIMMER_CTX="${OC_MUSE_GLIMMER_PAIR%% *}"; OC_MUSE_GLIMMER_OUT="$(echo "$OC_MUSE_GLIMMER_PAIR" | cut -d' ' -f2)"
-  OC_MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label muse-glimmer 1048576 || true)"
+  OC_MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$MUSE_GLIMMER_POINT_CHOICE" 1048576 || true)"
 fi
 # The two TensorFold lanes' pairs: each its window, 524,288 tokens a request (oc-limits.sh says why), from one provider
 # script for the two (oc-tensorfold.py).
@@ -4853,7 +4868,7 @@ if [ "$INKLING_BOOT" -eq 1 ] && [ "$OC_INKLING" -eq 1 ]; then
 fi
 if [ "$MUSE_GLIMMER_BOOT" -eq 1 ] && [ "$OC_MUSE_GLIMMER" -eq 1 ]; then
   # the Muse Glimmer lane is this box's lane: opencode's default stays on it
-  OC_POINT_LANE=muse-glimmer; OC_POINT_CHOICE=muse-glimmer; OC_POINT_WINDOW=1048576
+  OC_POINT_LANE=muse-glimmer; OC_POINT_CHOICE="$MUSE_GLIMMER_POINT_CHOICE"; OC_POINT_WINDOW=1048576
 fi
 if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ]; then
   # the Qwen4 35B-A3B lane is this box's lane: opencode's default stays on it
@@ -5728,6 +5743,8 @@ else
   if [ "$WANT_MUSE_GLIMMER" -eq 1 ]; then
     side_install muse-glimmer "$(side_mode muse-glimmer "$WITH_MUSE_GLIMMER")" "$WITH_MUSE_GLIMMER" \
       || echo "NOTE: the Muse Glimmer 1.5 30B lane did not install or update; retry with ./lanes/install-muse-glimmer.sh --no-smoke"
+    # whatever its installer returned, as for the Qwen4 lane below
+    muse_clients_follow
   fi
   if [ "$WANT_QWEN4_35B" -eq 1 ]; then
     if side_install qwen4-35b "$(side_mode qwen4-35b "$WITH_QWEN4_35B")" "$WITH_QWEN4_35B"; then
@@ -6288,6 +6305,8 @@ except Exception as e:
         MUSE_GLIMMER_STATE=failed
         echo "NOTE: the Muse Glimmer 1.5 30B lane did not install (the lines above say why); the rest goes on."
       fi
+      # whatever its installer returned, as for the Qwen4 lane below
+      muse_clients_follow
     fi
     if [ "$WANT_QWEN4_35B" -eq 1 ]; then
       step "Qwen4 35B-A3B lane (Qwen's mixture of experts, on SGLang's own image for Qwen4)"
@@ -6621,7 +6640,7 @@ except Exception as e:
     lane_line "LFM2.5     " "$LFM25_STATE" lfm25 lfm25 "80 GB" "$LFM25_UNIT_PATH"
     lane_line "LFM3       " "$LFM3_STATE" lfm3 lfm3 "41 GB" "$LFM3_UNIT_PATH"
     lane_line "Inkling    " "$INKLING_STATE" inkling inkling "75 GB" "$INKLING_UNIT_PATH"
-    lane_line "Muse Glimmer 1.5 30B" "$MUSE_GLIMMER_STATE" muse-glimmer muse-glimmer "85 GB" "$MUSE_GLIMMER_UNIT_PATH"
+    lane_line "Muse Glimmer 1.5 30B" "$MUSE_GLIMMER_STATE" muse-glimmer "$MUSE_GLIMMER_POINT_CHOICE" "$MUSE_GLIMMER_SIZE" "$MUSE_GLIMMER_UNIT_PATH"
     lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b "$QWEN4_35B_POINT_CHOICE" "$QWEN4_35B_SIZE" "$QWEN4_35B_UNIT_PATH"
     lane_line "Qwen4 FP8  " "$QWEN4_35B_FP8_STATE" qwen4-35b-fp8 qwen4-35b-fp8 "69 GB" "$QWEN4_35B_FP8_UNIT_PATH"
     lane_line "Cyber-Frost" "$CYBER_FROST_35B_STATE" cyber-frost-35b cyber-frost-35b "70 GB" "$CYBER_FROST_35B_UNIT_PATH"

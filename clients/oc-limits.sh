@@ -366,13 +366,14 @@ case "$CHOICE" in
     #     959,000 - 20,000 + 43,863 + 32,000 = 1,014,863  <=  1,048,576
     CTX=959000; OUT=32000; LABEL="local, 1M"
     ;;
-  muse-glimmer)
+  muse-glimmer|muse-glimmer-derisked)
     # The Muse Glimmer 1.5 30B lane (beta) serves the model's window, 1,048,576 tokens (the unit's --context-length), and
-    # its unit asks a KV cache of 1,064,960 tokens (--max-total-tokens), what its contributor's box got (2026-12-23): the
-    # window 1.02 times over, so the pool decides, by the Inkling 2 Mini lane's rule: less the proxy's 8 % and 10 % for a
-    # boot that gets less, and the window holding the prompt at opencode's compaction point, one worst step and the
-    # answer. The answer is 64,000 tokens, which oc-fit-limits.py holds as this lane's ceiling (ANSWER_CAPPED): the model
-    # always reasons, in the answer's budget, and at its highest level when a request names none (its chat template).
+    # its unit asks a KV cache of 1,064,960 tokens (--max-total-tokens) with either of its checkpoints, what its
+    # contributor's box got with Meta Models' (2026-12-23): the window 1.02 times over, so the pool decides, by the Inkling
+    # 2 Mini lane's rule: less the proxy's 8 % and 10 % for a boot that gets less, and the window holding the prompt at
+    # opencode's compaction point, one worst step and the answer. The answer is 64,000 tokens, which oc-fit-limits.py holds as
+    # this lane's ceiling (ANSWER_CAPPED): the model always reasons, in the answer's budget, and at its highest level when a
+    # request names none (its chat template).
     #     817,000 + 64,000 = 881,000  <=  1,064,960 x 0.92 x 0.90 = 881,786
     #     817,000 - 20,000 + 43,863 + 64,000 = 904,863  <=  1,048,576
     CTX=817000; OUT=64000; LABEL="local, 1M"

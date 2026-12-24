@@ -418,23 +418,26 @@ class FetchOnly(unittest.TestCase):
         self.assertFalse([c for c in calls if re.search(r"\b(enable|disable|daemon-reload|restart|start|stop)\b", c)], calls)
 
     def test_the_muse_glimmer_lane_fetches_in_its_own_image_and_stops(self):
-        box = Box()
-        unit_before = box.muse_glimmer_unit.read_bytes()
-        rc, out, runs, calls = box.run("muse-glimmer", "--fetch")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("is in the cache; nothing else was changed", out)
+        """Either of its two checkpoints, at its own pin and its own size, and the one assistant of both."""
         pins = {k: v.strip('"') for k, v in
                 (line.split("=", 1) for line in (REPO / "lanes/install-muse-glimmer.sh").read_text().splitlines()
                  if line.startswith("MUSE_") and "=" in line)}
-        self.assertEqual(len(runs), 2, runs)
-        self.assertIn(f"/opt/qwen38/ckpt-fetch.py {pins['MUSE_REPO']} {pins['MUSE_REV']} ", runs[0])
-        self.assertIn(" --offline-first --refs-main pin ", runs[0])
-        self.assertIn(f"--need-gb {pins['MUSE_GB']} ", runs[0])
-        self.assertIn(f" {pins['MUSE_IMAGE']} ", runs[0], "in its own SGLang image, by digest")
-        self.assertIn(f"/opt/qwen38/ckpt-fetch.py {pins['MUSE_DRAFT_REPO']} {pins['MUSE_DRAFT_REV']} ", runs[1])
-        self.assertIn("--need-gb 2 ", runs[1], "the assistant's own 1.87 GB, not the checkpoint's room again")
-        self.assertEqual(box.muse_glimmer_unit.read_bytes(), unit_before)
-        self.assertFalse([c for c in calls if re.search(r"\b(enable|disable|daemon-reload|restart|start|stop)\b", c)], calls)
+        for target, var in (("muse-glimmer", "MUSE"), ("muse-glimmer-derisked", "MUSE_DERISKED")):
+            with self.subTest(target=target):
+                box = Box()
+                unit_before = box.muse_glimmer_unit.read_bytes()
+                rc, out, runs, calls = box.run(target, "--fetch")
+                self.assertEqual(rc, 0, out)
+                self.assertIn("is in the cache; nothing else was changed", out)
+                self.assertEqual(len(runs), 2, runs)
+                self.assertIn(f"/opt/qwen38/ckpt-fetch.py {pins[var + '_REPO']} {pins[var + '_REV']} ", runs[0])
+                self.assertIn(" --offline-first --refs-main pin ", runs[0])
+                self.assertIn(f"--need-gb {pins[var + '_GB']} ", runs[0])
+                self.assertIn(f" {pins['MUSE_IMAGE']} ", runs[0], "in its own SGLang image, by digest")
+                self.assertIn(f"/opt/qwen38/ckpt-fetch.py {pins['MUSE_DRAFT_REPO']} {pins['MUSE_DRAFT_REV']} ", runs[1])
+                self.assertIn("--need-gb 2 ", runs[1], "the assistant's own 1.87 GB, not the checkpoint's room again")
+                self.assertEqual(box.muse_glimmer_unit.read_bytes(), unit_before)
+                self.assertFalse([c for c in calls if re.search(r"\b(enable|disable|daemon-reload|restart|start|stop)\b", c)], calls)
 
     def test_without_it_the_switch_goes_on_past_the_download(self):
         rc, out, runs, _ = Box().run("stock")

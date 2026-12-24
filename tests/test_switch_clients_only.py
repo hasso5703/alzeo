@@ -165,6 +165,37 @@ class Qwen4ClientsOnly(unittest.TestCase):
         self.assertIn("./switch-model.sh qwen4-35b-uncensored --clients", out)
         self.assertEqual([c.read_bytes() for c in box.configs], before)
 
+    def test_the_muse_glimmer_lanes_entry_follows_its_unit_the_same_way(self):
+        """Its two checkpoints share one served name and one window: the entry's name says which one the unit serves."""
+        name = {"muse-glimmer": "Muse Glimmer 1.5 30B NVFP4 + DFlash-2 (local, 1M)",
+                "muse-glimmer-derisked": "Muse Glimmer 1.5 30B DERISKED NVFP4 + DFlash-2 (local, 1M)"}
+        pins = dict(re.findall(r'^(MUSE_(?:DERISKED_)?RE(?:PO|V))="([^"]+)"', (REPO / "lanes/install-muse-glimmer.sh").read_text(), re.M))
+        for serves, other, var in (("muse-glimmer-derisked", "muse-glimmer", "MUSE_DERISKED"),
+                                   ("muse-glimmer", "muse-glimmer-derisked", "MUSE")):
+            with self.subTest(serves=serves):
+                box = self.box()
+                box.muse_glimmer_unit.write_text("[Service]\nExecStart=/bin/bash -c 'exec docker run x "
+                                                 f"--model-path {pins[var + '_REPO']} --revision {pins[var + '_REV']} --port 30000'\n")
+                made = subprocess.run([sys.executable, str(REPO / where("oc-muse-glimmer.py")), "http://127.0.0.1:30001/v1", "/k",
+                                       "817000", "64000", name[other]], capture_output=True, text=True, check=True)
+                for c in box.configs:
+                    d = json.loads(c.read_text())
+                    d["provider"].update(json.loads(made.stdout)["provider"])
+                    c.write_text(json.dumps(d))
+                before = [c.read_bytes() for c in box.configs]
+                rc, out, _, _ = box.run(other, "--clients")
+                self.assertNotEqual(rc, 0)
+                self.assertIn(f"./switch-model.sh {serves} --clients", out)
+                self.assertEqual([c.read_bytes() for c in box.configs], before)
+                rc, out, runs, calls = box.run(serves, "--clients")
+                self.assertEqual((rc, runs), (0, []), out)
+                for c in box.configs:
+                    d = json.loads(c.read_text())
+                    entry = d["provider"]["muse-glimmer"]["models"]["muse-glimmer-1.5-30b"]
+                    self.assertEqual((entry["name"], entry["limit"]["context"], entry["limit"]["output"]), (name[serves], 817000, 64000))
+                    self.assertEqual(d["model"], "qwen38/qwen3.8-27b")
+                self.assertFalse([c for c in calls if c.startswith("sudo ")], calls)
+
 
 if __name__ == "__main__":
     unittest.main()

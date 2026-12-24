@@ -989,6 +989,26 @@ qwen4_35b_size(){  # $1 qwen4-35b or qwen4-35b-uncensored, $2 install-qwen4-35b.
   i="$(sed -n 's/^IMAGE_GB=\([0-9][0-9]*\)$/\1/p' "$2" 2>/dev/null | head -1)"
   echo "$(( ${w:-0} + ${i:-0} )) GB"
 }
+# The Muse Glimmer 1.5 30B checkpoint a unit names, and the disk its lane takes for one, read as the Qwen4 lane's two are:
+# muse-glimmer-derisked when its --model-path is Blackfrost AI's, muse-glimmer for any other, nothing for no unit; and the
+# checkpoint with its assistant, and its image while it is pulled (IMAGE_GB, in GiB), in GB of 10^9 bytes, rounded up.
+muse_glimmer_target(){  # $1 a unit file, $2 install-muse-glimmer.sh
+  local derisked
+  [ -f "$1" ] || return 0
+  derisked="$(sed -n 's/^MUSE_DERISKED_REPO="\([^"]*\)"$/\1/p' "$2" 2>/dev/null | head -1)"
+  if [ -n "$derisked" ] && { grep -v '^[[:space:]]*#' "$1" 2>/dev/null || true; } | grep -qF -- "--model-path $derisked --revision"; then
+    echo muse-glimmer-derisked
+  else
+    echo muse-glimmer
+  fi
+}
+muse_glimmer_size(){  # $1 muse-glimmer or muse-glimmer-derisked, $2 install-muse-glimmer.sh
+  local var=MUSE_GB w i
+  [ "$1" = muse-glimmer-derisked ] && var=MUSE_DERISKED_GB
+  w="$(sed -n "s/^$var=\"\([0-9][0-9]*\)\"$/\1/p" "$2" 2>/dev/null | head -1)"
+  i="$(sed -n 's/^IMAGE_GB=\([0-9][0-9]*\)$/\1/p' "$2" 2>/dev/null | head -1)"
+  echo "$(( ${w:-0} + (${i:-0} * 1073741824 + 999999999) / 1000000000 )) GB"
+}
 # The target the Unsloth GGUF lane declares as its default: the one line of its installer that sets it (v1.49.0),
 # read by install.sh once and by its clients' block through the same door (independent review of v1.49.0).
 flash_unsloth_default(){  # $1 install-flash-unsloth.sh

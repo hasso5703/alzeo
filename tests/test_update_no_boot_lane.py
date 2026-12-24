@@ -307,7 +307,7 @@ class NoLaneAtBoot(unittest.TestCase):
         """Issue #91: both readings are top-level assignments, before every reader. Inside step 7's opencode branch, a
         run with --no-opencode, or the one for the other text lane, died on the first of them under set -u."""
         lines = TEXT.splitlines()
-        for var in ("QWEN4_35B_POINT_CHOICE", "QWEN4_35B_SIZE"):
+        for var in ("QWEN4_35B_POINT_CHOICE", "QWEN4_35B_SIZE", "MUSE_GLIMMER_POINT_CHOICE", "MUSE_GLIMMER_SIZE"):
             borne = [i for i, l in enumerate(lines) if l.startswith(var + "=")]
             self.assertTrue(borne, var)
             lecteurs = [i for i, l in enumerate(lines) if var in l and not l.startswith(var + "=")]

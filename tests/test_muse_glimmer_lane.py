@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The Muse Glimmer 1.5 30B lane (install-muse-glimmer.sh): the unit its --stage writes, its memory guard, its uninstall,
-its clients' provider and pair, and its switch (the proxy's part is test_proxy_muse_glimmer.py's)."""
+"""The Muse Glimmer 1.5 30B lane (install-muse-glimmer.sh): the unit its --stage writes for each of its two checkpoints, its
+memory guard, its uninstall, its clients' provider and pair, and its switch (the proxy's part is
+test_proxy_muse_glimmer.py's)."""
 import importlib.util
 import json
 import os
@@ -45,9 +46,9 @@ class TheStagedUnit(unittest.TestCase):
         self.units.mkdir()
         self.output = self.t / "muse-glimmer.service"
 
-    def stage(self, memory_class="128", target=None):
+    def stage(self, memory_class="128", target=None, **more):
         env = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "HF_CACHE": str(self.t / "hf"),
-               "LANES_UNIT_DIR": str(self.units), "QWEN38_MEMORY_CLASS": memory_class}
+               "LANES_UNIT_DIR": str(self.units), "QWEN38_MEMORY_CLASS": memory_class, **more}
         if target is not None:
             env["MUSE_GLIMMER_TARGET"] = target
         return subprocess.run(["bash", str(INSTALLER), "--stage", str(self.output)], capture_output=True,
@@ -65,8 +66,44 @@ class TheStagedUnit(unittest.TestCase):
         self.output.write_text("existing unit")
         result = self.stage(target="unverified-finetune")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("MUSE_GLIMMER_TARGET takes muse-glimmer", result.stderr)
+        self.assertIn("MUSE_GLIMMER_TARGET takes muse-glimmer or muse-glimmer-derisked, got: unverified-finetune", result.stderr)
         self.assertEqual(self.output.read_text(), "existing unit")
+
+    def test_the_derisked_target_changes_the_checkpoint_and_its_share_of_the_memory_alone(self):
+        """Blackfrost AI's checkpoint, with Meta Models' assistant, flags and served name. SGLang takes the weights out of the
+        share before the KV cache: its text weights are 5.41 GiB larger (their files' headers), and the share grows by at
+        least as much of what a box has free, so that the cache the unit asks still fits."""
+        commands = {}
+        for target in ("muse-glimmer", "muse-glimmer-derisked"):
+            result = self.stage(target=target)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            commands[target] = re.sub(r"\s+", " ", exec_command(self.output.read_text()))
+        meta, derisked = commands["muse-glimmer"], commands["muse-glimmer-derisked"]
+        self.assertEqual(PINS["MUSE_DERISKED_REPO"], "Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4")
+        self.assertRegex(PINS["MUSE_DERISKED_REV"], r"^[0-9a-f]{40}$")
+        self.assertEqual(derisked, meta.replace(
+            f"--model-path {PINS['MUSE_REPO']} --revision {PINS['MUSE_REV']} ",
+            f"--model-path {PINS['MUSE_DERISKED_REPO']} --revision {PINS['MUSE_DERISKED_REV']} ").replace(
+            "--mem-fraction-static 0.54 ", "--mem-fraction-static 0.59 "))
+        self.assertGreaterEqual((0.59 - 0.54) * 116.3, 20.00 - 14.59, "the reference box's free memory with no lane (room.json)")
+
+    def test_an_update_keeps_the_checkpoint_the_installed_unit_names(self):
+        """The choice is in the unit: a plain update renders it again, a target given or --recommended moves it, and a box
+        with no unit gets Meta Models'."""
+        def served(**kw):
+            result = self.stage(**kw)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return re.search(r"--model-path (\S+) ", exec_command(self.output.read_text())).group(1)
+        meta, derisked = PINS["MUSE_REPO"], PINS["MUSE_DERISKED_REPO"]
+        self.assertEqual(served(), meta)
+        self.assertEqual(served(target="muse-glimmer-derisked"), derisked)
+        shutil.copy(self.output, self.units / UNIT)
+        self.assertEqual(served(), derisked)
+        self.assertEqual(served(QWEN38_RECOMMENDED="1"), meta)
+        self.assertEqual(served(target="muse-glimmer"), meta)
+        # a checkpoint a comment names is not the one the unit serves
+        (self.units / UNIT).write_text(f"# --model-path {derisked} --revision x\n" + self.output.read_text())
+        self.assertEqual(served(), meta)
 
     def test_it_stages_the_pinned_nvfp4_target_and_dflash_assistant(self):
         result = self.stage()
@@ -97,7 +134,7 @@ class TheStagedUnit(unittest.TestCase):
         self.assertIn("--speculative-draft-kv-cache-dtype bf16", command)
         self.assertIn("--speculative-num-draft-tokens 16", command)
         self.assertNotIn("--enable-multimodal", command)
-        self.assertNotIn("DERISKED", TEXT)
+        self.assertNotIn("DERISKED", command, "never the default")
 
     def test_its_container_makes_the_repositorys_fix_as_it_starts(self):
         """The image's detector read a tool argument whose schema says string as JSON when it could (lanes/sglang-start-muse.py
@@ -173,7 +210,7 @@ class TheServiceInstaller(unittest.TestCase):
         start = install.index('case "$_ENV_MUSE_GLIMMER_TARGET" in')
         block = install[start:install.index("\nesac\n", start) + len("\nesac\n")]
         self.assertLess(start, install.index('\nstep "'))
-        for target, accepted in (("", True), ("muse-glimmer", True), ("unverified-finetune", False)):
+        for target, accepted in (("", True), ("muse-glimmer", True), ("muse-glimmer-derisked", True), ("unverified-finetune", False)):
             with self.subTest(target=target):
                 result = subprocess.run(
                     ["bash", "-c", 'die(){ echo "$*" >&2; exit 1; }\n' + block],
@@ -182,7 +219,7 @@ class TheServiceInstaller(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
                 if not accepted:
-                    self.assertIn("MUSE_GLIMMER_TARGET takes muse-glimmer", result.stderr)
+                    self.assertIn("MUSE_GLIMMER_TARGET takes muse-glimmer (Meta Models' NVFP4) or muse-glimmer-derisked", result.stderr)
 
     def test_an_unknown_selector_does_not_prevent_uninstall(self):
         with tempfile.TemporaryDirectory(prefix="muse-glimmer-uninstall-") as directory:
@@ -192,6 +229,9 @@ class TheServiceInstaller(unittest.TestCase):
                 path.mkdir(parents=True)
             for name in ("sglang-start-muse.py", "sglang-start.py", "sglang-start.sh"):
                 (home / ".config/qwen38" / name).write_text("installed\n")
+            kept = [hf / "hub" / f"models--{PINS[v].replace('/', '--')}" for v in ("MUSE_REPO", "MUSE_DERISKED_REPO", "MUSE_DRAFT_REPO")]
+            for path in kept:
+                path.mkdir(parents=True)
             for tool in ("docker", "systemctl", "sudo"):
                 executable = bin_ / tool
                 executable.write_text(
@@ -209,6 +249,9 @@ class TheServiceInstaller(unittest.TestCase):
             self.assertNotIn("──", result.stdout + result.stderr)
             self.assertEqual({f.name for f in (home / ".config/qwen38").glob("sglang-start*")}, {"sglang-start.py", "sglang-start.sh"},
                              "its own file goes, the two the Qwen lanes mount stay")
+            for path in kept:
+                self.assertTrue(path.is_dir(), path)
+                self.assertIn(f"checkpoint kept, delete it yourself for the space: rm -rf {path}", result.stdout)
 
     def test_temporary_unit_is_removed_after_install_success_or_failure(self):
         function = "install_service(){\n" + TEXT.split("install_service(){\n", 1)[1].split("\nfetch_files(){", 1)[0]
@@ -221,7 +264,8 @@ class TheServiceInstaller(unittest.TestCase):
                         "slane_service_files(){ :; }",
                         'render_unit(){ echo unit > "$1"; }',
                         f"vlane_put_unit(){{ return {status}; }}",
-                        "MUSE_CACHES=(cache); CONFIG_DIR=config; SLANE_START_PY=start.py",    # the installer sets them above it
+                        # the installer sets them above it
+                        "MUSE_CACHES=(cache); CONFIG_DIR=config; SLANE_START_PY=start.py; TARGET=muse-glimmer",
                         function,
                         "install_service",
                     ))
@@ -229,6 +273,50 @@ class TheServiceInstaller(unittest.TestCase):
                                             env={"PATH": "/usr/bin:/bin", "TMPDIR": directory}, timeout=30)
                     self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                     self.assertEqual(list(pathlib.Path(directory).iterdir()), [])
+
+
+class WhatInstallShSaysOfItsCheckpoint(unittest.TestCase):
+    """install.sh names the checkpoint the unit serves, its size and its clients' entry: a box serving Blackfrost AI's was
+    offered Meta Models' at the end of each update, and its entry kept the name of the one before."""
+    SH = (REPO / "install.sh").read_text()
+
+    def test_the_summary_offers_the_checkpoint_the_box_serves_with_its_size(self):
+        line = [ln.strip() for ln in self.SH.splitlines() if ln.strip().startswith('lane_line "Muse Glimmer')]
+        self.assertEqual(line, ['lane_line "Muse Glimmer 1.5 30B" "$MUSE_GLIMMER_STATE" muse-glimmer "$MUSE_GLIMMER_POINT_CHOICE" '
+                                '"$MUSE_GLIMMER_SIZE" "$MUSE_GLIMMER_UNIT_PATH"'])
+        r = subprocess.run(["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; for t in muse-glimmer muse-glimmer-derisked; do '
+                                          f'muse_glimmer_size "$t" "{INSTALLER}"; done'], capture_output=True, text=True, timeout=30)
+        image = -(-int(re.search(r"^IMAGE_GB=(\d+)$", TEXT, re.M).group(1)) * 2**30 // 10**9)     # GiB, as df counts it
+        self.assertEqual(r.stdout.splitlines(), [f"{int(PINS[v]) + image} GB" for v in ("MUSE_GB", "MUSE_DERISKED_GB")], r.stderr)
+
+    def follow(self, serves, choice, oc=1):
+        """(what the run keeps, the switches it ran) once the lane's installer put in a unit for `serves`."""
+        d = pathlib.Path(tempfile.mkdtemp(prefix="muse-glimmer-follow-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / "lanes").mkdir()
+        (d / "lanes/install-muse-glimmer.sh").write_text(TEXT)
+        (d / "switch-model.sh").write_text(f'#!/bin/bash\necho "$*" >> "{d}/calls"\n')
+        (d / "switch-model.sh").chmod(0o755)
+        (d / UNIT).write_text(f"ExecStart=/bin/bash -c 'exec docker run x --model-path {PINS[serves]} --revision y --port 30000'\n")
+        start = self.SH.index("muse_clients_follow(){")
+        script = (f'set -eu\n. "{REPO}/lanes/lanes.sh"\nREPO_DIR="{d}"; MUSE_GLIMMER_UNIT_PATH="{d}/{UNIT}"; '
+                  f'MUSE_GLIMMER_POINT_CHOICE={choice}; MUSE_GLIMMER_SIZE=x; OC_MUSE_GLIMMER={oc}\n'
+                  + self.SH[start:self.SH.index("\n}\n", start) + 3]
+                  + 'muse_clients_follow\necho "$MUSE_GLIMMER_POINT_CHOICE $MUSE_GLIMMER_SIZE"\n')
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout.strip(), (d / "calls").read_text() if (d / "calls").exists() else ""
+
+    def test_the_clients_entry_follows_a_unit_that_names_the_other_checkpoint(self):
+        self.assertEqual(self.follow("MUSE_DERISKED_REPO", "muse-glimmer"), ("muse-glimmer-derisked 93 GB", "muse-glimmer-derisked --clients\n"))
+        self.assertEqual(self.follow("MUSE_REPO", "muse-glimmer-derisked"), ("muse-glimmer 85 GB", "muse-glimmer --clients\n"))
+        self.assertEqual(self.follow("MUSE_DERISKED_REPO", "muse-glimmer", oc=0), ("muse-glimmer-derisked 93 GB", ""))
+        self.assertEqual(self.follow("MUSE_DERISKED_REPO", "muse-glimmer-derisked"), ("muse-glimmer-derisked x", ""))
+
+    def test_it_runs_whatever_the_lanes_installer_returned(self):
+        for block in re.findall(r'(?ms)^( +)if \[ "\$WANT_MUSE_GLIMMER" -eq 1 \]; then\n(.*?)^\1fi$', self.SH):
+            self.assertEqual(block[1].rstrip().splitlines()[-1].strip(), "muse_clients_follow")
+        self.assertEqual(self.SH.count("\n    muse_clients_follow\n") + self.SH.count("\n      muse_clients_follow\n"), 2)
 
 
 class TheClientConfiguration(unittest.TestCase):
@@ -257,11 +345,12 @@ class TheClientConfiguration(unittest.TestCase):
         """The model always reasons, in the answer's budget: 4,096 tokens for both cut every long answer, with no text at
         all when the reasoning filled them. The pair fits the pool less the proxy's 8 % and 10 % for a boot that gets
         less, and the window holds the prompt at opencode's compaction point, one worst step and the answer."""
-        result = subprocess.run(["bash", str(REPO / "clients/oc-limits.sh"), "muse-glimmer"], capture_output=True,
-                                text=True, timeout=30)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        context, output = map(int, result.stdout.split()[:2])
-        self.assertEqual((context, output), (817000, 64000))
+        for target in ("muse-glimmer", "muse-glimmer-derisked"):      # one window, one pool asked
+            result = subprocess.run(["bash", str(REPO / "clients/oc-limits.sh"), target], capture_output=True,
+                                    text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            context, output = map(int, result.stdout.split()[:2])
+            self.assertEqual((context, output), (817000, 64000), target)
         self.assertLessEqual(context + output, int(1064960 * 0.92 * 0.90))
         self.assertLessEqual(context - 20000 + 43863 + output, 1048576)
 
@@ -323,7 +412,7 @@ class TheSwitch(unittest.TestCase):
             "models": {"qwen3.8-27b": {"limit": {"context": 700000, "output": 200000}}}}}}))
         self.log = self.t / "calls.log"
 
-    def switch(self, *args, active="none"):
+    def switch(self, *args, active="none", target="muse-glimmer"):
         """(rc, what it said, the calls it made), the 27B lane at boot; `active`: the unit systemd says is up, its engine
         still loading (nothing answers on its port)."""
         stub = {"docker": f'echo "docker $*" >> "{self.log}"\nexit 0',
@@ -339,7 +428,7 @@ class TheSwitch(unittest.TestCase):
             (self.bin / name).write_text("#!/bin/bash\n" + body + "\n")
             (self.bin / name).chmod(0o755)
         self.log.unlink(missing_ok=True)
-        r = subprocess.run([str(self.script), "muse-glimmer", *args], capture_output=True, text=True, timeout=120,
+        r = subprocess.run([str(self.script), target, *args], capture_output=True, text=True, timeout=120,
                            env={"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "QWEN38_MEMORY_CLASS": "128"})
         return r.returncode, r.stdout + r.stderr, self.log.read_text() if self.log.exists() else ""
 
@@ -362,6 +451,29 @@ class TheSwitch(unittest.TestCase):
         self.assertEqual(cfg["provider"]["muse-glimmer"]["models"][SERVED]["limit"],
                          {"context": 817000, "input": 817000, "output": 64000})
         self.assertIn("qwen38", cfg["provider"])
+
+    def test_a_switch_to_the_derisked_checkpoint_and_back(self):
+        """The same lane, the same provider and served name: the unit, the fetch and the entry's name follow the choice."""
+        for target, var, name in (("muse-glimmer-derisked", "MUSE_DERISKED", "Muse Glimmer 1.5 30B DERISKED NVFP4 + DFlash-2 (local, 1M)"),
+                                  ("muse-glimmer", "MUSE", "Muse Glimmer 1.5 30B NVFP4 + DFlash-2 (local, 1M)")):
+            with self.subTest(target=target):
+                rc, out, calls = self.switch(target=target)
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"--model-path {PINS[var + '_REPO']} --revision {PINS[var + '_REV']} ", self.unit.read_text())
+                self.assertIn(f"Switch queued: {PINS[var + '_REPO']} ({UNIT})", out)
+                fetches = [c for c in calls.splitlines() if c.startswith("docker run") and "/opt/qwen38/ckpt-fetch.py" in c]
+                self.assertEqual(len(fetches), 2, calls)
+                self.assertIn(f" /opt/qwen38/ckpt-fetch.py {PINS[var + '_REPO']} {PINS[var + '_REV']} ", fetches[0])
+                self.assertIn(f"--need-gb {PINS[var + '_GB']} ", fetches[0])
+                self.assertIn(f" /opt/qwen38/ckpt-fetch.py {PINS['MUSE_DRAFT_REPO']} {PINS['MUSE_DRAFT_REV']} ", fetches[1])
+                cfg = json.loads(self.oc.read_text())
+                self.assertEqual(cfg["model"], f"muse-glimmer/{SERVED}")
+                self.assertEqual(cfg["provider"]["muse-glimmer"]["models"][SERVED]["name"], name)
+
+    def test_the_checkpoint_switched_to_is_recorded_as_the_operators_choice(self):
+        block = self.script.read_text().split('if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; then')[1]
+        self.assertIn('lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \\\n    MUSE_GLIMMER_TARGET "$CHOICE"',
+                      block.split("\nfi\n")[0])
 
     def test_a_switch_while_its_engine_loads_writes_the_same_limits_and_waits_for_nothing(self):
         """Its window is its unit's, one value. A switch run again while the engine loaded wrote 24,000 tokens, and a
@@ -386,11 +498,14 @@ class TheSwitch(unittest.TestCase):
 
     def test_with_no_unit_installed_it_says_how_to_install_it_and_changes_nothing(self):
         self.unit.unlink()
-        rc, out, calls = self.switch()
-        self.assertNotEqual(rc, 0)
-        self.assertIn("./install.sh --with-muse-glimmer", out)
-        self.assertNotIn("docker run", calls)
-        self.assertNotIn("sudo", calls)
+        for target, said in (("muse-glimmer", "Install it once: ./install.sh --with-muse-glimmer (about 20 GB"),
+                             ("muse-glimmer-derisked", "MUSE_GLIMMER_TARGET=muse-glimmer-derisked ./install.sh --with-muse-glimmer (about 28 GB")):
+            with self.subTest(target=target):
+                rc, out, calls = self.switch(target=target)
+                self.assertNotEqual(rc, 0)
+                self.assertIn(said, out)
+                self.assertNotIn("docker run", calls)
+                self.assertNotIn("sudo", calls)
 
 
 if __name__ == "__main__":

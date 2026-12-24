@@ -146,11 +146,11 @@ LANES = {
                 "served": "inkling-2-mini", "provider": "inkling", "ports": (TEXT_PORT,), "fits_64": False,
                 "title": "Inkling 2 Mini"},
     # install-muse-glimmer.sh (beta): SGLang's own dev-muse-glimmer-15 image (by its arm64 digest), Meta Models' Muse Glimmer
-    # 1.5 30B in NVFP4 with its DFlash-2 assistant, on the text lanes' port behind the proxy; its unit's
-    # --served-model-name muse-glimmer-1.5-30b
+    # 1.5 30B in NVFP4 with its DFlash-2 assistant, or by choice Blackfrost AI's DERISKED build of it, on the text lanes' port
+    # behind the proxy; its unit's --served-model-name muse-glimmer-1.5-30b
     "muse-glimmer": {"unit": "qwen38-muse-glimmer.service", "installer": "install-muse-glimmer.sh", "flags": True,
                      "kind": "text", "engine": "sglang", "b12x": False,
-                     "targets": ("muse-glimmer",), "heavy_64": (),
+                     "targets": ("muse-glimmer", "muse-glimmer-derisked"), "heavy_64": (),
                      "served": "muse-glimmer-1.5-30b", "provider": "muse-glimmer", "ports": (TEXT_PORT,),
                      "fits_64": False, "title": "Muse Glimmer 1.5 30B"},
     # install-qwen4-35b.sh: SGLang's own qwen4 image (by its arm64 digest), Qwen's Qwen4-35B-A3B in RadixArk's NVFP4 with

@@ -13,11 +13,17 @@
 #   ./lanes/install-muse-glimmer.sh --stage FILE    the unit for this box, written to FILE with no sudo:
 #                                             switch-model.sh muse-glimmer installs FILE, once it has fetched the
 #                                             checkpoints in the lane's image
-#   MUSE_GLIMMER_TARGET=muse-glimmer          the checkpoint to serve: this one alone today
+#   MUSE_GLIMMER_TARGET=muse-glimmer-derisked serve Blackfrost AI's DERISKED Muse Glimmer 1.5 30B, its refusals removed
+#                                             by its publisher, in its own NVFP4 instead of Meta Models' checkpoint, with
+#                                             the same assistant, flags and served name (docs/muse-glimmer-lane.md says
+#                                             what it is). Never a default. Set, it names the checkpoint, the installed
+#                                             unit's too (switch-model.sh sets it); unset, an update keeps the checkpoint
+#                                             the installed unit names, and a new unit, or ./install.sh --recommended,
+#                                             takes Meta Models'
 #
 # install.sh runs this on every plain install, like the other lanes; ./install.sh --no-muse-glimmer leaves it out of the
-# run that passes it. It takes 19.3 GB of weights and an SGLang image of its own (18.3 GB to download); when the disk does
-# not have the room, this refuses before downloading anything.
+# run that passes it. It takes 19.3 GB of weights (27.2 for the DERISKED checkpoint) and an SGLang image of its own (18.3 GB
+# to download); when the disk does not have the room, this refuses before downloading anything.
 #
 # WHY SGLANG, AND THIS IMAGE. SGLang 1.0.1 (2026-12-22) does not have Muse Glimmer 1.5: SGLang's cookbook serves it from the
 # lmsysorg/sglang:dev-muse-glimmer-15 image, a development build, pinned here by the digest of its arm64 build, with the
@@ -56,16 +62,9 @@ for a in "$@"; do case "$a" in
 esac; done
 [ "$MODE" != stage ] || [ -n "${STAGE_OUT:-}" ] || die "--stage takes the file to write the unit to"
 
-# An uninstall serves no checkpoint, so an unrelated selector must not prevent it.
-[ "$ACTION" != uninstall ] || MUSE_GLIMMER_TARGET=""
-case "${MUSE_GLIMMER_TARGET:-}" in
-  ""|muse-glimmer) TARGET=muse-glimmer ;;
-  *) die "MUSE_GLIMMER_TARGET takes muse-glimmer, got: $MUSE_GLIMMER_TARGET" ;;
-esac
-
 CONFIG_DIR="$HOME/.config/qwen38"
 . "$HERE/lanes/lanes.sh"
-# A 64 GB DGX Spark cannot hold this lane as it is set (boxmem.py): its share, 0.54 of the memory, is a 128 GB box's, and no
+# A 64 GB DGX Spark cannot hold this lane as it is set (boxmem.py): its share of the memory is a 128 GB box's, and no
 # 64 GB run was made. Refused there before anything is fetched; --uninstall still takes away what was put.
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits muse-glimmer || die "The Muse Glimmer 1.5 30B lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
 # A terminal opened before the account joined the docker group: the run goes on with it (lanes.sh).
@@ -83,14 +82,41 @@ MUSE_DRAFT_REV="29586efd3008f8df8f0c6fd573ec283e3cd85e43"
 # The two repositories at these revisions, 17,430,148,363 and 1,870,271,176 bytes (the Hub's API, 2026-12-24), 19.30 GB
 # (10^9 bytes) together, rounded up: the room their fetch asks.
 MUSE_GB="20"
+# Blackfrost AI's DERISKED Muse Glimmer 1.5 30B in its own NVFP4 (Apache-2.0, 2026-12-19): Meta Models' model, its refusals
+# removed by its publisher, never a default. Its chat template, its tokenizer and its processor are Meta Models' files byte
+# for byte, and its architecture and window the same, so the assistant, the flags and the served name serve both. Its
+# attention is in static FP8 and its MLP in NVFP4, its embeddings and its head in BF16: read in the image's own source, each
+# tensor has its place there (ModelOpt's MIXED_PRECISION), and the transformers 5.19.0 its card asks is the image's.
+MUSE_DERISKED_REPO="Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4"
+MUSE_DERISKED_REV="19405e396fc33acbbc9a9447ec632b2ad8e357dd"
+# its snapshot, 25,349,473,103 bytes (the Hub's API, 2026-12-24), and the assistant, 27.22 GB together, rounded up
+MUSE_DERISKED_GB="28"
+# the target a box comes with, and the one ./install.sh --recommended moves a box back to
+MUSE_GLIMMER_DEFAULT="muse-glimmer"
 LOCAL_IMAGE="$MUSE_IMAGE"
-case "$TARGET" in
-  muse-glimmer)
-    MODEL="$MUSE_REPO"; MODEL_REV="$MUSE_REV"; WEIGHTS_GB="$MUSE_GB"
-    DRAFT_REPO="$MUSE_DRAFT_REPO"; DRAFT_REV="$MUSE_DRAFT_REV"
-    ;;
-esac
+DRAFT_REPO="$MUSE_DRAFT_REPO"; DRAFT_REV="$MUSE_DRAFT_REV"
 DRAFT_PATH="/root/.cache/huggingface/hub/models--${DRAFT_REPO//\//--}/snapshots/$DRAFT_REV"
+# The checkpoint: MUSE_GLIMMER_TARGET's, else the one the installed unit names (an update keeps what the box serves), as the
+# Qwen4 35B-A3B lane's installer chooses between its two; one reading of the unit for this installer and install.sh (lanes.sh,
+# muse_glimmer_target)
+INSTALLED_TARGET="$(muse_glimmer_target "$INSTALLED" "${BASH_SOURCE[0]}")"
+if [ "${QWEN38_RECOMMENDED:-0}" = 1 ]; then INSTALLED_TARGET=""; fi
+# an uninstall serves no checkpoint: a stray MUSE_GLIMMER_TARGET does not stop it
+[ "$ACTION" != uninstall ] || MUSE_GLIMMER_TARGET=""
+case "${MUSE_GLIMMER_TARGET:-}" in
+  "") TARGET="${INSTALLED_TARGET:-$MUSE_GLIMMER_DEFAULT}" ;;
+  muse-glimmer|muse-glimmer-derisked) TARGET="$MUSE_GLIMMER_TARGET" ;;
+  *) die "MUSE_GLIMMER_TARGET takes muse-glimmer or muse-glimmer-derisked, got: $MUSE_GLIMMER_TARGET" ;;
+esac
+# Its share of the memory: 0.54, which held the pool the unit asks on its contributor's box (its unit says so). SGLang takes
+# the weights out of the share before the pool, and the DERISKED checkpoint's text weights are 20.00 GiB where Meta Models'
+# are 14.59 (their files' headers, 2026-12-24): the same pool asks 5.41 GiB more, under 0.05 of the 116 GiB the reference
+# box has free with no lane. By calculation: its pool is still to be read on a box.
+if [ "$TARGET" = muse-glimmer-derisked ]; then
+  MODEL="$MUSE_DERISKED_REPO"; MODEL_REV="$MUSE_DERISKED_REV"; WEIGHTS_GB="$MUSE_DERISKED_GB"; MEM_SHARE=0.59
+else
+  MODEL="$MUSE_REPO"; MODEL_REV="$MUSE_REV"; WEIGHTS_GB="$MUSE_GB"; MEM_SHARE=0.54
+fi
 # An estimate until its pull is measured here: 18.33 GB to download (the layers of its arm64 manifest, 18,326,484,404
 # bytes), and the two other SGLang images of a lane's own take 2.3 times their download once unpacked (37.8 GB for 16.3,
 # 38.6 for 16.4), the two together while it is pulled, in GiB as df -BG counts, with the other lanes' margin.
@@ -101,7 +127,7 @@ if [ "$ACTION" = uninstall ]; then
   step "Removing the Muse Glimmer 1.5 30B lane"
   vlane_uninstall_unit
   vlane_uninstall_clients
-  slane_uninstall_runtime "$MUSE_REPO" "$MUSE_DRAFT_REPO"
+  slane_uninstall_runtime "$MUSE_REPO" "$MUSE_DERISKED_REPO" "$MUSE_DRAFT_REPO"
   rm -f "$CONFIG_DIR/$SLANE_START_PY"    # its own; sglang-start.sh is the Qwen lanes' too
   step "Done: the Muse Glimmer 1.5 30B lane was removed"
   exit 0
@@ -111,7 +137,7 @@ render_unit(){
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" -e "s|__HOME__|$HOME|g" \
       -e "s|__IMAGE__|$MUSE_IMAGE|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
       -e "s|__MODEL__|$MODEL|g" -e "s|__REV__|$MODEL_REV|g" \
-      -e "s|__DRAFT_MODEL__|$DRAFT_PATH|g" \
+      -e "s|__DRAFT_MODEL__|$DRAFT_PATH|g" -e "s|__MEM_SHARE__|$MEM_SHARE|g" \
       -e "s|__ENGINE_BIND__|$ENGINE_BIND|g" -e "s|__PORT__|$PORT|g" \
       "$HERE/systemd/$UNIT.template" > "$1"
   if grep -q '__[A-Z][A-Z0-9_]*__' "$1"; then die "the unit template still has an unsubstituted placeholder."; fi
@@ -126,7 +152,7 @@ install_service(){
   # with the two start files it mounts: a lane that serves and started before either was written runs an older one,
   # which the installer says and vlane_prove restarts for
   vlane_put_unit "$RENDER" "$CONFIG_DIR/sglang-start.sh" "$CONFIG_DIR/$SLANE_START_PY"
-  echo "installed as a separate lane; switch with ./switch-model.sh muse-glimmer"
+  echo "installed as a separate lane; switch with ./switch-model.sh $TARGET"
 }
 fetch_files(){
   vlane_fetch "$MODEL" "$MODEL_REV" pin
@@ -176,5 +202,5 @@ VLANE_PARSERS="the muse parsers are"; VLANE_BOOT="a start not measured yet"; VLA
 vlane_prove
 
 step "Done: the Muse Glimmer 1.5 30B lane is installed and proved it serves on $ENGINE_BIND:$PORT"
-echo "  switch to it : ./switch-model.sh muse-glimmer"
+echo "  switch to it : ./switch-model.sh $TARGET"
 echo "  served model : muse-glimmer-1.5-30b"

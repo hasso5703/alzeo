@@ -86,7 +86,8 @@ def box(context="1m", host="127.0.0.1", port="30000", hf=None, target27="RadixAr
         flash=True, flash_target="RadixArk/Qwen3.8-Flash-Next-NVFP4", tier="concurrency", replay="1",
         token_map="65536", ple=None, proxy_bind="0.0.0.0", proxy_port="30001", key_at=None, record=None,
         side=True, kolibri="Aleph-Alpha/Kolibri-1", image_model="Qwen/Qwen-Image-2.1", video_variant="fl2va",
-        unsloth="UD-IQ3_XXS/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf", qwen4="RadixArk/Qwen4-35B-A3B-NVFP4"):
+        unsloth="UD-IQ3_XXS/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf", qwen4="RadixArk/Qwen4-35B-A3B-NVFP4",
+        muse="meta-models/Muse-Glimmer-1.5-30B-NVFP4"):
     """(units dir, config dir) of a box whose units are the templates rendered with these values
     (the recommended ones by default). key_at: the mtime of its API key (None: no key);
     record: installed.json, as a dict or as raw text; side: the Kolibri, image and video units."""
@@ -131,6 +132,9 @@ def box(context="1m", host="127.0.0.1", port="30000", hf=None, target27="RadixAr
         # the Qwen4 35B-A3B lane's, by the one line conformity.py reads of it (its --model-path, v1.64.5)
         (units / "qwen38-qwen4-35b.service").write_text(
             f"ExecStart=/bin/bash -c 'exec docker run x --model-path {qwen4} --revision {'d' * 40} --port 30040'\n")
+        # and the Muse Glimmer lane's, by the same line
+        (units / "qwen38-muse-glimmer.service").write_text(
+            f"ExecStart=/bin/bash -c 'exec docker run x --model-path {muse} --revision {'d' * 40} --port 30000'\n")
     if key_at is not None:
         (cfg / "api-key").write_text("not-a-key\n")
         t = datetime.datetime.fromisoformat(key_at).timestamp()

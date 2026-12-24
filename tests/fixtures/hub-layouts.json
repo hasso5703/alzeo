@@ -12,6 +12,19 @@
   },
   "rev": "258cae8ffffc8c12db670bdbc6ac01bcf8826c87"
  },
+ "Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4": {
+  "files": [
+   "config.json",
+   "model-{00001..00006}-of-00006.safetensors",
+   "model.safetensors.index.json"
+  ],
+  "indexes": {
+   "model.safetensors.index.json": [
+    "model-{00001..00006}-of-00006.safetensors"
+   ]
+  },
+  "rev": "19405e396fc33acbbc9a9447ec632b2ad8e357dd"
+ },
  "LiquidAI/LFM2.5-24B-A2B-DSpark": {
   "files": [
    "config.json",

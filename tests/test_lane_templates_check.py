@@ -27,7 +27,8 @@ class TheLanesItKnows(unittest.TestCase):
                                                 "flash-uncensored", "flash-local", "ornith-122b", "kolibri",
                                                 "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-unsloth",
                                                 "flash-unsloth-iq3", "lfm25", "lfm3", "inkling", "qwen4-35b",
-                                                "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano", "muse-glimmer"]))
+                                                "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano", "muse-glimmer",
+                                                "muse-glimmer-derisked"]))
         # the DeepSeek V4.1 Flash 1214 lane's: no template, its engine writes DeepSeek's prompt in its own code
         self.assertEqual(specs["deepseek-v41"], {"engine": "ds4-dfm-rs"})
         # the TensorFold lanes': Qwen's chat template for Qwen4, Qwen4-35B-A3B-FP8's tokenizer-compat/ file, as published
@@ -49,6 +50,10 @@ class TheLanesItKnows(unittest.TestCase):
         text = (REPO / "lanes/install-qwen4-35b.sh").read_text()
         self.assertEqual(pins["qwen4-35b-uncensored"], ltc.pin(text, "QWEN4_35B_UNC"))
         self.assertEqual(specs["qwen4-35b-uncensored"], {"native": "encoding_qwen4.py", "sha256": "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7"})
+        # the Muse Glimmer lane's two, on SGLang under an installer of its own: each checkpoint's own, at its own pin
+        muse = (REPO / "lanes/install-muse-glimmer.sh").read_text()
+        for name, prefix in (("muse-glimmer", "MUSE"), ("muse-glimmer-derisked", "MUSE_DERISKED")):
+            self.assertEqual((specs[name], pins[name]), (None, ltc.pin(muse, prefix)))
         # the Unsloth GGUF lane's: the template its GGUF's first part carries, patched with the Qwen fixes at lean, the
         # first part of each of its two targets (v1.49)
         self.assertEqual(specs["flash-unsloth"], {"LEAN_DEFAULT": "1", "gguf": "UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"})

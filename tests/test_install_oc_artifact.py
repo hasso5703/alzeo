@@ -37,6 +37,10 @@ PINS = "\n".join(line for line in INSTALL.read_text().splitlines()
 Q4_READS = "".join(l + "\n" for l in INSTALL.read_text().splitlines()
                     if l.startswith(("QWEN4_35B_POINT_CHOICE=", "QWEN4_35B_SIZE=")))
 assert Q4_READS.count("\n") == 3 and Q4_READS.startswith("QWEN4_35B_POINT_CHOICE="), "install.sh no longer reads the Qwen4 checkpoint at the top level"
+# and the Muse Glimmer lane's, the same way
+MUSE_READS = "".join(l + "\n" for l in INSTALL.read_text().splitlines()
+                     if l.startswith(("MUSE_GLIMMER_POINT_CHOICE=", "MUSE_GLIMMER_SIZE=")))
+assert MUSE_READS.count("\n") == 3 and MUSE_READS.startswith("MUSE_GLIMMER_POINT_CHOICE="), "install.sh no longer reads the Muse Glimmer checkpoint at the top level"
 
 
 def generate(*args, **kwargs):
@@ -54,7 +58,8 @@ def _generate(t, lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qw
              inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_unc=False, qwen4_boot=False, major="1", serve_major=None,
              new_box=False, qwen4_want=True, qwen4_target="", recommended=False,
              tf_unit=False, tf_boot=False, cyber_unit=False, cyber_boot=False, deepseek_unit=False, deepseek_boot=False,
-             mistral_unit=False, mistral_boot=False, kept_window=None, mistral_profile=("1m", "dedicated"), skip_nano=False):
+             mistral_unit=False, mistral_boot=False, kept_window=None, mistral_profile=("1m", "dedicated"), skip_nano=False,
+             muse_unit=None, muse_boot=False):
     kolibri = t / "qwen38-kolibri.service"
     if kolibri_unit:
         kolibri.write_text("ExecStart=... Aleph-Alpha/Kolibri-1 --revision 258cae8f ...\n")
@@ -87,6 +92,8 @@ def _generate(t, lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qw
     if qwen4_unit:
         q4repo = "dealignai/Qwen4-35B-A3B-UNCENSORED-NVFP4" if qwen4_unc else "RadixArk/Qwen4-35B-A3B-NVFP4"
         qwen4.write_text(f"ExecStart=... --model-path {q4repo} --revision 7d83fac3 ...\n")
+    if muse_unit:       # the repository its unit names
+        (t / "qwen38-muse-glimmer.service").write_text(f"ExecStart=... --model-path {muse_unit} --revision 10be8b0a ...\n")
     # the two TensorFold lanes (v1.65.0): a unit that is there is all the block reads of them
     tf = t / "qwen38-qwen4-35b-fp8.service"
     if tf_unit:
@@ -134,7 +141,7 @@ def _generate(t, lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qw
               f'LFM25_UNIT_PATH="{lfm25}"; LFM25_BOOT={1 if lfm25_boot else 0}\n'
               f'LFM3_UNIT_PATH="{lfm3}"; LFM3_BOOT={1 if lfm3_boot else 0}\n'
               f'INKLING_UNIT_PATH="{inkling}"; INKLING_BOOT={1 if inkling_boot else 0}\n'
-              f'MUSE_GLIMMER_UNIT_PATH="{t}/qwen38-muse-glimmer.service"; MUSE_GLIMMER_BOOT=0\n'
+              f'MUSE_GLIMMER_UNIT_PATH="{t}/qwen38-muse-glimmer.service"; MUSE_GLIMMER_BOOT={int(muse_boot)}\n'
               f'QWEN4_35B_UNIT_PATH="{qwen4}"; QWEN4_35B_BOOT={1 if qwen4_boot else 0}; NEW_BOX_QWEN4={1 if new_box else 0}\n'
               f'QWEN4_35B_FP8_UNIT_PATH="{tf}"; QWEN4_35B_FP8_BOOT={1 if tf_boot else 0}\n'
               f'CYBER_FROST_35B_UNIT_PATH="{cyber}"; CYBER_FROST_35B_BOOT={1 if cyber_boot else 0}\n'
@@ -155,7 +162,7 @@ def _generate(t, lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qw
               f'REPO_DIR="{REPO}"; CONFIG_DIR="{t}"; OC_PORT=30001; OC_CTX={ctx}; OC_OUT={out}\n'
               f'OPENCODE_MAJOR={major}\n'
               + (f'OC_SERVE_MAJOR={serve_major}\n' if serve_major else "")
-              + 'OC_LABEL=local; OPENCODE_PIN=1\n' + Q4_READS + block())
+              + 'OC_LABEL=local; OPENCODE_PIN=1\n' + Q4_READS + MUSE_READS + block())
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                        env={"PATH": "/usr/bin:/bin", "HOME": str(t)})
     assert r.returncode == 0, r.stdout + r.stderr
@@ -565,6 +572,16 @@ class ABoxBootingQwen4(unittest.TestCase):
                      qwen4_unit=True, qwen4_unc=True, doc=True)
         m = d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]
         self.assertEqual(m["name"], "Qwen4 35B-A3B NVFP4 dealignai + DFlash2 (local, 1M)")
+
+    def test_the_muse_glimmer_entry_is_labelled_by_the_checkpoint_its_unit_names(self):
+        """Its two checkpoints share one served name: a plain update of a box that serves Blackfrost AI's named Meta
+        Models' to the clients."""
+        for repo, name in (("Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4", "Muse Glimmer 1.5 30B DERISKED NVFP4 + DFlash-2 (local, 1M)"),
+                           ("meta-models/Muse-Glimmer-1.5-30B-NVFP4", "Muse Glimmer 1.5 30B NVFP4 + DFlash-2 (local, 1M)")):
+            with self.subTest(repo=repo):
+                d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), muse_unit=repo, muse_boot=True, doc=True)
+                self.assertEqual(d["model"], "muse-glimmer/muse-glimmer-1.5-30b")
+                self.assertEqual(d["provider"]["muse-glimmer"]["models"]["muse-glimmer-1.5-30b"]["name"], name)
 
     def test_the_label_names_the_checkpoint_the_unit_names_when_the_run_begins(self):
         """The entry is written for the checkpoint the installed unit names, whatever QWEN4_35B_TARGET or --recommended ask

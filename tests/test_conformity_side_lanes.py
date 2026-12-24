@@ -128,6 +128,29 @@ class TheQwen4Checkpoint(unittest.TestCase):
         self.assertEqual(classes(units, cfg), {})
 
 
+class TheMuseGlimmerCheckpoint(unittest.TestCase):
+    """The Muse Glimmer lane's, by the Qwen4 lane's rule: Blackfrost AI's is a choice, which --recommended moves back to Meta
+    Models' and says so."""
+
+    def test_the_derisked_checkpoint_is_a_choice_that_recommended_moves(self):
+        derisked = line("install-muse-glimmer.sh", r'^MUSE_DERISKED_REPO=').split('"')[1]
+        units, cfg = box(muse=derisked)
+        self.assertEqual(conformity.observe(units, cfg)["MUSE_GLIMMER_TARGET"], "muse-glimmer-derisked")
+        self.assertEqual(classes(units, cfg), {"MUSE_GLIMMER_TARGET": ("choice", "never-default")})
+        items = conformity.plan(cfg, "27b", {}, units_dir=units, home=HOME, recommended_run=True)
+        self.assertIn("  moves now    Muse Glimmer 1.5 30B checkpoint muse-glimmer-derisked, to muse-glimmer: --recommended moves "
+                      "it, a choice of yours or not", conformity.plan_lines(items, "v1.72.0"))
+
+    def test_meta_models_is_what_is_recommended_whatever_a_comment_names(self):
+        units, cfg = box()
+        unit = pathlib.Path(units) / "qwen38-muse-glimmer.service"
+        derisked = line("install-muse-glimmer.sh", r'^MUSE_DERISKED_REPO=').split('"')[1]
+        unit.write_text(f"# its header may name --model-path {derisked} --revision y\n" + unit.read_text())
+        self.assertEqual(conformity.observe(units, cfg)["MUSE_GLIMMER_TARGET"], "muse-glimmer")
+        self.assertEqual(conformity.recommended()["MUSE_GLIMMER_TARGET"], "muse-glimmer")
+        self.assertEqual(classes(units, cfg), {})
+
+
 class RecommendedMovesEveryChoiceButTheSites(unittest.TestCase):
     def setUp(self):
         self.units, self.cfg = box(flash_target="nvidia/Qwen3.8-Flash-Next-NVFP4", kolibri=NVFP4,

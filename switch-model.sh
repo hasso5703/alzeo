@@ -26,6 +26,8 @@
 #   ./switch-model.sh lfm25           # LiquidAI/LFM2.5-24B-A2B-FP8 and its DSpark draft (SGLang, the 27B lane's image)
 #   ./switch-model.sh lfm3            # LiquidAI/LFM3-1.7B-NVFP4 (vLLM's own nightly image)
 #   ./switch-model.sh inkling         # thinkingmachines/Inkling-2-Mini, its DSpark draft head inside (SGLang's own image for it)
+#   ./switch-model.sh muse-glimmer    # meta-models/Muse-Glimmer-1.5-30B-NVFP4 and its DFlash-2 assistant (SGLang's own image for it; beta)
+#   ./switch-model.sh muse-glimmer-derisked # Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4, its refusals removed, same assistant, same flags
 #   ./switch-model.sh qwen4-35b       # RadixArk/Qwen4-35B-A3B-NVFP4 (Qwen's tokenizer inside) and its DFlash2 draft (SGLang's own image for Qwen4)
 #   ./switch-model.sh qwen4-35b-uncensored  # dealignai's uncensored Qwen4-35B-A3B in its own NVFP4, same draft, same flags (SGLang's own image for Qwen4)
 #   ./switch-model.sh qwen4-35b-fp8   # Qwen/Qwen4-35B-A3B-FP8 and RadixArk's DFlash2 draft (TensorFold as MiaAI-Lab's recipe builds it)
@@ -36,8 +38,8 @@
 #   ./switch-model.sh mistral-5-nano --select  # point managed clients at Nano, keeping the boot lane and running model
 #   ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano> --clients
 #                                     # that lane's clients for its unit's window; nothing else
-#   ./switch-model.sh <qwen4-35b|qwen4-35b-uncensored> --clients
-#                                     # the Qwen4 35B-A3B entry's name for the checkpoint its unit names; nothing else
+#   ./switch-model.sh <qwen4-35b|qwen4-35b-uncensored|muse-glimmer|muse-glimmer-derisked> --clients
+#                                     # that lane's entry's name for the checkpoint its unit names; nothing else
 #
 # Within the 27B lane (stock, uncensored, fp8, uncensored-fp8, arete, daisyrose) it does what it
 # always did:
@@ -95,12 +97,13 @@ _ENV_HF_CACHE="${HF_CACHE:-}"      # before the pins below give it install.sh's 
 # 27B lane and restarting what follows it, where the usage was all anyone wanted (found
 # in review, 2026-09-24). MODEL_CHOICE= still names one, as install.sh takes it.
 CHOICE="${1:-${MODEL_CHOICE:-}}"
-case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano) ;; *) printf 'usage: ./switch-model.sh <stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano> [--fetch]\n       ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored> --clients\n' >&2; [ -z "$CHOICE" ] && exit 2; die "unknown target: $CHOICE" ;; esac
+case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|muse-glimmer-derisked|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano) ;; *) printf 'usage: ./switch-model.sh <stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|muse-glimmer-derisked|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano> [--fetch]\n       ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored|muse-glimmer|muse-glimmer-derisked> --clients\n' >&2; [ -z "$CHOICE" ] && exit 2; die "unknown target: $CHOICE" ;; esac
 # --fetch: the target's checkpoint only, fetched as a switch fetches it (the cache first,
 # resumable, its room checked), and nothing else: no unit, no boot, no engine, no record.
 # Library's Download runs it, and a lane installed without its weights gets them so.
-# --clients for qwen4-35b and qwen4-35b-uncensored: the entry's name for the checkpoint the unit in place names, alone
-# (install.sh runs it once the lane's installer has put in a unit for the other checkpoint; review of v1.64.5).
+# --clients for qwen4-35b and qwen4-35b-uncensored, and for muse-glimmer and muse-glimmer-derisked: the entry's name for the
+# checkpoint the unit in place names, alone (install.sh runs it once the lane's installer has put in a unit for the other
+# checkpoint; review of v1.64.5): name_clients below.
 # --clients: the clients of a lane that follow its unit's window (FLASH_LOCAL_CONTEXT, FLASH_UNSLOTH_CONTEXT): opencode,
 # and through its config pi and claude-local, set for the window its installed unit starts with, as a switch to it sets
 # them, and nothing else: no fetch, no unit, no boot, no engine, no record. The cockpit's Load of such a lane that serves
@@ -124,9 +127,9 @@ case "${2:-}" in
     [ "$CHOICE" = mistral-5-nano ] || die "--select is available for mistral-5-nano"
     CLIENTS_ONLY=1; NANO_SELECT=1 ;;
   --clients)
-    case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored) CLIENTS_ONLY=1 ;;
-      *) die "--clients is for flash-local, flash-unsloth, flash-unsloth-iq3, mistral-5-nano and deepseek-v41, the lanes whose clients follow their unit's window, and for qwen4-35b and qwen4-35b-uncensored, whose entry's name follows its unit's checkpoint" ;; esac ;;
-  *) die "unknown option: $2 (the options are --fetch, --select for mistral-5-nano, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, qwen4-35b and qwen4-35b-uncensored)" ;;
+    case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored|muse-glimmer|muse-glimmer-derisked) CLIENTS_ONLY=1 ;;
+      *) die "--clients is for flash-local, flash-unsloth, flash-unsloth-iq3, mistral-5-nano and deepseek-v41, the lanes whose clients follow their unit's window, and for qwen4-35b, qwen4-35b-uncensored, muse-glimmer and muse-glimmer-derisked, whose entry's name follows its unit's checkpoint" ;; esac ;;
+  *) die "unknown option: $2 (the options are --fetch, --select for mistral-5-nano, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, qwen4-35b, qwen4-35b-uncensored, muse-glimmer and muse-glimmer-derisked)" ;;
 esac
 fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the run ends here
   # The cockpit offers to stop a switch until this line (its Job.committed): past it the unit is rewritten and
@@ -2139,20 +2142,30 @@ if [ "$CHOICE" = "inkling" ]; then
   exit 0
 fi
 
-# ── The Muse Glimmer 1.5 30B lane (beta): Meta Models' NVFP4 with its DFlash-2 assistant, on SGLang ────────────────────
+# ── The Muse Glimmer 1.5 30B lane (beta): Meta Models' NVFP4, or Blackfrost AI's DERISKED one, with their assistant ─────
 # A text lane for the proxy, in SGLang's own image for the model, under the side lanes' contract: verify its checkpoint and
 # its assistant (the first switch fetches them), put the unit for them in place, make it the one unit enabled at boot,
 # never start or stop anything, print the exact commands. The unit is rendered by the lane's installer
 # (install-muse-glimmer.sh --stage, no sudo): one renderer, so a switch after the pins or the cache moved puts in the unit
 # an install would. Rewritten with sudo, so staged at a fixed path the cockpit's exact-argv sudoers allowlist names.
 MUSE_GLIMMER_STAGE="$CONFIG_DIR/qwen38-muse-glimmer.service.switch-stage"
-if [ "$CHOICE" = "muse-glimmer" ]; then
-  [ -f "$MUSE_GLIMMER_UNIT" ] || die "the Muse Glimmer 1.5 30B lane is not installed on this box. Install it once: ./install.sh --with-muse-glimmer (about 20 GB, and SGLang's image for it, 18.3 GB to download)"
-  eval "$(grep -E '^MUSE_(IMAGE|REPO|REV|DRAFT_REPO|DRAFT_REV|GB)=' "$REPO_DIR/lanes/install-muse-glimmer.sh" || true)"
-  for _v in MUSE_IMAGE MUSE_REPO MUSE_REV MUSE_DRAFT_REPO MUSE_DRAFT_REV MUSE_GB; do
+if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; then
+  [ -f "$MUSE_GLIMMER_UNIT" ] || { [ "$CHOICE" = muse-glimmer-derisked ] \
+    && die "the Muse Glimmer 1.5 30B lane is not installed on this box. Install it once with Blackfrost AI's checkpoint: MUSE_GLIMMER_TARGET=muse-glimmer-derisked ./install.sh --with-muse-glimmer (about 28 GB, and SGLang's image for it, 18.3 GB to download)"; } \
+    || die "the Muse Glimmer 1.5 30B lane is not installed on this box. Install it once: ./install.sh --with-muse-glimmer (about 20 GB, and SGLang's image for it, 18.3 GB to download)"
+  if [ "$CLIENTS_ONLY" -eq 1 ]; then
+    name_clients "$CHOICE" "$(muse_glimmer_target "$MUSE_GLIMMER_UNIT" "$REPO_DIR/lanes/install-muse-glimmer.sh")" muse-glimmer 1048576 \
+      "Muse Glimmer 1.5 30B" "$MUSE_GLIMMER_UNIT_NAME"
+  fi
+  eval "$(grep -E '^MUSE_(IMAGE|REPO|REV|DERISKED_REPO|DERISKED_REV|DERISKED_GB|DRAFT_REPO|DRAFT_REV|GB)=' "$REPO_DIR/lanes/install-muse-glimmer.sh" || true)"
+  for _v in MUSE_IMAGE MUSE_REPO MUSE_REV MUSE_DERISKED_REPO MUSE_DERISKED_REV MUSE_DERISKED_GB MUSE_DRAFT_REPO MUSE_DRAFT_REV MUSE_GB; do
     eval "[ -n \"\${$_v:-}\" ]" || die "install-muse-glimmer.sh no longer defines $_v (repo layout changed?)"
   done
   unset _v
+  # Blackfrost AI's checkpoint of the same lane: its own pins, its own size, the one assistant of both
+  if [ "$CHOICE" = "muse-glimmer-derisked" ]; then
+    MUSE_REPO="$MUSE_DERISKED_REPO"; MUSE_REV="$MUSE_DERISKED_REV"; MUSE_GB="$MUSE_DERISKED_GB"
+  fi
   docker image inspect "$MUSE_IMAGE" >/dev/null 2>&1 \
     || die "the Muse Glimmer 1.5 30B lane's image is missing: ./lanes/prepare-lane.sh muse-glimmer pulls it, then switch again"
   MUSE_GLIMMER_HF="$(unit_hf_cache "$MUSE_GLIMMER_UNIT")"
@@ -2189,6 +2202,9 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
     [ -f "$CONFIG_DIR/pending/$MUSE_GLIMMER_UNIT_NAME" ] && unit_pending_clear "$MUSE_GLIMMER_UNIT"
   fi
   rm -f "$MUSE_GLIMMER_STAGE"
+  # The checkpoint is the operator's choice from here, as the Qwen4 lane's is (conformity.py choose)
+  python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
+    MUSE_GLIMMER_TARGET "$CHOICE" || true
   for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       text_lane_note "$TEXT_UNIT_NAME"; break
@@ -2226,7 +2242,7 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
   else
     MUSE_GLIMMER_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
     MUSE_GLIMMER_LIMITS="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer)" || MUSE_GLIMMER_LIMITS=""
-    MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label muse-glimmer 1048576 || true)"
+    MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$CHOICE" 1048576 || true)"
     MUSE_GLIMMER_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
     MUSE_GLIMMER_SRC="$(mktemp)"
     if [ -n "$MUSE_GLIMMER_LIMITS" ] && python3 "$REPO_DIR/clients/oc-muse-glimmer.py" "http://127.0.0.1:${MUSE_GLIMMER_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
@@ -2237,7 +2253,7 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
       for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$MUSE_GLIMMER_SRC" >/dev/null || true
-        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" muse-glimmer muse-glimmer 1048576 \
+        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" muse-glimmer "$CHOICE" 1048576 \
           || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
         [ -n "$MUSE_GLIMMER_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$MUSE_GLIMMER_KEEP" \
           || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($MUSE_GLIMMER_KEEP)"; }

@@ -73,6 +73,8 @@ SGLANG_LANES = {
     "lfm25": ("install-lfm25.sh", "LFM25", None),
     "inkling": ("install-inkling.sh", "INKLING", None),
     "muse-glimmer": ("install-muse-glimmer.sh", "MUSE", None),
+    # Blackfrost AI's checkpoint of the same lane, with a copy of Meta Models' template of its own
+    "muse-glimmer-derisked": ("install-muse-glimmer.sh", "MUSE_DERISKED", None),
 }
 # How each SGLang target served by its model's own tokenizer code renders a conversation, with no Jinja template: the Qwen4
 # 35B-A3B lane serves Qwen's Qwen4Tokenizer (--trust-remote-code), whose chat encoding is encoding_qwen4.py in its

@@ -195,10 +195,11 @@ class TheDiskNeedsAreThePreflights(unittest.TestCase):
                                      "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano", "muse-glimmer", "embeddings", "clipstral", "ocr"}, overview)
         self.assertEqual(said, flags)
         # and its summary at the end of a run (lane_line) the same: the DeepSeek lane's said 250 GB, its llama.cpp pack's,
-        # once the lane ran on ds4-dfm-rs (2026-12-17); the Qwen4 35B-A3B lane's size follows its point (a variable)
+        # once the lane ran on ds4-dfm-rs (2026-12-17); the Qwen4 35B-A3B lane's size and the Muse Glimmer lane's follow the
+        # checkpoint they serve (variables, tests/test_qwen4_35b_lane.py and tests/test_muse_glimmer_lane.py)
         summary = dict(re.findall(r'lane_line "[^"]+" "\$\w+" ([a-z0-9-]+) \S+ "(\d+) GB"', sh))
-        self.assertEqual({lane: summary.get(lane) for lane in flags if lane != "qwen4-35b"},
-                         {lane: size for lane, size in flags.items() if lane != "qwen4-35b"})
+        self.assertEqual({lane: summary.get(lane) for lane in flags if lane not in ("qwen4-35b", "muse-glimmer")},
+                         {lane: size for lane, size in flags.items() if lane not in ("qwen4-35b", "muse-glimmer")})
 
 
 def target_notes():

@@ -492,7 +492,7 @@ jobs:
           # lane's `image-h3` (--with-image-h3), the NVIDIA Nemotron Transcribe lane's `transcribe`
           # (--with-transcribe), the Liquid AI LFM2.5 24B-A2B lane's `lfm25` (--with-lfm25), the Liquid AI
           # LFM3 lane's `lfm3` (--with-lfm3), the Inkling 2 Mini lane's `inkling` (--with-inkling), the
-          # Muse Glimmer lane's `muse-glimmer` (--with-muse-glimmer) and the
+          # Muse Glimmer lane's `muse-glimmer` and `muse-glimmer-derisked` (--with-muse-glimmer) and the
           # Qwen4 35B-A3B lane's `qwen4-35b` (--with-qwen4-35b), and the two TensorFold lanes' `qwen4-35b-fp8`
           # (--with-qwen4-35b-fp8) and `cyber-frost-35b` (--with-cyber-frost-35b), and the DeepSeek V4.1 Flash 1214 lane's
           # `deepseek-v41` (--with-deepseek-v41, beta, ds4-dfm-rs), each switched to like any other, and
@@ -510,8 +510,8 @@ jobs:
           PREPARE_ONLY = ["embeddings", "clipstral", "ocr"]
           FLAG_LANES = ["image", "image-turbo", "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-local",
                         "ornith-122b", "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                        "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41",
-                        "mistral-5-nano"]
+                        "inkling", "muse-glimmer", "muse-glimmer-derisked", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8",
+                        "cyber-frost-35b", "deepseek-v41", "mistral-5-nano"]
           ref = choices
           switch_ref = sorted(ref + FLAG_LANES)
           prepare_ref = sorted(switch_ref + PREPARE_ONLY)
@@ -632,6 +632,7 @@ jobs:
           # (--max-total-tokens 1064960, what its contributor's box got): the pair fits that pool less the proxy's 8 % and
           # 10 %, and the window the prompt at opencode's compaction point, one agent step and the answer
           [ "$(l muse-glimmer)" = "817000 64000 local, 1M" ] || { echo "muse-glimmer drifted"; exit 1; }
+          [ "$(l muse-glimmer-derisked)" = "$(l muse-glimmer)" ] || { echo "muse-glimmer-derisked drifted"; exit 1; }
           read -r C O _ <<<"$(l muse-glimmer)"
           POOL="$(grep -m1 -oE -- '--max-total-tokens [0-9]+' systemd/qwen38-muse-glimmer.service.template | awk '{print $2}')"
           LOW=$(( POOL * 92 / 100 * 90 / 100 ))
@@ -1353,8 +1354,8 @@ jobs:
               m = re.search(rf'^{var}="([^"]+)"', pathlib.Path("lanes/install-qwen4-35b.sh").read_text(), re.M)
               if not m or m.group(1) not in un.split(f'{key}="', 1)[-1].split('"', 1)[0].split():
                   bad.append(f"install-qwen4-35b.sh {var}")
-          # and the Muse Glimmer lane's checkpoint and assistant (its image is read from its installer by uninstall.sh itself)
-          for var in ("MUSE_REPO", "MUSE_DRAFT_REPO"):
+          # and the Muse Glimmer lane's checkpoints and assistant (its image is read from its installer by uninstall.sh itself)
+          for var in ("MUSE_REPO", "MUSE_DERISKED_REPO", "MUSE_DRAFT_REPO"):
               m = re.search(rf'^{var}="([^"]+)"', pathlib.Path("lanes/install-muse-glimmer.sh").read_text(), re.M)
               if not m or m.group(1) not in un.split('HF_REPOS="', 1)[-1].split('"', 1)[0].split():
                   bad.append(f"install-muse-glimmer.sh {var}")
