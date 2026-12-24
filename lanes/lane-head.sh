@@ -117,6 +117,7 @@ esac
 # "*", which takes IPv4 and IPv6), and any IPv4 one when it listens on all of them. Never another address's: a forwarder
 # on the box's Tailscale or LAN address with the same port number keeps no engine out of 127.0.0.1 (measured, bind by bind)
 port="${URL#http://}"; port="${port%%/*}"; host="${port%:*}"; port="${port##*:}"
+[ "$host" != localhost ] || host=127.0.0.1   # ss says numbers, and this is the one DGX OS gives it
 case "$port" in ''|*[!0-9]*) port="" ;; esac
 port_holders() {
   timeout -k 2 10 "$SS" -Hltnp "sport = :$port" 2>/dev/null | awk -v host="$host" '{

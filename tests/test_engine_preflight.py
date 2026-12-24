@@ -523,7 +523,7 @@ class TheCockpitReadsWhatItWrites(unittest.TestCase):
         self.assertEqual(rc, 78, out)
         said = self.lc.parse_preflight(out.splitlines())
         self.assertEqual(said["verdict"], "lacks room", out)
-        self.assertTrue(said["reason"].startswith("its engine needs 97.0 GiB available to start"), said)
+        self.assertTrue(said["reason"].startswith("its engine needs 97.1 GiB available to start"), said)
         self.assertFalse(said["reason"].endswith("."), "the cockpit adds the period: a second one read \"..\"")
         flags = self.lc.preflight_flags({"state": "failed"}, unit_sub="dead", preflight=said)
         self.assertEqual(flags.get("room"), said["reason"])
@@ -616,8 +616,8 @@ class TheRoomAVllmEngineAsks(unittest.TestCase):
         self.mem(74629120)
         rc, out, _ = self.room()
         self.assertEqual(rc, 78, out)
-        self.assertIn("preflight: qwen38-test.service lacks room: its engine needs 97.0 GiB available to start (74% of the "
-                      "memory, what its own processes take first and 4 GiB for the box) and the box has 71.2 GiB.", out)
+        self.assertIn("preflight: qwen38-test.service lacks room: its engine needs 97.1 GiB available to start (74% of the "
+                      "memory, what its own processes take first and 4 GiB for the box) and the box has 71.1 GiB.", out)
         self.assertIn("The largest other holders: python3 25.0 GiB, llama-server 2.0 GiB, GPU: 103 python3 30000 MiB.", out)
         self.assertNotIn("sglang", out, "under 1 GiB, a process is not named")
         self.assertIn("Load the lane with a smaller memory setting where it has one, then start it again", out)
@@ -706,6 +706,10 @@ class TheMeasuredRoomOfALane(unittest.TestCase):
         self.assertEqual(rc, 78, out)
         self.assertIn("preflight: qwen38-test.service lacks room: its engine needs 100.0 GiB available to start (what it took "
                       "at its lowest point from an empty box, measured on the reference box, and a 4 GiB margin)", out)
+        self.assertIn("and the box has 99.9 GiB", out, "never 100.0 needed and 100.0 there: what there is rounds down")
+        self.table({"need_mib": 96 * 1024 + 11})        # and what is needed rounds up
+        self.mem(100)
+        self.assertIn("its engine needs 100.1 GiB available to start", self.room()[1])
 
     def test_a_lane_that_sizes_its_pool_starts_smaller_above_its_minimum(self):
         self.table({"need_mib": 96 * 1024, "min_need_mib": 50 * 1024})
@@ -943,9 +947,14 @@ class TheUsersOwnEngineIsNoRemnant(unittest.TestCase):
     def setUp(self):
         self.box = Box()
         self.addCleanup(self.box.done)
+        self.docker("error: no such object: $4")
+
+    def docker(self, unknown):
+        """docker inspect, with its own words for an id it does not know: "error: no such object: ID" since docker 29.0,
+        "Error: No such object: ID" up to 28 (docker/cli, cli/command/system/inspect.go at each tag)."""
         self.box.docker(f"""if [ "$1" = inspect ] && [ "$3" = '{{{{.Name}}}}' ]; then
   case "$4" in {USER_ID}) echo /my-vllm ;; {OURS_ID}) echo /qwen38-kolibri ;;
-    *) echo "Error: No such object: $4" >&2; exit 1 ;; esac
+    *) echo; echo "{unknown}" >&2; exit 1 ;; esac
   exit 0
 fi
 exit 1""")
@@ -983,14 +992,30 @@ exit 1""")
         lane's engine there read as the user's, and the next start piled on its memory (third code review of v1.70.2). One
         that docker does not know there is another docker's (the user's rootless one, beside the system's): theirs."""
         under = "/user.slice/user-1000.slice/user@1000.service/user.slice/docker-%s.scope"
-        for pid, cid, rc in (("241", OURS_ID, 1), ("242", USER_ID, 0), ("243", GONE_ID, 0)):
-            with self.subTest(container=cid[:2]):
-                self.engine(pid, under % cid)
-                code, out, _ = self.box.run()
-                self.assertEqual(code, rc, out)
+        n = 240
+        for unknown in ("error: no such object: $4", "Error: No such object: $4"):      # docker 29, docker 28 and before
+            self.docker(unknown)
+            for cid, rc in ((OURS_ID, 1), (USER_ID, 0), (GONE_ID, 0)):
+                with self.subTest(container=cid[:2], docker=unknown):
+                    n += 1
+                    self.engine(str(n), under % cid)
+                    code, out, _ = self.box.run()
+                    self.assertEqual(code, rc, out)
         self.box.docker("sleep 5")
         rc, out, _ = self.box.run(extra={"QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S": "1"})
         self.assertEqual(rc, 1, "a docker that does not answer: unknown, so it waits and asks again " + out)
+
+    def test_this_machines_own_docker_says_what_the_guard_reads(self):
+        """The one test that asks the real docker, for an id it does not know (it reads, and changes nothing): the stubs of this
+        file kept the words of docker 28 and passed, while docker 29 held the user's rootless engine for Alzeo's, for good
+        (fourth code review of v1.70.2)."""
+        docker = shutil.which("docker")
+        if not docker or subprocess.run([docker, "ps", "-q"], capture_output=True, timeout=60).returncode:
+            self.skipTest("no docker that answers on this machine")
+        self.engine("251", f"/user.slice/user-1000.slice/user@1000.service/user.slice/docker-{GONE_ID}.scope")
+        rc, out, _ = self.box.run(extra={"QWEN38_PREFLIGHT_DOCKER": docker, "QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S": "30"})
+        self.assertEqual(rc, 0, out)
+        self.assertIn("other programs hold GPU memory: 251", out)
 
     def test_a_cgroup_of_any_other_layout_stays_prudent(self):
         """Prudence (code review of v1.70.2): only a layout it knows is the user's (a user session or service, a system

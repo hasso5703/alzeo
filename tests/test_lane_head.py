@@ -275,7 +275,11 @@ class TheHead(unittest.TestCase):
                                    ("127.0.0.1", "127.0.0.1:30000", 78), ("127.0.0.1", "0.0.0.0:30000", 78),
                                    ("127.0.0.1", "*:30000", 78), ("127.0.0.1", "[::ffff:127.0.0.1]:30000", 78),
                                    ("0.0.0.0", "100.100.1.2:30000", 78), ("0.0.0.0", "192.168.1.20%eth0:30000", 78),
-                                   ("0.0.0.0", "[::1]:30000", 0)):
+                                   ("0.0.0.0", "[::1]:30000", 0),
+                                   # the image, video and transcribe lanes take localhost for their bind, which ss never
+                                   # says (fourth code review of v1.70.2)
+                                   ("localhost", "127.0.0.1:30000", 78), ("localhost", "0.0.0.0:30000", 78),
+                                   ("localhost", "*:30000", 78), ("localhost", "100.100.1.2:30000", 0)):
             with self.subTest(engine=host, listener=listener):
                 self.h.script("ss", f"echo 'LISTEN 0 4096 {listener} 0.0.0.0:* users:((\"socat\",pid=4242,fd=3))'")
                 got, out = self.h.run(INV[0], url=f"http://{host}:30000/health", extra=NO_WATCH)

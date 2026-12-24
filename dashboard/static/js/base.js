@@ -1830,9 +1830,9 @@ function nanoRoom(fraction, steps){
 }
 function nanoRoomSaid(label, nr){
   const serving = F.room && F.room.serving && F.room.serving !== MISTRAL_5_NANO_UNIT ? F.room.serving : null;
-  return `${label} needs ${roomGiB(nr.need)} GiB and ${roomGiB(nr.keep)} GiB beside it, and the box `
-    + (serving ? `would have ${roomGiB(nr.free)} GiB once ${laneLabel(serving)} stops` : `has ${roomGiB(nr.free)} GiB available`)
-    + `: ${roomGiB(nr.short)} GiB short.${roomHolders()} Choose a smaller budget, or close what is not needed.`;
+  return `${label} needs ${roomUp(nr.need)} GiB and ${roomGiB(nr.keep)} GiB beside it, and the box `
+    + (serving ? `would have ${roomDown(nr.free)} GiB once ${laneLabel(serving)} stops` : `has ${roomDown(nr.free)} GiB available`)
+    + `: ${roomUp(nr.short)} GiB short.${roomHolders()} Choose a smaller budget, or close what is not needed.`;
 }
 // The cockpit's verdict of a Load for this lane now (collect_room, lifecycle.room_check), null when it has none.
 function roomVerdict(unit){
@@ -1889,6 +1889,8 @@ function roomJourney(target, unit, steps){
   return {...v, need_mib: need, free_after_mib: free, short_mib: Math.max(0, full - free), verdict, fits: verdict !== 'no'};
 }
 const roomGiB = mib => (mib / 1024).toFixed(1);
+// in a refusal what is needed rounds up and what there is down: 15 MiB short read "116.0 GiB needed, would have 116.0: 0.0 short"
+const roomUp = mib => (Math.ceil(mib * 10 / 1024) / 10).toFixed(1), roomDown = mib => (Math.floor(mib * 10 / 1024) / 10).toFixed(1);
 function roomHolders(){
   const h = (F.room && F.room.holders) || [];
   return h.length ? ` The largest other holders: ${h.join(', ')}.` : '';
@@ -1896,9 +1898,9 @@ function roomHolders(){
 function roomRefusal(target, unit, v){
   const serving = F.room && F.room.serving && F.room.serving !== unit ? F.room.serving : null;
   const need = v.min_need_mib || v.need_mib;
-  return `${TARGET_NAME[target]} needs ${roomGiB(need)} GiB of memory at its lowest point and 4 GiB beside it, and the box `
-    + (serving ? `would have ${roomGiB(v.free_after_mib)} GiB once ${laneLabel(serving)} stops` : `has ${roomGiB(v.free_after_mib)} GiB available`)
-    + `: ${roomGiB(v.short_mib)} GiB short.${roomHolders()} Close what is not needed, then load it again.`
+  return `${TARGET_NAME[target]} needs ${roomUp(need)} GiB of memory at its lowest point and 4 GiB beside it, and the box `
+    + (serving ? `would have ${roomDown(v.free_after_mib)} GiB once ${laneLabel(serving)} stops` : `has ${roomDown(v.free_after_mib)} GiB available`)
+    + `: ${roomUp(v.short_mib)} GiB short.${roomHolders()} Close what is not needed, then load it again.`
     + (serving ? ` ${laneLabel(serving)} keeps serving.` : '');
 }
 function drawJourney(target, opts, nano, refresh){

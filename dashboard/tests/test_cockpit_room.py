@@ -94,14 +94,28 @@ class TheRoomCollector(unittest.TestCase):
     def mem(self, avail_gib):
         self.cp.ROOM_MEMINFO.write_text(f"MemTotal: 127535268 kB\nMemAvailable: {int(avail_gib * GIB_KIB)} kB\n")
 
+    def categories(self, avail_mib, **mib):
+        """/proc/meminfo with the kernel's categories: those given (MiB), nothing in the others, the rest free but for DRIVER,
+        what the GPU driver holds and the kernel counts nowhere."""
+        kib = {k: mib.get(k, 0) * 1024 for k in self.cp._KERNEL_CATEGORIES}
+        if "MemFree" not in mib:
+            kib["MemFree"] = 127535268 - mib["DRIVER"] * 1024 - sum(kib.values())
+        self.cp.ROOM_MEMINFO.write_text(f"MemTotal: {mib.get('MemTotal', 0) * 1024 or 127535268} kB\nMemAvailable: {avail_mib * 1024} kB\n"
+                                        + "".join(f"{k}: {v} kB\n" for k, v in kib.items()))
+
     def collect(self):
         out = self.cp.collect_room()
         return out.get("data", out) if isinstance(out, dict) and "data" in out and "units" not in out else out
 
-    def test_the_serving_lanes_own_holdings_are_its_anonymous_memory_and_its_gpu_memory(self):
+    def test_the_serving_lanes_own_holdings_are_what_its_cgroup_gives_back_and_its_gpu_memory(self):
         r = self.collect()
         self.assertEqual(r["serving"], "qwen38-mistral-5-nano.service")
         self.assertEqual(r["serving_holds_mib"], 4 * 1024 + 96000, "anon + its GPU memory, not its page cache")
+        # its shared memory, its page tables and its stacks end with it; its page cache was available already
+        (self.cp.CGROUP_DIR / "system.slice" / "docker-abc123def.scope" / "memory.stat").write_text(
+            f"anon {4 * 1024 ** 3}\nfile {30 * 1024 ** 3}\nkernel_stack {4 * 1024 ** 2}\npagetables {50 * 1024 ** 2}\n"
+            f"shmem {387 * 1024 ** 2}\nslab {150 * 1024 ** 2}\n")
+        self.assertEqual(self.collect()["serving_holds_mib"], 4 * 1024 + 387 + 50 + 4 + 96000)
         self.assertEqual(r["avail_mib"], 16 * 1024)
         self.assertEqual(r["units"]["qwen38-qwen4-35b-fp8.service"]["verdict"], "fits")
         self.assertEqual(r["units"]["qwen38-sglang.service"]["verdict"], "fits")
@@ -111,12 +125,8 @@ class TheRoomCollector(unittest.TestCase):
         what the driver holds, the processes' GPU memory and its own. Above what it holds with no engine, that is the
         serving engine's, and its stop gives it back: left out, a Load of DeepSeek V4.1 (its gate: 116 GiB available)
         was refused for 251 MiB while Mistral 5 Nano served on the reference box, where it fits (2026-12-24)."""
-        held_kib = (96000 + 4096 + 1884) * 1024          # the GPU memory listed, and 1.84 GiB the driver lists for nobody
-        cats = 127535268 - held_kib
-        self.cp.ROOM_MEMINFO.write_text(f"MemTotal: 127535268 kB\nMemFree: {cats - 3107748} kB\nMemAvailable: {16 * GIB_KIB} kB\n"
-                                        f"Buffers: 0 kB\nCached: 3107748 kB\nSwapCached: 0 kB\nAnonPages: 0 kB\n"
-                                        f"KReclaimable: 0 kB\nSUnreclaim: 0 kB\nKernelStack: 0 kB\nPageTables: 0 kB\n"
-                                        f"SecPageTables: 0 kB\nPercpu: 0 kB\n")
+        # the GPU memory listed, and 1.84 GiB the driver lists for nobody
+        self.categories(16 * 1024, DRIVER=96000 + 4096 + 1884, Cached=3000)
         # another program on the GPU (pid 301) keeps its own part of it, which nothing tells apart: not counted, as an
         # over-count would stop the lane that serves for one that does not fit (second code review of v1.70.2)
         r = self.collect()
@@ -138,6 +148,62 @@ class TheRoomCollector(unittest.TestCase):
         # with no engine serving, nothing is the lane's
         self.cp.LIFE["states"] = {}
         self.assertEqual(self.collect()["serving_holds_mib"], 0)
+        # and with nobody listed holding any, the driver's is what is left of an engine that ended: no stop gives it back
+        self.cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "ready"}
+        self.cp.STATE["gpu"] = {"data": {"procs": [{"pid": 201, "mem": "0 MiB", "name": "VLLM::EngineCor"}]}}
+        r = self.collect()
+        self.assertEqual((r["serving_holds_mib"], r["driver_extra_mib"]), (4 * 1024, 0), "97.7 GiB nobody holds")
+
+    def test_the_prediction_holds_on_real_stops(self):
+        """What the box would have once the lane that serves stops, against what it had, on each stop read on the reference
+        box (fixtures/lane-stops.json). DeepSeek V4.1 fits after each of them, by 0.3 to 1.2 GiB over its 116 GiB: it was
+        refused from the 27B and from Qwen4 35B-A3B, and every other reading from Mistral 5 Nano (2026-12-24)."""
+        cp = self.cp
+        for stop in json.loads((HERE.parent / "fixtures" / "lane-stops.json").read_text())["stops"]:
+            lane, mib = stop["lane"], dict(stop["meminfo_mib"])
+            with self.subTest(lane=lane):
+                cp.CONTAINER_ID[cp.UNIT2CONT[lane]] = "abc123def"
+                (cp.CGROUP_DIR / "system.slice" / "docker-abc123def.scope" / "memory.stat").write_text(
+                    "".join(f"{k} {v * 1024 ** 2}\n" for k, v in stop["cgroup_mib"].items()))
+                cp.STATE["gpu"] = {"data": {"procs": [{"pid": 201, "mem": f"{stop['gpu_mib']} MiB", "name": "engine"}]}}
+                cp.LIFE["states"] = {lane: "ready"}
+                self.categories(mib.pop("MemAvailable"), **mib)
+                told = self.collect()["free_after_mib"]
+                self.assertLess(abs(told - stop["free_after_mib"]), 512, f"told {told}, the box had {stop['free_after_mib']}")
+                self.assertGreaterEqual(stop["free_after_mib"], 116 * 1024)
+                self.assertGreaterEqual(told, 116 * 1024, "DeepSeek V4.1 fits, and was refused")
+
+    def test_the_kernels_tables_for_the_serving_engine_come_back_with_its_stop(self):
+        """Its GPU memory weighs in two of the kernel's categories too: the IOMMU's page tables, 8 bytes for each of its 4 KiB
+        pages, and the driver's lists of those pages, in the slab when the engine takes it in small blocks. Left out, DeepSeek
+        V4.1 was refused for 15 MiB while Mistral 5 Nano served on the reference box, where it fits (2026-12-24)."""
+        cp = self.cp
+        cp.STATE["gpu"] = {"data": {"procs": [{"pid": 201, "mem": "96000 MiB", "name": "VLLM::EngineCor"}]}}
+        own = 4 * 1024 + 96000
+        self.categories(16 * 1024, DRIVER=96000 + cp.DRIVER_IDLE_MIB, SecPageTables=18 + 150, SUnreclaim=512 + 1600)
+        self.assertEqual(self.collect()["serving_holds_mib"], own + 150 + 1600)
+        # never more than such tables weigh for that memory: a file server's or a virtual machine's stay
+        self.categories(16 * 1024, DRIVER=96000 + cp.DRIVER_IDLE_MIB, SecPageTables=18 + 900, SUnreclaim=512 + 3000)
+        self.assertEqual(self.collect()["serving_holds_mib"], own + 96000 // 512 + 96000 // 50)
+        # an idle kernel's own, less than on the reference box: nothing is taken off
+        self.categories(16 * 1024, DRIVER=96000 + 700, SecPageTables=2, SUnreclaim=200)
+        self.assertEqual(self.collect()["serving_holds_mib"], own)
+
+    def test_the_drivers_part_of_a_lane_beside_alone_is_handed_to_the_page(self):
+        """No engine serves and the OCR lane is alone on the GPU: a Load whose journey stops it gets the driver's part back
+        too. Handed over only while a lane served, it was missing just then."""
+        cp = self.cp
+        scope = cp.CGROUP_DIR / "system.slice" / "docker-0c0c0c0c.scope"
+        scope.mkdir(parents=True)
+        (scope / "memory.stat").write_text(f"anon {2 * 1024 ** 3}\nfile 0\n")
+        self.docker["qwen38-ocr"] = "0c0c0c0c"
+        (cp.ROOM_PROC / "301" / "cgroup").write_text("0::/system.slice/docker-0c0c0c0c.scope\n")
+        cp.STATE["gpu"] = {"data": {"procs": [{"pid": 301, "mem": "11000 MiB", "name": "sglang::scheduler"}]}}
+        cp.LIFE["states"] = {"qwen38-ocr.service": "ready"}
+        self.categories(100 * 1024, DRIVER=11000 + cp.DRIVER_IDLE_MIB + 500)
+        r = self.collect()
+        self.assertEqual((r["serving"], r["serving_holds_mib"], r["side_holds_mib"]), (None, 0, {"qwen38-ocr.service": 2048 + 11000}))
+        self.assertEqual((r["driver_extra_mib"], r["driver_extra_sides"]), (500, ["qwen38-ocr.service"]))
 
     def test_the_other_holders_are_named_and_the_lanes_own_are_not(self):
         r = self.collect()
@@ -210,6 +276,34 @@ class TheRoomCollector(unittest.TestCase):
 
     def test_with_its_cgroup_gone_it_cannot_tell_and_refuses_nothing(self):
         shutil.rmtree(self.cp.CGROUP_DIR / "system.slice" / "docker-abc123def.scope")
+        self.cannot_tell(self.collect())
+
+    def test_a_lane_whose_container_is_not_there_yet_holds_nothing(self):
+        """Its guard waits for room up to 10 minutes, or docker fetches its image: docker says that it runs none, which is
+        known, not unknown. Read as unknown, the page named no other program just when its banner asks to close some, and
+        showed their GPU memory as the lane's (fourth code review of v1.70.2)."""
+        cp = self.cp
+        cp.STATE["gpu"] = {"data": {"procs": [{"pid": 301, "mem": "4096 MiB", "name": "python3"}]}}
+        cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "starting"}
+        shutil.rmtree(cp.ROOM_PROC / "201")
+        self.assertEqual(cp.container_id("qwen38-mistral-5-nano"), "", "docker answered, and runs none under that name")
+        r = self.collect()
+        self.assertEqual((r["serving_holds_mib"], r["free_after_mib"]), (0, 16 * 1024))
+        self.assertEqual([(o["name"], o["mib"], o["gpu"]) for o in r["others"]], [("python3", 25600, False), ("python3", 4096, True)])
+        self.assertIn("python3 25.0 GiB", r["holders"])
+        self.assertEqual(r["units"]["qwen38-qwen4-35b-fp8.service"]["verdict"], "no", "16 GiB available, nothing to free")
+        # the engine that just stopped, on the GPU panel's last reading and gone since, is no program to close
+        cp.STATE["gpu"]["data"]["procs"].append({"pid": 999, "mem": "96000 MiB", "name": "VLLM::EngineCor"})
+        self.assertNotIn(999, [o["pid"] for o in self.collect()["others"]])
+        # at its stop, its container gone and its memory still on its way back: what it holds is not known
+        cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "stopping"}
+        self.cannot_tell(self.collect())
+        cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "starting"}
+        # docker did not answer: whether it runs one is not known, and nothing is told
+        silent = cp.Ran("")
+        silent.ok = False
+        cp.run = lambda argv, **kw: silent
+        self.assertEqual(cp.container_id("qwen38-mistral-5-nano"), "")
         self.cannot_tell(self.collect())
 
     def test_a_gpu_driver_that_does_not_answer_leaves_it_unable_to_tell(self):

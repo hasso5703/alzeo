@@ -5209,10 +5209,19 @@ class TheLoadKnowsTheRoom(unittest.TestCase):
                       {"fits": False, "verdict": "no", "free_after_mib": 40960, "short_mib": 11264, "need_mib": 47848,
                        "min_need_mib": None})
         self.assertFalse(r["open"], "no step offered: nothing stops")
-        self.assertIn(f"{r['name']} needs 46.7 GiB of memory at its lowest point and 4 GiB beside it", r["toast"])
+        self.assertIn(f"{r['name']} needs 46.8 GiB of memory at its lowest point and 4 GiB beside it", r["toast"])
         self.assertIn(f"would have 40.0 GiB once {r['label']} stops: 11.0 GiB short.", r["toast"])
         self.assertIn("The largest other holders: python3 25.0 GiB.", r["toast"])
         self.assertIn(f"{r['label']} keeps serving.", r["toast"])
+
+    def test_a_lane_a_few_mib_short_says_numbers_that_add_up(self):
+        """DeepSeek V4.1, 15 MiB short of its own gate on the reference box (2026-12-24): "116.0 GiB needed, would have
+        116.0, 0.0 GiB short". What is needed rounds up, what there is rounds down."""
+        r = self.page("deepseek-v41", "qwen38-deepseek-v41.service",
+                      {"fits": False, "verdict": "no", "free_after_mib": 118769, "short_mib": 15, "need_mib": 114688,
+                       "min_need_mib": None})
+        self.assertIn(f"{r['name']} needs 112.0 GiB of memory at its lowest point and 4 GiB beside it", r["toast"])
+        self.assertIn(f"would have 115.9 GiB once {r['label']} stops: 0.1 GiB short.", r["toast"])
 
     def test_a_lane_that_starts_smaller_says_so_in_its_load(self):
         r = self.page("stock", "qwen38-sglang.service",
@@ -5264,8 +5273,8 @@ class TheLoadKnowsTheRoom(unittest.TestCase):
         self.assertTrue(r["opened"], r["toast0"])
         self.assertNotIn("short", r["toast0"])
         self.assertEqual(r["maxi"]["choices"], ["Compact · 77.2 GiB", "Balanced · 90.0 GiB", "Maximum · 99.7 GiB · does not fit now"])
-        self.assertIn(f"Maximum needs 103.7 GiB and 4.0 GiB beside it, and the box would have 100.0 GiB once {r['label']} "
-                      "stops: 7.7 GiB short. The largest other holders: python3 15.0 GiB. Choose a smaller budget, or close "
+        self.assertIn(f"Maximum needs 103.8 GiB and 4.0 GiB beside it, and the box would have 100.0 GiB once {r['label']} "
+                      "stops: 7.8 GiB short. The largest other holders: python3 15.0 GiB. Choose a smaller budget, or close "
                       "what is not needed.", r["maxi"]["memory"])
         self.assertTrue(r["maxi"]["go"], "Load refused for a budget that does not fit")
         self.assertIn("Too little memory for Maximum now", r["maxi"]["status"])

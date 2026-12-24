@@ -1,0 +1,161 @@
+{
+ "about": "Stops of the lane that served on the reference box (a GX10, 121.6 GiB of memory, NVIDIA driver 580.196.07) on 2026-12-24, read once a second. For each, in MiB: the second before its stop as the cockpit's room collector reads it (/proc/meminfo, the lane's cgroup, its processes' GPU memory in nvidia-smi), and what was available 5 to 25 s after (median).",
+ "stops": [
+  {
+   "lane": "qwen38-mistral-5-nano.service",
+   "gpu_mib": 97363,
+   "free_after_mib": 119872,
+   "meminfo_mib": {
+    "MemTotal": 124546,
+    "MemAvailable": 16657,
+    "MemFree": 940,
+    "Buffers": 956,
+    "Cached": 14722,
+    "SwapCached": 271,
+    "AnonPages": 5824,
+    "KReclaimable": 1344,
+    "SUnreclaim": 992,
+    "KernelStack": 25,
+    "PageTables": 64,
+    "SecPageTables": 207,
+    "Percpu": 23
+   },
+   "cgroup_mib": {
+    "anon": 4112,
+    "shmem": 184,
+    "pagetables": 16,
+    "kernel_stack": 2
+   }
+  },
+  {
+   "lane": "qwen38-sglang.service",
+   "gpu_mib": 93564,
+   "free_after_mib": 119080,
+   "meminfo_mib": {
+    "MemTotal": 124546,
+    "MemAvailable": 18689,
+    "MemFree": 1743,
+    "Buffers": 397,
+    "Cached": 16967,
+    "SwapCached": 271,
+    "AnonPages": 7168,
+    "KReclaimable": 1345,
+    "SUnreclaim": 753,
+    "KernelStack": 26,
+    "PageTables": 98,
+    "SecPageTables": 202,
+    "Percpu": 23
+   },
+   "cgroup_mib": {
+    "anon": 5536,
+    "shmem": 387,
+    "pagetables": 51,
+    "kernel_stack": 4
+   }
+  },
+  {
+   "lane": "qwen38-qwen4-35b.service",
+   "gpu_mib": 92965,
+   "free_after_mib": 120019,
+   "meminfo_mib": {
+    "MemTotal": 124546,
+    "MemAvailable": 17956,
+    "MemFree": 2423,
+    "Buffers": 218,
+    "Cached": 15943,
+    "SwapCached": 238,
+    "AnonPages": 7893,
+    "KReclaimable": 1180,
+    "SUnreclaim": 2076,
+    "KernelStack": 26,
+    "PageTables": 100,
+    "SecPageTables": 201,
+    "Percpu": 23
+   },
+   "cgroup_mib": {
+    "anon": 6373,
+    "shmem": 517,
+    "pagetables": 53,
+    "kernel_stack": 4
+   }
+  },
+  {
+   "lane": "qwen38-qwen4-35b-fp8.service",
+   "gpu_mib": 45869,
+   "free_after_mib": 120025,
+   "meminfo_mib": {
+    "MemTotal": 124546,
+    "MemAvailable": 72476,
+    "MemFree": 55798,
+    "Buffers": 249,
+    "Cached": 16491,
+    "SwapCached": 245,
+    "AnonPages": 2393,
+    "KReclaimable": 1130,
+    "SUnreclaim": 746,
+    "KernelStack": 22,
+    "PageTables": 49,
+    "SecPageTables": 110,
+    "Percpu": 23
+   },
+   "cgroup_mib": {
+    "anon": 837,
+    "shmem": 65,
+    "pagetables": 3,
+    "kernel_stack": 1
+   }
+  },
+  {
+   "lane": "qwen38-cyber-frost-35b.service",
+   "gpu_mib": 45907,
+   "free_after_mib": 119967,
+   "meminfo_mib": {
+    "MemTotal": 124546,
+    "MemAvailable": 72488,
+    "MemFree": 55033,
+    "Buffers": 347,
+    "Cached": 17175,
+    "SwapCached": 246,
+    "AnonPages": 2384,
+    "KReclaimable": 1134,
+    "SUnreclaim": 746,
+    "KernelStack": 22,
+    "PageTables": 50,
+    "SecPageTables": 111,
+    "Percpu": 23
+   },
+   "cgroup_mib": {
+    "anon": 819,
+    "shmem": 65,
+    "pagetables": 3,
+    "kernel_stack": 1
+   }
+  },
+  {
+   "lane": "qwen38-deepseek-v41.service",
+   "gpu_mib": 111570,
+   "free_after_mib": 119848,
+   "meminfo_mib": {
+    "MemTotal": 124546,
+    "MemAvailable": 5730,
+    "MemFree": 1611,
+    "Buffers": 335,
+    "Cached": 3837,
+    "SwapCached": 245,
+    "AnonPages": 2287,
+    "KReclaimable": 1139,
+    "SUnreclaim": 781,
+    "KernelStack": 22,
+    "PageTables": 251,
+    "SecPageTables": 238,
+    "Percpu": 23
+   },
+   "cgroup_mib": {
+    "anon": 664,
+    "shmem": 71,
+    "pagetables": 204,
+    "kernel_stack": 0
+   }
+  }
+ ]
+}

@@ -165,7 +165,7 @@ container_name() {
   if [ -z "${container_names[$1]+x}" ]; then
     out="$(timeout -k 2 "$DOCKER_TIMEOUT_S" "$DOCKER" inspect -f '{{.Name}}' "$1" 2>&1)"; rc=$?
     if [ "$rc" = 0 ] && [[ "$out" == /* ]]; then container_names[$1]="${out%%$'\n'*}"
-    elif [[ "$out" == *"No such object"* || "$out" == *"No such container"* ]]; then container_names[$1]=""
+    elif [[ "${out,,}" == *"no such object"* ]]; then container_names[$1]=""   # docker 29.0 dropped its capital
     else container_names[$1]="?"
     fi
   fi
@@ -260,6 +260,9 @@ orphan_gib() {  # $1: MiB held by the listed processes
 avail_gib() { awk '/^MemAvailable:/ {printf "%.1f\n", $2 / 1048576}' "$MEMINFO"; }
 
 gib() { awk -v k="$1" 'BEGIN {printf "%.1f\n", k / 1048576}'; }   # KiB as GiB
+# in a refusal what is needed rounds up and what there is down: 15 MiB short read "needs 116.0 and the box has 116.0"
+gib_up() { awk -v k="$1" 'BEGIN {n = int(k * 10 / 1048576); printf "%.1f\n", (n + (n * 1048576 < k * 10)) / 10}'; }
+gib_down() { awk -v k="$1" 'BEGIN {printf "%.1f\n", int(k * 10 / 1048576) / 10}'; }
 
 if [ "$MODE" = room ] || [ "$MODE" = room-measured ]; then
   # v1.70.2: a lane's MEASURED need first, from room.json beside this script (lanes/room.json in the repository, put in
@@ -378,14 +381,14 @@ print(kib("need_mib"), kib("min_need_mib"), kib("extra_mib"), k if k in ("fixed"
     # a calm wait for memory still coming back or being freed, said with the numbers
     if [ "$told" -lt 0 ] || [ $((SECONDS - told)) -ge "$ROOM_SAY_S" ]; then
       held="$(holders)"
-      echo "preflight: $LANE waits for room: its engine needs $(gib "$want") GiB available to start and the box has $(gib "$have") GiB," \
+      echo "preflight: $LANE waits for room: its engine needs $(gib_up "$want") GiB available to start and the box has $(gib_down "$have") GiB," \
            "waited $((SECONDS - t0)) s of $ROOM_WAIT_S.${held:+ The largest other holders: $held.}" >&2
       told=$SECONDS
     fi
     sleep "$STEP_S"
   done
   held="$(holders)"
-  echo "preflight: $LANE lacks room: its engine needs $(gib "$want") GiB available to start ($what) and the box has $(gib "$have") GiB.${held:+ The largest other holders: $held.}" \
+  echo "preflight: $LANE lacks room: its engine needs $(gib_up "$want") GiB available to start ($what) and the box has $(gib_down "$have") GiB.${held:+ The largest other holders: $held.}" \
        "Close what is not needed, or Load the lane with a smaller memory setting where it has one, then start it again" >&2
   sleep 1
   exit 78

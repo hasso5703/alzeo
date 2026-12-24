@@ -425,13 +425,38 @@ class WhatAStartLeavesBehind(FollowedStart):
         self.assertEqual((start["s"], start["took"]), (42.0, 84 * 2**30))
         self.assertEqual(self.history()[INKLING][-1], 42.0, "the time its starts take, the wait left out")
 
+    LACKS = ("preflight: qwen38-inkling.service lacks room: its engine needs 101.0 GiB available to start (its lowest "
+             "point) and the box has 71.2 GiB. Close what is not needed")
+
     def test_one_refused_for_room_leaves_no_trace_of_a_start_cut(self):
-        self.wait_for_room(600)
-        self.guard = ("preflight: qwen38-inkling.service lacks room: its engine needs 101.0 GiB available to start (its lowest "
-                      "point) and the box has 71.2 GiB. Close what is not needed")
+        """Refused after its wait, or at once (more than the box can ever have): the guard stays a second after its word, the
+        unit still active, and a tick in that second followed a start that never ran its engine (fourth code review)."""
+        for waited, seen in ((600, False), (600, True), (0, True)):
+            with self.subTest(waited=waited, tick_before_it_exits=seen):
+                self.setUp()
+                if waited:
+                    self.wait_for_room(waited)
+                else:
+                    self.guard, self.container, self.log = "", False, []
+                    self.tick()                # its guard has not said a word yet
+                self.guard = self.LACKS
+                if seen:
+                    self.assertEqual(self.tick()["state"], "starting")
+                e = self.stop(ActiveState="failed", SubState="failed", Result="exit-code")
+                self.assertIsNone(e["cut"])
+                self.assertIn("the box has 71.2 GiB", e["room"])
+                self.assertEqual(self.said(), [])
+
+    def test_one_its_head_stopped_leaves_none_either(self):
+        """The head of ExecStart stops a start that cannot succeed (its engine stopped twice in a row, its port taken): the
+        starts before it are told as cut, this one ran no engine and its card says why."""
+        self.guard, self.container, self.log = "", False, []
+        self.tick()
+        self.guard = "preflight: qwen38-inkling.service gave up: port 30000 is already taken by another program (python3, pid 7)"
+        self.tick()
         e = self.stop(ActiveState="failed", SubState="failed", Result="exit-code")
         self.assertIsNone(e["cut"])
-        self.assertIn("the box has 71.2 GiB", e["room"])
+        self.assertIn("port 30000 is already taken", e["gaveup"])
         self.assertEqual(self.said(), [])
 
     def test_the_history_an_older_cockpit_wrote_and_one_edited_by_hand_are_read(self):

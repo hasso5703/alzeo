@@ -1112,9 +1112,10 @@ LOG_LINE: dict = {}            # unit -> (the last line its log says something i
 
 
 def container_id(cont: str) -> str:
-    """The running container's id, "" when none runs under that name."""
-    CONTAINER_ID[cont] = (run(["docker", "ps", "-q", "-f", f"name=^{cont}$"]).split() or [""])[0]
-    return CONTAINER_ID[cont]
+    """The running container's id, "" when none runs under that name. CONTAINER_ID keeps None when docker did not answer."""
+    out = run(["docker", "ps", "-q", "-f", f"name=^{cont}$"])
+    CONTAINER_ID[cont] = (out.split() or [""])[0] if answered(out) else None
+    return CONTAINER_ID[cont] or ""
 
 
 def note_line(unit: str, lines: list) -> None:
@@ -4507,17 +4508,23 @@ def cgroup_reads(cg: Path | None) -> dict:
 
 # ── the room a Load needs (v1.70.2) ───────────────────────────────────────────────
 # lanes/room.json: each lane's need measured on the reference box. Every 5 s the cockpit works out the verdict of a
-# Load for each of those lanes (lc.room_state), from what is available, what the serving lane's OWN processes hold
-# (its container's anonymous memory and the GPU memory of its processes: the page cache, already counted available,
-# is not counted twice) and the largest other holders, which the page names when it refuses. The paths are here for
-# the tests.
+# Load for each of those lanes (lc.room_state), from what is available, what the serving lane's stop gives back (its
+# container's own memory, the GPU memory of its processes, and what the driver and the kernel keep for them: the page
+# cache, already counted available, is not counted twice) and the largest other holders, which the page names when it
+# refuses. The paths are here for the tests.
 ROOM_TABLE = REPO_DIR / "lanes" / "room.json"
 ROOM_PROC = Path("/proc")
 ROOM_MEMINFO = Path("/proc/meminfo")
 # What the GPU driver holds beside the processes' own GPU memory with no engine (its contexts and their tables): 1.1 GiB on
-# the reference box with a desktop session (the start guard's orphan reading, engine-preflight.sh). Above it, that memory
-# is the serving engine's and its stop gives it back.
+# the reference box with a desktop session (the start guard's orphan reading, engine-preflight.sh), 0.9 without one. Above
+# it, that memory is the serving engine's and its stop gives it back.
 DRIVER_IDLE_MIB = 1126
+# The same for two of the kernel's categories, where an engine's GPU memory weighs too: the IOMMU's page tables, 8 bytes for
+# each of its 4 KiB pages (SecPageTables), and the driver's lists of those pages. These weigh 1.3 to 2.1% of that memory,
+# in SUnreclaim for an engine that takes it in small blocks (1.7% with Qwen4 35B-A3B), outside every category for large
+# ones (os_alloc_mem: the kernel's slab up to 128 KiB, vmalloc above). MiB with no engine, on the reference box on
+# 2026-12-24.
+SEC_PAGE_TABLES_IDLE_MIB, SLAB_IDLE_MIB = 18, 512
 # the lanes beside every lane, and the speech lane, which a Load's journey may stop first (base.js laneJourneySteps)
 ROOM_SIDE_UNITS = ("qwen38-ocr.service", "qwen38-clipstral.service", "qwen38-embed.service", "qwen38-speech.service")
 # the kernel's categories of memory: on this unified memory a GPU allocation is in none of them, so MemTotal less all of
@@ -4554,30 +4561,26 @@ def _pid_cgroup(pid) -> str | None:
         return None
 
 
-def lane_holds_mib(unit: str, gpu_procs: list | None) -> tuple[int | None, set, str | None]:
-    """(MiB the lane's own processes hold, their pids on the GPU): its cgroup's anonymous memory and the GPU memory of
-    the processes in it. A little less than its stop frees, never more (the driver's own memory for it and the cgroup's
-    kernel memory are not listed by process: 99.5 GiB counted for Mistral 5 Nano in 1m dedicated, about 100.7 freed by
-    its stop, on the reference box on 2026-12-24), so the check errs on the side of refusing. None when its cgroup is not
-    found, or when the driver did not say what each process holds (gpu_procs None, nvidia-smi without an answer): the
-    caller then cannot tell what its stop frees."""
+def lane_holds_mib(unit: str, gpu_procs: list | None, state: str | None = None) -> tuple[int | None, set, str | None]:
+    """(MiB the lane's own processes hold, their pids on the GPU): what its cgroup gives back when it ends (its anonymous
+    and shared memory, its page tables and stacks; never its page cache, counted available already) and the GPU memory of
+    the processes in it. The GPU driver's own memory for them is not listed by process (collect_room). None when its cgroup
+    is not found, or when the driver did not say what each process holds (gpu_procs None, nvidia-smi without an answer): the
+    caller then cannot tell what its stop frees. Nothing, and that is known, for one that starts while docker says it runs no
+    container under its name yet: its guard waits for room, or its image is on its way."""
     cg = lane_cgroup(unit)
+    if cg is None and state == "starting" and CONTAINER_ID.get(UNIT2CONT.get(unit)) == "":
+        return 0, set(), None
     if cg is None or gpu_procs is None:
         return None, set(), None
     try:
         rel = "/" + str(cg.relative_to(CGROUP_DIR))
     except ValueError:
         return None, set(), None
-    anon = None
     try:
-        for ln in (cg / "memory.stat").read_text().splitlines():
-            k, _, v = ln.partition(" ")
-            if k == "anon":
-                anon = int(v)
-                break
-    except (OSError, ValueError):
-        anon = None
-    if anon is None:
+        stat = dict(ln.split() for ln in (cg / "memory.stat").read_text().splitlines())
+        own = int(stat["anon"]) + sum(int(stat.get(k, 0)) for k in ("shmem", "pagetables", "kernel_stack"))
+    except (OSError, ValueError, KeyError):
         return None, set(), None
     pids, gpu = set(), 0
     for proc in gpu_procs:
@@ -4585,7 +4588,7 @@ def lane_holds_mib(unit: str, gpu_procs: list | None) -> tuple[int | None, set, 
         if pc and (pc == rel or pc.startswith(rel + "/")):
             pids.add(proc.get("pid"))
             gpu += _gpu_mib(proc.get("mem"))
-    return anon // 1048576 + gpu, pids, rel
+    return own // 1048576 + gpu, pids, rel
 
 
 def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | None = None) -> tuple[list[str], list[dict]]:
@@ -4607,8 +4610,10 @@ def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | N
         if name and anon and int(anon.group(1)) >= 1048576 and int(pid) not in lane_pids and not own:
             rows.append({"name": name.group(1).strip(), "pid": int(pid), "mib": int(anon.group(1)) // 1024, "gpu": False})
     rows.sort(key=lambda r: -r["mib"])
+    # one that is gone since nvidia-smi was read (the lane's own engine, just stopped) is no program to close
     gpu = [{"name": proc.get("name") or "?", "pid": proc.get("pid"), "mib": _gpu_mib(proc.get("mem")), "gpu": True}
-           for proc in gpu_procs or [] if proc.get("pid") not in lane_pids and _gpu_mib(proc.get("mem")) >= 1024]
+           for proc in gpu_procs or [] if proc.get("pid") not in lane_pids and _gpu_mib(proc.get("mem")) >= 1024
+           and _pid_cgroup(proc.get("pid"))]
     words = [f"{r['name']} {r['mib'] / 1024:.1f} GiB" for r in rows[:top]]
     words += [f"GPU: {g['pid']} {g['name']} {g['mib'] / 1024:.1f} GiB" for g in gpu]
     return words, rows + gpu
@@ -4649,7 +4654,7 @@ def collect_room():
     with STATE_LOCK:
         procs = ((STATE.get("gpu") or {}).get("data") or {}).get("procs")   # None: nvidia-smi did not answer
     gpu = list(procs or [])
-    holds, pids, lane_cg = (lane_holds_mib(serving, procs) if serving else (0, set(), None))
+    holds, pids, lane_cg = (lane_holds_mib(serving, procs, states[serving]) if serving else (0, set(), None))
     # what each lane beside holds, which a Load stops first when its lane takes the box alone or leaves them too little
     # (the page's journey weighs that): its cgroup's anonymous memory and its processes' GPU memory, None when it cannot
     # be read
@@ -4665,24 +4670,28 @@ def collect_room():
             # its cgroup is not known, or gone with a container before (third code review of v1.70.2: never counted)
             if unit in UNIT2CONT and lane_cgroup(unit) is None:
                 container_id(UNIT2CONT[unit])
-            side[unit], side_pids[unit], _cg = lane_holds_mib(unit, procs)
+            side[unit], side_pids[unit], _cg = lane_holds_mib(unit, procs, states.get(unit))
     extra, extra_sides = 0, None
+    listed = sum(_gpu_mib(proc.get("mem")) for proc in gpu)
     if serving and holds is None:
         avail = None   # what its stop frees cannot be read: the check says it cannot tell, and refuses nothing
-    elif serving and all(k in kib for k in ("MemTotal",) + _KERNEL_CATEGORIES):
-        # the driver's own memory for the engines, which their stop gives back too: 0.74 GiB for Mistral 5 Nano on the
+    elif listed and all(k in kib for k in ("MemTotal",) + _KERNEL_CATEGORIES):
+        # the driver's own memory for the engines, which their stop gives back too: 1.3 GiB for Mistral 5 Nano on the
         # reference box, where a Load of DeepSeek V4.1 (its own gate, 116 GiB available) was refused for 251 MiB without
-        # it (2026-12-24). All the serving lane's while it is alone on the GPU. With another process there, nothing tells
-        # their parts apart, and an over-count would stop the lane that serves for one that does not fit: not counted,
-        # but handed to the page with the lanes beside whose stop leaves none (None: another program's stays).
+        # it, then for 15 with half of it (2026-12-24). All the serving lane's while it is alone on the GPU. With another
+        # process there, nothing tells their parts apart, and an over-count would stop the lane that serves for one that
+        # does not fit: not counted, but handed to the page with the lanes beside whose stop leaves none (None: another
+        # program's stays). With nobody holding any, it is what an engine left behind, and no stop gives that back.
         driver = (kib["MemTotal"] - sum(kib[k] for k in _KERNEL_CATEGORIES)) // 1024
-        extra = max(0, driver - sum(_gpu_mib(proc.get("mem")) for proc in gpu) - DRIVER_IDLE_MIB)
+        extra = (max(0, driver - listed - DRIVER_IDLE_MIB)
+                 + min(max(0, kib["SecPageTables"] // 1024 - SEC_PAGE_TABLES_IDLE_MIB), listed // 512)
+                 + min(max(0, kib["SUnreclaim"] // 1024 - SLAB_IDLE_MIB), listed // 50))
         rest = {proc.get("pid") for proc in gpu if _gpu_mib(proc.get("mem"))} - pids
-        if not rest:
-            holds, extra = holds + extra, 0
-        else:
+        if rest:
             sides = [u for u, own in side_pids.items() if own & rest]
             extra_sides = sides if rest <= set().union(*(side_pids[u] for u in sides)) else None
+        else:
+            holds, extra = holds + extra, 0
     # with the lane's own processes unknown, none is told from another program's: nothing is named
     words, others = room_holders(pids, gpu, lane_cg=lane_cg) if holds is not None else ([], [])
     return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds, holders=words,
@@ -5211,9 +5220,11 @@ def collect_lifecycle():
         elif st["state"] == "ready":
             history = note_ready(unit, life, history, booted, elapsed, witnessed and prev.get(unit) in lc.TRANSITIONAL)
             BOOT_WATCH.pop(unit, None)
-        elif prev.get(unit) in lc.TRANSITIONAL and prev[unit] != "stopping" and st["state"] in ("stopping", "stopped", "failed"):
+        elif prev.get(unit) in lc.TRANSITIONAL and prev[unit] != "stopping" and st["state"] in ("stopping", "stopped", "failed") \
+                and not any(st.get(k) for k in lc.GUARD_FLAGS):
             history = note_cut(unit, prev[unit], st, history)
         elif not starting:
+            # one its guard or its head stopped ran no engine: its card says why, and it is no start cut
             BOOT_WATCH.pop(unit, None)
         # the image engine's own answer to which checkpoint it serves (the unit's file says
         # what the NEXT start loads), read once per life of the unit
