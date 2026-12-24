@@ -243,7 +243,7 @@ class Followed(VibeBox):
         """install.sh's nano_clients_follow, as written, on this test's unit."""
         text = (REPO / "install.sh").read_text()
         body = re.search(r"^nano_clients_follow\(\)\{\n.*?^\}\n", text, re.MULTILINE | re.DOTALL)[0]
-        script = f'set -eu\nREPO_DIR="$PWD"\nMISTRAL_5_NANO_UNIT_PATH="{self.unit}"\n' + body + "nano_clients_follow\n"
+        script = f'set -eu\nREPO_DIR="$PWD"\nCONFIG_DIR="{self.config}"\nMISTRAL_5_NANO_UNIT_PATH="{self.unit}"\n' + body + "nano_clients_follow\n"
         r = subprocess.run(["bash", "-c", script], cwd=self.repo, env={**self.env, **env}, text=True, check=False,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
         self.assertEqual(r.returncode, 0, r.stdout)

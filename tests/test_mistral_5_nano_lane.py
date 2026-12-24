@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -623,13 +624,37 @@ esac''')
                 self.assertEqual(peer.read_text(), side)
                 self.assertFalse(list(self.config.glob(".nano-buffer-*")))
 
+    def test_an_update_from_another_clone_takes_the_start_mark_over(self):
+        """The start guard runs the oc-on-start.py of the clone this mark names, which the last switch to the Nano wrote. After
+        an update from another clone (the first one moved, or cloned again), each start ran the old one's, or said it could
+        not refresh the clients (2026-12-24)."""
+        install = (REPO / "install.sh").read_text()
+        start = install.index('nano_clients_follow(){')
+        script = 'set -euo pipefail\n' + install[start:install.index("\n}\n", start) + 3] + 'nano_clients_follow\n'
+        env = dict(self.env, REPO_DIR=str(self.repo), MISTRAL_5_NANO_UNIT_PATH=str(self.unit), OPENCODE="0", CONFIG_DIR=str(self.config))
+        mark = self.config / "nano-client-on-start"
+
+        def follow():
+            subprocess.run(["bash", "-c", script], env=env, check=True, timeout=10, capture_output=True)
+        follow()
+        self.assertFalse(mark.exists(), "no switch to the Nano wrote it, and none is asked here")
+        for was, at_boot in (("/home/u/old-clone\n1\n", 1), ("/home/u/old-clone\n0\n", 0), ("/home/u/old-clone\n", 0)):
+            with self.subTest(was=was):
+                mark.write_text(was)
+                follow()
+                self.assertEqual(mark.read_text(), f"{self.repo}\n{at_boot}\n")
+        os.utime(mark, (1_700_000_000, 1_700_000_000))
+        follow()
+        self.assertEqual(int(mark.stat().st_mtime), 1_700_000_000, "already this clone's: left as it is")
+
     def test_fresh_install_registers_a_staged_nano_without_changing_the_default(self):
         install = (REPO / "install.sh").read_text()
         start = install.index('nano_clients_follow(){')
         body = install[start:install.index("\n}\n", start) + 3]
         config = self.config / "opencode.json"
         script = ('set -euo pipefail\n' + body + 'nano_clients_follow\n')
-        env = dict(self.env, REPO_DIR=str(self.repo), MISTRAL_5_NANO_UNIT_PATH=str(self.unit), OC_MISTRAL_5_NANO="0")
+        env = dict(self.env, REPO_DIR=str(self.repo), MISTRAL_5_NANO_UNIT_PATH=str(self.unit), OC_MISTRAL_5_NANO="0",
+                   CONFIG_DIR=str(self.config))
         subprocess.run(["bash", "-c", script], env=dict(env, OPENCODE="0"), check=True, timeout=10)
         self.assertFalse(config.exists())
         for major in ("1", "2"):

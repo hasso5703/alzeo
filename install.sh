@@ -2393,6 +2393,12 @@ SIDE_WAITED=" "
 # provider only after the new unit has landed, leaving the active model alone.
 nano_clients_follow(){
   [ -f "$MISTRAL_5_NANO_UNIT_PATH" ] || return 0
+  # The clone whose clients/oc-on-start.py the start guard runs, and whether the lane starts at boot: written by the last
+  # switch to it. An update from another clone (the first one moved, or cloned again) takes it over (2026-12-24).
+  local mark="$CONFIG_DIR/nano-client-on-start"
+  if [ -f "$mark" ] && [ "$(head -n 1 "$mark")" != "$REPO_DIR" ]; then
+    printf '%s\n' "$REPO_DIR" "$(sed -n '2s/^1$/1/p' "$mark" | grep . || echo 0)" > "$mark.new" && mv -f "$mark.new" "$mark"
+  fi
   if [ "${OPENCODE:-0}" -eq 1 ] && [ "${OC_MISTRAL_5_NANO:-0}" -eq 0 ] && [ "${NANO_UNIT_OWN:-0}" -eq 0 ]; then
     bash "$REPO_DIR/switch-model.sh" mistral-5-nano --clients
   else
