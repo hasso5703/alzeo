@@ -150,7 +150,7 @@ fi
 # 4. this start, and the watcher that notes its engine's first answer (in the unit's cgroup: it ends with the unit), on
 # its loopback when it listens on every address, as the cockpit asks it
 case "$URL" in http://0.0.0.0:*) URL="http://127.0.0.1:${URL#http://0.0.0.0:}" ;; esac
-printf '%s %s\n' "$INV" "$now" > "$STATE/run"
+printf '%s %s\n' "$INV" "$(up)" > "$STATE/run"   # now that its port is free: that wait is no part of its engine's life
 ( ( t0=$SECONDS
     while [ $((SECONDS - t0)) -lt "$WATCH_S" ]; do
       # how long its engine lived is read from this at the next start (a .new, then mv: never read half written)

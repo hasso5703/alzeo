@@ -333,6 +333,16 @@ class TheHead(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("gave up", out)
 
+    def test_the_wait_for_its_port_is_no_part_of_the_engines_life(self):
+        """18 s of it and 105 s of engine passed for the 120 s that say it was loading, and two such starts ended a lane that
+        has ten minutes of tries (review of v1.71.0)."""
+        t = self.h.t
+        self.h.uptime(5000)
+        self.h.script("ss", f'[ -f {t}/once ] && {{ echo "5018.00 1.0" > {t}/uptime; exit 0; }}; touch {t}/once; echo "LISTEN 0 4096 *:30000 *:*"')
+        rc, out = self.h.run(INV[0], extra={"QWEN38_HEAD_PORT_WAIT_S": "10", **NO_WATCH})
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.h.file("run"), f"{INV[0]} 5018")
+
     def test_its_guard_giving_up_at_this_same_start_stops_it_with_the_guards_words(self):
         said = ("preflight: qwen38-test.service needs a reboot: the GPU driver does not answer nvidia-smi, at two starts "
                 "in a row. Alzeo never reboots the box by itself: reboot it, and the lane starts at boot or with a Load")
