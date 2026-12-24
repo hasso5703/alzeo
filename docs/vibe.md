@@ -94,6 +94,6 @@ With these lines and no Mistral key or sign-in, Vibe asks for no outside address
 - Vibe waits 12 minutes for the first token (`api_timeout = 720`). The second half of a 1M window, with the first half cached, [took 10](mistral-5-nano-evidence.md#long-context-and-prefix-sharing). Raise it to resume a very long session after a restart of the engine, which empties the cache.
 - Before 3.2.8, an image returned by a tool, such as `read_file` on a PNG, reaches the model as the text `[Image]`.
 
-Checked on 2026-12-24 with Vibe 3.2.7 and a scripted server, without a network: the file is read, the key command works, and a tool round and a compaction complete. The settings were also read in the source of 3.2.9.
+Checked on 2026-12-24 with Vibe 3.2.7 and 3.2.9 on the lane itself, at its 1M window: a file read with its tool, an image read, and a session that compacted on its way through six files (with a lower `auto_compact_threshold`) and still gave the number each one held. With a scripted server, a request past the proxy's limit compacts the session in both, and the turn finishes.
 
 [Back to the README](../README.md)

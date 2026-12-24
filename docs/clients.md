@@ -422,6 +422,10 @@ the claims below about the engine side are the ones this repo has verified:
   from its own header with the vision tower's geometry, measured at twelve sizes: CHANGELOG
   v1.10.1, "an image costs what it costs").
 
+**Mistral Vibe** needs none of that by hand: where its `vibe` command is installed, the
+[Mistral 5 Nano lane](mistral-5-nano-lane.md) is added to its models, with the window it
+serves. What is written, and what Vibe still sends to Mistral: [vibe.md](vibe.md).
+
 If you run one of these in anger and it disagrees with something here, a
 box-report issue with the client's exact request body is the contribution
 that moves this section.
