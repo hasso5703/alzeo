@@ -2389,9 +2389,14 @@ SIDE_WAITED=" "
 # Clients are initially generated before the side units exist. Add the
 # provider only after the new unit has landed, leaving the active model alone.
 nano_clients_follow(){
-  [ "${OPENCODE:-0}" -eq 1 ] && [ "${OC_MISTRAL_5_NANO:-0}" -eq 0 ] && [ "${NANO_UNIT_OWN:-0}" -eq 0 ] || return 0
   [ -f "$MISTRAL_5_NANO_UNIT_PATH" ] || return 0
-  bash "$REPO_DIR/switch-model.sh" mistral-5-nano --clients
+  if [ "${OPENCODE:-0}" -eq 1 ] && [ "${OC_MISTRAL_5_NANO:-0}" -eq 0 ] && [ "${NANO_UNIT_OWN:-0}" -eq 0 ]; then
+    bash "$REPO_DIR/switch-model.sh" mistral-5-nano --clients
+  else
+    # Mistral Vibe, on a box that has it (docs/vibe.md): the switch above does it itself
+    python3 -IB "$REPO_DIR/clients/vibe-gen.py" --units "${MISTRAL_5_NANO_UNIT_PATH%/*}" \
+      || echo "NOTE: Vibe keeps its previous settings for the Mistral 5 Nano lane; run ./clients/vibe-gen.py by hand"
+  fi
 }
 side_install(){  # $1 lane, $2 its mode (side_mode), $3 1 when named (--with-<lane>): runs its installer
   local unit="/etc/systemd/system/qwen38-$1.service"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""clients/vibe-gen.py: the Mistral 5 Nano lane in Mistral Vibe's own config.
+"""clients/vibe-gen.py and the places that run it: the Mistral 5 Nano lane in Mistral Vibe's own config.
 
 Vibe reads every config.d/*.toml of its folder beneath the user's config.toml and never writes there. The generator owns
 one file of that folder: these tests hold it to that file, to the window the installed unit serves, and to the boxes
@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_mistral_5_nano_lane as nano  # noqa: E402  (its box alone: its class would bring its tests here)
-from test_mistral_5_nano_lane import INSTALL, NAME, REPO  # noqa: E402
+from test_mistral_5_nano_lane import DOCKER, INSTALL, NAME, REPO  # noqa: E402
 
 GEN = REPO / "clients/vibe-gen.py"
 ALIAS = "mistral-5-nano-local"
@@ -159,6 +159,81 @@ class Generator(VibeBox):
 
     def test_it_is_executable(self):
         self.assertTrue(os.access(GEN, os.X_OK))
+
+
+class Followed(VibeBox):
+    """switch-model.sh, install.sh and the two uninstallers keep the file with the lane."""
+
+    def window(self):
+        return self.read()["models"][0]["max_context_length"]
+
+    def test_a_switch_and_a_client_refresh_write_the_window(self):
+        for off in (False, True):                 # a box that opted out of opencode may use Vibe all the same
+            for option in ("--clients", "--select"):
+                with self.subTest(off=off, option=option):
+                    (self.config / "opencode.off").unlink(missing_ok=True)
+                    if off:
+                        (self.config / "opencode.off").touch()
+                    self.file.unlink(missing_ok=True)
+                    self.served("256k")
+                    self.invoke("switch-model.sh", NAME, option)
+                    self.assertEqual(self.window(), 262_144)
+
+    def test_a_box_without_vibe_gets_nothing(self):
+        (self.bindir / "vibe").unlink()
+        self.invoke("switch-model.sh", NAME, "--clients")
+        self.assertFalse(self.vibe.exists())
+        for word in ("Vibe", "vibe-gen", "alzeo.toml"):
+            self.assertNotIn(word, self.output)
+
+    def test_a_refusal_never_fails_the_switch(self):
+        self.vibe.write_text("not a folder")
+        self.invoke("switch-model.sh", NAME, "--clients")
+        self.assertIn("vibe-gen.py", self.output)
+
+    def follow(self, **env):
+        """install.sh's nano_clients_follow, as written, on this test's unit."""
+        text = (REPO / "install.sh").read_text()
+        body = re.search(r"^nano_clients_follow\(\)\{\n.*?^\}\n", text, re.MULTILINE | re.DOTALL)[0]
+        script = f'set -eu\nREPO_DIR="$PWD"\nMISTRAL_5_NANO_UNIT_PATH="{self.unit}"\n' + body + "nano_clients_follow\n"
+        r = subprocess.run(["bash", "-c", script], cwd=self.repo, env={**self.env, **env}, text=True, check=False,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        return r.stdout
+
+    def test_install_and_update_write_it_whatever_opencode_does(self):
+        cases = ({"OPENCODE": "1"}, {"OPENCODE": "0"}, {"OPENCODE": "1", "OC_MISTRAL_5_NANO": "1"})
+        for env in cases:
+            with self.subTest(env=env):
+                self.file.unlink(missing_ok=True)
+                out = self.follow(**env)
+                self.assertEqual(self.window(), 1_048_576)
+                self.assertEqual(out.count(str(self.file)), 1, out)
+        self.file.unlink()
+        self.unit.unlink()
+        self.follow(OPENCODE="1")
+        self.assertFalse(self.file.exists(), "no lane, no file")
+
+    def test_the_lanes_uninstall_takes_it_away(self):
+        self.gen()
+        self.unit.unlink()
+        (self.config / "opencode.off").touch()
+        self.fake("docker", DOCKER.replace("  info*)", "  images*|rm*) exit 0 ;;\n  info*)"))
+        self.invoke(INSTALL, "--uninstall")
+        self.assertFalse(self.file.exists())
+
+    def test_the_box_uninstall_takes_it_away_with_the_unit(self):
+        text = (REPO / "uninstall.sh").read_text()
+        start = text.index('if [ ! -f "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" ]; then\n  python3')
+        block = f'set -eu\nSYSTEMD_DIR="{self.units}"; REPO_DIR="{REPO}"\n' + text[start:text.index("\nfi\n", start) + 4]
+        self.gen()
+        for sudo_refused in (True, False):
+            if not sudo_refused:
+                self.unit.unlink()
+            r = subprocess.run(["bash", "-c", block], env=self.env, text=True, check=False, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=30)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertEqual(self.file.exists(), sudo_refused, r.stdout)
 
 
 if __name__ == "__main__":

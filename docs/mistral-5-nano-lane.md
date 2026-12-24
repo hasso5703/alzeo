@@ -74,6 +74,7 @@ the legacy `config.json` for provider exclusions and custom providers using the 
 The [Agent tab and the oc launcher](opencode.md) load the box's own defaults over the global files.
 A running OpenCode web service may restart to read its new settings.
 `claude-local` discovers the model through the proxy.
+[Mistral Vibe](vibe.md) lists it under `/model`.
 
 For a **persistent switch**, `./switch-model.sh mistral-5-nano` verifies the checkpoint, selects
 the lane for boot and prints the commands to change the running model. To refresh client limits

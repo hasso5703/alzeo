@@ -186,7 +186,7 @@ probabilities instead of text ([System One](docs/systemone.md)). Which model to 
   [the Qwen text lanes and their nine targets](docs/qwen38-lanes.md), [the 1M context mode](docs/context-1m.md),
   [the licence of everything a box installs](docs/licenses.md)
 - **Clients**: [Claude Code, VS Code Copilot, Open WebUI, Cursor](docs/clients.md), [opencode integration](docs/opencode.md),
-  [pi and omp](docs/pi.md), [typed decisions](docs/systemone.md), [two boxes behind one endpoint](docs/pair.md),
+  [pi and omp](docs/pi.md), [Mistral Vibe](docs/vibe.md), [typed decisions](docs/systemone.md), [two boxes behind one endpoint](docs/pair.md),
   [what an agent runs and sends](docs/agents-and-network.md)
 - **Cockpit**: [the cockpit, view by view](docs/cockpit.md)
 - **Operations**: [day-to-day commands, four tools worth knowing, upgrades](docs/operations.md),

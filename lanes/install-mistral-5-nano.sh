@@ -112,6 +112,7 @@ if [ "$ACTION" = uninstall ]; then
   unit_pending_clear "$INSTALLED"
   rm -f -- "$CONFIG_DIR/$UNIT.switch-stage" "$CONFIG_DIR/nano-client-on-start" "$CONFIG_DIR/.nano-web-restart"
   vlane_uninstall_clients
+  python3 -IB "$HERE/clients/vibe-gen.py" --remove || echo "NOTE: could not take the lane out of Vibe's settings; run ./clients/vibe-gen.py --remove by hand"
   vlane_uninstall_runtime qwen38-mistral-5-nano "$MISTRAL_5_NANO_IMAGE" "$MODEL"
   pin_untag mistral-5-nano
   rm -f "$CONFIG_DIR/nano-preflight.sh" "$CONFIG_DIR/nano-warmup.py" "$CONFIG_DIR/nano-prefix.py" "$CONFIG_DIR/nano-claude-local.py"

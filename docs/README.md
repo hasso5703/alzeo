@@ -59,6 +59,7 @@ Each lane, its own page (every number, the builds tried and why this one) and it
 | Clients: Claude Code, VS Code Copilot, Open WebUI, Cursor, TLS, per-client identity | [Clients](clients.md) |
 | What the installer writes for opencode, and how to opt out | [opencode integration](opencode.md) |
 | pi and omp: the same configs in their own formats, generated from the same artifact | [pi and omp](pi.md) |
+| Mistral Vibe on the Mistral 5 Nano lane: what is written, how to pick it, what still leaves the box | [Mistral Vibe](vibe.md) |
 | Typed decisions in full: the contract, the four levers, the refusals, the load | [Typed decisions: System One](systemone.md) |
 | Two boxes behind one endpoint: each request to the box that serves its model | [Two boxes as one](pair.md) |
 | What an agent runs without asking, and what this box denies it (Cohere's report on Qwen3.8-Flash-Next) | [Agents and the network](agents-and-network.md) |

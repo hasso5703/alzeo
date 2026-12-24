@@ -418,6 +418,10 @@ fi
 if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/claude-local" 2>/dev/null; then
   rm -f "$HOME/.local/bin/claude-local"
 fi
+# The Mistral 5 Nano lane's file in Mistral Vibe's settings (docs/vibe.md) goes with the lane, and stays with it when sudo was refused
+if [ ! -f "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" ]; then
+  python3 -IB "$REPO_DIR/clients/vibe-gen.py" --remove || echo "NOTE: could not take the lane out of Vibe's settings; run ./clients/vibe-gen.py --remove by hand"
+fi
 if [ "$PRIV_DONE" -eq 1 ]; then
   echo "services removed."
 elif [ "$PRIV" -eq 0 ]; then
