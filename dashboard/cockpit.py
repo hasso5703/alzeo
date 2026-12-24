@@ -4512,6 +4512,14 @@ def cgroup_reads(cg: Path | None) -> dict:
 ROOM_TABLE = REPO_DIR / "lanes" / "room.json"
 ROOM_PROC = Path("/proc")
 ROOM_MEMINFO = Path("/proc/meminfo")
+# What the GPU driver holds beside the processes' own GPU memory with no engine (its contexts and their tables): 1.1 GiB on
+# the reference box with a desktop session (the start guard's orphan reading, engine-preflight.sh). Above it, that memory
+# is the serving engine's and its stop gives it back.
+DRIVER_IDLE_MIB = 1126
+# the kernel's categories of memory: on this unified memory a GPU allocation is in none of them, so MemTotal less all of
+# them is what the driver holds (engine-preflight.sh orphan_gib)
+_KERNEL_CATEGORIES = ("MemFree", "Buffers", "Cached", "SwapCached", "AnonPages", "KReclaimable", "SUnreclaim",
+                      "KernelStack", "PageTables", "SecPageTables", "Percpu")
 _ROOM = {"key": None, "table": None}
 
 
@@ -4601,13 +4609,14 @@ def room_holders(lane_pids: set, gpu_procs: list, top: int = 3) -> tuple[list[st
 @guard
 def collect_room():
     """5 s tier: the verdict of a Load for each lane of lanes/room.json, and what holds the memory (lc.room_state)."""
-    avail, total = None, None
+    avail, total, kib = None, None, {}
     try:
         for ln in ROOM_MEMINFO.read_text().splitlines():
-            if ln.startswith("MemAvailable:"):
-                avail = int(ln.split()[1]) // 1024
-            elif ln.startswith("MemTotal:"):
-                total = int(ln.split()[1]) // 1024
+            name, _, rest = ln.partition(":")
+            if rest.split():
+                kib[name] = int(rest.split()[0])
+        avail = kib["MemAvailable"] // 1024 if "MemAvailable" in kib else None
+        total = kib["MemTotal"] // 1024 if "MemTotal" in kib else None
     except (OSError, ValueError, IndexError):
         avail = None
     table = room_table()
@@ -4635,6 +4644,13 @@ def collect_room():
     holds, pids = (lane_holds_mib(serving, gpu) if serving else (0, set()))
     if serving and holds is None:
         avail = None   # what its stop frees cannot be read: the check says it cannot tell, and refuses nothing
+    elif serving and all(k in kib for k in ("MemTotal",) + _KERNEL_CATEGORIES):
+        # the driver's own memory for the serving engine, which its stop gives back too: 0.74 GiB for Mistral 5 Nano on
+        # the reference box, where a Load of DeepSeek V4.1 (its own gate, 116 GiB available) was refused for 251 MiB
+        # without it (2026-12-24). The others' GPU memory is theirs; what is left above the driver's idle is the engine's.
+        driver = (kib["MemTotal"] - sum(kib[k] for k in _KERNEL_CATEGORIES)) // 1024
+        listed = sum(_gpu_mib(proc.get("mem")) for proc in gpu)
+        holds += max(0, driver - listed - DRIVER_IDLE_MIB)
     words, others = room_holders(pids, gpu)
     return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds or 0, holders=words,
                          shares=shares, mem_total_mib=total, configs=configs, others=others)

@@ -97,6 +97,23 @@ class TheRoomCollector(unittest.TestCase):
         self.assertEqual(r["units"]["qwen38-qwen4-35b-fp8.service"]["verdict"], "fits")
         self.assertEqual(r["units"]["qwen38-sglang.service"]["verdict"], "fits")
 
+    def test_the_drivers_own_memory_for_the_serving_engine_is_counted_freed_by_its_stop(self):
+        """On this unified memory a GPU allocation is in none of the kernel's categories: MemTotal less all of them is
+        what the driver holds, the processes' GPU memory and its own. Above what it holds with no engine, that is the
+        serving engine's, and its stop gives it back: left out, a Load of DeepSeek V4.1 (its gate: 116 GiB available)
+        was refused for 251 MiB while Mistral 5 Nano served on the reference box, where it fits (2026-12-24)."""
+        held_kib = (96000 + 4096 + 1884) * 1024          # the GPU memory listed, and 1.84 GiB the driver lists for nobody
+        cats = 127535268 - held_kib
+        self.cp.ROOM_MEMINFO.write_text(f"MemTotal: 127535268 kB\nMemFree: {cats - 3107748} kB\nMemAvailable: {16 * GIB_KIB} kB\n"
+                                        f"Buffers: 0 kB\nCached: 3107748 kB\nSwapCached: 0 kB\nAnonPages: 0 kB\n"
+                                        f"KReclaimable: 0 kB\nSUnreclaim: 0 kB\nKernelStack: 0 kB\nPageTables: 0 kB\n"
+                                        f"SecPageTables: 0 kB\nPercpu: 0 kB\n")
+        r = self.collect()
+        self.assertEqual(r["serving_holds_mib"], 4 * 1024 + 96000 + (1884 - self.cp.DRIVER_IDLE_MIB))
+        # with no engine serving, nothing is the lane's
+        self.cp.LIFE["states"] = {}
+        self.assertEqual(self.collect()["serving_holds_mib"], 0)
+
     def test_the_other_holders_are_named_and_the_lanes_own_are_not(self):
         r = self.collect()
         self.assertIn("python3 25.0 GiB", r["holders"])
