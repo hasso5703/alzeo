@@ -218,9 +218,9 @@ eval "$cline"
 # sha256 the install checks, and Kokoro's two files, which nothing checked either (found in the
 # audit of 2026-10-16). Each recognizer size is a branch of install-speech.sh's case on
 # SPEECH_ASR, read below one at a time; Kokoro's files are assets of a GitHub release.
-spline="$(grep -E '^(LLAMA_CPP_PIN|KOKORO_URL|KOKORO_MODEL_FILE|KOKORO_VOICES_FILE)=' "$REPO_DIR/lanes/install-speech.sh")"
+spline="$(grep -E '^(LLAMA_CPP_PIN|COHERE_LLAMA_CPP_PIN|KOKORO_URL|KOKORO_MODEL_FILE|KOKORO_VOICES_FILE)=' "$REPO_DIR/lanes/install-speech.sh")"
 eval "$spline"
-ASR_SIZES="$(sed -n 's/^  \([0-9][0-9.]*b\))$/\1/p' "$REPO_DIR/lanes/install-speech.sh")"
+ASR_SIZES="$(sed -n 's/^  \([0-9a-z][0-9a-z.-]*\))$/\1/p' "$REPO_DIR/lanes/install-speech.sh")"
 KOKORO_GH="${KOKORO_URL#https://github.com/}"
 KOKORO_TAG="${KOKORO_GH##*/releases/download/}"; KOKORO_GH="${KOKORO_GH%%/releases/download/*}"
 
@@ -715,6 +715,7 @@ for cpin in "$CLIPSTRAL_FILE" "$CLIPSTRAL_TOKENIZER"; do  # model.safetensors ->
 done
 echo "Speech lane"
 check_commit speech-llama-cpp ggml-org/llama.cpp "$LLAMA_CPP_PIN"
+check_commit speech-llama-cpp-cohere ggml-org/llama.cpp "$COHERE_LLAMA_CPP_PIN"
 for size in $ASR_SIZES; do
   # unset first: a branch that no longer reads would otherwise check the previous size again
   unset ASR_REPO ASR_REV ASR_FILE ASR_SHA MMPROJ_FILE MMPROJ_SHA

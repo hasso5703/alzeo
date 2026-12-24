@@ -46,9 +46,9 @@ class Pins(unittest.TestCase):
         self.assertRegex(SCRIPT, r'LLAMA_CPP_PIN="\$\{SPEECH_LLAMA_CPP_PIN:-[0-9a-f]{40}\}"')
         revs = re.findall(r'ASR_REV="([0-9a-f]+)"', SCRIPT)
         shas = re.findall(r'_SHA="([0-9a-f]+)"', SCRIPT)
-        self.assertEqual(len(revs), 2)
+        self.assertEqual(len(revs), 3)
         self.assertTrue(all(len(r) == 40 for r in revs), revs)
-        self.assertEqual(len(shas), 6)                 # two recognizers x (model, mmproj), Kokoro x 2
+        self.assertEqual(len(shas), 8)                 # three recognizers x (model, mmproj), Kokoro x 2
         self.assertTrue(all(len(s) == 64 for s in shas), shas)
         fetches = re.findall(r'^fetch "([^"]+)" "([^"]+)" "([^"]+)"$', SCRIPT, re.M)
         self.assertEqual(len(fetches), 4)

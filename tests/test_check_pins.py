@@ -35,6 +35,7 @@ def pin(text, name):
 
 
 LLAMA_PIN = re.search(r'^LLAMA_CPP_PIN="\$\{SPEECH_LLAMA_CPP_PIN:-([0-9a-f]{40})\}"', SPEECH, re.M).group(1)
+COHERE_LLAMA_PIN = re.search(r'^COHERE_LLAMA_CPP_PIN="([0-9a-f]{40})"', SPEECH, re.M).group(1)
 # each recognizer size install-speech.sh offers: its GGUF repo, revision, model and projector
 ASR = re.findall(r'ASR_REPO="([^"]+)"; ASR_REV="([0-9a-f]{40})"\n\s+ASR_FILE="([^"]+)";[^\n]*\n\s+MMPROJ_FILE="([^"]+)"', SPEECH)
 KOKORO_URL = pin(SPEECH, "KOKORO_URL")
@@ -373,7 +374,7 @@ class TheCheckPins(PinsBase):
         # the Hub's files, not the anonymous token of its container registry, which no Hub token goes to (check_image)
         hf = [c for c in self.calls() if c["url"].startswith("https://huggingface.co/")
               and not c["url"].startswith("https://huggingface.co/api/registry/token")]
-        self.assertEqual(len(hf), 54 + 119 + len(NANO_FILES), hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer), the OCR lane's two (its weights and its tokenizer) and the DeepSeek V4.1 Flash 1214 lane's forty-three (the forty ranges of its model, its vision tower and its two Engram tables)
+        self.assertEqual(len(hf), 56 + 119 + len(NANO_FILES), hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's six GGUF (three recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer), the OCR lane's two (its weights and its tokenizer) and the DeepSeek V4.1 Flash 1214 lane's forty-three (the forty ranges of its model, its vision tower and its two Engram tables)
         for c in hf:
             self.assertIn("Authorization: Bearer hf_secretvalue123", c["stdin"], c)
             self.assertFalse(any("hf_secretvalue123" in a for a in c["argv"]), c["argv"])
@@ -388,7 +389,7 @@ class TheCheckPins(PinsBase):
         r = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         gh = [c for c in self.calls() if c["url"].startswith("https://api.github.com/")]
-        self.assertEqual(len(gh), 11, gh)          # the three source commits, the two opencode releases (1.x and the --opencode 2 pin), llama.cpp's commit, Kokoro's release and FlashInfer's, once per file, and the commit of MiaAI-Lab's recipe the TensorFold image is built from
+        self.assertEqual(len(gh), 12, gh)          # the three source commits, the two opencode releases (1.x and the --opencode 2 pin), the speech lane's two llama.cpp commits, Kokoro's release and FlashInfer's, once per file, and the commit of MiaAI-Lab's recipe the TensorFold image is built from
         for c in gh:
             self.assertIn(f"Authorization: Bearer {env_tok}", c["stdin"], c)
             self.assertFalse(any(env_tok in a for a in c["argv"]), c["argv"])
@@ -834,7 +835,8 @@ class ThePinsOutsideThePinBlock(PinsBase):
         self.assertIn("the release has no such asset", self.line(out, "opencode"), out)
 
     SPEECH_LABELS = ("speech-llama-cpp", "speech-asr-0.6b", "speech-mmproj-0.6b", "speech-asr-1.7b",
-                     "speech-mmproj-1.7b", "speech-kokoro", "speech-voices")
+                     "speech-mmproj-1.7b", "speech-llama-cpp-cohere", "speech-asr-cohere-nano",
+                     "speech-mmproj-cohere-nano", "speech-kokoro", "speech-voices")
 
     def test_the_speech_lane_is_checked_too(self):
         # llama.cpp's commit, each recognizer's two GGUF and Kokoro's two files were checked by
@@ -846,6 +848,7 @@ class ThePinsOutsideThePinBlock(PinsBase):
             self.assertRegex(self.line(out, label), OK, out)
         urls = [c["url"] for c in self.calls()]
         self.assertIn(f"https://api.github.com/repos/ggml-org/llama.cpp/commits/{LLAMA_PIN}", urls)
+        self.assertIn(f"https://api.github.com/repos/ggml-org/llama.cpp/commits/{COHERE_LLAMA_PIN}", urls)
         # every size of the script's case, each file at its revision: a size added is a size checked
         self.assertEqual(len(ASR), SPEECH.count('ASR_REPO="'), ASR)
         self.assertGreaterEqual(len(ASR), 2, ASR)
@@ -889,7 +892,7 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         return next(ln for ln in out.splitlines() if f" {label} " in ln)
 
     GITHUB = ("sglang-source", "sglang-source-video", "opencode", "opencode2", "sglang-source-image-h3", "image-h3-cubin", "image-h3-jit",
-              "speech-llama-cpp", "speech-kokoro", "speech-voices", "tensorfold-recipe")
+              "speech-llama-cpp", "speech-llama-cpp-cohere", "speech-kokoro", "speech-voices", "tensorfold-recipe")
 
     def test_a_github_api_that_answers_504_is_not_a_dead_pin(self):
         rc, out = self.run_pins({"api.github.com": [504, ""], "bodies": {"api.github.com": "<html>504 Gateway Time-out</html>"}})
@@ -897,7 +900,7 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         for label in self.GITHUB:
             self.assertIn("HTTP 504 from the GitHub API, so not checked", self.line(out, label), out)
             self.assertNotIn("no such", self.line(out, label), out)
-        total = 208 + len(NANO_FILES) + len(NANO_RUNTIME)
+        total = 211 + len(NANO_FILES) + len(NANO_RUNTIME)
         self.assertIn(f"{len(self.GITHUB)} of {total} pins could not be asked about", out)
         self.assertIn("run it again before re-pinning anything", out)
         self.assertNotIn("A removed upstream revision", out)

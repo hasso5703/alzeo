@@ -15,6 +15,7 @@ step runs, and the way to change its settings.
 ```bash
 ./lanes/install-speech.sh                    # Qwen3-ASR 0.6B and Kokoro-82M, proved before it ends
 SPEECH_ASR=1.7b ./lanes/install-speech.sh    # the larger recognizer: French WER 5.6% against 9.7%, at real time
+SPEECH_ASR=cohere-nano ./lanes/install-speech.sh   # Cohere Transcribe 2.0 Nano instead (below)
 SPEECH_BOOT=1 ./lanes/install-speech.sh      # start it now, and with the box
 ./lanes/install-speech.sh --uninstall        # the unit and the runtime; the models stay
 ```
@@ -87,6 +88,17 @@ client.audio.speech.create(model="kokoro-82m", voice="ff_siwis", input="Bonjour.
 language itself ([its model card](https://huggingface.co/Qwen/Qwen3-ASR-0.6B)). Measured
 here on recorded speech in French and English (below), and on the lane's own speech in the
 seven languages of the voices, where it named the language right each time, unasked.
+
+**Heard by Cohere Transcribe 2.0 Nano** (`SPEECH_ASR=cohere-nano`, [its model
+card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), Apache-2.0, 450M parameters):
+14 languages (ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi, zh). `language` picks one of them; empty or any
+other code lets the model choose. It does not name the language it heard, so `verbose_json` returns the
+`language` sent, or null. ggml-org's Q8_0 GGUF and its mmproj (0.5 GB) run in a llama.cpp of its own pin
+(`COHERE_LLAMA_CPP_PIN`, which has [#34034](https://github.com/ggml-org/llama.cpp/pull/34034)), so the
+Qwen3-ASR recognizers keep the commit they were measured with; switching rebuilds `llama-server` (about 2 min).
+Its slot holds 4,096 tokens, which the routes' 30 s pieces stay far under. Checked on a Mac on 2026-12-21, not yet
+on the box: English and German came back word for word, 130 s cut in pieces came back whole, and the
+recognizer held 0.9 GB. 0.3 s of silence came back as a word ("Okay.").
 
 **Spoken.** Kokoro-82M speaks seven languages with 41 voices, at about 0.4 of real time on
 its five cores. Each language below said one sentence through the lane, and its recognizer
