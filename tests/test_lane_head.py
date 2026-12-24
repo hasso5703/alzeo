@@ -2,9 +2,10 @@
 """The head of a main lane's start (lanes/lane-head.sh, v1.70.2). Each main unit started again every 15 s, for good, when
 its start could not succeed: 26 times on the reference box between 2026-11-30 and 2026-12-24, 18 for a user whose box
 held its memory elsewhere. The head runs first in the unit's ExecStart, where an exit 78 is not started again: it stops a
-start when its engine stopped twice in a row before it answered (the lane notes itself that it answered: a watcher asks
-the engine's health URL and writes a witness tied to the start), when its port is taken by another program, and when its
-guard gave up at this same start. A start by hand, a Load or a boot (NRestarts at 0) starts from zero.
+start when its engine stopped twice in a row while it loaded, or kept stopping within seconds for 10 minutes, before it
+answered (the lane notes itself how long its engine lived and that it answered: a watcher asks the engine's health URL
+and writes a witness tied to the start), when its port is taken by another program, and when its guard gave up at this
+same start. A start by hand, a Load or a boot (NRestarts at 0) starts from zero.
 These run the head as written against a fake systemctl, a fake curl or a real HTTP server, and a fake ss."""
 import http.server
 import os
@@ -27,6 +28,7 @@ class Head:
         self.t = pathlib.Path(tempfile.mkdtemp(prefix="lane-head-"))
         self.state = self.t / "state"
         self.restarts(0)
+        self.uptime(5000)
         self.script("systemctl", f'[ "$3" = NRestarts ] && cat {self.t}/nrestarts')
         self.answers(False)
         self.script("ss", "exit 0")
@@ -40,6 +42,17 @@ class Head:
     def restarts(self, n):
         (self.t / "nrestarts").write_text(f"{n}\n")
 
+    def uptime(self, s):
+        """The box's uptime, the clock the head counts with: no NTP step at boot moves it."""
+        (self.t / "uptime").write_text(f"{s}.42 9999.00\n")
+
+    def lived(self, inv, began, secs):
+        """The start before this one: begun at that uptime, its engine last seen alive secs later, never answered."""
+        d = self.state / UNIT
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "run").write_text(f"{inv} {began}\n")
+        (d / "alive").write_text(f"{inv} {began + secs}\n")
+
     def answers(self, yes):
         """The fake curl: it says the engine answers while the file "up" is there, and notes the URL it was given."""
         (self.t / "up").unlink(missing_ok=True)
@@ -52,7 +65,7 @@ class Head:
                "QWEN38_HEAD_SYSTEMCTL": str(self.t / "systemctl"), "QWEN38_HEAD_CURL": str(self.t / "curl"),
                "QWEN38_HEAD_SS": str(self.t / "ss"), "QWEN38_HEAD_POLL_S": "1", "QWEN38_HEAD_PORT_WAIT_S": "0",
                # the watcher ends within the test (on a box, it ends with its unit)
-               "QWEN38_HEAD_WATCH_S": "8",
+               "QWEN38_HEAD_WATCH_S": "8", "QWEN38_HEAD_UPTIME": str(self.t / "uptime"),
                **({"INVOCATION_ID": inv} if inv else {}), **(extra or {})}
         args = ["bash", str(HEAD), UNIT, url] + (["--", *cmd] if cmd else [])
         r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=60)
@@ -84,6 +97,8 @@ class Head:
 
 
 INV = ["a" * 32, "b" * 32, "c" * 32, "d" * 32]
+# the lives these tests write are not written over by the head's own watcher
+NO_WATCH = {"QWEN38_HEAD_WATCH_S": "0"}
 
 
 class TheHead(unittest.TestCase):
@@ -106,24 +121,72 @@ class TheHead(unittest.TestCase):
         rc, out = self.h.run(INV[1])
         self.assertEqual(rc, 0, out)
 
-    def test_two_stops_in_a_row_before_it_answered_stop_it_and_a_start_by_hand_starts_from_zero(self):
-        rc, out = self.h.run(INV[0])
+    def test_two_stops_in_a_row_while_it_loads_stop_it_and_a_start_by_hand_starts_from_zero(self):
+        """Each try of an engine that loads reads tens of GB again: the second stop in a row ends it."""
+        rc, out = self.h.run(INV[0], extra=NO_WATCH)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.h.file("run").split()[0], INV[0])
-        self.h.restarts(1)
-        rc, out = self.h.run(INV[1])
+        self.assertEqual(self.h.file("run"), f"{INV[0]} 5000")
+        self.h.lived(INV[0], 5000, 130)
+        self.h.restarts(1); self.h.uptime(5150)
+        rc, out = self.h.run(INV[1], extra=NO_WATCH)
         self.assertEqual(rc, 0, out)
         self.assertIn("preflight: qwen38-test.service starts: again, its engine stopped once before it answered "
                       "(a second time stops it)", out)
-        self.h.restarts(2)
-        rc, out = self.h.run(INV[2])
+        self.h.lived(INV[1], 5150, 130)
+        self.h.restarts(2); self.h.uptime(5300)
+        rc, out = self.h.run(INV[2], extra=NO_WATCH)
         self.assertEqual(rc, 78, out)
         self.assertIn("preflight: qwen38-test.service gave up: its engine stopped twice in a row before it answered. "
                       "Its journal in Logs says why; a Load starts it again", out)
         self.h.restarts(0)
-        rc, out = self.h.run(INV[3])
+        rc, out = self.h.run(INV[3], extra=NO_WATCH)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.h.file("fails"), "0")
+
+    def test_stops_within_seconds_are_tried_again_for_ten_minutes_then_stop(self):
+        """A disk or docker late at boot: the engine stops within seconds, with nothing loaded, and a later try works
+        (the OCR lane's nine stops of 30 s on 2026-12-04, up by itself after six minutes). Tried again every 15 s, never
+        for good (second code review of v1.70.2)."""
+        self.h.lived(INV[0], 5000, 20)
+        for i in range(1, 13):
+            began = 5000 + 45 * i
+            self.h.restarts(i); self.h.uptime(began)
+            rc, out = self.h.run(INV[i % 3], extra=NO_WATCH)
+            self.assertEqual(rc, 0, f"try {i}: {out}")
+            self.assertIn("starts: again, its engine stopped within seconds of its start (tried again for 10 minutes at "
+                          "most)", out)
+            self.h.lived(INV[i % 3], began, 20)
+        self.h.restarts(14); self.h.uptime(5601)
+        rc, out = self.h.run(INV[3], extra=NO_WATCH)
+        self.assertEqual(rc, 78, out)
+        self.assertIn("preflight: qwen38-test.service gave up: its engine kept stopping within seconds of its start for 10 "
+                      "minutes. Its journal in Logs says why; a Load starts it again", out)
+        self.h.restarts(0)
+        self.assertEqual(self.h.run(INV[0], extra=NO_WATCH)[0], 0, "a start by hand starts from zero")
+        self.assertFalse(self.h.file("short"))
+
+    def test_a_stop_within_seconds_between_two_while_loading_does_not_forgive_them(self):
+        self.h.lived(INV[0], 5000, 200)
+        self.h.restarts(1); self.h.uptime(5215)
+        self.assertEqual(self.h.run(INV[1], extra=NO_WATCH)[0], 0)
+        self.h.lived(INV[1], 5215, 10)
+        self.h.restarts(2); self.h.uptime(5240)
+        self.assertEqual(self.h.run(INV[2], extra=NO_WATCH)[0], 0)
+        self.h.lived(INV[2], 5240, 200)
+        self.h.restarts(3); self.h.uptime(5455)
+        rc, out = self.h.run(INV[3], extra=NO_WATCH)
+        self.assertEqual(rc, 78, out)
+        self.assertIn("stopped twice in a row", out)
+
+    def test_the_watcher_notes_how_long_its_engine_lives(self):
+        rc, out = self.h.run(INV[0])
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(self.h.wait_for("alive"))
+        self.h.uptime(5007)
+        end = time.monotonic() + 6
+        while time.monotonic() < end and self.h.file("alive") != f"{INV[0]} 5007":
+            time.sleep(0.2)
+        self.assertEqual(self.h.file("alive"), f"{INV[0]} 5007")
 
     def test_an_engine_that_answered_is_started_again_as_often_as_it_stops(self):
         self.h.answers(True)
@@ -201,6 +264,16 @@ class TheHead(unittest.TestCase):
         rc, out = self.h.run(INV[2], "/bin/echo", "engine")
         self.assertEqual(rc, 0, "another start: the guard's word was for that one")
         self.assertIn("engine", out)
+
+    def test_the_guards_word_holds_even_when_nothing_else_can_be_counted(self):
+        """The guard's give-up is read first: without curl (or a folder it could count in) the start would have gone on to
+        an engine the guard refused (code review of v1.70.2)."""
+        said = "preflight: qwen38-test.service needs a reboot: the GPU driver does not answer nvidia-smi, at two starts in a row"
+        (self.h.state / UNIT).mkdir(parents=True)
+        (self.h.state / UNIT / "give-up").write_text(f"{INV[1]} {said}\n")
+        rc, out = self.h.run(INV[1], "/bin/echo", "engine", extra={"QWEN38_HEAD_CURL": str(self.h.t / "no-curl")})
+        self.assertEqual(rc, 78, out)
+        self.assertNotIn("engine", out.replace("qwen38-test.service", ""))
 
     def test_what_it_cannot_see_never_stops_a_start(self):
         """Without systemd's id for the start, a folder for its state or the curl its watcher asks with, a lane that

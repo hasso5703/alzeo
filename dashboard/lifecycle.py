@@ -1121,7 +1121,8 @@ def room_check(*, need_mib: int | None, avail_mib: int | None, serving_mib: int 
 
 def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None, serving_holds_mib: int | None,
                holders: list[str], shares: dict | None = None, mem_total_mib: int | None = None,
-               configs: dict | None = None, others: list | None = None) -> dict:
+               configs: dict | None = None, others: list | None = None, side_holds: dict | None = None,
+               driver_extra_mib: int = 0, driver_extra_sides: list | None = None) -> dict:
     """The cockpit's room collector, pure: for every lane of lanes/room.json, the verdict of a Load now (room_check), from
     what is available, what the serving lane's own processes hold (freed by its stop, and by its own restart) and the
     largest other holders, which the page names when it refuses. By the lane's kind:
@@ -1159,19 +1160,28 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
             # own choice): at least that gate, so a Load never stops the serving lane for a start the gate refuses
             gate = re.search(r'"\$\$avail" -ge (\d+) \]', (configs or {}).get(unit) or "") if e.get("own_gate") else None
             if gate:
-                need = max(need, int(gate.group(1)) * 1024 - (ROOM_FLOOR_MIB + ROOM_MARGIN_MIB))
+                # exactly that gate, the one its start applies: the box's own choice when it lowered it
+                # (DEEPSEEK_V41_MEM_GATE_GIB, kept across Loads; verifier of v1.70.2)
+                need = int(gate.group(1)) * 1024 - (ROOM_FLOOR_MIB + ROOM_MARGIN_MIB)
         else:
             continue
         v = room_check(need_mib=need, avail_mib=avail_mib, serving_mib=serve, min_need_mib=mn if kind == "adaptive" else None)
         if kind == "adaptive" and mn is None and v["fits"] is False:
             v = {**v, "fits": True, "verdict": "warn"}
         units[unit] = {**v, "need_mib": need, "min_need_mib": mn, "kind": kind}
-        if kind == "share":   # what the Nano's Load window weighs its other budgets with
+        if kind == "share":   # what the page weighs another budget (the Nano) or another target (Kolibri) with
             units[unit].update(share=float((shares or {})[unit]), extra_mib=e["extra_mib"])
+            ts = e.get("target_shares")
+            if isinstance(ts, dict) and all(isinstance(k, str) and isinstance(x, (int, float)) and not isinstance(x, bool)
+                                            for k, x in ts.items()):
+                units[unit]["target_shares"] = {k: float(x) for k, x in ts.items()}
     free_after = None if avail_mib is None else int(avail_mib) + (max(0, int(serving_holds_mib or 0)) if serving else 0)
     return {"avail_mib": avail_mib, "serving": serving, "serving_holds_mib": serve, "free_after_mib": free_after,
             "holders": list(holders or []), "units": units, "mem_total_mib": mem_total_mib,
             "keep_mib": ROOM_FLOOR_MIB + ROOM_MARGIN_MIB, "others": list(others or []),
+            "side_holds_mib": {u: int(m) for u, m in (side_holds or {}).items() if isinstance(m, int)},
+            # the driver's own memory for the engines, given back once these lanes beside stop too (None: never by a Load)
+            "driver_extra_mib": int(driver_extra_mib or 0), "driver_extra_sides": driver_extra_sides,
             "others_mib": sum(int(o.get("mib") or 0) for o in others or [] if isinstance(o, dict))}
 
 

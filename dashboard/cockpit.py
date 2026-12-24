@@ -4330,7 +4330,8 @@ def preflight_said(unit: str, invocation: str):
     if not invocation:
         return None
     return lc.parse_preflight(run(["journalctl", "-u", unit, f"_SYSTEMD_INVOCATION_ID={invocation}",
-                                   "-o", "cat", "--no-pager", "-g", "preflight: "],
+                                   # DeepSeek V4.1's own gate writes "memory gate: ..." (code review of v1.70.2)
+                                   "-o", "cat", "--no-pager", "-g", "preflight: |memory gate: "],
                                   timeout=5).splitlines())
 
 
@@ -4516,6 +4517,8 @@ ROOM_MEMINFO = Path("/proc/meminfo")
 # the reference box with a desktop session (the start guard's orphan reading, engine-preflight.sh). Above it, that memory
 # is the serving engine's and its stop gives it back.
 DRIVER_IDLE_MIB = 1126
+# the lanes beside every lane, and the speech lane, which a Load's journey may stop first (base.js laneJourneySteps)
+ROOM_SIDE_UNITS = ("qwen38-ocr.service", "qwen38-clipstral.service", "qwen38-embed.service", "qwen38-speech.service")
 # the kernel's categories of memory: on this unified memory a GPU allocation is in none of them, so MemTotal less all of
 # them is what the driver holds (engine-preflight.sh orphan_gib)
 _KERNEL_CATEGORIES = ("MemFree", "Buffers", "Cached", "SwapCached", "AnonPages", "KReclaimable", "SUnreclaim",
@@ -4550,7 +4553,7 @@ def _pid_cgroup(pid) -> str | None:
         return None
 
 
-def lane_holds_mib(unit: str, gpu_procs: list) -> tuple[int | None, set]:
+def lane_holds_mib(unit: str, gpu_procs: list) -> tuple[int | None, set, str | None]:
     """(MiB the lane's own processes hold, their pids on the GPU): its cgroup's anonymous memory and the GPU memory of
     the processes in it. A little less than its stop frees, never more (the driver's own memory for it and the cgroup's
     kernel memory are not listed by process: 99.5 GiB counted for Mistral 5 Nano in 1m dedicated, about 100.7 freed by
@@ -4558,11 +4561,11 @@ def lane_holds_mib(unit: str, gpu_procs: list) -> tuple[int | None, set]:
     found: the caller then cannot tell what its stop frees."""
     cg = lane_cgroup(unit)
     if cg is None:
-        return None, set()
+        return None, set(), None
     try:
         rel = "/" + str(cg.relative_to(CGROUP_DIR))
     except ValueError:
-        return None, set()
+        return None, set(), None
     anon = None
     try:
         for ln in (cg / "memory.stat").read_text().splitlines():
@@ -4573,17 +4576,17 @@ def lane_holds_mib(unit: str, gpu_procs: list) -> tuple[int | None, set]:
     except (OSError, ValueError):
         anon = None
     if anon is None:
-        return None, set()
+        return None, set(), None
     pids, gpu = set(), 0
     for proc in gpu_procs or []:
         pc = _pid_cgroup(proc.get("pid"))
         if pc and (pc == rel or pc.startswith(rel + "/")):
             pids.add(proc.get("pid"))
             gpu += _gpu_mib(proc.get("mem"))
-    return anon // 1048576 + gpu, pids
+    return anon // 1048576 + gpu, pids, rel
 
 
-def room_holders(lane_pids: set, gpu_procs: list, top: int = 3) -> tuple[list[str], list[dict]]:
+def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | None = None) -> tuple[list[str], list[dict]]:
     """(the largest other holders in words, every other holder of 1 GiB or more as {name, pid, mib, gpu}): the anonymous
     memory of the processes that are not the serving lane's (RssAnon: what closing one gives back, never the file pages
     the pool shows as page cache), and the GPU memory the driver lists for processes that are not the lane's."""
@@ -4596,7 +4599,10 @@ def room_holders(lane_pids: set, gpu_procs: list, top: int = 3) -> tuple[list[st
         name = re.search(r"^Name:\s*(.+)$", txt, re.M)
         anon = re.search(r"^RssAnon:\s*(\d+) kB", txt, re.M)
         pid = st.parent.name
-        if name and anon and int(anon.group(1)) >= 1048576 and int(pid) not in lane_pids:
+        # the serving lane's own processes, its GPU ones and the rest of its cgroup (an API server, a tokenizer): in its
+        # own memory already, never another program's (code review of v1.70.2)
+        own = lane_cg and (lambda c: c == lane_cg or str(c).startswith(lane_cg + "/"))(_pid_cgroup(pid))
+        if name and anon and int(anon.group(1)) >= 1048576 and int(pid) not in lane_pids and not own:
             rows.append({"name": name.group(1).strip(), "pid": int(pid), "mib": int(anon.group(1)) // 1024, "gpu": False})
     rows.sort(key=lambda r: -r["mib"])
     gpu = [{"name": proc.get("name") or "?", "pid": proc.get("pid"), "mib": _gpu_mib(proc.get("mem")), "gpu": True}
@@ -4641,19 +4647,41 @@ def collect_room():
     with STATE_LOCK:
         gpu = ((STATE.get("gpu") or {}).get("data") or {}).get("procs")
     gpu = list(gpu or [])
-    holds, pids = (lane_holds_mib(serving, gpu) if serving else (0, set()))
+    holds, pids, lane_cg = (lane_holds_mib(serving, gpu) if serving else (0, set(), None))
+    # what each lane beside holds, which a Load stops first when its lane takes the box alone or leaves them too little
+    # (the page's journey weighs that): its cgroup's anonymous memory and its processes' GPU memory
+    side, side_pids = {}, {}
+    with STATE_LOCK:
+        speech = (STATE.get("speech") or {}).get("data") or {}
+    for unit in ROOM_SIDE_UNITS:
+        # the speech lane is none of the lifecycle's units: its own collector says whether it runs, as the page reads it
+        up = (speech.get("active") in ("active", "activating", "reloading")) if unit == SPEECH_UNIT \
+            else states.get(unit) in lc.BUSY_STATES
+        if up:
+            mib, own, _c = lane_holds_mib(unit, gpu)
+            if mib is not None:
+                side[unit], side_pids[unit] = mib, own
+    extra, extra_sides = 0, None
     if serving and holds is None:
         avail = None   # what its stop frees cannot be read: the check says it cannot tell, and refuses nothing
     elif serving and all(k in kib for k in ("MemTotal",) + _KERNEL_CATEGORIES):
-        # the driver's own memory for the serving engine, which its stop gives back too: 0.74 GiB for Mistral 5 Nano on
-        # the reference box, where a Load of DeepSeek V4.1 (its own gate, 116 GiB available) was refused for 251 MiB
-        # without it (2026-12-24). The others' GPU memory is theirs; what is left above the driver's idle is the engine's.
+        # the driver's own memory for the engines, which their stop gives back too: 0.74 GiB for Mistral 5 Nano on the
+        # reference box, where a Load of DeepSeek V4.1 (its own gate, 116 GiB available) was refused for 251 MiB without
+        # it (2026-12-24). All the serving lane's while it is alone on the GPU. With another process there, nothing tells
+        # their parts apart, and an over-count would stop the lane that serves for one that does not fit: not counted,
+        # but handed to the page with the lanes beside whose stop leaves none (None: another program's stays).
         driver = (kib["MemTotal"] - sum(kib[k] for k in _KERNEL_CATEGORIES)) // 1024
-        listed = sum(_gpu_mib(proc.get("mem")) for proc in gpu)
-        holds += max(0, driver - listed - DRIVER_IDLE_MIB)
-    words, others = room_holders(pids, gpu)
+        extra = max(0, driver - sum(_gpu_mib(proc.get("mem")) for proc in gpu) - DRIVER_IDLE_MIB)
+        rest = {proc.get("pid") for proc in gpu if _gpu_mib(proc.get("mem"))} - pids
+        if not rest:
+            holds, extra = holds + extra, 0
+        else:
+            sides = [u for u, own in side_pids.items() if own & rest]
+            extra_sides = sides if rest <= set().union(*(side_pids[u] for u in sides)) else None
+    words, others = room_holders(pids, gpu, lane_cg=lane_cg)
     return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds or 0, holders=words,
-                         shares=shares, mem_total_mib=total, configs=configs, others=others)
+                         shares=shares, mem_total_mib=total, configs=configs, others=others, side_holds=side,
+                         driver_extra_mib=extra, driver_extra_sides=extra_sides)
 
 
 def checkpoint_bytes(unit: str) -> int | None:
@@ -5125,8 +5153,9 @@ def collect_lifecycle():
                 st = {**st, "crashed_serving": True}
         elif st["state"] != "failed":
             CRASHED_SERVING.pop(unit, None)
-        # what the start guard said, when it is why the lane is not up (held, refused)
-        if active in ("activating", "failed"):
+        # what the start guard said, when it is why the lane is not up (held, refused); a Type=simple unit's ExecStart waits
+        # for room before its engine's container, the unit already active (engine-preflight.sh room, v1.70.2)
+        if active in ("activating", "failed") or (active == "active" and st["state"] == "starting" and not running):
             st = lc.preflight_flags(st, unit_sub=d.get("SubState", "?"),
                                     preflight=preflight_said(unit, d.get("InvocationID", "")))
         elapsed = None

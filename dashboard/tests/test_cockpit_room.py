@@ -108,8 +108,24 @@ class TheRoomCollector(unittest.TestCase):
                                         f"Buffers: 0 kB\nCached: 3107748 kB\nSwapCached: 0 kB\nAnonPages: 0 kB\n"
                                         f"KReclaimable: 0 kB\nSUnreclaim: 0 kB\nKernelStack: 0 kB\nPageTables: 0 kB\n"
                                         f"SecPageTables: 0 kB\nPercpu: 0 kB\n")
+        # another program on the GPU (pid 301) keeps its own part of it, which nothing tells apart: not counted, as an
+        # over-count would stop the lane that serves for one that does not fit (second code review of v1.70.2)
         r = self.collect()
-        self.assertEqual(r["serving_holds_mib"], 4 * 1024 + 96000 + (1884 - self.cp.DRIVER_IDLE_MIB))
+        self.assertEqual(r["serving_holds_mib"], 4 * 1024 + 96000)
+        self.assertEqual((r["driver_extra_mib"], r["driver_extra_sides"]), (1884 - self.cp.DRIVER_IDLE_MIB, None))
+        # that program is the OCR lane beside: a Load whose journey stops it too gets it back (the page adds it)
+        scope = self.cp.CGROUP_DIR / "system.slice" / "docker-0c0c0c0c.scope"
+        scope.mkdir(parents=True)
+        (scope / "memory.stat").write_text("anon 1073741824\nfile 0\n")
+        self.cp.CONTAINER_ID["qwen38-ocr"] = "0c0c0c0c"
+        (self.cp.ROOM_PROC / "301" / "cgroup").write_text("0::/system.slice/docker-0c0c0c0c.scope\n")
+        self.cp.LIFE["states"]["qwen38-ocr.service"] = "ready"
+        self.assertEqual(self.collect()["driver_extra_sides"], ["qwen38-ocr.service"])
+        # alone on the GPU, it is all the serving lane's
+        self.cp.STATE["gpu"] = {"data": {"procs": [{"pid": 201, "mem": "100096 MiB", "name": "VLLM::EngineCor"}]}}
+        r = self.collect()
+        self.assertEqual(r["serving_holds_mib"], 4 * 1024 + 100096 + (1884 - self.cp.DRIVER_IDLE_MIB))
+        self.assertEqual(r["driver_extra_mib"], 0)
         # with no engine serving, nothing is the lane's
         self.cp.LIFE["states"] = {}
         self.assertEqual(self.collect()["serving_holds_mib"], 0)
@@ -130,6 +146,45 @@ class TheRoomCollector(unittest.TestCase):
                                        {"name": "python3", "pid": 301, "mib": 4096, "gpu": True}])
         self.assertEqual(r["others_mib"], 25600 + 4096)
         self.assertIn("python3 25.0 GiB", r["holders"], "its anonymous memory, not its 34 GiB of VmRSS")
+
+    def test_the_lanes_own_processes_off_the_gpu_are_never_other_programs(self):
+        """Its API server, its tokenizer: in its container's cgroup, counted in its own memory already. Taken for other
+        programs, they were counted twice and named as holders of the memory the Load would free (code review and
+        verifier of v1.70.2: the Nano's vLLM API server, 1.0 GiB)."""
+        d = self.cp.ROOM_PROC / "202"
+        d.mkdir(parents=True)
+        (d / "status").write_text(f"Name:\tpython\nVmRSS:\t{2 * GIB_KIB} kB\nRssAnon:\t{int(1.6 * GIB_KIB)} kB\n")
+        (d / "cgroup").write_text("0::/system.slice/docker-abc123def.scope\n")
+        r = self.collect()
+        self.assertFalse([o for o in r["others"] if o["pid"] == 202], r["others"])
+        self.assertFalse([h for h in r["holders"] if h.startswith("python ")], r["holders"])
+
+    def test_the_lanes_beside_say_what_their_stop_frees(self):
+        """A Load stops the lanes beside first when its lane takes the box alone or leaves them too little (the page's
+        journey): what each holds, its container's anonymous memory and its GPU memory, lets the page weigh that."""
+        cp = self.cp
+        scope = cp.CGROUP_DIR / "system.slice" / "docker-0c0c0c0c.scope"
+        scope.mkdir(parents=True)
+        (scope / "memory.stat").write_text(f"anon {2 * 1024 ** 3}\nfile {1024 ** 3}\n")
+        cp.CONTAINER_ID["qwen38-ocr"] = "0c0c0c0c"
+        d = cp.ROOM_PROC / "401"
+        d.mkdir(parents=True)
+        (d / "status").write_text(f"Name:\tsglang::schedul\nRssAnon:\t{GIB_KIB // 2} kB\n")
+        (d / "cgroup").write_text("0::/system.slice/docker-0c0c0c0c.scope\n")
+        cp.STATE["gpu"]["data"]["procs"].append({"pid": 401, "mem": "11000 MiB", "name": "sglang::scheduler"})
+        cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "ready", "qwen38-ocr.service": "ready"}
+        r = self.collect()
+        self.assertEqual(r["side_holds_mib"].get("qwen38-ocr.service"), 2048 + 11000)
+        # the speech lane, which its own collector says runs (a native unit: its cgroup is its unit's)
+        sp = cp.CGROUP_DIR / "system.slice" / "qwen38-speech.service"
+        sp.mkdir(parents=True)
+        (sp / "memory.stat").write_text(f"anon {int(2.5 * 1024 ** 3)}\nfile 0\n")
+        saved = dict(cp.STATE)
+        try:
+            cp.STATE["speech"] = {"data": {"installed": True, "active": "active"}}
+            self.assertEqual(self.collect()["side_holds_mib"].get("qwen38-speech.service"), 2560)
+        finally:
+            cp.STATE.clear(); cp.STATE.update(saved)
 
     def test_with_its_cgroup_gone_it_cannot_tell_and_refuses_nothing(self):
         shutil.rmtree(self.cp.CGROUP_DIR / "system.slice" / "docker-abc123def.scope")

@@ -173,26 +173,32 @@ container_name() {
 }
 
 # True when the process $1 is one of Alzeo's engines: in a lane's container (qwen38-*), in a native lane's unit
-# (/system.slice/qwen38-*.service), or in a container docker no longer knows; and, prudence, when its cgroup cannot be
-# read or docker does not answer. False for the user's own (v1.70.2): on the machine, or in a container of theirs, a vLLM
-# or an SGLang of theirs held every lane's start back after 60 s, then again every 15 s, for good, with advice to reboot
-# that changed nothing. It is another program now, named in the journal, and the room check decides.
+# (/system.slice/qwen38-*.service), or in a container docker no longer knows; and, prudence, whenever it cannot tell:
+# its cgroup unread, docker not answering, a layout it does not know (code review of v1.70.2). False for the user's own
+# (v1.70.2): a user session or service, a system service of theirs, a container docker names otherwise; a vLLM or an
+# SGLang of theirs held every lane's start back after 60 s, then again every 15 s, for good, with advice to reboot that
+# changed nothing. It is another program now, named in the journal, and the room check decides.
 ours_engine() {
   local cg id name cname=""
-  cg="$(tail -n 1 "$PROC/$1/cgroup" 2>/dev/null)"; cg="${cg#*::}"
+  cg="$(tail -n 1 "$PROC/$1/cgroup" 2>/dev/null)"
+  case "$cg" in 0::*) cg="${cg#0::}" ;; esac   # cgroup v2; a v1 line keeps its "N:controllers:" and stays prudent below
   [ -n "$cg" ] || return 0
   case "$cg" in
     /system.slice/qwen38-*.service|/system.slice/qwen38-*.service/*) return 0 ;;
-    */docker-*.scope|*/docker-*.scope/*) id="${cg##*/docker-}"; id="${id%%.scope*}" ;;
-    /docker/*) id="${cg#/docker/}"; id="${id%%/*}" ;;
-    *) return 1 ;;
+    /user.slice/*) return 1 ;;
+    # another container runtime's (podman, containerd, CRI-O), which docker never knew: Alzeo's lanes run on docker alone
+    */libpod-*|*/cri-containerd-*|*:cri-containerd:*|*/crio-*) return 1 ;;
   esac
-  case "$id" in ''|*[!0-9a-f]*) return 0 ;; esac
-  container_name "$id"; name="$cname"
-  case "$name" in
-    ""|"?"|/qwen38-*) return 0 ;;
-    *) return 1 ;;
+  # a container, whatever the layout docker gives it (docker-<id>.scope, /docker/<id>, a cgroup-parent, cgroup v1)
+  id="$(grep -oE '[0-9a-f]{64}' <<< "$cg" | tail -1)"
+  if [ -n "$id" ]; then
+    container_name "$id"; name="$cname"
+    case "$name" in ""|"?"|/qwen38-*) return 0 ;; *) return 1 ;; esac
+  fi
+  case "$cg" in
+    /system.slice/*.service|/system.slice/*.service/*) return 1 ;;
   esac
+  return 0
 }
 
 # True when the process $1 (its comm $2, its command line $3) is what is left of an engine. Beside, a live process is the
@@ -400,16 +406,20 @@ give_up() {  # $1 the reason; returns only when this start is not given up
   n="$(timeout -k 2 10 "$SYSTEMCTL" show -p NRestarts --value "$LANE" 2>/dev/null)" || n=""
   case "$n" in ''|*[!0-9]*) n=0 ;; esac
   [ -f "$STATE_DIR/refused" ] && IFS= read -r prev < "$STATE_DIR/refused"
-  if [ "$n" -gt 0 ] && [ -n "$prev" ] \
+  # only where the head can stop that start: the unit runs it, and it is there beside this script (a clone ahead of its
+  # last install renders a unit that names it before the head is in place)
+  if [ "$n" -gt 0 ] && [ -n "$prev" ] && [ -f "${0%/*}/lane-head.sh" ] \
      && timeout -k 2 10 "$SYSTEMCTL" show -p ExecStart --value "$LANE" 2>/dev/null | grep -qF 'lane-head.sh'; then
     case "$1" in
       "the GPU driver"*) msg="preflight: $LANE needs a reboot: $1, at two starts in a row. Alzeo never reboots the box by itself: reboot it, and the lane starts at boot or with a Load" ;;
       *) msg="preflight: $LANE gave up: $1, at two starts in a row. Stop what holds it, or reboot the box if nothing does, then Load the lane again" ;;
     esac
-    printf '%s %s\n' "$inv" "$msg" > "$STATE_DIR/give-up"
-    rm -f "$STATE_DIR/refused"
-    echo "$msg"
-    exit 0
+    # its word for the head written, or no let-through at all (a full disk): the start is refused as before
+    if printf '%s %s\n' "$inv" "$msg" > "$STATE_DIR/give-up" 2>/dev/null; then
+      rm -f "$STATE_DIR/refused"
+      echo "$msg"
+      exit 0
+    fi
   fi
   printf '%s\n' "$1" > "$STATE_DIR/refused"
 }

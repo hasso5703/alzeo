@@ -36,7 +36,11 @@
     "qwen38-kolibri.service": {
       "kind": "share",
       "extra_mib": 3072,
-      "source": "Kolibri-1: the guard's reading less vLLM's own on its 1 start in its journal (2026-12-14): 2.04 GiB; the 3 GiB the guard kept before v1.70.2"
+      "target_shares": {
+        "kolibri": 0.8,
+        "kolibri-nvfp4": 0.55
+      },
+      "source": "Kolibri-1: the guard's reading less vLLM's own on its 1 start in its journal (2026-12-14): 2.04 GiB; the 3 GiB the guard kept before v1.70.2; its two targets ask their own share (install-kolibri.sh: FP8 0.80, NVFP4 0.55), which its switch writes in the unit"
     },
     "qwen38-cyber-frost-35b.service": {
       "kind": "fixed",

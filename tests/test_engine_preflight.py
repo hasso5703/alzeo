@@ -858,8 +858,10 @@ class TheVllmUnitsCheckTheirRoom(unittest.TestCase):
                 call = f"engine-preflight.sh {unit} room; [ $$? = 78 ] && exit 78;"
                 self.assertIn(call, start)
                 self.assertLess(start.index(call), start.index("/usr/bin/docker run"), "before its engine")
+                # a Type=notify unit (the Nano) says READY first: systemctl start, which the cockpit's unit action waits
+                # for 90 s, never waits on its room (code review of v1.70.2)
                 if "systemd-notify --ready" in start:
-                    self.assertLess(start.index(call), start.index("systemd-notify --ready"), "within the start")
+                    self.assertLess(start.index("systemd-notify --ready"), start.index(call), "after READY")
                 self.assertIn(f"ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh {unit}\n", text)
                 # the refusal is the main process's exit, which systemd starts again unless told: refused once
                 self.assertIn("\nRestart=always\n", text)
@@ -873,8 +875,8 @@ class TheVllmUnitsCheckTheirRoom(unittest.TestCase):
 
 class TheMainUnitsCheckTheirMeasuredRoom(unittest.TestCase):
     """v1.70.2: the lanes whose need is measured on the reference box (lanes/room.json) run the measured room check
-    inside their ExecStart, before their engine (the Nano before it tells systemd it is ready, its start's timeout past
-    the 10 min wait), and every main engine unit keeps a refusal (exit 78) from being started again."""
+    inside their ExecStart, before their engine (the Nano after it tells systemd it is ready), and every main engine
+    unit keeps a refusal (exit 78) from being started again."""
     # (template, unit): the 27B's need was measured with its 1M template, which install.sh installs as qwen38-sglang
     MEASURED = (("qwen38-sglang-1m", "qwen38-sglang"), ("qwen38-qwen4-35b", "qwen38-qwen4-35b"),
                 ("qwen38-qwen4-35b-fp8", "qwen38-qwen4-35b-fp8"), ("qwen38-cyber-frost-35b", "qwen38-cyber-frost-35b"))
@@ -895,19 +897,20 @@ class TheMainUnitsCheckTheirMeasuredRoom(unittest.TestCase):
                 engine = start.index("docker run")
                 self.assertLess(start.index(call), engine, "before its engine")
                 if "systemd-notify --ready" in start:
-                    self.assertLess(start.index(call), start.index("systemd-notify --ready"), "before it says it is ready")
-                    m = re.search(r"\nTimeoutStartSec=(\d+)min\n", text)
-                    self.assertTrue(m and int(m.group(1)) * 60 > 600, "its start's timeout covers the 10 min wait")
+                    self.assertLess(start.index("systemd-notify --ready"), start.index(call), "after it says it is ready")
                 self.assertRegex(text, r"\nRestartPreventExitStatus=([0-9 ]* )?78( [0-9 ]*)?\n")
 
-    def test_the_nano_checks_its_share_before_it_says_it_is_ready_and_its_timeout_covers_the_wait(self):
+    def test_the_nano_checks_its_share_after_it_says_it_is_ready_and_before_its_engine(self):
+        """The Nano is Type=notify: systemctl start waits for its READY, and the cockpit's unit action for 90 s. Its room
+        wait (up to 10 min) comes after READY, as in the Type=simple units, so a Load does not time out on it (code
+        review of v1.70.2), and no longer start timeout of its own is needed."""
         text = (REPO / "systemd" / "qwen38-mistral-5-nano.service.template").read_text(encoding="utf-8")
         start = self.exec_start(text)
         call = "engine-preflight.sh qwen38-mistral-5-nano.service room; [ $$? = 78 ] && exit 78;"
         self.assertIn(call, start)
-        self.assertLess(start.index(call), start.index("systemd-notify --ready"))
-        m = re.search(r"\nTimeoutStartSec=(\d+)min\n", text)
-        self.assertTrue(m and int(m.group(1)) * 60 > 600)
+        self.assertLess(start.index("systemd-notify --ready"), start.index(call))
+        self.assertLess(start.index(call), start.index("docker run"))
+        self.assertNotIn("\nTimeoutStartSec=", text)
 
     def test_a_unit_whose_start_can_refuse_with_78_is_not_started_again_after_it(self):
         """The converse of test_unit_lessons.py's lesson (RestartPreventExitStatus=78 only where the main process can exit
@@ -974,6 +977,26 @@ exit 1""")
                 rc, out, _ = self.box.run()
                 self.assertEqual(rc, 1, out)
                 self.assertIn(f"what is left of an engine still holds 48 GiB of GPU memory: {pid} VLLM::EngineCor", out)
+
+    def test_a_cgroup_of_any_other_layout_stays_prudent(self):
+        """Prudence (code review of v1.70.2): only a layout it knows is the user's (a user session or service, a system
+        service of theirs, a container docker names otherwise) lets a start through. cgroup v1, a custom cgroup-parent or
+        a nested docker tree: its container id is looked for and asked of docker, and with none it is Alzeo's."""
+        for pid, cg, rc in (("231", f"12:pids:/system.slice/docker-{OURS_ID}.scope", 1),
+                            ("232", f"/gpu/{OURS_ID}", 1),
+                            ("233", f"/kubepods/burstable/pod1/{USER_ID}", 0),
+                            ("234", "/some/where/else", 1),
+                            ("235", "/system.slice/vllm-of-mine.service", 0),
+                            # another container runtime's, which docker never knew: Alzeo's lanes run on docker alone
+                            # (second code review: "a container docker no longer knows" stopped every lane for good)
+                            ("236", f"/machine.slice/libpod-{GONE_ID}.scope/container", 0),
+                            ("237", f"/kubepods.slice/kubepods-pod1.slice/cri-containerd-{GONE_ID}.scope", 0),
+                            ("238", f"/system.slice/crio-{GONE_ID}.scope", 0)):
+            with self.subTest(cgroup=cg):
+                self.engine(pid, cg)
+                (self.box.proc / pid / "cgroup").write_text((cg if ":" in cg.split("/")[0] else "0::" + cg) + "\n")
+                code, out, _ = self.box.run()
+                self.assertEqual(code, rc, out)
 
     def test_a_docker_that_does_not_answer_or_a_cgroup_unread_stays_prudent(self):
         self.box.docker("sleep 5")
@@ -1066,6 +1089,34 @@ case "$3" in NRestarts) cat {self.box.t}/nrestarts ;; ExecStart) cat {self.box.t
         rc, out, _ = self.run_guard(self.INV[2], mode="beside")
         self.assertEqual(rc, 1, out)
         self.assertNotIn("needs a reboot", out)
+
+    def test_it_never_lets_a_start_through_that_the_head_could_not_stop(self):
+        """At its second refusal it exits 0 for the head to stop that start: only when its word for the head is written
+        and the head is there beside it; else it refuses as before (code review of v1.70.2: a full disk, a head missing
+        from a clone ahead of its last install, and the engine would start on memory the driver kept)."""
+        self.run_guard(self.INV[0])
+        self.restarts(1)
+        # its word cannot be written
+        (self.state / "qwen38-test.service").chmod(0o500)
+        try:
+            rc, out, _ = self.run_guard(self.INV[1])
+        finally:
+            (self.state / "qwen38-test.service").chmod(0o700)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("NOT starting", out)
+        # the head is not beside it: a copy of the guard alone
+        alone = self.box.t / "alone"
+        alone.mkdir()
+        shutil.copy(GUARD, alone / "engine-preflight.sh")
+        env = {"PATH": "/usr/bin:/bin", "QWEN38_PREFLIGHT_MEMINFO": str(self.box.t / "meminfo"),
+               "QWEN38_PREFLIGHT_SMI": str(self.box.t / "smi"), "QWEN38_PREFLIGHT_PROC": str(self.box.proc),
+               "QWEN38_PREFLIGHT_WAIT_S": "1", "QWEN38_PREFLIGHT_STEP_S": "1", "QWEN38_PREFLIGHT_DOCKER": str(self.box.t / "docker"),
+               "QWEN38_PREFLIGHT_ROOM_FILE": str(self.box.t / "room.json"), "INVOCATION_ID": self.INV[2],
+               "QWEN38_LANE_STATE": str(self.state), "QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl")}
+        r = subprocess.run(["bash", str(alone / "engine-preflight.sh"), "qwen38-test.service"], capture_output=True,
+                           text=True, env=env, timeout=60)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("needs a reboot", r.stdout + r.stderr)
 
     def test_a_start_that_goes_ahead_forgets_the_refusal_before_it(self):
         self.run_guard(self.INV[0])

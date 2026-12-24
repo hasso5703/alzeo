@@ -1746,17 +1746,20 @@ function pickNano(target, opts){
   const read = () => {
     const k = windowPick.value, b = budget.value, info = cfg.windows[k], share = info.memory[b];
     const total = F.machine?.mem?.MemTotal;
+    // each budget by its own journey: the one it serves with now starts nothing, and is never said not to fit
+    const weigh = x => { const js = laneJourneySteps(target, {nano_window: k, nano_budget: x, nano_boot: 'keep'});
+      return startsLane(js, MISTRAL_5_NANO_UNIT) ? nanoRoom(info.memory[x], js) : null; };
     for (const option of budget.options){
       const fraction = info.memory[option.value];
       if (!fraction) continue;
       const size = total ? fmtGiB(fraction * total) : (100 * fraction).toFixed(1) + '%';
-      const nr = nanoRoom(fraction);
+      const nr = weigh(option.value);
       setText(option, nanoBudgetLabel[option.value] + ' · ' + size + (nr && !nr.fits ? ' · does not fit now' : ''));
     }
     const aim = total ? fmtGiB((1 - share) * total) + ' outside the target, including the OS.'
       : 'The target includes model weights and cache.';
     const purpose = {compact: 'Leaves room for other apps.', shared: 'Extra cache for parallel work.', dedicated: 'Largest shared cache for a dedicated box.'};
-    const chosen = nanoRoom(share);
+    const chosen = weigh(b);
     setText('sh-nano-memory', purpose[b] + ' ' + aim + (chosen && !chosen.fits ? ' ' + nanoRoomSaid(nanoBudgetLabel[b], chosen) : ''));
     const major = F.ocEnabled && (F.ocMajor || F.agent?.major_choice);
     const threshold = major === '1' ? info.compaction_v1 : info.compaction;
@@ -1797,20 +1800,23 @@ function askJourney(target, opts = {}){
     return toast('Stop Nano before starting Clipstral. ' + NANO_CLIPSTRAL_NOTE, 'warn', 7000);
   // v1.70.2: a lane that would not fit once the serving lane stops is refused BEFORE any
   // step runs, so the lane that serves keeps serving, and the numbers say what to close
-  const room = roomVerdict(unit);
   // the Nano's window is where a smaller budget is chosen: it opens, and weighs each budget itself (pickNano, drawJourney)
-  if (room && room.verdict === 'no' && unit !== MISTRAL_5_NANO_UNIT) return toast(roomRefusal(target, unit, room), 'err', 14000);
+  const plan = unit === MISTRAL_5_NANO_UNIT ? [] : laneJourneySteps(target, null);
+  const room = startsLane(plan, unit) ? roomJourney(target, unit, plan) : null;
+  if (room && room.verdict === 'no') return toast(roomRefusal(target, unit, room), 'err', 14000);
   drawJourney(target, opts, pickNano(target, opts), false);
 }
 // What a budget of the Nano asks once the serving lane stops, as the cockpit weighs a share lane (its share of the memory,
 // its measured extra and what is kept beside it): null when the cockpit has no verdict of the Nano to weigh it with.
-function nanoRoom(fraction){
+function nanoRoom(fraction, steps){
   const r = F.room, v = r && r.units ? r.units[MISTRAL_5_NANO_UNIT] : null;
   if (!v || v.kind !== 'share' || !(r.mem_total_mib > 0) || typeof v.extra_mib !== 'number'
       || typeof v.free_after_mib !== 'number' || !(fraction > 0)) return null;
   const need = Math.ceil(Math.floor(r.mem_total_mib * 1024 * fraction) / 1024) + v.extra_mib, keep = r.keep_mib || 4096;
-  const short = Math.max(0, need + keep - v.free_after_mib);
-  return {need, keep, short, fits: short === 0, free: v.free_after_mib};
+  // the lanes beside that its journey stops first give their memory back (Clipstral always, the OCR lane)
+  const free = v.free_after_mib + roomFreedBy(steps);
+  const short = Math.max(0, need + keep - free);
+  return {need, keep, short, fits: short === 0, free};
 }
 function nanoRoomSaid(label, nr){
   const serving = F.room && F.room.serving && F.room.serving !== MISTRAL_5_NANO_UNIT ? F.room.serving : null;
@@ -1822,6 +1828,52 @@ function nanoRoomSaid(label, nr){
 function roomVerdict(unit){
   const v = F.room && F.room.units ? F.room.units[unit] : null;
   return v && v.verdict ? v : null;
+}
+// What the lanes beside that a journey stops first give back (a lane that takes the box alone stops them all, one that
+// leaves them too little stops those): their memory as the cockpit counts it (side_holds_mib).
+function roomFreedBy(steps){
+  const r = F.room || {}, side = r.side_holds_mib || {};
+  const stopped = (steps || []).filter(s => s.name === 'unit' && s.params && s.params.verb === 'stop').map(s => s.params.unit);
+  // the driver's own memory for the engines comes back once these stops leave none on the GPU
+  const last = r.driver_extra_mib > 0 && Array.isArray(r.driver_extra_sides) && r.driver_extra_sides.length > 0
+    && r.driver_extra_sides.every(u => stopped.includes(u));
+  return stopped.reduce((a, u) => a + (typeof side[u] === 'number' ? side[u] : 0), last ? r.driver_extra_mib : 0);
+}
+// Whether these steps start this lane: a boot choice or a lane that serves already asks for no room.
+const startsLane = (steps, unit) => (steps || []).some(s => s.name === 'unit' && s.params.unit === unit && ['start', 'restart'].includes(s.params.verb));
+// The room again, right before the lane that serves stops: the switch before it can download for an hour, and the box
+// fill meanwhile (second code review of v1.70.2). The refusal in words, null when the Load goes on.
+function roomBeforeStop(S, st){
+  if (st.name !== 'unit' || !['stop', 'restart'].includes(st.params.verb) || !F.room || st.params.unit !== F.room.serving) return null;
+  const unit = TARGET_UNIT(S.target);
+  if (!startsLane(S.steps, unit)) return null;
+  if (S.nano){
+    const nr = nanoRoom(engines()[unit]?.nano?.windows?.[S.nano.nano_window]?.memory?.[S.nano.nano_budget], S.steps);
+    return nr && !nr.fits ? nanoRoomSaid(nanoBudgetLabel[S.nano.nano_budget], nr) : null;
+  }
+  const room = roomJourney(S.target, unit, S.steps);
+  return room && room.verdict === 'no' ? roomRefusal(S.target, unit, room) : null;
+}
+// The cockpit's verdict weighed for this Load's own journey (code review of v1.70.2): the share of the target it loads,
+// where a lane's share changes with its target (Kolibri's FP8 0.80 and NVFP4 0.55), and what its journey's stops of the
+// lanes beside give back. Null when there is none: a share lane's other target with no share in the table is left to
+// its start's own check.
+function roomJourney(target, unit, steps){
+  const r = F.room, v = roomVerdict(unit);
+  if (!v || typeof v.free_after_mib !== 'number' || typeof v.need_mib !== 'number') return v;
+  let need = v.need_mib;
+  if (v.kind === 'share' && unit !== MISTRAL_5_NANO_UNIT){
+    const ts = v.target_shares ? v.target_shares[target] : undefined;
+    if (typeof ts === 'number' && r.mem_total_mib > 0 && typeof v.extra_mib === 'number')
+      need = Math.ceil(Math.floor(r.mem_total_mib * 1024 * ts) / 1024) + v.extra_mib;
+    else if ((engines()[unit] || {}).target && engines()[unit].target !== target) return null;
+  }
+  const freed = roomFreedBy(steps);
+  if (need === v.need_mib && !freed) return v;
+  const keep = r.keep_mib || 4096, free = v.free_after_mib + freed, full = need + keep;
+  const min = v.kind === 'adaptive' && typeof v.min_need_mib === 'number' ? v.min_need_mib + keep : null;
+  const verdict = free >= full ? 'fits' : min != null && free >= min ? 'smaller' : v.kind === 'adaptive' && min == null ? 'warn' : 'no';
+  return {...v, need_mib: need, free_after_mib: free, short_mib: Math.max(0, full - free), verdict, fits: verdict !== 'no'};
 }
 const roomGiB = mib => (mib / 1024).toFixed(1);
 function roomHolders(){
@@ -1849,7 +1901,7 @@ function drawJourney(target, opts, nano, refresh){
   // which are a Load's that takes that turn from the lane that serves, is true of it (code review of v1.60.0)
   const serving = BESIDE_UNITS.has(unit) ? null : servingEngine();
   const warns = roomWarns(unit, target, steps);
-  const room = roomVerdict(unit);
+  const room = nano || !startsLane(steps, unit) ? null : roomJourney(target, unit, steps);
   // a lane that sizes its pool to what it finds, its minimum not measured: never refused, told the numbers
   if (room && room.verdict === 'warn')
     warns.push(`${TARGET_NAME[target]} takes ${roomGiB(room.need_mib)} GiB from an empty box, and the box would have `
@@ -1897,7 +1949,7 @@ function drawJourney(target, opts, nano, refresh){
     setText('sh-status', confirmed ? 'Nano is using these settings. Change an option to reload.'
       : 'These settings are saved. Waiting for the engine to confirm the active profile.');
   }
-  const nr = nano && steps.length ? nanoRoom(engines()[unit]?.nano?.windows?.[nano.nano_window]?.memory?.[nano.nano_budget]) : null;
+  const nr = nano && startsLane(steps, unit) ? nanoRoom(engines()[unit]?.nano?.windows?.[nano.nano_window]?.memory?.[nano.nano_budget], steps) : null;
   if (nr && !nr.fits){
     go.disabled = true;
     setText('sh-status', `Too little memory for ${nanoBudgetLabel[nano.nano_budget]} now: choose a smaller budget, or close what `
@@ -2005,7 +2057,9 @@ async function runJourney(){
   try {
     for (let i = S.idx; i < S.steps.length; i++){
       S.at = i;
-      const st = S.steps[i]; jStep(i, 'run');
+      const st = S.steps[i], full = roomBeforeStop(S, st);
+      if (full){ fail = {i, text: `Step ${i + 1} was not run. ${full}`}; break; }
+      jStep(i, 'run');
       setText('sh-status', `Step ${i + 1} of ${S.steps.length}: ${st.title}…`);
       let r;
       try { r = await runAction(st.name, st.params); } catch(e){ r = {ok: false, status: 0, out: {error: e.message}}; }
@@ -2302,8 +2356,8 @@ function renderBanners(state, errors){
     else if (e.state === 'failed' && e.gaveup) { if (!otherUp(n)) add('err', `${name} stopped trying to start.`, `${sentence(e.gaveup)}.`); }
     else if (e.state === 'failed' && e.refused) add('err', `${name} is not starting.`, `${sentence(e.refused)}. ` + (e.restarting ? 'systemd checks again every 15 s and starts it once that memory is back; if nothing holds it, a reboot frees it.' : 'Start it again from Lanes once that memory is back; if nothing holds it, a reboot frees it.'));
     else if (e.state === 'failed' && e.restarting && e.crashed_serving) add('warn', `${name} stopped while it was serving and is starting again.`, 'systemd starts it again 15 s after it stops, and the lane comes back by itself. Its journal in Logs says why it stopped.');
-    // a main lane's head stops it at its engine's second stop in a row before it answered (v1.70.2): no loop to end by hand
-    else if (e.state === 'failed' && e.restarting && !BESIDE_UNITS.has(n)) add('err', `${name} keeps crashing.`, `It dies and systemd starts it again 15 s later${e.restarts ? ` (${e.restarts} so far)` : ''}; it stops trying by itself if its engine dies twice in a row before it answers. Its journal is in Logs.`);
+    // a main lane's head stops it (v1.70.2, lanes/lane-head.sh): no loop to end by hand
+    else if (e.state === 'failed' && e.restarting && !BESIDE_UNITS.has(n)) add('err', `${name} keeps crashing.`, `It dies and systemd starts it again 15 s later${e.restarts ? ` (${e.restarts} so far)` : ''}; it stops trying by itself at its engine's second death in a row while it loads, or after 10 minutes of deaths within seconds. Its journal is in Logs.`);
     else if (e.state === 'failed' && e.restarting) add('err', `${name} keeps crashing.`, `It dies during startup and systemd relaunches it every 15 s${e.restarts ? ` (${e.restarts} so far)` : ''}. Stop it from Lanes to end the loop; its journal is in Logs.`);
     else if (e.state === 'failed' && e.result === 'timeout') add('warn', `${name} was killed while stopping.`, 'It did not exit within its stop timeout. Nothing broke while it served: start it again when you need it.');
     else if (e.state === 'failed') add('err', `${name} failed.`, 'systemd reports the unit failed. Read its journal in Logs, then start it again from Lanes.');

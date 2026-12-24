@@ -556,6 +556,150 @@ class ThePoolLegendNamesNoLaneWhenNoneServes(unittest.TestCase):
         self.assertIn("RadixArk, GPU allocations", r)
 
 
+class TheLoadWeighsItsOwnJourney(unittest.TestCase):
+    """v1.70.2 (code review and verifier): the Load's verdict is weighed for the journey it runs: the lanes beside that its
+    journey stops first give their memory back (a lane that takes the box alone stops them all), and a lane whose share
+    changes with its target (Kolibri: FP8 0.80, NVFP4 0.55) is weighed by the target it loads."""
+
+    def page(self, target, unit, room, beside_up=()):
+        return run(self, r"""
+        const units = JSON.parse(JSON.stringify(UNITS)), args = %s;
+        units.units['qwen38-sglang.service'] = {active: 'active', enabled: 'enabled'};
+        units.units[args.unit] = {active: 'inactive', enabled: 'disabled'};
+        const lifes = {'qwen38-sglang.service': eng('ready', {target: 'stock'}),
+                       [args.unit]: eng('stopped', {target: args.installed || args.target})};
+        for (const b of args.beside) { units.units[b] = {active: 'active', enabled: 'enabled'}; lifes[b] = eng('ready'); }
+        const now = Date.now() / 1000;
+        apply({config: {data: CONFIG, ts: now}, units: {data: units, ts: now}, lifecycle: {data: life(lifes), ts: now},
+               room: {data: args.room, ts: now}});
+        showView('lanes');
+        askJourney(args.target);
+        report({open: !$('scrim').hidden, toast: toastText(),
+                steps: [...$('sh-journey').children].map(li => li.textContent)});
+        """ % json.dumps({"target": target, "unit": unit, "room": room, "beside": list(beside_up),
+                          "installed": room.get("installed")}))
+
+    def test_a_lane_that_takes_the_box_alone_counts_the_lanes_beside_it_stops(self):
+        room = {"serving": "qwen38-sglang.service", "avail_mib": 4096, "keep_mib": 4096, "mem_total_mib": 124546,
+                "holders": [], "side_holds_mib": {"qwen38-ocr.service": 13312, "qwen38-clipstral.service": 5120},
+                "units": {"qwen38-deepseek-v41.service": {"fits": False, "verdict": "no", "free_after_mib": 102400,
+                                                          "short_mib": 16384, "need_mib": 114688, "kind": "fixed"}}}
+        r = self.page("deepseek-v41", "qwen38-deepseek-v41.service", room,
+                      beside_up=("qwen38-ocr.service", "qwen38-clipstral.service"))
+        self.assertTrue(r["open"], r["toast"])
+        self.assertTrue(any("Stop" in st and "OCR" in st for st in r["steps"]), r["steps"])
+        # the driver's own memory for the engines comes back too once none is left on the GPU: 116.7 GiB, 116 asked
+        tight = dict(room, driver_extra_mib=700, driver_extra_sides=["qwen38-ocr.service"],
+                     units={"qwen38-deepseek-v41.service": dict(room["units"]["qwen38-deepseek-v41.service"], free_after_mib=100000)})
+        r = self.page("deepseek-v41", "qwen38-deepseek-v41.service", tight,
+                      beside_up=("qwen38-ocr.service", "qwen38-clipstral.service"))
+        self.assertTrue(r["open"], r["toast"])
+        r = self.page("deepseek-v41", "qwen38-deepseek-v41.service", dict(tight, driver_extra_sides=None),
+                      beside_up=("qwen38-ocr.service", "qwen38-clipstral.service"))
+        self.assertFalse(r["open"], "another program stays on the GPU: that memory is not counted")
+        # without those lanes beside, the same numbers do not fit
+        r = self.page("deepseek-v41", "qwen38-deepseek-v41.service", dict(room, side_holds_mib={}))
+        self.assertFalse(r["open"])
+        self.assertIn("short.", r["toast"])
+
+    def test_kolibri_is_weighed_by_the_target_it_loads(self):
+        room = {"serving": "qwen38-sglang.service", "avail_mib": 4096, "keep_mib": 4096, "mem_total_mib": 124546,
+                "holders": [], "side_holds_mib": {}, "installed": "kolibri",
+                "units": {"qwen38-kolibri.service": {"fits": False, "verdict": "no", "free_after_mib": 81920,
+                                                     "short_mib": 24885, "need_mib": 102709, "kind": "share", "share": 0.8,
+                                                     "extra_mib": 3072, "target_shares": {"kolibri": 0.8, "kolibri-nvfp4": 0.55}}}}
+        r = self.page("kolibri-nvfp4", "qwen38-kolibri.service", room)
+        self.assertTrue(r["open"], "NVFP4, 0.55: 71.6 GiB and 4 beside fit in 80 " + r["toast"])
+        r = self.page("kolibri", "qwen38-kolibri.service", room)
+        self.assertFalse(r["open"])
+        self.assertIn("short.", r["toast"])
+        # a share lane whose other target has no share in the table: no verdict, its start checks itself
+        room2 = dict(room, units={"qwen38-kolibri.service": {k: x for k, x in room["units"]["qwen38-kolibri.service"].items()
+                                                             if k != "target_shares"}})
+        r = self.page("kolibri-nvfp4", "qwen38-kolibri.service", room2)
+        self.assertTrue(r["open"], r["toast"])
+
+    NANO = r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'512k', budget:'dedicated', windows:{
+          '512k':{tokens:524288, memory:{compact:0.635, shared:0.74, dedicated:0.82}, compaction:400000}}};
+        const now = Date.now() / 1000, units = JSON.parse(JSON.stringify(UNITS));
+        // 107.2 GiB once it stops, where Maximum asks 107.7 to start: it serves with it all the same
+        const v = {fits: false, verdict: 'no', free_after_mib: 109773, short_mib: 547, need_mib: 106224, kind: 'share', share: 0.82,
+                   extra_mib: 4096};
+        const room = {serving: unit, avail_mib: 7168, holders: [], mem_total_mib: 124546, keep_mib: 4096, units: {[unit]: v}};
+    """
+
+    def test_what_starts_nothing_is_never_refused_for_room(self):
+        """Second code review of v1.70.2: "Set Nano at boot" is one switch step, no start: its button was greyed with "Too
+        little memory". And the budget the Nano serves with now was said not to fit."""
+        r = run(self, self.NANO + r"""
+        units.units[unit] = {active: 'active', enabled: 'disabled'};
+        apply({config: {data: CONFIG, ts: now}, units: {data: units, ts: now},
+               lifecycle: {data: life({[unit]: eng('ready', {target, nano})}), ts: now}, room: {data: room, ts: now}});
+        F.machine = {mem: {MemTotal: 127535268 * 1024}};
+        showView('lanes');
+        askJourney(target);
+        $('sh-nano-boot').checked = true; $('sh-nano').onchange();
+        const steps = SHEET.steps.map(s => s.name === 'unit' ? s.params.verb : s.name);
+        report({steps, bootOnly: nanoBootOnly(SHEET.steps), go: $('sh-go').disabled, status: txt('sh-status'),
+                maxi: Array.from($('sh-nano-budget').options, o => o.textContent)[2]});
+        """)
+        self.assertTrue(r["bootOnly"], r)
+        self.assertFalse(r["go"], r)
+        self.assertNotIn("Too little memory", r["status"])
+        self.assertNotIn("does not fit", r["maxi"], "it serves with that budget now")
+
+    def test_a_lane_that_already_serves_is_said_to_and_not_refused_for_room(self):
+        r = run(self, r"""
+        const unit = 'qwen38-qwen4-35b-fp8.service', now = Date.now() / 1000, units = JSON.parse(JSON.stringify(UNITS));
+        units.units['qwen38-sglang.service'] = {active: 'inactive', enabled: 'disabled'};
+        units.units[unit] = {active: 'active', enabled: 'enabled'};
+        const room = {serving: unit, avail_mib: 2048, holders: [], keep_mib: 4096, mem_total_mib: 124546,
+                      units: {[unit]: {fits: false, verdict: 'no', free_after_mib: 49152, short_mib: 2792, need_mib: 47848, kind: 'fixed'}}};
+        apply({config: {data: CONFIG, ts: now}, units: {data: units, ts: now},
+               lifecycle: {data: life({[unit]: eng('ready', {target: 'qwen4-35b-fp8'})}), ts: now}, room: {data: room, ts: now}});
+        showView('lanes');
+        const steps = laneJourneySteps('qwen4-35b-fp8', null).length;
+        askJourney('qwen4-35b-fp8');
+        report({steps, toast: toastText()});
+        """)
+        if r["steps"] == 0:
+            self.assertIn("already serving", r["toast"])
+        self.assertNotIn("short.", r["toast"])
+
+    def test_the_room_is_weighed_again_right_before_the_serving_lane_stops(self):
+        """Its switch can download for an hour, and the box fill meanwhile: weighed once, when the window opened, the Load
+        then stopped the lane that served and its own start was refused, no lane left (second code review of v1.70.2)."""
+        r = run(self, r"""
+        const unit = 'qwen38-qwen4-35b-fp8.service', now = Date.now() / 1000, units = JSON.parse(JSON.stringify(UNITS));
+        units.units['qwen38-sglang.service'] = {active: 'active', enabled: 'enabled'};
+        units.units[unit] = {active: 'inactive', enabled: 'disabled'};
+        const v = {fits: true, verdict: 'fits', free_after_mib: 61440, short_mib: 0, need_mib: 47848, kind: 'fixed'};
+        const room = {serving: 'qwen38-sglang.service', avail_mib: 8192, holders: ['python3 25.0 GiB'], keep_mib: 4096,
+                      mem_total_mib: 124546, units: {[unit]: v}};
+        apply({config: {data: CONFIG, ts: now}, units: {data: units, ts: now},
+               lifecycle: {data: life({'qwen38-sglang.service': eng('ready', {target: 'stock'}), [unit]: eng('stopped', {target: 'qwen4-35b-fp8'})}), ts: now},
+               room: {data: room, ts: now}});
+        showView('lanes');
+        askJourney('qwen4-35b-fp8');
+        const ran = [];
+        runAction = async (name, params) => { ran.push(name === 'unit' ? params.verb + ' ' + params.unit : name);
+          // the box fills while the first step runs
+          F.room = {...room, units: {[unit]: {...v, fits: false, verdict: 'no', free_after_mib: 40960, short_mib: 10984}}};
+          return {ok: true, status: 202, out: {job: 'j'}}; };
+        waitJob = async () => ({ok: true});
+        waitFor = async () => true;
+        await runJourney();
+        report({ran, status: txt('sh-status'), label: laneLabel('qwen38-sglang.service'), plan: SHEET.steps.map(s => s.name === 'unit' ? s.params.verb + ' ' + s.params.unit : s.name)});
+        """)
+        self.assertIn("stop qwen38-sglang.service", r["plan"])
+        self.assertTrue(r["plan"].index("stop qwen38-sglang.service") > 0, r["plan"])
+        self.assertNotIn("stop qwen38-sglang.service", r["ran"], "the lane that serves is never stopped for it")
+        self.assertIn("GiB short.", r["status"])
+        self.assertIn(f"{r['label']} keeps serving.", r["status"])
+
+
 class ThePoolShowsTheOtherPrograms(unittest.TestCase):
     """v1.70.2 (discussion #99): the pool of Now counted every GPU allocation as the serving lane's, another program's
     included, and folded another program's memory into the system's, unnamed: a box whose memory another service held
@@ -1961,8 +2105,8 @@ class TheStartGuardAndALostSchedulerAreSaidAsTheyAre(unittest.TestCase):
         report({main, beside: txt('banners')});
         """)
         self.assertIn("Kolibri-1 keeps crashing.", r["main"])
-        self.assertIn("systemd starts it again 15 s later (1 so far); it stops trying by itself if its engine dies twice in "
-                      "a row before it answers.", r["main"])
+        self.assertIn("systemd starts it again 15 s later (1 so far); it stops trying by itself at its engine's second death in "
+                      "a row while it loads, or after 10 minutes of deaths within seconds.", r["main"])
         self.assertNotIn("end the loop", r["main"])
         self.assertIn("keeps crashing.", r["beside"])
         self.assertIn("Stop it from Lanes to end the loop", r["beside"], "a lane beside has no head: it still loops")

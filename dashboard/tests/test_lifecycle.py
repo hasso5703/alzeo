@@ -3472,10 +3472,11 @@ class TheRoomOfEveryLane(unittest.TestCase):
         self.assertEqual((v["verdict"], v["need_mib"]), ("no", 116 * self.GIB - 4096), v)
         st = lc.room_state(table, avail_mib=16 * self.GIB, configs={"qwen38-deepseek-v41.service": unit}, **kw)
         self.assertEqual(st["units"]["qwen38-deepseek-v41.service"]["verdict"], "fits")
-        # a box that chose a lower gate: the measured need decides
+        # a box that chose a lower gate (DEEPSEEK_V41_MEM_GATE_GIB, "at your own risk", kept across Loads): its gate
+        # decides, as it does at the start (verifier of v1.70.2: a 112.3 GiB box was refused every Load)
         st = lc.room_state(table, avail_mib=int(15.8 * self.GIB),
-                           configs={"qwen38-deepseek-v41.service": unit.replace("-ge 116", "-ge 112")}, **kw)
-        self.assertEqual(st["units"]["qwen38-deepseek-v41.service"]["need_mib"], 114346)
+                           configs={"qwen38-deepseek-v41.service": unit.replace("-ge 116", "-ge 110")}, **kw)
+        self.assertEqual(st["units"]["qwen38-deepseek-v41.service"]["need_mib"], 110 * self.GIB - 4096)
 
     def test_a_share_lane_says_its_share_and_extra_so_another_budget_can_be_weighed(self):
         """The Nano's Load window weighs each of its budgets before the Load (v1.70.2): the state says the share and
@@ -3493,6 +3494,17 @@ class TheRoomOfEveryLane(unittest.TestCase):
         self.assertEqual((st["others"], st["others_mib"]), (others, 32768))
         st = lc.room_state({"units": {}}, avail_mib=10 * self.GIB, serving=None, serving_holds_mib=0, holders=[])
         self.assertEqual((st["others"], st["others_mib"]), ([], 0))
+
+    def test_a_share_lane_with_a_share_per_target_and_the_lanes_beside_go_through(self):
+        """Kolibri's FP8 asks 0.80 of the memory, its NVFP4 0.55 (install-kolibri.sh): the page weighs the target it loads.
+        And what the lanes beside hold, which a Load stops first when its lane takes the box alone."""
+        table = {"units": {"qwen38-kolibri.service": {"kind": "share", "extra_mib": 3072,
+                                                      "target_shares": {"kolibri": 0.80, "kolibri-nvfp4": 0.55}}}}
+        st = lc.room_state(table, avail_mib=10 * self.GIB, serving=None, serving_holds_mib=0, holders=[],
+                           shares={"qwen38-kolibri.service": 0.80}, mem_total_mib=124546,
+                           side_holds={"qwen38-ocr.service": 13312})
+        self.assertEqual(st["units"]["qwen38-kolibri.service"]["target_shares"], {"kolibri": 0.80, "kolibri-nvfp4": 0.55})
+        self.assertEqual(st["side_holds_mib"], {"qwen38-ocr.service": 13312})
 
     def test_no_reading_tells_nothing(self):
         st = lc.room_state(self.TABLE, avail_mib=None, serving=None, serving_holds_mib=0, holders=[])

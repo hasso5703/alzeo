@@ -36,7 +36,10 @@ and refuses the start while it finds:
 - **GPU memory still held by what is left of an engine**: an engine process (SGLang's title is
   `sglang::<part>` or its command line names sglang; vLLM's engine core is `VLLM::EngineCore` and
   its API server a command line running `vllm serve`), or a process the driver still lists and
-  the system no longer has, holding more than 2 GiB;
+  the system no longer has, holding more than 2 GiB. Since v1.70.2 an engine counts only when it is
+  Alzeo's (in a container named `qwen38-*` or one docker no longer knows, in a native lane's unit, or
+  when the guard cannot tell): a vLLM or an SGLang of your own, on the machine or in a container of
+  yours, is another program, and no longer holds every lane's start back;
 - **memory the driver keeps that no process accounts for**: on this unified-memory machine a
   GPU allocation is in none of the kernel's own categories, so MemTotal minus all of them is
   what the driver holds. Measured: 1.1 GiB with no engine and a desktop session, the engine's
@@ -45,9 +48,12 @@ and refuses the start while it finds:
 
 Nothing else blocks a start, another program's GPU memory included: the journal names it,
 and the engine sizes its pool to what it finds, as it always did. A refused start fails the
-attempt; systemd tries again 15 s later, so the wait goes on across attempts, and the lane
-starts by itself once the memory is back (one attempt fits in the 90 s systemd gives a start
-step). Its lines start with `preflight:`, in the unit's journal:
+attempt, and systemd tries again 15 s later: the lane starts by itself if the memory is back by then
+(one attempt fits in the 90 s systemd gives a start step). A second refusal in a row stops the lane
+(v1.70.2, about 2 min 30 in all): a driver that does not answer never came back by itself on the reference
+box, only a reboot ended it, and the lane was tried again every 15 s until then. The cockpit then shows
+**the box needs a reboot**, which Alzeo never does by itself, or what holds the memory and has to be
+stopped. Its lines start with `preflight:`, in the unit's journal:
 
 ```
 preflight: qwen38-sglang.service waits: what is left of an engine still holds 16 GiB of GPU memory: 1756018 sglang::stuck 16578 MiB
@@ -83,6 +89,31 @@ is missing** with the path, until a Load brings the files back:
 ```
 preflight: qwen38-flash-local.service lacks its files: <path> is missing (its checkpoint, or a copy of its n-gram table), or the disk that holds the Hugging Face cache is not mounted. ...
 ```
+
+## When a start cannot succeed (v1.70.2)
+
+A start that could not succeed was tried again every 15 s, for good. Two checks run in the unit's
+`ExecStart` now, where exit code 78 is one systemd does not start the lane again on
+(`RestartPreventExitStatus=78`); a Load, a start by hand or a boot starts from zero.
+
+**Its head** (`lanes/lane-head.sh`) stops a main lane:
+
+| what it finds | when it stops |
+|---|---|
+| its engine died while it loaded (it had lived 2 min or more), before it answered | the second time in a row: each try reads tens of GB again |
+| its engine dies within seconds, before it answered | after 10 minutes of tries, one every 15 s: a disk or docker late at boot gets that long |
+| its port is taken by another program | at once |
+| the start guard refused it twice in a row | at once, with the guard's words |
+
+An engine that answered once is started again as often as it stops, as before. The unit itself notes
+both: a watcher asks the engine's health URL every 5 s until its first answer, and keeps what it saw in
+`~/.local/state/qwen38/lanes/`.
+
+**Its room** (`engine-preflight.sh room` and `room-measured`, with the needs of `lanes/room.json`): a lane
+short of the memory it needs waits up to 10 minutes, saying the numbers every 30 s, starts as soon as the
+memory is back, and otherwise stops with what to close. The 27B's 1M unit and the Qwen4 35B-A3B lane size
+their pool to what they find and are never refused. The cockpit makes the same check before a Load stops
+the lane that serves, so a lane that would not fit is refused while the other one still serves.
 
 Settings, for a test or a box that needs them: `QWEN38_PREFLIGHT_WAIT_S` (60),
 `QWEN38_PREFLIGHT_HELD_MIB` (2048), `QWEN38_PREFLIGHT_ORPHAN_GIB` (16), set in a drop-in.

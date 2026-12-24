@@ -6,10 +6,14 @@
 # box held its memory elsewhere.
 #
 # It stops a start:
-#   - when its engine stopped twice in a row before it answered: each try reloads tens of GB for nothing. The lane notes
-#     itself that it answered: a watcher this head leaves in the unit's cgroup asks the engine's own health URL every
-#     few seconds and writes a witness, tied to the start ($INVOCATION_ID), at its first answer; the next start reads
-#     it. A start by hand, a Load or a boot (systemd's NRestarts back at 0) starts from zero;
+#   - when its engine stopped twice in a row while it loaded, before it answered: each try reloads tens of GB for
+#     nothing. One that stops within seconds has loaded nothing, and what it lacks may be on its way (a disk or docker
+#     late at boot, memory being freed: the OCR lane stopped nine times in 30 s each on 2026-12-04 and came up by itself
+#     after six minutes): it is tried again as before, every 15 s, for 10 minutes at most. The lane notes itself how long
+#     its engine lived and that it answered: a watcher this head leaves in the unit's cgroup asks the engine's own health
+#     URL every few seconds, notes that it is still there, and writes a witness, tied to the start ($INVOCATION_ID), at
+#     its first answer; the next start reads both. A start by hand, a Load or a boot (systemd's NRestarts back at 0)
+#     starts from zero;
 #   - when its port is already taken by another program: the engine cannot bind it, however often it tries;
 #   - when its start guard (engine-preflight.sh, run before it as ExecStartPre) gave up at this same start: the GPU
 #     driver that does not answer, or memory no process accounts for, at two starts in a row (the box needs a reboot,
@@ -40,16 +44,31 @@ SS="${QWEN38_HEAD_SS:-ss}"
 POLL_S="${QWEN38_HEAD_POLL_S:-5}"          # how often the watcher asks
 WATCH_S="${QWEN38_HEAD_WATCH_S:-7200}"     # how long it asks at most: no lane loads for 2 h
 PORT_WAIT_S="${QWEN38_HEAD_PORT_WAIT_S:-20}"  # a program on its way out of the port, before it is taken for good
+LONG_S="${QWEN38_HEAD_LONG_S:-120}"        # an engine that lived this long was loading
+RETRY_S="${QWEN38_HEAD_RETRY_S:-600}"      # how long one that stops within seconds is tried again
+UPTIME="${QWEN38_HEAD_UPTIME:-/proc/uptime}"
 # the state each lane keeps between its starts, outside the config folder (the image and video lanes see that one read
 # only): the same folder as the guard's
 STATE="${QWEN38_LANE_STATE:-${HOME:-/nonexistent}/.local/state/qwen38/lanes}/$UNIT"
 INV="${INVOCATION_ID:-}"
 case "$INV" in *[!0-9a-f]*) INV="" ;; esac
 
+# the box's uptime in seconds: no clock set at boot (NTP) moves it, and NRestarts starts again at each boot
+up() { local u="" _; read -r u _ < "$UPTIME" 2>/dev/null; number "${u%%.*}"; }
+number() { case "$1" in ''|*[!0-9]*) printf 0 ;; *) printf '%s' "$1" ;; esac; }
+noted() { local l=""; [ -f "$STATE/$1" ] && IFS= read -r l < "$STATE/$1"; printf '%s' "$l"; }   # a file's first line
+
 go() {  # the start goes on: the command after "--", or back to the unit's own script
   if [ "$CMD" = 1 ]; then exec "$@"; fi
   exit 0
 }
+
+# 1. the guard gave up at this same start (its line is said again, so that it is the lane's last word): read first,
+# before anything that would let the start go on without counting
+if [ -n "$INV" ] && [ -f "$STATE/give-up" ] && IFS= read -r line < "$STATE/give-up" && [ "${line%% *}" = "$INV" ]; then
+  echo "${line#* }" >&2
+  exit 78
+fi
 
 # without systemd's id for this start, a folder to keep it in, or the curl its watcher asks with, nothing can be told
 # from one start to the next: the start goes on as before (never a give-up on what it cannot see)
@@ -57,32 +76,41 @@ if [ -z "$INV" ] || ! command -v "$CURL" >/dev/null 2>&1 || ! mkdir -p "$STATE" 
   go "$@"
 fi
 
-# 1. the guard gave up at this same start (its line is said again, so that it is the lane's last word)
-if [ -f "$STATE/give-up" ] && IFS= read -r line < "$STATE/give-up" && [ "${line%% *}" = "$INV" ]; then
-  echo "${line#* }" >&2
-  exit 78
-fi
-
-# 2. its engine stopped twice in a row before it answered
+# 2. its engine stopped before it answered: twice in a row while it loaded, or within seconds for RETRY_S
 n="$(timeout -k 2 10 "$SYSTEMCTL" show -p NRestarts --value "$UNIT" 2>/dev/null)" || n=""
-case "$n" in ''|*[!0-9]*) n=0 ;; esac
-fails=0
+n="$(number "$n")"
+now="$(up)"
+fails=0; short=""; how=""
 if [ "$n" -gt 0 ]; then
-  run=""; said=""
-  [ -f "$STATE/run" ] && IFS= read -r run < "$STATE/run"
-  [ -f "$STATE/answered" ] && IFS= read -r said < "$STATE/answered"
-  [ -f "$STATE/fails" ] && IFS= read -r fails < "$STATE/fails"
-  case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
-  if [ -n "$run" ]; then
-    if [ "${said%% *}" = "${run%% *}" ]; then fails=0; else fails=$((fails + 1)); fi
+  run="$(noted run)"; said="$(noted answered)"; alive="$(noted alive)"
+  fails="$(number "$(noted fails)")"; short="$(noted short)"
+  case "$short" in *[!0-9]*) short="" ;; esac
+  if [ -n "$run" ] && [ "${said%% *}" = "${run%% *}" ]; then
+    fails=0; short=""
+  elif [ -n "$run" ]; then
+    began="$(number "${run#* }")"; last="$began"
+    [ "${alive%% *}" = "${run%% *}" ] && last="$(number "${alive#* }")"
+    if [ $((last - began)) -ge "$LONG_S" ]; then
+      fails=$((fails + 1)); how=loading
+    else
+      how=seconds; [ -n "$short" ] || short="$began"
+    fi
   fi
 fi
 printf '%s\n' "$fails" > "$STATE/fails"
+printf '%s\n' "$short" > "$STATE/short"
 if [ "$fails" -ge 2 ]; then
   echo "preflight: $UNIT gave up: its engine stopped twice in a row before it answered. Its journal in Logs says why; a Load starts it again" >&2
   exit 78
 fi
-[ "$fails" = 1 ] && echo "preflight: $UNIT starts: again, its engine stopped once before it answered (a second time stops it)" >&2
+if [ "$how" = seconds ] && [ $((now - short)) -ge "$RETRY_S" ]; then
+  echo "preflight: $UNIT gave up: its engine kept stopping within seconds of its start for $((RETRY_S / 60)) minutes. Its journal in Logs says why; a Load starts it again" >&2
+  exit 78
+fi
+case "$how" in
+  loading) echo "preflight: $UNIT starts: again, its engine stopped once before it answered (a second time stops it)" >&2 ;;
+  seconds) echo "preflight: $UNIT starts: again, its engine stopped within seconds of its start (tried again for $((RETRY_S / 60)) minutes at most)" >&2 ;;
+esac
 
 # 3. its port taken by another program
 port="${URL#http://}"; port="${port%%/*}"; port="${port##*:}"
@@ -102,9 +130,11 @@ fi
 # 4. this start, and the watcher that notes its engine's first answer (in the unit's cgroup: it ends with the unit), on
 # its loopback when it listens on every address, as the cockpit asks it
 case "$URL" in http://0.0.0.0:*) URL="http://127.0.0.1:${URL#http://0.0.0.0:}" ;; esac
-printf '%s %s\n' "$INV" "$(date +%s)" > "$STATE/run"
+printf '%s %s\n' "$INV" "$now" > "$STATE/run"
 ( ( t0=$SECONDS
     while [ $((SECONDS - t0)) -lt "$WATCH_S" ]; do
+      # how long its engine lived is read from this at the next start (a .new, then mv: never read half written)
+      printf '%s %s\n' "$INV" "$(up)" > "$STATE/alive.new" && mv -f "$STATE/alive.new" "$STATE/alive"
       if "$CURL" -fsS --noproxy '*' -o /dev/null -m 5 "$URL" 2>/dev/null; then
         printf '%s %s\n' "$INV" "$(date +%s)" > "$STATE/answered.new" && mv -f "$STATE/answered.new" "$STATE/answered"
         exit 0

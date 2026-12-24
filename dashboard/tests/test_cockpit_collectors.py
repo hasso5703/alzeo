@@ -1056,6 +1056,26 @@ class TheLaneSaysWhyTheStartGuardHoldsIt(Base):
                                       "--query-gpu=addressing_mode) and the flash lane needs ATS")
         self.assertIsNone(e["refused"])
 
+    def test_deepseeks_memory_gate_is_read_from_the_journal_too(self):
+        """Its unit's gate writes "memory gate: ...", which a journal read filtered on "preflight: " never brought back
+        (code review of v1.70.2): the room flag was only ever set in unit tests."""
+        g = ("memory gate: qwen38-sglang.service needs 116 GiB of memory available before it loads its model, and this "
+             "box has 80 GiB available now. Stop what else holds memory\n")
+        e, fake = self.tick("failed", "failed", g)
+        self.assertTrue(e["room"] and e["room"].startswith("needs 116 GiB of memory available"), e)
+        read = [c for c in fake.calls if c[:1] == ["journalctl"] and self.U in c][0]
+        self.assertIn("memory gate: ", read[read.index("-g") + 1])
+
+    def test_a_lane_that_waits_for_room_in_its_running_unit_is_held(self):
+        """A Type=simple unit reads active and running while its ExecStart waits for room (engine-preflight.sh room, up to
+        10 min, before its engine's container): the guard was read only while the unit was activating or failed, and the
+        lane said a plain "starting" with no reason (code review of v1.70.2)."""
+        w = ("preflight: qwen38-sglang.service waits for room: its engine needs 54.0 GiB available to start and the box "
+             "has 40.2 GiB, waited 30 s of 600. The largest other holders: python3 25.0 GiB\n")
+        e, _ = self.tick("active", "running", w, container="")
+        self.assertEqual(e["state"], "starting")
+        self.assertTrue(e["held"] and e["held"].startswith("its engine needs 54.0 GiB available to start"), e)
+
     def test_a_serving_lane_never_reads_it(self):
         _, fake = self.tick("active", "running", self.W, container="c0ffee\n")
         self.assertFalse([c for c in fake.calls if c[:1] == ["journalctl"] and self.U in c and "-g" in c])

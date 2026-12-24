@@ -120,6 +120,19 @@ class TheRoomTable(unittest.TestCase):
                 with self.subTest(unit=unit):
                     self.assertRegex(exec_start(template(unit)), r'\[ "\$\$avail" -ge __MEM_GATE_GIB__ \]')
 
+    def test_a_share_per_target_is_its_installers_own(self):
+        """Kolibri's targets ask their own share (install-kolibri.sh, which its switch writes in the unit): the table says
+        each, as the installer does, so the page weighs the target it loads, never the one installed."""
+        for unit, e in self.units.items():
+            if "target_shares" in e:
+                with self.subTest(unit=unit):
+                    self.assertEqual(e["kind"], "share")
+                    text = (REPO / "lanes" / "install-kolibri.sh").read_text(encoding="utf-8")
+                    fp8 = float(re.search(r'^KOLIBRI_FP8_GMU="([0-9.]+)"', text, re.M).group(1))
+                    nvfp4 = float(re.search(r'^KOLIBRI_NVFP4_GMU="([0-9.]+)"', text, re.M).group(1))
+                    self.assertEqual(e["target_shares"], {"kolibri": fp8, "kolibri-nvfp4": nvfp4})
+        self.assertIn("target_shares", self.units["qwen38-kolibri.service"])
+
     def test_the_installer_puts_it_beside_the_guard(self):
         text = (REPO / "install.sh").read_text(encoding="utf-8")
         self.assertIn('put_whole "$REPO_DIR/lanes/room.json" "$CONFIG_DIR/room.json"', text)
