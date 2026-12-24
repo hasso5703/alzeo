@@ -204,7 +204,7 @@ function renderLanes(){
       const pct = startPct(unit, e) ?? 8 + done * 80 / stages.length, w = e.watch || {};
       const m = el('div', 'meter ' + startKind(e)); const i = el('i'); i.style.width = pct.toFixed(1) + '%'; m.append(i); c.boot.append(m);
       const ph = el('div', 'phases'); stages.forEach((sg, k) => ph.append(el('span', k < done ? 'done' : k === done ? 'now' : '', STAGE_LABEL[sg] || sg))); c.boot.append(ph);
-      c.boot.append(el('p', 'help', e.held ? `Waiting for GPU memory: ${e.held}. It starts by itself once that memory is back.`
+      c.boot.append(el('p', 'help', e.held ? `${sentence(heldLabel(e))}: ${e.held.replace(/\.$/, '')}. It starts by itself once ${e.held_room ? 'there is enough, and is refused after 10 minutes' : 'that memory is back'}.`
         : `${STATE_LABEL[st]}${e.detail && e.detail !== 'ready' ? ' (' + e.detail + ')' : ''}, ${e.elapsed ? fmtDur(e.elapsed) + ' elapsed' : 'just started'}`
           + (startLevel(e) === 'normal' && e.elapsed ? ', ' + startLeft(unit, e) : '')));
       if (startLevel(e) !== 'normal') c.boot.append(el('p', 'help ' + (startKind(e) === 'err' ? 'err-t' : 'warn-t'), `${sentence(startLeft(unit, e))}. ${startPace(w)}`.trim()));

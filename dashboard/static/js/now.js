@@ -165,7 +165,7 @@ function renderRack(){
     if (e && TRANSITIONAL.has(st)){
       b.boot.hidden = false; clear(b.boot);
       const m = el('div', 'meter ' + startKind(e)); const i = el('i'); i.style.width = (startPct(unit, e) ?? 8).toFixed(1) + '%'; m.append(i); b.boot.append(m);
-      b.boot.append(el('span', 'faint', e.held ? `waiting for GPU memory: ${e.held}` : `${STATE_LABEL[st]}${e.detail && e.detail !== 'ready' ? ', ' + e.detail : ''}`
+      b.boot.append(el('span', 'faint', e.held ? `${heldLabel(e)}: ${e.held}` : `${STATE_LABEL[st]}${e.detail && e.detail !== 'ready' ? ', ' + e.detail : ''}`
         + (e.elapsed ? `, ${fmtDur(e.elapsed)} elapsed, ${startLeft(unit, e)}` : '')));
     } else if (e && st === 'stopping'){
       b.boot.hidden = false; clear(b.boot);

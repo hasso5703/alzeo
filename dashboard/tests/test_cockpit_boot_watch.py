@@ -143,7 +143,8 @@ class FollowedStart(Base):
         ck = self.ck
         self.saved = {k: getattr(ck, k) for k in ("mono", "monotonic_now", "CGROUP_DIR", "INKLING_UNIT_PATH", "mem_available_gib",
                                                   "engine_server_info", "NVIDIA_MODULE_VERSION")}
-        for d in (ck.BOOT_WATCH, ck.NOTED_READY, ck.LOG_LINE, ck.BOOT_SEEN, ck.BOOT_HEAD_READ, ck.UNHEALTHY_TICKS, ck.CONTAINER_ID):
+        for d in (ck.BOOT_WATCH, ck.NOTED_READY, ck.LOG_LINE, ck.BOOT_SEEN, ck.BOOT_HEAD_READ, ck.UNHEALTHY_TICKS, ck.CONTAINER_ID,
+                  getattr(ck, "HELD_UNTIL", {})):
             d.clear()
         ck.KERNEL_SEEN.update(refused=[], xid=[])
         ck.EVENTS.clear()
@@ -162,6 +163,7 @@ class FollowedStart(Base):
         ck.engine_server_info = lambda timeout: {"max_total_num_tokens": 0}
         self.unit = {"ActiveState": "active", "SubState": "running", "Result": "success"}
         self.run_id, self.log, self.healthy = "run-1", self.STILL, False
+        self.guard, self.container = "", True         # the start guard's last word in the journal, and docker's
         self.gpu = {"power_w": 5.0, "use_pct": 1, "procs": [{"pid": -1, "mem": "19900 MiB", "name": "sglang"}],
                     "driver": "615.71.09", "smi": None, "held": None}
         self.disk, self.own = 0, 2 * 10**9
@@ -179,7 +181,9 @@ class FollowedStart(Base):
             return "".join(f"{k}={v}\n" for k, v in self.unit.items()) + \
                 f"InvocationID={self.run_id}\nActiveEnterTimestampMonotonic={9000 * 10**6 if up or self.t else 0}\n"
         if line == "docker ps -q -f name=^qwen38-inkling$":
-            return "c0ffee0123\n" if self.unit["ActiveState"] == "active" else ""
+            return "c0ffee0123\n" if self.unit["ActiveState"] == "active" and self.container else ""
+        if line.startswith(f"journalctl -u {INKLING}"):
+            return self.guard + "\n"
         if line == "docker logs --tail 300 qwen38-inkling":
             return "\n".join(self.log) + "\n"
         return ""
@@ -389,6 +393,45 @@ class WhatAStartLeavesBehind(FollowedStart):
         self.unit = {"ActiveState": "activating", "SubState": "start-pre", "Result": "success"}
         self.past(30)
         self.assertIsNone(self.stop()["cut"])
+        self.assertEqual(self.said(), [])
+
+    WAITS = ("preflight: qwen38-inkling.service waits for room: its engine needs 101.0 GiB available to start and the box has "
+             "71.2 GiB, waited 0 s of 600. The largest other holders: python3 30.1 GiB.")
+
+    def wait_for_room(self, seconds):
+        """The guard's wait inside the unit's ExecStart, the unit active: no container yet."""
+        self.guard, self.container, self.log = self.WAITS, False, []
+        self.ck.LIFE["enter"][INKLING] = "1"          # the cockpit saw it stopped: this is a new activation
+        return self.past(seconds)
+
+    def test_the_wait_for_room_is_no_part_of_the_start(self):
+        """Up to 10 minutes inside ExecStart (v1.70.2), counted as the engine's: a start said "longer than usual" from its
+        first second, and the usual time of this lane's starts learned with the wait in it (third code review)."""
+        (self.box / self.ck.HISTORY_FILE_NAME).write_text(json.dumps({INKLING: [232.0], f"{INKLING}:boot:inkling": [232.0]}))
+        e = self.wait_for_room(400)
+        self.assertEqual((e["state"], e["elapsed"], e["watch"]), ("starting", None, None))
+        self.assertIn("its engine needs 101.0 GiB", e["held"])
+        self.ck.mem_available_gib = lambda: 117.0      # the other program closed: what this start takes counts from here
+        self.guard = ("preflight: qwen38-inkling.service starts: room for its engine, 117.0 GiB available for the 101.0 GiB it "
+                      "needs (its lowest point)")
+        self.container, self.log = True, self.SERVED
+        e = self.past(440)
+        self.assertEqual((e["held"], e["elapsed"], e["watch"]["level"]), (None, 40.0, "normal"))
+        self.ck.mem_available_gib = lambda: 33.0
+        self.healthy = True
+        e = self.tick()
+        self.assertEqual(e["state"], "ready")
+        start = self.history()[f"{INKLING}:starts"][-1]
+        self.assertEqual((start["s"], start["took"]), (42.0, 84 * 2**30))
+        self.assertEqual(self.history()[INKLING][-1], 42.0, "the time its starts take, the wait left out")
+
+    def test_one_refused_for_room_leaves_no_trace_of_a_start_cut(self):
+        self.wait_for_room(600)
+        self.guard = ("preflight: qwen38-inkling.service lacks room: its engine needs 101.0 GiB available to start (its lowest "
+                      "point) and the box has 71.2 GiB. Close what is not needed")
+        e = self.stop(ActiveState="failed", SubState="failed", Result="exit-code")
+        self.assertIsNone(e["cut"])
+        self.assertIn("the box has 71.2 GiB", e["room"])
         self.assertEqual(self.said(), [])
 
     def test_the_history_an_older_cockpit_wrote_and_one_edited_by_hand_are_read(self):

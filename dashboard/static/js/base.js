@@ -88,7 +88,9 @@ const STATE_LABEL = {
 // a flash lane on a GPU outside its ATS mode is no matter of memory (issue #54), and neither is the
 // Qwen3.8 Flash-Next FP4-Local lane missing a file it reads (its unit's guard); a lane beside every lane whose start the box had
 // too little memory for says that
-const stateLabel = e => !e ? '' : startLevel(e) === 'still' ? 'barely moving' : e.held ? 'waiting for GPU memory' : e.refused ? 'not starting: GPU memory held'
+// what a held start waits for: the memory other programs hold (v1.70.2), or the GPU memory its driver has not given back
+const heldLabel = e => e.held_room ? 'waiting for memory' : 'waiting for GPU memory';
+const stateLabel = e => !e ? '' : startLevel(e) === 'still' ? 'barely moving' : e.held ? heldLabel(e) : e.refused ? 'not starting: GPU memory held'
   : e.cannot ? 'cannot start on this GPU' : e.lacks ? 'cannot start: a file is missing' : e.room ? 'not started: too little memory'
   : e.reboot ? 'not starting: the box needs a reboot' : e.gaveup ? 'not starting: it stopped trying' : e.zombie ? 'lost its scheduler' : e.state === 'failed' && e.crashed_serving ? 'restarting after a crash'
   : (STATE_LABEL[e.state] || e.state);
@@ -1743,12 +1745,15 @@ function pickNano(target, opts){
   panel.disabled = false;
   windowPick.value = cfg.window || '1m'; budget.value = cfg.budget || 'dedicated';
   boot.checked = false; show('sh-nano-boot-row', !atBoot);
+  // each budget by its own journey: the one it serves with now starts nothing, and is never said not to fit
+  const weigh = x => { const k = windowPick.value, js = laneJourneySteps(target, {nano_window: k, nano_budget: x, nano_boot: 'keep'});
+    return startsLane(js, MISTRAL_5_NANO_UNIT) ? nanoRoom(cfg.windows[k].memory[x], js) : null; };
+  const fitting = () => [...budget.options].map(o => (weigh(o.value) || {fits: true}).fits).join();
+  let drawn = '';
   const read = () => {
     const k = windowPick.value, b = budget.value, info = cfg.windows[k], share = info.memory[b];
     const total = F.machine?.mem?.MemTotal;
-    // each budget by its own journey: the one it serves with now starts nothing, and is never said not to fit
-    const weigh = x => { const js = laneJourneySteps(target, {nano_window: k, nano_budget: x, nano_boot: 'keep'});
-      return startsLane(js, MISTRAL_5_NANO_UNIT) ? nanoRoom(info.memory[x], js) : null; };
+    drawn = fitting();
     for (const option of budget.options){
       const fraction = info.memory[option.value];
       if (!fraction) continue;
@@ -1786,6 +1791,9 @@ function pickNano(target, opts){
     if (!SHEET || SHEET.running || SHEET.target !== target || panel.disabled) return;
     drawJourney(target, opts, read(), true);
   };
+  // the memory moves while this window is open, and its Load stayed greyed once what was not needed was closed: drawn
+  // again when a budget starts or stops fitting, and only then, as a screen reader reads its texts out
+  panel.onroom = () => { if (drawn !== fitting()) panel.onchange(); };
   return read();
 }
 
@@ -1814,7 +1822,9 @@ function nanoRoom(fraction, steps){
       || typeof v.free_after_mib !== 'number' || !(fraction > 0)) return null;
   const need = Math.ceil(Math.floor(r.mem_total_mib * 1024 * fraction) / 1024) + v.extra_mib, keep = r.keep_mib || 4096;
   // the lanes beside that its journey stops first give their memory back (Clipstral always, the OCR lane)
-  const free = v.free_after_mib + roomFreedBy(steps);
+  const freed = roomFreedBy(steps);
+  if (freed == null) return null;
+  const free = v.free_after_mib + freed;
   const short = Math.max(0, need + keep - free);
   return {need, keep, short, fits: short === 0, free};
 }
@@ -1830,10 +1840,12 @@ function roomVerdict(unit){
   return v && v.verdict ? v : null;
 }
 // What the lanes beside that a journey stops first give back (a lane that takes the box alone stops them all, one that
-// leaves them too little stops those): their memory as the cockpit counts it (side_holds_mib).
+// leaves them too little stops those): their memory as the cockpit counts it (side_holds_mib). Null when it could not read
+// one of them: no verdict then, the start's own check decides.
 function roomFreedBy(steps){
   const r = F.room || {}, side = r.side_holds_mib || {};
   const stopped = (steps || []).filter(s => s.name === 'unit' && s.params && s.params.verb === 'stop').map(s => s.params.unit);
+  if (stopped.some(u => side[u] === null)) return null;
   // the driver's own memory for the engines comes back once these stops leave none on the GPU
   const last = r.driver_extra_mib > 0 && Array.isArray(r.driver_extra_sides) && r.driver_extra_sides.length > 0
     && r.driver_extra_sides.every(u => stopped.includes(u));
@@ -1869,6 +1881,7 @@ function roomJourney(target, unit, steps){
     else if ((engines()[unit] || {}).target && engines()[unit].target !== target) return null;
   }
   const freed = roomFreedBy(steps);
+  if (freed == null) return null;
   if (need === v.need_mib && !freed) return v;
   const keep = r.keep_mib || 4096, free = v.free_after_mib + freed, full = need + keep;
   const min = v.kind === 'adaptive' && typeof v.min_need_mib === 'number' ? v.min_need_mib + keep : null;
@@ -2337,7 +2350,8 @@ function renderBanners(state, errors){
     if (e.state === 'wedged') add('err', `${name} is wedged.`, `It answers health checks but generates nothing. ${wedgeNext()}. The Logs view has the scheduler forensics.`);
     // the start guard holds a start while the last engine's GPU memory is not back, and refuses
     // it if it stays held: that is no crash, and saying "keeps crashing" sent people after one
-    if (e.held) add('warn', `${name} waits for GPU memory.`, `${sentence(e.held)}. It starts by itself once that memory is back: starting on memory the driver kept is how sglang#40948 froze a DGX Spark until a power cycle.`);
+    if (e.held && e.held_room) add('warn', `${name} waits for memory.`, `${sentence(e.held).replace(/\.$/, '')}. It starts by itself once there is enough, and is refused after 10 minutes: close what is not needed, or stop it and load a lane that needs less.`);
+    else if (e.held) add('warn', `${name} waits for GPU memory.`, `${sentence(e.held)}. It starts by itself once that memory is back: starting on memory the driver kept is how sglang#40948 froze a DGX Spark until a power cycle.`);
     // the GPU itself: no wait, memory or reboot changes it, and systemd does not start it again.
     // Said while no other lane is up, whose Load is the way out it names: a unit that exited 78
     // stays failed until a reboot, and the banner stayed red over the lane that serves.
@@ -2711,7 +2725,10 @@ on('update', d => { F.update = d || {}; });
 on('lanes_ready', d => { F.lanesReady = d || {}; });
 on('lanes_startable', d => { F.lanesStartable = d || {}; });
 // the room a Load needs (v1.70.2): the cockpit's verdict for each lane of lanes/room.json, and what holds the memory
-on('room', d => { F.room = d && !d.error ? d : null; });
+on('room', d => {
+  F.room = d && !d.error ? d : null;
+  if (SHEET && SHEET.nano) $('sh-nano').onroom();
+});
 // an update that waits for a lane's Load: {unit: [what its new unit lacks]} (cockpit.py, pending_units)
 on('pending', d => { F.pending = d || {}; });
 // the target each waiting unit serves (cockpit.py, pending_target): a Load toward another target neither

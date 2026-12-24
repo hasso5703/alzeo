@@ -978,6 +978,20 @@ exit 1""")
                 self.assertEqual(rc, 1, out)
                 self.assertIn(f"what is left of an engine still holds 48 GiB of GPU memory: {pid} VLLM::EngineCor", out)
 
+    def test_under_rootless_docker_a_container_is_told_by_its_name_too(self):
+        """Rootless docker, which the installers support, runs its containers under the user's own slice: what was left of a
+        lane's engine there read as the user's, and the next start piled on its memory (third code review of v1.70.2). One
+        that docker does not know there is another docker's (the user's rootless one, beside the system's): theirs."""
+        under = "/user.slice/user-1000.slice/user@1000.service/user.slice/docker-%s.scope"
+        for pid, cid, rc in (("241", OURS_ID, 1), ("242", USER_ID, 0), ("243", GONE_ID, 0)):
+            with self.subTest(container=cid[:2]):
+                self.engine(pid, under % cid)
+                code, out, _ = self.box.run()
+                self.assertEqual(code, rc, out)
+        self.box.docker("sleep 5")
+        rc, out, _ = self.box.run(extra={"QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S": "1"})
+        self.assertEqual(rc, 1, "a docker that does not answer: unknown, so it waits and asks again " + out)
+
     def test_a_cgroup_of_any_other_layout_stays_prudent(self):
         """Prudence (code review of v1.70.2): only a layout it knows is the user's (a user session or service, a system
         service of theirs, a container docker names otherwise) lets a start through. cgroup v1, a custom cgroup-parent or
@@ -1074,6 +1088,49 @@ case "$3" in NRestarts) cat {self.box.t}/nrestarts ;; ExecStart) cat {self.box.t
                            capture_output=True, text=True, env=env, timeout=30)
         self.assertEqual(r.returncode, 78, r.stderr)
         self.assertIn("needs a reboot: the GPU driver does not answer nvidia-smi, at two starts in a row", r.stderr)
+
+    def test_a_first_start_it_refuses_never_counts_an_older_series_against_the_next(self):
+        """The head of the unit starts from zero when it runs at a start by hand, a Load or a boot (NRestarts at 0). When
+        the guard refuses that first start, the head first runs at the next one, and read the notes of another day: one
+        stop while loading then was the first of two (third code review of v1.70.2)."""
+        d = self.state / "qwen38-test.service"
+        old = {"run": f"{'e5' * 16} 100\n", "alive": f"{'e5' * 16} 900\n", "answered": f"{'f6' * 16} 1\n", "fails": "1\n",
+               "short": "100\n"}
+
+        def write_old():
+            d.mkdir(parents=True, exist_ok=True)
+            for name, text in old.items():
+                (d / name).write_text(text)
+
+        def head(inv):
+            (self.box.t / "uptime").write_text("5000.00 1.00\n")
+            env = {"PATH": "/usr/bin:/bin", "INVOCATION_ID": inv, "QWEN38_LANE_STATE": str(self.state),
+                   "QWEN38_HEAD_SYSTEMCTL": str(self.box.t / "systemctl"), "QWEN38_HEAD_CURL": "/bin/false",
+                   "QWEN38_HEAD_SS": "/bin/true", "QWEN38_HEAD_WATCH_S": "0", "QWEN38_HEAD_UPTIME": str(self.box.t / "uptime")}
+            r = subprocess.run(["bash", str(REPO / "lanes" / "lane-head.sh"), "qwen38-test.service",
+                                "http://127.0.0.1:30000/health"], capture_output=True, text=True, env=env, timeout=30)
+            return r.returncode, r.stderr
+
+        write_old()
+        rc, out, _ = self.run_guard(self.INV[0])            # the GPU driver does not answer yet: refused
+        self.assertEqual(rc, 1, out)
+        self.restarts(1)
+        self.box.smi("exit 0")
+        rc, out, _ = self.run_guard(self.INV[1])
+        self.assertEqual(rc, 0, out)
+        rc, said = head(self.INV[1])
+        self.assertEqual((rc, said), (0, ""), "the first start of this series that reaches its engine")
+        # another step before the head can fail after the guard let the first start through: forgotten there too
+        self.restarts(0)
+        write_old()
+        self.assertEqual(self.run_guard(self.INV[0])[0], 0)
+        self.assertEqual([n for n in old if (d / n).exists()], [])
+        # within a series they are kept, and a lane beside every lane has none to forget
+        for n, mode in ((1, None), (0, "beside")):
+            self.restarts(n)
+            write_old()
+            self.assertEqual(self.run_guard(self.INV[1], mode=mode)[0], 0)
+            self.assertEqual(sorted(x for x in old if (d / x).exists()), sorted(old))
 
     def test_a_start_by_hand_a_unit_without_the_head_and_a_lane_beside_never_give_up(self):
         self.run_guard(self.INV[0])

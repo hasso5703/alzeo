@@ -14,7 +14,8 @@
 #     URL every few seconds, notes that it is still there, and writes a witness, tied to the start ($INVOCATION_ID), at
 #     its first answer; the next start reads both. A start by hand, a Load or a boot (systemd's NRestarts back at 0)
 #     starts from zero;
-#   - when its port is already taken by another program: the engine cannot bind it, however often it tries;
+#   - when its port is already taken by another program, at an address its engine cannot share with it: it cannot bind it,
+#     however often it tries;
 #   - when its start guard (engine-preflight.sh, run before it as ExecStartPre) gave up at this same start: the GPU
 #     driver that does not answer, or memory no process accounts for, at two starts in a row (the box needs a reboot,
 #     which Alzeo never does by itself), or what is left of an engine still holding GPU memory.
@@ -91,7 +92,7 @@ if [ "$n" -gt 0 ]; then
     began="$(number "${run#* }")"; last="$began"
     [ "${alive%% *}" = "${run%% *}" ] && last="$(number "${alive#* }")"
     if [ $((last - began)) -ge "$LONG_S" ]; then
-      fails=$((fails + 1)); how=loading
+      fails=$((fails + 1)); how=loading; short=""   # the quick stops before it are no longer in a row
     else
       how=seconds; [ -n "$short" ] || short="$began"
     fi
@@ -112,12 +113,20 @@ case "$how" in
   seconds) echo "preflight: $UNIT starts: again, its engine stopped within seconds of its start (tried again for $((RETRY_S / 60)) minutes at most)" >&2 ;;
 esac
 
-# 3. its port taken by another program
-port="${URL#http://}"; port="${port%%/*}"; port="${port##*:}"
+# 3. its port taken by another program, at an address its engine cannot share: its own, every address (0.0.0.0, or ss's
+# "*", which takes IPv4 and IPv6), and any IPv4 one when it listens on all of them. Never another address's: a forwarder
+# on the box's Tailscale or LAN address with the same port number keeps no engine out of 127.0.0.1 (measured, bind by bind)
+port="${URL#http://}"; port="${port%%/*}"; host="${port%:*}"; port="${port##*:}"
 case "$port" in ''|*[!0-9]*) port="" ;; esac
+port_holders() {
+  timeout -k 2 10 "$SS" -Hltnp "sport = :$port" 2>/dev/null | awk -v host="$host" '{
+    a = $4; sub(/:[0-9]+$/, "", a); sub(/%[^]]*/, "", a)
+    if (sub(/^\[::ffff:/, "", a)) sub(/\]$/, "", a)     # an IPv4 address held by an IPv6 socket
+    if (a == host || a == "0.0.0.0" || a == "*" || (host == "0.0.0.0" && a !~ /^\[/)) print }'
+}
 if [ -n "$port" ] && command -v "$SS" >/dev/null 2>&1; then
   t0=$SECONDS
-  while held="$(timeout -k 2 10 "$SS" -Hltnp "sport = :$port" 2>/dev/null)" && [ -n "$held" ]; do
+  while held="$(port_holders)" && [ -n "$held" ]; do
     if [ $((SECONDS - t0)) -ge "$PORT_WAIT_S" ]; then
       who="$(grep -oE 'users:\(\("[^"]+",pid=[0-9]+' <<< "$held" | head -1 | sed -E 's/users:\(\("([^"]+)",pid=([0-9]+)/\1, pid \2/')"
       echo "preflight: $UNIT gave up: port $port is already taken by another program${who:+ ($who)}, which its engine cannot share. Stop that program, then Load the lane again" >&2

@@ -49,7 +49,11 @@ class TheRoomCollector(unittest.TestCase):
         cp = self.cp
         self.t = Path(tempfile.mkdtemp(prefix="room-", dir=self.tmp))
         self.saved = (cp.ROOM_TABLE, cp.ROOM_PROC, cp.ROOM_MEMINFO, cp.CGROUP_DIR, dict(cp.CONTAINER_ID),
-                      dict(cp.LIFE), dict(cp.STATE))
+                      dict(cp.LIFE), dict(cp.STATE), cp.run)
+        # what docker says runs: the collector asks it for a lane beside, whose id nothing else reads (the lifecycle's own
+        # collector asks for the main lanes alone)
+        self.docker, self.asked = {}, []
+        cp.run = self.answer
         cp.ROOM_TABLE = self.t / "room.json"
         cp.ROOM_TABLE.write_text(json.dumps({"units": {
             "qwen38-qwen4-35b-fp8.service": {"kind": "fixed", "need_mib": 47848},
@@ -77,10 +81,15 @@ class TheRoomCollector(unittest.TestCase):
 
     def tearDown(self):
         cp = self.cp
-        cp.ROOM_TABLE, cp.ROOM_PROC, cp.ROOM_MEMINFO, cp.CGROUP_DIR, cid, life, state = self.saved
+        cp.ROOM_TABLE, cp.ROOM_PROC, cp.ROOM_MEMINFO, cp.CGROUP_DIR, cid, life, state, cp.run = self.saved
         cp.CONTAINER_ID.clear(); cp.CONTAINER_ID.update(cid)
         cp.LIFE.clear(); cp.LIFE.update(life)
         cp.STATE.clear(); cp.STATE.update(state)
+
+    def answer(self, argv, **kw):
+        self.asked.append(argv)
+        name = argv[-1][len("name=^"):-1] if argv[:3] == ["docker", "ps", "-q"] else ""
+        return self.docker.get(name, "") + "\n" if name else ""
 
     def mem(self, avail_gib):
         self.cp.ROOM_MEMINFO.write_text(f"MemTotal: 127535268 kB\nMemAvailable: {int(avail_gib * GIB_KIB)} kB\n")
@@ -117,7 +126,7 @@ class TheRoomCollector(unittest.TestCase):
         scope = self.cp.CGROUP_DIR / "system.slice" / "docker-0c0c0c0c.scope"
         scope.mkdir(parents=True)
         (scope / "memory.stat").write_text("anon 1073741824\nfile 0\n")
-        self.cp.CONTAINER_ID["qwen38-ocr"] = "0c0c0c0c"
+        self.docker["qwen38-ocr"] = "0c0c0c0c"
         (self.cp.ROOM_PROC / "301" / "cgroup").write_text("0::/system.slice/docker-0c0c0c0c.scope\n")
         self.cp.LIFE["states"]["qwen38-ocr.service"] = "ready"
         self.assertEqual(self.collect()["driver_extra_sides"], ["qwen38-ocr.service"])
@@ -166,7 +175,7 @@ class TheRoomCollector(unittest.TestCase):
         scope = cp.CGROUP_DIR / "system.slice" / "docker-0c0c0c0c.scope"
         scope.mkdir(parents=True)
         (scope / "memory.stat").write_text(f"anon {2 * 1024 ** 3}\nfile {1024 ** 3}\n")
-        cp.CONTAINER_ID["qwen38-ocr"] = "0c0c0c0c"
+        self.docker["qwen38-ocr"] = "0c0c0c0c"
         d = cp.ROOM_PROC / "401"
         d.mkdir(parents=True)
         (d / "status").write_text(f"Name:\tsglang::schedul\nRssAnon:\t{GIB_KIB // 2} kB\n")
@@ -175,6 +184,13 @@ class TheRoomCollector(unittest.TestCase):
         cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "ready", "qwen38-ocr.service": "ready"}
         r = self.collect()
         self.assertEqual(r["side_holds_mib"].get("qwen38-ocr.service"), 2048 + 11000)
+        # its id is asked of docker once, and again when its container is another one (it stopped and started)
+        self.collect()
+        self.assertEqual(len(self.asked), 1, self.asked)
+        scope.rename(scope.with_name("docker-0d0d0d0d.scope"))
+        (d / "cgroup").write_text("0::/system.slice/docker-0d0d0d0d.scope\n")
+        self.docker["qwen38-ocr"] = "0d0d0d0d"
+        self.assertEqual(self.collect()["side_holds_mib"].get("qwen38-ocr.service"), 2048 + 11000)
         # the speech lane, which its own collector says runs (a native unit: its cgroup is its unit's)
         sp = cp.CGROUP_DIR / "system.slice" / "qwen38-speech.service"
         sp.mkdir(parents=True)
@@ -186,10 +202,37 @@ class TheRoomCollector(unittest.TestCase):
         finally:
             cp.STATE.clear(); cp.STATE.update(saved)
 
+    def cannot_tell(self, r):
+        self.assertTrue(r["units"] and all(v["fits"] is None for v in r["units"].values()), r)
+        # unknown is said as unknown: at 0, the pool of Now took the lane's own engine for another program's
+        self.assertIsNone(r["serving_holds_mib"], r)
+        self.assertEqual((r["others"], r["others_mib"], r["holders"]), ([], 0, []), "its own engine may be among them")
+
     def test_with_its_cgroup_gone_it_cannot_tell_and_refuses_nothing(self):
         shutil.rmtree(self.cp.CGROUP_DIR / "system.slice" / "docker-abc123def.scope")
+        self.cannot_tell(self.collect())
+
+    def test_a_gpu_driver_that_does_not_answer_leaves_it_unable_to_tell(self):
+        """nvidia-smi timed out: the GPU panel says None, not an empty GPU. Read as empty, the serving lane held 4 GiB
+        instead of 98, and every Load was refused (third code review of v1.70.2)."""
+        cp = self.cp
+        cp.STATE["gpu"] = {"data": {"procs": None}}
+        self.cannot_tell(self.collect())
+        cp.STATE.pop("gpu")            # its panel not read yet: the cockpit just started
+        self.cannot_tell(self.collect())
+        # a lane beside, what its stop frees unknown too: said so, and the page refuses nothing on it
+        scope = cp.CGROUP_DIR / "system.slice" / "docker-0c0c0c0c.scope"
+        scope.mkdir(parents=True)
+        (scope / "memory.stat").write_text("anon 1073741824\nfile 0\n")
+        self.docker["qwen38-ocr"] = "0c0c0c0c"
+        cp.LIFE["states"] = {"qwen38-ocr.service": "ready"}
         r = self.collect()
-        self.assertTrue(all(v["fits"] is None for v in r["units"].values()), r)
+        self.assertEqual(r["side_holds_mib"], {"qwen38-ocr.service": None})
+        self.assertEqual(r["units"]["qwen38-qwen4-35b-fp8.service"]["verdict"], "no", "16 GiB available, nothing to free")
+        # with nothing running, what is available is all there is to read
+        cp.LIFE["states"] = {}
+        self.mem(60)
+        self.assertEqual(self.collect()["units"]["qwen38-qwen4-35b-fp8.service"]["verdict"], "fits")
 
     def test_no_lane_serving_and_a_box_held_by_others(self):
         self.cp.LIFE["states"] = {}

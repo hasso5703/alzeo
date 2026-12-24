@@ -4461,6 +4461,7 @@ def on_demand_unit_path(unit: str) -> Path:
 # ── A start, followed: what moves, what it leaves behind (the rules are lifecycle.py's) ─────────────────────
 CGROUP_DIR = Path("/sys/fs/cgroup")
 BOOT_WATCH: dict = {}          # unit -> the start it is in: its life, its first reads, lc.boot_watch's own
+HELD_UNTIL: dict = {}          # unit -> (its activation, when this cockpit last saw its start wait for room)
 NOTED_READY: dict = {}         # unit -> the life whose ready the history already has
 WATCHED_FROM_S = 15.0          # a start seen this soon after it began was watched from its beginning
 # what a line of an engine's log may hold that is nobody else's: a key by its name, a Hugging Face token
@@ -4553,14 +4554,15 @@ def _pid_cgroup(pid) -> str | None:
         return None
 
 
-def lane_holds_mib(unit: str, gpu_procs: list) -> tuple[int | None, set, str | None]:
+def lane_holds_mib(unit: str, gpu_procs: list | None) -> tuple[int | None, set, str | None]:
     """(MiB the lane's own processes hold, their pids on the GPU): its cgroup's anonymous memory and the GPU memory of
     the processes in it. A little less than its stop frees, never more (the driver's own memory for it and the cgroup's
     kernel memory are not listed by process: 99.5 GiB counted for Mistral 5 Nano in 1m dedicated, about 100.7 freed by
     its stop, on the reference box on 2026-12-24), so the check errs on the side of refusing. None when its cgroup is not
-    found: the caller then cannot tell what its stop frees."""
+    found, or when the driver did not say what each process holds (gpu_procs None, nvidia-smi without an answer): the
+    caller then cannot tell what its stop frees."""
     cg = lane_cgroup(unit)
-    if cg is None:
+    if cg is None or gpu_procs is None:
         return None, set(), None
     try:
         rel = "/" + str(cg.relative_to(CGROUP_DIR))
@@ -4578,7 +4580,7 @@ def lane_holds_mib(unit: str, gpu_procs: list) -> tuple[int | None, set, str | N
     if anon is None:
         return None, set(), None
     pids, gpu = set(), 0
-    for proc in gpu_procs or []:
+    for proc in gpu_procs:
         pc = _pid_cgroup(proc.get("pid"))
         if pc and (pc == rel or pc.startswith(rel + "/")):
             pids.add(proc.get("pid"))
@@ -4645,11 +4647,12 @@ def collect_room():
         states = dict(LIFE.get("states") or {})
     serving = next((u for u in lc.ENGINE_UNITS if states.get(u) in lc.BUSY_STATES), None)
     with STATE_LOCK:
-        gpu = ((STATE.get("gpu") or {}).get("data") or {}).get("procs")
-    gpu = list(gpu or [])
-    holds, pids, lane_cg = (lane_holds_mib(serving, gpu) if serving else (0, set(), None))
+        procs = ((STATE.get("gpu") or {}).get("data") or {}).get("procs")   # None: nvidia-smi did not answer
+    gpu = list(procs or [])
+    holds, pids, lane_cg = (lane_holds_mib(serving, procs) if serving else (0, set(), None))
     # what each lane beside holds, which a Load stops first when its lane takes the box alone or leaves them too little
-    # (the page's journey weighs that): its cgroup's anonymous memory and its processes' GPU memory
+    # (the page's journey weighs that): its cgroup's anonymous memory and its processes' GPU memory, None when it cannot
+    # be read
     side, side_pids = {}, {}
     with STATE_LOCK:
         speech = (STATE.get("speech") or {}).get("data") or {}
@@ -4658,9 +4661,11 @@ def collect_room():
         up = (speech.get("active") in ("active", "activating", "reloading")) if unit == SPEECH_UNIT \
             else states.get(unit) in lc.BUSY_STATES
         if up:
-            mib, own, _c = lane_holds_mib(unit, gpu)
-            if mib is not None:
-                side[unit], side_pids[unit] = mib, own
+            # its container's id names its cgroup, and the lifecycle asks docker for the main lanes' alone: asked here when
+            # its cgroup is not known, or gone with a container before (third code review of v1.70.2: never counted)
+            if unit in UNIT2CONT and lane_cgroup(unit) is None:
+                container_id(UNIT2CONT[unit])
+            side[unit], side_pids[unit], _cg = lane_holds_mib(unit, procs)
     extra, extra_sides = 0, None
     if serving and holds is None:
         avail = None   # what its stop frees cannot be read: the check says it cannot tell, and refuses nothing
@@ -4678,8 +4683,9 @@ def collect_room():
         else:
             sides = [u for u, own in side_pids.items() if own & rest]
             extra_sides = sides if rest <= set().union(*(side_pids[u] for u in sides)) else None
-    words, others = room_holders(pids, gpu, lane_cg=lane_cg)
-    return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds or 0, holders=words,
+    # with the lane's own processes unknown, none is told from another program's: nothing is named
+    words, others = room_holders(pids, gpu, lane_cg=lane_cg) if holds is not None else ([], [])
+    return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds, holders=words,
                          shares=shares, mem_total_mib=total, configs=configs, others=others, side_holds=side,
                          driver_extra_mib=extra, driver_extra_sides=extra_sides)
 
@@ -4726,7 +4732,7 @@ def foreign_procs(unit: str, cg: Path | None, procs: list) -> list[dict]:
     return out
 
 
-def follow_start(unit: str, state: str, life: str, elapsed: float, usual: dict, history: dict, target, held: bool) -> dict:
+def follow_start(unit: str, state: str, life: str, elapsed: float, usual: dict, history: dict, target) -> dict:
     """One tick of a start the cockpit follows: what the page says of it (lc.boot_watch's level, and the facts)."""
     now, gpu = mono(), gpu_now()
     avail = mem_available_gib()
@@ -4747,7 +4753,7 @@ def follow_start(unit: str, state: str, life: str, elapsed: float, usual: dict, 
               "watts": gpu.get("power_w"), "gpu_mem": None if procs is None else sum(map(proc_mib, procs)) * 2 ** 20, **reads}
     clock = gpu.get("held") if (gpu.get("held") or {}).get("unit") == unit else None
     xids = [x for t, x in KERNEL_SEEN["xid"] if t >= w["at"]]
-    out = lc.boot_watch(w["watch"], sample, state=state, elapsed=elapsed, usual=usual, fault=bool(clock or xids), held=held)
+    out = lc.boot_watch(w["watch"], sample, state=state, elapsed=elapsed, usual=usual, fault=bool(clock or xids))
     if state in lc.STILL_STATES and "size" not in w:
         w["size"] = checkpoint_bytes(unit)
     last = lc.last_start(history, unit)
@@ -5162,7 +5168,14 @@ def collect_lifecycle():
         try:
             mono_us = int(d.get("ActiveEnterTimestampMonotonic", "0"))
             if mono_us > 0 and active == "active":
-                elapsed = max(0.0, monotonic_now() - mono_us / 1e6)
+                # a wait for room (up to 10 min inside ExecStart, the unit active) is no part of the start: its clock begins
+                # when the guard lets it go on, so that it is neither said longer than usual nor learned as its usual time,
+                # and one refused then leaves no trace of a start cut
+                if st.get("held"):
+                    HELD_UNTIL[unit] = (mono_us, monotonic_now())
+                    BOOT_WATCH.pop(unit, None)
+                run_us, until = HELD_UNTIL.get(unit, (None, 0.0))
+                elapsed = max(0.0, monotonic_now() - (until if run_us == mono_us else mono_us / 1e6))
         except ValueError:
             pass
         state_elapsed = None
@@ -5193,8 +5206,8 @@ def collect_lifecycle():
         life = d.get("InvocationID") or (enter_key if enter_key != "0" else "")
         starting = st["state"] in lc.TRANSITIONAL and st["state"] != "stopping"
         watch = None
-        if starting and active == "active" and elapsed is not None:
-            watch = follow_start(unit, st["state"], life, elapsed, usual, history, booted, bool(st.get("held")))
+        if starting and active == "active" and elapsed is not None and not st.get("held"):
+            watch = follow_start(unit, st["state"], life, elapsed, usual, history, booted)
         elif st["state"] == "ready":
             history = note_ready(unit, life, history, booted, elapsed, witnessed and prev.get(unit) in lc.TRANSITIONAL)
             BOOT_WATCH.pop(unit, None)

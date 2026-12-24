@@ -2781,7 +2781,7 @@ class TheGuardsFlags(unittest.TestCase):
         """The cockpit hands the page lc.GUARD_FLAGS: a flag missing there never reached it, as
         "cannot" did not (found on the reference box, 2026-10-19)."""
         added = set()
-        for verdict, st, sub in (("waits", "starting", "start-pre"), ("refused", "failed", "failed"),
+        for verdict, st, sub in (("waits", "starting", "start-pre"), ("waits for room", "starting", "running"), ("refused", "failed", "failed"),
                                  ("cannot start", "failed", "failed"), ("lacks its files", "failed", "failed"), ("lacks room", "failed", "failed"),
                                  ("gave up", "failed", "failed"), ("needs a reboot", "failed", "failed")):
             out = lc.preflight_flags({"state": st}, unit_sub=sub, preflight={"verdict": verdict, "reason": "r"})
@@ -2830,8 +2830,12 @@ class TheGuardsFlags(unittest.TestCase):
         self.assertEqual(said, {"verdict": "waits for room", "reason": line.split("waits for room: ", 1)[1]})
         for sub in ("running", "start", "start-pre"):
             self.assertEqual(lc.preflight_flags({"state": "starting"}, unit_sub=sub, preflight=said),
-                             {"state": "starting", "held": said["reason"]}, sub)
+                             {"state": "starting", "held": said["reason"], "held_room": True}, sub)
         self.assertNotIn("held", lc.preflight_flags({"state": "ready"}, unit_sub="running", preflight=said))
+        # the guard's own wait is another one: the memory the driver has not given back, which other programs do not hold
+        waits = lc.parse_preflight(["preflight: qwen38-sglang.service waits: the GPU driver holds 50.9 GiB that no process accounts for"])
+        self.assertEqual(lc.preflight_flags({"state": "starting"}, unit_sub="start-pre", preflight=waits),
+                         {"state": "starting", "held": waits["reason"]})
         later = lc.parse_preflight([line, "preflight: qwen38-sglang.service starts: room for its engine, 60.0 GiB available"])
         self.assertEqual(later["verdict"], "starts")
 

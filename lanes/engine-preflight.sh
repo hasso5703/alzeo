@@ -185,18 +185,19 @@ ours_engine() {
   [ -n "$cg" ] || return 0
   case "$cg" in
     /system.slice/qwen38-*.service|/system.slice/qwen38-*.service/*) return 0 ;;
-    /user.slice/*) return 1 ;;
     # another container runtime's (podman, containerd, CRI-O), which docker never knew: Alzeo's lanes run on docker alone
     */libpod-*|*/cri-containerd-*|*:cri-containerd:*|*/crio-*) return 1 ;;
   esac
-  # a container, whatever the layout docker gives it (docker-<id>.scope, /docker/<id>, a cgroup-parent, cgroup v1)
+  # a container, whatever the layout docker gives it (docker-<id>.scope, /docker/<id>, a cgroup-parent, cgroup v1, a
+  # rootless docker's under the user's slice): by its name. One docker does not know is what a lane left behind, except
+  # under the user's slice, where it is another docker's: the user's own rootless one, beside the one that runs the lanes
   id="$(grep -oE '[0-9a-f]{64}' <<< "$cg" | tail -1)"
   if [ -n "$id" ]; then
     container_name "$id"; name="$cname"
-    case "$name" in ""|"?"|/qwen38-*) return 0 ;; *) return 1 ;; esac
+    case "$name" in "?"|/qwen38-*) return 0 ;; "") case "$cg" in /user.slice/*) return 1 ;; esac; return 0 ;; *) return 1 ;; esac
   fi
   case "$cg" in
-    /system.slice/*.service|/system.slice/*.service/*) return 1 ;;
+    /user.slice/*|/system.slice/*.service|/system.slice/*.service/*) return 1 ;;
   esac
   return 0
 }
@@ -398,12 +399,20 @@ fi
 # that head: elsewhere a start let through would reach its engine. A start by hand, a Load or a boot (NRestarts at 0)
 # starts from zero. The state is kept with the head's, outside the config folder.
 STATE_DIR="${QWEN38_LANE_STATE:-${HOME:-/nonexistent}/.local/state/qwen38/lanes}/$LANE"
+nrestarts=""
+if [ -z "$MODE" ]; then
+  nrestarts="$(timeout -k 2 10 "$SYSTEMCTL" show -p NRestarts --value "$LANE" 2>/dev/null)" || nrestarts=""
+  # the head starts from zero too, when it runs at that start: one refused here, or by a step before it, leaves it the
+  # notes of another day, whose last start then counted against the first of this series (third code review of v1.70.2)
+  if [ "$nrestarts" = 0 ]; then
+    rm -f "$STATE_DIR/run" "$STATE_DIR/alive" "$STATE_DIR/answered" "$STATE_DIR/fails" "$STATE_DIR/short" 2>/dev/null
+  fi
+fi
 give_up() {  # $1 the reason; returns only when this start is not given up
-  local inv="${INVOCATION_ID:-}" n prev="" msg
+  local inv="${INVOCATION_ID:-}" n="$nrestarts" prev="" msg
   [ -z "$MODE" ] || return 0
   case "$inv" in ''|*[!0-9a-f]*) return 0 ;; esac
   mkdir -p "$STATE_DIR" 2>/dev/null || return 0
-  n="$(timeout -k 2 10 "$SYSTEMCTL" show -p NRestarts --value "$LANE" 2>/dev/null)" || n=""
   case "$n" in ''|*[!0-9]*) n=0 ;; esac
   [ -f "$STATE_DIR/refused" ] && IFS= read -r prev < "$STATE_DIR/refused"
   # only where the head can stop that start: the unit runs it, and it is there beside this script (a clone ahead of its

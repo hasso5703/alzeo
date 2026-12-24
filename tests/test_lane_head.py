@@ -11,6 +11,7 @@ import http.server
 import os
 import pathlib
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
@@ -178,6 +179,24 @@ class TheHead(unittest.TestCase):
         self.assertEqual(rc, 78, out)
         self.assertIn("stopped twice in a row", out)
 
+    def test_a_stop_while_loading_ends_the_ten_minutes_of_the_quick_stops_before_it(self):
+        """Its ten minutes count from the first of the quick stops in a row: one that loaded in between closes them (third
+        code review of v1.70.2: a second quick stop, 25 s after its own start, gave the lane up at once)."""
+        self.h.lived(INV[0], 5000, 20)
+        self.h.restarts(1); self.h.uptime(5035)
+        self.assertEqual(self.h.run(INV[1], extra=NO_WATCH)[0], 0)
+        self.h.lived(INV[1], 5035, 700)
+        self.h.restarts(2); self.h.uptime(5750)
+        rc, out = self.h.run(INV[2], extra=NO_WATCH)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("its engine stopped once before it answered", out)
+        self.assertFalse(self.h.file("short"))
+        self.h.lived(INV[2], 5750, 10)
+        self.h.restarts(3); self.h.uptime(5775)
+        rc, out = self.h.run(INV[3], extra=NO_WATCH)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.h.file("short"), self.h.file("fails")), ("5750", "1"))
+
     def test_the_watcher_notes_how_long_its_engine_lives(self):
         rc, out = self.h.run(INV[0])
         self.assertEqual(rc, 0, out)
@@ -246,6 +265,34 @@ class TheHead(unittest.TestCase):
         self.assertIn("preflight: qwen38-test.service gave up: port 30000 is already taken by another program "
                       "(python3, pid 4242), which its engine cannot share. Stop that program, then Load the lane again", out)
         self.assertIsNone(self.h.file("run"), "no engine started")
+
+    def test_a_program_on_an_address_its_engine_does_not_take_never_stops_it(self):
+        """A forwarder on the box's Tailscale or LAN address, with the lane's own port number, keeps no engine out of
+        127.0.0.1: it stopped the lane for good (third code review of v1.70.2). What does was measured on the box, bind by
+        bind: the same address, 0.0.0.0 and a dual-stack "*"; an engine on 0.0.0.0, every IPv4 address."""
+        for host, listener, rc in (("127.0.0.1", "100.100.1.2:30000", 0), ("127.0.0.1", "192.168.1.20%eth0:30000", 0),
+                                   ("127.0.0.1", "[::1]:30000", 0), ("127.0.0.1", "[::]:30000", 0),
+                                   ("127.0.0.1", "127.0.0.1:30000", 78), ("127.0.0.1", "0.0.0.0:30000", 78),
+                                   ("127.0.0.1", "*:30000", 78), ("127.0.0.1", "[::ffff:127.0.0.1]:30000", 78),
+                                   ("0.0.0.0", "100.100.1.2:30000", 78), ("0.0.0.0", "192.168.1.20%eth0:30000", 78),
+                                   ("0.0.0.0", "[::1]:30000", 0)):
+            with self.subTest(engine=host, listener=listener):
+                self.h.script("ss", f"echo 'LISTEN 0 4096 {listener} 0.0.0.0:* users:((\"socat\",pid=4242,fd=3))'")
+                got, out = self.h.run(INV[0], url=f"http://{host}:30000/health", extra=NO_WATCH)
+                self.assertEqual(got, rc, out)
+                self.assertEqual("(socat, pid 4242)" in out, rc == 78, out)
+
+    def test_the_boxs_own_ss_tells_the_addresses_apart(self):
+        ss = shutil.which("ss")
+        if not ss:
+            self.skipTest("no ss on this machine")
+        for address, rc in (("127.0.0.2", 0), ("127.0.0.1", 78), ("0.0.0.0", 78)):
+            with self.subTest(address=address), socket.socket() as other:
+                other.bind((address, 0))
+                other.listen()
+                port = other.getsockname()[1]
+                got, out = self.h.run(INV[0], url=f"http://127.0.0.1:{port}/health", extra={**NO_WATCH, "QWEN38_HEAD_SS": ss})
+                self.assertEqual(got, rc, out)
 
     def test_a_port_freed_within_its_wait_is_waited_for(self):
         self.h.script("ss", f'[ -f {self.h.t}/once ] && exit 0; touch {self.h.t}/once; echo "LISTEN 0 4096 *:30000 *:*"')

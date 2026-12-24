@@ -102,7 +102,7 @@ A start that could not succeed was tried again every 15 s, for good. Two checks 
 |---|---|
 | its engine died while it loaded (it had lived 2 min or more), before it answered | the second time in a row: each try reads tens of GB again |
 | its engine dies within seconds, before it answered | after 10 minutes of tries, one every 15 s: a disk or docker late at boot gets that long |
-| its port is taken by another program | at once |
+| its port is taken by another program, at an address its engine needs | at once: one on the box's Tailscale address takes nothing from an engine on 127.0.0.1 |
 | the start guard refused it twice in a row | at once, with the guard's words |
 
 An engine that answered once is started again as often as it stops, as before. The unit itself notes
@@ -111,7 +111,8 @@ both: a watcher asks the engine's health URL every 5 s until its first answer, a
 
 **Its room** (`engine-preflight.sh room` and `room-measured`, with the needs of `lanes/room.json`): a lane
 short of the memory it needs waits up to 10 minutes, saying the numbers every 30 s, starts as soon as the
-memory is back, and otherwise stops with what to close. The 27B's 1M unit and the Qwen4 35B-A3B lane size
+memory is back, and otherwise stops with what to close. The cockpit shows the wait as **waiting for memory**,
+with those numbers, and counts none of it as the lane's start. The 27B's 1M unit and the Qwen4 35B-A3B lane size
 their pool to what they find and are never refused. The cockpit makes the same check before a Load stops
 the lane that serves, so a lane that would not fit is refused while the other one still serves.
 

@@ -1028,12 +1028,13 @@ def parse_preflight(lines: list[str]) -> dict | None:
 
 # The flags preflight_flags may add, which the cockpit hands the page: one list, as the collector
 # copied them by hand and left "cannot" out (found on the reference box, 2026-10-19).
-GUARD_FLAGS = ("held", "refused", "cannot", "lacks", "room", "gaveup", "reboot")
+GUARD_FLAGS = ("held", "held_room", "refused", "cannot", "lacks", "room", "gaveup", "reboot")
 
 
 def preflight_flags(state: dict, *, unit_sub: str, preflight: dict | None) -> dict:
     """The state with what the guard said, when it is why the lane is not up: held while it
-    waits (the unit runs its start step and nothing else), refused once it would not start
+    waits (the unit runs its start step and nothing else; held_room with it when it waits for the memory other programs
+    hold, for 10 minutes at most), refused once it would not start
     (the unit failed, or waits for its next attempt), cannot when this GPU cannot start it
     (the unit failed and systemd does not start it again), lacks when a file the engine reads is
     missing (failed too, until a Load fetches it), room when the box had too little memory for its start (failed too, until
@@ -1047,7 +1048,7 @@ def preflight_flags(state: dict, *, unit_sub: str, preflight: dict | None) -> di
     # the room mode waits inside the unit's ExecStart (v1.70.2), where a Type=simple unit already reads running
     elif preflight["verdict"] == "waits for room" and unit_sub in ("start-pre", "start", "running") \
             and state.get("state") == "starting":
-        out["held"] = preflight["reason"]
+        out["held"], out["held_room"] = preflight["reason"], True
     elif preflight["verdict"] == "refused" and state.get("state") == "failed":
         out["refused"] = preflight["reason"]
     elif preflight["verdict"] == "cannot start" and state.get("state") == "failed":
@@ -1179,7 +1180,8 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
     return {"avail_mib": avail_mib, "serving": serving, "serving_holds_mib": serve, "free_after_mib": free_after,
             "holders": list(holders or []), "units": units, "mem_total_mib": mem_total_mib,
             "keep_mib": ROOM_FLOOR_MIB + ROOM_MARGIN_MIB, "others": list(others or []),
-            "side_holds_mib": {u: int(m) for u, m in (side_holds or {}).items() if isinstance(m, int)},
+            # None: a lane beside that runs, whose memory could not be read
+            "side_holds_mib": {u: m if isinstance(m, int) else None for u, m in (side_holds or {}).items()},
             # the driver's own memory for the engines, given back once these lanes beside stop too (None: never by a Load)
             "driver_extra_mib": int(driver_extra_mib or 0), "driver_extra_sides": driver_extra_sides,
             "others_mib": sum(int(o.get("mib") or 0) for o in others or [] if isinstance(o, dict))}
@@ -1293,13 +1295,12 @@ def boot_rates(samples: list[dict], now: float) -> dict:
     return out
 
 
-def boot_watch(watch: dict, sample: dict, *, state: str, elapsed: float | None, usual: dict, fault: bool = False,
-               held: bool = False) -> dict:
+def boot_watch(watch: dict, sample: dict, *, state: str, elapsed: float | None, usual: dict, fault: bool = False) -> dict:
     """Fold one sample into watch, which the cockpit keeps for one activation, and say what it means: {"level":
     "normal", "long" past the usual (boot_usual), "still" when it barely moves; "still_s": for how long; "moved":
     boot_moved over the last STILL_S; "rates"}. fault: something is wrong beside it (the GPU's clock held low, an Xid).
-    held: the start guard waits for memory. The samples kept are those of the state the lane is in: what moved before it
-    loaded its weights says nothing of whether they load."""
+    The samples kept are those of the state the lane is in: what moved before it loaded its weights says nothing of
+    whether they load. A start its guard holds is not followed (cockpit.py collect_lifecycle)."""
     now = sample["t"]
     if watch.get("state") != state:
         watch.update(state=state, state_at=now, samples=[], still_at=None)
@@ -1307,8 +1308,8 @@ def boot_watch(watch: dict, sample: dict, *, state: str, elapsed: float | None, 
     samples.append(sample)
     while len(samples) > 2 and samples[1]["t"] < now - STILL_S - STILL_HOLE_S:
         samples.pop(0)
-    past = elapsed is not None and elapsed > usual["long"] and not held
-    moved = boot_moved(boot_window(samples, now)) if state in STILL_STATES and not held else boot_moved([])
+    past = elapsed is not None and elapsed > usual["long"]
+    moved = boot_moved(boot_window(samples, now)) if state in STILL_STATES else boot_moved([])
     was = watch["still_at"]
     if boot_still(moved, box=was is None) and (was is not None or fault or past):
         watch["still_at"] = was if was is not None else now - STILL_S

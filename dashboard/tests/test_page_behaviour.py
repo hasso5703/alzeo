@@ -650,6 +650,61 @@ class TheLoadWeighsItsOwnJourney(unittest.TestCase):
         self.assertNotIn("Too little memory", r["status"])
         self.assertNotIn("does not fit", r["maxi"], "it serves with that budget now")
 
+    def test_its_window_weighs_the_nano_again_when_the_memory_moves(self):
+        """The window said "Too little memory: close what is not needed", its Load greyed, and stayed so once that was done:
+        only a change of an option, or opening it again, weighed it anew (third code review of v1.70.2). Drawn again when a
+        budget starts or stops fitting, not at every reading: a screen reader reads its texts out."""
+        r = run(self, self.NANO + r"""
+        units.units['qwen38-sglang.service'] = {active: 'active', enabled: 'enabled'};
+        units.units[unit] = {active: 'inactive', enabled: 'disabled'};
+        const at = free => ({...room, serving: 'qwen38-sglang.service', holders: ['python3 25.0 GiB'],
+                             units: {[unit]: {...v, free_after_mib: free}}});
+        apply({config: {data: CONFIG, ts: now}, units: {data: units, ts: now},
+               lifecycle: {data: life({'qwen38-sglang.service': eng('ready', {target: 'stock'}), [unit]: eng('stopped', {target, nano})}), ts: now},
+               room: {data: at(90000), ts: now}});
+        F.machine = {mem: {MemTotal: 127535268 * 1024}};
+        showView('lanes');
+        askJourney(target);
+        const seen = () => ({go: $('sh-go').disabled, status: txt('sh-status'), memory: txt('sh-nano-memory'), window: SHEET && SHEET.nano.nano_window,
+                             maxi: $('sh-nano-budget').options[2].textContent, focus: document.activeElement.id});
+        $('sh-nano-budget').focus();
+        const out = {before: seen()};
+        feed({room: at(90100)});           // the memory moves, no verdict does: nothing is said again
+        out.same = seen();
+        feed({room: at(117000)});          // the program closed: Maximum fits
+        out.after = seen();
+        feed({room: at(90000)});           // and it does not any more
+        out.back = seen();
+        SHEET.running = true;              // a Load that runs is never drawn again under its steps
+        feed({room: at(117000)});
+        out.running = seen();
+        report(out);
+        """)
+        self.assertTrue(r["before"]["go"])
+        self.assertIn("Too little memory for Maximum now", r["before"]["status"])
+        self.assertIn("does not fit now", r["before"]["maxi"])
+        self.assertEqual(r["same"], r["before"])
+        self.assertFalse(r["after"]["go"], r["after"])
+        self.assertNotIn("Too little memory", r["after"]["status"])
+        self.assertNotIn("does not fit", r["after"]["maxi"])
+        self.assertNotIn("GiB short", r["after"]["memory"])
+        self.assertEqual((r["after"]["focus"], r["after"]["window"]), ("sh-nano-budget", "512k"), "nothing of the choice moves")
+        self.assertEqual(r["back"], r["before"])
+        self.assertEqual(r["running"], r["back"])
+
+    def test_a_lane_beside_whose_memory_cannot_be_read_refuses_nothing(self):
+        """nvidia-smi did not answer, or its container was not found: what its stop frees is unknown, not zero. The start's
+        own check decides then."""
+        room = {"serving": None, "avail_mib": 90000, "keep_mib": 4096, "mem_total_mib": 124546, "holders": [],
+                "side_holds_mib": {"qwen38-ocr.service": None},
+                "units": {"qwen38-deepseek-v41.service": {"fits": False, "verdict": "no", "free_after_mib": 90000,
+                                                          "short_mib": 28784, "need_mib": 114688, "kind": "fixed"}}}
+        r = self.page("deepseek-v41", "qwen38-deepseek-v41.service", room, beside_up=("qwen38-ocr.service",))
+        self.assertTrue(r["open"], r["toast"])
+        r = self.page("deepseek-v41", "qwen38-deepseek-v41.service", dict(room, side_holds_mib={"qwen38-ocr.service": 13312}),
+                      beside_up=("qwen38-ocr.service",))
+        self.assertFalse(r["open"], "read, it is counted: 100.9 GiB, 116 asked")
+
     def test_a_lane_that_already_serves_is_said_to_and_not_refused_for_room(self):
         r = run(self, r"""
         const unit = 'qwen38-qwen4-35b-fp8.service', now = Date.now() / 1000, units = JSON.parse(JSON.stringify(UNITS));
@@ -739,6 +794,10 @@ class ThePoolShowsTheOtherPrograms(unittest.TestCase):
         r = self.pool("{'qwen38-sglang.service': eng('ready')}", "null")
         self.assertEqual(r["progsW"], "0.00%")
         self.assertNotIn("Other programs", r["legend"])
+        self.assertIn("GPU allocations", r["legend"])
+        # what the lane holds not read: its own engine may be among the others, so nothing of that count is used
+        r = self.pool("{'qwen38-sglang.service': eng('ready')}",
+                      "{serving: 'qwen38-sglang.service', serving_holds_mib: null, others_mib: 0, others: [], units: {}}")
         self.assertIn("GPU allocations", r["legend"])
         # a count of another lane than the one the page sees serve (a Load in between): not used
         r = self.pool("{'qwen38-sglang.service': eng('ready')}",
@@ -1975,6 +2034,22 @@ class TheStartGuardAndALostSchedulerAreSaidAsTheyAre(unittest.TestCase):
         self.assertNotIn("crashing", r["banner"])
         self.assertEqual((r["card"], r["bay"]), ("waiting for GPU memory", "waiting for GPU memory"))
         self.assertIn("Waiting for GPU memory: " + self.HELD, r["boot"])
+
+    ROOM = ("its engine needs 101.0 GiB available to start and the box has 71.2 GiB, waited 30 s of 600. The largest other "
+            "holders: python3 30.1 GiB.")
+
+    def test_a_start_that_waits_for_room_says_it_ends_and_what_to_do(self):
+        """The room a start waits for (v1.70.2) is held by other programs, and that wait ends after 10 minutes: the page
+        said of it what it says of the memory the driver kept, that it comes back by itself, and the freeze that is about."""
+        r = self.page("eng('starting', {held: %s, held_room: true})" % json.dumps(self.ROOM))
+        self.assertIn("waits for memory.", r["banner"])
+        self.assertIn("Its engine needs 101.0 GiB available to start and the box has 71.2 GiB", r["banner"])
+        self.assertIn("python3 30.1 GiB. It starts by itself once there is enough, and is refused after 10 minutes", r["banner"])
+        self.assertNotIn("the driver kept", r["banner"])
+        self.assertEqual((r["card"], r["bay"]), ("waiting for memory", "waiting for memory"))
+        self.assertIn("Waiting for memory: its engine needs 101.0 GiB", r["boot"])
+        self.assertNotIn("GPU memory", r["boot"])
+        self.assertNotIn("..", r["banner"] + r["boot"])
 
     def test_a_refused_start_is_no_crash_loop(self):
         r = self.page("eng('failed', {restarting: true, restarts: 4, refused: 'the GPU driver holds 50.9 GiB that no process accounts for'})")

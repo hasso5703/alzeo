@@ -210,18 +210,17 @@ class TheReferenceBoxsStartsAreReplayed(unittest.TestCase):
                                          fault=True)["level"])
             self.assertNotIn("still", levels, key)
 
-    def test_a_silent_compile_a_capture_a_warmup_and_a_held_start_are_never_still(self):
+    def test_a_silent_compile_a_capture_and_a_warmup_are_never_still(self):
         unit, target = REPLAY["inkling-615-1"]
-        for state, held in (("starting", False), ("allocating-kv", False), ("capturing-graphs", False),
-                            ("warming-up", False), ("loading-weights", True)):
+        for state in ("starting", "allocating-kv", "capturing-graphs", "warming-up"):
             watch, levels = {}, []
             for t in range(0, 1200, 4):
                 sample = {"t": float(t), "avail": 0, "read": 0, "written": 0, "own": 0, "gpu_mem": 0, "use": 0, "watts": 5.0,
                           "line": 1}
                 levels.append(lc.boot_watch(watch, sample, state=state, elapsed=float(t), usual=usual(unit, target),
-                                            fault=True, held=held)["level"])
+                                            fault=True)["level"])
             self.assertNotIn("still", levels, state)
-            self.assertEqual("long" in levels, not held, state)
+            self.assertIn("long", levels, state)
 
     def test_once_still_another_programs_memory_does_not_unsay_it(self):
         watch, levels = {}, []
@@ -604,8 +603,6 @@ class TheWatchAtItsEdges(unittest.TestCase):
     def test_long_is_past_its_usual_not_at_it(self):
         for elapsed, level in ((290.0, "normal"), (290.1, "long"), (None, "normal")):
             self.assertEqual(self.go({}, 0, state="capturing-graphs", elapsed=elapsed)["level"], level)
-        held = lc.boot_watch({}, self.sample(0), state="starting", elapsed=9999.0, usual=self.USUAL, held=True)
-        self.assertEqual(held["level"], "normal", "the guard's wait is said as one")
 
     def test_still_needs_a_fault_or_its_usual_time_past(self):
         for fault, elapsed, level in ((False, 289.0, "normal"), (True, 10.0, "still"), (False, 291.0, "still")):
