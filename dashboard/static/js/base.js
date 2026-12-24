@@ -1877,7 +1877,8 @@ function roomJourney(target, unit, steps){
   if (!v || typeof v.free_after_mib !== 'number' || typeof v.need_mib !== 'number') return v;
   let need = v.need_mib;
   if (v.kind === 'share' && unit !== MISTRAL_5_NANO_UNIT){
-    const ts = v.target_shares ? v.target_shares[target] : undefined;
+    // the target its unit holds is weighed by the cockpit already, with the share in force (a drop-in of the user's own included)
+    const other = (engines()[unit] || {}).target !== target, ts = other && v.target_shares ? v.target_shares[target] : undefined;
     if (typeof ts === 'number' && r.mem_total_mib > 0 && typeof v.extra_mib === 'number')
       need = Math.ceil(Math.floor(r.mem_total_mib * 1024 * ts) / 1024) + v.extra_mib;
     else if ((engines()[unit] || {}).target && engines()[unit].target !== target) return null;

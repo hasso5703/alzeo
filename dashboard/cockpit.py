@@ -4630,6 +4630,19 @@ def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | N
     return words, rows + gpu
 
 
+def unit_in_force(unit: str) -> str:
+    """What systemd runs and sets for an installed unit: its file without its comments, then each of its drop-ins (systemctl
+    edit), an empty ExecStart= taking the earlier commands away. The start guard asks systemd: a share lowered in a drop-in
+    was weighed here by the file's own, and its Load refused in a room its engine fits (review of v1.71.0)."""
+    said = []
+    for path in [UNIT_DIR / unit, *sorted((UNIT_DIR / f"{unit}.d").glob("*.conf"))]:
+        for ln in lc.unit_command(path.read_text(errors="replace")).splitlines():
+            if re.fullmatch(r"\s*ExecStart\s*=\s*", ln):
+                said = [x for x in said if not re.match(r"\s*ExecStart\s*=", x)]
+            said.append(ln)
+    return "\n".join(said)
+
+
 @guard
 def collect_room():
     """5 s tier: the verdict of a Load for each lane of lanes/room.json, and what holds the memory (lc.room_state)."""
@@ -4651,7 +4664,7 @@ def collect_room():
         if not isinstance(e, dict) or not (e.get("kind") == "share" or e.get("measured_with")):
             continue
         try:
-            text = lc.unit_command((UNIT_DIR / unit).read_text())   # never what its comments say of a flag
+            text = unit_in_force(unit)              # never what its comments say of a flag
         except OSError:
             continue
         configs[unit] = text

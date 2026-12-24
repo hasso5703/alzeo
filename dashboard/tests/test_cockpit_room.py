@@ -437,6 +437,30 @@ class TheRoomCollector(unittest.TestCase):
         finally:
             cp.UNIT_DIR = saved
 
+    def test_a_share_set_in_a_drop_in_is_the_one_weighed(self):
+        """As systemd runs the unit, and as the start guard reads it: `systemctl edit` with a smaller share left the cockpit
+        refusing a Load for the share of the unit's own file (review of v1.71.0)."""
+        cp = self.cp
+        saved = cp.UNIT_DIR
+        self.addCleanup(setattr, cp, "UNIT_DIR", saved)
+        cp.UNIT_DIR = self.t / "units"
+        unit, more = cp.UNIT_DIR / "qwen38-nemotron.service", cp.UNIT_DIR / "qwen38-nemotron.service.d"
+        more.mkdir(parents=True)
+        unit.write_text("[Service]\nExecStartPre=/bin/true\nExecStart=/bin/bash -c 'docker run x --gpu-memory-utilization 0.70'\n")
+        cp.ROOM_TABLE.write_text(json.dumps({"units": {unit.name: {"kind": "share", "extra_mib": 6656}}}))
+        cp.LIFE["states"] = {}
+        self.mem(90)
+        need = lambda share: -(-int(124546 * 1024 * share) // 1024) + 6656
+        (more / "disk.conf").write_text("[Unit]\nRequiresMountsFor=/mnt/ssd\n# ExecStart=\n")
+        v = self.collect()["units"][unit.name]
+        self.assertEqual((v["need_mib"], v["verdict"]), (need(0.70), "no"), "a drop-in that gives no command changes none")
+        (more / "share.conf").write_text("[Service]\nExecStart=\nExecStart=/bin/bash -c 'docker run x \\\n  --gpu-memory-utilization 0.50'\n")
+        v = self.collect()["units"][unit.name]
+        self.assertEqual((v["need_mib"], v["verdict"]), (need(0.50), "fits"))
+        said = cp.unit_in_force(unit.name)
+        self.assertNotIn("0.70", said)
+        self.assertIn("ExecStartPre=/bin/true", said)
+
     def test_the_repositorys_table_is_read_against_the_installed_units(self):
         cp = self.cp
         saved = cp.UNIT_DIR

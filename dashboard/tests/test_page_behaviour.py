@@ -613,6 +613,10 @@ class TheLoadWeighsItsOwnJourney(unittest.TestCase):
         r = self.page("kolibri", "qwen38-kolibri.service", room)
         self.assertFalse(r["open"])
         self.assertIn("short.", r["toast"])
+        # the installed target with its share lowered by a drop-in, 0.60: the cockpit weighed that one, not the table's 0.80
+        lowered = {**room["units"]["qwen38-kolibri.service"], "share": 0.6, "need_mib": 77800, "verdict": "fits", "fits": True, "short_mib": 0}
+        r = self.page("kolibri", "qwen38-kolibri.service", dict(room, units={"qwen38-kolibri.service": lowered}))
+        self.assertTrue(r["open"], r["toast"])
         # a share lane whose other target has no share in the table: no verdict, its start checks itself
         room2 = dict(room, units={"qwen38-kolibri.service": {k: x for k, x in room["units"]["qwen38-kolibri.service"].items()
                                                              if k != "target_shares"}})
