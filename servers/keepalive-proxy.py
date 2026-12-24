@@ -11473,6 +11473,12 @@ class H(BaseHTTPRequestHandler):
                 est = max(est, len(body) / 2)
             if wedge_possible(pool):
                 est += video_parts(body) * _video_ceiling()    # 2026-10-16: see VIDEO_TOTAL_PIXELS
+            elif est > prompt_limit(pool) and b"base64" in body:
+                # v6.77: images by what they cost, not by their bytes, as when a count fails: past about 11 MB of
+                # captures each turn of a session was counted by the engine, 0.2 to 0.7 s, for a prompt that fits. Where
+                # no wedge is possible the engine refuses past its own window, so this need not be a bound.
+                media, media_bytes = uncountable_media(body, self.path)
+                est = nomination_estimate(len(body) - media_bytes, pool) + media
             if pool is None:
                 # The engine just (re)started and its pool is unmeasured: relaying
                 # a monster now is exactly how the scheduler wedges (only a restart

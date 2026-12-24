@@ -46,6 +46,10 @@ touches nothing the installed lane runs before the new one is ready ([speech-lan
 **The cockpit's generation probe** passes as soon as a lane begins to serve: Now went on saying "no text engine is ready" of it
 for up to 90 s after each start.
 
+**A long session full of captures answers sooner on the Mistral 5 Nano lane.** Past about 11 MB of images in base64, the proxy
+took their bytes for text and had the engine count every turn: 0.2 to 0.7 s each on a real session of 67 captures. It now reads
+what each image costs in its header, and the engine counts only a prompt that may not fit.
+
 **System One is no longer offered on the Qwen4 35B-A3B lane**, which does not answer it: the Decide view said it was there, and
 its first question was refused. The cockpit's probe carries no state, so that no model runs, and the proxy refused it at the
 schema before it looked at the lane, which reads as "served". The proxy (v6.77) now says first that the lane does not answer it

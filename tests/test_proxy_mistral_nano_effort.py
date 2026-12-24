@@ -211,8 +211,9 @@ class NanoEffort(unittest.TestCase):
         self.assertEqual([m["content"] for m in json.loads(send.call_args.args[0].data)["messages"]
                           if m.get("tool_calls")], [None] * 3)
 
-    def guard(self, path, body, pool=100_000):
-        """The size guard on this body while the engine cannot count it: the refusal's message, or None."""
+    def guard(self, path, body, pool=100_000, counted=True):
+        """The size guard on this body while the engine cannot count it: the refusal's message, or None. counted: whether
+        the engine was asked."""
         p = self.proxy
         handler = Mock(path=path, _pair_alt=None, _peer="test")
         handler._floor_refused.return_value = False
@@ -220,21 +221,22 @@ class NanoEffort(unittest.TestCase):
         failed = urllib.error.HTTPError("http://engine/tokenize", 400, "Bad Request", {}, io.BytesIO(b"{}"))
         with patch.object(p, "pool_tokens", return_value=pool), patch.object(p, "floor_refusal", return_value=None), \
                 patch.object(p, "_api_key", return_value="unused"), patch.object(p, "log"), \
-                patch.object(p, "lane_ceiling", return_value=0), \
+                patch.object(p, "lane_ceiling", return_value=0), patch.object(p, "wedge_possible", return_value=False), \
                 patch.object(p.urllib.request, "urlopen", side_effect=failed) as send:
             self.assertGreater(p.nomination_estimate(len(body), pool), p.prompt_limit(pool))
             p.H._forward(handler, body, False)
-            send.assert_called_once()                       # asked to count, it could not
+            self.assertEqual(send.call_count, int(counted), "asked to count, it could not")
         if handler._answer.called:
             return json.loads(handler._answer.call_args.args[2])["error"]["message"]
         handler._stopped_now.assert_called_once()
         return None
 
-    def test_a_count_that_fails_prices_images_as_images(self):
+    def test_images_are_priced_as_images_and_the_engine_is_not_asked(self):
+        """A session of captures past about 11 MB of base64 was counted by the engine at every turn, for a prompt that fits."""
         # 4 images of 80 kB of base64: 128,000 tokens by size, against 92,000 usable, where they cost 48 and the
         # text some 800
         self.assertIsNone(self.guard(CHAT, json.dumps({"model": NAME, "messages": opencode_turns(4, pad=60_000),
-                                                       "stream": True}).encode()))
+                                                       "stream": True}).encode(), counted=False))
         # Claude Code's, the images inside its tool results
         msgs = [{"role": "user", "content": "Read the maps."}]
         for i in range(4):
@@ -243,7 +245,10 @@ class NanoEffort(unittest.TestCase):
                          {"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                       "data": png(64, 64, 60_000)}}]}]}]
         self.assertIsNone(self.guard("/v1/messages", json.dumps({"model": NAME, "max_tokens": 64,
-                                                                  "messages": msgs}).encode()))
+                                                                  "messages": msgs}).encode(), counted=False))
+        # with a text that may not fit beside them, it is asked as before
+        msgs.append({"role": "user", "content": "word " * 60_000})
+        self.assertIn("by size", self.guard("/v1/messages", json.dumps({"model": NAME, "max_tokens": 64, "messages": msgs}).encode()))
 
     def test_a_count_that_fails_still_judges_text_by_its_size(self):
         message = self.guard(CHAT, json.dumps({"model": NAME, "messages": [
