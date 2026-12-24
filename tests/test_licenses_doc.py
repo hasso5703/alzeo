@@ -85,6 +85,19 @@ class LicensesDoc(unittest.TestCase):
             with self.subTest(repo=repo):
                 self.assertIn(f"[{repo}](https://huggingface.co/{repo})", text)
 
+    def test_a_model_whose_card_names_a_usage_policy_says_so_in_its_rows_and_in_the_cockpit(self):
+        """Inkling 2 Mini's card and Muse Glimmer's ask that their use keep to a policy of their makers' beside the Apache
+        License: "Yes, no condition" left it out for Muse Glimmer, whose two repositories carry it."""
+        rows = [ln for ln in DOC.read_text(encoding="utf-8").splitlines() if re.match(r"\| (inkling|muse-glimmer) \| (Ink|Muse)", ln)]
+        self.assertEqual(len(rows), 3, rows)
+        for row in rows:
+            with self.subTest(row=row[:60]):
+                self.assertRegex(row, r"\[[^]]*(Usage|Use) Policy\]\(https://")
+                self.assertTrue(row.endswith("| Yes, within that policy |"), row[-60:])
+        js = (REPO / "dashboard/static/js/base.js").read_text(encoding="utf-8")
+        for target in ("inkling", "'muse-glimmer'"):
+            self.assertRegex(js, rf"\n  {target}: '[^\n]*(?i:us(e|age) policy)", target)
+
     def test_every_package_the_speech_lane_pins_has_its_row(self):
         text = DOC.read_text(encoding="utf-8")
         pinned = re.findall(r"^([A-Za-z0-9_.-]+)==([^\s#]+)", (REPO / "servers/speech-requirements.txt").read_text(), re.M)
