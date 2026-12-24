@@ -1,5 +1,97 @@
 # Changelog
 
+## v1.70.2 (2026-12-24): a Load that would not fit is refused before anything stops, a start that cannot succeed stops instead of looping, and Mistral 5 Nano no longer continues an unterminated sentence
+
+A Load stopped the lane that served and then started the new one, which could find too little memory and fail after
+minutes, or start and push other programs' memory to swap; and a unit whose start could not succeed was started again
+every 15 s, for good: 18 times for a user whose box held its memory elsewhere (discussion #99), 26 times on the
+reference box between November 30 and December 24. Now the cockpit works out whether a lane fits before a Load stops
+anything, and says what it needs and what holds the memory; each lane checks the same at its start and waits up to 10
+minutes for memory coming back; and a start that cannot succeed stops with what to do. On the Mistral 5 Nano lane, the
+proxy (v6.75) ends a user message with a newline when it ends on a word: at a very long context the preview's weights
+continued such a sentence instead of answering it.
+
+- **The room a Load needs** ([#99](https://github.com/hasso5703/alzeo/discussions/99)). `lanes/room.json` holds each
+  lane's need, measured on the reference box (a GX10, 121.6 GiB of memory): the lowest point of the memory available
+  from an empty box, at its start and under a real request. TensorFold's Qwen4 35B-A3B FP8 46.7 GiB and Cyber-Frost
+  46.5 GiB, DeepSeek V4.1 111.7 GiB (and its own gate, 116 GiB available), the 27B's 1M unit 97.9 GiB and Qwen4
+  35B-A3B 98.5 GiB; for a vLLM lane, its share of the memory (its unit's `--gpu-memory-utilization`) and what its own
+  processes take beyond it (Bolt and Super VL 6.5 GiB, FP4-Local and Ornith 4.0, Kolibri 3.0, Mistral 5 Nano 4.0).
+  Each need holds for the settings it was measured with, which the table names: the 27B's unit is installed from three
+  templates under one name, and its 1M need is never applied to its 262K or 64 GB unit. Before a Load stops the lane
+  that serves, the cockpit compares that need, and 4 GiB beside it for the box, with what the box would have once that
+  lane stops: what is available now and what its stop gives back (its container's memory, its processes' GPU memory,
+  and what the GPU driver and the kernel keep for them, 1.5 to 2.2% of it). Read against six real stops of six lanes
+  on the reference box, one reading a second, that estimate is within 0.45 GiB of what the box then had. A lane that
+  does not fit is refused there, nothing stops, and the cockpit says what it needs, what is missing and the largest
+  other programs that hold memory. The verdict is weighed for the Load's own journey: the lanes beside that it stops
+  first give their memory back (a lane that takes the box alone stops them all), a lane whose share changes with its
+  target is weighed by the target it loads (Kolibri-1: FP8 0.80, NVFP4 0.55), and a lane with its own memory gate by
+  that gate, as its box set it. A lane that sizes its pool to what it finds (the 27B, Qwen4 35B-A3B) is never refused,
+  since a smaller pool still serves: the Load says the numbers.
+- **The same at its start.** Each main unit runs the check inside its ExecStart, before its engine (the Nano's after
+  it tells systemd it is ready, so that a Load does not wait on it): a lane short of its need waits up to 10 minutes,
+  saying the numbers every 30 s (the cockpit shows "waiting for memory" with them and counts none of that wait as the
+  lane's start), starts as soon as the memory is back, and otherwise stops with exit 78 and what to close (`lacks
+  room`); a need beyond what the box can ever have is refused at once. DeepSeek V4.1's own gate, 116 GiB available,
+  waits the same way, where it refused at once, and the cockpit reads its refusal, which it did not. A unit whose
+  start can refuse with 78 keeps that refusal from being started again (`RestartPreventExitStatus=78`).
+- **Mistral 5 Nano's room.** Its extensible KV cache skips vLLM's own check at its start: started in Balanced 512K
+  with 85 GiB available, the rest held by another program, it pushed 32 GiB of that program to swap and left the box
+  3.3 GiB. It now needs its share, its 4.0 GiB of extra and 4 GiB for the box: 107.7 GiB available for Maximum, 98.0
+  for Balanced, 85.2 for Compact at 512K, on the reference box (measured beyond its share: up to 3.57 GiB, Balanced
+  512K under a 451,640-token request). Its Load window weighs each budget against what the box would have, says which
+  do not fit now, weighs them again as the memory moves, and refuses Load for one that does not, before anything
+  stops, where the check refused it before the window where a smaller budget is chosen had opened.
+- **What holds the memory.** The pool of Now counted every GPU allocation as the serving lane's, another program's
+  included, and folded another program's memory into the system's, unnamed. It now shows the lane's own memory, the
+  other programs of 1 GiB or more apart and by name (their anonymous memory, never the page cache counted already, and
+  their GPU memory), and the system's.
+- **A start that cannot succeed stops** (`lanes/lane-head.sh`). It runs first in the ExecStart of every main engine
+  unit (22 templates) and stops a start with exit 78: when its engine stopped twice in a row while it loaded, before
+  it answered; when it kept stopping within seconds for 10 minutes (a disk or docker late at boot gets that long: such
+  stops load nothing); when its port is taken by another program, at an address its engine cannot share (a forwarder
+  on the box's Tailscale address is none); and when the start guard gave up at that start. The start guard lets its
+  second refusal in a row through to the head, which stops it with its words: "needs a reboot" for a GPU driver that
+  does not answer or memory no process accounts for (Alzeo never reboots the box by itself), "gave up" for what is
+  left of an engine. A watcher in the unit asks the engine's own health URL, the one the cockpit asks, notes how long
+  the engine lives and writes a witness tied to that start at its first answer: an engine that served and stopped is
+  started again as often as it needs. A Load, a start by hand or a boot starts from zero. The cockpit says each in a
+  banner and on the lane's card, with what to do. A vLLM, SGLang or TensorFold engine of the user's own, on the
+  machine or in a container of theirs, is no longer taken for what is left of one of Alzeo's, rootless docker's
+  containers told by their names too: it held every lane's start back, every 15 s, for good. Proved on systemd 255
+  with user test units: two stops while loading stop the unit (78), stops within seconds are tried again then stopped,
+  a disk that comes late is waited out and the engine serves, a start by hand and a restart start from zero, an engine
+  that answered keeps being started, no watcher outlives its unit, the real guard with a GPU driver that does not
+  answer stops at its second refusal, a first start it refuses leaves nothing of an older series behind, and a program
+  on another address with the lane's port number stops nothing.
+- **Mistral 5 Nano at a long context** (proxy v6.75). On long agentic conversations (most of the time around 500,000
+  tokens), when the last user message ends without punctuation on a clause the model can continue (", tout doit bien
+  s'afficher"), the preview's weights often skip `[THINK]` and continue the user's sentence in English, " everything
+  must ... everything everything everything", and the reply never recovers: 12 of 20 replies collapsed on Mistral's
+  own API with the same 506,954-token request, 11 of 20 behind the proxy; reported to Mistral,
+  [mistral/Mistral5-NemoChonk-Preview#41](https://github.com/mistral/Mistral5-NemoChonk-Preview/issues/41). The proxy
+  now gives every user message of a Nano conversation that ends on a letter, a digit or a comma a final newline, its
+  history's too, so that the prompt stays the same from one turn to the next and the engine's prefix cache with it. On
+  the reference box, that request starts with `[THINK]` at 1.0000 instead of 0.20 to 0.46, and 20 replies of 20 were
+  sound. A conversation under way reads its prompt once more at its next turn after the update, from its first such
+  message (5 min 27 s for that request), and its cache serves again after it.
+
+What an update does: it puts `lanes/lane-head.sh` and `lanes/room.json` beside the start guard and writes the new
+units of the installed main lanes, which run the head first. A lane runs its new unit from its next start: the 27B and
+flash lanes that serve are started again by the update, as for any change of their unit (about 3.5 min for the 27B),
+and so are an image, video or transcribe lane that serves; a vLLM lane that serves goes on serving until its next
+Load, as the installer's note says. The cockpit and the proxy restart. A start refused now stays failed until a Load,
+where it was tried again every 15 s.
+
+Tests: `tests/test_room_table.py` (the table against the units and templates it names), `tests/test_lane_head.py` (the
+head, its witness with a real HTTP answer, its port check, the guard's words, every unit and installer),
+`tests/test_proxy_nano_turn_end.py` (the newline, through the real proxy too), `tests/test_deepseek_lane.py` (its
+gate's wait), `dashboard/tests/test_cockpit_room.py` (the collector, and its estimate against the real stops of
+`dashboard/tests/fixtures/lane-stops.json`), and new classes in `tests/test_engine_preflight.py` (the measured room,
+the user's own engine, with the words of this machine's docker too, two refusals in a row),
+`dashboard/tests/test_lifecycle.py` and `dashboard/tests/test_page_behaviour.py`; each fails on v1.70.1's code.
+
 ## v1.70.1 (2026-12-24): fixes for the Mistral 5 Nano lane, and the TensorFold lanes sample as each model's card says and go on past 20 images
 
 On the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, a request that sets no sampling now gets the model's own for
