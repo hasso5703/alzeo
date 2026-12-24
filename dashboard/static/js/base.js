@@ -1811,7 +1811,7 @@ function askJourney(target, opts = {}){
   // the Nano's window is where a smaller budget is chosen: it opens, and weighs each budget itself (pickNano, drawJourney)
   const plan = unit === MISTRAL_5_NANO_UNIT ? [] : laneJourneySteps(target, null);
   const room = startsLane(plan, unit) ? roomJourney(target, unit, plan) : null;
-  if (room && room.verdict === 'no') return toast(roomRefusal(target, unit, room), 'err', 14000);
+  if (room && room.verdict === 'no') return toast(roomRefusal(target, unit, room, plan), 'err', 14000);
   drawJourney(target, opts, pickNano(target, opts), false);
 }
 // What a budget of the Nano asks once the serving lane stops, as the cockpit weighs a share lane (its share of the memory,
@@ -1826,13 +1826,13 @@ function nanoRoom(fraction, steps){
   if (freed == null) return null;
   const free = v.free_after_mib + freed;
   const short = Math.max(0, need + keep - free);
-  return {need, keep, short, fits: short === 0, free};
+  return {need, keep, short, fits: short === 0, free, steps};
 }
 function nanoRoomSaid(label, nr){
   const serving = F.room && F.room.serving && F.room.serving !== MISTRAL_5_NANO_UNIT ? F.room.serving : null;
   return `${label} needs ${roomUp(nr.need)} GiB and ${roomGiB(nr.keep)} GiB beside it, and the box `
     + (serving ? `would have ${roomDown(nr.free)} GiB once ${laneLabel(serving)} stops` : `has ${roomDown(nr.free)} GiB available`)
-    + `: ${roomUp(nr.short)} GiB short.${roomHolders()} Choose a smaller budget, or close what is not needed.`;
+    + `: ${roomUp(nr.short)} GiB short.${roomHolders(nr.steps)} Choose a smaller budget, or close what is not needed.`;
 }
 // The cockpit's verdict of a Load for this lane now (collect_room, lifecycle.room_check), null when it has none.
 function roomVerdict(unit){
@@ -1864,7 +1864,7 @@ function roomBeforeStop(S, st){
     return nr && !nr.fits ? nanoRoomSaid(nanoBudgetLabel[S.nano.nano_budget], nr) : null;
   }
   const room = roomJourney(S.target, unit, S.steps);
-  return room && room.verdict === 'no' ? roomRefusal(S.target, unit, room) : null;
+  return room && room.verdict === 'no' ? roomRefusal(S.target, unit, room, S.steps) : null;
 }
 // The cockpit's verdict weighed for this Load's own journey (code review of v1.70.2): the share of the target it loads,
 // where a lane's share changes with its target (Kolibri's FP8 0.80 and NVFP4 0.55), and what its journey's stops of the
@@ -1891,16 +1891,20 @@ function roomJourney(target, unit, steps){
 const roomGiB = mib => (mib / 1024).toFixed(1);
 // in a refusal what is needed rounds up and what there is down: 15 MiB short read "116.0 GiB needed, would have 116.0: 0.0 short"
 const roomUp = mib => (Math.ceil(mib * 10 / 1024) / 10).toFixed(1), roomDown = mib => (Math.floor(mib * 10 / 1024) / 10).toFixed(1);
-function roomHolders(){
-  const h = (F.room && F.room.holders) || [];
+// but for a lane beside that these steps stop: its memory is counted as back already, and named, it was closed by hand for the
+// same refusal (review of v1.71.0)
+function roomHolders(steps){
+  const r = F.room || {}, stops = (steps || []).filter(s => s.name === 'unit' && s.params && s.params.verb === 'stop').map(s => s.params.unit);
+  const back = (r.others || []).filter(o => o.unit && stops.includes(o.unit)).map(o => o.name + ' ');
+  const h = (r.holders || []).filter(w => !back.some(n => w.startsWith(n)));
   return h.length ? ` The largest other holders: ${h.join(', ')}.` : '';
 }
-function roomRefusal(target, unit, v){
+function roomRefusal(target, unit, v, steps){
   const serving = F.room && F.room.serving && F.room.serving !== unit ? F.room.serving : null;
   const need = v.min_need_mib || v.need_mib;
   return `${TARGET_NAME[target]} needs ${roomUp(need)} GiB of memory at its lowest point and 4 GiB beside it, and the box `
     + (serving ? `would have ${roomDown(v.free_after_mib)} GiB once ${laneLabel(serving)} stops` : `has ${roomDown(v.free_after_mib)} GiB available`)
-    + `: ${roomUp(v.short_mib)} GiB short.${roomHolders()} Close what is not needed, then load it again.`
+    + `: ${roomUp(v.short_mib)} GiB short.${roomHolders(steps)} Close what is not needed, then load it again.`
     + (serving ? ` ${laneLabel(serving)} keeps serving.` : '');
 }
 function drawJourney(target, opts, nano, refresh){
@@ -1921,10 +1925,10 @@ function drawJourney(target, opts, nano, refresh){
   if (room && room.verdict === 'warn')
     warns.push(`${TARGET_NAME[target]} takes ${roomGiB(room.need_mib)} GiB from an empty box, and the box would have `
       + `${roomGiB(room.free_after_mib)} GiB: it starts with a smaller pool, and other programs' memory may go to swap, `
-      + `which slows them.${roomHolders()}`);
+      + `which slows them.${roomHolders(steps)}`);
   if (room && room.verdict === 'smaller')
     warns.push(`${TARGET_NAME[target]} starts with a smaller pool: the box would have ${roomGiB(room.free_after_mib)} GiB, `
-      + `${roomGiB(room.short_mib)} GiB less than its full size takes, so it holds fewer tokens at once.${roomHolders()}`);
+      + `${roomGiB(room.short_mib)} GiB less than its full size takes, so it holds fewer tokens at once.${roomHolders(steps)}`);
   if (nano){
     setText('sh-lede', 'Text and images · Up to 32 simultaneous requests. The Mistral 5 Ecosystem Open-Weight License applies.'
       + (steps.some(s => s.name === 'prepare') ? ` First build needs about ${NANO_BUILD_GIB} GiB on Docker’s disk.` : '')

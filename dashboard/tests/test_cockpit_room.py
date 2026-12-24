@@ -288,6 +288,14 @@ class TheRoomCollector(unittest.TestCase):
         cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "ready", "qwen38-ocr.service": "ready"}
         r = self.collect()
         self.assertEqual(r["side_holds_mib"].get("qwen38-ocr.service"), 2048 + 11000)
+        # named as the lane it is, once and whole: the pool of Now and a refusal said "sglang::scheduler 10.7 GiB on the GPU"
+        # of a lane the page shows running (found in review of v1.70.2)
+        self.assertEqual([o for o in r["others"] if o.get("unit")],
+                         [{"name": "the OvisOCR3 lane", "pid": None, "mib": 2048 + 11000, "gpu": False, "unit": "qwen38-ocr.service"}])
+        self.assertFalse([o for o in r["others"] if o["pid"] == 401], r["others"])
+        self.assertEqual(r["others_mib"], 25600 + 4096 + 2048 + 11000)
+        self.assertIn("the OvisOCR3 lane 12.7 GiB", r["holders"])
+        self.assertFalse([h for h in r["holders"] if "401" in h], r["holders"])
         # its id is asked of docker once, and again when its container is another one (it stopped and started)
         self.collect()
         self.assertEqual(len(self.asked), 1, self.asked)
@@ -305,6 +313,19 @@ class TheRoomCollector(unittest.TestCase):
             self.assertEqual(self.collect()["side_holds_mib"].get("qwen38-speech.service"), 2560)
         finally:
             cp.STATE.clear(); cp.STATE.update(saved)
+
+    def test_a_lane_beside_that_cannot_be_counted_leaves_its_processes_named(self):
+        """Its cgroup gone or not found yet: what it holds is not known, and its GPU memory is still somebody's."""
+        cp = self.cp
+        d = cp.ROOM_PROC / "401"
+        d.mkdir(parents=True)
+        (d / "status").write_text(f"Name:\tsglang::schedul\nRssAnon:\t{GIB_KIB // 2} kB\n")
+        (d / "cgroup").write_text("0::/system.slice/docker-0c0c0c0c.scope\n")
+        cp.STATE["gpu"]["data"]["procs"].append({"pid": 401, "mem": "11000 MiB", "name": "sglang::scheduler"})
+        cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "ready", "qwen38-ocr.service": "ready"}
+        r = self.collect()
+        self.assertEqual(r["side_holds_mib"], {"qwen38-ocr.service": None})
+        self.assertIn({"name": "sglang::scheduler", "pid": 401, "mib": 11000, "gpu": True}, r["others"])
 
     def cannot_tell(self, r):
         self.assertTrue(r["units"] and all(v["fits"] is None for v in r["units"].values()), r)

@@ -4527,6 +4527,8 @@ DRIVER_IDLE_MIB = 1126
 SEC_PAGE_TABLES_IDLE_MIB, SLAB_IDLE_MIB = 18, 512
 # the lanes beside every lane, and the speech lane, which a Load's journey may stop first (base.js laneJourneySteps)
 ROOM_SIDE_UNITS = ("qwen38-ocr.service", "qwen38-clipstral.service", "qwen38-embed.service", "qwen38-speech.service")
+ROOM_SIDE_NAME = {OCR_UNIT: "the OvisOCR3 lane", CLIPSTRAL_UNIT: "the Mistral Multimodal Embed 1B lane",
+                  EMBED_UNIT: "the pplx-embed v1 0.6B lane", SPEECH_UNIT: "the speech lane"}
 # the kernel's categories of memory: on this unified memory a GPU allocation is in none of them, so MemTotal less all of
 # them is what the driver holds (engine-preflight.sh orphan_gib)
 _KERNEL_CATEGORIES = ("MemFree", "Buffers", "Cached", "SwapCached", "AnonPages", "KReclaimable", "SUnreclaim",
@@ -4591,11 +4593,17 @@ def lane_holds_mib(unit: str, gpu_procs: list | None, state: str | None = None) 
     return own // 1048576 + gpu, pids, rel
 
 
-def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | None = None) -> tuple[list[str], list[dict]]:
+def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | None = None,
+                 beside: dict | None = None) -> tuple[list[str], list[dict]]:
     """(the largest other holders in words, every other holder of 1 GiB or more as {name, pid, mib, gpu}): the anonymous
     memory of the processes that are not the serving lane's (RssAnon: what closing one gives back, never the file pages
-    the pool shows as page cache), and the GPU memory the driver lists for processes that are not the lane's."""
-    rows = []
+    the pool shows as page cache), and the GPU memory the driver lists for processes that are not the lane's. A lane
+    beside whose memory is known (BESIDE, {unit: (MiB, its pids on the GPU, its cgroup)}) is one of them, under its
+    name and whole, with its unit, and none of its processes is named apart."""
+    rows = [{"name": ROOM_SIDE_NAME[unit], "pid": None, "mib": mib, "gpu": False, "unit": unit}
+            for unit, (mib, _pids, _cg) in (beside or {}).items() if mib >= 1024]
+    lane_pids = lane_pids.union(*(pids for _mib, pids, _cg in (beside or {}).values()))
+    cgs = [cg for cg in [lane_cg, *(cg for _mib, _pids, cg in (beside or {}).values())] if cg]
     for st in ROOM_PROC.glob("[0-9]*/status"):
         try:
             txt = st.read_text()
@@ -4604,10 +4612,12 @@ def room_holders(lane_pids: set, gpu_procs: list, top: int = 3, lane_cg: str | N
         name = re.search(r"^Name:\s*(.+)$", txt, re.M)
         anon = re.search(r"^RssAnon:\s*(\d+) kB", txt, re.M)
         pid = st.parent.name
-        # the serving lane's own processes, its GPU ones and the rest of its cgroup (an API server, a tokenizer): in its
-        # own memory already, never another program's (code review of v1.70.2)
-        own = lane_cg and (lambda c: c == lane_cg or str(c).startswith(lane_cg + "/"))(_pid_cgroup(pid))
-        if name and anon and int(anon.group(1)) >= 1048576 and int(pid) not in lane_pids and not own:
+        if not name or not anon or int(anon.group(1)) < 1048576 or int(pid) in lane_pids:
+            continue
+        # a lane's own processes, its GPU ones and the rest of its cgroup (an API server, a tokenizer): in its own memory
+        # already, never another program's (code review of v1.70.2)
+        cg = str(_pid_cgroup(pid))
+        if not any(cg == c or cg.startswith(c + "/") for c in cgs):
             rows.append({"name": name.group(1).strip(), "pid": int(pid), "mib": int(anon.group(1)) // 1024, "gpu": False})
     rows.sort(key=lambda r: -r["mib"])
     # one that is gone since nvidia-smi was read (the lane's own engine, just stopped) is no program to close; one gone by
@@ -4659,7 +4669,7 @@ def collect_room():
     # what each lane beside holds, which a Load stops first when its lane takes the box alone or leaves them too little
     # (the page's journey weighs that): its cgroup's anonymous memory and its processes' GPU memory, None when it cannot
     # be read
-    side, side_pids = {}, {}
+    side, side_pids, beside = {}, {}, {}
     with STATE_LOCK:
         speech = (STATE.get("speech") or {}).get("data") or {}
     for unit in ROOM_SIDE_UNITS:
@@ -4671,7 +4681,9 @@ def collect_room():
             # its cgroup is not known, or gone with a container before (third code review of v1.70.2: never counted)
             if unit in UNIT2CONT and lane_cgroup(unit) is None:
                 container_id(UNIT2CONT[unit])
-            side[unit], side_pids[unit], _cg = lane_holds_mib(unit, procs, states.get(unit))
+            side[unit], side_pids[unit], cg = lane_holds_mib(unit, procs, states.get(unit))
+            if side[unit] is not None:
+                beside[unit] = (side[unit], side_pids[unit], cg)
     extra, extra_sides = 0, None
     listed = sum(_gpu_mib(proc.get("mem")) for proc in gpu)
     if serving and holds is None:
@@ -4698,7 +4710,7 @@ def collect_room():
         else:
             holds, extra = holds + extra, 0
     # with the lane's own processes unknown, none is told from another program's: nothing is named
-    words, others = room_holders(pids, gpu, lane_cg=lane_cg) if holds is not None else ([], [])
+    words, others = room_holders(pids, gpu, lane_cg=lane_cg, beside=beside) if holds is not None else ([], [])
     return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds, holders=words,
                          shares=shares, mem_total_mib=total, configs=configs, others=others, side_holds=side,
                          driver_extra_mib=extra, driver_extra_sides=extra_sides)

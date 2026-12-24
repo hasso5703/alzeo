@@ -5226,6 +5226,21 @@ class TheLoadKnowsTheRoom(unittest.TestCase):
         self.assertIn("The largest other holders: python3 25.0 GiB.", r["toast"])
         self.assertIn(f"{r['label']} keeps serving.", r["toast"])
 
+    def test_a_lane_beside_that_the_load_stops_is_not_named_as_one_to_close(self):
+        """DeepSeek V4.1 takes the box alone: its Load stops the OCR lane first and counts its memory as back, and the refusal
+        named it still. Closed by hand, it changed nothing (review of v1.71.0)."""
+        r = run(self, r"""
+        F.room = {holders: ['the OvisOCR3 lane 12.7 GiB', 'python3 9.0 GiB'], units: {},
+                  others: [{name: 'the OvisOCR3 lane', mib: 13005, gpu: false, unit: 'qwen38-ocr.service'}, {name: 'python3', mib: 9216, gpu: false}]};
+        const stop = u => ({name: 'unit', params: {verb: 'stop', unit: u}});
+        report({stops: roomHolders([stop('qwen38-ocr.service')]), keeps: roomHolders([stop('qwen38-sglang.service')]), none: roomHolders(),
+                nano: nanoRoomSaid('Maximum', {need: 100000, keep: 4096, short: 5000, free: 99096, steps: [stop('qwen38-ocr.service')]})});
+        """)
+        self.assertEqual(r["stops"], " The largest other holders: python3 9.0 GiB.")
+        self.assertEqual(r["keeps"], " The largest other holders: the OvisOCR3 lane 12.7 GiB, python3 9.0 GiB.")
+        self.assertEqual(r["none"], r["keeps"])
+        self.assertNotIn("OvisOCR3", r["nano"])
+
     def test_a_lane_a_few_mib_short_says_numbers_that_add_up(self):
         """DeepSeek V4.1, 15 MiB short of its own gate on the reference box (2026-12-24): "116.0 GiB needed, would have
         116.0, 0.0 GiB short". What is needed rounds up, what there is rounds down."""
