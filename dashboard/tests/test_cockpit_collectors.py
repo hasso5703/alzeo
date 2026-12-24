@@ -1444,31 +1444,45 @@ class ACockpitRestartFacingAServingEngine(Base):
         seen = []
         with self.cp.STATE_LOCK:
             self.cp.STATE.pop("engine_fast", None)
+            self.cp.STATE.pop("lifecycle", None)
+
+        def comes(name, data):
+            def first_sample():
+                time.sleep(0.3)
+                with self.cp.STATE_LOCK:
+                    self.cp.STATE[name] = {"data": data}
+            threading.Thread(target=first_sample, daemon=True).start()
 
         def spawn(period, cols):
             if "engine_fast" in cols:
-                def first_sample():
-                    time.sleep(0.3)
-                    with self.cp.STATE_LOCK:
-                        self.cp.STATE["engine_fast"] = {"data": {"healthy": True}}
-                threading.Thread(target=first_sample, daemon=True).start()
+                comes("engine_fast", {"healthy": True})
                 return
             with self.cp.STATE_LOCK:
                 seen.append((tuple(cols), "engine_fast" in self.cp.STATE))
+                read = "lifecycle" in self.cp.STATE
+            if "lifecycle" in cols:
+                comes("lifecycle", {})
+            if "canary" in cols:
+                # the probe reads which lane serves from the lifecycle's first reading: started with it, it found none, and
+                # Now said "no text engine is ready" of a lane that served, for the 90 s to its next pass (2026-12-24)
+                self.assertTrue(read, "the generation probe started before the lanes' first reading")
+                seen.append((("canary after the lifecycle",), True))
         self.cp.start_samplers(spawn=spawn, wait_s=5)
         rest = [t for t in self.cp.TIERS if "engine_fast" not in t[1]]
         deadline = time.time() + 6
-        while len(seen) < len(rest) and time.time() < deadline:
+        while len(seen) < len(rest) + 1 and time.time() < deadline:
             time.sleep(0.05)
-        self.assertEqual(len(seen), len(rest), seen)
+        self.assertEqual(len(seen), len(rest) + 1, seen)
         self.assertTrue(all(had for _, had in seen), seen)
         self.assertIn((("lifecycle",), True), seen)
+        self.assertEqual(seen[-1], (("canary after the lifecycle",), True), "and no other tier waits for the lifecycle")
 
     def test_a_health_tier_that_never_answers_does_not_hold_the_others_back(self):
         import time
         started = []
         with self.cp.STATE_LOCK:
             self.cp.STATE.pop("engine_fast", None)
+            self.cp.STATE.pop("lifecycle", None)
         self.cp.start_samplers(spawn=lambda period, cols: started.append(tuple(cols)), wait_s=0.2)
         deadline = time.time() + 3
         while len(started) < len(self.cp.TIERS) and time.time() < deadline:

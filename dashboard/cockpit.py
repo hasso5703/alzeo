@@ -11344,7 +11344,9 @@ def start_samplers(tiers=None, first="engine_fast", wait_s=None, spawn=None) -> 
     "unhealthy", drew a serving engine as warming up, and logged a "warming-up -> ready"
     two seconds after every cockpit restart (five in the event log of 2026-09-29/30). The
     other tiers now start once that sample is in, or after wait_s, from a thread of their
-    own: the HTTP server does not wait for them."""
+    own: the HTTP server does not wait for them. The generation probe starts last, once the
+    lifecycle has read the lanes: started with it, its first pass found none and Now said
+    "no text engine is ready" of a lane that served, until the next one 90 s later (2026-12-24)."""
     tiers = TIERS if tiers is None else tiers
     wait_s = FIRST_HEALTH_WAIT_S if wait_s is None else wait_s
     spawn = spawn or (lambda period, cols: threading.Thread(target=sampler, args=(period, cols),
@@ -11354,15 +11356,24 @@ def start_samplers(tiers=None, first="engine_fast", wait_s=None, spawn=None) -> 
     for period, cols in head:
         spawn(period, cols)
 
-    def _rest():
+    def sampled(name):
         deadline = time.time() + wait_s
-        while head and time.time() < deadline:
+        while time.time() < deadline:
             with STATE_LOCK:
-                if first in STATE:
-                    break
+                if name in STATE:
+                    return
             time.sleep(0.05)
+
+    def _rest():
+        if head:
+            sampled(first)
         for period, cols in rest:
-            spawn(period, cols)
+            if "canary" not in cols:
+                spawn(period, cols)
+        for period, cols in rest:
+            if "canary" in cols:
+                sampled("lifecycle")
+                spawn(period, cols)
     threading.Thread(target=_rest, daemon=True).start()
 
 
