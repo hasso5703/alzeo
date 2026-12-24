@@ -245,7 +245,7 @@ from the cockpit; `--all-weights` builds them all on that run and proves each, t
 stopped meanwhile and proved again after. To keep a box as it is,
 say so on every run, as a `--no-<lane>` counts for the run that passes it only: `./install.sh --no-flash --no-image --no-video --no-kolibri --no-nemotron --no-nemotron-super --no-flash-local --no-ornith-122b --no-flash-unsloth --no-image-h3 --no-transcribe --no-lfm25 --no-lfm3 --no-inkling --no-muse-glimmer --no-qwen4-35b --no-qwen4-35b-fp8 --no-cyber-frost-35b --no-deepseek-v41 --no-mistral-5-nano --no-embeddings --no-clipstral --no-ocr --no-speech`
 (or `--no-27b` on a flash box). A lane already installed is updated and not proved again.
-On a box that boots a side lane (images, video, Kolibri, a Nemotron lane, Qwen3.8 Flash-Next FP4-Local, Ornith, Qwen3.8 Flash-Next Unsloth GGUF, MiniMax-H3-Image, the NVIDIA Nemotron Transcribe lane, a Liquid AI lane, a TensorFold lane), a run
+On a box that boots a side lane (any lane but the 27B and the flash one), a run
 brings up to date the text lane the box served last; left out by its flag, or not prepared, that lane gets its units only, at
 the release's pins, none of its downloads, and the box keeps its port, cache and binds, while the
 other text lane follows its own rule (since v1.37.7). Its way back is a Load from the cockpit;

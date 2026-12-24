@@ -22,7 +22,7 @@ A box with no opencode config of its own gets this one as `~/.config/opencode/op
 A config you already have is kept: the installer merges the served lane's limits into it,
 and adds the provider of a lane installed since (the 27B first, the flash lane later) when
 it already has one of this repo's providers. When it has none of them, the installer says
-so and leaves it alone: merge this repo's provider blocks (`qwen38`, `flashnext`, `flash-local`, `flash-unsloth`, `kolibri`, `nemotron`, `nemotron-super`, `ornith-122b`, `lfm25`, `lfm3`, `inkling`, `qwen4-35b`, `qwen4-35b-fp8`, `cyber-frost-35b`, `deepseek-v41`) from
+so and leaves it alone: merge this repo's provider blocks (`qwen38`, `flashnext`, `flash-local`, `flash-unsloth`, `kolibri`, `nemotron`, `nemotron-super`, `ornith-122b`, `lfm25`, `lfm3`, `inkling`, `muse-glimmer`, `qwen4-35b`, `qwen4-35b-fp8`, `cyber-frost-35b`, `deepseek-v41`, `mistral-5-nano`) from
 `~/.config/qwen38/opencode.json` into it yourself.
 
 ```bash

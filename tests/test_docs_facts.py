@@ -527,6 +527,26 @@ class ThePagesNameEveryLane(unittest.TestCase):
         said = re.search(r"none of this repo's provider names \(([^)]+)\)", text).group(1)
         self.assertEqual(set(re.findall(r"`([^`]+)`", said)), {f["provider"] for f in lane_registry.LANES.values() if f.get("provider")})
 
+    def test_the_other_lists_of_lanes_written_by_hand_name_every_one(self):
+        """The served names, the options and the providers a user copies, and the switch's targets: Muse Glimmer was in none
+        of these four lists, two to five lanes short."""
+        def page(name):
+            return (REPO / "docs" / name).read_text()
+
+        lanes = lane_registry.LANES
+        first, others = re.search(r"model `([^`]+)` \(([^)]+)\), Bearer key", page("install.md")).groups()
+        self.assertEqual({first, *re.findall(r"`([^`]+)`", others)}, {f["served"] for f in lanes.values() if f["served"]})
+        said = re.search(r"merge this repo's provider blocks \(([^)]+)\)", page("opencode.md")).group(1)
+        self.assertEqual(set(re.findall(r"`([^`]+)`", said)), {f["provider"] for f in lanes.values() if f.get("provider")})
+        targets = re.search(r'^case "\$CHOICE" in ([a-z0-9|-]+)\)', (REPO / "switch-model.sh").read_text(), re.M).group(1).split("|")
+        said = re.search(r"`\./switch-model\.sh` also takes (.+?): each lane's page", page("qwen38-lanes.md")).group(1)
+        self.assertEqual(re.findall(r"`([^`]+)`", said), targets[targets.index("image"):], "every one after the 27B's and the flash's")
+        smaller = re.search(r"^curl [^\n]+# a smaller disk: the 27B, images and the 2 GB speech lane", page("install.md"), re.M).group(0)
+        for line, kept in ((smaller, {"27b", "image", "speech"}),
+                           (re.search(r"it only: `(\./install\.sh [^`]+)`", page("operations.md")).group(1), {"27b"})):
+            with self.subTest(line=line[:60]):
+                self.assertEqual(set(re.findall(r"--no-([a-z0-9-]+)", line)), set(lanes) - kept)
+
     def test_the_counts_of_lanes_are_the_registrys(self):
         """The README's two counts, its table's rows, and the cockpit's: every lane but speech, which runs beside any."""
         lanes = len(lane_registry.LANES) - 1
