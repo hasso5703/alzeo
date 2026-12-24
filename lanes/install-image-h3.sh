@@ -249,9 +249,9 @@ install_service(){
   esac
   # A lane that serves goes on serving the unit and the runtime it started with: said here when
   # no proof follows to restart it (a boot is minutes, and an image being made is lost).
-  LANE_FILES=("$INSTALLED" "$RUNTIME_NOTE" "$WHEEL_NOTE" "$SOURCE_NOTE" "$CONFIG_DIR/engine-preflight.sh")
+  LANE_FILES=("$INSTALLED" "$RUNTIME_NOTE" "$WHEEL_NOTE" "$SOURCE_NOTE")
   if [ "$SMOKE" -eq 0 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then
-    echo "NOTE: The MiniMax-H3-Image lane runs older files than the ones installed now (its unit, its runtime or its start scripts); it runs these after: sudo systemctl restart $UNIT   (or Load it again from the cockpit)"
+    echo "NOTE: The MiniMax-H3-Image lane runs older files than the ones installed now (its unit or its runtime); it runs these after: sudo systemctl restart $UNIT   (or Load it again from the cockpit)"
   fi
   # Installed, not switched to: the lane this box serves stays the lane it serves.
   echo "installed as a lane of its own. Switch to it like any lane:"
@@ -497,7 +497,7 @@ restore_other_lane() {
 trap restore_other_lane EXIT
 # A lane that runs older files than the ones installed now restarts for the proof.
 if [ "$WAS_H3" -eq 1 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then
-  echo "The MiniMax-H3-Image lane runs older files than the ones installed now (its unit, its runtime or its start scripts): it restarts to prove these"
+  echo "The MiniMax-H3-Image lane runs older files than the ones installed now (its unit or its runtime): it restarts to prove these"
   sudo systemctl restart "$UNIT"
 else
   sudo systemctl start "$UNIT"

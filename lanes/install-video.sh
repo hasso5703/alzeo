@@ -244,9 +244,9 @@ install_service(){
   # them (an update leaves a serving lane serving, and said nothing for the image and video lanes:
   # found in review, 2026-10-14). The runtime's dates: runtime-changed, touched at each change
   # since v1.30, and the notes of the wheel and of the source, which said the changes before.
-  LANE_FILES=("$INSTALLED" "$RUNTIME_NOTE" "$WHEEL_NOTE" "$SOURCE_NOTE" "$CONFIG_DIR/engine-preflight.sh")
+  LANE_FILES=("$INSTALLED" "$RUNTIME_NOTE" "$WHEEL_NOTE" "$SOURCE_NOTE")
   if [ "$SMOKE" -eq 0 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then
-    echo "NOTE: The video lane runs older files than the ones installed now (its unit, its runtime or its start scripts); it runs these after: sudo systemctl restart $UNIT   (or Load it again from the cockpit)"
+    echo "NOTE: The video lane runs older files than the ones installed now (its unit or its runtime); it runs these after: sudo systemctl restart $UNIT   (or Load it again from the cockpit)"
   fi
   # Installed, not switched to: the lane this box serves stays the lane it serves. The
   # video lane becomes the boot lane the same way the other lanes do, by a switch, which
@@ -523,7 +523,7 @@ trap restore_other_lane EXIT
 # A lane that runs older files than the ones installed now restarts for the proof: the engine that
 # runs proved nothing about what this run installed (found in review, 2026-10-14).
 if [ "$WAS_VIDEO" -eq 1 ] && lane_serves_older "$UNIT" "${LANE_FILES[@]}"; then
-  echo "The video lane runs older files than the ones installed now (its unit, its runtime or its start scripts): it restarts to prove these"
+  echo "The video lane runs older files than the ones installed now (its unit or its runtime): it restarts to prove these"
   sudo systemctl restart "$UNIT"
 else
   sudo systemctl start "$UNIT"

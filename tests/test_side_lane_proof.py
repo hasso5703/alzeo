@@ -30,10 +30,10 @@ LANES = REPO / "lanes/lanes.sh"
 LANES_OF = {"install-image.sh": "WAS_IMAGE", "install-video.sh": "WAS_VIDEO", "vllm-lane.sh": "VLANE_WAS_SELF"}
 VLLM_INSTALLERS = ("install-kolibri.sh", "install-nemotron.sh", "install-nemotron-super.sh")
 # what each lane's start reads besides its unit, as the installers name them
-FILES_OF = {"install-image.sh": ("runtime-changed", "sglang-wheel", "cfg/engine-preflight.sh"),
-            "install-video.sh": ("runtime-changed", "sglang-wheel", "sglang-source", "cfg/engine-preflight.sh"),
-            "vllm-lane.sh": ("cfg/vllm-auth/vllm_engine_auth.py", "cfg/engine-preflight.sh",
-                             "cfg/engine-secrets.sh")}
+FILES_OF = {"install-image.sh": ("runtime-changed", "sglang-wheel"),
+            "install-video.sh": ("runtime-changed", "sglang-wheel", "sglang-source"),
+            "vllm-lane.sh": ("cfg/vllm-auth/vllm_engine_auth.py", "cfg/engine-secrets.sh")}
+GUARD = "cfg/engine-preflight.sh"      # which each start reads anew: nothing a serving lane runs
 
 
 def blocks(script):
@@ -57,7 +57,7 @@ def run(script, block, serving, newer=(), was=1, smoke=1, restarts=None, sudo_fa
     unit = d / "x.service"
     unit.write_text("[Service]\n")
     paths = {"unit": unit}
-    for name in FILES_OF[script]:
+    for name in FILES_OF[script] + (GUARD,):
         p = d / name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("")
@@ -97,6 +97,16 @@ class TheProofProvesWhatWasInstalled(unittest.TestCase):
                     out, calls, _ = run(script, blocks(script)[2], serving=True, newer=(name,))
                     self.assertEqual(calls, ["sudo systemctl restart x.service"], out)
                     self.assertIn("it restarts to prove these", out)
+
+    def test_a_newer_start_guard_alone_restarts_nothing_and_says_nothing(self):
+        """An update that changed the guard restarted a serving Qwen-Image lane, the image being made lost (review of
+        v1.71.0)."""
+        for script in LANES_OF:
+            for block in (1, 2):
+                with self.subTest(script=script, block=("", "note", "proof")[block]):
+                    out, calls, _ = run(script, blocks(script)[block], serving=True, newer=(GUARD,), smoke=block - 1)
+                    self.assertNotIn("sudo systemctl restart x.service", calls)
+                    self.assertNotIn("older files", out)
 
     def test_a_lane_serving_what_is_installed_is_proved_as_it_runs(self):
         for script in LANES_OF:

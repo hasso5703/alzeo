@@ -109,9 +109,9 @@ class TheProofRestartsALaneThatServesOlderFiles(unittest.TestCase):
     def test_the_restart_decision_reads_the_files_this_run_touched(self):
         r = self.run_block(1, 0)
         asked = next(ln for ln in r.stdout.splitlines() if ln.startswith("OLDER "))
-        for f in ("/etc/systemd/system/qwen38-transcribe.service", "llamacpp-files.sh",
-                  "engine-preflight.sh", "/gguf/a.gguf=sha:1", "/gguf/b.gguf=sha:2"):
+        for f in ("/etc/systemd/system/qwen38-transcribe.service", "/gguf/a.gguf=sha:1", "/gguf/b.gguf=sha:2"):
             self.assertIn(f, asked)
+        self.assertNotIn(".sh", asked, "a script each start reads anew is none of what the engine runs")
 
     def test_a_serving_lane_current_on_its_files_is_not_touched(self):
         r = self.run_block(1, 1)          # lane_serves_older false: it serves these files
@@ -126,7 +126,7 @@ class TheProofRestartsALaneThatServesOlderFiles(unittest.TestCase):
 
 
 class AnUpdateSaysTheServingLaneRunsOlderFiles(unittest.TestCase):
-    """An update installs with no proof (--no-smoke): a lane that serves goes on with the unit and the start scripts it
+    """An update installs with no proof (--no-smoke): a lane that serves goes on with the unit it
     started with. Every other lane's installer said so, and this one said nothing (found in review of v1.70.2)."""
 
     def said(self, smoke, older):
@@ -146,10 +146,9 @@ class AnUpdateSaysTheServingLaneRunsOlderFiles(unittest.TestCase):
 
     def test_a_serving_lane_left_on_its_older_files_is_said(self):
         out, asked = self.said(smoke=0, older=0)
-        self.assertIn("NOTE: NVIDIA Nemotron Transcribe runs older files than the ones installed now (its unit or its start "
-                      "scripts); it runs these after: sudo systemctl restart qwen38-transcribe.service", out)
-        self.assertEqual(asked, "ASKED qwen38-transcribe.service /etc/systemd/system/qwen38-transcribe.service "
-                                "/cfg/llamacpp-files.sh /cfg/engine-preflight.sh\n")
+        self.assertIn("NOTE: NVIDIA Nemotron Transcribe runs an older unit than the one installed now; it runs this one after: "
+                      "sudo systemctl restart qwen38-transcribe.service", out)
+        self.assertEqual(asked, "ASKED qwen38-transcribe.service /etc/systemd/system/qwen38-transcribe.service\n")
 
     def test_nothing_is_said_of_a_lane_that_runs_these_files_or_that_the_proof_restarts(self):
         self.assertNotIn("NOTE", self.said(smoke=0, older=1)[0])

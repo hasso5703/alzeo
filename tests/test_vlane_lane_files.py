@@ -73,6 +73,13 @@ class TheListOfWhatTheLaneReads(unittest.TestCase):
         self.assertNotIn("runs older files", out)
         self.assertNotIn("engine-secrets.sh", out)
 
+    def test_a_newer_start_guard_alone_says_nothing(self):
+        """Each start reads the guard anew: a lane that serves has nothing to restart for (review of v1.71.0)."""
+        self.shared(newer=("engine-preflight.sh",))
+        out = self.put("ExecStartPre=/bin/bash /cfg/engine-secrets.sh\nExecStart=/bin/bash -c 'exec docker run x'\n")
+        self.assertNotIn("runs older files", out)
+        self.assertIn("engine-secrets.sh", out)
+
     def test_a_unit_that_runs_it_still_does(self):
         self.shared(newer=("engine-secrets.sh",))
         out = self.put("ExecStartPre=/bin/bash /cfg/engine-secrets.sh\nExecStart=/bin/bash -c 'exec docker run x'\n")

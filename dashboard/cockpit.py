@@ -3743,8 +3743,8 @@ _ENGINE_INPUTS: dict = {}
 # The vLLM lanes read one file their unit does not name, the auth middleware they mount from a
 # folder (vllm-lane.sh's LANE_FILES): without it here, an update of it got its NOTE from the
 # installer and nothing from the cockpit (found in review, 2026-10-16). Their start guard is in
-# that list too and stays out here, as engine-inputs.py has it: it runs before the engine and is
-# no input of it, so a new guard restarts nothing (docs/engine-restarts.md).
+# neither, as engine-inputs.py has it: it runs before the engine and is no input of it, so a new
+# guard restarts nothing (docs/engine-restarts.md).
 VLLM_UNITS = ("qwen38-kolibri.service", "qwen38-nemotron.service", "qwen38-nemotron-super.service",
               "qwen38-flash-local.service", "qwen38-ornith-122b.service", "qwen38-lfm3.service",
               "qwen38-mistral-5-nano.service")

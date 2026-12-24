@@ -364,7 +364,7 @@ trap cleanup EXIT
 # A lane that serves older files than the ones this run put in place restarts for the proof, so that the proof is of what this
 # run installed (lanes.sh's lane_serves_older). Its files: the unit, its code, the reader and the model's.
 SNAP="$HF_CACHE/hub/models--${OCR_MODEL//\//--}/snapshots/$OCR_REV"
-PROVE_FILES=("$INSTALLED" "${CODE_FILES[@]/#/$CODE_DIR/}" "$PDF_LIB/pypdfium2/__init__.py" "$CONFIG_DIR/engine-preflight.sh")
+PROVE_FILES=("$INSTALLED" "${CODE_FILES[@]/#/$CODE_DIR/}" "$PDF_LIB/pypdfium2/__init__.py")
 for f in "${OCR_FILES_PINNED[@]}"; do PROVE_FILES+=("$SNAP/${f%%=*}"); done
 if [ "$WAS_ACTIVE" -eq 1 ] && lane_serves_older "$UNIT" "${PROVE_FILES[@]}"; then
   echo "the lane runs older files than the ones installed now (its unit, its code, its reader or its model): it restarts to prove these"

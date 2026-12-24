@@ -464,20 +464,27 @@ class TheUnitsRunTheHeadFirst(unittest.TestCase):
         self.assertIn('put_whole "$REPO_DIR/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"', text)
         self.assertLess(text.index('"$CONFIG_DIR/lane-head.sh"'), text.index('render_tpl "$UNIT_TPL"') if 'render_tpl "$UNIT_TPL"' in text else len(text))
 
-    def test_a_new_head_never_restarts_or_flags_a_serving_engine(self):
-        """It runs before the engine and hands over to it: no input of the engine (engine-inputs.py, which says when a
-        serving engine runs older files and the update restarts it), and in no installer's list of what a lane runs."""
+    def test_a_new_head_or_guard_never_restarts_or_flags_a_serving_engine(self):
+        """They run before the engine and hand over to it: no input of the engine (engine-inputs.py, which says when a serving
+        engine runs older files and the update restarts it), and in no installer's list of what a lane runs. The guard was
+        in each of those lists: an update that changed it alone restarted the Qwen-Image lane that served, the image being
+        made lost, and told every other lane's user to restart it, for a script its next start reads anyway (review of
+        v1.71.0)."""
         import importlib.util
         import re
         spec = importlib.util.spec_from_file_location("engine_inputs", REPO / "lanes" / "engine-inputs.py")
         ei = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ei)
-        self.assertIn("lane-head.sh", ei.NOT_INPUTS)
+        self.assertLessEqual({"lane-head.sh", "engine-preflight.sh"}, ei.NOT_INPUTS)
+        lists = 0
         for f in sorted((REPO / "lanes").glob("*.sh")):
-            for line in f.read_text(encoding="utf-8").splitlines():
-                if re.match(r"\s*(LANE_FILES|[A-Z_]*PROVE_FILES)=\(", line):
-                    with self.subTest(installer=f.name):
-                        self.assertNotIn("lane-head.sh", line)
+            text = f.read_text(encoding="utf-8").replace("\\\n", " ")
+            for said in re.findall(r"^\s*(?:LANE_FILES|[A-Z_]*PROVE_FILES)\+?=\([^)]*\)|lane_serves_older \"\$UNIT\"[^;]*;", text, re.M):
+                lists += 1
+                for guard in ei.NOT_INPUTS:
+                    with self.subTest(installer=f.name, guard=guard):
+                        self.assertNotIn(guard, said)
+        self.assertGreaterEqual(lists, 12)
 
 
 if __name__ == "__main__":
