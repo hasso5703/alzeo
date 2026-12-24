@@ -9,10 +9,14 @@ const TOTAL_FALLBACK = 121.6 * GIB;
 const mibOf = s => { const m = String(s || '').match(/([\d.]+)\s*MiB/); return m ? parseFloat(m[1]) * 1024 * 1024 : 0; };
 
 // The pool, split so the parts add up to the whole:
-//   lane   the serving engine's GPU allocations (not reclaimable)
+//   lane   the serving lane's own processes: its container's anonymous memory and their GPU memory, as the cockpit
+//          counts them for a Load (collect_room); without that count, every GPU allocation (not reclaimable)
+//   progs  the other programs of 1 GiB or more, named (their anonymous memory, their GPU memory): v1.70.2, discussion
+//          #99, where another service held the box and the pool did not show it
 //   other  everything else in use (the OS, the desktop, the cockpit, tools)
 //   cache  page cache: reclaimable, and where a diffusion lane's mapped weights live
 //   free   memory nobody holds
+const MIB_B = 1024 * 1024;
 function poolParts(){
   const m = (F.machine || {}).mem || {};
   const total = m.MemTotal || TOTAL_FALLBACK;
@@ -20,12 +24,20 @@ function poolParts(){
   if (avail == null) return null;
   const gpuBytes = ((F.gpu || {}).procs || []).reduce((a, p) => a + mibOf(p.mem), 0);
   const inUse = Math.max(0, total - avail);
-  const lane = Math.min(gpuBytes, inUse);
+  // the cockpit's count, of the lane the page sees serve: during a Load it can be another's, and is not used then
+  const r = F.room, s = servingEngine();
+  const counted = !!r && typeof r.others_mib === 'number' && typeof r.serving_holds_mib === 'number'
+    && (r.serving || null) === (s ? s[0] : null);
+  const lane = counted ? Math.min(r.serving_holds_mib * MIB_B, inUse) : Math.min(gpuBytes, inUse);
+  const progs = counted ? Math.min(r.others_mib * MIB_B, Math.max(0, inUse - lane)) : 0;
   const cache = Math.min(m.Cached || 0, avail);
   const free = Math.max(0, avail - cache);
-  const other = Math.max(0, inUse - lane);
-  return {total, avail, inUse, lane, cache, free, other, swap: (m.SwapTotal || 0) - (m.SwapFree || 0)};
+  const other = Math.max(0, inUse - lane - progs);
+  const others = counted ? (r.others || []).slice().sort((a, b) => b.mib - a.mib) : [];
+  return {total, avail, inUse, lane, progs, cache, free, other, swap: (m.SwapTotal || 0) - (m.SwapFree || 0), counted, others};
 }
+// the other programs in words: the three largest, each with its GiB, on the GPU said so
+const progsSaid = p => p.others.slice(0, 3).map(o => `${o.name} ${fmtGiB(o.mib * MIB_B)}${o.gpu ? ' on the GPU' : ''}`).join(', ');
 const FLOOR = () => ((F.memFloor || {}).gib || 3) * GIB;
 // the floor as the server says it: 3 GiB, or 2 while the DeepSeek lane serves (cockpit.py mem_floor_gib), and the
 // tenth an operator's COCKPIT_DS4_MEM_FLOOR_GIB gives it, which a rounding to whole GiB would hide
@@ -51,10 +63,13 @@ function renderPool(){
       : `${laneName} holds its weights and its KV pool: ${fmtGiB(p.lane)} on the GPU side of the pool.`;
   } else if (s && TRANSITIONAL.has(s[1].state)) sub = `${laneName} is loading: the pool fills as it boots.`;
   else if (s && s[1].state === 'stopping') sub = `${laneName} is stopping: its memory comes back in a moment.`;
-  else sub = 'No lane holds the pool. Load one from the rack below.';
+  else sub = p.progs >= GIB ? `No lane holds the pool, and other programs hold ${fmtGiB(p.progs)}: ${progsSaid(p)}. Load one from the rack below.`
+    : 'No lane holds the pool. Load one from the rack below.';
+  if (s && p.progs >= GIB) sub += ` Other programs hold ${fmtGiB(p.progs)} beside it: ${progsSaid(p)}.`;
   setText('pool-sub', sub);
   // the reservoir: segments in proportion, labels only where they fit
   const parts = [['seg-lane', p.lane, laneName ? `${LANE_NAME[s[0]]} ${fmtGiB(p.lane, 0)}` : ''],
+                 ['seg-progs', p.progs, p.progs ? `other programs ${fmtGiB(p.progs, 0)}` : ''],
                  ['seg-other', p.other, `system ${fmtGiB(p.other, 0)}`], ['seg-cache', p.cache, `cache ${fmtGiB(p.cache, 0)}`],
                  ['seg-free', p.free, `free ${fmtGiB(p.free, 0)}`]];
   parts.forEach(([id, v, lab]) => {
@@ -74,10 +89,13 @@ function renderPool(){
     [0, 32, 64, 96].forEach(g => scale.append(el('span', null, g ? g + ' GiB' : '0')));
     scale.append(el('span', null, (p.total / GIB).toFixed(1) + ' GiB'));
   }
-  $('reservoir').setAttribute('aria-label', `Unified memory: ${fmtGiB(p.inUse)} in use of ${fmtGiB(p.total)}, ${fmtGiB(p.avail)} available`);
+  $('reservoir').setAttribute('aria-label', `Unified memory: ${fmtGiB(p.inUse)} in use of ${fmtGiB(p.total)}, ${fmtGiB(p.avail)} available`
+    + (p.progs >= GIB ? `, other programs ${fmtGiB(p.progs)}` : ''));
   const lg = $('pool-legend'); clear(lg);
   const item = (color, label, v) => { const sp = el('span'); const i = el('i'); i.style.background = color; sp.append(i, label + ' '); sp.append(el('b', null, v)); lg.append(sp); };
-  item(s ? `var(--lane-${LANE_META[s[0]].lane})` : 'var(--brand-lane)', laneName ? `${laneName}, GPU allocations` : 'GPU allocations', fmtGiB(p.lane));
+  item(s ? `var(--lane-${LANE_META[s[0]].lane})` : 'var(--brand-lane)', laneName ? `${laneName}, ${p.counted ? 'its engine' : 'GPU allocations'}`
+    : 'GPU allocations', fmtGiB(p.lane));
+  if (p.progs > 0.05 * GIB) item('color-mix(in srgb, var(--warn) 34%, transparent)', `Other programs (${progsSaid(p)})`, fmtGiB(p.progs));
   item('var(--slate)', 'System and apps', fmtGiB(p.other));
   item('var(--steel)', 'Page cache', fmtGiB(p.cache));
   item('color-mix(in srgb, var(--ok) 45%, transparent)', 'Free', fmtGiB(p.free));

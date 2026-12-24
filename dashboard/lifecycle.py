@@ -1121,7 +1121,7 @@ def room_check(*, need_mib: int | None, avail_mib: int | None, serving_mib: int 
 
 def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None, serving_holds_mib: int | None,
                holders: list[str], shares: dict | None = None, mem_total_mib: int | None = None,
-               configs: dict | None = None) -> dict:
+               configs: dict | None = None, others: list | None = None) -> dict:
     """The cockpit's room collector, pure: for every lane of lanes/room.json, the verdict of a Load now (room_check), from
     what is available, what the serving lane's own processes hold (freed by its stop, and by its own restart) and the
     largest other holders, which the page names when it refuses. By the lane's kind:
@@ -1132,7 +1132,9 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
                  WITHOUT one it is never refused, told instead ("warn", fits stays True): the steps of 2026-12-24 under
                  occupied memory pushed the occupier to swap, so its true minimum is not measured.
     A need measured with given settings of its unit (measured_with) holds only where CONFIGS, the installed units' text,
-    has them all: the 27B's unit is installed from three templates under one name; otherwise nothing is said of it."""
+    has them all: the 27B's unit is installed from three templates under one name; otherwise nothing is said of it.
+    OTHERS, every other holder of 1 GiB or more ({name, pid, mib, gpu}), go through with their sum: the pool of Now shows
+    them apart from the system and from the lane (discussion #99)."""
     units = {}
     serve = serving_holds_mib if serving else 0
     for unit, e in ((table or {}).get("units") or {}).items():
@@ -1164,9 +1166,13 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
         if kind == "adaptive" and mn is None and v["fits"] is False:
             v = {**v, "fits": True, "verdict": "warn"}
         units[unit] = {**v, "need_mib": need, "min_need_mib": mn, "kind": kind}
+        if kind == "share":   # what the Nano's Load window weighs its other budgets with
+            units[unit].update(share=float((shares or {})[unit]), extra_mib=e["extra_mib"])
     free_after = None if avail_mib is None else int(avail_mib) + (max(0, int(serving_holds_mib or 0)) if serving else 0)
     return {"avail_mib": avail_mib, "serving": serving, "serving_holds_mib": serve, "free_after_mib": free_after,
-            "holders": list(holders or []), "units": units}
+            "holders": list(holders or []), "units": units, "mem_total_mib": mem_total_mib,
+            "keep_mib": ROOM_FLOOR_MIB + ROOM_MARGIN_MIB, "others": list(others or []),
+            "others_mib": sum(int(o.get("mib") or 0) for o in others or [] if isinstance(o, dict))}
 
 
 # ── a start, watched: what moves, and when it barely does (pure) ────────────────────────────────────────

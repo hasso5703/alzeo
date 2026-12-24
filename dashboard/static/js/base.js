@@ -1750,12 +1750,14 @@ function pickNano(target, opts){
       const fraction = info.memory[option.value];
       if (!fraction) continue;
       const size = total ? fmtGiB(fraction * total) : (100 * fraction).toFixed(1) + '%';
-      setText(option, nanoBudgetLabel[option.value] + ' · ' + size);
+      const nr = nanoRoom(fraction);
+      setText(option, nanoBudgetLabel[option.value] + ' · ' + size + (nr && !nr.fits ? ' · does not fit now' : ''));
     }
     const aim = total ? fmtGiB((1 - share) * total) + ' outside the target, including the OS.'
       : 'The target includes model weights and cache.';
     const purpose = {compact: 'Leaves room for other apps.', shared: 'Extra cache for parallel work.', dedicated: 'Largest shared cache for a dedicated box.'};
-    setText('sh-nano-memory', purpose[b] + ' ' + aim);
+    const chosen = nanoRoom(share);
+    setText('sh-nano-memory', purpose[b] + ' ' + aim + (chosen && !chosen.fits ? ' ' + nanoRoomSaid(nanoBudgetLabel[b], chosen) : ''));
     const major = F.ocEnabled && (F.ocMajor || F.agent?.major_choice);
     const threshold = major === '1' ? info.compaction_v1 : info.compaction;
     const cap = F.globalPromptCeiling;
@@ -1796,8 +1798,25 @@ function askJourney(target, opts = {}){
   // v1.70.2: a lane that would not fit once the serving lane stops is refused BEFORE any
   // step runs, so the lane that serves keeps serving, and the numbers say what to close
   const room = roomVerdict(unit);
-  if (room && room.verdict === 'no') return toast(roomRefusal(target, unit, room), 'err', 14000);
+  // the Nano's window is where a smaller budget is chosen: it opens, and weighs each budget itself (pickNano, drawJourney)
+  if (room && room.verdict === 'no' && unit !== MISTRAL_5_NANO_UNIT) return toast(roomRefusal(target, unit, room), 'err', 14000);
   drawJourney(target, opts, pickNano(target, opts), false);
+}
+// What a budget of the Nano asks once the serving lane stops, as the cockpit weighs a share lane (its share of the memory,
+// its measured extra and what is kept beside it): null when the cockpit has no verdict of the Nano to weigh it with.
+function nanoRoom(fraction){
+  const r = F.room, v = r && r.units ? r.units[MISTRAL_5_NANO_UNIT] : null;
+  if (!v || v.kind !== 'share' || !(r.mem_total_mib > 0) || typeof v.extra_mib !== 'number'
+      || typeof v.free_after_mib !== 'number' || !(fraction > 0)) return null;
+  const need = Math.ceil(Math.floor(r.mem_total_mib * 1024 * fraction) / 1024) + v.extra_mib, keep = r.keep_mib || 4096;
+  const short = Math.max(0, need + keep - v.free_after_mib);
+  return {need, keep, short, fits: short === 0, free: v.free_after_mib};
+}
+function nanoRoomSaid(label, nr){
+  const serving = F.room && F.room.serving && F.room.serving !== MISTRAL_5_NANO_UNIT ? F.room.serving : null;
+  return `${label} needs ${roomGiB(nr.need)} GiB and ${roomGiB(nr.keep)} GiB beside it, and the box `
+    + (serving ? `would have ${roomGiB(nr.free)} GiB once ${laneLabel(serving)} stops` : `has ${roomGiB(nr.free)} GiB available`)
+    + `: ${roomGiB(nr.short)} GiB short.${roomHolders()} Choose a smaller budget, or close what is not needed.`;
 }
 // The cockpit's verdict of a Load for this lane now (collect_room, lifecycle.room_check), null when it has none.
 function roomVerdict(unit){
@@ -1877,6 +1896,12 @@ function drawJourney(target, opts, nano, refresh){
       && live.share > 0 && live.share === selected.memory?.[nano.nano_budget];
     setText('sh-status', confirmed ? 'Nano is using these settings. Change an option to reload.'
       : 'These settings are saved. Waiting for the engine to confirm the active profile.');
+  }
+  const nr = nano && steps.length ? nanoRoom(engines()[unit]?.nano?.windows?.[nano.nano_window]?.memory?.[nano.nano_budget]) : null;
+  if (nr && !nr.fits){
+    go.disabled = true;
+    setText('sh-status', `Too little memory for ${nanoBudgetLabel[nano.nano_budget]} now: choose a smaller budget, or close what `
+      + 'is not needed. Nothing has stopped.');
   }
   SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose, nano};
   if (!refresh) openSheet(nano ? 'sh-nano-window' : 'sh-go');

@@ -556,6 +556,53 @@ class ThePoolLegendNamesNoLaneWhenNoneServes(unittest.TestCase):
         self.assertIn("RadixArk, GPU allocations", r)
 
 
+class ThePoolShowsTheOtherPrograms(unittest.TestCase):
+    """v1.70.2 (discussion #99): the pool of Now counted every GPU allocation as the serving lane's, another program's
+    included, and folded another program's memory into the system's, unnamed: a box whose memory another service held
+    did not look it. With the cockpit's count (collect_room), the lane is its own processes, the other programs of 1 GiB
+    or more are a part of their own, named, and the system is what is left; without it, as before."""
+
+    MEM = "machine: {mem: {MemTotal: 128e9, MemAvailable: 30e9, Cached: 5e9, SwapTotal: 0, SwapFree: 0}}"
+    OTHERS = "[{name: 'python3', pid: 301, mib: 25600, gpu: false}, {name: 'ollama', pid: 302, mib: 4096, gpu: true}]"
+
+    def pool(self, life_js, room_js):
+        return run(self, r"""
+        feed({config: CONFIG, units: UNITS, lifecycle: life(%s), %s,
+              gpu: {procs: [{pid: 11, mem: '60000 MiB'}, {pid: 302, mem: '4096 MiB'}]}, room: %s});
+        report({legend: txt('pool-legend'), sub: txt('pool-sub'), progs: $('seg-progs').title,
+                progsW: $('seg-progs').style.flexBasis, lane: $('seg-lane').title, other: $('seg-other').title,
+                aria: $('reservoir').getAttribute('aria-label')});
+        """ % (life_js, self.MEM, room_js))
+
+    def test_beside_a_serving_lane_they_are_named_and_counted_apart(self):
+        r = self.pool("{'qwen38-sglang.service': eng('ready')}",
+                      "{serving: 'qwen38-sglang.service', serving_holds_mib: 61440, others_mib: 29696, others: %s, units: {}}"
+                      % self.OTHERS)
+        self.assertIn("other programs 29 GiB", r["progs"])
+        self.assertIn("Other programs (python3 25.0 GiB, ollama 4.0 GiB on the GPU) 29.0 GiB", r["legend"])
+        self.assertIn("Other programs hold 29.0 GiB beside it: python3 25.0 GiB, ollama 4.0 GiB on the GPU.", r["sub"])
+        self.assertIn("system 2 GiB", r["other"], "the rest of what is in use")
+        self.assertIn("60 GiB", r["lane"], "its own processes, not every GPU allocation")
+        self.assertIn("other programs 29.0 GiB", r["aria"])
+
+    def test_with_no_lane_they_say_who_holds_the_memory(self):
+        r = self.pool("{'qwen38-sglang.service': eng('stopped')}",
+                      "{serving: null, serving_holds_mib: 0, others_mib: 29696, others: %s, units: {}}" % self.OTHERS)
+        self.assertIn("No lane holds the pool, and other programs hold 29.0 GiB: python3 25.0 GiB, ollama 4.0 GiB on the "
+                      "GPU. Load one from the rack below.", r["sub"])
+
+    def test_without_the_cockpits_count_the_pool_is_as_before(self):
+        r = self.pool("{'qwen38-sglang.service': eng('ready')}", "null")
+        self.assertEqual(r["progsW"], "0.00%")
+        self.assertNotIn("Other programs", r["legend"])
+        self.assertIn("GPU allocations", r["legend"])
+        # a count of another lane than the one the page sees serve (a Load in between): not used
+        r = self.pool("{'qwen38-sglang.service': eng('ready')}",
+                      "{serving: 'qwen38-mistral-5-nano.service', serving_holds_mib: 61440, others_mib: 29696, others: %s, units: {}}"
+                      % self.OTHERS)
+        self.assertNotIn("Other programs", r["legend"])
+
+
 class CopyATestIsOfferedOnlyWhenAModelIsKnown(unittest.TestCase):
     """"Copy a test" copied a curl with "model":"MODEL" while no text lane served, and the proxy
     answers 503 then (review of v1.53.0, 2026-11-19): the button was built in every case."""
@@ -4964,6 +5011,48 @@ class TheLoadKnowsTheRoom(unittest.TestCase):
         self.assertIn("takes 97.9 GiB from an empty box, and the box would have 70.0 GiB: it starts with a smaller pool, "
                       "and other programs' memory may go to swap", r["warns"])
         self.assertIn("The largest other holders: python3 25.0 GiB.", r["warns"])
+
+    def test_the_nanos_window_opens_and_weighs_each_budget_before_the_load(self):
+        """The Nano is refused under its share, its measured extra and 4 GiB beside it, and its Load window is where a
+        smaller budget is chosen: refused before it opened, by the budget its unit has now, it said to choose a smaller
+        budget that could not be chosen. The window opens, each budget says whether it fits now, and Load is refused for
+        one that does not, before anything stops."""
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'512k', budget:'dedicated', windows:{
+          '512k':{tokens:524288, memory:{compact:0.635, shared:0.74, dedicated:0.82}, compaction:400000}}};
+        const units = JSON.parse(JSON.stringify(UNITS));
+        units.units[unit] = {active: 'inactive', enabled: 'disabled'};
+        units.units['qwen38-sglang.service'] = {active: 'active', enabled: 'enabled'};
+        const now = Date.now() / 1000;
+        // 100 GiB once the 27B stops: Maximum (0.82, 99.7 GiB) and its 4 GiB of extra and 4 beside it does not fit
+        const room = {serving: 'qwen38-sglang.service', avail_mib: 4096, holders: ['python3 15.0 GiB'], mem_total_mib: 124546,
+                      keep_mib: 4096, units: {[unit]: {fits: false, verdict: 'no', free_after_mib: 102400, short_mib: 7920,
+                                                       need_mib: 106224, kind: 'share', share: 0.82, extra_mib: 4096}}};
+        apply({config: {data: CONFIG, ts: now}, units: {data: units, ts: now},
+               lifecycle: {data: life({[unit]: eng('stopped', {target, nano}), 'qwen38-sglang.service': eng('ready', {target: 'stock'})}), ts: now},
+               room: {data: room, ts: now}});
+        F.machine = {mem: {MemTotal: 127535268 * 1024}};
+        showView('lanes');
+        askJourney(target);
+        const read = () => ({choices: Array.from($('sh-nano-budget').options, o => o.textContent), memory: txt('sh-nano-memory'),
+                             go: $('sh-go').disabled, status: txt('sh-status')});
+        const opened = !$('scrim').hidden, toast0 = toastText(), maxi = read();
+        $('sh-nano-budget').value = 'shared'; $('sh-nano').onchange();
+        const bal = read();
+        report({opened, toast0, maxi, bal, label: laneLabel('qwen38-sglang.service')});
+        """)
+        self.assertTrue(r["opened"], r["toast0"])
+        self.assertNotIn("short", r["toast0"])
+        self.assertEqual(r["maxi"]["choices"], ["Compact · 77.2 GiB", "Balanced · 90.0 GiB", "Maximum · 99.7 GiB · does not fit now"])
+        self.assertIn(f"Maximum needs 103.7 GiB and 4.0 GiB beside it, and the box would have 100.0 GiB once {r['label']} "
+                      "stops: 7.7 GiB short. The largest other holders: python3 15.0 GiB. Choose a smaller budget, or close "
+                      "what is not needed.", r["maxi"]["memory"])
+        self.assertTrue(r["maxi"]["go"], "Load refused for a budget that does not fit")
+        self.assertIn("Too little memory for Maximum now", r["maxi"]["status"])
+        self.assertFalse(r["bal"]["go"], "a budget that fits loads")
+        self.assertNotIn("short", r["bal"]["memory"])
+        self.assertNotIn("Too little memory", r["bal"]["status"])
 
     def test_a_lane_that_fits_or_has_no_verdict_loads_as_before(self):
         for v in ({"fits": True, "verdict": "fits", "free_after_mib": 116736, "short_mib": 0, "need_mib": 47848,

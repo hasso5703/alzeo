@@ -341,7 +341,8 @@ print(kib("need_mib"), kib("min_need_mib"), kib("extra_mib"), k if k in ("fixed"
   holders(){  # the largest processes by resident memory, and the GPU memory the driver lists for others (cat goes on
     # past a process gone since the glob, where gawk stops at the first file it cannot open; a name keeps its spaces)
     local big gpu h rem oth
-    big="$(cat "$PROC"/[0-9]*/status 2>/dev/null | awk '/^Name:/ {n = substr($0, 7)} /^VmRSS:/ {print $2 "\t" n}' | sort -rn \
+    # RssAnon: what closing a process gives back, never the file pages MemAvailable counts already (v1.70.2)
+    big="$(cat "$PROC"/[0-9]*/status 2>/dev/null | awk '/^Name:/ {n = substr($0, 7)} /^RssAnon:/ {print $2 "\t" n}' | sort -rn \
            | awk -F '\t' '$1 >= 1048576 && k < 3 {printf "%s%s %.1f GiB", (k ? ", " : ""), $2, $1 / 1048576; k++}')"
     gpu=""; if h="$(gpu_holders)"; then IFS=$'\x1f' read -r _ _ rem oth <<< "$h"; gpu="${rem}${oth}"; fi
     printf '%s' "${big}${gpu:+${big:+, }GPU: ${gpu%; }}"

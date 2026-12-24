@@ -759,6 +759,8 @@ details.why > div{margin-top:var(--s-3); color:var(--fg-2); font-size:var(--t-14
 @keyframes shine{from{background-position:-40% 0} to{background-position:140% 0}}
 .seg-m.cache{background:var(--steel); color:var(--cache-ink)}
 .seg-m.other{background:var(--slate); color:var(--fg-1)}
+/* other programs of 1 GiB or more, apart from the system (v1.70.2, discussion #99) */
+.seg-m.progs{background:color-mix(in srgb, var(--warn) 34%, transparent); color:var(--fg-1)}
 .seg-m.free{background:repeating-linear-gradient(135deg, var(--free-a) 0 8px, var(--free-b) 8px 16px); color:var(--free-ink)}
 .reservoir .floor{position:absolute; top:0; bottom:0; right:0; border-left:2px solid var(--bad); z-index:2;
   background:repeating-linear-gradient(135deg, color-mix(in srgb, var(--bad) 30%, transparent) 0 4px, transparent 4px 8px)}

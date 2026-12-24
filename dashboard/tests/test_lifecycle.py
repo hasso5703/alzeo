@@ -3477,6 +3477,23 @@ class TheRoomOfEveryLane(unittest.TestCase):
                            configs={"qwen38-deepseek-v41.service": unit.replace("-ge 116", "-ge 112")}, **kw)
         self.assertEqual(st["units"]["qwen38-deepseek-v41.service"]["need_mib"], 114346)
 
+    def test_a_share_lane_says_its_share_and_extra_so_another_budget_can_be_weighed(self):
+        """The Nano's Load window weighs each of its budgets before the Load (v1.70.2): the state says the share and
+        the extra a share lane was weighed with, the memory it was weighed against and what is kept beside it."""
+        table = {"units": {"qwen38-mistral-5-nano.service": {"kind": "share", "extra_mib": 4096}}}
+        st = lc.room_state(table, avail_mib=10 * self.GIB, serving=None, serving_holds_mib=0, holders=[],
+                           shares={"qwen38-mistral-5-nano.service": 0.82}, mem_total_mib=124546)
+        v = st["units"]["qwen38-mistral-5-nano.service"]
+        self.assertEqual((v["share"], v["extra_mib"]), (0.82, 4096))
+        self.assertEqual((st["mem_total_mib"], st["keep_mib"]), (124546, 4096))
+
+    def test_the_other_programs_go_through_with_their_sum(self):
+        others = [{"name": "ollama", "pid": 7, "mib": 30720, "gpu": True}, {"name": "postgres", "pid": 8, "mib": 2048, "gpu": False}]
+        st = lc.room_state({"units": {}}, avail_mib=10 * self.GIB, serving=None, serving_holds_mib=0, holders=[], others=others)
+        self.assertEqual((st["others"], st["others_mib"]), (others, 32768))
+        st = lc.room_state({"units": {}}, avail_mib=10 * self.GIB, serving=None, serving_holds_mib=0, holders=[])
+        self.assertEqual((st["others"], st["others_mib"]), ([], 0))
+
     def test_no_reading_tells_nothing(self):
         st = lc.room_state(self.TABLE, avail_mib=None, serving=None, serving_holds_mib=0, holders=[])
         self.assertTrue(all(v["fits"] is None for v in st["units"].values()), st)

@@ -4575,9 +4575,10 @@ def lane_holds_mib(unit: str, gpu_procs: list) -> tuple[int | None, set]:
     return anon // 1048576 + gpu, pids
 
 
-def room_holders(lane_pids: set, gpu_procs: list, top: int = 3) -> list[str]:
-    """The largest other holders of the memory: processes of 1 GiB or more of resident memory, and the GPU memory the
-    driver lists for processes that are not the serving lane's."""
+def room_holders(lane_pids: set, gpu_procs: list, top: int = 3) -> tuple[list[str], list[dict]]:
+    """(the largest other holders in words, every other holder of 1 GiB or more as {name, pid, mib, gpu}): the anonymous
+    memory of the processes that are not the serving lane's (RssAnon: what closing one gives back, never the file pages
+    the pool shows as page cache), and the GPU memory the driver lists for processes that are not the lane's."""
     rows = []
     for st in ROOM_PROC.glob("[0-9]*/status"):
         try:
@@ -4585,16 +4586,16 @@ def room_holders(lane_pids: set, gpu_procs: list, top: int = 3) -> list[str]:
         except OSError:
             continue
         name = re.search(r"^Name:\s*(.+)$", txt, re.M)
-        rss = re.search(r"^VmRSS:\s*(\d+) kB", txt, re.M)
+        anon = re.search(r"^RssAnon:\s*(\d+) kB", txt, re.M)
         pid = st.parent.name
-        if name and rss and int(rss.group(1)) >= 1048576 and int(pid) not in lane_pids:
-            rows.append((int(rss.group(1)), name.group(1).strip()))
-    rows.sort(reverse=True)
-    out = [f"{n} {k / 1048576:.1f} GiB" for k, n in rows[:top]]
-    for proc in gpu_procs or []:
-        if proc.get("pid") not in lane_pids and _gpu_mib(proc.get("mem")) >= 1024:
-            out.append(f"GPU: {proc.get('pid')} {proc.get('name') or '?'} {_gpu_mib(proc.get('mem')) / 1024:.1f} GiB")
-    return out
+        if name and anon and int(anon.group(1)) >= 1048576 and int(pid) not in lane_pids:
+            rows.append({"name": name.group(1).strip(), "pid": int(pid), "mib": int(anon.group(1)) // 1024, "gpu": False})
+    rows.sort(key=lambda r: -r["mib"])
+    gpu = [{"name": proc.get("name") or "?", "pid": proc.get("pid"), "mib": _gpu_mib(proc.get("mem")), "gpu": True}
+           for proc in gpu_procs or [] if proc.get("pid") not in lane_pids and _gpu_mib(proc.get("mem")) >= 1024]
+    words = [f"{r['name']} {r['mib'] / 1024:.1f} GiB" for r in rows[:top]]
+    words += [f"GPU: {g['pid']} {g['name']} {g['mib'] / 1024:.1f} GiB" for g in gpu]
+    return words, rows + gpu
 
 
 @guard
@@ -4634,8 +4635,9 @@ def collect_room():
     holds, pids = (lane_holds_mib(serving, gpu) if serving else (0, set()))
     if serving and holds is None:
         avail = None   # what its stop frees cannot be read: the check says it cannot tell, and refuses nothing
-    return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds or 0,
-                         holders=room_holders(pids, gpu), shares=shares, mem_total_mib=total, configs=configs)
+    words, others = room_holders(pids, gpu)
+    return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds or 0, holders=words,
+                         shares=shares, mem_total_mib=total, configs=configs, others=others)
 
 
 def checkpoint_bytes(unit: str) -> int | None:

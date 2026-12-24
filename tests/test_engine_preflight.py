@@ -610,7 +610,8 @@ class TheRoomAVllmEngineAsks(unittest.TestCase):
 
     def test_a_box_short_of_room_is_refused_and_told_what_holds_the_memory(self):
         for pid, name, kib in (("103", "python3", 26214400), ("107", "llama-server", 2097152), ("101", "sglang", 524288)):
-            (self.box.proc / pid / "status").write_text(f"Name:\t{name}\nVmRSS:\t{kib} kB\n")
+            # RssAnon, what closing it gives back (v1.70.2); VmRSS adds the file pages counted as available already
+            (self.box.proc / pid / "status").write_text(f"Name:\t{name}\nVmRSS:\t{kib + 9437184} kB\nRssAnon:\t{kib} kB\n")
         self.box.smi('echo "103, python3, 30000"')
         self.mem(74629120)
         rc, out, _ = self.room()
@@ -627,8 +628,8 @@ class TheRoomAVllmEngineAsks(unittest.TestCase):
         scheduler, counted apart as a remnant) was never named."""
         (self.box.proc / "100").mkdir()
         (self.box.proc / "100" / "status").symlink_to(self.box.t / "gone")
-        (self.box.proc / "103" / "status").write_text("Name:\tWeb Content\nVmRSS:\t26214400 kB\n")
-        (self.box.proc / "107" / "status").write_text("Name:\tllama-server\nVmRSS:\t2097152 kB\n")
+        (self.box.proc / "103" / "status").write_text("Name:\tWeb Content\nVmRSS:\t35651584 kB\nRssAnon:\t26214400 kB\n")
+        (self.box.proc / "107" / "status").write_text("Name:\tllama-server\nVmRSS:\t11534336 kB\nRssAnon:\t2097152 kB\n")
         self.box.smi('printf "101, sglang::scheduler, 4000\\n103, python3, 30000\\n"')
         self.mem(74629120)
         rc, out, _ = self.room()

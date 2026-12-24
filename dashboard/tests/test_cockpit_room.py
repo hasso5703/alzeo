@@ -66,7 +66,9 @@ class TheRoomCollector(unittest.TestCase):
                                        (302, "small", 0.5, "/user.slice")):
             d = cp.ROOM_PROC / str(pid)
             d.mkdir(parents=True)
-            (d / "status").write_text(f"Name:\t{name}\nVmRSS:\t{int(rss_gib * GIB_KIB)} kB\n")
+            # RssAnon, what a stop frees; VmRSS adds the file pages the pool shows as page cache
+            (d / "status").write_text(f"Name:\t{name}\nVmRSS:\t{int((rss_gib + 9) * GIB_KIB)} kB\n"
+                                      f"RssAnon:\t{int(rss_gib * GIB_KIB)} kB\n")
             (d / "cgroup").write_text(f"0::{cg}\n")
         self.mem(16)
         cp.LIFE["states"] = {"qwen38-mistral-5-nano.service": "ready"}
@@ -101,6 +103,16 @@ class TheRoomCollector(unittest.TestCase):
         self.assertIn("GPU: 301 python3 4.0 GiB", r["holders"])
         self.assertFalse(any("VLLM" in h for h in r["holders"]), r["holders"])
         self.assertFalse(any("small" in h for h in r["holders"]), "under 1 GiB, not named")
+
+    def test_the_other_programs_are_counted_for_the_pool_with_their_names(self):
+        """v1.70.2 (discussion #99): the pool of Now showed another program's memory as the system's, or the lane's when it
+        was on the GPU. The collector counts every other holder of 1 GiB or more: its anonymous memory (RssAnon, never the
+        file pages the pool shows as page cache) and the GPU memory of processes that are not the serving lane's."""
+        r = self.collect()
+        self.assertEqual(r["others"], [{"name": "python3", "pid": 301, "mib": 25600, "gpu": False},
+                                       {"name": "python3", "pid": 301, "mib": 4096, "gpu": True}])
+        self.assertEqual(r["others_mib"], 25600 + 4096)
+        self.assertIn("python3 25.0 GiB", r["holders"], "its anonymous memory, not its 34 GiB of VmRSS")
 
     def test_with_its_cgroup_gone_it_cannot_tell_and_refuses_nothing(self):
         shutil.rmtree(self.cp.CGROUP_DIR / "system.slice" / "docker-abc123def.scope")
