@@ -77,7 +77,7 @@ ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-lf
 ExecStop=-/bin/bash -c 'touch "$$RUNTIME_DIRECTORY/stopping"'
 ExecStop=-/usr/bin/docker stop -t 20 qwen38-lfm3
 Restart=always
-# a refusal of its start (exit 78: its head, the guard's room check, a file it lacks) is not started again (v1.70.2)
+# a refusal of its start (exit 78, by what its ExecStart runs before the engine) is not started again (v1.70.2)
 RestartPreventExitStatus=78
 # docker stops vLLM with SIGTERM (143) or SIGKILL (137) on a plain stop: a clean stop, not a failure.
 # A stop while the engine loads: vLLM turns the SIGTERM into KeyboardInterrupt("terminated") until it

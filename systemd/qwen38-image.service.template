@@ -80,7 +80,7 @@ ExecStart=/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-image.service ht
   --input-save-path "" \
   --host __IMAGE_BIND__ --port __IMAGE_PORT__
 Restart=on-failure
-# a refusal of its start (exit 78: its head, the guard's room check, a file it lacks) is not started again (v1.70.2)
+# a refusal of its start (exit 78, by what its ExecStart runs before the engine) is not started again (v1.70.2)
 RestartPreventExitStatus=78
 RestartSec=15
 # No TimeoutStartSec: systemd counts a Type=simple unit started once its process runs,

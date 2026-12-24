@@ -80,7 +80,7 @@ ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-sg
     --host __ENGINE_BIND__ --port __PORT__'
 ExecStop=-/usr/bin/docker stop -t 20 qwen38-sglang
 Restart=always
-# a refusal of its start (exit 78: its head, the guard's room check, a file it lacks) is not started again (v1.70.2)
+# a refusal of its start (exit 78, by what its ExecStart runs before the engine) is not started again (v1.70.2)
 RestartPreventExitStatus=78
 # docker kills SGLang with SIGKILL (137) or SIGTERM (143) on a plain stop; that is
 # a clean stop, not a failure (v1.5.5: the cockpit showed 'failed' after every stop)
