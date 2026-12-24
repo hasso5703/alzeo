@@ -9,6 +9,7 @@ On 2026-11-02 the Qwen4 27B lane's tests/test_qwen4_lane.py ran the cockpit's 12
 of its own 19 (2449 tests declared, 2442 run), and tests/test_ornith_lane.py had the same twin, spared
 only because it sorts before test_proxy_resent.py. A twin is refused here instead of being found by luck.
 """
+import ast
 import pathlib
 import unittest
 
@@ -22,6 +23,21 @@ class NoTestFileHasATwin(unittest.TestCase):
         self.assertTrue(root and cockpit, "both test directories hold test files")
         self.assertEqual(sorted(root & cockpit), [],
                          "rename one of each pair: in one process tests.<name> may import the cockpit's file")
+
+
+class NothingFollowsTheMainBlock(unittest.TestCase):
+    """tests/mutation.py runs a module's test file directly: unittest.main() ends the process there, and the classes written
+    below it never ran. Two of dashboard/tests/test_lifecycle.py's sat there: their code read as untested, 86.6% of its wrong
+    operators caught where the file catches 96, and the mutation step was red (2026-12-24)."""
+
+    def test_the_main_block_is_the_last_statement_of_every_test_file(self):
+        below = {}
+        for f in sorted((REPO / "tests").glob("*.py")) + sorted((REPO / "dashboard" / "tests").glob("*.py")):
+            body = ast.parse(f.read_text(encoding="utf-8")).body
+            at = [i for i, n in enumerate(body) if isinstance(n, ast.If) and "'__main__'" in ast.dump(n.test)]
+            if at and at[0] != len(body) - 1:
+                below[str(f.relative_to(REPO))] = [getattr(n, "name", type(n).__name__) for n in body[at[0] + 1:]]
+        self.assertEqual(below, {})
 
 
 if __name__ == "__main__":
