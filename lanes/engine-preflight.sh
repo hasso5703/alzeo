@@ -159,11 +159,16 @@ beside_engine() {
 
 # The name docker gives the container whose id is $1 ("/qwen38-sglang"), in cname: "" for a container it does not know,
 # "?" when it did not answer (a pull or a prune it is busy with, its daemon gone). Asked once a pass for each id, kept in
-# gpu_holders' container_names: called as is, never in a $( ), which would lose what it keeps.
+# gpu_holders' container_names: called as is, never in a $( ), which would lose what it keeps. One that did not answer in
+# time is not asked again in that pass: at 7 s an id, a few engines outlasted the unit's start timeout, and the guard was
+# killed before it said why (review of v1.71.0).
 container_name() {
-  local out rc
+  local out="" rc=124
   if [ -z "${container_names[$1]+x}" ]; then
-    out="$(timeout -k 2 "$DOCKER_TIMEOUT_S" "$DOCKER" inspect -f '{{.Name}}' "$1" 2>&1)"; rc=$?
+    if [ -z "${container_names[silent]:-}" ]; then
+      out="$(timeout -k 2 "$DOCKER_TIMEOUT_S" "$DOCKER" inspect -f '{{.Name}}' "$1" 2>&1)"; rc=$?
+      case "$rc" in 124|137) container_names[silent]=1 ;; esac
+    fi
     if [ "$rc" = 0 ] && [[ "$out" == /* ]]; then container_names[$1]="${out%%$'\n'*}"
     elif [[ "${out,,}" == *"no such object"* ]]; then container_names[$1]=""   # docker 29.0 dropped its capital
     else container_names[$1]="?"

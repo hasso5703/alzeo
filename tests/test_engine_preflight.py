@@ -1079,6 +1079,21 @@ exit 1""")
                 code, out, _ = self.box.run()
                 self.assertEqual(code, rc, out)
 
+    def test_a_docker_that_does_not_answer_is_asked_once_a_pass(self):
+        """Three engines in three containers and a docker busy with a pull: asked for each, one pass took three timeouts, and
+        with the real 7 s the guard outlasted the 90 s systemd gives a start (review of v1.71.0)."""
+        calls = self.box.t / "docker-calls"
+        self.box.docker(f'echo "$*" >> {calls}; exec sleep 5')
+        ids = [c * 64 for c in "abd"]
+        for pid, cid in zip(("231", "232", "233"), ids):
+            self.engine(pid, f"/system.slice/docker-{cid}.scope")
+        self.box.smi("".join(f'echo "{pid}, VLLM::EngineCore, 20000"; ' for pid in ("231", "232", "233")))
+        rc, out, _ = self.box.run(wait_s=1, extra={"QWEN38_PREFLIGHT_DOCKER_TIMEOUT_S": "1"})
+        self.assertEqual(rc, 1, out)
+        named = [ln for ln in calls.read_text().splitlines() if any(cid in ln for cid in ids)]
+        self.assertLessEqual(len(named), 2, "one a pass, and two passes at most in that wait")
+        self.assertEqual(len(set(named)), 1, named)
+
     def test_a_docker_that_does_not_answer_or_a_cgroup_unread_stays_prudent(self):
         self.box.docker("sleep 5")
         self.engine("221", f"/system.slice/docker-{USER_ID}.scope")
