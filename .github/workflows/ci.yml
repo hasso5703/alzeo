@@ -878,7 +878,8 @@ jobs:
           room='/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-sglang.service room-measured; [ $$? = 78 ] && exit 78; '
           filt() { python3 -c 'import sys; sys.stdout.write(sys.stdin.read().replace(sys.argv[1], ""))' "$room" \
             | grep -vE 'Description=|--mem-fraction-static|--model-path|TORCHINDUCTOR_CACHE_DIR|HF_HUB_OFFLINE'; }
-          [ "$(grep -cF -- "$room" systemd/qwen38-sglang-1m.service.template)" = 1 ]
+          # counted by its occurrences: the unit's command is one line, where grep -c says 1 for two of them
+          python3 -c 'import sys; sys.exit(open(sys.argv[2]).read().count(sys.argv[1]) != 1)' "$room" systemd/qwen38-sglang-1m.service.template
           [ "$(grep -c 'room-measured' systemd/qwen38-sglang.service.template)" = 0 ]
           # HF_HUB_OFFLINE rides on the filtered TORCHINDUCTOR line in 1m and stands
           # alone in native: presence is asserted below, not by the diff.
