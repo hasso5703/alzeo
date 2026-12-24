@@ -1,18 +1,26 @@
-# Muse Glimmer 1.5 30B
+# Muse Glimmer 1.5 30B on a DGX Spark
 
-Meta Models' upstream NVFP4 checkpoint with its matching DFlash-2 assistant, served through the
-Muse-enabled SGLang image. Both cards declare Apache-2.0. The current Alzeo integration is
-text-only. Selecting this lane opts into NVFP4; quality differences from the BF16 checkpoint have
-not been measured. Text/tool smoke checks and throughput benchmarks ran on Spark-1 on 2026-12-21.
-With a 1M engine window and one request slot, the median of three greedy batch medians was
-58.6 tok/s, with possible interference in one batch. At eight slots, three batches of eight
-roughly 8K-token prompts had a median aggregate output of 68.91 tok/s including prefill.
-This is not a quality evaluation or a comparison against another lane.
+Meta Models' `Muse-Glimmer-1.5-30B-NVFP4` (Apache-2.0, with Meta's usage policy), a 30B model for agents and coding with a
+window of 1,048,576 tokens, served by SGLang from the image its cookbook gives the model, with the matching DFlash-2
+assistant. Text in, tool calls, and reasoning on every request, at `low`, `medium`, `high` or `xhigh`. The lane is in beta.
 
-- Switch: prepare with `./lanes/prepare-lane.sh muse-glimmer`, then run `./switch-model.sh muse-glimmer`.
-  This enables Muse at boot; run the printed stop/start commands or reboot to load it now.
-  Alternatively use cockpit Load.
-- Context: 1,048,576 tokens in the engine; OpenCode defaults to 817,000 with 64,000 for an answer, and compacts earlier
-- Benchmark details: [Spark-1 results](../BENCHMARKS.md#muse-glimmer-15-30b-nvfp4-on-spark-1-2026-12-21)
-- Deployment: systemd unit enabled and started on Spark-1; reboot and switching back not tested
-- Source, exact pins, and serving settings: [the lane page](../muse-glimmer-lane.md#engine-and-spark-configuration)
+## One command
+
+```bash
+./switch-model.sh muse-glimmer
+```
+
+The one-line install sets up its unit and its first Load prepares it (85 GB with its image, an estimate).
+`./install.sh --with-muse-glimmer` installs it at install and proves it.
+
+## Measured by its contributor
+
+On [@erikvullings](https://github.com/erikvullings)' own DGX Spark (128 GB), not on our box, whose measurements are still
+to be made: **58.6 tok/s** greedy median (`./bench/bench.sh`, 2026-12-21), 68.9 tok/s in all with eight requests of about
+8,000 tokens (the prompts' reading included), a KV cache of 1,064,960 tokens, a needle found in a prompt of 998,061 tokens.
+
+## In the repo
+
+- [docs/muse-glimmer-lane.md](../muse-glimmer-lane.md), the lane page with its pins, its flags, its reasoning levels and
+  what is not measured yet
+- [BENCHMARKS.md](../BENCHMARKS.md#muse-glimmer-15-30b-nvfp4), every number with its conditions

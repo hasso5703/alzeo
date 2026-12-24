@@ -1,121 +1,147 @@
-# Muse Glimmer 1.5 30B NVFP4 on SGLang
+# The Muse Glimmer 1.5 30B lane (beta): Meta Models' NVFP4 with its DFlash-2 assistant, on SGLang
 
-This lane serves `meta-models/Muse-Glimmer-1.5-30B-NVFP4` as `muse-glimmer-1.5-30b`, with the
-matching DFlash-2 assistant `meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant`. Both public,
-ungated model cards declare Apache-2.0. The installer pins target revision
-`10be8b0abc62ea899ac715f7d9ad29517b203604` (17,401,429,896 bytes) and assistant revision
-`29586efd3008f8df8f0c6fd573ec283e3cd85e43` (1,870,223,840 bytes), about 19.27 GB total. The
-separate refusal-reduced DERISKED checkpoint is not included.
+Muse Glimmer 1.5 is Meta Models' 30B model for agents and coding (Apache-2.0, with Meta's
+[usage policy](#licence)), with a window of 1,048,576 tokens. It reasons before every answer, at one of four levels.
+This lane serves `meta-models/Muse-Glimmer-1.5-30B-NVFP4` at its pinned revision, with the matching DFlash-2 assistant as
+its draft model, on the same port and behind the same proxy and key as the other text lanes, as model
+`muse-glimmer-1.5-30b`. It reads text only.
 
-Selecting or loading this lane opts into the NVFP4 checkpoint; it does not change the default
-model merely by installing its unit. NVFP4 can change answers compared with the upstream BF16
-checkpoint. Quality differences between them have not been measured, and the BF16 variant is not
-offered by this lane.
+The lane was contributed by [@erikvullings](https://github.com/erikvullings)
+([pull request #107](https://github.com/hasso5703/alzeo/pull/107)), who measured it on his own DGX Spark. **It is in beta**:
+the reference box's own measurements are still to be made ([below](#not-measured-yet)), and the figures on this page are
+his, said as his. It is never a box's default: a Load, or a switch, is what puts it on.
 
-## Engine and Spark configuration
+## Why SGLang, and this image
 
-SGLang's Muse Glimmer support is merged in [the Muse Glimmer support pull request](https://github.com/sgl-project/sglang/pull/59492).
-The lane pins the ARM64 `lmsysorg/sglang:dev-muse-glimmer-15` image by digest
-`sha256:cb274be032b4430ab38383ef7ae80b16ef3e9db783088dc5e64b0aef79ff6b7c`, built from SGLang
-commit `871b8b40bbc70334b8384e1d7f8f60dcc05a7b00`. This image is the upstream Muse-enabled runtime,
-not evidence of a Spark benchmark.
+Muse Glimmer 1.5 is in no SGLang release yet, and not in SGLang's main branch either: its support was merged into a
+branch of its own ([SGLang pull request #59492](https://github.com/sgl-project/sglang/pull/59492), on 2026-12-19), whose
+own request to main, [SGLang pull request #59635](https://github.com/sgl-project/sglang/pull/59635), was open on
+2026-12-24. SGLang's cookbook serves the model from `lmsysorg/sglang:dev-muse-glimmer-15`, a development image. The lane
+pins its arm64 build by digest (`sha256:cb274be032b4430ab38383ef7ae80b16ef3e9db783088dc5e64b0aef79ff6b7c`), built from
+commit `871b8b40` of 2026-12-18: 18.3 GB to download, its size on disk to be measured. There is no other image for this
+model, and the lane moves to a released one once there is.
 
-The official DGX Spark NVFP4 + DFlash recipe sets a 0.38 static-memory fraction, DFLASH with
-16 draft tokens, and BF16 target/draft KV caches. For the 1,048,576-token window the Alzeo unit
-uses a 0.54 fraction, a sliding/full pool ratio of 0.1 and a 1,064,960-token full KV pool, with
-up to eight running requests. On Spark-1 on 2026-12-23, changing only the fraction to 0.38
-started the same pinned runtime with eight slots, but its actual full KV pool was 628,144 tokens
-and maximum input was 628,138, despite the configured 1,048,576-token context. It did not meet
-the lane's 1M requirement, so it was not benchmarked and the 0.54 unit was restored. This is
-not a performance comparison of the two fractions.
-`--language-model-only` makes the current integration text-only, even though the model family
-supports images and video.
+Three open changes upstream are followed for this lane:
 
-Spark-1's live unit was tested at two, four and eight running requests. On 2026-12-22, a pair
-of short requests returned correct 1-160 lists with 4.21 seconds of HTTP overlap and two running
-sequences observed. A 94,449-token prompt paired with an 8,044-token prompt also returned both
-lists correctly and reached two running sequences, but the short request took 99.71 seconds and
-one request was observed queued. Host available memory stayed at or above 49.44 GiB during that
-pair. After a restart with four slots, four short requests through the proxy each returned the
-correct list and marker; all four HTTP requests overlapped for 3.90 seconds, four running sequences
-were observed, and there was no sampled queue. A second four-request test paired a 94,449-token
-prompt with three roughly 8K-token prompts: all answers were correct and four running sequences
-were observed, but all three shorter requests took about 114 seconds and the sampled queue reached
-three. Host available memory stayed at or above 51.48 GiB and 49.16 GiB respectively. These small
-samples do not establish fairness or broad concurrency reliability. After an eight-slot restart,
-eight short proxy requests returned correct results, but the sampled scheduler peaked at seven
-running and one queued. In a separate test, one 94,449-token prompt and seven roughly 8K-token
-prompts through the proxy all returned correct lists and markers; eight running sequences were
-observed and the queue peaked at seven. The short requests took about 142 seconds each and host
-available memory stayed at or above 47.16 GiB. These are isolated samples, not a guarantee of
-latency or long-context quality. The configurations share the same 1M engine window and full KV
-pool; independent near-1M contexts cannot all fit in that pool at once.
+- [SGLang pull request #59635](https://github.com/sgl-project/sglang/pull/59635), the model's support in SGLang's main
+  branch.
+- [SGLang pull request #59964](https://github.com/sgl-project/sglang/pull/59964): in some cases, most of them a reply
+  cut by its token limit, part of the reasoning or of an unfinished tool call can end up in the answer.
+- [SGLang pull request #43018](https://github.com/sgl-project/sglang/pull/43018): a tool argument that is text can come
+  out as another type. The lane fixes that one itself, at each start ([tool calls](#tool-calls)).
 
-On Spark-1's earlier one-slot configuration, one direct-backend needle was retrieved in a
-998,061-token prompt in 2,047.7 seconds; host available memory stayed at or above 50.2 GiB.
-SGLang reported a 1,048,576-token context and 1,048,570-token maximum input. This one retrieval
-does not establish general long-context quality. Other requests queued behind the probe.
-The engine window is not the usable OpenCode prompt limit. With the observed pool and the
-proxy's default 8% margin, the proxy's counted-prompt ceiling is 979,763 tokens. The repository's
-OpenCode defaults also reserve boot headroom: context and input limits of 817,000 and an output
-limit of 64,000, the reasoning included. OpenCode 2's compaction rule puts its threshold at about
-694,450 tokens; the OpenCode 1.x rule puts it at 797,000. These are calculated thresholds, not a promise
-that a prompt exactly at either threshold will be accepted. The 998,061-token retrieval bypassed
-both proxy and OpenCode. On 2026-12-22, both Spark-1 OpenCode JSON configurations were updated
-to these limits with backups; OpenCode 2.5.1 recognized them in its standalone configuration.
-Its existing 1,000-token compaction keep setting was left unchanged. A short OpenCode request
-returned the requested text; two backend POSTs occurred during that smoke, with the second not
-attributed. Compaction near the calculated threshold has not been tested.
+## The serving command
 
-The target weights are NVFP4; the target and draft KV caches remain BF16. SGLang's later
-SM120/SM121 hybrid NVFP4 target-KV support in
-[The later SGLang pull request](https://github.com/sgl-project/sglang/pull/59636) is not present in the pinned image.
-Do not enable target NVFP4 KV with this image.
+`qwen38-muse-glimmer.service` runs, in that image:
 
-The installer refuses 64 GB systems and budgets 20 GiB for the checkpoints plus 60 GiB for the
-image (80 GiB total, about 85.9 decimal GB). These are conservative disk-planning estimates, not
-measured requirements. The runtime image and both checkpoints are pinned; the shared Hugging Face
-cache is retained by lane removal.
+```
+python3 -m sglang.launch_server --model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4 --revision <pinned sha> --tp 1 --ep 1 \
+  --served-model-name muse-glimmer-1.5-30b --context-length 1048576 --mem-fraction-static 0.54 \
+  --swa-full-tokens-ratio 0.1 --max-total-tokens 1064960 --max-running-requests 8 --language-model-only \
+  --kv-cache-dtype bf16 --reasoning-parser muse --tool-call-parser muse --speculative-algorithm DFLASH \
+  --speculative-draft-model-path <the assistant's folder in the cache> --speculative-draft-model-quantization modelopt_fp4 \
+  --speculative-draft-kv-cache-dtype bf16 --speculative-num-draft-tokens 16 \
+  --sleep-on-idle --enable-metrics --enable-cache-report --config /out/engine-secrets.yaml --host 127.0.0.1 --port 30000
+```
 
-## Install and switch
+- **The cookbook's DGX Spark recipe for the NVFP4 checkpoint**: DFlash with the NVFP4 assistant and 16 draft tokens, both
+  KV caches in BF16, the `muse` parsers, and text only (`--language-model-only`: the cookbook offers images and video on
+  the BF16 checkpoint alone).
+- **The memory share, 0.54**, where the recipe gives 0.38: on the contributor's box the recipe's share held a KV cache of
+  628,144 tokens, less than the model's window, and 0.54 the 1,064,960 the unit asks (`--max-total-tokens`), the window
+  whole.
+- **`--swa-full-tokens-ratio 0.1`**: three of the model's four layers attend to a sliding window of 2,048 tokens. Their
+  pool is a tenth of the full one, where SGLang's default is 0.8: that memory goes to the full attention's.
+- **`--max-running-requests 8`**: they share that one pool, so eight conversations of a million tokens never fit at once.
+- **What every SGLang lane of this box passes besides**, as the 27B's unit says why: the health route that generates
+  nothing, the rendezvous through a file, gloo and NCCL on loopback, the request header overrides the proxy's request
+  ids need, the offline cache, the scheduler parked when idle, the metrics and the cache report, the key by `--config`.
 
-The normal installer adds the lane on demand on eligible 128 GB hardware. To install it completely
-now, use `./install.sh --with-muse-glimmer`; to leave it out of an installer run, use
-`./install.sh --no-muse-glimmer`. A first cockpit Load prepares the image, fetches both pinned
-checkpoints and starts its unit. To switch from a terminal after an on-demand install, first run
-`./lanes/prepare-lane.sh muse-glimmer`, then `./switch-model.sh muse-glimmer`. The switch enables
-Muse at boot but does not stop the current lane or start Muse: run the stop/start commands it prints,
-or reboot. Switch back with the target for the lane you want.
+A 64 GB DGX Spark is refused before anything is downloaded.
 
-The installer accepts `MUSE_GLIMMER_TARGET=muse-glimmer` to select the pinned default explicitly;
-that is the only supported target today. Unknown target names are refused, not interpreted as
-arbitrary checkpoint URLs. The default pairs the target and draft revisions listed above. A future
-fine-tune must be added as a separately named, pinned target with a verified compatible draft and
-its own fetch, switch, client and cockpit paths; sharing the Muse name alone does not establish
-tokenizer, quantization or drafter compatibility. No alternative checkpoint is included here.
+## Reasoning levels
 
-## Validation and benchmark status
+The model's template takes `low`, `medium`, `high` and `xhigh`, `xhigh` when a request names none, and refuses any other
+value. Nothing turns the reasoning off. Its card asks `high` or `xhigh` for coding and agentic tasks. The proxy (v6.76)
+turns what clients send into those four:
 
-Validated on Spark-1 on 2026-12-21: DGX Spark GB10, 128 GB unified memory, Ubuntu 24.04,
-NVIDIA driver 580.178.04. The target and DFlash assistant loaded from the pinned revisions above
-in the ARM64 SGLang image above; the server became ready in about 4 minutes 10 seconds. Text
-generation and a parsed `get_weather` tool call passed through the Alzeo proxy on port 30001.
+| What a client sends | What the model gets |
+|---|---|
+| `low`, `medium`, `high`, `xhigh` | the same |
+| `none`, `off`, `minimal`, `enable_thinking` false or `thinking` disabled | `low`, its lowest |
+| on `/v1/messages`, no `thinking` field (off, in the Messages API), whatever the effort beside it | `low` |
+| `max`, `ultra` | `xhigh`, its highest |
+| no level | `xhigh` |
 
-With the earlier 32,768-token configuration, against the systemd backend on port 30000,
-`./bench/bench.sh` produced greedy batch medians of
-57.9, 63.8 and 59.0 tok/s after a discarded warmup, a median of 59.0 tok/s. Three post-warmup
-`./bench/bench-matrix.sh` runs measured medians of 61.1 / 44.5 / 47.3 / 41.3 / 59.7 / 31.7 /
-29.0 / 30.9 tok/s for its eight standard probes. Both instruments use the checkpoint's default
-`xhigh` reasoning effort. Full conditions and results are in
-[BENCHMARKS.md](BENCHMARKS.md). These are throughput measurements, not quality evaluations or
-same-hardware comparisons. On the later 1M one-request configuration, three `bench.sh` batches
-had a median of 58.6 tok/s; possible brief interference during one batch could not be ruled out.
-Image and video input are not enabled or tested.
+Claude Code with its thinking off (`MAX_THINKING_TOKENS=0` or `CLAUDE_CODE_DISABLE_THINKING=1`) sends its effort and no
+`thinking` field, so it gets `low`; with its thinking on, the level it names.
 
-SGLang initialized DFLASH, but its logs report fused KV materialization disabled for quantized
-QKV; fused selection requires SM100 and is unavailable on this Spark's SM121. Target and draft KV
-caches remain BF16.
+The reasoning counts in the tokens of an answer: a small `max_tokens` can end before any text comes.
 
-The fork's Muse unit was enabled and started through systemd on Spark-1; text and structured tool
-calls passed through the proxy. The Qwen4 unit and checkpoint revisions were retained for rollback.
-Boot enablement was verified, but a reboot and a switch back to Qwen4 were not tested.
+## Tool calls
+
+SGLang's `muse` parser turns the model's calls into OpenAI `tool_calls` and Anthropic `tool_use`. In the pinned image it
+reads every argument as JSON when it can, whatever the tool's schema says
+([SGLang issue #43017](https://github.com/sgl-project/sglang/issues/43017)): a `package.json` an agent writes came out as
+an object, the text `true` as a boolean. The lane fixes it in the container at each start (`lanes/sglang-start-muse.py`),
+checked against the text it replaces, and the journal says so:
+`a tool argument whose schema says string is the text the model wrote: fixed`. [upstream.md](upstream.md) says what each
+kind of schema gives.
+
+Claude Code's ToolSearch (its search for the tools of MCP servers) answers with `tool_reference` blocks, for which the
+model's template writes nothing, and it hides the parameters of the tools they load. On `/v1/messages` the proxy writes
+each block as the text `[tool available: <name>]`, as on the Qwen lanes, and shows the model the parameters of the tools the
+conversation loaded that way. A tool the search has not loaded stays hidden. Tools stand at the head of the prompt, so the
+turn after a search reads the conversation again.
+
+## Your clients' limits
+
+opencode, pi and Claude Code get a context of 817,000 tokens and 64,000 for an answer, its reasoning included. The pair
+is sized on the pool the contributor's box got: less the 8 % the proxy keeps and 10 % for a start that gets less, it holds
+881,786 tokens, and 817,000 + 64,000 is 881,000 (`clients/oc-limits.sh` has the rule). OpenCode 2 compacts at about
+694,450 tokens, OpenCode 1 at 797,000. System One (`/v1/systemone`) is refused on this lane: it reads one token, and the
+model's first is never an answer.
+
+## Measured by its contributor
+
+On his DGX Spark (128 GB, Ubuntu 24.04, NVIDIA driver 580.178.04), from 2026-12-21 to 2026-12-23, with the image and the
+revisions pinned here. Conditions and more figures are in [BENCHMARKS.md](BENCHMARKS.md#muse-glimmer-15-30b-nvfp4).
+
+| Measure | Result |
+|---|---|
+| ready | 2 min 08 s and 4 min 10 s (two starts, an earlier 32K setting) |
+| KV cache at 0.54 | 1,064,960 tokens |
+| `./bench/bench.sh`, with `--max-running-requests 1` | 58.6 tok/s, greedy median of three runs |
+| eight requests of about 8,000 tokens | 68.9 tok/s in all, the prompts' reading included |
+| one prompt of 998,061 tokens, with `--max-running-requests 1` | its needle found, in 34 min |
+| memory available at its lowest | 46.7 GiB, under eight requests |
+
+A long prompt holds up the short ones beside it: with one of 94,396 tokens, seven of about 8,000 took 142 s each.
+
+## Not measured yet
+
+On the reference box, before the lane leaves beta: its start, its memory and its pool, its speed, its quality against the
+original BF16 checkpoint (GSM8K, HumanEval), Claude Code, opencode, Hermes, pi, LiteLLM and the SDKs through the proxy, and
+its prefix cache in long agent sessions. The page gets each figure as it is measured.
+
+## Install, load, remove
+
+Every install sets up the lane's unit, on demand: its first Load from the cockpit pulls the image, fetches the checkpoint
+and the assistant (19.3 GB), and starts it. `./install.sh --with-muse-glimmer` installs it whole and proves it,
+`--no-muse-glimmer` leaves it out of a run. The installer asks 85 GB of disk: 20 for the two checkpoints and 65 for the
+image while it is pulled, an estimate. From a terminal:
+
+```bash
+./lanes/prepare-lane.sh muse-glimmer     # its image, once
+./switch-model.sh muse-glimmer           # its checkpoints, its unit, the boot and opencode; then the commands it prints
+```
+
+`./lanes/install-muse-glimmer.sh --uninstall` removes it and keeps the checkpoints. `MUSE_GLIMMER_TARGET` names the
+checkpoint, `muse-glimmer` alone today.
+
+## Licence
+
+Both checkpoints are published under the Apache License 2.0, and their card asks that the model be used within Meta's
+[Muse Glimmer Usage Policy](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B/blob/main/USAGE_POLICY.md), which their
+repositories carry (`USAGE_POLICY.md`). Read it before you serve the model to others. [licenses.md](licenses.md) lists every
+lane's.
