@@ -2782,7 +2782,8 @@ class TheGuardsFlags(unittest.TestCase):
         "cannot" did not (found on the reference box, 2026-10-19)."""
         added = set()
         for verdict, st, sub in (("waits", "starting", "start-pre"), ("refused", "failed", "failed"),
-                                 ("cannot start", "failed", "failed"), ("lacks its files", "failed", "failed"), ("lacks room", "failed", "failed")):
+                                 ("cannot start", "failed", "failed"), ("lacks its files", "failed", "failed"), ("lacks room", "failed", "failed"),
+                                 ("gave up", "failed", "failed"), ("needs a reboot", "failed", "failed")):
             out = lc.preflight_flags({"state": st}, unit_sub=sub, preflight={"verdict": verdict, "reason": "r"})
             added |= set(out) - {"state"}
         self.assertEqual(added, set(lc.GUARD_FLAGS))
@@ -2799,6 +2800,25 @@ class TheGuardsFlags(unittest.TestCase):
         for said in (self.W, {"verdict": "starts", "reason": "x"}):
             self.assertEqual(lc.preflight_flags({"state": "failed"}, unit_sub="failed", preflight=said), {"state": "failed"})
 
+
+    def test_a_lane_that_gave_up_or_needs_a_reboot_says_why(self):
+        """v1.70.2: a start that cannot succeed stops with exit 78 (lane-head.sh, and the guard at two refusals in a row)
+        and says why: gave up (its engine stopped twice in a row before it answered, its port taken, what is left of an
+        engine), or needs a reboot (the GPU driver, at two starts in a row), which Alzeo never does by itself."""
+        for verdict, flag, reason in (
+                ("gave up", "gaveup", "its engine stopped twice in a row before it answered. Its journal in Logs says why; "
+                                      "a Load starts it again"),
+                ("needs a reboot", "reboot", "the GPU driver does not answer nvidia-smi, at two starts in a row. Alzeo never "
+                                             "reboots the box by itself: reboot it, and the lane starts at boot or with a Load")):
+            said = lc.parse_preflight([f"preflight: qwen38-sglang.service {verdict}: {reason}"])
+            self.assertEqual(said, {"verdict": verdict, "reason": reason})
+            self.assertEqual(lc.preflight_flags({"state": "failed"}, unit_sub="failed", preflight=said),
+                             {"state": "failed", flag: reason})
+            self.assertEqual(lc.preflight_flags({"state": "starting"}, unit_sub="start", preflight=said), {"state": "starting"})
+        # the head's own word on a start that goes on after one stop is no refusal
+        said = lc.parse_preflight(["preflight: qwen38-sglang.service starts: again, its engine stopped once before it "
+                                   "answered (a second time stops it)"])
+        self.assertEqual(said["verdict"], "starts")
 
     def test_a_lane_that_waits_for_room_in_its_start_is_held_with_its_numbers(self):
         """v1.70.2: the room mode waits up to 10 min inside the unit's ExecStart, where a

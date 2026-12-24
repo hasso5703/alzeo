@@ -996,7 +996,8 @@ def wedge_plan(*, decided: bool, prev_state: str | None, wedged_since: float | N
 # The DeepSeek V4.1 unit's memory gate (its ExecStart, exit 78) says « memory gate: <unit> needs N GiB ... », read as the
 # lanes beside every lane say « lacks room » (the cockpit said nothing of that refusal before v1.70.2).
 PREFLIGHT_RE = re.compile(r"preflight: (?:NOT starting (\S+): (.+?), still after \d+ s\."
-                          r"|(\S+) (waits for room|waits|starts|cannot start|lacks its files|lacks its model|lacks room): (.+))"
+                          r"|(\S+) (waits for room|waits|starts|cannot start|lacks its files|lacks its model|lacks room"
+                          r"|gave up|needs a reboot): (.+))"
                           r"|memory gate: (\S+) (needs .+)")
 
 
@@ -1007,7 +1008,10 @@ def parse_preflight(lines: list[str]) -> dict | None:
     "cannot start" is the flash launcher's: a GPU outside its ATS addressing mode, which no wait
     or reboot changes (flash-ats-check.sh, issue #54). "lacks its files" is the Flash FP4-Local
     unit's: its checkpoint or a copy of its n-gram table is missing, which its Load brings back; "lacks its model" and "lacks
-    room" are the lanes' beside every lane: their model is missing, or the box has too little memory left for their start."""
+    room" are the lanes' beside every lane: their model is missing, or the box has too little memory left for their start.
+    "gave up" and "needs a reboot" (v1.70.2) stop a start that cannot succeed, with exit 78 (lanes/lane-head.sh, and the
+    guard at two refusals in a row): its engine stopped twice in a row before it answered, its port is taken, what is left
+    of an engine still holds GPU memory; or the GPU driver, which only a reboot brings back, and Alzeo never reboots."""
     last = None
     for ln in lines:
         m = PREFLIGHT_RE.search(ln)
@@ -1024,7 +1028,7 @@ def parse_preflight(lines: list[str]) -> dict | None:
 
 # The flags preflight_flags may add, which the cockpit hands the page: one list, as the collector
 # copied them by hand and left "cannot" out (found on the reference box, 2026-10-19).
-GUARD_FLAGS = ("held", "refused", "cannot", "lacks", "room")
+GUARD_FLAGS = ("held", "refused", "cannot", "lacks", "room", "gaveup", "reboot")
 
 
 def preflight_flags(state: dict, *, unit_sub: str, preflight: dict | None) -> dict:
@@ -1033,7 +1037,8 @@ def preflight_flags(state: dict, *, unit_sub: str, preflight: dict | None) -> di
     (the unit failed, or waits for its next attempt), cannot when this GPU cannot start it
     (the unit failed and systemd does not start it again), lacks when a file the engine reads is
     missing (failed too, until a Load fetches it), room when the box had too little memory for its start (failed too, until
-    it is started again)."""
+    it is started again), gaveup when its start stopped for good (failed with exit 78, until a Load), reboot when only a
+    reboot of the box brings its GPU driver back (failed with exit 78)."""
     if not preflight:
         return state
     out = dict(state)
@@ -1051,6 +1056,10 @@ def preflight_flags(state: dict, *, unit_sub: str, preflight: dict | None) -> di
         out["lacks"] = preflight["reason"]
     elif preflight["verdict"] == "lacks room" and state.get("state") == "failed":
         out["room"] = preflight["reason"]
+    elif preflight["verdict"] == "gave up" and state.get("state") == "failed":
+        out["gaveup"] = preflight["reason"]
+    elif preflight["verdict"] == "needs a reboot" and state.get("state") == "failed":
+        out["reboot"] = preflight["reason"]
     return out
 
 

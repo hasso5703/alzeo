@@ -1865,6 +1865,61 @@ class TheStartGuardAndALostSchedulerAreSaidAsTheyAre(unittest.TestCase):
         self.assertNotIn("too little memory.", r["then"])
         self.assertNotIn("too little memory.", r["beside"])
 
+    def test_a_lane_that_gave_up_or_needs_a_reboot_says_why_and_what_to_do(self):
+        """v1.70.2: a start that cannot succeed stops with exit 78 and its head's words (lane-head.sh, the guard at two
+        refusals in a row): the page says why and what to do, the reboot whatever else serves (the GPU driver serves no
+        lane), the rest while no other lane serves; never "keeps crashing", which said to stop a loop that no longer runs."""
+        gave = "its engine stopped twice in a row before it answered. Its journal in Logs says why; a Load starts it again"
+        boot = ("the GPU driver does not answer nvidia-smi, at two starts in a row. Alzeo never reboots the box by itself: "
+                "reboot it, and the lane starts at boot or with a Load")
+        r = run(self, r"""
+        const gave = %s, boot = %s;
+        const alone = {units: Object.assign({}, UNITS.units, {'qwen38-kolibri.service': {active: 'failed', enabled: 'disabled'}})};
+        feed({config: CONFIG, units: alone, lifecycle: life({'qwen38-kolibri.service': eng('failed', {restarting: false, gaveup: gave})})});
+        const g = {banner: txt('banners'), why: laneCard('qwen38-kolibri.service').why.textContent,
+                   card: laneCard('qwen38-kolibri.service').state.textContent};
+        const served = {units: Object.assign({}, alone.units, {'qwen38-sglang.service': {active: 'active', enabled: 'enabled'}})};
+        feed({config: CONFIG, units: served, lifecycle: life({'qwen38-kolibri.service': eng('failed', {restarting: false, gaveup: gave}),
+                                                              'qwen38-sglang.service': eng('ready')})});
+        g.then = txt('banners');
+        feed({config: CONFIG, units: served, lifecycle: life({'qwen38-kolibri.service': eng('failed', {restarting: false, reboot: boot}),
+                                                              'qwen38-sglang.service': eng('ready')})});
+        const b = {banner: txt('banners'), why: laneCard('qwen38-kolibri.service').why.textContent,
+                   card: laneCard('qwen38-kolibri.service').state.textContent};
+        report({g, b});
+        """ % (json.dumps(gave), json.dumps(boot)))
+        g, b = r["g"], r["b"]
+        self.assertIn("Kolibri-1 stopped trying to start.", g["banner"])
+        self.assertIn("Its engine stopped twice in a row before it answered.", g["banner"])
+        self.assertEqual(g["card"], "not starting: it stopped trying")
+        self.assertIn("a Load starts it again.", g["why"])
+        self.assertNotIn("stopped trying to start.", g["then"], "another lane serves: its banner goes")
+        self.assertIn("Kolibri-1 needs a reboot of the box.", b["banner"], "whatever else serves")
+        self.assertIn("Alzeo never reboots the box by itself", b["banner"])
+        self.assertEqual(b["card"], "not starting: the box needs a reboot")
+        self.assertIn("reboot it, and the lane starts at boot or with a Load.", b["why"])
+        for t in (g["banner"], b["banner"]):
+            self.assertNotIn("keeps crashing", t)
+            self.assertNotIn("..", t)
+
+    def test_a_main_lane_that_keeps_crashing_is_not_said_to_loop_for_good(self):
+        """v1.70.2: a main lane's head stops it at its engine's second stop in a row before it answered: "keeps crashing,
+        stop it to end the loop" was no longer true there. A lane beside every lane, which has no head, still loops."""
+        r = run(self, r"""
+        const alone = {units: Object.assign({}, UNITS.units, {'qwen38-kolibri.service': {active: 'failed', enabled: 'disabled'}})};
+        feed({config: CONFIG, units: alone, lifecycle: life({'qwen38-kolibri.service': eng('failed', {restarting: true, restarts: 1})})});
+        const main = txt('banners');
+        const beside = {units: Object.assign({}, UNITS.units, {'qwen38-clipstral.service': {active: 'failed', enabled: 'disabled'}})};
+        feed({config: CONFIG, units: beside, lifecycle: life({'qwen38-clipstral.service': eng('failed', {restarting: true, restarts: 3})})});
+        report({main, beside: txt('banners')});
+        """)
+        self.assertIn("Kolibri-1 keeps crashing.", r["main"])
+        self.assertIn("systemd starts it again 15 s later (1 so far); it stops trying by itself if its engine dies twice in "
+                      "a row before it answers.", r["main"])
+        self.assertNotIn("end the loop", r["main"])
+        self.assertIn("keeps crashing.", r["beside"])
+        self.assertIn("Stop it from Lanes to end the loop", r["beside"], "a lane beside has no head: it still loops")
+
     def test_its_banner_goes_once_another_lane_serves(self):
         """The banner says to load another lane, and a unit that exited 78 stays failed until a
         reboot (systemd 255 on the reference box, 2026-10-19: a Conflicts= start and a stop leave

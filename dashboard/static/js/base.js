@@ -89,7 +89,8 @@ const STATE_LABEL = {
 // Qwen3.8 Flash-Next FP4-Local lane missing a file it reads (its unit's guard); a lane beside every lane whose start the box had
 // too little memory for says that
 const stateLabel = e => !e ? '' : startLevel(e) === 'still' ? 'barely moving' : e.held ? 'waiting for GPU memory' : e.refused ? 'not starting: GPU memory held'
-  : e.cannot ? 'cannot start on this GPU' : e.lacks ? 'cannot start: a file is missing' : e.room ? 'not started: too little memory' : e.zombie ? 'lost its scheduler' : e.state === 'failed' && e.crashed_serving ? 'restarting after a crash'
+  : e.cannot ? 'cannot start on this GPU' : e.lacks ? 'cannot start: a file is missing' : e.room ? 'not started: too little memory'
+  : e.reboot ? 'not starting: the box needs a reboot' : e.gaveup ? 'not starting: it stopped trying' : e.zombie ? 'lost its scheduler' : e.state === 'failed' && e.crashed_serving ? 'restarting after a crash'
   : (STATE_LABEL[e.state] || e.state);
 const sentence = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 const STATE_KIND = {ready: 'ok', degraded: 'warn', failed: 'err', stopped: '', stopping: 'warn', wedged: 'err', orphan: 'err'};
@@ -2269,8 +2270,15 @@ function renderBanners(state, errors){
     // a start the box had too little memory for is refused, not broken: a lane beside every lane's card and bay say it, and a
     // vLLM lane's guard (engine-preflight.sh room, v1.70.1) refused the lane meant to serve, which nothing else does then
     else if (e.state === 'failed' && e.room) { if (!BESIDE_UNITS.has(n) && !otherUp(n)) add('err', `${name} did not start: too little memory.`, `${sentence(e.room)}.`); }
+    // v1.70.2: a start that could not succeed stopped for good with exit 78 (lane-head.sh, the guard at two refusals in a
+    // row), with what to do: a reboot whatever else serves, as no lane serves on a GPU driver that does not answer; the
+    // rest while no other lane serves, as a Load is its way out
+    else if (e.state === 'failed' && e.reboot) add('err', `${name} needs a reboot of the box.`, `${sentence(e.reboot)}.`);
+    else if (e.state === 'failed' && e.gaveup) { if (!otherUp(n)) add('err', `${name} stopped trying to start.`, `${sentence(e.gaveup)}.`); }
     else if (e.state === 'failed' && e.refused) add('err', `${name} is not starting.`, `${sentence(e.refused)}. ` + (e.restarting ? 'systemd checks again every 15 s and starts it once that memory is back; if nothing holds it, a reboot frees it.' : 'Start it again from Lanes once that memory is back; if nothing holds it, a reboot frees it.'));
     else if (e.state === 'failed' && e.restarting && e.crashed_serving) add('warn', `${name} stopped while it was serving and is starting again.`, 'systemd starts it again 15 s after it stops, and the lane comes back by itself. Its journal in Logs says why it stopped.');
+    // a main lane's head stops it at its engine's second stop in a row before it answered (v1.70.2): no loop to end by hand
+    else if (e.state === 'failed' && e.restarting && !BESIDE_UNITS.has(n)) add('err', `${name} keeps crashing.`, `It dies and systemd starts it again 15 s later${e.restarts ? ` (${e.restarts} so far)` : ''}; it stops trying by itself if its engine dies twice in a row before it answers. Its journal is in Logs.`);
     else if (e.state === 'failed' && e.restarting) add('err', `${name} keeps crashing.`, `It dies during startup and systemd relaunches it every 15 s${e.restarts ? ` (${e.restarts} so far)` : ''}. Stop it from Lanes to end the loop; its journal is in Logs.`);
     else if (e.state === 'failed' && e.result === 'timeout') add('warn', `${name} was killed while stopping.`, 'It did not exit within its stop timeout. Nothing broke while it served: start it again when you need it.');
     else if (e.state === 'failed') add('err', `${name} failed.`, 'systemd reports the unit failed. Read its journal in Logs, then start it again from Lanes.');
