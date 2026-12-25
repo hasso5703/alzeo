@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
-"""lanes/sglang-start-muse.py, the repository's two fixes to the code of the Muse Glimmer lane's image, and the unit that mounts
+"""lanes/sglang-start-muse.py, the repository's four fixes to the code of the Muse Glimmer lane's image, and the unit that mounts
 it where the Qwen SGLang lanes' units mount sglang-start.py (test_sglang_start.py has the part both run through).
 
 An image reached the model without the two tokens it was trained to find around one (sgl-project/sglang#56401): on small and
 wide pictures it read the end of a line of text twice.
 
 A tool argument whose schema says string reached the client as an object, a number or a boolean when its text was JSON
-(sgl-project/sglang#43017). These pin the fix on a detector's text built with the three texts it replaces, as the image's
-commit has them (the image's own file is checked by running the fix in it, the release's proof), what the journal says,
-and that a change of this file is no input of a Qwen lane's engine."""
+(sgl-project/sglang#43017).
+
+A conversation without an image began with two <|begin_of_text|>, the template's and the tokenizer's (sgl-project/sglang#49682).
+
+A video was prepared whole, three copies of it in 32-bit numbers at once, then put whole on the GPU, twice: a five-minute one took
+more memory than the lane's largest setting left the box.
+
+These pin the fixes on texts built with the ones they replace, as the image's commit has them (the image's own files are
+checked by running the fixes in it, the release's proof), what the journal says, and that a change of this file is no input of
+a Qwen lane's engine."""
 import importlib.util
 import json
 import pathlib
@@ -26,7 +33,11 @@ SAID = "sglang-start: a tool argument whose schema says string is the text the m
 NOT_MADE = "sglang-start: the string argument fix was NOT made"
 SAID_IMAGE = "sglang-start: an image is between <|image_start|> and <|image_end|> in the prompt"
 NOT_MADE_IMAGE = "sglang-start: the image fix was NOT made"
-FIRST, LAST, PATCH = 200080, 200081, 200092
+SAID_BEGIN = "sglang-start: a conversation begins with one <|begin_of_text|>"
+NOT_MADE_BEGIN = "sglang-start: the <|begin_of_text|> fix was NOT made"
+SAID_VIDEO = "sglang-start: a video is prepared sixteen pictures at a time, and stays out of the GPU's memory"
+NOT_MADE_VIDEO = "sglang-start: the video memory fix was NOT made"
+FIRST, LAST, PATCH, BEGIN = 200080, 200081, 200092, 200000
 
 
 def load(name, path):
@@ -53,9 +64,14 @@ def detector(**replaced):
 
 
 def image_texts(**replaced):
-    """The two files that write an image in the prompt, with the three texts the fix replaces, around the little they stand on."""
-    old = {"span": START.SPAN_OLD, "tokens": START.TOKENS_OLD, "beside": START.BESIDE_OLD, **replaced}
-    return ["class Processor:\n    image_token = '<|patch|>'\n\n    def replace_image_token(self, num_image_tokens):\n" + old["span"],
+    """The two files that write an image in the prompt, with the three texts the fix replaces, around the little they stand on.
+    The first is the one that prepares a video."""
+    old = {"span": START.SPAN_OLD, "tokens": START.TOKENS_OLD, "beside": START.BESIDE_OLD, "frames": START.FRAMES_OLD, **replaced}
+    return ["import math\n\n\nclass Processor:\n    image_token = '<|patch|>'\n    do_rescale = do_normalize = True\n"
+            "    rescale_factor, image_mean, image_std = 1 / 255, [0.5] * 3, [0.25] * 3\n    patch_size, temporal_patch_size = 14, 2\n\n"
+            "    def replace_image_token(self, num_image_tokens):\n" + old["span"] +
+            "\n    def preprocess_video(self, pil_frames, resized_h, resized_w):\n        pt = self.temporal_patch_size\n" + old["frames"] +
+            "        return pixel_values_videos, [grid_t, grid_h, grid_w]\n",
             "class Base:\n    @staticmethod\n    def _expand_input_ids(original_ids, counts, placeholder_token_id):\n"
             "        rebuilt, left = [], iter(counts)\n        for t in original_ids:\n"
             "            rebuilt += [t] * next(left) if t == placeholder_token_id else [t]\n        return rebuilt\n\n\n"
@@ -65,6 +81,26 @@ def image_texts(**replaced):
             "                n_toks = image_token_counts[img_idx]\n" + old["beside"] +
             "                offsets.append((start, start + n_toks - 1))\n                img_idx += 1\n"
             "            else:\n                input_ids.append(tok)\n        return input_ids, offsets\n"]
+
+
+def video_texts(**replaced):
+    """The three files a video goes through, with the texts the fix replaces, around the little they stand on: the first is one
+    of the images' two."""
+    old = {"host": START.HOST_OLD, "whole": START.WHOLE_OLD, **replaced}
+    return [image_texts(**{k: v for k, v in replaced.items() if k == "frames"})[0],
+            "def takes_from_the_box():\n    return {\n        \"Qwen3VLForConditionalGeneration\",\n" + old["host"],
+            "class Model:\n    def get_image_feature(self, items):\n" + old["whole"] + "        return pixel_values\n\n"
+            "    def get_video_feature(self, items):\n" + old["whole"] + "        return pixel_values\n"]
+
+
+def chat_text(begin=START.BEGIN_OLD):
+    """What SGLang's chat route gives the engine, with the text the fix replaces, around the little it stands on: the text of
+    the prompt for a model that reads images, its tokens for one that does not, or when the text would lose some."""
+    return ("class Chat:\n    _prompt_text_round_trip_is_lossy = False\n\n"
+            "    def _engine_prompt(self, processed_messages, is_multimodal):\n" + begin +
+            "        if is_multimodal and not (self._prompt_text_round_trip_is_lossy and not has_media):\n"
+            "            return \"text\", processed_messages.prompt\n"
+            "        return \"input_ids\", processed_messages.prompt_ids\n")
 
 
 class Tokenizer:
@@ -124,6 +160,161 @@ class AnImageBetweenItsTwoTokens(unittest.TestCase):
                            ("SGLang writes them itself", image_texts(span='        return "<|image_start|>" + self.image_token\n'))):
             with self.subTest(why):
                 self.assertEqual(START.fix_images(texts), (texts, "not as expected"))
+
+
+class OneBeginOfText(unittest.TestCase):
+    """The tokens a conversation reaches the engine with, on the image's own code and on the fixed one: the engine puts a text
+    through the tokenizer, which begins every text with <|begin_of_text|>, and takes tokens as they are."""
+    WRITTEN = (BEGIN, 7, 8)     # the template's own tokens, which begin with the one it writes
+
+    def read(self, text, *, vision=True, ids=WRITTEN, **media):
+        ns = {}
+        exec(compile(text, "serving_chat.py", "exec"), ns)
+        chat = ns["Chat"]()
+        chat.tokenizer_manager = types.SimpleNamespace(tokenizer=types.SimpleNamespace(bos_token_id=BEGIN))
+        ids = list(ids) if isinstance(ids, tuple) else ids
+        given = types.SimpleNamespace(prompt=ids, prompt_ids=ids, **{"image_data": None, "video_data": None, "audio_data": None, **media})
+        kind, prompt = chat._engine_prompt(given, vision)
+        return [BEGIN, *prompt] if kind == "text" else prompt
+
+    def setUp(self):
+        self.old = chat_text()
+        self.new, done = START.fix_begin(self.old)
+        self.assertEqual(done, "fixed")
+
+    def test_the_defect_a_conversation_without_an_image_has_two(self):
+        self.assertEqual(self.read(self.old), [BEGIN, BEGIN, 7, 8])
+
+    def test_it_has_the_template_s_own_tokens(self):
+        self.assertEqual(self.read(self.new), [BEGIN, 7, 8])
+        self.assertEqual(self.read(self.new, image_data=[]), [BEGIN, 7, 8], "an empty list is no image")
+
+    def test_where_there_is_an_image_a_video_or_a_sound_the_processor_gets_the_text_as_before(self):
+        for media in ("image_data", "video_data", "audio_data"):    # it takes the second one out itself (base_processor.py)
+            with self.subTest(media):
+                self.assertEqual(self.read(self.new, **{media: ["x"]}), self.read(self.old, **{media: ["x"]}))
+
+    def test_what_begins_otherwise_or_is_no_list_of_tokens_is_read_as_before(self):
+        """A template that writes none (--chat-template) keeps the tokenizer's."""
+        self.assertEqual(self.read(self.new, ids=(7, 8)), [BEGIN, 7, 8])
+        for ids in ((7, 8), (), "text"):
+            for vision in (True, False):
+                with self.subTest(ids=ids, vision=vision):
+                    self.assertEqual(self.read(self.new, ids=ids, vision=vision), self.read(self.old, ids=ids, vision=vision))
+
+    def test_a_second_start_finds_it_made_and_another_text_is_left_as_it_is(self):
+        self.assertEqual(START.fix_begin(self.new), (self.new, "already"))
+        for why, text in (("SGLang changed its reading", chat_text(START.BEGIN_OLD.replace("video_data", "videos"))),
+                          ("a text twice", self.old + self.old), ("an older fix of ours", self.new.replace("ids[:1]", "ids[0:1]"))):
+            with self.subTest(why):
+                self.assertEqual(START.fix_begin(text), (text, "not as expected"))
+
+
+class Numbers:
+    """A few of torch's and numpy's words on a list of pictures, each a number, and how many are held in 32 bits at once."""
+    held = most = 0
+
+    def __init__(self, values, wide=True):
+        self.values, self.wide = list(values), wide
+        Numbers.held += len(self.values) * wide
+        Numbers.most = max(Numbers.most, Numbers.held)
+
+    def __del__(self):
+        Numbers.held -= len(self.values) * self.wide
+
+    shape = property(lambda self: (len(self.values),))
+
+    def permute(self, *_):
+        return self
+    view = permute
+
+    def contiguous(self):
+        return self
+
+    def reshape(self, rows, _width):
+        """The patches of each pair of pictures, a row a patch."""
+        pairs = [tuple(self.values[i:i + 2]) for i in range(0, len(self.values), 2)]
+        return Numbers([(pair, n) for pair in pairs for n in range(rows // len(pairs))], self.wide)
+
+    def to(self, dtype):
+        return Numbers([round(v, 3) for v in self.values] if dtype == "bf16" else self.values, dtype != "bf16")
+
+    def __truediv__(self, by):
+        return Numbers(v / by for v in self.values)
+
+    def __mul__(self, by):
+        return Numbers(v * by for v in self.values)
+
+    def __sub__(self, less):
+        return Numbers(v - less for v in self.values)
+
+    def __setitem__(self, where, part):
+        self.values[where] = part.values
+
+
+class AVideoInParts(unittest.TestCase):
+    """What a video's pictures become, on the image's own code and on the fixed one: the same numbers, with sixteen pictures in
+    32 bits where the whole video was, given to the encoder from the box's memory and with no copy."""
+
+    def prepare(self, text, pictures, **own):
+        ns = {"np": types.SimpleNamespace(stack=lambda some, axis: list(some), asarray=lambda picture, dtype: picture, uint8="uint8"),
+              "torch": types.SimpleNamespace(from_numpy=Numbers, float32="float32", bfloat16="bf16",
+                                             empty=lambda shape, dtype: Numbers([None] * shape[0], False),
+                                             tensor=lambda values, dtype: types.SimpleNamespace(view=lambda *_: values[0]))}
+        exec(compile(text, "muse_glimmer_processing.py", "exec"), ns)
+        Numbers.held = Numbers.most = 0
+        processor = ns["Processor"]()
+        vars(processor).update(own)
+        patches, grid = processor.preprocess_video(list(pictures), 28, 42)
+        return (patches.values, grid), Numbers.most
+
+    def setUp(self):
+        self.old = video_texts()
+        self.new, done = START.fix_frames(self.old)
+        self.assertEqual(done, "fixed")
+
+    def test_the_encoder_takes_its_part_from_the_box_and_one_video_is_no_copy(self):
+        def seen(texts, items):
+            ns = {"torch": types.SimpleNamespace(cat=lambda features, dim: [x for f in features for x in f])}
+            for t in texts[1:]:
+                exec(compile(t, "sglang.py", "exec"), ns)
+            features = [types.SimpleNamespace(feature=f) for f in items]
+            return ("MuseGlimmerForConditionalGeneration" in ns["takes_from_the_box"](),
+                    [getattr(ns["Model"](), f"get_{kind}_feature")(features) for kind in ("image", "video")])
+        one, two = [1, 2], [3]
+        self.assertEqual((seen(self.old, [one]), seen(self.old, [one, two])), ((False, [one] * 2), (False, [[1, 2, 3]] * 2)))
+        self.assertEqual((seen(self.new, [one]), seen(self.new, [one, two])), ((True, [one] * 2), (True, [[1, 2, 3]] * 2)))
+        self.assertTrue(all(x is one for x in seen(self.new, [one])[1]) and not any(x is one for x in seen(self.old, [one])[1]))
+
+    def test_the_same_numbers_and_sixteen_pictures_held_wide(self):
+        for n in (2, 14, 16, 18, 32, 600):
+            for own in ({}, {"rescale_factor": 0.5}, {"do_rescale": False}, {"do_normalize": False}):
+                with self.subTest(pictures=n, own=own):
+                    before, whole = self.prepare(self.old[0], range(n), **own)
+                    after, parts = self.prepare(self.new[0], range(n), **own)
+                    self.assertEqual(after, before)
+                    self.assertEqual((len(after[0]), after[1]), (n // 2 * 6, [n // 2, 2, 3]))
+                    self.assertGreaterEqual(whole, n)
+                    self.assertLessEqual(parts, 4 * 16)
+        self.assertGreaterEqual(self.prepare(self.old[0], range(600))[1], 1200, "the defect: the whole video, twice at least")
+
+    def test_beside_the_images_fix_in_the_same_file_whichever_comes_first(self):
+        images, done = START.fix_images([self.new[0], image_texts()[1]])
+        self.assertEqual(done, "fixed")
+        self.assertEqual(START.fix_frames([START.fix_images(image_texts())[0][0], *self.old[1:]]), ([images[0], *self.new[1:]], "fixed"))
+        self.assertEqual((START.fix_frames([images[0], *self.new[1:]])[1], START.fix_images(images)[1]), ("already", "already"))
+
+    def test_the_three_files_together_or_none(self):
+        self.assertEqual(START.fix_frames(self.new), (self.new, "already"))
+        for why, texts in (("SGLang prepares a video another way", video_texts(frames=START.FRAMES_OLD.replace("float32", "float64"))),
+                           ("SGLang has this model in its list", video_texts(host=START.HOST_OLD.replace("KimiK31", "MuseGlimmer"))),
+                           ("SGLang copies nothing", video_texts(whole="        pixel_values = items\n")),
+                           ("a text once more", [*self.old[:2], self.old[2] + START.WHOLE_OLD]),
+                           ("one file fixed, not the others", [self.new[0], *self.old[1:]]),
+                           ("the others and not it", [self.old[0], *self.new[1:]]),
+                           ("an older fix of ours", [self.new[0].replace("8 * pt", "4 * pt"), *self.new[1:]])):
+            with self.subTest(why):
+                self.assertEqual(START.fix_frames(texts), (texts, "not as expected"))
 
 
 class AToolArgumentThatIsText(unittest.TestCase):
@@ -230,13 +421,15 @@ class WhatItSays(unittest.TestCase):
         self.f = self.t / "sglang/srt/function_call/muse_glimmer_detector.py"
         self.images = [self.t / "sglang/srt/configs/muse_glimmer_processing.py",
                        self.t / "sglang/srt/multimodal/processors/muse_glimmer.py"]
-        for f in self.images:
+        self.video = [self.images[0], self.t / "sglang/srt/managers/mm_schedule.py", self.t / "sglang/srt/models/muse_glimmer.py"]
+        self.chat = self.t / "sglang/srt/entrypoints/openai/serving_chat.py"
+        for f in (*self.images, *self.video[1:], self.chat):
             f.parent.mkdir(parents=True)
 
     def said(self, line=0):
         r = subprocess.run([sys.executable, "-B", "-S", str(SCRIPT)], capture_output=True, text=True, timeout=60,
                            env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(self.t)})
-        self.assertEqual((r.returncode, r.stdout.count("\n")), (0, 2), r.stdout + r.stderr)
+        self.assertEqual((r.returncode, r.stdout.count("\n")), (0, 4), r.stdout + r.stderr)
         return r.stdout.splitlines()[line]
 
     def test_fixed_then_already(self):
@@ -253,6 +446,36 @@ class WhatItSays(unittest.TestCase):
         self.assertEqual([f.read_text() for f in self.images], START.fix_images(image_texts())[0])
         self.assertEqual(self.said(1), f"{SAID_IMAGE}: already ({self.images[0]})")
         self.assertEqual([[q.name for q in f.parent.iterdir()] for f in self.images], [[f.name] for f in self.images])
+
+    def test_the_video_fixed_then_already_beside_the_images(self):
+        for f, text in zip([*self.video, self.images[1]], [*video_texts(), image_texts()[1]]):
+            f.write_text(text)
+        self.assertEqual(self.said(3), f"{SAID_VIDEO}: fixed ({self.video[0]})")
+        self.assertEqual([f.read_text() for f in self.video],
+                         START.fix_frames([START.fix_images(image_texts())[0][0], *video_texts()[1:]])[0], "the first has both fixes")
+        self.assertEqual([self.said(i) for i in (1, 3)], [f"{SAID_IMAGE}: already ({self.images[0]})", f"{SAID_VIDEO}: already ({self.video[0]})"])
+
+    def test_the_video_fix_not_made_says_so_and_leaves_the_three_files(self):
+        as_it_is = "the server starts as the image has it"
+        texts = video_texts(whole="        pixel_values = items\n")
+        for f, text in zip(self.video[:2], texts):
+            f.write_text(text)
+        self.assertEqual(self.said(3), f"{NOT_MADE_VIDEO}: no code a video goes through where this image's sglang keeps it; {as_it_is}")
+        self.video[2].write_text(texts[2])
+        self.assertEqual(self.said(3), f"{NOT_MADE_VIDEO}: the code a video goes through does not read as expected ({self.video[0]}); {as_it_is}")
+        self.assertEqual([f.read_text() for f in self.video], texts)
+
+    def test_the_begin_of_text_fixed_then_already_or_said_not_made(self):
+        self.assertEqual(self.said(2), f"{NOT_MADE_BEGIN}: no chat route's prompt where this image's sglang keeps it; "
+                                       "the server starts as the image has it")
+        self.chat.write_text(chat_text())
+        self.assertEqual(self.said(2), f"{SAID_BEGIN}: fixed ({self.chat})")
+        self.assertEqual(self.chat.read_text(), START.fix_begin(chat_text())[0])
+        self.assertEqual(self.said(2), f"{SAID_BEGIN}: already ({self.chat})")
+        self.chat.write_text("x = 1\n")
+        self.assertEqual(self.said(2), f"{NOT_MADE_BEGIN}: the chat route's prompt does not read as expected ({self.chat}); "
+                                       "the server starts as the image has it")
+        self.assertEqual(([q.name for q in self.chat.parent.iterdir()], self.chat.read_text()), ([self.chat.name], "x = 1\n"))
 
     def test_the_image_fix_not_made_says_so_and_leaves_both_files(self):
         as_it_is = "the server starts as the image has it"

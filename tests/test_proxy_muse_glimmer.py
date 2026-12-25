@@ -183,12 +183,11 @@ class TheLevels(Base):
 class WhatAnImageCosts(Base):
     """Its processor resizes a picture to the grid of 28-pixel cells closest to its shape, 4,096 cells at most, one token a
     cell, between <|image_start|> and <|image_end|> (lanes/sglang-start-muse.py puts the two back). The numbers: what a plain
-    PNG of each size added to a prompt on the reference box (2026-12-25), plus one: the first picture of a message that begins
-    with it takes one token less than the text it stands before."""
-    MEASURED = {(64, 64): 10, (28, 28): 2, (10, 10): 2, (224, 224): 65, (640, 480): 392, (1000, 1000): 1297, (1280, 720): 1197,
-                (720, 1280): 1197, (1920, 1080): 2692, (1680, 950): 2041, (3840, 2160): 4081, (4096, 4096): 4097,
-                (6000, 6000): 4097, (8000, 400): 3991, (400, 8000): 3991, (1600, 48): 117, (3000, 20): 109,
-                (1999, 1333): 3457, (333, 777): 337}
+    PNG of each size added to a prompt on the reference box (2026-12-25)."""
+    MEASURED = {(64, 64): 11, (28, 28): 3, (10, 10): 3, (224, 224): 66, (640, 480): 393, (1000, 1000): 1298,
+                (1280, 720): 1198, (720, 1280): 1198, (1920, 1080): 2693, (1680, 950): 2042, (3840, 2160): 4082,
+                (4096, 4096): 4098, (6000, 6000): 4098, (8000, 400): 3992, (400, 8000): 3992, (1600, 48): 118,
+                (3000, 20): 110, (1999, 1333): 3458, (333, 777): 338, (2480, 3508): 4030}
 
     def png(self, w, h):
         ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
@@ -198,9 +197,9 @@ class WhatAnImageCosts(Base):
     def test_every_size_measured(self):
         for (w, h), n in self.MEASURED.items():
             with self.subTest(size=(w, h)):
-                self.assertEqual(self.kp._image_tokens(w, h), n + 1)
+                self.assertEqual(self.kp._image_tokens(w, h), n)
                 block = {"type": "image_url", "image_url": {"url": self.png(w, h)}}
-                self.assertEqual(self.kp._media_tokens(block), n + 1)
+                self.assertEqual(self.kp._media_tokens(block), n)
         self.assertIsNone(self.kp._image_tokens(0, 100))
 
     def test_no_size_passes_the_ceiling_and_the_ceiling_is_what_an_unread_header_costs(self):
@@ -220,8 +219,8 @@ class WhatAnImageCosts(Base):
         self.assertEqual(self.kp._image_tokens(4096, 4096), 10_612)
 
     def test_a_video_is_never_priced_under_what_one_can_cost(self):
-        """Measured the same day: 480x270 for 4 s took 212 tokens and 1280x720 for 10 s 2,600; ten minutes, the most its
-        processor samples (300 pairs of pictures, 256 cells each and their time), stay under the ceiling."""
+        """Measured the same day: 480x270 for 4 s took 213 tokens and 1280x720 for 10 s 2,601; five minutes at two pictures a
+        second, the most its processor samples (300 pairs, 256 cells each and their time), stay under the ceiling."""
         self.assertGreaterEqual(self.kp._video_ceiling(), 300 * (256 + 10))
 
     def test_an_image_in_a_claude_code_conversation_reaches_the_model(self):

@@ -62,7 +62,7 @@ Ten roles, nothing else:
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
 
-v6.77: the Muse Glimmer 1.5 30B lane (beta), on SGLang under the name muse-glimmer-1.5-30b, one of this box's lanes for a
+v6.77: the Muse Glimmer 1.5 30B lane, on SGLang under the name muse-glimmer-1.5-30b, one of this box's lanes for a
 pair (LANE_NAMES). Its chat template takes the reasoning levels low, medium, high and xhigh, refuses any other (a 400),
 and reasons at xhigh, its highest, when a request names none; nothing turns its reasoning off. A request's level becomes
 one of the four on every route that renders the template (muse_effort): none, off and minimal low, max and ultra xhigh. On
@@ -3226,9 +3226,8 @@ INKLING_WRAP_TOKENS = 3
 # get_aspect_ratio_preserving_size, and the checkpoint's processor_config.json). A picture is resized to the grid of
 # 28-pixel cells (patches of 14 merged two by two) closest to its shape, 4,096 cells at most, and costs one token a cell,
 # plus the two around it that the lane puts back (lanes/sglang-start-muse.py). Measured on the reference box (2026-12-25)
-# at nineteen sizes from 10x10 to 6000x6000 and 8000x400: the formula's to the token, less one in all on a message that
-# begins with a picture. A video is two pictures a second, 600 at most, taken two by two: a pair costs its cells of 56
-# pixels, 256 at most, its time in words and a separator.
+# at twenty sizes from 10x10 to 6000x6000 and 8000x400: the formula's to the token. A video is two pictures a second, 600
+# at most, taken two by two: a pair costs its cells of 56 pixels, 256 at most, its time in words and a separator.
 MUSE_VISION_NAMES = frozenset({"muse-glimmer-1.5-30b"})
 MUSE_CELL_PX = 28
 MUSE_IMAGE_TOKENS = 4096
