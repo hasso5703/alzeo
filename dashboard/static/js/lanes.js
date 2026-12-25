@@ -422,8 +422,8 @@ function renderSpeech(){
     ['Recognizer', has ? (d.recognizer || null) : null],
     ['Default voice', has ? (d.voice || null) : null],
     ['At boot', has ? (d.boot ? 'starts' : 'manual start') : null],
-    // what the lane holds once running, as measured (docs/speech-lane.md): 2.5 GB with the 0.6B, 4.2 with the 1.7B
-    ['Host memory', has ? `about ${/1\.7b$/.test(d.recognizer || '') ? '4.2' : '2.5'} GB once running` : null],
+    // what the lane holds once running, as measured (docs/speech-lane.md)
+    ['Host memory', has ? `about ${/1\.7b$/.test(d.recognizer || '') ? '4.2' : /^cohere/.test(d.recognizer || '') ? '1.6' : '2.5'} GB once running` : null],
     ['Install', !has ? './lanes/install-speech.sh' : null, 'code']]);
 }
 on('speech', d => { F.speech = d; renderSpeech(); });

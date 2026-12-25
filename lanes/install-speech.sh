@@ -109,9 +109,8 @@ case "$ASR_SIZE" in
     ASR_FILE="cohere-transcribe-2.0-nano-Q8_0.gguf"; ASR_SHA="f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7"
     MMPROJ_FILE="mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"; MMPROJ_SHA="8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c"
     LLAMA_CPP_PIN="${SPEECH_LLAMA_CPP_PIN:-$COHERE_LLAMA_CPP_PIN}"; LLAMA_FLAVOR="-cohere"
-    # The 0.6B's caps: the recognizer alone held 0.88 GB on a DGX Spark where the 0.6B's held 2.12 (the author of PR #103,
-    # 2026-12-22); the lane whole, with the voice, is not measured yet.
-    MEM_HIGH=4G; MEM_MAX=5G; MEM_NOTE="less than with the 0.6B (its recognizer held 0.9 GB against 2.1)"; MODELS_GB=1 ;;
+    # The 0.6B's caps, though the lane whole holds less, 1.5 GiB at its peak on the reference box (2026-12-25)
+    MEM_HIGH=4G; MEM_MAX=5G; MEM_NOTE="about 1.6 GB with Cohere's"; MODELS_GB=1 ;;
   *) die "SPEECH_ASR takes 0.6b, 1.7b or cohere-nano, got: $ASR_SIZE" ;;
 esac
 case "$ASR_SIZE" in cohere-nano) ASR_NAME=cohere-transcribe-2.0-nano ;; *) ASR_NAME="qwen3-asr-$ASR_SIZE" ;; esac

@@ -249,6 +249,7 @@ class TheCard(unittest.TestCase):
             cohere = name.startswith("cohere")
             self.assertEqual("Speech recognition (Cohere Transcribe, 14 languages)" in text, cohere, name)
             self.assertEqual("Speech recognition (Qwen3-ASR, 30 languages)" in text, not cohere, name)
+            self.assertEqual("about 1.6 GB once running" in text, cohere, name)
 
     def test_beside_the_deepseek_lane_its_start_is_disabled_and_says_why(self):
         """The DeepSeek V4.1 Flash 1214 lane takes the box alone: the lane's launcher refuses to start beside it, or while it is

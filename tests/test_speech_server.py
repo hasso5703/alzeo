@@ -442,6 +442,16 @@ class CohereRecognizer(unittest.TestCase):
                          ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"])
         self.assertEqual(len(set(ss.COHERE_LANGUAGES.values())), 14)
 
+    def test_the_recognizer_is_asked_for_its_likeliest_text(self):
+        """Without a temperature llama.cpp draws at 0.8 for a model whose GGUF names none, and Cohere's names none: the same
+        recording gave another text at each pass (reference box, 2026-12-25)."""
+        for base in (self.base, f"http://127.0.0.1:{self.qwen.server_address[1]}"):
+            for fields in ({}, {"language": "fr"}, {"temperature": "0.7"}):         # the routes take no temperature
+                with self.subTest(base=base, fields=fields):
+                    FakeASR.seen.clear()
+                    self.assertEqual(self.transcribe(base, **fields)[0], 200)
+                    self.assertEqual([sent["temperature"][1] for sent in FakeASR.seen], [b"0"])
+
     def test_the_qwen3_asr_recognizers_keep_the_hint_as_it_was_sent(self):
         # llama.cpp at their pin appends it to the prompt as words, " (language: en-US)": nothing to refuse there
         base = f"http://127.0.0.1:{self.qwen.server_address[1]}"

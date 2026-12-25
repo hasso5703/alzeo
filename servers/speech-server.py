@@ -485,7 +485,10 @@ def make_handler(tts, asr_url, default_voice, asr_name, tts_name="kokoro-82m", a
                 # one piece at a time in the recognizer, and a short request can take its
                 # turn between two pieces of a long one
                 with asr_lock:
-                    fields = {"response_format": "json"}
+                    # the likeliest text, as the models' own code writes it: llama.cpp draws at a temperature of 0.8 for a
+                    # model whose GGUF names none, and Cohere's names none (Qwen3-ASR's names 0.000001): three passes over
+                    # the same recordings gave three texts (reference box, 2026-12-25)
+                    fields = {"response_format": "json", "temperature": "0"}
                     if language:
                         fields["language"] = language
                     if seconds is not None:

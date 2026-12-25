@@ -32,7 +32,7 @@ keeping its settings (recognizer, voice, port, bind, started with the box or not
 
 It is not started at boot unless `SPEECH_BOOT=1`: running, it holds host memory that a
 flash lane's long prompts also want, 2.5 GB resident at rest and 2.7 GB at work with the
-0.6B (4.2 GB with the 1.7B), and no GPU memory at all. At rest it costs 0.01 of a core.
+0.6B (4.2 GB with the 1.7B, 1.6 with Cohere's), and no GPU memory at all. At rest it costs 0.01 of a core.
 Start and stop it like any unit: `sudo systemctl start qwen38-speech.service`, or from the
 cockpit's Lanes view, whose Speech card also sets whether it starts with the box (v1.58.0).
 
@@ -109,11 +109,18 @@ el, en, es, fr, it, ja, ko, nl, pl, pt, vi, zh), where Qwen3-ASR hears 30.
 - **Silence.** 0.3 s of silence came back from it as a word ("Okay.", on its contributor's Mac). A piece whose
   samples are all but the same, digital silence, is not sent to it and counts as no text; a quiet room is sent
   like any sound, and the model's card gives 0.61% of non-speech clips answered with text.
-- **Measured by its contributor** on a DGX Spark on 2026-12-22, beside a serving lane, one run each, on this
-  lane's own voice (so a rough check, not a benchmark on recorded speech), against the 0.6B: a 129 s recording
-  in 36.5 s where the 0.6B took 63.3 s (0.28 of real time against 0.49), with a WER of 1.3% against 0.0%; a
-  sentence of 2.5 to 4.6 s in 0.5 to 0.9 s against 1.6 to 2.5 s; five short sentences in five languages word for
-  word; and 0.88 GB resident for the recognizer against 2.12 GB. Not measured on the reference box yet.
+- **Its text is the likeliest one** (temperature 0, as for the others). Its GGUF names no temperature, and llama.cpp
+  then draws at 0.8: on the reference box the same recordings came back a little different at each pass.
+- **Measured on the reference box** on 2026-12-25, on the recordings of the two others
+  ([below](#asr-qwen3-asr-in-llama-server)), on the lane's own five cores, three passes that gave the same text: the
+  twenty French clips with a WER of 4.8% (9.7% with the 0.6B, 5.6% with the 1.7B) at 0.24 of real time, and the ten
+  English ones with 0.4%, as with the two others, at 0.21. End to end, the French ones (291 s) take 90 s, 0.31 of real
+  time where the 0.6B takes 0.51, with 7.3% where it has 9.7%, and the English ones (92 s) 24 s, with 0.4%. The whole
+  lane held 1.5 GiB at its peak.
+- **Measured by its contributor** on a DGX Spark on 2026-12-22, beside a serving lane, before that temperature, one run
+  each, on this lane's own voice, against the 0.6B: a 129 s recording in 36.5 s where the 0.6B took 63.3 s, with a WER
+  of 1.3% against 0.0%; a sentence of 2.5 to 4.6 s in 0.5 to 0.9 s against 1.6 to 2.5 s; five short sentences in five
+  languages word for word; and 0.88 GB resident for the recognizer against 2.12 GB.
 
 **Spoken.** Kokoro-82M speaks seven languages with 41 voices, at about 0.4 of real time on
 its five cores. Each language below said one sentence through the lane, and its recognizer
