@@ -36,10 +36,12 @@ gets its first word after 19.5 s, against 23.3.
 
 **It writes at the same pace**: from 1 to 16 requests at once, the steps a second are those of v1.73.0 within 2 %.
 
-**No loss of quality, measured.** The second kernel keeps the same tokens as before. The first one rounds in another order,
-so a text can take another turn, as it already does when requests are grouped. What tells whether a model got worse is how
-well it predicts a text: over 145,148 tokens, its loss moves by +0.09 millinats a token (95 % interval -0.46 to +0.66), and
-v1.73.0's engine moves by +0.11 against itself.
+**No loss of quality, measured.** The second kernel keeps the same tokens as before. The first one is closer to the exact
+computation than the chain it replaces: over 35,200 tokens of test inputs read in ten parts, its error on the state of a
+layer stays between 1.1 and 1.4 thousandths, against 3.3 to 5.2, and does not grow with the length. As it rounds in another
+order, a text can take another turn, as it already does when requests are grouped. How well the model predicts a text does
+not change: over 145,148 tokens, its loss moves by +0.09 millinats a token (95 % interval -0.46 to +0.66), and v1.73.0's
+engine moves by +0.11 against itself.
 
 What an update does: no lane restarts. The next Load of Mistral 5 Nano in the cockpit first fetches its new engine and builds
 its image again, once, while the lane goes on serving: 2 min 52 on the reference box. Then it restarts, as at any Load. In a

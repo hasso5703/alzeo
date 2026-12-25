@@ -16,11 +16,15 @@ One command turns a DGX Spark into a private AI server.
 Mistral's preview engine (29.49 tok/s), with up to **1M tokens per request** and **32 requests** at once. One click in
 the cockpit loads it.
 
-- **Zero extra quantization.** The model that writes every answer keeps Mistral's original weights and precision.
+- **Lossless speed, zero extra quantization.** The model keeps Mistral's original weights and precision. Only the MTP
+  drafter is quantized, and the full model verifies every token it proposes.
 - **Built for GB10 and for this model.** Our own CUDA kernels on top of Mistral's vLLM fork, and deeper speculative
   decoding that the full model verifies.
 - **Measured, not claimed.** Both engines ran with the GPU capped at 2,000 MHz, and every speed number comes with
   quality checks against Mistral's engine: [the evidence](docs/mistral-5-nano-evidence.md).
+- **On [Spark Arena](https://spark-arena.com/benchmark/48ba4499-7a53-4af8-8e51-85d1ced41599), the community leaderboard of DGX Spark runs.**
+  112 tok/s with two requests and 187 with ten on a 16K context, GPU clock uncapped.
+  [All 28 cases and the raw results](docs/mistral-5-nano-evidence.md#spark-arena-25-december-2026).
 
 <p align="center">
   <picture>

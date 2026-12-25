@@ -18,8 +18,12 @@ the checkpoint. For a terminal-only start that preserves your boot choice, follo
 
 The engine uses three speculative steps. A draft proposes tokens with a reduced vocabulary.
 The target evaluates them with its full vocabulary and corrects rejected proposals.
+The weights and the precision stay Mistral's: only the draft is quantized further.
 Acceptance varies with the task and sampling settings. The [window selected at load](../mistral-5-nano-lane.md#context-and-memory)
 ranges from 128K to 1M tokens and includes prompt, images, thinking and output. Up to 32 requests share one pool.
+
+Its speed from 1 to 10 requests and up to 100,000 tokens of context is on [Spark Arena](https://spark-arena.com/benchmark/48ba4499-7a53-4af8-8e51-85d1ced41599)
+and in [the 28 cases](../mistral-5-nano-evidence.md#spark-arena-25-december-2026).
 
 The [service template](../../systemd/qwen38-mistral-5-nano.service.template) records the runtime
 settings. The model and engine have [separate licenses](../licenses.md).

@@ -18,6 +18,8 @@
   With [exactly 32 simultaneous requests](#exactly-32-requests-at-a-time) and no refills,
   the selected configurations reached 254.31 and 325.49 tok/s across the whole machine.
   Median first content arrived in 8.27 and 5.12 seconds, respectively.
+- [Spark Arena](#spark-arena-25-december-2026). The leaderboard's official profile, all 28 cases, with the GPU clock
+  uncapped: 112.0 tok/s with two requests and 186.8 with ten on a 16K context.
 - [Answers](#capability-results-22-december-2026). The first run passed seven of eight checks.
   IFEval strict fell from 90.76% to 87.62%. The [follow-up](#follow-up-on-instruction-following)
   passed its release criteria on the same prompts with new draws. At 16,384 tokens
@@ -202,6 +204,62 @@ With starts **A / F** held fixed, the observations below include the median per-
 | 8 | 112.11 / 164.44 | 18.69 / 26.82 | 2498.3 / 1365.6 | 3099.3 / 1713.0 | 677.9 / 182.0 | 1.634 / 2.219 |
 | 16 | 147.63 / 233.03 | 14.00 / 20.38 | 4256.5 / 2345.8 | 5201.4 / 2542.0 | 700.3 / 249.4 | 1.638 / 2.289 |
 | 32 | 222.96 / 325.58 | 10.69 / 14.22 | 7547.9 / 4220.7 | 9055.1 / 4782.4 | 1114.6 / 1867.2 | 1.638 / 2.276 |
+
+## Spark Arena, 25 December 2026
+
+[Spark Arena](https://spark-arena.com/benchmark/48ba4499-7a53-4af8-8e51-85d1ced41599) is the community
+leaderboard of DGX Spark runs. Our page there carries the recipe, the exact engine image and the 104 measurements.
+
+This is the site's official profile, `@official/spark-arena-v2`, run by sparkrun 0.4.2 with llama-benchy 0.4.0. Each case
+reads a context, then 2,048 more tokens, and writes 128. It covers seven context lengths and 1, 2, 5 or 10 requests at
+once, with three passes per case. We ran it once and publish it as it came out.
+
+The box is the reference GX10, with engine package `11ff9bec` and the settings of the lane in Alzeo v1.73.1 and v1.73.2.
+Requests go straight to the engine, without Alzeo's proxy, and no other lane runs.
+**The GPU clock is uncapped here, unlike in the other speed tables of this page.** It reached 2,561 MHz and 87 °C, with an external
+fan on the box. Do not compare the two sets of figures.
+
+All speeds are in tok/s.
+
+| Context | Requests | Writes, all requests | Writes, each request | Reads the context | Reads 2,048 more |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1 | 62.0 | 62.0 | none | 2,307 |
+| 0 | 2 | 103.2 | 53.2 | none | 2,512 |
+| 0 | 5 | 171.7 | 36.1 | none | 3,280 |
+| 0 | 10 | 248.2 | 27.7 | none | 3,568 |
+| 4,096 | 1 | 66.0 | 66.0 | 2,714 | 1,562 |
+| 4,096 | 2 | 103.8 | 53.5 | 3,385 | 1,991 |
+| 4,096 | 5 | 158.0 | 33.7 | 3,498 | 2,170 |
+| 4,096 | 10 | 183.4 | 25.4 | 3,680 | 2,252 |
+| 8,192 | 1 | 62.6 | 62.6 | 3,542 | 1,618 |
+| 8,192 | 2 | 94.6 | 49.2 | 3,774 | 2,032 |
+| 8,192 | 5 | 163.0 | 35.2 | 3,829 | 2,153 |
+| 8,192 | 10 | 193.0 | 25.4 | 3,854 | 2,308 |
+| 16,384 | 1 | 62.4 | 62.4 | 3,592 | 1,765 |
+| 16,384 | 2 | 112.0 | 57.6 | 3,730 | 1,954 |
+| 16,384 | 5 | 155.0 | 34.2 | 3,879 | 2,277 |
+| 16,384 | 10 | 186.8 | 24.4 | 3,891 | 2,418 |
+| 32,768 | 1 | 66.4 | 66.4 | 3,694 | 1,883 |
+| 32,768 | 2 | 104.8 | 54.1 | 3,749 | 2,046 |
+| 32,768 | 5 | 156.4 | 32.6 | 3,805 | 2,603 |
+| 32,768 | 10 | 192.1 | 21.9 | 3,787 | 2,751 |
+| 65,535 | 1 | 61.7 | 61.7 | 3,585 | 1,977 |
+| 65,535 | 2 | 93.3 | 49.2 | 3,570 | 2,152 |
+| 65,535 | 5 | 143.4 | 30.4 | 3,613 | 2,773 |
+| 65,535 | 10 | 185.5 | 20.8 | 3,606 | 3,078 |
+| 100,000 | 1 | 63.4 | 63.4 | 3,572 | 1,918 |
+| 100,000 | 2 | 91.3 | 48.2 | 3,571 | 2,059 |
+| 100,000 | 5 | 130.5 | 27.6 | 3,579 | 2,628 |
+| 100,000 | 10 | 170.4 | 18.8 | 3,564 | 2,861 |
+
+Reading 2,048 more tokens after a short context is the slow spot: 1,562 tok/s at 4K with one request, when a whole 16K
+context is read at 3,592. We work on it next.
+
+[`nano-spark-arena.json`](https://github.com/hasso5703/alzeo/releases/download/v1.73.2/nano-spark-arena.json)
+holds the raw result of each case and the GPU's clock, temperature and power every five seconds. Its SHA-256 is
+`a39991ac183cdc75f161eadab5182e31133160c41f97f32f1c722944d0065d00`.
+Nothing signs a Spark Arena submission. The recipe and the image are public, so anyone with a DGX Spark can run it again.
+Your figures are welcome in the [discussions](https://github.com/hasso5703/alzeo/discussions).
 
 ## Individual starts
 

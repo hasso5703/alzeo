@@ -316,7 +316,8 @@ license's group revenue threshold.
 
 ## Repeat the speed and latency measurements
 
-See the [quality protocol](mistral-5-nano-evidence.md) for the numerical and task checks.
+See the [quality protocol](mistral-5-nano-evidence.md) for the numerical and task checks, and
+[our Spark Arena run](mistral-5-nano-evidence.md#spark-arena-25-december-2026) for the speed under 1 to 10 requests up to 100,000 tokens of context.
 
 [The benchmark client](../bench/bench-nano.py) uses Python 3.11 or newer and the standard
 library. It checks all 492 request bodies before starting. The summary task uses the first
