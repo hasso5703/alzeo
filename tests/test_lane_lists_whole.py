@@ -128,6 +128,10 @@ WINDOW = {CHOICE_LANE[t] for t in re.findall(r'"([a-z0-9-]+)"', re.search(
 NAMED_FAMILIES = (("b12x", "B12X"), ("nemotron_lanes", "B12X"), ("vllm", "VLLM"), ("other_text", "OTHER_TEXT"),
                   ("diffusion", "DIFFUSION"), ("window_clients", "WINDOW"))
 
+# A list that is a choice and no family: the lanes a release has just brought (base.js), whom test_cockpit_top_of_rack.py holds
+# name by name
+CHOSEN = {"NEW_LANES"}
+
 
 def family_of(name):
     """The family a list's name says it holds (B12X_SPEC, VLLM_UNITS), or None."""
@@ -183,6 +187,8 @@ def assigned_names(tree) -> dict:
 
 def checked(named: set, name=None) -> bool:
     """Whether a list is one of the lanes: three lanes or more, or any list named for a family."""
+    if name in CHOSEN:
+        return False
     return len(named & ENGINE) >= 3 or (family_of(name) is not None and bool(named & ENGINE))
 
 

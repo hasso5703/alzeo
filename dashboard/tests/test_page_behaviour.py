@@ -3536,7 +3536,8 @@ class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
     """Asked on 2026-11-30: in Now and in Lanes, the models in an order that makes sense, the most capable first
     ("Inkling 2 Mini est supérieur ou égal à Qwen3.8 27B"). It was the order the lanes came in: Inkling last of
     the text lanes, after a 1.7B model. Since 2026-12-04 the newest lane, Qwen4 35B-A3B, opens both views
-    (« tout en haut »); since 2026-12-17 DeepSeek V4.1 Flash 1214 and Cyber-Frost 35B FP8 follow the two Qwen4 lanes."""
+    (« tout en haut »); since 2026-12-17 DeepSeek V4.1 Flash 1214 and Cyber-Frost 35B FP8 follow the two Qwen4 lanes;
+    since 2026-12-25 Muse Glimmer 1.5 follows Mistral 5 Nano at the top."""
 
     def test_the_same_order_in_both_views_every_lane_in_it(self):
         r = run(self, r"""
@@ -3551,16 +3552,16 @@ class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
             at = [next(i for i, s in enumerate(seen) if s.startswith(t)) for t in r["titles"]]
             self.assertEqual(at, sorted(at), seen)
         text = [u.removeprefix("qwen38-").removesuffix(".service") for u in r["units"]]
-        # Nano, the two Qwen4 versions, then the DeepSeek V4.1 Flash 1214 lane,
+        # Nano, Muse Glimmer, the two Qwen4 versions, then the DeepSeek V4.1 Flash 1214 lane,
         # in beta, and Cyber-Frost 35B FP8, a variant whose refusals were reduced (v1.65.0), before the Flash-Next builds
-        self.assertEqual(text[:17], ["mistral-5-nano", "qwen4-35b", "qwen4-35b-fp8", "deepseek-v41", "cyber-frost-35b", "flash-local", "flash",
-                                     "flash-unsloth", "inkling", "muse-glimmer", "sglang", "ornith-122b", "nemotron-super", "kolibri", "nemotron",
+        self.assertEqual(text[:17], ["mistral-5-nano", "muse-glimmer", "qwen4-35b", "qwen4-35b-fp8", "deepseek-v41", "cyber-frost-35b", "flash-local", "flash",
+                                     "flash-unsloth", "inkling", "sglang", "ornith-122b", "nemotron-super", "kolibri", "nemotron",
                                      "lfm25", "lfm3"])
         self.assertEqual(text[17:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral", "ocr"])
 
 
 class ALaneToComeFollowsTheNewLane(unittest.TestCase):
-    """Only the Qwen4 27B preview remains, immediately after the new Nano lane.
+    """Only the Qwen4 27B preview remains, immediately after the two lanes that open the rack, Nano and Muse Glimmer.
     Repeated renders keep a single preview with no release date or loading action."""
 
     def test_the_card_follows_the_new_lane_and_loads_nothing(self):
@@ -3573,15 +3574,16 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
         const before = __fetches.length;
         clear($('toasts')); card.click(); await __settle();
         report({n: soon.length, at: rack.indexOf(card), next: rack[rack.indexOf(card) + 1].querySelector('h3').textContent,
-                lane: rack[rack.indexOf(card) + 2].querySelector('h3').textContent, before: rack[0].querySelector('h3').textContent,
+                lane: rack[rack.indexOf(card) + 2].querySelector('h3').textContent, before: rack.slice(0, rack.indexOf(card)).map(b => b.querySelector('h3').textContent),
                 bays: rack.length, title: card.querySelector('h3').textContent, cap: card.querySelector('.cap').textContent,
                 lamp: card.querySelectorAll('.cap .lamp').length, text: card.textContent, toast: toastText(),
                 fetched: __fetches.slice(before).map(x => x.url), aria: card.getAttribute('aria-label'),
                 room: [card.querySelector('.foot .act').style.visibility, card.querySelector('.foot .act').getAttribute('aria-hidden')]});
         """)
         self.assertEqual(r["n"], 1)
-        self.assertEqual(r["at"], 1)
-        self.assertEqual(r["before"], "Mistral 5 Nano")
+        self.assertEqual(r["at"], 2)
+        self.assertEqual(r["before"][0], "Mistral 5 Nano")
+        self.assertTrue(r["before"][1].startswith("Muse Glimmer 1.5 30B"), r["before"])
         self.assertTrue(r["next"].startswith("Qwen4 35B-A3B"), r["next"])
         self.assertNotIn("FP8", r["next"])
         self.assertTrue(r["lane"].startswith("Qwen4 35B-A3B FP8"), r["lane"])
@@ -3597,8 +3599,8 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
         self.assertEqual(r["room"], ["hidden", "true"])
 
 
-class TheNewLaneOpensBothViews(unittest.TestCase):
-    """Nano opens both views. Its own art is separate from the Qwen4 artwork.
+class TheNewLanesOpenBothViews(unittest.TestCase):
+    """Nano opens both views, then Muse Glimmer (2026-12-25), each with its model's icon, separate from the Qwen4 artwork.
     Both views announce the same badges in the accessible names."""
 
     def test_first_in_both_views_with_its_pill_however_often_they_render(self):
@@ -3608,22 +3610,53 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         feed({lifecycle: life({'qwen38-flash.service': eng('ready', {target: 'flash'})})});
         feed({lifecycle: life({})});
         const rack = [...$('rack').children], cards = [...$('lanes-list').children], pill = x => (x.querySelector('.new-pill') || {}).textContent;
-        report({bay: rack[0].querySelector('h3').textContent, bayArt: rack[0].classList.contains('nano-art'), bayPill: pill(rack[0]),
+        const icon = x => x.className.split(' ').filter(c => c.startsWith('icon-') || c === 'with-icon').join(' ');
+        report({bay: rack[0].querySelector('h3').textContent, bayPill: pill(rack[0]),
+                bays: rack.slice(0, 2).map(icon), cards: cards.slice(0, 2).map(icon), icons: document.querySelectorAll('.with-icon').length,
+                muse: [rack[1].querySelector('h3').textContent, pill(rack[1]), rack[1].getAttribute('aria-label'), cards[1].querySelector('h2').textContent, pill(cards[1])],
                 aria: rack[0].getAttribute('aria-label'), card: cards[0].querySelector('h2').textContent,
-                cardArt: cards[0].classList.contains('nano-art'), cardPill: pill(cards[0]),
+                cardPill: pill(cards[0]),
                 ariaDs: rack.find(b => b.querySelector('h3').textContent.startsWith('DeepSeek')).getAttribute('aria-label'),
                 pills: [...document.querySelectorAll('.new-pill')].map(p => [p.closest('.bay, .lane-panel').querySelector('h2, h3').textContent, p.textContent]),
                 fresh: document.querySelectorAll('.fresh').length});
         """)
         self.assertEqual(r["bay"], "Mistral 5 Nano")
-        self.assertEqual((r["bayArt"], r["bayPill"]), (True, "New"))
+        self.assertEqual(r["bayPill"], "New")
+        # the two cards with an icon, in each view, and no other
+        self.assertEqual((r["bays"], r["cards"], r["icons"]), (["with-icon icon-nano", "with-icon icon-muse"],) * 2 + (4,))
+        self.assertTrue(r["muse"][0].startswith("Muse Glimmer 1.5 30B"), r["muse"])
+        self.assertTrue(r["muse"][2].startswith("Muse Glimmer 1.5 30B, new: "), r["muse"])
+        self.assertTrue(r["muse"][3].startswith("Muse Glimmer 1.5 30B"), r["muse"])
+        self.assertEqual((r["muse"][1], r["muse"][4]), ("New", "New"))
         self.assertTrue(r["aria"].startswith("Mistral 5 Nano, new: "), r["aria"])
-        self.assertEqual((r["card"], r["cardArt"], r["cardPill"]), ("Mistral 5 Nano", True, "New"))
+        self.assertEqual((r["card"], r["cardPill"]), ("Mistral 5 Nano", "New"))
         self.assertTrue(r["ariaDs"].startswith("DeepSeek V4.1 Flash 1214, new, beta: "), r["ariaDs"])
-        mine = [["Mistral 5 Nano", "New"],
-                ["DeepSeek V4.1 Flash 1214", "New"], ["DeepSeek V4.1 Flash 1214", "Beta"]]
-        self.assertEqual(r["pills"], mine + mine)
+        self.assertEqual([p for p in r["pills"] if not p[0].startswith("Muse Glimmer")],
+                         [["Mistral 5 Nano", "New"], ["DeepSeek V4.1 Flash 1214", "New"], ["DeepSeek V4.1 Flash 1214", "Beta"]] * 2)
+        self.assertEqual([p[1] for p in r["pills"] if p[0].startswith("Muse Glimmer")], ["New"] * 2)
         self.assertEqual(r["fresh"], 2, "the art is the Qwen4 lane's alone")
+
+    def test_one_not_installed_is_an_offer_only_on_a_box_that_can_hold_it(self):
+        r = run(self, r"""
+        const units = JSON.parse(JSON.stringify(UNITS)), two = [MISTRAL_5_NANO_UNIT, MUSE_GLIMMER_UNIT];
+        for (const u of two) units.units[u].enabled = '';
+        const box = (cls, fits) => ({mem: {MemTotal: 121.6 * GIB, MemAvailable: 20 * GIB, Cached: 2 * GIB, SwapTotal: 0, SwapFree: 0},
+          box: {cls, name: 'ASUS Ascent GX10', fits, targets: Object.keys(TARGET_NAME)}, cpu_pct: {cpu: 1}, load: [0, 0, 0], disks: {}});
+        const read = () => two.map(u => BAYS.get(u)).map(b => [b.root.classList.contains('offer'), b.line.querySelector('.figures').textContent, b.act.textContent, b.note.textContent]);
+        feed({config: CONFIG, units, lifecycle: life({}), machine: box('128', Object.keys(units.units))});
+        const large = read();
+        feed({units, machine: box('64', ['qwen38-sglang.service'])});
+        const small = read();
+        feed({units: UNITS});
+        report({large, small, there: read().map(x => x[0])});
+        """)
+        self.assertEqual(r["large"], [[True, "95B · 7B active · MXFP4", "Install help", ""], [True, "30B · NVFP4", "Install help", ""]])
+        self.assertEqual(r["small"], [[False, "", "Not installed", "needs a 128 GB DGX Spark"]] * 2)
+        self.assertEqual(r["there"], [False, False])
+        # the colours of an offer are the offer's: a lane out of reach keeps the grey of every lane not installed
+        css = (pagejs.STATIC / "css" / "cockpit.css").read_text(encoding="utf-8")
+        self.assertIn(".bay.offer.absent .foot .act{color:var(--brand-hi)}", css)
+        self.assertNotIn(".with-icon.absent", css)
 
     def test_setting_nano_context_restarts_it_without_switching_the_boot_lane(self):
         r = run(self, r"""
@@ -4038,7 +4071,7 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         const badge = line.querySelector('.engine-badge');
         report({label:badge.textContent, title:badge.title, action:badge.tagName,
                 announced:BAYS.get(unit).root.getAttribute('aria-label'),
-                lanes:document.querySelector('.lane-panel.nano-art .main .engine-badge')?.textContent,
+                lanes:document.querySelector('.lane-panel.icon-nano .main .engine-badge')?.textContent,
                 figures:line.querySelector('.figures').textContent});
         """)
         self.assertEqual(r["label"], "Alzeo GB10 Engine")
@@ -4085,9 +4118,9 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
                 hidden: [...document.querySelectorAll('#rack .mark, #lanes-list .mark')].map(m => m.getAttribute('aria-hidden')),
                 none, flash, video});
         """)
-        lanes = ["mistral.svg", "qwen.svg", "qwen.svg", "deepseek.svg", "blackfrost.svg", "nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg",
-                 "meta-models.svg", "qwen.svg", "ornith.svg", "nvidia.svg", "alephalpha.svg", "nvidia.svg", "liquid.svg", "liquid.svg", "qwen.svg", "minimax.svg",
-                 "minimax.svg", "nvidia.svg", "perplexity.svg", "mistral.svg", "ovis.svg"]   # Nano, Qwen4 35B-A3B, Qwen4 35B-A3B FP8,
+        lanes = ["mistral.svg", "meta-models.svg", "qwen.svg", "qwen.svg", "deepseek.svg", "blackfrost.svg", "nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg",
+                 "qwen.svg", "ornith.svg", "nvidia.svg", "alephalpha.svg", "nvidia.svg", "liquid.svg", "liquid.svg", "qwen.svg", "minimax.svg",
+                 "minimax.svg", "nvidia.svg", "perplexity.svg", "mistral.svg", "ovis.svg"]   # Nano, Muse Glimmer, Qwen4 35B-A3B, Qwen4 35B-A3B FP8,
         # DeepSeek V4.1 Flash 1214 (beta), Blackfrost AI's Cyber-Frost 35B FP8, Flash FP4-Local, flash, Unsloth GGUF, Inkling 2 Mini,
         # the 27B, Ornith, Super VL, Kolibri, Bolt, Liquid AI's LFM2.5 and LFM3, the two image lanes (Qwen-Image 2.1, MiniMax-H3-Image), video, NVIDIA's
         # speech recognizer (NVIDIA Nemotron Transcribe), Perplexity's embeddings model and Mistral's (both on the CPU), OvisOCR3
