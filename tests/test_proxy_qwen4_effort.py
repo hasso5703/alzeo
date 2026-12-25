@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import unittest
+import unittest.mock
 from contextlib import redirect_stderr
 from pathlib import Path
 
@@ -288,6 +289,15 @@ class ThroughTheProxy(unittest.TestCase):
         self.mod.invalidate_pool()
         status, out = self.answered("/v1/systemone", probe)
         self.assertEqual((status, out["detail"][0]["loc"]), (422, ["body", "state"]))
+
+    def test_an_engine_that_says_nothing_is_waited_for_once(self):
+        """Asked which model it serves, for the lane first and for the name second: each wait takes 4 s."""
+        ask = {"model": "jev-latest", "state": "s", "questions": {"q": {"type": "noul", "instructions": "i"}}}
+        with unittest.mock.patch.object(self.mod, "served_models", side_effect=self.mod.EngineUnreachable("timed out")) as asked:
+            status, out = self.answered("/v1/systemone", ask)
+            self.assertEqual((status, out["detail"]["error_type"], asked.call_count), (503, "engine_unavailable", 1), out)
+            status, out = self.answered("/v1/systemone", {**ask, "questions": {}})     # the schema still comes first
+            self.assertEqual(status, 422, out)
 
     def post(self, body):
         raw = json.dumps(body).encode()

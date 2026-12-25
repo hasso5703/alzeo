@@ -211,9 +211,9 @@ class NanoEffort(unittest.TestCase):
         self.assertEqual([m["content"] for m in json.loads(send.call_args.args[0].data)["messages"]
                           if m.get("tool_calls")], [None] * 3)
 
-    def guard(self, path, body, pool=100_000, counted=True):
+    def guard(self, path, body, pool=100_000, counted=True, wedge=False):
         """The size guard on this body while the engine cannot count it: the refusal's message, or None. counted: whether
-        the engine was asked."""
+        the engine was asked. wedge: whether it would take a prompt it cannot serve (wedge_possible)."""
         p = self.proxy
         handler = Mock(path=path, _pair_alt=None, _peer="test")
         handler._floor_refused.return_value = False
@@ -221,7 +221,7 @@ class NanoEffort(unittest.TestCase):
         failed = urllib.error.HTTPError("http://engine/tokenize", 400, "Bad Request", {}, io.BytesIO(b"{}"))
         with patch.object(p, "pool_tokens", return_value=pool), patch.object(p, "floor_refusal", return_value=None), \
                 patch.object(p, "_api_key", return_value="unused"), patch.object(p, "log"), \
-                patch.object(p, "lane_ceiling", return_value=0), patch.object(p, "wedge_possible", return_value=False), \
+                patch.object(p, "lane_ceiling", return_value=0), patch.object(p, "wedge_possible", return_value=wedge), \
                 patch.object(p.urllib.request, "urlopen", side_effect=failed) as send:
             self.assertGreater(p.nomination_estimate(len(body), pool), p.prompt_limit(pool))
             p.H._forward(handler, body, False)
@@ -230,6 +230,12 @@ class NanoEffort(unittest.TestCase):
             return json.loads(handler._answer.call_args.args[2])["error"]["message"]
         handler._stopped_now.assert_called_once()
         return None
+
+    def test_a_count_that_fails_prices_images_as_images(self):
+        """Where a prompt can wedge the engine, a body of images is still counted first, and its images still cost what they
+        cost when that count fails (v6.74)."""
+        self.assertIsNone(self.guard(CHAT, json.dumps({"model": NAME, "messages": opencode_turns(4, pad=60_000),
+                                                       "stream": True}).encode(), wedge=True))
 
     def test_images_are_priced_as_images_and_the_engine_is_not_asked(self):
         """A session of captures past about 11 MB of base64 was counted by the engine at every turn, for a prompt that fits."""

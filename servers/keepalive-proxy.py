@@ -11704,15 +11704,17 @@ class H(BaseHTTPRequestHandler):
 
     def _systemone_inner(self, body, json_hdr):
         cancel, live = threading.Event(), set()
-        names = None
+        names = silent = None
         try:
             try:
                 names = served_models()
                 systemone_lane(names)
-            except EngineUnreachable:
-                pass                     # no engine to name a lane: the schema first, as the hosted API
+            except EngineUnreachable as e:
+                silent = e               # no engine to name a lane: the schema first, as the hosted API
             req = systemone_parse(body)
             plan = systemone_plan(req)
+            if silent is not None:
+                raise silent
             model = systemone_model(req["model"], names)
             systemone_guard(plan)
             auth = _upstream_auth(self)
