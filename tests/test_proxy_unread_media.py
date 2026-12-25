@@ -178,18 +178,15 @@ class AMediaThePersonSent(Base):
 
 
 class AnImage(Base):
-    def test_muse_text_only_replaces_old_and_tool_result_images(self):
+    def test_muse_glimmer_reads_them_wherever_they_are(self):
+        """In a tool's result, in an older message, in the last one. A Messages request with no thinking field is one with
+        the reasoning off, which this lane says by its lowest level: the proxy adds that, and nothing else (muse_effort)."""
         self.serve("muse-glimmer-1.5-30b")
-        raw, _ = self.ask(read(PNG))
-        self.assertNotIn(">image", self.kinds(raw))
-        raw, _ = self.ask([{"role": "user", "content": [PNG, text("describe")]},
-                           {"role": "assistant", "content": [text("cannot read")]},
-                           {"role": "user", "content": "continue"}])
-        self.assertNotIn("image", self.kinds(raw))
-        # the picture of the message sent now goes as it came. A Messages request with no thinking field is one with the
-        # reasoning off, which this lane says by its lowest level: the proxy adds that, and nothing else (muse_effort)
-        raw, body = self.ask([{"role": "user", "content": [PNG, text("describe")]}])
-        self.assertEqual(json.loads(raw), {**json.loads(body), "output_config": {"effort": "low"}})
+        for messages in (read(PNG), [{"role": "user", "content": [PNG, text("describe")]},
+                                     {"role": "assistant", "content": [text("a cat")]}, {"role": "user", "content": "its colour?"}],
+                         [{"role": "user", "content": [PNG, text("describe")]}]):
+            raw, body = self.ask(messages)
+            self.assertEqual(json.loads(raw), {**json.loads(body), "output_config": {"effort": "low"}})
 
     def test_on_a_lane_that_reads_images_nothing_changes(self):
         for name, engine in (("qwen3.8-27b", "sglang"), ("qwen3.8-flash-next", "sglang"), ("inkling-2-mini", "sglang"),
