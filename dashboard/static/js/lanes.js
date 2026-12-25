@@ -370,7 +370,7 @@ function speechCard(){
   const who = el('div', 'who'), names = el('div', 'names'); names.append(h, el('p', 'kind', 'Voice, on the CPU beside whichever lane serves')); who.append(names); head.append(who, state);
   const grid = el('div', 'lane-body');
   const left = el('div', 'lane-left');
-  const desc = el('p', 'muted desc', 'Speech recognition (Qwen3-ASR, 30 languages) and voices (Kokoro, 41 voices in seven languages) behind OpenAI-style audio routes (/v1/audio/transcriptions, /v1/audio/speech, /v1/voices), on the CPU alone: no GPU memory, so it runs beside whichever lane serves. Another machine reaches it through an SSH tunnel.');
+  const desc = el('p', 'muted desc');
   const why = el('p', 'why-off'); why.hidden = true;
   const actions = el('div', 'btn-row');
   const start = el('button', 'btn primary', 'Start Speech'); start.type = 'button';
@@ -389,7 +389,7 @@ function speechCard(){
     ['A transcription or a sentence being made right now is lost.']));
   boot.addEventListener('click', () => askAction('speech_boot', {verb: (F.speech || {}).boot ? 'disable' : 'enable'}, []));
   logs.addEventListener('click', () => { LOGS_WANT.src = SPEECH_UNIT; showView('logs'); });
-  SPEECH_CARD = {root, state, why, start, stop, boot, logs, right};
+  SPEECH_CARD = {root, state, desc, why, start, stop, boot, logs, right};
   $('speech-box').append(root);
   return SPEECH_CARD;
 }
@@ -410,6 +410,8 @@ function renderSpeech(){
   setText(c.boot, d.boot ? 'Do not start with the box' : 'Start with the box'); c.boot.setAttribute('aria-label', `${c.boot.textContent}: Speech`);
   [c.start, c.stop, c.boot].forEach(b => { b.disabled = !!why; b.title = why; });
   if (alone) { c.start.disabled = true; c.start.title = why || aloneWhy; }
+  const heard = /^cohere/.test(d.recognizer || '') ? 'Cohere Transcribe, 14 languages' : 'Qwen3-ASR, 30 languages';
+  setText(c.desc, `Speech recognition (${heard}) and voices (Kokoro, 41 voices in seven languages) behind OpenAI-style audio routes (/v1/audio/transcriptions, /v1/audio/speech, /v1/voices), on the CPU alone: no GPU memory, so it runs beside whichever lane serves. Another machine reaches it through an SSH tunnel.`);
   c.why.hidden = !failed && !aloneWhy;
   setText(c.why, aloneWhy || (failed ? 'The unit failed: read its journal, then start it again.' : ''));
   // short values: a fact longer than its column is cut with an ellipsis (seen on the first capture of this card)

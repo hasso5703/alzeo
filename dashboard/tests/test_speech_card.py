@@ -236,6 +236,20 @@ class TheCard(unittest.TestCase):
         self.assertTrue(r["dd"], "the facts are read")
         self.assertLessEqual(max(len(x) for x in r["dd"]), 36, r["dd"])
 
+    def test_it_names_the_recognizer_that_answers(self):
+        """It said Qwen3-ASR and its 30 languages of a box that serves Cohere's, which refuses all but its 14."""
+        r = page(self, r"""
+        const said = {};
+        for (const recognizer of ['qwen3-asr-0.6b', 'cohere-transcribe-2.0-nano', '']){
+          feed({config: CONFIG, speech: speech({recognizer})}); said[recognizer] = card().text;
+        }
+        report(said);
+        """)
+        for name, text in r.items():
+            cohere = name.startswith("cohere")
+            self.assertEqual("Speech recognition (Cohere Transcribe, 14 languages)" in text, cohere, name)
+            self.assertEqual("Speech recognition (Qwen3-ASR, 30 languages)" in text, not cohere, name)
+
     def test_beside_the_deepseek_lane_its_start_is_disabled_and_says_why(self):
         """The DeepSeek V4.1 Flash 1214 lane takes the box alone: the lane's launcher refuses to start beside it, or while it is
         the boot lane (its exit 78), and its card offered a Start that failed (found in review, 2026-12-17). Its Start stays in
