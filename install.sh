@@ -780,7 +780,7 @@ experts and its draft, on SGLang, in the 27B lane's image: 26 beside it,
 else 80), the Liquid AI LFM3 lane (Liquid AI's LFM3 1.7B, on vLLM's
 own nightly image: 41), the Inkling 2 Mini lane (Thinking Machines' looped
 mixture of experts, on SGLang's own image for it: 75), the Muse Glimmer 1.5 30B lane (beta: Meta
-Models' NVFP4 and its DFlash-2 assistant, on SGLang's own image for it: 85, its image estimated), the Qwen4 35B-A3B lane (Qwen's
+Models' NVFP4 and its DFlash-2 assistant, on SGLang's own image for it: 85), the Qwen4 35B-A3B lane (Qwen's
 mixture of experts, on SGLang's own image for Qwen4: 101), the Qwen4 35B-A3B FP8 lane (Qwen's FP8 of the same model, on
 TensorFold as MiaAI-Lab's recipe builds it: 69), the Cyber-Frost 35B FP8 lane (Blackfrost AI's variant of it, its
 refusals reduced, never a box's default, on TensorFold: 62 beside the Qwen4 35B-A3B FP8 lane, else 70), the DeepSeek V4.1 Flash

@@ -10,7 +10,7 @@ assistant. Text in, tool calls, and reasoning on every request, at `low`, `mediu
 ./switch-model.sh muse-glimmer
 ```
 
-The one-line install sets up its unit and its first Load prepares it (85 GB with its image, an estimate).
+The one-line install sets up its unit and its first Load prepares it (85 GB with its image).
 `./install.sh --with-muse-glimmer` installs it at install and proves it.
 
 `./switch-model.sh muse-glimmer-derisked` serves Blackfrost AI's DERISKED version in its place: its refusals removed by its

@@ -247,10 +247,10 @@ class ACallerThatLeavesStopsTheGeneration(unittest.TestCase):
         self.assertTrue(SlowEngine.noticed.wait(2))
 
     def test_a_stream_is_left_to_its_relay(self):
-        """Closing the upstream of a stream is what SGLang turns into a request nobody can
-        stop (sglang#35255): a stream is never watched, whatever the engine answers."""
+        """Closing the upstream of a stream that has begun is what SGLang turns into a request nobody can
+        stop (sglang#35255): a stream the engine answers within the second is never watched (_keep_waiting)."""
         port = self.proxy(honoured=True)
-        SlowEngine.WORK_S = 1.0
+        SlowEngine.WORK_S = 0.5     # not the second itself: a runner 20 ms late saw its watch start first
         self.leave_after(port, 0.3, body=b'{"model":"m","messages":[],"stream":true}')
         self.assertTrue(SlowEngine.finished.wait(3))
         self.assertFalse(SlowEngine.noticed.is_set(), "the upstream of a stream was closed")
