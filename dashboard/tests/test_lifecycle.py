@@ -3539,6 +3539,21 @@ class TheRoomOfEveryLane(unittest.TestCase):
         self.assertEqual((v["share"], v["extra_mib"]), (0.82, 4096))
         self.assertEqual((st["mem_total_mib"], st["keep_mib"]), (124546, 4096))
 
+    def test_the_memory_a_session_of_images_adds_is_counted_before_a_load(self):
+        """The Nano's engine keeps the images it prepared beside its share, filled long after its start: at the tightest
+        budget the room allowed, a long session of images took what is kept for the box (2026-12-25)."""
+        unit = "qwen38-mistral-5-nano.service"
+        def weigh(**more):
+            table = {"units": {unit: {"kind": "share", "extra_mib": 4096, **more}}}
+            return lc.room_state(table, avail_mib=109 * self.GIB, serving=None, serving_holds_mib=0, holders=[],
+                                 shares={unit: 0.82}, mem_total_mib=124546)["units"][unit]
+        without, counted = weigh(), weigh(images_mib=5837)
+        self.assertEqual((without["verdict"], counted["verdict"]), ("fits", "no"))
+        self.assertEqual((counted["need_mib"], counted["extra_mib"]), (without["need_mib"] + 5837, 9933),
+                         "the page weighs the other budgets with the same sum")
+        real = json.loads((REPO / "lanes/room.json").read_text(encoding="utf-8"))["units"][unit]
+        self.assertEqual((real["extra_mib"], real["images_mib"]), (4096, 5837))
+
     def test_the_other_programs_go_through_with_their_sum(self):
         others = [{"name": "ollama", "pid": 7, "mib": 30720, "gpu": True}, {"name": "postgres", "pid": 8, "mib": 2048, "gpu": False}]
         st = lc.room_state({"units": {}}, avail_mib=10 * self.GIB, serving=None, serving_holds_mib=0, holders=[], others=others)

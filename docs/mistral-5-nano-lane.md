@@ -191,6 +191,8 @@ Otherwise **Details** takes you to **Lanes**.
   leave room for other apps, **Balanced** for several agents or **Maximum** (the default)
   to dedicate the Spark to Nano. The operating system uses some of the memory outside
   the target. Actual cache capacity depends on memory available at startup.
+* **Images** take up to 5.7 GiB more, outside the target (420 images of 1540 x 1540, 2026-12-25). The engine keeps
+  the ones it has prepared, so a long session does not prepare them again. The cockpit counts them before a Load.
 
 **GX10 reference** shows the pool reported in a test on a 128 GB ASUS GX10
 with that window and memory target. **Current shared KV pool** shows the

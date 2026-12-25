@@ -1178,7 +1178,10 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
             share = (shares or {}).get(unit)
             if not isinstance(share, (int, float)) or not mem_total_mib or not isinstance(e.get("extra_mib"), int):
                 continue
-            need = -(-int(int(mem_total_mib) * 1024 * float(share)) // 1024) + e["extra_mib"]
+            # what its images add in service too (the Nano's cache of the images it prepared): a Load is the time to choose
+            # a smaller budget, where the start guard, which leaves them out, would refuse at boot a lane that serves
+            extra = e["extra_mib"] + (e["images_mib"] if isinstance(e.get("images_mib"), int) else 0)
+            need = -(-int(int(mem_total_mib) * 1024 * float(share)) // 1024) + extra
         elif isinstance(e.get("need_mib"), int):
             need = e["need_mib"]
             # a lane with its own memory gate in its unit (DeepSeek V4.1: '"$$avail" -ge N', N GiB available, a box's
@@ -1195,7 +1198,7 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
             v = {**v, "fits": True, "verdict": "warn"}
         units[unit] = {**v, "need_mib": need, "min_need_mib": mn, "kind": kind}
         if kind == "share":   # what the page weighs another budget (the Nano) or another target (Kolibri) with
-            units[unit].update(share=float((shares or {})[unit]), extra_mib=e["extra_mib"])
+            units[unit].update(share=float((shares or {})[unit]), extra_mib=extra)
             ts = e.get("target_shares")
             if isinstance(ts, dict) and all(isinstance(k, str) and isinstance(x, (int, float)) and not isinstance(x, bool)
                                             for k, x in ts.items()):

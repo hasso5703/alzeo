@@ -47,7 +47,7 @@ class TheRoomTable(unittest.TestCase):
                 self.assertTrue((REPO / "systemd" / f"{unit}.template").is_file(), unit)
                 self.assertIn(e.get("kind"), KINDS)
                 self.assertGreater(len(e.get("source") or ""), 20, "where the numbers come from")
-                for k in ("need_mib", "min_need_mib", "extra_mib"):
+                for k in ("need_mib", "min_need_mib", "extra_mib", "images_mib"):
                     if k in e:
                         self.assertIsInstance(e[k], int)
                         self.assertNotIsInstance(e[k], bool)

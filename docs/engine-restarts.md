@@ -115,7 +115,8 @@ to 10 minutes, saying the numbers every 30 s, starts as soon as the memory is ba
 what to close. The cockpit shows the wait as **waiting for memory**, with those numbers, and counts none of it
 as the lane's start. The 27B's 1M unit and the Qwen4 35B-A3B lane size their pool to what they find and are
 never refused. The cockpit makes the same check before a Load stops the lane that serves, so a lane that would
-not fit is refused while the other one still serves.
+not fit is refused while the other one still serves. For Mistral 5 Nano it counts the 5.7 GiB a long
+session of images can take later too, which its start leaves out.
 
 Settings, for a test or a box that needs them: `QWEN38_PREFLIGHT_WAIT_S` (60),
 `QWEN38_PREFLIGHT_HELD_MIB` (2048), `QWEN38_PREFLIGHT_ORPHAN_GIB` (16), set in a drop-in.
