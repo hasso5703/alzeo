@@ -1,5 +1,53 @@
 # Changelog
 
+## v1.73.0 (2026-12-25): a lane gives way before the box freezes, and the cockpit sets the box itself
+
+**A lane gives way before the box freezes.** On a DGX Spark the GPU's memory is the box's own: when another program takes
+what is left beside a lane, the whole machine stops answering until someone holds its power button. The reference box did it
+on 2026-12-25: a build of 18 compilers beside a loaded engine, from 87 GiB available to 2.6 in 30 seconds. A small service,
+`qwen38-memory-guard`, installed with the cockpit, now reads what is left and stops the lane before that: under 1.5 GiB, or
+under 3 when it falls by a GiB a second. The lane starts again by itself once there is room, which it waits for ten minutes
+at most. Stopped twice in 30 minutes, it stays down until you Load it. It never stops a program that is not Alzeo's, and the
+cockpit names the largest ones it saw, or says why it cannot guard the lane, or that a stop was refused. Tried on the
+reference box with its limits raised to 35 GiB, so that nothing was at risk: an ordinary program took the memory, the lane
+had ended 3.6 s after it began, answered again by itself 147 s later, and stayed down after a second stop. What it cannot end
+is an engine that is itself waiting for memory: the room each lane is measured to take, checked before its start, is there
+for that ([gb10-memory.md](docs/gb10-memory.md#what-keeps-the-box-from-freezing)). On by default, off in the Machine view.
+
+**The Machine view sets the box itself** ([cockpit.md](docs/cockpit.md#the-box-itself)):
+
+- **A limit on the processor's clock**, 3,400, 3,000 or 2,600 MHz, for a box that builds or prepares many requests and gets
+  hot. None by default.
+- **The kernel's anti-freeze** (`min_ttl_ms`), off by default as from the factory: when memory runs out, Linux ends the
+  program that holds the most of it rather than read everything again and again. It can be a browser or a build: the sheet
+  says so.
+- **The external disk of your models mounts by itself**, from the next restart of the box: at boot and each time it is
+  plugged in, and the box starts without it. The cockpit finds it by where your models are, and keeps `/etc/fstab` as it was
+  beside the new one.
+
+**A lane whose models are on a disk that is not mounted waits for it**, up to ten minutes, and says so. It started again
+every 15 seconds, and the cockpit said that it kept crashing.
+
+**The lane that starts with the box, chosen in sight.** Each lane's card has a Start at boot switch, and Now an At boot
+panel: one lane, or none, and the lanes beside that start with it. `./switch-model.sh <target> --boot-only` gives a lane the
+boot and touches no client and no service.
+
+**Muse Glimmer 1.5 comes second in Now and in Lanes**, right after Mistral 5 Nano, with Meta's logo and, at the right of its
+card, the mark of Muse.
+
+**What each update changes, in the cockpit** ([discussion #97](https://github.com/hasso5703/alzeo/discussions/97)). When a
+release is out, the notice names it by its title and opens the Updates view: what every release the box does not run yet
+changes, the newest first, with the date and the link to its notes.
+
+What an update does: it installs the guard and turns it on, and the cockpit restarts. No lane restarts. A box where you
+turned the guard off keeps it off.
+
+Tests: `tests/test_memory_guard.py` (what it stops, what it never does, on a tree of its own), `tests/test_box_setting.py`
+(each setting, the line of fstab, what is kept), `tests/test_lane_head.py` (the wait for a disk),
+`dashboard/tests/test_box_page.py` (the panel and the banner), `tests/test_switch_boot_only.py` and
+`dashboard/tests/test_page_promises.py` (the lane given the boot, and what each control says it does),
+`dashboard/tests/test_cockpit_release_notes.py` and `dashboard/tests/test_whats_new_page.py` (what each release changes).
+
 ## v1.72.0 (2026-12-25): Muse Glimmer 1.5 30B with its images and a window of up to 1M, and a third recognizer for speech
 
 **Muse Glimmer 1.5 30B, a new lane**, contributed by [@erikvullings](https://github.com/erikvullings)
