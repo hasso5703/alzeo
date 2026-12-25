@@ -1,0 +1,41 @@
+[Unit]
+Description=Alzeo memory guard: the lane that serves gives way before the box runs out of memory
+Documentation=https://github.com/hasso5703/alzeo/blob/main/docs/gb10-memory.md
+After=docker.service
+
+[Service]
+Type=simple
+# root, from a file only root can write (dashboard/install-dashboard.sh puts lanes/memory-guard.py there): it writes the
+# control group of an engine docker runs as root, which asks nothing of docker when the box has seconds left
+ExecStart=/usr/bin/python3 -I /usr/local/lib/qwen38/memory-guard.py
+Restart=always
+RestartSec=2
+# It has to run when nothing else does: never the one the kernel stops, ahead of the programs that take every core (it wakes
+# for microseconds, twice a second), its pages never moved to swap nor given back (mlockall, in its code)
+OOMScoreAdjust=-1000
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=5
+MemorySwapMax=0
+MemoryMax=192M
+LimitMEMLOCK=infinity
+StateDirectory=qwen38-memory-guard
+# What it uses of the machine: /proc, docker's socket, the control groups, systemctl
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=no
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

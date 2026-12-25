@@ -115,6 +115,7 @@ B12X = family(b12x=True)
 NOT_64 = family(fits_64=False)
 # the flags of install.sh that are no lane's: components and how a run goes
 NOT_LANES = {"opencode", "cockpit", "start", "service", "claude-warmup"}
+BOX_UNITS = ("qwen38-memory-guard.service", "qwen38-box-settings.service")      # the box's own, installed with the cockpit (v1.73.0)
 
 
 def targets_of(lanes):
@@ -933,7 +934,7 @@ class ThePartialSourcesSayTheSame(unittest.TestCase):
         units = {t.name[:-len(".template")].replace("qwen38-sglang-1m.", "qwen38-sglang.")
                  .replace("qwen38-sglang-64.", "qwen38-sglang.") for t in templates}
         # the proxy's unit is no lane: it stands in front of the text lanes
-        p.same("the unit templates qwen38-*.service.template on disk", sorted(units - {"qwen38-keepalive.service"}), UNIT.values())
+        p.same("the unit templates qwen38-*.service.template on disk", sorted(units - {"qwen38-keepalive.service", *BOX_UNITS}), UNIT.values())
         installers = floor(sorted(x.name for x in glob("install-*.sh")), "install-*.sh", len(SIDE))
         p.same("the installers install-*.sh on disk", installers, [f["installer"] for f in LANES.values() if f["installer"] != "install.sh"])
         for f in LANES.values():
@@ -1222,7 +1223,7 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
         rel = "uninstall.sh"
         sh = text_of(rel)
         m, where = one(rel, sh, r"^for u in (qwen38-[^;]*); do$")
-        units = [u for u in m.group(1).split() if u not in ("qwen38-keepalive.service", "qwen38-dashboard.service", "opencode-web.service")]
+        units = [u for u in m.group(1).split() if u not in ("qwen38-keepalive.service", "qwen38-dashboard.service", "opencode-web.service", *BOX_UNITS)]
         p.same(f"{where} its inventory of units", units, UNIT.values())
         m, where = one(rel, sh, r"^\s*for _lane in ([a-z0-9 -]+); do\n\s*\[ -f \"\$CONFIG_DIR/\$_lane\.off\" \]")
         p.same(f"{where} the lanes a --no-<lane> marker names", m.group(1).split(), FLAGGED)
