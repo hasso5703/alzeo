@@ -43,18 +43,27 @@ real time against 0.49 for Qwen3-ASR 0.6B, 0.88 GB of memory against 2.12, and 1
 where the other had none. A language it was not trained on is refused, a silent piece is not sent, and a change of recognizer
 touches nothing the installed lane runs before the new one is ready ([speech-lane.md](docs/speech-lane.md)). The default stays.
 
+**An A4 page read by the OCR lane stays in its frame** in the cockpit, where it ran past it on a desktop
+([discussion #104](https://github.com/hasso5703/alzeo/discussions/104)).
+
 **The cockpit's generation probe** passes as soon as a lane begins to serve: Now went on saying "no text engine is ready" of it
 for up to 90 s after each start.
 
 **Several tool calls in one message reach Claude Code whole on the 27B and the flash lanes.** On `/v1/messages`, the line break
 the model writes between two calls could close the first one before the end of its arguments, and SGLang dropped the rest
 ([sgl-project/sglang#42260](https://github.com/sgl-project/sglang/issues/42260)). Claude Code got a call cut short, which it
-refuses, or a call with none of its arguments, which it ran: four of them in a session on the 27B on 2026-12-24. The lanes now
-fix it in the container at each start (`lanes/sglang-start.py`, [upstream.md](docs/upstream.md)).
+refuses, or a call with none of its arguments, which it ran. Measured on the 27B, 24 messages of three or four calls: 25 of
+the 80 calls came cut, none of them with this version. The lanes fix it in the container at each start
+(`lanes/sglang-start.py`, [upstream.md](docs/upstream.md)).
 
 **A long session full of captures answers sooner on the Mistral 5 Nano lane.** Past about 11 MB of images in base64, the proxy
 took their bytes for text and had the engine count every turn: 0.2 to 0.7 s each on a real session of 67 captures. It now reads
 what each image costs in its header, and the engine counts only a prompt that may not fit.
+
+**A Load of Mistral 5 Nano counts what its images add.** A long session of images takes up to 5.7 GiB beside the lane's memory
+target (420 images on the reference box, level from the 290th on), which nothing counted: at the tightest budget the room
+allowed, it took what is kept for the box. The cockpit now weighs it before a Load, and says to choose a smaller budget where it
+would not fit. A lane that serves goes on, and starts with the box as before.
 
 **System One is no longer offered on the Qwen4 35B-A3B lane**, which does not answer it: the Decide view said it was there, and
 its first question was refused. The cockpit's probe carries no state, so that no model runs, and the proxy refused it at the
