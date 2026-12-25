@@ -96,7 +96,7 @@ question you had when you opened the page.
 | **Agent** | opencode's own web interface, framed behind this login | Run a session on the box from a laptop or a phone, no terminal |
 | **Lanes** | Which lanes exist, which one serves, each one's versions by their official names and its engine with its version, what the probes and containers say, the engine's facts and the proxy | Act on any lane this repo installed: Load runs the switch-stop-start journey in one path |
 | **Traffic** | What the engine and the proxy each did with the same traffic: live feed, abandoned-request guard, pool and decode, and the last 5 minutes from the engine's own counters (prompt tokens from the cache, decode speed, first token, tokens per second) | Read a dead decode from both sides of the wire |
-| **Machine** | Unified memory, the GB10, the CPU, and whether the safety belts are holding | Watch the memory edge this hardware actually has; cap the GPU clock (none by default, 2,400, 2,200 or 2,000 MHz), each cap with what it cost and gave on the reference box |
+| **Machine** | Unified memory, the GB10, the CPU, and whether the safety belts are holding | Watch the memory edge this hardware actually has; cap the GPU clock (none by default, 2,400, 2,200 or 2,000 MHz), each cap with what it cost and gave on the reference box; set [the box itself](#the-box-itself): the processor's highest clock, the kernel's anti-freeze, the models' disk, the memory guard |
 | **Notifications** | Every notice the line at the top of the page has shown, kept in this browser: pinned first, then newest first, each a heading with its words, when it was first seen and whether it still shows (v1.64.0) | Mark a notice read, star it or pin it; the unread count is on its rail entry, in Maintain above Library, and the notices' panel leads here. A notice gone for a minute and back is unread again; one missing for less, or for as long as an update runs, keeps its marks, and two tabs of the cockpit share their marks |
 | **Library** | Every target as data: recipes and the engine each runs, drift against what is running, what each disk holds, registry of what is on disk, upstream watch, full inventory (`./uninstall.sh --list`) | Download a target's checkpoint; free a disk one item at a time: delete a model, an engine image, a lane's runtime, a flash lane's table or the diffusion caches and keep the rest, each after its plan (what it frees, what brings it back) and refused while something uses it. `./uninstall.sh` is for the whole stack |
 | **Updates** | Each part of the box, the version it runs, the newest one known and how it is updated (v1.66.0): Alzeo (the latest release, its channel), opencode (the version this release installs), the NVIDIA driver and the CUDA it serves, DGX OS and the package updates apt has waiting (how many, how many for security, Ubuntu's phased updates aside), NVIDIA's packages among them (held ones said), the BIOS, each installed lane's engine image and whether it is on the disk; and **What's new**, each release this box does not run yet with its title, its date and its notes, read before the update | Read only: Check again reads it all now (it is kept 10 minutes otherwise); Alzeo's update is the command under the table, run in a terminal on the box, since sudo asks for a password there. DGX OS, the driver and the firmware are updated with NVIDIA's DGX Dashboard or apt on the box, never from the cockpit: it never runs fwupdmgr, and its versions ask no network (apt's lists are the ones the box refreshes; What's new reads GitHub's releases, on a box that is behind, as SECURITY.md says). Its rail entry, under Library, says when a release is out |
@@ -214,7 +214,9 @@ themes.
 - **Belts.** A host `MemAvailable` floor that aborts generations before the box
   reaches the memory edge, and a counter of the kernel's `NVRM` allocation
   refusals, which is how the memory-edge behaviour in the flash section was
-  found in the first place.
+  found in the first place. Under that floor, a service of its own stops the lane
+  itself (the memory guard, [below](#the-box-itself)), and a banner says which lane, when,
+  what was left and what held it.
 - **A long prompt, said while it is computed.** A prompt the prefix cache
   cannot serve is computed whole before its first token, 19 min for 494,089
   tokens on the Ornith lane, and vLLM counts no prompt token until it is done.
@@ -373,6 +375,14 @@ sudo systemctl disable --now qwen38-dashboard
 # a GPU clock cap the cockpit keeps (Machine view) is lifted: it holds until the next reboot otherwise
 [ -f ~/.config/qwen38/cockpit-gpu-clock.json ] && sudo /usr/bin/nvidia-smi -rgc
 rm -f ~/.config/qwen38/cockpit-gpu-clock.json
+# the box's own settings go back to the factory's (Machine view), and the memory guard goes with them
+if [ -f /etc/qwen38-box.json ]; then
+  sudo python3 -I /usr/local/lib/qwen38/box-setting.py cpu-max none
+  sudo python3 -I /usr/local/lib/qwen38/box-setting.py anti-freeze off
+fi
+sudo systemctl disable --now qwen38-memory-guard qwen38-box-settings
+sudo rm -rf /etc/systemd/system/qwen38-memory-guard.service /etc/systemd/system/qwen38-box-settings.service \
+            /usr/local/lib/qwen38 /etc/qwen38-box.json
 sudo rm -f /etc/systemd/system/qwen38-dashboard.service \
            /etc/sudoers.d/qwen38-cockpit /usr/local/bin/qwen38-pyspy-scheduler
 sudo systemctl daemon-reload
@@ -489,6 +499,36 @@ allowlist predates the cap, sudo refuses the call: the view says so, and the coc
 it too, unless it leaves the cockpit out (`--no-cockpit`, `--no-service`, `--no-start`).
 `./uninstall.sh` lifts the cap the cockpit keeps and removes its file, once the cockpit is
 stopped and before its sudoers lines go.
+
+## The box itself
+
+Since v1.73.0 the Machine view has four settings of the box itself. Each goes through its exact line of the sudoers allowlist,
+after the sheet that shows the command, and is done by one small program that only root can write
+(`/usr/local/lib/qwen38/box-setting.py`, `dashboard/box-setting.py` here).
+
+- **Memory guard**, on by default. A DGX Spark that runs out of memory freezes whole, until someone holds its power button
+  ([why](gb10-memory.md#what-keeps-the-box-from-freezing)). A service of its own (`qwen38-memory-guard`, installed with the
+  cockpit) reads what is left ten times a second when it gets low. Under 1.5 GiB, or under 3 when it falls by a GiB a second, it
+  stops the lane that serves, which starts again by itself if there is room within 10 minutes. Stopped twice in 30 minutes, the
+  lane stays down until you Load it: close what takes the memory first. It never stops a program that is not Alzeo's, and the
+  panel names the largest ones it saw, or says why it cannot guard the lane.
+- **Kernel anti-freeze**, off by default, the factory setting. When memory runs out, Linux ends the program that holds the most
+  of the box's own memory rather than read everything from the disk again and again (`min_ttl_ms`, 1,000 ms, in the
+  [kernel's documentation](https://docs.kernel.org/admin-guide/mm/multigen_lru.html)). It can be any program, a browser or a
+  build, and what it had not saved is lost. It does not see the GPU's memory.
+- **Processor clock limit**, none by default, or 3,400, 3,000 or 2,600 MHz. No core goes over it, and none over what it can do
+  (a GB10 has ten cores up to 3,900 MHz and ten up to 2,808). A box that builds, or prepares many requests, runs cooler and
+  slower. The model runs on the GPU.
+- **Mount the disk of your models by itself**, shown when they are on an external one. On gives its line of `/etc/fstab` `nofail`
+  and `x-systemd.automount`, or adds the line: from the next restart, the system mounts the disk at boot and each time it is
+  plugged in, and starts without it when it is not there. Off gives the line back as it was, but for `nofail`, which stays. The
+  file as it was is kept beside it (`/etc/fstab.before-qwen38-<date>`).
+
+What you choose is kept in `/etc/qwen38-box.json` and set again at each boot (`qwen38-box-settings`). An update does not turn
+the guard on again if you turned it off.
+
+A lane whose models are on a disk that is not mounted waits for it, says so, and stops after 10 minutes with what to do. Before,
+it started again every 15 seconds, and the cockpit said that it kept crashing.
 
 ## The Decide view: the typed-decisions endpoint, from a browser
 

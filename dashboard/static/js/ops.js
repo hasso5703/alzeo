@@ -500,6 +500,52 @@ on('job_finished', j => {
   toast(gpuCapFailed(r.error, tried, r.said || 'open its log in Logs'), 'err', 9000);
 });
 
+// ── the box's own settings (v1.73.0): dashboard/box-setting.py does each, the server reads what they are ──────────────
+const BOX_PICKS = {guard: d => d.memory_guard && `memory-guard ${d.memory_guard.active === 'active' ? 'on' : 'off'}`,
+  freeze: d => d.anti_freeze && `anti-freeze ${d.anti_freeze.ms > 0 ? 'on' : 'off'}`,
+  // what the cores have now, not what was chosen: another tool can set it too
+  cpu: d => { if (!d.cpu) return null; const has = Math.max(...d.cpu.limits_mhz), most = Math.max(...d.cpu.cores_mhz);
+    return has >= most ? 'cpu-max none' : `cpu-max ${has}`; }, disk: d => d.models_disk && `models-disk ${d.models_disk.auto ? 'on' : 'off'}`};
+function wireBox(){
+  for (const id of Object.keys(BOX_PICKS)){
+    const pick = $('bx-' + id), opts = [...pick.querySelectorAll('button')];
+    opts.forEach(b => { b.dataset.act = 'box_setting';
+      b.addEventListener('click', () => askAction('box_setting', {set: b.dataset.set}, [])); });
+    // as the GPU's: the arrows move the focus, and Enter or Space asks
+    pick.addEventListener('keydown', ev => {
+      const step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[ev.key];
+      if (!step || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      ev.preventDefault();
+      const live = opts.filter(b => !b.disabled); if (!live.length) return;
+      live[(Math.max(0, live.indexOf(document.activeElement)) + step + live.length) % live.length].focus();
+    });
+  }
+}
+on('box', d => {
+  F.box = d;
+  const why = d.helper ? '' : 'This box has no /usr/local/lib/qwen38/box-setting.py yet: run ./dashboard/install-dashboard.sh, or the update, once.';
+  for (const [id, now] of Object.entries(BOX_PICKS)){
+    const set = now(d), off = why || (set ? '' : id === 'freeze' ? 'This kernel has no such setting.' : id === 'cpu' ? 'The kernel gives no clock to limit here.' : '');
+    $('bx-' + id).querySelectorAll('button').forEach(b => {
+      b.setAttribute('aria-checked', String(b.dataset.set === set)); b.tabIndex = b.dataset.set === set || (!set && b === b.parentNode.firstElementChild) ? 0 : -1;
+      if (off) b.dataset.blocked = off; else delete b.dataset.blocked; });
+  }
+  applyBusy();
+  const guard = d.memory_guard && d.memory_guard.active === 'active', e = d.guard_last;
+  const cannot = guard && d.guard_cannot;
+  cap('bx-cap', !d.helper ? 'not installed' : !guard ? 'not guarded' : cannot ? 'cannot guard' : 'guarded', !d.helper || (guard && !cannot) ? '' : 'warn');
+  setText('bx-guard-last', (cannot ? `It cannot guard now: ${cannot}. ` : '') + (e ? `It last stopped ${laneLabel(e.lane + '.service')} at ${clockTime(e.at)}, with ${(e.available_mib / 1024).toFixed(1)} GiB left.${
+    (e.others || []).length ? ` The largest other programs then: ${e.others.join(', ')}.` : ''}` : 'It has stopped nothing yet.'));
+  const c = d.cpu, top = c && BOX_PICKS.cpu(d).split(' ')[1];
+  setText('bx-cpu-line', !c ? 'This box says no clock.' : `${top === 'none' ? 'No limit, the factory setting' : `Limited to ${fmtN(Number(top))} MHz`}: its cores go up to ${
+    c.limits_mhz.map(x => fmtN(x)).join(' and ')} MHz. A limit makes a box that builds or prepares a lot run cooler and a little slower. The GPU does the model's work.`);
+  const m = d.models_disk; show('bx-disk-box', !!m);
+  if (m) setText('bx-disk-line', `${m.label || m.source}, ${m.size || 'an external disk'}, on ${m.mount}: ${m.auto && m.now ? 'the system mounts it at boot and each time it is plugged in, and starts without it when it is not there.'
+    : m.auto ? 'from the next restart of the box, the system mounts it at boot and each time it is plugged in, and starts without it.'
+    : `${m.boot ? 'the system mounts it at boot alone' : 'nothing mounts it at boot'}. On, it is mounted each time it is plugged in too, and the box starts without it.`}`);
+  show('bx-why', !!why); setText('bx-why', why);
+});
+
 // ── Library (on demand: each scan says what happened) ─────────────────────────
 function tag(t, kind){ return el('span', 'tag' + (kind ? ' ' + kind : ''), t); }
 function emptyRow(tb, n, txt){ const tr = tb.insertRow(); tr.className = 'empty'; const c = tr.insertCell(); c.colSpan = n; c.textContent = txt; }
@@ -1350,7 +1396,7 @@ function wireOps(){
   $('inv-btn').addEventListener('click', scanInventory);
   $('oc-fitbtn').dataset.act = 'fit_opencode';
   $('oc-fitbtn').addEventListener('click', () => askAction('fit_opencode', {}, []));
-  wireGpuCap();
+  wireGpuCap(); wireBox();
   const theme = $('theme-select');
   if (theme && typeof themeName === 'function'){
     theme.value = themeName();

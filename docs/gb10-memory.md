@@ -24,6 +24,30 @@ What it does about it, with the measurement behind every number, is below. The o
 - the number to watch is GPU-side headroom after graph capture: 21.30 GiB at 0.76 against 19.38
   at the 0.70 pin that preceded it
 
+## What keeps the box from freezing
+
+On this machine the GPU's memory is the box's own. When it runs out, the driver keeps trying, the kernel looks for pages to give
+back, and everything stops answering, the login included. No limit prevents it: GPU memory is charged to no program and to no
+container ([another owner's measurements](https://forums.developer.nvidia.com/t/387182)), so neither docker's `--memory` nor the
+kernel sees who holds it. On the reference box, on 2026-12-25, a build of 18 compilers started beside a loaded engine: from 87
+GiB available to 2.6 in 30 seconds, and nothing after that.
+
+Four things stand before that, each for what the one before does not stop:
+
+1. **Before a start**, the room a lane was measured to take, and 4 GiB kept beside it (`lanes/room.json`, v1.70.2).
+2. **Under 3 GiB available**, the cockpit ends the generations under way (2 for DeepSeek V4.1). It gives back what the requests
+   took.
+3. **Under 1.5 GiB, or under 3 and falling by a GiB a second** (2 for DeepSeek V4.1), the memory guard stops the lane itself
+   (v1.73.0, `lanes/memory-guard.py`, installed with the cockpit). It gives back everything the lane holds, whoever took the
+   rest. It runs as a service of its own, stays in memory, and stops a lane through its control group, which asks nothing of
+   docker nor of the disk.
+4. **When nothing is left**, and if you turned it on, the kernel's anti-freeze ends a program
+   ([Machine view](cockpit.md#the-box-itself)). It is for what is not Alzeo's: a build, a browser, a training run.
+
+What none of them ends: an engine that is itself in the middle of asking the driver for memory when there is none left. An owner
+saw one take four `SIGKILL` and stay ([topic 390055](https://forums.developer.nvidia.com/t/390055)). The rooms measured before a
+start are there so that a lane never gets to that point.
+
 ## The evidence
 
 This page is about the 27B lane's SGLang fraction. The flash lane runs 0.85 under a 110g cap, the value of the cookbook's single-Spark Flash-Next cells ([docs/flash-lane.md](flash-lane.md)); the vLLM lanes set `--gpu-memory-utilization`, measured on each lane's page (Kolibri 0.80 or 0.55, Bolt 0.70, Super VL 0.75, Qwen3.8 Flash-Next FP4-Local 0.80).

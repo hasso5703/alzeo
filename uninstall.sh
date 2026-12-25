@@ -33,6 +33,10 @@ PYSPY_WRAPPER=/usr/local/bin/qwen38-pyspy-scheduler
 # again at each of its starts: lifted with the cockpit, by the nvidia-smi its sudoers lines name.
 GPU_CAP_FILE="$CONFIG_DIR/cockpit-gpu-clock.json"
 NVIDIA_SMI=/usr/bin/nvidia-smi
+# What runs as root, from a folder only root can write: the memory guard and the box's own settings of the Machine view
+# (v1.73.0), and the file that keeps those.
+ROOT_LIB=/usr/local/lib/qwen38
+BOX_KEPT=/etc/qwen38-box.json
 # Every cache and PLE folder the installed lanes use, not just the environment's: a box
 # installed with HF_CACHE=/data/hf had 22 to 126 GB of weights and the 48 GB PLE file
 # neither listed nor given a reclaim command (found in review, 2026-09-24).
@@ -148,7 +152,7 @@ rm_cmd() {
 }
 
 echo "${C_MARK-}Inventory (everything any version of this repo may have left here)${C_MARK:+ ──}"
-for u in qwen38-sglang.service qwen38-flash.service qwen38-keepalive.service qwen38-dashboard.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-embed.service qwen38-clipstral.service qwen38-ocr.service qwen38-speech.service opencode-web.service; do
+for u in qwen38-sglang.service qwen38-flash.service qwen38-keepalive.service qwen38-dashboard.service qwen38-memory-guard.service qwen38-box-settings.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-embed.service qwen38-clipstral.service qwen38-ocr.service qwen38-speech.service opencode-web.service; do
   if [ -f "$SYSTEMD_DIR/$u" ]; then
     STATE="$(systemctl is-enabled "$u" 2>/dev/null || true)/$(systemctl is-active "$u" 2>/dev/null || true)"
     echo "  unit      $SYSTEMD_DIR/$u ($STATE)"
@@ -159,6 +163,8 @@ done
 [ -d "$SYSTEMD_DIR/qwen38-dashboard.service.d" ] && echo "  drop-ins  $SYSTEMD_DIR/qwen38-dashboard.service.d (cockpit overrides)"
 [ -f "$SUDOERS_FILE" ] && echo "  sudoers   $SUDOERS_FILE (cockpit argv allowlist, NOPASSWD)"
 [ -f "$PYSPY_WRAPPER" ] && echo "  wrapper   $PYSPY_WRAPPER (cockpit forensics helper)"
+[ -d "$ROOT_LIB" ] && echo "  root      $ROOT_LIB (the memory guard, the box's own settings)"
+[ -f "$BOX_KEPT" ] && echo "  settings  $BOX_KEPT (the box's own settings chosen in the cockpit)"
 # Read from the unit, not assumed: install-image.sh takes IMAGE_LANE_DIR, so a lane
 # installed elsewhere would be reported clean and left on disk.
 IMAGE_LANE_DIR="${IMAGE_LANE_DIR:-$({ grep -m1 -E '^WorkingDirectory=' "$SYSTEMD_DIR/qwen38-image.service" 2>/dev/null || true; } | cut -d= -f2- | tr -s /)}"
@@ -306,7 +312,8 @@ fi
 
 PRIV=0
 for f in "$SYSTEMD_DIR/qwen38-sglang.service" "$SYSTEMD_DIR/qwen38-flash.service" \
-         "$SYSTEMD_DIR/qwen38-keepalive.service" "$SYSTEMD_DIR/qwen38-dashboard.service" \
+         "$SYSTEMD_DIR/qwen38-keepalive.service" "$SYSTEMD_DIR/qwen38-dashboard.service" "$SYSTEMD_DIR/qwen38-memory-guard.service" \
+         "$SYSTEMD_DIR/qwen38-box-settings.service" "$ROOT_LIB" "$BOX_KEPT" \
          "$SYSTEMD_DIR/qwen38-image.service" "$SYSTEMD_DIR/qwen38-video.service" "$SYSTEMD_DIR/qwen38-kolibri.service" \
          "$SYSTEMD_DIR/qwen38-nemotron.service" "$SYSTEMD_DIR/qwen38-nemotron-super.service" "$SYSTEMD_DIR/qwen38-flash-local.service" "$SYSTEMD_DIR/qwen38-ornith-122b.service" "$SYSTEMD_DIR/qwen38-flash-unsloth.service" "$SYSTEMD_DIR/qwen38-image-h3.service" "$SYSTEMD_DIR/qwen38-transcribe.service" "$SYSTEMD_DIR/qwen38-lfm25.service" "$SYSTEMD_DIR/qwen38-lfm3.service" "$SYSTEMD_DIR/qwen38-inkling.service" "$SYSTEMD_DIR/qwen38-muse-glimmer.service" "$SYSTEMD_DIR/qwen38-qwen4-35b.service" "$SYSTEMD_DIR/qwen38-qwen4-35b-fp8.service" "$SYSTEMD_DIR/qwen38-cyber-frost-35b.service" "$SYSTEMD_DIR/qwen38-deepseek-v41.service" "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" "$SYSTEMD_DIR/qwen38-embed.service" "$SYSTEMD_DIR/qwen38-clipstral.service" "$SYSTEMD_DIR/qwen38-ocr.service" "$SYSTEMD_DIR/qwen38-speech.service" "$SYSTEMD_DIR/opencode-web.service" \
          "$SYSTEMD_DIR/qwen38-sglang.service.d" "$SYSTEMD_DIR/qwen38-dashboard.service.d" \
@@ -321,7 +328,7 @@ done
 PRIV_DONE=0
 if [ "$PRIV" -eq 1 ]; then
   if sudo -v; then
-    for u in qwen38-sglang qwen38-flash qwen38-keepalive qwen38-dashboard qwen38-image qwen38-video qwen38-kolibri qwen38-nemotron qwen38-nemotron-super qwen38-flash-local qwen38-ornith-122b qwen38-flash-unsloth qwen38-image-h3 qwen38-transcribe qwen38-lfm25 qwen38-lfm3 qwen38-inkling qwen38-muse-glimmer qwen38-qwen4-35b qwen38-qwen4-35b-fp8 qwen38-cyber-frost-35b qwen38-deepseek-v41 qwen38-mistral-5-nano qwen38-embed qwen38-clipstral qwen38-ocr qwen38-speech opencode-web; do
+    for u in qwen38-sglang qwen38-flash qwen38-keepalive qwen38-dashboard qwen38-memory-guard qwen38-box-settings qwen38-image qwen38-video qwen38-kolibri qwen38-nemotron qwen38-nemotron-super qwen38-flash-local qwen38-ornith-122b qwen38-flash-unsloth qwen38-image-h3 qwen38-transcribe qwen38-lfm25 qwen38-lfm3 qwen38-inkling qwen38-muse-glimmer qwen38-qwen4-35b qwen38-qwen4-35b-fp8 qwen38-cyber-frost-35b qwen38-deepseek-v41 qwen38-mistral-5-nano qwen38-embed qwen38-clipstral qwen38-ocr qwen38-speech opencode-web; do
       sudo systemctl disable --now "$u.service" 2>/dev/null || true
     done
     docker rm -f qwen38-sglang qwen38-sglang-run qwen38-flash qwen38-kolibri qwen38-nemotron qwen38-nemotron-super qwen38-flash-local qwen38-ornith-122b qwen38-flash-unsloth qwen38-transcribe qwen38-lfm25 qwen38-lfm3 qwen38-inkling qwen38-muse-glimmer qwen38-qwen4-35b qwen38-qwen4-35b-fp8 qwen38-cyber-frost-35b qwen38-deepseek-v41 qwen38-mistral-5-nano qwen38-embed qwen38-clipstral qwen38-ocr 2>/dev/null || true
@@ -336,11 +343,22 @@ if [ "$PRIV" -eq 1 ]; then
       fi
       rm -f "$GPU_CAP_FILE"
     fi
-    sudo rm -f "$SYSTEMD_DIR/qwen38-sglang.service" "$SYSTEMD_DIR/qwen38-flash.service" "$SYSTEMD_DIR/qwen38-keepalive.service" "$SYSTEMD_DIR/qwen38-dashboard.service" "$SYSTEMD_DIR/qwen38-image.service" "$SYSTEMD_DIR/qwen38-video.service" "$SYSTEMD_DIR/qwen38-kolibri.service" "$SYSTEMD_DIR/qwen38-nemotron.service" "$SYSTEMD_DIR/qwen38-nemotron-super.service" "$SYSTEMD_DIR/qwen38-flash-local.service" "$SYSTEMD_DIR/qwen38-ornith-122b.service" "$SYSTEMD_DIR/qwen38-flash-unsloth.service" "$SYSTEMD_DIR/qwen38-image-h3.service" "$SYSTEMD_DIR/qwen38-transcribe.service" "$SYSTEMD_DIR/qwen38-lfm25.service" "$SYSTEMD_DIR/qwen38-lfm3.service" "$SYSTEMD_DIR/qwen38-inkling.service" "$SYSTEMD_DIR/qwen38-muse-glimmer.service" "$SYSTEMD_DIR/qwen38-qwen4-35b.service" "$SYSTEMD_DIR/qwen38-qwen4-35b-fp8.service" "$SYSTEMD_DIR/qwen38-cyber-frost-35b.service" "$SYSTEMD_DIR/qwen38-deepseek-v41.service" "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" "$SYSTEMD_DIR/qwen38-embed.service" "$SYSTEMD_DIR/qwen38-clipstral.service" "$SYSTEMD_DIR/qwen38-ocr.service" "$SYSTEMD_DIR/qwen38-speech.service" "$SYSTEMD_DIR/opencode-web.service"
+    # The processor's clock and the kernel's anti-freeze go back to the factory's, by the file that set them, before the unit
+    # that sets them at each boot goes. The line of the models' disk stays: it is the owner's disk, and other programs read it.
+    if [ -f "$BOX_KEPT" ] && [ -f "$ROOT_LIB/box-setting.py" ]; then
+      back=1
+      for s in "cpu-max none" "anti-freeze off"; do
+        # shellcheck disable=SC2086
+        sudo python3 -I "$ROOT_LIB/box-setting.py" $s >/dev/null 2>&1 || back=0
+      done
+      if [ "$back" = 1 ]; then echo "The processor's clock limit and the kernel's anti-freeze are back to the factory setting."
+      else echo "NOTE: could not put the box's own settings back to the factory's: a reboot does."; fi
+    fi
+    sudo rm -f "$SYSTEMD_DIR/qwen38-sglang.service" "$SYSTEMD_DIR/qwen38-flash.service" "$SYSTEMD_DIR/qwen38-keepalive.service" "$SYSTEMD_DIR/qwen38-dashboard.service" "$SYSTEMD_DIR/qwen38-memory-guard.service" "$SYSTEMD_DIR/qwen38-box-settings.service" "$SYSTEMD_DIR/qwen38-image.service" "$SYSTEMD_DIR/qwen38-video.service" "$SYSTEMD_DIR/qwen38-kolibri.service" "$SYSTEMD_DIR/qwen38-nemotron.service" "$SYSTEMD_DIR/qwen38-nemotron-super.service" "$SYSTEMD_DIR/qwen38-flash-local.service" "$SYSTEMD_DIR/qwen38-ornith-122b.service" "$SYSTEMD_DIR/qwen38-flash-unsloth.service" "$SYSTEMD_DIR/qwen38-image-h3.service" "$SYSTEMD_DIR/qwen38-transcribe.service" "$SYSTEMD_DIR/qwen38-lfm25.service" "$SYSTEMD_DIR/qwen38-lfm3.service" "$SYSTEMD_DIR/qwen38-inkling.service" "$SYSTEMD_DIR/qwen38-muse-glimmer.service" "$SYSTEMD_DIR/qwen38-qwen4-35b.service" "$SYSTEMD_DIR/qwen38-qwen4-35b-fp8.service" "$SYSTEMD_DIR/qwen38-cyber-frost-35b.service" "$SYSTEMD_DIR/qwen38-deepseek-v41.service" "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" "$SYSTEMD_DIR/qwen38-embed.service" "$SYSTEMD_DIR/qwen38-clipstral.service" "$SYSTEMD_DIR/qwen38-ocr.service" "$SYSTEMD_DIR/qwen38-speech.service" "$SYSTEMD_DIR/opencode-web.service"
     sudo rm -rf "$SYSTEMD_DIR/qwen38-sglang.service.d" "$SYSTEMD_DIR/qwen38-dashboard.service.d" "$SYSTEMD_DIR/qwen38-keepalive.service.d"
     # The cockpit's privileged surface goes with it: a NOPASSWD allowlist left behind
     # after an uninstall is the one leftover that is not merely clutter.
-    sudo rm -f "$SUDOERS_FILE" "$PYSPY_WRAPPER"
+    sudo rm -rf "$ROOT_LIB"; sudo rm -f "$BOX_KEPT" "$SUDOERS_FILE" "$PYSPY_WRAPPER"
     sudo systemctl daemon-reload
     # The text lane the box had at boot last (lanes.sh) names nothing once its unit is gone, and install.sh reads it:
     # with the config kept, a new install cut before its unit was enabled passed for a box whose boot lane somebody took

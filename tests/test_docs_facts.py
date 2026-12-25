@@ -545,7 +545,7 @@ class ThePagesNameEveryLane(unittest.TestCase):
         text = (REPO / "docs" / "operations.md").read_text()
         block = text[text.index("## Day to day"):]
         named = set(re.findall(r"qwen38-[a-z0-9-]+", "\n".join(ln.split("#")[0] for ln in block.splitlines() if ln.startswith("systemctl status"))))
-        want = {f["unit"][:-len(".service")] for f in lane_registry.LANES.values()} | {"qwen38-keepalive", "qwen38-dashboard"}
+        want = {f["unit"][:-len(".service")] for f in lane_registry.LANES.values()} | {"qwen38-keepalive", "qwen38-dashboard", "qwen38-memory-guard"}
         self.assertEqual(named, want)
 
     def test_the_clients_page_names_every_served_model_and_the_agents_page_every_provider(self):

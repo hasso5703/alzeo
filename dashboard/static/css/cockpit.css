@@ -677,6 +677,8 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 3px var(--bra
 /* rows that say a sentence, as long as the longest lane makes it */
 .sent{height:63px; overflow:auto; scrollbar-width:thin}
 #rp-upd, #oc-fit, #oc-default, #gpu-lim, #gpu-drv{min-height:calc(2 * 1.5em + 15px)}
+/* a release that is out adds its title to this one, whatever its length */
+#rp-new{height:calc(4 * 1.5em + 15px); overflow:auto; scrollbar-width:thin}
 .proc-box{height:236px; overflow:auto; scrollbar-width:thin; margin-top:var(--s-4)}
 #wm-verdict{height:6em; line-height:1.5; font-size:var(--t-14); overflow:auto}
 #wm-facts{height:407px; overflow:auto; scrollbar-width:thin}
@@ -1521,6 +1523,7 @@ body.agentmax .view{animation:none}
   .sent{height:109px}
   .pick-line{height:40px; white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2}
   #rp-upd, #oc-fit, #oc-default, #gpu-lim, #gpu-drv{min-height:calc(3 * 1.5em + 15px)}
+  #rp-new{height:calc(7 * 1.5em + 15px)}
   .readouts{grid-template-columns:repeat(2, minmax(0,1fr)); gap:var(--s-3) var(--s-4)}
   #wm-verdict{height:9em}
   .lanes-bar .seg{width:100%; overflow-x:auto}

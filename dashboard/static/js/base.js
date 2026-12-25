@@ -89,7 +89,7 @@ const STATE_LABEL = {
 // Qwen3.8 Flash-Next FP4-Local lane missing a file it reads (its unit's guard); a lane beside every lane whose start the box had
 // too little memory for says that
 // what a held start waits for: the memory other programs hold (v1.70.2), or the GPU memory its driver has not given back
-const heldLabel = e => e.held_room ? 'waiting for memory' : 'waiting for GPU memory';
+const heldLabel = e => e.held_room ? 'waiting for memory' : e.held_disk ? 'waiting for its disk' : 'waiting for GPU memory';
 const stateLabel = e => !e ? '' : startLevel(e) === 'still' ? 'barely moving' : e.held ? heldLabel(e) : e.refused ? 'not starting: GPU memory held'
   : e.cannot ? 'cannot start on this GPU' : e.lacks ? 'cannot start: a file is missing' : e.room ? 'not started: too little memory'
   : e.reboot ? 'not starting: the box needs a reboot' : e.gaveup ? 'not starting: it stopped trying' : e.zombie ? 'lost its scheduler' : e.state === 'failed' && e.crashed_serving ? 'restarting after a crash'
@@ -1002,7 +1002,13 @@ const ACTION_PHRASE = {
   fetch: p => `download the checkpoint of ${TARGET_NAME[p.target] || p.target || 'a target'}`,
   clients: p => `set the clients for the window of ${TARGET_NAME[p.target] || p.target || 'a lane'}`,
   prepare: p => `build the runtime of the ${laneOfTarget(p.target) || ''} lane`,
-  gpu_clock: p => p.cap === 'none' ? 'lift the GPU clock cap' : `cap the GPU clock at ${gpuCapName(p.cap)}`};
+  gpu_clock: p => p.cap === 'none' ? 'lift the GPU clock cap' : `cap the GPU clock at ${gpuCapName(p.cap)}`,
+  box_setting: p => boxSays(p.set)};
+// the words of each of the box's own settings (cockpit.py, BOX_SETTING_SAYS, the same)
+const BOX_SAYS = {'cpu-max none': 'lift the processor’s clock limit', 'anti-freeze on': 'turn the kernel’s anti-freeze on', 'anti-freeze off': 'turn the kernel’s anti-freeze off',
+  'memory-guard on': 'turn the memory guard on', 'memory-guard off': 'turn the memory guard off',
+  'models-disk on': 'mount the models’ disk by itself', 'models-disk off': 'no longer mount the models’ disk by itself'};
+const boxSays = s => BOX_SAYS[s] || `limit the processor’s clock to ${fmtN(Number(String(s).split(' ')[1]))} MHz`;
 function actionPhrase(action, params){
   const f = ACTION_PHRASE[action]; if (f) return f(params || {});
   const p = params || {}; return action + (Object.keys(p).length ? ' ' + Object.entries(p).map(([k, v]) => `${k} ${v}`).join(', ') : '');
@@ -1145,7 +1151,18 @@ const EXPLAIN = {
     + 'with the lane’s name in opencode. opencode’s default model and its compaction stay with the lane the boot names, and nothing else changes: '
     + 'no fetch, no unit, no boot, no engine. ' + AGENT_RESTART,
   // what the cap cost and gave on the reference box, and its limits (ops.js, the Machine view)
-  gpu_clock: p => gpuCapExplain(p.cap)};
+  gpu_clock: p => gpuCapExplain(p.cap),
+  box_setting: p => ({
+    'cpu-max none': 'Each core goes up to its own highest clock again, the factory setting, now and at each boot.',
+    'anti-freeze on': 'Linux keeps the memory used in the last second in place (min_ttl_ms, 1,000 ms), and when it cannot, it ends the program that holds the most of the box’s own memory. '
+      + 'It can be any program, a browser or a build, and what it had not saved is lost. It does not see the GPU’s memory. It holds now and at each boot.',
+    'anti-freeze off': 'The factory setting: a box whose memory runs out reads its own programs from the disk again and again, and can stop answering.',
+    'memory-guard on': 'A small service watches the memory left. Under 1.5 GiB, or 3 when it falls by a GiB a second, it stops the lane that serves, which starts again by itself once there is room. '
+      + 'Stopped twice in 30 minutes, the lane stays down until a Load. It is for what another program takes: it cannot end an engine that is itself waiting for memory.',
+    'memory-guard off': 'Nothing stops a lane any more when the memory runs out: the cockpit still ends the generations under way when less than 3 GiB is left.',
+    'models-disk on': `The line of /etc/fstab for ${F.box?.models_disk?.mount || 'that disk'} gets nofail and x-systemd.automount, or is added: the system mounts it at boot and each time it is plugged in, and starts without it. That begins at the next restart of the box, since a disk that is mounted already cannot be waited for. The file as it was is kept beside it.`,
+    'models-disk off': `The line of /etc/fstab for ${F.box?.models_disk?.mount || 'that disk'} is given back as it was, or taken out if there was none. Only nofail stays, so that the box starts without the disk. The file before this is kept beside it.`}[p.set]
+    || `No core goes over ${fmtN(Number(p.set.split(' ')[1]))} MHz, now and at each boot. What the processor does, a build or the preparation of many requests, takes longer, and heats less. The model runs on the GPU.`)};
 // the stray revisions the last scan of the checkpoints offered to delete (Library, scanRegistry)
 const REG_STRAYS = {list: [], bytes: 0};
 // Library's Delete of one repository: the plan the server made for it (GET /api/registry/plan), which the sheet shows
@@ -1208,13 +1225,15 @@ const TITLE = {unit: p => `${cap1(p.verb)} ${laneLabel(p.unit)}`,
   fetch: p => `Download ${TARGET_NAME[p.target] || p.target}`,
   clients: p => `Set the clients for the window of ${TARGET_NAME[p.target] || p.target}`,
   prepare: p => `Build the ${laneOfTarget(p.target)} lane's runtime`,
-  gpu_clock: p => p.cap === 'none' ? 'Lift the GPU clock cap' : `Cap the GPU clock at ${gpuCapName(p.cap)}`};
+  gpu_clock: p => p.cap === 'none' ? 'Lift the GPU clock cap' : `Cap the GPU clock at ${gpuCapName(p.cap)}`,
+  box_setting: p => cap1(boxSays(p.set))};
 const VERB = {unit: p => cap1(p.verb) + ' ' + (LANE_NAME[p.unit] || laneLabel(p.unit)),
   speech_boot: p => p.verb === 'enable' ? 'Start it with the box' : 'Stop starting it with the box', boot_off: () => 'Stop starting it with the box', switch: () => 'Point the boot', flush_cache: () => 'Flush',
   abort_all: () => 'Abort all', smoke: () => 'Run the probe', diag_bundle: () => 'Write the bundle', fit_opencode: () => 'Fit the limits',
   delete_strays: () => 'Delete them', delete_repo: p => p.lose === 'yes' ? 'Delete it anyway' : 'Delete it',
   delete_image: p => p.lose === 'yes' ? 'Delete it anyway' : 'Delete it', delete_runtime: () => 'Delete it', fetch: () => 'Download', clients: () => 'Set the clients', prepare: () => 'Build it',
-  gpu_clock: p => p.cap === 'none' ? 'Lift the cap' : `Cap at ${gpuCapName(p.cap)}`};
+  gpu_clock: p => p.cap === 'none' ? 'Lift the cap' : `Cap at ${gpuCapName(p.cap)}`,
+  box_setting: p => p.set === 'cpu-max none' ? 'Lift the limit' : p.set.startsWith('cpu-max') ? 'Limit it' : p.set.endsWith(' on') ? 'Turn it on' : 'Turn it off'};
 // the GPU clock cap runs as a python job on the server, which hands the page each cap's exact command (its
 // config); the sheet shows that command, not the job's name, unless this machine has no nvidia-smi (ops.js, GC),
 // where None runs nothing and only forgets the cap kept
@@ -1227,6 +1246,7 @@ const argvFor = (name, p) => name === 'unit' ? ['sudo', '-n', '/usr/bin/systemct
   : name === 'fetch' ? ['bash', 'switch-model.sh', p.target, '--fetch']
   : name === 'clients' ? ['bash', 'switch-model.sh', p.target, '--clients']
   : name === 'prepare' ? ['bash', 'lanes/prepare-lane.sh', laneOfTarget(p.target)].concat(['flash', '27b'].includes(laneOfTarget(p.target)) ? [p.target] : [])
+  : name === 'box_setting' ? ((F.config || {}).box_setting_argv || {})[p.set] || ['cockpit', name]
   : name === 'gpu_clock' && GC.has !== false && ((F.config || {}).gpu_clock_argv || {})[p.cap] ? F.config.gpu_clock_argv[p.cap]
   : ['cockpit', name];
 
@@ -2558,6 +2578,7 @@ function renderBanners(state, errors){
     // the start guard holds a start while the last engine's GPU memory is not back, and refuses
     // it if it stays held: that is no crash, and saying "keeps crashing" sent people after one
     if (e.held && e.held_room) add('warn', `${name} waits for memory.`, `${sentence(e.held).replace(/\.$/, '')}. It starts by itself once there is enough, and is refused after 10 minutes: close what is not needed, or stop it and load a lane that needs less.`);
+    else if (e.held && e.held_disk) add('warn', `${name} waits for the disk of its models.`, `${sentence(e.held).replace(/\.$/, '')}. It starts by itself once the disk is there, and stops trying after 10 minutes.`);
     else if (e.held) add('warn', `${name} waits for GPU memory.`, `${sentence(e.held)}. It starts by itself once that memory is back: starting on memory the driver kept is how sglang#40948 froze a DGX Spark until a power cycle.`);
     // the GPU itself: no wait, memory or reboot changes it, and systemd does not start it again.
     // Said while no other lane is up, whose Load is the way out it names: a unit that exited 78
@@ -2619,6 +2640,18 @@ function renderBanners(state, errors){
       ? `Memory fell under ${F.memFloor.gib} GiB with requests running, ${ago} ago. To keep the box out of a livelock: ${F.memFloor.said}.`
       : `Memory fell under ${F.memFloor.gib} GiB with requests running: every generation was aborted ${ago} ago to keep the box out of a livelock.`);
   }
+  // the memory guard stopped a lane (lanes/memory-guard.py): said until that lane serves again, or another one took its place.
+  // One it left down is said while it is down, and one it did not, while systemd starts it
+  const gl = (F.box || {}).guard_last, gu = gl && gl.lane + '.service';
+  // (the speech lane has a collector of its own, and none of an engine's states)
+  const ge = gl && (gu === SPEECH_UNIT ? {state: speechRunning() ? 'ready' : gl.held ? 'stopped' : 'starting'} : engines()[gu]);
+  if (gl && ge && Date.now() / 1000 - gl.at < 86400 && ge.state !== 'ready' && (BESIDE_UNITS.has(gu) || gu === SPEECH_UNIT || !sv || sv[0] === gu)
+      && (gl.held ? UNIT_DOWN.has(ge.state) && !ge.restarting : ge.state !== 'stopped'))
+    add('warn', `${cap1(laneLabel(gu))} was stopped to keep the box from freezing.`,
+      `At ${clockTime(gl.at)} the box had ${(gl.available_mib / 1024).toFixed(1)} GiB of memory left.${(gl.others || []).length ? ` The largest other programs then: ${gl.others.join(', ')}.` : ''} ${
+        gl.held ? 'It was the second time in 30 minutes, so it stays down until you Load it again: close what takes the memory first.'
+          : 'It starts again by itself once there is room, and gives up after 10 minutes: Load it again then.'}${
+        gl.ended === false ? ' It had not ended a few seconds after it was told to.' : ''}`);
   // Cohere's report (2026-10-26): the proxy writes down a tool call whose arguments name an Alibaba
   // Cloud host or a cloud metadata address, whatever the client, and relays it as it came (v6.48)
   const tt = F.toolTargets;

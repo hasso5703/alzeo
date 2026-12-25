@@ -6,8 +6,8 @@
 # lane's, the proxy's and the opencode web server of the Agent tab), the
 # operations switch-model.sh performs (27B, image, video, MiniMax-H3-Image, Kolibri and Nemotron
 # unit installs from fixed staging paths, enable/disable, daemon-reload, the keepalive ceiling drop-in), one
-# read-only forensics wrapper, one fixed kernel-journal read, and the GPU clock cap of the
-# Machine view (the end of this file).
+# read-only forensics wrapper, one fixed kernel-journal read, and the GPU clock cap and the box's own
+# settings of the Machine view (the end of this file).
 # Deliberately free of wildcards now: a glob on install sources once allowed
 # any file, and a glob on sed arguments is still root (its w command writes
 # any file), so switch-model.sh stages at fixed paths and edits the keepalive
@@ -180,3 +180,15 @@ __USER__ ALL=(root) NOPASSWD: /usr/bin/nvidia-smi -lgc 0\,2400
 __USER__ ALL=(root) NOPASSWD: /usr/bin/nvidia-smi -lgc 0\,2200
 __USER__ ALL=(root) NOPASSWD: /usr/bin/nvidia-smi -lgc 0\,2000
 __USER__ ALL=(root) NOPASSWD: /usr/bin/nvidia-smi -rgc
+# The box's own settings (Machine view, v1.73.0): exactly cockpit.py's BOX_SETTINGS, by a file only root can write
+# (dashboard/install-dashboard.sh puts it there). Each argument is spelled whole.
+__USER__ ALL=(root) NOPASSWD: /usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py cpu-max none
+__USER__ ALL=(root) NOPASSWD: /usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py cpu-max 3400
+__USER__ ALL=(root) NOPASSWD: /usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py cpu-max 3000
+__USER__ ALL=(root) NOPASSWD: /usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py cpu-max 2600
+__USER__ ALL=(root) NOPASSWD: /usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py anti-freeze on
+__USER__ ALL=(root) NOPASSWD: /usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py anti-freeze off
+__USER__ ALL=(root) NOPASSWD: /usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py memory-guard on
+__USER__ ALL=(root) NOPASSWD: /usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py memory-guard off
+__USER__ ALL=(root) NOPASSWD: /usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py models-disk on
+__USER__ ALL=(root) NOPASSWD: /usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py models-disk off

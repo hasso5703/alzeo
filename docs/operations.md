@@ -22,6 +22,8 @@ systemctl status qwen38-ocr             # the OvisOCR3 lane (documents read on t
 systemctl status qwen38-image qwen38-image-h3 qwen38-video qwen38-speech   # images, video, speech, when installed
 systemctl status qwen38-keepalive       # keepalive proxy state
 systemctl status qwen38-dashboard       # cockpit state, if you installed it
+systemctl status qwen38-memory-guard    # what stops a lane before another program takes the last of the memory (docs/gb10-memory.md)
+/usr/local/lib/qwen38/box-setting.py state   # the box's own settings, as the cockpit's Machine view sets them (docs/cockpit.md)
 python3 bench/conc-check.py             # does this lane still answer correctly at concurrency 8
 python3 tools/systemone-check.py        # /v1/systemone: every shape, every refusal, mixed with ordinary chat
 # restart the lane that serves; start another one, which stops it (systemd refuses to restart a lane while another is active)

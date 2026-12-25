@@ -374,6 +374,8 @@ def job_phrase(action: str, params: dict) -> str:
         t = p.get("target", "")
         lane = target_lane(t) if t else ""
         return f"build the {lane} lane's runtime" + (f" for {t}" if lane in ("flash", "27b") else "")
+    if action == "box_setting" and p.get("set") in BOX_SETTINGS:
+        return BOX_SETTING_SAYS[p["set"]]
     if action == "gpu_clock" and p.get("cap") in GPU_CLOCK_CAPS:
         return "lift the GPU clock cap" if p["cap"] == "none" else f"cap the GPU clock at {gpu_clock_mhz(p['cap'])}"
     return action + (" " + ", ".join(f"{k} {v}" for k, v in p.items()) if p else "")
@@ -390,7 +392,7 @@ def job_phrase(action: str, params: dict) -> str:
 # this file imports is in it: engine_metrics.py was not, and a change to it alone left the old code
 # running unsaid (found adding engines.py, 2026-11-08).
 CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
-              "agent_relay.py", "engine_metrics.py", "engines.py", "ocr_view.py", "static/index.html") + tuple(
+              "agent_relay.py", "engine_metrics.py", "engines.py", "ocr_view.py", "box-setting.py", "static/index.html") + tuple(
     "static/js/" + p.name for p in sorted((HERE / "static" / "js").glob("*.js")))
 
 
@@ -711,6 +713,44 @@ GPU_CLOCK_TIMEOUT_S = 20                     # nvidia-smi answers in well under 
 # tried, error and said, its last attempt (error None when it held). Written by the gpu_clock job alone.
 GPU_CLOCK: dict = {"set": None, "at": None, "origin": None, "tried": None, "error": None, "said": None}
 GPU_CLOCK_LOCK = threading.Lock()
+
+
+# ── the box's own settings (Machine view, v1.73.0) ────────────────────────────
+# The processor's clock, the kernel's anti-freeze, Alzeo's memory guard and the external disk of the models. box-setting.py does
+# each: install-dashboard.sh puts it where only root can write, and the sudoers file names each of these lines whole. What
+# it reads needs no root, and this process reads it with the repository's copy.
+BOX_SETTING = "/usr/local/lib/qwen38/box-setting.py"
+BOX_SETTING_SAYS = {"cpu-max none": "lift the processor's clock limit",
+                    **{f"cpu-max {m}": f"limit the processor's clock to {int(m):,} MHz" for m in ("3400", "3000", "2600")},
+                    "anti-freeze on": "turn the kernel's anti-freeze on", "anti-freeze off": "turn the kernel's anti-freeze off",
+                    "memory-guard on": "turn the memory guard on", "memory-guard off": "turn the memory guard off",
+                    "models-disk on": "mount the models' disk by itself", "models-disk off": "no longer mount the models' disk by itself"}
+BOX_SETTINGS = tuple(BOX_SETTING_SAYS)      # the only values the action takes
+GUARD_EVENTS = Path("/var/lib/qwen38-memory-guard/events.json")
+
+
+def box_setting_argv(setting: str) -> list:
+    return ["sudo", "-n", "/usr/bin/python3", "-I", BOX_SETTING, *setting.split(" ")]
+
+
+def collect_box() -> dict:
+    """What the box's own settings are now (box-setting.py state), and what the memory guard did last."""
+    global _BOX_SETTING
+    if _BOX_SETTING is None:
+        spec = importlib.util.spec_from_file_location("box_setting_for_cockpit", HERE / "box-setting.py")
+        _BOX_SETTING = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_BOX_SETTING)
+    last = cannot = None
+    try:
+        said = json.loads(GUARD_EVENTS.read_text())
+        cannot = said.get("cannot") if isinstance(said.get("cannot"), str) else None
+        last = next((e for e in reversed(said["events"]) if isinstance(e, dict) and isinstance(e.get("at"), int) and isinstance(e.get("lane"), str)), None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return {**_BOX_SETTING.state(), "helper": os.path.isfile(BOX_SETTING), "guard_last": last, "guard_cannot": cannot}
+
+
+_BOX_SETTING = None
 
 
 def gpu_clock_kept():
@@ -6354,6 +6394,7 @@ TIERS = [
     (5.0, {"pair": collect_pair}),
     # the room a Load needs (v1.70.2): its own thread, as it reads every process's status
     (5.0, {"room": collect_room}),
+    (15.0, {"box": collect_box}),
     (30.0, {"engine_info": collect_engine_info, "engine_table": collect_engine_table, "api": collect_api,
             "repo": collect_repo,
             "kernel": collect_kernel,
@@ -6381,6 +6422,7 @@ STATE["config"] = {"data": {"usable_frac": USABLE_FRAC, "version": VERSION, "dry
                             "zombie_restart": ZOMBIE_RESTART,
                             # the exact command of each GPU clock cap, which the sheet shows before it runs
                             "gpu_clock_argv": GPU_CLOCK_ARGV,
+                            "box_setting_argv": {s: box_setting_argv(s) for s in BOX_SETTINGS},
                             # update_stack runs the installer again (the Agent view's hint);
                             # update is the README's one command, run from this checkout so that
                             # get.sh updates this clone: install.sh alone fetches nothing, and
@@ -6593,6 +6635,14 @@ ACTIONS = {
         "argv": None,
         "timeout": 60,
     },
+}
+
+# The box's own settings (Machine view): each line whole, as its sudoers file allows it
+ACTIONS["box_setting"] = {
+    "danger": "medium",
+    "params": {"set": list(BOX_SETTINGS)},
+    "argv": lambda p: box_setting_argv(p["set"]),
+    "timeout": 90,
 }
 
 # Library's Download: the switch's own target list, and its argv with --fetch, which fetches
@@ -9842,7 +9892,7 @@ def disk_rows(caches: list, runtimes: list) -> list[dict]:
 # nowhere in a panel that says it is the inventory (found with discussion 78, 2026-11-30).
 INVENTORY_KINDS = ("unit", "drop-ins", "sudoers", "wrapper", "runtime", "weights", "backup", "config", "record", "legacy",
                    "pair", "marker", "setting", "launcher", "kept", "opencode", "image", "ple-file", "table", "spill",
-                   "cache", "state", "vibe")
+                   "cache", "state", "vibe", "root", "settings")
 # Library's runtimes and disks, apart from the registry's scan: they walk the venvs (hundreds of thousands of files,
 # 1.75 s on the reference box) and ask docker, which every Delete's plan, rescanning the registry, did again under its
 # lock (code review of v1.51.0). Read by Library's view only, kept STORAGE_TTL.
