@@ -134,7 +134,7 @@ const AUDIT = `(() => {
     const r = (lab && lab !== el ? lab : el).getBoundingClientRect();
     return { w: Math.round(r.width), h: Math.round(r.height) };
   };
-  const taps = [...document.querySelectorAll('button, a[href], select, input:not([type=hidden]), [role=button], [tabindex]')]
+  const taps = [...document.querySelectorAll('button, a[href], select, input:not([type=hidden]), [role=button], [tabindex]:not([tabindex="-1"])')]
     .filter(visible)
     .filter(el => !(el.tagName === 'A' && getComputedStyle(el).display === 'inline'))
     .map(el => ({ sel: sel(el), ...target(el) }))
