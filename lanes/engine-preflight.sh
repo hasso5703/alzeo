@@ -296,7 +296,6 @@ try:
 except Exception:
     e = {}
 miss = "-"
-mw = e.get("measured_with")
 def words(s):
     out = []
     for w in s.split():
@@ -311,8 +310,12 @@ def given(f):
         return bool(g) and g[-1] == want[0]
     g = [have[i:i + len(want)] for i, w in enumerate(have) if want and w == want[0]]
     return bool(g) and g[-1] == want
+have = words(os.environ.get("ROOM_CMD", ""))
+if isinstance(e.get("profiles"), list):
+    # a lane with a choice of window and memory: one need a choice, the one with the settings its command has (room_state)
+    e = dict(e, **next((p for p in e["profiles"] if isinstance(p, dict) and p.get("measured_with") and all(map(given, p["measured_with"]))), {}))
+mw = e.get("measured_with")
 if isinstance(mw, list) and mw:
-    have = words(os.environ.get("ROOM_CMD", ""))
     lost = [f for f in mw if not isinstance(f, str) or not given(f)]
     if lost:
         miss = "?" if not have else " ".join(str(lost[0]).split())

@@ -110,7 +110,7 @@ def label_for(choice: str, window: str) -> str | None:
         ctx = 0
     if ctx >= 1_000_000:
         suffix = " (local, 1M)"
-    elif choice == "mistral-5-nano" and ctx in (131_072, 262_144, 524_288):
+    elif choice in ("mistral-5-nano", "muse-glimmer", "muse-glimmer-derisked") and ctx in (131_072, 262_144, 524_288):
         suffix = f" (local, {ctx // 1024}K)"
     elif ctx:
         suffix = f" (local, {ctx // 1000}K)"

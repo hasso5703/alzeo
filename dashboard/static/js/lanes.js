@@ -164,7 +164,8 @@ function renderLanes(){
     // the same test as the journey's (base.js, laneJourneySteps): the card names the restart
     // only when its Load is that restart
     const owedUpdate = here && laneTarget(unit) === target && (!!updateOwed(unit) || (!!pend && pendAsked));
-    const setNano = unit === MISTRAL_5_NANO_UNIT && !!(e && e.nano) && (st === 'ready' || st === 'degraded');
+    // the lanes whose Load opens on a choice of window and memory: open to change it while they serve
+    const setNano = !!(e && (unit === MISTRAL_5_NANO_UNIT ? e.nano : unit === MUSE_GLIMMER_UNIT && sameTarget && e.muse)) && (st === 'ready' || st === 'degraded');
     c.load.hidden = !has || (here && sameTarget && !owedUpdate && !setNano);
     setText(c.load, setNano && !owedUpdate ? 'Change context & memory' : pend && pendAsked && owedUpdate ? `Load the update of ${LANE_NAME[unit]}`
       : owedUpdate ? `Restart ${LANE_NAME[unit]} to apply the update`

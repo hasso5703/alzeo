@@ -46,13 +46,13 @@ class TheStagedUnit(unittest.TestCase):
         self.units.mkdir()
         self.output = self.t / "muse-glimmer.service"
 
-    def stage(self, memory_class="128", target=None, **more):
+    def stage(self, memory_class="128", target=None, profile=(), **more):
         env = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "HF_CACHE": str(self.t / "hf"),
                "LANES_UNIT_DIR": str(self.units), "QWEN38_MEMORY_CLASS": memory_class, **more}
         if target is not None:
             env["MUSE_GLIMMER_TARGET"] = target
-        return subprocess.run(["bash", str(INSTALLER), "--stage", str(self.output)], capture_output=True,
-                              text=True, env=env, timeout=120)
+        return subprocess.run(["bash", str(INSTALLER), *(("--profile", *profile) if profile else ()), "--stage", str(self.output)],
+                              capture_output=True, text=True, env=env, timeout=120)
 
     def test_selecting_the_base_target_explicitly_keeps_the_default_unit(self):
         result = self.stage()
@@ -125,7 +125,7 @@ class TheStagedUnit(unittest.TestCase):
         self.assertIn("--swa-full-tokens-ratio 0.1", command)
         self.assertIn("--max-total-tokens 1064960", command)
         self.assertRegex(command, r"--max-running-requests 8(?:\s|$)")
-        self.assertIn("--language-model-only", command)
+        self.assertNotIn("--language-model-only", command, "the vision cut off")
         self.assertIn("--kv-cache-dtype bf16", command)
         self.assertIn("--reasoning-parser muse", command)
         self.assertIn("--tool-call-parser muse", command)
@@ -195,13 +195,117 @@ class TheStagedUnit(unittest.TestCase):
         self.assertLessEqual(conflicts, after)
 
 
+    CHOICES = [(w, m) for w in oc_muse_glimmer.WINDOWS for m in oc_muse_glimmer.MEMORY if (w, m) != ("1m", "compact")]
+
+    def test_each_window_and_memory_setting_reaches_the_command_and_is_named_in_the_unit(self):
+        """The window of a request and the cache its requests share: what the unit runs, and the choice it names for the next
+        update and the cockpit, whichever checkpoint it serves."""
+        self.assertEqual(len(self.CHOICES), 11)
+        for target in oc_muse_glimmer.TARGETS:
+            for window, memory in self.CHOICES:
+                with self.subTest(target=target, window=window, memory=memory):
+                    result = self.stage(target=target, profile=(window, memory))
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    unit = self.output.read_text()
+                    command = re.sub(r"\s+", " ", exec_command(unit))
+                    tokens, share, pool = oc_muse_glimmer.flags(window, memory, target)
+                    self.assertIn(f"--context-length {tokens} --mem-fraction-static {share} "
+                                  + (f"--max-total-tokens {pool} " if pool else "--swa-full-tokens-ratio "), command)
+                    self.assertEqual("--max-total-tokens" in command, bool(pool))
+                    self.assertEqual(oc_muse_glimmer.from_unit(unit), (window, memory))
+
+    def test_an_update_and_a_switch_of_checkpoint_keep_the_choice(self):
+        def chosen(**kw):
+            result = self.stage(**kw)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return oc_muse_glimmer.from_unit(self.output.read_text())
+        self.assertEqual(chosen(), ("1m", "shared"), "a new unit")
+        self.assertEqual(chosen(profile=("256k", "compact")), ("256k", "compact"))
+        shutil.copy(self.output, self.units / UNIT)
+        self.assertEqual(chosen(), ("256k", "compact"))
+        self.assertEqual(chosen(target="muse-glimmer-derisked"), ("256k", "compact"))
+        self.assertEqual(chosen(profile=("1m", "dedicated")), ("1m", "dedicated"))
+        # a unit from before the choices, and one that names none this version knows
+        for section in ("", "\n[X-Alzeo]\nProfile=2m huge\n", "\n[X-Alzeo]\nProfile=1m compact\n", "\n# [X-Alzeo]\n# Profile=256k compact\n"):
+            (self.units / UNIT).write_text("[Service]\nExecStart=/bin/true\n" + section)
+            with self.subTest(section=section):
+                self.assertEqual(chosen(), ("1m", "shared"))
+
+    def test_a_choice_that_does_not_exist_is_refused_without_overwriting_the_unit(self):
+        self.output.write_text("existing unit")
+        for profile in (("1m", "compact"), ("2m", "shared"), ("256k", "huge"), ("256K", "shared")):
+            with self.subTest(profile=profile):
+                result = self.stage(profile=profile)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"1m takes shared or dedicated), got: {' '.join(profile)}", result.stderr)
+                self.assertEqual(self.output.read_text(), "existing unit")
+
+    def test_systemd_leaves_the_section_that_names_the_choice_alone(self):
+        """systemd.unit(5): a section whose name begins with X- is ignored completely."""
+        self.assertEqual(self.stage().returncode, 0)
+        unit = self.output.read_text()
+        self.assertEqual(unit.count("\n[X-Alzeo]\nProfile="), 1)
+        self.assertLess(unit.index("[Install]"), unit.index("[X-Alzeo]"), "a key after it would belong to it")
+
+
+class TheChoices(unittest.TestCase):
+    """clients/oc-muse-glimmer.py: one table of the windows and the memory settings, for the installer, the switch, the clients
+    and the cockpit."""
+
+    def test_the_clients_pair_of_every_choice_fits_its_window_and_its_cache(self):
+        for window, memory in TheStagedUnit.CHOICES:
+            with self.subTest(window=window, memory=memory):
+                tokens, prompt, answer = oc_muse_glimmer.pair(window, memory)
+                _, _, pool = oc_muse_glimmer.flags(window, memory)
+                self.assertLessEqual(prompt - 20000 + 43863 + answer, tokens)
+                if pool:
+                    self.assertGreaterEqual(pool, tokens, "a cache under its window refuses what the window promises")
+                    self.assertLessEqual(prompt + answer, int(pool * 0.92 * 0.90))
+
+    def test_more_memory_never_asks_a_smaller_share_nor_holds_less(self):
+        for target in oc_muse_glimmer.TARGETS:
+            for window in oc_muse_glimmer.WINDOWS:
+                shares = [float(oc_muse_glimmer.flags(window, m, target)[1]) for m in oc_muse_glimmer.MEMORY
+                          if oc_muse_glimmer.allowed(window, m)]
+                self.assertEqual(shares, sorted(set(shares)))
+        self.assertLess(max(oc_muse_glimmer.COMPACT_TOKENS.values()), oc_muse_glimmer.SHARED_TOKENS)
+
+    def test_the_other_checkpoint_asks_what_its_weights_weigh_more(self):
+        for window, memory in TheStagedUnit.CHOICES:
+            meta, derisked = (float(oc_muse_glimmer.flags(window, memory, t)[1]) for t in oc_muse_glimmer.TARGETS)
+            self.assertAlmostEqual(derisked - meta, 0.05)
+
+    def test_the_cockpit_is_given_the_same_choices(self):
+        options = oc_muse_glimmer.window_options()
+        self.assertEqual([(w, m) for w in options for m in options[w]["memory"]], TheStagedUnit.CHOICES)
+        for window, memory in TheStagedUnit.CHOICES:
+            tokens, prompt, answer = oc_muse_glimmer.pair(window, memory)
+            own = options[window]["memory"][memory]
+            self.assertEqual((options[window]["tokens"], options[window]["output"]), (tokens, answer))
+            self.assertEqual((own["share"], own["pool"]), (float(oc_muse_glimmer.flags(window, memory)[1]), oc_muse_glimmer.flags(window, memory)[2]))
+            self.assertEqual(own["compaction"], oc_fit_limits.v2_ceiling(prompt, prompt))
+            self.assertEqual(own["compaction_v1"], prompt - 20000)
+
+    def test_the_limits_table_reads_the_choice_from_the_unit(self):
+        with tempfile.TemporaryDirectory(prefix="muse-glimmer-limits-") as directory:
+            unit = pathlib.Path(directory) / "unit"
+            for window, memory in TheStagedUnit.CHOICES:
+                unit.write_text(f"[Install]\n\n[X-Alzeo]\nProfile={window} {memory}\n")
+                for target in oc_muse_glimmer.TARGETS:
+                    with self.subTest(window=window, memory=memory, target=target):
+                        r = subprocess.run(["bash", str(REPO / "clients/oc-limits.sh"), target, "--from", str(unit)],
+                                           capture_output=True, text=True, timeout=30)
+                        _, prompt, answer = oc_muse_glimmer.pair(window, memory)
+                        self.assertEqual((r.returncode, r.stdout.strip()), (0, f"{prompt} {answer} local, {window.upper()}"), r.stderr)
+
+
 class TheServiceInstaller(unittest.TestCase):
     def test_its_help_names_every_option_it_takes(self):
         result = subprocess.run(["bash", str(INSTALLER), "--help"], capture_output=True, text=True, timeout=30,
                                 env={"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"})
         self.assertEqual(result.returncode, 0, result.stderr)
         options = re.findall(r"^  (--[a-z-]+)\)", TEXT, re.M)
-        self.assertEqual(len(options), 5, options)
+        self.assertEqual(len(options), 6, options)
         for option in options:
             self.assertIn(f"install-muse-glimmer.sh {option}", result.stdout)
 
@@ -335,8 +439,8 @@ class TheClientConfiguration(unittest.TestCase):
         self.assertIn("NVFP4", result["name"])
         model = result["models"]["muse-glimmer-1.5-30b"]
         self.assertEqual(model["limit"], {"context": 817000, "input": 817000, "output": 64000})
-        self.assertEqual(model["modalities"], {"input": ["text"], "output": ["text"]})
-        self.assertIs(model["attachment"], False, "opencode offered to attach an image to a lane that reads text only")
+        self.assertEqual(model["modalities"], {"input": ["text", "image"], "output": ["text"]})
+        self.assertIs(model["attachment"], True)
         self.assertEqual(set(model["variants"]), {"xhigh", "high", "medium", "low"})
         for variant in model["variants"].values():
             self.assertIn(variant["chat_template_kwargs"]["reasoning_effort"], {"xhigh", "high", "medium", "low"})
@@ -399,7 +503,7 @@ class TheSwitch(unittest.TestCase):
         self.script.chmod(0o755)
         for f in ("install.sh", "lanes.sh", "boxmem.py", "ckpt-fetch.py", "install-muse-glimmer.sh", "sglang-lane.sh",
                   "sglang-start.sh", "sglang-start-muse.py", "vllm-lane.sh", UNIT + ".template", "oc-limits.sh",
-                  "oc-muse-glimmer.py", "oc-merge-limits.py", "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
+                  "oc-muse-glimmer.py", "oc-fit-limits.py", "oc-merge-limits.py", "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
             shutil.copy(REPO / where(f), mkfile(repo / where(f)))
         self.unit = self.units / UNIT
         self.unit.write_text("[Service]\nExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-muse-glimmer \\\n"
@@ -469,6 +573,58 @@ class TheSwitch(unittest.TestCase):
                 cfg = json.loads(self.oc.read_text())
                 self.assertEqual(cfg["model"], f"muse-glimmer/{SERVED}")
                 self.assertEqual(cfg["provider"]["muse-glimmer"]["models"][SERVED]["name"], name)
+
+    def entry(self):
+        cfg = json.loads(self.oc.read_text())
+        m = cfg["provider"]["muse-glimmer"]["models"][SERVED]
+        return cfg["model"], m["limit"]["context"], m["limit"]["output"], m["name"]
+
+    def test_a_window_and_a_memory_setting_reach_the_unit_and_the_clients_and_stay(self):
+        default = f"muse-glimmer/{SERVED}"
+        rc, out, _ = self.switch("--profile", "256k", "compact")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(oc_muse_glimmer.from_unit(self.unit.read_text()), ("256k", "compact"))
+        self.assertIn("--context-length 262144 ", self.unit.read_text())
+        self.assertEqual(self.entry(), (default, 173000, 64000, "Muse Glimmer 1.5 30B NVFP4 + DFlash-2 (local, 256K)"))
+        # an entry already there follows the next choice, and a switch that names none keeps the unit's
+        rc, out, _ = self.switch("--profile", "1m", "dedicated")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.entry(), (default, 959000, 64000, "Muse Glimmer 1.5 30B NVFP4 + DFlash-2 (local, 1M)"))
+        rc, out, _ = self.switch(target="muse-glimmer-derisked")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(oc_muse_glimmer.from_unit(self.unit.read_text()), ("1m", "dedicated"))
+        self.assertEqual(self.entry()[1:], (959000, 64000, "Muse Glimmer 1.5 30B DERISKED NVFP4 + DFlash-2 (local, 1M)"))
+
+    def test_a_choice_that_does_not_exist_changes_nothing(self):
+        before = self.unit.read_text(), self.oc.read_text()
+        for args, said in ((("--profile", "1m", "compact"), "1m takes shared or dedicated), got: 1m compact"),
+                           (("--profile", "256k"), "--profile takes a window and a memory setting"),
+                           (("--profile", "9k", "shared"), "got: 9k shared")):
+            with self.subTest(args=args):
+                rc, out, calls = self.switch(*args)
+                self.assertNotEqual(rc, 0)
+                self.assertIn(said, out)
+                self.assertEqual((self.unit.read_text(), self.oc.read_text(), calls), (*before, ""))
+        rc, out, calls = self.switch("--profile", "256k", "compact", target="stock")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("--profile is for muse-glimmer and muse-glimmer-derisked", out)
+
+    def test_the_clients_alone_follow_the_unit_and_the_default_stays(self):
+        """./switch-model.sh muse-glimmer --clients, which the cockpit runs before a restart of a lane that is not the boot one,
+        and install.sh after its installer put in a unit for the other checkpoint."""
+        self.assertEqual(self.switch()[0], 0)
+        cfg = json.loads(self.oc.read_text())
+        cfg["model"], keep = "qwen38/qwen3.8-27b", cfg["compaction"]
+        self.oc.write_text(json.dumps(cfg))
+        self.unit.write_text(self.unit.read_text().replace("Profile=1m shared", "Profile=512k compact"))
+        rc, out, calls = self.switch("--clients")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.entry(), ("qwen38/qwen3.8-27b", 435000, 64000, "Muse Glimmer 1.5 30B NVFP4 + DFlash-2 (local, 512K)"))
+        self.assertEqual(json.loads(self.oc.read_text())["compaction"], keep, "sized for the model opencode starts on")
+        self.assertNotRegex(calls, r"docker run|systemctl (enable|disable|start|stop|restart) qwen38-")
+        rc, out, _ = self.switch("--clients", target="muse-glimmer-derisked")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("./switch-model.sh muse-glimmer --clients", out)
 
     def test_the_checkpoint_switched_to_is_recorded_as_the_operators_choice(self):
         block = self.script.read_text().split('if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; then')[1]

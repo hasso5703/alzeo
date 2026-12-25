@@ -1159,14 +1159,21 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
                  WITHOUT one it is never refused, told instead ("warn", fits stays True): the steps of 2026-12-24 under
                  occupied memory pushed the occupier to swap, so its true minimum is not measured.
     A need measured with given settings of its unit (measured_with) holds only where CONFIGS, the installed units' text,
-    has them all: the 27B's unit is installed from three templates under one name; otherwise nothing is said of it.
+    has them all: the 27B's unit is installed from three templates under one name; otherwise nothing is said of it. A lane
+    with a choice of window and memory (Muse Glimmer) has one need a choice, each with its settings (profiles): the one its
+    unit runs is its need, and all of them go to the page, which weighs the choices before a Load.
     OTHERS, every other holder of 1 GiB or more ({name, pid, mib, gpu}), go through with their sum: the pool of Now shows
     them apart from the system and from the lane (discussion #99)."""
-    units = {}
+    units, profiles = {}, {}
     serve = serving_holds_mib if serving else 0
     for unit, e in ((table or {}).get("units") or {}).items():
         if not isinstance(e, dict):
             continue
+        if isinstance(e.get("profiles"), list):
+            own = [p for p in e["profiles"] if isinstance(p, dict) and isinstance(p.get("need_mib"), int) and p.get("measured_with")]
+            profiles[unit] = {str(p.get("choice")): p["need_mib"] for p in own}
+            text = (configs or {}).get(unit)
+            e = {**e, **next((p for p in own if isinstance(text, str) and all(has_setting(text, f) for f in p["measured_with"])), {})}
         mw = e.get("measured_with")
         if isinstance(mw, list) and mw:
             text = (configs or {}).get(unit)
@@ -1205,7 +1212,7 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
                 units[unit]["target_shares"] = {k: float(x) for k, x in ts.items()}
     free_after = None if avail_mib is None else int(avail_mib) + (max(0, int(serving_holds_mib or 0)) if serving else 0)
     return {"avail_mib": avail_mib, "serving": serving, "serving_holds_mib": serve, "free_after_mib": free_after,
-            "holders": list(holders or []), "units": units, "mem_total_mib": mem_total_mib,
+            "holders": list(holders or []), "units": units, "profiles": profiles, "mem_total_mib": mem_total_mib,
             "keep_mib": ROOM_FLOOR_MIB + ROOM_MARGIN_MIB, "others": list(others or []),
             # None: a lane beside that runs, whose memory could not be read
             "side_holds_mib": {u: m if isinstance(m, int) else None for u, m in (side_holds or {}).items()},

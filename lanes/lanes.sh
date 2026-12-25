@@ -1002,6 +1002,13 @@ muse_glimmer_target(){  # $1 a unit file, $2 install-muse-glimmer.sh
     echo muse-glimmer
   fi
 }
+# The window of a request the unit in place names, in tokens (its choice, clients/oc-muse-glimmer.py): the clients' names say it.
+muse_glimmer_window(){  # $1 a unit file, $2 oc-muse-glimmer.py
+  local w m t=""
+  read -r w m < <(python3 -IB "$2" --installed "$1" 2>/dev/null) || true
+  read -r t _ < <(python3 -IB "$2" --pair "${w:-1m}" "${m:-shared}" 2>/dev/null) || true
+  echo "${t:-1048576}"
+}
 muse_glimmer_size(){  # $1 muse-glimmer or muse-glimmer-derisked, $2 install-muse-glimmer.sh
   local var=MUSE_GB w i
   [ "$1" = muse-glimmer-derisked ] && var=MUSE_DERISKED_GB

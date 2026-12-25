@@ -4056,14 +4056,16 @@ if [ "$OC_INKLING" -eq 1 ]; then
   OC_INKLING_CTX="${OC_INKLING_PAIR%% *}"; OC_INKLING_OUT="$(echo "$OC_INKLING_PAIR" | cut -d' ' -f2)"
   OC_INKLING_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label inkling 1048576 || true)"
 fi
-# The Muse Glimmer 1.5 30B lane, its own provider (its own served model) with its unit, at its one window.
+# The Muse Glimmer 1.5 30B lane, its own provider (its own served model) with its unit, at the window and on the cache its unit
+# names (clients/oc-muse-glimmer.py).
 [ -f "$MUSE_GLIMMER_UNIT_PATH" ] && OC_MUSE_GLIMMER=1
-OC_MUSE_GLIMMER_CTX=""; OC_MUSE_GLIMMER_OUT=""; OC_MUSE_GLIMMER_NAME=""
+OC_MUSE_GLIMMER_CTX=""; OC_MUSE_GLIMMER_OUT=""; OC_MUSE_GLIMMER_NAME=""; OC_MUSE_GLIMMER_WINDOW=""
 if [ "$OC_MUSE_GLIMMER" -eq 1 ]; then
-  OC_MUSE_GLIMMER_PAIR="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer)" \
+  OC_MUSE_GLIMMER_WINDOW="$(muse_glimmer_window "$MUSE_GLIMMER_UNIT_PATH" "$REPO_DIR/clients/oc-muse-glimmer.py")"
+  OC_MUSE_GLIMMER_PAIR="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer --from "$MUSE_GLIMMER_UNIT_PATH")" \
     || die "oc-limits.sh refused muse-glimmer (repo bug: please open an issue)"
   OC_MUSE_GLIMMER_CTX="${OC_MUSE_GLIMMER_PAIR%% *}"; OC_MUSE_GLIMMER_OUT="$(echo "$OC_MUSE_GLIMMER_PAIR" | cut -d' ' -f2)"
-  OC_MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$MUSE_GLIMMER_POINT_CHOICE" 1048576 || true)"
+  OC_MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$MUSE_GLIMMER_POINT_CHOICE" "$OC_MUSE_GLIMMER_WINDOW" || true)"
 fi
 # The two TensorFold lanes' pairs: each its window, 524,288 tokens a request (oc-limits.sh says why), from one provider
 # script for the two (oc-tensorfold.py).
@@ -4813,6 +4815,14 @@ if [ -f "$OC_USER_CFG" ]; then
     fi
     unset _q4c _q4i _q4o
   fi
+  # and the Muse Glimmer 1.5 30B lane's follows the window and the cache its unit names, with its name
+  if [ "${OC_MUSE_GLIMMER:-0}" -eq 1 ] && [ -n "${OC_MUSE_GLIMMER_CTX:-}" ]; then
+    python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_USER_CFG" muse-glimmer muse-glimmer-1.5-30b \
+      "$OC_MUSE_GLIMMER_CTX" "$OC_MUSE_GLIMMER_OUT" >/dev/null \
+      || { [ $? -eq 3 ] || echo "NOTE: could not update the Muse Glimmer 1.5 30B limits in $OC_USER_CFG; check them by hand ($OC_MUSE_GLIMMER_CTX $OC_MUSE_GLIMMER_OUT)"; }
+    python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$OC_USER_CFG" muse-glimmer "$MUSE_GLIMMER_POINT_CHOICE" "$OC_MUSE_GLIMMER_WINDOW" \
+      || echo "NOTE: check the Muse Glimmer 1.5 30B name in $OC_USER_CFG"
+  fi
   # The user's OpenCode file can predate a change to the installed window.
   if [ "${OC_MISTRAL_5_NANO:-0}" -eq 1 ] && [ -n "${OC_MISTRAL_5_NANO_CTX:-}" ]; then
     read -r _nc _ni _no < <(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --limits "$OC_MISTRAL_5_NANO_CTX" "$OC_MISTRAL_5_NANO_OUT") \
@@ -4868,7 +4878,7 @@ if [ "$INKLING_BOOT" -eq 1 ] && [ "$OC_INKLING" -eq 1 ]; then
 fi
 if [ "$MUSE_GLIMMER_BOOT" -eq 1 ] && [ "$OC_MUSE_GLIMMER" -eq 1 ]; then
   # the Muse Glimmer lane is this box's lane: opencode's default stays on it
-  OC_POINT_LANE=muse-glimmer; OC_POINT_CHOICE="$MUSE_GLIMMER_POINT_CHOICE"; OC_POINT_WINDOW=1048576
+  OC_POINT_LANE=muse-glimmer; OC_POINT_CHOICE="$MUSE_GLIMMER_POINT_CHOICE"; OC_POINT_WINDOW="${OC_MUSE_GLIMMER_WINDOW:-1048576}"
 fi
 if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ]; then
   # the Qwen4 35B-A3B lane is this box's lane: opencode's default stays on it

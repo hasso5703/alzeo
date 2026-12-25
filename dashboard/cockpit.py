@@ -4135,15 +4135,18 @@ UNIT_PATHS = {"qwen38-sglang.service": SYSTEMD_DIR / "qwen38-sglang.service",
 UNIT_TARGET_CACHE: dict = {}
 
 
-def _nano_module():
-    spec = importlib.util.spec_from_file_location("oc_nano_for_cockpit", HERE.parent / "clients/oc-mistral-5-nano.py")
+def _client_module(name, file):
+    spec = importlib.util.spec_from_file_location(name, HERE.parent / "clients" / file)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-_NANO = _nano_module()
+_NANO = _client_module("oc_nano_for_cockpit", "oc-mistral-5-nano.py")
 _NANO_OPTIONS = _NANO.window_options()
+# the Muse Glimmer 1.5 30B lane's two choices, its window and its shared cache, the same way
+_MUSE = _client_module("oc_muse_for_cockpit", "oc-muse-glimmer.py")
+_MUSE_OPTIONS = _MUSE.window_options()
 
 
 def nano_settings(text):
@@ -4155,8 +4158,16 @@ def nano_settings(text):
         return {"unknown": True, "windows": _NANO_OPTIONS}
 
 
+def muse_settings(text):
+    """The window and the cache the installed unit of the Muse Glimmer lane names, distinct from a running engine's."""
+    window, memory = _MUSE.from_unit(text)
+    return {"window": window, "memory": memory, "windows": _MUSE_OPTIONS}
+
+
 def switch_command(params):
     cmd = ["bash", str(REPO_DIR / "switch-model.sh"), params["target"]]
+    if "muse_window" in params:
+        cmd.extend(["--profile", params["muse_window"], params["muse_memory"]])
     if params.get("nano_boot") == "only":
         cmd.append("--nano-boot-only")
     elif "nano_window" in params:
@@ -4176,6 +4187,18 @@ def nano_options(params):
             or params["nano_window"] not in _NANO.WINDOWS or params["nano_budget"] not in _NANO.BUDGETS
             or params["nano_boot"] not in ("keep", "select")):
         raise ValueError("invalid Nano settings")
+    return {k: params[k] for k in sorted(names)}
+
+
+def muse_options(params):
+    """The Muse Glimmer lane's window and cache in a switch's parameters, {} when it names none: a closed list, as every
+    parameter of an action."""
+    names = {"muse_window", "muse_memory"}
+    if not any(isinstance(k, str) and k.startswith("muse_") for k in params):
+        return {}
+    if (set(params) != names | {"target"} or params["target"] not in _MUSE.TARGETS
+            or any(not isinstance(params[k], str) for k in names) or not _MUSE.allowed(params["muse_window"], params["muse_memory"])):
+        raise ValueError("invalid Muse Glimmer settings")
     return {k: params[k] for k in sorted(names)}
 
 
@@ -4300,7 +4323,7 @@ def unit_target(unit: str) -> dict:
         if repo == model and var in VAR2TARGET:
             target = VAR2TARGET[var]
             break
-    out = {"model": model, "target": target}
+    out = {"model": model, "target": target, **({"muse": muse_settings(text)} if unit == MUSE_GLIMMER_UNIT else {})}
     UNIT_TARGET_CACHE[unit] = (mtime, out)
     return out
 
@@ -4671,7 +4694,7 @@ def collect_room():
     # reads it), and the settings a need was measured with (lc.room_state skips a need its installed unit lacks)
     shares, configs = {}, {}
     for unit, e in ((table or {}).get("units") or {}).items():
-        if not isinstance(e, dict) or not (e.get("kind") == "share" or e.get("measured_with")):
+        if not isinstance(e, dict) or not (e.get("kind") == "share" or e.get("measured_with") or e.get("profiles")):
             continue
         try:
             text = unit_in_force(unit)              # never what its comments say of a flag
@@ -6395,7 +6418,8 @@ ACTIONS["fetch"] = {
 # have pointed the boot at it (base.js, laneJourneySteps; review of v1.48.0, 2026-11-13).
 ACTIONS["clients"] = {
     "danger": "low",
-    "params": {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41", "mistral-5-nano"]},
+    "params": {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41", "mistral-5-nano",
+                              "muse-glimmer", "muse-glimmer-derisked"]},
     "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"], "--clients"],
     "timeout": 300,
 }
@@ -9895,11 +9919,11 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
             return 400, {"error": f"invalid {key}"}
         clean[key] = val
     try:
-        extra = nano_options(params)
+        extra = nano_options(params) or muse_options(params)
     except ValueError as exc:
         return 400, {"error": str(exc)}
     if extra and name != "switch":
-        return 400, {"error": "invalid Nano settings"}
+        return 400, {"error": f"invalid {'Nano' if 'nano_boot' in extra else 'Muse Glimmer'} settings"}
     clean.update(extra)
     if name == "unit" and clean["unit"] == AGENT_UNIT and (CONFIG_DIR / "opencode.off").exists():
         return 409, {"error": "OpenCode integration is off. Re-enable with ./install.sh --with-opencode."}

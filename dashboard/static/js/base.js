@@ -534,6 +534,10 @@ const laneKind = unit => {
     const unconfirmed = servingEngine()?.[0] === unit && !live;
     return 'Text and images, ' + label + (unconfirmed ? ' saved context' : ' context');
   }
+  if (unit === MUSE_GLIMMER_UNIT){
+    const cfg = (engines()[unit] || {}).muse, n = live || cfg?.windows?.[cfg.window]?.tokens;
+    return n ? 'Text and images, ' + (n === 1048576 ? '1M' : n / 1024 + 'K') + ' context' : k;
+  }
   return w >= 1000000 && /262K tokens/.test(k) ? k.replace('262K tokens', '1M tokens') : k;
 };
 // A lane without a unit is showing the install recipe. Never brand an unknown running build.
@@ -1058,7 +1062,7 @@ const EXPLAIN = {
       : TARGET_UNIT(p.target) === MISTRAL_5_NANO_UNIT ? `fetches and verifies the Nano checkpoint and prepares Alzeo GB10 Engine`
       : TARGET_UNIT(p.target) === LFM3_UNIT ? `puts in its unit for this checkpoint, and makes ${LANE_NAME[LFM3_UNIT]} opencode's default model, with its compaction`
       : TARGET_UNIT(p.target) === INKLING_UNIT ? `fetches what its checkpoint lacks, puts in its unit for it, and makes ${LANE_NAME[INKLING_UNIT]} opencode's default model, with its compaction`
-      : TARGET_UNIT(p.target) === MUSE_GLIMMER_UNIT ? `fetches what its checkpoint and its assistant lack, puts in its unit for them, and makes ${LANE_NAME[MUSE_GLIMMER_UNIT]} opencode's default model, with its compaction`
+      : TARGET_UNIT(p.target) === MUSE_GLIMMER_UNIT ? `fetches what its checkpoint and its assistant lack, puts in its unit for them${p.muse_window ? ` at ${museSaid(p)}` : ''}, and makes ${LANE_NAME[MUSE_GLIMMER_UNIT]} opencode's default model, with its compaction`
       : TARGET_UNIT(p.target) === QWEN4_35B_UNIT ? `fetches what its checkpoint and its draft lack, puts in its unit for them, and makes ${LANE_NAME[QWEN4_35B_UNIT]} opencode's default model, with its compaction`
       : isTensorfold(TARGET_UNIT(p.target)) ? `fetches what its checkpoint and its draft lack, makes its view of them and puts in its unit for it, and makes ${LANE_NAME[TARGET_UNIT(p.target)]} opencode's default model, with its compaction`
       : isNemotron(TARGET_UNIT(p.target)) ? `points its unit at this checkpoint and its memory share, and makes ${LANE_NAME[TARGET_UNIT(p.target)]} opencode's default model, with its compaction`
@@ -1151,7 +1155,8 @@ const argvFor = (name, p) => name === 'unit' ? ['sudo', '-n', '/usr/bin/systemct
   : name === 'speech_boot' ? ['sudo', '-n', '/usr/bin/systemctl', p.verb, SPEECH_UNIT]
   : name === 'fit_opencode' ? ['python3', 'clients/oc-fit-limits.py', '--restart-agent']
   : name === 'boot_off' ? ['sudo', '-n', '/usr/bin/systemctl', 'disable', p.unit]
-  : name === 'switch' ? ['bash', 'switch-model.sh', p.target].concat(p.nano_boot === 'only' ? ['--nano-boot-only'] : p.nano_window ? [p.nano_boot === 'keep' ? '--nano-load' : '--nano-profile', p.nano_window, p.nano_budget] : [])
+  : name === 'switch' ? ['bash', 'switch-model.sh', p.target].concat(p.nano_boot === 'only' ? ['--nano-boot-only'] : p.nano_window ? [p.nano_boot === 'keep' ? '--nano-load' : '--nano-profile', p.nano_window, p.nano_budget]
+    : p.muse_window ? ['--profile', p.muse_window, p.muse_memory] : [])
   : name === 'fetch' ? ['bash', 'switch-model.sh', p.target, '--fetch']
   : name === 'clients' ? ['bash', 'switch-model.sh', p.target, '--clients']
   : name === 'prepare' ? ['bash', 'lanes/prepare-lane.sh', laneOfTarget(p.target)].concat(['flash', '27b'].includes(laneOfTarget(p.target)) ? [p.target] : [])
@@ -1189,7 +1194,7 @@ function syncInert(){
 }
 function openSheet(focusId = 'sh-go'){
   const a = document.activeElement; OPENER.sheet = a && !a.closest('#scrim') ? a : OPENER.sheet;
-  show('sh-nano', !!(SHEET && SHEET.nano));
+  show('sh-nano', !!(SHEET && (SHEET.nano || SHEET.muse)));
   $('scrim').hidden = false; syncInert(); setTimeout(() => $(focusId).focus(), 0);
 }
 // A result's screen takes the shape of what it shows: its own proportions, as wide as the
@@ -1415,7 +1420,7 @@ const SIDE_LANE = {[IMAGE_UNIT]: 'image', [VIDEO_UNIT]: 'video', [KOLIBRI_UNIT]:
 // the clients: back from 1M they kept a context of 830,000 tokens where the proxy refuses a prompt past 250,000, and
 // on the way to 1M they kept 205,000 (code review of v1.48.0, 2026-11-12; the FP4-Local lane's since v1.45.2). Its Load
 // now sets them first, with the step that sets them at every other Load, and a Load that starts nothing adds nothing.
-const WINDOW_CLIENTS = new Set([MISTRAL_5_NANO_UNIT, FLASH_LOCAL_UNIT, FLASH_UNSLOTH_UNIT, DEEPSEEK_V41_UNIT]);
+const WINDOW_CLIENTS = new Set([MISTRAL_5_NANO_UNIT, FLASH_LOCAL_UNIT, FLASH_UNSLOTH_UNIT, DEEPSEEK_V41_UNIT, MUSE_GLIMMER_UNIT]);
 // the window those clients are set for: the one its unit starts with, or on the DeepSeek lane, whose unit names none (its
 // installer writes it in the model), the 512K its clients are given (clients/oc-deepseek-v41.py, WINDOW)
 const windowOf = unit => isDs4(unit) ? `the 512K window ${LANE_NAME[unit]} gives its clients`
@@ -1491,8 +1496,13 @@ function besideJourneySteps(unit){
   return steps;
 }
 
-function laneJourneySteps(target, nano = null){
+function laneJourneySteps(target, plan = null){
   const unit = TARGET_UNIT(target);
+  // the choices of the Load's window: the Nano's (a window, a memory budget, the boot) or Muse Glimmer's (a window, a memory
+  // setting), null for every other lane
+  const nano = plan && plan.nano_window ? plan : null, muse = plan && plan.muse_window ? plan : null;
+  const museNow = muse ? (engines()[unit] || {}).muse || {} : null;
+  const museNew = !!muse && (museNow.window !== muse.muse_window || museNow.memory !== muse.muse_memory);
   // a lane beside every lane: its Load downloads what it lacks, enables it and
   // starts it, and stops nothing (no switch drives it)
   if (BESIDE_UNITS.has(unit)) return besideJourneySteps(unit);
@@ -1528,7 +1538,7 @@ function laneJourneySteps(target, nano = null){
   // it (a lane started as installed is not the boot lane) or switch it back, which no update
   // asked for (found in review, 2026-10-17). The lane's card asks the same of it (lanes.js).
   const sv0 = servingEngine();
-  if (!nano && sv0 && sv0[0] === unit && laneTarget(unit) === target && (updateOwed(unit) || applies))
+  if (!nano && !museNew && sv0 && sv0[0] === unit && laneTarget(unit) === target && (updateOwed(unit) || applies))
     return steps.concat(!WINDOW_CLIENTS.has(unit) ? [] : bootUnit() === unit ? [clientsStep(unit, target)] : [clientsOnlyStep(unit, target)],
                         [{name: 'unit', params: {verb: 'restart', unit}, title: `Restart ${LANE_NAME[unit]} on what the update installed`,
              desc: `It answers again in ${readyIn(unit)}.` + (isImageLane(unit) || unit === VIDEO_UNIT ? ' A generation in flight is lost.' : '')}]);
@@ -1568,10 +1578,11 @@ function laneJourneySteps(target, nano = null){
         + (nano.nano_boot === 'keep' ? 'Keeps the current startup settings.' : 'Makes Nano the model that starts at boot.' + nanoBootSides())
         + (F.ocEnabled === false ? '' : ' ' + AGENT_RESTART)});
   } else if (enabled !== unit || (curTarget && curTarget !== target) || (!curTarget && LANE_TARGETS[unit].length > 1 && target !== LANE_TARGETS[unit][0])
-      || !whole || (pend && pendAsked && !applies))
+      || !whole || (pend && pendAsked && !applies) || museNew)
     // for a boot lane that lacks a file, the step fetches or copies it: up to 102 GB, not a check
-    steps.push({name: 'switch', params: {target},
-      title: pend && pendAsked && !applies ? `Put the update of ${LANE_NAME[unit]} in place`
+    steps.push({name: 'switch', params: {target, ...muse},
+      title: museNew ? `Set ${LANE_NAME[unit]} to ${museSaid(muse)}`
+        : pend && pendAsked && !applies ? `Put the update of ${LANE_NAME[unit]} in place`
         : whole || enabled !== unit ? `Point the boot at ${TARGET_NAME[target]}` : `Bring back what ${LANE_NAME[unit]} lacks`,
       desc: pend && pendAsked && !applies ? 'Fetches the checkpoint its new unit reads, puts that unit in place and makes this lane the one enabled at boot. Nothing restarts.'
         : whole ? 'Verifies the checkpoint, downloads what this box lacks of it and makes this lane the one enabled at boot. Nothing restarts.'
@@ -1586,7 +1597,12 @@ function laneJourneySteps(target, nano = null){
   // next start loads, and the restart is still owed. Read against the unit's file alone, the
   // journey had no step left and said "already serving" of a checkpoint that was not
   // (found 2026-10-05: flash served while its unit pointed at flash-uncensored).
-  const served = servedTarget(unit), owed = !!(served && served !== target);
+  // The same of a window or a memory setting put in Muse Glimmer's unit while its engine served: what the engine says it runs
+  // with is told from what its unit names now.
+  const live = muse && F.liveEngine?.unit === unit ? F.liveEngine : null, asked = muse ? museNow.windows?.[muse.muse_window] : null;
+  const museOwed = !!live && !!asked && ((live.window > 0 && live.window !== asked.tokens)
+    || (live.share > 0 && target === LANE_TARGETS[unit][0] && live.share !== asked.memory?.[muse.muse_memory]?.share));
+  const served = servedTarget(unit), owed = !!(served && served !== target) || museOwed;
   // The image engine says what it serves (cockpit.py, once per life of its unit): a switch
   // that only points the unit at the checkpoint it already serves owes no restart, which
   // would end a generation for nothing.
@@ -1596,7 +1612,7 @@ function laneJourneySteps(target, nano = null){
   const updated = !!updateOwed(unit);
   if (serving && serving[0] === unit && (switched || updated))
     steps.push({name: 'unit', params: {verb: 'restart', unit},
-      title: nano ? 'Restart Nano with these settings' : switched ? `Restart ${LANE_NAME[unit]} on the new checkpoint` : `Restart ${LANE_NAME[unit]} on what the update installed`,
+      title: nano ? 'Restart Nano with these settings' : museNew || museOwed ? `Restart ${LANE_NAME[unit]} with these settings` : switched ? `Restart ${LANE_NAME[unit]} on the new checkpoint` : `Restart ${LANE_NAME[unit]} on what the update installed`,
       desc: `It answers again in ${readyIn(unit)}.` + (isImageLane(unit) || unit === VIDEO_UNIT ? ' A generation in flight is lost.' : '')});
   else if (!serving || serving[0] !== unit)
     steps.push({name: 'unit', params: {verb: 'start', unit}, title: `Start ${LANE_NAME[unit]}`, desc: `It loads and answers in ${readyIn(unit)}.`});
@@ -1768,6 +1784,7 @@ function pickNano(target, opts){
     drawn = fitting();
     for (const option of budget.options){
       const fraction = info.memory[option.value];
+      option.disabled = false;      // Muse Glimmer's Load, in the same window, may have closed one
       if (!fraction) continue;
       const size = total ? fmtGiB(fraction * total) : (100 * fraction).toFixed(1) + '%';
       const nr = weigh(option.value);
@@ -1809,6 +1826,83 @@ function pickNano(target, opts){
   return read();
 }
 
+// Muse Glimmer's two choices, in the same place of the Load's window: the window of a request and the cache its requests share.
+// What each takes of the memory is measured on the reference box (lanes/room.json, profiles). The lane sizes its cache to what
+// it finds, as every SGLang lane: a choice the box has too little for now is told, with the numbers, never refused.
+const museSaid = p => p.muse_window.toUpperCase() + ' · ' + nanoBudgetLabel[p.muse_memory];
+// Tokens of the shared cache the largest setting got on a 128 GB GX10 (docs/muse-glimmer-lane.md): a reference, never a limit.
+const MUSE_GX10_POOL = 0;
+function pickMuse(target, opts){
+  const unit = MUSE_GLIMMER_UNIT, cfg = (engines()[unit] || {}).muse;
+  if (TARGET_UNIT(target) !== unit || !cfg || !cfg.windows || !$('sh-nano')) return null;
+  const panel = $('sh-nano'), windowPick = $('sh-nano-window'), budget = $('sh-nano-budget');
+  panel.disabled = false;
+  windowPick.value = cfg.window || '1m'; budget.value = cfg.memory || 'shared';
+  show('sh-nano-boot-row', false);
+  // each setting by its own journey: the one it serves with now starts nothing, and is never said not to fit
+  const weigh = m => { const js = laneJourneySteps(target, {muse_window: windowPick.value, muse_memory: m});
+    return startsLane(js, unit) ? museRoom(target, windowPick.value, m, js) : null; };
+  const takes = m => cfg.windows[windowPick.value].memory[m];
+  const fitting = () => [...budget.options].map(o => !takes(o.value) || (weigh(o.value) || {fits: true}).fits).join();
+  let drawn = '';
+  const read = () => {
+    const k = windowPick.value, info = cfg.windows[k];
+    // a cache smaller than the window would refuse what the window promises: the 1M window starts at the balanced one
+    if (!takes(budget.value)) budget.value = 'shared';
+    const m = budget.value, chosen = weigh(m), own = info.memory[m];
+    drawn = fitting();
+    for (const option of budget.options){
+      const has = !!takes(option.value), need = has ? museNeed(target, k, option.value) : null, nr = has ? weigh(option.value) : null;
+      option.disabled = !has;
+      setText(option, nanoBudgetLabel[option.value] + (!has ? ' · up to 512K' : need ? ' · ' + roomGiB(need) + ' GiB' : '')
+        + (nr && !nr.fits ? ' · tight now' : ''));
+    }
+    const purpose = {compact: 'One whole request at a time, and room for other programs.', shared: 'Several long conversations at once.',
+                     dedicated: 'The largest cache, for a box dedicated to it.'};
+    const need = museNeed(target, k, m), after = chosen && chosen.fits ? chosen.free - chosen.need : null;
+    setText('sh-nano-memory', purpose[m] + (chosen && !chosen.fits ? ' ' + museRoomSaid(m, chosen)
+      : after != null ? ` The box would keep about ${roomDown(after)} GiB free.` : need ? '' : ' What it takes on this checkpoint is not measured yet.'));
+    const cap = F.globalPromptCeiling, major = F.ocEnabled && (F.ocMajor || F.agent?.major_choice);
+    const client = cap > 0 && cap < info.tokens ? 'The proxy limits prompts to ' + fmtN(cap) + ' tokens.'
+      : F.ocEnabled === false ? 'OpenCode integration is off.'
+      : major ? 'OpenCode ' + major + ' normally compacts near ' + fmtN(major === '1' ? own.compaction_v1 : own.compaction) + '.'
+      : 'Compaction depends on the OpenCode version and settings.';
+    const live = F.liveEngine;
+    const matching = live?.unit === unit && live.window === info.tokens && live.pool > 0 && servedTarget(unit) === target
+      && cfg.window === k && cfg.memory === m && textReady() && !updateOwed(unit);
+    const pool = matching ? 'Current shared cache · ' + fmtN(live.pool) + ' tokens.'
+      : own.pool ? 'Shared cache · ' + fmtN(own.pool) + ' tokens.'
+      : MUSE_GX10_POOL ? 'GX10 reference · ' + fmtN(MUSE_GX10_POOL) + ' tokens of shared cache. Capacity varies at load.' : 'The shared cache takes what its share of the memory gives.';
+    setText('sh-nano-oc', fmtN(info.tokens) + ' tokens including the answer. ' + client + ' ' + pool);
+    return {muse_window: k, muse_memory: m};
+  };
+  panel.onchange = () => {
+    if (!SHEET || SHEET.running || SHEET.target !== target || panel.disabled) return;
+    drawJourney(target, opts, read(), true);
+  };
+  panel.onroom = () => { if (drawn !== fitting()) panel.onchange(); };
+  return read();
+}
+// What a choice takes from an empty box at its lowest point, in MiB, null when it was not measured (lanes/room.json).
+function museNeed(target, w, m){
+  const need = (((F.room || {}).profiles || {})[MUSE_GLIMMER_UNIT] || {})[`${target} ${w} ${m}`];
+  return typeof need === 'number' ? need : null;
+}
+function museRoom(target, w, m, steps){
+  const r = F.room, need = museNeed(target, w, m);
+  if (need == null || typeof r.free_after_mib !== 'number') return null;
+  const keep = r.keep_mib || 4096, freed = roomFreedBy(steps);
+  if (freed == null) return null;
+  const free = r.free_after_mib + freed, short = Math.max(0, need + keep - free);
+  return {need, keep, short, fits: short === 0, free, steps};
+}
+function museRoomSaid(m, nr){
+  const serving = F.room && F.room.serving && F.room.serving !== MUSE_GLIMMER_UNIT ? F.room.serving : null;
+  return `${nanoBudgetLabel[m]} takes ${roomUp(nr.need)} GiB from an empty box, and this one `
+    + (serving ? `would have ${roomDown(nr.free)} GiB once ${laneLabel(serving)} stops` : `has ${roomDown(nr.free)} GiB available`)
+    + `: it would start with a smaller cache.${roomHolders(nr.steps)} Choose a smaller setting, or close what is not needed.`;
+}
+
 function askJourney(target, opts = {}){
   if (offline) return toast('The cockpit is unreachable right now: nothing can be started.', 'err');
   if (loadRunning()) return toast(LOAD_RUNNING, 'warn');
@@ -1821,10 +1915,11 @@ function askJourney(target, opts = {}){
   // v1.70.2: a lane that would not fit once the serving lane stops is refused BEFORE any
   // step runs, so the lane that serves keeps serving, and the numbers say what to close
   // the Nano's window is where a smaller budget is chosen: it opens, and weighs each budget itself (pickNano, drawJourney)
-  const plan = unit === MISTRAL_5_NANO_UNIT ? [] : laneJourneySteps(target, null);
+  // (and Muse Glimmer's, a window that weighs its own choices too)
+  const plan = unit === MISTRAL_5_NANO_UNIT || unit === MUSE_GLIMMER_UNIT ? [] : laneJourneySteps(target, null);
   const room = startsLane(plan, unit) ? roomJourney(target, unit, plan) : null;
   if (room && room.verdict === 'no') return toast(roomRefusal(target, unit, room, plan), 'err', 14000);
-  drawJourney(target, opts, pickNano(target, opts), false);
+  drawJourney(target, opts, pickNano(target, opts) || pickMuse(target, opts), false);
 }
 // What a budget of the Nano asks once the serving lane stops, as the cockpit weighs a share lane (its share of the memory,
 // its measured extra and what is kept beside it): null when the cockpit has no verdict of the Nano to weigh it with.
@@ -1920,12 +2015,13 @@ function roomRefusal(target, unit, v, steps){
     + `: ${roomUp(v.short_mib)} GiB short.${roomHolders(steps)} Close what is not needed, then load it again.`
     + (serving ? ` ${laneLabel(serving)} keeps serving.` : '');
 }
-function drawJourney(target, opts, nano, refresh){
+function drawJourney(target, opts, plan, refresh){
+  const nano = plan && plan.nano_window ? plan : null, muse = plan && plan.muse_window ? plan : null;
   // A generic switch would change the boot lane without the Nano opt-in.
   if (target === 'mistral-5-nano' && !nano)
     return toast('Nano settings are unavailable. Refresh the cockpit before loading.', 'warn', 7000);
-  const unit = TARGET_UNIT(target), steps = laneJourneySteps(target, nano);
-  if (!steps.length && !nano) return toast(`${TARGET_NAME[target]} is already serving.`, 'ok');
+  const unit = TARGET_UNIT(target), steps = laneJourneySteps(target, plan);
+  if (!steps.length && !plan) return toast(`${TARGET_NAME[target]} is already serving.`, 'ok');
   setText('sh-title', nano ? 'Load Mistral 5 Nano' : `Load ${TARGET_NAME[target]}`);
   setText('sh-lede', targetNote(target) + `\n\nThe page runs these steps one after the other, each as its own job, and stops at the first that fails. Hide puts this window away while they run; closing the page stops the chain after the step that is running.` + (F.config.dry_run ? '\n\nDry run: nothing will really be executed, the state on the box never moves, and a gate can refuse a later step of the walk-through because it still reads the box as it was.' : ''));
   const w = $('sh-warns'); clear(w);
@@ -1933,7 +2029,7 @@ function drawJourney(target, opts, nano, refresh){
   // which are a Load's that takes that turn from the lane that serves, is true of it (code review of v1.60.0)
   const serving = BESIDE_UNITS.has(unit) ? null : servingEngine();
   const warns = roomWarns(unit, target, steps);
-  const room = nano || !startsLane(steps, unit) ? null : roomJourney(target, unit, steps);
+  const room = plan || !startsLane(steps, unit) ? null : roomJourney(target, unit, steps);
   // a lane that sizes its pool to what it finds, its minimum not measured: never refused, told the numbers
   if (room && room.verdict === 'warn')
     warns.push(`${TARGET_NAME[target]} takes ${roomGiB(room.need_mib)} GiB from an empty box, and the box would have `
@@ -1951,6 +2047,8 @@ function drawJourney(target, opts, nano, refresh){
     if (steps.some(s => s.name === 'unit' && s.params.verb === 'restart'))
       warns.push('Restarting clears the prefix cache and interrupts active requests. Finish your current turn first.');
   }
+  if (muse && steps.some(s => s.name === 'unit' && s.params.verb === 'restart'))
+    warns.push('Restarting clears the prefix cache and interrupts active requests. Finish your current turn first.');
   if (serving && serving[0] === UFLASH && TRANSITIONAL.has(serving[1].state)) warns.push('Flash is booting: stopping now throws that boot away, and the next start takes a whole boot again.');
   if (serving && serving[0] !== unit && (serving[0] === U27 || serving[0] === UFLASH || serving[0] === LFM25_UNIT || serving[0] === INKLING_UNIT || serving[0] === MUSE_GLIMMER_UNIT || serving[0] === QWEN4_35B_UNIT || serving[0] === KOLIBRI_UNIT || isVllmTable(serving[0]) || isLlamacpp(serving[0]) || isTensorfold(serving[0]) || isDs4(serving[0]))) warns.push(`Agent clients on ${proxyPort()} lose their engine until a text lane answers again.`);
   // stopped for another lane, or restarted on its other checkpoint: either ends a generation
@@ -1981,14 +2079,21 @@ function drawJourney(target, opts, nano, refresh){
     setText('sh-status', confirmed ? 'Nano is using these settings. Change an option to reload.'
       : 'These settings are saved. Waiting for the engine to confirm the active profile.');
   }
+  if (muse && !steps.length){
+    go.disabled = true;
+    const live = F.liveEngine, info = engines()[unit]?.muse?.windows?.[muse.muse_window];
+    setText('sh-status', live?.unit === unit && servedTarget(unit) === target && live.window === info?.tokens
+      ? `${LANE_NAME[unit]} is using these settings. Change an option to reload.`
+      : 'These settings are saved. Waiting for the engine to confirm them.');
+  }
   const nr = nano && startsLane(steps, unit) ? nanoRoom(engines()[unit]?.nano?.windows?.[nano.nano_window]?.memory?.[nano.nano_budget], steps) : null;
   if (nr && !nr.fits){
     go.disabled = true;
     setText('sh-status', `Too little memory for ${nanoBudgetLabel[nano.nano_budget]} now: choose a smaller budget, or close what `
       + 'is not needed. Nothing has stopped.');
   }
-  SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose, nano, short: !!(nr && !nr.fits)};
-  if (!refresh) openSheet(nano ? 'sh-nano-window' : 'sh-go');
+  SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose, nano, muse, short: !!(nr && !nr.fits)};
+  if (!refresh) openSheet(plan ? 'sh-nano-window' : 'sh-go');
   if (steps.some(s => s.name === 'switch' || s.name === 'prepare')) journeyPlan(SHEET, unit);
 }
 // How long a Load takes: the page can time a boot, not a download, so "in all" is said only of a Load with none. It stood
@@ -2076,7 +2181,7 @@ function jLive(i, text){
 const jobLast = cur => String((cur.lines || []).slice(-1)[0] || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim();
 async function runJourney(){
   const S = SHEET;
-  if (S.nano){
+  if (S.nano || S.muse){
     if (!S.steps.length) return;
     $('sh-nano').disabled = true;
   }
@@ -2746,7 +2851,7 @@ on('update', d => { F.update = d || {}; });
 on('lanes_ready', d => { F.lanesReady = d || {}; });
 on('lanes_startable', d => { F.lanesStartable = d || {}; });
 // the room a Load needs (v1.70.2): the cockpit's verdict for each lane of lanes/room.json, and what holds the memory
-const roomSays = d => { F.room = d; if (SHEET && SHEET.nano) $('sh-nano').onroom(); };
+const roomSays = d => { F.room = d; if (SHEET && (SHEET.nano || SHEET.muse)) $('sh-nano').onroom(); };
 on('room', roomSays);
 // a reading that failed: the last verdict is no longer the box's, and went on refusing a Load once the memory was freed
 on('room_down', () => roomSays(null));

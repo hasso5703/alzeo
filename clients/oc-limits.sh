@@ -367,16 +367,23 @@ case "$CHOICE" in
     CTX=959000; OUT=32000; LABEL="local, 1M"
     ;;
   muse-glimmer|muse-glimmer-derisked)
-    # The Muse Glimmer 1.5 30B lane (beta) serves the model's window, 1,048,576 tokens (the unit's --context-length), and
-    # its unit asks a KV cache of 1,064,960 tokens (--max-total-tokens) with either of its checkpoints, what its
-    # contributor's box got with Meta Models' (2026-12-23): the window 1.02 times over, so the pool decides, by the Inkling
-    # 2 Mini lane's rule: less the proxy's 8 % and 10 % for a boot that gets less, and the window holding the prompt at
-    # opencode's compaction point, one worst step and the answer. The answer is 64,000 tokens, which oc-fit-limits.py holds as
-    # this lane's ceiling (ANSWER_CAPPED): the model always reasons, in the answer's budget, and at its highest level when a
-    # request names none (its chat template).
-    #     817,000 + 64,000 = 881,000  <=  1,064,960 x 0.92 x 0.90 = 881,786
-    #     817,000 - 20,000 + 43,863 + 64,000 = 904,863  <=  1,048,576
-    CTX=817000; OUT=64000; LABEL="local, 1M"
+    # The Muse Glimmer 1.5 30B lane has a choice of window and of shared cache (clients/oc-muse-glimmer.py), read from the unit
+    # with --from, the default else (1M on the balanced cache). Its pair is that window's, by the Inkling 2 Mini lane's rule:
+    # the window holds the prompt at opencode's compaction point, one worst step and the answer, and every cache holds
+    # the two with the proxy's 8 % and 10 % for a boot that gets less, but at 1M on the balanced cache, 1,064,960 tokens, the
+    # window 1.02 times over, where the cache decides. The answer is 64,000 tokens (32,000 at 128K), which oc-fit-limits.py
+    # holds as this lane's ceiling (ANSWER_CAPPED): the model always reasons, in the answer's budget, and at its highest level
+    # when a request names none (its chat template).
+    #     1M, balanced:  817,000 + 64,000 = 881,000  <=  1,064,960 x 0.92 x 0.90 = 881,786
+    #     1M, maximum:   959,000 - 20,000 + 43,863 + 64,000 = 1,046,863  <=  1,048,576
+    #     512K:          435,000 - 20,000 + 43,863 + 64,000 = 522,863  <=  524,288 ; 499,000  <=  602,880 x 0.828 = 499,184
+    #     256K:          173,000 - 20,000 + 43,863 + 64,000 = 260,863  <=  262,144 ; 237,000  <=  286,720 x 0.828 = 237,404
+    #     128K:           74,000 - 20,000 + 43,863 + 32,000 = 129,863  <=  131,072 ; 106,000  <=  133,120 x 0.828 = 110,223
+    _oc_muse="$(dirname "$0")/oc-muse-glimmer.py"
+    read -r _w _m < <(python3 -IB "$_oc_muse" --installed "${INVOCATION:-/nonexistent}") || true
+    read -r _t CTX OUT < <(python3 -IB "$_oc_muse" --pair "${_w:-1m}" "${_m:-shared}") || true
+    [ -n "${OUT:-}" ] || { printf 'oc-limits: the Muse Glimmer window could not be read\n' >&2; exit 2; }
+    LABEL="local, $(( _t / 1024 ))K"; [ "$_t" -ne 1048576 ] || LABEL="local, 1M"
     ;;
   qwen4-35b|qwen4-35b-uncensored)
     # The Qwen4 35B-A3B lane serves the model's window, 1,048,576 tokens (its config's max_position_embeddings, which

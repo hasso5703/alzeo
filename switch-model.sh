@@ -101,9 +101,10 @@ case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flas
 # --fetch: the target's checkpoint only, fetched as a switch fetches it (the cache first,
 # resumable, its room checked), and nothing else: no unit, no boot, no engine, no record.
 # Library's Download runs it, and a lane installed without its weights gets them so.
-# --clients for qwen4-35b and qwen4-35b-uncensored, and for muse-glimmer and muse-glimmer-derisked: the entry's name for the
-# checkpoint the unit in place names, alone (install.sh runs it once the lane's installer has put in a unit for the other
-# checkpoint; review of v1.64.5): name_clients below.
+# --clients for qwen4-35b and qwen4-35b-uncensored: the entry's name for the checkpoint the unit in place names, alone
+# (install.sh runs it once the lane's installer has put in a unit for the other checkpoint; review of v1.64.5): name_clients
+# below. For muse-glimmer and muse-glimmer-derisked, that name and the limits of the window and the cache the unit names
+# (muse_glimmer_clients).
 # --clients: the clients of a lane that follow its unit's window (FLASH_LOCAL_CONTEXT, FLASH_UNSLOTH_CONTEXT): opencode,
 # and through its config pi and claude-local, set for the window its installed unit starts with, as a switch to it sets
 # them, and nothing else: no fetch, no unit, no boot, no engine, no record. The cockpit's Load of such a lane that serves
@@ -112,6 +113,9 @@ case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flas
 # of v1.48.0, 2026-11-13).
 FETCH_ONLY=0; CLIENTS_ONLY=0; NANO_SELECT=0
 NANO_SETTINGS=(); NANO_KEEP_BOOT=0; NANO_BOOT_ONLY=0
+# --profile WINDOW MEMORY, for the Muse Glimmer 1.5 30B lane: the window of a request and the cache its requests share
+# (clients/oc-muse-glimmer.py). Without it, the switch keeps the choice the unit in place names.
+MUSE_PROFILE=()
 case "${2:-}" in
   "") ;;
   --fetch) FETCH_ONLY=1 ;;
@@ -123,13 +127,19 @@ case "${2:-}" in
     NANO_SETTINGS=(--profile "$3" "$4")
     python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" "${NANO_SETTINGS[@]}" >/dev/null || die "invalid Nano settings"
     if [ "$2" = --nano-load ]; then NANO_KEEP_BOOT=1; fi ;;
+  --profile)
+    case "$CHOICE" in muse-glimmer|muse-glimmer-derisked) ;; *) die "--profile is for muse-glimmer and muse-glimmer-derisked (Mistral 5 Nano has --nano-profile)" ;; esac
+    [ "$#" -eq 4 ] || die "--profile takes a window and a memory setting, for example: ./switch-model.sh $CHOICE --profile 256k compact"
+    MUSE_PROFILE=(--profile "$3" "$4")
+    python3 -IB "$REPO_DIR/clients/oc-muse-glimmer.py" "${MUSE_PROFILE[@]}" "$CHOICE" >/dev/null 2>&1 \
+      || die "--profile takes a window (128k, 256k, 512k or 1m) and a memory setting (compact, shared or dedicated; 1m takes shared or dedicated), got: $3 $4" ;;
   --select)
     [ "$CHOICE" = mistral-5-nano ] || die "--select is available for mistral-5-nano"
     CLIENTS_ONLY=1; NANO_SELECT=1 ;;
   --clients)
     case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored|muse-glimmer|muse-glimmer-derisked) CLIENTS_ONLY=1 ;;
-      *) die "--clients is for flash-local, flash-unsloth, flash-unsloth-iq3, mistral-5-nano and deepseek-v41, the lanes whose clients follow their unit's window, and for qwen4-35b, qwen4-35b-uncensored, muse-glimmer and muse-glimmer-derisked, whose entry's name follows its unit's checkpoint" ;; esac ;;
-  *) die "unknown option: $2 (the options are --fetch, --select for mistral-5-nano, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, qwen4-35b, qwen4-35b-uncensored, muse-glimmer and muse-glimmer-derisked)" ;;
+      *) die "--clients is for flash-local, flash-unsloth, flash-unsloth-iq3, mistral-5-nano and deepseek-v41, the lanes whose clients follow their unit's window, and for qwen4-35b, qwen4-35b-uncensored, muse-glimmer and muse-glimmer-derisked, whose entry follows its unit too" ;; esac ;;
+  *) die "unknown option: $2 (the options are --fetch, --select for mistral-5-nano, --profile for muse-glimmer and muse-glimmer-derisked, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, qwen4-35b, qwen4-35b-uncensored, muse-glimmer and muse-glimmer-derisked)" ;;
 esac
 fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the run ends here
   # The cockpit offers to stop a switch until this line (its Job.committed): past it the unit is rewritten and
@@ -2149,13 +2159,64 @@ fi
 # (install-muse-glimmer.sh --stage, no sudo): one renderer, so a switch after the pins or the cache moved puts in the unit
 # an install would. Rewritten with sudo, so staged at a fixed path the cockpit's exact-argv sudoers allowlist names.
 MUSE_GLIMMER_STAGE="$CONFIG_DIR/qwen38-muse-glimmer.service.switch-stage"
+# The Muse Glimmer 1.5 30B lane's clients: opencode follows the lane, as on a text switch. Its provider, its limits and its name
+# for the window and the cache the unit in place names, in the generated config and in the one opencode reads; the default
+# model too, but with --name-only (--clients: the lane that serves may be another). The server that reads them restarts when
+# they changed. A box installed with --no-opencode is left alone.
+muse_glimmer_clients(){
+  local OC_JSON
+  if [ -f "$CONFIG_DIR/opencode.off" ]; then
+    echo "opencode integration is off on this box: default model left alone"; return 0
+  fi
+  MUSE_GLIMMER_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
+  # the limits and the name follow the window and the cache the unit just put in place names
+  MUSE_GLIMMER_LIMITS="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer --from "$MUSE_GLIMMER_UNIT")" || MUSE_GLIMMER_LIMITS=""
+  read -r MUSE_GLIMMER_CTX MUSE_GLIMMER_OUT _ <<< "$MUSE_GLIMMER_LIMITS" || true
+  MUSE_GLIMMER_WINDOW="$(muse_glimmer_window "$MUSE_GLIMMER_UNIT" "$REPO_DIR/clients/oc-muse-glimmer.py")"
+  MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$CHOICE" "$MUSE_GLIMMER_WINDOW" || true)"
+  MUSE_GLIMMER_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
+  MUSE_GLIMMER_SRC="$(mktemp)"
+  if [ -n "$MUSE_GLIMMER_LIMITS" ] && python3 "$REPO_DIR/clients/oc-muse-glimmer.py" "http://127.0.0.1:${MUSE_GLIMMER_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
+       "$MUSE_GLIMMER_CTX" "$MUSE_GLIMMER_OUT" "${MUSE_GLIMMER_NAME:-Muse Glimmer 1.5 30B NVFP4}" > "$MUSE_GLIMMER_SRC"; then
+    # The compaction block is global: sized from this lane's window as every text switch sizes
+    # it from its own. pi's keepRecentTokens follows (pi-gen).
+    MUSE_GLIMMER_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$MUSE_GLIMMER_CTX")" || MUSE_GLIMMER_KEEP=""
+    for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
+      [ -f "$OC_JSON" ] || continue
+      python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$MUSE_GLIMMER_SRC" >/dev/null || true
+      # a provider already there keeps what else it holds, and takes the limits of this window (--add-providers adds a
+      # missing one only)
+      python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" muse-glimmer muse-glimmer-1.5-30b "$MUSE_GLIMMER_CTX" "$MUSE_GLIMMER_OUT" >/dev/null \
+        || { [ $? -eq 3 ] || echo "NOTE: could not update the Muse Glimmer 1.5 30B limits in $OC_JSON; check them by hand ($MUSE_GLIMMER_CTX $MUSE_GLIMMER_OUT)"; }
+      python3 "$REPO_DIR/clients/oc-point-default.py" "$@" "$OC_JSON" muse-glimmer "$CHOICE" "$MUSE_GLIMMER_WINDOW" \
+        || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
+      # sized from this lane's window only where opencode's default is this lane's model
+      [ -n "$MUSE_GLIMMER_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$MUSE_GLIMMER_KEEP" --if-default muse-glimmer/muse-glimmer-1.5-30b \
+        || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($MUSE_GLIMMER_KEEP)"; }
+    done
+  fi
+  rm -f "$MUSE_GLIMMER_SRC"
+  if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
+    python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+      || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
+  fi
+  if [ "$MUSE_GLIMMER_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
+     && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
+    sudo systemctl restart opencode-web.service \
+      && echo "opencode-web.service restarted so it reads the new default" \
+      || echo "NOTE: could not restart opencode-web.service; restart it by hand"
+  fi
+}
 if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; then
   [ -f "$MUSE_GLIMMER_UNIT" ] || { [ "$CHOICE" = muse-glimmer-derisked ] \
     && die "the Muse Glimmer 1.5 30B lane is not installed on this box. Install it once with Blackfrost AI's checkpoint: MUSE_GLIMMER_TARGET=muse-glimmer-derisked ./install.sh --with-muse-glimmer (about 28 GB, and SGLang's image for it, 18.3 GB to download)"; } \
     || die "the Muse Glimmer 1.5 30B lane is not installed on this box. Install it once: ./install.sh --with-muse-glimmer (about 20 GB, and SGLang's image for it, 18.3 GB to download)"
   if [ "$CLIENTS_ONLY" -eq 1 ]; then
-    name_clients "$CHOICE" "$(muse_glimmer_target "$MUSE_GLIMMER_UNIT" "$REPO_DIR/lanes/install-muse-glimmer.sh")" muse-glimmer 1048576 \
-      "Muse Glimmer 1.5 30B" "$MUSE_GLIMMER_UNIT_NAME"
+    _muse_now="$(muse_glimmer_target "$MUSE_GLIMMER_UNIT" "$REPO_DIR/lanes/install-muse-glimmer.sh")"
+    [ "$_muse_now" = "$CHOICE" ] || die "the unit in place serves $_muse_now: its clients are named by ./switch-model.sh $_muse_now --clients"
+    muse_glimmer_clients --name-only
+    echo "--clients: the clients of $MUSE_GLIMMER_UNIT_NAME name $CHOICE, at the window and on the cache its unit names; nothing else was changed"
+    exit 0
   fi
   eval "$(grep -E '^MUSE_(IMAGE|REPO|REV|DERISKED_REPO|DERISKED_REV|DERISKED_GB|DRAFT_REPO|DRAFT_REV|GB)=' "$REPO_DIR/lanes/install-muse-glimmer.sh" || true)"
   for _v in MUSE_IMAGE MUSE_REPO MUSE_REV MUSE_DERISKED_REPO MUSE_DERISKED_REV MUSE_DERISKED_GB MUSE_DRAFT_REPO MUSE_DRAFT_REV MUSE_GB; do
@@ -2190,7 +2251,12 @@ if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; th
       || die "$_muse_repo could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   done
   fetched "$MUSE_REPO @ ${MUSE_REV:0:12} and $MUSE_DRAFT_REPO @ ${MUSE_DRAFT_REV:0:12}"
-  HF_CACHE="$MUSE_GLIMMER_HF" MUSE_GLIMMER_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-muse-glimmer.sh" --stage "$MUSE_GLIMMER_STAGE" \
+  # without --profile, the window and the cache the unit in place names (clients/oc-muse-glimmer.py)
+  if [ "${#MUSE_PROFILE[@]}" -eq 0 ]; then
+    read -r _w _m < <(python3 -IB "$REPO_DIR/clients/oc-muse-glimmer.py" --installed "$MUSE_GLIMMER_UNIT") || true
+    MUSE_PROFILE=(--profile "${_w:-1m}" "${_m:-shared}")
+  fi
+  HF_CACHE="$MUSE_GLIMMER_HF" MUSE_GLIMMER_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-muse-glimmer.sh" "${MUSE_PROFILE[@]}" --stage "$MUSE_GLIMMER_STAGE" \
     || { rm -f "$MUSE_GLIMMER_STAGE"; die "the Muse Glimmer unit could not be prepared (the lines above say why)"; }
   MUSE_GLIMMER_REWRITTEN=""
   if ! cmp -s "$MUSE_GLIMMER_STAGE" "$MUSE_GLIMMER_UNIT"; then
@@ -2234,43 +2300,7 @@ if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; th
   else
     echo "Effective after:  sudo systemctl start $MUSE_GLIMMER_UNIT_NAME   (or next reboot; ready in 2 to 4 min on its contributor's box, an earlier 32K setting)"
   fi
-  # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
-  # generated config and of the one opencode reads, and the server that reads them restarts when
-  # they changed. A box installed with --no-opencode is left alone.
-  if [ -f "$CONFIG_DIR/opencode.off" ]; then
-    echo "opencode integration is off on this box: default model left alone"
-  else
-    MUSE_GLIMMER_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    MUSE_GLIMMER_LIMITS="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer)" || MUSE_GLIMMER_LIMITS=""
-    MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "$CHOICE" 1048576 || true)"
-    MUSE_GLIMMER_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
-    MUSE_GLIMMER_SRC="$(mktemp)"
-    if [ -n "$MUSE_GLIMMER_LIMITS" ] && python3 "$REPO_DIR/clients/oc-muse-glimmer.py" "http://127.0.0.1:${MUSE_GLIMMER_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
-         "${MUSE_GLIMMER_LIMITS%% *}" "$(echo "$MUSE_GLIMMER_LIMITS" | cut -d' ' -f2)" "${MUSE_GLIMMER_NAME:-Muse Glimmer 1.5 30B NVFP4 (local, 1M)}" > "$MUSE_GLIMMER_SRC"; then
-      # The compaction block is global: sized from this lane's window as every text switch sizes
-      # it from its own. pi's keepRecentTokens follows (pi-gen).
-      MUSE_GLIMMER_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${MUSE_GLIMMER_LIMITS%% *}")" || MUSE_GLIMMER_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
-        [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$MUSE_GLIMMER_SRC" >/dev/null || true
-        python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" muse-glimmer "$CHOICE" 1048576 \
-          || echo "NOTE: could not update $OC_JSON (hand-edited?); set its \"model\" field yourself"
-        [ -n "$MUSE_GLIMMER_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$MUSE_GLIMMER_KEEP" \
-          || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($MUSE_GLIMMER_KEEP)"; }
-      done
-    fi
-    rm -f "$MUSE_GLIMMER_SRC"
-    if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
-      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
-    fi
-    if [ "$MUSE_GLIMMER_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
-       && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
-      sudo systemctl restart opencode-web.service \
-        && echo "opencode-web.service restarted so it reads the new default" \
-        || echo "NOTE: could not restart opencode-web.service; restart it by hand"
-    fi
-  fi
+  muse_glimmer_clients
   echo "Clients reach it through the proxy on :30001 with the box's key, as model muse-glimmer-1.5-30b."
   echo "Switch back:      ./switch-model.sh stock   (or any other target)"
   exit 0

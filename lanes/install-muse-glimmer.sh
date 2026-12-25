@@ -20,6 +20,11 @@
 #                                             unit's too (switch-model.sh sets it); unset, an update keeps the checkpoint
 #                                             the installed unit names, and a new unit, or ./install.sh --recommended,
 #                                             takes Meta Models'
+#   ./lanes/install-muse-glimmer.sh --profile WINDOW MEMORY   the window of a request (128k, 256k, 512k or 1m) and the cache its
+#                                             requests share (compact, shared or dedicated; 1m takes shared or dedicated),
+#                                             with any mode above; clients/oc-muse-glimmer.py has what each asks. Without it,
+#                                             an update keeps the choice the installed unit names, and a new unit takes 1m
+#                                             and shared
 #
 # install.sh runs this on every plain install, like the other lanes; ./install.sh --no-muse-glimmer leaves it out of the
 # run that passes it. It takes 19.3 GB of weights (27.2 for the DERISKED checkpoint) and an SGLang image of its own (18.3 GB
@@ -50,13 +55,15 @@ step(){ printf '\n%s%s%s%s\n' "$C_STEP" "$C_MARK" "$*" "$C_OFF"; }
 
 [ "$(id -u)" != 0 ] || [ "${ALLOW_ROOT:-0}" = 1 ] || die "run this as the user who will use the box, not as root."
 
-SMOKE=1; ACTION=install; MODE=full
-for a in "$@"; do case "$a" in
+SMOKE=1; ACTION=install; MODE=full; PROFILE=(); ARGS=("$@")
+while [ $# -gt 0 ]; do a="$1"; shift; case "$a" in
   --no-smoke) SMOKE=0 ;;
   --uninstall) ACTION=uninstall ;;
   --units-only) [ "$MODE" = full ] || die "--units-only and --prepare are the two halves of an install"; MODE=units ;;
   --prepare) [ "$MODE" = full ] || die "--units-only and --prepare are the two halves of an install"; MODE=prepare ;;
   --stage) [ "$MODE" = full ] || die "--stage is a mode of its own"; MODE=stage ;;
+  --profile) [ $# -ge 2 ] || die "--profile takes a window and a memory setting, for example --profile 256k compact"
+    PROFILE=("$1" "$2"); shift 2 ;;
   -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0"; exit 0 ;;
   *) if [ "$MODE" = stage ] && [ -z "${STAGE_OUT:-}" ]; then STAGE_OUT="$a"; else die "unknown option: $a"; fi ;;
 esac; done
@@ -68,7 +75,7 @@ CONFIG_DIR="$HOME/.config/qwen38"
 # 64 GB run was made. Refused there before anything is fetched; --uninstall still takes away what was put.
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits muse-glimmer || die "The Muse Glimmer 1.5 30B lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
 # A terminal opened before the account joined the docker group: the run goes on with it (lanes.sh).
-docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "$@"
+docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "${ARGS[@]}"
 . "$HERE/lanes/sglang-lane.sh"
 VLANE=muse-glimmer; VLANE_SHORT="Muse Glimmer 1.5 30B"; SLANE_START_PY=sglang-start-muse.py
 
@@ -108,14 +115,17 @@ case "${MUSE_GLIMMER_TARGET:-}" in
   muse-glimmer|muse-glimmer-derisked) TARGET="$MUSE_GLIMMER_TARGET" ;;
   *) die "MUSE_GLIMMER_TARGET takes muse-glimmer or muse-glimmer-derisked, got: $MUSE_GLIMMER_TARGET" ;;
 esac
-# Its share of the memory: 0.54, which held the pool the unit asks on its contributor's box (its unit says so). SGLang takes
-# the weights out of the share before the pool, and the DERISKED checkpoint's text weights are 20.00 GiB where Meta Models'
-# are 14.59 (their files' headers, 2026-12-24): the same pool asks 5.41 GiB more, under 0.05 of the 116 GiB the reference
-# box has free with no lane. By calculation: its pool is still to be read on a box.
 if [ "$TARGET" = muse-glimmer-derisked ]; then
-  MODEL="$MUSE_DERISKED_REPO"; MODEL_REV="$MUSE_DERISKED_REV"; WEIGHTS_GB="$MUSE_DERISKED_GB"; MEM_SHARE=0.59
+  MODEL="$MUSE_DERISKED_REPO"; MODEL_REV="$MUSE_DERISKED_REV"; WEIGHTS_GB="$MUSE_DERISKED_GB"
 else
-  MODEL="$MUSE_REPO"; MODEL_REV="$MUSE_REV"; WEIGHTS_GB="$MUSE_GB"; MEM_SHARE=0.54
+  MODEL="$MUSE_REPO"; MODEL_REV="$MUSE_REV"; WEIGHTS_GB="$MUSE_GB"
+fi
+# The window of a request and the cache its requests share: --profile's, else the choice the installed unit names, else the
+# default of clients/oc-muse-glimmer.py, which has what each asks of the memory, for either checkpoint
+if [ "$ACTION" != uninstall ]; then
+  [ "${#PROFILE[@]}" -eq 2 ] || read -r -a PROFILE < <(python3 -I "$HERE/clients/oc-muse-glimmer.py" --installed "$INSTALLED") || true
+  MEMORY_FLAGS="$(python3 -I "$HERE/clients/oc-muse-glimmer.py" --profile "${PROFILE[@]}" "$TARGET")" \
+    || die "--profile takes a window (128k, 256k, 512k or 1m) and a memory setting (compact, shared or dedicated; 1m takes shared or dedicated), got: ${PROFILE[*]}"
 fi
 # Its pull on the reference box (2026-12-24): 18.33 GB to download (the layers of its arm64 manifest, 18,326,484,404 bytes) and
 # 41.76 GB unpacked (docker's own size), the two together while it is pulled, in GiB as df -BG counts, with the other lanes'
@@ -137,7 +147,7 @@ render_unit(){
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" -e "s|__HOME__|$HOME|g" \
       -e "s|__IMAGE__|$MUSE_IMAGE|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
       -e "s|__MODEL__|$MODEL|g" -e "s|__REV__|$MODEL_REV|g" \
-      -e "s|__DRAFT_MODEL__|$DRAFT_PATH|g" -e "s|__MEM_SHARE__|$MEM_SHARE|g" \
+      -e "s|__DRAFT_MODEL__|$DRAFT_PATH|g" -e "s|__MEMORY_FLAGS__|$MEMORY_FLAGS|g" -e "s|__PROFILE__|${PROFILE[*]}|g" \
       -e "s|__ENGINE_BIND__|$ENGINE_BIND|g" -e "s|__PORT__|$PORT|g" \
       "$HERE/systemd/$UNIT.template" > "$1"
   if grep -q '__[A-Z][A-Z0-9_]*__' "$1"; then die "the unit template still has an unsubstituted placeholder."; fi
