@@ -46,10 +46,11 @@ touches nothing the installed lane runs before the new one is ready ([speech-lan
 **The cockpit's generation probe** passes as soon as a lane begins to serve: Now went on saying "no text engine is ready" of it
 for up to 90 s after each start.
 
-**Several tool calls in one message arrive whole on the 27B and the flash lanes.** When the model left a call without its
-closing tag and went on to the next, SGLang streamed the first one's arguments without their last brace, and Claude Code
-refused the call. The lanes now fix it in the container at each start (`lanes/sglang-start.py`,
-[upstream.md](docs/upstream.md)).
+**Several tool calls in one message reach Claude Code whole on the 27B and the flash lanes.** On `/v1/messages`, the line break
+the model writes between two calls could close the first one before the end of its arguments, and SGLang dropped the rest
+([sgl-project/sglang#42260](https://github.com/sgl-project/sglang/issues/42260)). Claude Code got a call cut short, which it
+refuses, or a call with none of its arguments, which it ran: four of them in a session on the 27B on 2026-12-24. The lanes now
+fix it in the container at each start (`lanes/sglang-start.py`, [upstream.md](docs/upstream.md)).
 
 **A long session full of captures answers sooner on the Mistral 5 Nano lane.** Past about 11 MB of images in base64, the proxy
 took their bytes for text and had the engine count every turn: 0.2 to 0.7 s each on a real session of 67 captures. It now reads
@@ -60,9 +61,11 @@ its first question was refused. The cockpit's probe carries no state, so that no
 schema before it looked at the lane, which reads as "served". The proxy (v6.77) now says first that the lane does not answer it
 and why, the cockpit shows those words, and three lanes lose the special case they had against it.
 
-What an update does: it puts in the Muse Glimmer lane's unit, on demand, and the proxy and the cockpit restart. A 27B, flash or
-Qwen4 35B-A3B lane that serves restarts once, for the fixes its container reads at its start. The other lanes go on: no file
-their engines read changes. A speech lane keeps its recognizer.
+What an update does: it puts in the Muse Glimmer lane's unit, on demand, and the proxy and the cockpit restart. A 27B or flash
+lane that starts with the box restarts once, for the fix of its tool calls, and answers nothing while it loads: some 4 minutes
+for the 27B, 12 for the flash. A Qwen4 35B-A3B lane that serves goes on: the installer and the cockpit offer its restart, for the
+same file, but its calls were whole already. A speech lane that runs restarts too, and keeps its recognizer: a transcription
+under way is lost. The other lanes go on, no file their engines read changes.
 
 Tests: `tests/test_proxy_muse_glimmer.py` (each level on each route, System One),
 `tests/test_muse_glimmer_lane.py` (the unit, the pair, the switch run whole, while the engine loads and with an opencode
@@ -70,8 +73,9 @@ file that cannot be read, and the second checkpoint: its unit, an update that ke
 clients' entry that follows),
 `tests/test_sglang_start_muse.py` (a string, a union, a number, a null, no schema, and that no Qwen lane's engine reads
 the file), `dashboard/tests/test_muse_glimmer_cockpit.py`, `tests/test_install_speech.py` and `tests/test_speech_server.py` (the
-recognizer's build, its languages, its silent pieces), `tests/test_sglang_start.py` (the calls left open), and new cases in
-`tests/test_proxy_mistral_nano_effort.py`, `dashboard/tests/test_cockpit_collectors.py` and `dashboard/tests/test_page_facts.py`.
+recognizer's build, its languages, its silent pieces), `tests/test_sglang_start.py` (the calls a line break cut), and new cases
+in `tests/test_proxy_mistral_nano_effort.py`, `tests/test_proxy_qwen4_effort.py`, `dashboard/tests/test_speech_card.py`,
+`dashboard/tests/test_cockpit_collectors.py` and `dashboard/tests/test_page_facts.py`.
 
 ## v1.71.0 (2026-12-25): Claude Code's MCP tools reach the model on every text lane, and Mistral Vibe finds the Nano by itself
 

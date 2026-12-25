@@ -3,7 +3,7 @@
 checked against the text it replaces. Run by sglang-start.sh, which the image's own entrypoint sources before it runs
 the server (NVIDIA's nvidia_entrypoint.sh sources each /opt/nvidia/entrypoint.d/*.sh, then execs the command), as the
 Qwen SGLang lanes' units mount it there, and this file at /opt/alzeo, alone in its folder. Run as the server is (python3
-with no -I), so that it finds the sglang the server will import. It says what it did on one line of the lane's journal,
+with no -I), so that it finds the sglang the server will import. It says what each did on a line of the lane's journal,
 and always ends with 0: a fix it cannot make leaves the server to start as the image has it, the image's file whole
 (written beside it, then put over it in one step).
 
@@ -17,12 +17,12 @@ one before anything counts (a prompt that mixes a native placeholder with the sh
 The token-space processor's own copy of the pattern (multimodal/token_space_mm_process, off unless
 --enable-token-space-processor, which no unit of this repository passes, a test holds that) is left as it is.
 
-A tool call the model leaves without </function>. The Qwen3-Coder detector (function_call/qwen3_coder_detector.py, the
-27B's and the flash's parser; the same file in SGLang 1.0.0, 1.0.1 and main on 2026-12-25) sends the closing brace of the
-arguments when it reads </function>, and never when the model goes straight to </tool_call> or to its next call: the
-streamed arguments stay '{"city": "Paris"', which Claude Code refuses, where the same text read whole gives the call. In a
-session of Claude Code on the 27B (2026-12-24), three calls that another one followed came so. The detector now closes the
-call at either.
+Several tool calls in one message, on /v1/messages (sgl-project/sglang#42260). The Qwen3-Coder detector, the 27B's and the
+flash's, passes the line break between two calls on as text, and SGLang sends a step's text before its calls. The Anthropic
+adapter (entrypoints/anthropic/serving.py) closed the call that was open at that text, then dropped what was left of its
+arguments ("Dropping tool_call argument delta with no open tool_use block"): Claude Code got '{"city": "Paris"', which it
+refuses, or {}, the arguments gone and no error. Eight such lines in a session on the 27B on 2026-12-24. Blank text no longer
+closes a call. /v1/chat/completions and /v1/responses were right already.
 """
 import importlib.util
 import os
@@ -57,32 +57,22 @@ def fix_qwen_vl(text: str):
     return text.replace(PATTERN_OLD, PATTERN_NEW).replace(ENTRY, ENTRY + SHORTHAND), "fixed"
 
 
-NEXT_CALL = """                    self.current_tool_id += 1
-                    self.current_tool_name_sent = True
+TEXT_OLD = """            # Handle text content deltas
+            if delta.content is not None and delta.content != "":
 """
-CALL_END = """            if current_slice.startswith(self.tool_call_end_token):
-                self.parsed_pos += len(self.tool_call_end_token)
-"""
-CLOSE = """# Alzeo's sglang-start.py: the model left </function> out, and the call before ends all the same
-if self.current_func_name is not None:
-    calls.append(ToolCallItem(tool_index=self.current_tool_id, parameters="}" if self.json_started else "{}"))
-    self.current_func_name = None
+TEXT_NEW = """            # Handle text content deltas. Alzeo's sglang-start.py: blank text leaves a tool call open, the
+            # end of its arguments may come after it
+            if delta.content and not (content_block_type == "tool_use" and delta.content.isspace()):
 """
 
 
-def fix_tool_calls(text: str):
+def fix_anthropic(text: str):
     """(the text, what was done), as fix_qwen_vl."""
-    def indented(n):
-        return "".join(" " * n + line for line in CLOSE.splitlines(keepends=True))
-    head, rest = CALL_END.split("\n", 1)
-    made = ((NEXT_CALL, indented(20) + NEXT_CALL), (CALL_END, head + "\n" + indented(16) + rest))
-    if all(text.count(new) == 1 for _, new in made):
+    if TEXT_OLD not in text and text.count(TEXT_NEW) == 1:
         return text, "already"
-    if any(text.count(old) != 1 for old, _ in made) or CLOSE.splitlines()[0] in text:
+    if text.count(TEXT_OLD) != 1 or TEXT_NEW in text:
         return text, "not as expected"
-    for old, new in made:
-        text = text.replace(old, new)
-    return text, "fixed"
+    return text.replace(TEXT_OLD, TEXT_NEW), "fixed"
 
 
 def sglang_file(*parts):
@@ -98,8 +88,8 @@ def qwen_vl_file():
     return sglang_file("multimodal", "processors", "qwen_vl.py")
 
 
-def qwen3_coder_file():
-    return sglang_file("function_call", "qwen3_coder_detector.py")
+def anthropic_file():
+    return sglang_file("entrypoints", "anthropic", "serving.py")
 
 
 def fix() -> str:
@@ -108,8 +98,8 @@ def fix() -> str:
 
 
 def fix_calls() -> str:
-    return make("the tool call fix", "the Qwen3-Coder detector", qwen3_coder_file, fix_tool_calls,
-                "a tool call left without </function> ends all the same")
+    return make("the tool call fix", "the Anthropic adapter", anthropic_file, fix_anthropic,
+                "blank text between two tool calls leaves the first one open")
 
 
 def make(name, what, find, change, says) -> str:
