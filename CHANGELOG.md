@@ -34,7 +34,7 @@ gets its first word after 19.5 s, against 23.3.
 - **Past 65,536 tokens, the engine finds the tokens to look at without writing the score of every one.** That step is 2.1 times
   as fast at 131,072 tokens and 3.2 times at 1,048,576: the longer the context, the more it saves.
 
-**It writes at the same pace**: from 1 to 16 requests at once, the steps a second are those of v1.73.0 within 0.5 %.
+**It writes at the same pace**: from 1 to 16 requests at once, the steps a second are those of v1.73.0 within 2 %.
 
 **No loss of quality, measured.** The second kernel keeps the same tokens as before. The first one rounds in another order,
 so a text can take another turn, as it already does when requests are grouped. What tells whether a model got worse is how
