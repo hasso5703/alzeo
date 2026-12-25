@@ -628,16 +628,19 @@ jobs:
           LOW=$(( 1196960 * 92 / 100 * 90 / 100 ))
           [ $(( C + O )) -le "$LOW" ] || { echo "inkling: $C + $O passes $LOW, its pool less 10 %"; exit 1; }
           [ $(( C - 20000 + 43863 + O )) -le 1048576 ] || { echo "inkling: past its 1,048,576 window"; exit 1; }
-          # The Muse Glimmer 1.5 30B lane (beta), at its window of 1,048,576 tokens, which the pool its unit asks decides
+          # The Muse Glimmer 1.5 30B lane, at its default window of 1,048,576 tokens, which the pool its unit asks decides
           # (--max-total-tokens 1064960, what its contributor's box got): the pair fits that pool less the proxy's 8 % and
           # 10 %, and the window the prompt at opencode's compaction point, one agent step and the answer
           [ "$(l muse-glimmer)" = "817000 64000 local, 1M" ] || { echo "muse-glimmer drifted"; exit 1; }
           [ "$(l muse-glimmer-derisked)" = "$(l muse-glimmer)" ] || { echo "muse-glimmer-derisked drifted"; exit 1; }
-          read -r C O _ <<<"$(l muse-glimmer)"
-          POOL="$(grep -m1 -oE -- '--max-total-tokens [0-9]+' systemd/qwen38-muse-glimmer.service.template | awk '{print $2}')"
-          LOW=$(( POOL * 92 / 100 * 90 / 100 ))
-          [ $(( C + O )) -le "$LOW" ] || { echo "muse-glimmer: $C + $O passes $LOW, its pool less 10 %"; exit 1; }
-          [ $(( C - 20000 + 43863 + O )) -le 1048576 ] || { echo "muse-glimmer: past its 1,048,576 window"; exit 1; }
+          # and at each window and memory setting of its Load (clients/oc-muse-glimmer.py), against the cache its unit asks
+          for w in 128k 256k 512k 1m; do for m in compact shared dedicated; do
+            [ "$w $m" != "1m compact" ] || continue
+            read -r W C O <<<"$(python3 -I clients/oc-muse-glimmer.py --pair "$w" "$m")"
+            POOL="$(python3 -I clients/oc-muse-glimmer.py --profile "$w" "$m" muse-glimmer | awk '{for (i = 1; i < NF; i++) if ($i == "--max-total-tokens") print $(i + 1)}')"
+            [ "$m" = dedicated ] || [ $(( C + O )) -le $(( POOL * 92 / 100 * 90 / 100 )) ] || { echo "muse-glimmer $w $m: $C + $O passes its pool of $POOL less 10 %"; exit 1; }
+            [ $(( C - 20000 + 43863 + O )) -le "$W" ] || { echo "muse-glimmer $w $m: past its $W window"; exit 1; }
+          done; done
           # The Qwen4 35B-A3B lane, at its window of 1,048,576 tokens, its pair the fit of the least pool measured (1,278,336
           # tokens at the unit's share): the pair fits that pool less the proxy's 8 % and 10 %, and the window the prompt
           # at opencode's compaction point, one agent step and the answer
