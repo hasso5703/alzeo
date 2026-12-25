@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""switch-model.sh <target> --boot-only: the lane of that target starts at boot, and nothing else changes.
+
+The cockpit's "Start at boot" (a lane's card in Lanes, the "At boot" panel in Now) ran the whole switch: it verified the
+checkpoint, put the unit in and moved the boot, and then pointed opencode's default model, its limits and its compaction
+at the boot lane while another lane served, and restarted opencode-web when they changed, which cut a reply of the
+Agent's; its sheet said "It never restarts anything" (code review, 2026-12-23). --boot-only does the switch up to the
+boot, as it is, and stops there: no client is pointed anywhere, no service restarts, the lane that serves goes on
+serving. Every target takes it (Nano's is its --nano-boot-only).
+
+Two halves: every branch of the switch, read as written, reaches its end of the boot before any client or restart; and
+the 27B lane's switch, run as written on a copy whose units are this test's files, with a fake docker, sudo and
+systemctl, and the real client tools: its plain switch is the control that points opencode and restarts opencode-web.
+"""
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+__import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
+from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+TEXT = (REPO / "switch-model.sh").read_text()
+TARGETS = re.search(r'^case "\$CHOICE" in ([a-z0-9|-]+)\) ;;', TEXT, re.M).group(1).split("|")
+# the SGLang text targets, switched by the script's last part (its case of TARGET_REPO=)
+SGLANG = re.findall(r"^  ([a-z0-9-]+)\)\s+TARGET_REPO=", TEXT, re.M)
+# what the end of the boot comes after, and what a client or a service is
+BOOT_OPS = ("sudo systemctl enable ", "sudo systemctl daemon-reload", "text_lane_note ", 'conformity.py" choose', "unit_pending_clear ")
+CLIENT_OPS = ("oc-point-default.py", "oc-merge-limits.py", "pi-gen.py", "opencode-web", "opencode.off", "oc-limits.sh", "OC_USER_CFG", "muse_glimmer_clients")
+
+
+def branches():
+    """{target: the text of its branch}: each `if [ "$CHOICE" = ... ]; then` at the left margin to its `  exit 0` and `fi`,
+    and the SGLang targets' part from its first line to the end."""
+    out = {}
+    for m in re.finditer(r'^if (?:\[ "\$CHOICE" = "[a-z0-9-]+" \](?: \|\| )?)+; then\n', TEXT, re.M):
+        end = TEXT.index("\n  exit 0\nfi\n", m.end())
+        for t in re.findall(r'"\$CHOICE" = "([a-z0-9-]+)"', m.group(0)):
+            out[t] = TEXT[m.start():end]
+    start = TEXT.index('SGL_UNIT="/etc/systemd/system/qwen38-sglang.service"')
+    for t in SGLANG:
+        out[t] = TEXT[start:]
+    return out
+
+
+class EveryBranchStopsAtItsBoot(unittest.TestCase):
+    def test_every_target_has_a_branch_read_here(self):
+        self.assertEqual(sorted(branches()), sorted(TARGETS))
+        self.assertEqual(len(SGLANG), 9, SGLANG)
+
+    def test_the_option_is_every_targets(self):
+        parse = TEXT[TEXT.index('case "${2:-}" in'):TEXT.index("\nesac\n", TEXT.index('case "${2:-}" in'))]
+        opt = parse[parse.index("  --boot-only)"):]
+        opt = opt[:opt.index(";;")]
+        self.assertNotIn("$CHOICE\" =", opt.replace('[ "$CHOICE" != mistral-5-nano ]', ""), "no target is left out of it")
+        self.assertIn('[ "$#" -eq 2 ]', opt, "it takes no other argument")
+        # Nano's is the one it had, which also leaves its clients until its next start (oc-on-start.py)
+        self.assertIn("NANO_BOOT_ONLY=1", opt)
+        self.assertIn("--boot-only", TEXT[TEXT.index("printf 'usage:"):TEXT.index("\n", TEXT.index("printf 'usage:"))])
+
+    def test_each_branch_ends_its_boot_before_any_client_or_restart(self):
+        for target, text in sorted(branches().items()):
+            if target == "mistral-5-nano":
+                continue
+            with self.subTest(target=target):
+                # the --clients mode of a lane, which goes to its clients alone, never with --boot-only (one option)
+                text = re.sub(r'\n  if \[ "\$CLIENTS_ONLY" -eq 1 \]; then\n.*?\n    exit 0\n  fi\n', "\n", text, flags=re.S)
+                ends = list(re.finditer(r'^ {0,2}boot_only_end "', text, re.M))
+                self.assertEqual(len(ends), 1, "one end of the boot, at the branch's own level")
+                cut = ends[0].start()
+                before, after = text[:cut], text[cut:]
+                for op in BOOT_OPS:
+                    self.assertFalse(op in after, f"{op.strip()} after the end of the boot: --boot-only would skip it")
+                self.assertTrue("sudo systemctl enable " in before, "the boot moves before its end")
+                for op in CLIENT_OPS:
+                    self.assertFalse(op in before, f"{op} before the end of the boot: --boot-only would run it")
+                runs = [ln.strip() for ln in before.splitlines()
+                        if re.search(r"sudo systemctl (?:restart|start|stop) ", ln) and "echo" not in ln]
+                for ln in runs:
+                    self.assertIn("BOOT_ONLY", ln, "a service restarted on the way to the boot, unless --boot-only")
+
+    def test_nano_stops_before_its_clients(self):
+        text = branches()["mistral-5-nano"]
+        stop = text.index('if [ "$NANO_BOOT_ONLY" -eq 1 ]; then exit 0; fi')
+        self.assertLess(text.rindex('sudo systemctl enable "$MISTRAL_5_NANO_UNIT_NAME"', 0, stop), stop)
+        self.assertNotIn("opencode-web", text[:stop])
+
+
+FAKE_DOCKER = 'echo "docker $*" >> "$LOG"\nexit 0'
+# systemd as files: a unit is enabled while $ST/enabled/<unit> is there, active while $ST/active/<unit> is
+FAKE_SYSTEMCTL = r'''echo "systemctl $*" >> "$LOG"
+[ "$1" = -q ] && shift
+case "$1" in
+  is-enabled) u="$2"; [ "$u" = --quiet ] && u="$3"; [ -e "$ST/enabled/$u" ] ;;
+  is-active) u="$2"; [ "$u" = --quiet ] && u="$3"; [ -e "$ST/active/$u" ] ;;
+  is-failed) exit 1 ;;
+  list-unit-files) exit 0 ;;
+  show) exit 0 ;;
+  *) exit 0 ;;
+esac'''
+FAKE_SUDO = r'''echo "sudo $*" >> "$LOG"
+case "$1" in
+  systemctl)
+    case "$2" in
+      enable) touch "$ST/enabled/$3" ;;
+      disable) rm -f "$ST/enabled/$3" ;;
+    esac ;;
+  install) exec "$@" ;;
+esac
+exit 0'''
+
+
+class The27bLane(unittest.TestCase):
+    """./switch-model.sh stock with the flash lane serving and at boot, opencode pointed at it and its web server up."""
+
+    def setUp(self):
+        self.t = pathlib.Path(tempfile.mkdtemp(prefix="switch-boot-only-"))
+        self.addCleanup(shutil.rmtree, self.t, True)
+        self.home = self.t / "home"
+        self.cfg = self.home / ".config/qwen38"
+        self.cfg.mkdir(parents=True)
+        (self.cfg / "api-key").write_text("test-key\n")
+        (self.cfg / "pi").mkdir()
+        self.units = self.t / "units"
+        self.units.mkdir()
+        self.st = self.t / "systemd"
+        for d in ("enabled", "active"):
+            (self.st / d).mkdir(parents=True)
+        repo = self.t / "repo"
+        repo.mkdir()
+        (repo / "switch-model.sh").write_text(TEXT.replace("/etc/systemd/system", str(self.units)))
+        (repo / "switch-model.sh").chmod(0o755)
+        for f in ("install.sh", "lanes.sh", "boxmem.py", "ckpt-fetch.py", "conformity.py", "oc-limits.sh", "oc-merge-limits.py",
+                  "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
+            shutil.copy(REPO / where(f), mkfile(repo / where(f)))
+        # the checkpoint's own files are patched by tools tested on their own (test_patch_template.py, patch-yarn's)
+        for f in ("patch-yarn.py", "patch-template.py"):
+            mkfile(repo / where(f)).write_text("import sys\nsys.exit(0)\n")
+        pins = dict(re.findall(r'^(STOCK_REPO|STOCK_REV)="([^"]+)"$', (REPO / "install.sh").read_text(), re.M))
+        self.hf = self.t / "hf"
+        self.sgl = self.units / "qwen38-sglang.service"
+        self.sgl.write_text(
+            "[Service]\nExecStart=/bin/bash -c 'exec docker run --rm --name qwen38-sglang \\\n"
+            f"  -v {self.hf}:/root/.cache/huggingface \\\n"
+            "  lmsysorg/sglang@sha256:" + "a" * 64 + " \\\n"
+            f"  python3 -m sglang.launch_server --model-path {pins['STOCK_REPO']} --revision {pins['STOCK_REV']} \\\n"
+            "  --mem-fraction-static 0.76 \\\n"
+            "  --host 127.0.0.1 --port 30000'\n")
+        (self.units / "qwen38-flash.service").write_text("[Service]\n")
+        for d in ("enabled", "active"):
+            (self.st / d / "qwen38-flash.service").touch()
+        (self.st / "active" / "opencode-web.service").touch()
+        self.ka = self.units / "qwen38-keepalive.service"
+        self.ka.write_text("[Service]\nEnvironment=PROMPT_CEILING_TOKENS=0\nEnvironment=FLASH_PROMPT_CEILING_TOKENS=250000\n")
+        doc = {"model": "flashnext/qwen3.8-flash-next", "provider": {
+            "qwen38": {"options": {"baseURL": "http://127.0.0.1:30001/v1"},
+                       "models": {"qwen3.8-27b": {"limit": {"context": 700000, "output": 200000}}}},
+            "flashnext": {"options": {"baseURL": "http://127.0.0.1:30001/v1"},
+                          "models": {"qwen3.8-flash-next": {"limit": {"context": 205000, "output": 32000}}}}},
+            "compaction": {"preserve_recent_tokens": 40000}}
+        self.ocs = [self.cfg / "opencode.json", mkfile(self.home / ".config/opencode/opencode.json")]
+        for p in self.ocs:
+            p.write_text(json.dumps(doc, indent=2) + "\n")
+        self.bin = self.t / "bin"
+        self.bin.mkdir()
+        self.log = self.t / "calls.log"
+        for name, body in {"docker": FAKE_DOCKER, "systemctl": FAKE_SYSTEMCTL, "sudo": FAKE_SUDO,
+                           "df": "echo Avail; echo 500G"}.items():
+            (self.bin / name).write_text("#!/bin/bash\n" + body + "\n")
+            (self.bin / name).chmod(0o755)
+        self.script = repo / "switch-model.sh"
+
+    def switch(self, *args):
+        self.log.write_text("")
+        e = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "QWEN38_MEMORY_CLASS": "128",
+             "LANES_UNIT_DIR": str(self.units), "LOG": str(self.log), "ST": str(self.st)}
+        r = subprocess.run([str(self.script), *args], capture_output=True, text=True, env=e, timeout=120)
+        self.assertNotIn("test-key", r.stdout + r.stderr)
+        return r.returncode, r.stdout + r.stderr, self.log.read_text()
+
+    def clients(self):
+        """What the clients read, whole: opencode's two files and pi's folder."""
+        files = self.ocs + sorted(p for p in (self.cfg / "pi").rglob("*") if p.is_file())
+        return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+
+    def test_the_plain_switch_points_opencode_at_the_boot_lane_and_restarts_its_web_server(self):
+        # the control: what "Start at boot" ran until now, with another lane serving
+        rc, out, calls = self.switch("stock")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("sudo systemctl enable qwen38-sglang.service", calls)
+        self.assertEqual(json.loads(self.ocs[1].read_text())["model"], "qwen38/qwen3.8-27b")
+        self.assertIn("sudo systemctl restart opencode-web.service", calls)
+
+    def test_boot_only_moves_the_boot_and_nothing_else(self):
+        before = self.clients()
+        unit = self.sgl.read_bytes()
+        rc, out, calls = self.switch("stock", "--boot-only")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("sudo systemctl disable qwen38-flash.service", calls)
+        self.assertIn("sudo systemctl enable qwen38-sglang.service", calls)
+        self.assertEqual(sorted(p.name for p in (self.st / "enabled").iterdir()), ["qwen38-sglang.service"])
+        self.assertIn("docker run", calls, "the checkpoint is verified as a switch verifies it")
+        self.assertEqual(self.sgl.read_bytes(), unit, "a unit that already names the target is left as it is")
+        self.assertEqual(self.clients(), before, "no client file changed")
+        self.assertFalse(re.search(r"sudo systemctl (?:restart|start|stop) ", calls), calls)
+        self.assertEqual((self.cfg / "text-lane").read_text().strip(), "qwen38-sglang.service")
+        self.assertIn("Effective after:  sudo systemctl stop qwen38-flash.service && sudo systemctl start qwen38-sglang.service", out)
+        self.assertIn("--boot-only: qwen38-sglang.service starts at boot; the clients and every service were left as they are", out)
+        self.assertNotIn("Then fit them", out, "there is nothing of the clients' to fit")
+
+    def test_an_older_proxy_takes_its_ceiling_at_its_next_start_and_is_not_restarted(self):
+        # a proxy unit from before v1.18.7 knows one ceiling, moved by a drop-in and a restart: --boot-only puts the
+        # drop-in, which the proxy reads at its next start, the next boot
+        self.ka.write_text("[Service]\nEnvironment=PROMPT_CEILING_TOKENS=250000\n")
+        rc, out, calls = self.switch("stock")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("sudo systemctl restart qwen38-keepalive.service", calls, "the control")
+        rc, out, calls = self.switch("stock", "--boot-only")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("systemctl restart", calls)
+        self.assertIn("qwen38-keepalive.service.d/ceiling.conf", calls)
+        self.assertEqual((self.units / "qwen38-keepalive.service.d/ceiling.conf").read_text(),
+                         "[Service]\nEnvironment=PROMPT_CEILING_TOKENS=0\n")
+
+    def test_it_takes_no_other_argument(self):
+        rc, out, calls = self.switch("stock", "--boot-only", "extra")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("--boot-only takes no other argument", out)
+        self.assertNotIn("sudo", calls)
+        self.assertNotIn("docker run", calls)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

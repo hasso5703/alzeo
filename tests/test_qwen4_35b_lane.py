@@ -559,6 +559,20 @@ class TheSwitch(unittest.TestCase):
                          {"context": 823000, "input": 823000, "output": 200000})
         self.assertIn("qwen38", cfg["provider"])
 
+    def test_boot_only_puts_in_its_unit_and_moves_the_boot_and_leaves_opencode_as_it_is(self):
+        """The cockpit's Start at boot (switch-model.sh --boot-only): the switch up to the boot, the text lane before it
+        noted, and no client pointed at it while another lane serves (tests/test_switch_boot_only.py)."""
+        before = self.oc.read_bytes()
+        rc, out, calls = self.switch("--boot-only")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"--model-path {PINS['QWEN4_35B_REPO']} --revision {PINS['QWEN4_35B_REV']} ", self.unit.read_text())
+        self.assertIn("sudo systemctl disable qwen38-sglang.service", calls)
+        self.assertIn("sudo systemctl enable qwen38-qwen4-35b.service", calls)
+        self.assertEqual((self.cfg / "text-lane").read_text().strip(), "qwen38-sglang.service")
+        self.assertEqual(self.oc.read_bytes(), before)
+        self.assertFalse(re.search(r"systemctl (start|stop|restart) ", calls), calls)
+        self.assertIn("--boot-only: qwen38-qwen4-35b.service starts at boot; the clients and every service were left as they are", out)
+
     def test_with_no_unit_installed_it_says_how_to_install_it_and_changes_nothing(self):
         self.unit.unlink()
         rc, out, calls = self.switch()

@@ -175,7 +175,7 @@ class ASwitchLeavesThatProxyAlone(unittest.TestCase):
         (d / "keepalive.service").write_text(unit_text)
         (d / "sudo").write_text(f"#!/bin/sh\necho \"sudo $*\" >> {d}/calls\n")
         (d / "sudo").chmod(0o755)
-        script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\nTARGET_LANE=flash\n'
+        script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\nTARGET_LANE=flash\nBOOT_ONLY=0\n'
                   f'STAGE_CEIL="{d}/stage"\n' + block.replace("/etc/systemd/system/qwen38-keepalive.service", f"{d}/keepalive.service"))
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{d}:/usr/bin:/bin"})

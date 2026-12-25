@@ -319,6 +319,19 @@ class TheSwitch(unittest.TestCase):
         self.assertEqual(cfg["model"], f"lfm3/{SERVED}")
         self.assertEqual(cfg["provider"]["lfm3"]["models"][SERVED]["limit"], {"context": 205000, "input": 205000, "output": 32000})
 
+    def test_boot_only_puts_in_its_unit_and_moves_the_boot_and_leaves_opencode_as_it_is(self):
+        """The cockpit's Start at boot (switch-model.sh --boot-only): the switch up to the boot, and no client pointed at it
+        while another lane serves (tests/test_switch_boot_only.py)."""
+        before = self.oc.read_bytes()
+        rc, out, calls = self.switch("--boot-only")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f" {PINS['LFM3_REPO']} --revision {PINS['LFM3_REV']} ", self.unit.read_text().replace("\\\n", " "))
+        self.assertIn("sudo systemctl disable qwen38-sglang.service", calls)
+        self.assertIn("sudo systemctl enable qwen38-lfm3.service", calls)
+        self.assertEqual(self.oc.read_bytes(), before)
+        self.assertFalse(re.search(r"systemctl (start|stop|restart) ", calls), calls)
+        self.assertIn("--boot-only: qwen38-lfm3.service starts at boot; the clients and every service were left as they are", out)
+
     def test_with_no_unit_installed_it_says_how_to_install_it_and_changes_nothing(self):
         self.unit.unlink()
         rc, out, calls = self.switch()

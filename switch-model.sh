@@ -34,6 +34,8 @@
 #   ./switch-model.sh cyber-frost-35b # Blackfrost-AI/Cyber-Frost-35B-FP8 and its DFlash2 draft (the same image; a variant, its refusals reduced)
 #   ./switch-model.sh deepseek-v41    # Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF, DeepSeek's Engram beside it (ds4-dfm-rs; beta, the box alone)
 #   ./switch-model.sh <target> --fetch  # that target's checkpoint only, into the cache; nothing else changes
+#   ./switch-model.sh <target> --boot-only  # that target's lane starts at boot, its files and unit as a switch makes them;
+#                                     # no client, no service: the lane that serves goes on serving (the cockpit's Start at boot)
 #   ./switch-model.sh mistral-5-nano  # Mistral 5 Nano on GB10, text and images
 #   ./switch-model.sh mistral-5-nano --select  # point managed clients at Nano, keeping the boot lane and running model
 #   ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano> --clients
@@ -97,7 +99,7 @@ _ENV_HF_CACHE="${HF_CACHE:-}"      # before the pins below give it install.sh's 
 # 27B lane and restarting what follows it, where the usage was all anyone wanted (found
 # in review, 2026-09-24). MODEL_CHOICE= still names one, as install.sh takes it.
 CHOICE="${1:-${MODEL_CHOICE:-}}"
-case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|muse-glimmer-derisked|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano) ;; *) printf 'usage: ./switch-model.sh <stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|muse-glimmer-derisked|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano> [--fetch]\n       ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored|muse-glimmer|muse-glimmer-derisked> --clients\n' >&2; [ -z "$CHOICE" ] && exit 2; die "unknown target: $CHOICE" ;; esac
+case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|muse-glimmer-derisked|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano) ;; *) printf 'usage: ./switch-model.sh <stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|muse-glimmer-derisked|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano> [--fetch|--boot-only]\n       ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored|muse-glimmer|muse-glimmer-derisked> --clients\n' >&2; [ -z "$CHOICE" ] && exit 2; die "unknown target: $CHOICE" ;; esac
 # --fetch: the target's checkpoint only, fetched as a switch fetches it (the cache first,
 # resumable, its room checked), and nothing else: no unit, no boot, no engine, no record.
 # Library's Download runs it, and a lane installed without its weights gets them so.
@@ -111,7 +113,12 @@ case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flas
 # without being the boot lane, with an update owed to it, runs it before the restart: a switch would have pointed the boot
 # at it, which no update asks for, and a window chosen with --units-only reached the engine and not the clients (review
 # of v1.48.0, 2026-11-13).
-FETCH_ONLY=0; CLIENTS_ONLY=0; NANO_SELECT=0
+# --boot-only: the switch up to the boot and no further, for every target: its checkpoint verified, its unit put in as a
+# switch puts it and the boot moved to it, then the run ends before the clients, which stay with the lane that serves,
+# and no service restarts. The cockpit's Start at boot (a lane's card, Now's At boot panel) ran the whole switch: opencode's
+# default model, its limits and its compaction pointed at the boot lane while another served, and opencode-web restarted
+# when they changed, which cut a reply of the Agent's (code review, 2026-12-23). Nano's is its --nano-boot-only.
+FETCH_ONLY=0; CLIENTS_ONLY=0; NANO_SELECT=0; BOOT_ONLY=0
 NANO_SETTINGS=(); NANO_KEEP_BOOT=0; NANO_BOOT_ONLY=0
 # --profile WINDOW MEMORY, for the Muse Glimmer 1.5 30B lane: the window of a request and the cache its requests share
 # (clients/oc-muse-glimmer.py). Without it, the switch keeps the choice the unit in place names.
@@ -119,6 +126,9 @@ MUSE_PROFILE=()
 case "${2:-}" in
   "") ;;
   --fetch) FETCH_ONLY=1 ;;
+  --boot-only)
+    [ "$#" -eq 2 ] || die "--boot-only takes no other argument"
+    BOOT_ONLY=1; [ "$CHOICE" != mistral-5-nano ] || NANO_BOOT_ONLY=1 ;;
   --nano-boot-only)
     [ "$CHOICE" = mistral-5-nano ] && [ "$#" -eq 2 ] || die "--nano-boot-only is for the installed Nano profile"
     NANO_BOOT_ONLY=1 ;;
@@ -139,13 +149,18 @@ case "${2:-}" in
   --clients)
     case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored|muse-glimmer|muse-glimmer-derisked) CLIENTS_ONLY=1 ;;
       *) die "--clients is for flash-local, flash-unsloth, flash-unsloth-iq3, mistral-5-nano and deepseek-v41, the lanes whose clients follow their unit's window, and for qwen4-35b, qwen4-35b-uncensored, muse-glimmer and muse-glimmer-derisked, whose entry follows its unit too" ;; esac ;;
-  *) die "unknown option: $2 (the options are --fetch, --select for mistral-5-nano, --profile for muse-glimmer and muse-glimmer-derisked, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, qwen4-35b, qwen4-35b-uncensored, muse-glimmer and muse-glimmer-derisked)" ;;
+  *) die "unknown option: $2 (the options are --fetch, --boot-only, --select for mistral-5-nano, --profile for muse-glimmer and muse-glimmer-derisked, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, qwen4-35b, qwen4-35b-uncensored, muse-glimmer and muse-glimmer-derisked)" ;;
 esac
 fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the run ends here
   # The cockpit offers to stop a switch until this line (its Job.committed): past it the unit is rewritten and
   # the boot moved, and a switch stopped between the two leaves a box with no lane at boot.
   if [ "$FETCH_ONLY" -eq 0 ]; then echo "${C_MARK-}$1 is in the cache; switching"; return 0; fi
   printf '\n'"${C_DONE-}${C_MARK-}"'%s is in the cache; nothing else was changed (--fetch)'"${C_OFF-}"'\n' "$1"
+  exit 0
+}
+boot_only_end(){  # $1 the unit given the boot: with --boot-only the run ends here, every branch past its boot and before its clients
+  [ "$BOOT_ONLY" -eq 1 ] || return 0
+  printf '\n'"${C_DONE-}${C_MARK-}"'--boot-only: %s starts at boot; the clients and every service were left as they are'"${C_OFF-}"'\n' "$1"
   exit 0
 }
 
@@ -422,6 +437,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
     echo "Effective after:  sudo systemctl start $KOLIBRI_UNIT_NAME   (or next reboot; ready in about 10 min)"
   fi
   [ "$KOL_MODEL" = "$KOLIBRI_NVFP4_REPO" ] || beside_note
+  boot_only_end "$KOLIBRI_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the kolibri provider (added here to a
   # config written before the lane was installed) becomes the default of the generated
   # config and of the one opencode reads, and the server that reads them restarts when they
@@ -696,6 +712,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
     echo "Effective after:  sudo systemctl start $NEM_UNIT_NAME   (or next reboot; ready in $NEM_BOOT)"
   fi
   [ "$CHOICE" != nemotron-super ] || beside_note
+  boot_only_end "$NEM_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of
   # the generated config and of the one opencode reads, and the server that reads them restarts
   # when they changed. A box installed with --no-opencode is left alone.
@@ -833,6 +850,7 @@ if [ "$CHOICE" = "flash-local" ]; then
       echo "Effective after:  sudo systemctl start $FLASH_LOCAL_UNIT_NAME   (or next reboot; ready in about 6 min, 17 at its first boot)"
     fi
   fi
+  boot_only_end "$FLASH_LOCAL_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
   # generated config and of the one opencode reads, and the server that reads them restarts when
   # they changed. A box installed with --no-opencode is left alone.
@@ -979,6 +997,7 @@ if [ "$CHOICE" = "ornith-122b" ]; then
   else
     echo "Effective after:  sudo systemctl start $ORNITH_122B_UNIT_NAME   (or next reboot; ready in about 7 min)"
   fi
+  boot_only_end "$ORNITH_122B_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
   # generated config and of the one opencode reads, and the server that reads them restarts when
   # they changed. A box installed with --no-opencode is left alone.
@@ -1105,6 +1124,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
       echo "Effective after:  sudo systemctl start $FLASH_UNSLOTH_UNIT_NAME   (or next reboot; ready in about 4 to 7 min)"
     fi
   fi
+  boot_only_end "$FLASH_UNSLOTH_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
   # generated config and of the one opencode reads, and the server that reads them restarts when
   # they changed. A box installed with --no-opencode is left alone.
@@ -1377,6 +1397,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   else
     echo "Effective after:  sudo systemctl start $IMAGE_UNIT_NAME   (or next reboot; ready in about 70 s)"
   fi
+  boot_only_end "$IMAGE_UNIT_NAME"
   echo "The proxy on :30001 and opencode are text clients and were left as they are."
   echo "Switch back:      ./switch-model.sh stock   (or any text target)"
   exit 0
@@ -1547,6 +1568,7 @@ if [ "$CHOICE" = "video" ]; then
   else
     echo "Effective after:  sudo systemctl start $VIDEO_UNIT_NAME   (or next reboot; ready in about 12 min)"
   fi
+  boot_only_end "$VIDEO_UNIT_NAME"
   echo "The proxy on :30001 and opencode are text clients and were left as they are."
   echo "Switch back:      ./switch-model.sh stock   (or any text target, or image)"
   exit 0
@@ -1667,6 +1689,7 @@ if [ "$CHOICE" = "image-h3" ]; then
   else
     echo "Effective after:  sudo systemctl start $IMAGE_H3_UNIT_NAME   (or next reboot; ready in about 8 min)"
   fi
+  boot_only_end "$IMAGE_H3_UNIT_NAME"
   echo "The proxy on :30001 and opencode are text clients and were left as they are."
   echo "Switch back:      ./switch-model.sh stock   (or any text target, or image)"
   exit 0
@@ -1740,6 +1763,7 @@ if [ "$CHOICE" = "transcribe" ]; then
   else
     echo "Effective after:  sudo systemctl start $TRANSCRIBE_UNIT_NAME   (or next reboot; ready in about 15 s once its files are on disk)"
   fi
+  boot_only_end "$TRANSCRIBE_UNIT_NAME"
   echo "The proxy on :30001 and opencode are text clients and were left as they are: it answers /v1/audio/transcriptions"
   echo "and /v1/realtime on its own port with the box's key (docs/transcribe-lane.md)."
   echo "Switch back:      ./switch-model.sh stock   (or any text target)"
@@ -1843,6 +1867,7 @@ if [ "$CHOICE" = "lfm25" ]; then
   else
     echo "Effective after:  sudo systemctl start $LFM25_UNIT_NAME   (or next reboot; ready in about 5 min)"
   fi
+  boot_only_end "$LFM25_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
   # generated config and of the one opencode reads, and the server that reads them restarts when
   # they changed. A box installed with --no-opencode is left alone.
@@ -1976,6 +2001,7 @@ if [ "$CHOICE" = "lfm3" ]; then
   else
     echo "Effective after:  sudo systemctl start $LFM3_UNIT_NAME   (or next reboot; ready in 2 min 40 s at its first boot)"
   fi
+  boot_only_end "$LFM3_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
   # generated config and of the one opencode reads, and the server that reads them restarts when
   # they changed. A box installed with --no-opencode is left alone.
@@ -2110,6 +2136,7 @@ if [ "$CHOICE" = "inkling" ]; then
   else
     echo "Effective after:  sudo systemctl start $INKLING_UNIT_NAME   (or next reboot; ready in about 3 min, longer at its first start)"
   fi
+  boot_only_end "$INKLING_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
   # generated config and of the one opencode reads, and the server that reads them restarts when
   # they changed. A box installed with --no-opencode is left alone.
@@ -2302,6 +2329,7 @@ if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; th
   else
     echo "Effective after:  sudo systemctl start $MUSE_GLIMMER_UNIT_NAME   (or next reboot; ready in 2 to 3 min, 4 min 30 s at its first start, on the reference box)"
   fi
+  boot_only_end "$MUSE_GLIMMER_UNIT_NAME"
   muse_glimmer_clients
   echo "Clients reach it through the proxy on :30001 with the box's key, as model muse-glimmer-1.5-30b."
   echo "Switch back:      ./switch-model.sh stock   (or any other target)"
@@ -2421,6 +2449,7 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
   else
     echo "Effective after:  sudo systemctl start $QWEN4_35B_UNIT_NAME   (or next reboot; ready in about 10 min, longer at its first start)"
   fi
+  boot_only_end "$QWEN4_35B_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
   # generated config and of the one opencode reads, and the server that reads them restarts when
   # they changed. A box installed with --no-opencode is left alone.
@@ -2566,6 +2595,7 @@ if [ "$CHOICE" = "qwen4-35b-fp8" ] || [ "$CHOICE" = "cyber-frost-35b" ]; then
   else
     echo "Effective after:  sudo systemctl start $TF_UNIT_NAME   (or next reboot; ready in about 2 min)"
   fi
+  boot_only_end "$TF_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
   # generated config and of the one opencode reads, and the server that reads them restarts when
   # they changed. A box installed with --no-opencode is left alone.
@@ -2702,6 +2732,7 @@ if [ "$CHOICE" = "deepseek-v41" ]; then
   fi
   # the window its clients are given (clients/oc-deepseek-v41.py, WINDOW)
   DSV_WINDOW=524288
+  boot_only_end "$DEEPSEEK_V41_UNIT_NAME"
   # opencode follows the lane, as on a text switch: the lane's provider becomes the default of the
   # generated config and of the one opencode reads, and the server that reads them restarts when
   # they changed. A box installed with --no-opencode is left alone.
@@ -3398,9 +3429,47 @@ elif [ -f "$KA_UNIT" ]; then
   printf '[Service]\nEnvironment=PROMPT_CEILING_TOKENS=%s\n' "$CEIL" > "$STAGE_CEIL"
   sudo install -m 644 -D "$STAGE_CEIL" "/etc/systemd/system/qwen38-keepalive.service.d/ceiling.conf"
   sudo systemctl daemon-reload
-  sudo systemctl restart qwen38-keepalive.service
-  echo "keepalive proxy: one-prompt ceiling ${CEIL} tokens for the $TARGET_LANE lane"
+  # --boot-only: read at the proxy's next start, the next boot, as the lane it is for starts then (a restart cut every stream)
+  [ "$BOOT_ONLY" -eq 1 ] || sudo systemctl restart qwen38-keepalive.service
+  echo "keepalive proxy: one-prompt ceiling ${CEIL} tokens for the $TARGET_LANE lane$([ "$BOOT_ONLY" -eq 0 ] || echo ", from its next start")"
 fi
+RUNNING=""
+systemctl is-active --quiet "$OTHER_UNIT_NAME" 2>/dev/null && RUNNING="$OTHER_UNIT_NAME"
+systemctl is-active --quiet "$IMAGE_UNIT_NAME" 2>/dev/null && RUNNING="$IMAGE_UNIT_NAME"
+systemctl is-active --quiet "$VIDEO_UNIT_NAME" 2>/dev/null && RUNNING="$VIDEO_UNIT_NAME"
+systemctl is-active --quiet "$KOLIBRI_UNIT_NAME" 2>/dev/null && RUNNING="$KOLIBRI_UNIT_NAME"
+systemctl is-active --quiet "$NEMOTRON_UNIT_NAME" 2>/dev/null && RUNNING="$NEMOTRON_UNIT_NAME"
+systemctl is-active --quiet "$NEMOTRON_SUPER_UNIT_NAME" 2>/dev/null && RUNNING="$NEMOTRON_SUPER_UNIT_NAME"
+systemctl is-active --quiet "$FLASH_LOCAL_UNIT_NAME" 2>/dev/null && RUNNING="$FLASH_LOCAL_UNIT_NAME"
+systemctl is-active --quiet "$ORNITH_122B_UNIT_NAME" 2>/dev/null && RUNNING="$ORNITH_122B_UNIT_NAME"
+systemctl is-active --quiet "$FLASH_UNSLOTH_UNIT_NAME" 2>/dev/null && RUNNING="$FLASH_UNSLOTH_UNIT_NAME"
+systemctl is-active --quiet "$IMAGE_H3_UNIT_NAME" 2>/dev/null && RUNNING="$IMAGE_H3_UNIT_NAME"
+systemctl is-active --quiet "$TRANSCRIBE_UNIT_NAME" 2>/dev/null && RUNNING="$TRANSCRIBE_UNIT_NAME"
+systemctl is-active --quiet "$LFM25_UNIT_NAME" 2>/dev/null && RUNNING="$LFM25_UNIT_NAME"
+systemctl is-active --quiet "$LFM3_UNIT_NAME" 2>/dev/null && RUNNING="$LFM3_UNIT_NAME"
+systemctl is-active --quiet "$INKLING_UNIT_NAME" 2>/dev/null && RUNNING="$INKLING_UNIT_NAME"
+systemctl is-active --quiet "$MUSE_GLIMMER_UNIT_NAME" 2>/dev/null && RUNNING="$MUSE_GLIMMER_UNIT_NAME"
+systemctl is-active --quiet "$QWEN4_35B_UNIT_NAME" 2>/dev/null && RUNNING="$QWEN4_35B_UNIT_NAME"
+systemctl is-active --quiet "$QWEN4_35B_FP8_UNIT_NAME" 2>/dev/null && RUNNING="$QWEN4_35B_FP8_UNIT_NAME"
+systemctl is-active --quiet "$CYBER_FROST_35B_UNIT_NAME" 2>/dev/null && RUNNING="$CYBER_FROST_35B_UNIT_NAME"
+systemctl is-active --quiet "$DEEPSEEK_V41_UNIT_NAME" 2>/dev/null && RUNNING="$DEEPSEEK_V41_UNIT_NAME"
+systemctl is-active --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null && RUNNING="$MISTRAL_5_NANO_UNIT_NAME"
+printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$TARGET_REPO" "$TARGET_UNIT_NAME"
+# The target is the operator's choice from here (2026-10-17): an installed.json that a run of
+# v1.36.0 or later wrote records it, and a switch back to the recommended target erases the
+# entry (conformity.py choose). Never fatal: the next ./install.sh classes what the unit serves.
+python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
+  "target.$TARGET_LANE" "$CHOICE" || true
+if [ -n "$RUNNING" ]; then
+  echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $TARGET_UNIT_NAME   (or next reboot)"
+elif systemctl is-active --quiet "$TARGET_UNIT_NAME" 2>/dev/null; then
+  echo "Effective after:  sudo systemctl restart $TARGET_UNIT_NAME   (or next reboot)"
+else
+  # a start, which stops a lane that is still loading (is-active does not see it); systemd refuses a restart beside it
+  echo "Effective after:  sudo systemctl start $TARGET_UNIT_NAME   (or next reboot)"
+fi
+# --boot-only ends here: the clients below follow the lane that serves, not the boot (boot_only_end)
+boot_only_end "$TARGET_UNIT_NAME"
 # Both files when present: the generated artifact (CONFIG_DIR) and the config
 # opencode actually reads (~/.config/opencode). Updating only the artifact left
 # the real default on the previous lane (seen on the reference box 2026-08-30).
@@ -3497,41 +3566,6 @@ if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
     || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
 fi
 
-RUNNING=""
-systemctl is-active --quiet "$OTHER_UNIT_NAME" 2>/dev/null && RUNNING="$OTHER_UNIT_NAME"
-systemctl is-active --quiet "$IMAGE_UNIT_NAME" 2>/dev/null && RUNNING="$IMAGE_UNIT_NAME"
-systemctl is-active --quiet "$VIDEO_UNIT_NAME" 2>/dev/null && RUNNING="$VIDEO_UNIT_NAME"
-systemctl is-active --quiet "$KOLIBRI_UNIT_NAME" 2>/dev/null && RUNNING="$KOLIBRI_UNIT_NAME"
-systemctl is-active --quiet "$NEMOTRON_UNIT_NAME" 2>/dev/null && RUNNING="$NEMOTRON_UNIT_NAME"
-systemctl is-active --quiet "$NEMOTRON_SUPER_UNIT_NAME" 2>/dev/null && RUNNING="$NEMOTRON_SUPER_UNIT_NAME"
-systemctl is-active --quiet "$FLASH_LOCAL_UNIT_NAME" 2>/dev/null && RUNNING="$FLASH_LOCAL_UNIT_NAME"
-systemctl is-active --quiet "$ORNITH_122B_UNIT_NAME" 2>/dev/null && RUNNING="$ORNITH_122B_UNIT_NAME"
-systemctl is-active --quiet "$FLASH_UNSLOTH_UNIT_NAME" 2>/dev/null && RUNNING="$FLASH_UNSLOTH_UNIT_NAME"
-systemctl is-active --quiet "$IMAGE_H3_UNIT_NAME" 2>/dev/null && RUNNING="$IMAGE_H3_UNIT_NAME"
-systemctl is-active --quiet "$TRANSCRIBE_UNIT_NAME" 2>/dev/null && RUNNING="$TRANSCRIBE_UNIT_NAME"
-systemctl is-active --quiet "$LFM25_UNIT_NAME" 2>/dev/null && RUNNING="$LFM25_UNIT_NAME"
-systemctl is-active --quiet "$LFM3_UNIT_NAME" 2>/dev/null && RUNNING="$LFM3_UNIT_NAME"
-systemctl is-active --quiet "$INKLING_UNIT_NAME" 2>/dev/null && RUNNING="$INKLING_UNIT_NAME"
-systemctl is-active --quiet "$MUSE_GLIMMER_UNIT_NAME" 2>/dev/null && RUNNING="$MUSE_GLIMMER_UNIT_NAME"
-systemctl is-active --quiet "$QWEN4_35B_UNIT_NAME" 2>/dev/null && RUNNING="$QWEN4_35B_UNIT_NAME"
-systemctl is-active --quiet "$QWEN4_35B_FP8_UNIT_NAME" 2>/dev/null && RUNNING="$QWEN4_35B_FP8_UNIT_NAME"
-systemctl is-active --quiet "$CYBER_FROST_35B_UNIT_NAME" 2>/dev/null && RUNNING="$CYBER_FROST_35B_UNIT_NAME"
-systemctl is-active --quiet "$DEEPSEEK_V41_UNIT_NAME" 2>/dev/null && RUNNING="$DEEPSEEK_V41_UNIT_NAME"
-systemctl is-active --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null && RUNNING="$MISTRAL_5_NANO_UNIT_NAME"
-printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$TARGET_REPO" "$TARGET_UNIT_NAME"
-# The target is the operator's choice from here (2026-10-17): an installed.json that a run of
-# v1.36.0 or later wrote records it, and a switch back to the recommended target erases the
-# entry (conformity.py choose). Never fatal: the next ./install.sh classes what the unit serves.
-python3 "$REPO_DIR/lanes/conformity.py" choose --config-dir "$CONFIG_DIR" --repo-dir "$REPO_DIR" \
-  "target.$TARGET_LANE" "$CHOICE" || true
-if [ -n "$RUNNING" ]; then
-  echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $TARGET_UNIT_NAME   (or next reboot)"
-elif systemctl is-active --quiet "$TARGET_UNIT_NAME" 2>/dev/null; then
-  echo "Effective after:  sudo systemctl restart $TARGET_UNIT_NAME   (or next reboot)"
-else
-  # a start, which stops a lane that is still loading (is-active does not see it); systemd refuses a restart beside it
-  echo "Effective after:  sudo systemctl start $TARGET_UNIT_NAME   (or next reboot)"
-fi
 # The limits written above are the ones this mode DESERVES, not the ones this
 # box can serve: the pool is only known once the engine has booted, and it moves
 # with the checkpoint and the image. install.sh fits them at install time; a
