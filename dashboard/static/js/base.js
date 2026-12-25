@@ -122,15 +122,16 @@ const U27 = 'qwen38-sglang.service', UFLASH = 'qwen38-flash.service', IMAGE_UNIT
       PROXY_UNIT = 'qwen38-keepalive.service', AGENT_UNIT = 'opencode-web.service',
       // the speech lane, on the CPU beside whichever lane serves: none of LANE_UNITS, which take the GPU in turn (v1.58)
       SPEECH_UNIT = 'qwen38-speech.service';
-// the order of the Now view's rack and the Lanes view's cards: the newest lanes first. Qwen4 35B-A3B, with a pill that says
-// New (NEW_LANES; 2026-12-04: « tout en haut »), better than the 27B and Flash-Next's equal by its maker's own comparisons,
+// the order of the Now view's rack and the Lanes view's cards: the newest lanes first. Mistral 5 Nano and, right after it
+// (2026-12-25), Muse Glimmer 1.5, each with its model's icon (ICON_LANES); then Qwen4 35B-A3B (2026-12-04), better than the
+// 27B and Flash-Next's equal by its maker's own comparisons,
 // and Qwen4 35B-A3B FP8 beside it, the same model on TensorFold (v1.65.0); then, beside them (2026-12-17), the DeepSeek
 // V4.1 Flash 1214 lane (v1.69.0), New and Beta, which takes the box alone and is no box's default, and Cyber-Frost 35B FP8,
 // a variant of Qwen4 whose refusals its authors reduced; then the text lanes from the most capable model to the least
 // (2026-11-30), roughly: Flash-Next's three builds, Inkling 2 Mini (the 27B's equal by its card), the 27B, Ornith, Super VL,
 // Kolibri, Bolt, and Liquid AI's two small ones; then the images, the video and the speech recognizer,
 // and the two embeddings lanes, on the CPU beside every one of them (v1.60), and the OvisOCR3 lane, beside them on the GPU (v1.62), last.
-const LANE_UNITS = [MISTRAL_5_NANO_UNIT, QWEN4_35B_UNIT, QWEN4_35B_FP8_UNIT, DEEPSEEK_V41_UNIT, CYBER_FROST_35B_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, INKLING_UNIT, MUSE_GLIMMER_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
+const LANE_UNITS = [MISTRAL_5_NANO_UNIT, MUSE_GLIMMER_UNIT, QWEN4_35B_UNIT, QWEN4_35B_FP8_UNIT, DEEPSEEK_V41_UNIT, CYBER_FROST_35B_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, INKLING_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
 // Among them, the lanes beside every lane, on the CPU (and the OvisOCR3 lane on the GPU, with a share of its own): a card and a bay like the others, never the lane that serves nor
 // the boot lane, which are the GPU's turn. Taken for them, the embeddings lane running alone was what "served" (a Load
 // of the 27B stopped it first, the text actions read a text engine ready on a closed :30000) and, enabled at boot,
@@ -138,10 +139,13 @@ const LANE_UNITS = [MISTRAL_5_NANO_UNIT, QWEN4_35B_UNIT, QWEN4_35B_FP8_UNIT, DEE
 const BESIDE_UNITS = new Set([EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT]);
 // the lanes a release has just brought: at the top of the rack and of Lanes, a pill that says New; a later release takes
 // a lane out of it (2026-12-04)
-const NEW_LANES = new Set([MISTRAL_5_NANO_UNIT, DEEPSEEK_V41_UNIT]);
+const NEW_LANES = new Set([MISTRAL_5_NANO_UNIT, MUSE_GLIMMER_UNIT, DEEPSEEK_V41_UNIT]);
 // the crystal art the reference box made for Qwen4 (img/qwen4-27b.webp, its making in img/NOTICE.md), behind Qwen4's card
 // alone: it is Qwen's mark, and a New pill alone does not bring it
 const ART_LANES = new Set([QWEN4_35B_UNIT]);
+// the lanes whose card carries its model's own icon, at its right: Mistral's of the Nano, Meta's mark of Muse (img/NOTICE.md).
+// The class names the icon and its glow to the stylesheet, and the words stand for the figures of a lane not installed yet
+const ICON_LANES = new Map([[MISTRAL_5_NANO_UNIT, {cls: 'icon-nano', spec: '95B · 7B active · MXFP4'}], [MUSE_GLIMMER_UNIT, {cls: 'icon-muse', spec: '30B · NVFP4'}]]);
 // the lanes whose card says Beta in a pill after New (the DeepSeek V4.1 Flash 1214 lane, 2026-12-17); the other lanes
 // in beta say so at the head of their description
 const BETA_LANES = new Set([DEEPSEEK_V41_UNIT]);
@@ -214,7 +218,7 @@ const LANE_META = {
   [FLASH_UNSLOTH_UNIT]: {title: 'Qwen3.8 Flash-Next Unsloth GGUF', kind: 'Text, 262K tokens of context', desc: 'Qwen3.8-Flash-Next, 176B, in Unsloth’s dynamic GGUF (UD-IQ3_XXS or UD-Q4_K_XL), served by llama.cpp with an n-gram lookup and a DFlash2 draft, its n-gram (PLE) table read from the disk. Reasoning and tool calls.', view: 'agent', lane: 'flash-unsloth', maker: 'unsloth'},
   [LFM25_UNIT]: {title: 'Liquid AI LFM2.5 24B-A2B', kind: 'Text, 131K tokens of context', desc: 'Liquid AI’s hybrid mixture of experts, 24B with 2B active, in its official FP8 build with its DSpark draft, served by SGLang. It reasons before every answer, and calls tools.', view: 'agent', lane: 'lfm25', maker: 'liquid'},
   [INKLING_UNIT]: {title: 'Inkling 2 Mini', kind: 'Text and images, 1M tokens of context', desc: 'Thinking Machines’ looped mixture of experts, 26.4B with 3.4B active, its middle layers run three times per token, served by SGLang with the DSpark draft head of its checkpoint, its KV cache holding the model’s whole window. Reasoning at the effort asked, tool calls and vision.', view: 'agent', lane: 'inkling', maker: 'thinkingmachines'},
-  [MUSE_GLIMMER_UNIT]: {title: 'Muse Glimmer 1.5 30B', kind: 'Text, images and video, up to 1M', desc: 'Meta Models’ 30B for agents and coding, in its own NVFP4 or, its refusals removed, in Blackfrost AI’s DERISKED one, with its DFlash-2 assistant, served by SGLang. Reasoning on every request, at the level asked, tool calls and vision. You choose the window of a request and the memory of the cache they share. Contributed by @erikvullings.', view: 'agent', lane: 'muse-glimmer', maker: 'meta-models'},
+  [MUSE_GLIMMER_UNIT]: {title: 'Muse Glimmer 1.5 30B', kind: 'Text, images and video, up to 1M', desc: 'Meta Models’ 30B for agents and coding, in its own NVFP4 or, its refusals removed, in Blackfrost AI’s DERISKED one. Reasoning on every request, at the level asked, tool calls and vision. You choose the window of a request and the memory of the cache they share. Contributed by @erikvullings.', view: 'agent', lane: 'muse-glimmer', maker: 'meta-models'},
   [QWEN4_35B_UNIT]: {title: 'Qwen4 35B-A3B', kind: 'Text, images and video, 1M tokens of context', desc: 'Qwen’s mixture of experts, 35B with 3B active, hybrid linear and sparse attention, in RadixArk’s NVFP4 or, its refusals removed, in dealignai’s own NVFP4, served by SGLang with RadixArk’s DFlash2 draft and Qwen’s tokenizer, its KV cache holding the model’s whole window. Reasoning at the effort asked, tool calls and vision.', view: 'agent', lane: 'qwen4-35b', maker: 'qwen'},
   [QWEN4_35B_FP8_UNIT]: {title: 'Qwen4 35B-A3B FP8', kind: 'Text and images, 524K tokens of context', desc: 'Beta. Qwen’s mixture of experts, 35B with 3B active, in Qwen’s own FP8 build, served by TensorFold, an engine with kernels of its own for this GPU, as MiaAI-Lab’s recipe builds and sets it (two settings changed by Alzeo), with RadixArk’s DFlash2 draft: 524,288 tokens for each of 16 requests at once, a prompt cache that gives an agent’s turns back whole. Reasoning, tool calls and images.', view: 'agent', lane: 'qwen4-35b-fp8', maker: 'qwen'},
   [MISTRAL_5_NANO_UNIT]: {title: 'Mistral 5 Nano', kind: 'Text and images, up to 1M', desc: 'Mistral’s 95B preview activates 7B parameters per token. Alzeo runs it on GB10 with image input, tool calls and three reasoning levels.', view: 'agent', lane: 'mistral-5-nano', maker: 'mistral'},

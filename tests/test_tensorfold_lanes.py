@@ -519,7 +519,8 @@ class NeverTheDefault(unittest.TestCase):
         # test_cockpit_top_of_rack), however the registry names it
         js = (REPO / "dashboard/static/js/base.js").read_text()
         units = re.search(r"^const LANE_UNITS = \[([^\]]*)\]", js, re.M).group(1).split(", ")
-        self.assertEqual(units[3:5], ["DEEPSEEK_V41_UNIT", "CYBER_FROST_35B_UNIT"])
+        first = units.index("QWEN4_35B_UNIT")
+        self.assertEqual(units[first:first + 4], ["QWEN4_35B_UNIT", "QWEN4_35B_FP8_UNIT", "DEEPSEEK_V41_UNIT", "CYBER_FROST_35B_UNIT"])
         oc = load("oc_tensorfold_for_test", REPO / "clients/oc-tensorfold.py")
         self.assertEqual(list(oc.LANES)[-1], "cyber-frost-35b")
 

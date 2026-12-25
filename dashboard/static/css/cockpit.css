@@ -902,56 +902,62 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
   .engine-badge{color:CanvasText; outline:1px solid CanvasText; outline-offset:-1px}
   .engine-badge::after{display:none}
 }
-.bay.nano-art, button.bay.nano-art:hover, .lane-panel.nano-art{
+/* a model's own icon at the right of its card, in Now and in Lanes, with a glow of its colour (ICON_LANES): Mistral's of the
+   Nano, Meta's mark of Muse */
+.icon-nano{--icon:url("/static/img/m5-nano.svg"); --glow:#ff932c; --edge:var(--lane-mistral-5-nano)}
+.icon-muse{--icon:url("/static/img/muse.svg"); --glow:#0082fb; --edge:#0082fb}
+.bay.with-icon, button.bay.with-icon:hover, .lane-panel.with-icon{
   container-type:inline-size;
-  background-image:radial-gradient(ellipse at 94% 46%,color-mix(in srgb, #ff932c 10%, transparent), transparent 49%);
+  background-image:radial-gradient(ellipse at 94% 46%,color-mix(in srgb, var(--glow) 10%, transparent), transparent 49%);
   background-repeat:no-repeat
 }
-.bay.nano-art:not(.soon), button.bay.nano-art:hover{
+.bay.with-icon:not(.soon), button.bay.with-icon:hover{
   height:150px; grid-template-rows:21px 19px 22px 21px 22px;
-  background-image:url("/static/img/m5-nano.svg"), radial-gradient(ellipse at 90% 50%, #ff932c1c, transparent 56%);
+  background-image:var(--icon), radial-gradient(ellipse at 90% 50%, color-mix(in srgb, var(--glow) 11%, transparent), transparent 56%);
   background-size:66px 66px, cover; background-position:right 21px top 48px, center
 }
-.bay.nano-art .facts-line{display:contents}
-.bay.nano-art .facts-line .figures{display:flex; grid-area:4 / 1 / 5 / 4; gap:var(--s-2); padding-right:66px}
-.bay.nano-art .figures span{min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis}
-.bay.nano-art .facts-line .build{grid-area:5 / 1 / 6 / 3; align-self:center; justify-self:start; max-width:100%}
-.bay.nano-art .build i{display:none}
-.bay.nano-art .foot .act{grid-row:5; justify-self:end; padding:0 6px; border-radius:var(--r-tag); background:var(--bay-veil-a)}
-.bay.nano-art .kind{padding-right:65px}
-.bay.nano-art.absent .mark img{filter:none; opacity:1}
-.bay.nano-art.absent h3{color:var(--fg-1)}
-.bay.nano-art.absent .foot .act{color:var(--brand-hi)}
-.lane-panel.nano-art .lane-slot{height:auto; min-height:92px}
-.lane-panel.nano-art .lane-slot .desc{-webkit-line-clamp:unset; align-self:stretch; padding-right:106px;
-  background:url("/static/img/m5-nano.svg") no-repeat right center / 96px 96px}
-.lane-panel.nano-art .facts.main dd{height:auto; white-space:normal; overflow-wrap:anywhere}
+.bay.with-icon .facts-line{display:contents}
+.bay.with-icon .facts-line .figures{display:flex; grid-area:4 / 1 / 5 / 4; gap:var(--s-2); padding-right:66px}
+.bay.with-icon .figures span{min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis}
+.bay.with-icon .facts-line .build{grid-area:5 / 1 / 6 / 3; align-self:center; justify-self:start; max-width:100%}
+.bay.icon-nano .build i{display:none}
+.bay.with-icon .foot .act{grid-row:5; justify-self:end; padding:0 6px; border-radius:var(--r-tag); background:var(--bay-veil-a)}
+.bay.with-icon .kind{padding-right:65px}
+/* not installed, on a box that can hold it: its card is an offer, not a lane out of reach */
+.bay.offer.absent .mark img{filter:none; opacity:1}
+.bay.offer.absent h3{color:var(--fg-1)}
+.bay.offer.absent .foot .act{color:var(--brand-hi)}
+.lane-panel.with-icon .lane-slot .desc{align-self:stretch; padding-right:106px; background:var(--icon) no-repeat right center / 96px 96px}
+/* the Nano's words are short and shown whole; Muse's keep the four lines of every card, the rest of them under More */
+.lane-panel.icon-nano .lane-slot{height:auto; min-height:92px}
+.lane-panel.icon-nano .lane-slot .desc{-webkit-line-clamp:unset}
+.lane-panel.icon-nano .facts.main dd{height:auto; white-space:normal; overflow-wrap:anywhere}
 @container (max-width:950px){
-  .lane-panel.nano-art .lane-slot .desc{padding-right:82px; background-size:76px 76px}
+  .lane-panel.with-icon .lane-slot .desc{padding-right:82px; background-size:76px 76px}
 }
 @container (max-width:326px){
   /* Uptime remains in the serving header and the lane's expanded details. */
-  .bay.nano-art .facts-line .figures .uptime{display:none}
+  .bay.with-icon .facts-line .figures .uptime{display:none}
 }
 @container (max-width:258px){
-  .bay.nano-art .engine-badge{padding-inline:7px; gap:5px}
-  .bay.nano-art .foot .act{padding-inline:3px}
-  .bay.nano-art .foot .faint{max-width:80px}
+  .bay.with-icon .engine-badge{padding-inline:7px; gap:5px}
+  .bay.with-icon .foot .act{padding-inline:3px}
+  .bay.with-icon .foot .faint{max-width:80px}
 }
 @container (min-width:259px) and (max-width:306px){
-  .bay.nano-art .foot .faint{max-width:88px}
+  .bay.with-icon .foot .faint{max-width:88px}
 }
 @container (max-width:306px){
-  .lane-panel.nano-art .lane-slot .desc{padding-right:68px; background-size:62px 62px}
+  .lane-panel.with-icon .lane-slot .desc{padding-right:68px; background-size:62px 62px}
 }
 @container (max-width:388px){
-  .nano-art .pills{gap:4px}
-  .nano-art .new-pill{font-size:11px; padding:0 6px}
-  .lane-panel.nano-art .who{gap:8px; align-items:start}
-  .lane-panel.nano-art .names > *{white-space:normal; overflow-wrap:anywhere}
-  .lane-panel.nano-art .lane-acts > .btn:not([hidden]){padding-inline:6px; white-space:normal; height:auto; min-height:44px}
+  .with-icon .pills{gap:4px}
+  .with-icon .new-pill{font-size:11px; padding:0 6px}
+  .lane-panel.icon-nano .who{gap:8px; align-items:start}
+  .lane-panel.icon-nano .names > *{white-space:normal; overflow-wrap:anywhere}
+  .lane-panel.icon-nano .lane-acts > .btn:not([hidden]){padding-inline:6px; white-space:normal; height:auto; min-height:44px}
 }
-button.bay.nano-art:hover{border-color:color-mix(in srgb, var(--lane-mistral-5-nano) 60%, var(--surface-border-hover))}
+button.bay.with-icon:hover{border-color:color-mix(in srgb, var(--edge) 60%, var(--surface-border-hover))}
 .bay.fresh, button.bay.fresh:hover{background:
   linear-gradient(90deg, var(--bay-veil-a) 0%, var(--bay-veil-b) 60%, var(--bay-veil-c) 85%, var(--bay-veil-d) 100%),
   url("/static/img/qwen4-27b.webp") right center / cover no-repeat}

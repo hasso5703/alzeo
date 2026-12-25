@@ -4,6 +4,13 @@ The Mistral 5 Nano cards use Mistral AI's [original model icon](https://docs.mis
 as `m5-nano.svg`, unchanged. Mistral retains the rights to its [brand assets](https://mistral.ai/brand/).
 The icon identifies the model. Alzeo is an independent project.
 
+`muse.svg`, on the Muse Glimmer 1.5 cards, is the mark Meta gives Muse: the colour Muse icon of Lobe Icons
+(`icons/muse-color.svg` of 1.107.0, MIT, see `logos/NOTICE.md`, sha256
+c39c74b14ec4c5be771f75a45bf9d34c2e5fd99fe7aefedcb0fd409c3e6ac621 as published), its fixed `width`, `height` and `style`
+attributes removed so the cockpit sizes it. The mark belongs to Meta, and the cockpit shows it only to identify the model.
+Jollybot, the character Meta draws for Muse, is not used: Meta leaves it out of the licence of its own repository
+([meta/muse-gadget-sdk](https://github.com/meta/muse-gadget-sdk#license)).
+
 `qwen4-27b.webp`, the art of the Qwen4 27B card in the Now view, was made on the reference box on
 2026-11-06 by this repository's image lane: Qwen-Image 2.1 (`Qwen/Qwen-Image-2.1`, the base model, 40 steps,
 seed 42, 1536x1024), through its edits endpoint, from Qwen's mark of `logos/qwen.svg` (Lobe Icons 1.102.0, MIT,

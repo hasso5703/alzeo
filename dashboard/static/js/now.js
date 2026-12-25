@@ -147,9 +147,11 @@ function renderRack(){
     const b = bay(unit), e = engines()[unit], has = installed(unit);
     const here = seated(unit);
     const st = e ? e.state : 'absent';
+    // the two lanes at the top, where the box can hold them and does not have them yet: what the model is, and how to install it
+    const offer = !has && ICON_LANES.has(unit) && laneFits(unit);
     b.root.className = 'bay' + (here && (st === 'ready' || st === 'degraded') ? ' seated' : '') + (TRANSITIONAL.has(st) || st === 'stopping' ? ' booting' : '')
       + (st === 'failed' || st === 'wedged' || st === 'orphan' ? ' broken' : '') + (!has ? ' absent' : '') + (ART_LANES.has(unit) ? ' fresh' : '')
-      + (unit === MISTRAL_5_NANO_UNIT ? ' nano-art' : '')
+      + (ICON_LANES.has(unit) ? ` with-icon ${ICON_LANES.get(unit).cls}` : '') + (offer ? ' offer' : '')
       // room at the name's end for the pills in the top right corner: one, or New and Beta
       + (NEW_LANES.has(unit) && BETA_LANES.has(unit) ? ' pills-2' : NEW_LANES.has(unit) || BETA_LANES.has(unit) ? ' pills-1' : '');
     cap(b.state, !has ? 'not installed' : stateLabel(e), !has ? '' : startKind(e) || stateKind(st), !has ? false : stateLive(st));
@@ -184,8 +186,7 @@ function renderRack(){
     }
     b.line.append(figures);
     const fact = (k, v) => { const sp = el('span', k === 'up' ? 'uptime' : null); sp.append(k + ' '); sp.append(el('b', null, v)); figures.append(sp); };
-    const offerNano = !has && unit === MISTRAL_5_NANO_UNIT && laneFits(unit);
-    if (offerNano) figures.append(el('span', null, '95B · 7B active · MXFP4'));
+    if (offer) figures.append(el('span', null, ICON_LANES.get(unit).spec));
     else if (e) fact('boot', fmtMin(bootSeconds(unit)));
     const pool = e ? lanePool(unit, e) : null;
     if (pool) fact('KV pool', fmtK(pool));
@@ -196,20 +197,19 @@ function renderRack(){
     const en = (F.units[unit] || {}).enabled;
     // installed on demand: a lane whose runtime is not built yet says its first Load builds it
     const unbuilt = has && SIDE_LANE[unit] && (F.lanesReady || {})[SIDE_LANE[unit]] === false;
-    setText(b.note, offerNano ? '' : !has ? (laneFits(unit) ? LANE_INSTALL[unit] : NEEDS_128) : unbuilt ? 'built at its first Load' : en === 'enabled' ? 'starts at boot' : en === '?' ? '' : 'manual start');
+    setText(b.note, offer ? '' : !has ? (laneFits(unit) ? LANE_INSTALL[unit] : NEEDS_128) : unbuilt ? 'built at its first Load' : en === 'enabled' ? 'starts at boot' : en === '?' ? '' : 'manual start');
     // the view's name as the button says it: "Open the agent", "Open transcription"
     const viewOpen = v => ({agent: 'the agent', transcribe: 'transcription'})[v] || v;
     const launch = unit === MISTRAL_5_NANO_UNIT ? 'Load' : 'Load this lane';
     const open = unit === MISTRAL_5_NANO_UNIT ? 'Agent' : viewOpen(LANE_META[unit].view);
-    setText(b.act, offerNano ? 'Install help' : !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (bayView(unit) === 'lanes' ? 'Details' : `Open ${open}`) : 'Details') : launch);
+    setText(b.act, offer ? 'Install help' : !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (bayView(unit) === 'lanes' ? 'Details' : `Open ${open}`) : 'Details') : launch);
     b.root.setAttribute('aria-label', `${LANE_META[unit].title}${NEW_LANES.has(unit) ? ', new' : ''}${BETA_LANES.has(unit) ? ', beta' : ''}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.${badge ? ' ' + badge.title + '.' : ''}`);
   });
   soonBays();
 }
-// Lanes to come (2026-10-25): cards right after the rack's first bay that say no more than that and load nothing; the
-// release that serves one replaces its card with its lane. Qwen named a Qwen4 27B at Apsara (22/09) with no date and has
-// not published its weights: its card opened the rack (2026-11-06), and follows the Qwen4 35B-A3B lane since that lane
-// came (2026-12-04). Mistral 5 Nano now has its own lane.
+// Lanes to come (2026-10-25): cards right after the two lanes that open the rack (ICON_LANES), which say no more than that
+// and load nothing; the release that serves one replaces its card with its lane. Qwen named a Qwen4 27B at Apsara (22/09)
+// with no date and has not published its weights. Mistral 5 Nano now has its own lane.
 const SOONS = [
   {maker: 'qwen', art: true, title: 'Qwen4 27B', kind: 'Text, not released yet',
    desc: "Qwen's next 27B. It arrives here as a lane, measured on this box, the day Qwen publishes its weights.",
@@ -233,9 +233,9 @@ function soonBay(s){
 }
 function soonBays(){
   if (!SOON_BAYS.length) SOONS.forEach(s => SOON_BAYS.push(soonBay(s)));
-  const first = BAYS.get(LANE_UNITS[0]), rack = $('rack');
-  if (!first) return;
-  let after = first.root;
+  const lead = BAYS.get(LANE_UNITS[ICON_LANES.size - 1]), rack = $('rack');
+  if (!lead) return;
+  let after = lead.root;
   SOON_BAYS.forEach(b => { if (after.nextSibling !== b) rack.insertBefore(b, after.nextSibling); after = b; });
 }
 
