@@ -1614,6 +1614,9 @@ body.agentmax .view{animation:none}
 #ocr-modes button{padding-inline:10px; min-width:0}
 .ocr-pageno{font-variant-numeric:tabular-nums; color:var(--fg-2); min-width:7em; text-align:center}
 .ocr-screen{min-height:240px; overflow:visible}
+/* a page read grows its frame: with a min-height of its own, a box with an aspect-ratio no longer grows with what it holds,
+   and an A4 page ran past the 16:9 frame (discussion #104) */
+.ocr-screen:has(.ocr-split){aspect-ratio:auto}
 .ocr-split{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:var(--s-5); padding:var(--s-4); align-items:start}
 .ocr-page{position:sticky; top:var(--s-4)}
 .ocr-fig{position:relative; width:100%; border:1px solid var(--rule-2); border-radius:6px; overflow:hidden; background:#fff}

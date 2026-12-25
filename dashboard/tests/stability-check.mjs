@@ -247,6 +247,18 @@ try {
           places.slice(2).filter(wide).map(s => s.textContent)); })()`);
       ok(`${at} px: the pool's legend shows its six places whole`, cut.length === 0, 'cut: ' + cut.join(' | '));
     }
+    // a page read by the OCR lane, an A4 one and its text: their frame grows to hold them (it kept its 16:9 on a desktop, and
+    // the page ran past it, discussion #104)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone });
+    const past = await evalJs(`(async () => { showView('ocr');
+      const page = {index: 0, markdown: Array(80).fill('A line of the page.').join(String.fromCharCode(10, 10)), dimensions: {width: 1240, height: 1754}, blocks: []};
+      const image = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1754"><rect width="1240" height="1754" fill="#fff"/></svg>');
+      OCR.docs = [{id: 'a4', name: 'a4.pdf', mime: 'application/pdf', state: 'done', order: [0], of: 1, pages: {0: {image, page}}, errors: [], took: 1}];
+      OCR.current = 'a4'; OCR.page = 0; ocrStage();
+      await document.querySelector('.ocr-fig img').decode();
+      const box = e => e.getBoundingClientRect(), frame = box($('ocr-screen')), fig = box(document.querySelector('.ocr-fig'));
+      return {past: Math.round(Math.max(fig.bottom, box(document.querySelector('.ocr-split')).bottom) - frame.bottom), fig: Math.round(fig.height)}; })()`);
+    ok(`${w} px: an A4 page read stays in its frame`, past.fig > 300 && past.past <= 1, JSON.stringify(past));
   }
   const errs = events.filter(m => m.method === 'Runtime.exceptionThrown').map(m => m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text);
   ok('no page exception under any of it', errs.length === 0, errs.slice(0, 3).join(' | '));
