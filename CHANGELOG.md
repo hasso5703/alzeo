@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.73.2 (2026-12-25): a message between two tool results no longer stops a Claude Code session on Mistral 5 Nano
+
+**A session on Mistral 5 Nano went on failing with a 400 after two user messages in a row**, the first with a tool's result and a
+text, the second with another result ([issue #116](https://github.com/hasso5703/alzeo/issues/116)). Claude Code can send that, and
+Anthropic's API reads it as one turn. Mistral's tokenizer refuses it, "Unexpected role 'tool' after role 'user'", and so every turn
+after it, since a client sends the conversation again. The proxy (v6.78) now puts the results of a turn's tools first, in their
+order, and what the user wrote after them, in the Messages, chat and count routes. Nothing is dropped, and no other lane's requests
+change. Run on the reference box before and after: refused, then answered.
+
+What an update does: the proxy restarts. No lane restarts.
+
+Tests: `tests/test_proxy_nano_tool_order.py`, with an engine that refuses what Mistral's tokenizer refuses.
+
 ## v1.73.1 (2026-12-25): Mistral 5 Nano reads its prompts faster, long ones most
 
 **A faster engine for Mistral 5 Nano.** On the reference box, prompts read from nothing, in tokens/s, the GPU clock capped at
