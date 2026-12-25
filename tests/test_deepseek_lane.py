@@ -1539,6 +1539,17 @@ class ItsImages(UnreadBase):
                     self.wfile.write(out)
         self.engine.RequestHandlerClass = Metered
 
+    def ask(self, *a, **k):
+        """One request, and the proxy done with it: it lets it go a little after its answer is read, and a test that asked
+        again at once found its own request still on the engine on a slow runner (CI of 2026-12-25)."""
+        before = set(self.mod._GENERATIONS)
+        said = super().ask(*a, **k)
+        end = time.monotonic() + 10
+        while self.mod._GENERATIONS - before and time.monotonic() < end:
+            time.sleep(0.005)
+        self.assertEqual(self.mod._GENERATIONS - before, set())
+        return said
+
     def images(self, messages, path="/v1/messages", mem_mib=10 ** 6, window=524288):
         """(the body ds4_images forwards, what it did, what goes) for these messages, at this memory available."""
         self.mod._POOL.update(window=window)
