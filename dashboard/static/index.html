@@ -437,6 +437,49 @@
             </div>
           </div>
         </section>
+        <!-- the box's own settings (v1.73.0): what keeps it from freezing, its processor's clock, the models' external disk
+             (ops.js; dashboard/box-setting.py does each) -->
+        <section class="panel span2" data-src="box" id="bx-panel">
+          <header><h2>The box itself</h2><span class="cap" id="bx-cap">…</span></header>
+          <div class="grid g2">
+            <div class="pickbox">
+              <p class="pick-label" id="bx-guard-label">Memory guard</p>
+              <div class="pick" role="radiogroup" aria-labelledby="bx-guard-label" id="bx-guard">
+                <button class="opt" type="button" role="radio" aria-checked="false" data-set="memory-guard on">On</button>
+                <button class="opt" type="button" role="radio" aria-checked="false" data-set="memory-guard off">Off</button>
+              </div>
+              <p class="pick-line">Stops the lane that serves when another program is about to take the last of the memory, which freezes a DGX Spark until its power button is held. The lane starts again by itself once there is room. It never stops a program that is not Alzeo's.</p>
+              <p class="faint" id="bx-guard-last" style="font-size:var(--t-13)">…</p>
+            </div>
+            <div class="pickbox">
+              <p class="pick-label" id="bx-freeze-label">Kernel anti-freeze</p>
+              <div class="pick" role="radiogroup" aria-labelledby="bx-freeze-label" id="bx-freeze">
+                <button class="opt" type="button" role="radio" aria-checked="false" data-set="anti-freeze on">On</button>
+                <button class="opt" type="button" role="radio" aria-checked="false" data-set="anti-freeze off">Off</button>
+              </div>
+              <p class="pick-line">When memory runs out, Linux ends the program that holds the most of it, any program, rather than let the whole box stop answering. Off is the factory setting.</p>
+            </div>
+            <div class="pickbox">
+              <p class="pick-label" id="bx-cpu-label">Processor clock limit</p>
+              <div class="pick" role="radiogroup" aria-labelledby="bx-cpu-label" id="bx-cpu">
+                <button class="opt" type="button" role="radio" aria-checked="false" data-set="cpu-max none">None</button>
+                <button class="opt" type="button" role="radio" aria-checked="false" data-set="cpu-max 3400">3,400 MHz</button>
+                <button class="opt" type="button" role="radio" aria-checked="false" data-set="cpu-max 3000">3,000 MHz</button>
+                <button class="opt" type="button" role="radio" aria-checked="false" data-set="cpu-max 2600">2,600 MHz</button>
+              </div>
+              <p class="pick-line" id="bx-cpu-line">…</p>
+            </div>
+            <div class="pickbox" id="bx-disk-box" hidden>
+              <p class="pick-label" id="bx-disk-label">Mount the disk of your models by itself</p>
+              <div class="pick" role="radiogroup" aria-labelledby="bx-disk-label" id="bx-disk">
+                <button class="opt" type="button" role="radio" aria-checked="false" data-set="models-disk on">On</button>
+                <button class="opt" type="button" role="radio" aria-checked="false" data-set="models-disk off">Off</button>
+              </div>
+              <p class="pick-line" id="bx-disk-line">…</p>
+            </div>
+          </div>
+          <p class="why-off" id="bx-why" hidden></p>
+        </section>
       </div>
     </section>
 

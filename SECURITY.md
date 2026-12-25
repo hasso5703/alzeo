@@ -4,11 +4,16 @@ What this box trusts, what it does not, and how to report a hole in that line.
 
 ## What this project is, security-wise
 
-A serving stack one operator installs on a machine they own and administer:
-a Docker engine behind a Python proxy, a cockpit web UI that reaches systemd
-(and the GPU clock cap of nvidia-smi) through an exact-argv sudo allowlist, and a relay, installed with the cockpit
-when opencode is there, that puts opencode's web interface behind the cockpit
-login. There is no telemetry and no
+A serving stack one operator installs on a machine they own and administer: a Docker engine behind a Python proxy, a
+cockpit web UI that reaches systemd, the GPU clock cap of nvidia-smi and the box's own settings through an exact-argv
+sudo allowlist, a small service that runs as root beside them, and a relay, installed with the cockpit when opencode is
+there, that puts opencode's web interface behind the cockpit login. The box's own settings (v1.73.0) are the highest
+clock of the processor, one setting of the kernel (`min_ttl_ms`) and the line of `/etc/fstab` for the disk your models
+are on: `box-setting.py` writes each, from a sheet you confirm, and keeps `/etc/fstab` as it was beside the new one.
+While you chose one of the first two, a second root service, `qwen38-box-settings`, sets it again at each boot and ends.
+The service that stays, `qwen38-memory-guard`, is on by default: it reads the memory that is left, asks docker which
+containers are lanes, and stops a lane of this project before the box freezes, never another program. It opens no port
+and reaches no network. Both run from `/usr/local/lib/qwen38`, where only root can write. There is no telemetry and no
 phone-home: every byte that leaves the box is a download the installer names
 (Hugging Face, the image registry, and GitHub: the one-liner's clone and the pinned
 opencode release) or a request you sent. One exception, added in v1.15.2 and named here

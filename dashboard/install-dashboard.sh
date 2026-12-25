@@ -119,7 +119,26 @@ sed -e "s|__USER__|$(id -un)|g" -e "s|__HOME__|$HOME|g" "$HERE/sudoers-cockpit.t
 sudo visudo -c -f "$TMP_SUDO" >/dev/null || die "sudoers render failed visudo check, NOT installed"
 sudo install -m 440 "$TMP_SUDO" /etc/sudoers.d/qwen38-cockpit; rm -f "$TMP_SUDO"
 
+# The memory guard, and the box's own settings of the Machine view (v1.73.0). Both run as root, so from a folder only root can
+# write: a root service that ran a file of this clone would give root to whoever can write it. What was chosen stays: a
+# guard that was turned on once is on or off as its owner left it since, and box-setting.py keeps the rest itself
+# (/etc/qwen38-box.json). A run cut before the guard was turned on, or whose systemd failed, turns it on the next time.
+GUARD=qwen38-memory-guard.service; ROOT_LIB=/usr/local/lib/qwen38; GUARD_CHANGED=0
+for f in lanes/memory-guard.py dashboard/box-setting.py; do
+  cmp -s "$REPO_DIR/$f" "$ROOT_LIB/${f##*/}" && continue
+  sudo install -D -m 755 -o root -g root "$REPO_DIR/$f" "$ROOT_LIB/${f##*/}"
+  [ "$f" != lanes/memory-guard.py ] || GUARD_CHANGED=1
+done
+for u in "$GUARD" qwen38-box-settings.service; do
+  cmp -s "$REPO_DIR/systemd/$u.template" "/etc/systemd/system/$u" && continue
+  sudo install -m 644 "$REPO_DIR/systemd/$u.template" "/etc/systemd/system/$u"
+  [ "$u" != "$GUARD" ] || GUARD_CHANGED=1
+done
 sudo systemctl daemon-reload
+if [ ! -f "$ROOT_LIB/guard-was-on" ]; then
+  sudo systemctl enable --now "$GUARD"
+  sudo touch "$ROOT_LIB/guard-was-on"
+elif [ "$GUARD_CHANGED" -eq 1 ]; then sudo systemctl try-restart "$GUARD"; fi
 sudo systemctl enable --now "$UNIT"
 # enable --now leaves an already running unit alone, so a re-run with a changed
 # port or bind would report success while the old process kept the old socket:
@@ -168,5 +187,9 @@ fi
 # hand outside the cockpit is left alone.
 GPU_CAP_FILE="$HOME/.config/qwen38/cockpit-gpu-clock.json"
 REMOVE="sudo systemctl disable --now $UNIT; [ -f $GPU_CAP_FILE ] && sudo /usr/bin/nvidia-smi -rgc; rm -f $GPU_CAP_FILE; sudo rm -f $INSTALLED /etc/sudoers.d/qwen38-cockpit /usr/local/bin/qwen38-pyspy-scheduler"
+# and the box's own settings go back to the factory's, before the file that sets them goes
+REMOVE="$REMOVE; for s in 'cpu-max none' 'anti-freeze off'; do [ ! -f /etc/qwen38-box.json ] || sudo python3 -I /usr/local/lib/qwen38/box-setting.py \$s; done"
+REMOVE="$REMOVE; sudo systemctl disable --now qwen38-memory-guard.service qwen38-box-settings.service"
+REMOVE="$REMOVE; sudo rm -rf /etc/systemd/system/qwen38-memory-guard.service /etc/systemd/system/qwen38-box-settings.service /usr/local/lib/qwen38 /etc/qwen38-box.json"
 [ -f /etc/systemd/system/opencode-web.service ] && REMOVE="$REMOVE; sudo systemctl disable --now opencode-web.service; sudo rm -f /etc/systemd/system/opencode-web.service"
 [ "$QUIET" = "1" ] || echo "Remove with: $REMOVE"

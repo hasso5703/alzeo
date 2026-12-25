@@ -13,6 +13,7 @@ image lane folder pinned to the sandbox, and sudo, docker and systemctl replaced
 that only record what they were asked (sudo never runs anything).
 """
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -40,7 +41,9 @@ class Box:
                                                         if mounted_cache and u == "qwen38-sglang.service" else ""))
         text = (TEXT.replace("SYSTEMD_DIR=/etc/systemd/system", f"SYSTEMD_DIR={self.etc}")
                     .replace("SUDOERS_FILE=/etc/sudoers.d/qwen38-cockpit", f"SUDOERS_FILE={self.etc}/sudoers")
-                    .replace("PYSPY_WRAPPER=/usr/local/bin/qwen38-pyspy-scheduler", f"PYSPY_WRAPPER={self.etc}/pyspy"))
+                    .replace("PYSPY_WRAPPER=/usr/local/bin/qwen38-pyspy-scheduler", f"PYSPY_WRAPPER={self.etc}/pyspy")
+                    .replace("ROOT_LIB=/usr/local/lib/qwen38", f"ROOT_LIB={self.etc}/root-lib")
+                    .replace("BOX_KEPT=/etc/qwen38-box.json", f"BOX_KEPT={self.etc}/box.json"))
         assert "/etc/" not in text.replace(str(self.etc), "") and "/usr/local" not in text, "a real system path is left"
         self.script = self.d / "uninstall.sh"
         self.script.write_text(text)
@@ -64,6 +67,29 @@ class Box:
                                 "IMAGE_LANE_DIR": str(self.lane)})
         calls = self.log.read_text() if self.log.exists() else ""
         return r.returncode, r.stdout + r.stderr, calls
+
+
+class TheBoxsOwnSettings(unittest.TestCase):
+    def test_they_go_back_before_what_sets_them_goes(self):
+        """The unit that sets them at each boot went first, and the program that then disables it failed: the note said that
+        nothing could be put back, every time (review of v1.73.0)."""
+        for chosen in (True, False):
+            with self.subTest(chosen=chosen):
+                box = Box(units=("qwen38-dashboard.service", "qwen38-box-settings.service"), sudo_ok=True)
+                self.addCleanup(shutil.rmtree, box.d, True)
+                (box.etc / "root-lib").mkdir()
+                (box.etc / "root-lib/box-setting.py").write_text("")
+                if chosen:
+                    (box.etc / "box.json").write_text('{"cpu_max": "3000"}')
+                rc, out, calls = box.run("--yes")
+                self.assertEqual(rc, 0, out)
+                lines = calls.splitlines()
+                back = [i for i, ln in enumerate(lines) if "box-setting.py" in ln]
+                self.assertEqual([lines[i].split("box-setting.py ")[1] for i in back], ["cpu-max none", "anti-freeze off"] if chosen else [])
+                self.assertEqual("back to the factory setting" in out, chosen)
+                gone = next(i for i, ln in enumerate(lines) if ln.startswith("sudo rm -f") and "qwen38-box-settings.service" in ln)
+                self.assertTrue(all(i < gone for i in back), calls)
+                self.assertTrue(any(ln.startswith("sudo rm -rf") and "root-lib" in ln for ln in lines))
 
 
 class WithoutSudo(unittest.TestCase):

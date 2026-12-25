@@ -1,0 +1,24 @@
+[Unit]
+Description=Alzeo: the box's own settings chosen in the cockpit, set again at boot (processor clock, kernel anti-freeze)
+Documentation=https://github.com/hasso5703/alzeo/blob/main/docs/cockpit.md
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# root, from a file only root can write (dashboard/install-dashboard.sh puts dashboard/box-setting.py there); enabled while
+# there is something to set, and it writes nothing but the kernel's settings
+ExecStart=/usr/bin/python3 -I /usr/local/lib/qwen38/box-setting.py apply
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

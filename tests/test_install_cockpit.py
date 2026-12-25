@@ -14,6 +14,7 @@ before anything is downloaded or written outside the marker under test.
 """
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -224,6 +225,52 @@ class TheStepRuns(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("URL=http://100.64.0.9:30090", out)
 
+
+
+class TheMemoryGuardComesWithTheCockpit(unittest.TestCase):
+    """Turned on by the first install, left as its owner left it by every one after (dashboard/install-dashboard.sh), run here
+    with a sudo and a systemctl of the test's own on a tree of its own."""
+
+    def setUp(self):
+        self.t = pathlib.Path(tempfile.mkdtemp(prefix="dash-guard-"))
+        self.addCleanup(shutil.rmtree, self.t, True)
+        text = (REPO / "dashboard" / "install-dashboard.sh").read_text()
+        block = text[text.index("# The memory guard, and the box's own settings"):text.index('sudo systemctl enable --now "$UNIT"')]
+        self.block = block.replace("/etc/systemd/system", f"{self.t}/units").replace("/usr/local/lib/qwen38", f"{self.t}/lib")
+        self.assertNotIn("/usr/local", self.block)
+        (self.t / "units").mkdir()
+
+    def install(self, cut=""):
+        """What systemd was asked, and whether the run went to its end. cut: the command the run stops at."""
+        r = subprocess.run(["bash", "-euo", "pipefail", "-c", f"""REPO_DIR={REPO}
+sudo(){{ case "$*" in {cut or 'nothing'}) exit 9 ;; esac
+  case "$1" in touch) command touch "$2" ;; install) shift; args=(); while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2 ;; *) args+=("$1"); shift ;; esac; done; command install "${{args[@]}}" ;;
+    *) echo "$*" >> {self.t}/asked ;; esac; }}
+{self.block}"""], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 9 if cut else 0, r.stderr)
+        asked = self.t / "asked"
+        said = asked.read_text().splitlines() if asked.exists() else []
+        asked.unlink(missing_ok=True)
+        return said
+
+    def test_on_at_first_then_as_its_owner_left_it(self):
+        on = "systemctl enable --now qwen38-memory-guard.service"
+        self.assertEqual(self.install(), ["systemctl daemon-reload", on])
+        self.assertTrue((self.t / "lib/box-setting.py").exists() and (self.t / "units/qwen38-box-settings.service").exists())
+        self.assertEqual(self.install(), ["systemctl daemon-reload"], "turned off since, it would stay off")
+        for changed in ("lib/memory-guard.py", "units/qwen38-memory-guard.service"):
+            (self.t / changed).write_text("an older one")
+            self.assertEqual(self.install(), ["systemctl daemon-reload", "systemctl try-restart qwen38-memory-guard.service"], "restarted if it runs")
+        (self.t / "lib/box-setting.py").write_text("an older one")
+        self.assertEqual(self.install(), ["systemctl daemon-reload"], "no reason to restart the guard")
+
+    def test_a_run_cut_before_it_was_turned_on_turns_it_on_the_next_time(self):
+        for cut in ("install*qwen38-box-settings*", "install*qwen38-memory-guard.service", "*daemon-reload", "*enable*", "touch*"):
+            with self.subTest(cut=cut):
+                self.setUp()
+                self.install(cut=cut)
+                self.assertIn("systemctl enable --now qwen38-memory-guard.service", self.install())
+                self.assertEqual(self.install(), ["systemctl daemon-reload"])
 
 
 class TheSummaryComesOutOnce(unittest.TestCase):
