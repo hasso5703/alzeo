@@ -171,6 +171,10 @@ earlier build E led with 67.20 tok/s. The release package reached 62.32 in F and
 The [offline checker](#recalculate-speed-and-latency) also reports the best result per row
 restricted to this package, including latency measurements.
 
+Since v1.73.1 the lane runs package `11ff9bec`. It keeps the weights, the precision and the other kernels of `0dda15b2`, and
+reads prompts with two new ones. The [release notes](../CHANGELOG.md) give its figures against v1.73.0. The tables of this
+page are those of `0dda15b2`.
+
 ## Aggregate output, time to first token and pauses
 
 Each cell gives **stock / Alzeo**. Pick the best available median throughput and the lowest measured latency or gap separately. A configuration that wins at one load can lose at another. Use the next table to compare two fixed configurations.

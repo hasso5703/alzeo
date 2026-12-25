@@ -29,7 +29,7 @@ from pathlib import Path
 
 root = Path("/opt/mistral5")
 pins = Path("/opt/alzeo/manifests/upstream.json").read_bytes()
-assert hashlib.sha256(pins).hexdigest() == "cd901187f8bffcda8dcba9d2b6b1c34265e7a90b38ee208d7399317355fac4f5"
+assert hashlib.sha256(pins).hexdigest() == "872c9e49bc32012abdf6dbb6a9b59b437df073592be6f3b0890d5caad8678a7c"
 files = json.loads(pins)
 source = "https://codeload.github.com/mistral/Mistral5-NemoChonk-Preview/tar.gz/16916ca8d880553d3fa46e40715654c1b6d2f2c3"
 wheel = "https://wheels.vllm.ai/5443de9e975463966b139b7d0432f074b3f0cfc2/vllm-0.35.0rc1.dev1031%2Bg5443de9e9-cp311-abi3-manylinux_2_28_aarch64.whl"
