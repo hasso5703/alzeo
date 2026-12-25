@@ -206,8 +206,8 @@ site limit. The picker and switch command warn about this. At a site limit of
 250,000 choose **128K**. Below 131,072 no full Nano window fits.
 `FLASH_PROMPT_CEILING_TOKENS` has no effect on Nano.
 
-The engine prepares its decoding steps for 1, 2, 4, 8, 12, 16, 24 and 32 requests, the numbers its kernels are fast at. Other
-numbers run as the next one up. The service shares one cache across up to 32 running requests. Selecting 1M lets one
+The engine prepares its decoding steps for 1 to 6, 8, 10, 12, 16, 20, 24, 28 and 32 requests. Other numbers run as the next
+one up. The service shares one cache across up to 32 running requests. Selecting 1M lets one
 request reach that size. Several long requests can compete for space or wait in the queue.
 Changing the memory setting keeps the per-request window you chose. Finish active work
 before reloading the service. A reload clears the GPU cache.
