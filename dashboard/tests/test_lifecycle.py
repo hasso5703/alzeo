@@ -3414,6 +3414,30 @@ class TheRoomOfEveryLane(unittest.TestCase):
         "qwen38-sglang.service": {"kind": "adaptive", "need_mib": 100352, "min_need_mib": 60000},
         "qwen38-nemotron.service": {"kind": "share", "extra_mib": 6656}}}
 
+    def test_a_lane_with_choices_has_one_need_a_choice_and_hands_them_all_to_the_page(self):
+        """The Muse Glimmer lane's window and memory: its need is the one its installed unit runs with, and the page weighs the
+        others before a Load, whatever the unit says."""
+        table = {"units": {"m.service": {"kind": "fixed", "profiles": [
+            {"choice": "m 256k compact", "need_mib": 40000, "measured_with": ["--context-length 262144", "--mem-fraction-static 0.32"]},
+            {"choice": "m 1m shared", "need_mib": 70000, "measured_with": ["--context-length 1048576", "--mem-fraction-static 0.54"]},
+            {"choice": "m 1m dedicated", "kind": "adaptive", "need_mib": 90000, "min_need_mib": 50000, "measured_with": ["--mem-fraction-static 0.8"]},
+            {"choice": "not measured", "measured_with": ["--context-length 1"]}, "neither"]}}}
+        every = {"m.service": {"m 256k compact": {"need_mib": 40000}, "m 1m shared": {"need_mib": 70000},
+                               "m 1m dedicated": {"need_mib": 90000, "min_need_mib": 50000}}}
+
+        def state(text, avail=60000):
+            return lc.room_state(table, avail_mib=avail, serving=None, serving_holds_mib=0, holders=[], configs={"m.service": text} if text else {})
+        st = state("--context-length 1048576 --mem-fraction-static 0.54")
+        self.assertEqual((st["profiles"], st["units"]["m.service"]["need_mib"], st["units"]["m.service"]["verdict"]), (every, 70000, "no"))
+        st = state("--context-length 1048576 --mem-fraction-static 0.8")
+        self.assertEqual((st["units"]["m.service"]["need_mib"], st["units"]["m.service"]["verdict"]), (90000, "smaller"), "a choice of its own kind")
+        st = state("--context-length 262144 --mem-fraction-static 0.32")
+        self.assertEqual((st["units"]["m.service"]["need_mib"], st["units"]["m.service"]["verdict"]), (40000, "fits"))
+        for text in ("--context-length 1048576 --mem-fraction-static 0.78", None):
+            st = state(text)
+            self.assertEqual((st["profiles"], st["units"]), (every, {}), text)
+        self.assertEqual(lc.room_state(self.TABLE, avail_mib=9000, serving=None, serving_holds_mib=0, holders=[])["profiles"], {})
+
     def test_what_nothing_holds_is_zero_and_a_table_written_wrong_gives_nothing(self):
         st = lc.room_state({"units": {"u.service": {"kind": "fixed", "need_mib": 1000, "measured_with": []}}}, avail_mib=9000,
                            serving=None, serving_holds_mib=5000, holders=[], others=[{"mib": None}, {"mib": 7}, "x"])

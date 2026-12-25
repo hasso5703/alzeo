@@ -90,30 +90,37 @@ class EachVersionHasItsOfficialName(unittest.TestCase):
                     self.assertTrue(w in said or w in UNSAID.get(target, ()), (target, w, repo))
                 self.assertEqual("abliterated" in model.lower(), "abliterated" in name, (name, repo))
 
-    def test_muses_words_say_its_beta_its_text_and_what_is_not_measured(self):
-        """No BF16 and no images claimed, and the one speed told is its contributor's, said as theirs."""
+    def test_muses_words_say_what_it_reads_and_whose_figures_they_are(self):
+        """The image's recipe serves this checkpoint as text only: the card says the vision the lane gives back, claims no BF16,
+        and its figures are the reference box's."""
         card = re.search(r"\[MUSE_GLIMMER_UNIT\]: \{([^\n]+)\}", BASE).group(1)
-        for said in ("kind: 'Text, 1M tokens of context'", "desc: 'Beta. ", "NVFP4", "Text only", "not measured on the reference box yet"):
+        for said in ("kind: 'Text, images and video, up to 1M'", "NVFP4", "vision", "the window of a request and the memory", "@erikvullings"):
             self.assertIn(said, card)
-        self.assertNotIn("BF16", card)
         note = table("TARGET_NOTE")["muse-glimmer"]
-        for said in ("Beta. ", "it reads no images", "@erikvullings, who measured 58.6 tokens/s on their own DGX Spark",
-                     "the reference box has not measured it yet, its quality included"):
+        for said in ("It reads images and videos", "On the reference box: ", "Contributed by @erikvullings"):
             self.assertIn(said, note)
+        for text in (card, note, table("TARGET_LINE")["muse-glimmer"]):
+            for gone in ("Beta", "BF16", "ext only", "not measured", "@@"):
+                self.assertNotIn(gone, text)
         self.assertEqual(self.short["muse-glimmer"], "NVFP4 · Meta Models")
         self.assertIn("NVFP4", table("TARGET_LINE")["muse-glimmer"])
-        self.assertIn("text only", table("TARGET_LINE")["muse-glimmer"])
+
+    def test_the_largest_cache_muses_load_names_is_the_one_its_page_measured(self):
+        pool = int(re.search(r"^const MUSE_GX10_POOL = (\d+);", BASE, re.M).group(1))
+        row = next(ln for ln in (REPO / "docs/muse-glimmer-lane.md").read_text().splitlines() if ln.startswith("| 128K (131,072 tokens) |"))
+        self.assertIn(f"| {pool:,} tokens, ", row)
 
     def test_the_derisked_versions_words_say_what_it_is_before_it_is_loaded(self):
         """Its refusals were removed by its publisher, which the model's usage policy forbids: its button's line and its note
-        say so, for what it is offered, that it is no default, and that nothing of it is measured here; no figure of its card."""
+        say so, for what it is offered and that it is no default; its figures are the reference box's, none of its card."""
         line, note = table("TARGET_LINE")["muse-glimmer-derisked"], table("TARGET_NOTE")["muse-glimmer-derisked"]
         self.assertIn("Refusals removed", line)
-        for said in ("Beta. ", "its refusals removed by its publisher", "For security research you are authorized to do",
+        for said in ("its refusals removed by its publisher", "For security research you are authorized to do",
                      "never a box’s default", "usage policy for the model asks not to remove its safety measures (point 8",
-                     "Nothing of it is measured on the reference box yet"):
+                     "On the reference box: "):
             self.assertIn(said, note)
-        self.assertNotRegex(note, r"tok(en)?s?/s|\d%|B300")
+        for gone in ("Beta", "B300", "@@"):
+            self.assertNotIn(gone, line + note)
         gb = int(re.search(r'^MUSE_DERISKED_GB="(\d+)"$', (REPO / "lanes/install-muse-glimmer.sh").read_text(), re.M).group(1))
         said = int(re.search(r"The first switch downloads about (\d+) GB", note).group(1))
         self.assertIn(said, (gb - 1, gb), "to the nearest GB, whose ceiling the installer asks")

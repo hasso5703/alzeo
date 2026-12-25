@@ -1,6 +1,7 @@
 """The table of the memory each lane needs (lanes/room.json, v1.70.2): read by the start guard's room mode and by the
 cockpit's Load. A wrong entry refuses a start that would work or lets one through that loops, so the table is checked
 here against the units it names and against the rules below."""
+import importlib.util
 import json
 import pathlib
 import re
@@ -60,9 +61,10 @@ class TheRoomTable(unittest.TestCase):
         start that works. Without a measured minimum it is told the numbers and never refused (lifecycle.room_state
         "warn", engine-preflight.sh's adaptive branch); with one, the minimum is below the full need, and its source
         says how it was measured."""
-        for unit, e in self.units.items():
+        choices = {p["choice"]: {**e, **p} for e in self.units.values() for p in e.get("profiles", [])}
+        for name, e in {**self.units, **choices}.items():
             if e["kind"] == "adaptive":
-                with self.subTest(unit=unit):
+                with self.subTest(name=name):
                     self.assertIn("need_mib", e)
                     if "min_need_mib" in e:
                         self.assertLess(e["min_need_mib"], e["need_mib"])
@@ -79,7 +81,62 @@ class TheRoomTable(unittest.TestCase):
                     self.assertIn("--gpu-memory-utilization", text)
                     self.assertIn(f"engine-preflight.sh {unit} room;", exec_start(text))
                 else:
-                    self.assertIn("need_mib", e)
+                    self.assertTrue("need_mib" in e or e.get("profiles"))
+
+    def test_a_lane_with_choices_has_one_need_for_each_with_the_settings_its_unit_runs_with(self):
+        """The Muse Glimmer lane's window and memory (clients/oc-muse-glimmer.py): a choice whose settings change has no need
+        any more, on the box or here, until it is measured again. A cache asked in tokens is had whole or its start refused; the
+        largest setting takes what it finds, down to a minimum."""
+        muse, models = self.muse()
+        self.assertEqual([u for u, e in self.units.items() if "profiles" in e], ["qwen38-muse-glimmer.service"])
+        e = self.units["qwen38-muse-glimmer.service"]
+        self.assertNotIn("need_mib", e)
+        self.assertIn("engine-preflight.sh qwen38-muse-glimmer.service room-measured;", exec_start(template("qwen38-muse-glimmer.service")))
+        needs = {}
+        for p in e["profiles"]:
+            with self.subTest(choice=p["choice"]):
+                target, window, memory = p["choice"].split()
+                tokens, share, pool, ratio = muse.flags(window, memory)
+                self.assertEqual(p["measured_with"], [f"--model-path {models[target]}", f"--context-length {tokens}", f"--mem-fraction-static {share}",
+                                                      f"--swa-full-tokens-ratio {ratio}"] + ([f"--max-total-tokens {pool}"] if pool else []))
+                self.assertEqual({k: p.get(k) for k in p if k not in ("choice", "need_mib", "measured_with", "min_need_mib")},
+                                 {} if pool else {"kind": "adaptive"})
+                self.assertEqual("min_need_mib" in p, pool is None)
+                self.assertTrue(type(p["need_mib"]) is int and 0 < p["need_mib"] < 121 * 1024)
+                needs[target, window, memory] = p["need_mib"]
+        every = [(t, w, m) for t in muse.TARGETS for w in muse.WINDOWS for m in muse.MEMORY if muse.allowed(w, m)]
+        self.assertEqual(sorted(needs), sorted(every))
+        for target, window, memory in every:
+            more = needs.get((target, window, dict(compact="shared", shared="dedicated").get(memory)))
+            self.assertTrue(more is None or needs[target, window, memory] < more, "a larger memory setting takes more")
+            meta, derisked = needs["muse-glimmer", window, memory], needs["muse-glimmer-derisked", window, memory]
+            self.assertTrue(meta == derisked if memory == "dedicated" else meta < derisked, "heavier weights, but at the setting that takes the same share")
+
+    def muse(self):
+        """clients/oc-muse-glimmer.py, and the checkpoint of each of its targets."""
+        spec = importlib.util.spec_from_file_location("oc_muse_glimmer_room", REPO / "clients" / "oc-muse-glimmer.py")
+        muse = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(muse)
+        pins = dict(re.findall(r'^(MUSE_(?:DERISKED_)?REPO)="([^"]+)"', (REPO / "lanes" / "install-muse-glimmer.sh").read_text(encoding="utf-8"), re.M))
+        return muse, {"muse-glimmer": pins["MUSE_REPO"], "muse-glimmer-derisked": pins["MUSE_DERISKED_REPO"]}
+
+    def test_with_the_least_memory_a_choice_starts_from_sglang_has_room_for_its_cache(self):
+        """SGLang counts --mem-fraction-static on what is free as the engine starts, and takes the weights out of it before the
+        cache (_profile_available_bytes). A share cut to the cache on an empty box gave less than the weights on one where other
+        programs run: the page said 128K Compact fitted from 46.5 GiB, and its engine stopped under 78 (review of v1.72.0).
+        In GiB: the weights, the target's and the assistant's, and what the engine's processes take before it counts, read in its
+        journal on the reference box (2026-12-25); a million tokens of cache there, 12.4 in full, 37.2 for the sliding window's own
+        pool and 19.1 for the assistant's."""
+        muse, _ = self.muse()
+        weights, processes = {"muse-glimmer": 20.7, "muse-glimmer-derisked": 28.2}, 5.0
+        for p in self.units["qwen38-muse-glimmer.service"]["profiles"]:
+            with self.subTest(choice=p["choice"]):
+                target, window, memory = p["choice"].split()
+                tokens, share, pool, ratio = muse.flags(window, memory)
+                free = p.get("min_need_mib", p["need_mib"]) / 1024 + 4 - processes
+                cache = free * float(share) - weights[target]
+                # the largest setting, with its least memory, still holds a whole request of its window
+                self.assertGreater(cache, (pool or tokens / 0.92) / 1e6 * (12.4 + ratio * 37.2 + 19.1))
 
     def test_a_measured_need_holds_only_for_the_settings_it_was_measured_with(self):
         """Each need was measured with its unit's settings on the reference box (its memory share, its context, its

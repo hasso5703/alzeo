@@ -812,9 +812,8 @@ REFERENCE_BOOT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.
                     "qwen38-flash-unsloth.service": 420.0, "qwen38-image.service": 70.0,
                     "qwen38-image-h3.service": 451.0, "qwen38-video.service": 720.0, "qwen38-transcribe.service": 15.0,
                     "qwen38-lfm25.service": 290.0, "qwen38-lfm3.service": 160.0, "qwen38-inkling.service": 180.0,
-                    # the slower of its contributor's two starts, on their own Spark (2 min 08 s and 4 min 10 s, 2026-12-21,
-                    # an earlier 32K setting), until the reference box's are measured
-                    "qwen38-muse-glimmer.service": 250.0,
+                    # its first start, its weights read from the disk (267 s, 2026-12-24); 117 to 159 s for the later ones
+                    "qwen38-muse-glimmer.service": 270.0,
                     "qwen38-qwen4-35b.service": 580.0,
                     # the TensorFold lanes' one start each in the study of 2026-12-07 (their engine's own line, loaded in)
                     "qwen38-qwen4-35b-fp8.service": 110.0, "qwen38-cyber-frost-35b.service": 85.0,
@@ -1160,8 +1159,9 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
                  occupied memory pushed the occupier to swap, so its true minimum is not measured.
     A need measured with given settings of its unit (measured_with) holds only where CONFIGS, the installed units' text,
     has them all: the 27B's unit is installed from three templates under one name; otherwise nothing is said of it. A lane
-    with a choice of window and memory (Muse Glimmer) has one need a choice, each with its settings (profiles): the one its
-    unit runs is its need, and all of them go to the page, which weighs the choices before a Load.
+    with a choice of window and memory (Muse Glimmer) has one need a choice, each with its settings and, where it is not the
+    lane's, its kind (profiles): the one its unit runs is its need, and all of them go to the page, which weighs the choices
+    before a Load.
     OTHERS, every other holder of 1 GiB or more ({name, pid, mib, gpu}), go through with their sum: the pool of Now shows
     them apart from the system and from the lane (discussion #99)."""
     units, profiles = {}, {}
@@ -1171,7 +1171,7 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
             continue
         if isinstance(e.get("profiles"), list):
             own = [p for p in e["profiles"] if isinstance(p, dict) and isinstance(p.get("need_mib"), int) and p.get("measured_with")]
-            profiles[unit] = {str(p.get("choice")): p["need_mib"] for p in own}
+            profiles[unit] = {str(p.get("choice")): {k: p[k] for k in ("need_mib", "min_need_mib") if isinstance(p.get(k), int)} for p in own}
             text = (configs or {}).get(unit)
             e = {**e, **next((p for p in own if isinstance(text, str) and all(has_setting(text, f) for f in p["measured_with"])), {})}
         mw = e.get("measured_with")

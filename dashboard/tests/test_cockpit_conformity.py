@@ -191,7 +191,7 @@ class TheUpdateTierCarriesIt(unittest.TestCase):
 
 def loads(text):
     """The repository's own modules a source loads, by its path (names with a dash) or by import."""
-    out = set(re.findall(r'spec_from_file_location\(\s*"[^"]+",[^"\n]*(?:\n[^"\n]*)?"([A-Za-z0-9_/-]+\.py)"', text))
+    out = set(re.findall(r'(?:spec_from_file_location|_client_module)\(\s*"[^"]+",[^"\n]*(?:\n[^"\n]*)?"([A-Za-z0-9_/-]+\.py)"', text))
     out |= {m + ".py" for m in re.findall(r"^\s*(?:import|from) ([a-z_]+)\b", text, re.M)}
     return {where(n) for n in out if (REPO / where(n)).is_file()}       # by its path from the root (v1.64.2)
 

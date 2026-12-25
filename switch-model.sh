@@ -26,7 +26,7 @@
 #   ./switch-model.sh lfm25           # LiquidAI/LFM2.5-24B-A2B-FP8 and its DSpark draft (SGLang, the 27B lane's image)
 #   ./switch-model.sh lfm3            # LiquidAI/LFM3-1.7B-NVFP4 (vLLM's own nightly image)
 #   ./switch-model.sh inkling         # thinkingmachines/Inkling-2-Mini, its DSpark draft head inside (SGLang's own image for it)
-#   ./switch-model.sh muse-glimmer    # meta-models/Muse-Glimmer-1.5-30B-NVFP4 and its DFlash-2 assistant (SGLang's own image for it; beta)
+#   ./switch-model.sh muse-glimmer    # meta-models/Muse-Glimmer-1.5-30B-NVFP4 and its DFlash-2 assistant (SGLang's own image for it)
 #   ./switch-model.sh muse-glimmer-derisked # Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4, its refusals removed, same assistant, same flags
 #   ./switch-model.sh qwen4-35b       # RadixArk/Qwen4-35B-A3B-NVFP4 (Qwen's tokenizer inside) and its DFlash2 draft (SGLang's own image for Qwen4)
 #   ./switch-model.sh qwen4-35b-uncensored  # dealignai's uncensored Qwen4-35B-A3B in its own NVFP4, same draft, same flags (SGLang's own image for Qwen4)
@@ -131,7 +131,7 @@ case "${2:-}" in
     case "$CHOICE" in muse-glimmer|muse-glimmer-derisked) ;; *) die "--profile is for muse-glimmer and muse-glimmer-derisked (Mistral 5 Nano has --nano-profile)" ;; esac
     [ "$#" -eq 4 ] || die "--profile takes a window and a memory setting, for example: ./switch-model.sh $CHOICE --profile 256k compact"
     MUSE_PROFILE=(--profile "$3" "$4")
-    python3 -IB "$REPO_DIR/clients/oc-muse-glimmer.py" "${MUSE_PROFILE[@]}" "$CHOICE" >/dev/null 2>&1 \
+    python3 -IB "$REPO_DIR/clients/oc-muse-glimmer.py" "${MUSE_PROFILE[@]}" >/dev/null 2>&1 \
       || die "--profile takes a window (128k, 256k, 512k or 1m) and a memory setting (compact, shared or dedicated; 1m takes shared or dedicated), got: $3 $4" ;;
   --select)
     [ "$CHOICE" = mistral-5-nano ] || die "--select is available for mistral-5-nano"
@@ -2152,7 +2152,7 @@ if [ "$CHOICE" = "inkling" ]; then
   exit 0
 fi
 
-# ── The Muse Glimmer 1.5 30B lane (beta): Meta Models' NVFP4, or Blackfrost AI's DERISKED one, with their assistant ─────
+# ── The Muse Glimmer 1.5 30B lane: Meta Models' NVFP4, or Blackfrost AI's DERISKED one, with their assistant ────────────
 # A text lane for the proxy, in SGLang's own image for the model, under the side lanes' contract: verify its checkpoint and
 # its assistant (the first switch fetches them), put the unit for them in place, make it the one unit enabled at boot,
 # never start or stop anything, print the exact commands. The unit is rendered by the lane's installer
@@ -2194,6 +2194,8 @@ muse_glimmer_clients(){
       [ -n "$MUSE_GLIMMER_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$MUSE_GLIMMER_KEEP" --if-default muse-glimmer/muse-glimmer-1.5-30b \
         || echo "NOTE: could not update the compaction block in $OC_JSON; check it by hand ($MUSE_GLIMMER_KEEP)"; }
     done
+  else
+    echo "NOTE: opencode was not set for the Muse Glimmer 1.5 30B lane: its limits could not be read; run ./install.sh again"
   fi
   rm -f "$MUSE_GLIMMER_SRC"
   if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
@@ -2298,7 +2300,7 @@ if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; th
       echo "Its unit already named this checkpoint. Started before it did, the lane serves what it loaded: sudo systemctl restart $MUSE_GLIMMER_UNIT_NAME"
     fi
   else
-    echo "Effective after:  sudo systemctl start $MUSE_GLIMMER_UNIT_NAME   (or next reboot; ready in 2 to 4 min on its contributor's box, an earlier 32K setting)"
+    echo "Effective after:  sudo systemctl start $MUSE_GLIMMER_UNIT_NAME   (or next reboot; ready in 2 to 3 min, 4 min 30 s at its first start, on the reference box)"
   fi
   muse_glimmer_clients
   echo "Clients reach it through the proxy on :30001 with the box's key, as model muse-glimmer-1.5-30b."

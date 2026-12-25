@@ -779,7 +779,7 @@ else 45), the Liquid AI LFM2.5 24B-A2B lane (Liquid AI's mixture of
 experts and its draft, on SGLang, in the 27B lane's image: 26 beside it,
 else 80), the Liquid AI LFM3 lane (Liquid AI's LFM3 1.7B, on vLLM's
 own nightly image: 41), the Inkling 2 Mini lane (Thinking Machines' looped
-mixture of experts, on SGLang's own image for it: 75), the Muse Glimmer 1.5 30B lane (beta: Meta
+mixture of experts, on SGLang's own image for it: 75), the Muse Glimmer 1.5 30B lane (Meta
 Models' NVFP4 and its DFlash-2 assistant, on SGLang's own image for it: 85), the Qwen4 35B-A3B lane (Qwen's
 mixture of experts, on SGLang's own image for Qwen4: 101), the Qwen4 35B-A3B FP8 lane (Qwen's FP8 of the same model, on
 TensorFold as MiaAI-Lab's recipe builds it: 69), the Cyber-Frost 35B FP8 lane (Blackfrost AI's variant of it, its
@@ -2740,7 +2740,7 @@ claude_local_launcher(){
 cockpit_runs_older(){   # its files: those step 10 compares (dashboard/install-dashboard.sh), its code and what it loads once
   [ -f /etc/systemd/system/qwen38-dashboard.service ] \
     && grep -qF "$REPO_DIR/dashboard/cockpit.py" /etc/systemd/system/qwen38-dashboard.service \
-    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/clients/oc-mistral-5-nano.py" \
+    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/clients/oc-mistral-5-nano.py" "$REPO_DIR/clients/oc-muse-glimmer.py" \
          "$REPO_DIR/clients/oc-fit-limits.py" "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" \
          "$REPO_DIR/lanes/conformity.py" "$REPO_DIR/lanes/boxmem.py" "$REPO_DIR/lanes/lane_registry.py" "$REPO_DIR/CHANGELOG.md"
 }

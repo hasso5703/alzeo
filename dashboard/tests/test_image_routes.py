@@ -26,6 +26,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve()
@@ -826,6 +827,37 @@ class TheAgentLimitsFollowABoot(Base):
             with self.ck.JOBS_MUTEX:
                 self.ck.JOBS.pop(job.id, None)
         self.assertEqual(self.calls, [("fit_opencode", "autofit")])
+
+    def test_an_engine_its_unit_replaces_at_the_next_start_is_not_fitted_to(self):
+        """./switch-model.sh muse-glimmer --profile 1m shared, on a lane that serves at 128K: the unit and opencode have the 1M
+        window's, the engine restarts when its user does. Fitted to the engine that still ran, opencode kept 74,000 tokens for
+        good (review of v1.72.0)."""
+        unit = "qwen38-muse-glimmer.service"
+        with self.ck.LIFE_LOCK:
+            self.ck.LIFE["enter"] = {unit: "100"}
+        fit = {**self.fit(ctx=959_000, out=64_000, pool=154_624, served="muse-glimmer-1.5-30b"), "window": 131_072}
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(self.ck, "UNIT_DIR", Path(t)):
+            for command, said in (("--context-length 1048576 \\\n    --port 30000", "waiting for its restart"),
+                                  ("--context-length 131072 \\\n    --port 30000", "started")):
+                (Path(t) / unit).write_text("# --context-length 5\nExecStart=/bin/bash -c 'exec engine " + command + "'\n")
+                with self.subTest(command=command):
+                    self.assertEqual(self.ck.maybe_autofit(fit, {unit: "ready"}, 0), said)
+            self.assertEqual(self.calls, [("fit_opencode", "autofit")])
+            self.assertEqual((self.ck.unit_window("none.service"), self.ck.unit_window(unit)), (0, 131_072))
+
+    def test_a_window_of_the_user_s_own_drop_in_is_the_one_the_engine_restarts_with(self):
+        """systemctl edit on the 27B, 800,000 where its unit says 1,010,000: read in the unit's file alone, the fit waited for
+        good for a restart that changes nothing, and the page asked for it (review of v1.72.0)."""
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(self.ck, "UNIT_DIR", Path(t)):
+            (Path(t) / self.U).write_text("ExecStart=/bin/bash -c 'exec engine --context-length 1010000 --port 30000'\n")
+            (Path(t) / f"{self.U}.d").mkdir()
+            own = Path(t) / f"{self.U}.d" / "override.conf"
+            own.write_text("[Service]\nExecStart=\nExecStart=/bin/bash -c 'exec engine --context-length 800000 --port 30000'\n")
+            self.assertEqual(self.ck.unit_window(self.U), 800_000)
+            self.assertEqual(self.ck.maybe_autofit({**self.fit(), "window": 800_000}, {self.U: "ready"}, 0), "started")
+            own.unlink()
+            self.ck.AUTOFIT_DONE.clear()
+            self.assertEqual(self.ck.maybe_autofit({**self.fit(), "window": 800_000}, {self.U: "ready"}, 0), "waiting for its restart")
 
     def test_a_busy_job_lock_is_retried_on_the_next_tick(self):
         self.ck.start_action = lambda name, params, origin="ui": (409, {"error": "busy"})

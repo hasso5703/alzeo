@@ -368,17 +368,15 @@ case "$CHOICE" in
     ;;
   muse-glimmer|muse-glimmer-derisked)
     # The Muse Glimmer 1.5 30B lane has a choice of window and of shared cache (clients/oc-muse-glimmer.py), read from the unit
-    # with --from, the default else (1M on the balanced cache). Its pair is that window's, by the Inkling 2 Mini lane's rule:
-    # the window holds the prompt at opencode's compaction point, one worst step and the answer, and every cache holds
-    # the two with the proxy's 8 % and 10 % for a boot that gets less, but at 1M on the balanced cache, 1,064,960 tokens, the
-    # window 1.02 times over, where the cache decides. The answer is 64,000 tokens (32,000 at 128K), which oc-fit-limits.py
-    # holds as this lane's ceiling (ANSWER_CAPPED): the model always reasons, in the answer's budget, and at its highest level
-    # when a request names none (its chat template).
-    #     1M, balanced:  817,000 + 64,000 = 881,000  <=  1,064,960 x 0.92 x 0.90 = 881,786
-    #     1M, maximum:   959,000 - 20,000 + 43,863 + 64,000 = 1,046,863  <=  1,048,576
-    #     512K:          435,000 - 20,000 + 43,863 + 64,000 = 522,863  <=  524,288 ; 499,000  <=  602,880 x 0.828 = 499,184
-    #     256K:          173,000 - 20,000 + 43,863 + 64,000 = 260,863  <=  262,144 ; 237,000  <=  286,720 x 0.828 = 237,404
-    #     128K:           74,000 - 20,000 + 43,863 + 32,000 = 129,863  <=  131,072 ; 106,000  <=  133,120 x 0.828 = 110,223
+    # with --from, the default else (1M on the balanced cache). Its pair is that window's, whatever the cache, by the Inkling 2
+    # Mini lane's rule: the window holds the prompt at opencode's compaction point, one worst step and the answer, and every
+    # cache holds the two with the proxy's 8 % and 10 % for a boot that gets less. The answer is 64,000 tokens (32,000 at 128K),
+    # which oc-fit-limits.py holds as this lane's ceiling (ANSWER_CAPPED): the model always reasons, in the answer's budget, and
+    # at its highest level when a request names none (its chat template).
+    #     1M:    959,000 - 20,000 + 43,863 + 64,000 = 1,046,863  <=  1,048,576 ; 1,023,000  <=  1,235,968 x 0.828 = 1,023,381
+    #     512K:  435,000 - 20,000 + 43,863 + 64,000 = 522,863  <=  524,288 ; 499,000  <=  603,136 x 0.828 = 499,396
+    #     256K:  173,000 - 20,000 + 43,863 + 64,000 = 260,863  <=  262,144 ; 237,000  <=  309,248 x 0.828 = 256,057
+    #     128K:   74,000 - 20,000 + 43,863 + 32,000 = 129,863  <=  131,072 ; 106,000  <=  154,624 x 0.828 = 128,028
     _oc_muse="$(dirname "$0")/oc-muse-glimmer.py"
     read -r _w _m < <(python3 -IB "$_oc_muse" --installed "${INVOCATION:-/nonexistent}") || true
     read -r _t CTX OUT < <(python3 -IB "$_oc_muse" --pair "${_w:-1m}" "${_m:-shared}") || true

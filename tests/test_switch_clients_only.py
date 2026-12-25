@@ -139,8 +139,9 @@ class Qwen4ClientsOnly(unittest.TestCase):
         box.configs = (cfg / "opencode.json", box.home / ".config" / "opencode" / "opencode.json")
         for c in box.configs:
             c.write_text(json.dumps(base, indent=2) + "\n")
-        for f in ("oc-merge-limits.py", "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
+        for f in ("oc-merge-limits.py", "oc-permissions.py", "oc-point-default.py", "pi-gen.py", "oc-limits.sh", "oc-muse-glimmer.py", "oc-fit-limits.py", "boxmem.py"):
             (mkfile(box.script.parent / where(f))).write_text((REPO / where(f)).read_text())
+        (box.script.parent / where("oc-limits.sh")).chmod(0o755)
         return box
 
     def test_the_entry_takes_the_name_of_the_checkpoint_its_unit_serves_and_nothing_else_changes(self):
@@ -177,7 +178,7 @@ class Qwen4ClientsOnly(unittest.TestCase):
                 box.muse_glimmer_unit.write_text("[Service]\nExecStart=/bin/bash -c 'exec docker run x "
                                                  f"--model-path {pins[var + '_REPO']} --revision {pins[var + '_REV']} --port 30000'\n")
                 made = subprocess.run([sys.executable, str(REPO / where("oc-muse-glimmer.py")), "http://127.0.0.1:30001/v1", "/k",
-                                       "817000", "64000", name[other]], capture_output=True, text=True, check=True)
+                                       "959000", "64000", name[other]], capture_output=True, text=True, check=True)
                 for c in box.configs:
                     d = json.loads(c.read_text())
                     d["provider"].update(json.loads(made.stdout)["provider"])
@@ -192,7 +193,7 @@ class Qwen4ClientsOnly(unittest.TestCase):
                 for c in box.configs:
                     d = json.loads(c.read_text())
                     entry = d["provider"]["muse-glimmer"]["models"]["muse-glimmer-1.5-30b"]
-                    self.assertEqual((entry["name"], entry["limit"]["context"], entry["limit"]["output"]), (name[serves], 817000, 64000))
+                    self.assertEqual((entry["name"], entry["limit"]["context"], entry["limit"]["output"]), (name[serves], 959000, 64000))
                     self.assertEqual(d["model"], "qwen38/qwen3.8-27b")
                 self.assertFalse([c for c in calls if c.startswith("sudo ")], calls)
 

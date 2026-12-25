@@ -195,9 +195,10 @@ class ASwitchLeavesThatProxyAlone(unittest.TestCase):
         text = self.TEXT
         restart = 'sudo systemctl restart opencode-web.service \\\n      && echo "opencode-web.service restarted'
         guards = [text[text.rfind("\n  if ", 0, m.start()):m.start()] for m in re.finditer(re.escape(restart), text)]
-        self.assertEqual(len(guards), 2, "the switch of the 27B lane's targets, and name_clients")
+        self.assertEqual(len(guards), 3, "the switch of the 27B lane's targets, name_clients, and the Muse Glimmer lane's")
         self.assertIn('if [ "$before" != "$({ cat "$CONFIG_DIR/opencode.json"', guards[0])
-        self.assertIn('"$(oc_configs_sum)" != "$SW_OC_SUM_BEFORE"', guards[1])
+        self.assertIn('if [ "$MUSE_GLIMMER_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json"', guards[1])
+        self.assertIn('"$(oc_configs_sum)" != "$SW_OC_SUM_BEFORE"', guards[2])
         self.assertLess(text.index('SW_OC_SUM_BEFORE="$(oc_configs_sum)"'), text.index("if read -r SW_CTX SW_OUT _SW_LABEL"))
 
 

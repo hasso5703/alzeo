@@ -1061,6 +1061,13 @@ class TheCockpitsOwnFitIsANoteNotAWarning(unittest.TestCase):
             # while the engine still warms up, the note says the fit comes once it is ready
             self.assertEqual("as soon as the engine is ready" in r["banner"], state == "'waiting for the engine'", state)
 
+    def test_a_lane_whose_unit_names_another_window_is_restarted_not_fitted(self):
+        r = run(self, self.BODY % "'waiting for its restart'")
+        self.assertIn("opencode has the limits of this lane\u2019s next start.", r["banner"])
+        self.assertIn("restart it from its card in Lanes. Until then a session past 791,259 tokens is refused.", r["banner"])
+        self.assertNotIn("Fit the limits", r["banner"])
+        self.assertEqual(r["warn"], 0)
+
     def test_when_nothing_is_fitting_it_it_still_warns(self):
         for state in ("'already handled in this activation'", "'left alone: the fit would raise a declared limit'",
                       "'not needed'", "'no text engine is ready'", "null"):

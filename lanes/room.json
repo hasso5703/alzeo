@@ -1,5 +1,5 @@
 {
-  "about": "The memory each lane needs, measured on the reference box (a GX10 with 121.6 GiB of memory). Read by the start guard's room mode (engine-preflight.sh room and room-measured, inside each unit's ExecStart) and by the cockpit's Load before it stops the lane that serves. Each check keeps 4 GiB for the box beside the lane. kind fixed: need_mib, the lane's lowest point from an empty box, at its start or in service (MemAvailable then, less MemAvailable at its lowest), measured by loading it alone and sending it a real request; short of it, the Load and the start are refused. kind share: a vLLM lane whose engine asks MemTotal x its share (--gpu-memory-utilization in its unit); extra_mib, what it takes beyond that share (its own processes before vLLM measures free memory, read in its journal, or its lowest point from an empty box less its share); short of the share and the extra, refused; images_mib, what a long session of images adds later, counted by the cockpit before a Load and left out of the start guard, which would refuse at boot a lane that starts and serves. kind adaptive: a lane that sizes its pool to what it finds; min_need_mib, the least it starts with, when measured; without it the lane is never refused, the Load and its start say the numbers instead. measured_with: the settings of its unit the need was measured with, each a flag and its value; where the installed unit lacks one of them (the 27B's unit is installed from three templates under one name), the need is not used. A lane absent from this table, or whose unit is not set as it was measured, is checked by its engine alone, as before v1.70.2.",
+  "about": "The memory each lane needs, measured on the reference box (a GX10 with 121.6 GiB of memory). Read by the start guard's room mode (engine-preflight.sh room and room-measured, inside each unit's ExecStart) and by the cockpit's Load before it stops the lane that serves. Each check keeps 4 GiB for the box beside the lane. kind fixed: need_mib, the lane's lowest point from an empty box, at its start or in service (MemAvailable then, less MemAvailable at its lowest), measured by loading it alone and sending it a real request; short of it, the Load and the start are refused. kind share: a vLLM lane whose engine asks MemTotal x its share (--gpu-memory-utilization in its unit); extra_mib, what it takes beyond that share (its own processes before vLLM measures free memory, read in its journal, or its lowest point from an empty box less its share); short of the share and the extra, refused; images_mib, what a long session of images adds later, counted by the cockpit before a Load and left out of the start guard, which would refuse at boot a lane that starts and serves. kind adaptive: a lane that sizes its pool to what it finds; min_need_mib, the least it starts with, when measured; without it the lane is never refused, the Load and its start say the numbers instead. measured_with: the settings of its unit the need was measured with, each a flag and its value; where the installed unit lacks one of them (the 27B's unit is installed from three templates under one name), the need is not used. profiles: a lane whose Load offers a window and a memory setting has one need for each choice, with the settings its unit has then (measured_with) and, where it is not the lane's, its kind: the one the installed unit runs with is the lane's, and the page weighs the others before a Load. A lane absent from this table, or whose unit is not set as it was measured, is checked by its engine alone, as before v1.70.2.",
   "units": {
     "qwen38-qwen4-35b-fp8.service": {
       "kind": "fixed",
@@ -87,6 +87,262 @@
       "extra_mib": 4096,
       "images_mib": 5837,
       "source": "measured on 2026-12-24 on the reference box, each profile from an empty box: its lowest point at its start, at rest and under a request, less its share (MemTotal x --gpu-memory-utilization). Under 24,081 tokens: 1m dedicated (0.82) +1.75 GiB, 512k shared (0.74) +2.07, 1m shared (0.74) +2.24, 512k compact (0.635) +1.27. Under long requests: 1m dedicated at 695,393 tokens +1.90, 512k shared at 451,640 tokens +3.57 (its engine's GPU memory at rest 1.0 GiB above the earlier start of the same profile). 4.0 GiB kept. Its extensible KV cache skips vLLM's own start check: started in 512k shared with 85 GiB available (the rest held by a program), it pushed 32 GiB of that program to swap and the box to 3.3 GiB available (2026-12-24). images_mib: what a session of images alone adds to its container's own memory, 420 images of 1540 x 1540 sent ten at a time (2026-12-25): from 4.34 to 10.04 GiB, level from the 290th on (the engine keeps the images it has prepared in a cache of 4 GiB, vLLM's --mm-processor-cache-gb, its default). The box then had 5.5 GiB available at its lowest, from 14.3"
+    },
+    "qwen38-muse-glimmer.service": {
+      "kind": "fixed",
+      "source": "measured on the reference box on 2026-12-25 from an empty box: MemAvailable at its start less MemAvailable at its lowest, 16 requests writing while pictures and a short video were read, then a video of five minutes, which took 9.9 GiB more on 1M Balanced and is counted so on the others. Maximum: long videos read one after the other, two of them in one request at the end. Its least, less the 4 GiB kept: it started and served, the five minutes included, beside a program that left it 100.2 GiB, with 1,183,676 tokens where an empty box gave it 1,498,442; at 1M with the DERISKED checkpoint, what holds one whole request (computed). 128K on Compact also started and served, without the long video, beside a program that left it 56.2 GiB. The DERISKED checkpoint: 8.2 GiB more on Compact and Balanced, measured at 1M on Balanced, and as much on Maximum, whose share is the same",
+      "profiles": [
+        {
+          "choice": "muse-glimmer 128k compact",
+          "need_mib": 53965,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 131072",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.8",
+            "--max-total-tokens 154624"
+          ]
+        },
+        {
+          "choice": "muse-glimmer 128k shared",
+          "need_mib": 93594,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 131072",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.1",
+            "--max-total-tokens 1235968"
+          ]
+        },
+        {
+          "choice": "muse-glimmer 128k dedicated",
+          "kind": "adaptive",
+          "need_mib": 109466,
+          "min_need_mib": 98304,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 131072",
+            "--mem-fraction-static 0.67",
+            "--swa-full-tokens-ratio 0.1"
+          ]
+        },
+        {
+          "choice": "muse-glimmer 256k compact",
+          "need_mib": 60007,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 262144",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.4",
+            "--max-total-tokens 309248"
+          ]
+        },
+        {
+          "choice": "muse-glimmer 256k shared",
+          "need_mib": 93594,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 262144",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.1",
+            "--max-total-tokens 1235968"
+          ]
+        },
+        {
+          "choice": "muse-glimmer 256k dedicated",
+          "kind": "adaptive",
+          "need_mib": 109466,
+          "min_need_mib": 98304,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 262144",
+            "--mem-fraction-static 0.67",
+            "--swa-full-tokens-ratio 0.1"
+          ]
+        },
+        {
+          "choice": "muse-glimmer 512k compact",
+          "need_mib": 71680,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 524288",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.2",
+            "--max-total-tokens 603136"
+          ]
+        },
+        {
+          "choice": "muse-glimmer 512k shared",
+          "need_mib": 93594,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 524288",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.1",
+            "--max-total-tokens 1235968"
+          ]
+        },
+        {
+          "choice": "muse-glimmer 512k dedicated",
+          "kind": "adaptive",
+          "need_mib": 109466,
+          "min_need_mib": 98304,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 524288",
+            "--mem-fraction-static 0.67",
+            "--swa-full-tokens-ratio 0.1"
+          ]
+        },
+        {
+          "choice": "muse-glimmer 1m shared",
+          "need_mib": 93594,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 1048576",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.1",
+            "--max-total-tokens 1235968"
+          ]
+        },
+        {
+          "choice": "muse-glimmer 1m dedicated",
+          "kind": "adaptive",
+          "need_mib": 109466,
+          "min_need_mib": 98304,
+          "measured_with": [
+            "--model-path meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+            "--context-length 1048576",
+            "--mem-fraction-static 0.67",
+            "--swa-full-tokens-ratio 0.1"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 128k compact",
+          "need_mib": 62362,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 131072",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.8",
+            "--max-total-tokens 154624"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 128k shared",
+          "need_mib": 101991,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 131072",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.1",
+            "--max-total-tokens 1235968"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 128k dedicated",
+          "kind": "adaptive",
+          "need_mib": 109466,
+          "min_need_mib": 98304,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 131072",
+            "--mem-fraction-static 0.67",
+            "--swa-full-tokens-ratio 0.1"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 256k compact",
+          "need_mib": 68404,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 262144",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.4",
+            "--max-total-tokens 309248"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 256k shared",
+          "need_mib": 101991,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 262144",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.1",
+            "--max-total-tokens 1235968"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 256k dedicated",
+          "kind": "adaptive",
+          "need_mib": 109466,
+          "min_need_mib": 98304,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 262144",
+            "--mem-fraction-static 0.67",
+            "--swa-full-tokens-ratio 0.1"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 512k compact",
+          "need_mib": 80077,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 524288",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.2",
+            "--max-total-tokens 603136"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 512k shared",
+          "need_mib": 101991,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 524288",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.1",
+            "--max-total-tokens 1235968"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 512k dedicated",
+          "kind": "adaptive",
+          "need_mib": 109466,
+          "min_need_mib": 98304,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 524288",
+            "--mem-fraction-static 0.67",
+            "--swa-full-tokens-ratio 0.1"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 1m shared",
+          "need_mib": 101991,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 1048576",
+            "--mem-fraction-static 0.85",
+            "--swa-full-tokens-ratio 0.1",
+            "--max-total-tokens 1235968"
+          ]
+        },
+        {
+          "choice": "muse-glimmer-derisked 1m dedicated",
+          "kind": "adaptive",
+          "need_mib": 109466,
+          "min_need_mib": 106496,
+          "measured_with": [
+            "--model-path Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED-NVFP4",
+            "--context-length 1048576",
+            "--mem-fraction-static 0.67",
+            "--swa-full-tokens-ratio 0.1"
+          ]
+        }
+      ]
     }
   }
 }

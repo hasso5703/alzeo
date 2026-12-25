@@ -398,7 +398,8 @@ CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
 # A change to one of them alone left the cockpit running the old code, and nothing said so (found
 # in review, 2026-10-17).
 REPO_CODE_FILES = ("lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py",
-                   "clients/oc-mistral-5-nano.py", "clients/oc-permissions.py", "lanes/conformity.py", "lanes/boxmem.py", "lanes/lane_registry.py")
+                   "clients/oc-mistral-5-nano.py", "clients/oc-muse-glimmer.py", "clients/oc-permissions.py", "lanes/conformity.py",
+                   "lanes/boxmem.py", "lanes/lane_registry.py")
 
 
 def code_fingerprint() -> dict:
@@ -3271,6 +3272,16 @@ def autofit_said(fit: dict, ctx: int, outp: int) -> str:
             f"for {int(fit['worst']):,}; the Agent view's server restarts to read them")
 
 
+def unit_window(unit: str) -> int:
+    """The window this unit's command asks of its engine (--context-length), as its drop-ins leave it, 0 when it names none or
+    cannot be read."""
+    try:
+        said = re.findall(r"--context-length[ =](\d+)", unit_in_force(unit))
+    except OSError:
+        return 0
+    return int(said[-1]) if said else 0
+
+
 def maybe_autofit(fit: dict | None, states: dict, ceiling: int) -> str:
     """Fit opencode's limits to the pool of the engine that has just booted, when the ones
     declared do not fit it, through the same action as the Settings tab's button.
@@ -3288,7 +3299,10 @@ def maybe_autofit(fit: dict | None, states: dict, ceiling: int) -> str:
     and as a job, so it shows in the job strip and in the audit log like the button.
     While that job runs it answers "fitting", and while the engine still boots "waiting for the
     engine", for a fit it will make: the page shows both as a note, not as the warning a person
-    has to act on."""
+    has to act on.
+    And never to an engine whose unit names another window by now: ./switch-model.sh muse-glimmer --profile 1m shared puts
+    it there with the clients' limits of that window, and prints the restart. Lowered to the 128K the engine still ran with,
+    they stayed so once it had restarted, since no fit raises one (review of v1.72.0)."""
     if not AUTOFIT or not fit or fit.get("ok"):
         return "not needed"
     unit = next((u for u in lc.TEXT_UNITS if states.get(u) == "ready"), None)
@@ -3323,6 +3337,8 @@ def maybe_autofit(fit: dict | None, states: dict, ceiling: int) -> str:
         AUTOFIT_DONE[unit] = enter
     if isinstance(pair, str):
         return pair
+    if fit.get("window") and unit_window(unit) not in (0, int(fit["window"])):
+        return "waiting for its restart"
     ctx, outp = pair
     code, _ = start_action("fit_opencode", {}, origin="autofit")
     if code != 202:
@@ -4343,11 +4359,11 @@ def monotonic_now() -> float:
 # The Liquid AI LFM2.5 24B-A2B lane's, its one boot measured (286 s on 2026-11-14), until the box records its own; the
 # Inkling 2 Mini lane's, the middle of its five starts rounded up (median 179 s, 127 to 226 s on 2026-12-01); the Qwen4
 # 35B-A3B lane's, the middle of its five starts with its DFlash2 draft rounded up (median 571 s, 549 to 583 s on
-# 2026-12-04, in a container of the bench's own with the unit's flags); the Muse Glimmer 1.5 30B lane's, the slower of its
-# contributor's two starts (2026-12-21, an earlier 32K setting), until the reference box's are measured.
+# 2026-12-04, in a container of the bench's own with the unit's flags); the Muse Glimmer 1.5 30B lane's, its first start on the
+# box rounded up (267 s on 2026-12-24, its weights read from the disk; 117 to 159 s for the later ones).
 TEXT_BOOT_DEFAULT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.0,
                        "qwen38-lfm25.service": 290.0, "qwen38-inkling.service": 180.0,
-                       "qwen38-muse-glimmer.service": 250.0,
+                       "qwen38-muse-glimmer.service": 270.0,
                        "qwen38-qwen4-35b.service": 580.0}
 WARMUP_GRACE_S = 300.0
 # How long the other sampler tiers wait for the first health sample (start_samplers): the

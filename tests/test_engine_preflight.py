@@ -836,6 +836,29 @@ class TheMeasuredRoomOfALane(unittest.TestCase):
         self.assertEqual(rc, 78, out)
         self.assertIn("lacks room: its engine needs 100.0 GiB available to start", out)
 
+    def test_a_lane_with_choices_is_weighed_by_the_one_its_unit_runs(self):
+        """The Muse Glimmer lane's window and memory (clients/oc-muse-glimmer.py): one need a choice, each named by its settings."""
+        self.table({"kind": "fixed", "profiles": [
+            {"choice": "x 256k compact", "need_mib": 40 * 1024, "measured_with": ["--context-length 262144", "--mem-fraction-static 0.32"]},
+            {"choice": "x 1m shared", "need_mib": 70 * 1024, "measured_with": ["--context-length 1048576", "--mem-fraction-static 0.54"]},
+            {"choice": "x 1m dedicated", "kind": "adaptive", "need_mib": 100 * 1024, "min_need_mib": 90 * 1024, "measured_with": ["--mem-fraction-static 0.8"]},
+            {"choice": "broken", "need_mib": 1}, "neither"]})
+        for command, avail, rc, said in (
+                ("--context-length 262144 --mem-fraction-static 0.32", 45, 0, "room for its engine, 45.0 GiB available for the 44.0 GiB it needs"),
+                ("--context-length 262144 --mem-fraction-static 0.32", 43, 78, "lacks room: its engine needs 44.0 GiB available to start"),
+                ("--context-length 1048576 --mem-fraction-static 0.54", 45, 78, "lacks room: its engine needs 74.0 GiB available to start"),
+                # a choice of its own kind: it takes what it finds, down to its minimum
+                ("--context-length 1048576 --mem-fraction-static 0.8", 98, 0, "room for a smaller pool, 98.0 GiB available, its full pool needs 104.0 GiB"),
+                ("--context-length 1048576 --mem-fraction-static 0.8", 93, 78, "lacks room: its engine needs 94.0 GiB available to start"),
+                ("--context-length 1048576 --mem-fraction-static 0.78", 45, 0, "starts: no measured need, its engine checks its room itself")):
+            with self.subTest(command=command, avail=avail):
+                (self.box.t / "systemctl").write_text(f"#!/bin/sh\necho '{{ argv[]=/bin/bash -c docker run x {command} ; }}'\n")
+                self.mem(avail)
+                got, out, _ = self.box.run(mode="room-measured", extra={"QWEN38_PREFLIGHT_SYSTEMCTL": str(self.box.t / "systemctl"),
+                                                                          "QWEN38_PREFLIGHT_ROOM_WAIT_S": "0"})
+                self.assertEqual(got, rc, out)
+                self.assertIn(said, out)
+
     def test_room_measured_never_reads_the_share(self):
         """An engine that sizes its pool to what it finds, or whose extensible cache skips vLLM's check, says so in its
         unit (room-measured): without a measured need it starts, whatever its command's share, so a missing or older

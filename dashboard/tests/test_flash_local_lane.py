@@ -252,12 +252,11 @@ class ItsUnit(Base):
 
     def test_its_clients_and_the_unsloth_lanes_are_set_alone_by_an_action_of_their_own(self):
         # the Load of such a lane that serves without being the boot lane sets its clients with it before the restart,
-        # where a switch would point the boot at it (base.js, laneJourneySteps): the three lanes whose clients follow
-        # their unit's window, the Unsloth GGUF lane by each of its two targets (v1.49), the DeepSeek V4.1 Flash 1214 lane
-        # (beta), and no other target
-        self.assertEqual(self.ck.ACTIONS["clients"]["params"],
-                         {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41", "mistral-5-nano"]})
-        for t in ("flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41", "mistral-5-nano"):
+        # where a switch would point the boot at it (base.js, laneJourneySteps): the lanes whose clients follow their
+        # unit's window, the Unsloth GGUF lane and Muse Glimmer's by each of their two targets, and no other target
+        targets = ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41", "mistral-5-nano", "muse-glimmer", "muse-glimmer-derisked"]
+        self.assertEqual(self.ck.ACTIONS["clients"]["params"], {"target": targets})
+        for t in targets:
             self.assertEqual(self.ck.ACTIONS["clients"]["argv"]({"target": t}),
                              ["bash", str(REPO / "switch-model.sh"), t, "--clients"])
         code, body = self.ck.start_action("clients", {"target": "kolibri"})

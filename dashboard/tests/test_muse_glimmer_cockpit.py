@@ -114,7 +114,8 @@ class MuseGlimmerStartable(unittest.TestCase):
                                                  f"--model-path {PINS[var + '_REPO']} --revision {PINS[var + '_REV']}",
                                                  self.unit_path.read_text()))
                 self.ck.UNIT_TARGET_CACHE.clear()
-                self.assertEqual(self.ck.unit_target(UNIT), {"model": PINS[var + "_REPO"], "target": target})
+                said = self.ck.unit_target(UNIT)
+                self.assertEqual((said.pop("muse")["window"], said), ("1m", {"model": PINS[var + "_REPO"], "target": target}))
 
 
 if __name__ == "__main__":

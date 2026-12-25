@@ -21,13 +21,13 @@ PAGE = r"""
       for (const k of ['qwen38-sglang.service', unit]) u.units[k] = {active: k === serving ? 'active' : 'inactive', enabled: k === at_boot ? 'enabled' : 'disabled'};
       return u; };
     // the lane serving with these settings, its engine saying the same of itself
-    const serves = (window, memory, extra = {}) => { const own = WINDOWS[window].memory[memory];
-      feed({config: CONFIG, units: units(unit), lifecycle: life({[unit]: eng('ready', {target, muse: muse(window, memory)})}),
-            engine_info: {served_target: target, info: {version: '0.0.0.dev1+g871b8b40b', context_length: WINDOWS[window].tokens,
+    const serves = (window, memory, extra = {}, t = target) => { const own = WINDOWS[window].memory[memory];
+      feed({config: CONFIG, units: units(unit), lifecycle: life({[unit]: eng('ready', {target: t, muse: muse(window, memory)})}),
+            engine_info: {served_target: t, info: {version: '0.0.0.dev1+g871b8b40b', context_length: WINDOWS[window].tokens,
               mem_fraction_static: own.share, max_total_num_tokens: own.pool || 2000000, ...extra}}}); };
     const run_ = s => s.map(x => x.name === 'unit' ? x.params.verb + ' ' + x.params.unit : x.name);
-    const NEED = {'muse-glimmer 256k compact': 40000, 'muse-glimmer 256k shared': 72000, 'muse-glimmer 256k dedicated': 100000,
-                  'muse-glimmer 1m shared': 72000, 'muse-glimmer 1m dedicated': 100000};
+    const NEED = {'muse-glimmer 256k compact': {need_mib: 40000}, 'muse-glimmer 256k shared': {need_mib: 72000}, 'muse-glimmer 1m shared': {need_mib: 72000},
+                  'muse-glimmer 256k dedicated': {need_mib: 100000, min_need_mib: 80000}, 'muse-glimmer 1m dedicated': {need_mib: 100000, min_need_mib: 80000}};
     const room = (free, serving = null) => ({serving, avail_mib: free, free_after_mib: free, holders: ['python3 25.0 GiB'], mem_total_mib: 124546,
                   keep_mib: 4096, units: {}, profiles: {[unit]: NEED}});
 """
@@ -62,13 +62,22 @@ class WhatItsLoadRuns(unittest.TestCase):
 
     def test_settings_put_in_its_unit_while_it_served_owe_a_restart(self):
         """switch-model.sh --profile run from a terminal, or a Load that stopped after its first step: the engine still runs with
-        what it started with."""
+        what it started with, its window, its share or its cache. One that runs with what its unit names owes nothing, whichever
+        checkpoint it serves."""
         r = run(self, PAGE + r"""
-        serves('256k', 'compact', {context_length: 1048576, mem_fraction_static: 0.54});
-        report(run_(laneJourneySteps(target, {muse_window: '256k', muse_memory: 'compact'})));
+        const steps = (window, memory, t = target) => run_(laneJourneySteps(t, {muse_window: window, muse_memory: memory}));
+        const out = {};
+        for (const [name, extra] of Object.entries({window: {context_length: 1048576}, share: {mem_fraction_static: 0.54}, cache: {max_total_num_tokens: 1235968}})){
+          serves('256k', 'compact', extra); out[name] = steps('256k', 'compact'); }
+        out.same = [];
+        for (const t of LANE_TARGETS[unit]) for (const [w, m] of [['1m', 'shared'], ['1m', 'dedicated'], ['256k', 'compact']]){
+          serves(w, m, {}, t); out.same.push(...steps(w, m, t)); }
+        report(out);
         """)
-        self.assertEqual(r[-1], "restart qwen38-muse-glimmer.service")
-        self.assertNotIn("stop qwen38-muse-glimmer.service", r)
+        for changed in ("window", "share", "cache"):
+            with self.subTest(changed=changed):
+                self.assertEqual(r[changed], ["switch", "restart qwen38-muse-glimmer.service"])
+        self.assertEqual(r["same"], [])
 
     def test_the_card_offers_to_change_them_while_it_serves(self):
         r = run(self, PAGE + r"""
@@ -77,7 +86,7 @@ class WhatItsLoadRuns(unittest.TestCase):
         const load = LCARDS.get(unit).load;
         report({text: load.textContent, hidden: load.hidden, kind: laneKind(unit)});
         """)
-        self.assertEqual(r, {"text": "Change context & memory", "hidden": False, "kind": "Text and images, 1M context"})
+        self.assertEqual(r, {"text": "Change context & memory", "hidden": False, "kind": "Text, images and video, 1M context"})
 
 
 class WhatItsWindowSays(unittest.TestCase):
@@ -102,29 +111,64 @@ class WhatItsWindowSays(unittest.TestCase):
         self.assertEqual((first["window"], first["memory"], first["go"]), ("1m", "shared", False))
         self.assertEqual(first["choices"], [["Compact · up to 512K", True], ["Balanced · 70.3 GiB", False], ["Maximum · 97.7 GiB", False]])
         self.assertIn("The box would keep about 44.9 GiB free.", first["said"])
-        self.assertIn("1,048,576 tokens including the answer. OpenCode 2 normally compacts near 694,450. Shared cache · 1,064,960 tokens.", first["tokens"])
+        self.assertIn("1,048,576 tokens including the answer. OpenCode 2 normally compacts near 815,150. Shared cache · 1,235,968 tokens.", first["tokens"])
         self.assertEqual(small["choices"][0], ["Compact · 39.1 GiB", False])
         self.assertEqual(small["plan"], {"muse_window": "256k", "muse_memory": "compact"})
         self.assertIn("262,144 tokens including the answer.", small["tokens"])
         self.assertEqual((back["window"], back["memory"], back["plan"]), ("1m", "shared", {"muse_window": "1m", "muse_memory": "shared"}))
 
-    def test_too_little_memory_is_told_with_the_numbers_and_never_refused(self):
-        """An SGLang lane sizes its cache to what it finds: it starts, smaller."""
+    def test_too_little_memory_refuses_the_load_before_anything_stops(self):
+        """Compact and Balanced ask their cache whole: a Load the box has no room for stopped the lane that served, for an engine
+        that stopped once its weights were read (review of v1.72.0). Maximum takes what it finds, down to its minimum."""
         r = run(self, PAGE + r"""
         feed({config: CONFIG, units: units('qwen38-sglang.service'), lifecycle: life({'qwen38-sglang.service': eng('ready', {target: 'stock'}),
               [unit]: eng('stopped', {target, muse: muse('1m', 'shared')})}), room: room(60000, 'qwen38-sglang.service')});
         askJourney(target);
-        const seen = () => ({choices: [...$('sh-nano-budget').options].map(o => o.textContent), said: txt('sh-nano-memory'), go: $('sh-go').disabled});
+        const seen = () => ({choices: [...$('sh-nano-budget').options].map(o => o.textContent), said: txt('sh-nano-memory'), go: $('sh-go').disabled,
+          status: txt('sh-status')});
         const out = {short: seen()};
-        feed({room: room(118000, 'qwen38-sglang.service')});      // a program closed
+        $('sh-nano-window').value = '256k'; $('sh-nano-budget').value = 'compact'; $('sh-nano').onchange();
+        out.compact = seen();
+        feed({room: room(90000, 'qwen38-sglang.service')});       // a program closed
+        $('sh-nano-window').value = '1m'; $('sh-nano-budget').value = 'dedicated'; $('sh-nano').onchange();
+        out.smaller = seen();
+        feed({room: room(118000, 'qwen38-sglang.service')});      // and another
         out.after = seen();
+        // the box filled again while the switch downloaded: the lane that serves is not stopped for a start that would fail
+        feed({room: room(60000, 'qwen38-sglang.service')});
+        const stop = SHEET.steps.find(s => s.name === 'unit' && s.params.verb === 'stop');
+        out.before = [roomBeforeStop(SHEET, stop), roomBeforeStop({...SHEET, muse: {muse_window: '256k', muse_memory: 'compact'}}, stop)];
         report(out);
         """)
-        self.assertEqual(r["short"]["choices"][1:], ["Balanced · 70.3 GiB · tight now", "Maximum · 97.7 GiB · tight now"])
-        self.assertIn("Balanced takes 70.4 GiB from an empty box, and this one would have 58.5 GiB once", r["short"]["said"])
-        self.assertIn("it would start with a smaller cache. The largest other holders: python3 25.0 GiB. Choose a smaller setting", r["short"]["said"])
-        self.assertFalse(r["short"]["go"])
-        self.assertEqual(r["after"]["choices"][1:], ["Balanced · 70.3 GiB", "Maximum · 97.7 GiB"])
+        self.assertEqual(r["short"]["choices"][1:], ["Balanced · 70.3 GiB · does not fit now", "Maximum · 97.7 GiB · does not fit now"])
+        self.assertIn("Balanced needs 70.4 GiB and 4.0 GiB beside it, and the box would have 58.5 GiB once Qwen3.8 27B NVFP4 · RadixArk stops: 15.8 GiB short."
+                      " The largest other holders: python3 25.0 GiB. Choose a smaller window, or close what is not needed.", r["short"]["said"])
+        self.assertTrue(r["short"]["go"])
+        self.assertEqual(r["short"]["status"], "Too little memory for Balanced now: choose a smaller window, or close what is not needed. Nothing has stopped.")
+        self.assertEqual((r["compact"]["go"], r["compact"]["choices"][0]), (False, "Compact · 39.1 GiB"))
+        self.assertIn("The box would keep about 19.5 GiB free.", r["compact"]["said"])
+        self.assertEqual(r["smaller"]["choices"][1:], ["Balanced · 70.3 GiB", "Maximum · 97.7 GiB · smaller now"])
+        self.assertIn("It takes 97.7 GiB from an empty box, and this one would have 87.8 GiB once Qwen3.8 27B NVFP4 · RadixArk stops: it starts with a smaller cache.",
+                      r["smaller"]["said"])
+        self.assertFalse(r["smaller"]["go"])
+        self.assertEqual((r["after"]["choices"][1:], r["after"]["go"]), (["Balanced · 70.3 GiB", "Maximum · 97.7 GiB"], False))
+        self.assertIn("Maximum needs 78.2 GiB and 4.0 GiB beside it", r["before"][0])
+        self.assertIsNone(r["before"][1])
+
+    def test_what_to_choose_smaller_is_what_fits(self):
+        """At 1M, Compact is closed: "Choose a smaller setting" led nowhere where 128K on Compact would have fitted (review of
+        v1.72.0). And a room the cockpit could not read is not a checkpoint nobody measured."""
+        r = run(self, PAGE + r"""
+        const todo = free => { feed({config: CONFIG, units: units('qwen38-sglang.service'), lifecycle: life({'qwen38-sglang.service': eng('ready', {target: 'stock'}),
+              [unit]: eng('stopped', {target, muse: muse('1m', 'shared')})}), room: free && room(free, 'qwen38-sglang.service')});
+          return ['1m', '256k'].map(w => museRoomTodo(target, w, [])); };
+        const out = {window: todo(60000), setting: todo(78000), none: todo(30000)};
+        F.room = null; askJourney(target); out.unread = txt('sh-nano-memory');
+        report(out);
+        """)
+        W, S, C = ("Choose a smaller window, or close what is not needed.", "Choose a smaller setting, or close what is not needed.", "Close what is not needed.")
+        self.assertEqual((r["window"], r["setting"], r["none"]), ([W, S], [S, S], [C, C]))
+        self.assertEqual(r["unread"], "Several long conversations at once.")
 
     def test_the_settings_in_force_are_said_and_a_checkpoint_not_measured_says_so(self):
         r = run(self, PAGE + r"""
@@ -140,7 +184,7 @@ class WhatItsWindowSays(unittest.TestCase):
         """)
         self.assertEqual((r["status"], r["go"]), ("Muse Glimmer 1.5 30B is using these settings. Change an option to reload.", True))
         self.assertIn("Current shared cache · 2,000,000 tokens.", r["tokens"])
-        self.assertNotIn("tight now", r["choices"][2], "it serves with it now")
+        self.assertEqual(r["choices"][2], "Maximum · 97.7 GiB", "it serves with it now")
         self.assertEqual(r["derisked"]["choices"], ["Compact · up to 512K", "Balanced", "Maximum"])
         self.assertIn("not measured yet", r["derisked"]["said"])
 

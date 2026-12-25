@@ -28,11 +28,12 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 #   No --language-model-only, which the recipe passes: it cuts the vision off. The cookbook offers images on the BF16
 #     checkpoint alone, a rule of its page for Muse Glimmer 1.0, whose NVFP4 has no vision weights; Meta Models' NVFP4 of 1.5
 #     has them (1,159 tensors), Meta's own command for SGLang keeps them, and the lane reads images and videos with the fix below.
-#   --context-length, --mem-fraction-static and --max-total-tokens: the window of a request and the cache its requests share,
-#     the choice the last section of this unit names (clients/oc-muse-glimmer.py has what each asks; the recipe's share is 0.38).
-#   --swa-full-tokens-ratio 0.1 (SGLang's default is 0.8): three of every four layers of the model attend to a sliding window
-#     of 2,048 tokens, whose pool this makes a tenth of the full attention's.
-#   --max-running-requests 8: they share that one pool, so eight conversations of a million tokens never fit at once.
+#   --context-length, --mem-fraction-static, --max-total-tokens and --swa-full-tokens-ratio: the window of a request and the
+#     cache its requests share, the choice the last section of this unit names (clients/oc-muse-glimmer.py has what each asks;
+#     the recipe's share is 0.38). The ratio (SGLang's default is 0.8) sizes the pool of the three layers in four that attend
+#     to a sliding window of 2,048 tokens.
+#   --max-running-requests 16: beyond, the box writes no more in all (measured at 16 and 32) and SGLang's graphs take more
+#     memory. They share that one pool, so sixteen conversations of a million tokens never fit at once.
 #   No --chat-template: the checkpoint's own. It takes the reasoning levels low, medium, high and xhigh, xhigh when none is
 #     named; the proxy maps the others (keepalive-proxy.py, muse_effort). Its sampling (temperature 1.0, 0.9 for the
 #     DERISKED one, top_p 0.95, top_k 64) is its generation_config.json, which SGLang applies to a request that sets none.
@@ -49,19 +50,25 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # What every SGLang lane of this box passes besides (qwen38-sglang.service.template says why each): the request header
 # overrides the proxy's request ids need, the offline cache, the scheduler parked when idle, the metrics and the cache
 # report, and the key by --config.
-# Of the config directory, the files the engine reads, read-only: the key's yaml, and the repository's two fixes to the
+# SGLANG_VLM_CACHE_SIZE_MB: what its encoder made of a picture or a video is kept while the prompt is read, 8,192 tokens at a
+# time, all the videos of a request together. In SGLang's 100 MB more than 30 seconds do not fit, and each of those parts encoded
+# them whole again: a video of five minutes (78,162 tokens, 1 GB there) was still being read after 7 minutes, one part of ten
+# done, and is answered in 4 min 14 s now (reference box, 2026-12-25). Two of them fit here.
+# Of the config directory, the files the engine reads, read-only: the key's yaml, and the repository's four fixes to the
 # image's code, made as the container starts (the image's own entrypoint, NVIDIA's, sources sglang-start.sh from
 # /opt/nvidia/entrypoint.d before it runs the server, and that runs /opt/alzeo/sglang-start.py, which is
-# lanes/sglang-start-muse.py on this lane): an image is between the two tokens the model was trained to find around one, and a
+# lanes/sglang-start-muse.py on this lane): an image is between the two tokens the model was trained to find around one, a
 # tool argument whose schema says string stays the text the model wrote, where SGLang's detector read it as JSON when it
-# could (a package.json came out as an object). --mount, not -v: a source that
-# is not there fails the start, where -v made a directory in its place, owned by root. Its own caches: torch's, and the
-# kernels SGLang compiles at the first start, kept for the next ones.
-# --memory 100g: the 27B lane's cap, on the same engine. The cgroup is not charged for the engine's GPU memory
-# (docs/gb10-memory.md): the static share bounds that.
+# could (a package.json came out as an object), a conversation without an image begins with one <|begin_of_text|>, not two, and
+# a long video is prepared and encoded part by part, in half the memory. --mount, not -v: a source that is not there fails the
+# start, where -v made a directory in its place, owned by root. Its own caches: torch's, and the kernels SGLang compiles at the
+# first start, kept for the next ones.
+# --memory: by the memory setting, clients/oc-muse-glimmer.py's HOST_GIB says why. The cgroup is not charged for the engine's
+# GPU memory (docs/gb10-memory.md): the cache asked in tokens and the share bound that.
 ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-muse-glimmer.service http://__ENGINE_BIND__:__PORT__/health; [ $$? = 78 ] && exit 78; /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-muse-glimmer.service room-measured; [ $$? = 78 ] && exit 78; exec /usr/bin/docker run --rm --name qwen38-muse-glimmer --gpus all \
-  --memory 100g --memory-swap 100g --shm-size 16g --network host --ipc=host \
+  --memory __HOST_GIB__g --memory-swap __HOST_GIB__g --shm-size 16g --network host --ipc=host \
   -e TORCHINDUCTOR_CACHE_DIR=/cache/inductor \
+  -e SGLANG_VLM_CACHE_SIZE_MB=2048 \
   -e SGLANG_ENABLE_REQUEST_HEADER_OVERRIDES=1 \
   -e SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0 \
   -e SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE=file:///tmp/sglang-rdv \
@@ -77,7 +84,7 @@ ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-mu
   python3 -m sglang.launch_server \
     --model-path __MODEL__ --revision __REV__ --tp 1 --ep 1 \
     --served-model-name muse-glimmer-1.5-30b \
-    __MEMORY_FLAGS__ --swa-full-tokens-ratio 0.1 --max-running-requests 8 \
+    __MEMORY_FLAGS__ --max-running-requests 16 \
     --kv-cache-dtype bf16 \
     --reasoning-parser muse --tool-call-parser muse \
     --speculative-algorithm DFLASH \

@@ -69,10 +69,9 @@ class TheStagedUnit(unittest.TestCase):
         self.assertIn("MUSE_GLIMMER_TARGET takes muse-glimmer or muse-glimmer-derisked, got: unverified-finetune", result.stderr)
         self.assertEqual(self.output.read_text(), "existing unit")
 
-    def test_the_derisked_target_changes_the_checkpoint_and_its_share_of_the_memory_alone(self):
-        """Blackfrost AI's checkpoint, with Meta Models' assistant, flags and served name. SGLang takes the weights out of the
-        share before the KV cache: its text weights are 5.41 GiB larger (their files' headers), and the share grows by at
-        least as much of what a box has free, so that the cache the unit asks still fits."""
+    def test_the_derisked_target_changes_the_checkpoint_alone(self):
+        """Blackfrost AI's checkpoint, with Meta Models' assistant, flags and served name: what its weights weigh more is in the
+        memory it needs (lanes/room.json), not in its command."""
         commands = {}
         for target in ("muse-glimmer", "muse-glimmer-derisked"):
             result = self.stage(target=target)
@@ -83,9 +82,7 @@ class TheStagedUnit(unittest.TestCase):
         self.assertRegex(PINS["MUSE_DERISKED_REV"], r"^[0-9a-f]{40}$")
         self.assertEqual(derisked, meta.replace(
             f"--model-path {PINS['MUSE_REPO']} --revision {PINS['MUSE_REV']} ",
-            f"--model-path {PINS['MUSE_DERISKED_REPO']} --revision {PINS['MUSE_DERISKED_REV']} ").replace(
-            "--mem-fraction-static 0.54 ", "--mem-fraction-static 0.59 "))
-        self.assertGreaterEqual((0.59 - 0.54) * 116.3, 20.00 - 14.59, "the reference box's free memory with no lane (room.json)")
+            f"--model-path {PINS['MUSE_DERISKED_REPO']} --revision {PINS['MUSE_DERISKED_REV']} "))
 
     def test_an_update_keeps_the_checkpoint_the_installed_unit_names(self):
         """The choice is in the unit: a plain update renders it again, a target given or --recommended moves it, and a box
@@ -121,11 +118,13 @@ class TheStagedUnit(unittest.TestCase):
         self.assertIn(f"--speculative-draft-model-path {draft_path}", command)
         self.assertIn("--served-model-name muse-glimmer-1.5-30b", command)
         self.assertIn("--context-length 1048576", command)
-        self.assertIn("--mem-fraction-static 0.54", command)
+        self.assertIn("--mem-fraction-static 0.85", command)
         self.assertIn("--swa-full-tokens-ratio 0.1", command)
-        self.assertIn("--max-total-tokens 1064960", command)
-        self.assertRegex(command, r"--max-running-requests 8(?:\s|$)")
+        self.assertIn("--max-total-tokens 1235968", command)
+        self.assertRegex(command, r"--max-running-requests 16(?:\s|$)")
         self.assertNotIn("--language-model-only", command, "the vision cut off")
+        self.assertIn("--memory 28g --memory-swap 28g", command)
+        self.assertIn("-e SGLANG_VLM_CACHE_SIZE_MB=2048 ", command, "a long video encoded again at each part of it read")
         self.assertIn("--kv-cache-dtype bf16", command)
         self.assertIn("--reasoning-parser muse", command)
         self.assertIn("--tool-call-parser muse", command)
@@ -208,10 +207,12 @@ class TheStagedUnit(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     unit = self.output.read_text()
                     command = re.sub(r"\s+", " ", exec_command(unit))
-                    tokens, share, pool = oc_muse_glimmer.flags(window, memory, target)
-                    self.assertIn(f"--context-length {tokens} --mem-fraction-static {share} "
-                                  + (f"--max-total-tokens {pool} " if pool else "--swa-full-tokens-ratio "), command)
+                    tokens, share, pool, ratio = oc_muse_glimmer.flags(window, memory)
+                    self.assertIn(f"--context-length {tokens} --mem-fraction-static {share} --swa-full-tokens-ratio {ratio} "
+                                  + (f"--max-total-tokens {pool} " if pool else "--max-running-requests "), command)
                     self.assertEqual("--max-total-tokens" in command, bool(pool))
+                    host = oc_muse_glimmer.HOST_GIB[memory]
+                    self.assertIn(f" --memory {host}g --memory-swap {host}g ", command)
                     self.assertEqual(oc_muse_glimmer.from_unit(unit), (window, memory))
 
     def test_an_update_and_a_switch_of_checkpoint_keep_the_choice(self):
@@ -252,28 +253,27 @@ class TheChoices(unittest.TestCase):
     """clients/oc-muse-glimmer.py: one table of the windows and the memory settings, for the installer, the switch, the clients
     and the cockpit."""
 
-    def test_the_clients_pair_of_every_choice_fits_its_window_and_its_cache(self):
+    def test_every_cache_holds_a_whole_request_of_its_window_with_the_clients_pair(self):
+        """A cache the window does not fit in, less the 8 % of a pool the proxy never gives one prompt, has the proxy count every
+        prompt against it, a video at the most one can cost (81,600 tokens): two clips of 4 s, 424 tokens in all, were refused at
+        128K on a cache of 133,120 (review of v1.72.0). And the button that fits opencode's limits to the engine (oc-fit-limits.py)
+        says of each cache what this table says."""
         for window, memory in TheStagedUnit.CHOICES:
             with self.subTest(window=window, memory=memory):
                 tokens, prompt, answer = oc_muse_glimmer.pair(window, memory)
-                _, _, pool = oc_muse_glimmer.flags(window, memory)
+                _, _, pool, ratio = oc_muse_glimmer.flags(window, memory)
                 self.assertLessEqual(prompt - 20000 + 43863 + answer, tokens)
                 if pool:
-                    self.assertGreaterEqual(pool, tokens, "a cache under its window refuses what the window promises")
-                    self.assertLessEqual(prompt + answer, int(pool * 0.92 * 0.90))
+                    self.assertGreaterEqual(int(pool * oc_fit_limits.USABLE), tokens)
+                    self.assertEqual(oc_fit_limits.fit(pool, 0, tokens, (prompt, answer)), (prompt, answer))
+                    # the sliding window's own pool: 16 requests at their most and two prefill chunks (SGLang's
+                    # compute_swa_request_cap), and the ends of ten conversations the cache can take up again
+                    self.assertGreaterEqual(int(pool * ratio), 16 * (2047 + 128 * 16 + 1 + 34) + 2 * 8192 + 10 * 2048)
 
-    def test_more_memory_never_asks_a_smaller_share_nor_holds_less(self):
-        for target in oc_muse_glimmer.TARGETS:
-            for window in oc_muse_glimmer.WINDOWS:
-                shares = [float(oc_muse_glimmer.flags(window, m, target)[1]) for m in oc_muse_glimmer.MEMORY
-                          if oc_muse_glimmer.allowed(window, m)]
-                self.assertEqual(shares, sorted(set(shares)))
-        self.assertLess(max(oc_muse_glimmer.COMPACT_TOKENS.values()), oc_muse_glimmer.SHARED_TOKENS)
-
-    def test_the_other_checkpoint_asks_what_its_weights_weigh_more(self):
+    def test_a_larger_memory_setting_holds_more_and_only_the_largest_has_no_bound(self):
         for window, memory in TheStagedUnit.CHOICES:
-            meta, derisked = (float(oc_muse_glimmer.flags(window, memory, t)[1]) for t in oc_muse_glimmer.TARGETS)
-            self.assertAlmostEqual(derisked - meta, 0.05)
+            self.assertEqual(oc_muse_glimmer.flags(window, memory)[2] is None, memory == "dedicated")
+        self.assertLess(max(oc_muse_glimmer.COMPACT_TOKENS.values()), oc_muse_glimmer.SHARED_TOKENS)
 
     def test_the_cockpit_is_given_the_same_choices(self):
         options = oc_muse_glimmer.window_options()
@@ -428,17 +428,17 @@ class TheClientConfiguration(unittest.TestCase):
         merge_spec = importlib.util.spec_from_file_location("oc_merge_limits", REPO / "clients/oc-merge-limits.py")
         merge = importlib.util.module_from_spec(merge_spec)
         merge_spec.loader.exec_module(merge)
-        provider = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 817000, 64000, "Muse")
+        provider = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 959000, 64000, "Muse")
         doc = {"model": "muse-glimmer/muse-glimmer-1.5-30b", "provider": {"muse-glimmer": provider}}
         self.assertTrue(merge.manages_selection("/tmp/muse-opencode.json", doc))
         doc["model"] = "muse-glimmer/custom"
         self.assertFalse(merge.manages_selection("/tmp/muse-opencode.json", doc))
 
     def test_opencode_exposes_the_context_and_only_verified_input_types(self):
-        result = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 817000, 64000, "Muse Glimmer")
+        result = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 959000, 64000, "Muse Glimmer")
         self.assertIn("NVFP4", result["name"])
         model = result["models"]["muse-glimmer-1.5-30b"]
-        self.assertEqual(model["limit"], {"context": 817000, "input": 817000, "output": 64000})
+        self.assertEqual(model["limit"], {"context": 959000, "input": 959000, "output": 64000})
         self.assertEqual(model["modalities"], {"input": ["text", "image"], "output": ["text"]})
         self.assertIs(model["attachment"], True)
         self.assertEqual(set(model["variants"]), {"xhigh", "high", "medium", "low"})
@@ -454,8 +454,8 @@ class TheClientConfiguration(unittest.TestCase):
                                     text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             context, output = map(int, result.stdout.split()[:2])
-            self.assertEqual((context, output), (817000, 64000), target)
-        self.assertLessEqual(context + output, int(1064960 * 0.92 * 0.90))
+            self.assertEqual((context, output), (959000, 64000), target)
+        self.assertLessEqual(context + output, int(1235968 * 0.92 * 0.90))
         self.assertLessEqual(context - 20000 + 43863 + output, 1048576)
 
     def test_opencode_2_compacts_before_one_large_step_exhausts_the_pool_budget(self):
@@ -463,8 +463,8 @@ class TheClientConfiguration(unittest.TestCase):
                                 text=True, timeout=30, check=True)
         context, output = map(int, result.stdout.split()[:2])
         threshold = oc_fit_limits.v2_ceiling(context, context)
-        self.assertEqual(threshold, 694450)
-        self.assertLessEqual(threshold + oc_fit_limits.WORST_STEP + output, int(1064960 * 0.92 * 0.90))
+        self.assertEqual(threshold, 815150)
+        self.assertLessEqual(threshold + oc_fit_limits.WORST_STEP + output, int(1235968 * 0.92 * 0.90))
 
     def test_the_fit_keeps_the_pair_on_the_pool_it_was_sized_on(self):
         """The automatic fit after a boot lands on the table's pair on that pool, and lowers the prompt, never the answer,
@@ -474,10 +474,10 @@ class TheClientConfiguration(unittest.TestCase):
             unit.write_text("ExecStart=engine --context-length 1048576\n")
             with mock.patch.object(oc_fit_limits, "MUSE_GLIMMER_UNIT", unit):
                 cap = oc_fit_limits.cap_for(SERVED, 1048576)
-        self.assertEqual(cap, (817000, 64000))
-        self.assertEqual(oc_fit_limits.fit(1064960, window=1048576, cap=cap), (817000, 64000))
+        self.assertEqual(cap, (959000, 64000))
+        self.assertEqual(oc_fit_limits.fit(1235968, window=1048576, cap=cap), (959000, 64000))
         self.assertEqual(oc_fit_limits.fit(1000000, window=1048576, cap=cap), (764000, 64000))
-        self.assertEqual(oc_fit_limits.fit(1064960, window=40000, cap=(959000, 32000)), (0, 32000))
+        self.assertEqual(oc_fit_limits.fit(1235968, window=40000, cap=(959000, 32000)), (0, 32000))
 
 
 class TheSwitch(unittest.TestCase):
@@ -553,7 +553,7 @@ class TheSwitch(unittest.TestCase):
         cfg = json.loads(self.oc.read_text())
         self.assertEqual(cfg["model"], f"muse-glimmer/{SERVED}")
         self.assertEqual(cfg["provider"]["muse-glimmer"]["models"][SERVED]["limit"],
-                         {"context": 817000, "input": 817000, "output": 64000})
+                         {"context": 959000, "input": 959000, "output": 64000})
         self.assertIn("qwen38", cfg["provider"])
 
     def test_a_switch_to_the_derisked_checkpoint_and_back(self):
@@ -636,7 +636,7 @@ class TheSwitch(unittest.TestCase):
         compaction that keeps 1,000, then waited for the engine."""
         self.assertEqual(self.switch()[0], 0)
         ready = self.oc.read_text()
-        self.assertIn("199000", ready, "a compaction keeps a quarter of its point (oc-limits.sh --preserve)")
+        self.assertIn("234000", ready, "a compaction keeps a quarter of its point (oc-limits.sh --preserve)")
         rc, out, calls = self.switch(active=UNIT)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.oc.read_text(), ready)

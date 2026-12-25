@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Install the Muse Glimmer 1.5 30B lane (beta): Meta Models' Muse Glimmer 1.5 (30B, for agents and coding, a window of
-# 1,048,576 tokens; text in and out here) in their NVFP4 of it, with their DFlash-2 assistant as its draft, served by
+# Install the Muse Glimmer 1.5 30B lane: Meta Models' Muse Glimmer 1.5 (30B, for agents and coding, a window of
+# 1,048,576 tokens; text, images and video in) in their NVFP4 of it, with their DFlash-2 assistant as its draft, served by
 # SGLang on the text lanes' port behind the proxy and its key. Contributed by @erikvullings (#107). Idempotent, and safe
 # to run alone.
 #
@@ -124,8 +124,9 @@ fi
 # default of clients/oc-muse-glimmer.py, which has what each asks of the memory, for either checkpoint
 if [ "$ACTION" != uninstall ]; then
   [ "${#PROFILE[@]}" -eq 2 ] || read -r -a PROFILE < <(python3 -I "$HERE/clients/oc-muse-glimmer.py" --installed "$INSTALLED") || true
-  MEMORY_FLAGS="$(python3 -I "$HERE/clients/oc-muse-glimmer.py" --profile "${PROFILE[@]}" "$TARGET")" \
+  MEMORY_FLAGS="$(python3 -I "$HERE/clients/oc-muse-glimmer.py" --profile "${PROFILE[@]}")" \
     || die "--profile takes a window (128k, 256k, 512k or 1m) and a memory setting (compact, shared or dedicated; 1m takes shared or dedicated), got: ${PROFILE[*]}"
+  HOST_GIB="$(python3 -I "$HERE/clients/oc-muse-glimmer.py" --host "${PROFILE[@]}")"
 fi
 # Its pull on the reference box (2026-12-24): 18.33 GB to download (the layers of its arm64 manifest, 18,326,484,404 bytes) and
 # 41.76 GB unpacked (docker's own size), the two together while it is pulled, in GiB as df -BG counts, with the other lanes'
@@ -148,6 +149,7 @@ render_unit(){
       -e "s|__IMAGE__|$MUSE_IMAGE|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
       -e "s|__MODEL__|$MODEL|g" -e "s|__REV__|$MODEL_REV|g" \
       -e "s|__DRAFT_MODEL__|$DRAFT_PATH|g" -e "s|__MEMORY_FLAGS__|$MEMORY_FLAGS|g" -e "s|__PROFILE__|${PROFILE[*]}|g" \
+      -e "s|__HOST_GIB__|$HOST_GIB|g" \
       -e "s|__ENGINE_BIND__|$ENGINE_BIND|g" -e "s|__PORT__|$PORT|g" \
       "$HERE/systemd/$UNIT.template" > "$1"
   if grep -q '__[A-Z][A-Z0-9_]*__' "$1"; then die "the unit template still has an unsubstituted placeholder."; fi
@@ -208,7 +210,7 @@ step "5/5 Proving the text and tool-call APIs"
 VLANE_SERVED=muse-glimmer-1.5-30b
 # its lowest level: nothing turns its reasoning off, so the reply has room for it
 VLANE_KWARGS='{"reasoning_effort":"low"}'; VLANE_REPLY_TOKENS=2048
-VLANE_PARSERS="the muse parsers are"; VLANE_BOOT="a start not measured yet"; VLANE_WAIT_MIN=30
+VLANE_PARSERS="the muse parsers are"; VLANE_BOOT="about 4 min 30 s at its first start, 2 to 3 after"; VLANE_WAIT_MIN=30
 vlane_prove
 
 step "Done: the Muse Glimmer 1.5 30B lane is installed and proved it serves on $ENGINE_BIND:$PORT"
