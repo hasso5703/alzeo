@@ -2788,7 +2788,8 @@ class TheGuardsFlags(unittest.TestCase):
         """The cockpit hands the page lc.GUARD_FLAGS: a flag missing there never reached it, as
         "cannot" did not (found on the reference box, 2026-10-19)."""
         added = set()
-        for verdict, st, sub in (("waits", "starting", "start-pre"), ("waits for room", "starting", "running"), ("refused", "failed", "failed"),
+        for verdict, st, sub in (("waits", "starting", "start-pre"), ("waits for room", "starting", "running"),
+                                 ("waits for its disk", "starting", "running"), ("refused", "failed", "failed"),
                                  ("cannot start", "failed", "failed"), ("lacks its files", "failed", "failed"), ("lacks room", "failed", "failed"),
                                  ("gave up", "failed", "failed"), ("needs a reboot", "failed", "failed")):
             out = lc.preflight_flags({"state": st}, unit_sub=sub, preflight={"verdict": verdict, "reason": "r"})

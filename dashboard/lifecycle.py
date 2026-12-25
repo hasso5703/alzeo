@@ -998,15 +998,15 @@ def wedge_plan(*, decided: bool, prev_state: str | None, wedged_since: float | N
 # The DeepSeek V4.1 unit's memory gate (its ExecStart, exit 78) says « memory gate: <unit> needs N GiB ... », read as the
 # lanes beside every lane say « lacks room » (the cockpit said nothing of that refusal before v1.70.2).
 PREFLIGHT_RE = re.compile(r"preflight: (?:NOT starting (\S+): (.+?), still after \d+ s\."
-                          r"|(\S+) (waits for room|waits|starts|cannot start|lacks its files|lacks its model|lacks room"
+                          r"|(\S+) (waits for room|waits for its disk|waits|starts|cannot start|lacks its files|lacks its model|lacks room"
                           r"|gave up|needs a reboot): (.+))"
                           r"|memory gate: (\S+) (needs .+)")
 
 
 def parse_preflight(lines: list[str]) -> dict | None:
     """The guard's last word among these journal lines: {"verdict": "waits" | "refused" |
-    "starts" | "cannot start" | "lacks its files" | "lacks its model" | "lacks room" | "waits for room", "reason": str}, or
-    None when it said nothing.
+    "starts" | "cannot start" | "lacks its files" | "lacks its model" | "lacks room" | "waits for room" | "waits for its disk",
+    "reason": str}, or None when it said nothing.
     "cannot start" is the flash launcher's: a GPU outside its ATS addressing mode, which no wait
     or reboot changes (flash-ats-check.sh, issue #54). "lacks its files" is the Flash FP4-Local
     unit's: its checkpoint or a copy of its n-gram table is missing, which its Load brings back; "lacks its model" and "lacks
@@ -1030,13 +1030,13 @@ def parse_preflight(lines: list[str]) -> dict | None:
 
 # The flags preflight_flags may add, which the cockpit hands the page: one list, as the collector
 # copied them by hand and left "cannot" out (found on the reference box, 2026-10-19).
-GUARD_FLAGS = ("held", "held_room", "refused", "cannot", "lacks", "room", "gaveup", "reboot")
+GUARD_FLAGS = ("held", "held_room", "held_disk", "refused", "cannot", "lacks", "room", "gaveup", "reboot")
 
 
 def preflight_flags(state: dict, *, unit_sub: str, preflight: dict | None) -> dict:
     """The state with what the guard said, when it is why the lane is not up: held while it
     waits (the unit runs its start step and nothing else; held_room with it when it waits for the memory other programs
-    hold, for 10 minutes at most), refused once it would not start
+    hold, held_disk when the disk of its models is not mounted yet, each for 10 minutes at most), refused once it would not start
     (the unit failed, or waits for its next attempt), cannot when this GPU cannot start it
     (the unit failed and systemd does not start it again), lacks when a file the engine reads is
     missing (failed too, until a Load fetches it), room when the box had too little memory for its start (failed too, until
@@ -1048,9 +1048,10 @@ def preflight_flags(state: dict, *, unit_sub: str, preflight: dict | None) -> di
     if preflight["verdict"] == "waits" and unit_sub == "start-pre" and state.get("state") == "starting":
         out["held"] = preflight["reason"]
     # the room mode waits inside the unit's ExecStart (v1.70.2), where a Type=simple unit already reads running
-    elif preflight["verdict"] == "waits for room" and unit_sub in ("start-pre", "start", "running") \
+    elif preflight["verdict"] in ("waits for room", "waits for its disk") and unit_sub in ("start-pre", "start", "running") \
             and state.get("state") == "starting":
-        out["held"], out["held_room"] = preflight["reason"], True
+        out["held"] = preflight["reason"]
+        out["held_room" if preflight["verdict"] == "waits for room" else "held_disk"] = True
     elif preflight["verdict"] == "refused" and state.get("state") == "failed":
         out["refused"] = preflight["reason"]
     elif preflight["verdict"] == "cannot start" and state.get("state") == "failed":

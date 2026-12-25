@@ -286,6 +286,135 @@ class TheHead(unittest.TestCase):
         self.assertTrue(self.h.wait_witness(INV[0], 12))
         self.assertEqual(codes, [200], "two 503 before the 200")
 
+    def on_a_disk(self, command=None, options="defaults,nofail", kind=None):
+        """A unit whose models are on an external disk: its cache is a link to it, /etc/fstab names it, and it is not mounted."""
+        h = self.h
+        disk = h.t / "ssd"
+        disk.mkdir()
+        (h.t / "cache").symlink_to(disk / "huggingface")
+        (h.t / "fstab").write_text(f"# the system's\nUUID=1 / ext4 defaults 0 1\nUUID=2 /boot/efi vfat defaults 0 1\n/swap.img none swap sw 0 0\n"
+                                   f"LABEL=models {disk} ext4 {options} 0 2\n")
+        self.mount(kind)
+        command = command or f"/usr/bin/docker run --rm -v {h.t}/cache:/root/.cache/huggingface x --model-path a/b"
+        h.script("systemctl", f"""case "$*" in *NRestarts*) cat {h.t}/nrestarts ;; *ExecStart*) cat <<'EOF'
+{{ path=/bin/bash ; argv[]=/bin/bash -c exec {command} ; ignore_errors=no }}
+EOF
+;; esac""")
+        return {"QWEN38_HEAD_FSTAB": str(h.t / "fstab"), "QWEN38_HEAD_MOUNTS": str(h.t / "mounts"), "QWEN38_HEAD_DISK_WAIT_S": "0"}
+
+    def mount(self, kind):
+        """The kernel's list of mounts: the system's disk, and on the folder a disk ("ext4"), systemd's wait for one or none."""
+        lines = ["28 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw"]
+        if kind:
+            lines.append(f"88 28 0:44 / {self.h.t}/ssd rw,relatime shared:40 - autofs systemd-1 rw,fd=59")
+        if kind == "ext4":
+            lines.append(f"99 88 8:1 / {self.h.t}/ssd rw,noatime shared:50 master:3 - ext4 /dev/sda1 rw")
+            (self.h.t / "ssd" / "huggingface").mkdir(exist_ok=True)
+        (self.h.t / "mounts").write_text("\n".join(lines) + "\n")
+
+    def test_the_disk_of_its_models_not_mounted_stops_it_after_its_wait(self):
+        """The reference box, 2026-12-25: the SSD's check was cut at boot, and the lane started again every 15 s."""
+        for kind in (None, "autofs"):
+            with self.subTest(kind=kind):
+                self.setUp()
+                extra = self.on_a_disk(kind=kind)
+                rc, out = self.h.run("a" * 32, extra=extra)
+                self.assertEqual(rc, 78, out)
+                self.assertIn(f"preflight: {UNIT} gave up: the disk of its models, {self.h.t}/ssd (LABEL=models in /etc/fstab), is not mounted. "
+                              f"Plug it in, or run sudo mount {self.h.t}/ssd, then Load the lane again", out)
+                self.assertIsNone(self.h.file("run"), "it is no life of its engine")
+
+    def test_a_disk_mounted_while_it_waits_lets_it_start(self):
+        extra = self.on_a_disk()
+        late = threading.Timer(1.5, self.mount, ("ext4",))
+        late.start()
+        self.addCleanup(late.join)
+        rc, out = self.h.run("a" * 32, extra={**extra, "QWEN38_HEAD_DISK_WAIT_S": "30"})
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.count("waits for its disk: the disk of its models"), 1, out)
+        self.assertIn(f"preflight: {UNIT} starts: the disk of its models is there", out)
+        self.assertTrue(self.h.file("run"))
+
+    def test_a_disk_that_is_there_says_nothing_wherever_the_unit_names_it(self):
+        (self.h.t / "launch-flash.sh").write_text(f"docker run -v {self.h.t}/cache:/root/.cache/huggingface x\n")
+        for command in (None, f"{self.h.t}/launch-flash.sh", f"python3 -m server --root {self.h.t}/ssd/engine"):
+            with self.subTest(command=command):
+                for there in (True, False):
+                    shutil.rmtree(self.h.t / "ssd", ignore_errors=True)
+                    (self.h.t / "cache").unlink(missing_ok=True)
+                    extra = self.on_a_disk(command, kind="ext4" if there else None)
+                    rc, out = self.h.run("a" * 32, extra=extra)
+                    self.assertEqual((rc, "preflight:" in out), (0, False) if there else (78, True), out)
+
+    def test_a_cache_no_disk_of_fstab_holds_is_looked_for_too(self):
+        """A disk the desktop mounts when someone signs in: /etc/fstab says nothing of it, and its folder is not there."""
+        extra = self.on_a_disk()
+        (self.h.t / "fstab").write_text("UUID=1 / ext4 defaults 0 1\n")
+        rc, out = self.h.run("a" * 32, extra=extra)
+        self.assertEqual(rc, 78, out)
+        self.assertIn(f"gave up: the folder of its models, {self.h.t}/ssd/huggingface, is not there: the disk that holds it is not mounted", out)
+        (self.h.t / "ssd" / "huggingface").mkdir()
+        self.assertEqual(self.h.run("b" * 32, extra=extra)[0], 0)
+
+    def test_models_that_are_there_are_taken_whatever_fstab_says_of_their_folder(self):
+        """A disk that went, its line left in /etc/fstab, and the models downloaded again in the same folder of the box's own disk."""
+        extra = self.on_a_disk()
+        (self.h.t / "ssd" / "huggingface" / "hub").mkdir(parents=True)
+        self.assertEqual(self.h.run("a" * 32, extra=extra), (0, ""))
+        shutil.rmtree(self.h.t / "ssd" / "huggingface" / "hub")         # the folder docker makes on the bare mount point is empty
+        self.assertEqual(self.h.run("b" * 32, extra=extra)[0], 78)
+
+    def test_a_folder_not_made_yet_is_no_disk_that_went(self):
+        """The cache of an engine's kernels, deleted to be made again, on a box whose settings are behind a link: docker makes the
+        folder, and the lane was refused (review of v1.73.0)."""
+        h = self.h
+        (h.t / "elsewhere/qwen38").mkdir(parents=True)
+        (h.t / ".config").symlink_to(h.t / "elsewhere")
+        extra = self.on_a_disk(f"/usr/bin/docker run --rm -v {h.t}/.config/qwen38/sglang-cache:/cache x", kind="ext4")
+        self.assertEqual(h.run("a" * 32, extra=extra), (0, ""))
+        shutil.rmtree(h.t / "elsewhere")                                # and the link itself leads nowhere
+        rc, out = h.run("b" * 32, extra=extra)
+        self.assertEqual(rc, 78, out)
+        self.assertIn(f"the folder of its models, {h.t}/elsewhere/qwen38/sglang-cache, is not there", out)
+
+    def test_every_units_own_folders_are_waited_for_and_none_of_its_containers(self):
+        """Two lanes name a folder of their container's (-e HF_HOME=/tmp/hf): taken for one of the box's, it kept them from
+        starting on every box (review of v1.73.0)."""
+        h, waited = self.h, []
+        (h.t / "cache").symlink_to(h.t / "ssd" / "huggingface")
+        launch = h.t / "launch-flash.sh"
+        for tpl in sorted((REPO / "systemd").glob("qwen38-*.service.template")):
+            text = tpl.read_text(encoding="utf-8")
+            if "/lane-head.sh " not in text:
+                continue
+            launch.write_text((REPO / "systemd" / "qwen38-flash-launch.sh.template").read_text(encoding="utf-8").replace("__HF_CACHE__", f"{h.t}/cache"))
+            text = "\n".join(ln for ln in text.splitlines() if not ln.startswith("#")).replace("\\\n", " ").replace("$$", "$").replace("%%", "%")
+            text = text.replace("__HOME__/.config/qwen38/launch-flash.sh", str(launch)).replace("__HF_CACHE__", f"{h.t}/cache")
+            (h.t / "exec").write_text(next(ln for ln in text.splitlines() if ln.startswith("ExecStart="))[10:] + "\n")
+            (h.t / "env").write_text(" ".join(ln[12:] for ln in text.splitlines() if ln.startswith("Environment=")) + "\n")
+            h.script("systemctl", f'case "$*" in *NRestarts*) echo 0 ;; *Environment*) cat {h.t}/env ;; *ExecStart*) cat {h.t}/exec ;; esac')
+            extra = {"QWEN38_HEAD_FSTAB": "/dev/null", "QWEN38_HEAD_MOUNTS": "/dev/null", "QWEN38_HEAD_DISK_WAIT_S": "0"}
+            with self.subTest(unit=tpl.name):
+                shutil.rmtree(h.t / "ssd", ignore_errors=True)
+                rc, out = h.run("a" * 32, extra=extra)
+                if rc == 78:
+                    self.assertIn(f"the folder of its models, {h.t}/ssd/huggingface, is not there", out)
+                    waited.append(tpl.name.split(".")[0])
+                else:
+                    self.assertEqual((rc, out), (0, ""))
+                (h.t / "ssd" / "huggingface" / "hub").mkdir(parents=True)
+                self.assertEqual(h.run("b" * 32, extra=extra), (0, ""))
+        # every main lane but the one whose files are in a folder of its own (DeepSeek V4.1's)
+        self.assertGreaterEqual(len(waited), 18, waited)
+        self.assertIn("qwen38-qwen4-35b-fp8", waited)
+        self.assertIn("qwen38-flash", waited)
+
+    def test_a_disk_the_user_mounts_by_hand_is_not_waited_for(self):
+        (self.h.t / "ssd").mkdir()
+        shutil.rmtree(self.h.t / "ssd")
+        extra = self.on_a_disk(command=f"python3 -m server --root {self.h.t}/ssd/engine", options="noauto,user")
+        self.assertEqual(self.h.run("a" * 32, extra=extra), (0, ""))
+
     def test_its_port_taken_by_another_program_stops_it_at_once(self):
         self.h.script("ss", 'echo \'LISTEN 0 4096 127.0.0.1:30000 0.0.0.0:* users:(("python3",pid=4242,fd=3))\'')
         rc, out = self.h.run(INV[0])
@@ -392,7 +521,7 @@ class TheUnitsRunTheHeadFirst(unittest.TestCase):
     (vLLM's, SGLang's, llama.cpp's and TensorFold's /health, ds4-dfm-rs's /v1/models, which has no /health), keeps its
     exit 78 from being started again, and finds it where its unit lets it read its config folder; every installer that
     puts the guard in place puts the head beside it."""
-    NOT_MAIN = {"keepalive", "speech", "ocr", "clipstral", "embed"}
+    NOT_MAIN = {"keepalive", "speech", "ocr", "clipstral", "embed", "memory-guard", "box-settings"}   # no engine, or one beside
     URLS = {"deepseek-v41": "http://__ENGINE_BIND__:__PORT__/v1/models",
             "transcribe": "http://__ENGINE_BIND__:__TRANSCRIBE_PORT__/health",
             "image": "http://__IMAGE_BIND__:__IMAGE_PORT__/health",
