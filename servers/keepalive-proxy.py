@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.77). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.78). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -61,6 +61,10 @@ Ten roles, nothing else:
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
+
+v6.78: a user's message between the results of a turn's tools goes after them on the Mistral 5 Nano lane (nano_tool_order, issue
+#116): Claude Code can send a tool's result and a text in one user message and another result in the next, and Mistral's
+tokenizer refuses a tool message after a user message, with a 400 at every turn after it.
 
 v6.77: the Muse Glimmer 1.5 30B lane, on SGLang under the name muse-glimmer-1.5-30b, one of this box's lanes for a
 pair (LANE_NAMES). Its chat template takes the reasoning levels low, medium, high and xhigh, refuses any other (a 400),
@@ -2259,6 +2263,68 @@ def nano_turn_end(body, path):
                     n += 1
         return (rewritten(doc), n) if n else (body, 0)
     except (ValueError, TypeError, RecursionError, OverflowError):
+        return body, 0
+
+
+def _results_first(run):
+    """A turn's messages after the calls of its tools, the results of those tools first, and how many moved: the results of a
+    chat request are messages of their own, those of a Messages request blocks of the user's."""
+    if any(m["role"] == "tool" for m in run):
+        last = max(i for i, m in enumerate(run) if m["role"] == "tool")
+        others = [m for m in run[:last] if m["role"] != "tool"]
+        late = sum(m["role"] == "tool" for m in run[run.index(others[0]):]) if others else 0
+        return [m for m in run if m["role"] == "tool"] + [m for m in run if m["role"] != "tool"], late
+    results, rest, late, wrote = [], [], 0, False
+    for m in run:
+        blocks = m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": m["content"]}]
+        mine = [b for b in blocks if b["type"] == "tool_result"]
+        late += len(mine) if wrote else 0       # within one message the engine puts them first itself
+        results += mine
+        left = [b for b in blocks if b["type"] != "tool_result"]
+        if left:
+            rest.append(m if len(left) == len(blocks) else {**m, "content": left})
+            wrote = True
+    if late:
+        first = rest[0]["content"]
+        rest[0] = {**rest[0], "content": results + (first if isinstance(first, list) else [{"type": "text", "text": first}])}
+    return rest, late
+
+
+def nano_tool_order(body, path):
+    """(the body to forward, how many results of tools moved). v6.78, on the Mistral 5 Nano lane only: what a user wrote between
+    the results of a turn's tools goes after them. Claude Code can send two user messages in a row, a tool's result and a text
+    in the first, another result in the second, which Anthropic's API reads as one turn; the engine makes a message of each
+    block, and Mistral's tokenizer refuses a tool message after a user message: a 400, and one at every turn after it (issue
+    #116). A result no call of the assistant's last message asked for stays where it is, and what it cannot read goes as it came."""
+    if not body or path.partition("?")[0] not in _TURN_END_ROUTES:
+        return body, 0
+    names = _SERVED["names"]
+    if (names and "mistral-5-nano" not in names) or not (b'"tool_result"' in body or b'"tool"' in body or b"\\u" in body):
+        return body, 0                  # hot path: substring scans, no parse (an escape may hold the letters)
+    try:
+        doc = json.loads(body)
+        if not isinstance(doc, dict) or (not names and doc.get("model") != "mistral-5-nano"):
+            return body, 0
+        out, run, asked, moved = [], [], False, 0
+        for m in [*doc["messages"], None]:
+            if m is not None and m["role"] in ("user", "tool"):
+                run.append(m)
+                continue
+            if asked and len(run) > 1:
+                run, n = _results_first(run)
+                moved += n
+            out += run
+            run = []
+            if m is not None:
+                out.append(m)
+                content = m.get("content")
+                asked = m["role"] == "assistant" and bool(m.get("tool_calls") or isinstance(content, list)
+                                                          and any(b["type"] == "tool_use" for b in content))
+        if not moved:
+            return body, 0
+        doc["messages"] = out
+        return rewritten(doc), moved
+    except (AttributeError, KeyError, ValueError, TypeError, RecursionError, OverflowError):
         return body, 0
 
 
@@ -11236,6 +11302,10 @@ class H(BaseHTTPRequestHandler):
         if asked and _effort_move_logged.first("muse " + asked):   # once per level, of the closed set above
             log(f"{self._peer} reasoning asked as {asked}, which Muse Glimmer does not take as it is: relayed as its "
                 + ("highest level, xhigh" if MUSE_EFFORTS.get(asked) == "xhigh" else "lowest, low (it always reasons)"))
+        body, moved = nano_tool_order(body, self.path)
+        if moved and _effort_move_logged.first("nano tool order"):
+            log(f"{self._peer} Mistral 5 Nano: a message of the user's between the results of its tools goes after them (Mistral's "
+                f"tokenizer refuses a tool message after a user message, and every turn after it)")
         body, ended = nano_turn_end(body, self.path)
         if ended and _effort_move_logged.first("nano turn end"):
             log(f"{self._peer} Mistral 5 Nano: a user message that ends on a word, a digit or a comma gets a final newline "
@@ -12202,7 +12272,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.77 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.78 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()
