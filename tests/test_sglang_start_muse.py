@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""lanes/sglang-start-muse.py, the repository's fix to the code of the Muse Glimmer lane's image, and the unit that mounts it
-where the Qwen SGLang lanes' units mount sglang-start.py (test_sglang_start.py has the part both run through).
+"""lanes/sglang-start-muse.py, the repository's two fixes to the code of the Muse Glimmer lane's image, and the unit that mounts
+it where the Qwen SGLang lanes' units mount sglang-start.py (test_sglang_start.py has the part both run through).
+
+An image reached the model without the two tokens it was trained to find around one (sgl-project/sglang#56401): on small and
+wide pictures it read the end of a line of text twice.
 
 A tool argument whose schema says string reached the client as an object, a number or a boolean when its text was JSON
 (sgl-project/sglang#43017). These pin the fix on a detector's text built with the three texts it replaces, as the image's
@@ -21,6 +24,9 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "lanes/sglang-start-muse.py"
 SAID = "sglang-start: a tool argument whose schema says string is the text the model wrote"
 NOT_MADE = "sglang-start: the string argument fix was NOT made"
+SAID_IMAGE = "sglang-start: an image is between <|image_start|> and <|image_end|> in the prompt"
+NOT_MADE_IMAGE = "sglang-start: the image fix was NOT made"
+FIRST, LAST, PATCH = 200080, 200081, 200092
 
 
 def load(name, path):
@@ -44,6 +50,80 @@ def detector(**replaced):
             "    def _registered_names(self, tools):\n" + old["tools"] +
             "\n    def call(self, name, body, tools):\n        registered = self._registered_names(tools)\n"
             "        self._open_invoke = name\n        while True:\n" + old["args"] + "            return args\n")
+
+
+def image_texts(**replaced):
+    """The two files that write an image in the prompt, with the three texts the fix replaces, around the little they stand on."""
+    old = {"span": START.SPAN_OLD, "tokens": START.TOKENS_OLD, "beside": START.BESIDE_OLD, **replaced}
+    return ["class Processor:\n    image_token = '<|patch|>'\n\n    def replace_image_token(self, num_image_tokens):\n" + old["span"],
+            "class Base:\n    @staticmethod\n    def _expand_input_ids(original_ids, counts, placeholder_token_id):\n"
+            "        rebuilt, left = [], iter(counts)\n        for t in original_ids:\n"
+            "            rebuilt += [t] * next(left) if t == placeholder_token_id else [t]\n        return rebuilt\n\n\n"
+            "class Multimodal(Base):\n    image_token_id = 200092\n\n" + old["tokens"]
+            + "        tokenizer, prompt_ids, image_token_counts = base_output\n        input_ids, offsets, img_idx = [], [], 0\n"
+            "        for tok in prompt_ids:\n            if tok == self.image_token_id and img_idx < len(image_token_counts):\n"
+            "                n_toks = image_token_counts[img_idx]\n" + old["beside"] +
+            "                offsets.append((start, start + n_toks - 1))\n                img_idx += 1\n"
+            "            else:\n                input_ids.append(tok)\n        return input_ids, offsets\n"]
+
+
+class Tokenizer:
+    IDS = {"<|image_start|>": FIRST, "<|image_end|>": LAST}
+
+    def convert_tokens_to_ids(self, t):
+        return self.IDS[t] if isinstance(t, str) else [self.IDS[x] for x in t]
+
+
+class AnImageBetweenItsTwoTokens(unittest.TestCase):
+    """What the prompt holds of an image, on the image's own code and on the fixed one, in the three places SGLang writes it."""
+
+    def setUp(self):
+        self.old = image_texts()
+        self.new, done = START.fix_images(self.old)
+        self.assertEqual(done, "fixed")
+
+    def classes(self, texts):
+        ns = {}
+        for t in texts:
+            exec(compile(t, "muse_glimmer.py", "exec"), ns)
+        m = ns["Multimodal"]()
+        m._processor = types.SimpleNamespace(tokenizer=Tokenizer())
+        return ns["Processor"](), m
+
+    def test_the_defect_the_image_s_tokens_come_alone(self):
+        processor, m = self.classes(self.old)
+        self.assertEqual(processor.replace_image_token(3), "<|patch|>" * 3)
+        self.assertEqual(m._expand_input_ids([7, PATCH, 8], [2], PATCH), [7, PATCH, PATCH, 8])
+
+    def test_its_processor_writes_them_around_the_image(self):
+        self.assertEqual(self.classes(self.new)[0].replace_image_token(3), "<|image_start|>" + "<|patch|>" * 3 + "<|image_end|>")
+
+    def test_a_prompt_given_as_tokens_gets_them_around_each_image(self):
+        expand = self.classes(self.new)[1]._expand_input_ids
+        self.assertEqual(expand([7, PATCH, 8], [2], PATCH), [7, FIRST, PATCH, PATCH, LAST, 8])
+        self.assertEqual(expand([PATCH, PATCH], [1, 3], PATCH), [FIRST, PATCH, LAST, FIRST, PATCH, PATCH, PATCH, LAST],
+                         "two images side by side stay two")
+        self.assertEqual(expand([1, 2], [], PATCH), [1, 2])
+        for prompt, counts in (([7, PATCH], [1, 1]), ([PATCH, PATCH], [1]), ([7], [1])):
+            with self.subTest(prompt=prompt), self.assertRaises(ValueError):   # SGLang takes its processor's tokens then
+                expand(prompt, counts, PATCH)
+
+    def test_an_image_beside_a_video_gets_them_and_its_place_is_the_image_s_alone(self):
+        ids, offsets = self.classes(self.new)[1]._preprocess_video_and_build_output((Tokenizer(), [5, PATCH, 6, PATCH], [2, 1]))
+        self.assertEqual(ids, [5, FIRST, PATCH, PATCH, LAST, 6, FIRST, PATCH, LAST])
+        self.assertEqual(offsets, [(2, 3), (7, 7)])
+        for a, b in offsets:
+            self.assertEqual(set(ids[a:b + 1]), {PATCH})
+
+    def test_the_two_files_together_or_neither(self):
+        self.assertEqual(START.fix_images(self.new), (self.new, "already"))
+        for why, texts in (("one file fixed, the other as it was", [self.new[0], self.old[1]]),
+                           ("the other way round", [self.old[0], self.new[1]]),
+                           ("SGLang changed its processor", image_texts(span="        return self.image_token * int(num_image_tokens)\n")),
+                           ("a text twice", [self.old[0], self.old[1] + START.BESIDE_OLD]),
+                           ("SGLang writes them itself", image_texts(span='        return "<|image_start|>" + self.image_token\n'))):
+            with self.subTest(why):
+                self.assertEqual(START.fix_images(texts), (texts, "not as expected"))
 
 
 class AToolArgumentThatIsText(unittest.TestCase):
@@ -139,8 +219,8 @@ class AToolArgumentThatIsText(unittest.TestCase):
 
 
 class WhatItSays(unittest.TestCase):
-    """Run as sglang-start.sh runs it, with the detector where the image's package keeps it: one line of the lane's journal,
-    which never claims a fix not made, and 0 whatever happens."""
+    """Run as sglang-start.sh runs it, with the files where the image's package keeps them: one line of the lane's journal a
+    fix, which never claims one not made, and 0 whatever happens."""
 
     def setUp(self):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix="sglang-start-muse-"))
@@ -148,12 +228,16 @@ class WhatItSays(unittest.TestCase):
         (self.t / "sglang/srt/function_call").mkdir(parents=True)
         (self.t / "sglang/__init__.py").write_text("")
         self.f = self.t / "sglang/srt/function_call/muse_glimmer_detector.py"
+        self.images = [self.t / "sglang/srt/configs/muse_glimmer_processing.py",
+                       self.t / "sglang/srt/multimodal/processors/muse_glimmer.py"]
+        for f in self.images:
+            f.parent.mkdir(parents=True)
 
-    def said(self):
+    def said(self, line=0):
         r = subprocess.run([sys.executable, "-B", "-S", str(SCRIPT)], capture_output=True, text=True, timeout=60,
                            env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(self.t)})
-        self.assertEqual((r.returncode, r.stdout.count("\n")), (0, 1), r.stdout + r.stderr)
-        return r.stdout.rstrip("\n")
+        self.assertEqual((r.returncode, r.stdout.count("\n")), (0, 2), r.stdout + r.stderr)
+        return r.stdout.splitlines()[line]
 
     def test_fixed_then_already(self):
         self.f.write_text(detector())
@@ -161,6 +245,42 @@ class WhatItSays(unittest.TestCase):
         self.assertEqual(self.f.read_text(), START.fix_detector(detector())[0])
         self.assertEqual(self.said(), f"{SAID}: already ({self.f})")
         self.assertEqual([q.name for q in self.f.parent.iterdir()], [self.f.name])
+
+    def test_the_images_fixed_then_already_whatever_became_of_the_other_fix(self):
+        for f, text in zip(self.images, image_texts()):
+            f.write_text(text)
+        self.assertEqual(self.said(1), f"{SAID_IMAGE}: fixed ({self.images[0]})")
+        self.assertEqual([f.read_text() for f in self.images], START.fix_images(image_texts())[0])
+        self.assertEqual(self.said(1), f"{SAID_IMAGE}: already ({self.images[0]})")
+        self.assertEqual([[q.name for q in f.parent.iterdir()] for f in self.images], [[f.name] for f in self.images])
+
+    def test_the_image_fix_not_made_says_so_and_leaves_both_files(self):
+        as_it_is = "the server starts as the image has it"
+        self.images[0].write_text(image_texts()[0])
+        self.assertEqual(self.said(1), f"{NOT_MADE_IMAGE}: no Muse Glimmer image processor where this image's sglang keeps it; "
+                                       f"{as_it_is}")
+        self.images[1].write_text("x = 1\n")
+        self.assertEqual(self.said(1), f"{NOT_MADE_IMAGE}: the Muse Glimmer image processor does not read as expected "
+                                       f"({self.images[0]}); {as_it_is}")
+        self.assertEqual([f.read_text() for f in self.images], [image_texts()[0], "x = 1\n"])
+
+    def test_a_write_cut_short_on_the_second_file_leaves_both_whole(self):
+        for f, text in zip(self.images, image_texts()):
+            f.write_text(text)
+        real, seen = pathlib.Path.write_text, []
+
+        def second_full(path, data, *args, **kwargs):
+            seen.append(path)
+            if len(seen) == 2:
+                real(path, data[:len(data) // 2], *args, **kwargs)
+                raise OSError(28, "No space left on device")
+            return real(path, data, *args, **kwargs)
+        with unittest.mock.patch.object(START, "image_files", lambda: self.images), \
+                unittest.mock.patch.object(pathlib.Path, "write_text", second_full):
+            line = START.fix_vision()
+        self.assertTrue(line.startswith(f"{NOT_MADE_IMAGE} (OSError"), line)
+        self.assertEqual([f.read_text() for f in self.images], image_texts())
+        self.assertEqual([[q.name for q in f.parent.iterdir()] for f in self.images], [[f.name] for f in self.images])
 
     def test_a_fix_not_made_says_so_and_leaves_the_file(self):
         as_it_is = "the server starts as the image has it"

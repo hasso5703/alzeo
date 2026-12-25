@@ -6,11 +6,14 @@ reach it in words, and System One is refused on it.
 What the engine does with each level, read in SGLang at the image's commit (871b8b40) and in the checkpoint's
 chat_template.jinja: the template takes low, medium, high and xhigh, raises on any other (SGLang answers 400), and
 renders xhigh when none is named. SGLang's Anthropic route writes max for an xhigh, and refuses thinking disabled."""
+import base64
 import importlib.util
 import json
 import pathlib
+import struct
 import time
 import unittest
+import zlib
 from unittest import mock
 __import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
 from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder)
@@ -175,6 +178,61 @@ class TheLevels(Base):
         self.assertEqual((said, json.loads(out).get("output_config")), ("xhigh", {}))
         other = json.dumps({**json.loads(raw), "model": "qwen3.8-27b"}).encode()
         self.assertEqual(self.kp.muse_effort(other, MESSAGES), (other, None))
+
+
+class WhatAnImageCosts(Base):
+    """Its processor resizes a picture to the grid of 28-pixel cells closest to its shape, 4,096 cells at most, one token a
+    cell, between <|image_start|> and <|image_end|> (lanes/sglang-start-muse.py puts the two back). The numbers: what a plain
+    PNG of each size added to a prompt on the reference box (2026-12-25), plus one: the first picture of a message that begins
+    with it takes one token less than the text it stands before."""
+    MEASURED = {(64, 64): 10, (28, 28): 2, (10, 10): 2, (224, 224): 65, (640, 480): 392, (1000, 1000): 1297, (1280, 720): 1197,
+                (720, 1280): 1197, (1920, 1080): 2692, (1680, 950): 2041, (3840, 2160): 4081, (4096, 4096): 4097,
+                (6000, 6000): 4097, (8000, 400): 3991, (400, 8000): 3991, (1600, 48): 117, (3000, 20): 109,
+                (1999, 1333): 3457, (333, 777): 337}
+
+    def png(self, w, h):
+        ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+        return "data:image/png;base64," + base64.b64encode(
+            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr))).decode()
+
+    def test_every_size_measured(self):
+        for (w, h), n in self.MEASURED.items():
+            with self.subTest(size=(w, h)):
+                self.assertEqual(self.kp._image_tokens(w, h), n + 1)
+                block = {"type": "image_url", "image_url": {"url": self.png(w, h)}}
+                self.assertEqual(self.kp._media_tokens(block), n + 1)
+        self.assertIsNone(self.kp._image_tokens(0, 100))
+
+    def test_no_size_passes_the_ceiling_and_the_ceiling_is_what_an_unread_header_costs(self):
+        most = self.kp._image_ceiling()
+        self.assertEqual(most, 4098)
+        for w in (1, 13, 14, 27, 28, 29, 500, 1792, 1800, 9000, 60000):
+            for h in (1, 14, 28, 77, 1792, 2000, 40000):
+                with self.subTest(size=(w, h)):
+                    self.assertTrue(3 <= self.kp._image_tokens(w, h) <= most)
+        unread = {"type": "image_url", "image_url": {"url": "https://example.com/a.png"}}
+        self.assertEqual(self.kp._media_tokens(unread), most)
+
+    def test_the_other_lanes_keep_their_own_sizing(self):
+        self.serving(("qwen3.8-27b",))
+        self.assertEqual(self.kp._image_tokens(4096, 4096), 16_386)
+        self.serving(("inkling-2-mini",))
+        self.assertEqual(self.kp._image_tokens(4096, 4096), 10_612)
+
+    def test_a_video_is_never_priced_under_what_one_can_cost(self):
+        """Measured the same day: 480x270 for 4 s took 212 tokens and 1280x720 for 10 s 2,600; ten minutes, the most its
+        processor samples (300 pairs of pictures, 256 cells each and their time), stay under the ceiling."""
+        self.assertGreaterEqual(self.kp._video_ceiling(), 300 * (256 + 10))
+
+    def test_an_image_in_a_claude_code_conversation_reaches_the_model(self):
+        """A picture a tool gave back was said to be left out, on a lane that reads text only: this one reads it."""
+        picture = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+        body = {"model": SERVED, "max_tokens": 10, "messages": [
+            {"role": "user", "content": "look"},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "a.png"}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": [picture]}]}]}
+        raw = json.dumps(body).encode()
+        self.assertEqual(self.kp.unread_media(raw, MESSAGES), (raw, ()))
 
 
 class TheLane(Base):

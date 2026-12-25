@@ -70,7 +70,8 @@ the Anthropic routes SGLang writes max for xhigh, which the template refuses: an
 level, which the template reads as xhigh, and a request with its thinking off (disabled, which SGLang refuses, or no
 thinking field, as Claude Code sends it) goes out as low. The tools Claude Code's ToolSearch loads can be
 called on it too (loaded_tools, v6.76), where its template wrote nothing for them. POST /v1/systemone is refused on the
-lane, as on the others that begin every answer with their reasoning. And every refusal of a lane there comes before the
+lane, as on the others that begin every answer with their reasoning. It reads images and videos: an image is priced as its
+own processor cuts it (MUSE_VISION_NAMES). And every refusal of a lane there comes before the
 request's schema is read (systemone_lane): the cockpit's probe, which has no state, got the schema's 422, which reads as
 "served", on lanes that do not answer it.
 
@@ -697,7 +698,7 @@ before relaying them at once: measured 2026-08-23, median inter-event gap 0 ms
 / max 1307 ms through the proxy vs a steady 118 ms direct. read1() returns as
 soon as bytes are available, so the stream stays token by token.
 """
-import base64, collections, concurrent.futures, errno, hashlib, hmac, http.client, io, ipaddress, json, math, os, queue, re, select, socket, ssl, string, subprocess, sys, threading, time, urllib.parse, urllib.request, urllib.error, uuid
+import base64, collections, concurrent.futures, errno, hashlib, hmac, http.client, io, ipaddress, itertools, json, math, os, queue, re, select, socket, ssl, string, subprocess, sys, threading, time, urllib.parse, urllib.request, urllib.error, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -3175,6 +3176,8 @@ def _image_tokens(w, h):
         return _nano_image_tokens(w, h)
     if set(_SERVED.get("names") or ()) & INKLING_VISION_NAMES:
         return -(-w // INKLING_PATCH_PX) * -(-h // INKLING_PATCH_PX) + INKLING_WRAP_TOKENS
+    if _muse_serving():
+        return _muse_image_tokens(w, h)
     f = MEDIA_PATCH_PX
     wb = max(f, int(round(w / f)) * f)
     hb = max(f, int(round(h / f)) * f)
@@ -3219,10 +3222,47 @@ INKLING_PATCH_PX = 40
 INKLING_WRAP_TOKENS = 3
 
 
+# v6.77: the Muse Glimmer 1.5 30B lane's, its own too (SGLang's configs/muse_glimmer_processing.py in the image the lane pins,
+# get_aspect_ratio_preserving_size, and the checkpoint's processor_config.json). A picture is resized to the grid of
+# 28-pixel cells (patches of 14 merged two by two) closest to its shape, 4,096 cells at most, and costs one token a cell,
+# plus the two around it that the lane puts back (lanes/sglang-start-muse.py). Measured on the reference box (2026-12-25)
+# at nineteen sizes from 10x10 to 6000x6000 and 8000x400: the formula's to the token, less one in all on a message that
+# begins with a picture. A video is two pictures a second, 600 at most, taken two by two: a pair costs its cells of 56
+# pixels, 256 at most, its time in words and a separator.
+MUSE_VISION_NAMES = frozenset({"muse-glimmer-1.5-30b"})
+MUSE_CELL_PX = 28
+MUSE_IMAGE_TOKENS = 4096
+MUSE_WRAP_TOKENS = 2
+MUSE_VIDEO_PAIRS = 300
+MUSE_VIDEO_PAIR_TOKENS = 256 + 16
+
+
+def _muse_serving():
+    return bool(set(_SERVED.get("names") or ()) & MUSE_VISION_NAMES)
+
+
+def _muse_image_tokens(w, h):
+    rows, cols = h / MUSE_CELL_PX, w / MUSE_CELL_PX
+    if rows * cols > MUSE_IMAGE_TOKENS:
+        shape = cols / rows
+        rows = (MUSE_IMAGE_TOKENS / shape) ** 0.5
+        cols = rows * shape
+    # the engine's own order of the four grids around that size: of two as close to the picture's shape (a square one's),
+    # it keeps the first, and Python walks a set of the same pairs of numbers the same way
+    around = set(itertools.product((math.floor(rows), math.ceil(rows)), (math.floor(cols), math.ceil(cols))))
+    grids = [(r, c) for r, c in around if r >= 1 and c >= 1 and r * c <= MUSE_IMAGE_TOKENS]
+    if not grids:
+        grids = [(max(1, round(rows)), max(1, round(cols)))]
+    r, c = min(grids, key=lambda g: abs(g[0] / g[1] - h / w))
+    return r * c + MUSE_WRAP_TOKENS
+
+
 def _image_ceiling():
     """The most tokens any image can cost: the processor clamps it to MEDIA_MAX_PIXELS."""
     if _nano_serving():
         return _nano_image_tokens(_NANO_IMAGE_EDGE, _NANO_IMAGE_EDGE)
+    if _muse_serving():
+        return MUSE_IMAGE_TOKENS + MUSE_WRAP_TOKENS
     return MEDIA_MAX_PIXELS // (MEDIA_PATCH_PX * MEDIA_PATCH_PX) + MEDIA_WRAP_TOKENS
 
 
@@ -3244,6 +3284,8 @@ VIDEO_MARK = re.compile(rb'"type"\s*:\s*"video_url"')
 
 def _video_ceiling():
     """The most tokens one video can cost under SGLang's own sizing."""
+    if _muse_serving():
+        return MUSE_VIDEO_PAIRS * MUSE_VIDEO_PAIR_TOKENS
     return VIDEO_TOTAL_PIXELS // (MEDIA_PATCH_PX * MEDIA_PATCH_PX) + MEDIA_WRAP_TOKENS
 
 
@@ -4980,8 +5022,7 @@ def strip_rid(body, path=""):
 # input" (SGLang's LFM2.5 lane), "is not a multimodal model" (vLLM), a 500 (llama.cpp), each turn again.
 # The engine's refusal cannot be told by its words: SGLang's is cut before it names the block. So what the
 # model cannot read is said to it in a block's place, the same words each time (the prefix cache reads them).
-TEXT_ONLY_NAMES = frozenset({"kolibri-1", "lfm2.5-24b-a2b", "lfm3-1.7b", "muse-glimmer-1.5-30b",
-                             "qwen3.8-flash-next-unsloth"})
+TEXT_ONLY_NAMES = frozenset({"kolibri-1", "lfm2.5-24b-a2b", "lfm3-1.7b", "qwen3.8-flash-next-unsloth"})
 UNREAD = {
     "document": "[A document ({type}) was here. It was left out: the model this box serves cannot read that format. To "
                 "read the file, convert it to text first, for example with `pdftotext -layout FILE -`.]",
