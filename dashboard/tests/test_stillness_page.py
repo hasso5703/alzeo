@@ -86,12 +86,13 @@ class ALanesCardIsShort(unittest.TestCase):
     def test_three_facts_in_sight_and_the_rest_a_press_away(self):
         r = run(self, READY + r"""
         const c = LCARDS.get('qwen38-flash.service'), keys = dl => [...dl.children].filter(n => n.localName === 'dt').map(n => n.textContent);
-        const shut = {main: keys(c.main), hidden: c.rest.hidden, exp: c.more.getAttribute('aria-expanded'), kind: c.kind.textContent};
+        const shut = {main: keys(c.main).concat(c.bootRow.hidden ? [] : [c.bootRow.textContent.trim()]), hidden: c.rest.hidden, exp: c.more.getAttribute('aria-expanded'), kind: c.kind.textContent};
         c.more.click();
         report({shut, open: {hidden: c.rest.hidden, exp: c.more.getAttribute('aria-expanded'), label: c.more.textContent, all: keys(c.right)},
                 serving: LCARDS.get('qwen38-sglang.service').root.classList.contains('serves')});
         """)
-        self.assertEqual(r["shut"], {"main": ["Engine", "Boot takes", "At boot"], "hidden": True, "exp": "false", "kind": "Text, 262K tokens of context"})
+        # the third is the switch that says whether the lane starts with the box, and changes it
+        self.assertEqual(r["shut"], {"main": ["Engine", "Boot takes", "Start at boot"], "hidden": True, "exp": "false", "kind": "Text, 262K tokens of context"})
         self.assertEqual((r["open"]["hidden"], r["open"]["exp"], r["open"]["label"]), (False, "true", "Less"))
         for k in ("Checkpoint", "At boot", "Boot takes"):
             self.assertIn(k, r["open"]["all"])

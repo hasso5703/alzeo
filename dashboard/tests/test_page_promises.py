@@ -14,7 +14,7 @@ from layout import where  # noqa: E402  (v1.64.2: each file in its role's folder
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import pagejs  # noqa: E402
-from test_page_behaviour import run  # noqa: E402
+from test_page_behaviour import css_rules, run  # noqa: E402
 
 REPO = pagejs.DASH.parent
 HTML = (pagejs.STATIC / "index.html").read_text()
@@ -256,42 +256,383 @@ class LogsWithNothingServing(unittest.TestCase):
 
 class TheLaneTheBoxStarts(unittest.TestCase):
     """Which lane starts with the box was a step of a Load, which stops the lane that serves, and no lane at all could not
-    be chosen: the capsule said "no lane starts at boot; load one from Lanes" and the card "manual start", with no verb."""
+    be chosen: the capsule said "no lane starts at boot; load one from Lanes" and the card "manual start", with no verb.
+    Then its verb was a button under More: out of sight on every card, and out of a screen reader's reach, on a page whose
+    every Load gives the boot to the lane it loads (2026-12-17: a lane taken out of the boot by hand, twice). It is a
+    switch on the card, in sight, that says whether the lane starts with the box and changes it."""
 
     BODY = r"""
     feed({config: CONFIG, units: UNITS, lanes_ready: {flash: %s}, lanes_startable: {flash: %s},
           lifecycle: life({'qwen38-sglang.service': eng('ready', {target: 'stock'}), 'qwen38-flash.service': eng('stopped', {target: 'flash-nvda'})})});
-    const F1 = LCARDS.get('qwen38-flash.service').atBoot, S1 = LCARDS.get('qwen38-sglang.service').atBoot;
+    const FC = LCARDS.get('qwen38-flash.service'), SC = LCARDS.get('qwen38-sglang.service'), F1 = FC.atBoot, S1 = SC.atBoot;
+    // a click as the browser gives it (fakedom ticks the box first, and gives it back its state when the page kept it):
+    // whether the page kept the box as it was
+    const press = b => { const was = b.checked; b.click(); return b.checked === was; };
+    const keys = dl => [...dl.children].filter(n => n.localName === 'dt').map(n => n.textContent);
     """
+
+    def test_each_card_has_a_switch_in_sight_that_says_whether_its_lane_starts_with_the_box(self):
+        r = run(self, self.BODY % ("true", "true") + r"""
+        report({control: [S1.localName, S1.type, SC.bootRow.localName, SC.bootRow.className], on: [S1.checked, F1.checked],
+                label: [SC.bootRow.textContent.trim(), FC.bootRow.textContent.trim()], names: [S1.getAttribute('aria-label'), F1.getAttribute('aria-label')],
+                shown: [SC.bootRow.hidden, FC.bootRow.hidden], under_more: SC.rest.contains(SC.bootRow), in_card: SC.root.contains(SC.bootRow),
+                facts: keys(SC.main)});
+        """)
+        self.assertEqual(r["control"], ["input", "checkbox", "label", "switch l-boot"])
+        self.assertEqual(r["on"], [True, False], "the 27B starts with the box, the flash lane does not")
+        self.assertEqual(r["label"], ["Start at boot", "Start at boot"], "one name whatever its state: the state is the switch's")
+        self.assertEqual(r["names"], ["Start at boot: Qwen3.8 27B", "Start at boot: Qwen3.8 Flash-Next"])
+        self.assertEqual((r["shown"], r["under_more"], r["in_card"]), ([False, False], False, True))
+        # the fact it replaces is not said twice in sight
+        self.assertEqual(r["facts"], ["Engine", "Boot takes"])
+        # and no rule puts it away on a card that is not open, as one did
+        away = [(s, m) for s, m, d in css_rules() if ".l-boot" in s and "display:none" in d.replace(" ", "")]
+        self.assertEqual(away, [])
 
     def test_another_lane_is_made_the_boot_lane_by_the_switch_alone(self):
         r = run(self, self.BODY % ("true", "true") + r"""
-        const label = F1.textContent; F1.click();
-        report({label, cmd: txt('sh-cmd'), title: txt('sh-title'), steps: !$('sh-journey').hidden, warns: txt('sh-warns'), boot: txt('sh-lede')});
+        const kept = press(F1);
+        report({kept, on: F1.checked, cmd: txt('sh-cmd'), title: txt('sh-title'), steps: !$('sh-journey').hidden, warns: txt('sh-warns'), boot: txt('sh-lede')});
         """)
-        self.assertEqual((r["label"], r["cmd"], r["steps"]), ("Start at boot", "bash switch-model.sh flash-nvda", False))
+        self.assertEqual((r["kept"], r["on"]), (True, False), "it says the box as it is until the box changes")
+        # the switch up to the boot and no further: it pointed opencode at the boot lane while another served, and
+        # restarted its web server, under a sheet that said it never restarted anything (code review, 2026-12-23)
+        self.assertEqual((r["cmd"], r["steps"]), ("bash switch-model.sh flash-nvda --boot-only", False))
         self.assertIn("goes on serving until the next boot", r["warns"])
-        self.assertIn("It never restarts anything", r["boot"])
+        # one lane at most starts with the box: the one that loses the boot is named before the click
+        self.assertIn("Qwen3.8 27B no longer starts at boot: the box starts one lane at most.", r["warns"])
+        self.assertIn("It stops there: no engine starts or stops, no service restarts, and opencode, the Agent and the other "
+                      "clients keep the model of the lane that serves now. After the next boot they still name it: Settings says so, "
+                      "under OpenCode.", r["boot"])
+        self.assertNotIn("opencode's default model", r["boot"])
+
+    def test_the_boot_goes_to_the_version_its_unit_is_set_to_whatever_the_card_picks(self):
+        # the card's versions are its Load's: Start at boot took the one picked there, maybe never loaded, and its switch
+        # pointed the lane's unit at it while it moved the boot (code review, 2026-12-23). The boot moves to the lane as its
+        # unit is, and the sheet names that version
+        r = run(self, self.BODY % ("true", "true") + r"""
+        FC.opts.find(b => b.dataset.target === 'flash').click();
+        const picked = FC.target;
+        press(F1);
+        report({picked, cmd: txt('sh-cmd'), title: txt('sh-title'), name: TARGET_NAME['flash-nvda']});
+        """)
+        self.assertEqual(r["picked"], "flash")
+        self.assertEqual(r["cmd"], "bash switch-model.sh flash-nvda --boot-only")
+        self.assertEqual(r["title"], f"Point the boot at {r['name']}")
 
     def test_the_boot_lane_can_be_no_lane(self):
         r = run(self, self.BODY % ("true", "true") + r"""
-        const label = S1.textContent; S1.click();
-        report({label, cmd: txt('sh-cmd'), title: txt('sh-title'), lede: txt('sh-lede'), verb: $('sh-go').textContent});
+        const kept = press(S1);
+        report({kept, on: S1.checked, cmd: txt('sh-cmd'), title: txt('sh-title'), lede: txt('sh-lede'), verb: $('sh-go').textContent});
         """)
-        self.assertEqual((r["label"], r["cmd"]), ("Do not start at boot", "sudo -n /usr/bin/systemctl disable qwen38-sglang.service"))
+        self.assertEqual((r["kept"], r["on"]), (True, True))
+        self.assertEqual(r["cmd"], "sudo -n /usr/bin/systemctl disable qwen38-sglang.service")
         self.assertEqual(r["title"], "No longer start Qwen3.8 27B with the box")
         self.assertIn("no lane serves until one is loaded", r["lede"])
+        self.assertIn("A Load gives the boot back to the lane it loads (Mistral 5 Nano's asks first).", r["lede"])
 
     def test_a_lane_not_prepared_offers_its_load_and_not_this(self):
         for ready, startable in (("false", "true"), ("true", "false")):
-            r = run(self, self.BODY % (ready, startable) + "report({f: F1.hidden, s: S1.hidden});")
-            self.assertEqual(r, {"f": True, "s": False}, (ready, startable))
+            r = run(self, self.BODY % (ready, startable) + "report({f: FC.bootRow.hidden, s: SC.bootRow.hidden, facts: keys(FC.main)});")
+            self.assertEqual((r["f"], r["s"]), (True, False), (ready, startable))
+            self.assertEqual(r["facts"], ["Engine", "Boot takes", "At boot"], "what it does at boot is still said")
+
+    def test_a_lane_beside_starts_with_the_box_or_not_by_its_own_switch(self):
+        r = run(self, r"""
+        const U = JSON.parse(JSON.stringify(UNITS)); U.units['qwen38-ocr.service'].enabled = 'enabled';
+        feed({config: CONFIG, units: U, lanes_ready: {}, lanes_startable: {}, lifecycle: life({'qwen38-sglang.service': eng('ready', {target: 'stock'})})});
+        const O = LCARDS.get('qwen38-ocr.service'), E = LCARDS.get('qwen38-embed.service');
+        const said = {label: [O.bootRow.textContent.trim(), O.atBoot.getAttribute('aria-label')], on: [O.atBoot.checked, E.atBoot.checked]};
+        O.atBoot.click(); const off = txt('sh-cmd'); closeSheet();
+        E.atBoot.click();
+        report({said, off, on: txt('sh-cmd'), warns: txt('sh-warns'), after: [O.atBoot.checked, E.atBoot.checked]});
+        """)
+        self.assertEqual(r["said"], {"label": ["Start with the box", "Start with the box: OvisOCR3"], "on": [True, False]})
+        self.assertEqual(r["after"], [True, False], "each says the box as it is after a press: systemd has changed nothing yet")
+        self.assertEqual(r["off"], "sudo -n /usr/bin/systemctl disable qwen38-ocr.service")
+        self.assertEqual(r["on"], "sudo -n /usr/bin/systemctl enable qwen38-embed.service")
+        self.assertEqual(r["warns"], "", "a lane beside takes the boot from none")
+
+    def test_a_lane_that_never_runs_beside_nano_is_not_given_the_boot_beside_it(self):
+        # switch-model.sh takes OvisOCR3 and Clipstral off the boot when Nano gets it: left there, they failed after it at
+        # every boot. The page offered to put them back
+        r = run(self, r"""
+        const U = JSON.parse(JSON.stringify(UNITS)), N = 'qwen38-mistral-5-nano.service';
+        U.units['qwen38-sglang.service'].enabled = 'disabled'; U.units[N].enabled = 'enabled'; U.units['qwen38-clipstral.service'].enabled = 'enabled';
+        feed({config: CONFIG, units: U, lifecycle: life({[N]: eng('ready', {target: 'mistral-5-nano'})})});
+        const of = u => { const c = LCARDS.get(u); return [c.atBoot.checked, c.atBoot.disabled, c.atBoot.title]; };
+        report({ocr: of('qwen38-ocr.service'), clipstral: of('qwen38-clipstral.service'), embed: of('qwen38-embed.service')});
+        """)
+        self.assertEqual(r["ocr"], [False, True, "OvisOCR3 never runs beside Mistral 5 Nano, the boot lane: it would fail after it at every boot."])
+        self.assertEqual(r["clipstral"], [True, False, ""], "one that is there can always be taken off")
+        self.assertEqual(r["embed"], [False, False, ""], "the embeddings lane runs beside every lane")
 
     def test_the_servers_command_is_one_its_sudoers_already_allow_for_every_lane(self):
         lines = (pagejs.DASH / "sudoers-cockpit.template").read_text().splitlines()
         units = re.search(r"^ENGINE_UNITS = \((.*?)\)", (pagejs.DASH / "lifecycle.py").read_text(), re.M | re.S).group(1)
         for unit in re.findall(r'"([^"]+)"', units):
             self.assertIn(f"__USER__ ALL=(root) NOPASSWD: /usr/bin/systemctl disable {unit}", lines)
+
+
+class AClickTicksABoxAsABrowserDoes(unittest.TestCase):
+    """fakedom gave a click to a checkbox's listeners and never ticked it: a switch read after a click said what it was
+    before, whatever the page did, and the tests of the boot's switches, which the page keeps as the box is by
+    preventDefault, proved nothing of their state (code review, 2026-12-23). It ticks the box before the listeners, and
+    gives it back its state after them when one called preventDefault, as a browser does."""
+
+    def test_a_box_is_ticked_by_a_click_and_given_back_when_its_page_keeps_it(self):
+        r = run(self, r"""
+        const free = el('input'); free.type = 'checkbox';
+        free.click(); const once = free.checked; free.click();
+        const kept = el('input'); kept.type = 'checkbox'; kept.checked = true;
+        let seen = null; kept.addEventListener('click', ev => { seen = kept.checked; ev.preventDefault(); });
+        kept.click();
+        const off = el('input'); off.type = 'checkbox'; off.disabled = true; off.click();
+        report({once, twice: free.checked, seen, after: kept.checked, off: off.checked});
+        """)
+        self.assertEqual(r, {"once": True, "twice": False, "seen": False, "after": True, "off": False})
+
+
+class WhatStartsWithTheBoxOnNow(unittest.TestCase):
+    """Now said "starts at boot" or "manual start" on each lane's bay, in words a screen reader was not given (a bay's
+    name is its lane, its state and its verb), and changed neither: the lane the box starts was chosen in Lanes, under
+    More. One panel under the lanes says it and changes it: the lanes of the GPU's turn as one choice, one at most, or none; and a switch
+    for each lane beside, which start with the box or not each on its own."""
+
+    BODY = r"""
+    const U = JSON.parse(JSON.stringify(UNITS)), SG = 'qwen38-sglang.service', FL = 'qwen38-flash.service', KO = 'qwen38-kolibri.service';
+    U.units[KO].enabled = '';                                    // not installed
+    const put = (extra) => feed(Object.assign({config: CONFIG, units: U, lanes_ready: {'flash-local': false}, lanes_startable: {inkling: false},
+          lifecycle: life({[SG]: eng('ready', {target: 'stock'}), [FL]: eng('stopped', {target: 'flash-nvda'})})}, extra || {}));
+    const radios = () => [...$('boot-pick').querySelectorAll('[role="radio"]')];
+    const of = name => radios().find(b => b.textContent === name);
+    const lit = () => radios().filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.textContent);
+    """
+
+    def test_the_panel_is_in_the_page_with_a_group_that_has_a_name(self):
+        self.assertIn('<section class="panel" data-src="units,speech" id="now-boot">', HTML)
+        self.assertIn('<div class="pick" role="radiogroup" aria-labelledby="boot-label" id="boot-pick"></div>', HTML)
+        self.assertIn('<p class="pick-label" id="boot-label">The lane this box starts, one at most</p>', HTML)
+        self.assertIn('<div class="boot-sides" role="group" aria-labelledby="boot-sides-label" id="boot-sides"></div>', HTML)
+        # under the lanes it chooses among, before the column beside them; and after them where the view is one column
+        self.assertLess(HTML.index('id="rack"'), HTML.index('id="now-boot"'))
+        self.assertLess(HTML.index('id="now-boot"'), HTML.index('class="now-side"'))
+        narrow = {s: d.replace(" ", "") for s, m, d in css_rules() if any("max-width:1240px" in c.replace(" ", "") for c in m)}
+        self.assertIn("order:2", narrow[".rack"])
+        self.assertIn("order:3", narrow["#now-boot"])
+
+    def test_the_last_row_of_its_choices_is_filled_whatever_their_number(self):
+        # how many lanes can take the boot is the box's, from none to twenty: in columns of one width, ten choices in rows
+        # of four left the last two squeezed to one side, and five the last one alone (the rule of every row of choices,
+        # mobile-check.mjs). The choices of a row share its width instead, the last row's too.
+        rules = {s: d.replace(" ", "") for s, m, d in css_rules() if not m}
+        self.assertIn("display:flex", rules["#boot-pick"])
+        self.assertIn("flex:11240px", rules["#boot-pick .opt"])
+
+    def test_it_says_the_lane_the_box_starts_among_those_that_can_and_none(self):
+        r = run(self, self.BODY + r"""
+        put(); showView('now'); await __settle();
+        const rs = radios();
+        report({names: rs.map(b => b.textContent), lit: lit(), stops: rs.filter(b => b.tabIndex === 0).map(b => b.textContent),
+                tags: [...new Set(rs.map(b => b.localName + ':' + b.type))], line: txt('boot-line'), takes: readyIn(SG)});
+        """)
+        self.assertEqual(r["names"][:2], ["No lane", "Mistral 5 Nano"], "none first, then the lanes in the rack's order")
+        self.assertEqual(len(r["names"]), 1 + 21 - 3, "every lane of the GPU's turn but the three that cannot take the boot here")
+        for out in ("Kolibri-1", "Qwen3.8 Flash-Next FP4-Local", "Inkling 2 Mini", "OvisOCR3", "pplx-embed v1 0.6B"):
+            self.assertNotIn(out, r["names"])   # not installed, not built, not startable; and the lanes beside are no choice of it
+        self.assertEqual((r["lit"], r["stops"]), (["Qwen3.8 27B"], ["Qwen3.8 27B"]), "one Tab stop, on the choice")
+        self.assertEqual(r["tags"], ["button:button"])
+        # how long its start takes, as its card says it (this box's own starts, else the reference box's)
+        self.assertEqual((r["line"], r["takes"]), ("Qwen3.8 27B starts with the box, and answers about 9 min 00 after it.", "about 9 min 00"))
+
+    def test_another_lane_is_given_the_boot_by_its_switch_alone_and_the_one_that_loses_it_is_named(self):
+        r = run(self, self.BODY + r"""
+        put(); showView('now'); await __settle();
+        of('Qwen3.8 Flash-Next').click();
+        const flash = {cmd: txt('sh-cmd'), warns: txt('sh-warns'), lit: lit()}; closeSheet();
+        of('Mistral 5 Nano').click();
+        const nano = txt('sh-cmd'); closeSheet();
+        of('Qwen3.8 27B').click();
+        report({flash, nano, same: $('scrim').hidden});
+        """)
+        # the version its unit is set to: the boot moves, the checkpoint does not change
+        self.assertEqual(r["flash"]["cmd"], "bash switch-model.sh flash-nvda --boot-only")
+        self.assertIn("Qwen3.8 27B no longer starts at boot: the box starts one lane at most.", r["flash"]["warns"])
+        self.assertIn("Nothing stops: Qwen3.8 27B NVFP4 · RadixArk goes on serving until the next boot, or a Load.", r["flash"]["warns"])
+        self.assertEqual(r["flash"]["lit"], ["Qwen3.8 27B"], "the choice says the box as it is until the box changes")
+        self.assertEqual(r["nano"], "bash switch-model.sh mistral-5-nano --nano-boot-only")
+        self.assertTrue(r["same"], "the lane that has the boot asks nothing")
+
+    def test_no_lane_is_a_choice_and_a_state(self):
+        r = run(self, self.BODY + r"""
+        put(); showView('now'); await __settle();
+        of('No lane').click();
+        const off = {cmd: txt('sh-cmd'), title: txt('sh-title')}; closeSheet();
+        U.units[SG].enabled = 'disabled'; put(); await __settle();
+        const none = {lit: lit(), line: txt('boot-line')};
+        of('No lane').click();
+        report({off, none, same: $('scrim').hidden});
+        """)
+        self.assertEqual(r["off"], {"cmd": "sudo -n /usr/bin/systemctl disable qwen38-sglang.service", "title": "No longer start Qwen3.8 27B with the box"})
+        # and how long it stays so: a Load gives the boot to the lane it loads, which the line did not say (code review,
+        # 2026-12-23)
+        self.assertEqual(r["none"], {"lit": ["No lane"], "line": "No lane starts with the box: after a boot none serves until one is loaded here, "
+                                                                  "or started on the box. A Load gives the boot back to the lane it loads (Mistral 5 Nano's asks first)."})
+        self.assertTrue(r["same"])
+
+    def test_a_boot_lane_that_cannot_start_is_not_said_to_start(self):
+        # "Qwen3.8 27B starts with the box, and answers ... after it" was said of a lane a file of which was missing, or its
+        # runtime: its unit fails at every boot until its Load brings them back (code review, 2026-12-23)
+        r = run(self, self.BODY + r"""
+        const said = async extra => { put(extra); await __settle(); return [txt('boot-line'), $('boot-line').classList.contains('warn-t'), lit()]; };
+        showView('now');
+        const file = await said({lanes_startable: {'27b': false}}), runtime = await said({lanes_ready: {'27b': false}}), whole = await said();
+        // the flash lane on a GPU outside its ATS addressing mode (issue #54): its start fails, said by the lifecycle
+        U.units[SG].enabled = 'disabled'; U.units[FL].enabled = 'enabled';
+        const gpu = await said({lifecycle: life({[SG]: eng('ready', {target: 'stock'}), [FL]: eng('failed', {target: 'flash-nvda', cannot: 'its addressing mode is not ATS'})})});
+        report({file, runtime, whole, gpu});
+        """)
+        self.assertEqual(r["file"], ["Qwen3.8 27B is set to start with the box, and cannot start as it is installed: a file it reads is "
+                                     "missing, which its Load brings back.", True, ["Qwen3.8 27B"]])
+        self.assertEqual(r["runtime"], ["Qwen3.8 27B is set to start with the box, and cannot start as it is installed: its runtime is "
+                                        "not built, which its Load does.", True, ["Qwen3.8 27B"]])
+        self.assertEqual(r["whole"][:2], ["Qwen3.8 27B starts with the box, and answers about 9 min 00 after it.", False])
+        self.assertEqual(r["gpu"], ["Qwen3.8 Flash-Next is set to start with the box, and this GPU cannot start it: its addressing mode "
+                                    "is not ATS.", True, ["Qwen3.8 Flash-Next"]])
+
+    def test_the_arrows_move_over_the_choices_and_ask_nothing(self):
+        # a change of what the box starts asks first: the arrows of a radio group would have asked at each press
+        r = run(self, self.BODY + r"""
+        put(); showView('now'); await __settle();
+        const rs = radios(), at = rs.indexOf(of('Qwen3.8 27B')); rs[at].focus();
+        const key = k => $('boot-pick').dispatchEvent({type: 'keydown', key: k, preventDefault(){}});
+        key('ArrowDown'); const down = document.activeElement === rs[at + 1];
+        key('ArrowUp'); key('ArrowUp'); const up = document.activeElement === rs[at - 1];
+        report({down, up, asked: !$('scrim').hidden, lit: lit()});
+        """)
+        self.assertEqual(r, {"down": True, "up": True, "asked": False, "lit": ["Qwen3.8 27B"]})
+
+    def test_the_tab_stop_follows_the_focus_the_arrows_moved_through_every_frame(self):
+        # the arrows moved the focus and left the group's one Tab stop on the choice lit, and every frame put it back there:
+        # Tab and Shift+Tab then left the group from a choice the focus was not on (code review, 2026-12-23; the GPU
+        # clock's caps, ops.js, keep theirs on the cap lit the same way)
+        r = run(self, self.BODY + r"""
+        put(); showView('now'); await __settle();
+        const rs = radios(), at = rs.indexOf(of('Qwen3.8 27B')); rs[at].focus();
+        const stops = () => radios().filter(b => b.tabIndex === 0).map(b => b.textContent);
+        $('boot-pick').dispatchEvent({type: 'keydown', key: 'ArrowDown', preventDefault(){}});
+        const moved = {focus: document.activeElement.textContent, stops: stops()};
+        put(); await __settle();
+        const frame = {focus: document.activeElement.textContent, stops: stops()};
+        $('sh-cancel').focus(); put(); await __settle();
+        report({next: rs[at + 1].textContent, moved, frame, left: stops()});
+        """)
+        self.assertEqual(r["moved"], {"focus": r["next"], "stops": [r["next"]]})
+        self.assertEqual(r["frame"], {"focus": r["next"], "stops": [r["next"]]}, "a frame leaves the stop where the focus is")
+        self.assertEqual(r["left"], ["Qwen3.8 27B"], "once the focus has left the group, its stop is the choice lit again")
+
+    def test_a_systemd_that_did_not_answer_is_no_choice_of_none(self):
+        r = run(self, self.BODY + r"""
+        Object.values(U.units).forEach(u => { u.enabled = '?'; }); put(); showView('now'); await __settle();
+        report({names: radios().map(b => b.textContent), lit: lit(), off: radios().map(b => b.disabled), line: txt('boot-line')});
+        """)
+        self.assertEqual((r["names"], r["lit"], r["off"]), (["No lane"], [], [True]))
+        self.assertEqual(r["line"], "systemd did not say which lane starts with the box.")
+
+    def test_before_the_first_state_it_claims_nothing(self):
+        # a page just opened has read nothing yet: it said that systemd had not answered
+        r = run(self, self.BODY + r"""
+        feed({config: CONFIG}); showView('now'); await __settle();
+        const first = {line: txt('boot-line'), why: radios().map(b => b.title), off: radios().map(b => b.disabled)};
+        put(); await __settle();
+        report({first, then: txt('boot-line')});
+        """)
+        self.assertEqual(r["first"], {"line": "", "why": [""], "off": [True]})
+        self.assertTrue(r["then"].startswith("Qwen3.8 27B starts with the box"))
+
+    def test_the_group_keeps_a_tab_stop_on_a_choice_that_can_be_pressed(self):
+        # systemd answered for some lanes and not for all: No lane, which has nothing to take the boot from, is off, and it
+        # held the group's one Tab stop, so the keyboard reached none of the lanes that can take the boot
+        r = run(self, self.BODY + r"""
+        U.units[SG].enabled = 'disabled'; U.units['qwen38-video.service'].enabled = '?'; put(); showView('now'); await __settle();
+        const rs = radios(), stops = rs.filter(b => b.tabIndex === 0);
+        report({none: [rs[0].textContent, rs[0].disabled], stops: stops.map(b => [b.textContent, b.disabled]), lit: lit()});
+        """)
+        self.assertEqual(r, {"none": ["No lane", True], "stops": [["Mistral 5 Nano", False]], "lit": []})
+
+    def test_two_lanes_left_at_boot_are_said_and_either_choice_settles_it(self):
+        r = run(self, self.BODY + r"""
+        U.units[FL].enabled = 'enabled'; put(); showView('now'); await __settle();
+        const said = {lit: lit(), line: txt('boot-line'), warn: $('boot-line').classList.contains('warn-t')};
+        of('Qwen3.8 27B').click(); const keep = {cmd: txt('sh-cmd'), warns: txt('sh-warns')}; closeSheet();
+        of('No lane').click();
+        report({said, keep, none: txt('sh-cmd')});
+        """)
+        self.assertEqual(r["said"]["lit"], [], "neither is the one lane the box starts")
+        self.assertEqual(r["said"]["line"], "Qwen3.8 Flash-Next and Qwen3.8 27B are both set to start with the box, which starts one lane at most: "
+                                            "choose the one to keep, or No lane, which takes them off one at a time.")
+        self.assertTrue(r["said"]["warn"])
+        self.assertEqual(r["keep"]["cmd"], "bash switch-model.sh stock --boot-only")
+        self.assertIn("Qwen3.8 Flash-Next no longer starts at boot: the box starts one lane at most.", r["keep"]["warns"])
+        self.assertEqual(r["none"], "sudo -n /usr/bin/systemctl disable qwen38-flash.service")
+
+    def test_each_lane_beside_has_its_switch_and_speech_too(self):
+        r = run(self, self.BODY + r"""
+        U.units['qwen38-ocr.service'].enabled = 'enabled';
+        const speech = {installed: true, active: 'inactive', boot: false, host: '127.0.0.1', port: 30024};
+        put({lanes_ready: {'flash-local': false, clipstral: false}, speech}); showView('now'); await __settle();
+        const box = $('boot-sides'), rows = () => [...box.querySelectorAll('label.switch')].map(l => { const i = l.querySelector('input');
+          return [l.textContent.trim(), i.type, i.getAttribute('aria-label'), i.checked]; });
+        const first = rows(), input = n => [...box.querySelectorAll('input')].find(i => i.getAttribute('aria-label').endsWith(': ' + n));
+        // pressed as a browser presses it (fakedom ticks the box first): each stays as the box is until systemd has changed
+        input('OvisOCR3').click(); const ocr = {cmd: txt('sh-cmd'), on: input('OvisOCR3').checked}; closeSheet();
+        input('pplx-embed v1 0.6B').click(); const embed = txt('sh-cmd'), embedOn = input('pplx-embed v1 0.6B').checked; closeSheet();
+        input('Speech').click(); const sp = txt('sh-cmd'), spOn = input('Speech').checked; closeSheet();
+        put({lanes_ready: {'flash-local': false, clipstral: false}, speech: Object.assign({}, speech, {installed: false})}); await __settle();
+        report({first, ocr, embed, sp, on: [embedOn, spOn], label: txt('boot-sides-label'), later: rows().map(r => r[0]), hidden: $('boot-sides').hidden});
+        """)
+        self.assertEqual(r["first"], [["pplx-embed v1 0.6B", "checkbox", "Start with the box: pplx-embed v1 0.6B", False],
+                                      ["OvisOCR3", "checkbox", "Start with the box: OvisOCR3", True],
+                                      ["Speech", "checkbox", "Start with the box: Speech", False]], "Clipstral, never loaded, is its Load's")
+        self.assertEqual(r["ocr"], {"cmd": "sudo -n /usr/bin/systemctl disable qwen38-ocr.service", "on": True})
+        self.assertEqual(r["on"], [False, False], "the switches turned on by a press stay off until systemd says so")
+        self.assertEqual(r["embed"], "sudo -n /usr/bin/systemctl enable qwen38-embed.service")
+        self.assertEqual(r["sp"], "sudo -n /usr/bin/systemctl enable qwen38-speech.service")
+        self.assertEqual(r["label"], "Beside it, with the box")
+        self.assertEqual((r["later"], r["hidden"]), (["pplx-embed v1 0.6B", "OvisOCR3"], False))
+
+    def test_while_an_action_runs_nothing_of_it_can_be_pressed_and_it_says_why(self):
+        r = run(self, self.BODY + r"""
+        U.units['qwen38-ocr.service'].enabled = 'enabled';
+        put({job: {current: {id: 'j', action: 'smoke', params: {}, status: 'running', started: Date.now() / 1000 - 5, elapsed: 5, lines: []}, recent: []}});
+        showView('now'); await __settle();
+        const all = radios().concat([...$('boot-sides').querySelectorAll('input')]);
+        report({n: all.length, off: all.every(b => b.disabled), why: [...new Set(all.map(b => b.title))]});
+        """)
+        self.assertGreater(r["n"], 10)
+        self.assertTrue(r["off"])
+        self.assertEqual(r["why"], ["Another action is running (run a smoke generation). Wait for it to finish."])
+
+    def test_every_lane_has_the_two_lines_its_boot_needs_in_the_sudoers_file(self):
+        # lane by lane, from the page's own list: a lane's boot is its unit's enable (its switch's for a lane of the GPU's
+        # turn, the page's own for a lane beside) and its disable, each an exact line, none with a wildcard
+        lines = (pagejs.DASH / "sudoers-cockpit.template").read_text().splitlines()
+        units = run(self, "report(LANE_UNITS.concat([SPEECH_UNIT]));")
+        self.assertEqual(len(units), 25)
+        for unit in units:
+            for verb in ("enable", "disable"):
+                self.assertIn(f"__USER__ ALL=(root) NOPASSWD: /usr/bin/systemctl {verb} {unit}", lines)
+        self.assertFalse([ln for ln in lines if "systemctl" in ln and not ln.startswith("#") and ("*" in ln or "?" in ln)])
+
+    def test_the_choice_keeps_the_focus_when_the_lanes_that_can_take_the_boot_change(self):
+        # the radios are built again when a lane is prepared or removed: the focus stays on the lane it was on
+        r = run(self, self.BODY + r"""
+        put(); showView('now'); await __settle();
+        of('Qwen3.8 Flash-Next').focus();
+        put({lanes_ready: {}}); await __settle();
+        report({n: radios().length, focus: document.activeElement === of('Qwen3.8 Flash-Next'), name: document.activeElement.textContent});
+        """)
+        self.assertEqual((r["n"], r["focus"], r["name"]), (20, True, "Qwen3.8 Flash-Next"))
 
 
 class TheVideoView(unittest.TestCase):

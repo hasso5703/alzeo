@@ -128,7 +128,8 @@ class ThePlan(unittest.TestCase):
             self.assertEqual(self.ck.load_plan("kolibri")["state"], "unknown")
 
     def test_a_lane_is_taken_off_the_boot_by_its_exact_command(self):
-        # the page's "Do not start at boot" (visual audit, 2026-11-30): a lane's unit only, the command its sudoers allow
+        # the page's Start at boot switch turned off, and Now's No lane (visual audit, 2026-11-30): a lane's unit only, the
+        # command its sudoers allow
         spec = self.ck.ACTIONS["boot_off"]
         self.assertEqual(spec["argv"]({"unit": "qwen38-inkling.service"}), ["sudo", "-n", "/usr/bin/systemctl", "disable", "qwen38-inkling.service"])
         for unit in ("qwen38-keepalive.service", "opencode-web.service", "ssh.service", ""):

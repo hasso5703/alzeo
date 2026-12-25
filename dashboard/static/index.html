@@ -210,6 +210,18 @@
         <div class="pool-legend" id="pool-legend"></div>
         </div>
         <div class="rack" id="rack" role="group" aria-label="The lanes"></div>
+        <!-- what starts with the box, under the lanes: the lane of the GPU's turn, one at most or none, and each lane beside
+             it (now.js, renderBoot). Every Load gives the boot to the lane it loads, and this view only said it, bay by bay -->
+        <section class="panel" data-src="units,speech" id="now-boot">
+          <header><h2>At boot</h2><span class="aside age"></span></header>
+          <div class="pickbox">
+            <p class="pick-label" id="boot-label">The lane this box starts, one at most</p>
+            <div class="pick" role="radiogroup" aria-labelledby="boot-label" id="boot-pick"></div>
+            <p class="pick-line" id="boot-line"></p>
+          </div>
+          <p class="pick-label" id="boot-sides-label" hidden>Beside it, with the box</p>
+          <div class="boot-sides" role="group" aria-labelledby="boot-sides-label" id="boot-sides"></div>
+        </section>
       </section>
       <!-- beside the pool and its rack: what the lane that serves does, where a client reaches it, what happened -->
       <div class="now-side">

@@ -21,6 +21,11 @@ each barrier found was fixed with a test that fails without the fix (`dashboard/
   in its lamp's colour alone; a "Journal", a "Log", a "Download", a "Download .csv", a "Remove" or a "Start at boot"
   says which lane, job, target, table or question it acts on, its visible words first; Decide's questions are groups
   named by their number and kind. Each Delete of the Library sits in the last cell of its row (v1.63.5).
+- **What starts with the box is a state, read as one.** Each lane's "Start at boot" is a checkbox on its card, in
+  reach whether the card is open or not (it was a button under More, which a closed card took out of the page), named
+  after its lane and read checked or not. On Now, "At boot" is a group of radio buttons, "No lane" first, with one Tab
+  stop on the lane the box starts: the arrow keys move over the choices and ask nothing, the Tab stop going with the
+  focus, and Enter or Space asks for the one in focus. A press opens the confirmation sheet and changes nothing by itself.
 - **A result is reached and said.** The place where a result appears takes the focus, a line says the task started and
   another what is ready ("2 images ready, 1024 by 1024, in 7.5 s."). OCR says a line per page read, five seconds apart
   at most. A list drawn again gives the focus back to the control that held it.

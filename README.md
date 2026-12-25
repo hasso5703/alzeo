@@ -125,9 +125,7 @@ And on the box itself:
 | Feature | Status | What it will bring |
 |---|---|---|
 | **Better authentication** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | One key for each user, with roles and sessions, managed from the cockpit. |
-| **What's new in each update** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | The cockpit shows what a new release changes, right where it says an update is out, before you update. |
 | **Update in one click** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Update the box from the cockpit, once its sudo step is safe enough to start from a web page. |
-| **Start at boot, lane by lane** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Choose which lane starts when the box boots, or none, from the cockpit. |
 | **One model across two Sparks** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | One model split across two boxes over their ConnectX-7 link, a beta proven by owners of two Sparks. |
 | **LoRA adapters** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | A supported way to add a LoRA adapter to a lane, which updates keep. |
 | **Talk to the agent** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Speak to the agent in the cockpit and hear its answers, through the speech lane. |

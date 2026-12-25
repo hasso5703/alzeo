@@ -92,7 +92,7 @@ question you had when you opened the page.
 
 | View | What it answers | What you can do there |
 |---|---|---|
-| **Now** | Is the box serving, and on what? The pool of unified memory and what holds it, the 24 lanes with their engines and versions, activity (how far a long prompt has got), the last events | Load a lane from the rack; the Engine actions button at the top, on every view, runs a smoke generation, flushes the prefix cache, aborts every generation, writes a diagnostics bundle and fits opencode's limits |
+| **Now** | Is the box serving, and on what? The pool of unified memory and what holds it, the 24 lanes with their engines and versions, what starts with the box, activity (how far a long prompt has got), the last events | Load a lane from the rack; choose the lane the box starts, or none, and the lanes beside that start with it (At boot, under the rack); the Engine actions button at the top, on every view, runs a smoke generation, flushes the prefix cache, aborts every generation, writes a diagnostics bundle and fits opencode's limits |
 | **Agent** | opencode's own web interface, framed behind this login | Run a session on the box from a laptop or a phone, no terminal |
 | **Lanes** | Which lanes exist, which one serves, each one's versions by their official names and its engine with its version, what the probes and containers say, the engine's facts and the proxy | Act on any lane this repo installed: Load runs the switch-stop-start journey in one path |
 | **Traffic** | What the engine and the proxy each did with the same traffic: live feed, abandoned-request guard, pool and decode, and the last 5 minutes from the engine's own counters (prompt tokens from the cache, decode speed, first token, tokens per second) | Read a dead decode from both sides of the wire |
@@ -126,8 +126,23 @@ checkpoint or chat template to run.
 
 The sheet of a Load says what it downloads before the first click: the checkpoint not here (its size),
 begun (the rest of it) or on the box, as Library reads it, and the room on its disk, with a warning when
-it does not fit. "Start at boot" makes a prepared lane the one the box starts, with its switch alone:
-nothing stops. "Do not start at boot", on the boot lane, leaves the box with none.
+it does not fit.
+
+**What starts with the box.** A Load gives the boot to the lane it loads (Mistral 5 Nano's asks first), so
+the choice is one press away, in two places. Each lane's card has a switch, **Start at boot**, on when
+the lane starts with the box: turning it on makes a prepared lane the one the box starts, at the version
+its unit is set to (the card's versions are its Load's), with its switch up to the boot and no further
+(`./switch-model.sh <target> --boot-only`: no engine, client or service is
+touched, and the lane that had the boot is named before the click, since the box starts one lane at most;
+opencode and the Agent keep the model of the lane that serves, after the next boot too, which Settings
+says under OpenCode); turning it off on the boot lane leaves the box with none
+(`systemctl disable` of its unit). On **Now**, the **At boot** panel under the rack says the same as one
+choice: **No lane**, or one of the lanes that can take the boot, the one the box starts lit. The
+embeddings lanes, OvisOCR3 and Speech run beside the lane that serves, so each has a switch of its own
+there and on its card, **Start with the box** (`systemctl enable` and `disable` of its unit). A press
+asks first, with the exact command, and a switch moves once systemd has changed what the box starts. A
+lane never loaded is not offered the boot: its first Load prepares it. An update keeps the choice: a box
+with no lane at boot keeps none ([operations](operations.md)), and no lane beside is put back at boot.
 
 ![The Traffic view: the running, waiting and KV counters, the requests the keepalive proxy relayed with client, route, size, duration and outcome, and the abandoned-request guard](img/cockpit-traffic.png)
 
@@ -573,9 +588,10 @@ without a key), its recognizer and its default voice, and whether it starts with
 buttons are a unit's: **Start Speech** and **Stop Speech** (`systemctl start` and `stop` of
 `qwen38-speech.service`, never blocked by the lane that serves but that one: beside it, or while it
 is the boot lane, its launcher refuses to start, and the card keeps Start disabled and says why in
-its description's place), **Start with the box** or **Do not start with the box** (`systemctl
+its description's place), the **Start with the box** switch (`systemctl
 enable` and `disable`: it holds 2.5 to 4.2 GB of host memory once running, by its recognizer, so
-that stays your choice), and **Journal**, which opens its journal in the Logs view. Each asks
+that stays your choice; it cannot be turned on while that lane is the boot lane, which its launcher
+would refuse at every boot, and says so), and **Journal**, which opens its journal in the Logs view. Each asks
 first, with the command in sight, like every action of the cockpit. The cockpit relays none of its
 audio routes: programs on the box reach them, another machine through an SSH tunnel
 ([speech-lane.md](speech-lane.md)).

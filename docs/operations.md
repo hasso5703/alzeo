@@ -252,8 +252,9 @@ other text lane follows its own rule (since v1.37.7). Its way back is a Load fro
 `./install.sh --with-<lane>` prepares it whole instead, and that run fetches it all at once. The uninstall of a side lane gives the boot back only to a text lane that can start, its
 image and its checkpoint on the box.
 
-**A box with no lane at boot stays so** (since v1.59.1): somebody ran `sudo systemctl disable` on the lane that had
-the boot, or a side lane at boot was uninstalled with no text lane that can start, and the cockpit says "no lane starts
+**A box with no lane at boot stays so** (since v1.59.1): somebody chose No lane in the cockpit (At boot on Now, or the
+boot lane's Start at boot switch on its card) or ran `sudo systemctl disable` on the lane that had the boot, or a side
+lane at boot was uninstalled with no text lane that can start, and the cockpit says "no lane starts
 at boot; load one from Lanes". A plain run brings its units, proxy, cockpit and lanes up to date, starts no lane, gives
 the boot to none and fetches no lane's weights, and its end says how to load one: a Load from the cockpit (or
 `./switch-model.sh <target>`), which makes it the boot lane, or `sudo systemctl start <its unit>`, which leaves the boot

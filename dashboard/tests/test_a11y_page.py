@@ -204,7 +204,7 @@ class EveryControlSaysWhatItIsAndWhatItActsOn(unittest.TestCase):
         showView('lanes'); await __settle();
         const list = $('lanes-list');
         report({logs: [...list.querySelectorAll('.l-logs')].map(b => b.getAttribute('aria-label')),
-                boot: [...list.querySelectorAll('.l-boot')].filter(b => !b.hidden).map(b => [b.textContent, b.getAttribute('aria-label')])});
+                boot: [...list.querySelectorAll('.l-boot')].filter(b => !b.hidden).map(b => [b.textContent.trim(), b.querySelector('input').getAttribute('aria-label')])});
         """)
         self.assertGreater(len(r["logs"]), 10)
         self.assertTrue(all(n and n.startswith("Journal of ") for n in r["logs"]), r["logs"])

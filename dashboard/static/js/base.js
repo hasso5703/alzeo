@@ -95,6 +95,8 @@ const stateLabel = e => !e ? '' : startLevel(e) === 'still' ? 'barely moving' : 
   : e.reboot ? 'not starting: the box needs a reboot' : e.gaveup ? 'not starting: it stopped trying' : e.zombie ? 'lost its scheduler' : e.state === 'failed' && e.crashed_serving ? 'restarting after a crash'
   : (STATE_LABEL[e.state] || e.state);
 const sentence = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+// names in a sentence: "A", "A and B", "A, B and C"
+const listed = a => a.length > 2 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a.join(' and ');
 const STATE_KIND = {ready: 'ok', degraded: 'warn', failed: 'err', stopped: '', stopping: 'warn', wedged: 'err', orphan: 'err'};
 const TRANSITIONAL = new Set(['starting', 'loading-weights', 'loading-draft', 'allocating-kv', 'capturing-graphs', 'warming-up']);
 // a unit that is not running, whatever its container does: its button offers Start
@@ -424,7 +426,47 @@ function bootUnit(){
   const e = Object.entries(F.units || {}).find(([n, u]) => LANE_UNITS.includes(n) && !BESIDE_UNITS.has(n) && u.enabled === 'enabled');
   return e ? e[0] : null;
 }
+// Every lane of the GPU's turn enabled at boot, in the rack's order: one at most on a box its switch and its installer
+// alone have set, more on one where a unit was enabled by hand (systemctl enable)
+const bootUnits = () => LANE_UNITS.filter(n => !BESIDE_UNITS.has(n) && (F.units[n] || {}).enabled === 'enabled');
 function enabledUnit(){ return bootUnit() || U27; }
+// Whether the page can change a lane's boot now: installed, systemd said whether it is enabled, and, for one that does
+// not start with the box yet, prepared and switched to once (before, pointing the boot at it is its first Load's work).
+function bootOffered(unit){
+  const en = (F.units[unit] || {}).enabled, lane = SIDE_LANE[unit];
+  if (!installed(unit) || !en || en === '?') return false;
+  return en === 'enabled' || !(lane && ((F.lanesReady || {})[lane] === false || (F.lanesStartable || {})[lane] === false));
+}
+// A lane beside that its boot would start for nothing: OvisOCR3 and Clipstral never run beside Nano (their units refuse
+// while it is up or starting), so with Nano the boot lane they failed after it at every boot, and the switch that gives
+// Nano the boot takes them off it (switch-model.sh; code review of v1.70.0). Taking one off the boot is never refused.
+function bootRefused(unit){
+  // the speech lane's launcher refuses to start while a lane it never runs beside is the boot lane (SPEECH_REFUSED, its exit
+  // 78): turned on then, it failed at every boot (code review, 2026-12-23)
+  const b = bootUnit();
+  if (unit === SPEECH_UNIT) return SPEECH_REFUSED.has(b) && !(F.speech || {}).boot
+    ? `Speech does not start while ${LANE_NAME[b]} is the boot lane, which takes the box alone, ${ALONE.get(b)}: it would fail at every boot.` : '';
+  return b === MISTRAL_5_NANO_UNIT && [OCR_UNIT, CLIPSTRAL_UNIT].includes(unit) && (F.units[unit] || {}).enabled !== 'enabled'
+    ? `${LANE_NAME[unit]} never runs beside ${LANE_NAME[MISTRAL_5_NANO_UNIT]}, the boot lane: it would fail after it at every boot.` : '';
+}
+// The boot of a lane, asked from its card's switch (Lanes) or from Now's "At boot" panel: the lane the box starts chosen
+// without loading it, or none (visual audit, 2026-11-30). A lane of the GPU's turn takes the boot by its switch up to the
+// boot and no further (switch-model.sh --boot-only, Nano's --nano-boot-only: no client, no service; the whole switch
+// pointed opencode at it and restarted its web server, code review, 2026-12-23), which takes it from the lane that had
+// it, one lane at most starting with the box, and leaves it by
+// systemd's disable; a lane beside every lane starts with the box or not by the two systemd verbs the server takes for
+// it alone (code review of v1.60.0). The version is the one its unit is set to: the card's picker is its Load's, and
+// a version picked there, maybe never loaded, had its switch point the unit at it while the boot moved (code review,
+// 2026-12-23).
+function askBoot(unit, on){
+  if (BESIDE_UNITS.has(unit)) return askAction('unit', {verb: on ? 'enable' : 'disable', unit}, []);
+  if (!on) return askAction('boot_off', {unit}, []);
+  const had = bootUnits().filter(u => u !== unit).map(u => LANE_NAME[u]), s = servingEngine(), warns = [];
+  if (had.length) warns.push(`${listed(had)} no longer ${had.length > 1 ? 'start' : 'starts'} at boot: the box starts one lane at most.`);
+  if (s && s[0] !== unit) warns.push(`Nothing stops: ${laneLabel(s[0])} goes on serving until the next boot, or a Load.`);
+  askAction('switch', unit === MISTRAL_5_NANO_UNIT ? {target: 'mistral-5-nano', nano_boot: 'only'}
+    : {target: (engines()[unit] || {}).target || laneTarget(unit) || LANE_TARGETS[unit][0], boot: 'only'}, warns);
+}
 // systemctl answered for every lane that can be the boot lane (a unit not installed answers too, with no file state)
 const bootKnown = () => LANE_UNITS.every(n => BESIDE_UNITS.has(n) || (F.units && F.units[n] && F.units[n].enabled !== '?' && F.units[n].enabled !== undefined));
 function servingReady(){ const s = servingEngine(); return !!(s && ['ready', 'degraded', 'wedged'].includes(s[1].state)); }
@@ -1037,8 +1079,30 @@ function busyWhy(){
   if (F.job && F.job.current) return `Another action is running (${actionPhrase(F.job.current.action, F.job.current.params)}). Wait for it to finish.`;
   return '';
 }
+// how long a box with no lane at boot stays so: until a Load, which gives the boot to the lane it loads (laneJourneySteps)
+const LOAD_GIVES_BOOT = "A Load gives the boot back to the lane it loads (Mistral 5 Nano's asks first).";
 // switch-model.sh restarts opencode-web when the config it reads changed, as fit_opencode says of its own rewrite
 const AGENT_RESTART = 'If the Agent server runs and its config changed, it restarts to read it: a reply it is writing then is cut short.';
+// What a lane's switch does to its files and unit, in words, and what it then does to opencode, its clients (words, or
+// none): the sheet of a switch says both, and the first alone when the switch stops at the boot (--boot-only)
+const ocDefault = u => `, and makes ${LANE_NAME[u]} opencode's default model, with its compaction`;
+const switchDoes = (u, p) => u === VIDEO_UNIT || u === IMAGE_H3_UNIT ? ['changes nothing else', '']
+  : u === TRANSCRIBE_UNIT ? ['fetches what its GGUF files lack and puts in its unit for them: the proxy and opencode, text clients, stay as they are', '']
+  : u === IMAGE_UNIT ? ['points its unit at this checkpoint', '']
+  : u === KOLIBRI_UNIT ? ['points its unit at this checkpoint and its memory share', ocDefault(u)]
+  : u === FLASH_LOCAL_UNIT ? ['puts in its unit for this checkpoint, with its chat template and, when the HF cache is on another disk, the copies of its n-gram table', ocDefault(u)]
+  : u === ORNITH_UNIT ? ['puts in its unit for this checkpoint', ocDefault(u)]
+  : u === FLASH_UNSLOTH_UNIT ? ['fetches what its GGUF files and its draft lack, puts in its unit for them with its chat template', ocDefault(u)]
+  : u === DEEPSEEK_V41_UNIT ? ['fetches what its files lack, assembles its model from its parts when it is not there, puts in its unit for them', ocDefault(u) + ', for the 512K window it gives its clients']
+  : u === LFM25_UNIT ? ['fetches what its checkpoint and its draft lack, puts in its unit for them', ocDefault(u)]
+  : u === MISTRAL_5_NANO_UNIT ? ['fetches and verifies the Nano checkpoint and prepares Alzeo GB10 Engine', '']
+  : u === LFM3_UNIT ? ['puts in its unit for this checkpoint', ocDefault(u)]
+  : u === INKLING_UNIT ? ['fetches what its checkpoint lacks, puts in its unit for it', ocDefault(u)]
+  : u === MUSE_GLIMMER_UNIT ? [`fetches what its checkpoint and its assistant lack, puts in its unit for them${p.muse_window ? ` at ${museSaid(p)}` : ''}`, ocDefault(u)]
+  : u === QWEN4_35B_UNIT ? ['fetches what its checkpoint and its draft lack, puts in its unit for them', ocDefault(u)]
+  : isTensorfold(u) ? ['fetches what its checkpoint and its draft lack, makes its view of them and puts in its unit for it', ocDefault(u)]
+  : isNemotron(u) ? ['points its unit at this checkpoint and its memory share', ocDefault(u)]
+  : ['rewrites its unit', ' and the opencode default model'];
 const EXPLAIN = {
   speech_boot: p => p.verb === 'enable' ? 'systemd enables the speech lane: from the next boot it starts with the box and holds its host memory (2.5 GB with the 0.6B recognizer, 4.2 with the 1.7B, 1.6 with Cohere’s) beside whichever lane serves. It does not start it now.'
     : 'systemd disables the speech lane at boot: it stays as it is now, and after the next boot it is started by hand, here or with systemctl.',
@@ -1058,26 +1122,18 @@ const EXPLAIN = {
     if (p.verb === 'restart') return `systemd restarts ${lane}; it answers again in ${readyIn(p.unit)}.`;
     return `systemd starts ${lane}: it loads its weights and answers in ${readyIn(p.unit)}. Follow the boot in the dock and on the Now view.`;
   },
-  boot_off: p => `systemd no longer starts ${LANE_NAME[p.unit]} with the box. It stays as it is now, serving or stopped, and after the next boot no lane serves until one is loaded here, or started on the box.`,
-  switch: p => p.nano_boot === 'only' ? 'Verifies the checkpoint and selects Nano for startup. Active clients keep running with their current model.' + nanoBootSides()
-    : (TARGET_NOTE[p.target] ? targetNote(p.target) + '\n\n' : '') +
-    `switch-model.sh verifies the checkpoint, makes this lane the one enabled at boot and ${TARGET_UNIT(p.target) === VIDEO_UNIT || TARGET_UNIT(p.target) === IMAGE_H3_UNIT ? 'changes nothing else'
-      : TARGET_UNIT(p.target) === TRANSCRIBE_UNIT ? 'fetches what its GGUF files lack and puts in its unit for them: the proxy and opencode, text clients, stay as they are'
-      : TARGET_UNIT(p.target) === IMAGE_UNIT ? 'points its unit at this checkpoint'
-      : TARGET_UNIT(p.target) === KOLIBRI_UNIT ? `points its unit at this checkpoint and its memory share, and makes ${LANE_NAME[KOLIBRI_UNIT]} opencode's default model, with its compaction`
-      : TARGET_UNIT(p.target) === FLASH_LOCAL_UNIT ? `puts in its unit for this checkpoint, with its chat template and, when the HF cache is on another disk, the copies of its n-gram table, and makes ${LANE_NAME[FLASH_LOCAL_UNIT]} opencode's default model, with its compaction`
-      : TARGET_UNIT(p.target) === ORNITH_UNIT ? `puts in its unit for this checkpoint, and makes ${LANE_NAME[ORNITH_UNIT]} opencode's default model, with its compaction`
-      : TARGET_UNIT(p.target) === FLASH_UNSLOTH_UNIT ? `fetches what its GGUF files and its draft lack, puts in its unit for them with its chat template, and makes ${LANE_NAME[FLASH_UNSLOTH_UNIT]} opencode's default model, with its compaction`
-      : TARGET_UNIT(p.target) === DEEPSEEK_V41_UNIT ? `fetches what its files lack, assembles its model from its parts when it is not there, puts in its unit for them, and makes ${LANE_NAME[DEEPSEEK_V41_UNIT]} opencode's default model, with its compaction, for the 512K window it gives its clients`
-      : TARGET_UNIT(p.target) === LFM25_UNIT ? `fetches what its checkpoint and its draft lack, puts in its unit for them, and makes ${LANE_NAME[LFM25_UNIT]} opencode's default model, with its compaction`
-      : TARGET_UNIT(p.target) === MISTRAL_5_NANO_UNIT ? `fetches and verifies the Nano checkpoint and prepares Alzeo GB10 Engine`
-      : TARGET_UNIT(p.target) === LFM3_UNIT ? `puts in its unit for this checkpoint, and makes ${LANE_NAME[LFM3_UNIT]} opencode's default model, with its compaction`
-      : TARGET_UNIT(p.target) === INKLING_UNIT ? `fetches what its checkpoint lacks, puts in its unit for it, and makes ${LANE_NAME[INKLING_UNIT]} opencode's default model, with its compaction`
-      : TARGET_UNIT(p.target) === MUSE_GLIMMER_UNIT ? `fetches what its checkpoint and its assistant lack, puts in its unit for them${p.muse_window ? ` at ${museSaid(p)}` : ''}, and makes ${LANE_NAME[MUSE_GLIMMER_UNIT]} opencode's default model, with its compaction`
-      : TARGET_UNIT(p.target) === QWEN4_35B_UNIT ? `fetches what its checkpoint and its draft lack, puts in its unit for them, and makes ${LANE_NAME[QWEN4_35B_UNIT]} opencode's default model, with its compaction`
-      : isTensorfold(TARGET_UNIT(p.target)) ? `fetches what its checkpoint and its draft lack, makes its view of them and puts in its unit for it, and makes ${LANE_NAME[TARGET_UNIT(p.target)]} opencode's default model, with its compaction`
-      : isNemotron(TARGET_UNIT(p.target)) ? `points its unit at this checkpoint and its memory share, and makes ${LANE_NAME[TARGET_UNIT(p.target)]} opencode's default model, with its compaction`
-      : 'rewrites its unit and the opencode default model'}. It never restarts anything.`,
+  boot_off: p => `systemd no longer starts ${LANE_NAME[p.unit]} with the box. It stays as it is now, serving or stopped, and after the next boot no lane serves until one is loaded here, or started on the box. ${LOAD_GIVES_BOOT}`,
+  switch: p => {
+    if (p.nano_boot === 'only') return 'Verifies the checkpoint and selects Nano for startup. Active clients keep running with their current model.' + nanoBootSides();
+    const [does, oc] = switchDoes(TARGET_UNIT(p.target), p);
+    const head = (TARGET_NOTE[p.target] ? targetNote(p.target) + '\n\n' : '') + `switch-model.sh verifies the checkpoint, makes this lane the one enabled at boot and ${does}`;
+    // the boot alone (--boot-only, a lane's Start at boot): the whole switch pointed opencode at the boot lane while another
+    // served, and restarted its web server, where this sheet said it never restarted anything (code review, 2026-12-23)
+    if (p.boot === 'only') return head + '. It stops there: no engine starts or stops, no service restarts' + (!oc ? '.'
+      : ', and opencode, the Agent and the other clients keep the model of the lane that serves now. After the next boot they still name it: Settings says so, under OpenCode.');
+    return head + oc + (oc ? '. It starts and stops no engine; the opencode web server restarts when the limits it reads change, which cuts a reply the Agent is writing.'
+      : '. It never restarts anything.');
+  },
   flush_cache: () => 'Empties the radix cache. Harmless; the engine refuses it while requests run.',
   abort_all: () => { const u = (servingEngine() || [])[0];
     return 'Every running or queued generation stops now, and each client is cut: an agent retries its request (end its turn in the agent).'
@@ -1166,7 +1222,7 @@ const argvFor = (name, p) => name === 'unit' ? ['sudo', '-n', '/usr/bin/systemct
   : name === 'speech_boot' ? ['sudo', '-n', '/usr/bin/systemctl', p.verb, SPEECH_UNIT]
   : name === 'fit_opencode' ? ['python3', 'clients/oc-fit-limits.py', '--restart-agent']
   : name === 'boot_off' ? ['sudo', '-n', '/usr/bin/systemctl', 'disable', p.unit]
-  : name === 'switch' ? ['bash', 'switch-model.sh', p.target].concat(p.nano_boot === 'only' ? ['--nano-boot-only'] : p.nano_window ? [p.nano_boot === 'keep' ? '--nano-load' : '--nano-profile', p.nano_window, p.nano_budget]
+  : name === 'switch' ? ['bash', 'switch-model.sh', p.target].concat(p.nano_boot === 'only' ? ['--nano-boot-only'] : p.boot === 'only' ? ['--boot-only'] : p.nano_window ? [p.nano_boot === 'keep' ? '--nano-load' : '--nano-profile', p.nano_window, p.nano_budget]
     : p.muse_window ? ['--profile', p.muse_window, p.muse_memory] : [])
   : name === 'fetch' ? ['bash', 'switch-model.sh', p.target, '--fetch']
   : name === 'clients' ? ['bash', 'switch-model.sh', p.target, '--clients']

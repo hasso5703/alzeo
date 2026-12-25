@@ -161,7 +161,8 @@ class ItsUnit(Base):
 
 class ItsBootOnItsCard(unittest.TestCase):
     """The card says whether the lane starts with the box and offers the other choice, as the speech lane's card
-    does: its Load enables it at boot, and the page had no way to take that back (code review of v1.60.0)."""
+    does: its Load enables it at boot, and the page had no way to take that back (code review of v1.60.0). A switch
+    in sight on the card since, where a button under More said the other choice (2026-12-17)."""
 
     def card(self, enabled):
         return pagejs.run(self, HELPERS + r"""
@@ -170,31 +171,28 @@ class ItsBootOnItsCard(unittest.TestCase):
         feed({config: CONFIG, units: {units}, lanes_ready: {embeddings: true},
               lifecycle: life({'qwen38-sglang.service': eng('ready'),
                                'qwen38-embed.service': eng('ready', {target: 'embeddings', kind: 'embed'})})});
-        const root = LCARDS.get('qwen38-embed.service').root;
-        const shown = [...root.querySelectorAll('button')].filter(b => !b.hidden && !b.closest('[hidden]')).map(b => b.textContent);
-        const boot = [...root.querySelectorAll('button')].find(b => /with the box/.test(b.textContent));
-        let sheet = null;
-        if (boot && !boot.hidden){
-          boot.click();
-          sheet = {title: txt('sh-title'), lede: txt('sh-lede'), cmd: txt('sh-cmd'), go: txt('sh-go'), cls: $('sh-go').className};
-          $('sh-cancel').click();
-        }
-        const others = [...LCARDS.entries()].filter(([u]) => !BESIDE_UNITS.has(u))
-          .flatMap(([, c]) => [...c.root.querySelectorAll('button')].filter(b => /with the box/.test(b.textContent)));
-        report({shown, sheet, others: others.length});
+        const c = LCARDS.get('qwen38-embed.service'), boot = c.atBoot;
+        const said = {label: c.bootRow.textContent.trim(), name: boot.getAttribute('aria-label'), on: boot.checked, shown: !c.bootRow.hidden};
+        boot.click();
+        const sheet = {title: txt('sh-title'), lede: txt('sh-lede'), cmd: txt('sh-cmd'), go: txt('sh-go'), cls: $('sh-go').className};
+        $('sh-cancel').click();
+        const others = [...LCARDS.entries()].filter(([u]) => !BESIDE_UNITS.has(u)).map(([, c]) => c.bootRow.textContent.trim());
+        report({said, sheet, others: [...new Set(others)], kept: boot.checked === said.on});
         """ % enabled)
 
     def test_enabled_it_offers_to_leave_the_boot(self):
         r = self.card("enabled")
-        self.assertIn("Do not start with the box", r["shown"], r)
+        self.assertEqual(r["said"], {"label": "Start with the box", "name": "Start with the box: pplx-embed v1 0.6B", "on": True, "shown": True})
         self.assertEqual(r["sheet"]["cmd"], "sudo -n /usr/bin/systemctl disable qwen38-embed.service")
         self.assertIn("after the next boot", r["sheet"]["lede"])
         self.assertNotIn("danger", r["sheet"]["cls"], "taking it out of the boot stops nothing")
-        self.assertEqual(r["others"], 0, "the lanes of the GPU's turn take the boot by their switch")
+        self.assertEqual(r["others"], ["Start at boot"], "the lanes of the GPU's turn take the boot by their switch")
+        self.assertTrue(r["kept"], "pressed, the switch says the box as it is until systemd has changed it")
 
     def test_disabled_it_offers_to_start_with_the_box(self):
         r = self.card("disabled")
-        self.assertIn("Start with the box", r["shown"], r)
+        self.assertEqual((r["said"]["on"], r["said"]["shown"]), (False, True))
+        self.assertTrue(r["kept"], "pressed, the switch says the box as it is until systemd has changed it")
         self.assertEqual(r["sheet"]["cmd"], "sudo -n /usr/bin/systemctl enable qwen38-embed.service")
         self.assertIn("from the next boot", r["sheet"]["lede"])
 

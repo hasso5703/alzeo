@@ -52,24 +52,30 @@ function laneCard(unit){
   const logs = el('button', 'btn ghost', 'Journal'); logs.type = 'button'; logs.setAttribute('aria-label', `Journal of ${LANE_NAME[unit]}`);
   const more = el('button', 'btn ghost more', 'More'); more.type = 'button'; more.setAttribute('aria-expanded', 'false');
   more.setAttribute('aria-label', `More about ${LANE_NAME[unit]}`);
-  // takes a lane out of the boot and back. A lane of the GPU's turn takes the boot by its switch (boot_off, switch); a lane
-  // beside every lane starts with the box once loaded, and has the systemd verbs the server takes for it alone (code review
-  // of v1.60.0: nothing on the page took the embeddings lane out of the boot)
-  const boot_ = el('button', 'btn ghost'); boot_.type = 'button';
-  [[load, 'l-load'], [start, 'l-start'], [stop, 'l-stop'], [boot_, 'l-boot'], [logs, 'l-logs'], [more, 'l-more']].forEach(([b, k]) => b.classList.add(k));
-  actions.append(load, start, stop, boot_, logs, more);
+  [[load, 'l-load'], [start, 'l-start'], [stop, 'l-stop'], [logs, 'l-logs'], [more, 'l-more']].forEach(([b, k]) => b.classList.add(k));
+  actions.append(load, start, stop, logs, more);
   left.append(slot);
   // the engine's recipe and who made it, on the lanes that run it (LANE_CREDIT: the TensorFold lanes, MiaAI-Lab's recipe)
   const credit = creditLine(unit); if (credit) left.append(credit);
   const main = el('dl', 'facts main'), right = el('dl', 'facts');
-  grid.append(left, main);
+  // Whether the lane starts with the box, and its change: a switch in the place of the fact that said it, in sight on a
+  // card that is not open. It was a button under More, which a closed card hid from the eye and from a screen reader
+  // alike, on a page whose every Load gives the boot to the lane it loads (2026-12-17). A real checkbox: its state is
+  // the box's, said by whatever reads the page, and its name says which lane. It stays in its place through every render
+  // (the facts above it are written again each time), so the focus stays on it.
+  const beside = BESIDE_UNITS.has(unit);
+  const bootRow = el('label', 'switch l-boot'), boot_ = el('input'); boot_.type = 'checkbox';
+  boot_.setAttribute('aria-label', `${beside ? 'Start with the box' : 'Start at boot'}: ${LANE_NAME[unit]}`);
+  bootRow.append(el('span', null, beside ? 'Start with the box' : 'Start at boot'), boot_);
+  const side = el('div', 'lane-side'); side.append(main, bootRow);
+  grid.append(left, side);
   const hist = el('div'), rest = el('div', 'lane-more'); rest.hidden = true;
   const watch = el('div', 'stack watch'); watch.style.gap = '8px'; rest.append(el('p', 'muted whole'), watch, right, hist);
   more.addEventListener('click', () => { const open = rest.hidden; rest.hidden = !open; root.classList.toggle('open', open);
     more.setAttribute('aria-expanded', String(open)); setText(more, open ? 'Less' : 'More');
     more.setAttribute('aria-label', `${open ? 'Less' : 'More'} about ${LANE_NAME[unit]}`); });   // its name holds what it shows
   root.append(head, grid); if (LANE_TARGETS[unit].length > 1) root.append(pickBox); root.append(actions, rest);
-  c = {root, kind, main, more, rest, watch, h, state, desc, boot, why, target: LANE_TARGETS[unit][0], pickBox, opts, pickLine, load, stop, start, atBoot: boot_, logs, right, hist, touched: false};
+  c = {root, kind, main, more, rest, watch, h, state, desc, boot, why, target: LANE_TARGETS[unit][0], pickBox, opts, pickLine, load, stop, start, atBoot: boot_, bootRow, logs, right, hist, touched: false};
   // a choice holds the selector until the lane serves it; a journey not gone through
   // gives the selector back to the lane
   load.addEventListener('click', () => askJourney(c.target || LANE_TARGETS[unit][0],
@@ -83,12 +89,9 @@ function laneCard(unit){
     askAction('unit', {verb: 'stop', unit}, warns);
   });
   start.addEventListener('click', () => askAction('unit', {verb: 'start', unit}, []));
-  // the lane the box starts, chosen without loading it, or none: it was only a step of a Load, which stops the one that
-  // serves (visual audit, 2026-11-30). To another lane it is the switch, alone; away from this one, systemd's disable
-  boot_.addEventListener('click', () => BESIDE_UNITS.has(unit) ? askAction('unit', {verb: (F.units[unit] || {}).enabled === 'enabled' ? 'disable' : 'enable', unit}, [])
-    : (F.units[unit] || {}).enabled === 'enabled' ? askAction('boot_off', {unit}, [])
-    : askAction('switch', unit === MISTRAL_5_NANO_UNIT ? {target:'mistral-5-nano', nano_boot:'only'}
-      : {target: c.target || LANE_TARGETS[unit][0]}, (servingEngine() || [unit])[0] !== unit ? [`Nothing stops: ${laneLabel(servingEngine()[0])} goes on serving until the next boot, or a Load.`] : []));
+  // the lane the box starts, chosen without loading it, or none (base.js, askBoot). The switch says the box as it is:
+  // a press asks, and it moves once systemd has changed what the box starts, not before
+  boot_.addEventListener('click', ev => { ev.preventDefault(); askBoot(unit, (F.units[unit] || {}).enabled !== 'enabled'); });
   logs.addEventListener('click', () => { LOGS_WANT.src = unit; showView('logs'); });
   LCARDS.set(unit, c); $('lanes-list').append(root);
   return c;
@@ -181,12 +184,11 @@ function renderLanes(){
     setText(c.stop, st === 'stopping' ? 'Stopping…' : `Stop ${LANE_NAME[unit]}`);
     const blocked = on ? null : blockedFor(`unit:start:${unit}`);
     [c.load, c.start, c.stop].forEach(b => { b.disabled = !!why || st === 'stopping'; b.title = why; });
-    const enabled = (F.units[unit] || {}).enabled, beside = BESIDE_UNITS.has(unit);
     // only a lane its Load has prepared and switched to once: before, pointing the boot at it is its first Load's work
-    c.atBoot.hidden = !has || !enabled || enabled === '?' || (enabled !== 'enabled' && (unbuilt || unstartable));
-    setText(c.atBoot, enabled === 'enabled' ? (beside ? 'Do not start with the box' : 'Do not start at boot') : beside ? 'Start with the box' : 'Start at boot');
-    c.atBoot.setAttribute('aria-label', `${c.atBoot.textContent}: ${LANE_NAME[unit]}`);
-    c.atBoot.disabled = !!why; c.atBoot.title = why;
+    c.bootRow.hidden = !bootOffered(unit);
+    c.atBoot.checked = (F.units[unit] || {}).enabled === 'enabled';
+    const bootWhy = why || bootRefused(unit);
+    c.atBoot.disabled = !!bootWhy; c.atBoot.title = c.bootRow.title = bootWhy;
     c.start.disabled = c.start.disabled || !!blocked;
     c.why.hidden = !(blocked && !c.start.hidden) && !(st === 'failed' || st === 'orphan');
     // a lane its GPU cannot start (issue #54): no journal to read or start to try again
@@ -241,14 +243,16 @@ function renderLanes(){
       ['Runtime', has && SIDE_LANE[unit] && (F.lanesReady || {})[SIDE_LANE[unit]] === false ? `built at its first Load: ${LANE_RUNTIME[SIDE_LANE[unit]]}` : null],
       ['Up for', here && e && e.elapsed && (st === 'ready' || st === 'degraded') ? fmtDur(e.elapsed) : null],
       !has && !laneFits(unit) ? ['Install', NEEDS_128] : ['Install', !has ? LANE_INSTALL[unit] : null, 'code']]);
-    const booting = !!e && TRANSITIONAL.has(st), doing = booting && !e.held ? startFacts(e).slice(0, 3) : [];
+    // the switch keeps its place while the lane starts: two of the start's facts above it, where three stood
+    const booting = !!e && TRANSITIONAL.has(st), doing = booting && !e.held ? startFacts(e).slice(0, c.bootRow.hidden ? 3 : 2) : [];
     if (!booting) clear(c.watch);
     const engine = ['Engine', engineBadge(unit) || engineLabel(unit) || 'not read'];
     const install = laneFits(unit) ? ['Installs with', LANE_INSTALL[unit], 'code']
       : ['This box', NEEDS_128.replace('needs', 'too small:'), 'code'];
     const spec = unit === MISTRAL_5_NANO_UNIT ? ['Weights', 'Original MXFP4'] : ['Boot takes', 'not installed'];
     facts(c.main, doing.length ? doing : !has ? [engine, install, spec]
-      : [engine, ['Boot takes', readyIn(unit)], ['At boot', en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start']]);
+      // what it does at boot is the switch's to say, where the page can change it
+      : [engine, ['Boot takes', readyIn(unit)], ['At boot', !c.bootRow.hidden ? null : en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start']]);
     c.root.classList.toggle('seated-card', here);
     c.root.classList.toggle('serves', live); c.root.classList.toggle('moves', here && !live);
     c.root.classList.toggle('broken', st === 'failed' || st === 'orphan'); c.root.dataset.here = String(has);
@@ -376,9 +380,11 @@ function speechCard(){
   const actions = el('div', 'btn-row');
   const start = el('button', 'btn primary', 'Start Speech'); start.type = 'button';
   const stop = el('button', 'btn danger', 'Stop Speech'); stop.type = 'button';
-  const boot = el('button', 'btn'); boot.type = 'button';
+  // whether it starts with the box: a switch, as on every lane's card (a checkbox, whose state is the box's)
+  const bootRow = el('label', 'switch'), boot = el('input'); boot.type = 'checkbox'; boot.setAttribute('aria-label', 'Start with the box: Speech');
+  bootRow.append(boot, el('span', null, 'Start with the box'));
   const logs = el('button', 'btn ghost', 'Journal'); logs.type = 'button'; logs.setAttribute('aria-label', 'Journal of Speech');
-  actions.append(start, stop, boot, logs);
+  actions.append(start, stop, bootRow, logs);
   // the description, or what is wrong, in one place: the card keeps its height (a line under the description moved it,
   // stability-check.mjs, 2026-12-17)
   const slot = el('div', 'speech-slot'); slot.append(desc, why);
@@ -388,9 +394,10 @@ function speechCard(){
   start.addEventListener('click', () => askAction('unit', {verb: 'start', unit: SPEECH_UNIT}, []));
   stop.addEventListener('click', () => askAction('unit', {verb: 'stop', unit: SPEECH_UNIT},
     ['A transcription or a sentence being made right now is lost.']));
-  boot.addEventListener('click', () => askAction('speech_boot', {verb: (F.speech || {}).boot ? 'disable' : 'enable'}, []));
+  // a press asks, and the switch moves once systemd has changed what the box starts
+  boot.addEventListener('click', ev => { ev.preventDefault(); askAction('speech_boot', {verb: (F.speech || {}).boot ? 'disable' : 'enable'}, []); });
   logs.addEventListener('click', () => { LOGS_WANT.src = SPEECH_UNIT; showView('logs'); });
-  SPEECH_CARD = {root, state, desc, why, start, stop, boot, logs, right};
+  SPEECH_CARD = {root, state, desc, why, start, stop, boot, bootRow, logs, right};
   $('speech-box').append(root);
   return SPEECH_CARD;
 }
@@ -407,21 +414,24 @@ function renderSpeech(){
   const aloneWhy = !alone ? ''
     : on || moving ? (sv && sv[0] === alone ? `${LANE_NAME[alone]} takes the box alone, ${ALONE.get(alone)}, and this lane holds its host memory beside it: stop it.` : '')
     : `${LANE_NAME[alone]} takes the box alone, ${ALONE.get(alone)}: this lane does not start beside it, nor while it is the boot lane. Load another lane first.`;
-  c.start.hidden = !has || on || moving; c.stop.hidden = !has || !(on || moving); c.boot.hidden = !has; c.logs.hidden = !has;
-  setText(c.boot, d.boot ? 'Do not start with the box' : 'Start with the box'); c.boot.setAttribute('aria-label', `${c.boot.textContent}: Speech`);
-  [c.start, c.stop, c.boot].forEach(b => { b.disabled = !!why; b.title = why; });
+  c.start.hidden = !has || on || moving; c.stop.hidden = !has || !(on || moving); c.bootRow.hidden = !has; c.logs.hidden = !has;
+  c.boot.checked = !!d.boot;
+  [c.start, c.stop].forEach(b => { b.disabled = !!why; b.title = why; });
+  // its switch is refused what its launcher would refuse at every boot (bootRefused), and says why
+  const bootNo = why || bootRefused(SPEECH_UNIT);
+  c.boot.disabled = !!bootNo; c.boot.title = c.bootRow.title = bootNo;
   if (alone) { c.start.disabled = true; c.start.title = why || aloneWhy; }
   const heard = /^cohere/.test(d.recognizer || '') ? 'Cohere Transcribe, 14 languages' : 'Qwen3-ASR, 30 languages';
   setText(c.desc, `Speech recognition (${heard}) and voices (Kokoro, 41 voices in seven languages) behind OpenAI-style audio routes (/v1/audio/transcriptions, /v1/audio/speech, /v1/voices), on the CPU alone: no GPU memory, so it runs beside whichever lane serves. Another machine reaches it through an SSH tunnel.`);
   c.why.hidden = !failed && !aloneWhy;
   setText(c.why, aloneWhy || (failed ? 'The unit failed: read its journal, then start it again.' : ''));
-  // short values: a fact longer than its column is cut with an ellipsis (seen on the first capture of this card)
+  // short values: a fact longer than its column is cut with an ellipsis (seen on the first capture of this card). Whether it
+  // starts with the box is its switch's to say, once (code review, 2026-12-23)
   facts(c.right, [
     ['Base URL', has ? `http://${d.host}:${d.port}/v1` : null, 'code'],
     ['Reached from', has ? (d.host === '127.0.0.1' || d.host === 'localhost' ? 'this box only, no key' : `${d.host}, no key`) : null],
     ['Recognizer', has ? (d.recognizer || null) : null],
     ['Default voice', has ? (d.voice || null) : null],
-    ['At boot', has ? (d.boot ? 'starts' : 'manual start') : null],
     // what the lane holds once running, as measured (docs/speech-lane.md)
     ['Host memory', has ? `about ${/1\.7b$/.test(d.recognizer || '') ? '4.2' : /^cohere/.test(d.recognizer || '') ? '1.6' : '2.5'} GB once running` : null],
     ['Install', !has ? './lanes/install-speech.sh' : null, 'code']]);

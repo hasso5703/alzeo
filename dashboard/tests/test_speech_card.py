@@ -192,7 +192,10 @@ const CONFIG = {version: '1.58.0', dry_run: false, usable_frac: 0.92, periods: {
 const speech = o => Object.assign({unit: 'qwen38-speech.service', installed: true, active: 'inactive', sub: 'dead', boot: false,
                                    since: '', port: 30024, host: '127.0.0.1', recognizer: 'qwen3-asr-0.6b', voice: 'af_heart'}, o || {});
 const card = () => { const b = $('speech-box'); const btn = t => [...b.querySelectorAll('button')].find(x => x.textContent === t);
-  return {text: b.textContent, state: b.querySelector('.cap').textContent, btn,
+  // whether it starts with the box: a switch, said by its label, its name and its state
+  const sw = b.querySelector('label.switch'), box = sw && sw.querySelector('input');
+  return {text: b.textContent, state: b.querySelector('.cap').textContent, btn, box,
+          boot: sw && !sw.hidden ? [sw.textContent.trim(), box.type, box.getAttribute('aria-label'), box.checked] : null,
           shown: [...b.querySelectorAll('button')].filter(x => !x.hidden).map(x => x.textContent)}; };
 """
 
@@ -205,24 +208,36 @@ class TheCard(unittest.TestCase):
     def test_stopped_it_offers_start_and_says_where_it_listens(self):
         r = page(self, r"""
         feed({config: CONFIG, speech: speech()});
-        const c = card(); report({state: c.state, shown: c.shown, text: c.text});
+        const c = card(); report({state: c.state, shown: c.shown, boot: c.boot, text: c.text});
         """)
         self.assertEqual(r["state"], "stopped")
-        self.assertEqual(r["shown"], ["Start Speech", "Start with the box", "Journal"])
+        self.assertEqual(r["shown"], ["Start Speech", "Journal"])
+        # a switch like every lane's: one name whatever its state, which the checkbox says
+        self.assertEqual(r["boot"], ["Start with the box", "checkbox", "Start with the box: Speech", False])
         self.assertIn("http://127.0.0.1:30024/v1", r["text"])
         self.assertIn("this box only, no key", r["text"])
         self.assertIn("qwen3-asr-0.6b", r["text"])
-        self.assertIn("manual start", r["text"])
         self.assertIn("about 2.5 GB once running", r["text"])
 
-    def test_running_it_offers_stop_and_the_other_boot_choice(self):
+    def test_running_it_offers_stop_and_its_switch_says_it_starts_with_the_box(self):
         r = page(self, r"""
         feed({config: CONFIG, speech: speech({active: 'active', sub: 'running', boot: true})});
-        const c = card(); report({state: c.state, shown: c.shown, text: c.text});
+        const c = card(); report({state: c.state, shown: c.shown, boot: c.boot, text: c.text});
         """)
         self.assertEqual(r["state"], "running")
-        self.assertEqual(r["shown"], ["Stop Speech", "Do not start with the box", "Journal"])
-        self.assertIn("starts", r["text"])
+        self.assertEqual(r["shown"], ["Stop Speech", "Journal"])
+        self.assertEqual(r["boot"], ["Start with the box", "checkbox", "Start with the box: Speech", True])
+
+    def test_whether_it_starts_with_the_box_is_said_once_by_its_switch(self):
+        # its facts said it again beside the switch, "At boot: manual start" (code review, 2026-12-23)
+        r = page(self, r"""
+        const facts = s => { feed({config: CONFIG, speech: speech(s)}); return [...$('speech-box').querySelectorAll('dl.facts dt')].map(e => e.textContent); };
+        report({off: facts(), on: facts({boot: true}), text: card().text});
+        """)
+        for case in ("off", "on"):
+            self.assertNotIn("At boot", r[case], case)
+            self.assertIn("Recognizer", r[case], case)
+        self.assertNotIn("manual start", r["text"])
 
     def test_no_fact_is_longer_than_its_column_and_the_memory_is_the_recognizers(self):
         """The first capture of the card in a browser (2026-11-23) showed three facts cut with an ellipsis, and
@@ -276,22 +291,46 @@ class TheCard(unittest.TestCase):
         said = ("DeepSeek V4.1 Flash 1214 takes the box alone, about 4 GiB left at its lowest: this lane does not start beside "
                 "it, nor while it is the boot lane. Load another lane first.")
         for case in ("serving", "boot"):
-            self.assertEqual(r[case]["shown"], ["Start Speech", "Start with the box", "Journal"], case)
+            self.assertEqual(r[case]["shown"], ["Start Speech", "Journal"], case)
             self.assertEqual(r[case]["start"], [False, True, said], case)
             self.assertEqual(r[case]["why"], said, case)
         self.assertIn("Stop Speech", r["running beside"]["shown"])
         self.assertIn("and this lane holds its host memory beside it: stop it.", r["running beside"]["why"])
-        self.assertEqual(r["other"], {"shown": ["Start Speech", "Start with the box", "Journal"], "why": "",
+        self.assertEqual(r["other"], {"shown": ["Start Speech", "Journal"], "why": "",
                                       "start": [False, False, ""]})
+
+    def test_while_the_deepseek_lane_is_the_boot_lane_its_switch_does_not_offer_the_boot(self):
+        """Its launcher refuses to start while the DeepSeek V4.1 Flash 1214 lane is the boot lane (exit 78): turned on then, it
+        failed at every boot, and its switch, on the card and on Now, offered it (code review, 2026-12-23). The switch stays
+        in its place, off, and says why; one that is on can always be turned off."""
+        r = page(self, r"""
+        const ds = 'qwen38-deepseek-v41.service', sg = 'qwen38-sglang.service';
+        const at = async (boot, s) => {
+          const units = {[sg]: {active: 'active', enabled: boot === sg ? 'enabled' : 'disabled'},
+                         [ds]: {active: 'inactive', enabled: boot === ds ? 'enabled' : 'disabled'}};
+          feed({config: CONFIG, units: {units}, speech: speech(s),
+                lifecycle: {engines: {[sg]: {state: 'ready', target: 'stock', elapsed: 600}, [ds]: {state: 'stopped', target: 'deepseek-v41'}},
+                            events: [], blocked: {}}});
+          showView('now'); await __settle();
+          const b = card().box, n = [...$('boot-sides').querySelectorAll('input')].find(i => i.dataset.unit === 'qwen38-speech.service');
+          return {card: [b.checked, b.disabled, b.title], now: [n.checked, n.disabled, n.title]};
+        };
+        report({ds: await at(ds), on: await at(ds, {boot: true}), other: await at(sg)});
+        """)
+        said = ("Speech does not start while DeepSeek V4.1 Flash 1214 is the boot lane, which takes the box alone, about 4 GiB "
+                "left at its lowest: it would fail at every boot.")
+        self.assertEqual(r["ds"], {"card": [False, True, said], "now": [False, True, said]})
+        self.assertEqual(r["on"], {"card": [True, False, ""], "now": [True, False, ""]}, "taking it off the boot is never refused")
+        self.assertEqual(r["other"], {"card": [False, False, ""], "now": [False, False, ""]})
 
     def test_not_installed_it_says_how_and_offers_nothing(self):
         r = page(self, r"""
         feed({config: CONFIG, speech: speech({installed: false})});
         const c = card(); const opt = $('log-opt-speech');
-        report({state: c.state, shown: c.shown, text: c.text, opt: [opt.disabled, opt.title]});
+        report({state: c.state, shown: c.shown, boot: c.boot, text: c.text, opt: [opt.disabled, opt.title]});
         """)
         self.assertEqual(r["state"], "not installed")
-        self.assertEqual(r["shown"], [])
+        self.assertEqual((r["shown"], r["boot"]), ([], None))
         self.assertIn("./lanes/install-speech.sh", r["text"])
         self.assertEqual(r["opt"], [True, "The speech lane is not installed on this box"])
 
@@ -309,15 +348,16 @@ class TheCard(unittest.TestCase):
         card().btn('Start Speech').click();
         const start = {title: $('sh-title').textContent, cmd: $('sh-cmd').textContent, lede: $('sh-lede').textContent};
         $('sh-cancel').click();
-        card().btn('Start with the box').click();
-        const boot = {title: $('sh-title').textContent, cmd: $('sh-cmd').textContent};
+        // pressed as a browser presses it (fakedom ticks the box first): it stays as the box is until systemd has changed
+        const was = card().box.checked; card().box.click();
+        const boot = {title: $('sh-title').textContent, cmd: $('sh-cmd').textContent, kept: card().box.checked === was, on: card().box.checked};
         $('sh-cancel').click();
         feed({config: CONFIG, speech: speech({active: 'active', boot: true})});
         card().btn('Stop Speech').click();
         const stop = {title: $('sh-title').textContent, cmd: $('sh-cmd').textContent, warns: $('sh-warns').textContent};
         $('sh-cancel').click();
-        card().btn('Do not start with the box').click();
-        const unboot = {cmd: $('sh-cmd').textContent};
+        card().box.click();
+        const unboot = {cmd: $('sh-cmd').textContent, on: card().box.checked};
         $('sh-cancel').click();
         const opt = $('log-opt-speech');
         // the sheet's button and the phrases the toast and the dock say (review of v1.58.0: "speech_boot verb enable")
@@ -335,6 +375,8 @@ class TheCard(unittest.TestCase):
         self.assertIn("beside the lane that serves", r["start"]["lede"])
         self.assertEqual(r["boot"]["cmd"], f"sudo -n /usr/bin/systemctl enable {UNIT}")
         self.assertEqual(r["boot"]["title"], "Start the speech lane with the box")
+        self.assertEqual((r["boot"]["kept"], r["boot"]["on"]), (True, False), "the switch says the box as it is until systemd has changed it")
+        self.assertIs(r["unboot"]["on"], True)
         self.assertEqual(r["stop"]["cmd"], f"sudo -n /usr/bin/systemctl stop {UNIT}")
         self.assertIn("is lost", r["stop"]["warns"])
         self.assertEqual(r["unboot"]["cmd"], f"sudo -n /usr/bin/systemctl disable {UNIT}")

@@ -195,7 +195,7 @@ the lane that serves nor the box's boot lane, which take the GPU in turn: it run
 prepares what it lacks (every file its unit's preflight checks), puts an update that waited in place,
 enables it at boot when the boot does not start it, then starts it, or restarts it when it runs and an
 update waited for it or left it owed: no switch drives it, and the lane that serves serves throughout. Its
-card takes it out of the boot and back (**Do not start with the box**, **Start with the box**), and its
+card takes it out of the boot and back (its **Start with the box** switch, on Now's At boot panel too), and its
 journal is one button away, as any lane's.
 
 ## Limits

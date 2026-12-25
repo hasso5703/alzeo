@@ -305,7 +305,7 @@ class ItsLoadPlan(unittest.TestCase):
         """The plan the page shows before a Load said the lane fetches what its checkpoint lacks, where a Load fetches its
         DFlash2 draft too (code review of v1.62.0), as the LFM2.5 lane's plan says of its own."""
         js = (HERE.parents[1] / "static" / "js" / "base.js").read_text()
-        line = next(ln for ln in js.splitlines() if "TARGET_UNIT(p.target) === QWEN4_35B_UNIT ?" in ln)
+        line = next(ln for ln in js.splitlines() if "u === QWEN4_35B_UNIT ? ['fetches" in ln)
         self.assertIn("fetches what its checkpoint and its draft lack, puts in its unit for them", line)
 
 

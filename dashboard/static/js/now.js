@@ -239,6 +239,112 @@ function soonBays(){
   SOON_BAYS.forEach(b => { if (after.nextSibling !== b) rack.insertBefore(b, after.nextSibling); after = b; });
 }
 
+// ── what starts with the box ──────────────────────────────────────────────────
+// Each bay said "starts at boot" or "manual start", in words a screen reader was not given (a bay's name is its lane, its
+// state and its verb), and this view changed neither: the lane the box starts was chosen in Lanes, under More, on a page
+// whose every Load gives the boot to the lane it loads (2026-12-17). One panel under the lanes says it and changes it. The lanes of the
+// GPU's turn are one choice, one at most or none, as the switch and the installer hold it: radio buttons, No lane first,
+// then each lane that can take the boot now (bootOffered), in the rack's order. Each lane beside, and Speech, starts with
+// the box or not on its own: a switch each. Every press asks first (base.js, askBoot) and what is lit is the box as it is.
+const BOOT = {sig: null, sides: null};
+function bootRadio(unit){
+  const b = el('button', 'opt', unit ? LANE_NAME[unit] : 'No lane'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.unit = unit || '';
+  b.addEventListener('click', () => {
+    if (b.getAttribute('aria-checked') === 'true') return;
+    if (unit) return askBoot(unit, true);
+    const had = bootUnits()[0]; if (had) askBoot(had, false);
+  });
+  return b;
+}
+function bootSide(unit){
+  const name = unit === SPEECH_UNIT ? 'Speech' : LANE_NAME[unit];
+  const row = el('label', 'switch'), box = el('input'); box.type = 'checkbox'; box.dataset.unit = unit;
+  box.setAttribute('aria-label', `Start with the box: ${name}`);
+  row.append(box, el('span', null, name));
+  box.addEventListener('click', ev => {
+    ev.preventDefault();
+    if (unit === SPEECH_UNIT) askAction('speech_boot', {verb: (F.speech || {}).boot ? 'disable' : 'enable'}, []);
+    else askBoot(unit, (F.units[unit] || {}).enabled !== 'enabled');
+  });
+  return row;
+}
+// built again only when the lanes it lists change (one prepared, one removed), the focus kept on the lane it was on
+function bootRebuild(box, key, units, make){
+  const sig = units.join(' ');
+  if (BOOT[key] === sig) return;
+  const a = document.activeElement, on = a && box.contains(a) ? a.dataset.unit : null;
+  BOOT[key] = sig; clear(box); units.forEach(u => box.append(make(u)));
+  if (on != null){ const back = [...box.querySelectorAll('[data-unit]')].find(x => x.dataset.unit === on); if (back) back.focus(); }
+}
+// why the lane the box starts would not start, in words, or '': what the cockpit read of it, its runtime and the files its
+// unit reads (lanes_ready, lanes_startable: what its Load brings back), or its GPU (a start that failed, issue #54)
+function bootCannot(unit){
+  const lane = SIDE_LANE[unit], e = engines()[unit] || {};
+  return e.cannot ? `this GPU cannot start it: ${e.cannot}`
+    : (F.lanesReady || {})[lane] === false ? 'cannot start as it is installed: its runtime is not built, which its Load does'
+    : (F.lanesStartable || {})[lane] === false ? 'cannot start as it is installed: a file it reads is missing, which its Load brings back' : '';
+}
+function renderBoot(){
+  const pick = $('boot-pick'); if (!pick) return;
+  // nothing is said of systemd before the first state has come: a page just opened has read nothing yet
+  const read = !!F.units && Object.keys(F.units).length > 0, mute = 'systemd did not say which lane starts with the box.';
+  const at = bootUnits(), known = bootKnown(), why = busyWhy();
+  bootRebuild(pick, 'sig', [''].concat(LANE_UNITS.filter(u => !BESIDE_UNITS.has(u) && bootOffered(u))), u => bootRadio(u || null));
+  // two lanes left at boot (a unit enabled by hand) are no choice of one: none is lit, and either choice settles it
+  const lit = at.length === 1 ? at[0] : !at.length && known ? '' : null;
+  const rs = [...pick.querySelectorAll('[role="radio"]')];
+  rs.forEach(b => {
+    b.setAttribute('aria-checked', String(b.dataset.unit === lit));
+    // No lane takes the boot from the lane that has it: with none known to take it from, it has nothing to do
+    const idle = !b.dataset.unit && !at.length && !known;
+    b.disabled = !!why || idle; b.title = why || (idle && read ? mute : '');
+  });
+  // one Tab stop, on the choice lit, else on the first that can be pressed: one that is off takes no focus, and the group's
+  // only stop on it left the keyboard no way in. While the focus is on a choice the arrows moved it to, the stop is that
+  // one: every frame put it back on the one lit, and Tab and Shift+Tab left the group from where the focus was not (code
+  // review, 2026-12-23)
+  const a = document.activeElement, held = rs.includes(a) && !a.disabled ? a : null;
+  const stop = held || rs.find(b => b.dataset.unit === lit && !b.disabled) || rs.find(b => !b.disabled) || rs[0];
+  rs.forEach(b => { b.tabIndex = b === stop ? 0 : -1; });
+  const line = $('boot-line'), cant = at.length === 1 ? bootCannot(at[0]) : '';
+  setText(line, at.length > 1 ? `${listed(at.map(u => LANE_NAME[u]))} are ${at.length > 2 ? 'all' : 'both'} set to start with the box, which starts one lane at most: `
+      + 'choose the one to keep, or No lane, which takes them off one at a time.'
+    // a lane that cannot start as it is installed, or on this GPU, was said to start, with how long it takes (code review,
+    // 2026-12-23): its unit fails at every boot until its Load brings back what it lacks
+    : cant ? `${LANE_NAME[at[0]]} is set to start with the box, and ${cant}.`
+    : at.length ? `${LANE_NAME[at[0]]} starts with the box, and answers ${readyIn(at[0])} after it.`
+    // and until when: a Load gives the boot to the lane it loads (code review, 2026-12-23)
+    : known ? `No lane starts with the box: after a boot none serves until one is loaded here, or started on the box. ${LOAD_GIVES_BOOT}`
+    : read ? mute : '');
+  line.classList.toggle('warn-t', at.length > 1 || !!cant);
+  // the lanes beside, each on its own
+  const sides = $('boot-sides'), speech = F.speech || {};
+  bootRebuild(sides, 'sides', [EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT].filter(bootOffered).concat(speech.installed ? [SPEECH_UNIT] : []), bootSide);
+  const boxes = [...sides.querySelectorAll('input')];
+  boxes.forEach(box => {
+    const u = box.dataset.unit, no = why || bootRefused(u);
+    box.checked = u === SPEECH_UNIT ? !!speech.boot : (F.units[u] || {}).enabled === 'enabled';
+    box.disabled = !!no; box.title = box.parentNode.title = no;
+  });
+  sides.hidden = $('boot-sides-label').hidden = !boxes.length;
+}
+// the arrow keys move the focus over the choices, and Enter or Space asks for the one it is on: what the box starts is a
+// change that asks first, so the arrows never ask by themselves (as the GPU clock cap's, ops.js)
+function wireBoot(){
+  const pick = $('boot-pick'); if (!pick) return;
+  pick.addEventListener('keydown', ev => {
+    const step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[ev.key];
+    if (!step || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    ev.preventDefault();
+    const live = [...pick.querySelectorAll('[role="radio"]')].filter(b => !b.disabled); if (!live.length) return;
+    const i = live.indexOf(document.activeElement), next = live[(Math.max(0, i) + step + live.length) % live.length];
+    // the group's one Tab stop goes with the focus (a roving tabindex), as a group of radio buttons keeps it
+    pick.querySelectorAll('[role="radio"]').forEach(b => { b.tabIndex = b === next ? 0 : -1; });
+    next.focus();
+  });
+}
+on('busy', () => renderBoot());
+
 // ── the spine's serving capsule, and its line of light ────────────────────────
 // the line at the foot of the head: the lane's hue while it serves, filling as it loads, amber as it stops, red when broken
 function beam(kind, pct, lane){
@@ -655,7 +761,7 @@ function imgPortAsk(unit){
 }
 
 afterApply(() => {
-  renderServing(); renderPool(); renderRack(); renderActivity(); renderVitals(); renderPair();
+  renderServing(); renderPool(); renderRack(); renderBoot(); renderActivity(); renderVitals(); renderPair();
   renderEvents($('now-timeline'), 8);
   timelineFocus();
   const bad = Object.values(engines()).find(e => ['wedged', 'failed', 'degraded', 'orphan'].includes(e.state));

@@ -657,6 +657,8 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 3px var(--bra
   background:var(--fg-2); transition:transform .2s var(--ease), background .2s}
 .switch input:checked{background:color-mix(in srgb, var(--brand) 55%, var(--ink-3))}
 .switch input:checked::after{transform:translateX(16px); background:var(--brand-hi)}
+.switch:has(input:disabled){cursor:default}
+.switch input:disabled{opacity:.45; cursor:default}
 
 /* meters */
 .meter{height:6px; border-radius:6px; background:var(--ink-3); overflow:hidden; position:relative}
@@ -792,6 +794,18 @@ details.why > div{margin-top:var(--s-3); color:var(--fg-2); font-size:var(--t-14
    A bay per lane, one seated. A lane that is not loaded is not missing: it is shelved. Four lines at one height, each thing
    at its own place: the name, the state and how it starts, what it does, what it costs (or how far its boot is) and the verb. */
 .rack{display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:var(--s-3); margin-top:var(--s-4)}
+/* what starts with the box, under the lanes: the lanes that can take the boot as one choice, as many in a row as fit, its
+   line, then a switch for each lane beside */
+#now-boot{margin-top:var(--s-4)}
+#now-boot .pickbox{max-width:none}
+/* how many lanes can take the boot is the box's: whatever their number, the last row is filled, never one choice alone
+   squeezed to one side of it (the rule of every row of choices here, mobile-check.mjs) */
+#boot-pick{display:flex; width:100%}
+#boot-pick .opt{flex:1 1 240px; overflow:hidden; text-overflow:ellipsis}
+#boot-pick .opt:disabled{opacity:.4; cursor:default}
+#boot-line{height:auto; min-height:20px; white-space:normal}
+#boot-sides-label{margin:var(--s-3) 0 6px}
+.boot-sides{display:flex; flex-wrap:wrap; gap:var(--s-2) var(--s-6)}
 .bay{position:relative; overflow:hidden; display:grid; grid-template-columns:36px minmax(0,1fr) auto; grid-template-rows:21px 19px 18px 21px; align-content:space-between;
   column-gap:var(--s-3); min-height:118px; padding:13px var(--s-4); border-radius:var(--r-panel); border:1px solid var(--surface-border); background:var(--surface);
   box-shadow:var(--shadow-1); text-align:left; color:var(--fg-1); font-size:var(--t-13); transition:border-color .2s, background .2s}
@@ -1001,6 +1015,9 @@ button.bay.fresh:hover{border-color:var(--bay-soon-border)}
 .facts.main dt, .facts.main dd{height:31px; padding-top:5px; padding-bottom:5px; line-height:20px}
 .facts.main dt{padding-right:var(--s-4); white-space:nowrap}
 .facts.main dt:first-of-type, .facts.main dt:first-of-type + dd{height:30px}
+/* whether the lane starts with the box, and its change: the row under the card's two facts, at their pitch */
+.lane-side{min-width:0}
+.lane-side > .l-boot{display:flex; justify-content:space-between; height:31px; border-top:1px solid var(--rule-1); font-size:var(--t-13)}
 /* one action on the left, the others at the right, each at its place whether or not it is there */
 .lane-acts{display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; align-items:center; min-height:38px}
 .lane-acts > *{grid-row:1; min-width:0; max-width:100%}
@@ -1012,9 +1029,7 @@ button.bay.fresh:hover{border-color:var(--bay-soon-border)}
 .lane-acts > :is(.l-start, .l-stop){grid-column:2}   /* one or the other */
 .lane-acts > .l-logs{grid-column:3}
 .lane-acts > .l-more{grid-column:4; min-width:72px}
-.lane-acts > .l-boot{grid-column:2 / 5; grid-row:2; justify-self:end}
 .lane-panel:not(.open, .broken) .lane-acts > .l-start:not([hidden]){display:none}   /* Start as installed: under More, or when it is the way out */
-.lane-panel:not(.open) .lane-acts > .l-boot:not([hidden]){display:none}             /* whether it starts with the box is a fact in sight; its change, under More */
 /* one solid button a page: a list of sixteen wore sixteen */
 .lane-acts .btn.primary{background:color-mix(in srgb, var(--brand) 15%, var(--control-bg)); border-color:color-mix(in srgb, var(--brand) 45%, transparent); color:var(--fg-1); font-weight:540}
 .lane-acts .btn.primary:hover:not(:disabled){background:var(--primary-bg); border-color:var(--primary-border); color:var(--primary-ink)}
@@ -1404,6 +1419,7 @@ body.agentmax .view{animation:none}
   .pool{display:contents}
   .now-side{order:1}
   .rack{order:2; margin-top:0}
+  #now-boot{order:3; margin-top:0}
 }
 @media (min-width:721px) and (max-width:1240px){
   .now-side{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); align-items:start}
@@ -1525,7 +1541,7 @@ body.agentmax .view{animation:none}
   .lane-acts > .btn:not([hidden]){flex:1 1 0; min-width:calc(100% - 100px); text-align:center}
   .lane-acts > .l-more:not([hidden]){flex:none; min-width:84px}
   .lane-panel:not(.open, .broken) .lane-acts > :is(.l-start, .l-logs):not([hidden]){display:none}   /* the way out of a failure stays in sight */
-  .lane-acts > :is(.l-start, .l-boot, .l-logs):not([hidden]){order:9}
+  .lane-acts > :is(.l-start, .l-logs):not([hidden]){order:9}
   /* a failed lane's row: Start, or its Load where nothing is to be started, and its journal: the rest is under More */
   .lane-panel.broken:not(.open) .lane-acts > .btn:not([hidden]){min-width:0; order:0}
   .lane-panel.broken:not(.open) .lane-acts > :is(.l-logs, .l-more):not([hidden]){flex:none; min-width:84px}

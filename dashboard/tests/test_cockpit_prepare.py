@@ -131,6 +131,36 @@ class Prepare(unittest.TestCase):
                 self.assertEqual(cp.start_action("switch", {**base, **bad}), (400, {"error": "invalid Nano settings"}))
         self.assertEqual(cp.start_action("switch", {"target": target, "nano_budget": "compact"})[0], 400)
         self.assertEqual(cp.start_action("clients", base)[0], 400)
+
+    def test_a_lane_is_given_the_boot_alone_by_its_switch_with_boot_only(self):
+        """The page's Start at boot (a lane's card, Now's At boot panel) asks the switch of every target but Nano's, which
+        has its own, with boot "only": switch-model.sh --boot-only, the boot moved and no client or service touched (code
+        review, 2026-12-23: the whole switch pointed opencode at the boot lane while another served, and restarted its
+        web server). Any other value or key with it is refused, and so is it on any action but the switch."""
+        cp = self.cp
+        sh = str(REPO / "switch-model.sh")
+        for target in cp.ACTIONS["switch"]["params"]["target"]:
+            if target == "mistral-5-nano":
+                continue
+            with self.subTest(target=target):
+                asked = {"target": target, "boot": "only"}
+                self.assertEqual(cp.boot_options(asked), {"boot": "only"})
+                self.assertEqual(cp.ACTIONS["switch"]["argv"]({"target": target, **cp.boot_options(asked)}),
+                                 ["bash", sh, target, "--boot-only"])
+                self.assertEqual(cp.job_phrase("switch", asked), f"start {target} at boot, and nothing else")
+        self.assertEqual(cp.boot_options({"target": "stock"}), {})
+        for bad in ({"target": "stock", "boot": "keep"}, {"target": "stock", "boot": True}, {"target": "stock", "boot": "only", "x": 1},
+                    {"target": "mistral-5-nano", "boot": "only"},
+                    {"target": "mistral-5-nano", "boot": "only", "nano_boot": "only"}):
+            with self.subTest(bad=bad):
+                self.assertEqual(cp.start_action("switch", bad)[0], 400)
+        for action, params in (("clients", {"target": "flash-local", "boot": "only"}), ("fetch", {"target": "stock", "boot": "only"})):
+            with self.subTest(action=action):
+                self.assertEqual(cp.start_action(action, params), (400, {"error": "invalid boot setting"}))
+        # Nano's own, as it was
+        self.assertEqual(cp.job_phrase("switch", {"target": "mistral-5-nano", "nano_boot": "only"}),
+                         "start mistral-5-nano at boot, and nothing else")
+        self.assertEqual(cp.job_phrase("switch", {"target": "stock"}), "switch the served target to stock")
         self.assertEqual(cp.ACTIONS["switch"]["argv"]({"target": "stock"}), ["bash", str(REPO / "switch-model.sh"), "stock"])
 
     def test_nano_load_checks_the_bound_snapshot_in_its_own_cache(self):

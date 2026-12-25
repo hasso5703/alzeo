@@ -338,6 +338,9 @@ def job_phrase(action: str, params: dict) -> str:
     if action == "unit":
         return f"{p.get('verb', 'act on')} {str(p.get('unit', '')).replace('.service', '')}"
     if action == "switch":
+        # the boot alone (switch-model.sh --boot-only, Nano's --nano-boot-only): nothing is served from it
+        if p.get("boot") == "only" or p.get("nano_boot") == "only":
+            return f"start {p.get('target', '')} at boot, and nothing else"
         return f"switch the served target to {p.get('target', '')}"
     if action == "flush_cache":
         return "flush the radix cache"
@@ -4344,10 +4347,24 @@ def switch_command(params):
         cmd.extend(["--profile", params["muse_window"], params["muse_memory"]])
     if params.get("nano_boot") == "only":
         cmd.append("--nano-boot-only")
+    elif params.get("boot") == "only":
+        cmd.append("--boot-only")
     elif "nano_window" in params:
         cmd.extend(["--nano-load" if params["nano_boot"] == "keep" else "--nano-profile",
                     params["nano_window"], params["nano_budget"]])
     return cmd
+
+
+def boot_options(params):
+    """{"boot": "only"} for the switch that gives a lane the boot and does nothing else (switch-model.sh --boot-only: the
+    page's Start at boot, on a lane's card and in Now's At boot panel), {} without it. The whole switch pointed opencode's
+    default model, its limits and its compaction at the boot lane while another served, and restarted its web server
+    (code review, 2026-12-23). Nano's is its own nano_boot "only", which nano_options takes."""
+    if "boot" not in params:
+        return {}
+    if set(params) != {"target", "boot"} or params["boot"] != "only" or params["target"] == "mistral-5-nano":
+        raise ValueError("invalid boot setting")
+    return {"boot": "only"}
 
 
 def nano_options(params):
@@ -10093,11 +10110,11 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
             return 400, {"error": f"invalid {key}"}
         clean[key] = val
     try:
-        extra = nano_options(params) or muse_options(params)
+        extra = nano_options(params) or muse_options(params) or boot_options(params)
     except ValueError as exc:
         return 400, {"error": str(exc)}
     if extra and name != "switch":
-        return 400, {"error": f"invalid {'Nano' if 'nano_boot' in extra else 'Muse Glimmer'} settings"}
+        return 400, {"error": f"invalid {'boot setting' if 'boot' in extra else 'Nano settings' if 'nano_boot' in extra else 'Muse Glimmer settings'}"}
     clean.update(extra)
     if name == "unit" and clean["unit"] == AGENT_UNIT and (CONFIG_DIR / "opencode.off").exists():
         return 409, {"error": "OpenCode integration is off. Re-enable with ./install.sh --with-opencode."}

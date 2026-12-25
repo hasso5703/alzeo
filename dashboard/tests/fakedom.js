@@ -194,7 +194,10 @@ class FElement extends FNode {
     let stop = false, now = false;
     ev.stopPropagation = () => { stop = true; };
     ev.stopImmediatePropagation = () => { stop = true; now = true; };
-    ev.preventDefault = ev.preventDefault || (() => {});
+    // said on the event, as a browser says it (defaultPrevented), and to a test that passed its own
+    const own = ev.preventDefault;
+    ev.defaultPrevented = false;
+    ev.preventDefault = function(){ ev.defaultPrevented = true; if (own) own.call(ev); };
     const path = []; for (let n = this; n; n = n.parentNode) path.push(n);
     // capture, from the document down to the target; then the target, then its ancestors up to the document
     for (const n of path.slice().reverse()){
@@ -208,9 +211,21 @@ class FElement extends FNode {
       for (const f of (n._listeners[ev.type] || []).slice()){ f.call(n, ev); if (now) break; }
       if (!now && ev.type === 'click' && n === this && typeof n.onclick === 'function') n.onclick(ev);
     }
-    return true;
+    return !ev.defaultPrevented;
   }
-  click(){ if (this.disabled) return; this.dispatchEvent({type: 'click', bubbles: true}); }
+  // A click as a browser gives it: a checkbox (or a radio input) is ticked before the listeners run, and given back its
+  // state after them when one called preventDefault (HTML's legacy-pre-activation and legacy-canceled-activation
+  // behaviors). Without it a box read after a click said what it was before, whatever the page did, and a test of a
+  // switch the page keeps as the box is (preventDefault) proved nothing of it (code review, 2026-12-23).
+  click(){
+    if (this.disabled) return;
+    const kind = this.localName === 'input' ? String(this.type || '').toLowerCase() : '';
+    const box = kind === 'checkbox' || kind === 'radio', was = this.checked;
+    if (box) this.checked = kind === 'radio' ? true : !was;
+    const ev = {type: 'click', bubbles: true};
+    this.dispatchEvent(ev);
+    if (box && ev.defaultPrevented) this.checked = was;
+  }
   focus(){ if (this.ownerDocument) this.ownerDocument.activeElement = this; }
   blur(){}
   select(){}
