@@ -29,17 +29,17 @@ shares. The model's weights, its speed on one request and its answers are the sa
 | **1M (1,048,576), the default** | no: it would not hold one request | **the default** | the same |
 
 The free memory is the lowest measured on the reference box, 16 requests writing while images and a short video are read, on a
-box that serves nothing else (117 GiB free before the start). **Compact** is made for one long conversation at a time, or a few
+box that serves nothing else (117 GiB free before the start). It is 2 to 3 GiB less once the largest pictures have been read. **Compact** is made for one long conversation at a time, or a few
 shorter ones, and leaves room for other programs. **Balanced** holds 1.2 million tokens, whatever the window: one conversation
 of 1M, or nine of 128K. **Maximum** takes what the box can give, for many long conversations at once. A smaller window does not
 take less memory by itself: the cache does. What does not fit waits its turn, and the conversations not used for the longest
 leave the cache first: they are read again when they come back.
 
 **Each choice needs its memory free before it starts**: what it takes at its lowest, a video of five minutes included
-([below](#images-and-videos)), and 4 GiB for the box: 57 GiB for 128K on Compact, 95 for Balanced. With less, the cockpit
+([below](#images-and-videos)), and 4 GiB for the box: 57 GiB for 128K on Compact, 96 for Balanced. With less, the cockpit
 refuses the Load before it stops anything, says what holds the memory, and shows the choices that fit; a start waits ten
 minutes for the memory to come back, then stops and says why. Maximum starts with a smaller cache, down to 100 GiB free: it
-held 1,183,676 tokens there.
+held 1,183,676 tokens there. The DERISKED checkpoint takes 8.2 GiB more, and 110 GiB free at least for 1M on Maximum.
 
 - The cockpit: **Lanes**, the **Muse Glimmer 1.5 30B** card, then **Load** (or **Change context & memory** while it serves).
 - A terminal: `./switch-model.sh muse-glimmer --profile 256k compact`, then the commands it prints. The window is `128k`,
@@ -63,7 +63,8 @@ compacted at the right place.
 box, during most of which the lane writes nothing else, and take about 10 GiB of the box's memory until then. The pinned image
 took 20 GiB for it, and encoded it again for each part of the prompt: the lane fixes that too, at each start
 ([upstream.md](upstream.md)). It keeps what it encoded of two such videos in one conversation. With a third, each part of the
-prompt encodes them all again: ask about it in a new conversation.
+prompt encodes them all again: ask about it in a new conversation. On Maximum, ask about one at a time: two together can
+pass what its container may hold, and the lane starts again.
 
 **SGLang's cookbook serves this checkpoint with its vision cut off** (`--language-model-only`). That rule comes from its page
 for Muse Glimmer 1.0, whose NVFP4 build had no vision weights. Meta Models' NVFP4 of 1.5 has them (1,159 tensors), and Meta's
@@ -248,10 +249,10 @@ the model's first is never an answer.
 
 On 2026-12-25, on an ASUS Ascent GX10 (128 GB, NVIDIA driver 580.196.07), with this lane's image, revisions and flags, and
 the GPU clock capped at 2,000 MHz where it can run at 2,411: these speeds are a floor. Both checkpoints at the default choice,
-with their own sampling where a tool names none. The memory above and the long videos were measured on the lane as it ships.
-The speeds, the long texts and the tool calls came a few hours before its last two fixes (one `<|begin_of_text|>`, a video
-prepared in parts), on a cache of 1,064,960 tokens. The pictures, GSM8K and HumanEval came with the first of the two, and one
-more run of `./bench/bench.sh` then gave 59.7 and 45.3 tok/s.
+with their own sampling where a tool names none. The long videos and Maximum were measured on the lane as it ships. The memory
+of the other choices, the speeds, the long texts and the tool calls came a few hours before its last two fixes (one
+`<|begin_of_text|>`, a video prepared in parts), the speeds on a cache of 1,064,960 tokens. The pictures, GSM8K and HumanEval
+came with the first of the two, and one more run of `./bench/bench.sh` then gave 59.7 and 45.3 tok/s.
 
 | Measure | Meta Models' | DERISKED |
 |---|---|---|
@@ -266,7 +267,7 @@ more run of `./bench/bench.sh` then gave 59.7 and 45.3 tok/s.
 | GSM8K, 200 problems, `low` effort | 195 and 195 right, in two passes | 197 |
 | HumanEval, 164 problems, `low` effort | 162 and 160 right, in two passes | 161 |
 | tool calls (`tools/tools-check.py`) | 15 cases of 15 | 15 of 15 |
-| ready after its start | 131 to 155 s, 267 the first time | 204 s |
+| ready after its start | 131 to 170 s, 267 the first time | 204 s |
 
 Claude Code, opencode, Hermes, pi, LiteLLM, the OpenAI and Anthropic SDKs and fetch from Node and from Bun answered through the
 proxy. None of them sent a temperature of its own, so the model kept Meta's.

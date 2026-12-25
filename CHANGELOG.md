@@ -12,8 +12,8 @@ runs of `bench.sh`), 197 in all with 16 writing prose at once and 354 writing co
 
 - **You choose the window of a request and the memory of the cache all requests share**, in the cockpit's Load or with
   `./switch-model.sh muse-glimmer --profile 256k compact`: 128K, 256K, 512K or 1M, and Compact, Balanced or Maximum. By
-  default 1M on Balanced, which holds a whole conversation of a million tokens and leaves 35.7 GiB free at its lowest, 25
-  while a video of five minutes is read. Compact leaves up to 74.3. An update and a switch of checkpoint keep the choice, and
+  default 1M on Balanced, which holds a whole conversation of a million tokens and leaves about 33 GiB free at its lowest, 25
+  while a video of five minutes is read. Compact leaves up to 74. An update and a switch of checkpoint keep the choice, and
   the limits of opencode, pi and Claude Code follow it. A choice the box has no room for now is refused before the lane that
   serves stops, from what each was measured to take, and the window says which ones fit.
 - **It reads images and videos**, which SGLang's cookbook leaves out of this checkpoint: its page keeps a rule of Muse Glimmer
