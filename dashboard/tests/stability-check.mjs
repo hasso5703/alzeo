@@ -255,8 +255,10 @@ try {
       const image = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1754"><rect width="1240" height="1754" fill="#fff"/></svg>');
       OCR.docs = [{id: 'a4', name: 'a4.pdf', mime: 'application/pdf', state: 'done', order: [0], of: 1, pages: {0: {image, page}}, errors: [], took: 1}];
       OCR.current = 'a4'; OCR.page = 0; ocrStage();
-      await document.querySelector('.ocr-fig img').decode();
-      const box = e => e.getBoundingClientRect(), frame = box($('ocr-screen')), fig = box(document.querySelector('.ocr-fig'));
+      // the page as it stands once its picture is drawn: a redraw of the stage meanwhile puts another picture in place, not yet read
+      const box = e => e.getBoundingClientRect(), drawn = () => { const im = document.querySelector('.ocr-fig img'); return !!im && im.complete && box(im).height > 300; };
+      for (let i = 0; i < 100 && !drawn(); i++) await new Promise(r => setTimeout(r, 20));
+      const frame = box($('ocr-screen')), fig = box(document.querySelector('.ocr-fig'));
       return {past: Math.round(Math.max(fig.bottom, box(document.querySelector('.ocr-split')).bottom) - frame.bottom), fig: Math.round(fig.height)}; })()`);
     ok(`${w} px: an A4 page read stays in its frame`, past.fig > 300 && past.past <= 1, JSON.stringify(past));
   }
