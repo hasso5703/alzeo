@@ -1613,7 +1613,7 @@ body.agentmax .view{animation:none}
 .ocr-bar .seg{margin-left:auto}
 #ocr-modes button{padding-inline:10px; min-width:0}
 .ocr-pageno{font-variant-numeric:tabular-nums; color:var(--fg-2); min-width:7em; text-align:center}
-.ocr-screen{min-height:240px; overflow:visible}
+.ocr-screen{min-height:240px; overflow:visible; container-type:inline-size}
 /* a page read grows its frame: with a min-height of its own, a box with an aspect-ratio no longer grows with what it holds,
    and an A4 page ran past the 16:9 frame (discussion #104) */
 .ocr-screen:has(.ocr-split){aspect-ratio:auto}
@@ -1639,6 +1639,13 @@ body.agentmax .view{animation:none}
 .ocr-tablebox .scroll-x{max-width:100%}
 .ocr-table td, .ocr-table th{white-space:normal; vertical-align:top}
 .ocr-src{margin:0; white-space:pre-wrap; word-break:break-word; max-height:70vh; overflow:auto; font-size:var(--t-13)}
+/* a page and its text side by side only where each has the width to be read: on a 1200 px window, beside the list of the
+   documents, the page was 149 px wide */
+@container (max-width: 700px){
+  .ocr-split{grid-template-columns:minmax(0, 1fr)}
+  .ocr-page{position:static}
+  .ocr-read{max-height:none}
+}
 @media (max-width: 900px){
   .ocr-split{grid-template-columns:minmax(0, 1fr); padding:var(--s-3)}
   .ocr-page{position:static}
