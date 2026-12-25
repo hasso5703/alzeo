@@ -18,6 +18,10 @@ Group=__GROUP__
 Environment=HF_HOME=__HF_CACHE__
 Environment=ALZ_NANO_DRAFT_STEPS=3
 Environment=ALZ_NANO_WINDOW=__MAXLEN__
+# --compilation-config.decode_cudagraph_capture_request_sizes: the numbers of requests a decoding step is prepared for, a step
+# of fewer requests running as the next one up. Each request is four rows (three drafts and the token before them), and the
+# engine's projection of the recurrent state has a fast kernel for 4, 8, 16, 32, 48, 64, 96 and 128 rows only. vLLM's own list
+# (every second number) sent 5, 6, 9, 10, 13 and 14 requests through 24, 40 and 56 rows, where every layer unfolds its weights.
 RuntimeDirectory=qwen38-mistral-5-nano
 RuntimeDirectoryMode=0700
 ExecStartPre=-/usr/bin/docker rm -f qwen38-mistral-5-nano
@@ -49,6 +53,7 @@ ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-mi
     --prefix-match-unit 64 --enable-mamba-shared-prefix-checkpoint \
     --max-model-len __MAXLEN__ --gpu-memory-utilization __GMU__ --max-num-seqs __SEQS__ \
     --max-num-batched-tokens 8192 --mm-encoder-attn-backend TORCH_SDPA \
+    "--compilation-config.decode_cudagraph_capture_request_sizes=[1,2,4,8,12,16,24,32]" \
     --linear-backend b12x --moe-backend humming --kv-cache-dtype fp8_ds_mla \
     --allowed-media-domains media.invalid --middleware vllm_engine_auth.RequireKey \
     --host __ENGINE_BIND__ --port __PORT__ \

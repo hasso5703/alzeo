@@ -95,6 +95,18 @@ esac''')
         self.assertNotIn("sudo ", log)
         self.assertNotIn("docker run", log)
 
+    def test_every_number_of_requests_a_step_is_prepared_for_has_a_fast_projection(self):
+        """A step of fewer requests runs as the next one up, each request a row for its last token and one for each draft. The
+        engine's kernel of the recurrent state has a plan for these numbers of rows only: at 5, 6, 9 and 10 requests the lane
+        ran 24 and 40, which have none, and every layer unfolded its weights at each step."""
+        self.render()
+        unit = self.unit.read_text()
+        sizes = json.loads(re.search(r'"--compilation-config\.decode_cudagraph_capture_request_sizes=(\[[0-9,]+\])"', unit).group(1))
+        rows = 1 + int(re.search(r"^Environment=ALZ_NANO_DRAFT_STEPS=(\d+)$", unit, re.M).group(1))
+        self.assertLessEqual({n * rows for n in sizes}, {2, 3, 4, 5, 6, 7, 8, 16, 32, 48, 64, 96, 128})
+        self.assertEqual(sizes, sorted(set(sizes)))
+        self.assertEqual(sizes[-1], int(re.search(r"--max-num-seqs (\d+)", unit).group(1)), "the most requests the lane takes")
+
     def test_load_distinguishes_the_gpu_conflict_from_cpu_memory_advice(self):
         self.fake("sudo", '''echo "sudo $*" >>"$LOG"
 [ "$*" = "systemctl daemon-reload" ]''')
