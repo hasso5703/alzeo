@@ -12,12 +12,21 @@ login. There is no telemetry and no
 phone-home: every byte that leaves the box is a download the installer names
 (Hugging Face, the image registry, and GitHub: the one-liner's clone and the pinned
 opencode release) or a request you sent. One exception, added in v1.15.2 and named here
-because it is one: the cockpit asks GitHub's public releases endpoint whether a newer
+because it is one: the cockpit asks GitHub's public releases endpoint
+(`https://api.github.com/repos/hasso5703/alzeo/releases/latest`) whether a newer
 release exists, so that a box running an old version is told rather than left to find
 out. Once it has an answer it asks again six hours later; a check that fails is retried
-after one minute, then two, four, eight and so on up to six hours. It sends nothing but the
+after one minute, then two, four, eight and so on up to six hours. On a box that is behind,
+opening the Updates view asks GitHub once more, for the list of releases
+(`https://api.github.com/repos/hasso5703/alzeo/releases?per_page=100`, one page of a hundred), so that
+the view says what each one changes before you update: once in six hours too whatever the page
+does, retried on the same schedule, not before the time GitHub names when it refuses for its
+rate limit, and never on a box that runs the latest release. The
+notes it reads are somebody else's text: the cockpit keeps each release's version, title,
+date and notes, bounded in size, follows no address they name, and the page draws them as
+text, never as HTML. It sends nothing but the
 cockpit's version in a `User-Agent`, it reads a public URL that needs no credential, and
-`COCKPIT_UPDATE_CHECK=0` turns it off, after which the cockpit says nothing about
+`COCKPIT_UPDATE_CHECK=0` turns both off, after which the cockpit says nothing about
 newer releases at all (its Settings view keeps a link to the release notes on GitHub, which the page never
 fetches: the user opens it or not). That includes the typed
 decisions route (`POST /v1/systemone`, v6.19): it speaks the wire contract of a hosted

@@ -351,6 +351,8 @@ function makeWindow(tree, opts = {}){
     fetch: (url, init) => { fetches.push({url: String(url), init: init || {}, at: clock.now});
       return win.__fetch ? Promise.resolve().then(() => win.__fetch(String(url), init || {})) : new Promise(() => {}); },
     __fetches: fetches, __clock: clock,
+    // the real clock, in ms, for a test that bounds how long the page's own code takes: the page's Date is the virtual one
+    __wall: () => performance.now(),
     // a fetch Response the way the page reads one
     __response: (status, body) => ({status, ok: status >= 200 && status < 300,
                                     json: async () => (typeof body === 'string' ? JSON.parse(body) : body),

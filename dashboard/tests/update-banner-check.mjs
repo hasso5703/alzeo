@@ -145,6 +145,24 @@ try {
   const blk = JSON.parse(block);
   ok('and gives the command, apart, with a copy icon', /^cd \S+ && /.test(blk.cmd || '') && (blk.cmd || '').endsWith(` && ${ONE}`)
      && blk.label === 'Copy the command' && blk.icon && blk.text === '' && !/git pull/.test(s), block);
+  // what is out, before the command that installs it (discussion #97): the release's title, its notes on GitHub, and
+  // the way to what each release since this box's changes. A real press on the banner's button; this cockpit's own
+  // check is off, which its Updates view then says instead of a list.
+  const news = JSON.parse(await evalJs(`(async () => { const keep = HANDLERS.update; HANDLERS.update = [];
+    try { F.update = ${JSON.stringify({ ...BEHIND, latest_title: 'a title <b>of text</b>' })}; renderBanners(lastState || {}, lastErrors || {}); renderNotices(); setNotices(true);
+      const b = [...document.querySelectorAll('#banners .banner')].find(e => /is out; this box runs/.test(e.textContent));
+      const a = b.querySelector('.bacts a'), go = b.querySelector('.bacts button'), box = go.getBoundingClientRect();
+      const out = { text: b.querySelector('.t').textContent, made: b.querySelectorAll('.t *').length, href: a.href, target: a.target, rel: a.rel,
+                    words: go.textContent, seen: box.width > 0 && box.height > 0 };
+      go.click(); await new Promise(r => setTimeout(r, 800));
+      Object.assign(out, { view: activeView, focus: document.activeElement.id, open: document.getElementById('notices').classList.contains('open'),
+                           line: document.getElementById('upd-new-line').textContent, list: document.getElementById('upd-new').hidden });
+      showView('now'); return JSON.stringify(out); } finally { HANDLERS.update = keep; } })()`));
+  ok('the banner says the release by its title, as text', news.text.startsWith('v1.99.0: a title <b>of text</b>. The update keeps') && news.made === 0, JSON.stringify(news));
+  ok('and links its notes on GitHub, in a new tab', news.href === 'https://github.com/hasso5703/alzeo/releases/tag/v1.99.0'
+     && news.target === '_blank' && news.rel === 'noopener', JSON.stringify(news));
+  ok('its button opens Updates on What\'s new, which says what this cockpit knows', news.words === 'What the update changes' && news.seen
+     && news.view === 'updates' && news.focus === 'h-upd-new' && news.open === false && /update check is off/.test(news.line) && news.list === true, JSON.stringify(news));
   // every copy control of the page, the banner's included, is an icon with its border seen at rest,
   // and no button still spends a line on the word Copy (2026-11-12)
   const looks = await onBehind(`return JSON.stringify({ icons: [...document.querySelectorAll('button.copy-icon')]

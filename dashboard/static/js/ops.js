@@ -813,7 +813,7 @@ function drawUpdates(){
   rows.push(['Alzeo', `${ver}, ${c.channel === 'edge' ? 'edge channel (main)' : 'stable channel'}`,
     u.checked === false ? 'not checked: the update check is off' : u.latest ? `${u.latest}, the latest release` : 'not known: GitHub did not answer',
     run ? (run.to ? `Installing ${run.to} now.` : 'The installer is running now.')
-      : u.behind ? `${u.latest} is out: the command under this table updates the box, in a terminal on it.`
+      : u.behind ? `${u.latest} is out: What’s new, under this table, says what it changes, and the command after it updates the box, in a terminal on it.`
       : u.latest ? 'Up to date.' : 'The command under this table updates the box, in a terminal on it.']);
   const oc = (a.server || {}).version || a.binary;
   rows.push(['opencode', oc || (a.enabled === false ? 'not set up as the Agent' : 'not read yet'),
@@ -854,6 +854,187 @@ async function checkUpdates(fresh){
   finally{ setOff(b, ''); }
 }
 onShow('updates', () => checkUpdates(false));
+
+// ── What's new (discussion #97): what each release this box does not run yet changes, read before the update ───────
+// /api/release-notes gives each of them (version, title, date, notes) when the view opens and when the update check's
+// answer changes; how often GitHub is asked is the server's to decide, so nothing here asks it again.
+// The notes are GitHub's words, not this box's, on a page that starts and stops the engines: they are drawn as text
+// nodes, like everything on this page. Of Markdown, only what these notes are written with is read (paragraphs and
+// list items wrapped over several lines, headings, code, bold, links, pictures by their words), and anything else stays
+// the characters it is: a tag in a release's notes is shown, never made. ocr.js reads Markdown too, a model's page:
+// one line a block, formulas, tables with their CSV, no link; these notes are wrapped at 100 columns and link the
+// guides, so they have a reader of their own.
+// A link is made only of an https address written whole, with no user or password in it, and its host is said when
+// it is not GitHub: a link's words are its author's, where it leads is the page's to say. Returns that host, or ''.
+function mdHref(s){
+  const m = /^https:\/\/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::\d{1,5})?(?:[/?#][^\s<>"\\^`{|}]*)?$/i.exec(s || '');
+  return m ? m[1].toLowerCase() : '';
+}
+function mdInline(box, text){
+  // the words of a link or a picture hold no '[': searched from each '[' to the line's end, 40 000 of them took 1.7 s
+  // (review, 2026-12-23); each search now stops at the next '[', and a line is read in one pass
+  const re = /`([^`\n]+)`|!\[([^[\]\n]*)\]\([^()\s]*\)|\[([^[\]\n]+)\]\(([^()\s]+)\)|\*\*([^*\n]+)\*\*/g;
+  let at = 0, m;
+  while ((m = re.exec(text))){
+    if (m.index > at) box.append(text.slice(at, m.index));
+    if (m[1] != null) box.append(el('code', null, m[1]));
+    else if (m[2] != null) box.append(m[2]);            // a picture: its words, the page loads nothing from elsewhere
+    else if (m[5] != null){ const b = el('b'); mdInline(b, m[5]); box.append(b); }
+    else {
+      const host = mdHref(m[4]);
+      if (!host) mdInline(box, m[3]);                   // no address this page opens: the link's words alone
+      else {
+        const a = outLink('', m[4], host === 'github.com' ? 'GitHub' : host); mdInline(a, m[3]); box.append(a);
+        if (host !== 'github.com') box.append(` (${host})`);
+      }
+    }
+    at = re.lastIndex;
+  }
+  if (at < text.length) box.append(text.slice(at));
+}
+// A heading's words without its closing #s, which go when a space comes before them ("# C#" keeps its own). Cut by
+// hand: a pattern that looked for them from each space of the line took 1.6 s for 40 000 of them (review, 2026-12-23).
+function mdHeading(s){
+  let end = s.length;
+  while (end && s[end - 1] === '#') end--;
+  return end < s.length && end && /\s/.test(s[end - 1]) ? s.slice(0, end).trimEnd() : s;
+}
+// The notes as units a reader takes one at a time: {k: 'p' | 'li' | 'h' | 'pre', text[, n]} (n: a numbered item's number).
+// The patterns of a line take 's': without it '.' stops at a U+2028, which is no line end to the notes, and the
+// spaces before it were given back one at a time (a heading of 4 000 characters, 2.8 s)
+function mdUnits(text){
+  const out = []; let cur = null, fence = null;
+  String(text || '').split('\n').forEach(raw => {
+    const line = raw.trim();
+    let m;
+    if (fence){
+      if (!line.startsWith('```')) fence.push(raw);
+      else { if (fence.length) out.push({k: 'pre', text: fence.join('\n')}); fence = null; }
+    }
+    else if (line.startsWith('```')){ cur = null; fence = []; }
+    // an empty line, or a rule, ends what was being read
+    else if (!line || /^(-{3,}|\*{3,}|_{3,})$/.test(line)) cur = null;
+    else if ((m = /^#{1,6}\s+(.*)$/s.exec(line))){ cur = null; const h = mdHeading(m[1]); if (h) out.push({k: 'h', text: h}); }
+    else if ((m = /^[-*+]\s+(.*)$/s.exec(line))) out.push(cur = {k: 'li', text: m[1]});
+    // a number opens an item at the start of a block or after a numbered item: "2026. The lane" at the start of a
+    // wrapped line is the end of a sentence
+    else if ((m = /^(\d{1,9})[.)]\s+(.*)$/s.exec(line)) && (!cur || cur.n != null)) out.push(cur = {k: 'li', n: Number(m[1]), text: m[2]});
+    // a table: its lines as they are written
+    else if (line.startsWith('|')){ if (cur && cur.k === 'pre') cur.text += '\n' + line; else out.push(cur = {k: 'pre', text: line}); }
+    else if (cur && cur.k !== 'pre') cur.text += ' ' + line;
+    else out.push(cur = {k: 'p', text: line});
+  });
+  if (fence && fence.length) out.push({k: 'pre', text: fence.join('\n')});
+  return out;
+}
+function mdDraw(box, units){
+  let list = null;
+  units.forEach(u => {
+    if (u.k === 'li'){
+      const kind = u.n != null ? 'ol' : 'ul';
+      // a numbered list cut by the fold goes on from its number
+      if (!list || list.localName !== kind){ list = el(kind); if (u.n > 1) list.setAttribute('start', String(u.n)); box.append(list); }
+      const li = el('li'); mdInline(li, u.text); list.append(li); return;
+    }
+    list = null;
+    if (u.k === 'pre'){ box.append(el('pre', 'cmd', u.text)); return; }
+    // a heading of the notes sits under its release's own (h3)
+    const n = el(u.k === 'h' ? 'h4' : 'p'); mdInline(n, u.text); box.append(n);
+  });
+}
+// How much of a release's notes shows before its button: the first three units, fewer once they pass about six lines
+function mdFold(units){ let n = 0, chars = 0; while (n < units.length && n < 3 && chars < 400) chars += units[n++].text.length; return n; }
+
+const NEWS = {d: null, err: '', key: '', sig: null, open: new Set()};
+// limit: 60 requests an hour for an address that names no account, shared by all that sits behind it
+const NEWS_WHY = {limit: 'GitHub’s limit of requests for this address is reached', 'no answer': 'GitHub did not answer'};
+// what the update check knows when it has no latest release (cockpit.py, release_notes: check). Before its first answer
+// the view said GitHub did not answer, while nothing had been asked of it (review, 2026-12-23).
+const NEWS_UNKNOWN = {
+  pending: 'Not known yet: the update check has not heard from GitHub yet. This view reads its answer as soon as it comes.',
+  'no version': 'Not known: GitHub’s latest release is tagged with no version number.',
+  'no answer': 'Not known: GitHub did not answer the update check. The cockpit asks again by itself.'};
+function newsEntry(r){
+  const tag = String(r.tag || ''), li = el('li', 'relnote'), meta = el('p', 'muted'), when = r.at ? new Date(r.at) : null;
+  if (when && !isNaN(when)) meta.append(`Published ${when.toLocaleDateString([], {day: 'numeric', month: 'long', year: 'numeric'})}. `);
+  const a = outLink(`The notes of ${tag} on GitHub`, notesUrl(tag)); a.dataset.fk = 'notes ' + tag; meta.append(a);
+  const units = mdUnits(r.body), fold = mdFold(units), head = el('div', 'md');
+  const cut = () => el('p', 'muted', 'These notes are longer than the cockpit keeps: they go on on GitHub.');
+  mdDraw(head, units.slice(0, fold));
+  if (!units.length) head.append(el('p', 'muted', 'This release has no notes.'));
+  li.append(el('h3', null, r.title ? `${tag}: ${r.title}` : tag), meta, head);
+  if (fold < units.length){
+    // the rest behind a button that says what it shows and whose: it comes before what it opens, which is drawn when
+    // first read (a box a hundred releases behind draws a hundred beginnings) and is no part of the page while closed
+    const rest = el('div', 'md'), b = el('button', 'btn sm'); rest.id = 'rn-rest-' + tag.replace(/[^0-9a-z]/gi, '-');
+    b.type = 'button'; b.dataset.fk = 'fold ' + tag; b.setAttribute('aria-controls', rest.id);
+    const set = open => {
+      if (open && !rest.firstChild){ mdDraw(rest, units.slice(fold)); if (r.cut) rest.append(cut()); }
+      rest.hidden = !open; b.setAttribute('aria-expanded', String(open));
+      setText(b, `${open ? 'Hide' : 'Show'} the rest of ${tag}’s notes`);
+      if (open) NEWS.open.add(tag); else NEWS.open.delete(tag);
+    };
+    b.addEventListener('click', () => set(rest.hidden));
+    set(NEWS.open.has(tag));
+    li.append(b, rest);
+  }
+  else if (r.cut) li.append(cut());
+  return li;
+}
+function drawNews(){
+  const box = $('upd-new'); if (!box) return;
+  const d = NEWS.d, rel = (d && d.releases) || [], n = rel.length;
+  const known = !!d && /^v?\d+\.\d+(\.\d+)?$/.test(d.installed || '');
+  let line;
+  if (!d) line = NEWS.err ? `The notes could not be read from this cockpit: ${NEWS.err}.` : 'Read when this page opens.';
+  else if (d.checked === false) line = 'The update check is off (COCKPIT_UPDATE_CHECK=0): this cockpit asks GitHub nothing, and reads no release notes.';
+  else if (!d.latest) line = NEWS_UNKNOWN[d.check] || NEWS_UNKNOWN['no answer'];
+  // a box whose release is not known ("unknown": installed.json unreadable) is behind no release, and up to date neither
+  else if (!d.behind) line = known ? `Nothing newer than what this box runs: ${d.latest} is the latest release.`
+    : `${d.latest} is the latest release. Which release this box runs is not known, so whether that one is newer is not said here.`;
+  // GitHub gave no list: what the check's own answer says of the latest release is all there is, and that is said
+  else if (d.partial) line = `${d.latest} is out. ${n ? 'Its notes are below. The list of the releases before it' : 'Its notes'} could not be read (${NEWS_WHY[d.partial] || NEWS_WHY['no answer']}): the cockpit asks again later.`;
+  else if (!n) line = `${d.latest} is out, and GitHub gave no notes for it.`;
+  // older: the list is one answer of GitHub, full, and this box is further behind: it holds the newest releases only
+  else line = `${d.older ? (n === 1 ? 'The newest release' : `The ${n} newest releases`) : n === 1 ? 'One release' : n + ' releases'} `
+    + `${known ? 'since ' + d.installed : 'newer than what this box runs'}${n > 1 ? ', the newest first' : ''}: what the update brings.`
+    + (d.older ? ' Older ones are not listed here.' : '');
+  // the edge channel's update installs main (get.sh), past the latest release: what main holds after it has no notes
+  if (d && d.behind && (F.config || {}).channel === 'edge')
+    line += ` This box follows main (the edge channel): its update installs main, which also holds whatever came after ${d.latest} and is in no release notes yet.`;
+  // a reading that fails after one that worked leaves that one on the page, said as such
+  if (d && NEWS.err) line += ` The notes could not be read again from this cockpit (${NEWS.err}): this is what the reading before said.`;
+  setText('upd-new-line', line);
+  // drawn again only when the releases changed: an open one stays open, and the focus stays where it was
+  const sig = JSON.stringify(rel);
+  if (sig === NEWS.sig) return;
+  NEWS.sig = sig;
+  const fk = focusKey(box);
+  clear(box); box.hidden = !n;
+  rel.forEach(r => box.append(newsEntry(r)));
+  if (fk) refocus(box, fk);
+}
+async function readNews(){
+  try{
+    const r = await fetch('/api/release-notes'); if (r.status === 401) return login(); if (!r.ok) throw new Error('HTTP ' + r.status);
+    NEWS.d = await r.json(); NEWS.err = '';
+  }catch(e){ NEWS.err = e.message; }
+  drawNews();
+}
+// From the notice that a release is out to what it changes: the Updates view at its What's new panel, whose heading
+// takes the focus, so that a screen reader starts there and not at the view's top
+function showWhatsNew(){
+  setNotices(false); showView('updates');
+  const h = $('h-upd-new'); if (!h) return;
+  h.tabIndex = -1; h.focus({preventScroll: true}); h.scrollIntoView({block: 'start'});
+}
+onShow('updates', readNews);
+// another release out, or this box updated, while the view is open: read again (the server has it already)
+on('update', d => {
+  const key = [d.installed, d.latest, d.behind, d.checked].join('|');
+  if (key === NEWS.key) return;
+  NEWS.key = key; if (activeView === 'updates') readNews();
+});
 // A job that changes the lanes or the caches: Library reads them again, at once when it is open,
 // else at its next opening. The checkpoints were read once per page, so a Load or a Download
 // made elsewhere left Library saying what was there before (found in review, 2026-10-15).
@@ -1131,6 +1312,18 @@ function whatsNew(){
   const href = 'https://github.com/hasso5703/alzeo/releases' + (out ? '/tag/' + v : '');
   setText(a, out ? `The notes of ${v}` : 'The release notes');
   if (a.getAttribute('href') !== href) a.setAttribute('href', href);
+  // A release this box does not run yet comes first, with its title (discussion #97): its notes are what one reads
+  // before updating. Its link is made once and kept while that lasts, for the same reason as the two above. Not for
+  // the very version this cockpit runs, which "behind" names for the time of its own install (the record is written
+  // at its end): the line said its notes twice, as out and as running.
+  const o = $('rp-out'), u = F.update || {}; if (!o) return;
+  if (!(u.behind && u.latest) || (out && last.join('.') === cur.join('.'))){ if (o.firstChild) clear(o); setText('rp-run', ''); return; }
+  if (!o.firstChild){ const n = outLink('', RELEASES_URL); n.id = 'rp-out-notes'; o.append(n, el('span')); }
+  const n = o.firstChild, to = notesUrl(u.latest);
+  setText(n, `The notes of ${u.latest}`);
+  if (n.getAttribute('href') !== to) n.setAttribute('href', to);
+  setText(o.lastChild, `, which is out${u.latest_title ? ': ' + endStop(u.latest_title) : '.'} `);
+  setText('rp-run', out ? ', which this box runs' : '');
 }
 on('config', d => {
   setText('ck-ver', d.version || '?');

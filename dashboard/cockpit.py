@@ -3726,6 +3726,7 @@ def agent_relay_thread():
 # nothing but the cockpit's version in a User-Agent; COCKPIT_UPDATE_CHECK=0 turns it off
 # and the cockpit then says nothing about releases at all. SECURITY.md states both.
 UPDATE_CHECK = os.environ.get("COCKPIT_UPDATE_CHECK", "1") != "0"
+# note: what the same answer says of that release (its title, its notes, its date), kept with its tag
 _RELEASE = {"latest": None, "ts": 0.0, "fails": 0, "answered": False}
 
 
@@ -3749,6 +3750,156 @@ def _newer(there, installed) -> bool:
         return bool(b and t >= b)
     h = _semver(installed)
     return bool(h and t > h)
+
+
+# ---- "what a newer release changes" (discussion #97) ---------------------------------
+# The banner said a release was out and gave the command; what it changed was one link in Settings, to GitHub. The
+# check's own answer holds the latest release's title and notes, so they are kept with its tag: the title goes with
+# the update's state, the notes wait for the Updates view to ask (release_notes), with those of each release between
+# this box's and the latest, read from the same endpoint's list. All of it is somebody else's text on a page that can
+# start and stop this box's engines: only a tag that is a version, a title and notes cut to a size and cleared of the
+# characters that are no text are kept, the page draws them as text nodes, and no address the answer names is used
+# (the link to a release's notes is built here, from its tag).
+NOTE_TITLE_MAX, NOTE_BODY_MAX = 200, 40000
+# GitHub's most in one answer. Its list came the newest first each time it was read (2026-12-23) and its documentation
+# states no order, so the order is made here, by version; a box further behind than one answer holds is told so.
+NOTES_PAGE = 100
+NOTES_TTL_S = 21600.0
+# until: no question before that time, which GitHub named when it refused for its rate limit
+_NOTES: dict = {"for": None, "ts": 0.0, "fails": 0, "list": None, "full": False, "why": None, "until": 0.0}
+_NOTES_LOCK = threading.Lock()
+# Unicode's control characters but the tab and the line feed (Cc), and its format characters (Cf, every one of Unicode
+# 15.0): the marks that set, embed, override or isolate a line's direction, the characters of no width, the tags. With
+# them a title or a line of notes reads on screen as other words than the ones it holds, or holds words that do not
+# show. The marks of U+200E, U+200F and U+061C and the characters of no width were kept until a review (2026-12-23).
+NOT_TEXT_RE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\xad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e"
+                         "\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd"
+                         "\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]")
+
+
+def _plain(value) -> str:
+    """A string of GitHub's answer as text: its line ends as \\n, nothing of NOT_TEXT_RE. Anything but a string is
+    no text at all (a field of another type is an answer this code does not know)."""
+    if not isinstance(value, str):
+        return ""
+    return NOT_TEXT_RE.sub("", value.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def release_title(tag: str, name) -> str:
+    """A release's title on one line, without its own version in front. This project's titles come both ways
+    ("v1.70.0 (2026-12-22): Mistral 5 Nano...", "opencode 2.5.1, the pin of the Agent view"), and the page says the
+    version itself: said twice it read "v1.70.0: v1.70.0 (2026-12-22): ...". Empty for a release named by its tag
+    alone."""
+    text = " ".join(_plain(name).split())
+    m = re.match(r"(v?\d+\.\d+(?:\.\d+)?)(?![\w.])(?:\s*\(\d{4}-\d\d-\d\d\))?\s*[:,]?\s*", text)
+    if m and _semver(m.group(1)) == _semver(tag):
+        text = text[m.end():]
+    return text if len(text) <= NOTE_TITLE_MAX else text[:NOTE_TITLE_MAX - 1].rstrip() + "…"
+
+
+def _release_note(j) -> dict | None:
+    """{tag, title, at, body, cut} of one release of GitHub's answer, or None for what is no published release of a
+    version (a draft, a prerelease, a tag outside the numbers, an entry of another shape). cut: its notes are longer
+    than NOTE_BODY_MAX and end there."""
+    if not isinstance(j, dict) or j.get("draft") or j.get("prerelease"):
+        return None
+    tag = j.get("tag_name")
+    tag = tag.strip() if isinstance(tag, str) else ""
+    if not _semver(tag):
+        return None
+    body, at = _plain(j.get("body")).strip(), j.get("published_at")
+    return {"tag": tag, "title": release_title(tag, j.get("name")),
+            "at": at if isinstance(at, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", at) else None,
+            "body": body[:NOTE_BODY_MAX], "cut": len(body) > NOTE_BODY_MAX}
+
+
+def _limited_until(e, now: float) -> float:
+    """When GitHub lets this address ask again, for a refusal that is its rate limit, else 0. An anonymous address
+    has 60 requests an hour for the whole of its API, shared by everything behind that address; past them GitHub
+    answers 403 or 429 with x-ratelimit-remaining at 0 and the time the hour ends in x-ratelimit-reset, or a
+    retry-after for its other limits, and asks not to be asked before (its REST documentation, "Rate limits for the
+    REST API": going on "may result in the banning of your integration"). A time it does not give in numbers is an
+    hour (one that is no finite number too: with "nan" for a wait, no time ever came and the list was never asked
+    again); never under a minute, never past NOTES_TTL_S."""
+    if not isinstance(e, urllib.error.HTTPError) or e.code not in (403, 429):
+        return 0.0
+    said = e.headers or {}
+    after, left, reset = (said.get(k) for k in ("retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"))
+    if not after and left != "0":
+        return 0.0                    # refused for another reason: retried as any failure
+    try:
+        wait = float(after) if after else float(reset) - now
+    except (TypeError, ValueError):
+        wait = 3600.0
+    if not math.isfinite(wait):
+        wait = 3600.0
+    return now + min(max(wait, 60.0), NOTES_TTL_S)
+
+
+def _latest_note() -> dict | None:
+    """What the check's answer said of the latest release, or None when it said nothing of that very tag."""
+    note = _RELEASE.get("note")
+    return note if note and note["tag"] == _RELEASE["latest"] else None
+
+
+def release_notes() -> dict:
+    """{installed, latest, behind, releases[, check][, partial][, older]} for the Updates view: each published release
+    newer than the one this box runs, up to the latest, the newest first, as _release_note keeps them. Nothing is asked
+    of GitHub with the check off ({checked: False}), before the check has its answer, or on a box that is not behind
+    (behind as the update's state counts it, so the view and the banner never say two things).
+
+    The list is asked when the view asks, at most once in NOTES_TTL_S for one latest release, whatever the page does;
+    a list that fails is retried on the check's own schedule (a minute, two, four, up to six hours), never before the
+    time GitHub names when it refuses for its rate limit (_limited_until), and one read before stays the answer
+    meanwhile. partial: no list could be read, and releases holds the latest alone, from the check's own answer
+    ("limit": GitHub refused for its rate limit, "no answer" otherwise). older: the list is full and its oldest
+    release is still newer than this box's. check: what the update check knows when it has no latest release."""
+    if not UPDATE_CHECK:
+        return {"checked": False, "releases": []}
+    installed, latest = installed_release(), _RELEASE["latest"]
+    out = {"installed": installed, "latest": latest, "behind": _newer(latest, installed), "releases": []}
+    if not latest:
+        # what the check knows instead, for the view to say it: "pending" before its first answer or failure (nothing
+        # asked yet, or asking now: the view said GitHub did not answer, review of 2026-12-23), "no answer" when
+        # GitHub has not answered it, "no version" when GitHub's latest release is tagged with no version number
+        out["check"] = "no version" if _RELEASE["answered"] else "no answer" if _RELEASE["fails"] else "pending"
+    if not out["behind"]:
+        return out
+    # Held while GitHub is asked: 8 s at most for each step of the request, and its name resolution as long as the
+    # resolver takes, which urllib's timeout does not bound (review, 2026-12-23). A reader that comes meanwhile waits
+    # for that answer; let go during the question, it answered from the state before ("no answer" while GitHub was
+    # being asked). Only this route takes it: the stream and the other routes never wait on it.
+    with _NOTES_LOCK:
+        now = time.time()
+        if _NOTES["for"] != latest:
+            # another release is the latest: what was read for the one before says nothing of it. GitHub's refusal
+            # for its rate limit stays: it is of this address, whatever is asked
+            _NOTES.update({"for": latest, "ts": 0.0, "fails": 0, "list": None, "full": False,
+                           "why": "limit" if now < _NOTES["until"] else None})
+        wait = NOTES_TTL_S if not _NOTES["fails"] else min(60.0 * 2 ** (_NOTES["fails"] - 1), NOTES_TTL_S)
+        if now - _NOTES["ts"] >= wait and now >= _NOTES["until"]:
+            _NOTES["ts"] = now
+            try:
+                got = _get_json(f"https://api.github.com/repos/hasso5703/alzeo/releases?per_page={NOTES_PAGE}", timeout=8.0)
+                if not isinstance(got, list):
+                    raise ValueError("not a list of releases")
+                _NOTES.update(list=[n for n in map(_release_note, got) if n], full=len(got) >= NOTES_PAGE, fails=0,
+                              why=None, until=0.0)
+            except Exception as e:  # noqa: BLE001 (as the check: reading the notes must never be a failure mode)
+                _NOTES["fails"] += 1
+                _NOTES["until"] = _limited_until(e, now)
+                _NOTES["why"] = "limit" if _NOTES["until"] else "no answer"
+        listed, full, why = _NOTES["list"], _NOTES["full"], _NOTES["why"]
+    # the latest from the check's own answer when the list lacks it (no list, or one read before it was published)
+    own = _latest_note()
+    notes = {n["tag"]: n for n in ([own] if own else []) + (listed or [])}
+    out["releases"] = sorted((n for n in notes.values() if _newer(n["tag"], installed) and not _newer(n["tag"], latest)),
+                             key=lambda n: _semver(n["tag"]), reverse=True)
+    if listed is None:
+        out["partial"] = why or "no answer"
+    elif full and listed and _newer(min(listed, key=lambda n: _semver(n["tag"]))["tag"], installed):
+        out["older"] = True
+    return out
 
 
 # ---- "an update changed what the serving engine runs" -------------------------------
@@ -3906,7 +4057,7 @@ def conformity_state():
 
 @guard
 def collect_update():
-    """{installed, clone, behind_clone, latest, behind, install_running, stale_code, stale_engines,
+    """{installed, clone, behind_clone, latest, latest_title, behind, install_running, stale_code, stale_engines,
     conformity}.
     Every field past the first three is optional: a box with no network, or one that opted out,
     reports what it knows and claims nothing else."""
@@ -3947,9 +4098,16 @@ def collect_update():
             _RELEASE.update(answered=True, fails=0)
             if _semver(tag):
                 _RELEASE["latest"] = tag
+                # its title and its notes come in this very answer: nothing more is asked to say what it is
+                _RELEASE["note"] = _release_note(j)
         except Exception:  # noqa: BLE001 (an update check must never be a failure mode)
             _RELEASE["fails"] += 1
     out["latest"] = _RELEASE["latest"]
+    # the title alone: this state goes out with every frame of the stream, and the notes are read when the Updates
+    # view asks for them (release_notes)
+    title = (_latest_note() or {}).get("title")
+    if title:
+        out["latest_title"] = title
     # Strictly newer, never merely different: this repo is developed on a box that runs it,
     # and that box is regularly ahead of the newest tag.
     out["behind"] = _newer(_RELEASE["latest"], out["installed"])
@@ -10190,11 +10348,20 @@ UPSTREAM_CACHE: dict = {"ts": 0.0, "data": None}
 UPSTREAM_LOCK = threading.Lock()
 
 
+# The most of an answer _get_json reads. Each was small by what it asks (one release, one model's revision) until the
+# list of releases, whose notes are as long as their authors write them (about 1 MiB for a hundred on 2026-12-23): an
+# answer past the limit is refused whole, never held in memory.
+GET_JSON_MAX = 8 * 2 ** 20
+
+
 def _get_json(url: str, timeout: float = 5.0):
     req = urllib.request.Request(url, headers={
         "User-Agent": "alzeo-cockpit/" + VERSION, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode())
+        raw = r.read(GET_JSON_MAX + 1)
+    if len(raw) > GET_JSON_MAX:
+        raise ValueError(f"answer too large (more than {GET_JSON_MAX} bytes)")
+    return json.loads(raw.decode())
 
 
 def upstream_snapshot(max_age: float = 3600.0) -> dict:
@@ -11005,6 +11172,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/updates":
             try:
                 return self.send_json(updates_facts(fresh))
+            except Exception as e:  # noqa: BLE001
+                return self.send_json({"error": str(e)[:200]}, 500)
+        if path == "/api/release-notes":
+            # no refresh=1 here: how often GitHub is asked is this process's to decide, never a button's
+            try:
+                return self.send_json(release_notes())
             except Exception as e:  # noqa: BLE001
                 return self.send_json({"error": str(e)[:200]}, 500)
         if path == "/api/upstream":

@@ -99,14 +99,14 @@ question you had when you opened the page.
 | **Machine** | Unified memory, the GB10, the CPU, and whether the safety belts are holding | Watch the memory edge this hardware actually has; cap the GPU clock (none by default, 2,400, 2,200 or 2,000 MHz), each cap with what it cost and gave on the reference box |
 | **Notifications** | Every notice the line at the top of the page has shown, kept in this browser: pinned first, then newest first, each a heading with its words, when it was first seen and whether it still shows (v1.64.0) | Mark a notice read, star it or pin it; the unread count is on its rail entry, in Maintain above Library, and the notices' panel leads here. A notice gone for a minute and back is unread again; one missing for less, or for as long as an update runs, keeps its marks, and two tabs of the cockpit share their marks |
 | **Library** | Every target as data: recipes and the engine each runs, drift against what is running, what each disk holds, registry of what is on disk, upstream watch, full inventory (`./uninstall.sh --list`) | Download a target's checkpoint; free a disk one item at a time: delete a model, an engine image, a lane's runtime, a flash lane's table or the diffusion caches and keep the rest, each after its plan (what it frees, what brings it back) and refused while something uses it. `./uninstall.sh` is for the whole stack |
-| **Updates** | Each part of the box, the version it runs, the newest one known and how it is updated (v1.66.0): Alzeo (the latest release, its channel), opencode (the version this release installs), the NVIDIA driver and the CUDA it serves, DGX OS and the package updates apt has waiting (how many, how many for security, Ubuntu's phased updates aside), NVIDIA's packages among them (held ones said), the BIOS, each installed lane's engine image and whether it is on the disk | Read only: Check again reads it all now (it is kept 10 minutes otherwise); Alzeo's update is the command under the table, run in a terminal on the box, since sudo asks for a password there. DGX OS, the driver and the firmware are updated with NVIDIA's DGX Dashboard or apt on the box, never from the cockpit: it never runs fwupdmgr, and the page asks no network (apt's lists are the ones the box refreshes). Its rail entry, under Library, says when a release is out |
+| **Updates** | Each part of the box, the version it runs, the newest one known and how it is updated (v1.66.0): Alzeo (the latest release, its channel), opencode (the version this release installs), the NVIDIA driver and the CUDA it serves, DGX OS and the package updates apt has waiting (how many, how many for security, Ubuntu's phased updates aside), NVIDIA's packages among them (held ones said), the BIOS, each installed lane's engine image and whether it is on the disk; and **What's new**, each release this box does not run yet with its title, its date and its notes, read before the update | Read only: Check again reads it all now (it is kept 10 minutes otherwise); Alzeo's update is the command under the table, run in a terminal on the box, since sudo asks for a password there. DGX OS, the driver and the firmware are updated with NVIDIA's DGX Dashboard or apt on the box, never from the cockpit: it never runs fwupdmgr, and its versions ask no network (apt's lists are the ones the box refreshes; What's new reads GitHub's releases, on a box that is behind, as SECURITY.md says). Its rail entry, under Library, says when a release is out |
 | **Decide** | The typed-decisions endpoint, from a browser: is it served, and what does it answer? | Ask the lane with prefilled examples, copy the matching curl, read the probabilities |
 | **Image** | Qwen-Image 2.1 or MiniMax-H3-Image, the image lane that serves: generation, editing with up to ten references, native RGBA (Qwen-Image 2.1), up to 16.9 megapixels (MiniMax-H3-Image) | Generate and edit at the model's defaults (**Reset**), start from the sample prompts, follow each stage of a request, copy the matching curl |
 | **Video** | MiniMax-H3, when it is the serving lane: text to video with joint video-and-audio, first/last-frame conditioning | Generate at the cookbook's defaults (**Reset**), follow the request to completed, play and download the MP4, copy the matching curl |
 | **Transcription** | NVIDIA Nemotron Transcribe, when it is the serving lane: speech to text from a file or the microphone, through the cockpit's relay with the box's key | Drop or record a wav, mp3 or flac (the formats the lane reads), pick the language or let it detect, copy the transcript or download the `.txt`, copy the matching curl |
 | **OCR** | OvisOCR3, the lane that reads documents beside the lane that serves: PDFs, scans and photos, page by page, through the cockpit's relay | Drop, paste or photograph documents, pick what to read (text, tables and formulas, Markdown, text alone, formulas, fields by name), see each page beside what was read on it, copy or download it as `.md`, `.json` or `.csv`, save it for the agent |
 | **Logs** | Live logs, the last 40 events, recent jobs | Tail or follow a service's log, read what each recent job printed |
-| **Settings** | The repo itself, opencode integration, whether a newer release is out, a link to the release notes, the cockpit's own settings | Fit opencode's limits to the engine that serves; copy the command that updates the stack, which runs in a terminal because the installer needs an interactive sudo |
+| **Settings** | The repo itself, opencode integration, whether a newer release is out (by its title, with a link to its notes), a link to the notes of the release that runs, the cockpit's own settings | Fit opencode's limits to the engine that serves; copy the command that updates the stack, which runs in a terminal because the installer needs an interactive sudo |
 
 ## What it looks like
 
@@ -246,7 +246,8 @@ themes.
   rest), the opencode integration state (limits per lane, default
   model, launcher) with the one action that writes there, fitting those limits
   to the pool the engine actually booted with, and the repo itself (version,
-  branch, head, a dirty working tree, whether a newer release is out, and a link to the release notes). There
+  branch, head, a dirty working tree, whether a newer release is out, by its title, and the links to its notes and to
+  those of the release that runs). There
   is no panel for the API key, which is what you log in with (or a sign-in code; Settings has "Sign out on every
   browser"); the diagnostics
   bundle masks it.
@@ -584,13 +585,39 @@ audio routes: programs on the box reach them, another machine through an SSH tun
 A box that runs an old release does not know it. The answer existed from v1.6 in the
 Library view, printed after a button press, which means it reached whoever already
 suspected there was news. Since v1.15.2 the cockpit volunteers it: every six hours it
-asks GitHub whether a newer release is published, and if there is one the banner strip
+asks GitHub whether a newer release is published
+(`https://api.github.com/repos/hasso5703/alzeo/releases/latest`), and if there is one the banner strip
 says so with the command that installs it, and a button that copies it. The Settings view
 carries the same line permanently, next to the repo's own version, and the command with its
 button: the one command of the README in its long form, get.sh from GitHub itself (get.alzeo.ai
 redirects to that file, and a box already installed trusts no new party for its updates), run
 from the checkout so that it updates that clone
 (`./install.sh` alone fetches nothing: it installs the release already there again).
+
+What the release changes is said in the same places, before the update: the banner, the
+Updates view and Settings' "What's new" line name it by its title and link its notes on
+GitHub, and the banner's **What the update changes** opens the Updates view on **What's
+new**. That panel lists each published release newer than the one the box runs, up to the
+latest, the newest first: its title, its date, a link to its notes, and the notes
+themselves, the first lines shown and the rest behind a button that says whose notes it
+opens. The title and the latest release's notes come in the answer the check already
+reads. The others are read from GitHub's list of releases
+(`https://api.github.com/repos/hasso5703/alzeo/releases?per_page=100`) when the view opens on a box that
+is behind, at most once in six hours whatever the page does, a hundred releases at most:
+a box further behind is told older ones exist. When GitHub does not answer, or refuses for
+its limit of 60 anonymous requests an hour for one address, the panel shows the latest
+release's notes, says the list could not be read, and the cockpit asks again later: on the
+check's own schedule, and after a refusal for the limit not before the time GitHub names.
+
+Those notes are text written elsewhere, shown on a page that can start and stop the box's
+engines, so they are treated as such. The cockpit keeps a release only when its tag is a
+version number, drops drafts and prereleases, bounds the title and the notes, removes
+Unicode's control and format characters (those that turn a line's direction, those of no
+width, the tags), and builds the link to the notes itself from the tag: no address of
+GitHub's answer is used. The page draws the notes as text: of Markdown it reads
+paragraphs, lists, headings, code, bold and links, a link only for an `https` address
+written whole (its host is said when it is not GitHub), and anything else, an HTML tag
+included, stays the characters it is.
 
 Two details decide whether this is useful or irritating. It compares version **numbers**,
 not strings, so `v1.15.0` is correctly newer than `v1.9.0`, and it only speaks when the

@@ -833,10 +833,14 @@ class SettingsLinksTheNotesAndSaysAStarHelps(unittest.TestCase):
                     r = self.row(version, "{installed: 'v1.45.4', latest: '%s', behind: true}" % latest)
                     self.assertEqual(r["notes"], ["The notes of v1.46.0", self.NOTES + "/tag/v1.46.0", "_blank", "noopener"])
                     self.assertEqual(r["star"], [self.REPO, "_blank", "noopener"])
-                    self.assertEqual(r["text"], "The notes of v1.46.0. If Alzeo serves you well, "
-                                                "a star on GitHub helps other owners find it.")
+                    # a later release that is out comes first, with its own notes (discussion #97,
+                    # test_whats_new_page.py); the version that runs, out and recorded behind while its own install
+                    # ends, is said once
+                    out = "" if latest == "v1.46.0" else f"The notes of {latest}, which is out. "
+                    self.assertEqual(r["text"], out + "The notes of v1.46.0" + (", which this box runs" if out else "")
+                                     + ". If Alzeo serves you well, a star on GitHub helps other owners find it.")
                     self.assertEqual(r["starText"], "a star on GitHub")
-                    self.assertEqual(r["links"], 2)
+                    self.assertEqual(r["links"], 3 if out else 2)
 
     def test_every_release_until_this_one_is_known_to_be_out(self):
         """The reference box is updated before the release is tagged, a box can be offline, and the check can be

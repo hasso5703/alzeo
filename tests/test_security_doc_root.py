@@ -59,6 +59,14 @@ class WhatLeavesTheBoxIsStatedAsItIs(unittest.TestCase):
             self.assertNotIn("at most once every six hours", FLAT)
             self.assertIn("retried after one minute, then two, four, eight", FLAT)
 
+    def test_the_list_of_releases_is_named_while_the_cockpit_asks_for_it(self):
+        # the second thing the cockpit asks GitHub that nobody typed (what a newer release changes, discussion #97)
+        ck = (REPO / "dashboard" / "cockpit.py").read_text()
+        if "/releases?per_page=" in ck:
+            self.assertIn("opening the Updates view asks GitHub once more, for the list of releases", FLAT)
+            self.assertIn("never as HTML", FLAT)
+            self.assertIn("`COCKPIT_UPDATE_CHECK=0` turns both off", FLAT)
+
     def test_the_image_lanes_unpinned_bytes_are_named(self):
         img = (REPO / "lanes/install-image.sh").read_text()
         if "--require-hashes" not in img:

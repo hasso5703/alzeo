@@ -1360,6 +1360,30 @@ class UpdateCheck(Base):
         self.assertIs(out["checked"], False)
         self.assertNotIn("latest", out)
 
+    def test_the_notes_of_what_the_update_brings_are_read_through_a_session(self):
+        """What a newer release changes (discussion #97), as the Updates view asks it: behind a session like every
+        route that reads the box, and of GitHub's answer nothing but each release's tag, title, date and notes."""
+        answers = {"latest": {"tag_name": "v1.15.2", "name": "v1.15.2 (2026-09-23): the banner", "body": "It says so."},
+                   "list": [{"tag_name": "v1.15.2", "name": "v1.15.2 (2026-09-23): the banner", "body": "It says so.",
+                             "html_url": "https://example.invalid/elsewhere"},
+                            {"tag_name": "v1.15.1", "name": "a fix", "body": "<script>alert(1)</script>"},
+                            {"tag_name": "v1.15.0", "name": "the release this box runs", "body": "Old."}]}
+        self.cp._NOTES.update({"for": None})          # no list another test of this process read
+        self.cp._get_json = lambda url, timeout=5.0: answers["latest" if url.endswith("/latest") else "list"]
+        self.addCleanup(setattr, self.cp, "_get_json", offline)
+        rec = self.cp.CONFIG_DIR / "installed.json"
+        rec.write_text(json.dumps({"schema": 1, "release": "v1.15.0", "path": "full", "choices": {}}))
+        self.addCleanup(rec.unlink, True)
+        self.assertEqual(self.cp.collect_update()["latest_title"], "the banner")
+        st, _, data = self.req("GET", "/api/release-notes")
+        self.assertEqual((st, json.loads(data)), (401, {"error": "auth"}))
+        st, hdrs, data = self.req("GET", "/api/release-notes?refresh=1", cookie=self.login())
+        self.assertEqual((st, hdrs["Content-Type"].split(";")[0]), (200, "application/json"))
+        got = json.loads(data)
+        self.assertEqual([(r["tag"], r["title"], r["body"]) for r in got["releases"]],
+                         [("v1.15.2", "the banner", "It says so."), ("v1.15.1", "a fix", "<script>alert(1)</script>")])
+        self.assertNotIn("example.invalid", data.decode())
+
     def test_code_older_than_the_files_on_disk_is_reported(self):
         self.cp.CODE_AT_START = dict(self.cp.code_fingerprint())
         self.cp.CODE_AT_START["static/js/base.js"] = "0:0"

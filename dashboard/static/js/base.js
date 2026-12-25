@@ -860,6 +860,17 @@ function updateCmd(cfg){
   return (c.terminal_only || {}).update
     || `cd ${c.repo_dir || '~/dgx-spark-qwen38'} && curl -fsSL https://raw.githubusercontent.com/hasso5703/alzeo/main/get.sh | bash`;
 }
+// A release's notes on GitHub, by its tag. The address is built here, from a tag that reads as a version: the tag is
+// GitHub's answer to the update check, and anything else gets the page of every release.
+const RELEASES_URL = 'https://github.com/hasso5703/alzeo/releases';
+function notesUrl(tag){ return /^v?\d+\.\d+(\.\d+)?$/.test(tag || '') ? `${RELEASES_URL}/tag/${tag}` : RELEASES_URL; }
+// a link that leaves the cockpit: in a new tab, which the page it opens cannot reach back from, and said as such
+function outLink(words, href, where = 'GitHub'){
+  const a = el('a', null, words); a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.title = `Opens on ${where}, in a new tab`;
+  return a;
+}
+// a title as a sentence: its own last mark, or a full stop
+const endStop = s => /[.!?…]$/.test(s) ? s : s + '.';
 // The installer of this very clone, for one get.sh refuses to update: off its channel's branch
 // (main or stable), or with commits of its own past origin/main (a worktree a developer installs
 // from; cockpit.py, release_state's clone_local)
@@ -2473,7 +2484,8 @@ function renderBanners(state, errors){
   // selecting it by hand out of a sentence was the only way)
   // list: lines a banner shows one under the other, between its title and its sentence (the commits of the clone)
   // acts: what can be done about it from here, a button each ([words, what it does])
-  const add = (kind, strong, text, cmd, list, acts) => want.push([kind, strong, text, cmd, list, acts]);
+  // link: where to read more of it outside the cockpit ([words, address]), beside the buttons
+  const add = (kind, strong, text, cmd, list, acts, link) => want.push([kind, strong, text, cmd, list, acts, link]);
   // another lane of the GPU up, whose Load is the way out a banner below names: a lane beside every lane is none
   const otherUp = n => Object.entries(engines()).some(([m, x]) => m !== n && !BESIDE_UNITS.has(m) && (!UNIT_DOWN.has(x.state) || x.restarting));
   if (offline) add('err', 'Connection lost.', `No data from the cockpit for ${fmtDur((Date.now() - lastFrameAt) / 1000)}: what is on screen is frozen and actions wait.`);
@@ -2574,7 +2586,12 @@ function renderBanners(state, errors){
   const run = upd.install_running;
   if (run) add('info', run.to ? `Installing ${run.to}.` : 'The installer is running.',
     `It started ${fmtMin(Math.max(0, Date.now() / 1000 - run.started))} ago. There is nothing to run meanwhile: this page says what is left to do once it ends.`);
-  if (upd.behind && !run) add('info', `Version ${upd.latest} is out; this box runs ${upd.installed}.`, 'The update keeps your choices, and moves a default an older release left to today\'s: it lists both before its first step. Update with:', updateCmd(F.config));
+  // What is out is said before the command that installs it (discussion #97): the release's title, the way to what
+  // each release since this box's changes (Updates, What's new), and its notes on GitHub. The banner named two
+  // versions and a command, and what the update brought was a link in Settings.
+  if (upd.behind && !run) add('info', `Version ${upd.latest} is out; this box runs ${upd.installed}.`,
+    (upd.latest_title ? `${upd.latest}: ${endStop(upd.latest_title)} ` : '') + 'The update keeps your choices, and moves a default an older release left to today\'s: it lists both before its first step. Update with:',
+    updateCmd(F.config), null, [['What the update changes', () => showWhatsNew()]], [`The notes of ${upd.latest} on GitHub`, notesUrl(upd.latest)]);
   // The services behind their own clone (v1.36.0): installed.json names the release and the
   // commit the last run that ended well installed. A git pull with no ./install.sh moves the
   // clone and not the services, and a run stopped at --no-start updated neither the side lanes,
@@ -2654,7 +2671,7 @@ function renderBanners(state, errors){
   noteNotices(want, !!run);
   // drawn only when it changed: a live region re-read twice a second is noise
   // (and of a list, how many: its words hold watts and MHz, and a button drawn again at each reading is one nobody presses)
-  const sig = JSON.stringify(want.map(w => [w[0], w[1], !!w[3], (w[4] || []).length, (w[5] || []).map(a => a[0])]));
+  const sig = JSON.stringify(want.map(w => [w[0], w[1], !!w[3], (w[4] || []).length, (w[5] || []).map(a => a[0]), w[6] || null]));
   if (box.dataset.sig === sig){
     [...box.children].filter(b => b.classList.contains('banner')).forEach((b, i) => {
       const t = b.querySelector('.t'); if (t) setText(t, want[i][2]);
@@ -2664,7 +2681,7 @@ function renderBanners(state, errors){
     return;
   }
   box.dataset.sig = sig; clear(box);
-  want.forEach(([kind, strong, text, cmd, list, acts]) => {
+  want.forEach(([kind, strong, text, cmd, list, acts, link]) => {
     const b = el('div', 'banner ' + kind);
     b.append(el('span', 'lamp ' + (kind === 'err' ? 'err' : kind === 'warn' ? 'warn' : kind === 'orange' ? 'orange' : '')));
     const p = el('div'); p.append(el('b', null, strong + ' '));
@@ -2675,9 +2692,11 @@ function renderBanners(state, errors){
       btn.type = 'button'; wireCopyButton(btn, () => pre.textContent, 'Copy the command');
       c.append(pre, btn); p.append(c);
     }
-    if (acts && acts.length){
+    if ((acts && acts.length) || link){
       const row = el('div', 'btn-row bacts');
-      acts.forEach(([words, run]) => { const x = el('button', 'btn sm', words); x.type = 'button'; x.addEventListener('click', run); row.append(x); });
+      (acts || []).forEach(([words, run]) => { const x = el('button', 'btn sm', words); x.type = 'button'; x.addEventListener('click', run); row.append(x); });
+      // a link beside buttons is aimed at like one: a button's box, and its 44 px under a finger
+      if (link){ const a = outLink(link[0], link[1]); a.className = 'btn sm ghost'; row.append(a); }
       p.append(row);
     }
     b.append(p); box.append(b);
