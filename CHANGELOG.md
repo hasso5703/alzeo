@@ -15,10 +15,10 @@ tokens/s in all, the GPU clock capped at 2,000 MHz:
 | 10 | 145 | 191 | +32 % |
 | 13 | 174 | 225 | +29 % |
 
-At 1, 2, 4, 8 and 12 requests it stays within 5 % of what it was. What the model writes is as close to what it writes with one
-request as before: over ten texts written with 5, 6, 9 and 10 requests at once, the probabilities of its 20 likeliest next
-tokens move by 0.220 on average (natural logarithm), against 0.218. It is one of vLLM's own options: no kernel and no weight
-changes.
+At 1, 2, 4, 8 and 12 requests the same steps run as before, at the same pace: 23.3 a second for one request. What the model
+writes is as close to what it writes with one request as before: over ten texts written with 5, 6, 9 and 10 requests at once,
+the probabilities of its 20 likeliest next tokens move by 0.220 on average (natural logarithm), against 0.218. It is one of
+vLLM's own options: no kernel and no weight changes.
 
 **A lane gives way before the box freezes.** On a DGX Spark the GPU's memory is the box's own: when another program takes
 what is left beside a lane, the whole machine stops answering until someone holds its power button. The reference box did it
