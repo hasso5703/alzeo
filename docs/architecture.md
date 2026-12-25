@@ -32,7 +32,7 @@ Each lane supplies its own serving engine.
 
 - **SGLang** serves the nine Qwen3.8 targets, including the 27B and Flash-Next. It also serves
   Liquid AI's LFM2.5 24B-A2B (v1.51), Thinking Machines' Inkling 2 Mini (v1.59) and Qwen4 35B-A3B (v1.62),
-  and Meta Models' Muse Glimmer 1.5 30B (beta).
+  and Meta Models' Muse Glimmer 1.5 30B (v1.72).
 - **vLLM** serves Kolibri-1 (v1.29), Nemotron 3.5 Bolt (v1.34), Super VL (v1.35), Flash-Next FP4-Local
   (v1.37), Ornith 1.5 122B (v1.38) and LFM3 1.7B (v1.51).
 - **Alzeo GB10 Engine** serves [Mistral 5 Nano](mistral-5-nano-lane.md). It builds on Mistral's vLLM fork
@@ -56,7 +56,7 @@ a mixture of experts with vision and a 1M-token window (42 tok/s alone, 90 in al
 (87.7 tok/s alone and 3,912 in all at 128 requests, measured before its memory share was set), Thinking
 Machines' **Inkling 2 Mini** (a looped mixture of experts, its KV cache holding its whole 1M-token window, images in), Qwen's
 **Qwen4 35B-A3B** (a mixture of experts with 3B active and a DFlash2 draft, its KV cache holding its whole 1M-token window, text, images and video in),
-Meta Models' **Muse Glimmer 1.5 30B** in beta (for agents and coding, with its DFlash-2 assistant and a 1M-token window, text in),
+Meta Models' **Muse Glimmer 1.5 30B** (for agents and coding, with its DFlash-2 assistant and a window of up to 1M tokens, text, images and video in),
 ATH-MaaS's **OvisOCR3**, which reads PDFs, scans and photos on the GPU, **speech** on
 the CPU (Qwen3-ASR hears 30 languages, Kokoro speaks seven), and a **System One** endpoint that answers with calibrated
 probabilities instead of text.

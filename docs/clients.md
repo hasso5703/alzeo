@@ -119,7 +119,7 @@ Served model names: `qwen3.8-27b` (27B lane, both context modes),
 `kolibri-1` (Kolibri lane), `nemotron-3.5-bolt` (Nemotron lane), `nemotron-3.5-super-vl`
 (Nemotron Super lane), `ornith-1.5-122b` (Ornith lane), `lfm2.5-24b-a2b` (Liquid AI LFM2.5 24B-A2B lane),
 `lfm3-1.7b` (Liquid AI LFM3 lane), `inkling-2-mini` (Inkling 2 Mini lane), `qwen4-35b-a3b` (Qwen4 35B-A3B lane),
-`muse-glimmer-1.5-30b` (Muse Glimmer 1.5 30B lane, beta),
+`muse-glimmer-1.5-30b` (Muse Glimmer 1.5 30B lane),
 `qwen4-35b-a3b-fp8` (Qwen4 35B-A3B FP8 lane), `cyber-frost-35b-fp8` (Cyber-Frost 35B FP8 lane),
 `mistral-5-nano` (Mistral 5 Nano) and
 `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214 lane, beta). Send the name, not the checkpoint path. A client set up for one lane
@@ -178,8 +178,8 @@ the engine alone). Its window is 1,048,576 tokens, and its KV cache holds 1,197,
 Claude Code, opencode, Hermes, pi, LiteLLM, the OpenAI and Anthropic SDKs and fetch from Node and from Bun ran on it
 through the proxy (2026-11-24, [inkling-lane.md](inkling-lane.md)).
 
-The Muse Glimmer 1.5 30B lane (beta, SGLang, the image SGLang's cookbook gives the model,
-[docs/muse-glimmer-lane.md](muse-glimmer-lane.md)) takes text, and reasons on every request, at one of four levels:
+The Muse Glimmer 1.5 30B lane (SGLang, the image SGLang's cookbook gives the model,
+[docs/muse-glimmer-lane.md](muse-glimmer-lane.md)) takes text, images and videos, and reasons on every request, at one of four levels:
 `low`, `medium`, `high` and `xhigh`, `xhigh` when a request names none. Its template refuses any other, so the proxy
 (v6.77) maps the levels clients send onto those four, on the chat, Messages, count and Responses routes: `none`, `off`
 and `minimal` become `low`, `max` and `ultra` `xhigh`, and a request that turns the reasoning off gets `low`, since
@@ -187,7 +187,7 @@ nothing turns it off: `thinking` disabled, `enable_thinking` false on the chat r
 Messages route, as Claude Code sends it with its thinking off. The reasoning counts in an answer's
 tokens. SGLang's `muse` parsers take it apart from the answer and turn the tool calls into OpenAI `tool_calls`, and an
 argument whose schema says string reaches the client as the text the model wrote. `/v1/systemone` is not served on it.
-Its window is 1,048,576 tokens. No client has run on it on the reference box yet.
+Its window is the one you chose at its Load, up to 1,048,576 tokens, and the clients' limits follow it.
 
 The Qwen4 35B-A3B lane (SGLang, the image SGLang's cookbook gives the model, [docs/qwen4-35b-lane.md](qwen4-35b-lane.md))
 takes text and images, and reasons at the effort a request asks. Qwen's tokenizer for it takes four levels, `xhigh`,

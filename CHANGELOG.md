@@ -1,21 +1,32 @@
 # Changelog
 
-## Unreleased
+## v1.72.0 (2026-12-25): Muse Glimmer 1.5 30B with its images and a window of up to 1M, and a third recognizer for speech
 
-**Muse Glimmer 1.5 30B, a new lane in beta**, contributed by [@erikvullings](https://github.com/erikvullings)
+**Muse Glimmer 1.5 30B, a new lane**, contributed by [@erikvullings](https://github.com/erikvullings)
 ([#107](https://github.com/hasso5703/alzeo/pull/107)): Meta Models' 30B for agents and coding, in its own NVFP4 with its
-DFlash-2 assistant, on SGLang, with a window of 1,048,576 tokens its KV cache holds whole. Text in, tool calls, and
-reasoning on every request. It joins each 128 GB box on demand and is never a default; its first Load downloads 19.3 GB of
-weights and an 18.3 GB image. Its contributor measured it on their own DGX Spark; the reference box's measurements are still
-to be made, which is why it is in beta ([the lane](docs/muse-glimmer-lane.md)).
+DFlash-2 assistant, on SGLang. Text, images and video in, tool calls, and reasoning on every request, with a window of up to
+1,048,576 tokens. It joins each 128 GB box on demand and is never a default: its first Load downloads 19.3 GB of weights and an
+18.3 GB image. On the reference box, with the GPU clock capped at 2,000 MHz: 57.7 tokens/s on one request (greedy median of three
+runs of `bench.sh`), 197 in all with 16 writing prose at once and 354 writing code; a sentence found in a text of 800,000 tokens;
+195 and 195 of 200 GSM8K problems right in two passes, 162 and 160 of 164 HumanEval ones ([the lane](docs/muse-glimmer-lane.md)).
 
-- **The lane.** SGLang's cookbook recipe for the DGX Spark, in the cookbook's development image pinned by digest (the
-  model is in no SGLang release yet), at a memory share of 0.54, where the recipe's 0.38 held less than the window on the
-  contributor's box. Eight requests share one pool of 1,064,960 tokens. Its unit runs the start guard and the lane head
-  as every main lane's, and a 64 GB box is refused before anything is downloaded.
-- **Its clients** get a context of 817,000 tokens and 64,000 for an answer, the reasoning included: the pair the pool
-  holds less the proxy's 8 % and 10 % for a start that gets less. opencode, pi and Claude Code take it from
-  `clients/oc-limits.sh`, as for the other lanes, and pi starts at `high`.
+- **You choose the window of a request and the memory of the cache all requests share**, in the cockpit's Load or with
+  `./switch-model.sh muse-glimmer --profile 256k compact`: 128K, 256K, 512K or 1M, and Compact, Balanced or Maximum. By
+  default 1M on Balanced, which holds a whole conversation of a million tokens and leaves 35.7 GiB free at its lowest, 25
+  while a video of five minutes is read. Compact leaves up to 74.3. An update and a switch of checkpoint keep the choice, and
+  the limits of opencode, pi and Claude Code follow it. A choice the box has no room for now is refused before the lane that
+  serves stops, from what each was measured to take, and the window says which ones fit.
+- **It reads images and videos**, which SGLang's cookbook leaves out of this checkpoint: its page keeps a rule of Muse Glimmer
+  1.0, whose NVFP4 had no vision weights. This one has them. The image also forgets the two tokens the model was trained to
+  find around each picture ([sgl-project/sglang#56401](https://github.com/sgl-project/sglang/pull/56401), open), and the end of a
+  text in a small, wide picture was read twice. The lane puts them back in the container at each start: 72 codes of 72 read
+  right, where 46 were, and 38 of 38 counts, tables, charts, formats and videos, where 33 were. The proxy (v6.77) counts an
+  image as the engine does.
+- **The rest is SGLang's cookbook recipe for the DGX Spark**, in the cookbook's development image pinned by digest (the model is
+  in no SGLang release yet), with the model's own sampling. The recipe as it is held 359,693 tokens with the vision on, a third
+  of the window, and left 46 GiB free at rest. The lane holds 1,235,968 and leaves 38: it asks its cache in tokens,
+  sizes the pool of the model's sliding window to what its requests need, and serves 16 requests at once, past which the box
+  writes no more in all.
 - **Its reasoning levels** (proxy v6.77). Its template takes `low`, `medium`, `high` and `xhigh` and refuses any other,
   and SGLang writes `max` for an `xhigh` on `/v1/messages`: Claude Code's two highest levels would be refused at every
   request. On this lane the proxy turns `none`, `off` and `minimal` into `low`, `max` and `ultra` into `xhigh`, on the
@@ -27,24 +38,39 @@ to be made, which is why it is in beta ([the lane](docs/muse-glimmer-lane.md)).
   out as an object, the text `true` as a boolean. The lane fixes it in the container at each start
   (`lanes/sglang-start-muse.py`), checked against the text it replaces: where the tool's schema says `string`, the client
   gets the exact text ([upstream.md](docs/upstream.md) says what a union, a null or no schema gives).
+- **A conversation begins with one `<|begin_of_text|>`.** With its vision on, SGLang put two before a conversation without an
+  image ([sgl-project/sglang#49682](https://github.com/sgl-project/sglang/pull/49682), open), which the model was never trained
+  with, and one before a conversation with an image, whose first image then found almost nothing in the cache. The same file
+  makes that one a rule on the chat, Messages and Responses routes: the first image of a conversation of 6,160 tokens finds them
+  all, where it found 149.
+- **A long video takes half the memory, and is encoded once.** SGLang prepares it whole, then puts it whole on the GPU, twice:
+  five minutes of video took 20 GiB of the box at once, enough to freeze it where another program holds the rest. What the
+  encoder made of it did not fit its cache either, and each part of the prompt encoded the whole video again. The lane prepares
+  it part by part, the same numbers to the bit, and keeps what was encoded: about 10 GiB, and an answer in 4 min 14 s, where one
+  part of ten had been read after 7 minutes. What its container may hold of the box's memory follows the memory setting: past it the
+  lane starts again, before the box runs out.
 - **A second checkpoint, by choice: Blackfrost AI's DERISKED version** (`muse-glimmer-derisked`), Muse Glimmer 1.5 30B with
   its refusals removed by its publisher, for authorized security research. It is never a default. The cockpit's card
   offers both versions, as do `./switch-model.sh` and `MUSE_GLIMMER_TARGET`, and an update keeps the one the box serves. It
-  runs in the publisher's own NVFP4 (25.3 GB), with the same assistant, flags and served name, at a memory share of 0.59, a
-  calculation. **Nothing of it is measured here yet.** Meta's usage policy for the model asks not to remove its safety
-  measures: [the lane's page](docs/muse-glimmer-lane.md#the-derisked-version) quotes that point, to read before a Load.
-  The option and its first documentation come from [@erikvullings](https://github.com/erikvullings)
+  runs in the publisher's own NVFP4 (25.3 GB), with the same assistant, flags, choices and served name. On the reference box:
+  39.4 tokens/s on one request and 239 in all with 16 writing code, where Meta Models' has 57.7 and 354; 197 of 200 GSM8K problems
+  and 161 of 164 HumanEval ones right. Meta's usage policy for the model asks not to remove its safety measures:
+  [the lane's page](docs/muse-glimmer-lane.md#the-derisked-version) quotes that point, to read before a Load. The option and its
+  first documentation come from [@erikvullings](https://github.com/erikvullings)
   ([#110](https://github.com/hasso5703/alzeo/pull/110)).
 
 **Cohere Transcribe 2.0 Nano, a third recognizer for the speech lane**, contributed by [@dabde](https://github.com/dabde)
 ([#103](https://github.com/hasso5703/alzeo/pull/103)): `SPEECH_ASR=cohere-nano ./lanes/install-speech.sh`. 450M parameters and 14
-languages, on the CPU as the two others, with a llama.cpp build of its own. Its contributor measured it on a DGX Spark: 0.28 of
-real time against 0.49 for Qwen3-ASR 0.6B, 0.88 GB of memory against 2.12, and 1.3 % of the words wrong on a recording of 129 s
-where the other had none. A language it was not trained on is refused, a silent piece is not sent, and a change of recognizer
-touches nothing the installed lane runs before the new one is ready ([speech-lane.md](docs/speech-lane.md)). The default stays.
+languages, on the CPU as the two others, with a llama.cpp build of its own. On the reference box, 4.8 % of the words are wrong on
+the twenty French recordings of the lane's page, where Qwen3-ASR 0.6B has 9.7 % and the 1.7B 5.6 %, and 0.4 % on the ten English
+ones, as with the two others. A recording of 291 s takes 90 s, where the 0.6B takes 148, and the whole lane holds 1.6 GB. A
+language it was not trained on is refused, a silent piece is not sent, the text is the likeliest one (llama.cpp drew it at
+random, a little different at each pass), and a change of recognizer touches nothing the installed lane runs before the new one
+is ready ([speech-lane.md](docs/speech-lane.md)). The default stays.
 
 **An A4 page read by the OCR lane stays in its frame** in the cockpit, where it ran past it on a desktop
-([discussion #104](https://github.com/hasso5703/alzeo/discussions/104)).
+([discussion #104](https://github.com/hasso5703/alzeo/discussions/104)), and takes the whole width of that frame on a laptop's
+screen, where it was 150 pixels wide beside its text.
 
 **The cockpit's generation probe** passes as soon as a lane begins to serve: Now went on saying "no text engine is ready" of it
 for up to 90 s after each start.
@@ -76,15 +102,17 @@ for the 27B, 12 for the flash. A Qwen4 35B-A3B lane that serves goes on: the ins
 same file, but its calls were whole already. A speech lane that runs restarts too, and keeps its recognizer: a transcription
 under way is lost. The other lanes go on, no file their engines read changes.
 
-Tests: `tests/test_proxy_muse_glimmer.py` (each level on each route, System One),
-`tests/test_muse_glimmer_lane.py` (the unit, the pair, the switch run whole, while the engine loads and with an opencode
-file that cannot be read, and the second checkpoint: its unit, an update that keeps it, a switch there and back, the
-clients' entry that follows),
-`tests/test_sglang_start_muse.py` (a string, a union, a number, a null, no schema, and that no Qwen lane's engine reads
-the file), `dashboard/tests/test_muse_glimmer_cockpit.py`, `tests/test_install_speech.py` and `tests/test_speech_server.py` (the
-recognizer's build, its languages, its silent pieces), `tests/test_sglang_start.py` (the calls a line break cut), and new cases
-in `tests/test_proxy_mistral_nano_effort.py`, `tests/test_proxy_qwen4_effort.py`, `dashboard/tests/test_speech_card.py`,
-`dashboard/tests/test_cockpit_collectors.py` and `dashboard/tests/test_page_facts.py`.
+Tests: `tests/test_proxy_muse_glimmer.py` (each level on each route, System One, what an image and a video cost),
+`tests/test_muse_glimmer_lane.py` (the unit, each choice of window and memory from the switch to the clients' limits, the
+switch run whole, while the engine loads and with an opencode file that cannot be read, and the second checkpoint: its unit,
+an update that keeps it, a switch there and back, the clients' entry that follows), `tests/test_sglang_start_muse.py` (a
+string, a union, a number, a null, no schema, the two tokens around an image, the one before a conversation, a video in
+parts, and that no Qwen lane's engine reads the file), `dashboard/tests/test_muse_glimmer_cockpit.py`,
+`dashboard/tests/test_muse_choices_page.py` (the Load's two choices, on a real page), `tests/test_engine_preflight.py` and
+`dashboard/tests/test_lifecycle.py` (the room of each choice), `tests/test_install_speech.py` and
+`tests/test_speech_server.py` (the recognizer's build, its languages, its silent pieces), `tests/test_sglang_start.py` (the
+calls a line break cut), and new cases in `tests/test_proxy_mistral_nano_effort.py`, `tests/test_proxy_qwen4_effort.py`,
+`dashboard/tests/test_speech_card.py`, `dashboard/tests/test_cockpit_collectors.py` and `dashboard/tests/test_page_facts.py`.
 
 ## v1.71.0 (2026-12-25): Claude Code's MCP tools reach the model on every text lane, and Mistral Vibe finds the Nano by itself
 

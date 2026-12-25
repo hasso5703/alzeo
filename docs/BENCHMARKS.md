@@ -29,10 +29,22 @@ The 27B's earlier headlines, kept as history: 71.4 tok/s greedy median on `./ben
 
 ## Muse Glimmer 1.5 30B NVFP4
 
-Measured by the lane's contributor, [@erikvullings](https://github.com/erikvullings), on their own DGX Spark (GB10, 128 GB,
-Ubuntu 24.04, NVIDIA driver 580.178.04), not on the reference box, whose measurements are still to be made. The image and
-the revisions the lane pins, DFlash with 16 draft tokens, BF16 KV caches, a window of 1,048,576 tokens, a memory share of
-0.54, a KV cache of 1,064,960 tokens, on the engine's own port:
+**On the reference box** (2026-12-25, an ASUS Ascent GX10, NVIDIA driver 580.196.07, the GPU clock capped at 2,000 MHz where it can run
+at 2,411), the speeds on a cache of 1,064,960 tokens, a few hours before the lane's last two fixes (one `<|begin_of_text|>`, a video
+prepared in parts). GSM8K and HumanEval came with the first of the two, as did one more run of `./bench/bench.sh`: 59.7 and 45.3 tok/s.
+
+| Measure | Meta Models' NVFP4 | Blackfrost AI's DERISKED |
+|---|---|---|
+| `./bench/bench.sh`, three runs | **57.7 tok/s** greedy median (57.0, 59.4, 57.7); reasoning, code, math and free prose 59.9 to 66.5, 47.9 to 58.9, 64.3 to 103.5, 31.7 to 35.9 | 39.4 (44.7, 39.1, 39.4); 44.2 to 48, 33.7 to 45.2, 42.8 to 57, 24.7 to 27.6 |
+| 1, 2, 4, 8 and 16 requests at once, 500 tokens of code each, `low` effort | 67, 110, 196, 297 and 354 tok/s in all | 46, 62, 110, 175 and 239 |
+| GSM8K (200) and HumanEval (164), temperature 0, `low` effort | 195 and 162 right; in a second pass 195 and 160 | 197 and 161 |
+| the assistant's guesses accepted, tokens a step over the whole session | 4.36 | 4.49 |
+
+Everything else, and what each choice of window and memory takes: [the lane's page](muse-glimmer-lane.md#measured-on-the-reference-box).
+
+**Measured by the lane's contributor**, [@erikvullings](https://github.com/erikvullings), on their own DGX Spark (GB10, 128 GB,
+Ubuntu 24.04, NVIDIA driver 580.178.04), text only: the image and the revisions the lane pins, DFlash with 16 draft tokens,
+BF16 KV caches, a window of 1,048,576 tokens, a KV cache of 1,064,960, on the engine's own port:
 
 | Measure (date) | Result |
 |---|---|
