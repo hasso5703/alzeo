@@ -22,10 +22,16 @@ def espeak_mappings():
 class FrenchPhonemes(unittest.TestCase):
     def test_real_phonemes_and_stable_library_count(self):
         tokenizer = Tokenizer()
+        spoken = []
+
+        def create(text, *, voice, speed, lang, is_phonemes):
+            spoken.append(text if is_phonemes else tokenizer.phonemize(text, lang))
+            return [0.0], 24000
+
         with patch("onnxruntime.InferenceSession"), patch("kokoro_onnx.Kokoro.from_session") as load:
             engine = load.return_value
             engine.get_voices.return_value = ["af_heart", "ff_siwis"]
-            engine.create.return_value = ([0.0], 24000)
+            engine.create.side_effect = create
             tts = ss.KokoroTTS("model", "voices", 1)
 
         def french():
@@ -37,13 +43,19 @@ class FrenchPhonemes(unittest.TestCase):
             self.assertIn("spˈiːk", tokenizer.known(args[0]))
             return args[0]
 
+        def english():
+            tts.synth("Hello", "af_heart", 1.0, "en-us")
+            self.assertFalse(engine.create.call_args.kwargs["is_phonemes"])
+            self.assertTrue(spoken[-1])
+            return spoken[-1]
+
         expected = french()
+        expected_english = english()
         initial = espeak_mappings()
         self.assertGreater(initial, 0)
         for _ in range(10):
-            tts.synth("Hello", "af_heart", 1.0, "en-us")
-            self.assertFalse(engine.create.call_args.kwargs["is_phonemes"])
             self.assertEqual(french(), expected)
+            self.assertEqual(english(), expected_english)
         self.assertEqual(espeak_mappings(), initial)
 
 
