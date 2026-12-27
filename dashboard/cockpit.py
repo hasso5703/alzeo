@@ -714,6 +714,7 @@ GPU_CLOCK_TIMEOUT_S = 20                     # nvidia-smi answers in well under 
 # tried, error and said, its last attempt (error None when it held). Written by the gpu_clock job alone.
 GPU_CLOCK: dict = {"set": None, "at": None, "origin": None, "tried": None, "error": None, "said": None}
 GPU_CLOCK_LOCK = threading.Lock()
+GPU_SAMPLE_LOCK = threading.Lock()  # serialize GPU sampling through publication, never hold STATE_LOCK over I/O
 
 
 # ── the box's own settings (Machine view, v1.73.0) ────────────────────────────
@@ -831,7 +832,7 @@ def gpu_clock_run(cap: str):
     return False, "failed", "sudo or nvidia-smi failed and said nothing", lines, rc
 
 
-def gpu_clock_state(mhz) -> dict:
+def gpu_clock_state(mhz, read_started=None) -> dict:
     """What the Machine view says of the cap: the clock nvidia-smi reads (MHz, None when unread), which can lag behind
     a change of cap (still the old one 2 s after it on the reference box), then follows the cap within a minute, the
     GPU idle included (on the reference box, 2026-11-11, an idle GPU read 2,502 MHz two seconds after a cap of 2,000
@@ -842,6 +843,10 @@ def gpu_clock_state(mhz) -> dict:
     kept, bad = gpu_clock_kept()
     with GPU_CLOCK_LOCK:
         last = dict(GPU_CLOCK)
+    # Compare the start of the driver query to the successful setting on
+    # the same monotonic clock. Calm may display this frame much later.
+    applied = last.pop("set_mono", None)
+    last["past_grace"] = applied is not None and read_started is not None and read_started - applied > 120
     return {"mhz": mhz, "nvidia_smi": os.access(NVIDIA_SMI, os.X_OK), "kept": kept, "kept_bad": bad, **last}
 
 
@@ -928,6 +933,7 @@ def collect_gpu():
     # freeze stale. Power draw, temperature and compute-apps are trustworthy.
     # The graphics clock rides the same query (the cap's panel says it), read as a whole number of MHz or
     # not at all: "[N/A]" or anything else is no reading, and power and temperature stay as they were.
+    read_started = mono()
     (power, temp, mhz, use, mask, version, top), smi = smi_query()
     # None when nvidia-smi did not answer: an empty list is a GPU with nothing on it, and the
     # page said "No process on the GPU" of a query that timed out (found 2026-10-02)
@@ -951,7 +957,7 @@ def collect_gpu():
     # Between CUDA contexts a headless GB10 reported 0 and 3,120 to
     # 53,917 MHz (maximum 3,003). Keep out-of-range values for inspection
     # in Machine. Never clamp the measured clock to the user's ceiling.
-    clock = gpu_clock_state(mhz)
+    clock = gpu_clock_state(mhz, read_started)
     if mhz == 0 or (mhz is not None and top is not None and mhz > top):
         clock["rejected_mhz"] = mhz
         clock["mhz"] = mhz = None
@@ -6467,12 +6473,13 @@ def sampler(period: float, collectors: dict):
     while True:
         t0 = time.time()
         for name, fn in collectors.items():
-            try:
-                snap = fn()
-            except Exception as e:  # noqa: BLE001 (isolation by design, as in guard)
-                snap = {"error": f"{type(e).__name__}: {e}"}
-            with STATE_LOCK:
-                STATE[name] = {"data": snap, "ts": time.time()}
+            with GPU_SAMPLE_LOCK if name == "gpu" else contextlib.nullcontext():
+                try:
+                    snap = fn()
+                except Exception as e:  # noqa: BLE001 (isolation by design, as in guard)
+                    snap = {"error": f"{type(e).__name__}: {e}"}
+                with STATE_LOCK:
+                    STATE[name] = {"data": snap, "ts": time.time()}
         with EVENT:
             EVENT.notify_all()
         left = max(0.2, period - (time.time() - t0))
@@ -10104,15 +10111,18 @@ def job_gpu_clock(job: Job):
             else:
                 said += (f", but the cockpit could not keep it for its next start ({why}). "
                          "The cockpit will not reapply it then")
-    now = time.time()
-    with GPU_CLOCK_LOCK:
-        GPU_CLOCK.update(tried=cap, error=error, said=said)
-        if ok or error == "keep":
-            GPU_CLOCK.update({"set": cap, "at": now, "origin": job.origin})
+    now, applied = time.time(), mono()
     audit({"kind": "gpu_clock", "cap": cap, "argv": job.argv, "origin": job.origin, "ok": ok, "error": error})
-    snap = collect_gpu()
-    with STATE_LOCK:
-        STATE["gpu"] = {"data": snap, "ts": time.time()}
+    # Finish publishing any older sample before changing its reference.
+    # The driver call itself never holds up a periodic sample.
+    with GPU_SAMPLE_LOCK:
+        with GPU_CLOCK_LOCK:
+            GPU_CLOCK.update(tried=cap, error=error, said=said)
+            if ok or error == "keep":
+                GPU_CLOCK.update({"set": cap, "at": now, "set_mono": applied, "origin": job.origin})
+        snap = collect_gpu()
+        with STATE_LOCK:
+            STATE["gpu"] = {"data": snap, "ts": time.time()}
     if error == "keep" and rc == 0:
         # the call ended 0 and the job failed after it, on its file: the job ends 1, and the call's 0 stays in its log.
         # Ended 0, the dock and the Logs view said "failed (exit code 0)" (the final review of v1.47.0, 2026-11-12)

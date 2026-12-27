@@ -31,6 +31,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
@@ -146,6 +147,7 @@ class Base(unittest.TestCase):
         self.cp.NVIDIA_SMI = str(self.bin / "nvidia-smi")
         self.cp.GPU_CLOCK_FILE.unlink(missing_ok=True)
         with self.cp.GPU_CLOCK_LOCK:
+            self.cp.GPU_CLOCK.pop("set_mono", None)
             self.cp.GPU_CLOCK.update({"set": None, "at": None, "origin": None, "tried": None, "error": None, "said": None})
 
     def mode(self, m):
@@ -644,6 +646,77 @@ class TheEventFeedGivesTheCallsOwnExitCode(Base):
 
 
 class TheClockIsReadWithThePowerAndTheTemperature(Base):
+    def test_an_older_periodic_snapshot_cannot_replace_the_jobs_fresh_reading(self):
+        cp = self.cp
+        self.reads("2500")
+        self.job("2400")
+        ready = threading.Event()
+        lock = threading.Lock()
+        applied = []
+
+        class ObservedLock:
+            def __enter__(self):
+                if lock.locked():
+                    ready.set()
+                lock.acquire()
+
+            def __exit__(self, *exc):
+                lock.release()
+
+        def change():
+            try:
+                applied.append(self.job("2200")[1])
+            finally:
+                ready.set()
+
+        worker = threading.Thread(target=change, daemon=True)
+
+        def paused():
+            snap = cp.collect_gpu()
+            self.reads("2190")
+            worker.start()
+            # The job has either met the pending publication or already published.
+            if not ready.wait(10):
+                applied.append("job stalled")
+            return snap
+
+        class OnePass(Exception):
+            pass
+
+        with (mock.patch.object(cp, "GPU_SAMPLE_LOCK", ObservedLock(), create=True),
+              mock.patch.object(cp, "time", wraps=time, sleep=mock.Mock(side_effect=OnePass))):
+            with self.assertRaises(OnePass):
+                cp.sampler(3, {"gpu": paused})
+            worker.join(10)
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(ready.is_set())
+        self.assertEqual(applied, [True])
+        clock = cp.STATE["gpu"]["data"]["clock"]
+        self.assertEqual((clock["set"], clock["mhz"]), ("2200", 2190))
+
+    def test_grace_period_ends_before_the_clock_query_not_while_waiting_for_it(self):
+        cp = self.cp
+        self.addCleanup(setattr, cp, "mono", cp.mono)
+        self.addCleanup(setattr, cp, "smi_query", cp.smi_query)
+        t = 5000.0
+        cp.mono = lambda: t
+        self.job("2200")
+        query = cp.smi_query
+
+        def delayed():
+            nonlocal t
+            t += 4
+            return query()
+
+        cp.smi_query = delayed
+        for elapsed, expected in ((117, False), (120, False), (120.01, True)):
+            t = 5000 + elapsed
+            clock = cp.collect_gpu()["clock"]
+            self.assertIs(clock["past_grace"], expected)
+            self.assertNotIn("set_mono", clock)
+        self.job("2000")
+        self.assertIs(cp.collect_gpu()["clock"]["past_grace"], False)
+
     def test_driver_transition_outliers_are_preserved_only_as_diagnostics(self):
         for value, maximum, expected in ((0, 3003, None), (16633, 3003, None), (7657, 3003, None),
                                          (6597, 3003, None), (0, None, None), (2450, 3003, 2450),

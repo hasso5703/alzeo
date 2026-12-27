@@ -427,7 +427,7 @@
                 <dt>Clock read</dt><dd class="num" id="gc-mhz">…</dd>
                 <dt>Cap status</dt><dd class="wrap" id="gc-state">…</dd>
               </dl>
-              <p class="faint" id="gc-read" style="font-size:var(--t-13)">The clock nvidia-smi reads can lag behind a change of cap, up to a minute (still the old one 2 s after it on the reference box). A GPU at rest can read its own idle clock whatever the cap (208 MHz under driver 595.99). So a reading above the cap just after it is set is not a cap that failed. On a headless machine, check the clock under load after switching lanes. The driver can lose the cap when the last GPU client exits.</p>
+              <p class="faint" id="gc-read" style="font-size:var(--t-13)">The clock nvidia-smi reads can lag behind a change of cap, up to a minute (still the old one 2 s after it on the reference box). A GPU at rest can read its own idle clock whatever the cap (208 MHz under driver 595.99). A single reading just after a change cannot tell you whether the cap held. On a headless machine, check the clock under load after switching lanes. The driver can lose the cap when the last GPU client exits.</p>
               <p class="why-off" id="gc-why" hidden></p>
             </div>
             <div>

@@ -461,9 +461,11 @@ The clock nvidia-smi reads can lag behind a change of cap (still the old one 2 s
 a minute. On the reference box an idle GPU still read 2,502 MHz two seconds after a cap of 2,000 MHz was set, and still
 1,989 MHz just after that cap was lifted; after 51 to 111 s of rest, idle at 7 to 12 W, it read 2,392 MHz under a cap
 of 2,400, 2,197 under 2,200, 1,989 under 2,000, and 2,411 MHz with no cap (51 s after the cap was lifted). Under driver
-595.99.02 a GPU at rest reads its own idle clock instead, whatever the cap: 208 MHz at 3.8 W (2026-11-30). So a reading
-above the cap just after it is set is not a cap that failed. More than two minutes after a successful setting,
-Machine warns when a reading exceeds the chosen cap by more than 3 %. Check again under load.
+595.99.02 a GPU at rest reads its own idle clock instead, whatever the cap: 208 MHz at 3.8 W (2026-11-30). A single reading
+just after a change cannot tell you whether the cap held. Machine warns when the clock exceeds the chosen cap by
+more than 3 % and the driver query started more than two minutes after the cockpit successfully set that cap.
+The cockpit measures this interval on the server with a monotonic clock. A slow connection or a late display
+cannot extend it. Check again under load.
 nvidia-smi can also refuse a cap and exit 0 ("Setting locked GPU clocks is not supported ...", "Treating
 as warning and moving on."): that is said as the refusal it is, not as a cap that holds.
 

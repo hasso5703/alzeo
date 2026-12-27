@@ -84,7 +84,7 @@ class NoneIsTheDefaultAndEachCapSaysWhatItCost(unittest.TestCase):
         said = re.search(r'<p class="faint" id="gc-read"[^>]*>([^<]+)</p>', html).group(1)
         for words in ("lag behind a change of cap", "still the old one 2 s after it on the reference box",
                       "up to a minute", "208 MHz under driver 595.99",
-                      "above the cap just after it is set is not a cap that failed"):
+                      "A single reading just after a change cannot tell you whether the cap held."):
             self.assertIn(words, said)
         self.assertNotIn("a few seconds", said)
         doc = " ".join((REPO / "docs" / "cockpit.md").read_text().split())
@@ -92,7 +92,7 @@ class NoneIsTheDefaultAndEachCapSaysWhatItCost(unittest.TestCase):
             self.assertNotIn(wrong, doc)
         for words in ("can lag behind a change of cap (still the old one 2 s after it on the reference box), up to a minute",
                       "208 MHz at 3.8 W",
-                      "a reading above the cap just after it is set is not a cap that failed"):
+                      "A single reading just after a change cannot tell you whether the cap held."):
             self.assertIn(words, doc)
 
     def test_each_cap_says_its_throughput_its_watts_and_its_degrees(self):
@@ -267,6 +267,23 @@ class TheOutcomeIsSaidAndReadAgain(unittest.TestCase):
 
 
 class AKeptCapIsNeverSaidToHold(unittest.TestCase):
+    def test_render_delay_or_a_skewed_browser_does_not_change_the_grace_period(self):
+        r = page(self, r"""
+        const now = Date.now() / 1000;
+        const cap = {kept:'2200', set:'2200', origin:'boot', mhz:2450};
+        gpu({...cap, at:now-121, past_grace:false});
+        const delayed = panel();
+        gpu({...cap, at:now+60, past_grace:true});
+        const skew = panel();
+        const older = wrap({gpu:{clock:clock({...cap, at:now-121})}});
+        older.gpu.ts = now-4;
+        apply(older);
+        report({delayed, skew, older:panel()});
+        """)
+        self.assertNotIn("above", r["delayed"]["state"])
+        self.assertIn("above the cap", r["skew"]["state"])
+        self.assertNotIn("above", r["older"]["state"])
+
     def test_implausible_sample_and_real_excursion_have_different_explanations(self):
         r = page(self, r"""
         const now = Date.now() / 1000;
@@ -366,7 +383,7 @@ class WhatCannotRunIsOffWithWhy(unittest.TestCase):
                "be capped from here.")
         self.assertEqual(off["disabled"], [True] * 4)
         self.assertEqual(off["titles"], [why] * 4)
-        self.assertEqual((off["why"], off["cap"], off["mhz"]), (why, "not on this machine", "n/a (nvidia-smi did not answer)"))
+        self.assertEqual((off["why"], off["cap"], off["mhz"]), (why, "not on this machine", "n/a (no clock reading)"))
         self.assertFalse(r["asked"])
         self.assertEqual(r["on"]["disabled"], [False] * 4)
         self.assertIsNone(r["on"]["why"])

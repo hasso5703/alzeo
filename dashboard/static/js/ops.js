@@ -457,10 +457,13 @@ on('gpu', d => {
   const failed = pending && !!c.error && !unknown;
   const lit = !has || failed ? 'none' : c.set != null ? c.set : c.kept;
   GC.has = has; GC.kept = c.kept;
+  // Older servers only timestamp the complete frame. Both times are
+  // server times, independent of the browser clock and display delay.
+  const pastGrace = c.past_grace ?? (lastState?.gpu?.ts - c.at > 120);
   const above = has && !pending && !unknown && lit !== 'none' && c.mhz != null
-    && c.mhz > Number(lit) * 1.03 && c.at && Date.now() / 1000 - c.at > 120;
+    && c.mhz > Number(lit) * 1.03 && c.at && pastGrace;
   setText('gc-mhz', c.mhz != null ? `${fmtN(c.mhz)} MHz`
-    : c.rejected_mhz != null ? `n/a (driver reported ${fmtN(c.rejected_mhz)} MHz out of range)` : 'n/a (nvidia-smi did not answer)');
+    : c.rejected_mhz != null ? `n/a (driver reported ${fmtN(c.rejected_mhz)} MHz out of range)` : 'n/a (no clock reading)');
   cap('gc-cap', !has ? 'not on this machine'
       : pending ? `${gpuCapName(c.kept)}, ${unknown ? 'not known' : c.error ? 'not set' : 'being set'}` : unknown ? 'not known' : gpuCapName(lit),
       !has ? '' : unknown ? 'warn' : pending ? (c.error ? 'err' : 'warn') : c.error || above ? 'warn' : lit === 'none' ? '' : 'ok', pending && !c.error ? 'live' : true);
