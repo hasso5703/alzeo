@@ -156,12 +156,36 @@ sudo systemctl enable --now "$UNIT"
 if [ "$DASH_CHANGED" -eq 1 ] || stale_since "$UNIT" "$HERE"/*.py "$REPO_DIR/clients/oc-mistral-5-nano.py" "$REPO_DIR/clients/oc-muse-glimmer.py" "$REPO_DIR/clients/oc-fit-limits.py" "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" "$REPO_DIR/lanes/conformity.py" "$REPO_DIR/lanes/boxmem.py" "$REPO_DIR/lanes/lane_registry.py" "$REPO_DIR/CHANGELOG.md" /etc/systemd/system/qwen38-keepalive.service; then
   sudo systemctl try-restart "$UNIT"
 fi
-for _ in $(seq 1 15); do
-  curl -s -m 2 "http://$PROBE:$PORT/api/health" >/dev/null 2>&1 && break
+# A listener alone may be an error page or the cockpit from before the update.
+# Match Handler.do_GET and _release in cockpit.py. An undated clone can say "unknown".
+dashboard_healthy(){
+  systemctl is-active --quiet "$UNIT" &&
+    curl -q -fs --noproxy '*' -m 2 --max-filesize 16384 -w '\n%{http_code}' "http://$1:$PORT/api/health" |
+      python3 -I -c '
+import json, re, sys
+try:
+    body, status = sys.stdin.buffer.read(16385).rsplit(b"\n", 1)
+    result = json.loads(body)
+except (ValueError, RecursionError):
+    sys.exit(1)
+if status != b"200" or not isinstance(result, dict) or result.get("ok") is not True:
+    sys.exit(1)
+try:
+    with open(sys.argv[1], encoding="utf-8") as log:
+        for line in log:
+            match = re.match(r"^## v(\d+\.\d+(?:\.\d+)?)\b", line)
+            if match:
+                sys.exit(0 if result.get("version") == match.group(1) else 1)
+except OSError:
+    pass
+sys.exit(0 if result.get("version") == "unknown" else 1)
+' "$REPO_DIR/CHANGELOG.md"
+}
+for attempt in $(seq 1 16); do
+  dashboard_healthy "$PROBE" >/dev/null 2>&1 && break
+  [ "$attempt" -lt 16 ] || die "cockpit did not come up (journalctl -u $UNIT -n 30)"
   sleep 1
 done
-curl -s -m 2 "http://$PROBE:$PORT/api/health" >/dev/null 2>&1 \
-  || die "cockpit did not come up (journalctl -u $UNIT -n 30)"
 # DASH_QUIET=1: install-agent.sh runs this again right after install.sh did, only to add
 # the relay, and the whole summary came out twice at the end of every install. The relay
 # line and the key warning are the news; the rest was just printed.
@@ -169,7 +193,7 @@ QUIET="${DASH_QUIET:-0}"
 case "$BIND" in
   0.0.0.0|127.0.0.1) [ "$QUIET" = "1" ] || echo "Alzeo cockpit: http://$PROBE:$PORT (login: the API key, or a code from dashboard/cockpit-code.py)" ;;
   *) [ "$QUIET" = "1" ] || echo "Alzeo cockpit: http://$BIND:$PORT, and http://localhost:$PORT on the box's own screen (login: the API key, or a code from dashboard/cockpit-code.py)"
-     curl -s -m 2 "http://$BIND:$PORT/api/health" >/dev/null 2>&1 \
+     curl -q -fs --noproxy '*' -m 2 "http://$BIND:$PORT/api/health" >/dev/null 2>&1 \
        || echo "NOTE: it does not answer on $BIND yet, and takes that address as soon as the box has it (Tailscale up?): journalctl -u $UNIT -n 5" ;;
 esac
 if [ "$BIND" != "127.0.0.1" ] && [ "$BIND" != "localhost" ] && [ "$BIND" != "::1" ]; then
