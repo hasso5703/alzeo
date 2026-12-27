@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.79). No content logging, and the only
-rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.80). No content logging. The proxy adapts
+requests an engine would reject or misread (role 4 and the translations below). Two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
 Ten roles, nothing else:
@@ -62,6 +62,8 @@ Ten roles, nothing else:
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
 
+v6.80: on Nano's Responses route, join text-only parts within one item, including function results and multipart assistant
+history. Keep developer instructions after complete tool groups in place with a separate empty user turn (nano_responses).
 v6.79: distinguish failed and incomplete Responses streams in the traffic log on this box and its peer.
 Relay LF and CRLF events as soon as the event boundary arrives, including across reads.
 
@@ -2291,6 +2293,140 @@ def _results_first(run):
         first = rest[0]["content"]
         rest[0] = {**rest[0], "content": results + (first if isinstance(first, list) else [{"type": "text", "text": first}])}
     return rest, late
+
+
+def _nano_text(parts, kind="input_text"):
+    """Tekken v15 joins the text chunks of one item without a separator."""
+    if not isinstance(parts, list) or not parts:
+        return None
+    for part in parts:
+        if not isinstance(part, dict) or part.get("type") != kind or not isinstance(part.get("text"), str):
+            return None
+        if len(part) == 2:
+            continue
+        # A previous output_text can carry empty metadata when replayed by a client.
+        # Never discard actual token scores or citations indexed into individual parts.
+        if (kind != "output_text" or part.keys() - {"type", "text", "annotations", "logprobs"}
+                or part.get("annotations", []) != [] or part.get("logprobs") not in (None, [])):
+            return None
+    return "".join(part["text"] for part in parts)
+
+
+def _nano_developer_turns(items):
+    """Only insert delimiters after complete tool groups in a self-contained transcript.
+
+    vLLM can merge reasoning, assistant text and calls into one assistant message.
+    Check the full group, even when two calls are not adjacent in the input.
+    """
+    pending = set()
+    turns = set()
+    results = user_seen = False
+    for i, item in enumerate(items):
+        kind = item.get("type", "message")
+        role = item.get("role")
+        if item.get("status") not in (None, "completed"):
+            return set()
+        if kind in ("function_call", "function_call_output"):
+            key = item.get("call_id")
+            if not isinstance(key, str) or not key.strip() or key == "null":
+                return set()
+            if kind == "function_call":
+                if (not user_seen or (results and pending) or key in pending
+                        or not isinstance(item.get("name"), str) or not item["name"].strip()
+                        or not isinstance(item.get("arguments"), str)):
+                    return set()
+                pending.add(key)
+                results = False
+            else:
+                if key not in pending or not isinstance(item.get("output"), str):
+                    return set()
+                pending.remove(key)
+                results = True
+            continue
+        if kind == "reasoning" or (kind == "message" and role == "assistant"):
+            if results and pending:
+                return set()
+        elif kind == "message" and role in ("user", "developer", "system"):
+            if pending:
+                return set()
+            text = item.get("content")
+            if isinstance(text, str) and text:
+                if role == "user":
+                    user_seen = True
+                elif role == "developer" and results:
+                    turns.add(i)
+        else:
+            return set()  # opaque references, custom tools or other unknown boundaries
+        results = False
+    return set() if pending else turns
+
+
+def nano_responses(body, path):
+    """Translate Nano Responses inputs the engine would reject or silently truncate."""
+    if not body or path.partition("?")[0] != "/v1/responses":
+        return body
+    names, engine = _SERVED["names"], _SERVED["engine"]
+    if (engine and engine != "vllm") or (names and "mistral-5-nano" not in names):
+        return body
+    if not any(marker in body for marker in (b'"input_text"', b'"output_text"', b'"developer"', b"\\u")):
+        return body
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate key")
+        return obj
+
+    try:
+        doc = _json_finite(body, object_pairs_hook=unique)
+        if not isinstance(doc, dict) or doc.get("model") != "mistral-5-nano":
+            return body
+        items = doc.get("input")
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            return body
+        changed = developer = False
+        for item in items:
+            kind = item.get("type", "message")
+            if kind == "function_call_output":
+                text = _nano_text(item.get("output"))
+                if text is not None:
+                    item["output"] = text
+                    changed = True
+            elif kind == "message":
+                role, content = item.get("role"), item.get("content")
+                if role in ("user", "developer", "system"):
+                    developer |= role == "developer"
+                    text = _nano_text(content)
+                    if text is not None:
+                        item["content"] = text
+                        changed = True
+                elif role == "assistant" and isinstance(content, list) and len(content) > 1:
+                    # vLLM reads only the first part of assistant history. Keep its schema.
+                    for part_type in ("output_text", "input_text"):
+                        text = _nano_text(content, part_type)
+                        if text is not None:
+                            item["content"] = [{**content[0], "text": text}]
+                            changed = True
+                            break
+        # A previous response may contain calls we cannot see. Never infer a boundary from it.
+        if developer and all(doc.get(k) is None for k in ("previous_response_id", "previous_input_messages", "conversation")):
+            turns = _nano_developer_turns(items)
+            if turns:
+                # Mistral maps developer to system but rejects system immediately after tool.
+                # An empty user turn adds two delimiters without moving the instruction or
+                # merging it with user text or untrusted tool output.
+                out = []
+                for i, item in enumerate(items):
+                    if i in turns:
+                        out.append({"role": "user", "content": ""})
+                    out.append(item)
+                doc["input"] = out
+                changed = True
+        if changed:
+            return rewritten(doc)
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        pass
+    return body
 
 
 def nano_tool_order(body, path):
@@ -11529,6 +11665,7 @@ class H(BaseHTTPRequestHandler):
         if asked and _effort_move_logged.first("muse " + asked):   # once per level, of the closed set above
             log(f"{self._peer} reasoning asked as {asked}, which Muse Glimmer does not take as it is: relayed as its "
                 + ("highest level, xhigh" if MUSE_EFFORTS.get(asked) == "xhigh" else "lowest, low (it always reasons)"))
+        body = nano_responses(body, self.path)
         body, moved = nano_tool_order(body, self.path)
         if moved and _effort_move_logged.first("nano tool order"):
             log(f"{self._peer} Mistral 5 Nano: a message of the user's between the results of its tools goes after them (Mistral's "
@@ -12499,7 +12636,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.79 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.80 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()

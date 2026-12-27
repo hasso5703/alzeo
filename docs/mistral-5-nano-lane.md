@@ -287,6 +287,31 @@ These are launcher budgets. Claude Code chooses when to summarize. Your own
 context and answer settings take precedence. With OpenCode enabled, the launcher
 uses the [managed limits](clients.md) when available.
 
+### Text and tool results on the Responses API
+
+Send requests for `mistral-5-nano` to the Alzeo proxy at `/v1/responses`.
+Clients such as Codex CLI send text as a list of `input_text` parts.
+The proxy joins the parts of each text-only user, system or developer
+message and each text-only function result. It preserves whitespace and
+adds no separator. For an assistant message with multiple plain text parts
+of one type, it puts all the text in one part so the engine reads the
+whole message. Empty annotations and null or empty token scores are
+accepted. The proxy leaves mixed media, citations and nonempty token
+scores in their original form. For those inputs the engine may still
+read only the first part of an assistant message.
+
+Nano maps developer instructions to system messages. Its tokenizer rejects
+a system message immediately after a tool result. For a self-contained
+history with matching function calls and results, the proxy inserts an
+empty user turn between the last result and the developer instruction.
+This adds two delimiter tokens. The instruction keeps its original role
+and position, separate from the tool output.
+
+The proxy skips that insertion when it cannot verify the history, including
+references to a previous response, custom tools and missing results. Such
+requests can still return HTTP 400. These translations apply to Nano on
+the Responses route only.
+
 ## What runs locally
 
 The lane runs [Alzeo GB10 Engine](https://github.com/hasso5703/alzeo/pkgs/container/nano-gb10).
