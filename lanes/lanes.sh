@@ -837,7 +837,7 @@ unit_boot_restore_link(){
   for attempt in 1 2; do
     [ "$state" != "$want" ] || return 0
     if ! sudo systemctl "$verb" "$unit"; then
-      echo "WARNING: systemctl $verb $unit failed during rollback. Checking the boot links." >&2
+      echo "WARNING: systemctl $verb $unit failed during rollback (attempt $attempt of 2). Checking the boot links." >&2
     fi
     state="$(unit_boot_recheck "$unit")" || return 1
   done
