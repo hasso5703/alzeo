@@ -156,6 +156,29 @@ class TheUpdateTierCarriesIt(unittest.TestCase):
         self.assertEqual([(i["group"], i["knob"], i["value"]) for i in got["items"]],
                          [("moves", "FLASH_UNSLOTH_TARGET", "flash-unsloth")])
 
+    def test_weight_modes_and_pending_base_bust_the_plan_cache(self):
+        import hashlib
+        cp, units, cfg = self.box("cockpit_load_modes", key_at=OLD_BOX)
+        name = "qwen38-nemotron-super.service"
+        unit = units / name
+        pending = cfg / "pending" / name
+        pending.parent.mkdir(exist_ok=True)
+        def rows():
+            return [r for r in cp.conformity_state()["items"] if r["knob"] == "NEMOTRON_SUPER_LOAD"]
+        unit.write_text("ExecStart=/bin/test\n")
+        self.assertEqual(rows(), [])
+        unit.write_text("ExecStart=/bin/test --safetensors-load-strategy eager\n")
+        later = time.time() + 5
+        os.utime(unit, (later, later))
+        self.assertEqual(rows()[0]["value"], "eager")
+        pending.write_text("[Service]\nExecStart=/bin/test\n")
+        self.assertNotIn("pending", rows()[0])
+        base = pending.with_suffix(".service.base")
+        base.write_text(hashlib.sha256(unit.read_bytes()).hexdigest() + "\n")
+        self.assertEqual(rows()[0]["selected"], "default")
+        pending.unlink()
+        self.assertNotIn("pending", rows()[0])
+
     def test_every_installer_observe_reads_busts_the_plan_cache(self):
         # conformity.py reads the side lanes' installers (its SIDE: defaults, the Unsloth GGUF lane's two targets); a
         # list of them kept by hand in the cache's key missed install-flash-unsloth.sh (second review of v1.49.0)

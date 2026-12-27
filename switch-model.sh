@@ -661,6 +661,13 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
     NEM_REWRITTEN=1
   fi
   if [ -n "$NEM_REWRITTEN" ]; then
+    # Never carry a Super loading experiment across a pin or memory change.
+    # An already rendered pending service is itself the source of its choice.
+    if [ "$CHOICE" = nemotron-super ] && grep -q -- '--safetensors-load-strategy' "$NEM_LANE_STAGE"; then
+      python3 -IB "$REPO_DIR/lanes/conformity.py" weight-mode --config-dir "$CONFIG_DIR" \
+        --check-rewrite NEMOTRON_SUPER_LOAD "${NEM_POSE:-$NEM_UNIT}" < "$NEM_LANE_STAGE" \
+        || die "Refresh Super first with NEMOTRON_SUPER_LOAD=default ./lanes/install-nemotron-super.sh --units-only (or eager for a monitored test)."
+    fi
     diff "$NEM_LANE_STAGE" "$NEM_UNIT" || true
     # one exact command per lane, as the cockpit's sudoers allowlist names it
     if [ "$CHOICE" = "nemotron" ]; then

@@ -132,6 +132,8 @@ def box(context="1m", host="127.0.0.1", port="30000", hf=None, target27="RadixAr
         # the Qwen4 35B-A3B lane's, by the one line conformity.py reads of it (its --model-path, v1.64.5)
         (units / "qwen38-qwen4-35b.service").write_text(
             f"ExecStart=/bin/bash -c 'exec docker run x --model-path {qwen4} --revision {'d' * 40} --port 30040'\n")
+        (units / "qwen38-nemotron-super.service").write_text(
+            "ExecStart=/bin/bash -c 'exec docker run x --served-model-name nemotron-3.5-super-vl'\n")
         # and the Muse Glimmer lane's, by the same line
         (units / "qwen38-muse-glimmer.service").write_text(
             f"ExecStart=/bin/bash -c 'exec docker run x --model-path {muse} --revision {'d' * 40} --port 30000'\n")

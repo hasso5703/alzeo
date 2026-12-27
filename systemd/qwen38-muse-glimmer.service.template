@@ -65,6 +65,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
 # first start, kept for the next ones.
 # --memory: by the memory setting, clients/oc-muse-glimmer.py's HOST_GIB says why. The cgroup is not charged for the engine's
 # GPU memory (docs/gb10-memory.md): the cache asked in tokens and the share bound that.
+__EAGER__Environment='MUSE_LOAD_CONFIG={"enable_multithread_load":false}'
 ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-muse-glimmer.service http://__ENGINE_BIND__:__PORT__/health; [ $$? = 78 ] && exit 78; /bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-muse-glimmer.service room-measured; [ $$? = 78 ] && exit 78; exec /usr/bin/docker run --rm --name qwen38-muse-glimmer --gpus all \
   --memory __HOST_GIB__g --memory-swap __HOST_GIB__g --shm-size 16g --network host --ipc=host \
   -e TORCHINDUCTOR_CACHE_DIR=/cache/inductor \
@@ -83,6 +84,7 @@ ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-mu
   __IMAGE__ \
   python3 -m sglang.launch_server \
     --model-path __MODEL__ --revision __REV__ --tp 1 --ep 1 \
+__EAGER__    --weight-loader-disable-mmap --model-loader-extra-config "$${MUSE_LOAD_CONFIG:?}" \
     --served-model-name muse-glimmer-1.5-30b \
     __MEMORY_FLAGS__ --max-running-requests 16 \
     --kv-cache-dtype bf16 \

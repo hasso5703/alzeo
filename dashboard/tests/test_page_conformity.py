@@ -160,6 +160,23 @@ class TheServicesBehindTheirClone(unittest.TestCase):
 
 
 class SettingsListsEachDifference(unittest.TestCase):
+    def test_weight_settings_have_no_legacy_default_or_invalid_recovery_command(self):
+        for installed, pending, selected, group in (("custom", None, "default", "moves"),
+                                                    ("eager", "default", "default", "moves"),
+                                                    ("default", "eager", "eager", "yours")):
+            item = dict(knob="MUSE_GLIMMER_LOAD", value=pending or installed, old=None, recommended="default",
+                        installed=installed, pending=pending, selected=selected, group=group, why="weight-mode")
+            result = page(self, js([item]))
+            line = result["list"][0]["text"]
+            self.assertIn("installed unit uses " + installed, line)
+            self.assertIn("next refresh selects " + selected, line)
+            if pending:
+                self.assertIn("pending unit specifies " + pending, line)
+            self.assertNotIn("null", line)
+            self.assertNotIn("=custom", line)
+            self.assertFalse(any("older release" in b["text"] for b in result["banners"]))
+
+
     def test_each_one_with_why_it_stays_or_how_to_keep_it_what_moves_first(self):
         r = page(self, js([SITE, YOURS, MOVES]))
         self.assertEqual(r["cap"], "3 differ")

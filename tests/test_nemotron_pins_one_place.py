@@ -121,6 +121,7 @@ class EachNumberIsDeclaredOnce(unittest.TestCase):
 def rendered(template, model, rev, draft, drev, gmu, d, seqs="4"):
     """The unit as the lane's installer renders its template with these pins."""
     text = (REPO / where(template)).read_text()
+    text = re.sub(r"(?m)^__EAGER__.*\n", "", text)
     for k, v in (("__USER__", "u"), ("__GROUP__", "g"), ("__HOME__", str(d)), ("__IMAGE__", "qwen38-nemotron:test"),
                  ("__MODEL_DIR__", model.replace("/", "--")), ("__MODEL__", model), ("__REV__", rev),
                  ("__DRAFT__", draft), ("__DREV__", drev), ("__GMU__", gmu), ("__SEQS__", seqs),
@@ -143,6 +144,37 @@ class TheUnitFollowsThePinsWhole(unittest.TestCase):
         # a no-op here, never the box's own pending folder; tests/test_unit_pending.py tests the function itself
         return bash(f'REPO_DIR="{REPO}"; CHOICE={lane}\n' + units(d) + 'sudo(){ "$@"; }\nunit_pending_clear(){ :; }\n'
                     + SWITCH_PICK + SWITCH_REWRITE + '\necho "rewritten=$NEM_REWRITTEN"')
+
+    def test_super_rewrite_cannot_move_eager_to_new_pins(self):
+        # The installed option only applies to the checkpoint it was tested on.
+        # The same applies if a waiting service needs a further rewrite.
+        with tempfile.TemporaryDirectory(prefix="nem-eager-") as root:
+            d = pathlib.Path(root)
+            unit = d / "qwen38-nemotron-super.service"
+            old = rendered(unit.name + ".template", *self.OLD, d)
+            eager = old.replace("--served-model-name ", "--safetensors-load-strategy eager --served-model-name ")
+            eager = eager.replace("Restart=always", "Restart=no")
+            self.assertNotEqual(eager, old)
+            pending = d / "pending" / unit.name
+            pending.parent.mkdir()
+            for queued in (False, True):
+                with self.subTest(queued=queued):
+                    before = old if queued else eager
+                    unit.write_text(before)
+                    if queued:
+                        pending.write_text(eager)
+                    script = (f'REPO_DIR="{REPO}"; CHOICE=nemotron-super\n' + units(d)
+                              + 'sudo(){ echo unexpected-write; return 93; }\n'
+                              + 'unit_pending_switch(){ echo current; }\nunit_pending_probe(){ :; }\n'
+                              + 'unit_pending_rebase(){ :; }\nunit_pending_clear(){ :; }\n'
+                              + SWITCH_PICK + SWITCH_REWRITE)
+                    rc, out = bash(script)
+                    self.assertNotEqual(rc, 0)
+                    self.assertIn("NEMOTRON_SUPER_LOAD=default", out)
+                    self.assertNotIn("unexpected-write", out)
+                    self.assertEqual(unit.read_text(), before)
+                    if queued:
+                        self.assertEqual(pending.read_text(), eager)
 
     def test_a_unit_from_older_pins_becomes_the_one_the_installer_renders_now(self):
         for lane, (installer, pin, text, unit_name) in LANES.items():

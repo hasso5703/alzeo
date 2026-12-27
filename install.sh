@@ -130,6 +130,8 @@ fi
 # the side lanes' checkpoints, which their installers read from the environment (2026-10-17)
 _ENV_KOLIBRI_VARIANT="${KOLIBRI_VARIANT:-}"; _ENV_IMAGE_MODEL="${IMAGE_MODEL:-}"; _ENV_VIDEO_VARIANT="${VIDEO_VARIANT:-}"
 _ENV_FLASH_UNSLOTH_TARGET="${FLASH_UNSLOTH_TARGET:-}"; _ENV_QWEN4_35B_TARGET="${QWEN4_35B_TARGET:-}"
+_ENV_NEMOTRON_SUPER_LOAD="${NEMOTRON_SUPER_LOAD:-}"
+_ENV_MUSE_GLIMMER_LOAD="${MUSE_GLIMMER_LOAD:-}"
 _ENV_MUSE_GLIMMER_TARGET="${MUSE_GLIMMER_TARGET:-}"
 # A run installs the text lane that does not serve as well, beside the one it serves: it
 # starts this script again for that lane, with QWEN38_SECONDARY naming it (27b or flash).
@@ -1011,6 +1013,8 @@ box, the 27B image on 2026-12-02):
   FLASH_SERVE_IMAGE=ref              serving image for the Flash-Next lane
   HF_CACHE=/path                     HuggingFace cache location (~24 GB for a 27B
                                      target and its draft, ~136 GB for flash)
+  NEMOTRON_SUPER_LOAD=eager           experimental host reads (default to undo)
+  MUSE_GLIMMER_LOAD=eager             experimental host reads (default to undo)
   PORT=30000                         serving port
 HLP
       exit 0 ;;
@@ -1029,6 +1033,14 @@ esac
 case "$_ENV_QWEN4_35B_TARGET" in
   ""|qwen4-35b|qwen4-35b-uncensored) ;;
   *) die "QWEN4_35B_TARGET takes qwen4-35b (RadixArk's NVFP4) or qwen4-35b-uncensored (dealignai's), got: $_ENV_QWEN4_35B_TARGET" ;;
+esac
+case "$_ENV_NEMOTRON_SUPER_LOAD" in
+  ""|default|eager) ;;
+  *) die "NEMOTRON_SUPER_LOAD takes default or eager" ;;
+esac
+case "$_ENV_MUSE_GLIMMER_LOAD" in
+  ""|default|eager) ;;
+  *) die "MUSE_GLIMMER_LOAD takes default or eager" ;;
 esac
 case "$_ENV_MUSE_GLIMMER_TARGET" in
   ""|muse-glimmer|muse-glimmer-derisked) ;;
@@ -2662,6 +2674,8 @@ collect_choices() {
   if [ -n "$_ENV_VIDEO_VARIANT" ]; then CHOSE+=(--chose "VIDEO_VARIANT=$_ENV_VIDEO_VARIANT"); fi
   if [ -n "$_ENV_FLASH_UNSLOTH_TARGET" ]; then CHOSE+=(--chose "FLASH_UNSLOTH_TARGET=$_ENV_FLASH_UNSLOTH_TARGET"); fi
   if [ -n "$_ENV_QWEN4_35B_TARGET" ]; then CHOSE+=(--chose "QWEN4_35B_TARGET=$_ENV_QWEN4_35B_TARGET"); fi
+  if [ -n "$_ENV_NEMOTRON_SUPER_LOAD" ]; then CHOSE+=(--chose "NEMOTRON_SUPER_LOAD=$_ENV_NEMOTRON_SUPER_LOAD"); fi
+  if [ -n "$_ENV_MUSE_GLIMMER_LOAD" ]; then CHOSE+=(--chose "MUSE_GLIMMER_LOAD=$_ENV_MUSE_GLIMMER_LOAD"); fi
   if [ -n "$_ENV_MUSE_GLIMMER_TARGET" ]; then CHOSE+=(--chose "MUSE_GLIMMER_TARGET=$_ENV_MUSE_GLIMMER_TARGET"); fi
   return 0
 }

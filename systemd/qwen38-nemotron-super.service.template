@@ -59,6 +59,7 @@ ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/lane-head.sh qwen38-ne
   -v __HOME__/.config/qwen38/vllm-auth:/opt/qwen38-auth:ro \
   __IMAGE__ \
     __MODEL__ --revision __REV__ \
+__EAGER__    --safetensors-load-strategy eager \
     --served-model-name nemotron-3.5-super-vl --trust-remote-code \
     --max-model-len 1048576 --max-num-seqs __SEQS__ \
     --gpu-memory-utilization __GMU__ --max-num-batched-tokens 8192 \

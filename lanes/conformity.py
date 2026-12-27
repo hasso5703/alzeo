@@ -17,10 +17,12 @@ the way it loads engine-inputs.py.
 """
 import argparse
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from collections import namedtuple
@@ -46,10 +48,12 @@ FIRST_RELEASE = "v1.36.0"
 KNOBS = ("target.27b", "target.flash", "DRAFT2", "CONTEXT_MODE", "ENGINE_BIND", "PROXY_BIND",
          "PORT", "PROXY_PORT", "HF_CACHE", "PLE_DIR", "FLASH_TIER", "SPEC_TOKEN_MAP_SIZE",
          "FLASH_REPLAYSSM_SPEC", "KOLIBRI_VARIANT", "IMAGE_MODEL", "VIDEO_VARIANT", "FLASH_UNSLOTH_TARGET",
-         "QWEN4_35B_TARGET", "MUSE_GLIMMER_TARGET")
+         "QWEN4_35B_TARGET", "MUSE_GLIMMER_TARGET", "NEMOTRON_SUPER_LOAD", "MUSE_GLIMMER_LOAD")
 # Settings that belong to the site rather than to a release: where the checkpoints live, which
 # ports clients were given. Listed apart and never moved by an update (decided 2026-10-16).
 SITE = ("PORT", "PROXY_PORT", "HF_CACHE", "PLE_DIR")
+WEIGHT_UNITS = {"NEMOTRON_SUPER_LOAD": "qwen38-nemotron-super.service",
+                "MUSE_GLIMMER_LOAD": "qwen38-muse-glimmer.service"}
 
 # A default an older release installed, and the instant the release that moved it was made.
 # The instant is the committer date of the tagged commit, not its day: v1.16.0 and v1.17.0
@@ -185,6 +189,8 @@ def recommended(repo_dir=REPO, home=None):
         "PROXY_PORT": proxy_port,
         "HF_CACHE": val("HF_CACHE"),
         "PLE_DIR": val("PLE_DIR"),
+        "NEMOTRON_SUPER_LOAD": "default",
+        "MUSE_GLIMMER_LOAD": "default",
         "FLASH_TIER": val("FLASH_TIER"),
         "SPEC_TOKEN_MAP_SIZE": val("SPEC_TOKEN_MAP_SIZE"),
         "FLASH_REPLAYSSM_SPEC": val("FLASH_REPLAYSSM_SPEC"),
@@ -219,6 +225,146 @@ def _engine_place(text, out):
         if v:
             # a path one slash at a time: a unit rendered from a home with a trailing slash says "//"
             out[knob] = re.sub(r"/{2,}", "/", v) if knob == "HF_CACHE" else v
+
+
+def pending_service_candidate(data: bytes) -> bool:
+    """Check service sections and launch directives like unit_pending_candidate."""
+    if b"\0" in data:
+        return False
+    service = command = continued = False
+    for line in data.removesuffix(b"\n").split(b"\n"):
+        line = line.removesuffix(b"\r").lstrip(b" \t")
+        if line.startswith((b"#", b";")) or (continued and not line):
+            continue
+        skip = continued
+        continued = (len(line) - len(line.rstrip(b"\\"))) % 2 == 1
+        if skip:
+            if re.fullmatch(rb"\[[A-Za-z]+\][ \t]*", line):
+                return False
+            continue
+        if line.startswith(b"["):
+            service = line.rstrip(b" \t") == b"[Service]"
+        if re.match(rb"ExecStart[ \t]*=", line):
+            if not service:
+                return False
+            command = bool(re.match(rb"ExecStart[ \t]*=[ \t]*[^\s\\]", line))
+    return command and not continued
+
+
+def _weight_command(text):
+    lines = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(("#", ";")))
+    commands = re.findall(r"^[ \t]*ExecStart\s*=(.*)$", lines.replace("\\\n", " "), re.M)
+    if len(commands) != 1:
+        return lines, commands, []
+    try:
+        args = shlex.split(commands[0])
+        if args[:2] == ["/bin/bash", "-c"] and len(args) == 3:
+            args = shlex.split(args[2])
+    except ValueError:
+        args = []
+    return lines, commands, args
+
+
+def weight_mode(knob, text):
+    """Recognize the two supported template choices. Never execute a service's command."""
+    lines, commands, args = _weight_command(text)
+    flag = "--safetensors-load-strategy" if knob == "NEMOTRON_SUPER_LOAD" else "--weight-loader-disable-mmap"
+    if not any(flag in cmd for cmd in commands):
+        return "default"
+    occurrences = [i for i, arg in enumerate(args) if arg == flag or arg.startswith(flag + "=")]
+    if len(occurrences) != 1:
+        return "custom"
+    i = occurrences[0]
+    if knob == "NEMOTRON_SUPER_LOAD":
+        return "eager" if args[i] == flag + "=eager" or args[i:i + 2] == [flag, "eager"] else "custom"
+    # Disabling mmap alone can buffer multiple shards. Only recognize it together with
+    # our single-reader configuration, including its matching systemd Environment line.
+    config = "--model-loader-extra-config"
+    env = [line.strip() for line in lines.splitlines() if line.lstrip().startswith("Environment=")
+           and "MUSE_LOAD_CONFIG=" in line]
+    expected = """Environment='MUSE_LOAD_CONFIG={"enable_multithread_load":false}'"""
+    if (args[i:i + 3] == [flag, config, "$${MUSE_LOAD_CONFIG:?}"] and env == [expected]
+            and sum(arg == config or arg.startswith(config + "=") for arg in args) == 1):
+        return "eager"
+    return "custom"
+
+
+EXPERIMENT_MISMATCH = "eager for a different or unknown configuration"
+
+
+def _weight_scope(knob, text):
+    """Compare the Docker and engine settings, allowing a different endpoint and loader."""
+    active, _, args = _weight_command(text)
+    muse = knob == "MUSE_GLIMMER_LOAD"
+    profile = re.findall(r"^Profile=(\S+ \S+)[ \t]*$", active, re.M)
+    keys = ["--memory", "--revision", "--host"]
+    keys += (["--model-path", "--speculative-draft-model-path"] if muse
+             else ["--speculative-config.model", "--speculative-config.revision"])
+    if len(profile) != int(muse) or any(args.count(k) != 1 for k in keys):
+        return None
+    if args.count("/usr/bin/docker") != 1 or args.count("--port") != 1:
+        return None
+    run = args[args.index("/usr/bin/docker"):]
+    if "--host" not in run:
+        return None
+    endpoint = run.index("--host")
+    if (len(run) < endpoint + 4 or run[endpoint + 2] != "--port"
+            or not run[endpoint + 3].isdigit() or run[endpoint + 1].startswith("-")):
+        return None
+    # Ignore only the endpoint itself. Later options are still engine settings.
+    del run[endpoint:endpoint + 4]
+    if any(k not in run or run.index(k) + 1 == len(run) for k in keys if k != "--host"):
+        return None
+    # unit_hf_cache squeezes repeated slashes when the installer reads the path back.
+    for i, arg in enumerate(run):
+        if i and run[i - 1] == "-v" and arg.endswith(":/root/.cache/huggingface"):
+            run[i] = re.sub(r"/{2,}", "/", arg)
+    mode = weight_mode(knob, text)
+    if mode == "custom":
+        return None
+    if mode == "eager":
+        if muse:
+            loading = ["--weight-loader-disable-mmap", "--model-loader-extra-config", "$${MUSE_LOAD_CONFIG:?}"]
+        elif "--safetensors-load-strategy=eager" in run:
+            loading = ["--safetensors-load-strategy=eager"]
+        else:
+            loading = ["--safetensors-load-strategy", "eager"]
+        if loading[0] not in run:
+            return None
+        i = run.index(loading[0])
+        if run[i:i + len(loading)] != loading:
+            return None
+        del run[i:i + len(loading)]
+    return profile, run
+
+
+def pending_weight_mode(knob, config_dir, installed):
+    """A pending unit applies only to the exact installed bytes it was rendered against."""
+    pending = Path(config_dir) / "pending" / WEIGHT_UNITS[knob]
+    if not pending.is_file():
+        return None
+    try:
+        installed = Path(installed)
+        base = pending.with_suffix(".service.base")
+        if not base.is_file() or not installed.is_file():
+            return None
+        original = installed.read_bytes()
+        expected = hashlib.sha256(original).hexdigest().encode("ascii")
+        with base.open("rb") as f:
+            if not original or f.read(66) not in (expected, expected + b"\n"):
+                return None
+        candidate = pending.read_bytes()
+        if not pending_service_candidate(candidate):
+            return None
+        text = candidate.decode("utf-8")
+    except (OSError, UnicodeError):
+        return None
+    mode = weight_mode(knob, text)
+    if mode == "eager":
+        scope = _weight_scope(knob, text)
+        if not scope or scope != _weight_scope(knob, original.decode("utf-8", errors="replace")):
+            return EXPERIMENT_MISMATCH
+    return mode
 
 
 def observe(units_dir=UNITS, config_dir=None, lane="27b", repo_dir=REPO):
@@ -292,6 +438,10 @@ def observe(units_dir=UNITS, config_dir=None, lane="27b", repo_dir=REPO):
             if f"/{_side(repo_dir, *SIDE[target])}/" in model:
                 out["FLASH_UNSLOTH_TARGET"] = target
                 break
+    for knob, name in WEIGHT_UNITS.items():
+        unit = _read(Path(units_dir) / name)
+        if unit is not None:
+            out[knob] = weight_mode(knob, unit)
     # the Qwen4 35B-A3B lane's checkpoint by its --model-path, as lanes.sh's qwen4_35b_target reads it (review of v1.64.5:
     # --recommended moved a box from dealignai's checkpoint back to RadixArk's without this list saying so)
     # and the Muse Glimmer 1.5 30B lane's, by the same rule (muse_glimmer_target)
@@ -455,6 +605,16 @@ def plan(config_dir, lane, chose=None, repo_dir=REPO, units_dir=UNITS, home=None
     rec = _recommended_beside(recommended(repo_dir, home), {**seen, **chose})
     out = []
     for knob in KNOBS:
+        if knob in WEIGHT_UNITS and knob in seen:
+            pending = pending_weight_mode(knob, config_dir, Path(units_dir) / WEIGHT_UNITS[knob])
+            if (pending not in (None, seen[knob]) or seen[knob] == "custom"
+                    or (seen[knob] == "eager" and chose.get(knob) == "default")):
+                source = pending or seen[knob]
+                selected = chose.get(knob, rec[knob] if recommended_run or source in ("custom", EXPERIMENT_MISMATCH) else source)
+                out.append({"group": "moves" if selected == rec[knob] else "yours", "knob": knob,
+                            "installed": seen[knob], "pending": pending, "selected": selected,
+                            "recommended": rec[knob], "value": source, "why": "weight-mode", "old": None})
+                continue
         if knob in chose:
             if chose[knob] != rec[knob]:
                 out.append({"group": "site" if knob in SITE else "yours", "knob": knob, "value": chose[knob],
@@ -477,7 +637,9 @@ def plan(config_dir, lane, chose=None, repo_dir=REPO, units_dir=UNITS, home=None
 PLAN_NAMES = {"target.27b": "27B target", "target.flash": "flash target", "DRAFT2": "27B drafter",
               "KOLIBRI_VARIANT": "Kolibri-1 checkpoint", "IMAGE_MODEL": "image model", "VIDEO_VARIANT": "video variant",
               "FLASH_UNSLOTH_TARGET": "Unsloth GGUF target", "QWEN4_35B_TARGET": "Qwen4 35B-A3B checkpoint",
-              "MUSE_GLIMMER_TARGET": "Muse Glimmer 1.5 30B checkpoint"}
+              "MUSE_GLIMMER_TARGET": "Muse Glimmer 1.5 30B checkpoint",
+              "MUSE_GLIMMER_LOAD": "Muse Glimmer weight loading",
+              "NEMOTRON_SUPER_LOAD": "Nemotron Super VL weight loading"}
 
 
 def plan_lines(items, release):
@@ -488,7 +650,11 @@ def plan_lines(items, release):
     lines = [f"{head}:"]
     for group, label in (("moves", "moves now"), ("yours", "stays yours"), ("site", "site setting")):
         for it in (i for i in items if i["group"] == group):
-            if it["why"] == "recommended":
+            if it["why"] == "weight-mode":
+                pending = f", pending {it['pending']}" if it["pending"] else ""
+                text = (f"{PLAN_NAMES[it['knob']]} installed {it['installed']}{pending}, "
+                        f"will use {it['selected']} (recommended {it['recommended']})")
+            elif it["why"] == "recommended":
                 text = (f"{PLAN_NAMES.get(it['knob'], it['knob'])} {it['value']}, to {it['recommended']}: "
                         "--recommended moves it, a choice of yours or not")
             elif group == "moves":
@@ -677,7 +843,38 @@ def main(argv=None):
     v.add_argument("--config-dir", required=True)
     v.add_argument("knob", choices=KNOBS)
     v.add_argument("value")
+    w = sub.add_parser("weight-mode", help="load setting for a lane refresh without an explicit choice")
+    w.add_argument("knob", choices=WEIGHT_UNITS)
+    w.add_argument("unit", type=Path)
+    w.add_argument("--config-dir", required=True)
+    check = w.add_mutually_exclusive_group()
+    check.add_argument("--check-rewrite", action="store_true", help="guard an in-place switch rewrite of a Super unit")
+    check.add_argument("--check-eager", action="store_true", help="verify a proposed inherited experiment on stdin")
     a = ap.parse_args(argv)
+    if a.cmd == "weight-mode":
+        if a.check_eager or a.check_rewrite:
+            proposal = sys.stdin.read()
+            mode = weight_mode(a.knob, proposal)
+            if a.check_rewrite and mode == "default":
+                return 0
+            original = _read(a.unit) or ""
+            scope = _weight_scope(a.knob, proposal)
+            if (mode != "eager" or not scope or scope != _weight_scope(a.knob, original)
+                    or (a.check_rewrite and weight_mode(a.knob, original) != "eager")):
+                print(f"The engine, checkpoint or memory settings changed or could not be verified. "
+                      f"Use {a.knob}=default to refresh, or {a.knob}=eager for a new monitored test.", file=sys.stderr)
+                return 1
+            return 0
+        pending = pending_weight_mode(a.knob, a.config_dir, a.unit)
+        mode = pending or weight_mode(a.knob, a.unit.read_text(encoding="utf-8", errors="replace"))
+        if mode == EXPERIMENT_MISMATCH:
+            print(f"Pending {mode}. This refresh will use {a.knob}=default.", file=sys.stderr)
+            mode = "default"
+        elif mode == "custom":
+            print(f"Custom weight loader in {a.unit.name}. This refresh will use {a.knob}=default.", file=sys.stderr)
+            mode = "default"
+        print(mode)
+        return 0
     if a.cmd == "verdict":
         # Never a failure: install.sh keeps the value on anything but "converge", which is what
         # every update did before v1.36.0.

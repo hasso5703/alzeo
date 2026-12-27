@@ -4085,9 +4085,11 @@ def conformity_state():
                                          # conformity.py's observe reads the Unsloth GGUF lane's unit (v1.49): its mtime
                                          # is part of what the plan depends on, so it busts the cache too
                                          "qwen38-flash-unsloth.service",
-                                         # and the Qwen4 35B-A3B lane's and the Muse Glimmer lane's, whose checkpoint it
-                                         # reads (v1.64.5)
-                                         "qwen38-qwen4-35b.service", "qwen38-muse-glimmer.service")]
+                                         "qwen38-qwen4-35b.service")]
+                 # The next loader choice depends on the installed unit and a matching pending update.
+                 + [UNIT_DIR / n for n in mod.WEIGHT_UNITS.values()]
+                 + [CONFIG_DIR / "pending" / (n + suffix)
+                    for n in mod.WEIGHT_UNITS.values() for suffix in ("", ".base")]
                  + [CONFIG_DIR / n for n in ("launch-flash.sh", "installed.json", "api-key", "text-lane", "text-lane-sglang")]
                  # the installers conformity.py reads (its SIDE): a list of them here missed the Unsloth GGUF lane's,
                  # whose default and two targets observe reads (second review of v1.49.0)
@@ -4602,6 +4604,44 @@ def preflight_said(unit: str, invocation: str):
                                    # DeepSeek V4.1's own gate writes "memory gate: ..." (code review of v1.70.2)
                                    "-o", "cat", "--no-pager", "-g", "preflight: |memory gate: "],
                                   timeout=5).splitlines())
+
+
+def manual_recovery(unit: str, invocation: str) -> bool:
+    """The cockpit must not bypass the experimental loaders' no-retry policy.
+    Check the next command in PID 1 and the running container separately. A reload
+    can change one without the other. Never put either command in a log or an event.
+    """
+    if unit not in (MUSE_GLIMMER_UNIT, NEMOTRON_SUPER_UNIT):
+        return False
+    if not isinstance(invocation, str) or not re.fullmatch(r"[a-f0-9]{32}", invocation):
+        return True
+    path = on_demand_unit_path(unit)
+    fixed = {"FragmentPath": str(path), "LoadState": "loaded", "ActiveState": "active",
+             "InvocationID": invocation, "NeedDaemonReload": "no", "Restart": "always", "DropInPaths": ""}
+    try:
+        # --all includes empty properties. An override may replace the whole command.
+        reply = run(["systemctl", "show", unit, "--all", "-p", ",".join([*fixed, "ExecStart"])], timeout=2)
+        props = dict(line.split("=", 1) for line in reply.splitlines())
+        if (not answered(reply) or len(reply.splitlines()) != len(fixed) + 1
+                or any(props.get(k) != v for k, v in fixed.items())):
+            return True
+        blocked = ("--weight-loader-disable-mmap", "--model-loader-extra-config", "--safetensors-load-strategy")
+
+        def ordinary(text):
+            return "--served-model-name" in text and not any(flag in text for flag in blocked)
+
+        if not ordinary(props.get("ExecStart", "")):
+            return True
+        disk = "\n".join(line for line in path.read_text().splitlines() if not line.lstrip().startswith(("#", ";")))
+        if not ordinary(disk) or re.findall(r"(?m)^[ \t]*Restart[ \t]*=[ \t]*(.*)$", disk) != ["always"]:
+            return True
+        cmd = run(["docker", "inspect", "--type", "container", "--format", "{{json .Config.Cmd}}",
+                   UNIT2CONT[unit]], timeout=2)
+        args = json.loads(cmd)
+        return not (answered(cmd) and isinstance(args, list) and all(isinstance(a, str) for a in args)
+                    and "--served-model-name" in args and ordinary(" ".join(args)))
+    except (OSError, KeyError, ValueError):
+        return True
 
 
 def scheduler_alive(container: str):
@@ -5424,13 +5464,15 @@ def collect_lifecycle():
                             pass
                     elif why:
                         add_event("forensics", f"no scheduler stacks: {why}")
-                if plan["restart"]:
+                st["manual_retry"] = AUTOHEAL and manual_recovery(unit, d.get("InvocationID", ""))
+                if plan["restart"] and not st["manual_retry"]:
                     LAST_HEAL["ts"] = time.time()
                     add_event("autoheal", f"{unit} wedged (health ok, {CANARY['fails']} "
                               f"probes failed, {num_reqs} req): restarting it"
                               + (" (dry run: not really)" if DRY_RUN else ""))
                     # the job marks this recovery for the proxy around its systemctl (run_job)
-                    code, out = start_action("unit", {"verb": "restart", "unit": unit}, origin="autoheal")
+                    code, out = start_action("unit", {"verb": "restart", "unit": unit}, origin="autoheal",
+                                             recovery_run=d.get("InvocationID", ""))
                     audit({"kind": "autoheal", "unit": unit, "code": code, "out": out})
             else:
                 WEDGED_SINCE.pop(unit, None)
@@ -5443,19 +5485,21 @@ def collect_lifecycle():
                                 cooldown_ok=time.time() - LAST_ZOMBIE_RESTART.get(unit, 0.0) > ZOMBIE_COOLDOWN_S,
                                 job_running=JOB_LOCK.locked())
             if zp["zombie"]:
+                manual = ZOMBIE_RESTART and manual_recovery(unit, d.get("InvocationID", ""))
                 if ZOMBIE_SINCE.get(unit) is None:
                     add_event("zombie", f"{unit}: its server answers nothing and its scheduler is gone; "
                               "nothing restarts that by itself"
-                              + (f", the cockpit does in {ZOMBIE_AFTER_S:.0f} s" if ZOMBIE_RESTART else ""))
+                              + (f", the cockpit does in {ZOMBIE_AFTER_S:.0f} s" if ZOMBIE_RESTART and not manual else ""))
                     audit({"kind": "zombie", "unit": unit})
                 ZOMBIE_SINCE[unit] = zp["since"]
-                st = {**st, "zombie": True, "zombie_in": round(zp["in"])}
-                if zp["restart"]:
+                st = {**st, "zombie": True, "manual_retry": manual, "zombie_in": None if manual else round(zp["in"])}
+                if zp["restart"] and not manual:
                     LAST_ZOMBIE_RESTART[unit] = time.time()
                     add_event("zombie", f"{unit}: restarting it (no scheduler for {ZOMBIE_AFTER_S:.0f} s)"
                               + (" (dry run: not really)" if DRY_RUN else ""))
                     # the job marks this recovery for the proxy around its systemctl (run_job)
-                    code, out = start_action("unit", {"verb": "restart", "unit": unit}, origin="zombie")
+                    code, out = start_action("unit", {"verb": "restart", "unit": unit}, origin="zombie",
+                                             recovery_run=d.get("InvocationID", ""))
                     audit({"kind": "zombie_restart", "unit": unit, "code": code, "out": out})
             else:
                 ZOMBIE_SINCE.pop(unit, None)
@@ -5555,6 +5599,7 @@ def collect_lifecycle():
                          **{k: st.get(k) for k in lc.GUARD_FLAGS},
                          # a server alive without its scheduler, and when the cockpit restarts it
                          "zombie": bool(st.get("zombie")), "zombie_in": st.get("zombie_in"),
+                         "manual_retry": bool(st.get("manual_retry")),
                          # down between two attempts after it stopped while serving, not at boot
                          "crashed_serving": bool(st.get("crashed_serving")),
                          "restarts": int(d.get("NRestarts") or 0) if str(d.get("NRestarts", "")).isdigit() else 0,
@@ -5942,27 +5987,8 @@ def job_apply_pending(job: Job):
 
 
 def pending_service_candidate(data: bytes) -> bool:
-    """Check service sections and launch directives like unit_pending_candidate."""
-    if b"\0" in data:
-        return False
-    service = command = continued = False
-    for line in data.removesuffix(b"\n").split(b"\n"):
-        line = line.removesuffix(b"\r").lstrip(b" \t")
-        if line.startswith((b"#", b";")) or (continued and not line):
-            continue
-        skip = continued
-        continued = (len(line) - len(line.rstrip(b"\\"))) % 2 == 1
-        if skip:
-            if re.fullmatch(rb"\[[A-Za-z]+\][ \t]*", line):
-                return False
-            continue
-        if line.startswith(b"["):
-            service = line.rstrip(b" \t") == b"[Service]"
-        if re.match(rb"ExecStart[ \t]*=", line):
-            if not service:
-                return False
-            command = bool(re.match(rb"ExecStart[ \t]*=[ \t]*[^\s\\]", line))
-    return command and not continued
+    """The installer and the cockpit use the same service checks."""
+    return _conformity().pending_service_candidate(data)
 
 
 def apply_pending_locked(unit: str):
@@ -7017,6 +7043,7 @@ class Job:
         self.argv = argv
         self.fn = fn                     # python job (flush, abort, smoke, bundle)
         self.params = params or {}
+        self.recovery_run = ""
         self.origin = origin             # ui | autoheal | autofit | zombie | boot (the GPU clock cap)
         self.timeout = timeout
         self.idle = idle                 # seconds with nothing of it moving after which it is ended; None: its timeout alone
@@ -7194,7 +7221,11 @@ def run_job(job: Job):
                 unit = job.params["unit"]
                 # its run, read now, else as the lifecycle tick read it: systemd slow to answer left the restart
                 # unmarked, and said nothing (the 7th review of v1.43.0, 2026-11-04)
-                recovery = (unit, unit_invocation(unit) or LAST_RUN.get(unit, ""))
+                invocation = unit_invocation(unit)
+                if (unit in (MUSE_GLIMMER_UNIT, NEMOTRON_SUPER_UNIT)
+                        and (invocation != job.recovery_run or manual_recovery(unit, invocation or ""))):
+                    raise RuntimeError("Automatic restart withheld. Check the loader in Logs and retry manually from Lanes.")
+                recovery = (unit, invocation or LAST_RUN.get(unit, ""))
                 if recovery[1]:
                     mark_recovery(recovery[0], recovery[1], job.origin)
                 else:
@@ -10200,7 +10231,7 @@ JOB_FUNCS = {"flush_cache": job_flush_cache, "abort_all": job_abort_all,
 
 
 
-def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict]:
+def start_action(name: str, params: dict, origin: str = "ui", *, recovery_run: str = "") -> tuple[int, dict]:
     spec = ACTIONS.get(name)
     if not spec:
         return 404, {"error": "unknown action"}
@@ -10261,6 +10292,7 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
     try:
         argv = spec["argv"](clean) if spec["argv"] else None
         job = Job(name, argv, spec["timeout"], params=clean, fn=JOB_FUNCS.get(name), origin=origin, idle=spec.get("idle"))
+        job.recovery_run = recovery_run
         with JOBS_MUTEX:
             JOBS[job.id] = job
             JOB_CURRENT["id"] = job.id

@@ -34,7 +34,7 @@ CONFORMITY = str(REPO / "lanes/conformity.py")
 NO_ENV = ("MODEL_CHOICE", "PORT", "HF_CACHE", "CONTEXT_MODE", "PROXY_PORT", "ENGINE_BIND", "PROXY_BIND", "PLE_DIR",
           "SPEC_TOKEN_MAP_SIZE", "FLASH_REPLAYSSM_SPEC", "DRAFT2_REPO", "DRAFT2_REV", "DRAFT2_QUANT", "DRAFT2_TOKENS",
           "KOLIBRI_VARIANT", "IMAGE_MODEL", "VIDEO_VARIANT", "FLASH_UNSLOTH_TARGET", "QWEN4_35B_TARGET",
-          "MUSE_GLIMMER_TARGET")
+          "MUSE_GLIMMER_TARGET", "MUSE_GLIMMER_LOAD", "NEMOTRON_SUPER_LOAD")
 
 
 def git_head():
@@ -144,6 +144,16 @@ class WhatItWrites(unittest.TestCase):
         got = written(cfg)["choices"]
         self.assertEqual({k: (v["value"], v["how"]) for k, v in got.items()},
                          {"ENGINE_BIND": ("0.0.0.0", "env"), "FLASH_TIER": ("throughput", "env")})
+
+    def test_only_loader_choices_that_reached_their_units_are_recorded(self):
+        units, cfg = box()
+        unit = pathlib.Path(units) / "qwen38-nemotron-super.service"
+        unit.write_text(unit.read_text().replace("--served-model-name", " \\\n    --safetensors-load-strategy eager \\\n    --served-model-name"))
+        rc, out = run_record_install("full", units, cfg, _ENV_NEMOTRON_SUPER_LOAD="eager", _ENV_MUSE_GLIMMER_LOAD="eager")
+        self.assertEqual(rc, 0, out)
+        got = written(cfg)["choices"]
+        self.assertEqual(got["NEMOTRON_SUPER_LOAD"]["value"], "eager")
+        self.assertNotIn("MUSE_GLIMMER_LOAD", got)
 
     def test_the_lane_that_serves_names_the_target_it_was_told(self):
         units, cfg = box(target27="Qwen/Qwen3.8-27B-FP8")

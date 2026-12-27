@@ -300,6 +300,48 @@ image while it is pulled. From a terminal:
 `./lanes/install-muse-glimmer.sh --uninstall` removes it and keeps the checkpoints. `MUSE_GLIMMER_TARGET` names the
 checkpoint: `muse-glimmer`, the default, or `muse-glimmer-derisked` ([above](#the-derisked-version)).
 
+## Testing slow weight loads
+
+If reading the checkpoint takes minutes on a local SSD, time that step separately from compilation and graph capture.
+To test buffered reads on an idle box with this lane already installed, run
+`MUSE_GLIMMER_LOAD=eager ./lanes/install-muse-glimmer.sh --units-only`.
+To undo it, use `MUSE_GLIMMER_LOAD=default ./lanes/install-muse-glimmer.sh --units-only`.
+Both commands refresh the whole service definition from this checkout and can replace a pending update.
+The loader changes at the next start with the new definition. The restart policy can change as soon as
+systemd reloads the unit, even while the old process is running. If the installer reports a waiting update,
+check it in the cockpit and use **Load** once its prerequisites are present.
+A fresh install or `./install.sh --recommended` uses the engine default unless explicitly overridden.
+
+The experimental mode pairs SGLang’s `--weight-loader-disable-mmap` with
+`--model-loader-extra-config '{"enable_multithread_load":false}'`. The loader reads shards sequentially.
+Disabling mmap alone can leave several full shards and their decoded tensors in host memory at once.
+Even sequential reads can overlap in memory while a shard replaces its predecessor. The container still has
+28 GiB on Compact and Balanced, 21 GiB on Maximum. An update keeps the experiment when the engine image,
+model and drafter revisions, memory settings and remaining engine arguments are unchanged.
+
+On one 128 GB GB10 box with driver 580.196.07, the base checkpoint at 128k Compact and a warm file cache,
+we compared 16 starts in both orders with a fresh compilation cache at each start. The GPU clock was capped at
+2,000 MHz and the CPU ran with its factory limits. Mean time to a healthy service fell from 276 to 233 seconds.
+The main and draft weight loaders together went from 59 to 13 seconds. The mean peak memory charged to the
+container rose from 8.2 to 16.5 GiB. These timings cover startup only. Other drivers, profiles and storage
+conditions can give different results.
+
+The two checkpoints and three memory settings have different memory requirements. A successful load on Compact
+does not establish headroom on Maximum or with a different checkpoint. A switch to a different checkpoint or profile requires
+an explicit choice while experimental loading is selected. For the cockpit, restore the default with the installer
+before switching. In a terminal, prefix the switch with `MUSE_GLIMMER_LOAD=default` or, only for a monitored
+test, `MUSE_GLIMMER_LOAD=eager`.
+
+This can raise peak host memory during startup. Watch available
+memory and the container’s memory events. In eager mode the generated unit sets
+`Restart=no`. This disables automatic restarts by systemd even after unrelated crashes.
+The cockpit also withholds automatic recovery if it detects the experiment, a
+local override, or cannot verify the running container and the next start. Local
+systemd overrides can still change its own restart policy. Boot and manual
+starts remain available. Check the journal and memory events before trying again
+from Lanes. Restore the default to resume normal recovery. Keep the memory
+limits in place.
+
 ## Licence
 
 Meta Models' two checkpoints, the model and its assistant, are published under the Apache License 2.0, and their card asks

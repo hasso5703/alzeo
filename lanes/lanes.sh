@@ -1400,6 +1400,24 @@ qwen4_35b_size(){  # $1 qwen4-35b or qwen4-35b-uncensored, $2 install-qwen4-35b.
   i="$(sed -n 's/^IMAGE_GB=\([0-9][0-9]*\)$/\1/p' "$2" 2>/dev/null | head -1)"
   echo "$(( ${w:-0} + ${i:-0} )) GB"
 }
+# Two lanes offer an opt-in alternative for slow file-backed transfers. Keep an installed
+# choice on a refresh (including a Muse profile switch). The input selects fixed template
+# lines only, never shell text. Detect the actual option, ignoring examples in comments.
+lane_weight_mode(){  # $1 name, $2 explicit value, $3 installed unit
+  case "$2" in
+    default|eager) echo "$2"; return 0 ;;
+    "") ;;
+    *) die "$1 takes default or eager" ;;
+  esac
+  if [ "${QWEN38_RECOMMENDED:-0}" = 1 ] || [ ! -f "$3" ]; then echo default; return 0; fi
+  # The refresh plan and the installer must agree, including a pending unit's base hash.
+  python3 -IB "$(_lanes_dir)/conformity.py" weight-mode --config-dir "$CONFIG_DIR" "$1" "$3"
+}
+lane_weight_reuse(){  # $1 name, $2 installed unit, stdin holds the proposed unit
+  # A later release may change the model revision, assistant or image, even on a plain update.
+  python3 -IB "$(_lanes_dir)/conformity.py" weight-mode --config-dir "$CONFIG_DIR" --check-eager "$1" "$2"
+}
+
 # The Muse Glimmer 1.5 30B checkpoint a unit names, and the disk its lane takes for one, read as the Qwen4 lane's two are:
 # muse-glimmer-derisked when its --model-path is Blackfrost AI's, muse-glimmer for any other, nothing for no unit; and the
 # checkpoint with its assistant, and its image while it is pulled (IMAGE_GB, in GiB), in GB of 10^9 bytes, rounded up.
