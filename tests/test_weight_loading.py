@@ -32,7 +32,7 @@ class WeightLoading(unittest.TestCase):
 step(){ :; }
 vlane_service_files(){ touch "$HOME/wrote-auxiliary"; }
 slane_service_files(){ touch "$HOME/wrote-auxiliary"; }
-vlane_put_unit(){ cat "$1"; }
+vlane_put_unit(){ [ -f "$HOME/wrote-auxiliary" ] || return 1; cat "$1"; }
 lane_prune_images(){ :; }
 """
         script += 'install_service\n'

@@ -73,12 +73,12 @@ esac; done
 
 CONFIG_DIR="$HOME/.config/qwen38"
 . "$HERE/lanes/lanes.sh"
-if [ "$ACTION" != uninstall ]; then
-  WEIGHT_MODE="$(lane_weight_mode MUSE_GLIMMER_LOAD "${MUSE_GLIMMER_LOAD:-}" "$INSTALLED")"
-fi
 # A 64 GB DGX Spark cannot hold this lane as it is set (boxmem.py): its share of the memory is a 128 GB box's, and no
 # 64 GB run was made. Refused there before anything is fetched; --uninstall still takes away what was put.
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits muse-glimmer || die "The Muse Glimmer 1.5 30B lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
+if [ "$ACTION" != uninstall ]; then
+  WEIGHT_MODE="$(lane_weight_mode MUSE_GLIMMER_LOAD "${MUSE_GLIMMER_LOAD:-}" "$INSTALLED")"
+fi
 # A terminal opened before the account joined the docker group: the run goes on with it (lanes.sh).
 docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "${ARGS[@]}"
 . "$HERE/lanes/sglang-lane.sh"

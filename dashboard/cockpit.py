@@ -4085,9 +4085,9 @@ def conformity_state():
                                          # conformity.py's observe reads the Unsloth GGUF lane's unit (v1.49): its mtime
                                          # is part of what the plan depends on, so it busts the cache too
                                          "qwen38-flash-unsloth.service",
-                                         "qwen38-qwen4-35b.service")]
-                 # The next loader choice depends on the installed unit and a matching pending update.
-                 + [UNIT_DIR / n for n in mod.WEIGHT_UNITS.values()]
+                                         "qwen38-qwen4-35b.service",
+                                         NEMOTRON_SUPER_UNIT, MUSE_GLIMMER_UNIT)]
+                 # A waiting update also affects which loader an install will use.
                  + [CONFIG_DIR / "pending" / (n + suffix)
                     for n in mod.WEIGHT_UNITS.values() for suffix in ("", ".base")]
                  + [CONFIG_DIR / n for n in ("launch-flash.sh", "installed.json", "api-key", "text-lane", "text-lane-sglang")]
