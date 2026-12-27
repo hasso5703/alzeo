@@ -592,7 +592,8 @@ class TheSwitch(unittest.TestCase):
                             f"the switch runs an engine: {cmd}")
 
     def test_a_text_switch_takes_the_video_lane_off_the_boot(self):
-        self.assertIn('systemctl disable "$VIDEO_UNIT_NAME"', self.text)
+        self.assertIn('boot_peer "$VIDEO_UNIT" "$VIDEO_UNIT_NAME"', self.text)
+        self.assertIn('sudo systemctl disable "$peer"', self.text)
 
     def test_the_proxy_and_opencode_are_left_alone(self):
         """Both are text clients: the proxy relays :30000 and opencode generates text."""

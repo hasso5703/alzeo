@@ -389,6 +389,22 @@ class LateSwitchFailures(SwitchBox):
 class The27bLane(SwitchBox):
     setUp = SwitchBox.new_box
 
+    def test_selecting_text_after_video_only_replaces_the_boot_choice(self):
+        video = "qwen38-video.service"
+        (self.units / video).write_text("[Service]\n")
+        for state in ("enabled", "active"):
+            (self.st / state / "qwen38-flash.service").rename(self.st / state / video)
+        rc, out, calls = self.switch("stock", "--boot-only")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(p.name for p in (self.st / "enabled").iterdir()), ["qwen38-sglang.service"])
+        enable = "sudo systemctl enable qwen38-sglang.service"
+        disable = "sudo systemctl disable " + video
+        self.assertIn(enable, calls)
+        self.assertIn(disable, calls)
+        self.assertLess(calls.index(enable), calls.index(disable))
+        self.assertTrue((self.st / "active" / video).exists())
+        self.assertFalse(re.search(r"sudo systemctl (?:restart|start|stop) ", calls), calls)
+
     def test_the_plain_switch_points_opencode_at_the_boot_lane_and_restarts_its_web_server(self):
         # the control: what "Start at boot" ran until now, with another lane serving
         rc, out, calls = self.switch("stock")
