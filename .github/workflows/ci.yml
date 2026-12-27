@@ -1602,6 +1602,12 @@ jobs:
           rm -rf "$witness" "$probe"
           echo "  ok: HOME untouched, nothing left running or listening, no serving port contacted"
 
+      - name: French phonemization with the speech lane's pinned wheels
+        run: |
+          pip install --target "$RUNNER_TEMP/speech" 'misaki==0.9.4' --only-binary :all: -r servers/speech-requirements.txt
+          [ -z "${RUNNER_TEMP:-}" ] || export PYTHONPATH="$RUNNER_TEMP/speech${PYTHONPATH:+:$PYTHONPATH}"
+          "$(./tests/testpy.sh misaki)" tests/speech_french.py
+
   single:
     # Every unittest module of tests/ beside the others, in groups, each group one process: what a
     # module does to another one of its group shows here, and to any other one in the pass that runs

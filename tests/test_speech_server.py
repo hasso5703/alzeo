@@ -5,8 +5,10 @@ speech-server.py is what the qwen38-speech unit serves: OpenAI-compatible audio 
 front of Kokoro (in its process) and of Qwen3-ASR in llama-server (beside it). These run its
 handler on a free port with a fake voice that returns known samples and a fake llama-server
 that answers the way the real one does, the model's "language French<asr_text>" prefix
-included, and records what it was sent. No model, no numpy, no network.
+included, and records what it was sent. No model or external network. Synthesis tests use NumPy.
 """
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import Mock, call, patch
 import http.client
 import importlib.util
 import io
@@ -40,6 +42,88 @@ class FakeTTS:
     def synth(self, text, voice, speed, lang):
         self.calls.append((text, voice, speed, lang))
         return b"\x01\x00\xff\x7f" * 2400, 24000           # 0.2 s of 16-bit samples
+
+
+class FrenchSynthesis(unittest.TestCase):
+    def setUp(self):
+        import importlib
+        # Load NumPy before patch.dict restores the module cache.
+        importlib.import_module("numpy")
+        self.module = Mock()
+        self.module.EspeakG2P.return_value.side_effect = lambda text: ("fr:" + text, None)
+        kokoro = Mock()
+        self.engine = kokoro.Kokoro.from_session.return_value
+        self.engine.get_voices.return_value = ["af_heart", "ff_siwis"]
+        self.engine.create.return_value = ([0.0, 0.5], 24000)
+        self.enterContext(patch.dict("sys.modules", {
+            "misaki.espeak": self.module, "kokoro_onnx": kokoro, "onnxruntime": Mock(),
+        }))
+        self.tts = ss.KokoroTTS("model", "voices", 1)
+
+    def test_french_passes_phonemes_to_engine(self):
+        self.module.EspeakG2P.assert_not_called()
+        self.tts.synth("Bonjour", "ff_siwis", 1.0, "fr-fr")
+        self.tts.synth("Hello", "af_heart", 1.0, "en-us")
+        self.tts.synth("Merci", "ff_siwis", 1.2, "fr-fr")
+        self.module.EspeakG2P.assert_called_once_with(language="fr-fr")
+        self.assertEqual(self.module.EspeakG2P.return_value.call_args_list, [call("Bonjour"), call("Merci")])
+        self.assertEqual(self.engine.create.call_args_list, [
+            call("fr:Bonjour", voice="ff_siwis", speed=1.0, lang="fr-fr", is_phonemes=True),
+            call("Hello", voice="af_heart", speed=1.0, lang="en-us", is_phonemes=False),
+            call("fr:Merci", voice="ff_siwis", speed=1.2, lang="fr-fr", is_phonemes=True),
+        ])
+
+    def test_non_french_text_keeps_direct_text_path(self):
+        with patch.dict("sys.modules", {"misaki.espeak": None}):
+            self.tts.synth("Hello", "af_heart", 1.0, "en-us")
+        self.engine.create.assert_called_once_with(
+            "Hello", voice="af_heart", speed=1.0, lang="en-us", is_phonemes=False,
+        )
+
+    def test_constructor_failure_is_retried_on_the_next_french_call(self):
+        self.module.EspeakG2P.side_effect = [RuntimeError("G2P unavailable"), self.module.EspeakG2P.return_value]
+        with self.assertRaisesRegex(RuntimeError, "G2P unavailable"):
+            self.tts.synth("Bonjour", "ff_siwis", 1.0, "fr-fr")
+        self.engine.create.assert_not_called()
+        self.tts.synth("Merci", "ff_siwis", 1.0, "fr-fr")
+        self.engine.create.assert_called_once_with(
+            "fr:Merci", voice="ff_siwis", speed=1.0, lang="fr-fr", is_phonemes=True,
+        )
+
+    def test_synthesis_is_serialized_across_threads(self):
+        import time
+
+        active = threading.Lock()
+
+        def guarded(result):
+            def run(*args, **kwargs):
+                self.assertTrue(active.acquire(blocking=False), "overlapping eSpeak or Kokoro calls")
+                try:
+                    time.sleep(0.01)
+                    return result(*args, **kwargs)
+                finally:
+                    active.release()
+            return run
+
+        self.module.EspeakG2P.side_effect = guarded(lambda language: self.module.EspeakG2P.return_value)
+        self.module.EspeakG2P.return_value.side_effect = guarded(lambda text: ("fr:" + text, None))
+        self.engine.create.side_effect = guarded(lambda *args, **kwargs: ([0.0], 24000))
+        barrier = threading.Barrier(3)
+
+        def run(text, voice, lang):
+            barrier.wait(timeout=5)
+            self.tts.synth(text, voice, 1.0, lang)
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            calls = [
+                pool.submit(run, "Bonjour", "ff_siwis", "fr-fr"),
+                pool.submit(run, "Hello", "af_heart", "en-us"),
+                pool.submit(run, "Merci", "ff_siwis", "fr-fr"),
+            ]
+            for future in calls:
+                future.result(timeout=10)
+        self.module.EspeakG2P.assert_called_once_with(language="fr-fr")
+        self.assertCountEqual([c.args[0] for c in self.engine.create.call_args_list], ["fr:Bonjour", "Hello", "fr:Merci"])
 
 
 class FakeASR(BaseHTTPRequestHandler):

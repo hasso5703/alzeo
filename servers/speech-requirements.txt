@@ -1,6 +1,7 @@
 # The speech lane's Python runtime, exact versions (install-speech.sh, --only-binary :all:).
 # Every one has an aarch64 wheel for Python 3.12 on PyPI, so nothing is compiled on the box:
 # kokoro-onnx and what it imports, espeak-ng included (espeakng-loader ships the library).
+addict==2.4.0
 attrs==26.1.0
 cloudpickle==3.1.2
 dlinfo==2.0.0
@@ -8,9 +9,11 @@ espeakng-loader==0.2.4
 flatbuffers==25.12.19
 joblib==1.6.0
 kokoro-onnx==0.6.1
+misaki==0.9.4
 numpy==2.5.3
 onnxruntime==1.30.0
 packaging==26.3
 phonemizer==3.4.0
 protobuf==7.36.2
+regex==2026.12.26
 typing_extensions==4.16.0
