@@ -348,14 +348,15 @@ die(){ exit 1; }
 sleep(){ :; }
 systemctl(){ [ "$*" = "is-active --quiet $UNIT" ] && [ "$ACTIVE" = yes ]; }
 curl(){
-    printf 'probe\n' >> "$REPO_DIR/calls"
-    if [ "$TRANSIENT" = yes ] && [ "$(wc -l < "$REPO_DIR/calls")" = 1 ]; then return 7; fi
+    printf 'probe\n' >> "$PROBE_LOG"
+    if [ "$TRANSIENT" = yes ] && [ "$(wc -l < "$PROBE_LOG")" = 1 ]; then return 7; fi
     printf '%s\n%s' "$BODY" "$STATUS"
     return "$CURL_RC"
 }
 '''
             result = subprocess.run(["bash", "-c", program + self.probe], capture_output=True, timeout=15,
-                                    env={"REPO_DIR": root, "PATH": "/usr/bin:/bin", "BODY": body, "STATUS": str(status),
+                                    env={"REPO_DIR": root, "PROBE_LOG": str(pathlib.Path(root) / "calls"),
+                                         "PATH": "/usr/bin:/bin", "BODY": body, "STATUS": str(status),
                                          "ACTIVE": "yes" if active else "no", "CURL_RC": str(curl_rc),
                                          "TRANSIENT": "yes" if transient else "no"})
             self.assertIn(result.returncode, (0, 1), result.stderr)
