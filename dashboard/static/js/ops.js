@@ -463,7 +463,7 @@ on('gpu', d => {
   const above = has && !pending && !unknown && lit !== 'none' && c.mhz != null
     && c.mhz > Number(lit) * 1.03 && c.at && pastGrace;
   setText('gc-mhz', c.mhz != null ? `${fmtN(c.mhz)} MHz`
-    : c.rejected_mhz != null ? `n/a (driver reported ${fmtN(c.rejected_mhz)} MHz out of range)` : 'n/a (no clock reading)');
+    : c.rejected_mhz != null ? `Invalid (${fmtN(c.rejected_mhz)} MHz)` : 'No reading');
   cap('gc-cap', !has ? 'not on this machine'
       : pending ? `${gpuCapName(c.kept)}, ${unknown ? 'not known' : c.error ? 'not set' : 'being set'}` : unknown ? 'not known' : gpuCapName(lit),
       !has ? '' : unknown ? 'warn' : pending ? (c.error ? 'err' : 'warn') : c.error || above ? 'warn' : lit === 'none' ? '' : 'ok', pending && !c.error ? 'live' : true);

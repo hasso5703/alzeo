@@ -488,7 +488,8 @@ The cockpit does not change persistence settings.
 
 The same GB10 also reported zero or implausibly high clocks while the GPU
 was being initialized. Machine shows zero or a value above the reported
-hardware maximum as an out-of-range reading. Now omits that frequency. The
+hardware maximum as invalid, for example `Invalid (53,917 MHz)`. A missing
+sample appears as `No reading`. Now omits both kinds of frequency. The
 raw number remains in `clock.rejected_mhz` for diagnosis. If the driver
 provides no positive maximum, only zero is filtered. The filter never uses
 the selected cap as a limit and does not change power or temperature readings.

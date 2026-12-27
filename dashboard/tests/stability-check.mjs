@@ -246,6 +246,18 @@ try {
         return (places.length === 6 ? [] : [places.length + ' places']).concat(places.map(s => s.querySelector('b')).filter(wide).map(b => b.textContent),
           places.slice(2).filter(wide).map(s => s.textContent)); })()`);
       ok(`${at} px: the pool's legend shows its six places whole`, cut.length === 0, 'cut: ' + cut.join(' | '));
+      // At 1000 px the rail and a two-column layout left the clock diagnostic only 218 px.
+      const clock = await evalJs(`(() => {
+        showView('machine');
+        const gpu = window.__story()[0][1].gpu, el = document.getElementById('gc-mhz');
+        window.__put({gpu});
+        const height = el.offsetHeight;
+        Object.assign(gpu.clock, {mhz:null, rejected_mhz:53917});
+        window.__put({gpu});
+        return [el.textContent, el.clientWidth, el.scrollWidth, height, el.offsetHeight];
+      })()`);
+      ok(`${at} px: a rejected clock fits without moving the next row`,
+        clock[0] === 'Invalid (53,917 MHz)' && clock[1] > 0 && clock[2] <= clock[1] && clock[3] > 0 && clock[4] === clock[3], clock);
     }
     // a page read by the OCR lane, an A4 one and its text: their frame grows to hold them (it kept its 16:9 on a desktop, and
     // the page ran past it, discussion #104), and the page is wide enough to be read (149 px at 1200, beside its text)

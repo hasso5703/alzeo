@@ -78,7 +78,7 @@ class NoneIsTheDefaultAndEachCapSaysWhatItCost(unittest.TestCase):
         html = (REPO / "dashboard" / "static" / "index.html").read_text()
         for wrong in ("Clock now", "last run at", "last ran at", "does not move"):
             self.assertNotIn(wrong, html)
-        self.assertIn('<dt>Clock read</dt><dd class="num" id="gc-mhz">', html)
+        self.assertIn('<dt>Clock read</dt><dd class="num wrap" id="gc-mhz">', html)
         self.assertIn('<dt>Cap status</dt><dd class="wrap" id="gc-state">', html)
         self.assertNotIn('Cap in effect', html)
         said = re.search(r'<p class="faint" id="gc-read"[^>]*>([^<]+)</p>', html).group(1)
@@ -292,15 +292,17 @@ class AKeptCapIsNeverSaidToHold(unittest.TestCase):
         const bad = panel();
         gpu({...cap, mhz:null, rejected_mhz:0});
         const zero = panel();
+        gpu({...cap, mhz:null, rejected_mhz:99999});
+        const widest = panel();
         gpu({...cap, mhz:2450, at:now-2});
         const recent = panel();
         gpu({...cap, mhz:2450});
         const above = panel();
         gpu({...cap, mhz:2190});
-        report({bad, zero, recent, above, back:panel(), writes:__fetches.filter(f => f.url === '/api/action').length});
+        report({bad, zero, widest, recent, above, back:panel(), writes:__fetches.filter(f => f.url === '/api/action').length});
         """)
-        for obj, raw in ((r["bad"], "16,633"), (r["zero"], "0")):
-            self.assertEqual(obj["mhz"], f"n/a (driver reported {raw} MHz out of range)")
+        for obj, raw in ((r["bad"], "16,633"), (r["zero"], "0"), (r["widest"], "99,999")):
+            self.assertEqual(obj["mhz"], f"Invalid ({raw} MHz)")
             self.assertNotIn("above", obj["state"])
         self.assertNotIn("above", r["recent"]["state"])
         self.assertEqual(r["above"]["capCls"], "cap warn")
@@ -383,7 +385,7 @@ class WhatCannotRunIsOffWithWhy(unittest.TestCase):
                "be capped from here.")
         self.assertEqual(off["disabled"], [True] * 4)
         self.assertEqual(off["titles"], [why] * 4)
-        self.assertEqual((off["why"], off["cap"], off["mhz"]), (why, "not on this machine", "n/a (no clock reading)"))
+        self.assertEqual((off["why"], off["cap"], off["mhz"]), (why, "not on this machine", "No reading"))
         self.assertFalse(r["asked"])
         self.assertEqual(r["on"]["disabled"], [False] * 4)
         self.assertIsNone(r["on"]["why"])
