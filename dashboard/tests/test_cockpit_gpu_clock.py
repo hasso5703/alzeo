@@ -646,6 +646,22 @@ class TheEventFeedGivesTheCallsOwnExitCode(Base):
 
 
 class TheClockIsReadWithThePowerAndTheTemperature(Base):
+    def test_scheduler_progress_does_not_wait_for_a_clock_job(self):
+        cp = self.cp
+        [(period, tier)] = [(p, group) for p, group in cp.TIERS if "decode" in group]
+        self.assertEqual(period, 3.0)
+        self.assertEqual(list(tier), ["decode"])
+
+        def replies(argv, **kwargs):
+            return "Decode batch" if argv[:2] == ["docker", "logs"] else "running"
+
+        # A clock job can still be reading GPU processes while the pool guard
+        # needs to know whether the scheduler has made progress.
+        with (cp.GPU_SAMPLE_LOCK, mock.patch.object(cp, "run", replies),
+              mock.patch.object(cp, "LAST_PROGRESS", {"ts": None})):
+            tier["decode"]()
+            self.assertIsNotNone(cp.LAST_PROGRESS["ts"])
+
     def test_an_older_periodic_snapshot_cannot_replace_the_jobs_fresh_reading(self):
         cp = self.cp
         self.reads("2500")

@@ -6397,7 +6397,10 @@ TIERS = [
     (1.0, {"machine": collect_machine, "engine_fast": collect_engine_fast, "job": collect_jobs}),
     (2.0, {"lifecycle": collect_lifecycle}),
     (90.0, {"canary": collect_canary}),
-    (3.0, {"gpu": collect_gpu, "decode": collect_decode_telemetry}),
+    (3.0, {"gpu": collect_gpu}),
+    # The pool guard uses recent scheduler progress to decide whether to flush.
+    # Read it even while a clock job holds the GPU sampler's lock.
+    (3.0, {"decode": collect_decode_telemetry}),
     (5.0, {"units": collect_units, "containers": collect_containers,
            "feed": collect_feed, "agent": collect_agent, "speech": collect_speech}),
     # its own thread: a /metrics read can wait its whole 4 s on an engine slow to answer,
