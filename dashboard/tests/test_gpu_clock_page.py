@@ -79,6 +79,8 @@ class NoneIsTheDefaultAndEachCapSaysWhatItCost(unittest.TestCase):
         for wrong in ("Clock now", "last run at", "last ran at", "does not move"):
             self.assertNotIn(wrong, html)
         self.assertIn('<dt>Clock read</dt><dd class="num" id="gc-mhz">', html)
+        self.assertIn('<dt>Cap status</dt><dd class="wrap" id="gc-state">', html)
+        self.assertNotIn('Cap in effect', html)
         said = re.search(r'<p class="faint" id="gc-read"[^>]*>([^<]+)</p>', html).group(1)
         for words in ("lag behind a change of cap", "still the old one 2 s after it on the reference box",
                       "up to a minute", "208 MHz under driver 595.99",
@@ -145,7 +147,7 @@ class EachCapAsksFirst(unittest.TestCase):
                          ("Cap the GPU clock at 2,400 MHz", "sudo -n /usr/bin/nvidia-smi -lgc 0,2400", "Cap at 2,400 MHz"))
         for words in ("105.87 tok/s at 4 streams, the GPU at 35.9 W, the box’s hottest zone at 90.2 °C",
                       "against 105.74 tok/s, 46.6 W and 92.6 °C with no cap",
-                      "until the next reboot", "sets it again at its start", "a generation in flight included",
+                      "can lose the cap between GPU jobs", "sets it again at its start", "a generation in flight included",
                       "One lane measured", "The watts are the GPU’s alone"):
             self.assertIn(words, cap["lede"])
         lift = r["seen"]["none"]
@@ -255,9 +257,9 @@ class TheOutcomeIsSaidAndReadAgain(unittest.TestCase):
         self.assertEqual(r["lit"], ["2400"], "the cap that still holds stays lit")
         self.assertEqual(r["capCls"], "cap warn")
 
-    def test_a_cap_set_and_not_kept_says_it_holds_until_the_reboot(self):
+    def test_a_cap_applied_but_not_saved_will_not_be_requested_again(self):
         said = ("GPU clock capped at 2,400 MHz, but the cockpit could not keep it for its next start (No such file or "
-                "directory): it holds until the next reboot, and nothing sets it again then")
+                "directory). The cockpit will not reapply it then")
         r = page(self, "gpu({kept: 'none', set: '2400', at: Date.now() / 1000, origin: 'ui', tried: '2400', error: 'keep', said: %s}); report(panel());"
                  % json.dumps(said))
         self.assertEqual(r["why"], said + ".")
@@ -265,6 +267,32 @@ class TheOutcomeIsSaidAndReadAgain(unittest.TestCase):
 
 
 class AKeptCapIsNeverSaidToHold(unittest.TestCase):
+    def test_implausible_sample_and_real_excursion_have_different_explanations(self):
+        r = page(self, r"""
+        const now = Date.now() / 1000;
+        const cap = {kept:'2200', set:'2200', origin:'boot', at:now-180};
+        gpu({...cap, mhz:null, rejected_mhz:16633});
+        const bad = panel();
+        gpu({...cap, mhz:null, rejected_mhz:0});
+        const zero = panel();
+        gpu({...cap, mhz:2450, at:now-2});
+        const recent = panel();
+        gpu({...cap, mhz:2450});
+        const above = panel();
+        gpu({...cap, mhz:2190});
+        report({bad, zero, recent, above, back:panel(), writes:__fetches.filter(f => f.url === '/api/action').length});
+        """)
+        for obj, raw in ((r["bad"], "16,633"), (r["zero"], "0")):
+            self.assertEqual(obj["mhz"], f"n/a (driver reported {raw} MHz out of range)")
+            self.assertNotIn("above", obj["state"])
+        self.assertNotIn("above", r["recent"]["state"])
+        self.assertEqual(r["above"]["capCls"], "cap warn")
+        self.assertIn("above the cap", r["above"]["state"])
+        self.assertIn("2,450 MHz", r["above"]["state"])
+        self.assertEqual(r["back"]["capCls"], "cap ok")
+        self.assertNotIn("above", r["back"]["state"])
+        self.assertEqual(r["writes"], 0)
+
     def test_while_the_start_sets_it_again_and_when_it_could_not(self):
         r = page(self, r"""
         gpu({kept: '2200'});

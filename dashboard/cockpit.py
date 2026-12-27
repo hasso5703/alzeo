@@ -947,7 +947,14 @@ def collect_gpu():
     # GPU and the power of one at rest, nothing uses it.
     if use and procs == [] and watts is not None and watts < GPU_REST_W:
         use = 0
-    now, mhz, top = mono(), _smi_mhz(mhz), _smi_mhz(top)
+    now, mhz, top = mono(), _smi_mhz(mhz), _smi_mhz(top) or None
+    # Between CUDA contexts a headless GB10 reported 0 and 3,120 to
+    # 53,917 MHz (maximum 3,003). Keep out-of-range values for inspection
+    # in Machine. Never clamp the measured clock to the user's ceiling.
+    clock = gpu_clock_state(mhz)
+    if mhz == 0 or (mhz is not None and top is not None and mhz > top):
+        clock["rejected_mhz"] = mhz
+        clock["mhz"] = mhz = None
     reasons = int(mask, 16) if re.fullmatch(r"0x[0-9a-fA-F]{1,16}", mask) else None
     GPU_READS.append({"t": now, "mhz": mhz, "max_mhz": top, "watts": watts, "use": use, "reasons": reasons})
     unit, what, since = gpu_busy(now)
@@ -958,7 +965,7 @@ def collect_gpu():
             "driver": nvidia_driver(version), "kernel": os.uname().release, "max_mhz": top,
             "limits": None if reasons is None else lc.clock_limits(reasons, resting),
             "held": {**held, "unit": unit, "doing": what, "limits": lc.clock_reasons(held["reasons"])} if held else None,
-            "clock": gpu_clock_state(mhz)}
+            "clock": clock}
 
 
 @guard
@@ -10092,11 +10099,11 @@ def job_gpu_clock(job: Job):
                 said += f", but the cockpit could not remove its file ({why}), which names no cap: nothing sets one again then"
             elif kept != "none":
                 # the cockpit's next start, a reboot or not, sets the cap its file still names over this one
-                said += (f", but the cockpit could not keep it for its next start ({why}): it holds until that start, "
-                         f"which sets {gpu_clock_mhz(kept)}, the cap its file still names")
+                said += (f", but the cockpit could not keep it for its next start ({why}). At that start it will request "
+                         f"the saved cap of {gpu_clock_mhz(kept)}")
             else:
-                said += (f", but the cockpit could not keep it for its next start ({why}): it holds until the next "
-                         "reboot, and nothing sets it again then")
+                said += (f", but the cockpit could not keep it for its next start ({why}). "
+                         "The cockpit will not reapply it then")
     now = time.time()
     with GPU_CLOCK_LOCK:
         GPU_CLOCK.update(tried=cap, error=error, said=said)

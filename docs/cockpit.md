@@ -372,7 +372,7 @@ Remove it with `./uninstall.sh` (which takes the whole stack) or on its own:
 
 ```bash
 sudo systemctl disable --now qwen38-dashboard
-# a GPU clock cap the cockpit keeps (Machine view) is lifted: it holds until the next reboot otherwise
+# lift a GPU clock cap saved in Machine, since the current driver session may still enforce it
 [ -f ~/.config/qwen38/cockpit-gpu-clock.json ] && sudo /usr/bin/nvidia-smi -rgc
 rm -f ~/.config/qwen38/cockpit-gpu-clock.json
 # the box's own settings go back to the factory's (Machine view), and the memory guard goes with them
@@ -462,16 +462,36 @@ a minute. On the reference box an idle GPU still read 2,502 MHz two seconds afte
 1,989 MHz just after that cap was lifted; after 51 to 111 s of rest, idle at 7 to 12 W, it read 2,392 MHz under a cap
 of 2,400, 2,197 under 2,200, 1,989 under 2,000, and 2,411 MHz with no cap (51 s after the cap was lifted). Under driver
 595.99.02 a GPU at rest reads its own idle clock instead, whatever the cap: 208 MHz at 3.8 W (2026-11-30). So a reading
-above the cap just after it is set is not a cap that failed, and the view says one that stays more than 3 % above it two
-minutes after. nvidia-smi can also refuse a cap and exit 0 ("Setting locked GPU clocks is not supported ...", "Treating
+above the cap just after it is set is not a cap that failed. More than two minutes after a successful setting,
+Machine warns when a reading exceeds the chosen cap by more than 3 %. Check again under load.
+nvidia-smi can also refuse a cap and exit 0 ("Setting locked GPU clocks is not supported ...", "Treating
 as warning and moving on."): that is said as the refusal it is, not as a cap that holds.
 
 What this does not say yet: one lane was measured, a text one, with one run per cap (None twice,
 first and last), and the image, video and 27B lanes are not measured. The watts are the GPU's
-alone, as nvidia-smi reads them, not the whole box's. nvidia-smi warns, at each cap it sets, that
-the persistence mode is disabled: on a box where nothing holds the GPU any more, the driver may
-lose the cap, and the view would still say it is set. Not verified: the reference box keeps its
-GPU active with its desktop. The cap set again at the cockpit's start was run from a start of the
+alone, as nvidia-smi reads them, not the whole box's.
+
+On a headless GB10 the driver can lose the cap when the last GPU client exits.
+With driver 580.196.07, a CUDA job capped at 2,200 MHz ran at 2,190 MHz.
+With persistence off, two subsequent jobs reached 2,450 and 2,444 MHz.
+With persistence on, all three read 2,190 MHz. This was a check of the
+ceiling across separate GPU contexts. We sampled the SM clock twelve times
+over about three seconds within each six-second job. The cockpit displays
+the graphics clock and waits two minutes before warning about an excursion,
+so those short runs did not exercise the warning.
+It does not measure work per watt. If the clock is high under load after
+switching lanes, reapply the cap and check the
+[NVIDIA persistence daemon](https://docs.nvidia.com/deploy/driver-persistence/latest/persistence-daemon.html).
+The cockpit does not change persistence settings.
+
+The same GB10 also reported zero or implausibly high clocks while the GPU
+was being initialized. Machine shows zero or a value above the reported
+hardware maximum as an out-of-range reading. Now omits that frequency. The
+raw number remains in `clock.rejected_mhz` for diagnosis. If the driver
+provides no positive maximum, only zero is filtered. The filter never uses
+the selected cap as a limit and does not change power or temperature readings.
+
+The cap set again at the cockpit's start was run from a start of the
 cockpit, not from a cold boot of the box: if nvidia-smi cannot answer yet when the cockpit starts,
 that try fails, the view says the kept cap is not set, and a click sets it.
 

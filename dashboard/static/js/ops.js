@@ -405,8 +405,8 @@ function gpuCapExplain(cap){
     + `keeps for its next start${GC.kept && GC.kept !== 'none' ? ` (${gpuCapName(GC.kept)})` : ''}, which it cannot set here.`;
   if (cap === 'none') return 'nvidia-smi lifts the cap now: the GPU runs at its own clocks again, the factory setting, and the cockpit '
     + `forgets the cap it kept for its next start. On the reference box, with no cap: ${gpuCapFigures(none)}. ${GPU_CAP_LIMITS}`;
-  return `nvidia-smi caps the GPU’s clock at ${gpuCapName(cap)} now, a generation in flight included, until the next reboot; the `
-    + 'cockpit keeps the cap and sets it again at its start, which is at boot. '
+  return `nvidia-smi caps the GPU’s clock at ${gpuCapName(cap)} now, a generation in flight included. The driver can lose the cap `
+    + 'between GPU jobs on a headless machine. The cockpit saves the cap and sets it again at its start. '
     + `On the reference box: ${gpuCapFigures(m)}, against ${none.tps4.toFixed(2)} tok/s, ${none.w.toFixed(1)} W and `
     + `${none.hot.toFixed(1)} °C with no cap. ${GPU_CAP_LIMITS}`;
 }
@@ -457,10 +457,13 @@ on('gpu', d => {
   const failed = pending && !!c.error && !unknown;
   const lit = !has || failed ? 'none' : c.set != null ? c.set : c.kept;
   GC.has = has; GC.kept = c.kept;
-  setText('gc-mhz', c.mhz != null ? `${fmtN(c.mhz)} MHz` : 'n/a (nvidia-smi did not answer)');
+  const above = has && !pending && !unknown && lit !== 'none' && c.mhz != null
+    && c.mhz > Number(lit) * 1.03 && c.at && Date.now() / 1000 - c.at > 120;
+  setText('gc-mhz', c.mhz != null ? `${fmtN(c.mhz)} MHz`
+    : c.rejected_mhz != null ? `n/a (driver reported ${fmtN(c.rejected_mhz)} MHz out of range)` : 'n/a (nvidia-smi did not answer)');
   cap('gc-cap', !has ? 'not on this machine'
       : pending ? `${gpuCapName(c.kept)}, ${unknown ? 'not known' : c.error ? 'not set' : 'being set'}` : unknown ? 'not known' : gpuCapName(lit),
-      !has ? '' : unknown ? 'warn' : pending ? (c.error ? 'err' : 'warn') : c.error ? 'warn' : lit === 'none' ? '' : 'ok', pending && !c.error ? 'live' : true);
+      !has ? '' : unknown ? 'warn' : pending ? (c.error ? 'err' : 'warn') : c.error || above ? 'warn' : lit === 'none' ? '' : 'ok', pending && !c.error ? 'live' : true);
   const when = c.at ? ` at ${clockTime(c.at)}` : '';
   // none from the cockpit is all it knows: a cap set by hand outside it is not read back (nvidia-smi gives no cap)
   setText('gc-state', !has ? 'none: no nvidia-smi here'
@@ -470,7 +473,7 @@ on('gpu', d => {
     : lit === 'none' ? (c.set === 'none' ? `none, lifted${when}: the GPU runs at its own clocks` : 'none set from the cockpit')
     : `${gpuCapName(lit)}, set${c.origin === 'boot' ? ' again at the cockpit’s start' : ''}${when}`
       // a -lgc taken and without effect was seen on a GB10 (NVIDIA forum 376039, driver 580.159): the reading says it
-      + (c.at && c.mhz > Number(lit) * 1.03 && Date.now() / 1000 - c.at > 120 ? `, but the clock read, ${fmtN(c.mhz)} MHz, stays above it` : ''));
+      + (above ? `. The current reading of ${fmtN(c.mhz)} MHz is above the cap. Check under load and reapply if needed.` : ''));
   const m = GPU_CAPS.find(x => x.cap === lit);
   setText('gc-line', m ? `${lit === 'none' ? 'No cap, the factory setting' : gpuCapName(lit)}: ${gpuCapFigures(m)} on the reference box.` : '');
   // what failed last, and what to do: the server's own sentence (a refused sudo names the installer to run again)

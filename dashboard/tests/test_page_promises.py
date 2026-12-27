@@ -826,10 +826,14 @@ class TheCapTheClockDoesNotFollow(unittest.TestCase):
     feed(Object.assign({config: CONFIG, units: UNITS}, clock(%s))); report(txt('gc-state'));
     """
 
-    def test_it_says_the_clock_that_stays_above_it(self):
-        self.assertIn("but the clock read, 2,990 MHz, stays above it", run(self, self.BODY % "{}"))
-        for ok in ("{mhz: 2392}", "{mhz: 2460}", "{mhz: 208}", "{at: now - 60}", "{mhz: null}", "{set: 'none', kept: 'none'}"):
-            self.assertNotIn("stays above it", run(self, self.BODY % ok), ok)
+    def test_it_reports_an_excursion_without_inferring_duration_from_one_sample(self):
+        state = run(self, self.BODY % "{}")
+        self.assertIn("The current reading of 2,990 MHz is above the cap", state)
+        self.assertNotIn("stays above", state)
+        self.assertIn("above the cap", run(self, self.BODY % "{mhz: 2473}"))
+        for ok in ("{mhz: 2392}", "{mhz: 2460}", "{mhz: 2472}", "{mhz: 208}", "{at: now - 60}",
+                   "{mhz: null}", "{set: 'none', kept: 'none'}", "{error:'timeout'}"):
+            self.assertNotIn("above the cap", run(self, self.BODY % ok), ok)
 
 
 class SmallWordsThatWereNotTrue(unittest.TestCase):

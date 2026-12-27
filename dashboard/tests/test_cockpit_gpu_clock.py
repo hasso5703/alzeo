@@ -390,8 +390,8 @@ class TheChoiceIsKept(Base):
         self.assertFalse(ok)
         self.assertEqual(result["error"], "keep")
         self.assertEqual(result["said"], "GPU clock capped at 2,000 MHz, but the cockpit could not keep it for its next "
-                                         "start (No space left on device): it holds until that start, which sets "
-                                         "2,400 MHz, the cap its file still names")
+                                         "start (No space left on device). At that start it will request the saved "
+                                         "cap of 2,400 MHz")
         self.assertEqual(self.kept(), {"cap": "2400"})
         st = self.cp.gpu_clock_state(None)
         self.assertEqual((st["set"], st["kept"]), ("2000", "2400"), "what holds is what was set")
@@ -644,6 +644,23 @@ class TheEventFeedGivesTheCallsOwnExitCode(Base):
 
 
 class TheClockIsReadWithThePowerAndTheTemperature(Base):
+    def test_driver_transition_outliers_are_preserved_only_as_diagnostics(self):
+        for value, maximum, expected in ((0, 3003, None), (16633, 3003, None), (7657, 3003, None),
+                                         (6597, 3003, None), (0, None, None), (2450, 3003, 2450),
+                                         (3003, 3003, 3003), (3120, 3003, None), (4309, 3003, None),
+                                         (53917, 3003, None), (2450, None, 2450), (2450, 0, 2450)):
+            with self.subTest(value=value, maximum=maximum):
+                self.reads(str(value))
+                if maximum is not None:
+                    with (self.bin / "fields").open("a") as f:
+                        f.write(f"clocks.max.graphics={maximum}\n")
+                sample = self.cp.collect_gpu()
+                self.assertEqual(sample["clock"]["mhz"], expected)
+                self.assertEqual(sample["clock"].get("rejected_mhz"), value if expected is None else None)
+                self.assertEqual(self.cp.GPU_READS[-1]["mhz"], expected)
+                self.assertEqual(sample["max_mhz"], maximum or None)
+                self.assertEqual((sample["power_w"], sample["temp_c"]), (10.58, 46.0))
+
     def test_one_query_reads_the_three(self):
         st = self.cp.collect_gpu()
         self.assertEqual((st["power_w"], st["temp_c"], st["clock"]["mhz"]), (10.58, 46.0, 2402))
