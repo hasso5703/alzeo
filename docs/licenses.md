@@ -185,6 +185,9 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 | blake3 1.0.11 (the MiniMax-H3-Image lane's runtime) | CC0 1.0 or Apache 2.0 (PyPI metadata) | Yes, no condition |
 | pypdfium2 5.15.2, its wheel for aarch64 (the OCR lane's PDF reader, from PyPI), and the PDFium it ships (build 159.0.8149) | pypdfium2: Apache 2.0 or BSD 3-Clause; PDFium: BSD 3-Clause; the libraries PDFium is built with (FreeType, HarfBuzz, ICU, libjpeg-turbo, OpenJPEG, libpng, libtiff, Little CMS, zlib, Abseil and others) under their own permissive licenses, each file in the wheel's `dist-info/licenses` | Yes, no condition |
 | kokoro-onnx 0.6.1 (the speech lane's voice runtime) | MIT ([thewh1teagle/kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)) | Yes, no condition |
+| addict 2.4.0 | MIT (wheel LICENSE) | Yes, no condition |
+| misaki 0.9.4 (French phonemization) | Apache 2.0 (wheel LICENSE) | Yes, no condition |
+| regex 2026.12.26 | Apache-2.0 AND CNRI-Python (wheel metadata) | Yes, no condition |
 | onnxruntime 1.30.0 | MIT (PyPI metadata) | Yes, no condition |
 | Docker's default seccomp profile, moby at tag docker-v29.6.2 (`vendor/github.com/moby/profiles/seccomp/default.json`, fetched by the DeepSeek V4.1 Flash 1214 lane's install, three io_uring calls added) | Apache 2.0 ([moby/moby](https://github.com/moby/moby)) | Yes, no condition |
 | numpy 2.5.3 | BSD-3-Clause and permissive parts (PyPI metadata) | Yes, no condition |
