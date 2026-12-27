@@ -230,13 +230,18 @@ then stays away 900 s, both clients sent their request again once, as a stream, 
 ## The NVRM line that looks like a cause
 
 `NVRM: nvCheckOkFailedNoLog: Check failed: Out of memory [NV_ERR_NO_MEMORY] (0x00000051)
-returned from _memdescAllocInternal(pMemDesc) @ mem_desc.c:1359` is routine on GB10: 4,286
-of them on the reference box in three weeks, two thirds during ordinary engine boots, the rest
-when another GPU client (a headless Chromium, for one) creates a context while an engine
-holds the pool. While an engine serves, the truly free memory is about 1 GiB with no free
-block of 2 MiB or more, and a new CUDA context fails there with `CUDA_ERROR_OUT_OF_MEMORY`
-while MemAvailable reads 15 to 19 GiB. The engine's own allocations still succeed. The cockpit
-shows these lines as "GPU driver refused N allocations at the edge of memory": no action.
+returned from _memdescAllocInternal(pMemDesc) @ mem_desc.c:1359` indicates that the driver
+reported a memory allocation failure. On the reference box these messages have appeared
+during engine startup and when another GPU client tried to create a context while an
+engine held the pool. Check which clients were running. A large MemAvailable value alone
+does not establish that the driver can satisfy an allocation.
+
+The cockpit counts kernel messages containing `NV_ERR_NO_MEMORY` over the last hour.
+The timeline groups consecutive reports as “Kernel logged N NV_ERR_NO_MEMORY messages”.
+Several lines can share a timestamp. The count alone cannot identify how many distinct
+allocations failed, which process was involved, or whether the engine recovered. Check
+the engine log, memory pressure and request failures around the same time before deciding
+whether to resume a workload.
 
 ## If an engine of yours dies
 

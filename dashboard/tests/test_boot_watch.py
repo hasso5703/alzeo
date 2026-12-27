@@ -356,7 +356,7 @@ class WhyAndWhatToDo(unittest.TestCase):
                           disk={"rate": 3.2e6, "read": 1.2e9, "size": 20.4e9})
         self.assertEqual(out, ["The GPU's clock is held at 942 MHz while this lane loads; the driver gives no reason.",
                                "The GPU driver logged 2 Xid errors since this start, the last: 79, GPU has fallen off the bus.",
-                               "The GPU driver refused 1 allocation since this start (NV_ERR_NO_MEMORY in the kernel log).",
+                               "The kernel logged 1 NV_ERR_NO_MEMORY message since this start.",
                                "python3 (pid 4242) holds 24.0 GB of GPU memory and is not this lane's.",
                                "nvidia-smi does not answer: Failed to initialize NVML: Driver/library version mismatch.",
                                "The disk gives it 3.2 MB/s: 1.2 GB read of a checkpoint of 20.4 GB."])
@@ -705,8 +705,8 @@ class TheWordsAtTheirEdges(unittest.TestCase):
     def test_one_and_several(self):
         self.assertIn("logged 1 Xid error since", self.causes(xid={"n": 1, "last": "x"})[0])
         self.assertIn("logged 2 Xid errors since", self.causes(xid={"n": 2, "last": "x"})[0])
-        self.assertIn("refused 1 allocation since", self.causes(refused=1)[0])
-        self.assertIn("refused 2 allocations since", self.causes(refused=2)[0])
+        self.assertIn("logged 1 NV_ERR_NO_MEMORY message since", self.causes(refused=1)[0])
+        self.assertIn("logged 2 NV_ERR_NO_MEMORY messages since", self.causes(refused=2)[0])
         self.assertEqual(self.causes(xid={"n": 0, "last": None}), [])
 
     def test_a_program_with_no_name_and_its_gigabytes(self):

@@ -59,7 +59,7 @@ class TheRefusals(unittest.TestCase):
         out = self.sample([line("2026-09-24T10:30:00+0200"), line("2026-09-24T11:05:00+0200")])
         self.assertEqual(out["nvrm_oom_1h"], 2)
         self.assertEqual(len(events), 1, events)
-        self.assertIn("refused 1 allocation", events[0][1])
+        self.assertEqual(events[0], ("kernel", "Kernel logged 1 NV_ERR_NO_MEMORY message"))
         self.sample([line("2026-09-24T10:30:00+0200"), line("2026-09-24T11:05:00+0200")])
         self.assertEqual(len(events), 1, "the same lines were reported twice")
 
@@ -72,7 +72,7 @@ class TheRefusals(unittest.TestCase):
         self.sample([same] * 2)
         out = self.sample([same] * 5)
         self.assertEqual(out["nvrm_oom_1h"], 5)
-        self.assertEqual(events, [("kernel", "GPU driver refused 3 allocations (NV_ERR_NO_MEMORY)")])
+        self.assertEqual(events, [("kernel", "Kernel logged 3 NV_ERR_NO_MEMORY messages")])
         self.sample([same] * 5)
         self.sample([same])
         self.assertEqual(len(events), 1)
@@ -97,6 +97,18 @@ class TheRefusals(unittest.TestCase):
         out = self.sample(two)
         self.assertEqual(out["nvrm_oom_1h"], 2)
         self.assertEqual(events, [], "refusals already seen were said again after a failed read")
+
+        # A second failed poll, followed by two messages in the same second. One
+        # repeats a known line and one comes from a different driver function.
+        self.cp.run = silent
+        self.assertIsNone(self.cp.collect_kernel()["nvrm_oom_1h"])
+        other = two[1].replace("nvAssertOkFailedNoLog", "nvCheckOkFailedNoLog")
+        sample = [two[1], two[1], other]  # the older timestamp left the window
+        out = self.sample(sample)
+        self.assertEqual(out["nvrm_oom_1h"], 3)
+        self.assertEqual(len(self.cp.KERNEL_SEEN["refused"]), 3)
+        self.sample(sample)
+        self.assertEqual(events, [("kernel", "Kernel logged 2 NV_ERR_NO_MEMORY messages")])
 
 
 if __name__ == "__main__":
