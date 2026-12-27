@@ -2068,6 +2068,10 @@ function roomBeforeStop(S, st){
   if (st.name !== 'unit' || !['stop', 'restart'].includes(st.params.verb) || !F.room || st.params.unit !== F.room.serving) return null;
   const unit = TARGET_UNIT(S.target);
   if (!startsLane(S.steps, unit)) return null;
+  // A clock job just refreshed the GPU process list. Wait for room to use it.
+  // Older cockpits have no marker, so their existing checks still apply.
+  if ('gpu_clock_at' in F.room && F.room.gpu_clock_at !== (F.gpu?.clock?.at ?? null))
+    return 'The GPU clock changed. Wait for a new memory estimate, then try Load again.';
   if (S.nano || S.muse){
     const nr = chosenRoom(S, S.steps);
     return !nr || nr.fits ? null : S.nano ? nanoRoomSaid(nanoBudgetLabel[S.nano.nano_budget], nr)

@@ -4927,6 +4927,12 @@ def unit_in_force(unit: str) -> str:
 @guard
 def collect_room():
     """5 s tier: the verdict of a Load for each lane of lanes/room.json, and what holds the memory (lc.room_state)."""
+    # Capture the processes and their clock setting together, before reading
+    # host memory. A clock job can publish a new sample during this collection.
+    with STATE_LOCK:
+        sample = (STATE.get("gpu") or {}).get("data") or {}
+        procs = sample.get("procs")   # None: nvidia-smi did not answer
+        gpu_clock_at = (sample.get("clock") or {}).get("at")
     avail, total, kib = None, None, {}
     try:
         for ln in ROOM_MEMINFO.read_text().splitlines():
@@ -4956,8 +4962,6 @@ def collect_room():
     with LIFE_LOCK:
         states = dict(LIFE.get("states") or {})
     serving = next((u for u in lc.ENGINE_UNITS if states.get(u) in lc.BUSY_STATES), None)
-    with STATE_LOCK:
-        procs = ((STATE.get("gpu") or {}).get("data") or {}).get("procs")   # None: nvidia-smi did not answer
     gpu = list(procs or [])
     holds, pids, lane_cg = (lane_holds_mib(serving, procs, states[serving]) if serving else (0, set(), None))
     # what each lane beside holds, which a Load stops first when its lane takes the box alone or leaves them too little
@@ -5005,9 +5009,11 @@ def collect_room():
             holds, extra = holds + extra, 0
     # with the lane's own processes unknown, none is told from another program's: nothing is named
     words, others = room_holders(pids, gpu, lane_cg=lane_cg, beside=beside) if holds is not None else ([], [])
-    return lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds, holders=words,
+    room = lc.room_state(table, avail_mib=avail, serving=serving, serving_holds_mib=holds, holders=words,
                          shares=shares, mem_total_mib=total, configs=configs, others=others, side_holds=side,
                          driver_extra_mib=extra, driver_extra_sides=extra_sides)
+    room["gpu_clock_at"] = gpu_clock_at
+    return room
 
 
 def checkpoint_bytes(unit: str) -> int | None:

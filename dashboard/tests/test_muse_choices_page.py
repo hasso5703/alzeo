@@ -117,6 +117,24 @@ class WhatItsWindowSays(unittest.TestCase):
         self.assertIn("262,144 tokens including the answer.", small["tokens"])
         self.assertEqual((back["window"], back["memory"], back["plan"]), ("1m", "shared", {"muse_window": "1m", "muse_memory": "shared"}))
 
+    def test_a_clock_change_needs_a_new_memory_estimate_before_a_stop(self):
+        r = run(self, PAGE + r"""
+        const old = 'qwen38-sglang.service', space = room(118000, old);
+        feed({config: CONFIG, units: units(old), lifecycle: life({[old]: eng('ready', {target:'qwen3.8-27b'}),
+              [unit]: eng('stopped', {target, muse: muse('1m', 'shared')})}), room: space});
+        askJourney(target);
+        const stop = SHEET.steps.find(s => s.name === 'unit' && s.params.verb === 'stop');
+        const verdict = (when, free=118000) => {
+          feed({gpu:{clock:{at:321}}, room: {...room(free, old), gpu_clock_at:when}});
+          return roomBeforeStop(SHEET, stop);
+        };
+        report([verdict(null), verdict(300), verdict(321), verdict(321, 20000)]);
+        """)
+        for stale in r[:2]:
+            self.assertIn("clock", stale)
+        self.assertIsNone(r[2])
+        self.assertIn("GiB", r[3])
+
     def test_too_little_memory_refuses_the_load_before_anything_stops(self):
         """Compact and Balanced ask their cache whole: a Load the box has no room for stopped the lane that served, for an engine
         that stopped once its weights were read (review of v1.72.0). Maximum takes what it finds, down to its minimum."""

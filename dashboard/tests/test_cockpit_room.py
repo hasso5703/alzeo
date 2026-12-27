@@ -107,6 +107,15 @@ class TheRoomCollector(unittest.TestCase):
         out = self.cp.collect_room()
         return out.get("data", out) if isinstance(out, dict) and "data" in out and "units" not in out else out
 
+    def test_room_identifies_the_cap_of_the_gpu_reading_it_used(self):
+        data = self.cp.STATE["gpu"]["data"]
+        self.assertIsNone(self.collect()["gpu_clock_at"])
+        data["clock"] = {"at": 500.125}
+        first = self.collect()
+        data["clock"]["at"] = 504.75
+        self.assertEqual(first["gpu_clock_at"], 500.125)
+        self.assertEqual(self.collect()["gpu_clock_at"], 504.75)
+
     def test_the_serving_lanes_own_holdings_are_what_its_cgroup_gives_back_and_its_gpu_memory(self):
         r = self.collect()
         self.assertEqual(r["serving"], "qwen38-mistral-5-nano.service")
