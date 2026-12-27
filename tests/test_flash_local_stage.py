@@ -241,13 +241,18 @@ class TheStagedUnit(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         index = self.box.hf / "hub" / HUB / "snapshots" / PINS["FLASH_LOCAL_REV"] / "model.safetensors.index.json"
         index.rename(index.with_name("gone.json"))
-        p = subprocess.Popen(self.guard(self.box.out.read_text(), tries=7),
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         import time
-        time.sleep(4)
-        self.assertIsNone(p.poll(), "the check gave up before its time")
-        index.with_name("gone.json").rename(index)
-        self.assertEqual(p.wait(timeout=30), 0)
+        with subprocess.Popen(self.guard(self.box.out.read_text(), tries=7),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as p:
+            try:
+                time.sleep(4)
+                self.assertIsNone(p.poll(), "the check gave up before its time")
+                index.with_name("gone.json").rename(index)
+                _, err = p.communicate(timeout=30)
+                self.assertEqual(p.returncode, 0, err)
+            finally:
+                if p.poll() is None:
+                    p.kill()
 
     def test_the_cockpit_reads_why_and_says_it(self):
         # its line is the cockpit's to read (lifecycle.parse_preflight): a line of another form
