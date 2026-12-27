@@ -1231,12 +1231,15 @@ class TheTimelineAnnouncesOnlyWhatIsNew(unittest.TestCase):
     def test_driver_refusals_in_a_row_are_one_row(self):
         r = run(self, r"""
         const k = (ts, n) => ({ts, kind: 'kernel', msg: `GPU driver refused ${n} allocation(s): memory edge during a prefill`});
-        const evs = [{ts: 90, kind: 'state', msg: 'qwen38-video: starting → ready'}, k(100, 3), k(110, 20), k(120, 1),
+        const evs = [{ts: 80, kind: 'kernel', msg: 'GPU driver refused 1 allocation (NV_ERR_NO_MEMORY)'},
+                     {ts: 90, kind: 'state', msg: 'qwen38-video: starting → ready'}, k(100, 3),
+                     {ts: 110, kind: 'kernel', msg: 'GPU driver refused 20 allocations (NV_ERR_NO_MEMORY)'}, k(120, 1),
                      {ts: 130, kind: 'state', msg: 'qwen38-video: ready → stopping'}];
         feed({lifecycle: life({'qwen38-video.service': eng('stopping', {target: 'video'})}, {events: evs})});
         report([...$('now-timeline').children].map(x => x.textContent));
         """)
-        self.assertEqual(len(r), 3, r)
+        self.assertEqual(len(r), 4, r)
+        self.assertIn("refused 1 allocation (NV_ERR_NO_MEMORY)", r[3])
         self.assertIn("refused 24 allocations (NV_ERR_NO_MEMORY)", r[1])
         self.assertIn("video: ready to stopping", r[0])
 
