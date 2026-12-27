@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.78). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.79). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -61,6 +61,9 @@ Ten roles, nothing else:
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
+
+v6.79: distinguish failed and incomplete Responses streams in the traffic log on this box and its peer.
+Relay LF and CRLF events as soon as the event boundary arrives, including across reads.
 
 v6.78: a user's message between the results of a turn's tools goes after them on the Mistral 5 Nano lane (nano_tool_order, issue
 #116): Claude Code can send a tool's result and a text in one user message and another result in the next, and Mistral's
@@ -5024,7 +5027,8 @@ HOP_CLOSED_B = b'"message": "keepalive-proxy: ' + HOP_CLOSED.encode() + b'"'   #
 # vLLM's answer to the requests in flight when its EngineCore died (EngineDeadError, vllm 0.29.0 as pinned: an HTTP 500
 # '{"error":{"message":"EngineCore encountered an issue. ..."', or an error event of a stream begun, json.dumps' spaces),
 # after which its server stops: an engine that went down with the request, as one that closed the connection.
-# Matched as JSON only: model output that quotes the sentence has its quotes escaped (review, 2026-11-04).
+# Legacy pattern retained to check the wire format. Binding requires an error
+# envelope below: a metadata object can contain an unescaped message too.
 ENGINE_DIED_RE = re.compile(rb'"message":\s?"(?:keepalive-proxy: )?EngineCore encountered an issue\.')
 # A fatal alert of the handshake at the first read of a request sent on: under TLS 1.3 the other box checks this box's
 # certificate after this box's side of the handshake ended and the request went out, and refuses it there (re-paired,
@@ -6084,7 +6088,7 @@ def _pair_summary_clean(s):
             "cockpit": word(s.get("cockpit")), "ts": num(s.get("ts"))}
 
 
-def _json_finite(data):
+def _json_finite(data, *, object_pairs_hook=None):
     """JSON as a browser reads it: Python's json takes NaN and Infinity (and 1e400 as inf) where JSON.parse
     throws, and a value of the other box's written back into an answer of this one broke it for its client
     (found in review, 2026-11-03)."""
@@ -6096,7 +6100,7 @@ def _json_finite(data):
         if v != v or v in (float("inf"), float("-inf")):
             raise ValueError(f"{text[:20]} is out of range")
         return v
-    return json.loads(data, parse_constant=refuse, parse_float=finite)
+    return json.loads(data, parse_constant=refuse, parse_float=finite, object_pairs_hook=object_pairs_hook)
 
 
 def _peer_models_read(peer):
@@ -7302,10 +7306,125 @@ SPOOL_CUT_WAIT_S = 5.0              # a client too slow whose write does not ret
 # An SSE answer's end, as each route says it: the OpenAI chat routes' [DONE], the Anthropic route's message_stop, the
 # Responses route's response.completed, .incomplete or .failed (SGLang 0.5.22's serving_responses.py and vLLM 0.29's
 # write no [DONE] there; read 2026-11-05)
-SSE_ENDS = (b"data: [DONE]", b"event: message_stop", b"event: response.completed", b"event: response.incomplete",
-            b"event: response.failed")
+SSE_BOUNDARY = re.compile(rb"\n\r?\n")  # LF or CRLF on each line, including mixed endings
+SSE_ENDS = (b"data: [DONE]", b"event: message_stop")
 _NDJSON_DONE = re.compile(rb'(?<!\\)"done"\s*:\s*true')     # an Ollama stream's last line ("done": true)
 _FINISHING = set()                  # streams whose end was read, their last events still on their way (_GEN_LOCK)
+
+
+class _ResponsesEnd:
+    """Observe terminal events without changing the forwarded stream or retaining the answer.
+
+    Parse event names across reads on both legs. Some engines send only data.
+    For that fallback read just a bounded JSON object, never nested status fields.
+    """
+    LIMIT = 65536
+    LINE_END = re.compile(rb"[\r\n]")
+
+    @staticmethod
+    def matches(path):
+        return path.partition("?")[0].rstrip("/") in ("/v1/responses", "/responses")
+
+    def __init__(self):
+        self.line = bytearray()
+        self.first = True
+        self.cr = False
+        self.event = b""
+        self.data = bytearray()
+        self.overflow = False
+        self.status_overflow = False
+        self.result = None
+        self.error = False
+
+    @property
+    def outcome(self):
+        # An error event need not end a generation. A subsequent explicit
+        # outcome takes precedence. Otherwise a bare error is not a success.
+        if self.result is None and self.error:
+            return "failed"
+        return None if self.result == "completed" else self.result
+
+    @staticmethod
+    def _unique(pairs):
+        obj = dict(pairs)
+        if len(pairs) != len(obj):
+            raise ValueError("ambiguous response")
+        return obj
+
+    def feed(self, chunk):
+        terminal = False
+        start = 0
+        for boundary in self.LINE_END.finditer(chunk):
+            stop = boundary.start()
+            if self.cr and stop == start and chunk[stop] == 10:
+                self.cr = False
+                start = stop + 1
+                continue
+            self.cr = chunk[stop] == 13
+            # One extra byte marks a truncated line, including across reads.
+            self.line.extend(chunk[start:min(stop, start + self.LIMIT + 1 - len(self.line))])
+            start = stop + 1
+            line = self.line
+            self.line = bytearray()
+            if self.first:
+                self.first = False
+                line = line.removeprefix(b"\xef\xbb\xbf")
+            if line == b"event" or line.startswith(b"event:"):
+                self.event = bytes(line[6:]).removeprefix(b" ") if len(line) <= 64 else b"?"
+            elif line == b"data" or line.startswith(b"data:"):
+                # SSE removes exactly one space after the colon and joins
+                # fields with a newline. A bare data field is an empty line.
+                value = line[5:].removeprefix(b" ")
+                if len(line) > _ResponsesEnd.LIMIT:
+                    self.status_overflow = True
+                if len(line) > self.LIMIT or len(self.data) + len(value) + 1 > self.LIMIT:
+                    self.overflow = True
+                elif not self.overflow:
+                    self.data.extend(value)
+                    self.data.append(10)
+            elif not line:
+                terminal |= self._end()
+                self.event = b""
+                self.data.clear()
+                self.overflow = False
+                self.status_overflow = False
+        if start < len(chunk):
+            self.cr = False
+            self.line.extend(chunk[start:start + self.LIMIT + 1 - len(self.line)])
+        return terminal
+
+    def _end(self):
+        if not self.data and not self.overflow:
+            return False
+        kind = self.event
+        if not kind and not self.overflow and not self.status_overflow and len(self.data) <= _ResponsesEnd.LIMIT and any(
+                marker in self.data for marker in (b"response.failed", b"response.incomplete",
+                                                   b"response.completed", b'"error"', b"\\u")):
+            try:
+                obj = _json_finite(self.data.decode("utf-8"), object_pairs_hook=self._unique)
+                if isinstance(obj, dict) and isinstance(obj.get("type"), str):
+                    kind = obj["type"].encode()
+                elif isinstance(obj, dict) and obj.keys() == {"error"}:
+                    # An OpenAI error forwarded by _answer after a hold is a
+                    # single error object without an SSE event name or type.
+                    err = obj["error"]
+                    if isinstance(err, dict) and isinstance(err.get("message"), str) and err["message"]:
+                        kind = b"error"
+            except (ValueError, RecursionError, OverflowError):
+                return False
+        if kind == b"error":
+            self.error = True
+            return False
+        if kind == b"response.failed":
+            self.result = "failed"
+        elif kind == b"response.incomplete":
+            if self.result != "failed":
+                self.result = "incomplete"
+        elif kind == b"response.completed":
+            self.result = self.result or "completed"
+        else:
+            return False
+        return True
 
 
 class _Spool:
@@ -7367,18 +7486,97 @@ class _Spool:
             return kind, val
 
 
+def _engine_error_kind(data, event=b""):
+    """Read only error envelopes. A model's tools and Responses metadata
+    can carry arbitrary message fields, including literal engine diagnostics."""
+    if len(data) > _SSEDeath.LIMIT or event not in (b"", b"message", b"error", b"response.failed"):
+        return None
+    if not any(marker in data for marker in (b"EngineCore", b"this box's engine closed",
+                                             b"ChatCompletionStreamResponse")):
+        return None
+    try:
+        obj = _json_finite(data.decode("utf-8"), object_pairs_hook=_ResponsesEnd._unique)
+    except (ValueError, RecursionError, OverflowError):
+        return None
+    if not isinstance(obj, dict):
+        return None
+    typ = obj.get("type")
+    if typ == "response.failed" or event == b"response.failed":
+        if typ not in (None, "response.failed") or event == b"error":
+            return None
+        response = obj.get("response")
+        err = response.get("error") if isinstance(response, dict) else obj.get("error")
+    elif typ in (None, "error"):
+        err = obj.get("error")
+        if err is None and (typ == "error" or event == b"error"):
+            err = obj
+    else:
+        return None
+    if not isinstance(err, dict):
+        return None
+    msg = err.get("message")
+    if not isinstance(msg, str):
+        return None
+    if msg.removeprefix("keepalive-proxy: ").startswith("EngineCore encountered an issue."):
+        return "core"
+    if msg == "keepalive-proxy: " + HOP_CLOSED:
+        return "closed"
+    if event == b"error" and "validation error" in msg and "ChatCompletionStreamResponse" in msg:
+        return "validation"
+    return None
+
+
+class _SSEDeath(_ResponsesEnd):
+    """Reuse the SSE field decoder, retaining at most one bounded event.
+    Feed the same observer after client loss, even across a long data line."""
+    LIMIT = 256 * 1024
+    core = closed = validation = False
+
+    def __init__(self, track_responses=False):
+        super().__init__()
+        self.track_responses = track_responses
+
+    def _end(self):
+        if self.track_responses:
+            super()._end()
+        if not self.overflow and self.data:
+            kind = _engine_error_kind(self.data, self.event)
+            self.core |= kind == "core"
+            self.closed |= kind == "closed"
+            self.validation |= kind == "validation"
+        return self.core or self.closed
+
+    def eof(self):
+        # A complete JSON error on the last line may lack its SSE delimiter.
+        # This is not a dispatched Responses event.
+        self.track_responses = False
+        return self.feed(b"\n\n")
+
+
+def _local_end(rec):
+    if b"EngineCore" not in rec and b"ChatCompletionStreamResponse" not in rec:
+        return None
+    probe = _SSEDeath()
+    probe.feed(rec)
+    probe.eof()
+    if probe.core:
+        return "core"
+    return "validation" if probe.validation else None
+
+
 def engine_died_in(rec, before_probe=None):
     """vLLM's engine died during this answer, as its stream says it: the chat routes' error event names EngineCore
-    (ENGINE_DIED_RE); the Anthropic route says it as the chat event it could not read (vLLM 0.29's
+    in an error envelope; the Anthropic route says it as the chat event it could not read (vLLM 0.29's
     anthropic/serving.py: a ValidationError of ChatCompletionStreamResponse in an error event, the engine's words cut),
     a death only when the engine no longer answers. Until v1.44.0 that death was neither recognized nor bound (the 14th
     and 15th reviews of v1.43.0). Its probe asks vLLM's /health: on the info route a pool read had not set yet, a 404
     said the engine answered (the review of v1.44.0). before_probe runs before it: the probe can take 10 s, and a stop
     during it took the death for the stop's (the same review). The stream goes no further either way: vLLM's message
     stream converter yields that error event from its except and returns (anthropic/serving.py)."""
-    if b"EngineCore" in rec and ENGINE_DIED_RE.search(rec):
+    kind = _local_end(rec)
+    if kind == "core":
         return True
-    if rec.startswith(b"event: error") and b"ChatCompletionStreamResponse" in rec and b"validation error" in rec:
+    if kind == "validation":
         if before_probe is not None:
             before_probe()
         return not engine_answers("/health")
@@ -8471,7 +8669,7 @@ class H(BaseHTTPRequestHandler):
         # again (found in review, 2026-12-17)
         self._ds4_admission(raw)
         died_by_order = False
-        if herr.code == 500 and ENGINE_DIED_RE.search(raw):
+        if herr.code == 500 and _engine_error_kind(raw) == "core":
             self._killed_here()             # vLLM's engine died with this request
             # ...or its lane was stopped by order: the other box is told, and binds nothing
             died_by_order = bool(self._pair_hop()) and unit_stopping_by_order()
@@ -9453,6 +9651,7 @@ class H(BaseHTTPRequestHandler):
                 self._done("ok non-sse CORRUPTED"); return
             self._done("ok non-sse"); return
 
+        responses = _ResponsesEnd() if _ResponsesEnd.matches(self.path) else None
         spool = _Spool(SPOOL_MAX_BYTES)
         self._relay_q = spool               # v6.47: a stop wakes the loop below through it
         self._order_put = False             # a hop's box told its request ended by order (the pump decides it)
@@ -9518,14 +9717,13 @@ class H(BaseHTTPRequestHandler):
             return stop.is_set() or drain.is_set() or getattr(self, "_aborted", False)
 
         def pump():
-            # only COMPLETE SSE events are forwarded (boundary \n\n): a
+            # only COMPLETE SSE events are forwarded (LF or CRLF): a
             # keepalive can therefore never land in the middle of an event
             # (v6.4 bug: keepalive chunk injected mid-JSON-line, corrupt stream)
             buf = b""
             died = False
             cut = False
             aborted = False                 # SGLang ended it as aborted: its end is no whole answer's
-            failed = False                  # /v1/responses ended it as failed: no whole answer either
             try:
                 while not stop.is_set():
                     # read1: returns as soon as bytes exist, where read(8192)
@@ -9543,11 +9741,17 @@ class H(BaseHTTPRequestHandler):
                                 f"dropping the socket for {self.path.split('?')[0]}")
                             break
                         continue
+                    # A delimiter may straddle reads. Rescan at most
+                    # the two trailing bytes of a partial event.
+                    start = max(0, len(buf) - 2)
                     buf += c
                     while True:
-                        i = buf.find(b"\n\n")
-                        if i < 0: break
-                        rec = buf[:i+2]; buf = buf[i+2:]
+                        boundary = SSE_BOUNDARY.search(buf, start)
+                        if not boundary:
+                            break
+                        end = boundary.end()
+                        rec, buf = buf[:end], buf[end:]
+                        start = 0
                         self._ds4_admission(rec)
                         if not died and engine_died_in(rec, self._generates_no_more):
                             # vLLM's engine died during this answer: decided as it is read, the
@@ -9555,7 +9759,7 @@ class H(BaseHTTPRequestHandler):
                             decide(self._engine_end, put)
                             died = True
                             self._pump_death = True
-                            if self._pair_hop() and not (b"EngineCore" in rec and ENGINE_DIED_RE.search(rec)):
+                            if self._pair_hop() and _local_end(rec) != "core":
                                 # the other box reads a death in an event that names EngineCore, or in this proxy's
                                 # own: vLLM's on /v1/messages, said in neither, was bound on no box (the review of
                                 # v1.44.0)
@@ -9563,11 +9767,10 @@ class H(BaseHTTPRequestHandler):
                             put("x", rec)
                             continue
                         aborted = aborted or engine_aborted(rec)
-                        if rec.startswith(SSE_ENDS):
+                        if (responses and responses.feed(rec)) or rec.startswith(SSE_ENDS):
                             # its end read: whole at its engine, unless dead, aborted or failed there (the review of
                             # v1.44.0: the stop's count said whole answers that were not)
-                            failed = failed or rec.startswith(b"event: response.failed")
-                            self._generates_no_more(finishing=not died and not aborted and not failed)
+                            self._generates_no_more(finishing=not (died or aborted or (responses and responses.outcome)))
                             put("d", rec, end=True)
                             continue
                         if not put("d", rec):
@@ -9577,7 +9780,7 @@ class H(BaseHTTPRequestHandler):
                     cut = True
                     self._pump_death = True
                     decide(self._engine_end, put, died)   # cut by its engine, decided as it is read
-                    put("e", str(e).encode())
+                    put("e", (type(e).__name__ if responses else str(e)).encode())
             finally:
                 # an if and its else, not a return: a return in a finally swallows what is
                 # raising, and Python 3.14 warns of it at compile time (PEP 765)
@@ -9587,7 +9790,14 @@ class H(BaseHTTPRequestHandler):
                     try: resp.close()
                     except Exception: pass
                 elif not cut and not ours():
-                    self._generates_no_more(finishing=not died and not aborted and not failed)   # its stream ended
+                    if buf and not died and _local_end(buf) == "core":
+                        decide(self._engine_end, put)
+                        died = self._pump_death = True
+                        put("x", buf)
+                        buf = b""
+                    if responses and buf:
+                        responses.feed(buf)
+                    self._generates_no_more(finishing=not (died or aborted or (responses and responses.outcome)))
                     if died:
                         decide(self._engine_end_late, put)
                     if buf:
@@ -9715,7 +9925,9 @@ class H(BaseHTTPRequestHandler):
         try: resp.close()          # the pump thread already ended at EOF; without this
         except Exception: pass    # the socket waits for the refcount (or cyclic GC)
         # the loop ends on the engine's end alone ("f"): a cut returns from inside it
-        self._done("502 upstream" if died else "ok")
+        self._done("502 upstream" if died else
+                   "RESPONSE FAILED" if responses and responses.outcome == "failed" else
+                   "RESPONSE INCOMPLETE" if responses and responses.outcome else "ok")
 
     # ---- verbs -------------------------------------------------------------
     def _handle_inner(self, with_body):
@@ -10547,6 +10759,9 @@ class H(BaseHTTPRequestHandler):
                 _GENERATIONS.discard(self)
                 if finishing and not getattr(self, "_ended", False):
                     _FINISHING.add(self)    # an answer whole at its engine, still going out (the stop's finishing)
+                else:
+                    # A stream may still fail after an apparent end.
+                    _FINISHING.discard(self)
         return stopped
 
     def _engine_end(self, put, died=False):
@@ -10850,7 +11065,8 @@ class H(BaseHTTPRequestHandler):
                 ordered = (e.headers.get(PAIR_ENDED) or "").strip().lower() == "order"
                 # its engine died on it there, which it said whole: the request is bound to it
                 engine_died = not ordered and data is not None and len(data) <= PAIR_ANSWER_MAX and (
-                    (e.code == 502 and b'"upstream_closed"' in data) or (e.code == 500 and bool(ENGINE_DIED_RE.search(data))))
+                    (e.code == 502 and _engine_error_kind(data) == "closed")
+                    or (e.code == 500 and _engine_error_kind(data) == "core"))
                 if gone_now():
                     # the client left while the other box said no: nothing to serve here either (found in review,
                     # 2026-11-03: a refusal brought the request back to this box's engine, which computed it for nobody).
@@ -11007,6 +11223,10 @@ class H(BaseHTTPRequestHandler):
                     try: sock.settimeout(PAIR_STREAM_SILENCE_S)
                     except OSError: pass
                 sse, tail, anthropic = "text/event-stream" in ctype, b"", self.path.startswith("/v1/messages")
+                # Decode the peer's SSE fields only once. Outcome reporting
+                # and engine errors use distinct limits on unnamed events.
+                deaths = _SSEDeath(_ResponsesEnd.matches(self.path)) if sse else None
+                responses = deaths if sse and deaths.track_responses else None
                 died = False                # its engine closed on it or died during it: no "ok pair" (review, 2026-11-04)
                 ordered = False             # it said it ends the request by order: nothing is bound
                 part = b""                  # NDJSON: a line not whole yet, relayed once it is
@@ -11033,7 +11253,7 @@ class H(BaseHTTPRequestHandler):
                         # way, unrelayed, binds the request as a relayed one does (the 14th review of v1.43.0).
                         # An NDJSON line held back (part) is read with it: an order line split there
                         # went unread (the 8th review of v1.43.0, 2026-11-05)
-                        death, order = self._end_after(resp, sock, recent + part, sse, shut)
+                        death, order = self._end_after(resp, sock, recent + part, sse, shut, deaths)
                         if order:
                             ordered = True
                             if died:
@@ -11081,14 +11301,14 @@ class H(BaseHTTPRequestHandler):
                             b = b"".join(ln + b"\n" for ln in kept) + pieces[-1]
                         if not b:
                             continue
-                    seen = tail + b
-                    recent = (recent + b)[-8192:]
-                    if b"x_alzeo_ended" in recent and ended_by_order_in(recent):
+                    seen = recent + b
+                    recent = seen[-8192:]
+                    if b"x_alzeo_ended" in seen and ended_by_order_in(seen):
                         said_order()
                     # a death: in SSE, its error event; in NDJSON, a whole line whose top level is that error, never the
                     # words inside an Ollama tool call's arguments, a raw object (the 7th review of v1.43.0)
-                    if (HOP_CLOSED_B in seen or (b"EngineCore" in seen and ENGINE_DIED_RE.search(seen))) if sse \
-                            else ndjson_death(b):
+                    observed = deaths.feed(b) if sse else ndjson_death(b)
+                    if observed:
                         if not died and not ordered:
                             # bound as it is relayed: bound when its client's leaving was seen, a retry within the
                             # second of the watch went unbound (the 8th review of v1.43.0, 2026-11-05); an order the
@@ -11115,12 +11335,16 @@ class H(BaseHTTPRequestHandler):
                         # its stream ended whole: nothing comes after it, and a read on the connection urllib closed
                         # read as a cut, bound 10 minutes (the 2nd review of v1.44.0)
                         gone(read=False); return None
+                if sse and deaths.eof():
+                    died = True
                 if died and not ordered:
                     # bound again at the stream's end, once an order said before or after the death would have come:
                     # its binding lasts PAIR_KILLER_KEEP_S from there
                     self._bind_killer(peer["name"])
                 self._finish()
-                self._done("502 pair upstream" if died else "ok pair")
+                self._done("502 pair upstream" if died else
+                           "RESPONSE FAILED pair" if responses and responses.outcome == "failed" else
+                           "RESPONSE INCOMPLETE pair" if responses and responses.outcome else "ok pair")
                 return None
             finally:
                 try: resp.close()
@@ -11128,7 +11352,7 @@ class H(BaseHTTPRequestHandler):
         finally:
             done.set()
 
-    def _end_after(self, resp, sock, recent=b"", sse=True, shut=None):
+    def _end_after(self, resp, sock, recent=b"", sse=True, shut=None, deaths=None):
         """(death, order): what the other box sends within PAIR_ORDER_GRACE_S of this request's client leaving, read up
         to that or its end, never relayed: its engine's death (its error event, or its stream cut before its end), and
         its saying it ended the request by order, which binds nothing whatever came before.
@@ -11136,6 +11360,9 @@ class H(BaseHTTPRequestHandler):
         review of v1.43.0); shut: set once this box's watch ended the connection, which is no death. Read for an order
         alone until v1.44.0, and only after a death relayed."""
         deadline, tail, death = time.monotonic() + PAIR_ORDER_GRACE_S, recent[-4096:], False
+        if sse and deaths is None:
+            deaths = _SSEDeath()
+            death = deaths.feed(recent)
         part = b"" if sse else recent[recent.rfind(b"\n") + 1:]   # an NDJSON line begun there, read whole
         try:
             while True:
@@ -11146,13 +11373,13 @@ class H(BaseHTTPRequestHandler):
                     sock.settimeout(left_s)
                 b = resp.read1(65536)
                 if not b:
-                    return death, False
+                    return death or (sse and deaths.eof()), False
                 tail = (tail + b)[-(len(b) + 4096):]
                 if b"x_alzeo_ended" in tail and ended_by_order_in(tail):
                     return death, True
                 if not death:
                     if sse:
-                        death = HOP_CLOSED_B in tail or (b"EngineCore" in tail and bool(ENGINE_DIED_RE.search(tail)))
+                        death = deaths.feed(b)
                     else:
                         lines, part = whole_lines(part, b)
                         death = bool(lines) and ndjson_death(lines)
@@ -12272,7 +12499,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.78 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.79 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()

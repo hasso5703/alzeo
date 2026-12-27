@@ -148,6 +148,21 @@ with no lane at boot keeps none ([operations](operations.md)), and no lane besid
 
 *Traffic: both sides of the wire. The feed is what the proxy relayed; the guard is whether any client walked away from an answer the engine is still generating. The Running and Waiting counters come from the engine itself, and when it counts requests in flight that the proxy did not relay (a client that talks to :30000 directly, a bench), the view says so in place of the empty table's message, the badge follows the engine's count and names where it was read, and with rows present a note says how many of the engine's in-flight requests went direct. The NVIDIA Nemotron Transcribe lane's in-flight requests are read on its own port (llama.cpp's `/metrics`, with the box's key in the header, read by the cockpit and never sent to the browser) and shown beside the table, with their port, while the lane serves.*
 
+For streamed Responses requests, an HTTP 200 can still end in a failure. In **Traffic**,
+`RESPONSE FAILED` means the stream reported a failure or an error without any
+explicit outcome. `RESPONSE INCOMPLETE` marks a partial response, for example when
+generation reaches its output limit. The `pair` suffix means the other box served it.
+The proxy reads the SSE event name or, for unnamed events up to 64 KiB, the JSON
+object’s top-level `type`. A malformed or larger unnamed event may go unclassified.
+An `ok` row records the relay outcome and does not guarantee a complete answer.
+Neither the response text nor the upstream error message is added to the feed.
+
+The proxy checks for an engine failure separately. A failed response can come
+from a healthy engine. Error details beyond the 256 KiB inspection limit, an
+unfinished event after a client disconnects, or a generic server message may
+leave the cause unknown. A named `response.failed` event can still appear in
+Traffic in those cases.
+
 ![The Video view with the 27B lane holding the box: the button that loads MiniMax-H3, then the mode, examples, prompt, length, size and speed of a call, beside where the video appears](img/cockpit-video.png)
 
 *Video: MiniMax-H3 on this box. While another lane holds the box, the view says which one and loads the video lane with one button; what a call costs here shows before it is made.*

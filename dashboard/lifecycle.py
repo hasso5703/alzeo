@@ -1523,6 +1523,7 @@ FEED_PROXY_GONE = re.compile(r"\]: \[proxy\] v[\d.]+ on |systemd\[\d+\]: (?:Stop
 # How an outcome reads, so the UI never has to match strings itself (it did, and it
 # painted a client that walked away the same red as a lane that failed):
 #   ok      the answer was delivered
+#   partial the stream ended normally with an explicit incomplete response
 #   gone    the CLIENT left; the proxy aborted or drained the generation. Not a fault
 #           of this box, and the whole point of v6.14 is that it costs nothing further
 #   fail    the request did not get an answer: the engine, the guard or the stream
@@ -1535,6 +1536,9 @@ def outcome_kind(outcome: str) -> str:
         return "live"
     if outcome == "no end logged":
         return "unknown"
+    # A token budget can end a Responses generation normally with partial output.
+    if outcome in ("RESPONSE INCOMPLETE", "RESPONSE INCOMPLETE pair"):
+        return "partial"
     if outcome.startswith("ok"):
         return "ok"
     # "CLIENT GONE on write", "... during non-sse wait", "CLIENT GONE during keepalive",

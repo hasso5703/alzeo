@@ -1017,6 +1017,10 @@ class FeedOutcomes(unittest.TestCase):
         "ok": "ok",
         "ok get": "ok",
         "ok non-sse": "ok",
+        "RESPONSE FAILED": "fail",
+        "RESPONSE FAILED pair": "fail",
+        "RESPONSE INCOMPLETE": "partial",
+        "RESPONSE INCOMPLETE pair": "partial",
         "ok non-sse CORRUPTED": "ok",
         # v6.73: a count on the DeepSeek lane, whose engine has no count route, answered by the proxy; or its body
         # unreadable as one
@@ -1181,7 +1185,7 @@ class FeedOutcomes(unittest.TestCase):
 
     def test_the_proxy_writes_exactly_the_outcomes_this_file_knows(self):
         """The gate. A new _done() string in the proxy fails here until someone
-        says which of the five kinds it is."""
+        says which kind it is."""
         self.assertEqual(set(self.outcomes), set(self.EXPECTED),
                          "the proxy's outcome vocabulary changed: add the new "
                          "string to EXPECTED with the kind it must read as")
@@ -1205,7 +1209,7 @@ class FeedOutcomes(unittest.TestCase):
                 self.assertEqual(rows[0]["secs"], 7.4, outcome)
 
     def test_every_outcome_gets_a_kind_the_ui_knows(self):
-        known = {"ok", "gone", "fail", "live", "unknown"}
+        known = {"ok", "gone", "fail", "live", "unknown", "partial"}
         for outcome in self.outcomes:
             kind = lc.parse_feed(self._line(outcome))[0]["kind"]
             self.assertIn(kind, known, outcome)

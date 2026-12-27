@@ -286,7 +286,25 @@ class Parse(Base):
         self.assertTrue(out["rows"], "the real journal produced no request rows")
         for r in out["rows"]:
             self.assertIn("kind", r)
-            self.assertIn(r["kind"], ("ok", "gone", "fail", "live", "unknown"))
+            self.assertIn(r["kind"], ("ok", "gone", "fail", "live", "unknown", "partial"))
+
+    def test_feed_reports_incomplete_and_failed_responses(self):
+        from unittest.mock import patch
+
+        events = []
+        expected = {}
+        for i, (outcome, kind) in enumerate((
+                ("ok", "ok"), ("RESPONSE INCOMPLETE", "partial"), ("RESPONSE FAILED", "fail"),
+                ("RESPONSE FAILED pair", "fail"), ("RESPONSE INCOMPLETE pair", "partial"))):
+            peer = f"127.0.0.1:{43000+i}"
+            prefix = f"2026-10-02T23:16:0{i}+02:00 box python3[1]: [proxy] {peer}"
+            events += [prefix + " -> POST /v1/responses body=70b",
+                       prefix + " POST /v1/responses " + outcome + " in 2.0s"]
+            expected[peer] = outcome, kind
+        self.box({"journalctl -u qwen38-keepalive.service": "\n".join(events)})
+        with patch.object(self.cp, "FEED_CARRY", []), patch.object(self.cp, "FEED_BOOTED", [False]):
+            rows = self.cp.collect_feed()["rows"]
+        self.assertEqual({r["peer"]: (r["outcome"], r["kind"]) for r in rows}, expected)
 
     def test_feed_keeps_a_long_request_after_its_start_left_the_window(self):
         """The badge and the table count the rows in flight. The first read goes back to the
