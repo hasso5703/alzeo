@@ -265,11 +265,22 @@ class KokoroTTS:
         self.engine = Kokoro.from_session(session, voices)
         self.voices = sorted(self.engine.get_voices())
         self.lock = threading.Lock()
+        self._french_g2p = None
 
     def synth(self, text, voice, speed, lang):
         import numpy as np
         with self.lock:
-            samples, rate = self.engine.create(text, voice=voice, speed=speed, lang=lang)
+            is_phonemes = lang == "fr-fr"
+            if is_phonemes:
+                # A new eSpeak backend maps additional shared libraries on Linux.
+                # Initialize once, under the same lock as synthesis in every language.
+                if self._french_g2p is None:
+                    from misaki.espeak import EspeakG2P
+                    self._french_g2p = EspeakG2P(language=lang)
+                text, _ = self._french_g2p(text)
+            samples, rate = self.engine.create(
+                text, voice=voice, speed=speed, lang=lang, is_phonemes=is_phonemes,
+            )
         return (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2").tobytes(), rate
 
 
