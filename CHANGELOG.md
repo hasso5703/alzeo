@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.73.4 (2026-12-27): Lane switches, loading progress and cockpit installation
+
+**Changing lanes.** If the selection or a pending update changes while a download runs, Alzeo
+checks again before applying the files. If it asks you to retry, check the selected lane and
+the waiting update first. When changing which model starts at boot, Alzeo confirms the new
+choice before disabling the previous one. If it cannot confirm recovery, it keeps the backups
+and tells you to check the boot selection before restarting the box.
+
+**Loading progress.** A few unusually slow starts can hide the next slow load. The cockpit
+now labels the reference it uses and keeps the full history for planning. It accounts for
+irregular sampling and buffers that the loader reuses. The warning does not stop a load.
+
+**Cockpit installation.** The installer checks the active service and the local health response
+against the release in the checkout. An HTTP error, a redirect or an older release can no
+longer pass that check. If it fails, check the dashboard service journal before retrying.
+
+Let any running load, update or switch finish before updating. This release does not change
+the inference engines or model weights.
+
 ## v1.73.3 (2026-12-27): French speech, GPU readings and Responses status
 
 **French speech.** Repeated French requests could load more copies of eSpeak's libraries into the speech
