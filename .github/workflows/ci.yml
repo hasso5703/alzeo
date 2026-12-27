@@ -1701,6 +1701,8 @@ jobs:
                  tests/test_proxy_vllm_lane.py tests/test_proxy_body_budget.py \
                  tests/test_proxy_connection_ceiling.py tests/test_proxy_content_encoding.py \
                  tests/test_proxy_count_routes_cap.py tests/test_proxy_rejudge_after_hold.py \
+                 tests/test_proxy_responses_outcome.py \
+                 tests/test_proxy_engine_events.py \
                  tests/test_proxy_score_guard.py tests/test_proxy_uncountable_shapes.py \
                  tests/test_proxy_unknown_vocab.py tests/test_proxy_video_guard.py \
                  tests/test_proxy_override_headers.py tests/test_proxy_floor_stop.py \

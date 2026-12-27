@@ -99,7 +99,7 @@ class ParsersNeverRaise(unittest.TestCase):
         self.assertIsInstance(rows, list)
         for r in rows:
             self.assertIsInstance(r, dict)
-            self.assertIn(r["kind"], ("ok", "gone", "fail", "live", "unknown"))
+            self.assertIn(r["kind"], ("ok", "gone", "fail", "live", "unknown", "partial"))
             self.assertIsInstance(r["bytes"], int)
             self.assertTrue(r["secs"] is None or isinstance(r["secs"], float))
 
@@ -157,7 +157,7 @@ class ClassifiersAreTotal(unittest.TestCase):
     @given(st.text(max_size=200))
     def test_every_string_gets_exactly_one_outcome_kind(self, outcome):
         kind = lc.outcome_kind(outcome)
-        self.assertIn(kind, ("ok", "gone", "fail", "live", "unknown"))
+        self.assertIn(kind, ("ok", "gone", "fail", "live", "unknown", "partial"))
 
     @PROFILE
     @given(st.text(max_size=200))

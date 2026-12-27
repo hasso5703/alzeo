@@ -191,9 +191,8 @@ on('feed', d => {
     // a request in flight shows how long it has been so: its cell stayed empty through a prompt of 19 min
     // that a user took for a hang (issue #61)
     const c3 = tr.insertCell(); c3.className = 'r num'; c3.textContent = r.secs != null ? r.secs.toFixed(1) + ' s' : r.age != null ? fmtDur(r.age) : '';
-    // the kind comes from the server: an ok request wears no colour, nor does the cockpit's
-    // own probe; only a client who left (ember) and a failure (clay) light up
-    const kind = {ok: '', gone: 'warn', fail: 'err', live: 'gold', unknown: '', probe: ''}[r.kind] ?? 'err';
+    // The server distinguishes partial answers from errors. Show a warning for partial output.
+    const kind = {ok: '', gone: 'warn', partial: 'warn', fail: 'err', live: 'gold', unknown: '', probe: ''}[r.kind] ?? 'err';
     const c4 = tr.insertCell(); c4.append(el('span', 'tag ' + kind, r.outcome));
     if (r.detail) c4.append(el('div', 'help', r.detail));
     // the prompt the engine computes belongs to this row when it is the only one in flight
