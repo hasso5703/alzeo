@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.73.3 (2026-12-27): French speech, GPU readings and Responses status
+
+**French speech.** Repeated French requests could load more copies of eSpeak's libraries into the speech
+server. Kokoro now reuses one French phonemizer. We alternated French and English requests on a GB10
+and checked both the audio and the number of library mappings. Other languages keep their existing path.
+
+**GPU clocks.** Machine distinguishes a missing reading from a zero or a clock above the maximum the
+driver reports. You can still see the rejected value there. Now leaves it out. A real reading above
+your chosen cap stays visible. Machine warns if the graphics clock exceeds that cap by more than 3%
+on a query started more than two minutes after the cockpit set the cap. A slow page cannot bring the
+warning forward. The cockpit leaves persistence and clock settings alone when it sees such a reading.
+
+**Driver messages.** The cockpit now counts repeated identical NV_ERR_NO_MEMORY messages, even
+when they share a timestamp. The count describes log messages. Several can refer to one allocation.
+
+**Traffic.** A streamed Responses request can fail after HTTP 200. Traffic now distinguishes
+a reported failure from an incomplete response, such as a generation that hit its output limit.
+The proxy forwards the stream unchanged. An `ok` row alone cannot confirm a complete answer.
+
+Finish active jobs before updating. An active speech lane may restart and the cockpit may reconnect.
+Reload the page after the update. This release leaves the model engines and weights unchanged.
+
 ## v1.73.2 (2026-12-25): a message between two tool results no longer stops a Claude Code session on Mistral 5 Nano
 
 **A session on Mistral 5 Nano went on failing with a 400 after two user messages in a row**, the first with a tool's result and a
