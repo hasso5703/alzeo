@@ -328,5 +328,52 @@ class TheSummaryComesOutOnce(unittest.TestCase):
     def test_the_agent_installer_asks_for_the_quiet_run(self):
         self.assertIn("DASH_QUIET=1", (REPO / "dashboard" / "install-agent.sh").read_text())
 
+
+class HealthCheck(unittest.TestCase):
+    """Report a successful install only when the running cockpit answers on this box."""
+
+    @classmethod
+    def setUpClass(cls):
+        text = (REPO / "dashboard/install-dashboard.sh").read_text()
+        start = text.index('sudo systemctl try-restart "$UNIT"\nfi\n')
+        cls.probe = text[text.index("\nfi\n", start) + 4:text.index("# DASH_QUIET=1:", start)]
+
+    def probe_result(self, body='{"ok":true,"version":"9.1.3"}', status=200, active=True, curl_rc=0, transient=False):
+        with tempfile.TemporaryDirectory() as root:
+            (pathlib.Path(root) / "CHANGELOG.md").write_text("# Changelog\n\n## v9.1.3 (candidate)\n## v9.1.2\n")
+            program = r'''
+set -euo pipefail
+UNIT=qwen38-dashboard.service PORT=30090 PROBE=127.0.0.1
+die(){ exit 1; }
+sleep(){ :; }
+systemctl(){ [ "$*" = "is-active --quiet $UNIT" ] && [ "$ACTIVE" = yes ]; }
+curl(){
+    printf 'probe\n' >> "$REPO_DIR/calls"
+    if [ "$TRANSIENT" = yes ] && [ "$(wc -l < "$REPO_DIR/calls")" = 1 ]; then return 7; fi
+    printf '%s\n%s' "$BODY" "$STATUS"
+    return "$CURL_RC"
+}
+'''
+            result = subprocess.run(["bash", "-c", program + self.probe], capture_output=True, timeout=15,
+                                    env={"REPO_DIR": root, "PATH": "/usr/bin:/bin", "BODY": body, "STATUS": str(status),
+                                         "ACTIVE": "yes" if active else "no", "CURL_RC": str(curl_rc),
+                                         "TRANSIENT": "yes" if transient else "no"})
+            self.assertIn(result.returncode, (0, 1), result.stderr)
+            if transient:
+                self.assertEqual((pathlib.Path(root) / "calls").read_text().splitlines(), ["probe", "probe"])
+            return result.returncode
+
+    def test_a_healthy_cockpit_can_take_time_to_come_up(self):
+        self.assertEqual(self.probe_result(), 0)
+        self.assertEqual(self.probe_result(transient=True), 0)
+
+    def test_a_listener_is_not_enough(self):
+        for bad in (dict(status=500), dict(status=302), dict(active=False), dict(curl_rc=18), dict(body="login"),
+                    dict(body='{"ok":1,"version":"9.1.3"}'), dict(body='{"ok":true,"version":"9.1.2"}'),
+                    dict(body='{"ok":true}'), dict(body='[]')):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.probe_result(**bad), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
