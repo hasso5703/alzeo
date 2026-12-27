@@ -69,6 +69,50 @@ class WhatAStartUsuallyTakes(unittest.TestCase):
         # a 15 s lane whose 36.5 GB come from a cold disk the first time
         self.assertEqual(lc.boot_usual({}, "qwen38-transcribe.service"), {"s": 15.0, "n": 0, "long": 135.0})
 
+    def test_one_exceptionally_slow_first_start_stays_in_history_without_setting_the_watch(self):
+        unit = "qwen38-nemotron-super.service"
+        history = {unit: [198, 199], lc.boot_key(unit, "vl"): [1440]}
+        u = lc.boot_usual(history, unit, "vl")
+        self.assertEqual(u, {"s": 660.0, "n": 0, "long": 990.0})
+        self.assertEqual(lc.eta_for(history, unit, "vl"), 1440)
+        self.assertEqual(lc.boot_usual(history, unit, "other")["n"], 2)
+        watch = {}
+        for t in range(0, 1261, 4):
+            sample = dict(t=t, avail=0, read=0, written=0, own=t * 85_000_000, gpu_mem=0, use=0, watts=5, line=1)
+            out = lc.boot_watch(watch, sample, state="loading-weights", elapsed=t, usual=u)
+            self.assertEqual(out["level"], "long" if t > 990 else "normal")
+        self.assertEqual(lc.boot_usual({unit: [1440, 1260]}, unit), u)
+
+    def test_cap_early_outliers_without_cutting_the_short_lanes_two_minute_grace(self):
+        self.assertEqual(lc.boot_usual({INKLING: [232]}, INKLING)["n"], 1)
+        self.assertEqual(lc.boot_usual({INKLING: [377]}, INKLING), {"s": 180.0, "n": 0, "long": 300.0})
+        short = "qwen38-transcribe.service"
+        self.assertEqual(lc.boot_usual({short: [135]}, short)["long"], 135.0)
+        self.assertEqual(lc.boot_usual({short: [136]}, short)["long"], 135.0)
+        self.assertEqual(lc.boot_usual({"unlisted": [1400]}, "unlisted")["n"], 1)
+
+    def test_the_first_three_values_cannot_raise_the_warning_over_its_warm_allowance(self):
+        unit = "qwen38-nemotron-super.service"
+        for starts in ([1319.9], [1320.0], [1320.1], [1440, 1260], [1440, 1260, 200]):
+            self.assertEqual(lc.boot_usual({unit: starts}, unit), {"s": 660.0, "n": 0, "long": 990.0})
+        # A consistently slower box learns its own pace. An early slow cluster followed by
+        # two much faster starts yields a local baseline for the new pace.
+        self.assertEqual(lc.boot_usual({unit: [1200] * 4}, unit), {"s": 1200, "n": 4, "long": 1500})
+        history = {unit: [1440, 1260, 198, 200]}
+        self.assertEqual(lc.boot_usual(history, unit), {"s": 199, "n": 2, "long": 248.8})
+        self.assertEqual(history[unit], [1440, 1260, 198, 200])
+        self.assertEqual(lc.eta_for(history, unit), 730)
+        self.assertEqual(lc.boot_usual({unit: [198, 200, 1260, 1440]}, unit)["n"], 4)
+
+    def test_one_later_slowdown_does_not_restore_the_discarded_slow_cluster(self):
+        unit = "qwen38-nemotron-super.service"
+        for later, threshold in ((630.0, 693.0), (630.1, 693.1)):
+            starts = [1440, 1260, 198, 200, later]
+            self.assertEqual(lc.boot_usual({unit: starts}, unit), {"s": 200, "n": 3, "long": threshold})
+        # A slower regime can still establish itself. Four new slow starts keep their weight.
+        starts = [1440, 1260, 198, 200, 1200, 1200, 1200, 1200]
+        self.assertEqual(lc.boot_usual({unit: starts}, unit), {"s": 1200, "n": 6, "long": 1500})
+
     def test_the_units_own_series_speaks_for_a_target_that_has_none(self):
         self.assertEqual(lc.boot_usual({INKLING: [100.0, 100.0]}, INKLING, "another"), {"s": 100.0, "n": 2, "long": 130.0})
 
@@ -482,9 +526,12 @@ class WhatCountsAsMoving(unittest.TestCase):
     def moved(self, *changes):
         return lc.boot_moved([{**self.S, **c} for c in changes])
 
-    def test_the_disk_is_what_was_read_and_written_between_the_two_ends(self):
+    def test_the_disk_requires_uninterrupted_cumulative_counters(self):
         self.assertEqual(self.moved({}, {"read": 130, "written": 54})["disk"], 34)
-        self.assertEqual(self.moved({}, {"read": 500}, {"read": 100, "written": 51})["disk"], 1)
+        self.assertIsNone(self.moved({}, {"read": 500}, {"read": 100, "written": 51})["disk"])
+        self.assertIsNone(self.moved({}, {"read": 500, "written": 49})["disk"])
+        for key in ("read", "written"):
+            self.assertIsNone(self.moved({}, {key: None}, {})["disk"])
         self.assertEqual(self.moved({}, {})["disk"], 0)
         self.assertIsNone(self.moved({}, {"read": 99})["disk"])
         for end in (0, 1):
@@ -497,6 +544,8 @@ class WhatCountsAsMoving(unittest.TestCase):
         for key, name in (("own", "own"), ("gpu_mem", "gpu_mem"), ("avail", "box")):
             self.assertEqual(self.moved({key: 5}, {key: 90}, {key: 20})[name], 85)
             self.assertIsNone(self.moved({key: 5}, {key: None}, {key: 20})[name])
+        self.assertEqual(self.moved({"own": 10}, {"own": 100}, {"own": 0}, {"own": 70})["own"], 160)
+        self.assertEqual(self.moved({"own": 110}, {"own": 0}, {"own": 15})["own"], 110)
 
     def test_the_gpu_works_over_ten_percent_or_from_its_rest_watts(self):
         self.assertEqual(self.moved({"use": lc.STILL_USE_PCT}, {"watts": lc.STILL_W - 0.1})["gpu"], "rest")
@@ -564,6 +613,11 @@ class TheRates(unittest.TestCase):
         rows[1]["avail"] = None
         self.assertIsNone(lc.boot_rates(rows, 20.0)["memory"])
 
+    def test_missing_and_reset_reads_mid_window_have_no_rate(self):
+        for middle in (None, 3600, 100):
+            rows = [self.row(0, read=200), self.row(10, read=middle), self.row(20, read=300)]
+            self.assertIsNone(lc.boot_rates(rows, 20.0)["read"])
+
     def test_the_pace_begins_at_half_a_megabyte_a_second(self):
         self.assertEqual(lc.boot_pace({"read": 5e5}, 10**9), 2000)
         self.assertIsNone(lc.boot_pace({"read": 4.99e5}, 10**9))
@@ -587,6 +641,64 @@ class TheWatchAtItsEdges(unittest.TestCase):
         self.assertEqual((said[158]["level"], said[158]["still_s"]), ("normal", None))
         self.assertEqual((said[160]["level"], said[160]["still_s"]), ("still", 60))
         self.assertEqual(said[190]["still_s"], 90)
+
+    def test_small_changes_near_the_threshold_do_not_clear_a_still_load(self):
+        for key in ("own", "read", "gpu_mem"):
+            watch = {}
+            total = 0
+            for t in range(0, 152, 2):
+                total += 2 * (4_300_000 if t <= 60 else 4_600_000)
+                out = self.go(watch, t, fault=False, elapsed=2200 + t, **{key: total})
+                self.assertEqual(out["level"], "still" if t >= 60 else "long", (key, t))
+            self.assertEqual(out["still_s"], 150)
+            self.assertEqual(self.go(watch, 152, **{key: total + 2 * 85_000_000})["level"], "normal")
+
+    def test_only_the_exit_threshold_has_a_margin_and_only_for_lane_bytes(self):
+        mib = 2 ** 20
+        watch = {}
+        for t in range(0, 122, 2):
+            self.assertEqual(self.go(watch, t, own=t * 5 * mib)["level"], "normal")
+        for changed in (dict(own=320 * mib), dict(read=320 * mib), dict(gpu_mem=320 * mib),
+                        dict(line=2), dict(use=11), dict(watts=25), dict(own=None), dict(avail=None),
+                        dict(read=None), dict(gpu_mem=None), dict(line=None), dict(watts=None)):
+            watch = {}
+            for t in range(0, 62, 2):
+                out = self.go(watch, t)
+            self.assertEqual(out["level"], "still")
+            self.assertEqual(self.go(watch, 62, **changed)["level"], "normal", changed)
+
+    def test_irregular_sampling_does_not_clear_a_still_load_but_a_gap_does(self):
+        watch = {}
+        for t in (0, 20, 40, 60, 79):
+            out = self.go(watch, t, own=t * 4_300_000)
+            self.assertEqual(out["level"], "still" if t >= 60 else "normal")
+        self.assertEqual(self.go(watch, 100, own=100 * 4_300_000)["level"], "normal")
+
+    def test_slow_irregular_sampling_uses_the_rate_over_the_real_window(self):
+        for rate, want in ((4_300_000, "still"), (4_600_000, "normal")):
+            watch = {}
+            for t in (0, 19, 38, 57, 76):
+                out = self.go(watch, t, own=t * rate)
+            self.assertEqual(out["level"], want)
+
+    def test_reused_shard_buffers_clear_still_even_without_net_growth(self):
+        watch = {}
+        for t in range(0, 182, 2):
+            own = 300 * 2 ** 20 if t > 60 and t % 4 == 2 else 0
+            row = self.go(watch, t, own=own, elapsed=2200 + t)
+            if t == 60:
+                self.assertEqual(row["level"], "still")
+            elif t >= 82:
+                self.assertGreater(row["rates"]["memory"], 75e6)
+                self.assertEqual(row["level"], "long")
+
+    def test_missing_counter_keeps_red_clear_until_a_complete_minute(self):
+        for key in ("read", "written"):
+            watch = {}
+            for t in range(0, 128, 2):
+                row = self.go(watch, t, elapsed=2200 + t, **{key: None if t == 62 else 0})
+                if t >= 60:
+                    self.assertEqual(row["level"], "long" if 62 <= t <= 122 else "still", (key, t))
 
     def test_a_new_stage_starts_again(self):
         watch = {}

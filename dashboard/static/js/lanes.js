@@ -226,6 +226,8 @@ function renderLanes(){
     // The unit's file says what the NEXT start loads; a switch not restarted yet makes it
     // another checkpoint than the one serving, and the card named the next one as served
     const servesNow = servedTarget(unit), pending = !!(servesNow && e && e.target && servesNow !== e.target && F.model);
+    // Keep the full estimate for planning, even if the watch uses a shorter series or the reference.
+    const bootLabel = e && e.usual && e.usual.n < (e.boots || []).length ? 'Historical median' : 'Boot takes';
     facts(c.right, [
       // '…' is a value on its way: once the lifecycle is in and names no checkpoint (a launch
       // file unreadable, a lane it does not list), it read '…' for good (found by the monkey
@@ -236,7 +238,7 @@ function renderLanes(){
       ['Engine', engineLabel(unit) || null, unit === MISTRAL_5_NANO_UNIT ? 'wrap' : null],
       ['Next start loads', pending ? TARGET_NAME[e.target] : null],
       ['At boot', has ? (en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start') : null],
-      ['Boot takes', has ? readyIn(unit) : null],
+      [bootLabel, has ? readyIn(unit) : null],
       // a start that ended before it was ready, until one serves
       ['Last start', has && e && e.cut ? e.cut : null, 'wrap warn-t'],
       // installed on demand: its runtime is built at its first Load (LANE_RUNTIME says what)
@@ -252,7 +254,7 @@ function renderLanes(){
     const spec = unit === MISTRAL_5_NANO_UNIT ? ['Weights', 'Original MXFP4'] : ['Boot takes', 'not installed'];
     facts(c.main, doing.length ? doing : !has ? [engine, install, spec]
       // what it does at boot is the switch's to say, where the page can change it
-      : [engine, ['Boot takes', readyIn(unit)], ['At boot', !c.bootRow.hidden ? null : en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start']]);
+      : [engine, [bootLabel, readyIn(unit)], ['At boot', !c.bootRow.hidden ? null : en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start']]);
     c.root.classList.toggle('seated-card', here);
     c.root.classList.toggle('serves', live); c.root.classList.toggle('moves', here && !live);
     c.root.classList.toggle('broken', st === 'failed' || st === 'orphan'); c.root.dataset.here = String(has);

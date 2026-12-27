@@ -826,24 +826,39 @@ REFERENCE_BOOT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.
 
 
 def boot_usual(history: dict, unit: str, target: str | None = None) -> dict:
-    """What a start of this lane usually takes: {"s": the median, "n": of how many starts recorded here, "long": the
-    seconds past which it is longer than usual}. n is 0 on a box that has recorded none: s is then the reference box's
-    time, and twice that is long (two minutes more at the least), as a first start reads a cold disk, compiles and tunes
-    what the next ones load (377 s then 232 on the Inkling 2 Mini lane, 359 then 151 on Ornith).
+    """Return the usual seconds (s), number of local starts used (n) and warning threshold (long).
+    With no history, allow the reference time again or two extra minutes, whichever is longer, for a cold disk,
+    compiling and tuning. Until four starts allow for outliers, a few very slow ones should not hide the next.
+    While the local threshold exceeds the lane's warm allowance, use the reference for that small sample.
+    All starts still count in history and the ETA. When n is zero the page credits the reference box.
 
     Long is a quarter more than the median, half a minute more on a short start, and more than every start but the
     slowest, a tenth over: the spread counts (27B 208 to 230 s, flash 733 to 963, image 72 to 171), and one start that
-    went wrong must not hide the next (Inkling's 377, LFM3's 172 under NVIDIA driver 615.71.09). Replayed on the 733
+    went wrong must not hide the next (Inkling's 377, LFM3's 172 under NVIDIA driver 615.71.09). Before the changes
+    to short histories and initial clusters of slow starts, the rule was replayed on the 733
     starts of the reference box's timeline that served (2026-08-29 to 2026-11-29), each against the 12 before it: 26 were
     long, the flash lane's 1,480 s where 830 was usual, the image lane's 190 for 77, LFM3's 171 for 97. Twice the median,
     the rule before it, missed the last one, and said nothing of Inkling's until 7 min 44 s."""
-    vals = sorted(boots_for(history, unit, target))
-    if not vals:
-        s = REFERENCE_BOOT_S.get(unit, 600.0)
-        return {"s": s, "n": 0, "long": max(2 * s, s + 120.0)}
+    starts = boots_for(history, unit, target)
+    reference = REFERENCE_BOOT_S.get(unit, 600.0)
+    cold_grace = max(reference, 120.0)
+    if not starts:
+        return {"s": reference, "n": 0, "long": reference + cold_grace}
+    warm = reference + max(reference / 2, 120.0)
+    if unit in REFERENCE_BOOT_S and len(starts) >= 4:
+        # A change in the loader can leave several slow starts at the front of the history.
+        # Two consecutive starts must each be within the reference and at least twice
+        # as fast as every start set aside. Count every subsequent start, slow or fast.
+        first = next((i for i, t in enumerate(starts) if t <= warm), len(starts))
+        if 0 < first <= len(starts) - 2 and max(starts[first:first + 2]) <= min(reference, min(starts[:first]) / 2):
+            starts = starts[first:]
+    vals = sorted(starts)
     s = statistics.median(vals)
     others = vals[:-1] if len(vals) >= 4 else vals
-    return {"s": s, "n": len(vals), "long": round(max(1.25 * s, s + 30.0, 1.1 * others[-1]), 1)}
+    threshold = round(max(1.25 * s, s + 30.0, 1.1 * others[-1]), 1)
+    if len(vals) < 4 and unit in REFERENCE_BOOT_S and threshold > warm:
+        return {"s": reference, "n": 0, "long": warm}
+    return {"s": s, "n": len(vals), "long": threshold}
 
 
 def record_boot(history: dict, unit: str, seconds: float, keep: int = 12,
@@ -1246,6 +1261,7 @@ def room_state(table: dict | None, *, avail_mib: int | None, serving: str | None
 STILL_S = 60.0
 STILL_HOLE_S = 20.0               # reads further apart than this (the cockpit stood still) prove nothing of the lane
 STILL_B = 256 * 2 ** 20
+RESUME_B = 320 * 2 ** 20          # per minute, once still, to avoid flicker near the entry threshold
 STILL_BOX_B = 2 ** 30
 STILL_USE_PCT, STILL_W = 10, 25.0  # the GPU at rest: the cockpit's GPU_REST_W
 STILL_STATES = ("loading-weights", "loading-draft")
@@ -1280,6 +1296,22 @@ def _span(win: list[dict], key: str):
     return max(vals) - min(vals) if vals and all(v is not None for v in vals) else None
 
 
+def _counter_delta(win: list[dict], key: str):
+    """Cumulative disk counters need an unbroken, nondecreasing series."""
+    values = [s.get(key) for s in win]
+    if not values or None in values or any(b < a for a, b in zip(values, values[1:])):
+        return None
+    return values[-1] - values[0]
+
+
+def _gained(win: list[dict], key: str, sign: int = 1):
+    """Count each buffer a loader acquires even when it releases the previous one."""
+    values = [s.get(key) for s in win]
+    if not values or None in values:
+        return None
+    return sum(max(0, sign * (b - a)) for a, b in zip(values, values[1:]))
+
+
 def boot_moved(win: list[dict]) -> dict:
     """What moved over a window, each None when it could not be read all along: disk (bytes read and written by the
     lane), own (its memory), gpu_mem, box (the box's available memory), gpu ("rest" or "work"), line (whether its log's
@@ -1288,10 +1320,12 @@ def boot_moved(win: list[dict]) -> dict:
            "gpu": None, "line": None}
     if not win:
         return out
-    a, b = win[0], win[-1]
-    if None not in (a.get("read"), a.get("written"), b.get("read"), b.get("written")):
-        disk = b["read"] + b["written"] - a["read"] - a["written"]
-        out["disk"] = disk if disk >= 0 else None          # counters that went back are another life's
+    a = win[0]
+    read, written = _counter_delta(win, "read"), _counter_delta(win, "written")
+    if read is not None and written is not None:
+        out["disk"] = read + written
+    if out["own"] is not None:
+        out["own"] = max(out["own"], _gained(win, "own"))
     gpu = [(s.get("use"), s.get("watts")) for s in win]
     known = [g for g in gpu if None not in g]
     if any((u or 0) > STILL_USE_PCT or (w or 0) >= STILL_W for u, w in gpu):
@@ -1303,11 +1337,11 @@ def boot_moved(win: list[dict]) -> dict:
     return out
 
 
-def boot_still(moved: dict, box: bool = True) -> bool:
+def boot_still(moved: dict, box: bool = True, *, limit: float = STILL_B) -> bool:
     """True when nothing of what boot_moved reads moved, and all of it was read. box=False leaves the box's memory out,
     which other programs move too: a lane found still stays so until something of its own moves."""
     return (None not in (moved["disk"], moved["own"], moved["gpu_mem"], moved["box"]) and moved["line"] is False
-            and moved["gpu"] == "rest" and max(moved["disk"], moved["own"], moved["gpu_mem"]) < STILL_B
+            and moved["gpu"] == "rest" and max(moved["disk"], moved["own"], moved["gpu_mem"]) < limit
             and (not box or moved["box"] < STILL_BOX_B))
 
 
@@ -1320,12 +1354,13 @@ def boot_rates(samples: list[dict], now: float) -> dict:
     if len(win) < 2 or win[-1]["t"] <= win[0]["t"]:
         return out
     dt = win[-1]["t"] - win[0]["t"]
-    if None not in (win[0].get("read"), win[-1].get("read")) and win[-1]["read"] >= win[0]["read"]:
-        out["read"] = (win[-1]["read"] - win[0]["read"]) / dt
+    read = _counter_delta(win, "read")
+    if read is not None:
+        out["read"] = read / dt
     for key, sign in (("own", 1), ("avail", -1)):
-        vals = [s.get(key) for s in win]
-        if all(v is not None for v in vals):
-            out["memory"] = sum(max(0, sign * (b - a)) for a, b in zip(vals, vals[1:])) / dt
+        gained = _gained(win, key, sign)
+        if gained is not None:
+            out["memory"] = gained / dt
             break
     return out
 
@@ -1344,9 +1379,15 @@ def boot_watch(watch: dict, sample: dict, *, state: str, elapsed: float | None, 
     while len(samples) > 2 and samples[1]["t"] < now - STILL_S - STILL_HOLE_S:
         samples.pop(0)
     past = elapsed is not None and elapsed > usual["long"]
-    moved = boot_moved(boot_window(samples, now)) if state in STILL_STATES else boot_moved([])
+    window = boot_window(samples, now) if state in STILL_STATES else []
+    moved = boot_moved(window)
     was = watch["still_at"]
-    if boot_still(moved, box=was is None) and (was is not None or fault or past):
+    # Normalize both rates to the actual span. Readings every 19 seconds cover 76 seconds.
+    # The higher exit threshold keeps a small change in rate from clearing the warning.
+    limit = RESUME_B if was is not None else STILL_B
+    if window:
+        limit *= (now - window[0]["t"]) / STILL_S
+    if boot_still(moved, box=was is None, limit=limit) and (was is not None or fault or past):
         watch["still_at"] = was if was is not None else now - STILL_S
     else:
         watch["still_at"] = None

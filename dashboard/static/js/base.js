@@ -492,21 +492,22 @@ function bootSeconds(unit){
 const readyIn = unit => 'about ' + fmtDur(bootSeconds(unit));
 // ── a start under way, in the words every place that shows one shares ─────────────────────────
 // What is usual and whether it moves are the server's (lifecycle.py, boot_usual and boot_watch): the median of the starts
-// this box recorded (the reference box's time for a lane with none), past `long` it is longer than usual, and it barely
+// used here (the reference box's time when none qualify), past `long` it is longer than usual, and it barely
 // moves once nothing of it did. From the median on, every place said "about 0 s left", for 5 min 21 s of a start that
 // never got past its weights (2026-11-29).
 const startLevel = e => (e && TRANSITIONAL.has(e.state) && e.watch && e.watch.level) || 'normal';
 const startKind = e => ({still: 'err', long: 'warn'})[startLevel(e)] || '';
 const startUsual = (unit, e) => e.usual || {s: e.eta || READY_DEFAULT[unit] || 540, n: e.eta ? (e.boots || []).length : 0};
-const startFrom = u => !u.n ? 'the reference box' : u.n === 1 ? 'the one start recorded here' : `median of ${u.n} starts`;
+const startFrom = (u, e) => !u.n ? 'the reference box' : u.n === 1 ? 'the one start recorded here' :
+  u.n < (e.boots || []).length ? `median of ${u.n} recent starts` : `median of ${u.n} starts`;
 const startPct = (unit, e) => { const u = startUsual(unit, e); return u.s && e.elapsed ? Math.min(97, 100 * e.elapsed / u.s) : null; };
 function startLeft(unit, e){
   const u = startUsual(unit, e), level = startLevel(e);
   if (level === 'still') return `barely moving for ${fmtDur(e.watch.still_s)}`;
   if (e.elapsed == null || !u.s) return '';
-  if (level === 'long') return `longer than usual: ${fmtDur(u.s)} (${startFrom(u)})`;
+  if (level === 'long') return `longer than usual: ${fmtDur(u.s)} (${startFrom(u, e)})`;
   const left = Math.round(u.s - e.elapsed);
-  return left > 0 ? `about ${fmtDur(left)} left (${startFrom(u)})` : `at its usual time, ${fmtDur(u.s)} (${startFrom(u)})`;
+  return left > 0 ? `about ${fmtDur(left)} left (${startFrom(u, e)})` : `at its usual time, ${fmtDur(u.s)} (${startFrom(u, e)})`;
 }
 const fmtGB = b => (b / 1e9).toFixed(1) + ' GB';
 const fmtRate = b => (b >= 1e7 ? Math.round(b / 1e6) : (b / 1e6).toFixed(1)) + ' MB/s';

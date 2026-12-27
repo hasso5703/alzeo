@@ -214,6 +214,24 @@ class FollowedStart(Base):
 
 
 class AStartThatBarelyMoves(FollowedStart):
+    def test_slow_initial_start_and_rate_drift_produce_one_warning(self):
+        history = self.box / self.ck.HISTORY_FILE_NAME
+        history.write_text(json.dumps({INKLING: [377.0]}))
+        for _ in range(150):
+            self.own += 8_600_000
+            engine = self.tick()
+        self.assertEqual(engine["usual"], {"s": 180.0, "n": 0, "long": 300.0})
+        self.assertEqual(engine["watch"]["level"], "normal")
+        self.own += 8_600_000
+        self.assertEqual(self.tick()["watch"]["level"], "still")
+        for _ in range(50):
+            self.own += 9_200_000
+            self.assertEqual(self.tick()["watch"]["level"], "still")
+        self.own += 170_000_000
+        self.assertEqual(self.tick()["watch"]["level"], "long")
+        self.assertEqual(len(self.said()), 1)
+        self.assertEqual(json.loads(history.read_text())[INKLING], [377.0])
+
     def test_under_615_it_is_said_with_its_facts_and_what_to_do(self):
         (self.box / self.ck.HISTORY_FILE_NAME).write_text(json.dumps({
             INKLING: [232.0], f"{INKLING}:starts": [{"run": "run-0", "at": 1795535000, "driver": "580.178.04",

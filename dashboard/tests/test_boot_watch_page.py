@@ -39,6 +39,20 @@ def run(test, body, **kw):
 
 
 class AStartSaysWhereItIs(unittest.TestCase):
+    def test_distinguish_the_historical_median_from_the_active_watch(self):
+        r = run(self, r"""
+        const out = [];
+        for (const [boots, usual] of [[[1440, 1260, 198, 200], {s: 199, n: 2, long: 248.8}],
+                                      [[1440, 1260], {s: 180, n: 0, long: 300}]]){
+          const e = start('loading-weights', 60, W(), {boots, usual});
+          box(e); out.push([said().card, startLeft(I, e), readyIn(I)]);
+        }
+        report(out);""")
+        for card, _, _ in r:
+            self.assertIn("Historical median", card)
+        self.assertEqual(r[0][1:], ["about 2 min 19 left (median of 2 recent starts)", "about 12 min 10"])
+        self.assertEqual(r[1][1:], ["about 2 min 00 left (the reference box)", "about 22 min 30"])
+
     def test_nothing_ever_says_about_0_s_left(self):
         r = run(self, r"""
         const out = [];
@@ -87,6 +101,13 @@ class AStartSaysWhereItIs(unittest.TestCase):
     def test_a_lane_with_no_start_recorded_says_the_reference_box(self):
         r = run(self, "box(start('loading-weights', 60, W(), {usual: {s: 240, n: 0, long: 480}, eta: null, boots: []})); report(said());")
         self.assertIn("about 3 min 00 left (the reference box)", r["card"])
+
+    def test_the_reference_is_credited_even_with_one_slow_start_in_history(self):
+        r = run(self, """box(start('loading-weights', 310, W({level: 'long'}),
+                          {usual: {s: 180, n: 0, long: 300}, eta: 377, boots: [377]})); report(said());""")
+        for place in ("card", "bay", "capsule", "act"):
+            self.assertIn("longer than usual: 3 min 00 (the reference box)", r[place].lower(), place)
+        self.assertEqual(r["banners"], "")
 
     def test_a_cockpit_of_before_is_still_read(self):
         # usual and watch absent: a page reloaded before its cockpit restarted

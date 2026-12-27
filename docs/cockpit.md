@@ -412,16 +412,31 @@ and the lane's own view. What it needs is read from files already there (the lan
 - **Its usual time.** The median of the starts this box recorded for that target, and how many
   they are ("about 1 min 20 left (median of 12 starts)"). Past it, "at its usual time". Past a
   quarter more than the median (30 s more on a short start), and more than every start recorded
-  but the slowest by a tenth, **longer than usual**: on the reference box, 26 of the 733 starts
-  of three months. With none recorded, the reference box's time stands in, and twice that
-  (two minutes more at the least) is long.
+  but the slowest by a tenth, **longer than usual**. With fewer than four starts, the
+  comparison includes the slowest. The previous rule flagged 26 of 733 starts over three
+  months on the reference box. With none recorded, the reference box's time stands in, and twice that
+  (two minutes more at the least) is long. With one to three starts, the watch uses the
+  reference if the local warning time would exceed it by more than half the reference time
+  or two minutes, whichever is greater. A lane with an 11-minute reference gets 22 minutes
+  on its first start and at most 16½ minutes on the next three. At four starts, the local
+  timings take over. If a series begins with exceptionally slow starts, the watch sets those
+  aside if the next two starts were each within the reference time and took at most half
+  as long as any of those slow starts. It keeps every later start, slow or fast.
+  When the two differ, the lane card labels its full estimate **Historical median**.
 - **What it does.** The bytes its container read from the disk and its checkpoint's size, the
   memory taken since the start (and what the last start took once ready), both with their rate,
   the GPU's use and power, and the last line of its log with its age (keys and tokens masked).
-- **Barely moving.** While its weights load: for a minute, no log line, under 4 MiB/s of disk,
-  of its own memory and of GPU memory, the GPU at rest, and either a fault beside it (the GPU's
-  clock held low, an Xid in the kernel log) or its usual time past. Each of these must have been
-  read: a box whose cgroups or nvidia-smi cannot be is told "longer than usual" at most. A
+- **Barely moving.** While weights load, the watch looks for a minute with no new log line,
+  under 256 MiB per minute each on disk, in the lane’s memory and in GPU memory, less than
+  1 GiB of change in available memory and the GPU at rest. It also requires a fault (the GPU’s
+  clock held low or an Xid in the kernel log) or a start past the warning threshold. Once the
+  warning appears, disk or memory activity clears it at 320 MiB per minute on any of the three
+  counters. For the container the watch adds the increases between samples, which can
+  reflect repeated buffer allocations. For GPU memory it uses the distance between the
+  lowest and highest samples. Work between samples can go unseen. A gap or reset in either disk counter
+  invalidates the window. A new log line, GPU work, missing readings or a change of stage
+  still clear the warning immediately. With missing data the cockpit can report
+  "longer than usual" at most. A
   compile, a graph capture, a warm-up and the start guard's wait for memory are never said to
   barely move. The red banner gives the facts unlike a start that served (the clock and what the
   driver says limits it, Xid errors and NV_ERR_NO_MEMORY messages since this start, a driver or kernel
