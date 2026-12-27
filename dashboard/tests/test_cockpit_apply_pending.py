@@ -4,6 +4,7 @@ the lane units waiting in $CONFIG_DIR/pending (what each lacks beside it), calls
 Load prepares it first, and apply_pending puts the waiting unit in place once the box has all it reads (lanes.sh's
 unit_needs, asked again), through the fixed staging path its exact sudoers line allows. The cockpit runs live here,
 on a config folder of the test's own, its sudo and unit_needs stubbed."""
+import hashlib
 import importlib.util
 import json
 import os
@@ -88,6 +89,8 @@ class ApplyPending(unittest.TestCase):
         def fake_run(argv, timeout=5.0, merge_err=False, errors="strict"):
             if argv[0] == "sudo":
                 self.calls.append(argv)
+                if argv[2] == "/usr/bin/install":
+                    shutil.copyfile(argv[5], self.cp.UNIT_DIR / Path(argv[6]).name)
             return Ran("")
         self.cp.run = fake_run
 
@@ -100,6 +103,162 @@ class ApplyPending(unittest.TestCase):
                 break
             time.sleep(0.05)
         return job
+
+    def test_lock_held_by_shell_refuses_the_job(self):
+        from types import SimpleNamespace
+        script = f'. "{REPO}/lanes/lanes.sh"; unit_pending_lock && echo locked && read -r _'
+        with subprocess.Popen(["bash", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env={**os.environ, "CONFIG_DIR": str(self.cp.CONFIG_DIR)}, text=True) as proc:
+            try:
+                self.assertEqual(proc.stdout.readline(), "locked\n")
+                ok, _, _ = self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+                self.assertFalse(ok)
+                self.assertFalse(self.calls)
+            finally:
+                proc.communicate("\n", timeout=5)
+
+    def test_a_replacement_flash_wait_during_patch_survives(self):
+        from unittest.mock import patch
+        flash = "qwen38-flash.service"
+        launch = self.cp.CONFIG_DIR / "launch-flash.sh"
+        launch.write_bytes(b"old")
+        (self.pdir / flash).write_bytes(b"wrapper")
+        (self.pdir / (flash + ".base")).write_text(hashlib.sha256(b"old").hexdigest())
+        waiting = self.pdir / launch.name
+        waiting.write_bytes(b"#!/bin/bash\nchecked\n")
+
+        def replace(unit, src):
+            self.assertEqual(src, launch)
+            waiting.write_bytes(b"next")
+            return subprocess.CompletedProcess([], 0, "", "")
+
+        with patch.object(self.cp, "patch_waiting_checkpoint", side_effect=replace):
+            self.assertEqual(self.act(flash).status, "failed")
+        self.assertEqual(launch.read_bytes(), b"#!/bin/bash\nchecked\n")
+        self.assertEqual(waiting.read_bytes(), b"next")
+        self.assertEqual(self.cp.pending_state(flash), "current")
+
+    def test_truncated_legacy_render_with_a_valid_base_is_kept(self):
+        for data in (b"[Se", b"[Service]\nExecStart=", b"[Service]\nExecStart=x\0"):
+            with self.subTest(data=data):
+                (self.pdir / UNIT).write_bytes(data)
+                self.assertEqual(self.act().status, "failed")
+                self.assertEqual((self.pdir / UNIT).read_bytes(), data)
+                self.assertFalse(self.calls)
+
+    def test_service_candidates_agree_with_the_switch(self):
+        # A continuation consumes the next non-comment line. An empty assignment
+        # clears earlier ExecStart commands, including across repeated sections.
+        src = self.pdir / UNIT
+
+        def switch():
+            return subprocess.run(["bash", "-c", '. "$1"; unit_pending_candidate "$2"', "test",
+                                   str(REPO / "lanes/lanes.sh"), str(src)],
+                                  env={"HOME": str(self.tmp), "PATH": "/usr/bin:/bin"},
+                                  capture_output=True, timeout=5).returncode == 0
+
+        for data in (b"[Service]\n[Install]\nExecStart=/bin/test\n",
+                     b"ExecStart=/bin/test\n[Service]\n",
+                     b"[Service]\nExecStart=x\n[Install]\nExecStart=y\n",
+                     b"[Service]\n ;ExecStart=x\n#ExecStart=y\n",
+                     b"[Service]\nEnvironment=X=1 \\\n# comment\nExecStart=x\n",
+                     b"[Unit]\nDescription=x \\\n[Service]\nExecStart=x\n",
+                     b"[Service]\nExecStart=/bin/test \\\n",
+                     b"[Service]\nExecStart=x \\\n ;more\n\n",
+                     b"[Service]\nExecStart=x \\\n[Install]\n",
+                     b"[Service]\nExecStart=x\0\n",
+                     b"[Service]\nExecStart=x\nExecStart=\n",
+                     b"[Service]\nExecStart=x\n[Service]\n ExecStart = \t\r\n"):
+            with self.subTest(data=data):
+                src.write_bytes(data)
+                self.assertFalse(switch())
+                self.assertEqual(self.act().status, "failed")
+                self.assertEqual(src.read_bytes(), data)
+                self.assertFalse(self.calls)
+        templates = sorted((REPO / "systemd").glob("*.service.template"))
+        self.assertTrue(templates)
+        for data in [p.read_bytes() for p in templates] + [
+                b" [Service]\r\n ExecStart = /bin/test\r\n",
+                b"[Service]\nExecStart=/bin/test \\\n# comment\n   arg\n[Install]\n",
+                b"[Service]\nExecStart=x\nExecStart=\nExecStart=y",
+                b"[Service]\nEnvironment=X=abc\\\\\nExecStart=x\n"]:
+            with self.subTest(data=data[:100]):
+                src.write_bytes(data)
+                self.assertTrue(switch())
+                self.assertTrue(self.cp.pending_service_candidate(data))
+
+    def test_failed_install_that_already_changed_the_unit_is_retryable(self):
+        def late_failure(argv, **kwargs):
+            self.calls.append(argv)
+            shutil.copyfile(argv[5], self.in_place)
+            return RanFail("interrupted")
+
+        self.cp.run = late_failure
+        self.assertEqual(self.act().status, "failed")
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+
+    def test_backup_failure_prevents_install(self):
+        prev = self.cp.CONFIG_DIR / f"{UNIT}.prev"
+        prev.unlink(missing_ok=True)
+        prev.mkdir()
+        self.addCleanup(prev.rmdir)
+        self.assertEqual(self.act().status, "failed")
+        self.assertFalse(self.calls)
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+
+    def test_installed_bytes_must_match_before_daemon_reload(self):
+        def wrong_install(argv, **kwargs):
+            self.calls.append(argv)
+            self.in_place.write_text("different")
+            return Ran("")
+        self.cp.run = wrong_install
+        self.assertEqual(self.act().status, "failed")
+        self.assertEqual(len(self.calls), 1)
+        self.assertTrue((self.pdir / UNIT).exists())
+
+    def test_incomplete_proof_keeps_both_files_and_blocks_the_target(self):
+        from types import SimpleNamespace
+        base = self.pdir / (UNIT + ".base")
+        digest = base.read_bytes().strip()
+        for value in (None, b"", digest[:-1], digest + b"\n\n", digest + b" ignored", b"\xff"):
+            with self.subTest(value=value):
+                base.unlink(missing_ok=True)
+                if value is not None:
+                    base.write_bytes(value)
+                ok, _, _ = self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+                self.assertFalse(ok)
+                self.assertEqual(self.calls, [])
+                self.assertTrue((self.pdir / UNIT).exists())
+                self.assertNotIn(UNIT, self.cp.collect_pending_targets())
+                self.assertIn("incomplete", self.cp.pending_units()[UNIT][0])
+
+    def test_lost_installed_unit_or_marker_does_not_authorize_install(self):
+        from types import SimpleNamespace
+        self.in_place.unlink()
+        ok, _, _ = self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+        self.assertFalse(ok)
+        self.assertTrue((self.pdir / UNIT).exists())
+        flash = "qwen38-flash.service"
+        (self.pdir / "launch-flash.sh").write_text("candidate")
+        ok, _, _ = self.cp.job_apply_pending(SimpleNamespace(params={"unit": flash}))
+        self.assertFalse(ok)
+        self.assertIn("incomplete", self.cp.pending_units()[flash][0])
+        self.assertTrue((self.pdir / "launch-flash.sh").exists())
+        self.assertEqual(self.calls, [])
+
+    def test_switch_during_needs_check_is_not_overwritten(self):
+        from types import SimpleNamespace
+
+        def switch(argv, **kwargs):
+            self.in_place.write_text("new choice\n")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        self.cp.subprocess.run = switch
+        ok, _, _ = self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+        self.assertFalse(ok)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.in_place.read_text(), "new choice\n")
 
     def test_what_waits_is_read_with_what_it_lacks(self):
         self.assertEqual(self.cp.pending_units(), {UNIT: ["image lmsysorg/sglang@sha256:" + "b" * 64]})
@@ -121,6 +280,9 @@ class ApplyPending(unittest.TestCase):
         (self.pdir / flash).write_text("[Service]\nExecStart=launch\n")
         (self.pdir / "launch-flash.sh").write_text("#!/bin/bash\n--model-path nvidia/Qwen3.8-Flash-Next-NVFP4 --revision "
                                                    + "4" * 40 + "\n")
+        launcher = self.cp.CONFIG_DIR / "launch-flash.sh"
+        launcher.write_text("old")
+        (self.pdir / (flash + ".base")).write_text(hashlib.sha256(launcher.read_bytes()).hexdigest())
         self.assertEqual(self.cp.collect_pending_targets()[flash], "flash-nvda")
 
     def test_a_wait_whose_unit_in_place_changed_since_is_marked_stale_before_the_load(self):
@@ -234,6 +396,7 @@ class ApplyPending(unittest.TestCase):
                 self.calls.append(argv)
                 if "daemon-reload" in argv:
                     return RanFail("systemd busy")
+                shutil.copyfile(argv[5], self.in_place)
             return Ran("")
         self.cp.run = failing_run
         job = self.act()
@@ -281,6 +444,7 @@ class ApplyPending(unittest.TestCase):
         (self.pdir / (flash + ".needs")).write_text("image x\n")
         launcher = self.cp.CONFIG_DIR / "launch-flash.sh"
         launcher.write_text("#!/bin/bash\nold\n")
+        (self.pdir / (flash + ".base")).write_text(hashlib.sha256(launcher.read_bytes()).hexdigest() + "\n")
         code, body = self.cp.start_action("apply_pending", {"unit": flash})
         self.assertEqual(code, 202, body)
         job = self.cp.JOBS[body["job"]]
@@ -415,6 +579,8 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         def fake_run(argv, timeout=5.0, merge_err=False, errors="strict"):
             if argv[0] == "sudo":
                 self.calls.append(argv)
+                if argv[2] == "/usr/bin/install":
+                    shutil.copyfile(argv[5], self.cp.UNIT_DIR / Path(argv[6]).name)
             return Ran("")
         cp.run = fake_run
 
@@ -483,6 +649,47 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
                 return Ran("")
             return Ran("")
         self.cp.run = posing_run
+
+    def test_retry_after_interruption_in_daemon_reload(self):
+        from types import SimpleNamespace
+        self.pose_for_real()
+        pose = self.cp.run
+
+        def interrupted(argv, **kwargs):
+            if "daemon-reload" in argv:
+                raise InterruptedError()
+            return pose(argv, **kwargs)
+
+        self.cp.run = interrupted
+        with self.assertRaises(InterruptedError):
+            self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+        self.cp.run = pose
+        self.assertEqual(self.act().status, "done")
+
+    def test_patch_must_not_consume_a_replacement_wait(self):
+        from unittest.mock import patch
+        self.pose_for_real()
+
+        def replace(unit, src):
+            (self.pdir / UNIT).write_text("next")
+            (self.pdir / (UNIT + ".base")).write_text(hashlib.sha256(self.in_place.read_bytes()).hexdigest())
+            return subprocess.CompletedProcess([], 0, "", "")
+
+        with patch.object(self.cp, "patch_waiting_checkpoint", side_effect=replace):
+            self.assertEqual(self.act().status, "failed")
+        self.assertEqual((self.pdir / UNIT).read_text(), "next")
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+
+    def test_timeout_after_install_leaves_a_retryable_wait(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        self.pose_for_real()
+        with patch.object(self.cp, "patch_waiting_checkpoint", side_effect=subprocess.TimeoutExpired("patch", 300)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+        self.assertEqual(self.in_place.read_bytes(), (self.pdir / UNIT).read_bytes())
 
     def test_a_patch_that_fails_at_the_pose_keeps_the_wait_and_still_reloads(self):
         # 27B branch (blind review of v1.53.1, 2026-11-19, GLM 5.3): before, a failed patch cleared the

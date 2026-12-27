@@ -774,7 +774,7 @@ class ItLeavesWhatIsSharedToItsParent(unittest.TestCase):
         self.assertLess(gate, TEXT.index('sudo systemctl enable "$KEEPALIVE_UNIT"', ka))
 
     def test_it_ends_before_enabling_or_starting_anything(self):
-        end = TEXT.index('if [ -n "$SECONDARY" ]; then\n  # Installed, not enabled and not started')
+        end = TEXT.index('if [ -n "$SECONDARY" ]; then\n  unit_pending_unlock\n  # Installed, not enabled and not started')
         self.assertLess(TEXT.rindex("sudo systemctl daemon-reload", 0, end), end)
         self.assertLess(end, TEXT.index('  sudo systemctl enable "$UNIT_NAME"'))
         self.assertIn("exit 0", TEXT[end:TEXT.index("\nfi\n", end)])   # within the block, however long

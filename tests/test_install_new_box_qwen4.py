@@ -138,7 +138,7 @@ class TheRunStartsIt(unittest.TestCase):
         self.assertIn('if [ "$NEW_BOX_QWEN4" -eq 1 ]; then', b)
         self.assertIn("sudo systemctl enable qwen38-qwen4-35b.service \\\n", b)
         # proved as the 27B is: started, waited for, one real generation judged, under the name the lane serves
-        self.assertIn('prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN" \\\n', b)
+        self.assertIn('prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN" unlock-after-start \\\n', b)
         self.assertIn("--served-model-name qwen4-35b-a3b", (REPO / "systemd/qwen38-qwen4-35b.service.template").read_text())
         self.assertIn('die "the Qwen4 35B-A3B lane, this new box\'s serving lane, did not serve', b)
         # defined before the side-boot path that calls it (bash reads a function where it is defined)
@@ -169,13 +169,17 @@ class TheRunStartsIt(unittest.TestCase):
         self.assertIsNotNone(block, "the side-boot run's Qwen4 block moved")
         script = ("set -euo pipefail\n"
                   f'PATH="{d}:$PATH"; PORT=30000; WANT_QWEN4_35B=1; WITH_QWEN4_35B={new}; NEW_BOX_QWEN4={new}\n'
+                  f'CONFIG_DIR="{d}"\n'
+                  f'source "{REPO}/lanes/lanes.sh"\n'
+                  'unit_render_begin "$CONFIG_DIR/switch-generation"\n'
                   + START + "\n"
                   'step(){ echo "== $*"; }\ndie(){ echo "DIE $*"; exit 1; }\n'
                   'side_mode(){ [ "$2" -eq 1 ] && echo --no-smoke || echo --units-only; }\n'
                   f'side_install(){{ echo "side_install $*" >> "{calls}"; return {installs}; }}\n'
                   # the entry follows the unit after the lane's install (v1.64.5), proved in test_qwen4_35b_lane.py
                   'qwen4_clients_follow(){ :; }\n'
-                  f'prove_text_lane(){{ echo "prove $*" >> "{calls}"; return {proves}; }}\n'
+                  f'prove_text_lane(){{ unit_stage_locked || exit 91; echo "prove $*" >> "{calls}"; '
+                  f'unit_pending_unlock; return {proves}; }}\n'
                   f'text_lane_note(){{ echo "note $*" >> "{calls}"; }}\n'
                   + block.group(1) + 'echo "RUN ENDS"\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
@@ -186,7 +190,7 @@ class TheRunStartsIt(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         # noted as the box's text lane once enabled (v1.63.2): a side lane loaded over it and uninstalled gives it back
         self.assertEqual(calls, ["side_install qwen4-35b --no-smoke 1", "sudo systemctl enable qwen38-qwen4-35b.service",
-                                 "note qwen38-qwen4-35b.service", "prove qwen38-qwen4-35b.service qwen4-35b-a3b  25"])
+                                 "note qwen38-qwen4-35b.service", "prove qwen38-qwen4-35b.service qwen4-35b-a3b  25 unlock-after-start"])
         self.assertIn("OK: the Qwen4 35B-A3B lane serves on :30000", out)
 
     def test_a_new_box_whose_lane_fails_stops_there(self):

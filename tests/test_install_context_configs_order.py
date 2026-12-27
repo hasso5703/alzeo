@@ -15,6 +15,8 @@ patch tool is called, and where the function that calls it runs.
 """
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -35,6 +37,59 @@ class TheConfigsMoveWithTheUnit(unittest.TestCase):
                             f"patch-yarn.py runs outside apply_context_configs, line "
                             f"{TEXT.count(chr(10), 0, m.start()) + 1}")
 
+    def test_patch_and_restore_require_the_original_generation_and_hold_the_lock(self):
+        # Run both actual call sites. All engine and privileged actions are stubs.
+        for no_service in (0, 1):
+            if no_service:
+                end = TEXT.index("Prepared (no systemd")
+                begin = TEXT.rindex('if [ "$NO_SERVICE" -eq 1 ]; then', 0, end)
+                body = TEXT[begin:TEXT.rindex("  printf ", begin, end)] + "fi\n"
+            else:
+                begin = TEXT.index('render_tpl "$UNIT_TPL" > "$TMP_UNIT"')
+                body = TEXT[begin:TEXT.index('[ "$UNIT_PUT" != deps ]', begin)]
+                body = body.replace("/etc/systemd/system/$UNIT_NAME", "$PWD/$UNIT_NAME")
+                # The unit write now holds the lock through boot selection. Take
+                # its actual secondary release path, checking both sides of it.
+                secondary = TEXT.index('if [ -n "$SECONDARY" ]; then', TEXT.index('sudo systemctl daemon-reload', begin))
+                release = TEXT[secondary:TEXT.index("  # Installed, not enabled", secondary)]
+                body += 'check_lock\nSECONDARY=flash\n' + release + "fi\n"
+            script = r"""
+set -euo pipefail
+CONFIG_DIR=$PWD/cfg; LANES_UNIT_DIR=$PWD; UNIT_NAME=qwen38-sglang.service
+SGL_UNIT_PATH=$PWD/$UNIT_NAME; TMP_UNIT=$PWD/render; UNIT_TPL=stub
+LANE=27b; KEEP_MODEL_VERBATIM=0; UNITS_ONLY=0; MODEL_CHOICE=stock
+MODEL_REPO=target; MODEL_REV=mock; DRAFT2_REPO=draft; DRAFT2_REV=mock; HF_CACHE=$PWD
+. "$REPO_DIR/lanes/lanes.sh"
+render_tpl(){ echo changed; }
+die(){ exit 88; }
+check_lock(){ if ( unit_pending_lock ) 2>/dev/null; then exit 90; fi; }
+python3(){ echo "$*" >> calls; check_lock; }
+sudo(){ check_lock; case $1 in install|cmp|cat) "$@";; *) exit 85;; esac; }
+echo original > "$SGL_UNIT_PATH"
+unit_render_begin "$CONFIG_DIR/switch-generation"
+unit_render_begin "$SGL_UNIT_PATH"
+if [ "$CONFLICT" = 1 ]; then echo switched > "$SGL_UNIT_PATH"; fi
+""" + TEXT[FUNC_START:FUNC_END + 3] + body + "unit_pending_lock\n"
+            for mode in ("native", "1m"):
+                for conflict in (0, 1):
+                    with self.subTest(no_service=no_service, mode=mode, conflict=conflict), tempfile.TemporaryDirectory() as d:
+                        result = subprocess.run(["bash", "-c", script], cwd=d, capture_output=True, timeout=10,
+                                                text=True, env=dict(HOME=d, PATH="/usr/bin:/bin", REPO_DIR=str(REPO),
+                                                                    NO_SERVICE=str(no_service), CONTEXT_MODE=mode,
+                                                                    CONFLICT=str(conflict)))
+                        calls = pathlib.Path(d, "calls")
+                        unit = pathlib.Path(d, "qwen38-sglang.service")
+                        if conflict:
+                            self.assertFalse(calls.exists(), "stale render touched a checkpoint")
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertIn("changed since rendering", result.stderr)
+                            self.assertEqual(unit.read_text(), "switched\n")
+                        else:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(len(calls.read_text().splitlines()), 2)
+                            self.assertEqual(calls.read_text().count("--restore"), 2 if mode == "native" else 0)
+                            self.assertEqual(unit.read_text(), "original\n" if no_service else "changed\n")
+
     def test_it_runs_after_step_7_and_right_before_the_unit(self):
         calls = [m.start() for m in re.finditer(r"(?m)^\s*apply_context_configs\b(?!\(\))", TEXT)]
         self.assertEqual(len(calls), 2, "expected one call for --no-service and one at step 8")
@@ -46,9 +101,9 @@ class TheConfigsMoveWithTheUnit(unittest.TestCase):
         self.assertIn("Prepared (no systemd", block, "the first call is not the --no-service exit")
         after = TEXT[step8:].split("\n", 1)[1]
         nxt = next(ln for ln in after.splitlines() if ln.strip() and not ln.strip().startswith("#"))
-        # the unit goes in through lanes.sh's unit_put since v1.34.0 (its date kept when only the
+        # the unit goes through the locked part of lanes.sh's unit_put (its date kept when only the
         # lines naming the other lanes change)
-        self.assertIn('unit_put "$TMP_UNIT"', nxt,
+        self.assertIn('unit_put_locked "$TMP_UNIT"', nxt,
                       "something that can fail runs between the configs and the unit")
 
 

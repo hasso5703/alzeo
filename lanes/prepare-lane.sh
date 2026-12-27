@@ -101,7 +101,7 @@ prepare_flash(){
   # prepares; the cockpit puts it in place next (apply_pending). Toward another target than the waiting one's, this
   # Load prepares the asked target instead, and the switch clears the wait (c59e015): the launcher in place is the
   # one read, never a checkpoint the wait reads and no unit will serve (third review of v1.52.0, 2026-11-19, GLM 5.3)
-  if [ -f "$CONFIG_DIR/pending/launch-flash.sh" ]; then
+  if [ "$(unit_pending_state "$launch")" = current ]; then
     pend=1
     if [ -n "$TARGET" ]; then
       case "$TARGET" in
@@ -194,7 +194,7 @@ prepare_27b(){
   # than the waiting one's, this Load prepares the asked target instead, and the switch clears the wait (c59e015):
   # the unit in place is the one read, never a checkpoint the wait reads and no unit will serve (third review of
   # v1.52.0, 2026-11-19, GLM 5.3)
-  if [ -f "$CONFIG_DIR/pending/qwen38-sglang.service" ]; then
+  if [ "$(unit_pending_state "$unit")" = current ]; then
     pend=1
     if [ -n "$TARGET" ]; then
       case "$TARGET" in

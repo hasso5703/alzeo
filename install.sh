@@ -1076,6 +1076,19 @@ old_default_moves() {  # $1 the setting, $2 the value the unit serves; succeeds 
 KEEP_MODEL_VERBATIM=0
 SGL_UNIT_PATH="/etc/systemd/system/qwen38-sglang.service"
 FLASH_UNIT_PATH="/etc/systemd/system/qwen38-flash.service"
+# A completed switch can change boot without touching either render input.
+# Do not sample the generation halfway through such a switch.
+if [ "$PLAN_ONLY" -eq 0 ] && [ -d "$CONFIG_DIR" ]; then
+  unit_pending_lock || exit 1
+  unit_render_begin "$CONFIG_DIR/switch-generation" || exit 1
+  unit_pending_unlock
+elif [ "$PLAN_ONLY" -eq 0 ]; then
+  # Do not create the configuration directory during discovery on a new box.
+  unit_render_begin "$CONFIG_DIR/switch-generation" || exit 1
+  [ ! -e "$CONFIG_DIR" ] || die "configuration appeared during discovery. Retry the install."
+fi
+unit_render_begin "$SGL_UNIT_PATH"
+unit_render_begin "$CONFIG_DIR/launch-flash.sh"
 KOLIBRI_UNIT_PATH="/etc/systemd/system/qwen38-kolibri.service"
 NEMOTRON_UNIT_PATH="/etc/systemd/system/qwen38-nemotron.service"
 NEMOTRON_SUPER_UNIT_PATH="/etc/systemd/system/qwen38-nemotron-super.service"
@@ -2476,13 +2489,8 @@ side_install(){  # $1 lane, $2 its mode (side_mode), $3 1 when named (--with-<la
     # waiting: a wait of an earlier run is replaced by this one, never reused (third review of v1.52.0,
     # 2026-11-19, GLM 5.3: the render was skipped while a wait was there and the runtime had not moved, and
     # the Load then applied the older version's unit, losing this one's in silence)
-    PENDING_FORCE=$force "$REPO_DIR/lanes/install-$1.sh" --units-only || return 1
+    PENDING_FORCE=$force PENDING_RUNTIME="$runtime_lacks" "$REPO_DIR/lanes/install-$1.sh" --units-only || return 1
     if [ -f "$p" ]; then
-      if [ -n "$runtime_lacks" ]; then
-        # the runtime lines of what it waits for, made current (an earlier run's wait learns them too)
-        { grep -v '^runtime ' "$p.needs" 2>/dev/null || true; printf '%s\n' "$runtime_lacks"; } > "$p.needs.tmp" \
-          && mv "$p.needs.tmp" "$p.needs"
-      fi
       SIDE_WAITED="$SIDE_WAITED$1 "
       echo "NOTE: the $(lane_title "$1") lane's update waits for its next Load, which downloads what it lacks ($(unit_pending_says "$unit")); it serves the release it served until then (./install.sh --with-$1 downloads it now)."
       return 0
@@ -2493,7 +2501,8 @@ side_install(){  # $1 lane, $2 its mode (side_mode), $3 1 when named (--with-<la
     # cache cannot be read, and the lane keeps serving what it served, the rest of its update follows (sixth review
     # of v1.52.0, 2026-11-19, GLM 5.3: the line read as a lack, the run skipped the rest of the update with a false
     # "its units only" message, and no Load could prepare an "unknown")
-    _lacks="$(unit_needs "$unit" | grep -v '^unknown ' || true)"
+    _lacks="$(unit_needs "$unit")" || return 1
+    _lacks="$(printf '%s\n' "$_lacks" | grep -v '^unknown ' || true)"
     if [ -n "$_lacks" ]; then
       SIDE_WAITED="$SIDE_WAITED$1 "
       echo "NOTE: the $(lane_title "$1") lane lacks what its unit reads ($(printf '%s' "$_lacks" | paste -sd ';' | sed 's/;/; /g')): its units only, and its next Load prepares it."
@@ -5157,6 +5166,8 @@ qwen4_load() {  # the Qwen4 35B-A3B lane loaded as the cockpit's Load does it (-
 prove_text_lane(){
   local unit="$1" model="$2" after="${3:-}" mins="${4:-20}" r0 n st raw verdict rc=0
   sudo systemctl start "$unit" || { echo "NOTE: $unit did not start (journalctl -u $unit -n 50)"; return 1; }
+  # The first Qwen4 install holds the boot lock until start, never through the health wait.
+  if [ "${5:-}" = unlock-after-start ]; then unit_pending_unlock; fi
   # read after the start, which sets the count back to 0, as vlane_prove reads it: read before, the relaunch of an earlier
   # proof hid this start's first relaunch for a cycle (review of v1.63.4)
   r0="$(systemctl show -p NRestarts --value "$unit" 2>/dev/null | tr -dc '0-9')"
@@ -5262,7 +5273,14 @@ record_install() {  # $1 how the run ended: full, side-boot, no-start or no-serv
 }
 
 if [ "$NO_SERVICE" -eq 1 ]; then
+  # A foreground install can still change the checkpoint of a service.
+  if [ "$LANE" = 27b ]; then
+    unit_pending_lock || exit 1
+    unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
+    unit_render_check "$SGL_UNIT_PATH" || exit 1
+  fi
   apply_context_configs
+  if [ "$LANE" = 27b ]; then unit_pending_unlock; fi
   printf '\n'"${C_DONE-}${C_CHECK-}"'Prepared (no systemd, nothing needed sudo).'"${C_OFF-}"'\n'
   echo "  Run in the foreground: ./lanes/run.sh     (Ctrl+C stops it; first boot ≈ 9 min)"
   # Not just two folders: the summary said so, and left out the serving image, opencode,
@@ -5435,6 +5453,9 @@ if [ "$LANE" = "flash" ]; then
   # rewritten only when it changes: the engine reads it at start, and a rewrite, even an
   # identical one, would make the next run restart a running engine (engine-inputs.py)
   # said as it is: an update that changed nothing here read "wrote" all the same
+  unit_pending_lock || die "could not lock the Flash launcher"
+  unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
+  unit_render_check "$CONFIG_DIR/launch-flash.sh" || exit 1
   if cmp -s "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh"; then
     echo "launch script unchanged: $CONFIG_DIR/launch-flash.sh"
     rm -f "$CONFIG_DIR/pending/launch-flash.sh" "$CONFIG_DIR/pending/qwen38-flash.service" \
@@ -5445,13 +5466,11 @@ if [ "$LANE" = "flash" ]; then
     # The wait is lanes.sh's unit_put_waits, the same decision as unit_put's, not a second copy of it (fourth
     # review of v1.52.0, 2026-11-19, GLM 5.3: this branch's own test read an "unknown" line of a docker that did
     # not answer as "the launcher in place lacks its image", and the new launcher went in place)
-    mkdir -p "$CONFIG_DIR/pending"
-    install -m 755 "$TMP_LAUNCH" "$CONFIG_DIR/pending/launch-flash.sh"
-    unit_needs "$TMP_LAUNCH" > "$CONFIG_DIR/pending/qwen38-flash.service.needs"
-    sha256sum "$CONFIG_DIR/launch-flash.sh" | cut -d' ' -f1 > "$CONFIG_DIR/pending/qwen38-flash.service.base"
-    cp "/etc/systemd/system/qwen38-flash.service" "$CONFIG_DIR/pending/qwen38-flash.service" 2>/dev/null \
-      || cp "$TMP_LAUNCH" "$CONFIG_DIR/pending/qwen38-flash.service"
+    unit_pending_put "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh" /etc/systemd/system/qwen38-flash.service \
+      || die "could not stage the Flash launcher"
     echo "its new launch script waits for its Load, the one in place kept: it lacks $(unit_pending_says qwen38-flash.service)"
+  elif [ "$?" != 1 ]; then
+    die "could not check the Flash launcher"
   else
     put_whole "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh"
     # the new launcher is in place and reads what the box has: a wait of an earlier run (rendered against
@@ -5462,14 +5481,22 @@ if [ "$LANE" = "flash" ]; then
           "$CONFIG_DIR/pending/qwen38-flash.service.needs" "$CONFIG_DIR/pending/qwen38-flash.service.base"
     echo "wrote $CONFIG_DIR/launch-flash.sh"
   fi
+  # The wrapper follows the launcher under the same lock.
   rm -f "$TMP_LAUNCH"
 fi
 TMP_UNIT="$(mktemp)"; RENDERED+=("$TMP_UNIT")
 render_tpl "$UNIT_TPL" > "$TMP_UNIT"
+# Flash already holds the writer lock. Check the 27B generation before
+# restoring or patching the checkpoint used by the installed service.
+if [ "$LANE" != flash ]; then
+  unit_pending_lock || exit 1
+  unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
+  unit_render_check "$SGL_UNIT_PATH" || exit 1
+fi
 apply_context_configs              # the configs, then at once the unit that reads them
 # the same rule for the unit: an identical one is left as it is, mtime included, and one changed
 # only in the lines naming the other lanes keeps its date (lanes.sh unit_put)
-UNIT_PUT="$(unit_put "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME")"
+UNIT_PUT="$(unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME")"
 [ "$UNIT_PUT" != deps ] || echo "unit updated: only its comments or the lines naming the other lanes changed, which the engine does not read"
 [ "$UNIT_PUT" != pending ] || echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "/etc/systemd/system/$UNIT_NAME")"
 rm -f "$TMP_UNIT"
@@ -5647,6 +5674,7 @@ fi
 rm -f "$CONFIG_DIR/warmup-claude-code.sh"
 sudo systemctl daemon-reload
 if [ -n "$SECONDARY" ]; then
+  unit_pending_unlock
   # Installed, not enabled and not started: the serving run proves it once it is new.
   if [ -n "$ATS_CANNOT" ]; then
     step "Done: installed as $UNIT_NAME ($MODEL_CHOICE), not enabled at boot: this GPU cannot start it"
@@ -5660,7 +5688,9 @@ fi
 if [ -z "$ATS_CANNOT" ] && [ "$SIDE_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then
   sudo systemctl enable "$UNIT_NAME"
   text_lane_note "$UNIT_NAME"
+  unit_pending_unlock
 else
+  unit_pending_unlock
   # Updated, not switched to. Starting it would stop the lane that is serving, and
   # the cockpit and the side-lane steps below only run once a text engine has proved
   # itself, so this path finishes here, on its own, instead of waiting for a boot it
@@ -5763,10 +5793,12 @@ else
         step "Starting the Qwen4 35B-A3B lane, this new box's serving lane (its first start builds its kernels, a few minutes)"
         # proved as the 27B is on a new box: started, waited for (its installer's wait for a first start, QWEN4_START_MIN;
         # a failed unit or a relaunch is a death), then one real generation judged (prove_text_lane)
+        unit_pending_lock || exit 1
+        unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
         sudo systemctl enable qwen38-qwen4-35b.service \
           || die "the Qwen4 35B-A3B lane could not be enabled at boot (sudo systemctl enable qwen38-qwen4-35b.service)"
         text_lane_note qwen38-qwen4-35b.service      # this box's text lane (lanes.sh, v1.63.2)
-        prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN" \
+        prove_text_lane qwen38-qwen4-35b.service qwen4-35b-a3b "" "$QWEN4_START_MIN" unlock-after-start \
           || die "the Qwen4 35B-A3B lane, this new box's serving lane, did not serve (the lines above say why); retry with ./install.sh"
         echo "OK: the Qwen4 35B-A3B lane serves on :$PORT"
       fi
@@ -6004,6 +6036,8 @@ else
   step "9/10 Starting (≈ 3.5 min on the reference box: the weights, then CUDA graph capture)"
 fi
 [ "$ENGINE_KEEP" -eq 0 ] && [ "$ENGINE_RUNNING_IT" != "no: not installed yet" ] && echo "why: $ENGINE_WHY"
+unit_pending_lock || exit 1
+unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
 if [ -n "$OTHER_UNIT" ] && systemctl is-active --quiet "$OTHER_UNIT" 2>/dev/null; then
   echo "stopping the other engine first ($OTHER_UNIT): one engine at a time on a GB10"
   sudo systemctl stop "$OTHER_UNIT"
@@ -6017,6 +6051,7 @@ SMOKE_MODEL="qwen3.8-27b"
 # The mark of a run that stopped the lane and has not seen it answer since: one cut before that had stopped it itself (STARTS_NONE).
 [ "$ENGINE_KEEP" -eq 1 ] || : > "$CONFIG_DIR/install-starts"
 [ "$ENGINE_KEEP" -eq 1 ] || { sudo systemctl stop "$UNIT_NAME"; sudo systemctl start "$UNIT_NAME"; }
+unit_pending_unlock
 # A unit that dies at load never reads "failed" here: Restart=always relaunches it after
 # RestartSec=15, which never reaches systemd's default limit of 5 starts in 10 s, so
 # is-active says "activating" between attempts and the loop below waited its full 20

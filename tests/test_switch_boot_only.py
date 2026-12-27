@@ -95,7 +95,19 @@ FAKE_DOCKER = 'echo "docker $*" >> "$LOG"\nexit 0'
 FAKE_SYSTEMCTL = r'''echo "systemctl $*" >> "$LOG"
 [ "$1" = -q ] && shift
 case "$1" in
-  is-enabled) u="$2"; [ "$u" = --quiet ] && u="$3"; [ -e "$ST/enabled/$u" ] ;;
+  is-enabled)
+    u="${!#}"
+    if [ "$LOSS" = unreadable ] && [ -f "$ST/changed" ] && [ "$u" = "$DEST_UNIT" ]; then exit 6; fi
+    if [ "$UNKNOWN" = "$u" ] && [ "$2" != --quiet ] && [ ! -e "$ST/missed" ]; then
+      touch "$ST/missed"
+      exit 1
+    fi
+    if [ -e "$ST/enabled/$u" ]; then
+      [ "$2" = --quiet ] || echo enabled
+      exit 0
+    fi
+    [ "$2" = --quiet ] || echo disabled
+    exit 1 ;;
   is-active) u="$2"; [ "$u" = --quiet ] && u="$3"; [ -e "$ST/active/$u" ] ;;
   is-failed) exit 1 ;;
   list-unit-files) exit 0 ;;
@@ -103,6 +115,35 @@ case "$1" in
   *) exit 0 ;;
 esac'''
 FAKE_SUDO = r'''echo "sudo $*" >> "$LOG"
+if [ "$1:$2:$3" = "systemctl:disable:$DEST_UNIT" ] && [ "$LOSS" = stuck ]; then exit 86; fi
+if [ "$1:$2:$3" = "systemctl:enable:$RESTORE" ]; then
+  case "$LOSS" in
+    before) exit 85 ;;
+    silent) exit 0 ;;
+    after) touch "$ST/enabled/$3"; exit 85 ;;
+    once) if [ ! -e "$ST/tried" ]; then touch "$ST/tried"; exit 85; fi ;;
+  esac
+fi
+# Inject once after the target rewrite. A failed enable can be retried.
+if [ -n "$FAULT" ]; then
+  action=""
+  case "$1:$2" in
+    install:-m) [[ "${!#}" == */ceiling.conf ]] && action=drop ;;
+    systemctl:enable) [ "$3" = "$DEST_UNIT" ] && action=enable ;;
+    systemctl:daemon-reload)
+      if [ -e "$ST/enabled/$DEST_UNIT" ]; then action=final-reload; else action=reload; fi ;;
+  esac
+  if [[ -n "$action" && "$action" == "${FAULT#silent-}" && ( $action == enable || ! -e "$ST/changed" ) ]]; then
+    cp "$INVOCATION_PATH" "$ST/changed" || exit 81
+    case "$FAULT" in
+      drop) "$@" || exit 82 ;;
+      enable) touch "$ST/enabled/$3" || exit 82 ;;
+    esac
+    echo "injected $FAULT" >> "$LOG"
+    [[ $FAULT == silent-* ]] && exit 0
+    exit 83
+  fi
+fi
 case "$1" in
   systemctl)
     case "$2" in
@@ -114,10 +155,10 @@ esac
 exit 0'''
 
 
-class The27bLane(unittest.TestCase):
+class SwitchBox(unittest.TestCase):
     """./switch-model.sh stock with the flash lane serving and at boot, opencode pointed at it and its web server up."""
 
-    def setUp(self):
+    def new_box(self):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix="switch-boot-only-"))
         self.addCleanup(shutil.rmtree, self.t, True)
         self.home = self.t / "home"
@@ -174,10 +215,10 @@ class The27bLane(unittest.TestCase):
             (self.bin / name).chmod(0o755)
         self.script = repo / "switch-model.sh"
 
-    def switch(self, *args):
+    def switch(self, *args, **env):
         self.log.write_text("")
         e = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "QWEN38_MEMORY_CLASS": "128",
-             "LANES_UNIT_DIR": str(self.units), "LOG": str(self.log), "ST": str(self.st)}
+             "LANES_UNIT_DIR": str(self.units), "LOG": str(self.log), "ST": str(self.st), **env}
         r = subprocess.run([str(self.script), *args], capture_output=True, text=True, env=e, timeout=120)
         self.assertNotIn("test-key", r.stdout + r.stderr)
         return r.returncode, r.stdout + r.stderr, self.log.read_text()
@@ -186,6 +227,167 @@ class The27bLane(unittest.TestCase):
         """What the clients read, whole: opencode's two files and pi's folder."""
         files = self.ocs + sorted(p for p in (self.cfg / "pi").rglob("*") if p.is_file())
         return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+
+
+class LateSwitchFailures(SwitchBox):
+    def test_discovery_errors_never_change_boot_links(self):
+        self.new_box()
+        old = "qwen38-flash.service"
+        rc, output, calls = self.switch("stock", "--boot-only", UNKNOWN=old)
+        self.assertNotEqual(rc, 0, output)
+        self.assertIn("cannot confirm the boot state", output)
+        self.assertNotRegex(calls, r"sudo systemctl (?:enable|disable) ")
+        self.assertEqual([p.name for p in (self.st / "enabled").iterdir()], [old])
+
+    def test_restore_when_nothing_or_more_than_one_engine_had_the_boot(self):
+        for choices in ((), ("flash", "image")):
+            with self.subTest(choices=choices):
+                self.new_box()
+                old = "qwen38-flash.service"
+                (self.st / "enabled" / old).unlink()
+                for lane in choices:
+                    name = f"qwen38-{lane}.service"
+                    (self.units / name).touch()
+                    (self.st / "enabled" / name).touch()
+                rc, out, calls = self.switch("stock", "--boot-only", FAULT="final-reload", DEST_UNIT=self.sgl.name,
+                                              RESTORE=old, LOSS="before", INVOCATION_PATH=str(self.sgl))
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn("injected final-reload", calls)
+                self.assertNotIn("remains enabled", out)
+                self.assertEqual(sorted(p.name for p in (self.st / "enabled").iterdir()),
+                                 ["qwen38-image.service"] if choices else [])
+
+    def test_a_transient_read_failure_during_recovery_restores_the_original(self):
+        self.new_box()
+        old = "qwen38-flash.service"
+        ctl = self.bin / "systemctl"
+        ctl.write_text(ctl.read_text().replace('u="${!#}"', '''u="${!#}"
+    if [ "$u" = "$RESTORE" ] && [ -f "$ST/changed" ] && [ ! -e "$ST/transient" ]; then
+      touch "$ST/transient"
+      exit 1
+    fi'''))
+        rc, out, calls = self.switch("stock", "--boot-only", FAULT="final-reload", DEST_UNIT=self.sgl.name,
+                                      INVOCATION_PATH=str(self.sgl), RESTORE=old)
+        self.assertNotEqual(rc, 0, out)
+        self.assertTrue((self.st / "transient").exists())
+        self.assertIn("cannot confirm the boot state", out)
+        self.assertEqual([p.name for p in (self.st / "enabled").iterdir()], [old])
+
+    def test_an_ambiguous_boot_probe_never_disables_the_current_target(self):
+        self.new_box()
+        (self.st / "enabled/qwen38-flash.service").rename(self.st / "enabled" / self.sgl.name)
+        rc, output, calls = self.switch("stock", "--boot-only", UNKNOWN=self.sgl.name,
+                                        FAULT="final-reload", DEST_UNIT=self.sgl.name,
+                                        INVOCATION_PATH=str(self.sgl))
+        self.assertNotEqual(rc, 0, output)
+        self.assertTrue((self.st / "missed").is_file())
+        self.assertEqual(list((self.st / "enabled").iterdir()), [self.st / "enabled" / self.sgl.name])
+        self.assertNotRegex(calls, r"sudo systemctl (?:enable|disable) ")
+
+    def test_late_failures_restore_the_previous_selection(self):
+        for target in ("stock", "flash"):
+            for fault in ("drop", "silent-drop", "reload", "enable", "silent-enable", "final-reload"):
+                with self.subTest(target=target, fault=fault):
+                    self.new_box()
+                    self.check_failure(target, fault)
+
+    def test_a_failed_reload_and_a_second_failure_on_undo_leave_a_boot_lane(self):
+        for target in ("stock", "flash"):
+            for loss in ("before", "after", "once", "silent", "stuck", "unreadable"):
+                with self.subTest(target=target, loss=loss):
+                    self.new_box()
+                    self.check_failure(target, "final-reload", loss)
+
+    def check_failure(self, target, fault, loss=""):
+        flash = self.units / "qwen38-flash.service"
+        dest, old = (self.sgl, flash) if target == "stock" else (flash, self.sgl)
+        self.sgl.chmod(0o644)
+        flash.write_text(f"[Service]\nExecStart=/bin/bash {self.cfg}/launch-flash.sh\n")
+        invocation = dest
+        if target == "flash":
+            for folder in ("active", "enabled"):
+                (self.st / folder / flash.name).rename(self.st / folder / old.name)
+            invocation = self.cfg / "launch-flash.sh"
+            invocation.write_text(
+                "#!/bin/bash\nexec docker run \\\n"
+                f"  -v {self.hf}:/root/.cache/huggingface \\\n"
+                "  lmsysorg/sglang@sha256:" + "a" * 64 + " \\\n"
+                "  python3 -m sglang.launch_server --model-path old --revision b \\\n"
+                "  --quantization old --fp4-gemm-backend flashinfer_cutlass \\\n"
+                "  --port 30000\n")
+            # A local executable can be less widely readable than a fresh install.
+            invocation.chmod(0o750 if fault == "final-reload" else 0o755)
+        else:
+            self.sgl.write_text(re.sub(r"--revision \w+", "--revision b", self.sgl.read_text()))
+        pending = self.cfg / "pending"
+        pending.mkdir()
+        (pending / dest.name).write_bytes(dest.read_bytes())
+        (pending / invocation.name).write_bytes(invocation.read_bytes() + b"# waiting\n")
+        if target == "flash":
+            (pending / invocation.name).chmod(0o755)
+        (pending / (dest.name + ".base")).write_text(hashlib.sha256(invocation.read_bytes()).hexdigest() + "\n")
+        (pending / (dest.name + ".needs")).write_text("checkpoint\n")
+        self.ka.write_text(f"[Service]\nEnvironment=PROMPT_CEILING_TOKENS={250000 if target == 'stock' else 0}\n")
+        drop = self.units / (self.ka.name + ".d") / "ceiling.conf"
+        original = b"[Service]\nEnvironment=PROMPT_CEILING_TOKENS=123456\n# prior\n"
+        existing = fault in ("drop", "silent-enable", "final-reload")
+        if existing:
+            drop.parent.mkdir()
+            drop.write_bytes(original)
+
+        (self.cfg / "text-lane").write_text(old.name + "\n")
+
+        def snapshot():
+            files = [self.sgl, flash, self.ka, invocation, *pending.iterdir(), *self.cfg.glob("text-lane*")]
+            state = {p: (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mode) for p in files}
+            return self.clients(), state, sorted((self.st / "enabled").iterdir()), sorted((self.st / "active").iterdir())
+
+        before = snapshot()
+        rc, out, calls = self.switch(target, "--boot-only", FAULT=fault, DEST_UNIT=dest.name, INVOCATION_PATH=str(invocation),
+                                     RESTORE=old.name, LOSS=loss)
+        self.assertIn("injected " + fault, calls, out)
+        pin = "FLASH_REV" if target == "flash" else "STOCK_REV"
+        revision = re.search(rf'^{pin}="([^"]+)"$', (REPO / "install.sh").read_text(), re.M)[1]
+        self.assertIn("--revision " + revision, (self.st / "changed").read_text())
+        if fault in ("enable", "silent-enable"):
+            self.assertNotIn("sudo systemctl disable " + old.name, calls)
+        if fault == "final-reload":
+            self.assertLess(calls.index("sudo systemctl enable " + dest.name), calls.index("sudo systemctl disable " + old.name))
+            self.assertLess(calls.index("sudo systemctl disable " + old.name), calls.index("injected " + fault))
+        self.assertNotEqual(rc, 0, out)
+        self.assertNotRegex(calls, r"sudo systemctl (?:restart|start|stop) ")
+        if loss in ("before", "silent", "stuck", "unreadable"):
+            self.assertNotEqual(drop.read_bytes(), original)
+            self.assertEqual([p.read_bytes() for p in self.cfg.glob(".proxy-ceiling.*")], [original])
+            self.assertEqual([hashlib.sha256(p.read_bytes()).hexdigest() for p in self.cfg.glob(".switch-backup.*")],
+                             [before[1][invocation][0]])
+        elif existing:
+            self.assertEqual(drop.read_bytes(), original)
+        elif drop.exists():
+            self.assertIn(drop.read_bytes().strip(), (b"", b"[Service]"))
+        if loss:
+            self.assertEqual(calls.count("sudo systemctl enable " + old.name),
+                             1 if loss in ("after", "stuck", "unreadable") else 2)
+        if loss in ("before", "silent", "stuck", "unreadable"):
+            if loss == "unreadable":
+                self.assertIn("boot selection uncertain", out)
+                self.assertNotIn("remains enabled", out)
+            else:
+                self.assertIn("remains enabled", out)
+                self.assertIn(dest.name, out)
+            self.assertEqual(calls.count("sudo systemctl disable " + dest.name), 2 if loss == "stuck" else 0)
+            self.assertEqual(invocation.read_bytes(), (self.st / "changed").read_bytes())
+            expected = before[1].copy()
+            expected[invocation] = hashlib.sha256(invocation.read_bytes()).hexdigest(), before[1][invocation][1]
+            links = [self.st / "enabled" / dest.name]
+            if loss == "unreadable":
+                links.append(self.st / "enabled" / old.name)
+            before = (before[0], expected, sorted(links), before[3])
+        self.assertEqual(snapshot(), before, out)
+
+
+class The27bLane(SwitchBox):
+    setUp = SwitchBox.new_box
 
     def test_the_plain_switch_points_opencode_at_the_boot_lane_and_restarts_its_web_server(self):
         # the control: what "Start at boot" ran until now, with another lane serving
@@ -211,6 +413,43 @@ class The27bLane(unittest.TestCase):
         self.assertIn("Effective after:  sudo systemctl stop qwen38-flash.service && sudo systemctl start qwen38-sglang.service", out)
         self.assertIn("--boot-only: qwen38-sglang.service starts at boot; the clients and every service were left as they are", out)
         self.assertNotIn("Then fit them", out, "there is nothing of the clients' to fit")
+
+    def test_a_bad_legacy_ceiling_stage_cannot_disable_the_boot_lane(self):
+        self.ka.write_text("[Service]\nEnvironment=PROMPT_CEILING_TOKENS=250000\n")
+        # Force a real rewrite. An already-current unit won't exercise wait removal.
+        self.sgl.write_text(re.sub(r"--revision [A-Za-z0-9]+", "--revision b", self.sgl.read_text()))
+        pending = self.cfg / "pending"
+        pending.mkdir(exist_ok=True)
+        wait = pending / self.sgl.name
+        wait.write_bytes(self.sgl.read_bytes() + b"# waiting\n")
+        proof = pending / (self.sgl.name + ".base")
+        proof.write_text(hashlib.sha256(self.sgl.read_bytes()).hexdigest() + "\n")
+        saved = wait.read_bytes(), proof.read_bytes()
+        stage = self.cfg / "keepalive-ceiling.conf.switch-stage"
+        stage.symlink_to(self.ka)
+        enabled = sorted(p.name for p in (self.st / "enabled").iterdir())
+        before = self.clients(), self.ka.read_bytes(), self.sgl.read_bytes()
+        rc, out, calls = self.switch("stock", "--boot-only")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("unexpected staging path", out)
+        self.assertTrue(stage.is_symlink())
+        self.assertEqual((wait.read_bytes(), proof.read_bytes()), saved)
+        self.assertEqual((self.clients(), self.ka.read_bytes(), self.sgl.read_bytes()), before)
+        self.assertEqual(sorted(p.name for p in (self.st / "enabled").iterdir()), enabled)
+        self.assertNotRegex(calls, r"sudo systemctl (?:enable|disable|restart|start|stop) ")
+
+    def test_legacy_ceiling_copy_must_land_before_boot_changes(self):
+        self.ka.write_text("[Service]\nEnvironment=PROMPT_CEILING_TOKENS=250000\n")
+        # A wrapper returning success without installing the drop-in.
+        sudo = self.bin / "sudo"
+        sudo.write_text(sudo.read_text().replace('install) exec "$@"', 'install) exit 0'))
+        enabled = sorted(p.name for p in (self.st / "enabled").iterdir())
+        rc, out, calls = self.switch("stock", "--boot-only")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("ceiling", out)
+        self.assertIn("sudo install -m 644 -D", calls)
+        self.assertEqual(sorted(p.name for p in (self.st / "enabled").iterdir()), enabled)
+        self.assertNotRegex(calls, r"sudo systemctl (?:enable|disable|restart|start|stop) ")
 
     def test_an_older_proxy_takes_its_ceiling_at_its_next_start_and_is_not_restarted(self):
         # a proxy unit from before v1.18.7 knows one ceiling, moved by a drop-in and a restart: --boot-only puts the

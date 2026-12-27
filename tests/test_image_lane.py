@@ -921,7 +921,8 @@ class TheImageLaneIsALaneLikeTheOthers(unittest.TestCase):
         """Exactly one serving unit enabled at boot. Leaving the image lane enabled when a
         text lane is made the boot lane would bring two engines up at the next reboot."""
         sw = (REPO / "switch-model.sh").read_text()
-        self.assertIn('sudo systemctl disable "$IMAGE_UNIT_NAME"', sw)
+        self.assertIn('boot_peer "$IMAGE_UNIT" "$IMAGE_UNIT_NAME"', sw)
+        self.assertIn('sudo systemctl disable "$peer"', sw)
 
     def test_switching_to_image_leaves_the_text_clients_alone(self):
         """The proxy is a text door and opencode a text client: pointing opencode's default

@@ -21,6 +21,7 @@ The prepare runs as written in a HOME of the test's own, against a docker that r
 and knows the pin image is there, a df with room, and a switch-model.sh stub that records its
 argv and the HF_CACHE and MODEL_REV it was given.
 """
+import hashlib
 import importlib.util
 import json
 import pathlib
@@ -135,6 +136,11 @@ class Box:
                     f"  {img} \\\n  python3 -m sglang.launch_server \\\n    --model-path {PINS['FLASH_REPO']} "
                     f"--revision {wrev}\n")
                 (self.cfg / "pending" / "qwen38-flash.service.needs").write_text("checkpoint gone\n")
+            marker = "qwen38-sglang.service" if lane == "27b" else "qwen38-flash.service"
+            installed = self.units / marker if lane == "27b" else self.cfg / "launch-flash.sh"
+            if lane != "27b":
+                (self.cfg / "pending" / marker).write_text("wrapper")
+            (self.cfg / "pending" / (marker + ".base")).write_text(hashlib.sha256(installed.read_bytes()).hexdigest())
         # the fabricated cache: the new revision's snapshot, as if the fetch had just brought it
         self.repo, self.rev = repo, wrev
         snap = self.hf_wait / "hub" / ("models--" + repo.replace("/", "--")) / "snapshots" / wrev
@@ -168,6 +174,20 @@ class TheLoadsFetchGoesIntoTheWaitingUnitsCache(unittest.TestCase):
     """Defect 2: prepare-lane.sh's `switch-model.sh <target> --fetch` passes the cache the unit
     that waits mounts, so a cache moved by a re-run of install with HF_CACHE= gets the download
     and the Load does not loop (the switch would read the one in place)."""
+
+    def test_invalid_or_stale_proof_never_picks_the_waiting_cache(self):
+        for lane, target in (("27b", "stock"), ("flash", "flash")):
+            for proof in (None, "0" * 64):
+                with self.subTest(lane=lane, proof=proof):
+                    b = Box(lane, target)
+                    base = next((b.cfg / "pending").glob("*.base"))
+                    if proof is None:
+                        base.unlink()
+                    else:
+                        base.write_text(proof)
+                    rc, out, _, hfenv = b.run(lane, target)
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual(hfenv, [str(b.hf_inplace)], out)
 
     def test_27b(self):
         b = Box("27b", "stock")

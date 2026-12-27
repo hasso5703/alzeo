@@ -96,7 +96,7 @@ class EveryRunThatEndsWellRecordsIt(unittest.TestCase):
         self.assertEqual(sorted(b for b in before if b.startswith("record_install ")),
                          ["record_install full", "record_install no-service", "record_install no-start",
                           "record_install side-boot"])
-        secondary = TEXT.index('if [ -n "$SECONDARY" ]; then\n  # Installed, not enabled and not started')
+        secondary = TEXT.index('if [ -n "$SECONDARY" ]; then\n  unit_pending_unlock\n  # Installed, not enabled and not started')
         own_exit = TEXT.index("  exit 0\n", secondary)
         self.assertNotIn("record_install", TEXT[secondary:own_exit])
         plan = TEXT.index('if [ "$PLAN_ONLY" -eq 1 ]; then\n  echo\n')
@@ -106,7 +106,7 @@ class EveryRunThatEndsWellRecordsIt(unittest.TestCase):
         self.assertEqual(sum(1 for b in before if not b.startswith("record_install ")), 2)
 
     def test_the_paths_are_the_right_ones(self):
-        for marker, how in (('if [ "$NO_SERVICE" -eq 1 ]; then\n  apply_context_configs', "no-service"),
+        for marker, how in (('Prepared (no systemd, nothing needed sudo).', "no-service"),
                             ('step "Done: the text lane is up to date; $ENDS"', "side-boot"),
                             ('if [ "$NO_START" -eq 1 ]; then\n  step "Done (service installed', "no-start"),
                             ('lane_line "Super VL   "', "full")):

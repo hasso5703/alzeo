@@ -17,6 +17,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tarfile
@@ -622,7 +623,7 @@ class AJobThatDownloadsCanBeStopped(Base):
     def started(self, script, action):
         import threading
         pidfile = self.tmp / f"child-{time.time_ns()}.pid"
-        job = self.cp.Job(action, ["bash", "-c", script.replace("PIDFILE", str(pidfile))], 60, params={"target": "stock"}, origin="test", idle=30)
+        job = self.cp.Job(action, ["bash", "-c", script.replace("PIDFILE", shlex.quote(str(pidfile)))], 60, params={"target": "stock"}, origin="test", idle=30)
         self.assertTrue(self.cp.JOB_LOCK.acquire(timeout=10))
         self.cp.JOBS[job.id] = job
         self.cp.JOB_CURRENT["id"] = job.id
@@ -655,11 +656,18 @@ class AJobThatDownloadsCanBeStopped(Base):
     def test_a_switch_past_its_download_goes_to_its_end(self):
         text = (REPO / "switch-model.sh").read_text()
         fetched = text[text.index("fetched(){"):text.index("\n}\n", text.index("fetched(){")) + 3]
-        job, th, pidfile = self.started(f"sleep 300 & echo $! > PIDFILE; echo verifying\nFETCH_ONLY=0\n{fetched}fetched 'org/model @ abc'\nwait", "switch")
+        # Take the real writer lock and advance the switch stamp in the test's own directory.
+        config = self.tmp / "switch config"
+        script = (f"CONFIG_DIR={shlex.quote(str(config))}\n"
+                  f"source {shlex.quote(str(REPO / 'lanes/lanes.sh'))} || exit 1\n"
+                  "sleep 300 & echo $! > PIDFILE; echo verifying\nFETCH_ONLY=0\n"
+                  f"{fetched}fetched 'org/model @ abc'\nwait")
+        job, th, pidfile = self.started(script, "switch")
         for _ in range(100):
             if any("is in the cache; switching" in ln for ln in job.lines):
                 break
             time.sleep(0.05)
+        self.assertTrue((config / "switch-generation").is_file(), job.lines)
         self.assertFalse(job.summary()["stoppable"], job.lines)
         code, out = self.cp.stop_job(job.id)
         self.assertEqual(code, 409)

@@ -55,6 +55,12 @@ class TheUnitOfALaneThatStartsAtBoot(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout, self.installed.read_text()
 
+    def test_no_wait_without_a_unit_in_place_even_if_enabled(self):
+        self.installed.unlink()
+        _, installed = self.put(enabled=True, pending_put=True)
+        self.assertIn("new'", installed)
+        self.assertFalse((self.d / "cfg" / "pending" / "installed.service").exists())
+
     def test_a_boot_lane_keeps_its_unit_when_the_new_one_mounts_a_missing_file(self):
         out, installed = self.put(enabled=True)
         self.assertIn(f"NOTE: X starts at boot, and its new unit mounts what is not there yet: {self.template}.", out)
