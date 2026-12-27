@@ -63,6 +63,20 @@ class TheRefusals(unittest.TestCase):
         self.sample([line("2026-09-24T10:30:00+0200"), line("2026-09-24T11:05:00+0200")])
         self.assertEqual(len(events), 1, "the same lines were reported twice")
 
+    def test_identical_messages_in_one_second_are_counted_across_polls(self):
+        events = []
+        self.cp.add_event = lambda kind, text: events.append((kind, text))
+        self.cp.KERNEL_LAST.clear()
+        self.cp.KERNEL_LAST["count"] = None
+        same = line("2026-09-24T10:00:01+0200")
+        self.sample([same] * 2)
+        out = self.sample([same] * 5)
+        self.assertEqual(out["nvrm_oom_1h"], 5)
+        self.assertEqual(events, [("kernel", "GPU driver refused 3 allocations (NV_ERR_NO_MEMORY)")])
+        self.sample([same] * 5)
+        self.sample([same])
+        self.assertEqual(len(events), 1)
+
     def test_a_read_that_did_not_answer_is_no_reading_and_moves_no_baseline(self):
         """A journalctl that timed out read as a quiet hour, "0", and became the baseline:
         the next read reported every refusal of the hour as new (found 2026-10-02)."""

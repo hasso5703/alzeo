@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import calendar
+from collections import Counter
 import contextlib
 import fcntl
 import hashlib
@@ -2572,13 +2573,16 @@ def collect_kernel():
     # New lines, not a bigger count: over a window that slides, as many old refusals left
     # it as new ones came in and the count stood still, with the event unsaid (found in
     # review, 2026-09-24). The lines seen last time are what "new" is measured against.
+    # short-iso has second precision. Equal messages can straddle two
+    # samples. Keep multiplicity without inferring which workload caused them.
+    current = Counter(lines)
     seen = KERNEL_LAST.get("lines")
     if KERNEL_LAST["count"] is not None and seen is not None:
-        fresh = [ln for ln in lines if ln not in seen]
+        fresh = sum((current - seen).values())
         if fresh:
-            add_event("kernel", f"GPU driver refused {len(fresh)} allocation(s): memory edge during a prefill")
-    KERNEL_LAST["count"] = count
-    KERNEL_LAST["lines"] = set(lines)
+            noun = "allocation" if fresh == 1 else "allocations"
+            add_event("kernel", f"GPU driver refused {fresh} {noun} (NV_ERR_NO_MEMORY)")
+    KERNEL_LAST.update(count=count, lines=current)
     return {"node_id": "local", "nvrm_oom_1h": count, "nvrm_last": last, "xid_1h": len(xids),
             "xid_last": xids[-1][1] if xids else None}
 

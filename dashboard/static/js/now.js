@@ -586,7 +586,7 @@ function foldEvents(evs){
     if (m && last && last.fold){ last.n += Number(m[1]); last.first = ev.ts; last.count++; return; }
     out.push(m ? {ts: ev.ts, first: ev.ts, kind: 'kernel', fold: true, n: Number(m[1]), count: 1, msg: ev.msg} : ev);
   });
-  return out.map(e => e.fold && e.count === 1 ? {ts: e.ts, kind: 'kernel', msg: `GPU driver refused ${e.n} allocation${e.n > 1 ? 's' : ''} at the edge of memory`} : e.fold && e.count > 1 ? {ts: e.ts, kind: 'kernel', msg: `GPU driver refused ${e.n} allocations at the edge of memory, ${clockTime(e.first)} to ${clockTime(e.ts)}`, key: 'fold' + e.first} : e);
+  return out.map(e => e.fold && e.count === 1 ? {ts: e.ts, kind: 'kernel', msg: `GPU driver refused ${e.n} allocation${e.n > 1 ? 's' : ''} (NV_ERR_NO_MEMORY)`} : e.fold && e.count > 1 ? {ts: e.ts, kind: 'kernel', msg: `GPU driver refused ${e.n} allocations (NV_ERR_NO_MEMORY), ${clockTime(e.first)} to ${clockTime(e.ts)}`, key: 'fold' + e.first} : e);
 }
 const phoneTimeline = window.matchMedia?.('(max-width:720px)');
 function timelineFocus(phone = phoneTimeline?.matches){
