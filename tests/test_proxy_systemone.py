@@ -222,6 +222,8 @@ class SystemOne(unittest.TestCase):
     def tearDownClass(cls):
         cls.proxy.shutdown()
         cls.engine.shutdown()
+        cls.proxy.server_close()
+        cls.engine.server_close()
         for name, value in cls.env_before.items():
             if value is None:
                 os.environ.pop(name, None)
