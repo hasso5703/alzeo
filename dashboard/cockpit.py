@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import calendar
+from collections import Counter
 import contextlib
 import fcntl
 import hashlib
@@ -2555,9 +2556,9 @@ def _kernel_at(line: str) -> float | None:
 
 @guard
 def collect_kernel():
-    """GPU driver allocation refusals (NVRM NV_ERR_NO_MEMORY) in the kernel log, last
-    hour: measured 29/08 to precede the livelock edge (prefill of a 150k+ prompt at
-    fraction 0.81). Read-only via the sudoers line for journalctl -k."""
+    """Count kernel messages containing NV_ERR_NO_MEMORY in the last hour.
+    The log does not identify distinct allocations or the workload responsible.
+    Read-only via the sudoers line for journalctl -k."""
     out = run(["sudo", "-n", "/usr/bin/journalctl", "-k", "--since", "-1h", "--no-pager", "-o", "short-iso"], timeout=8)
     # A read that did not answer is no reading, not a quiet hour: it read "0", and it became
     # the baseline the next read is measured against, so every refusal of the hour came back
@@ -2572,13 +2573,16 @@ def collect_kernel():
     # New lines, not a bigger count: over a window that slides, as many old refusals left
     # it as new ones came in and the count stood still, with the event unsaid (found in
     # review, 2026-09-24). The lines seen last time are what "new" is measured against.
+    # short-iso has second precision. Equal messages can straddle two
+    # samples. Keep multiplicity without inferring which workload caused them.
+    current = Counter(lines)
     seen = KERNEL_LAST.get("lines")
     if KERNEL_LAST["count"] is not None and seen is not None:
-        fresh = [ln for ln in lines if ln not in seen]
+        fresh = sum((current - seen).values())
         if fresh:
-            add_event("kernel", f"GPU driver refused {len(fresh)} allocation(s): memory edge during a prefill")
-    KERNEL_LAST["count"] = count
-    KERNEL_LAST["lines"] = set(lines)
+            noun = "message" if fresh == 1 else "messages"
+            add_event("kernel", f"Kernel logged {fresh} NV_ERR_NO_MEMORY {noun}")
+    KERNEL_LAST.update(count=count, lines=current)
     return {"node_id": "local", "nvrm_oom_1h": count, "nvrm_last": last, "xid_1h": len(xids),
             "xid_last": xids[-1][1] if xids else None}
 

@@ -169,7 +169,7 @@ the single home:
 ## Machine vitals (2026-11-12)
 
 The six machine vitals sit first on Now, above the pool: CPU load, GPU power,
-GPU temperature, disk free, swap in use, and driver refusals in the last hour.
+GPU temperature, disk free, swap in use, and GPU out-of-memory messages in the last hour.
 Each card keeps its number and its line of context, and adds a glyph at the
 right of the value. The glyph is a second reading, never the only one.
 
@@ -184,8 +184,8 @@ right of the value. The glyph is a second reading, never the only one.
   volume, and the glyph turns red under the smaller of 30 GiB and a tenth.
 - Swap: a memory stick filled by swap in use over swap total, with
   the same green, amber, orange, red bands.
-- Driver refusals: an alert triangle, filled in levels for none, 1 to
-  10, 11 to 50, 51 to 200, and more than 200 refusals.
+- GPU out-of-memory messages use an alert triangle, filled in levels for none, 1 to
+  10, 11 to 50, 51 to 200, and more than 200 messages.
 
 Every glyph is drawn here, as the copy and check marks and the sign-out door are: none
 is taken from an icon set, whose paths would bring its licence and notice with them.

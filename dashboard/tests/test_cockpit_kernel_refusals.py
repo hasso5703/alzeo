@@ -59,9 +59,23 @@ class TheRefusals(unittest.TestCase):
         out = self.sample([line("2026-09-24T10:30:00+0200"), line("2026-09-24T11:05:00+0200")])
         self.assertEqual(out["nvrm_oom_1h"], 2)
         self.assertEqual(len(events), 1, events)
-        self.assertIn("refused 1 allocation", events[0][1])
+        self.assertEqual(events[0], ("kernel", "Kernel logged 1 NV_ERR_NO_MEMORY message"))
         self.sample([line("2026-09-24T10:30:00+0200"), line("2026-09-24T11:05:00+0200")])
         self.assertEqual(len(events), 1, "the same lines were reported twice")
+
+    def test_identical_messages_in_one_second_are_counted_across_polls(self):
+        events = []
+        self.cp.add_event = lambda kind, text: events.append((kind, text))
+        self.cp.KERNEL_LAST.clear()
+        self.cp.KERNEL_LAST["count"] = None
+        same = line("2026-09-24T10:00:01+0200")
+        self.sample([same] * 2)
+        out = self.sample([same] * 5)
+        self.assertEqual(out["nvrm_oom_1h"], 5)
+        self.assertEqual(events, [("kernel", "Kernel logged 3 NV_ERR_NO_MEMORY messages")])
+        self.sample([same] * 5)
+        self.sample([same])
+        self.assertEqual(len(events), 1)
 
     def test_a_read_that_did_not_answer_is_no_reading_and_moves_no_baseline(self):
         """A journalctl that timed out read as a quiet hour, "0", and became the baseline:
@@ -83,6 +97,18 @@ class TheRefusals(unittest.TestCase):
         out = self.sample(two)
         self.assertEqual(out["nvrm_oom_1h"], 2)
         self.assertEqual(events, [], "refusals already seen were said again after a failed read")
+
+        # A second failed poll, followed by two messages in the same second. One
+        # repeats a known line and one comes from a different driver function.
+        self.cp.run = silent
+        self.assertIsNone(self.cp.collect_kernel()["nvrm_oom_1h"])
+        other = two[1].replace("nvAssertOkFailedNoLog", "nvCheckOkFailedNoLog")
+        sample = [two[1], two[1], other]  # the older timestamp left the window
+        out = self.sample(sample)
+        self.assertEqual(out["nvrm_oom_1h"], 3)
+        self.assertEqual(len(self.cp.KERNEL_SEEN["refused"]), 3)
+        self.sample(sample)
+        self.assertEqual(events, [("kernel", "Kernel logged 2 NV_ERR_NO_MEMORY messages")])
 
 
 if __name__ == "__main__":

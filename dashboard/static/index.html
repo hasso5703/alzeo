@@ -176,7 +176,7 @@
           </span>
         </div>
         <div class="vital" id="vt-nvrm">
-          <span class="k">Driver refusals, 1 h</span><span class="v">…</span><span class="s"></span>
+          <span class="k" title="NV_ERR_NO_MEMORY messages in the kernel log">GPU OOM logs, 1 h</span><span class="v">…</span><span class="s"></span>
           <span class="vital-glyph" id="vt-nvrm-glyph" aria-hidden="true" data-fill-top="3.5" data-fill-bottom="20">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <defs><clipPath id="vt-nvrm-clip"><rect class="gauge-fill-rect" x="0" y="24" width="24" height="0"/></clipPath></defs>
@@ -356,7 +356,7 @@
     <!-- ══ MACHINE ══════════════════════════════════════════════════════════ -->
     <section class="view" id="view-machine" aria-labelledby="h-machine">
       <div class="vhead">
-        <div class="vhead-title"><h1 id="h-machine">Machine</h1><p>The GB10 underneath: memory, CPU, GPU and its clock cap, disks, and what the driver refused.</p></div>
+        <div class="vhead-title"><h1 id="h-machine">Machine</h1><p>The GB10 underneath: memory, CPU, GPU and its clock cap, disks, and GPU memory errors.</p></div>
       </div>
       <div class="grid g2 wide4">
         <section class="panel" data-src="machine,engine_fast">
@@ -400,10 +400,10 @@
             <dt>Home</dt><dd class="num" id="dk-home">…</dd>
             <dt>Docker</dt><dd class="num" id="dk-docker">…</dd>
             <dt id="dk-models-lab" hidden>Models</dt><dd class="num" id="dk-models" hidden></dd>
-            <dt>Driver refusals, last hour</dt><dd id="dk-nvrm">…</dd>
+            <dt>GPU OOM logs, last hour</dt><dd id="dk-nvrm">…</dd>
           </dl>
-          <details class="why"><summary>What a driver refusal is</summary>
-            <div><p>The GPU driver logs an out-of-memory refusal when an allocation lands on the edge of the unified pool, typically during a large prefill or a lane's warmup. A few per boot are normal on this box; a steady stream during serving is the sign to look at the pool.</p></div>
+          <details class="why"><summary>What the GPU memory count means</summary>
+            <div><p>Each kernel message containing NV_ERR_NO_MEMORY counts once. Several messages can share a timestamp. The count alone cannot identify the workload or tell you whether it recovered. Check memory pressure and the engine log around the same time.</p></div>
           </details>
         </section>
         <!-- the GPU clock cap (decision of 2026-11-11): none by default, each cap with what it cost and gave on the

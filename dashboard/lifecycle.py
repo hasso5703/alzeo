@@ -1443,7 +1443,7 @@ def held_words(held: dict, doing: str) -> str:
 def boot_causes(*, held: dict | None, driver: str | None, kernel: str | None, last: dict | None, smi: str | None,
                 foreign: list[dict], xid: dict | None, refused: int, disk: dict | None) -> list[str]:
     """What is known to be unlike a start that served, a sentence each, the most telling first: the GPU's clock held low,
-    an Xid or allocations the driver refused since this start, a driver or a kernel that is not the one this lane last
+    an Xid or NV_ERR_NO_MEMORY messages since this start, a driver or a kernel that is not the one this lane last
     started under, GPU memory another program holds, nvidia-smi that does not answer, a disk that gives little. Facts
     the cockpit read, never a guess at the one that matters."""
     out = []
@@ -1453,8 +1453,7 @@ def boot_causes(*, held: dict | None, driver: str | None, kernel: str | None, la
         out.append(f"The GPU driver logged {xid['n']} Xid error{'s' if xid['n'] > 1 else ''} since this start, the last: "
                    f"{xid['last'].rstrip('.')}.")
     if refused:
-        out.append(f"The GPU driver refused {refused} allocation{'s' if refused > 1 else ''} since this start "
-                   "(NV_ERR_NO_MEMORY in the kernel log).")
+        out.append(f"The kernel logged {refused} NV_ERR_NO_MEMORY message{'s' if refused > 1 else ''} since this start.")
     if last:
         for what, now_is, was in (("NVIDIA driver", driver, last.get("driver")), ("kernel", kernel, last.get("kernel"))):
             if now_is and was and now_is != was:

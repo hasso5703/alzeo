@@ -576,17 +576,23 @@ function evtDot(ev){
   if (/→ ready|ready$/.test(ev.msg)) return 'ok';
   return EVT_KIND[ev.kind] || '';
 }
-// Consecutive refusals of the GPU driver are one story, told once with their count and
-// their span: listed one by one they bury every state change under them.
+// Group consecutive NV_ERR_NO_MEMORY messages. The timeline survives updates,
+// so include events written in the older "GPU driver refused" format.
 function foldEvents(evs){
   const out = [];
   evs.forEach(ev => {
-    const m = ev.kind === 'kernel' && ev.msg.match(/refused (\d+) allocation/);
+    const m = ev.kind === 'kernel' && (ev.msg.match(/^Kernel logged (\d+) NV_ERR_NO_MEMORY messages?$/)
+      || ev.msg.match(/^GPU driver refused (\d+) allocation/));
     const last = out[out.length - 1];
     if (m && last && last.fold){ last.n += Number(m[1]); last.first = ev.ts; last.count++; return; }
     out.push(m ? {ts: ev.ts, first: ev.ts, kind: 'kernel', fold: true, n: Number(m[1]), count: 1, msg: ev.msg} : ev);
   });
-  return out.map(e => e.fold && e.count === 1 ? {ts: e.ts, kind: 'kernel', msg: `GPU driver refused ${e.n} allocation${e.n > 1 ? 's' : ''} at the edge of memory`} : e.fold && e.count > 1 ? {ts: e.ts, kind: 'kernel', msg: `GPU driver refused ${e.n} allocations at the edge of memory, ${clockTime(e.first)} to ${clockTime(e.ts)}`, key: 'fold' + e.first} : e);
+  return out.map(e => {
+    if (!e.fold) return e;
+    const msg = `Kernel logged ${e.n} NV_ERR_NO_MEMORY message${e.n === 1 ? '' : 's'}`;
+    if (e.count === 1) return {ts: e.ts, kind: 'kernel', msg};
+    return {ts: e.ts, kind: 'kernel', msg: `${msg}, ${clockTime(e.first)} to ${clockTime(e.ts)}`, key: 'fold' + e.first};
+  });
 }
 const phoneTimeline = window.matchMedia?.('(max-width:720px)');
 function timelineFocus(phone = phoneTimeline?.matches){

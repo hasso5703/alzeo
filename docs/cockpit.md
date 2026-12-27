@@ -409,7 +409,7 @@ and the lane's own view. What it needs is read from files already there (the lan
   read: a box whose cgroups or nvidia-smi cannot be is told "longer than usual" at most. A
   compile, a graph capture, a warm-up and the start guard's wait for memory are never said to
   barely move. The red banner gives the facts unlike a start that served (the clock and what the
-  driver says limits it, Xid errors and refused allocations since this start, a driver or kernel
+  driver says limits it, Xid errors and NV_ERR_NO_MEMORY messages since this start, a driver or kernel
   that is not the one this lane last started under, GPU memory another program holds, a slow
   disk), a pace when there is one, and what to do, with two buttons: its journal, its stop.
 - **What a start leaves behind.** One that served is kept with its driver and kernel; one that
