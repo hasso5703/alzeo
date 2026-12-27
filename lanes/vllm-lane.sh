@@ -234,7 +234,7 @@ vlane_put_unit(){  # $1 the rendered unit, $2... what else the lane's start read
   # installer --units-only, which writes no chat template, and docker refuses an absent source, so the
   # lane would not have come back at the next boot (found in review, 2026-10-24). A lane that does not
   # start at boot takes the new unit: its next Load writes what it mounts before it starts.
-  if ! cmp -s "$1" "$INSTALLED" && systemctl is-enabled --quiet "$UNIT" 2>/dev/null; then
+  if [ -f "$INSTALLED" ] && ! cmp -s "$1" "$INSTALLED" && systemctl is-enabled --quiet "$UNIT" 2>/dev/null; then
     local src missing=""
     # line by line: a source with a space (a HOME with one) is one path, and a for over $(...) cut it in two,
     # both halves read missing (fifth review of v1.52.0, 2026-11-19, GLM 5.3)
@@ -256,10 +256,17 @@ vlane_put_unit(){  # $1 the rendered unit, $2... what else the lane's start read
       # lanes.sh's unit_put makes (unit_put_waits), not a second copy that diverges (seventh pass of the
       # v1.52.0 reviews, 2026-11-19: a lane that cannot serve as it is got its new unit waiting, where
       # unit_put puts it in place and its Load prepares it).
+      unit_pending_lock || return 1
+      unit_render_check "$INSTALLED" || { unit_pending_unlock; return 1; }
       if unit_put_waits "$1" "$INSTALLED"; then
-        unit_pending_put "$1" "$INSTALLED" || return 1
+        unit_pending_put "$1" "$INSTALLED" || { unit_pending_unlock; return 1; }
+        unit_pending_unlock
         return 0
+      elif [ "$?" != 1 ]; then
+        unit_pending_unlock
+        return 1
       fi
+      unit_pending_unlock
       # the unit in place lacks what it reads too: it has nothing to keep, the new unit goes in place below
       # (unit_put), and the lane's Load prepares what it reads
     fi

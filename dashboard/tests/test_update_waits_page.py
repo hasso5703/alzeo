@@ -186,9 +186,15 @@ class AStaleWaitIsSaidBeforeTheLoad(unittest.TestCase):
 
     STALE = ["stale: the unit in place changed since this update waited (a switch); it is dropped, ./install.sh writes it again"]
 
-    def test_the_card_says_it_and_proposes_no_load(self):
-        import json
-        r = run(self, r"""
+    def test_incomplete_wait_is_kept_and_not_offered(self):
+        r = self.card(["stale: incomplete update kept. Run ./install.sh again before loading."])
+        self.assertIn("incomplete update was kept", r["pick"])
+        self.assertNotIn("dropped", r["pick"])
+        self.assertTrue(r["loadHidden"], r)
+        self.assertFalse(any("prepare-lane.sh" in s or "waited for" in s for s in r["steps"]), r["steps"])
+
+    def card(self, wait):
+        return run(self, r"""
         const units = JSON.parse(JSON.stringify(UNITS));
         units.units['qwen38-sglang.service'] = {active: 'active', enabled: 'enabled'};
         const now = Date.now() / 1000;
@@ -202,7 +208,10 @@ class AStaleWaitIsSaidBeforeTheLoad(unittest.TestCase):
         askJourney('stock');
         report({loadHidden: c.load.hidden, pick: c.pickLine.textContent,
                 steps: [...$('sh-journey').children].map(li => li.textContent)});
-        """ % json.dumps(self.STALE))
+        """ % json.dumps(wait))
+
+    def test_the_card_says_it_and_proposes_no_load(self):
+        r = self.card(self.STALE)
         self.assertIn("An update waited for its Load", r["pick"])
         self.assertIn("changed since (a switch)", r["pick"])
         self.assertIn("dropped", r["pick"])

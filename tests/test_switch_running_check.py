@@ -28,10 +28,18 @@ class TheRunningCheck(unittest.TestCase):
 
     def test_a_text_switch_takes_every_side_lane_off_the_boot(self):
         """Its step 4, exactly one serving unit enabled at boot: each side lane's unit, when it is there and enabled, is
-        disabled before the target is enabled. The two TensorFold lanes (v1.65.0) were left enabled beside the target."""
+        disabled once the target is confirmed. The two TensorFold lanes (v1.65.0) were left enabled beside the target."""
         start = TEXT.index("# 4) exactly one serving unit enabled at boot")
-        block = TEXT[start:TEXT.index('sudo systemctl enable "$TARGET_UNIT_NAME"', start)]
-        disabled = set(re.findall(r'sudo systemctl disable "\$(\w+)"', block))
+        block = TEXT[start:TEXT.index("# 4b) restart", start)]
+        plan = block[:block.index('sudo systemctl enable "$TARGET_UNIT_NAME"')]
+        peers = re.findall(r'^boot_peer "\$(\w+)" "\$(\w+)"$', plan, re.M)
+        self.assertIn('if [ -f "$1" ] && boot_enabled "$2"; then BOOT_PLAN+=("$2"); fi', plan)
+        disabled = {unit for path, unit in peers if unit == path + "_NAME"}
+        self.assertEqual(len(peers), len(disabled))
+        self.assertIn("OTHER_UNIT_NAME", disabled)
+        self.assertIn('BOOT_REMOVED=("${BOOT_PLAN[@]}")', block)
+        self.assertIn('for peer in "${BOOT_REMOVED[@]}"; do', block)
+        self.assertLess(block.index('unit_boot_check "$TARGET_UNIT_NAME"'), block.index('sudo systemctl disable "$peer"'))
         declared = {n for n in re.findall(r'^(\w+_UNIT_NAME)="qwen38-[\w-]+\.service"', TEXT, re.M)
                     if n not in ("SGL_UNIT_NAME", "FLASH_UNIT_NAME")}   # the text targets: OTHER_UNIT_NAME
         self.assertIn("QWEN4_35B_FP8_UNIT_NAME", declared)

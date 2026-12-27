@@ -288,7 +288,13 @@ class Followed(VibeBox):
         self.assertEqual(self.file.read_bytes(), before)
 
     def test_choosing_the_boot_lane_alone_touches_no_client(self):
-        self.fake("sudo", 'echo "sudo $*" >>"$LOG"')
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$*" in
+  "systemctl daemon-reload") ;;
+  "systemctl enable qwen38-mistral-5-nano.service") touch "$HOME/on-$3" ;;
+  *) exit 83 ;;
+esac''')
+        nano.NanoBox.boot_status(self)
         log = self.invoke("switch-model.sh", NAME, "--nano-boot-only")
         self.assertIn("sudo systemctl enable qwen38-mistral-5-nano.service", log)
         self.assertFalse(self.vibe.exists())

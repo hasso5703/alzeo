@@ -259,10 +259,10 @@ text_lane_give_back(){  # $1 the side lane (text_lane_back's argument), $2 that 
 # docker or a cache that cannot be asked). An empty unit, or one an install cut short left, names nothing and so lacks
 # nothing: it is no lane that can start.
 bolt_ready(){
-  local f="$LANES_UNIT_DIR/qwen38-nemotron.service"
+  local needs f="$LANES_UNIT_DIR/qwen38-nemotron.service"
   grep -qE 'qwen38-nemotron:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64}' "$f" 2>/dev/null \
     && grep -qE -- '--revision [^ ]+' "$f" 2>/dev/null \
-    && [ -z "$(unit_needs "$f")" ]
+    && needs="$(unit_needs "$f")" && [ -z "$needs" ]
 }
 
 text_lane_prepared(){  # $1 flash|27b|qwen4-35b
@@ -308,15 +308,78 @@ UNIT_DEP_KEYS='^(Description|Documentation|Wants|Requires|Requisite|BindsTo|Part
 # nothing the box lacks, and even when the unit in place already lacks what it reads too (install.sh's
 # side_install, when a side lane's runtime moved: the new unit must not run on the old venv at the lane's next
 # boot, and the wait is what tells the lane's Load to prepare, the venv again, then pose it).
+# Share the config directory lock with the cockpit, without a lock file to
+# replace or remove. Fail fast even when invoked by another installer. Hold it
+# only in the writing shell or subshell, never while waiting for another writer.
+unit_pending_lock(){
+  local dir="${CONFIG_DIR:-$HOME/.config/qwen38}"
+  mkdir -p "$dir" && exec {pending_fd}<"$dir" || return 1
+  if ! flock -n "$pending_fd"; then
+    exec {pending_fd}<&-
+    echo "ERROR: cannot lock $dir for a unit update. Retry when no other update or switch is running." >&2
+    return 1
+  fi
+}
+unit_pending_unlock(){
+  exec {pending_fd}<&-
+}
+# Rendering can outlive a competing update. Record the inputs before the
+# installer reads preferences, then compare under the writer lock. Unlike
+# a Load, an install may repair a missing or incomplete wait. Track those
+# states too. stat also works for old root-only units needing mode repair.
+unit_render_generation(){
+  local file d="${CONFIG_DIR:-$HOME/.config/qwen38}/pending" n="${1##*/}"
+  local -a files=()
+  [ "${2:-}" = pending ] || files+=("$1")
+  if [ "$n" = launch-flash.sh ]; then
+    files+=("$d/$n" "$LANES_UNIT_DIR/qwen38-flash.service")
+    n=qwen38-flash.service
+  fi
+  files+=("$d/$n" "$d/$n.base" "$d/$n.needs")
+  for file in "${files[@]}"; do
+    if [ -e "$file" ] || [ -L "$file" ]; then
+      [ -f "$file" ] && LC_ALL=C TZ=UTC stat -Lc '%d:%i:%f:%s:%y:%z' -- "$file" || return 1
+      if [ -r "$file" ]; then sha256sum < "$file" || return 1; fi
+    else
+      echo absent
+    fi
+  done
+}
+declare -A unit_render_inputs=()
+unit_render_begin(){
+  local generation
+  generation="$(unit_render_generation "$1")" || { echo "ERROR: cannot inspect $1 before rendering" >&2; return 1; }
+  unit_render_inputs[$1]="$generation"
+}
+unit_render_check(){
+  local now
+  [ -n "${unit_render_inputs[$1]:-}" ] || return 0
+  now="$(unit_render_generation "$1")" && [ "$now" = "${unit_render_inputs[$1]}" ] || {
+    echo "ERROR: $1 or its update changed since rendering began. Retry the install." >&2
+    return 1
+  }
+}
+# Lane installers declare their own destination before sourcing this file.
+if [ -n "${INSTALLED:-}" ] && [ "${INSTALLED##*/}" = "${UNIT:-}" ] && [ "${ACTION:-}" != uninstall ]; then
+  unit_render_begin "$INSTALLED" || exit 1
+fi
 # Whether a rendered unit or launcher waits for its lane's Load while the one in place stays: this very decision,
 # one reading for unit_put and for install.sh's flash launcher, not two copies that diverge (fourth review of
 # v1.52.0, 2026-11-19, GLM 5.3: the launcher's own test read an "unknown" line, not empty, as "the launcher in
 # place lacks its image", and the new launcher, which read a checkpoint absent, went in place; and a PENDING_FORCE
 # unit went in place when the unit in place already lacked what it reads, losing the moved runtime in silence).
 unit_put_waits(){  # $1 the rendered unit or launcher, $2 the one in place
-  local new_needs old_needs
+  # 0 waits, 1 installs, 2 refuses either operation. Callers test all three.
+  local new_needs old_needs sha="" rendered
   [ "${PENDING_FORCE:-0}" = 1 ] && return 0
-  new_needs="$(unit_needs "$1")"; old_needs="$(unit_needs "$2")"
+  rendered="$(unit_pending_digest "$1")" || return 2
+  if [ -r "$2" ]; then sha="$(unit_pending_digest "$2")" || return 2; fi
+  new_needs="$(unit_needs "$1")" && old_needs="$(unit_needs "$2")" || return 2
+  [ "$rendered" = "$(unit_pending_digest "$1")" ] || return 2
+  if [ -n "$sha" ] && [ "$sha" != "$(unit_pending_digest "$2")" ]; then
+    echo "ERROR: $2 changed during preparation. Retry the update." >&2
+    return 2
+  fi
   # an "unknown" line on the unit in place: unit_needs could not conclude on it (docker did not answer, the
   # cache cannot be read), so it keeps serving what it served and the new unit waits for its Load, never the
   # reverse (review of v1.52.0, 2026-11-19: a docker down during the update made the unit in place look
@@ -329,6 +392,10 @@ unit_checkpoint_rev(){  # $1 a unit, $2 the repository
   { grep -m1 -F "X-Checkpoint=$2@" "$1" 2>/dev/null || true; } | { grep -E '^X-Checkpoint=' || true; } | sed 's/.*@//'
 }
 unit_put(){  # $1 the rendered unit, $2 where it goes (root's: read and written with sudo)
+  ( unit_pending_lock && unit_put_locked "$@" )
+}
+unit_put_locked(){
+  unit_render_check "$2" || return 1
   # Each step returns on its failure: a function run in $(...) does not stop at one under set -e,
   # and the caller, which assigns what it prints, stops on that return.
   # PENDING_FORCE=1 (install.sh's side_install, when a side lane's runtime moved): the rendered unit waits
@@ -338,22 +405,30 @@ unit_put(){  # $1 the rendered unit, $2 where it goes (root's: read and written 
   # changed goes in place at its date, as one whose lines naming the other lanes alone changed (v1.64.0, the private
   # references taken out of ten templates: else a lane that serves was restarted, or said to serve older files)
   local old keys="$UNIT_DEP_KEYS|^[[:space:]]*[#;]"
-  if [ "${PENDING_FORCE:-0}" != 1 ] && [ -f "$2" ] && sudo cmp -s "$1" "$2"; then unit_pending_clear "$2"; echo same; return 0; fi
-  if [ "${PENDING_PUT:-0}" = 1 ] && [ -f "$2" ] && unit_put_waits "$1" "$2"; then
-    unit_pending_put "$1" "$2" || return 1
-    echo pending; return 0
+  if [ "${PENDING_FORCE:-0}" != 1 ] && [ -f "$2" ] && sudo cmp -s "$1" "$2"; then unit_pending_clear "$2" || return 1; echo same; return 0; fi
+  if [ "${PENDING_PUT:-0}" = 1 ] && [ -f "$2" ]; then
+    if unit_put_waits "$1" "$2"; then
+      unit_pending_put "$1" "$2" || return 1
+      echo pending; return 0
+    elif [ "$?" != 1 ]; then
+      echo "ERROR: could not check the update of $2" >&2
+      return 1
+    fi
   fi
-  unit_pending_clear "$2"
   # a unit from before its X-Checkpoint line takes it, and the words that say it, as it takes those lines: the engine
   # serves what it served
   if [ -f "$2" ] && grep -q '^X-Checkpoint=' "$1" && ! sudo cat "$2" | grep '^X-Checkpoint=' >/dev/null; then keys="$keys|^X-Checkpoint=|^#"; fi
   if [ -f "$2" ] && cmp -s <(sudo cat "$2" | grep -vE "$keys" || true) <(grep -vE "$keys" "$1" || true); then
     old="$(stat -c %Y "$2")" || return 1
     sudo install -m 644 "$1" "$2" || return 1
+    cmp -s "$1" "$2" || return 1
     sudo touch -m -d "@$old" "$2" || return 1
+    unit_pending_clear "$2" || return 1
     echo deps; return 0
   fi
   sudo install -m 644 "$1" "$2" || return 1
+  cmp -s "$1" "$2" || return 1
+  unit_pending_clear "$2" || return 1
   echo new
 }
 
@@ -555,14 +630,350 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
     fi
   done < <({ grep -oE -- '--mount type=bind,source=[^,]+' "$1" | sed -e 's/.*source=//' | sort -u || true; })
 }
-unit_pending_put(){  # $1 the rendered unit, $2 where it would go: kept beside, what it lacks with it
-  local d="${CONFIG_DIR:-$HOME/.config/qwen38}/pending" n
-  n="$(basename "$2")"
-  mkdir -p "$d" || return 1
-  cp "$1" "$d/$n.tmp" && mv "$d/$n.tmp" "$d/$n" || return 1
-  unit_needs "$1" > "$d/$n.needs" || return 1
-  # the unit in place it was rendered against: a switch since makes it stale (the cockpit's apply_pending checks)
-  sha256sum "$2" 2>/dev/null | cut -d' ' -f1 > "$d/$n.base" || true
+# No proof (including a torn write) is not evidence of a switch. Keep the files
+# for a fresh render, never install or rebase them on trust.
+unit_pending_digest(){
+  local sha
+  [ -f "$1" ] && [ -s "$1" ] || return 1
+  sha="$(sha256sum < "$1")" || return 1
+  sha="${sha%% *}"
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s\n' "$sha"
+}
+unit_pending_state(){  # installed unit or Flash launcher, as in cockpit.py
+  local d="${CONFIG_DIR:-$HOME/.config/qwen38}/pending" n="${1##*/}" sha base
+  if [ "$n" = launch-flash.sh ]; then
+    [ -f "$d/$n" ] && [ -s "$d/$n" ] || { echo incomplete; return; }
+    n=qwen38-flash.service
+  fi
+  if [ -f "$d/$n" ] && [ -s "$d/$n" ] \
+     && [ -f "$d/$n.base" ] && sha="$(unit_pending_digest "$1")" \
+     && base="$(head -c 66 "$d/$n.base")" && [[ "$base" =~ ^[0-9a-f]{64}$ ]] \
+     && { cmp -s "$d/$n.base" <(printf '%s\n' "$base") || cmp -s "$d/$n.base" <(printf '%s' "$base"); }; then
+    if [ "$sha" = "$base" ]; then echo current; else echo stale; fi
+  else
+    echo incomplete
+  fi
+}
+unit_pending_switch(){  # $2=current after the (potentially slow) unit_needs probe
+  local state
+  state="$(unit_pending_state "$1")" || return 1
+  if [ "$state" = incomplete ]; then
+    echo "ERROR: incomplete update for $1. The wait is kept. Run ./install.sh again." >&2
+    return 1
+  fi
+  if [ "${2:-}" = current ]; then
+    [ "$state" = current ] || { echo "ERROR: $1 changed during preparation. Retry the Load." >&2; return 1; }
+  else
+    echo "$state"
+  fi
+}
+# Same minimum checks as the cockpit for a service (the base only
+# identifies the installed file). Reject binary or truncated candidates.
+unit_pending_candidate(){
+  LC_ALL=C awk '
+    /^[[:blank:]]*[#;]/ { next }
+    {
+      sub(/\r$/, "")
+      if (continued && /^[[:blank:]]*$/) next
+      skip = continued
+      # Only an unpaired final backslash continues the directive.
+      match($0, /\\*$/)
+      continued = RLENGTH % 2
+      sub(/^[[:blank:]]*/, "")
+      if (skip) {
+        if (/^\[[A-Za-z]+\][[:blank:]]*$/) broken = 1
+        next
+      }
+      if (/^\[/) service = /^\[Service\][[:blank:]]*$/
+      if (/^ExecStart[[:blank:]]*=/) {
+        if (!service) broken = 1
+        command = /^ExecStart[[:blank:]]*=[[:blank:]]*[^[:space:]\\]/
+      }
+    }
+    END { exit !(command && !continued && !broken) }
+  ' "$1" &&
+    cmp -s "$1" <(tr -d '\000' < "$1") || {
+      echo "ERROR: incomplete candidate $1. The wait is kept. Run ./install.sh again." >&2
+      return 1
+    }
+}
+# While the checkpoint downloads there is no lock. A new render on the
+# same base also invalidates the selection made before that download.
+unit_pending_snapshot(){
+  local src="${CONFIG_DIR:-$HOME/.config/qwen38}/pending/${1##*/}"
+  [ -s "$1" ] && [ -r "$1" ] || { echo "ERROR: cannot read $1. Run ./install.sh to repair the unit and its permissions." >&2; return 1; }
+  if [ -f "$src" ]; then
+    unit_pending_switch "$1" || return 1
+    unit_pending_candidate "$src" || return 1
+  fi
+  unit_render_generation "$1"
+}
+# These switches always render a fresh service, even when one waits.
+# Downloads alone do not consume the wait. On a Load verify the choice
+# under the writer lock both before the render and before the install.
+unit_stage_select(){
+  [ "$FETCH_ONLY" -eq 0 ] || return 0
+  stage_destination="$1"
+  stage_selection="$(unit_pending_snapshot "$1")" || return 1
+}
+# The directory may have been replaced while a renderer was running.
+# A descriptor on the old directory no longer excludes another writer.
+unit_stage_locked(){
+  if ! [[ "$CONFIG_DIR" -ef "/proc/self/fd/${pending_fd:-}" ]]; then
+    echo "ERROR: the configuration directory changed during the switch. Retry the Load." >&2
+    return 1
+  fi
+}
+# A fixed staging name may survive interruption. Never write through a
+# link, or accept a previous service when a renderer writes nothing.
+unit_stage_reset(){
+  unit_stage_locked || return 1
+  if [ -L "$1" ] || { [ -e "$1" ] && { [ ! -f "$1" ] || [ "$(stat -c %h -- "$1")" != 1 ]; }; }; then
+    echo "ERROR: unexpected staging path: $1" >&2
+    return 1
+  fi
+  rm -f -- "$1"
+}
+# The fixed staging path can be reused. Verify the bytes across each install.
+unit_stage_digest(){
+  unit_stage_locked && [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %h -- "$1")" = 1 ] &&
+    unit_pending_digest "$1"
+}
+# Pass the expected SHA-256, source, destination and optional -D.
+unit_stage_put(){
+  local sha=$1 src=$2 dest=$3
+  shift 3
+  [[ $# == 0 || ( $# == 1 && $1 == -D ) ]] || return 1
+  [ -n "$sha" ] && [ "$(unit_stage_digest "$src")" = "$sha" ] &&
+    sudo install -m 644 "$@" "$src" "$dest" &&
+    [ "$(unit_stage_digest "$dest")" = "$sha" ] || {
+      echo "ERROR: could not install the verified stage for $dest" >&2
+      return 1
+    }
+}
+# Copy the saved bytes via the same fixed name. Retain the backup on failure.
+unit_stage_restore(){
+  local saved=$1 sha=$2 stage=$3
+  shift 3
+  [ -n "$sha" ] && [ "$(unit_stage_digest "$saved")" = "$sha" ] &&
+    unit_stage_reset "$stage" && (umask 077; set -C; cat -- "$saved" > "$stage") &&
+    unit_stage_put "$sha" "$stage" "$@"
+}
+# The 27B and Flash switches rewrite the active configuration. Keep a
+# private copy until systemd has accepted the new boot selection.
+unit_rewrite_put(){
+  local source=$1 dest=$2
+  rewrite_expected="$(unit_stage_digest "$source")" || return 1
+  rewrite_original="$(unit_stage_digest "$dest")" || return 1
+  if [ "${dest##*/}" = launch-flash.sh ]; then
+    rewrite_mode="$(stat -c %a -- "$dest")" && [[ "$rewrite_mode" =~ ^[0-7]{3}$ ]] || return 1
+  fi
+  rewrite_wait="$(unit_render_generation "$dest" pending)" || return 1
+  rewrite_saved="$(mktemp "$CONFIG_DIR/.switch-backup.XXXXXXXX")" || return 1
+  cp -- "$dest" "$rewrite_saved" &&
+    [ "$(unit_stage_digest "$rewrite_saved")" = "$rewrite_original" ] &&
+    unit_render_check "$dest" || return 1
+  rewrite_dest="$dest"
+  if [ "${dest##*/}" = launch-flash.sh ]; then
+    # Keep local restrictions on who can read or run the launcher.
+    install -m "$rewrite_mode" "$source" "$dest" &&
+      [ "$(stat -c %a -- "$dest")" = "$rewrite_mode" ] &&
+      [ "$(unit_stage_digest "$dest")" = "$rewrite_expected" ] || return 1
+  else
+    unit_stage_put "$rewrite_expected" "$source" "$dest" || return 1
+  fi
+}
+unit_rewrite_verify(){
+  [ -n "${rewrite_dest:-}" ] || return 0
+  [ "$(unit_stage_digest "$rewrite_dest")" = "$rewrite_expected" ] &&
+    [ "$(unit_render_generation "$rewrite_dest" pending)" = "$rewrite_wait" ]
+}
+unit_rewrite_restore(){
+  [ -n "${rewrite_dest:-}" ] || return 0
+  if [ "${rewrite_dest##*/}" = launch-flash.sh ]; then
+    [ "$(unit_stage_digest "$rewrite_saved")" = "$rewrite_original" ] &&
+      install -m "$rewrite_mode" "$rewrite_saved" "$rewrite_dest" &&
+      [ "$(stat -c %a -- "$rewrite_dest")" = "$rewrite_mode" ] &&
+      [ "$(unit_stage_digest "$rewrite_dest")" = "$rewrite_original" ]
+  else
+    [ "$(unit_stage_digest "$rewrite_dest")" != "$rewrite_original" ] || return 0
+    unit_stage_restore "$rewrite_saved" "$rewrite_original" "$STAGE_UNIT" "$rewrite_dest"
+  fi
+}
+unit_rewrite_commit(){
+  local dest="${rewrite_dest:-}" d="$CONFIG_DIR/pending"
+  [ -n "$dest" ] || return 0
+  if [ -f "$d/${dest##*/}" ] || [ -f "$d/$TARGET_UNIT_NAME" ]; then
+    unit_pending_clear "$dest" || return 1
+    if [ "${dest##*/}" = launch-flash.sh ]; then unit_pending_clear "$FLASH_UNIT" || return 1; fi
+    echo "the update that waited for this lane was dropped: ${dest##*/} changed since it was rendered; ./install.sh writes it again"
+  fi
+}
+# A failed probe and a disabled unit can both give a nonzero status.
+# Require the corresponding state before changing any boot links.
+unit_boot_state(){
+  local state rc=0
+  state="$(LC_ALL=C systemctl is-enabled "$1" 2>/dev/null)" || rc=$?
+  case "$rc:$state" in
+    0:enabled|1:disabled) printf '%s\n' "$state"; return 0 ;;
+    4:not-found|1:masked|1:masked-runtime)
+      if [ "${2:-}" = optional ]; then echo disabled; return 0; fi ;;
+  esac
+  echo "ERROR: cannot confirm the boot state of $1 (status $rc). Check systemctl is-enabled $1." >&2
+  return 1
+}
+# On rollback only, re-read an ambiguous answer once before giving up.
+# Both probes must meet the same requirements as at discovery.
+unit_boot_recheck(){
+  unit_boot_state "$1" || unit_boot_state "$1"
+}
+# A command can fail after changing the links or succeed without doing it.
+# Confirm every write, retry once only on evidence it is still needed.
+unit_boot_restore_link(){
+  local unit=$1 want=$2 verb=enable state attempt
+  if [ "$want" = disabled ]; then verb=disable; fi
+  state="$(unit_boot_recheck "$unit")" || return 1
+  for attempt in 1 2; do
+    [ "$state" != "$want" ] || return 0
+    if ! sudo systemctl "$verb" "$unit"; then
+      echo "WARNING: systemctl $verb $unit failed during rollback (attempt $attempt of 2). Checking the boot links." >&2
+    fi
+    state="$(unit_boot_recheck "$unit")" || return 1
+  done
+  [ "$state" = "$want" ] && return 0
+  echo "ERROR: $unit is still $state. Expected $want at boot." >&2
+  return 1
+}
+# Only settle on the new engine if it is definitely enabled. Check all
+# participants before touching any more links. Stop if a probe is ambiguous.
+unit_boot_fallback(){
+  local target=$1 previous
+  shift
+  [ "$(unit_boot_recheck "$target")" = enabled ] || return 1
+  for previous in "$@"; do
+    unit_boot_recheck "$previous" >/dev/null || return 1
+  done
+  for previous in "$@"; do
+    [ "$(unit_boot_recheck "$target")" = enabled ] || return 1
+    unit_boot_restore_link "$previous" disabled || return 1
+  done
+  unit_boot_check "$target" "$@"
+}
+# target, was added, then units enabled before the switch. 0 = restored,
+# 1 = incomplete, 2 = only the new engine, 3 = ambiguous. For 2 and 3 keep
+# the selected settings, any matching ceiling and the original backups.
+unit_boot_undo(){
+  local target=$1 added=$2 previous failed=0 engines=0 restored=0 state
+  local -a sides=() peers=()
+  shift 2
+  for previous in "$@"; do
+    case "$previous" in
+      qwen38-ocr.service|qwen38-clipstral.service) sides+=("$previous"); continue ;;
+    esac
+    peers+=("$previous")
+    engines=$((engines+1))
+    if unit_boot_restore_link "$previous" enabled; then
+      restored=1
+    else
+      failed=1
+    fi
+  done
+  if (( added )); then
+    # Never remove the only known engine. If we cannot remove the
+    # target even after restoring the old links, resolve the conflict.
+    if (( engines && ! restored )) || ! unit_boot_restore_link "$target" disabled; then
+      state="$(unit_boot_recheck "$target")" || state=unknown
+      if [ "$state" = enabled ] && unit_boot_fallback "$target" "${sides[@]}" "${peers[@]}"; then
+        echo "ERROR: rollback could not restore the previous boot selection. $target remains enabled. Check boot links and settings before rebooting." >&2
+        return 2
+      elif [ "$state" != disabled ]; then
+        echo "ERROR: boot selection uncertain. Check the systemd links and saved settings before rebooting." >&2
+        return 3
+      fi
+    fi
+  fi
+  # Never re-enable OCR or Clipstral alongside a newly added Nano.
+  for previous in "${sides[@]}"; do
+    unit_boot_restore_link "$previous" enabled || failed=1
+  done
+  return "$failed"
+}
+# Check the actual state of every unit touched.
+unit_boot_check(){
+  local target=$1 previous
+  shift
+  [ "$(unit_boot_state "$target")" = enabled ] || return 1
+  for previous in "$@"; do
+    [ "$(unit_boot_state "$previous")" = disabled ] || return 1
+  done
+  return 0
+}
+unit_stage_check(){
+  local now
+  unit_stage_locked || return 1
+  now="$(unit_pending_snapshot "$1")" || return 1
+  if [ "$1" != "${stage_destination:-}" ] || [ "$now" != "${stage_selection:-}" ]; then
+    echo "ERROR: the unit or its update changed during the download or render. Retry the Load." >&2
+    return 1
+  fi
+  if [ "$#" -eq 2 ]; then
+    if [ ! -f "$2" ] || [ -L "$2" ]; then
+      echo "ERROR: not a staged service file: $2" >&2
+      return 1
+    fi
+    unit_pending_candidate "$2" || return 1
+  fi
+}
+# A silent failed probe is not a successful one. Recheck both the unit
+# and the waiting bytes even if a new render would have the same base.
+unit_pending_probe(){  # installed unit
+  local src="${CONFIG_DIR:-$HOME/.config/qwen38}/pending/${1##*/}" sha needs
+  sha="$(unit_pending_digest "$src")" || return 1
+  unit_pending_candidate "$src" || return 1
+  needs="$(unit_needs "$src")" || { echo "ERROR: could not check $src" >&2; return 1; }
+  unit_pending_switch "$1" current || return 1
+  [ "$sha" = "$(unit_pending_digest "$src")" ] || { echo "ERROR: $src changed during preparation" >&2; return 1; }
+  printf '%s' "$needs"
+}
+unit_pending_rebase(){  # after an intentional rewrite of a verified wait's unit
+  local base="${CONFIG_DIR:-$HOME/.config/qwen38}/pending/${1##*/}.base" tmp
+  tmp="$(mktemp "$base.XXXXXX")" || return 1
+  unit_pending_digest "$1" > "$tmp" && mv -fT "$tmp" "$base" || { rm -f "$tmp"; return 1; }
+}
+unit_pending_put(){  # rendered file, installed file, optional Flash wrapper (only a marker)
+  (
+    local d="${CONFIG_DIR:-$HOME/.config/qwen38}/pending" n="${2##*/}" tmp sha
+    [ -s "$1" ] || return 1
+    mkdir -p "$d" || return 1
+    tmp="$(mktemp -d "$d/.stage.XXXXXX")" || return 1
+    trap 'rm -rf -- "$tmp"' EXIT
+    sha="$(unit_pending_digest "$2")" || return 1
+    if [ -n "${3:-}" ]; then
+      n=qwen38-flash.service
+      install -m 755 "$1" "$tmp/launch-flash.sh" || return 1
+      if [ -s "$3" ]; then cp "$3" "$tmp/$n" || return 1; else cp "$1" "$tmp/$n" || return 1; fi
+    else
+      cp "$1" "$tmp/$n" || return 1
+    fi
+    if [ -n "${3:-}" ]; then
+      unit_needs "$tmp/launch-flash.sh" > "$tmp/needs" || return 1
+    else
+      unit_needs "$tmp/$n" > "$tmp/needs" || return 1
+    fi
+    if [ -n "${PENDING_RUNTIME:-}" ]; then printf '%s\n' "$PENDING_RUNTIME" >> "$tmp/needs" || return 1; fi
+    printf '%s\n' "$sha" > "$tmp/base" || return 1
+    [ "$sha" = "$(unit_pending_digest "$2")" ] || return 1
+    # Until this point an earlier wait is intact. Invalidate it before replacing
+    # any file, and publish the proof last, also for the two-file Flash wait.
+    # Older readers accepted an absent proof. Leave an explicit invalid one
+    # until all the files of the new generation are in place.
+    printf 'incomplete\n' > "$tmp/invalid" && mv -fT "$tmp/invalid" "$d/$n.base" || return 1
+    mv -fT "$tmp/needs" "$d/$n.needs" || return 1
+    if [ -n "${3:-}" ]; then mv -fT "$tmp/launch-flash.sh" "$d/launch-flash.sh" || return 1; fi
+    mv -fT "$tmp/$n" "$d/$n" || return 1
+    mv -fT "$tmp/base" "$d/$n.base"
+  )
 }
 unit_pending_says(){  # $1 where a unit goes: what its unit waiting in $CONFIG_DIR/pending lacks, in one line
   paste -sd ';' "${CONFIG_DIR:-$HOME/.config/qwen38}/pending/$(basename "$1").needs" 2>/dev/null | sed 's/;/; /g'

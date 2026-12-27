@@ -225,6 +225,7 @@ class SideInstall(unittest.TestCase):
                         f'if [ "${{PENDING_FORCE:-0}}" = 1 ] || {"true" if waits else "false"}; then '
                         f'mkdir -p "{cfg}/pending"; echo "new unit" > "{cfg}/pending/qwen38-{lane}.service"; '
                         f'echo "checkpoint gone" > "{cfg}/pending/qwen38-{lane}.service.needs"; '
+                        f'[ -z "$PENDING_RUNTIME" ] || echo "$PENDING_RUNTIME" >> "{cfg}/pending/qwen38-{lane}.service.needs"; '
                         f'else echo "new unit" > "{etc}/qwen38-{lane}.service"; '
                         f'rm -f "{cfg}/pending/qwen38-{lane}.service" "{cfg}/pending/qwen38-{lane}.service.needs"; fi ;; esac\nexit 0\n')
         inst.chmod(0o755)

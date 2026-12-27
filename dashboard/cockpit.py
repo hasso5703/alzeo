@@ -5823,18 +5823,37 @@ def lane_prepared(lane: str):
 PENDING_DIR = CONFIG_DIR / "pending"
 
 
-def pending_stale(unit: str) -> bool:
-    """A waiting unit records the unit in place it was rendered against (lanes.sh's <unit>.base): a switch
-    since rewrote that unit, and putting the waiting one over it would undo the switch."""
-    launch = PENDING_DIR / "launch-flash.sh" if unit == "qwen38-flash.service" else None
-    in_place = CONFIG_DIR / "launch-flash.sh" if launch is not None else UNIT_DIR / unit
+def pending_state(unit: str) -> str:
+    """Match lanes.sh's unit_pending_state. Only a complete digest proves a switch."""
+    src = PENDING_DIR / unit
+    flash = unit == "qwen38-flash.service"
+    in_place = CONFIG_DIR / "launch-flash.sh" if flash else UNIT_DIR / unit
     base = PENDING_DIR / (unit + ".base")
-    if not base.is_file():
-        return False
     try:
-        return base.read_text().split()[0] != hashlib.sha256(in_place.read_bytes()).hexdigest()
-    except (OSError, IndexError):
-        return True
+        for path in {src, PENDING_DIR / in_place.name, in_place, base}:
+            if not path.is_file() or not path.stat().st_size:
+                return "incomplete"
+        with base.open("rb") as f:
+            digest = f.read(66)
+        if not re.fullmatch(rb"[0-9a-f]{64}\n?", digest):
+            return "incomplete"
+        current = hashlib.sha256(in_place.read_bytes()).hexdigest().encode()
+        return "current" if digest[:64] == current else "stale"
+    except OSError:
+        return "incomplete"
+
+
+def pending_stale(unit: str) -> bool:
+    return pending_state(unit) != "current"
+
+
+def pending_replace(path: Path, data: bytes, mode: int = 0o600):
+    """Make complete private copies before replacing a proof, backup or fixed staging path."""
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        tmp = Path(folder) / "copy"
+        tmp.write_bytes(data)
+        tmp.chmod(mode)
+        os.replace(tmp, path)
 
 
 def pending_units() -> dict:
@@ -5844,13 +5863,16 @@ def pending_units() -> dict:
     out = {}
     for unit in sorted(SERVING_UNITS):
         f = PENDING_DIR / unit
-        if not f.is_file():
+        if not f.is_file() and not (unit == "qwen38-flash.service" and (PENDING_DIR / "launch-flash.sh").is_file()):
             continue
         try:
             lacks = [ln for ln in (PENDING_DIR / (unit + ".needs")).read_text().splitlines() if ln.strip()]
-        except OSError:
+        except (OSError, UnicodeError):
             lacks = []
-        if pending_stale(unit):
+        state = pending_state(unit)
+        if state == "incomplete":
+            lacks = ["stale: incomplete update kept. Run ./install.sh again before loading."]
+        elif state == "stale":
             lacks = ["stale: the unit in place changed since this update waited (a switch); "
                      "it is dropped, ./install.sh writes it again"]
         out[unit] = lacks
@@ -5862,13 +5884,14 @@ def collect_pending():
     return pending_units()
 
 
-def pending_target(unit: str) -> str | None:
+def pending_target(unit: str, src: Path | None = None) -> str | None:
     """The switch target the waiting unit (or launcher) serves, read from the pending file the way unit_target
     reads the one in place. A Load toward ANOTHER target neither prepares nor poses the wait: the switch
     renders the unit in place for the asked target and clears the wait (switch-model.sh, c59e015), so nothing
     is downloaded for the wait's target (third review of v1.52.0, 2026-11-19, GLM 5.3)."""
     launch = PENDING_DIR / "launch-flash.sh" if unit == "qwen38-flash.service" else None
-    src = launch if launch is not None and launch.is_file() else PENDING_DIR / unit
+    if src is None:
+        src = launch if launch is not None and launch.is_file() else PENDING_DIR / unit
     if not src.is_file():
         return None
     try:
@@ -5887,25 +5910,25 @@ def pending_target(unit: str) -> str | None:
 
 @guard
 def collect_pending_targets():
-    return {unit: pending_target(unit) for unit in sorted(SERVING_UNITS) if (PENDING_DIR / unit).is_file()
-            or (unit == "qwen38-flash.service" and (PENDING_DIR / "launch-flash.sh").is_file())}
+    return {unit: pending_target(unit) for unit in sorted(SERVING_UNITS)
+            if (PENDING_DIR / unit).is_file() and not pending_stale(unit)}
 
 
 def patch_waiting_checkpoint(unit: str, src: Path):
     """lanes.sh's patch_served_checkpoint for the checkpoint the unit that waited serves (YaRN for the
     window that unit serves, Arete's fp8 KV declaration, the chat template regenerated from its own
-    snapshot), everything read from the waiting file itself. apply_pending runs it once the unit is IN
+    snapshot), everything read from the verified installed file. apply_pending runs it once the unit is IN
     PLACE: run in the prepare, while the unit previously in place still serves the same snapshot with
     another window, the patch would leave a 1M lane that no longer loads if it restarts before the
     pose (seventh pass of the v1.52.0 reviews, 2026-11-19)."""
     if unit not in PENDING_UNITS:
         return subprocess.CompletedProcess(["bash"], 0, "", "")   # not a unit apply_pending takes: nothing to patch
     lane = "27b" if unit == "qwen38-sglang.service" else "flash"
-    target = pending_target(unit) or ("stock" if lane == "27b" else "flash")
+    target = pending_target(unit, src) or ("stock" if lane == "27b" else "flash")
     try:
         text = src.read_text(errors="replace")
-    except OSError:
-        text = ""
+    except OSError as exc:
+        return subprocess.CompletedProcess(["bash"], 1, "", str(exc))
     if "--model-path" not in text:
         return subprocess.CompletedProcess(["bash"], 0, "", "")   # names no checkpoint: nothing to patch
     return subprocess.run(
@@ -5924,21 +5947,48 @@ def job_apply_pending(job: Job):
     """Put a lane's waiting unit in place, once the box has all it reads (lanes.sh's unit_needs, asked again now):
     through the fixed staging path its exact sudoers line allows, then a daemon-reload. The lane's restart is the
     next step of its Load."""
-    unit = job.params["unit"]
+    # JOB_LOCK only serializes jobs in this process. Share the CLI's nonblocking
+    # directory lock. The descriptor is not inherited by run() or the patch.
+    fd = os.open(CONFIG_DIR, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False, ["Another switch or installation is in progress. Retry the Load."], {"ok": False}
+        return apply_pending_locked(job.params["unit"])
+    finally:
+        os.close(fd)
+
+
+def pending_service_candidate(data: bytes) -> bool:
+    """Check service sections and launch directives like unit_pending_candidate."""
+    if b"\0" in data:
+        return False
+    service = command = continued = False
+    for line in data.removesuffix(b"\n").split(b"\n"):
+        line = line.removesuffix(b"\r").lstrip(b" \t")
+        if line.startswith((b"#", b";")) or (continued and not line):
+            continue
+        skip = continued
+        continued = (len(line) - len(line.rstrip(b"\\"))) % 2 == 1
+        if skip:
+            if re.fullmatch(rb"\[[A-Za-z]+\][ \t]*", line):
+                return False
+            continue
+        if line.startswith(b"["):
+            service = line.rstrip(b" \t") == b"[Service]"
+        if re.match(rb"ExecStart[ \t]*=", line):
+            if not service:
+                return False
+            command = bool(re.match(rb"ExecStart[ \t]*=[ \t]*[^\s\\]", line))
+    return command and not continued
+
+
+def apply_pending_locked(unit: str):
     src = PENDING_DIR / unit
-    if not src.is_file():
-        return True, [f"no update waits for {unit}"], {"ok": True}
-    # the flash lane's serving command is its launcher, the user's file: what waits is that launcher (install.sh)
     launch = PENDING_DIR / "launch-flash.sh" if unit == "qwen38-flash.service" else None
-    # what waits was rendered against the unit in place at the update: a switch since (another target, another window)
-    # rewrote that unit, and putting the waiting one over it would undo the switch (code review of v1.52.0)
-    stale = pending_stale(unit)
-    if stale:
-        for f in (src, launch, PENDING_DIR / (unit + ".needs"), PENDING_DIR / (unit + ".base")):
-            if f is not None:
-                f.unlink(missing_ok=True)
-        return False, [f"{unit} changed since the update that waited for it (a switch): that update was dropped; "
-                       "./install.sh writes it again"], {"ok": False}
+    if not src.is_file() and not (launch and launch.is_file()):
+        return True, [f"no update waits for {unit}"], {"ok": True}
     if launch is not None and not launch.is_file():
         # the flash lane's wait is its launcher's: without it there is nothing to pose (src is a copy of the
         # unit in place, not the new launcher), so the incoherent wait is cleared and refused, and unit_needs
@@ -5947,8 +5997,33 @@ def job_apply_pending(job: Job):
             if f is not None:
                 f.unlink(missing_ok=True)
         return False, [f"{unit}: the launch script that waited is gone: ./install.sh writes it again"], {"ok": False}
+    state = pending_state(unit)
+    if state == "incomplete":
+        return False, [f"{unit}: incomplete update kept. Run ./install.sh again before loading."], {"ok": False}
+    if state == "stale":
+        for f in (src, launch, PENDING_DIR / (unit + ".needs"), PENDING_DIR / (unit + ".base")):
+            if f is not None:
+                f.unlink(missing_ok=True)
+        return False, [f"{unit} changed since the update that waited for it (a switch): that update was dropped; "
+                       "./install.sh writes it again"], {"ok": False}
+    payload = launch or src
+    candidate = payload.read_bytes()
+    # Legacy proofs cover only the installed file. Reject obvious partial
+    # renders even when that proof matches. This is not a full unit parser.
+    if launch:
+        valid = (candidate.startswith(b"#!") and any(line.strip() and not line.lstrip().startswith(b"#")
+                                                      for line in candidate.splitlines())
+                 and subprocess.run(["bash", "-n", "--", str(launch)], capture_output=True, timeout=5).returncode == 0)
+    else:
+        valid = pending_service_candidate(candidate)
+    if not valid or b"\0" in candidate:
+        return False, [f"{unit}: incomplete candidate kept. Run ./install.sh again before loading."], {"ok": False}
+    installed = CONFIG_DIR / launch.name if launch else UNIT_DIR / unit
+    original = installed.read_bytes()
+    base = PENDING_DIR / (unit + ".base")
+    proof = base.read_bytes()
     r = subprocess.run(["bash", "-c", 'set -u; . "$1/lanes/lanes.sh"; unit_needs "$2"', "x", str(REPO_DIR),
-                        str(launch if launch and launch.is_file() else src)],
+                        str(payload)],
                        capture_output=True, text=True, timeout=120)
     # a waiting unit goes in place only when the box has all it reads, its checkpoint included (the Load's
     # prepare fetched it): one that is not there refuses here, rather than leaving a unit that serves in
@@ -5957,90 +6032,67 @@ def job_apply_pending(job: Job):
     if r.returncode != 0 or lacks:
         return False, [f"{unit}'s update still lacks: " + ("; ".join(lacks) or r.stderr.strip()[:200])
                        + " (its Load prepares it first)"], {"ok": False}
-    lines = []
-    if launch is not None:
-        if launch.is_file():
-            tmp = CONFIG_DIR / "launch-flash.sh.pending-tmp"
-            shutil.copyfile(launch, tmp)
-            # the launcher in place is kept beside the pose, as the unit's is below: launch-flash.sh.prev
-            # (only when it differs: a retry after a failed patch reposes the same launcher and must
-            # not overwrite the previous one with the one already in place)
-            try:
-                if (CONFIG_DIR / "launch-flash.sh").read_bytes() != launch.read_bytes():
-                    shutil.copyfile(CONFIG_DIR / "launch-flash.sh", CONFIG_DIR / "launch-flash.sh.prev")
-            except OSError:
-                pass
-            os.chmod(tmp, 0o755)
-            os.replace(tmp, CONFIG_DIR / "launch-flash.sh")
-            # the checkpoint the new launcher serves is patched now that it is in place, never in the
-            # prepare while the launcher previously in place still serves the same snapshot
-            pr = patch_waiting_checkpoint(unit, launch)
-            if pr.returncode != 0:
-                # the launcher is in place but its checkpoint is not patched for it: the wait is KEPT
-                # (the launcher included), its .base naming the launcher in place now, so the next
-                # Load retries the patch instead of dropping the wait as stale; the previous
-                # launcher stays at launch-flash.sh.prev
-                (PENDING_DIR / (unit + ".base")).write_text(
-                    hashlib.sha256((CONFIG_DIR / "launch-flash.sh").read_bytes()).hexdigest() + "\n")
-                audit({"kind": "pending_applied", "unit": unit})
-                return False, [f"{unit}: its new launch script is in place (the previous one is kept at "
-                               f"launch-flash.sh.prev), but its checkpoint could not be patched for it: "
-                               f"{(pr.stderr.strip() or pr.stdout.strip())[-300:]}; the wait is kept, the lane's "
-                               "next Load retries the patch; ./install.sh patches it now"], {"ok": False}
-            launch.unlink()
-        for f in (src, PENDING_DIR / (unit + ".needs"), PENDING_DIR / (unit + ".base")):
-            f.unlink(missing_ok=True)
-        audit({"kind": "pending_applied", "unit": unit})
-        return True, [f"{unit}: its new launch script is in place; its restart applies it"], {"ok": True}
-    stage = CONFIG_DIR / f"{unit}.switch-stage"
-    shutil.copyfile(src, stage)
-    # the unit in place is kept beside the pose, as <unit>.prev: a new one that does not start leaves
-    # the one that served to put back by hand (fifth review of v1.52.0, 2026-11-19: nothing kept it,
-    # the lane was down until a ./install.sh). Only when it differs: a retry after a failed patch
-    # reposes the same unit and must not overwrite the previous one with the one already in place.
-    try:
-        if (UNIT_DIR / unit).read_bytes() != src.read_bytes():
-            shutil.copyfile(UNIT_DIR / unit, CONFIG_DIR / f"{unit}.prev")
-    except OSError:
-        pass
-    out = run(["sudo", "-n", "/usr/bin/install", "-m", "644", str(stage), f"/etc/systemd/system/{unit}"],
-              timeout=60, merge_err=True)
-    if not answered(out):
-        stage.unlink(missing_ok=True)
-        return False, lines + [f"install failed: {str(out).strip()[:200]}"], {"ok": False}
-    stage.unlink(missing_ok=True)
-    # the unit is in place: systemd reloads it whatever the patch below does, so a later reload
-    # (needrestart, another Load, a reboot) never serves the unpatched unit from disk while
-    # systemd still held the previous one
-    out = run(["sudo", "-n", "/usr/bin/systemctl", "daemon-reload"], timeout=60, merge_err=True)
-    reloaded = answered(out)
-    # the checkpoint the new unit serves is patched now that the unit is in place, never in the prepare
-    # while the unit previously in place still serves the same snapshot with another window
-    pr = patch_waiting_checkpoint(unit, src)
-    if pr.returncode != 0:
-        # the unit is in place and reloaded, but its checkpoint is not patched for it: the wait is
-        # KEPT, its .base naming the unit in place now, so the next Load retries the patch instead
-        # of dropping the wait as stale; the previous unit stays at <unit>.prev
-        (PENDING_DIR / (unit + ".base")).write_text(
-            hashlib.sha256((UNIT_DIR / unit).read_bytes()).hexdigest() + "\n")
-        audit({"kind": "pending_applied", "unit": unit})
-        lines = lines + [f"{unit} is in place and reloaded, but its checkpoint could not be patched for it: "
-                         f"{(pr.stderr.strip() or pr.stdout.strip())[-300:]} (the previous unit is kept at "
-                         f"{unit}.prev; the wait is kept, the lane's next Load retries the patch; ./install.sh "
-                         "patches it now)"]
-        if not reloaded:
-            lines.append(f"{unit}: systemd did not reload it: sudo systemctl daemon-reload, then its "
-                         f"restart, applies it ({str(out).strip()[:200]})")
-        return False, lines, {"ok": False}
-    for f in (src, PENDING_DIR / (unit + ".needs"), PENDING_DIR / (unit + ".base")):
-        f.unlink(missing_ok=True)
+
+    def changed():
+        # The check can take up to 120 seconds. A switch or a new render invalidates it.
+        return pending_stale(unit) or base.read_bytes() != proof or payload.read_bytes() != candidate
+
+    refused = False, [f"{unit}: files changed during the update. Check the installed files and retry."], {"ok": False}
+    if changed() or installed.read_bytes() != original:
+        return refused
+    # A retry after a failed patch must preserve the previous working version.
+    backup = CONFIG_DIR / (installed.name + ".prev")
+    if original != candidate:
+        pending_replace(backup, original, 0o700 if launch else 0o600)
+    if launch:
+        pending_replace(installed, candidate, 0o755)
+    else:
+        stage = CONFIG_DIR / f"{unit}.switch-stage"
+        pending_replace(stage, candidate)
+        try:
+            out = run(["sudo", "-n", "/usr/bin/install", "-m", "644", str(stage), f"/etc/systemd/system/{unit}"],
+                      timeout=60, merge_err=True)
+        finally:
+            stage.unlink(missing_ok=True)
+        if not answered(out) and installed.read_bytes() != candidate:
+            return False, [f"install failed: {str(out).strip()[:200]}"], {"ok": False}
+    # Never rebase a different wait, or reload a unit other than the one checked.
+    if installed.read_bytes() != candidate or payload.read_bytes() != candidate or base.read_bytes() != proof:
+        return refused
+    proof = hashlib.sha256(candidate).hexdigest().encode() + b"\n"
+    pending_replace(base, proof)
+    if not launch and not answered(out):
+        # install may have completed before a timeout. No reload on this
+        # uncertain result, and the next attempt must not discard the wait.
+        return False, [f"install failed: {str(out).strip()[:200]}. The wait is kept. Retry the Load."], {"ok": False}
+    # Both the reload and the checkpoint patch can time out. Rebase before
+    # either and recheck after each, including before consuming the wait.
+    reloaded = True
+    if not launch:
+        out = run(["sudo", "-n", "/usr/bin/systemctl", "daemon-reload"], timeout=60, merge_err=True)
+        reloaded = answered(out)
+        if changed():
+            return refused
+    pr = patch_waiting_checkpoint(unit, installed)
+    if changed():
+        return refused
     audit({"kind": "pending_applied", "unit": unit})
+    lines = []
+    if pr.returncode != 0:
+        previous = f" The previous file is kept at {backup.name}." if backup.is_file() else ""
+        lines.append(f"{unit} is in place, but its checkpoint could not be patched for it: "
+                     f"{(pr.stderr.strip() or pr.stdout.strip())[-300:]}.{previous} "
+                     "The update failed and the wait is kept. Its next Load retries the patch.")
+    else:
+        for path in (launch, src, PENDING_DIR / (unit + ".needs"), base):
+            if path is not None:
+                path.unlink(missing_ok=True)
     if not reloaded:
-        # a restart alone keeps systemd's old reading of the unit (it only warns that the file changed on disk):
-        # the reload comes first
-        return False, lines + [f"{unit}: the unit is in place, systemd did not reload it: sudo systemctl "
-                               f"daemon-reload, then its restart, applies it ({str(out).strip()[:200]})"], {"ok": False}
-    return True, lines + [f"{unit}: the update that waited for its Load is in place; its restart applies it"], {"ok": True}
+        lines.append(f"{unit}: the unit is in place, systemd did not reload it: sudo systemctl "
+                     f"daemon-reload, then its restart, applies it ({str(out).strip()[:200]})")
+    if lines:
+        return False, lines, {"ok": False}
+    return True, [f"{unit}: the update that waited for its Load is in place; its restart applies it"], {"ok": True}
 
 
 @guard

@@ -1127,9 +1127,9 @@ jobs:
                              "qwen38-mistral-5-nano.service"}
           values = {
               "TEXT_UNIT_NAME": engines, "TARGET_UNIT_NAME": units, "OTHER_UNIT_NAME": engines,
+              "peer": engines,
               # the units a switch to Nano at boot takes off the boot, and gives back on a rollback
               "NANO_SIDE_UNIT": {"qwen38-ocr.service", "qwen38-clipstral.service"},
-              "NANO_BACK_UNIT": engines | {"qwen38-ocr.service", "qwen38-clipstral.service"},
               "IMAGE_UNIT_NAME": {"qwen38-image.service"},
               "VIDEO_UNIT_NAME": {"qwen38-video.service"},
               "KOLIBRI_UNIT_NAME": {"qwen38-kolibri.service"},
@@ -1192,6 +1192,17 @@ jobs:
               "NANO_STAGE": {"__HOME__/.config/qwen38/" + stage["NANO_STAGE"]},
           }
           seen, bad = 0, []
+          # The rollback shared by both switch paths can restore either state
+          # for any engine, and for Nano's two side services. Check both verbs.
+          library = pathlib.Path("lanes/lanes.sh").read_text()
+          restore = re.search(r"^unit_boot_restore_link\(\)\{\n(.*?)^\}", library, re.M | re.S)
+          if not restore or restore.group(1).count("sudo ") != 1 or 'if ! sudo systemctl "$verb" "$unit"; then' not in restore.group(1):
+              sys.exit("check the privileged calls in unit_boot_restore_link")
+          for unit in sorted(engines | values["NANO_SIDE_UNIT"]):
+              for verb in ("enable", "disable"):
+                  want = f"/usr/bin/systemctl {verb} {unit}"
+                  if want not in allowed:
+                      bad.append(want)
           for raw in script.splitlines():
               line = raw.split(" #", 1)[0].strip()
               if not line or line.startswith(("#", "echo ")):

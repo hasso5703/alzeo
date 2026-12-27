@@ -154,7 +154,8 @@ function renderLanes(){
     const stale = !!pendAll && pendAll.length > 0 && String(pendAll[0]).startsWith('stale:');
     const pend = stale ? null : pendAll;
     setText(c.pickLine, `${TARGET_NAME[target]}.` + (TARGET_LINE[target] ? ` ${TARGET_LINE[target]}.` : '') + (live && target === served ? ' Serving now.' : '')
-      + (stale ? ' An update waited for its Load, but the unit in place changed since (a switch): it is dropped, and ./install.sh writes it again.'
+      + (stale && String(pendAll[0]).startsWith('stale: incomplete') ? ' The incomplete update was kept. Run ./install.sh again before loading.'
+        : stale ? ' An update waited for its Load, but the unit in place changed since (a switch): it is dropped, and ./install.sh writes it again.'
         : pend ? ` An update waits for its Load, which downloads ${pend.length ? pend.join('; ') : 'what it lacks'}; until then it serves the release it served.` : ''));
     const on = !!e && (!UNIT_DOWN.has(st) || !!e.restarting);
     const sameTarget = !laneTarget(unit) || laneTarget(unit) === target;

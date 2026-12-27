@@ -112,6 +112,7 @@ esac''')
 [ "$*" = "systemctl daemon-reload" ]''')
         self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
 case "$*" in
+  "is-enabled qwen38-mistral-5-nano.service") echo disabled; exit 1 ;;
   "is-active --quiet qwen38-"*) case "$3" in
       qwen38-ocr.service|qwen38-speech.service|qwen38-embed.service|qwen38-clipstral.service) exit 0 ;;
   esac ;;
@@ -375,6 +376,54 @@ esac''')
                           ("vllm-auth/vllm_engine_auth.py", "servers/vllm_engine_auth.py")):
             self.assertEqual((self.config / dest).read_bytes(), (REPO / src).read_bytes())
 
+    def test_switch_refuses_a_wait_replaced_during_fetch(self):
+        pending = self.config / "pending" / UNIT
+        pending.parent.mkdir()
+        pending.write_text(self.unit.read_text() + "# generation A\n")
+        (pending.parent / (UNIT + ".base")).write_text(hashlib.sha256(self.unit.read_bytes()).hexdigest())
+        self.env["WAIT"] = str(pending)
+        self.fake("docker", DOCKER.replace('run*)', 'run*) echo "# generation B" >> "$WAIT";'))
+        original = self.unit.read_bytes()
+        log = self.invoke("switch-model.sh", NAME, "--nano-load", "1m", "dedicated", ok=False)
+        self.assertIn("changed during the download", self.output)
+        self.assertIn("generation B", pending.read_text())
+        self.assertEqual(self.unit.read_bytes(), original)
+        self.assertFalse((self.config / "nano-preflight.sh").exists())
+        self.assertNotIn("sudo ", log)
+
+    def test_nano_render_cannot_publish_after_another_install(self):
+        # The second install finishes after Nano selected its cache, before its render is published.
+        self.env.update(PENDING_PUT="1", PENDING_FORCE="1", UNIT_PATH=str(self.unit))
+        self.fake("docker", DOCKER.replace('info*)', 'info*) echo "# second install" >> "$UNIT_PATH";'))
+        log = self.invoke(INSTALL, "--units-only", ok=False)
+        self.assertIn("changed since rendering", self.output)
+        self.assertIn("second install", self.unit.read_text())
+        self.assertFalse((self.config / "pending" / UNIT).exists())
+        self.assertNotIn("sudo install", log)
+
+    def test_switch_refuses_a_unit_changed_during_rendering(self):
+        prior = self.unit.read_bytes()
+        self.env["UNIT_PATH"] = str(self.unit)
+        self.fake("install", '''case "$*" in
+    *nano-preflight.sh*) echo "# updated" >> "$UNIT_PATH" ;;
+esac
+exec /usr/bin/install "$@"''')
+        log = self.invoke("switch-model.sh", NAME, "--nano-load", "1m", "dedicated", ok=False)
+        self.assertIn("changed during rendering", self.output)
+        self.assertEqual(self.unit.read_bytes(), prior + b"# updated\n")
+        self.assertNotIn("sudo ", log)
+
+    def test_switch_rejects_a_link_before_preparing_its_service(self):
+        stage = self.config / (UNIT + ".switch-stage")
+        stage.symlink_to(self.unit)
+        original = self.unit.read_bytes()
+        log = self.invoke("switch-model.sh", NAME, "--nano-load", "1m", "dedicated", ok=False)
+        self.assertIn("unexpected staging path", self.output)
+        self.assertTrue(stage.is_symlink())
+        self.assertEqual(self.unit.read_bytes(), original)
+        self.assertNotIn("sudo ", log)
+        self.assertFalse((self.config / "nano-preflight.sh").exists())
+
     def test_waiting_cache_is_used_for_verification_and_switch_only_while_current(self):
         cache_a = self.home / "a"
         cache_b = self.home / "b"
@@ -393,6 +442,9 @@ esac''')
             self.assertIn(f"Environment=HF_HOME={expected}\n", stage.read_text())
             self.assertTrue(pending.exists())
             self.unit.write_text(self.unit.read_text() + "# a later switch\n")
+
+        (pending.parent / (UNIT + ".base")).unlink()
+        self.assertIn(f"{cache_a}:/hf", self.invoke(INSTALL, "--fetch"))
 
     def test_nano_normalizes_the_mount_without_resolving_symlinks(self):
         root = self.home / "pinned"
@@ -512,8 +564,7 @@ case "$1" in
   systemctl) [ "$2" = daemon-reload ] || [ "$2" = restart ] || exit 82 ;;
   *) exit 83 ;;
 esac''')
-        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
-[ "$*" = "is-active --quiet opencode-web.service" ]''')
+        self.boot_status(web=True)
         config = self.config / "opencode.json"
         config.write_text(json.dumps({"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"}))
         (self.config / "opencode.major").write_text("2\n")
@@ -877,8 +928,7 @@ case "$*" in
   "systemctl daemon-reload"|"systemctl restart opencode-web.service"|"-n systemctl restart opencode-web.service") ;;
   *) exit 83 ;;
 esac''')
-        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
-[ "$*" = "is-active --quiet opencode-web.service" ]''')
+        self.boot_status(web=True)
         config = self.config / "opencode.json"
         global_cfg = self.home / ".config/opencode/opencode.jsonc"
         global_cfg.parent.mkdir()
@@ -948,14 +998,28 @@ exec "$@"''')
                     self.assertEqual(len(calls), 1, log)
                     self.assertIn(int(calls[0]), want, log)
 
+    def boot_status(self, web=False):
+        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
+if [ "$1" = is-enabled ]; then
+  u="$2"
+  [ "$u" = --quiet ] && u="$3"
+  if [ -e "$HOME/on-$u" ]; then
+    [ "$2" = --quiet ] || echo enabled
+    exit 0
+  fi
+  [ "$2" = --quiet ] || echo disabled
+  exit 1
+fi
+''' + ('[ "$*" = "is-active --quiet opencode-web.service" ]' if web else "exit 1"))
+
     def test_nano_boot_only_defers_clients_and_web_until_the_next_start(self):
         self.fake("sudo", '''echo "sudo $*" >>"$LOG"
 case "$*" in
-  "systemctl daemon-reload"|"systemctl enable qwen38-mistral-5-nano.service") ;;
+  "systemctl daemon-reload") ;;
+  "systemctl enable qwen38-mistral-5-nano.service") touch "$HOME/on-$3" ;;
   *) exit 83 ;;
 esac''')
-        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
-[ "$*" = "is-active --quiet opencode-web.service" ]''')
+        self.boot_status(web=True)
         config = self.config / "opencode.json"
         current = json.dumps({"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"})
         config.write_text(current)
@@ -963,6 +1027,7 @@ esac''')
         # every target's --boot-only is Nano's --nano-boot-only (tests/test_switch_boot_only.py)
         for option in ("--nano-boot-only", "--boot-only"):
             with self.subTest(option=option):
+                (self.home / ("on-" + UNIT)).unlink(missing_ok=True)
                 (self.config / "nano-client-on-start").unlink(missing_ok=True)
                 log = self.invoke("switch-model.sh", NAME, option)
                 self.assertIn("sudo systemctl enable " + UNIT, log)
@@ -976,21 +1041,83 @@ esac''')
         self.preflight(NAME)
         self.assertEqual(json.loads(config.read_text())["model"], f"{NAME}/{NAME}", self.output)
 
-    def test_boot_selection_rolls_back_after_any_failed_step(self):
-        old = "qwen38-sglang.service"
+    def test_replaced_directory_keeps_another_switchs_files(self):
         (self.config / "opencode.off").touch()
-        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
-case "$1" in
-  is-enabled) [ -e "$HOME/on-$3" ] ;;
-  *) exit 1 ;;
-esac''')
+        self.boot_status()
         self.fake("sudo", '''echo "sudo $*" >>"$LOG"
 case "$1" in
   install) [ "$5" = "$LANES_UNIT_DIR/qwen38-mistral-5-nano.service" ] || exit 81
+           /usr/bin/install "$2" "$3" "$4" "$5" || exit 82 ;;
+  systemctl)
+    case "$2" in enable) touch "$HOME/on-$3" ;; disable) rm -f -- "$HOME/on-$3" ;; esac
+    if [ "$2" = daemon-reload ] && [ ! -e "$HOME/prior" ]; then
+      set -e
+      dir="$HOME/.config/qwen38"
+      name=qwen38-mistral-5-nano.service
+      mv "$dir" "$HOME/prior"
+      mkdir -p "$dir/pending"
+      echo peer > "$dir/$name.switch-stage"
+      cp "$LANES_UNIT_DIR/$name" "$dir/pending/$name"
+      sha256sum "$LANES_UNIT_DIR/$name" | cut -d' ' -f1 > "$dir/pending/$name.base"
+    fi ;;
+  *) exit 84 ;;
+esac''')
+        self.invoke("switch-model.sh", NAME, "--nano-profile", "128k", "compact", ok=False)
+        self.assertIn("configuration directory changed", self.output)
+        self.assertEqual((self.config / (UNIT + ".switch-stage")).read_text(), "peer\n")
+        waiting = self.config / "pending" / UNIT
+        self.assertEqual(waiting.read_bytes(), self.unit.read_bytes())
+        self.assertEqual((waiting.parent / (UNIT + ".base")).read_text().strip(),
+                         hashlib.sha256(self.unit.read_bytes()).hexdigest())
+
+    def test_an_unknown_nano_boot_state_preserves_the_installed_service(self):
+        (self.config / "opencode.off").touch()
+        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
+if [ "$1" = is-enabled ]; then touch "$HOME/missed"; fi
+exit 1''')
+        before = self.unit.read_bytes()
+        log = self.invoke("switch-model.sh", NAME, "--nano-profile", "128k", "compact", ok=False)
+        self.assertTrue((self.home / "missed").exists(), log)
+        self.assertNotIn("sudo ", log)
+        self.assertEqual(self.unit.read_bytes(), before)
+
+    def test_boot_selection_rolls_back_after_any_failed_step(self):
+        old = "qwen38-sglang.service"
+        (self.config / "opencode.off").touch()
+        self.boot_status()
+        # Intervene after the real renderer, before the switch inspects its output.
+        stage = self.config / (UNIT + ".switch-stage")
+        self.env["TEST_STAGE"] = str(stage)
+        self.fake("bash", '''[ "$2" = --switch-stage ] || exec /bin/bash "$@"
+set -e
+/bin/bash "$@"
+case "$FAIL" in
+  symlink|hardlink)
+    mv "$TEST_STAGE" "$HOME/rendered-$FAIL"
+    if [ "$FAIL" = symlink ]; then
+      ln -s "$HOME/rendered-$FAIL" "$TEST_STAGE"
+    else
+      ln "$HOME/rendered-$FAIL" "$TEST_STAGE"
+    fi ;;
+  render) touch "$HOME/once-$FAIL"; exit 86 ;;
+  *) exit 0 ;;
+esac
+touch "$HOME/once-$FAIL"''')
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$1" in
+  install) [ "$5" = "$LANES_UNIT_DIR/qwen38-mistral-5-nano.service" ] || exit 81
+           # Change both sides of the old post-install comparison, only on the first copy.
+           if [ "$FAIL" = mutate ] && [ ! -e "$HOME/once-$FAIL" ]; then
+             echo '# changed' >> "$4" && touch "$HOME/once-$FAIL" || exit 82
+           fi
            /usr/bin/install "$2" "$3" "$4" "$5" || exit 82
            step=install ;;
   systemctl)
     step=$2
+    if [ "$FAIL" = "silent-$step" ] && [ ! -e "$HOME/once-$FAIL" ]; then
+      touch "$HOME/once-$FAIL"
+      exit 0
+    fi
     case "$2" in
       enable) touch "$HOME/on-$3" ;;
       disable) rm -f -- "$HOME/on-$3" ;;
@@ -1008,7 +1135,18 @@ fi''')
         waiting = self.config / "pending" / UNIT
         waiting.parent.mkdir()
         waiting.write_bytes(prior)
-        for step in ("install", "enable", "disable", "daemon-reload"):
+        # A partial wait must fail before even the first copy. Exercise
+        # rollback at each later step with a complete wait.
+        proof = waiting.parent / (UNIT + ".base")
+        log = self.invoke("switch-model.sh", NAME, "--nano-profile", "128k", "compact", ok=False)
+        self.assertIn("incomplete update", self.output)
+        self.assertNotIn("sudo ", log)
+        self.assertEqual(waiting.read_bytes(), prior)
+        self.assertEqual(self.unit.read_bytes(), prior)
+        expected = hashlib.sha256(prior).hexdigest() + "\n"
+        proof.write_text(expected)
+        for step in ("install", "enable", "disable", "daemon-reload", "render", "symlink", "hardlink",
+                     "mutate", "silent-enable", "silent-disable"):
             with self.subTest(step=step):
                 self.env["FAIL"] = step
                 log = self.invoke("switch-model.sh", NAME, "--nano-profile", "128k", "compact", ok=False)
@@ -1016,21 +1154,24 @@ fi''')
                 self.assertEqual(self.unit.read_bytes(), prior)
                 self.assertEqual(sorted(p.name for p in self.home.glob("on-*")), ["on-" + old])
                 self.assertEqual(waiting.read_bytes(), prior)
-                self.assertFalse((self.config / (UNIT + ".switch-stage")).exists())
+                self.assertEqual(proof.read_text(), expected)
+                self.assertFalse(os.path.lexists(stage))
+                if step in ("render", "symlink", "hardlink"):
+                    self.assertNotIn("sudo ", log)
+                if step == "mutate":
+                    self.assertEqual(log.count("sudo install "), 2)
+                    self.assertNotIn("sudo systemctl enable ", log)
         self.env["FAIL"] = ""
         self.invoke("switch-model.sh", NAME, "--nano-profile", "128k", "compact")
         self.assertEqual(sorted(p.name for p in self.home.glob("on-*")), ["on-" + UNIT])
         self.assertNotEqual(self.unit.read_bytes(), prior)
         self.assertFalse(waiting.exists())
+        self.assertFalse(proof.exists())
 
     def test_nano_at_boot_takes_ocr_and_clipstral_off_the_boot_and_back_on_a_rollback(self):
         # code review of v1.70.0: left enabled, OvisOCR3 and Clipstral failed after Nano at every boot
         (self.config / "opencode.off").touch()
-        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
-case "$1" in
-  is-enabled) [ -e "$HOME/on-$3" ] ;;
-  *) exit 1 ;;
-esac''')
+        self.boot_status()
         self.fake("sudo", '''echo "sudo $*" >>"$LOG"
 case "$1" in
   install) /usr/bin/install "$2" "$3" "$4" "$5" || exit 82 ;;
@@ -1062,14 +1203,92 @@ esac''')
                     self.assertIn("no longer starts at boot", self.output)
                     self.assertEqual(on, ["on-qwen38-embed.service", "on-" + UNIT])
 
+    def test_restore_failure_never_disables_the_last_engine_or_restores_sides_alongside_nano(self):
+        self.boot_status()
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$1" in
+  install) /usr/bin/install "$2" "$3" "$4" "$5" || exit 82 ;;
+  systemctl)
+    case "$2" in
+      enable)
+        if [ "$3" = "$LOSE" ]; then
+          if [ "$AFTER" = 1 ]; then touch "$HOME/on-$3"; fi
+          exit 85
+        fi
+        touch "$HOME/on-$3" ;;
+      disable)
+        if [ "$3" = "$LOSE" ] && [ "$3" = qwen38-mistral-5-nano.service ]; then exit 85; fi
+        rm -f -- "$HOME/on-$3" ;;
+      daemon-reload) exit 87 ;;
+      *) exit 83 ;;
+    esac ;;
+  *) exit 84 ;;
+esac''')
+        old, ocr, clip = "qwen38-sglang.service", "qwen38-ocr.service", "qwen38-clipstral.service"
+        marker = self.config / "nano-client-on-start"
+        for lose, after, expected in ((old, 0, [UNIT]), (old, 1, [old, ocr, clip]),
+                                      (ocr, 0, [old, clip]), (UNIT, 1, [UNIT])):
+            with self.subTest(lose=lose, after=after):
+                marker.unlink(missing_ok=True)
+                for f in self.home.glob("on-*"):
+                    f.unlink()
+                for name in (old, ocr, clip):
+                    (self.home / ("on-" + name)).touch()
+                self.env.update(LOSE=lose, AFTER=str(after))
+                log = self.invoke("switch-model.sh", NAME, "--nano-profile", "128k", "compact", ok=False)
+                self.assertIn("sudo systemctl disable " + old, log)
+                self.assertEqual(sorted(p.name[3:] for p in self.home.glob("on-*")), sorted(expected))
+                if expected == [UNIT]:
+                    self.assertIn("remains enabled", self.output)
+                    self.assertNotIn("sudo systemctl enable " + ocr, log)
+                    self.assertTrue(marker.read_text().endswith("\n1\n"))
+                else:
+                    self.assertFalse(marker.exists())
+
+    def test_marker_rename_is_the_commit_point_even_when_mv_reports_failure(self):
+        self.boot_status()
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$1" in
+  install) /usr/bin/install "$2" "$3" "$4" "$5" ;;
+  systemctl)
+    case "$2" in
+      enable) touch "$HOME/on-$3" ;;
+      disable) rm -f -- "$HOME/on-$3" ;;
+      daemon-reload) ;;
+      *) exit 83 ;;
+    esac ;;
+  *) exit 84 ;;
+esac''')
+        self.fake("mv", '''for arg do dest=$arg; done
+case "$dest" in
+  */nano-client-on-start)
+    echo "injected $POINT" >>"$LOG"
+    if [ "$POINT" = after ]; then /usr/bin/mv "$@" || exit 83; fi
+    exit 87 ;;
+  *) exec /usr/bin/mv "$@" ;;
+esac''')
+        old = "qwen38-sglang.service"
+        marker = self.config / "nano-client-on-start"
+        initial = self.unit.read_bytes()
+        for point in ("before", "after"):
+            with self.subTest(point=point):
+                marker.write_text("previous\n0\n")
+                (self.home / ("on-" + old)).touch()
+                self.env["POINT"] = point
+                log = self.invoke("switch-model.sh", NAME, "--nano-profile", "128k", "compact", ok=False)
+                self.assertIn("injected " + point, log)
+                self.assertNotRegex(log, r"sudo systemctl (?:restart|start|stop) ")
+                keep = point == "after"
+                self.assertEqual([p.name[3:] for p in self.home.glob("on-*")], [UNIT if keep else old])
+                self.assertEqual(marker.read_text(), f"{self.repo}\n1\n" if keep else "previous\n0\n")
+                self.assertEqual(self.unit.read_bytes() != initial, keep)
+                if keep:
+                    self.assertIn("Nano selection already published", self.output)
+
     def test_the_start_marker_says_nano_boots_whenever_it_does(self):
         # code review of v1.70.0: a 0 written for a Load that gave Nano the boot, or on a box that boots it already,
         # let the start of another lane take the clients for good
-        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
-case "$1" in
-  is-enabled) [ -e "$HOME/on-$3" ] ;;
-  *) exit 1 ;;
-esac''')
+        self.boot_status()
         self.fake("sudo", '''echo "sudo $*" >>"$LOG"
 case "$1" in
   install) /usr/bin/install "$2" "$3" "$4" "$5" ;;

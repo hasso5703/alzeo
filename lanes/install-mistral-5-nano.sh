@@ -92,7 +92,7 @@ WEIGHTS_GB="$MISTRAL_5_NANO_GB"
 source_unit="$INSTALLED"
 pending="$CONFIG_DIR/pending/$UNIT"
 if [[ $ACTION != uninstall && -z ${MISTRAL_5_NANO_HF_CACHE:-} && -f $pending && -f $INSTALLED ]]; then
-  if [[ ! -f $pending.base ]] || { read -r base _ < "$pending.base" && [[ $base == "$(sha256sum "$INSTALLED" | cut -d' ' -f1)" ]]; }; then
+  if [ "$(unit_pending_state "$INSTALLED")" = current ] && unit_pending_candidate "$pending"; then
     source_unit="$pending"
   fi
 fi

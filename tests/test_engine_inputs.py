@@ -12,6 +12,7 @@ import importlib.util
 import inspect
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -380,7 +381,8 @@ class AUnitIsPutInPlaceDatedByWhatItsEngineReads(unittest.TestCase):
         for script in ("install.sh", "install-image.sh", "install-video.sh"):
             with self.subTest(script=script):
                 text = (REPO / where(script)).read_text()
-                self.assertIn('UNIT_PUT="$(unit_put "', text)
+                helper = "unit_put_locked" if script == "install.sh" else "unit_put"
+                self.assertIn(f'UNIT_PUT="$({helper} "', text)
                 self.assertNotRegex(text, r'sudo install -m 644 "\$(RENDER|TMP_UNIT)"')
         # the three vLLM lanes' installers, through what they share (vllm-lane.sh)
         shared = (REPO / "lanes/vllm-lane.sh").read_text()
@@ -535,15 +537,19 @@ class TheInstallerDecides(unittest.TestCase):
         start = text.index("# Kept only when the running engine started after every file it reads")
         end = text.index('[ "$ENGINE_KEEP" -eq 1 ] || { sudo systemctl stop "$UNIT_NAME"; sudo systemctl start "$UNIT_NAME"; }')
         t = pathlib.Path(tempfile.mkdtemp(prefix="engine-decide-"))
+        self.addCleanup(shutil.rmtree, t)
         (t / "python3").write_text(f'#!/bin/sh\necho "{fp_after}"\n')
         (t / "curl").write_text(f"#!/bin/sh\nexit {0 if health else 22}\n")
         for n in ("python3", "curl"):
             (t / n).chmod(0o755)
         script = ("set -euo pipefail\nstep(){ echo \"STEP $*\"; }\n"
                   f'ENGINE_RUNNING_IT="{running}"; ENGINE_FP_BEFORE="{fp_before}"; LANE=27b; PORT=30000\n'
-                  f'REPO_DIR=/r; ENGINE_UNIT_PATH=/u; CONFIG_DIR={t}; HF_CACHE=/h; ENGINE_CKPTS=(a@b); OTHER_UNIT=""\n'
+                  f'REPO_DIR=/r; ENGINE_UNIT_PATH=/u; CONFIG_DIR={shlex.quote(str(t))}; HF_CACHE=/h; ENGINE_CKPTS=(a@b); OTHER_UNIT=""\n'
+                  f'source {shlex.quote(str(REPO / "lanes/lanes.sh"))}\n'
+                  'unit_render_begin "$CONFIG_DIR/switch-generation"\n'
+                  'engine_loads(){ return 1; }\n'
                   + (f"RESTART_ENGINE={restart}\n" if restart else "")
-                  + text[start:end] + 'echo "KEEP=$ENGINE_KEEP"\n')
+                  + text[start:end] + 'unit_pending_unlock\necho "KEEP=$ENGINE_KEEP"\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{t}:/usr/bin:/bin"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -578,7 +584,7 @@ class TheInstallerDecides(unittest.TestCase):
         # the next run restarted it: on the reference box every second run did, until the
         # unit and the flash launcher were compared first (the template, in patch-template.py).
         text = (REPO / "install.sh").read_text()
-        self.assertIn('UNIT_PUT="$(unit_put "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME")"', text)
+        self.assertIn('UNIT_PUT="$(unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME")"', text)
         self.assertNotIn('sudo install -m 644 "$TMP_UNIT"', text, "the unit goes in through unit_put alone")
         # the launcher is installed in the branch where the comparison found a difference,
         # and only there (it also says which of the two happened, since 2026-09-30)

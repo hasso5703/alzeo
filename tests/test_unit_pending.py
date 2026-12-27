@@ -4,6 +4,7 @@ unit_needs says what a lane's unit reads that the box lacks (an image, a checkpo
 draft, a model named by its path); unit_put, with PENDING_PUT=1, leaves a lane that can serve as it is when its new
 unit reads what the box lacks: the new unit waits in $CONFIG_DIR/pending/, what it lacks beside it, for the lane's
 Load. Run against a docker and a Hugging Face cache of the test's own."""
+import hashlib
 import json
 import os
 import pathlib
@@ -375,6 +376,238 @@ class UnitPutOnAnUpdate(unittest.TestCase):
         os.utime(self.b.unit, (1_700_000_000, 1_700_000_000))
         self.pending = self.b.config / "pending" / self.b.unit.name
 
+    def test_failed_first_probe_changed_base_or_failed_install_keeps_prior_wait(self):
+        self.b.put(self.b.text(img=NEW_IMG))
+        rendered = self.b.d / "candidate"
+        rendered.write_text("next")
+        old = self.b.unit.read_bytes()
+        before = {f.name: f.read_bytes() for f in self.pending.parent.iterdir()}
+        for fault in ('unit_needs(){ return 7; }',
+                      f'unit_needs(){{ echo switched > "{self.b.unit}"; [ "$1" != "{rendered}" ] || echo missing; }}',
+                      'sudo(){ if [ "$1" = install ]; then return 7; else "$@"; fi; }'):
+            with self.subTest(fault=fault):
+                self.b.unit.write_bytes(old)
+                r = self.b.sh(f'{fault}\nunit_put "{rendered}" "{self.b.unit}"', {"PENDING_PUT": "1"})
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(self.b.unit.read_bytes(), b"switched\n" if "switched" in fault else old)
+                self.assertEqual({f.name: f.read_bytes() for f in self.pending.parent.iterdir()}, before)
+
+    def test_snapshot_rejects_an_incomplete_wait_and_sees_replacements(self):
+        self.b.put(self.b.text(img=NEW_IMG))
+        snapshot = f'unit_pending_snapshot "{self.b.unit}"'
+        before = self.b.sh(snapshot)
+        self.assertEqual(before.returncode, 0)
+        self.pending.write_text("[Service]\n")
+        self.assertNotEqual(self.b.sh(snapshot).returncode, 0)
+        self.pending.write_text(service("new generation"))
+        after = self.b.sh(snapshot)
+        self.assertEqual(after.returncode, 0)
+        self.assertNotEqual(before.stdout, after.stdout)
+        self.pending.with_name(self.pending.name + ".base").unlink()
+        self.assertNotEqual(self.b.sh(snapshot).returncode, 0)
+
+    def test_switch_after_unlock_blocks_stale_activation(self):
+        install = (REPO / "install.sh").read_text()
+        switch = (REPO / "switch-model.sh").read_text()
+        fetched = switch[switch.index("fetched(){"):switch.index("boot_only_end(){")]
+        proof = install[install.index("prove_text_lane(){"):install.index("\n}", install.index("prove_text_lane(){"))+2]
+        qwen = install[install.index('        step "Starting the Qwen4 35B-A3B lane'):
+                       install.index('        echo "OK: the Qwen4 35B-A3B lane serves')]
+        primary = install[install.index("ENGINE_KEEP=0; ENGINE_WHY="):install.index("# A unit that dies at load")]
+        common = fetched + proof + """
+FETCH_ONLY=0; QWEN4_START_MIN=25; PORT=30000; KEY=dummy
+ENGINE_RUNNING_IT=yes; ENGINE_FP_BEFORE=same; ENGINE_UNIT_PATH=x; HF_CACHE=x; ENGINE_CKPTS=(x); REPO_DIR=x
+UNIT_NAME=qwen38-sglang.service; OTHER_UNIT=qwen38-flash.service
+if [ "$LANE" = flash ]; then UNIT_NAME=qwen38-flash.service; OTHER_UNIT=qwen38-sglang.service; fi
+step(){ :; }
+die(){ exit 90; }
+sudo(){ echo "action $*"; }
+systemctl(){ case $1 in is-active) return 0;; show) echo 0;; esac; }
+engine_loads(){ return 1; }
+python3(){ echo same; }
+interleave(){ (fetched "$OTHER_UNIT"; text_lane_note "$OTHER_UNIT") || exit 91; }
+curl(){ if [ "$LANE" = qwen4 ]; then exit 92; fi; interleave; [ "$KEEP" = 1 ]; }
+unit_pending_lock
+unit_render_begin "$CONFIG_DIR/switch-generation"
+unit_pending_unlock
+"""
+        for lane, keep in (("qwen4", "0"), ("27b", "0"), ("27b", "1"), ("flash", "0"), ("flash", "1")):
+            with self.subTest(lane=lane, keep=keep):
+                r = self.b.sh(common + ("interleave\n" + qwen if lane == "qwen4" else primary),
+                              {"LANE": lane, "KEEP": keep})
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("changed since rendering", r.stderr)
+                self.assertNotIn("action ", r.stdout)
+                self.assertFalse((self.b.config / "install-starts").exists())
+                other = "sglang" if lane == "flash" else "flash"
+                self.assertEqual((self.b.config / "text-lane").read_text().strip(), f"qwen38-{other}.service")
+
+    def test_a_switch_while_downloading_invalidates_the_install_boot_decision(self):
+        install = (REPO / "install.sh").read_text()
+        switch = (REPO / "switch-model.sh").read_text()
+        fetched = switch[switch.index("fetched(){"):switch.index("boot_only_end(){")]
+        read = install[install.index('FLASH_UNIT_PATH="/etc/systemd/system/qwen38-flash.service"'):
+                       install.index("KOLIBRI_UNIT_PATH=")]
+        check = install[install.index('if [ "$LANE" != flash ]; then\n  unit_pending_lock'):
+                        install.index("apply_context_configs              # the configs")]
+        for fetch_only in (1, 0, 0, 1):
+            with self.subTest(fetch=fetch_only):
+                r = self.b.sh(fetched + '\nPLAN_ONLY=0; LANE=27b; SGL_UNIT_PATH="$HOME/untouched"\n' + read +
+                              f'\n(FETCH_ONLY={fetch_only}; fetched Nano)\n' + check + '\necho installing')
+                self.assertEqual(r.returncode, 0 if fetch_only else 1, r.stderr)
+                if fetch_only:
+                    self.assertIn("installing", r.stdout)
+                else:
+                    self.assertIn("changed since rendering", r.stderr)
+                    self.assertNotIn("installing", r.stdout)
+
+    def test_no_switch_stamp_for_discovery_or_a_surprising_path(self):
+        install = (REPO / "install.sh").read_text()
+        switch = (REPO / "switch-model.sh").read_text()
+        fetched = switch[switch.index("fetched(){"):switch.index("boot_only_end(){")]
+        read = install[install.index('FLASH_UNIT_PATH="/etc/systemd/system/qwen38-flash.service"'):
+                       install.index("KOLIBRI_UNIT_PATH=")]
+        for plan in (1, 0):
+            r = self.b.sh(f'CONFIG_DIR="$HOME/new"; PLAN_ONLY={plan}; SGL_UNIT_PATH="$HOME/untouched"\n' + read)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertFalse((self.b.d / "new").exists())
+        stamp = self.b.config / "switch-generation"
+        for link in (False, True):
+            if link:
+                stamp.unlink()
+                stamp.symlink_to(self.b.unit)
+            else:
+                stamp.write_text("custom")
+            original = stamp.read_bytes()
+            r = self.b.sh(fetched + '\nFETCH_ONLY=0; fetched Nano')
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("unexpected switch stamp", r.stderr)
+            self.assertEqual(stamp.is_symlink(), link)
+            self.assertEqual(stamp.read_bytes(), original)
+            self.assertNotIn("cache; switching", r.stdout)
+
+    def test_install_keeps_the_writer_lock_until_the_boot_selection_is_recorded(self):
+        install = (REPO / "install.sh").read_text()
+        after = install.split('UNIT_PUT="$(unit_put_locked "$TMP_UNIT"', 1)[1].split("\n", 1)[1]
+        after = after.split('[ "$UNIT_PUT" != deps ]', 1)[0]
+        choose = install.split('if [ -z "$ATS_CANNOT" ] && [ "$SIDE_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then\n'
+                               '  sudo systemctl enable "$UNIT_NAME"', 1)[1].split("\nelse", 1)[0]
+        r = self.b.sh('UNIT_NAME=qwen38-sglang.service\nunit_pending_lock\n' + after +
+                      '\nif flock -n "$CONFIG_DIR" true; then echo lost-lock >&2; exit 83; fi\n' + choose +
+                      '\nflock -n "$CONFIG_DIR" true')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.b.config / "text-lane").read_text().strip(), "qwen38-sglang.service")
+
+    def test_render_guard_stops_old_install_even_if_it_would_only_clear_a_wait(self):
+        self.b.put(self.b.text(img=NEW_IMG))
+        incoming = self.b.d / "new"
+        incoming.write_text(service("new install"))
+        for candidate in (self.b.unit, incoming):
+            with self.subTest(candidate=candidate):
+                r = self.b.sh(f'unit_render_begin "{self.b.unit}"\n'
+                              f'echo "# another wait" >> "{self.pending}"\n'
+                              f'unit_put "{candidate}" "{self.b.unit}"')
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("changed since rendering", r.stderr)
+                self.assertIn("another wait", self.pending.read_text())
+                self.assertEqual(self.b.unit.read_text(), self.b.text())
+
+    def test_render_guard_allows_first_install_and_repair_of_unchanged_torn_wait(self):
+        self.b.unit.unlink()
+        incoming = self.b.d / "new"
+        incoming.write_text(service("new install"))
+        script = f'unit_render_begin "{self.b.unit}"\nunit_put "{incoming}" "{self.b.unit}"'
+        first = self.b.sh(script)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(self.b.unit.read_bytes(), incoming.read_bytes())
+        self.pending.parent.mkdir(exist_ok=True)
+        self.pending.write_text("")
+        r = self.b.sh(script, {"PENDING_PUT": "1", "PENDING_FORCE": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.pending.read_bytes(), incoming.read_bytes())
+        self.assertEqual(self.b.sh(f'unit_pending_state "{self.b.unit}"').stdout.strip(), "current")
+
+    def test_render_guard_notices_a_concurrent_flash_launcher_or_wrapper(self):
+        launch = self.b.config / "launch-flash.sh"
+        wrapper = self.b.d / "qwen38-flash.service"
+        for path in (launch, wrapper):
+            with self.subTest(path=path):
+                r = self.b.sh(f'LANES_UNIT_DIR="{self.b.d}"\nunit_render_begin "{launch}"\n'
+                              f'echo other > "{path}"\nunit_render_check "{launch}"')
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("changed since rendering", r.stderr)
+
+    def test_another_writer_is_refused_before_any_change(self):
+        import fcntl
+        fd = os.open(self.b.config, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            rendered = self.b.d / "candidate"
+            rendered.write_text("next")
+            r = self.b.sh(f'unit_put "{rendered}" "{self.b.unit}"')
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(self.b.unit.read_text(), self.b.text())
+        finally:
+            os.close(fd)
+
+    def test_forced_runtime_is_published_with_the_wait(self):
+        lines = "runtime x\nruntime y\n"
+        r = self.b.sh(f'unit_pending_put "{self.b.unit}" "{self.b.unit}"',
+                      {"PENDING_RUNTIME": lines.rstrip()})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.pending.with_name(self.pending.name + ".needs").read_text(), lines)
+
+    def test_flash_proof_names_the_launcher_even_without_a_wrapper(self):
+        launch = self.b.config / "launch-flash.sh"
+        launch.write_text("old")
+        new = self.b.d / "new"
+        new.write_text("new")
+        r = self.b.sh(f'unit_pending_put "{new}" "{launch}" "{self.b.d}/absent"\n'
+                      f'unit_pending_state "{launch}"')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "current")
+        launch.write_text("switched")
+        self.assertEqual(self.b.sh(f'unit_pending_state "{launch}"').stdout.strip(), "stale")
+        (self.pending.parent / "qwen38-flash.service.base").unlink()
+        self.assertEqual(self.b.sh(f'unit_pending_state "{launch}"').stdout.strip(), "incomplete")
+
+    def test_failed_stage_keeps_the_previous_wait(self):
+        self.assertEqual(self.b.put(self.b.text(img=NEW_IMG)), "PUT=pending")
+        before = {p.name: p.read_bytes() for p in self.pending.parent.iterdir()}
+        new = self.b.d / "candidate"
+        new.write_text("replacement\n")
+        for fault in ("unit_needs(){ return 1; }", "sha256sum(){ return 1; }",
+                      f'unit_needs(){{ echo switched > "{self.b.unit}"; }}'):
+            with self.subTest(fault=fault):
+                r = self.b.sh(f'{fault}\nunit_pending_put "{new}" "{self.b.unit}"')
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual({p.name: p.read_bytes() for p in self.pending.parent.iterdir()}, before)
+
+    def test_incomplete_publish_cannot_reuse_a_valid_base(self):
+        self.assertEqual(self.b.put(self.b.text(img=NEW_IMG)), "PUT=pending")
+        new = self.b.d / "candidate"
+        new.write_text("replacement\n")
+        r = self.b.sh('mv(){ case "$2" in */base) return 1;; esac; command mv "$@"; }\n'
+                      f'unit_pending_put "{new}" "{self.b.unit}"')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.b.sh(f'unit_pending_state "{self.b.unit}"').stdout.strip(), "incomplete")
+        self.assertEqual(self.b.unit.read_text(), self.b.text())
+
+    def test_only_the_full_digest_of_a_present_unit_is_current(self):
+        self.assertEqual(self.b.put(self.b.text(img=NEW_IMG)), "PUT=pending")
+        base = self.pending.with_name(self.pending.name + ".base")
+        sha = base.read_bytes().strip()
+        for value in (None, b"", sha[:-1], sha + b"\n\n", sha + b" ignored", sha + b"\0",
+                      sha, sha + b"\n", b"0" * 64):
+            with self.subTest(value=value):
+                base.unlink(missing_ok=True)
+                if value is not None:
+                    base.write_bytes(value)
+                expected = "current" if value in (sha, sha + b"\n") else "stale" if value == b"0" * 64 else "incomplete"
+                self.assertEqual(self.b.sh(f'unit_pending_state "{self.b.unit}"').stdout.strip(), expected)
+        self.b.unit.unlink()
+        self.assertEqual(self.b.sh(f'unit_pending_state "{self.b.unit}"').stdout.strip(), "incomplete")
+
     def test_a_new_unit_that_reads_what_the_box_lacks_waits_and_the_lane_stays_as_it_was(self):
         new = self.b.text(img=NEW_IMG)
         self.assertEqual(self.b.put(new), "PUT=pending")
@@ -617,17 +850,19 @@ class PrepareReadsTheWaitingUnit(unittest.TestCase):
         block = text[text.index("  # an update left its new unit waiting for this Load"):text.index("  img=\"$(engine_image \"$unit\")\"")]
         d = pathlib.Path(tempfile.mkdtemp(prefix="prepare-pending-"))
         (d / "pending").mkdir()
+        (d / "qwen38-sglang.service").write_text("old")
+        (d / "pending" / "qwen38-sglang.service.base").write_text(hashlib.sha256(b"old").hexdigest())
         for waiting in (False, True):
             with self.subTest(waiting=waiting):
                 if waiting:
                     (d / "pending" / "qwen38-sglang.service").write_text("new")
                     (d / "pending" / "qwen38-sglang.service.needs").write_text("image x\n")
                 r = subprocess.run(["bash", "-c", f'set -euo pipefail\nCONFIG_DIR="{d}"; . "{REPO}/lanes/lanes.sh"\n'
-                                    f'unit=/etc/systemd/system/qwen38-sglang.service\nTARGET=""\n{block}\necho "UNIT=$unit"'],
+                                    f'unit="{d}/qwen38-sglang.service"\nTARGET=""\n{block}\necho "UNIT=$unit"'],
                                    capture_output=True, text=True, timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn(f"UNIT={d}/pending/qwen38-sglang.service" if waiting
-                              else "UNIT=/etc/systemd/system/qwen38-sglang.service", r.stdout)
+                              else f"UNIT={d}/qwen38-sglang.service", r.stdout)
                 if waiting:
                     self.assertIn("preparing what its new unit reads (image x)", r.stdout)
 
@@ -657,6 +892,7 @@ class TheTextLaneSwitchClearsTheWaitItMakesStale(unittest.TestCase):
         stage_path.write_text("new\n" if rewritten else "old\n")
         launch = cfg / "launch-flash.sh"
         launch.write_text("#!/bin/bash\nold\n")
+        launch.chmod(0o755)
         if waiting:
             (cfg / "pending" / "qwen38-sglang.service").write_text("waiting\n")
             (cfg / "pending" / "qwen38-flash.service").write_text("waiting\n")
@@ -668,9 +904,12 @@ CHOICE=stock
 TARGET_UNIT="{unit_path}"; TARGET_UNIT_NAME="{unit_path.name}"
 FLASH_UNIT="{unit_path}"; FLASH_LAUNCH="{launch}"
 STAGE_UNIT="{stage_path}"; TMP_UNIT="{stage_path}"
+LANES_UNIT_DIR="{d}"
+. "{REPO}/lanes/lanes.sh"
+unit_pending_lock
 sudo(){{ echo "sudo $*" >> "{log}"; if [ "$1" = install ]; then cp "$4" "$5"; fi; }}
 unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(basename "$1")" "$CONFIG_DIR/pending/$(basename "$1").needs" "$CONFIG_DIR/pending/$(basename "$1").base"; }}
-""" + block
+""" + block + "\nunit_rewrite_verify\nunit_rewrite_commit\n"
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
         return r, cfg, log, unit_path
 
@@ -711,9 +950,18 @@ class TheSwitchPutsALaneBesidesNewUnit(unittest.TestCase):
         # stays waiting (it still lacks something) is not cleared by the rewrite of the unit in place
         import re
         text = (REPO / "switch-model.sh").read_text()
-        puts = re.findall(r'sudo install -m 644 "\$(KOL|NEM|NSV|FLL|ORN|FLU|IMG|TRANSCRIBE|LFM25|LFM3)_STAGE" "\$([A-Z0-9_]+)"\n'
+        puts = re.findall(r'sudo install -m 644 "\$(KOL|FLL|ORN|FLU|IMG|TRANSCRIBE|LFM25|LFM3)_STAGE" "\$([A-Z0-9_]+)"\n'
+                          r'(?:\s+cmp -s "\$\1_STAGE" "\$\2" \|\| [^\n]+\n)?'
                           r'\s*(?:\[ -n "\$[A-Z_]+" \] && )?unit_pending_clear "\$\2"', text)
-        self.assertEqual(len(puts), 10, puts)
+        self.assertEqual(len(puts), 8, puts)
+        # Both Nemotron variants share one read-back and cleanup after their exact sudoers lines.
+        nem = text[text.index('  NEM_REWRITTEN=""'):text.index('  # Which lane this box served at boot',
+                                                                text.index('  NEM_REWRITTEN=""'))]
+        self.assertEqual(nem.count("sudo install"), 2)
+        verify = nem.index('cmp -s "$NEM_LANE_STAGE" "$NEM_UNIT" || die')
+        for stage, name in (("NEM", "NEMOTRON"), ("NSV", "NEMOTRON_SUPER")):
+            self.assertLess(nem.index(f'sudo install -m 644 "${stage}_STAGE" "${name}_UNIT"'), verify)
+        self.assertIn('if [ -n "$NEM_POSE" ]; then\n    unit_pending_clear "$NEM_UNIT"', nem[verify:])
 
     def test_every_installer_that_puts_its_unit_itself_says_when_it_waits(self):
         # unit_put answers pending when the new unit reads what the box lacks (v1.52.0): an installer that runs
@@ -731,6 +979,11 @@ class TheSwitchPutsALaneBesidesNewUnit(unittest.TestCase):
                               f"{inst.name} does not say when its new unit waits for its Load")
 
 
+def service(command):
+    """Wrap the test command fragments like a service consumed by the switch."""
+    return "[Service]\nExecStart=/bin/test " + command
+
+
 class TheVideoAndImageH3SwitchAppliesTheWaitingUnit(unittest.TestCase):
     """The video and MiniMax-H3-Image lanes' switch is the one place their Load can apply an update: their
     --prepare builds the runtime only, and their switch never rewrote a unit (review of v1.52.0, 2026-11-19,
@@ -746,7 +999,7 @@ class TheVideoAndImageH3SwitchAppliesTheWaitingUnit(unittest.TestCase):
         end = next(i for i in range(start + len(marker), len(text)) if text.startswith("  # Which", i))
         return text[start:end], text, lane, unit_var, stage_var
 
-    def run_block(self, lane, unit_var, stage_var, pending_text="new unit\n", base=None, needs="", same=False):
+    def run_block(self, lane, unit_var, stage_var, pending_text=service("new unit\n"), base=None, needs="", same=False, switched=False, probe=""):
         d = pathlib.Path(tempfile.mkdtemp(prefix=f"switch-{lane}-"))
         cfg, etc = d / "config", d / "etc"
         (cfg / "pending").mkdir(parents=True)
@@ -765,14 +1018,50 @@ class TheVideoAndImageH3SwitchAppliesTheWaitingUnit(unittest.TestCase):
         script = f"""
 set -euo pipefail
 CONFIG_DIR="{cfg}"
+. "{REPO}/lanes/lanes.sh"
 {unit_var}="{unit}"; {unit_var}_NAME="qwen38-{lane}.service"
 {stage_var}="$CONFIG_DIR/qwen38-{lane}.service.switch-stage"
 sudo(){{ echo "sudo $*" >> "{log}"; if [ "$1" = install ]; then cp "$4" "$5"; fi; }}
-unit_needs(){{ {f'echo "{needs}"' if needs else ':'}; }}
+unit_needs(){{ {probe or ('echo switched > "$VIDEO_UNIT"' if switched else f'echo "{needs}"' if needs else ':')}; }}
 unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(basename "$1")" "$CONFIG_DIR/pending/$(basename "$1").needs" "$CONFIG_DIR/pending/$(basename "$1").base"; }}
 """ + self.block(unit_var, stage_var, lane)[0] + f'\necho "UNIT=$(cat "{unit}")"\n'
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
         return r, unit, pend, cfg, log
+
+    def test_incomplete_candidate_never_replaces_video_even_with_valid_base(self):
+        for text in ("[Service]\n", "ExecStart=/bin/true\n", "[Service]\nExecStart=  \t\n",
+                     "[Service]\nExecStart=/bin/true\n#\0"):
+            with self.subTest(text=text):
+                r, unit, pend, _, log = self.run_block("video", "VIDEO_UNIT", "VID_STAGE", pending_text=text)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("incomplete candidate", r.stderr)
+                self.assertEqual(unit.read_text(), "old unit\n")
+                self.assertEqual(pend.read_text(), text)
+                self.assertEqual(log.read_text(), "")
+
+    def test_missing_probe_result_or_replacement_on_same_base_refuses_install(self):
+        for fault in ('return 7', 'echo unchecked > "$1"'):
+            with self.subTest(fault=fault):
+                r, unit, pend, _, log = self.run_block("video", "VIDEO_UNIT", "VID_STAGE", probe=fault)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(unit.read_text(), "old unit\n")
+                self.assertTrue(pend.exists())
+                self.assertEqual(log.read_text(), "")
+
+    def test_change_during_probe_aborts_before_install(self):
+        r, unit, pend, _, log = self.run_block("video", "VIDEO_UNIT", "VID_STAGE", switched=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("changed during preparation", r.stderr)
+        self.assertEqual(unit.read_text(), "switched\n")
+        self.assertTrue(pend.exists())
+        self.assertEqual(log.read_text(), "")
+
+    def test_truncated_base_keeps_the_wait_without_installing_it(self):
+        r, unit, pend, _, log = self.run_block("video", "VIDEO_UNIT", "VID_STAGE", base="")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(unit.read_text(), "old unit\n")
+        self.assertTrue(pend.exists())
+        self.assertEqual(log.read_text(), "")
 
     def test_the_waiting_unit_goes_in_place_and_the_wait_is_cleared(self):
         for lane, unit_var, stage_var in (("video", "VIDEO_UNIT", "VID_STAGE"),
@@ -781,7 +1070,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
                 r, unit, pend, cfg, log = self.run_block(lane, unit_var, stage_var)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn("is in place", r.stdout)
-                self.assertEqual(unit.read_text(), "new unit\n")
+                self.assertEqual(unit.read_text(), service("new unit\n"))
                 self.assertIn(f'sudo install -m 644 {cfg}/qwen38-{lane}.service.switch-stage {unit}', log.read_text())
                 self.assertIn(f"clear {unit}", log.read_text())
                 self.assertFalse(pend.exists())
@@ -851,7 +1140,7 @@ class TheImageSwitchAppliesTheWaitingUnit(unittest.TestCase):
         end = text.index(self.END, start)
         return text[start:end]
 
-    def run_block(self, pending_text="new unit\n", base=None, needs="", same=False, cur="pin-a", model="pin-a"):
+    def run_block(self, pending_text=service("new unit\n"), base=None, needs="", same=False, cur="pin-a", model="pin-a"):
         d = pathlib.Path(tempfile.mkdtemp(prefix="switch-image-"))
         cfg, etc = d / "config", d / "etc"
         (cfg / "pending").mkdir(parents=True)
@@ -870,6 +1159,7 @@ class TheImageSwitchAppliesTheWaitingUnit(unittest.TestCase):
         script = f"""
 set -euo pipefail
 CONFIG_DIR="{cfg}"
+. "{REPO}/lanes/lanes.sh"
 IMAGE_UNIT="{unit}"; IMAGE_UNIT_NAME="qwen38-image.service"
 IMG_STAGE="$CONFIG_DIR/qwen38-image.service.switch-stage"
 IMG_BEFORE_TURBO="$CONFIG_DIR/image-model-before-turbo"
@@ -883,10 +1173,10 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
 
     def test_the_waiting_unit_goes_in_place_and_the_wait_is_cleared(self):
         # the pin moved: the unit in place names pin-a, the one waiting names pin-b, this Load serves pin-b
-        r, unit, pend, cfg, log = self.run_block(cur="pin-a", model="pin-b", pending_text="--model-path pin-b\n")
+        r, unit, pend, cfg, log = self.run_block(cur="pin-a", model="pin-b", pending_text=service("--model-path pin-b\n"))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("is in place", r.stdout)
-        self.assertEqual(unit.read_text(), "--model-path pin-b\n")
+        self.assertEqual(unit.read_text(), service("--model-path pin-b\n"))
         self.assertIn(f'sudo install -m 644 {cfg}/qwen38-image.service.switch-stage {unit}', log.read_text())
         self.assertIn(f"clear {unit}", log.read_text())
         self.assertFalse(pend.exists())
@@ -976,10 +1266,15 @@ class ThePrepareReadsTheWaitingTarget(unittest.TestCase):
         pend_line = f"--model-path {waiting_model} --revision {waiting_rev}\n" if waiting_rev \
             else f"--model-path {waiting_model}\n"
         (cfg / "pending" / launch.name).write_text(pend_line)
+        marker = "qwen38-flash.service" if which == "flash" else launch.name
+        if which == "flash":
+            (cfg / "pending" / marker).write_text("wrapper")
+        (cfg / "pending" / (marker + ".base")).write_text(hashlib.sha256(launch.read_bytes()).hexdigest())
         (cfg / "pending" / "qwen38-flash.service.needs").write_text("checkpoint r/nvda@f\n")
         script = f"""
 set -euo pipefail
 CONFIG_DIR="{cfg}"
+. "{REPO}/lanes/lanes.sh"
 TARGET="{target}"
 pend=""
 unit="{cfg}/qwen38-sglang.service"; launch="{cfg}/launch-flash.sh"
@@ -1090,7 +1385,7 @@ class TheKolibriAndNemotronSwitchAppliesTheWaitingUnit(unittest.TestCase):
         end = text.index("  # Which lane this box served at boot", start)
         return text[start:end]
 
-    def run_block(self, marker, unit_name, stage_var, unit_var, pending_text="new unit\n", base=None, needs="", same=False,
+    def run_block(self, marker, unit_name, stage_var, unit_var, pending_text=service("new unit\n"), base=None, needs="", same=False,
                   wellformed=False):
         e = "e" * 40
         # a waiting unit as install.sh renders it (the pose revalidates the fields it reads back)
@@ -1115,6 +1410,7 @@ class TheKolibriAndNemotronSwitchAppliesTheWaitingUnit(unittest.TestCase):
         script = f"""
 set -euo pipefail
 CONFIG_DIR="{cfg}"
+. "{REPO}/lanes/lanes.sh"
 CHOICE="nemotron"
 {unit_var}="{unit}"; {unit_var}_NAME="{unit_name}"
 NEMOTRON_UNIT="{unit}"; NEMOTRON_SUPER_UNIT="{unit}"
@@ -1136,10 +1432,10 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
     def test_kolibri_the_waiting_unit_goes_in_place_and_the_wait_is_cleared(self):
         r, unit, pend, cfg, log = self.run_block('  KOL_REWRITTEN=""', "qwen38-kolibri.service",
                                                  "KOL_STAGE", "KOLIBRI_UNIT",
-                                                 pending_text="image qwen38-kolibri:vllm0.30.0-aai1.0.1-new\n")
+                                                 pending_text=service("image qwen38-kolibri:vllm0.30.0-aai1.0.1-new\n"))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("is in place", r.stdout)
-        self.assertEqual(unit.read_text(), "image qwen38-kolibri:vllm0.30.0-aai1.0.1-new\n")
+        self.assertEqual(unit.read_text(), service("image qwen38-kolibri:vllm0.30.0-aai1.0.1-new\n"))
         self.assertIn(f'sudo install -m 644 {cfg}/qwen38-kolibri.service.switch-stage {unit}', log.read_text())
         self.assertIn(f"clear {unit}", log.read_text())
         self.assertFalse(pend.exists())
@@ -1161,10 +1457,10 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
                      f"  --speculative-config.revision {e} \\\\\n  --max-num-seqs 8\n")
         r, unit, pend, cfg, log = self.run_block('  NEM_REWRITTEN=""', "qwen38-nemotron.service",
                                                  "NEM_STAGE", "NEM_UNIT",
-                                                 pending_text=pend_text, wellformed=True)
+                                                 pending_text=service(pend_text), wellformed=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("is in place", r.stdout)
-        self.assertEqual(unit.read_text(), pend_text)
+        self.assertEqual(unit.read_text(), service(pend_text))
         self.assertIn(f'sudo install -m 644 {cfg}/qwen38-nemotron.service.switch-stage {unit}', log.read_text())
         self.assertIn(f"clear {unit}", log.read_text())
         self.assertFalse(pend.exists())
@@ -1213,7 +1509,7 @@ class TheSwitchToTheLanesOtherTargetServesTheAskedOne(unittest.TestCase):
         unit = etc / "qwen38-kolibri.service"
         unit.write_text(unit_text)
         pend = cfg / "pending" / "qwen38-kolibri.service"
-        pend.write_text(pending_text)
+        pend.write_text(service(pending_text))
         (cfg / "pending" / "qwen38-kolibri.service.needs").write_text("image qwen38-kolibri:tag\n")
         if base is None:
             import hashlib
@@ -1226,6 +1522,7 @@ class TheSwitchToTheLanesOtherTargetServesTheAskedOne(unittest.TestCase):
         script = f"""
 set -euo pipefail
 CONFIG_DIR="{cfg}"
+. "{REPO}/lanes/lanes.sh"
 KOLIBRI_UNIT="{unit}"; KOLIBRI_UNIT_NAME="qwen38-kolibri.service"
 KOL_STAGE="$CONFIG_DIR/qwen38-kolibri.service.switch-stage"
 KOL_MODEL="r/nvfp4"; KOL_REV="{self.NVFP4_REV}"
@@ -1248,7 +1545,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         unit = etc / "qwen38-image.service"
         unit.write_text(unit_text)
         pend = cfg / "pending" / "qwen38-image.service"
-        pend.write_text(pending_text)
+        pend.write_text(service(pending_text))
         (cfg / "pending" / "qwen38-image.service.needs").write_text("image x\n")
         if base is None:
             import hashlib
@@ -1259,6 +1556,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         script = f"""
 set -euo pipefail
 CONFIG_DIR="{cfg}"
+. "{REPO}/lanes/lanes.sh"
 IMAGE_UNIT="{unit}"; IMAGE_UNIT_NAME="qwen38-image.service"
 IMG_STAGE="$CONFIG_DIR/qwen38-image.service.switch-stage"
 IMG_BEFORE_TURBO="$CONFIG_DIR/image-model-before-turbo"
@@ -1276,11 +1574,11 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         # the box serves FP8, an update waits whose unit serves FP8 at a new revision with a new image tag,
         # the operator asks for NVFP4: the wait goes in place whole (its image line), then its checkpoint
         # lines are rewritten to the asked NVFP4, whose checkpoint the switch fetched above
-        pend_text = f"image qwen38-kolibri:newtag \\\n  {self.FP8_WANT} \\\n  --gpu-memory-utilization 0.9 \\\n"
+        pend_text = f"image qwen38-kolibri:newtag \\\n  {self.FP8_WANT} \\\n  --gpu-memory-utilization 0.9 --max-num-seqs 16\n"
         r, unit, pend, cfg, log = self.run_kolibri(pend_text, needs="")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("is in place", r.stdout)
-        self.assertIn("UNIT=image qwen38-kolibri:newtag", r.stdout)
+        self.assertIn("UNIT=" + service("image qwen38-kolibri:newtag"), r.stdout)
         self.assertIn(self.NVFP4_WANT, r.stdout, "the asked target is the one the unit serves, not the wait's")
         self.assertIn("--gpu-memory-utilization 0.95", r.stdout)
         self.assertNotIn(self.FP8_WANT, r.stdout)
@@ -1291,7 +1589,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
     def test_kolibri_a_wait_that_lacks_only_its_own_checkpoint_is_posed_then_rewritten(self):
         # the waiting unit's checkpoint is not on the box: irrelevant here, the rewrite points the unit at
         # the asked target, whose checkpoint the switch just fetched; nothing is fetched for the wait's
-        pend_text = f"image qwen38-kolibri:newtag \\\n  {self.FP8_WANT} \\\n  --gpu-memory-utilization 0.9 \\\n"
+        pend_text = f"image qwen38-kolibri:newtag \\\n  {self.FP8_WANT} \\\n  --gpu-memory-utilization 0.9 --max-num-seqs 16\n"
         r, unit, pend, cfg, log = self.run_kolibri(pend_text, needs=f"checkpoint r/fp8@{self.FP8_REV}")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(self.NVFP4_WANT, r.stdout)
@@ -1302,7 +1600,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
     def test_kolibri_a_wait_for_the_other_target_that_lacks_its_image_is_dropped_and_the_unit_rewritten(self):
         # it cannot be posed whole (its image is missing), so it is dropped and the unit in place is
         # rewritten to the asked target, which the switch fetched
-        pend_text = f"image qwen38-kolibri:newtag \\\n  {self.FP8_WANT} \\\n  --gpu-memory-utilization 0.9 \\\n"
+        pend_text = f"image qwen38-kolibri:newtag \\\n  {self.FP8_WANT} \\\n  --gpu-memory-utilization 0.9 --max-num-seqs 16\n"
         unit_text = f"image qwen38-kolibri:oldtag \\\n  {self.FP8_CUR} \\\n  --gpu-memory-utilization 0.9 \\\n"
         r, unit, pend, cfg, log = self.run_kolibri(pend_text, unit_text=unit_text, needs="image qwen38-kolibri:newtag")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -1315,7 +1613,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         # waiting, and the unit in place is rewritten to the asked target anyway, whose checkpoint this
         # switch just fetched: the output's "Switch queued" is true (seventh pass of the v1.52.0 reviews,
         # 2026-11-19: before, the unit in place kept the other target while the output named the asked one)
-        pend_text = f"image qwen38-kolibri:newtag \\\n  {self.NVFP4_WANT} \\\n  --gpu-memory-utilization 0.95 \\\n"
+        pend_text = f"image qwen38-kolibri:newtag \\\n  {self.NVFP4_WANT} \\\n  --gpu-memory-utilization 0.95 --max-num-seqs 16\n"
         unit_text = f"image qwen38-kolibri:oldtag \\\n  {self.FP8_CUR} \\\n  --gpu-memory-utilization 0.9 \\\n"
         r, unit, pend, cfg, log = self.run_kolibri(pend_text, unit_text=unit_text, want=self.NVFP4_WANT,
                                                   needs=f"checkpoint r/nvfp4@{self.NVFP4_REV}")
@@ -1337,7 +1635,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
                                                  needs="checkpoint pin-b@rev")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("is in place", r.stdout)
-        self.assertIn("UNIT=--model-path pin-t ", r.stdout)
+        self.assertIn("UNIT=" + service("--model-path pin-t "), r.stdout)
         self.assertIn("ExecStart=venv/bin/python serve.py", r.stdout, "the waiting unit's own lines are kept")
         self.assertNotIn("pin-b", r.stdout)
         self.assertIn("REWRITTEN=1", r.stdout)
@@ -1411,7 +1709,7 @@ class TheStaysWaitSurvivesTheNextLoad(unittest.TestCase):
         unit = etc / "qwen38-kolibri.service"
         unit.write_text(unit_text)
         pend = cfg / "pending" / "qwen38-kolibri.service"
-        pend.write_text(pend_text)
+        pend.write_text(service(pend_text))
         (cfg / "pending" / "qwen38-kolibri.service.needs").write_text(needs1)
         (cfg / "pending" / "qwen38-kolibri.service.base").write_text(
             hashlib.sha256(unit.read_bytes()).hexdigest() + "\n")
@@ -1423,6 +1721,7 @@ class TheStaysWaitSurvivesTheNextLoad(unittest.TestCase):
             script = f"""
 set -euo pipefail
 CONFIG_DIR="{cfg}"
+. "{REPO}/lanes/lanes.sh"
 KOLIBRI_UNIT="{unit}"; KOLIBRI_UNIT_NAME="qwen38-kolibri.service"
 KOL_STAGE="$CONFIG_DIR/qwen38-kolibri.service.switch-stage"
 KOL_MODEL="r/nvfp4"; KOL_REV="{self.NVFP4_REV}"
@@ -1446,7 +1745,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         unit = etc / "qwen38-image.service"
         unit.write_text(unit_text)
         pend = cfg / "pending" / "qwen38-image.service"
-        pend.write_text(pend_text)
+        pend.write_text(service(pend_text))
         (cfg / "pending" / "qwen38-image.service.needs").write_text(needs1)
         (cfg / "pending" / "qwen38-image.service.base").write_text(
             hashlib.sha256(unit.read_bytes()).hexdigest() + "\n")
@@ -1458,6 +1757,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
             script = f"""
 set -euo pipefail
 CONFIG_DIR="{cfg}"
+. "{REPO}/lanes/lanes.sh"
 IMAGE_UNIT="{unit}"; IMAGE_UNIT_NAME="qwen38-image.service"
 IMG_STAGE="$CONFIG_DIR/qwen38-image.service.switch-stage"
 IMG_BEFORE_TURBO="$CONFIG_DIR/image-model-before-turbo"
@@ -1474,7 +1774,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
 
     def test_kolibri_a_stays_wait_is_posed_at_the_next_load_not_dropped(self):
         import hashlib
-        pend_text = f"image qwen38-kolibri:newtag \\\n  {self.NVFP4_WANT} \\\n  --gpu-memory-utilization 0.95 \\\n"
+        pend_text = f"image qwen38-kolibri:newtag \\\n  {self.NVFP4_WANT} \\\n  --gpu-memory-utilization 0.95 --max-num-seqs 16\n"
         unit_text = f"image qwen38-kolibri:oldtag \\\n  {self.FP8_CUR} \\\n  --gpu-memory-utilization 0.9 \\\n"
         r1, load_again, unit, pend, cfg, log = self.run_kolibri_twice(
             pend_text, unit_text, needs1="image qwen38-kolibri:newtag", cur1=self.FP8_CUR,
@@ -1492,7 +1792,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         self.assertIn("is in place", r2.stdout, "the wait is posed at the next Load, not dropped as changed since rendered")
         self.assertNotIn("was dropped", r2.stdout)
         self.assertFalse(pend.exists())
-        self.assertEqual(unit.read_text().strip(), pend_text.strip())
+        self.assertEqual(unit.read_text().strip(), service(pend_text).strip())
 
     def test_image_a_stays_wait_is_posed_at_the_next_load_not_dropped(self):
         import hashlib
@@ -1513,7 +1813,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         self.assertIn("is in place", r2.stdout, "the wait is posed at the next Load, not dropped as changed since rendered")
         self.assertNotIn("was dropped", r2.stdout)
         self.assertFalse(pend.exists())
-        self.assertEqual(unit.read_text().strip(), pend_text.strip())
+        self.assertEqual(unit.read_text().strip(), service(pend_text).strip())
 
 
 class TheSwitchReadsTheWaitingUnitsCache(unittest.TestCase):
@@ -1601,9 +1901,8 @@ class PathsWithASpace(unittest.TestCase):
 class TheNemotronSwitchRewritesTheWaitingUnitToTheAskedRevision(unittest.TestCase):
     """Seventh pass of the v1.52.0 reviews (2026-11-19): the Nemotron switch posed the waiting unit whole
     and never rewrote it to the asked revision (the pins moved since the update was rendered): the lane
-    served the revision the update named while the output said the asked one was queued, and the asked
-    revision's checkpoint, just fetched, went unused. The wait is posed whole first (its image line can
-    differ from the one in place), then rewritten like any unit in place. The block runs here against a
+    served the revision the update named while the output said the asked one was queued. Validate
+    and rewrite the candidate first, retaining its new image. The block runs here against a
     pending folder of the test's own."""
 
     OLD, NEW = "e" * 40, "f" * 40
@@ -1623,7 +1922,7 @@ class TheNemotronSwitchRewritesTheWaitingUnitToTheAskedRevision(unittest.TestCas
         unit = etc / "qwen38-nemotron.service"
         unit.write_text(unit_text)
         pend = cfg / "pending" / "qwen38-nemotron.service"
-        pend.write_text(pending_text)
+        pend.write_text(service(pending_text))
         (cfg / "pending" / "qwen38-nemotron.service.needs").write_text("image qwen38-nemotron:newtag\n")
         (cfg / "pending" / "qwen38-nemotron.service.base").write_text(
             hashlib.sha256(unit.read_bytes()).hexdigest() + "\n")
@@ -1635,6 +1934,7 @@ class TheNemotronSwitchRewritesTheWaitingUnitToTheAskedRevision(unittest.TestCas
         return f"""
 set -euo pipefail
 CONFIG_DIR="{cfg}"
+. "{REPO}/lanes/lanes.sh"
 CHOICE="nemotron"
 NEM_UNIT="{unit}"; NEM_UNIT_NAME="qwen38-nemotron.service"
 NEMOTRON_UNIT="{unit}"; NEMOTRON_SUPER_UNIT="{unit}"
@@ -1670,12 +1970,13 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         script = self.script(cfg, unit, log, needs)
         return self.run_bash(script), self.run_bash(script), unit, pend, cfg, log
 
-    def test_the_waiting_unit_is_posed_then_rewritten_to_the_asked_revision(self):
+    def test_the_waiting_unit_is_rewritten_before_a_single_install(self):
         pend_text = (f"image qwen38-nemotron:newtag \\\\\n  r/old --revision {self.OLD} \\\\\n"
                      f"  --gpu-memory-utilization 0.9 \\\\\n  --speculative-config.model d/old \\\\\n"
                      f"  --speculative-config.revision {self.OLD} \\\\\n  --max-num-seqs 8\n")
         r, unit, pend, cfg, log = self.run_block(pend_text)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(log.read_text().count("sudo install"), 1)
         self.assertIn("is in place", r.stdout)
         unit_line = unit.read_text()
         self.assertIn("image qwen38-nemotron:newtag", unit_line)
@@ -1722,12 +2023,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         self.assertNotIn("clear ", log.read_text(), "nothing was cleared")
 
     def test_a_pose_that_dies_keeps_a_wait_the_retry_does_not_drop(self):
-        # blind review of v1.53.1 (2026-11-19, GLM 5.3), second pass: the pose installed the
-        # waiting unit and the revalidation died with the wait kept, but pending/<unit>.base still
-        # named the unit from before the pose, so the retry's own .base check dropped the wait as
-        # "changed since it was rendered". The pose now rewrites the .base to the unit it put in
-        # place, and the retry keeps the wait. Replayed here: the block runs twice against the same
-        # pending folder, the run then the retry.
+        # Both attempts refuse the malformed wait before changing the unit.
         import hashlib
         pend_text = (f"image qwen38-nemotron:newtag \\\\\n  r/old --revision {self.OLD} \\\\\n"
                      f"  --speculative-config.model d/old \\\\\n"
@@ -1736,10 +2032,12 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
         self.assertNotEqual(r1.returncode, 0, "the malformed posed unit dies at the revalidation")
         self.assertIn("DIE:", r1.stderr)
         self.assertNotIn("was dropped", r1.stdout)
-        self.assertEqual(unit.read_text(), pend_text, "the first run posed the waiting unit whole")
+        self.assertEqual(unit.read_text(), "old unit\n")
+        self.assertNotIn("sudo ", log.read_text())
+        self.assertNotEqual(r2.returncode, 0)
         base = cfg / "pending" / "qwen38-nemotron.service.base"
         self.assertEqual(base.read_text().strip(), hashlib.sha256(unit.read_bytes()).hexdigest(),
-                         "the kept wait's .base names the posed unit, the one in place")
+                         "the kept wait's .base still names the original unit")
         self.assertNotIn("was dropped", r2.stdout, "the retry does not drop the wait as changed since rendered")
         self.assertTrue(pend.exists(), "the wait is still there after the retry, for ./lanes/install-nemotron.sh --no-smoke")
 

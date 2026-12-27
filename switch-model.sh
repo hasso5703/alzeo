@@ -154,7 +154,22 @@ esac
 fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the run ends here
   # The cockpit offers to stop a switch until this line (its Job.committed): past it the unit is rewritten and
   # the boot moved, and a switch stopped between the two leaves a box with no lane at boot.
-  if [ "$FETCH_ONLY" -eq 0 ]; then echo "${C_MARK-}$1 is in the cache; switching"; return 0; fi
+  if [ "$FETCH_ONLY" -eq 0 ]; then
+    # Serialize fixed staging paths, unit writes, rollback and pending cleanup.
+    # No lock for downloads or --clients. Fail before announcing commitment.
+    unit_pending_lock || exit 1
+    # Invalidate any earlier install decision, even if a later boot command fails.
+    local generation stamp="$CONFIG_DIR/switch-generation"
+    unit_stage_locked || exit 1
+    if [[ -L $stamp || -e $stamp && ( ! -f $stamp || -s $stamp ) ]]; then
+      echo "ERROR: unexpected switch stamp at $stamp. Check this path before switching." >&2
+      exit 1
+    fi
+    generation="$(mktemp "$CONFIG_DIR/switch-generation.XXXXXXXX")" || exit 1
+    mv -fT -- "$generation" "$stamp" || { rm -f -- "$generation"; exit 1; }
+    echo "${C_MARK-}$1 is in the cache; switching"
+    return 0
+  fi
   printf '\n'"${C_DONE-}${C_MARK-}"'%s is in the cache; nothing else was changed (--fetch)'"${C_OFF-}"'\n' "$1"
   exit 0
 }
@@ -283,6 +298,7 @@ KOLIBRI_UNIT_NAME="qwen38-kolibri.service"
 KOL_STAGE="$CONFIG_DIR/qwen38-kolibri.service.switch-stage"
 if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   [ -f "$KOLIBRI_UNIT" ] || die "the Kolibri-1 lane is not installed on this box (no $KOLIBRI_UNIT). Install it once: ./install.sh --with-kolibri (about 102 GB)"
+  _selection="$(unit_pending_snapshot "$KOLIBRI_UNIT")" || exit 1
   # The lane's two checkpoints, their pinned revisions, memory shares and sizes, from
   # install-kolibri.sh, the one place they are declared (the shares and sizes were copied
   # here by hand, and a share tuned there came back at the next switch: found in review,
@@ -323,6 +339,9 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
     --need-gb "$KOL_NEED_GB" --free-gb "$(dl_free_gb "$KOL_HF")" \
     || die "the Kolibri-1 checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$KOL_MODEL @ ${KOL_REV:0:12}"
+  _after="$(unit_pending_snapshot "$KOLIBRI_UNIT")" || exit 1
+  [ "$_selection" = "$_after" ] || die "the unit or its update changed during the download; retry"
+  unit_stage_reset "$KOL_STAGE" || exit 1
   # The unit names one checkpoint, its revision and its memory share, on one line each; a
   # switch rewrites those and nothing else.
   KOL_CUR="$(grep -m1 -oE -- "[^ ]+ --revision [0-9a-f]{40}" "$KOLIBRI_UNIT" || true)"
@@ -339,8 +358,9 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   # wait was posed whole and the asked target dropped, after its 102 GB checkpoint had been fetched).
   KOL_POSE=""
   if [ -f "$CONFIG_DIR/pending/$KOLIBRI_UNIT_NAME" ]; then
-    if [ -f "$CONFIG_DIR/pending/$KOLIBRI_UNIT_NAME.base" ] && [ -f "$KOLIBRI_UNIT" ] \
-       && [ "$(cat "$CONFIG_DIR/pending/$KOLIBRI_UNIT_NAME.base")" != "$(sha256sum "$KOLIBRI_UNIT" | cut -d' ' -f1)" ]; then
+    _wait="$(unit_pending_switch "$KOLIBRI_UNIT")" || exit 1
+    if [ "$_wait" = current ]; then _needs="$(unit_pending_probe "$KOLIBRI_UNIT")" || exit 1; fi
+    if [ "$_wait" = stale ]; then
       unit_pending_clear "$KOLIBRI_UNIT"
       echo "the update that waited for this Load was dropped: $KOLIBRI_UNIT_NAME changed since it was rendered; ./install.sh writes it again"
     else
@@ -349,18 +369,21 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
       KOL_POSE_GMU="$(grep -m1 -oE -- "--gpu-memory-utilization [0-9.]+" "$KOL_POSE" || true)"
       if [ -z "$KOL_POSE_CUR" ] || [ "$KOL_POSE_CUR" = "$KOL_WANT" ]; then
         # it serves the asked target (or names no checkpoint): it waits for what it lacks, as before
-        if [ -n "$(unit_needs "$KOL_POSE")" ]; then
-          echo "NOTE: the update that waited for this Load still lacks $(unit_needs "$KOL_POSE" | paste -sd ';' | sed 's/;/; /g'): it stays waiting; ./install.sh --with-kolibri applies it"
+        if [ -n "$_needs" ]; then
+          echo "NOTE: the update that waited for this Load still lacks $(printf '%s\n' "$_needs" | paste -sd ';' | sed 's/;/; /g'): it stays waiting; ./install.sh --with-kolibri applies it"
           KOL_POSE=""   # it stays waiting: the unit in place is rewritten to the asked target below
         fi
-      elif [ -n "$(unit_needs "$KOL_POSE" | grep -v "^checkpoint ${KOL_POSE_CUR%% --revision *}@${KOL_POSE_CUR##* --revision }$" || true)" ]; then
+      elif [ -n "$(printf '%s\n' "$_needs" | grep -v "^checkpoint ${KOL_POSE_CUR%% --revision *}@${KOL_POSE_CUR##* --revision }$" || true)" ]; then
         # it serves the other target and still lacks what the rewrite to the asked one does not replace
         # (its image, a mounted file): it cannot be posed whole, and is dropped, the asked target served
         # from the unit in place
-        echo "NOTE: the update that waited for this Load serves ${KOL_POSE_CUR%% --revision *}, not the asked $KOL_MODEL, and still lacks $(unit_needs "$KOL_POSE" | grep -v "^checkpoint ${KOL_POSE_CUR%% --revision *}@${KOL_POSE_CUR##* --revision }$" | paste -sd ';' | sed 's/;/; /g'): it is dropped; ./install.sh writes it again"
+        echo "NOTE: the update that waited for this Load serves ${KOL_POSE_CUR%% --revision *}, not the asked $KOL_MODEL, and still lacks $(printf '%s\n' "$_needs" | grep -v "^checkpoint ${KOL_POSE_CUR%% --revision *}@${KOL_POSE_CUR##* --revision }$" | paste -sd ';' | sed 's/;/; /g'): it is dropped; ./install.sh writes it again"
         unit_pending_clear "$KOLIBRI_UNIT"
         KOL_POSE=""
       fi
+    fi
+    if [ -f "$CONFIG_DIR/pending/$KOLIBRI_UNIT_NAME" ]; then
+      unit_pending_switch "$KOLIBRI_UNIT" current || exit 1
     fi
   fi
   KOL_FROM="$KOLIBRI_UNIT"; KOL_FROM_CUR="$KOL_CUR"; KOL_FROM_GMU="$KOL_CUR_GMU"
@@ -385,12 +408,13 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
     if ! cmp -s "$KOL_STAGE" "$KOLIBRI_UNIT"; then
       diff "$KOL_STAGE" "$KOLIBRI_UNIT" || true   # show exactly what changes
       sudo install -m 644 "$KOL_STAGE" "$KOLIBRI_UNIT"
+      cmp -s "$KOL_STAGE" "$KOLIBRI_UNIT" || { echo "ERROR: installed unit differs from $KOL_STAGE" >&2; exit 1; }
       [ -n "$KOL_POSE" ] && unit_pending_clear "$KOLIBRI_UNIT"
       # a wait that stays waiting (KOL_POSE empty) keeps a .base naming the unit from before this
       # rewrite: the next Load or switch would drop it as changed since it was rendered; it names
       # the unit in place now
       [ -f "$CONFIG_DIR/pending/$KOLIBRI_UNIT_NAME" ] \
-        && sha256sum "$KOLIBRI_UNIT" | cut -d' ' -f1 > "$CONFIG_DIR/pending/$KOLIBRI_UNIT_NAME.base"
+        && unit_pending_rebase "$KOLIBRI_UNIT"
       rm -f "$KOL_STAGE"
       sudo systemctl daemon-reload
       [ -n "$KOL_POSE" ] && echo "the update that waited for this Load is in place: $KOLIBRI_UNIT_NAME"
@@ -522,6 +546,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   if [ "$(box_mem_class)" = 64 ]; then eval "NEM_GMU=\"\${${NEM_PIN}_GMU_64:-\$NEM_GMU}\""; fi
   eval "NEM_DRAFT=\"\$${NEM_PIN}_DRAFT_REPO\"; NEM_DREV=\"\$${NEM_PIN}_DRAFT_REV\""
   # the two lanes run the one image the Bolt lane builds (install-nemotron-super.sh says why)
+  _selection="$(unit_pending_snapshot "$NEM_UNIT")" || exit 1
   NEM_IMAGE="$(grep -m1 -oE 'qwen38-nemotron:[^ ]+' "$NEM_UNIT" || true)"
   [ -n "$NEM_IMAGE" ] && docker image inspect "$NEM_IMAGE" >/dev/null 2>&1 \
     || die "the $NEM_TITLE lane's image (${NEM_IMAGE:-none named in its unit}) is missing: ./lanes/prepare-lane.sh $CHOICE builds it (no sudo; its first Load from the cockpit runs it), then switch again"
@@ -554,6 +579,9 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   done
   # --fetch ends once both are in the cache: the lane loads the drafter with the model
   fetched "$NEM_MODEL @ ${NEM_REV:0:12}, with its drafter,"
+  _after="$(unit_pending_snapshot "$NEM_UNIT")" || exit 1
+  [ "$_selection" = "$_after" ] || die "the unit or its update changed during the download; retry"
+  unit_stage_reset "$NEM_LANE_STAGE" || exit 1
   # The unit names the checkpoint's revision after the checkpoint (and Bolt's again, in the path of
   # the reasoning parser in that snapshot), the drafter and its revision, and the memory share: a
   # switch after the pins moved rewrites each of them. It rewrote the first and the share only, and
@@ -584,59 +612,37 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   NEM_WANT_SNAP="models--${NEM_MODEL//\//--}/snapshots/$NEM_REV/"
   NEM_REWRITTEN=""
   NEM_POSE=""
-  # The update that waited for this Load (if any) goes in place whole first: this lane's local image is
-  # tagged from the pins its installer pins, so a waiting unit's image line can differ from the one in
-  # place, and the rewrite below would lose it (review of v1.52.0, 2026-11-19, GLM 5.3). It is then
-  # rewritten to the asked revision like any unit in place: posed whole and left as it was, it would
-  # serve the revision the update was rendered with, not the one this switch just fetched (seventh
-  # pass of the v1.52.0 reviews, 2026-11-19). The wait is cleared only once the posed unit is in place
-  # AND rewritten to the asked revision: a rewrite that fails leaves it waiting for the retry.
+  # Validate and rewrite the waiting file before installing anything,
+  # including when only its image moved.
   if [ -f "$CONFIG_DIR/pending/$NEM_UNIT_NAME" ]; then
-    if [ -f "$CONFIG_DIR/pending/$NEM_UNIT_NAME.base" ] && [ -f "$NEM_UNIT" ] \
-       && [ "$(cat "$CONFIG_DIR/pending/$NEM_UNIT_NAME.base")" != "$(sha256sum "$NEM_UNIT" | cut -d' ' -f1)" ]; then
+    _wait="$(unit_pending_switch "$NEM_UNIT")" || exit 1
+    if [ "$_wait" = current ]; then _needs="$(unit_pending_probe "$NEM_UNIT")" || exit 1; fi
+    if [ "$_wait" = stale ]; then
       unit_pending_clear "$NEM_UNIT"
       echo "the update that waited for this Load was dropped: $NEM_UNIT_NAME changed since it was rendered; ./install.sh writes it again"
-    elif [ -n "$(unit_needs "$CONFIG_DIR/pending/$NEM_UNIT_NAME")" ]; then
-      echo "NOTE: the update that waited for this Load still lacks $(unit_needs "$CONFIG_DIR/pending/$NEM_UNIT_NAME" | paste -sd ';' | sed 's/;/; /g'): it stays waiting; ./install.sh --with-$CHOICE applies it"
+    elif [ -n "$_needs" ]; then
+      echo "NOTE: the update that waited for this Load still lacks $(printf '%s\n' "$_needs" | paste -sd ';' | sed 's/;/; /g'): it stays waiting; ./install.sh --with-$CHOICE applies it"
     else
       NEM_POSE="$CONFIG_DIR/pending/$NEM_UNIT_NAME"
     fi
+    if [ -f "$CONFIG_DIR/pending/$NEM_UNIT_NAME" ]; then
+      unit_pending_switch "$NEM_UNIT" current || exit 1
+    fi
   fi
   if [ -n "$NEM_POSE" ]; then
-    if ! cmp -s "$NEM_POSE" "$NEM_UNIT"; then
-      cp "$NEM_POSE" "$NEM_LANE_STAGE"
-      # one exact command per lane, as the cockpit's sudoers allowlist names it
-      if [ "$CHOICE" = "nemotron" ]; then
-        sudo install -m 644 "$NEM_STAGE" "$NEMOTRON_UNIT"
-      else
-        sudo install -m 644 "$NSV_STAGE" "$NEMOTRON_SUPER_UNIT"
-      fi
-      rm -f "$NEM_LANE_STAGE"
-      sudo systemctl daemon-reload
-      echo "the update that waited for this Load is in place: $NEM_UNIT_NAME"
-      # the posed unit is in place: a wait that stays kept (the revalidation below can die, the
-      # rewrite can fail) names the unit in place now, so the retry does not read it as changed
-      # since it was rendered and drop it
-      [ -f "$CONFIG_DIR/pending/$NEM_UNIT_NAME" ] \
-        && sha256sum "$NEM_UNIT" | cut -d' ' -f1 > "$CONFIG_DIR/pending/$NEM_UNIT_NAME.base"
-      # read back what is in place now, for the rewrite to the asked revision below
-      NEM_CUR="$(grep -m1 -oE -- "[^ ]+ --revision [0-9a-f]{40}" "$NEM_UNIT" || true)"
-      NEM_CUR_GMU="$(grep -m1 -oE -- "--gpu-memory-utilization [0-9.]+" "$NEM_UNIT" || true)"
-      NEM_CUR_D="$(grep -m1 -oE -- "--speculative-config.model [^ ]+" "$NEM_UNIT" || true)"
-      NEM_CUR_DREV="$(grep -m1 -oE -- "--speculative-config.revision [0-9a-f]{40}" "$NEM_UNIT" || true)"
-      NEM_CUR_SEQS="$({ grep -m1 -oE -- "--max-num-seqs [0-9]+" "$NEM_UNIT" || true; })"
-      NEM_CUR_REPO="${NEM_CUR%% *}"; NEM_CUR_SNAP="models--${NEM_CUR_REPO//\//--}/snapshots/${NEM_CUR##* }/"
-      # the fields read back from the posed unit are validated as the ones of the unit in place
-      # above were: a malformed waiting unit dies here, before the wait is cleared below
-      [ -n "$NEM_CUR" ] && [ -n "$NEM_CUR_GMU" ] && [ -n "$NEM_CUR_D" ] && [ -n "$NEM_CUR_DREV" ] \
-        && { [ "$NEM_NEEDS_SNAP" -eq 0 ] || grep -qF -- "$NEM_CUR_SNAP" "$NEM_UNIT"; } \
-        && { [ -z "$NEM_SEQS" ] || [ -n "$NEM_CUR_SEQS" ]; } \
-        || die "the $NEM_TITLE unit names no checkpoint, drafter or memory share where this expects it (hand-edited unit?): re-run ./lanes/$NEM_INSTALLER --no-smoke"
-    fi
-    NEM_REWRITTEN=1
+    NEM_CUR="$(grep -m1 -oE -- "[^ ]+ --revision [0-9a-f]{40}" "$NEM_POSE" || true)"
+    NEM_CUR_GMU="$(grep -m1 -oE -- "--gpu-memory-utilization [0-9.]+" "$NEM_POSE" || true)"
+    NEM_CUR_D="$(grep -m1 -oE -- "--speculative-config.model [^ ]+" "$NEM_POSE" || true)"
+    NEM_CUR_DREV="$(grep -m1 -oE -- "--speculative-config.revision [0-9a-f]{40}" "$NEM_POSE" || true)"
+    NEM_CUR_SEQS="$({ grep -m1 -oE -- "--max-num-seqs [0-9]+" "$NEM_POSE" || true; })"
+    NEM_CUR_REPO="${NEM_CUR%% *}"; NEM_CUR_SNAP="models--${NEM_CUR_REPO//\//--}/snapshots/${NEM_CUR##* }/"
+    [ -n "$NEM_CUR" ] && [ -n "$NEM_CUR_GMU" ] && [ -n "$NEM_CUR_D" ] && [ -n "$NEM_CUR_DREV" ] \
+      && { [ "$NEM_NEEDS_SNAP" -eq 0 ] || grep -qF -- "$NEM_CUR_SNAP" "$NEM_POSE"; } \
+      && { [ -z "$NEM_SEQS" ] || [ -n "$NEM_CUR_SEQS" ]; } \
+      || die "the $NEM_TITLE unit names no checkpoint, drafter or memory share where this expects it (hand-edited unit?): re-run ./lanes/$NEM_INSTALLER --no-smoke"
   fi
   if [ "$NEM_CUR|$NEM_CUR_GMU|$NEM_CUR_D|$NEM_CUR_DREV|$NEM_CUR_SEQS" != "$NEM_WANT|$NEM_WANT_GMU|$NEM_WANT_D|$NEM_WANT_DREV|$NEM_WANT_SEQS" ]; then
-    NEM_TEXT="$(cat "$NEM_UNIT")"
+    NEM_TEXT="$(cat "${NEM_POSE:-$NEM_UNIT}")"
     NEM_TEXT="${NEM_TEXT//"$NEM_CUR"/"$NEM_WANT"}"
     NEM_TEXT="${NEM_TEXT//"$NEM_CUR_SNAP"/"$NEM_WANT_SNAP"}"
     NEM_TEXT="${NEM_TEXT//"$NEM_CUR_D "/"$NEM_WANT_D "}"
@@ -649,26 +655,28 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
        || { [ -n "$NEM_SEQS" ] && ! grep -qF -- "$NEM_WANT_SEQS " "$NEM_LANE_STAGE"; }; then
       rm -f "$NEM_LANE_STAGE"; die "the $NEM_TITLE unit's rewrite to $NEM_MODEL failed (hand-edited unit?): re-run ./lanes/$NEM_INSTALLER --no-smoke"
     fi
-    diff "$NEM_LANE_STAGE" "$NEM_UNIT" || true   # show exactly what changes
+    NEM_REWRITTEN=1
+  elif [ -n "$NEM_POSE" ] && ! cmp -s "$NEM_POSE" "$NEM_UNIT"; then
+    cp "$NEM_POSE" "$NEM_LANE_STAGE"
+    NEM_REWRITTEN=1
+  fi
+  if [ -n "$NEM_REWRITTEN" ]; then
+    diff "$NEM_LANE_STAGE" "$NEM_UNIT" || true
     # one exact command per lane, as the cockpit's sudoers allowlist names it
     if [ "$CHOICE" = "nemotron" ]; then
       sudo install -m 644 "$NEM_STAGE" "$NEMOTRON_UNIT"
-      [ -n "$NEM_POSE" ] && unit_pending_clear "$NEMOTRON_UNIT"   # posed and rewritten to the asked revision: the wait is applied
     else
       sudo install -m 644 "$NSV_STAGE" "$NEMOTRON_SUPER_UNIT"
-      [ -n "$NEM_POSE" ] && unit_pending_clear "$NEMOTRON_SUPER_UNIT"   # posed and rewritten to the asked revision: the wait is applied
     fi
-    # a wait that stays waiting (not posed: it still lacks something) keeps a .base naming the unit
-    # from before this rewrite: the next Load would drop it as changed since it was rendered; it
-    # names the unit in place now
-    [ -f "$CONFIG_DIR/pending/$NEM_UNIT_NAME" ] \
-      && sha256sum "$NEM_UNIT" | cut -d' ' -f1 > "$CONFIG_DIR/pending/$NEM_UNIT_NAME.base"
+    cmp -s "$NEM_LANE_STAGE" "$NEM_UNIT" || die "installed unit differs from $NEM_LANE_STAGE"
     rm -f "$NEM_LANE_STAGE"
-    NEM_REWRITTEN=1
-  else
-    # posed whole and already the asked revision: the wait is applied too, now that the unit is in
-    # place; a rewrite that died above left the wait in place for the retry
-    [ -n "$NEM_POSE" ] && unit_pending_clear "$NEM_UNIT"
+    if [ -z "$NEM_POSE" ] && [ -f "$CONFIG_DIR/pending/$NEM_UNIT_NAME" ]; then
+      unit_pending_rebase "$NEM_UNIT"
+    fi
+  fi
+  if [ -n "$NEM_POSE" ]; then
+    unit_pending_clear "$NEM_UNIT"
+    echo "the update that waited for this Load is in place: $NEM_UNIT_NAME"
   fi
   # Which lane this box served at boot, written down before it is disabled: removing the
   # Nemotron lane later gives the boot back to it (its installer's --uninstall). Bolt is a text lane itself (v1.63.4): the
@@ -781,6 +789,7 @@ if [ "$CHOICE" = "flash-local" ]; then
     unset _v
     docker image inspect "$FLASH_LOCAL_IMAGE" >/dev/null 2>&1 \
       || die "the Qwen3.8 Flash-Next FP4-Local lane's image (${FLASH_LOCAL_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh flash-local pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+    unit_stage_select "$FLASH_LOCAL_UNIT" || exit 1
     FLL_HF="$(unit_hf_cache "$FLASH_LOCAL_UNIT")"
     FLL_HF="${FLL_HF:-$HF_CACHE}"
     # the room its table's copies need on their disk, before the download (install-flash-local.sh)
@@ -805,15 +814,21 @@ if [ "$CHOICE" = "flash-local" ]; then
       --need-gb "$FLASH_LOCAL_GB" --free-gb "$(dl_free_gb "$FLL_HF")" \
       || die "the Qwen3.8 Flash-Next FP4-Local checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
     fetched "$FLASH_LOCAL_REPO @ ${FLASH_LOCAL_REV:0:12}"
+    unit_stage_check "$FLASH_LOCAL_UNIT" || exit 1
+    unit_stage_reset "$FLL_STAGE" || exit 1
     # its chat template, its n-gram table where the engine reads it, and its unit for this checkpoint
     HF_CACHE="$FLL_HF" bash "$REPO_DIR/lanes/install-flash-local.sh" --stage "$FLL_STAGE" \
       || { rm -f "$FLL_STAGE"; die "the Qwen3.8 Flash-Next FP4-Local unit could not be prepared (the lines above say why)"; }
     FLL_REWRITTEN=""
+    unit_stage_check "$FLASH_LOCAL_UNIT" "$FLL_STAGE" || exit 1
     if ! cmp -s "$FLL_STAGE" "$FLASH_LOCAL_UNIT"; then
       diff "$FLL_STAGE" "$FLASH_LOCAL_UNIT" || true   # show exactly what changes
       sudo install -m 644 "$FLL_STAGE" "$FLASH_LOCAL_UNIT"
+      cmp -s "$FLL_STAGE" "$FLASH_LOCAL_UNIT" || { echo "ERROR: installed unit differs from $FLL_STAGE" >&2; exit 1; }
       unit_pending_clear "$FLASH_LOCAL_UNIT"   # its new unit is in place: an update that waited for this Load is applied
       FLL_REWRITTEN=1
+    else
+      [ -f "$CONFIG_DIR/pending/$FLASH_LOCAL_UNIT_NAME" ] && unit_pending_clear "$FLASH_LOCAL_UNIT"
     fi
     rm -f "$FLL_STAGE"
     # Which lane this box served at boot, written down before it is disabled: removing this lane
@@ -931,6 +946,7 @@ if [ "$CHOICE" = "ornith-122b" ]; then
   unset _v
   docker image inspect "$FLASH_LOCAL_IMAGE" >/dev/null 2>&1 \
     || die "the Ornith 1.5 122B lane's image (${FLASH_LOCAL_IMAGE:0:40}..., the Qwen3.8 Flash-Next FP4-Local lane's) is missing: ./lanes/prepare-lane.sh ornith-122b pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+  unit_stage_select "$ORNITH_122B_UNIT" || exit 1
   ORN_HF="$(unit_hf_cache "$ORNITH_122B_UNIT")"
   ORN_HF="${ORN_HF:-$HF_CACHE}"
   printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$ORNITH_122B_REPO" "${ORNITH_122B_REV:0:12}"
@@ -953,15 +969,21 @@ if [ "$CHOICE" = "ornith-122b" ]; then
     --need-gb "$ORNITH_122B_GB" --free-gb "$(dl_free_gb "$ORN_HF")" \
     || die "the Ornith 1.5 122B checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$ORNITH_122B_REPO @ ${ORNITH_122B_REV:0:12}"
+  unit_stage_check "$ORNITH_122B_UNIT" || exit 1
+  unit_stage_reset "$ORN_STAGE" || exit 1
   # its unit for this checkpoint
   HF_CACHE="$ORN_HF" bash "$REPO_DIR/lanes/install-ornith-122b.sh" --stage "$ORN_STAGE" \
     || { rm -f "$ORN_STAGE"; die "the Ornith 1.5 122B unit could not be prepared (the lines above say why)"; }
   ORN_REWRITTEN=""
+  unit_stage_check "$ORNITH_122B_UNIT" "$ORN_STAGE" || exit 1
   if ! cmp -s "$ORN_STAGE" "$ORNITH_122B_UNIT"; then
     diff "$ORN_STAGE" "$ORNITH_122B_UNIT" || true   # show exactly what changes
     sudo install -m 644 "$ORN_STAGE" "$ORNITH_122B_UNIT"
+    cmp -s "$ORN_STAGE" "$ORNITH_122B_UNIT" || { echo "ERROR: installed unit differs from $ORN_STAGE" >&2; exit 1; }
     unit_pending_clear "$ORNITH_122B_UNIT"   # its new unit is in place: an update that waited for this Load is applied
     ORN_REWRITTEN=1
+  else
+    [ -f "$CONFIG_DIR/pending/$ORNITH_122B_UNIT_NAME" ] && unit_pending_clear "$ORNITH_122B_UNIT"
   fi
   rm -f "$ORN_STAGE"
   # Which lane this box served at boot, written down before it is disabled: removing this lane
@@ -1064,6 +1086,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
       eval "[ -n \"\${$_v:-}\" ]" || die "install-flash-unsloth.sh no longer defines $_v (repo layout changed?)"
     done
     unset _v
+    unit_stage_select "$FLASH_UNSLOTH_UNIT" || exit 1
     FLU_HF="$(unit_hf_cache "$FLASH_UNSLOTH_UNIT")"
     FLU_HF="${FLU_HF:-$HF_CACHE}"
     printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s and its draft in the cache (resumable)'"${C_OFF-}"'\n' "$FLASH_UNSLOTH_REPO" "${FLASH_UNSLOTH_REV:0:12}"
@@ -1073,17 +1096,23 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
     HF_CACHE="$FLU_HF" FLASH_UNSLOTH_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-flash-unsloth.sh" --fetch \
       || die "the Qwen3.8 Flash-Next Unsloth GGUF files could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
     fetched "$FLASH_UNSLOTH_REPO @ ${FLASH_UNSLOTH_REV:0:12}"
+    unit_stage_check "$FLASH_UNSLOTH_UNIT" || exit 1
+    unit_stage_reset "$FLU_STAGE" || exit 1
     docker image inspect "$FLASH_UNSLOTH_IMAGE" >/dev/null 2>&1 \
       || die "the Qwen3.8 Flash-Next Unsloth GGUF lane's image (${FLASH_UNSLOTH_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh flash-unsloth pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
     # its chat template, and its unit for these files
     HF_CACHE="$FLU_HF" FLASH_UNSLOTH_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-flash-unsloth.sh" --stage "$FLU_STAGE" \
       || { rm -f "$FLU_STAGE"; die "the Qwen3.8 Flash-Next Unsloth GGUF unit could not be prepared (the lines above say why)"; }
     FLU_REWRITTEN=""
+    unit_stage_check "$FLASH_UNSLOTH_UNIT" "$FLU_STAGE" || exit 1
     if ! cmp -s "$FLU_STAGE" "$FLASH_UNSLOTH_UNIT"; then
       diff "$FLU_STAGE" "$FLASH_UNSLOTH_UNIT" || true   # show exactly what changes
       sudo install -m 644 "$FLU_STAGE" "$FLASH_UNSLOTH_UNIT"
+      cmp -s "$FLU_STAGE" "$FLASH_UNSLOTH_UNIT" || { echo "ERROR: installed unit differs from $FLU_STAGE" >&2; exit 1; }
       unit_pending_clear "$FLASH_UNSLOTH_UNIT"   # its new unit is in place: an update that waited for this Load is applied
       FLU_REWRITTEN=1
+    else
+      [ -f "$CONFIG_DIR/pending/$FLASH_UNSLOTH_UNIT_NAME" ] && unit_pending_clear "$FLASH_UNSLOTH_UNIT"
     fi
     rm -f "$FLU_STAGE"
     # Which lane this box served at boot, written down before it is disabled: removing this lane
@@ -1197,6 +1226,7 @@ fi
 # "unless image" through four hundred lines written for SGLang's text server.
 if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   [ -f "$IMAGE_UNIT" ] || die "the image lane is not installed on this box (no $IMAGE_UNIT). Install it once: ./install.sh --with-image (46 GB)"
+  _selection="$(unit_pending_snapshot "$IMAGE_UNIT")" || exit 1
   IMG_WD="$(grep -m1 -E '^WorkingDirectory=' "$IMAGE_UNIT" | cut -d= -f2- || true)"
   IMG_PY="${IMG_WD:-$HOME/.local/share/qwen38-image}/venv/bin/python"
   [ -x "$IMG_PY" ] || die "the image lane's runtime is missing ($IMG_PY): ./lanes/prepare-lane.sh image builds it (no sudo; its first Load from the cockpit runs it), then switch again"
@@ -1212,7 +1242,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   # GLM 5.3: this branch read the wait nowhere, so a Load whose pin had moved fetched the old pin, posed
   # nothing, cleared nothing, and the card's Load looped on a restart that changed nothing).
   IMG_SRC="$IMAGE_UNIT"
-  if [ -f "$CONFIG_DIR/pending/$IMAGE_UNIT_NAME" ]; then
+  if [ "$(unit_pending_state "$IMAGE_UNIT")" = current ]; then
     IMG_SRC="$CONFIG_DIR/pending/$IMAGE_UNIT_NAME"
     echo "the image lane's update waits for this Load: fetching what its new unit reads"
   fi
@@ -1277,6 +1307,9 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
     --need-gb 34 --free-gb "$(dl_free_gb "${IMG_HF:-$HF_CACHE}")" --refs-main "$IMG_REFS" \
     || die "the image checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$IMG_MODEL @ ${IMG_REV:0:12}"
+  _after="$(unit_pending_snapshot "$IMAGE_UNIT")" || exit 1
+  [ "$_selection" = "$_after" ] || die "the unit or its update changed during the download; retry"
+  unit_stage_reset "$IMG_STAGE" || exit 1
   # The unit names one checkpoint; a switch between the lane's two rewrites that name and
   # nothing else. The update that waited for this Load (if any) goes in place whole instead: this
   # switch just fetched what its new unit reads, and the block is the video and MiniMax-H3-Image
@@ -1291,8 +1324,9 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   # been fetched).
   IMG_POSE=""
   if [ -f "$CONFIG_DIR/pending/$IMAGE_UNIT_NAME" ]; then
-    if [ -f "$CONFIG_DIR/pending/$IMAGE_UNIT_NAME.base" ] && [ -f "$IMAGE_UNIT" ] \
-       && [ "$(cat "$CONFIG_DIR/pending/$IMAGE_UNIT_NAME.base")" != "$(sha256sum "$IMAGE_UNIT" | cut -d' ' -f1)" ]; then
+    _wait="$(unit_pending_switch "$IMAGE_UNIT")" || exit 1
+    if [ "$_wait" = current ]; then _needs="$(unit_pending_probe "$IMAGE_UNIT")" || exit 1; fi
+    if [ "$_wait" = stale ]; then
       unit_pending_clear "$IMAGE_UNIT"
       echo "the update that waited for this Load was dropped: $IMAGE_UNIT_NAME changed since it was rendered; ./install.sh writes it again"
     else
@@ -1300,18 +1334,21 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
       IMG_POSE_CUR="$(grep -oE -- '--model-path [^ ]+' "$IMG_POSE" | head -1 | cut -d' ' -f2 || true)"
       if [ -z "$IMG_POSE_CUR" ] || [ "$IMG_POSE_CUR" = "$IMG_MODEL" ]; then
         # it serves the asked checkpoint (or names none): it waits for what it lacks, as before
-        if [ -n "$(unit_needs "$IMG_POSE")" ]; then
-          echo "NOTE: the update that waited for this Load still lacks $(unit_needs "$IMG_POSE" | paste -sd ';' | sed 's/;/; /g'): it stays waiting; ./install.sh --with-image applies it"
+        if [ -n "$_needs" ]; then
+          echo "NOTE: the update that waited for this Load still lacks $(printf '%s\n' "$_needs" | paste -sd ';' | sed 's/;/; /g'): it stays waiting; ./install.sh --with-image applies it"
           IMG_POSE=""   # it stays waiting: the unit in place is rewritten to the asked checkpoint below
         fi
-      elif [ -n "$(unit_needs "$IMG_POSE" | grep -v "^checkpoint ${IMG_POSE_CUR}@" || true)" ]; then
+      elif [ -n "$(printf '%s\n' "$_needs" | grep -v "^checkpoint ${IMG_POSE_CUR}@" || true)" ]; then
         # it serves the other checkpoint and still lacks what the rewrite to the asked one does not
         # replace (its runtime, a mounted file): it cannot be posed whole, and is dropped, the asked
         # target served from the unit in place
-        echo "NOTE: the update that waited for this Load serves $IMG_POSE_CUR, not the asked $IMG_MODEL, and still lacks $(unit_needs "$IMG_POSE" | grep -v "^checkpoint ${IMG_POSE_CUR}@" | paste -sd ';' | sed 's/;/; /g'): it is dropped; ./install.sh writes it again"
+        echo "NOTE: the update that waited for this Load serves $IMG_POSE_CUR, not the asked $IMG_MODEL, and still lacks $(printf '%s\n' "$_needs" | grep -v "^checkpoint ${IMG_POSE_CUR}@" | paste -sd ';' | sed 's/;/; /g'): it is dropped; ./install.sh writes it again"
         unit_pending_clear "$IMAGE_UNIT"
         IMG_POSE=""
       fi
+    fi
+    if [ -f "$CONFIG_DIR/pending/$IMAGE_UNIT_NAME" ]; then
+      unit_pending_switch "$IMAGE_UNIT" current || exit 1
     fi
   fi
   IMG_FROM="$IMAGE_UNIT"; IMG_FROM_CUR="$IMG_CUR"
@@ -1341,12 +1378,13 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
     if ! cmp -s "$IMG_STAGE" "$IMAGE_UNIT"; then
       diff "$IMG_STAGE" "$IMAGE_UNIT" || true   # show exactly what changes
       sudo install -m 644 "$IMG_STAGE" "$IMAGE_UNIT"
+      cmp -s "$IMG_STAGE" "$IMAGE_UNIT" || { echo "ERROR: installed unit differs from $IMG_STAGE" >&2; exit 1; }
       [ -n "$IMG_POSE" ] && unit_pending_clear "$IMAGE_UNIT"
       # a wait that stays waiting (IMG_POSE empty) keeps a .base naming the unit from before this
       # rewrite: the next Load or switch would drop it as changed since it was rendered; it names
       # the unit in place now
       [ -f "$CONFIG_DIR/pending/$IMAGE_UNIT_NAME" ] \
-        && sha256sum "$IMAGE_UNIT" | cut -d' ' -f1 > "$CONFIG_DIR/pending/$IMAGE_UNIT_NAME.base"
+        && unit_pending_rebase "$IMAGE_UNIT"
       rm -f "$IMG_STAGE"
       sudo systemctl daemon-reload
       [ -n "$IMG_POSE" ] && echo "the update that waited for this Load is in place: $IMAGE_UNIT_NAME"
@@ -1413,13 +1451,14 @@ fi
 # Handled here, whole, and exits.
 if [ "$CHOICE" = "video" ]; then
   [ -f "$VIDEO_UNIT" ] || die "the video lane is not installed on this box (no $VIDEO_UNIT). Install it once: ./install.sh --with-video (about 174 GB of headroom)"
+  _selection="$(unit_pending_snapshot "$VIDEO_UNIT")" || exit 1
   VID_WD="$(grep -m1 -E '^WorkingDirectory=' "$VIDEO_UNIT" | cut -d= -f2- || true)"
   VID_PY="${VID_WD:-$HOME/.local/share/qwen38-video}/venv/bin/python"
   [ -x "$VID_PY" ] || die "the video lane's runtime is missing ($VID_PY): ./lanes/prepare-lane.sh video builds it (no sudo; its first Load from the cockpit runs it), then switch again"
   # An update left this lane's new unit waiting for this Load (lanes.sh's unit_put): what this
   # switch fetches is what THAT unit reads, not what the one in place reads.
   VID_SRC="$VIDEO_UNIT"
-  if [ -f "$CONFIG_DIR/pending/$VIDEO_UNIT_NAME" ]; then
+  if [ "$(unit_pending_state "$VIDEO_UNIT")" = current ]; then
     VID_SRC="$CONFIG_DIR/pending/$VIDEO_UNIT_NAME"
     echo "the video lane's update waits for this Load: fetching what its new unit reads"
   fi
@@ -1517,22 +1556,29 @@ if [ "$CHOICE" = "video" ]; then
     "$VID_PY" "$REPO_DIR/lanes/ckpt-fetch.py" "$VID_MODEL" "$VID_REV" --allow "$VID_ALLOW" --offline-first --refs-main "$VID_REFS" \
     || die "the video checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls; if the pinned revision was removed upstream, ./lanes/install-video.sh VIDEO_MODEL_REV=main re-pins it)"
   fetched "$VID_MODEL @ ${VID_REV:0:12}"
+  _after="$(unit_pending_snapshot "$VIDEO_UNIT")" || exit 1
+  [ "$_selection" = "$_after" ] || die "the unit or its update changed during the download; retry"
+  unit_stage_reset "$VID_STAGE" || exit 1
   # The update that waited for this Load (if any) goes in place now: this switch just fetched what its unit reads.
   # The video lane's --prepare builds the runtime only, so its switch is the one place its Load can apply an
   # update (the cockpit's Load journey ends on this step for a lane beside the text lanes; review of v1.52.0,
   # 2026-11-19: nothing posed it, and the Load left the lane on the old release, its card saying an update
   # waited, forever).
   if [ -f "$CONFIG_DIR/pending/$VIDEO_UNIT_NAME" ]; then
-    if [ -f "$CONFIG_DIR/pending/$VIDEO_UNIT_NAME.base" ] && [ -f "$VIDEO_UNIT" ] \
-       && [ "$(cat "$CONFIG_DIR/pending/$VIDEO_UNIT_NAME.base")" != "$(sha256sum "$VIDEO_UNIT" | cut -d' ' -f1)" ]; then
+    _wait="$(unit_pending_switch "$VIDEO_UNIT")" || exit 1
+    if [ "$_wait" = current ]; then _needs="$(unit_pending_probe "$VIDEO_UNIT")" || exit 1; fi
+    if [ "$_wait" = stale ]; then
       unit_pending_clear "$VIDEO_UNIT"
       echo "the update that waited for this Load was dropped: $VIDEO_UNIT_NAME changed since it was rendered; ./install.sh writes it again"
-    elif [ -n "$(unit_needs "$CONFIG_DIR/pending/$VIDEO_UNIT_NAME")" ]; then
-      echo "NOTE: the update that waited for this Load still lacks $(unit_needs "$CONFIG_DIR/pending/$VIDEO_UNIT_NAME" | paste -sd ';' | sed 's/;/; /g'): it stays waiting; ./install.sh --with-video applies it"
+    elif [ -n "$_needs" ]; then
+      echo "NOTE: the update that waited for this Load still lacks $(printf '%s\n' "$_needs" | paste -sd ';' | sed 's/;/; /g'): it stays waiting; ./install.sh --with-video applies it"
     else
+      unit_pending_switch "$VIDEO_UNIT" current || exit 1
       if ! cmp -s "$CONFIG_DIR/pending/$VIDEO_UNIT_NAME" "$VIDEO_UNIT"; then
         cp "$CONFIG_DIR/pending/$VIDEO_UNIT_NAME" "$VID_STAGE"
         sudo install -m 644 "$VID_STAGE" "$VIDEO_UNIT"
+        cmp -s "$VID_STAGE" "$VIDEO_UNIT" || { echo "ERROR: installed unit differs from $VID_STAGE" >&2; exit 1; }
+        unit_pending_rebase "$VIDEO_UNIT"
         rm -f "$VID_STAGE"
         sudo systemctl daemon-reload
         echo "the update that waited for this Load is in place: $VIDEO_UNIT_NAME"
@@ -1584,6 +1630,7 @@ fi
 # same files, and nothing is downloaded for it. Handled here, whole, and exits.
 if [ "$CHOICE" = "image-h3" ]; then
   [ -f "$IMAGE_H3_UNIT" ] || die "the MiniMax-H3-Image lane is not installed on this box (no $IMAGE_H3_UNIT). Install it once: ./install.sh --with-image-h3 (about 151 GB of headroom, 84 beside the video lane)"
+  _selection="$(unit_pending_snapshot "$IMAGE_H3_UNIT")" || exit 1
   H3_WD="$(grep -m1 -E '^WorkingDirectory=' "$IMAGE_H3_UNIT" | cut -d= -f2- || true)"
   H3_PY="${H3_WD:-$HOME/.local/share/qwen38-image-h3}/venv/bin/python"
   [ -x "$H3_PY" ] || die "the MiniMax-H3-Image lane's runtime is missing ($H3_PY): ./lanes/prepare-lane.sh image-h3 builds it (no sudo; its first Load from the cockpit runs it), then switch again"
@@ -1591,7 +1638,7 @@ if [ "$CHOICE" = "image-h3" ]; then
   # switch fetches is what THAT unit reads (its checkpoint's snapshot and its text encoder's), not what the
   # one in place reads.
   H3_SRC="$IMAGE_H3_UNIT"
-  if [ -f "$CONFIG_DIR/pending/$IMAGE_H3_UNIT_NAME" ]; then
+  if [ "$(unit_pending_state "$IMAGE_H3_UNIT")" = current ]; then
     H3_SRC="$CONFIG_DIR/pending/$IMAGE_H3_UNIT_NAME"
     echo "the MiniMax-H3-Image lane's update waits for this Load: fetching what its new unit reads"
   fi
@@ -1641,21 +1688,28 @@ if [ "$CHOICE" = "image-h3" ]; then
     "$H3_PY" "$REPO_DIR/lanes/ckpt-fetch.py" "$IMAGE_H3_ENCODER_PIN" "$IMAGE_H3_ENCODER_PIN_REV" --allow "text_encoder/*" --offline-first \
     || die "the MiniMax-H3-Image text encoder could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$H3_MODEL @ ${H3_REV:0:12} and its text encoder"
+  _after="$(unit_pending_snapshot "$IMAGE_H3_UNIT")" || exit 1
+  [ "$_selection" = "$_after" ] || die "the unit or its update changed during the download; retry"
+  unit_stage_reset "$H3_STAGE" || exit 1
   # The update that waited for this Load (if any) goes in place now: this switch just fetched what its unit reads
   # (its checkpoint and its text encoder). The image-h3 lane's --prepare builds the runtime only, so its switch
   # is the one place its Load can apply an update (review of v1.52.0, 2026-11-19: nothing posed it, and the Load
   # left the lane on the old release, its card saying an update waited, forever).
   if [ -f "$CONFIG_DIR/pending/$IMAGE_H3_UNIT_NAME" ]; then
-    if [ -f "$CONFIG_DIR/pending/$IMAGE_H3_UNIT_NAME.base" ] && [ -f "$IMAGE_H3_UNIT" ] \
-       && [ "$(cat "$CONFIG_DIR/pending/$IMAGE_H3_UNIT_NAME.base")" != "$(sha256sum "$IMAGE_H3_UNIT" | cut -d' ' -f1)" ]; then
+    _wait="$(unit_pending_switch "$IMAGE_H3_UNIT")" || exit 1
+    if [ "$_wait" = current ]; then _needs="$(unit_pending_probe "$IMAGE_H3_UNIT")" || exit 1; fi
+    if [ "$_wait" = stale ]; then
       unit_pending_clear "$IMAGE_H3_UNIT"
       echo "the update that waited for this Load was dropped: $IMAGE_H3_UNIT_NAME changed since it was rendered; ./install.sh writes it again"
-    elif [ -n "$(unit_needs "$CONFIG_DIR/pending/$IMAGE_H3_UNIT_NAME")" ]; then
-      echo "NOTE: the update that waited for this Load still lacks $(unit_needs "$CONFIG_DIR/pending/$IMAGE_H3_UNIT_NAME" | paste -sd ';' | sed 's/;/; /g'): it stays waiting; ./install.sh --with-image-h3 applies it"
+    elif [ -n "$_needs" ]; then
+      echo "NOTE: the update that waited for this Load still lacks $(printf '%s\n' "$_needs" | paste -sd ';' | sed 's/;/; /g'): it stays waiting; ./install.sh --with-image-h3 applies it"
     else
+      unit_pending_switch "$IMAGE_H3_UNIT" current || exit 1
       if ! cmp -s "$CONFIG_DIR/pending/$IMAGE_H3_UNIT_NAME" "$IMAGE_H3_UNIT"; then
         cp "$CONFIG_DIR/pending/$IMAGE_H3_UNIT_NAME" "$H3_STAGE"
         sudo install -m 644 "$H3_STAGE" "$IMAGE_H3_UNIT"
+        cmp -s "$H3_STAGE" "$IMAGE_H3_UNIT" || { echo "ERROR: installed unit differs from $H3_STAGE" >&2; exit 1; }
+        unit_pending_rebase "$IMAGE_H3_UNIT"
         rm -f "$H3_STAGE"
         sudo systemctl daemon-reload
         echo "the update that waited for this Load is in place: $IMAGE_H3_UNIT_NAME"
@@ -1708,20 +1762,25 @@ if [ "$CHOICE" = "transcribe" ]; then
     eval "[ -n \"\${$_v:-}\" ]" || die "install-transcribe.sh no longer defines $_v (repo layout changed?)"
   done
   unset _v
+  unit_stage_select "$TRANSCRIBE_UNIT" || exit 1
   TR_HF="$(unit_hf_cache "$TRANSCRIBE_UNIT")"
   TR_HF="${TR_HF:-$HF_CACHE}"
   printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$TRANSCRIBE_REPO" "${TRANSCRIBE_REV:0:12}"
   HF_CACHE="$TR_HF" bash "$REPO_DIR/lanes/install-transcribe.sh" --fetch \
     || die "the NVIDIA Nemotron Transcribe files could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$TRANSCRIBE_REPO @ ${TRANSCRIBE_REV:0:12}"
+  unit_stage_check "$TRANSCRIBE_UNIT" || exit 1
+  unit_stage_reset "$TRANSCRIBE_STAGE" || exit 1
   docker image inspect "$TRANSCRIBE_IMAGE" >/dev/null 2>&1 \
     || die "the NVIDIA Nemotron Transcribe lane's image (${TRANSCRIBE_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh transcribe pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   HF_CACHE="$TR_HF" bash "$REPO_DIR/lanes/install-transcribe.sh" --stage "$TRANSCRIBE_STAGE" \
     || { rm -f "$TRANSCRIBE_STAGE"; die "the NVIDIA Nemotron Transcribe unit could not be prepared (the lines above say why)"; }
   TR_REWRITTEN=""
+  unit_stage_check "$TRANSCRIBE_UNIT" "$TRANSCRIBE_STAGE" || exit 1
   if ! cmp -s "$TRANSCRIBE_STAGE" "$TRANSCRIBE_UNIT"; then
     diff "$TRANSCRIBE_STAGE" "$TRANSCRIBE_UNIT" || true   # show exactly what changes
     sudo install -m 644 "$TRANSCRIBE_STAGE" "$TRANSCRIBE_UNIT"
+    cmp -s "$TRANSCRIBE_STAGE" "$TRANSCRIBE_UNIT" || { echo "ERROR: installed unit differs from $TRANSCRIBE_STAGE" >&2; exit 1; }
     unit_pending_clear "$TRANSCRIBE_UNIT"   # its new unit is in place: an update that waited for this Load is applied
     TR_REWRITTEN=1
   else
@@ -1790,6 +1849,7 @@ if [ "$CHOICE" = "lfm25" ]; then
   unset _v
   docker image inspect "$LFM25_IMAGE" >/dev/null 2>&1 \
     || die "the Liquid AI LFM2.5 24B-A2B lane's image (${LFM25_IMAGE:0:40}..., the 27B lane's) is missing: ./lanes/prepare-lane.sh lfm25 pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+  unit_stage_select "$LFM25_UNIT" || exit 1
   LFM25_HF="$(unit_hf_cache "$LFM25_UNIT")"
   LFM25_HF="${LFM25_HF:-$HF_CACHE}"
   printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s and its draft in the cache (resumable)'"${C_OFF-}"'\n' "$LFM25_REPO" "${LFM25_REV:0:12}"
@@ -1817,14 +1877,18 @@ if [ "$CHOICE" = "lfm25" ]; then
       || die "$LFM25_R could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   done
   fetched "$LFM25_REPO @ ${LFM25_REV:0:12} and its draft"
+  unit_stage_check "$LFM25_UNIT" || exit 1
+  unit_stage_reset "$LFM25_STAGE" || exit 1
   unset LFM25_PAIR LFM25_R LFM25_V LFM25_N
   # its unit for these checkpoints
   HF_CACHE="$LFM25_HF" bash "$REPO_DIR/lanes/install-lfm25.sh" --stage "$LFM25_STAGE" \
     || { rm -f "$LFM25_STAGE"; die "the Liquid AI LFM2.5 24B-A2B unit could not be prepared (the lines above say why)"; }
   LFM25_REWRITTEN=""
+  unit_stage_check "$LFM25_UNIT" "$LFM25_STAGE" || exit 1
   if ! cmp -s "$LFM25_STAGE" "$LFM25_UNIT"; then
     diff "$LFM25_STAGE" "$LFM25_UNIT" || true   # show exactly what changes
     sudo install -m 644 "$LFM25_STAGE" "$LFM25_UNIT"
+    cmp -s "$LFM25_STAGE" "$LFM25_UNIT" || { echo "ERROR: installed unit differs from $LFM25_STAGE" >&2; exit 1; }
     unit_pending_clear "$LFM25_UNIT"   # its new unit is in place: an update that waited for this Load is applied
     LFM25_REWRITTEN=1
   else
@@ -1929,6 +1993,7 @@ if [ "$CHOICE" = "lfm3" ]; then
   unset _v
   docker image inspect "$LFM3_IMAGE" >/dev/null 2>&1 \
     || die "the Liquid AI LFM3 lane's image (${LFM3_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh lfm3 pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+  unit_stage_select "$LFM3_UNIT" || exit 1
   LFM3_HF="$(unit_hf_cache "$LFM3_UNIT")"
   LFM3_HF="${LFM3_HF:-$HF_CACHE}"
   printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$LFM3_REPO" "${LFM3_REV:0:12}"
@@ -1952,13 +2017,17 @@ if [ "$CHOICE" = "lfm3" ]; then
     --need-gb "$LFM3_GB" --free-gb "$(dl_free_gb "$LFM3_HF")" \
     || die "the Liquid AI LFM3 checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$LFM3_REPO @ ${LFM3_REV:0:12}"
+  unit_stage_check "$LFM3_UNIT" || exit 1
+  unit_stage_reset "$LFM3_STAGE" || exit 1
   # its unit for this checkpoint
   HF_CACHE="$LFM3_HF" bash "$REPO_DIR/lanes/install-lfm3.sh" --stage "$LFM3_STAGE" \
     || { rm -f "$LFM3_STAGE"; die "the Liquid AI LFM3 unit could not be prepared (the lines above say why)"; }
   LFM3_REWRITTEN=""
+  unit_stage_check "$LFM3_UNIT" "$LFM3_STAGE" || exit 1
   if ! cmp -s "$LFM3_STAGE" "$LFM3_UNIT"; then
     diff "$LFM3_STAGE" "$LFM3_UNIT" || true   # show exactly what changes
     sudo install -m 644 "$LFM3_STAGE" "$LFM3_UNIT"
+    cmp -s "$LFM3_STAGE" "$LFM3_UNIT" || { echo "ERROR: installed unit differs from $LFM3_STAGE" >&2; exit 1; }
     unit_pending_clear "$LFM3_UNIT"   # its new unit is in place: an update that waited for this Load is applied
     LFM3_REWRITTEN=1
   else
@@ -2064,6 +2133,7 @@ if [ "$CHOICE" = "inkling" ]; then
   unset _v
   docker image inspect "$INKLING_IMAGE" >/dev/null 2>&1 \
     || die "the Inkling 2 Mini lane's image (${INKLING_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh inkling pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+  unit_stage_select "$INKLING_UNIT" || exit 1
   INKLING_HF="$(unit_hf_cache "$INKLING_UNIT")"
   INKLING_HF="${INKLING_HF:-$HF_CACHE}"
   printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$INKLING_REPO" "${INKLING_REV:0:12}"
@@ -2087,13 +2157,17 @@ if [ "$CHOICE" = "inkling" ]; then
     --need-gb "$INKLING_GB" --free-gb "$(dl_free_gb "$INKLING_HF")" \
     || die "the Inkling 2 Mini checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$INKLING_REPO @ ${INKLING_REV:0:12}"
+  unit_stage_check "$INKLING_UNIT" || exit 1
+  unit_stage_reset "$INKLING_STAGE" || exit 1
   # its unit for this checkpoint
   HF_CACHE="$INKLING_HF" bash "$REPO_DIR/lanes/install-inkling.sh" --stage "$INKLING_STAGE" \
     || { rm -f "$INKLING_STAGE"; die "the Inkling 2 Mini unit could not be prepared (the lines above say why)"; }
   INKLING_REWRITTEN=""
+  unit_stage_check "$INKLING_UNIT" "$INKLING_STAGE" || exit 1
   if ! cmp -s "$INKLING_STAGE" "$INKLING_UNIT"; then
     diff "$INKLING_STAGE" "$INKLING_UNIT" || true   # show exactly what changes
     sudo install -m 644 "$INKLING_STAGE" "$INKLING_UNIT"
+    cmp -s "$INKLING_STAGE" "$INKLING_UNIT" || { echo "ERROR: installed unit differs from $INKLING_STAGE" >&2; exit 1; }
     unit_pending_clear "$INKLING_UNIT"   # its new unit is in place: an update that waited for this Load is applied
     INKLING_REWRITTEN=1
   else
@@ -2258,6 +2332,7 @@ if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; th
   fi
   docker image inspect "$MUSE_IMAGE" >/dev/null 2>&1 \
     || die "the Muse Glimmer 1.5 30B lane's image is missing: ./lanes/prepare-lane.sh muse-glimmer pulls it, then switch again"
+  unit_stage_select "$MUSE_GLIMMER_UNIT" || exit 1
   MUSE_GLIMMER_HF="$(unit_hf_cache "$MUSE_GLIMMER_UNIT")"
   MUSE_GLIMMER_HF="${MUSE_GLIMMER_HF:-$HF_CACHE}"
   MUSE_TOKEN_ARGS=()
@@ -2280,6 +2355,8 @@ if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; th
       || die "$_muse_repo could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   done
   fetched "$MUSE_REPO @ ${MUSE_REV:0:12} and $MUSE_DRAFT_REPO @ ${MUSE_DRAFT_REV:0:12}"
+  unit_stage_check "$MUSE_GLIMMER_UNIT" || exit 1
+  unit_stage_reset "$MUSE_GLIMMER_STAGE" || exit 1
   # without --profile, the window and the cache the unit in place names (clients/oc-muse-glimmer.py)
   if [ "${#MUSE_PROFILE[@]}" -eq 0 ]; then
     read -r _w _m < <(python3 -IB "$REPO_DIR/clients/oc-muse-glimmer.py" --installed "$MUSE_GLIMMER_UNIT") || true
@@ -2288,9 +2365,11 @@ if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; th
   HF_CACHE="$MUSE_GLIMMER_HF" MUSE_GLIMMER_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-muse-glimmer.sh" "${MUSE_PROFILE[@]}" --stage "$MUSE_GLIMMER_STAGE" \
     || { rm -f "$MUSE_GLIMMER_STAGE"; die "the Muse Glimmer unit could not be prepared (the lines above say why)"; }
   MUSE_GLIMMER_REWRITTEN=""
+  unit_stage_check "$MUSE_GLIMMER_UNIT" "$MUSE_GLIMMER_STAGE" || exit 1
   if ! cmp -s "$MUSE_GLIMMER_STAGE" "$MUSE_GLIMMER_UNIT"; then
     diff "$MUSE_GLIMMER_STAGE" "$MUSE_GLIMMER_UNIT" || true
     sudo install -m 644 "$MUSE_GLIMMER_STAGE" "$MUSE_GLIMMER_UNIT"
+    cmp -s "$MUSE_GLIMMER_STAGE" "$MUSE_GLIMMER_UNIT" || { echo "ERROR: installed unit differs from $MUSE_GLIMMER_STAGE" >&2; exit 1; }
     unit_pending_clear "$MUSE_GLIMMER_UNIT"
     MUSE_GLIMMER_REWRITTEN=1
   else
@@ -2367,6 +2446,7 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
   fi
   docker image inspect "$QWEN4_35B_IMAGE" >/dev/null 2>&1 \
     || die "the Qwen4 35B-A3B lane's image (${QWEN4_35B_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh qwen4-35b pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
+  unit_stage_select "$QWEN4_35B_UNIT" || exit 1
   QWEN4_35B_HF="$(unit_hf_cache "$QWEN4_35B_UNIT")"
   QWEN4_35B_HF="${QWEN4_35B_HF:-$HF_CACHE}"
   printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s and its draft in the cache (resumable)'"${C_OFF-}"'\n' "$QWEN4_35B_REPO" "${QWEN4_35B_REV:0:12}"
@@ -2394,14 +2474,18 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
       || die "$QWEN4_35B_R could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   done
   fetched "$QWEN4_35B_REPO @ ${QWEN4_35B_REV:0:12} and its draft"
+  unit_stage_check "$QWEN4_35B_UNIT" || exit 1
+  unit_stage_reset "$QWEN4_35B_STAGE" || exit 1
   unset QWEN4_35B_PAIR QWEN4_35B_R QWEN4_35B_V QWEN4_35B_N
   # its unit for these checkpoints
   HF_CACHE="$QWEN4_35B_HF" QWEN4_35B_TARGET="$QWEN4_35B_MODEL" bash "$REPO_DIR/lanes/install-qwen4-35b.sh" --stage "$QWEN4_35B_STAGE" \
     || { rm -f "$QWEN4_35B_STAGE"; die "the Qwen4 35B-A3B unit could not be prepared (the lines above say why)"; }
   QWEN4_35B_REWRITTEN=""
+  unit_stage_check "$QWEN4_35B_UNIT" "$QWEN4_35B_STAGE" || exit 1
   if ! cmp -s "$QWEN4_35B_STAGE" "$QWEN4_35B_UNIT"; then
     diff "$QWEN4_35B_STAGE" "$QWEN4_35B_UNIT" || true   # show exactly what changes
     sudo install -m 644 "$QWEN4_35B_STAGE" "$QWEN4_35B_UNIT"
+    cmp -s "$QWEN4_35B_STAGE" "$QWEN4_35B_UNIT" || { echo "ERROR: installed unit differs from $QWEN4_35B_STAGE" >&2; exit 1; }
     unit_pending_clear "$QWEN4_35B_UNIT"   # its new unit is in place: an update that waited for this Load is applied
     QWEN4_35B_REWRITTEN=1
   else
@@ -2526,6 +2610,7 @@ if [ "$CHOICE" = "qwen4-35b-fp8" ] || [ "$CHOICE" = "cyber-frost-35b" ]; then
   eval "TF_REPO=\"\${${TF_PIN}_REPO:-}\"; TF_REV=\"\${${TF_PIN}_REV:-}\""
   [ -n "$TF_REPO" ] && [ -n "$TF_REV" ] || die "$TF_INSTALLER no longer defines ${TF_PIN}_REPO and ${TF_PIN}_REV (repo layout changed?)"
   [ -n "${TENSORFOLD_IMAGE:-}" ] || die "tensorfold-lane.sh no longer defines TENSORFOLD_IMAGE (repo layout changed?)"
+  unit_stage_select "$TF_UNIT" || exit 1
   TF_HF="$(unit_hf_cache "$TF_UNIT")"
   TF_HF="${TF_HF:-$HF_CACHE}"
   printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s and its draft in the cache (resumable)'"${C_OFF-}"'\n' "$TF_REPO" "${TF_REV:0:12}"
@@ -2535,12 +2620,15 @@ if [ "$CHOICE" = "qwen4-35b-fp8" ] || [ "$CHOICE" = "cyber-frost-35b" ]; then
   HF_CACHE="$TF_HF" bash "$REPO_DIR/lanes/$TF_INSTALLER" --fetch \
     || die "the $TF_TITLE files could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   fetched "$TF_REPO @ ${TF_REV:0:12} and its draft"
+  unit_stage_check "$TF_UNIT" || exit 1
+  unit_stage_reset "$TF_STAGE" || exit 1
   docker image inspect "$TENSORFOLD_IMAGE" >/dev/null 2>&1 \
     || die "the $TF_TITLE lane's image (${TENSORFOLD_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh $CHOICE pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
   # its view of the files, and its unit for them
   HF_CACHE="$TF_HF" bash "$REPO_DIR/lanes/$TF_INSTALLER" --stage "$TF_STAGE" \
     || { rm -f "$TF_STAGE"; die "the $TF_TITLE unit could not be prepared (the lines above say why)"; }
   TF_REWRITTEN=""
+  unit_stage_check "$TF_UNIT" "$TF_STAGE" || exit 1
   if ! cmp -s "$TF_STAGE" "$TF_UNIT"; then
     diff "$TF_STAGE" "$TF_UNIT" || true   # show exactly what changes
     # each lane's own pair of paths, as the cockpit's allowlist names them
@@ -2549,6 +2637,7 @@ if [ "$CHOICE" = "qwen4-35b-fp8" ] || [ "$CHOICE" = "cyber-frost-35b" ]; then
     else
       sudo install -m 644 "$CYBER_FROST_35B_STAGE" "$CYBER_FROST_35B_UNIT"
     fi
+    cmp -s "$TF_STAGE" "$TF_UNIT" || { echo "ERROR: installed unit differs from $TF_STAGE" >&2; exit 1; }
     unit_pending_clear "$TF_UNIT"   # its new unit is in place: an update that waited for this Load is applied
     TF_REWRITTEN=1
   else
@@ -2660,6 +2749,7 @@ if [ "$CHOICE" = "deepseek-v41" ]; then
   # the fetch, the unit and the boot: --clients goes straight to the clients, for the unit in place
   if [ "$CLIENTS_ONLY" -eq 0 ]; then
     # The model, its pinned revision and the image, from the lane's installer, the one place they are declared.
+    unit_stage_select "$DEEPSEEK_V41_UNIT" || exit 1
     eval "$(grep -E '^DEEPSEEK_V41_(REPO|REV|IMAGE)=' "$REPO_DIR/lanes/install-deepseek-v41.sh" || true)"
     for _v in DEEPSEEK_V41_REPO DEEPSEEK_V41_REV DEEPSEEK_V41_IMAGE; do
       eval "[ -n \"\${$_v:-}\" ]" || die "install-deepseek-v41.sh no longer defines $_v (repo layout changed?)"
@@ -2672,14 +2762,18 @@ if [ "$CHOICE" = "deepseek-v41" ]; then
     bash "$REPO_DIR/lanes/install-deepseek-v41.sh" --fetch \
       || die "the DeepSeek V4.1 Flash 1214 files could not be verified, fetched or assembled (re-run to resume; set HF_TOKEN if it stalls)"
     fetched "$DEEPSEEK_V41_REPO @ ${DEEPSEEK_V41_REV:0:12}"
+    unit_stage_check "$DEEPSEEK_V41_UNIT" || exit 1
+    unit_stage_reset "$DSV_STAGE" || exit 1
     docker image inspect "$DEEPSEEK_V41_IMAGE" >/dev/null 2>&1 \
       || die "the DeepSeek V4.1 Flash 1214 lane's image (${DEEPSEEK_V41_IMAGE:0:40}...) is missing: ./lanes/prepare-lane.sh deepseek-v41 pulls it (no sudo; its first Load from the cockpit runs it), then switch again"
     bash "$REPO_DIR/lanes/install-deepseek-v41.sh" --stage "$DSV_STAGE" \
       || { rm -f "$DSV_STAGE"; die "the DeepSeek V4.1 Flash 1214 unit could not be prepared (the lines above say why)"; }
     DSV_REWRITTEN=""
+    unit_stage_check "$DEEPSEEK_V41_UNIT" "$DSV_STAGE" || exit 1
     if ! cmp -s "$DSV_STAGE" "$DEEPSEEK_V41_UNIT"; then
       diff "$DSV_STAGE" "$DEEPSEEK_V41_UNIT" || true   # show exactly what changes
       sudo install -m 644 "$DSV_STAGE" "$DEEPSEEK_V41_UNIT"
+      cmp -s "$DSV_STAGE" "$DEEPSEEK_V41_UNIT" || { echo "ERROR: installed unit differs from $DSV_STAGE" >&2; exit 1; }
       unit_pending_clear "$DEEPSEEK_V41_UNIT"   # its new unit is in place: an update that waited for this Load is applied
       DSV_REWRITTEN=1
     else
@@ -2789,6 +2883,11 @@ if [ "$CHOICE" = "deepseek-v41" ]; then
   exit 0
 fi
 
+boot_enabled(){
+  local state
+  state="$(unit_boot_state "$1" optional)" || exit 1
+  [ "$state" = enabled ]
+}
 MISTRAL_5_NANO_UNIT_NAME="qwen38-mistral-5-nano.service"
 MISTRAL_5_NANO_UNIT="/etc/systemd/system/qwen38-mistral-5-nano.service"
 NANO_STAGE="$CONFIG_DIR/qwen38-mistral-5-nano.service.switch-stage"
@@ -2797,34 +2896,72 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
   if [ "$CLIENTS_ONLY" -eq 0 ]; then
     NANO_INSTALLER="$REPO_DIR/lanes/install-mistral-5-nano.sh"
     # The installer owns the pins, image identity, mount and cache selection.
+    _selection="$(unit_pending_snapshot "$MISTRAL_5_NANO_UNIT")" || exit 1
     bash "$NANO_INSTALLER" --fetch || die "Nano checkpoint verification failed. Prepare with ./lanes/prepare-lane.sh mistral-5-nano and retry."
     fetched "Mistral 5 Nano"
+    _after="$(unit_pending_snapshot "$MISTRAL_5_NANO_UNIT")" || exit 1
+    [ "$_selection" = "$_after" ] || die "the unit or its update changed during the download; retry"
+    unit_stage_reset "$NANO_STAGE" || exit 1
     # Keep the last working unit until every systemd operation succeeds.
     # Record intent before each command, which may change state then fail.
     NANO_MARK=""
+    NANO_MARK_ID=""
+    NANO_PUBLISHING=0
+    nano_marker_matches(){
+      unit_stage_locked &&
+        [ -n "$NANO_MARK_ID" ] && [ -f "$1" ] && [ ! -L "$1" ] &&
+        [ "$(stat -c '%d:%i:%h' -- "$1")" = "$NANO_MARK_ID:1" ] &&
+        printf '%s\n' "$REPO_DIR" "$nano_at_boot" | cmp -s - "$1"
+    }
+    nano_publish_marker(){
+      local dest="$CONFIG_DIR/nano-client-on-start"
+      nano_marker_matches "$NANO_MARK" && mv -fT -- "$NANO_MARK" "$dest" && nano_marker_matches "$dest"
+    }
     NANO_PREVIOUS=""
     NANO_REMOVED=()
     NANO_ADDED=0
     NANO_CHANGED=0
     NANO_BACK=""
     nano_rollback(){
-      local rc=$? NANO_BACK_UNIT failed=0
+      local rc=$? failed=0 undo=0
       trap - EXIT INT TERM HUP
       set +e
-      if [ "$NANO_CHANGED" = 1 ]; then
-        mv -f -- "$NANO_PREVIOUS" "$NANO_STAGE" \
-          && sudo install -m 644 "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || failed=1
+      # A signal can arrive between the final rename and clearing EXIT.
+      # The verified marker and the boot selection now agree. Keep both.
+      if (( NANO_PUBLISHING )) && [ ! -e "$NANO_MARK" ] && [ ! -L "$NANO_MARK" ] &&
+          nano_marker_matches "$CONFIG_DIR/nano-client-on-start"; then
+        echo "ERROR: Nano selection already published. Check the boot choice and pending update before restarting." >&2
+        if [ -n "$NANO_PREVIOUS" ]; then echo "Previous Nano settings saved in $NANO_PREVIOUS" >&2; fi
+        exit "$rc"
       fi
-      for NANO_BACK_UNIT in "${NANO_REMOVED[@]}"; do
-        sudo systemctl enable "$NANO_BACK_UNIT" || failed=1
-      done
-      if [ "$NANO_ADDED" = 1 ] && systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
-        sudo systemctl disable "$MISTRAL_5_NANO_UNIT_NAME" || failed=1
+      unit_boot_undo "$MISTRAL_5_NANO_UNIT_NAME" "$NANO_ADDED" "${NANO_REMOVED[@]}" || undo=$?
+      if (( undo )); then failed=1; fi
+      if (( undo >= 2 )); then
+        if [ -n "$NANO_PREVIOUS" ]; then echo "Previous Nano settings saved in $NANO_PREVIOUS" >&2; fi
+      elif [ "$NANO_CHANGED" = 1 ]; then
+        unit_stage_restore "$NANO_PREVIOUS" "$NANO_ORIGINAL" "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || failed=1
       fi
       if (( NANO_CHANGED || NANO_ADDED || ${#NANO_REMOVED[@]} )); then
         sudo systemctl daemon-reload || failed=1
       fi
-      if [ -n "$NANO_MARK" ]; then rm -f -- "$NANO_MARK"; fi
+      # Never clean up files owned by a different staging directory.
+      if ! unit_stage_locked 2>/dev/null; then
+        if (( failed )); then
+          echo "Nano rollback incomplete. Check the systemd units and previous boot selection before restarting." >&2
+        fi
+        exit "$rc"
+      fi
+      if [ -n "$NANO_MARK" ]; then
+        if (( undo == 2 )); then
+          if ! nano_publish_marker; then
+            echo "ERROR: could not queue the Nano client update. Re-select the boot lane before rebooting." >&2
+          fi
+        elif (( undo == 3 )); then
+          echo "Uncommitted Nano client marker at $NANO_MARK. Re-select the boot lane before rebooting." >&2
+        elif [ -n "$NANO_MARK_ID" ] && [ "$(stat -c '%d:%i' -- "$NANO_MARK")" = "$NANO_MARK_ID" ]; then
+          rm -f -- "$NANO_MARK"
+        fi
+      fi
       if (( failed )); then
         echo "Nano rollback incomplete. Check the systemd units and previous boot selection before restarting." >&2
       else
@@ -2837,59 +2974,79 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     trap 'exit 143' TERM
     trap 'exit 129' HUP
     bash "$NANO_INSTALLER" --switch-stage "${NANO_SETTINGS[@]}" || die "could not prepare the Nano service"
+    unit_stage_locked || exit 1
+    _after="$(unit_pending_snapshot "$MISTRAL_5_NANO_UNIT")" || exit 1
+    [ "$_selection" = "$_after" ] || die "the unit or its update changed during rendering; retry"
+    NANO_EXPECTED="$(unit_stage_digest "$NANO_STAGE")" || die "unexpected Nano staging path"
+    unit_pending_candidate "$NANO_STAGE" || exit 1
+    NANO_BOOT_STATE="$(unit_boot_state "$MISTRAL_5_NANO_UNIT_NAME")" || exit 1
     if ! cmp -s "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT"; then
       NANO_PREVIOUS="$(mktemp "$CONFIG_DIR/.nano-service.XXXXXXXX")"
+      NANO_ORIGINAL="$(unit_pending_digest "$MISTRAL_5_NANO_UNIT")" || exit 1
       cp -- "$MISTRAL_5_NANO_UNIT" "$NANO_PREVIOUS"
+      [ "$(unit_stage_digest "$NANO_PREVIOUS")" = "$NANO_ORIGINAL" ] || die "could not back up the Nano unit"
       diff "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || true
       NANO_CHANGED=1
-      sudo install -m 644 "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT"
+      unit_stage_put "$NANO_EXPECTED" "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || exit 1
+    else
+      [ "$(unit_pending_digest "$MISTRAL_5_NANO_UNIT")" = "$NANO_EXPECTED" ] || die "Nano unit changed"
     fi
     # Reconcile the managed clients on a subsequent engine start. The
     # startup-only action must leave a live Agent and its files untouched.
     if [ ! -f "$CONFIG_DIR/opencode.off" ]; then
       NANO_MARK="$(mktemp "$CONFIG_DIR/.nano-start.XXXXXXXX")"
+      NANO_MARK_ID="$(stat -c '%d:%i' -- "$NANO_MARK")"
       # 1 whenever Nano is the boot lane once this is done (oc-on-start.py points the clients at it again at its start):
       # a 0 for a Load that also gave it the boot, or for a Load on a box that boots it already, let the start of another
       # lane take the clients for good (code review of v1.70.0)
       nano_at_boot="$NANO_BOOT_ONLY"
-      if [ "$NANO_KEEP_BOOT" -eq 0 ] || systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
+      if [ "$NANO_KEEP_BOOT" -eq 0 ] || [ "$NANO_BOOT_STATE" = enabled ]; then
         nano_at_boot=1
       fi
       printf '%s\n' "$REPO_DIR" "$nano_at_boot" > "$NANO_MARK"
     fi
     if [ "$NANO_KEEP_BOOT" -eq 0 ]; then
       for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
-        if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
+        if boot_enabled "$TEXT_UNIT_NAME"; then
           NANO_BACK="$TEXT_UNIT_NAME"; break
         fi
       done
-      # Enable Nano before disabling the previous lane. No unit starts here.
-      if ! systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
+      # Inventory every link before making a change. The two small
+      # co-tenants must be off before Nano can be the sole fallback.
+      NANO_ENGINES=()
+      NANO_SIDES=()
+      for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-muse-glimmer.service; do
+        if boot_enabled "$TEXT_UNIT_NAME"; then NANO_ENGINES+=("$TEXT_UNIT_NAME"); fi
+      done
+      for NANO_SIDE_UNIT in qwen38-ocr.service qwen38-clipstral.service; do
+        if boot_enabled "$NANO_SIDE_UNIT"; then NANO_SIDES+=("$NANO_SIDE_UNIT"); fi
+      done
+      NANO_REMOVED=("${NANO_ENGINES[@]}" "${NANO_SIDES[@]}")
+      if [ "$NANO_BOOT_STATE" = disabled ]; then
         NANO_ADDED=1
         sudo systemctl enable "$MISTRAL_5_NANO_UNIT_NAME"
       fi
-      for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-muse-glimmer.service; do
-        if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
-          NANO_REMOVED+=("$TEXT_UNIT_NAME")
-          sudo systemctl disable "$TEXT_UNIT_NAME"
-        fi
+      unit_boot_check "$MISTRAL_5_NANO_UNIT_NAME" || die "could not enable Nano"
+      for NANO_SIDE_UNIT in "${NANO_SIDES[@]}"; do
+        sudo systemctl disable "$NANO_SIDE_UNIT"
+        [ "$(unit_boot_state "$NANO_SIDE_UNIT")" = disabled ] || die "could not disable $NANO_SIDE_UNIT"
+        echo "$NANO_SIDE_UNIT no longer starts at boot: it never runs beside Nano. Once another lane has the boot, Load it from the cockpit to start it at boot again."
       done
-      # OvisOCR3 and Clipstral never run beside Nano (their units refuse while it is up or starting): left at boot, they
-      # failed after it at every boot. They leave the boot with the text lane, and come back with it on a rollback
-      # (code review of v1.70.0).
-      for NANO_SIDE_UNIT in qwen38-ocr.service qwen38-clipstral.service; do
-        if systemctl is-enabled --quiet "$NANO_SIDE_UNIT" 2>/dev/null; then
-          NANO_REMOVED+=("$NANO_SIDE_UNIT")
-          sudo systemctl disable "$NANO_SIDE_UNIT"
-          echo "$NANO_SIDE_UNIT no longer starts at boot: it never runs beside Nano. Once another lane has the boot, Load it from the cockpit to start it at boot again."
-        fi
+      for TEXT_UNIT_NAME in "${NANO_ENGINES[@]}"; do
+        sudo systemctl disable "$TEXT_UNIT_NAME"
       done
+      unit_boot_check "$MISTRAL_5_NANO_UNIT_NAME" "${NANO_REMOVED[@]}" || die "could not enable Nano"
     fi
     sudo systemctl daemon-reload
-    if [ -n "$NANO_MARK" ]; then mv -f -- "$NANO_MARK" "$CONFIG_DIR/nano-client-on-start"; fi
+    unit_stage_locked || exit 1
+    if [ -n "$NANO_MARK" ]; then
+      NANO_PUBLISHING=1
+      nano_publish_marker || die "could not queue the Nano client update"
+    fi
     trap - EXIT INT TERM HUP
     rm -f -- "$NANO_STAGE" ${NANO_PREVIOUS:+"$NANO_PREVIOUS"}
     if [ -n "$NANO_BACK" ]; then text_lane_note "$NANO_BACK"; fi
+    unit_stage_locked || exit 1
     unit_pending_clear "$MISTRAL_5_NANO_UNIT"
     RUNNING=""
     for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-muse-glimmer.service; do
@@ -3037,6 +3194,11 @@ else
   OTHER_UNIT="$SGL_UNIT"; OTHER_UNIT_NAME="qwen38-sglang.service"
   INVOCATION="$CONFIG_DIR/launch-flash.sh"
   PIN_IMAGE="$FLASH_SERVE_IMAGE"
+fi
+# A switch here rewrites the installed invocation in place. It does not
+# consume the pending bytes, but a rewrite can invalidate that wait.
+if [ "$FETCH_ONLY" -eq 0 ]; then
+  unit_render_begin "$INVOCATION" || exit 1
 fi
 # The cache the installed engine mounts, read back the way install.sh does (CUR_HF),
 # not the default: a box installed with HF_CACHE=/data/hf and switched from the cockpit,
@@ -3188,6 +3350,7 @@ docker run --rm --init --network host --user "$(ckpt_fetch_user)" \
   "$DL_IMAGE" /opt/qwen38/ckpt-fetch.py "$TARGET_REPO" "$TARGET_REV" --offline-first --refs-main fill \
   || die "download failed ($(dl_free_gb) GiB left under $HF_CACHE; if that is near 0 the disk filled up, otherwise re-run to resume: HuggingFace throttles unauthenticated downloads, set HF_TOKEN=<your token> if it stalls)"
 fetched "$TARGET_REPO @ ${TARGET_REV:0:12}"
+unit_render_check "$INVOCATION" || exit 1
 
 # 2, 2a, 2b) the fetched checkpoint's own files, patched for what will serve them: one function
 # lanes.sh holds, which the switch calls here with the unit in place, and the cockpit's
@@ -3208,7 +3371,96 @@ patch_served_checkpoint "$TARGET_LANE" "$CHOICE" "$TARGET_UNIT" "$HF_CACHE" "$TA
 TMP_UNIT="$(mktemp)"
 STAGE_UNIT="$CONFIG_DIR/qwen38-sglang.service.switch-stage"
 STAGE_CEIL="$CONFIG_DIR/keepalive-ceiling.conf.switch-stage"
-trap 'rm -f "$TMP_UNIT" "$STAGE_UNIT" "$STAGE_CEIL"' EXIT
+SWITCH_STAGES=()
+CEIL_BACK=""
+CEIL_RESTORE=0
+BOOT_ADDED=0
+BOOT_REMOVED=()
+rewrite_saved=""
+rewrite_dest=""
+SWITCH_COMMITTED=0
+switch_cleanup(){
+  local rc=$? reload=0 undo=0
+  trap - EXIT INT TERM HUP
+  set +e
+  rm -f -- "$TMP_UNIT"
+  if (( ! SWITCH_COMMITTED )); then
+    unit_boot_undo "$TARGET_UNIT_NAME" "$BOOT_ADDED" "${BOOT_REMOVED[@]}" || undo=$?
+    if (( undo )); then echo "ERROR: check the boot selection before restarting." >&2; fi
+    if (( undo >= 2 )); then
+      if [ -n "$rewrite_saved" ]; then echo "Previous settings saved in $rewrite_saved" >&2; fi
+      if [ -n "$CEIL_BACK" ]; then echo "Previous proxy ceiling saved in $CEIL_BACK" >&2; fi
+      sudo systemctl daemon-reload || echo "ERROR: systemd could not reload the selected settings." >&2
+      exit "$rc"
+    fi
+  fi
+  if unit_stage_locked; then
+    if (( ! SWITCH_COMMITTED )) && [ -n "$rewrite_dest" ]; then
+      reload=1
+      if ! unit_rewrite_restore; then
+        echo "ERROR: could not restore $rewrite_dest. Previous settings saved in $rewrite_saved" >&2
+        rewrite_saved=""
+      fi
+    fi
+    if (( ! SWITCH_COMMITTED && CEIL_RESTORE )); then
+      reload=1
+      if ! unit_stage_restore "$CEIL_BACK" "$CEIL_ORIGINAL" "$STAGE_CEIL" "$CEIL_DROP" -D; then
+        echo "ERROR: check the legacy proxy ceiling before restarting. Previous settings saved in $CEIL_BACK" >&2
+        CEIL_BACK=""
+      fi
+    fi
+    if (( reload )); then
+      sudo systemctl daemon-reload || echo "ERROR: systemd could not reload the restored settings." >&2
+    fi
+    if [ -n "$rewrite_saved" ]; then rm -f -- "$rewrite_saved"; fi
+    if [ -n "$CEIL_BACK" ]; then rm -f -- "$CEIL_BACK"; fi
+    if ((${#SWITCH_STAGES[@]})); then rm -f -- "${SWITCH_STAGES[@]}"; fi
+  elif (( ! SWITCH_COMMITTED )); then
+    echo "ERROR: configuration directory replaced. Check the target and proxy ceiling before restarting." >&2
+  fi
+  exit "$rc"
+}
+trap switch_cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+# Reject an invalid legacy proxy setting or staging path before rewriting
+# the service or launcher and dropping the update based on its old bytes.
+ORIGINAL_BOOT_STATE="$(unit_boot_state "$TARGET_UNIT_NAME")" || exit 1
+CEIL=""
+KA_UNIT="/etc/systemd/system/qwen38-keepalive.service"
+if [ ! -f "$KA_UNIT" ]; then
+  :
+elif grep -q '^Environment=FLASH_PROMPT_CEILING_TOKENS=' "$KA_UNIT"; then
+  # The proxy of this unit follows the lane that serves by itself (v6.25): nothing to move,
+  # and nothing to restart. Moving it here applied the target's ceiling while the old lane
+  # still served (a 27B serving 1M refused every prompt past 250,000 until the next boot),
+  # and the restart cut every stream in flight through :30001 (found in review, 2026-09-24).
+  echo "keepalive proxy: its one-prompt ceiling follows the lane that serves; left as it is"
+else
+  [ "$?" -eq 1 ] || die "could not read the prompt ceiling in $KA_UNIT"
+  # A unit from before v1.18.7, whose proxy only knows one ceiling: the old way, until a
+  # ./install.sh writes the new unit.
+  CEIL=0
+  [ "$TARGET_LANE" = "flash" ] && CEIL="${PROMPT_CEILING_TOKENS:-250000}"
+  [[ "$CEIL" =~ ^[0-9]+$ ]] || die "PROMPT_CEILING_TOKENS must be a number (got '$CEIL')"
+  unit_stage_reset "$STAGE_CEIL" || exit 1
+  SWITCH_STAGES+=("$STAGE_CEIL")
+  CEIL_DROP="/etc/systemd/system/qwen38-keepalive.service.d/ceiling.conf"
+  CEIL_BACK="$(mktemp "$CONFIG_DIR/.proxy-ceiling.XXXXXXXX")"
+  if [ -e "$CEIL_DROP" ] || [ -L "$CEIL_DROP" ]; then
+    [ -f "$CEIL_DROP" ] && [ ! -L "$CEIL_DROP" ] && cp -- "$CEIL_DROP" "$CEIL_BACK" && cmp -s "$CEIL_DROP" "$CEIL_BACK" \
+      || die "cannot back up $CEIL_DROP"
+  else
+    # The cockpit can install this one drop-in, never remove it. An empty
+    # Service section leaves the legacy unit's own setting in effect.
+    printf '[Service]\n' > "$CEIL_BACK"
+  fi
+  CEIL_ORIGINAL="$(unit_stage_digest "$CEIL_BACK")" || die "cannot verify the backup of $CEIL_DROP"
+  (set -C; printf '[Service]\nEnvironment=PROMPT_CEILING_TOKENS=%s\n' "$CEIL" > "$STAGE_CEIL")
+  CEIL_EXPECTED="$(unit_stage_digest "$STAGE_CEIL")" || die "cannot read the prepared prompt ceiling"
+fi
+
 if [ "$TARGET_LANE" = "27b" ]; then
   # The KV cache dtype follows the checkpoint, exactly as install.sh decides it:
   # Qwen's FP8 release carries no KV scales and must ask for fp8 explicitly, the
@@ -3219,6 +3471,8 @@ if [ "$TARGET_LANE" = "27b" ]; then
     fp8|uncensored-fp8) NEW_KV="--kv-cache-dtype fp8_e4m3 " ;;
     *)                  NEW_KV="" ;;
   esac
+  unit_stage_reset "$STAGE_UNIT" || exit 1
+  SWITCH_STAGES+=("$STAGE_UNIT")
   rewrite_27b_unit "$TARGET_UNIT" "$TARGET_REPO" "$TARGET_REV" "$NEW_KV" > "$STAGE_UNIT"
   grep -q -- "--model-path $TARGET_REPO" "$STAGE_UNIT" || die "unit rewrite failed"
   KV_SEEN="$(grep -c -- '--kv-cache-dtype fp8_e4m3' "$STAGE_UNIT" || true)"
@@ -3235,18 +3489,13 @@ if [ "$TARGET_LANE" = "27b" ]; then
   # A unit that already says all this keeps its date: rewritten, it read as an update the
   # serving engine had not taken, and the cockpit offered a restart for nothing (found in
   # review, 2026-10-17). Kolibri, Nemotron and the image lane compare the same way.
+  unit_stage_locked || exit 1
+  unit_render_check "$TARGET_UNIT" || exit 1
   if cmp -s "$STAGE_UNIT" "$TARGET_UNIT"; then
     echo "unit unchanged: it already loads $CHOICE"
   else
     diff "$STAGE_UNIT" "$TARGET_UNIT" || true   # show exactly what changes
-    sudo install -m 644 "$STAGE_UNIT" "$TARGET_UNIT"
-    # the switch rewrote the unit: an update that waited, rendered against the unit before, is caduque, and is
-    # cleared here, as every lane beside clears its wait at its own switch (review of v1.52.0,
-    # 2026-11-19: it stayed, and a Load after this switch downloaded what it lacked then dropped it)
-    if [ -f "$CONFIG_DIR/pending/$TARGET_UNIT_NAME" ]; then
-      unit_pending_clear "$TARGET_UNIT"
-      echo "the update that waited for this lane was dropped: $TARGET_UNIT_NAME changed since it was rendered; ./install.sh writes it again"
-    fi
+    unit_rewrite_put "$STAGE_UNIT" "$TARGET_UNIT" || { echo "ERROR: could not verify the installed unit" >&2; exit 1; }
   fi
 else
   # Flash keeps its serving flags in a plain launch script; the unit just
@@ -3273,19 +3522,13 @@ else
   grep -q -- "--revision $TARGET_REV" "$TMP_UNIT" || die "launch script revision rewrite failed"
   bash -n "$TMP_UNIT" || die "rewritten launch script does not parse"
   # the same for the launch script the flash unit runs (see the unit's case above)
+  unit_stage_locked || exit 1
+  unit_render_check "$FLASH_LAUNCH" || exit 1
   if cmp -s "$TMP_UNIT" "$FLASH_LAUNCH"; then
     echo "launch script unchanged: it already loads $CHOICE"
   else
     diff "$TMP_UNIT" "$FLASH_LAUNCH" || true   # show exactly what changes
-    install -m 755 "$TMP_UNIT" "$FLASH_LAUNCH"
-    # the switch rewrote the launcher: an update that waited for it is caduque, and is cleared here, as every
-    # lane beside clears its wait at its own switch (review of v1.52.0, 2026-11-19: it stayed, and
-    # a Load after this switch downloaded what it lacked then dropped it)
-    if [ -f "$CONFIG_DIR/pending/launch-flash.sh" ] || [ -f "$CONFIG_DIR/pending/$TARGET_UNIT_NAME" ]; then
-      unit_pending_clear "$FLASH_LAUNCH"
-      unit_pending_clear "$FLASH_UNIT"
-      echo "the update that waited for this lane was dropped: the launch script changed since it was rendered; ./install.sh writes it again"
-    fi
+    unit_rewrite_put "$TMP_UNIT" "$FLASH_LAUNCH" || { echo "ERROR: could not verify the installed launcher" >&2; exit 1; }
   fi
   # A switch changes the checkpoint, never the serving image: only install.sh builds
   # that. So a box that pulled a repo whose image pin moved would keep serving the old
@@ -3306,129 +3549,60 @@ else
   fi
 fi
 
+# 3b) Install the legacy ceiling only after the target was verified.
+if [ -n "$CEIL" ]; then
+  CEIL_RESTORE=1
+  unit_stage_put "$CEIL_EXPECTED" "$STAGE_CEIL" "$CEIL_DROP" -D || exit 1
+  sudo systemctl daemon-reload
+fi
+
 # 4) exactly one serving unit enabled at boot; the opencode default model
 #    follows the switch (providers themselves are kept as installed).
-if [ -f "$OTHER_UNIT" ] && systemctl is-enabled --quiet "$OTHER_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $OTHER_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$OTHER_UNIT_NAME"
-fi
-# The image lane is the third serving unit, the video lane the fourth. Leaving either
-# enabled while a text lane is made the boot lane would bring two engines up at the
-# next reboot.
-if [ -f "$IMAGE_UNIT" ] && systemctl is-enabled --quiet "$IMAGE_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $IMAGE_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$IMAGE_UNIT_NAME"
-fi
-if [ -f "$VIDEO_UNIT" ] && systemctl is-enabled --quiet "$VIDEO_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $VIDEO_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$VIDEO_UNIT_NAME"
-fi
-# The Kolibri lane is the fifth: the same reason.
-if [ -f "$KOLIBRI_UNIT" ] && systemctl is-enabled --quiet "$KOLIBRI_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $KOLIBRI_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$KOLIBRI_UNIT_NAME"
-fi
-# The Nemotron lanes are the sixth and the seventh: the same reason.
-if [ -f "$NEMOTRON_UNIT" ] && systemctl is-enabled --quiet "$NEMOTRON_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $NEMOTRON_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$NEMOTRON_UNIT_NAME"
-fi
-if [ -f "$NEMOTRON_SUPER_UNIT" ] && systemctl is-enabled --quiet "$NEMOTRON_SUPER_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $NEMOTRON_SUPER_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$NEMOTRON_SUPER_UNIT_NAME"
-fi
-# The Qwen3.8 Flash-Next FP4-Local lane is the eighth: the same reason.
-if [ -f "$FLASH_LOCAL_UNIT" ] && systemctl is-enabled --quiet "$FLASH_LOCAL_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $FLASH_LOCAL_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$FLASH_LOCAL_UNIT_NAME"
-fi
-# The Ornith 1.5 122B lane is the ninth: the same reason.
-if [ -f "$ORNITH_122B_UNIT" ] && systemctl is-enabled --quiet "$ORNITH_122B_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $ORNITH_122B_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$ORNITH_122B_UNIT_NAME"
-fi
-# The Qwen3.8 Flash-Next Unsloth GGUF lane is the tenth: the same reason.
-if [ -f "$FLASH_UNSLOTH_UNIT" ] && systemctl is-enabled --quiet "$FLASH_UNSLOTH_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $FLASH_UNSLOTH_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$FLASH_UNSLOTH_UNIT_NAME"
-fi
-# The MiniMax-H3-Image lane is the eleventh: the same reason.
-if [ -f "$IMAGE_H3_UNIT" ] && systemctl is-enabled --quiet "$IMAGE_H3_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $IMAGE_H3_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$IMAGE_H3_UNIT_NAME"
-fi
-# The NVIDIA Nemotron Transcribe lane is the twelfth: the same reason.
-if [ -f "$TRANSCRIBE_UNIT" ] && systemctl is-enabled --quiet "$TRANSCRIBE_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $TRANSCRIBE_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$TRANSCRIBE_UNIT_NAME"
-fi
-# The Liquid AI LFM2.5 24B-A2B lane is the thirteenth: the same reason.
-if [ -f "$LFM25_UNIT" ] && systemctl is-enabled --quiet "$LFM25_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $LFM25_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$LFM25_UNIT_NAME"
-fi
-# The Liquid AI LFM3 lane is the fourteenth: the same reason.
-if [ -f "$LFM3_UNIT" ] && systemctl is-enabled --quiet "$LFM3_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $LFM3_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$LFM3_UNIT_NAME"
-fi
-# The Inkling 2 Mini lane is the fifteenth: the same reason.
-if [ -f "$INKLING_UNIT" ] && systemctl is-enabled --quiet "$INKLING_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $INKLING_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$INKLING_UNIT_NAME"
-fi
-if [ -f "$MUSE_GLIMMER_UNIT" ] && systemctl is-enabled --quiet "$MUSE_GLIMMER_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $MUSE_GLIMMER_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$MUSE_GLIMMER_UNIT_NAME"
-fi
-# The Qwen4 35B-A3B lane is the sixteenth: the same reason.
-if [ -f "$QWEN4_35B_UNIT" ] && systemctl is-enabled --quiet "$QWEN4_35B_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $QWEN4_35B_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$QWEN4_35B_UNIT_NAME"
-fi
-# The two TensorFold lanes, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8, are the seventeenth and eighteenth: the same reason.
-if [ -f "$QWEN4_35B_FP8_UNIT" ] && systemctl is-enabled --quiet "$QWEN4_35B_FP8_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $QWEN4_35B_FP8_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$QWEN4_35B_FP8_UNIT_NAME"
-fi
-if [ -f "$CYBER_FROST_35B_UNIT" ] && systemctl is-enabled --quiet "$CYBER_FROST_35B_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $CYBER_FROST_35B_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$CYBER_FROST_35B_UNIT_NAME"
-fi
-# The DeepSeek V4.1 Flash 1214 lane (beta) is the nineteenth: the same reason.
-if [ -f "$DEEPSEEK_V41_UNIT" ] && systemctl is-enabled --quiet "$DEEPSEEK_V41_UNIT_NAME" 2>/dev/null; then
-  echo "disabling $DEEPSEEK_V41_UNIT_NAME at boot (unit file kept for switching back)"
-  sudo systemctl disable "$DEEPSEEK_V41_UNIT_NAME"
-fi
-if [ -f "$MISTRAL_5_NANO_UNIT" ] && systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
-  sudo systemctl disable "$MISTRAL_5_NANO_UNIT_NAME"
+# Capture all prior choices before changing a link. Enable and confirm
+# the new choice first, without starting it or interrupting the live lane.
+BOOT_PLAN=()
+boot_peer(){
+  if [ -f "$1" ] && boot_enabled "$2"; then BOOT_PLAN+=("$2"); fi
+}
+boot_peer "$OTHER_UNIT" "$OTHER_UNIT_NAME"
+boot_peer "$IMAGE_UNIT" "$IMAGE_UNIT_NAME"
+boot_peer "$VIDEO_UNIT" "$VIDEO_UNIT_NAME"
+boot_peer "$KOLIBRI_UNIT" "$KOLIBRI_UNIT_NAME"
+boot_peer "$NEMOTRON_UNIT" "$NEMOTRON_UNIT_NAME"
+boot_peer "$NEMOTRON_SUPER_UNIT" "$NEMOTRON_SUPER_UNIT_NAME"
+boot_peer "$FLASH_LOCAL_UNIT" "$FLASH_LOCAL_UNIT_NAME"
+boot_peer "$ORNITH_122B_UNIT" "$ORNITH_122B_UNIT_NAME"
+boot_peer "$FLASH_UNSLOTH_UNIT" "$FLASH_UNSLOTH_UNIT_NAME"
+boot_peer "$IMAGE_H3_UNIT" "$IMAGE_H3_UNIT_NAME"
+boot_peer "$TRANSCRIBE_UNIT" "$TRANSCRIBE_UNIT_NAME"
+boot_peer "$LFM25_UNIT" "$LFM25_UNIT_NAME"
+boot_peer "$LFM3_UNIT" "$LFM3_UNIT_NAME"
+boot_peer "$INKLING_UNIT" "$INKLING_UNIT_NAME"
+boot_peer "$MUSE_GLIMMER_UNIT" "$MUSE_GLIMMER_UNIT_NAME"
+boot_peer "$QWEN4_35B_UNIT" "$QWEN4_35B_UNIT_NAME"
+boot_peer "$QWEN4_35B_FP8_UNIT" "$QWEN4_35B_FP8_UNIT_NAME"
+boot_peer "$CYBER_FROST_35B_UNIT" "$CYBER_FROST_35B_UNIT_NAME"
+boot_peer "$DEEPSEEK_V41_UNIT" "$DEEPSEEK_V41_UNIT_NAME"
+boot_peer "$MISTRAL_5_NANO_UNIT" "$MISTRAL_5_NANO_UNIT_NAME"
+BOOT_REMOVED=("${BOOT_PLAN[@]}")
+if [ "$ORIGINAL_BOOT_STATE" = disabled ]; then
+  BOOT_ADDED=1
 fi
 sudo systemctl enable "$TARGET_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$TARGET_UNIT_NAME"
-text_lane_note "$TARGET_UNIT_NAME"
+unit_boot_check "$TARGET_UNIT_NAME" || die "could not confirm the requested boot lane"
+for peer in "${BOOT_REMOVED[@]}"; do
+  echo "disabling $peer at boot (unit file kept for switching back)"
+  sudo systemctl disable "$peer"
+done
+unit_boot_check "$TARGET_UNIT_NAME" "${BOOT_REMOVED[@]}" || die "could not confirm the new boot selection"
 sudo systemctl daemon-reload
-# 4b) the keepalive proxy's one-prompt ceiling follows the lane (v1.5.6 contract, see
-#     install.sh: flash 250000 tokens by default, the 27B lane none), applied now so the
-#     proxy matches the lane that serves after the restart below. Written as a systemd
-#     drop-in, never by editing the unit in place: an in-place sed needs a sudoers
-#     wildcard to stay valid, and a wildcard on sed is root (its w command writes any
-#     file). The drop-in overrides the unit's Environment line; install.sh bakes the
-#     ceiling into the unit and removes this drop-in, so either path converges.
-KA_UNIT="/etc/systemd/system/qwen38-keepalive.service"
-if [ -f "$KA_UNIT" ] && grep -q '^Environment=FLASH_PROMPT_CEILING_TOKENS=' "$KA_UNIT"; then
-  # The proxy of this unit follows the lane that serves by itself (v6.25): nothing to move,
-  # and nothing to restart. Moving it here applied the target's ceiling while the old lane
-  # still served (a 27B serving 1M refused every prompt past 250,000 until the next boot),
-  # and the restart cut every stream in flight through :30001 (found in review, 2026-09-24).
-  echo "keepalive proxy: its one-prompt ceiling follows the lane that serves; left as it is"
-elif [ -f "$KA_UNIT" ]; then
-  # A unit from before v1.18.7, whose proxy only knows one ceiling: the old way, until a
-  # ./install.sh writes the new unit.
-  CEIL=0
-  [ "$TARGET_LANE" = "flash" ] && CEIL="${PROMPT_CEILING_TOKENS:-250000}"
-  [[ "$CEIL" =~ ^[0-9]+$ ]] || die "PROMPT_CEILING_TOKENS must be a number (got '$CEIL')"
-  printf '[Service]\nEnvironment=PROMPT_CEILING_TOKENS=%s\n' "$CEIL" > "$STAGE_CEIL"
-  sudo install -m 644 -D "$STAGE_CEIL" "/etc/systemd/system/qwen38-keepalive.service.d/ceiling.conf"
-  sudo systemctl daemon-reload
+unit_stage_locked && unit_rewrite_verify || die "the new configuration or its pending update changed during the switch"
+# Only consume an obsolete wait after the boot selection succeeded.
+SWITCH_COMMITTED=1
+unit_rewrite_commit
+text_lane_note "$TARGET_UNIT_NAME"
+# 4b) restart an older proxy only after boot selection succeeded.
+if [ -n "$CEIL" ]; then
   # --boot-only: read at the proxy's next start, the next boot, as the lane it is for starts then (a restart cut every stream)
   [ "$BOOT_ONLY" -eq 1 ] || sudo systemctl restart qwen38-keepalive.service
   echo "keepalive proxy: one-prompt ceiling ${CEIL} tokens for the $TARGET_LANE lane$([ "$BOOT_ONLY" -eq 0 ] || echo ", from its next start")"

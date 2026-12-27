@@ -168,18 +168,31 @@ class TheFitToolAndTheCockpitAgree(unittest.TestCase):
 class ASwitchLeavesThatProxyAlone(unittest.TestCase):
     TEXT = (REPO / "switch-model.sh").read_text()
 
-    def run_block(self, unit_text):
-        start = self.TEXT.index('KA_UNIT="/etc/systemd/system/qwen38-keepalive.service"')
+    def run_block(self, unit_text, alias=False):
+        start = self.TEXT.index('CEIL=""\nKA_UNIT="/etc/systemd/system/qwen38-keepalive.service"')
         block = self.TEXT[start:self.TEXT.index("\nfi\n", start) + 4]
-        d = pathlib.Path(tempfile.mkdtemp(prefix="sw-ceil-"))
+        apply = self.TEXT.index("# 3b) Install the legacy ceiling", start)
+        block += self.TEXT[apply:self.TEXT.index("\nfi\n", apply) + 4]
+        restart = self.TEXT.index("# 4b) restart an older proxy", start)
+        block += self.TEXT[restart:self.TEXT.index("\nfi\n", restart) + 4]
+        temp = tempfile.TemporaryDirectory(prefix="sw-ceil-")
+        self.addCleanup(temp.cleanup)
+        d = pathlib.Path(temp.name)
         (d / "keepalive.service").write_text(unit_text)
-        (d / "sudo").write_text(f"#!/bin/sh\necho \"sudo $*\" >> {d}/calls\n")
+        if alias:
+            (d / "stage").symlink_to(d / "keepalive.service")
+        (d / "sudo").write_text(f'#!/bin/sh\necho "sudo $*" >> "{d}/calls"\n'
+                                'if [ "$1" = install ]; then exec "$@"; fi\n')
         (d / "sudo").chmod(0o755)
         script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 1; }\nTARGET_LANE=flash\nBOOT_ONLY=0\n'
+                  f'HOME="{d}"; CONFIG_DIR="$HOME"; LANES_UNIT_DIR="$HOME"\n'
+                  f'. "{REPO}/lanes/lanes.sh"\nunit_pending_lock\nSWITCH_STAGES=()\n'
                   f'STAGE_CEIL="{d}/stage"\n' + block.replace("/etc/systemd/system/qwen38-keepalive.service", f"{d}/keepalive.service"))
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{d}:/usr/bin:/bin"})
         calls = (d / "calls").read_text() if (d / "calls").exists() else ""
+        self.assertEqual((d / "keepalive.service").read_text(), unit_text)
+        self.assertEqual(r.returncode, 1 if alias else 0, r.stderr)
         return r.stdout + r.stderr, calls
 
     def test_a_unit_that_follows_the_lane_is_not_touched(self):
@@ -190,6 +203,11 @@ class ASwitchLeavesThatProxyAlone(unittest.TestCase):
     def test_an_older_unit_is_moved_the_old_way(self):
         out, calls = self.run_block("[Service]\nEnvironment=PROMPT_CEILING_TOKENS=0\n")
         self.assertIn("systemctl restart qwen38-keepalive.service", calls)
+
+    def test_ceiling_staging_link_is_rejected_before_writing(self):
+        out, calls = self.run_block("[Service]\nEnvironment=PROMPT_CEILING_TOKENS=0\n", alias=True)
+        self.assertEqual(calls, "")
+        self.assertIn("unexpected staging path", out)
 
     def test_opencode_web_is_restarted_only_for_new_limits(self):
         text = self.TEXT

@@ -264,7 +264,14 @@ class TheServiceStepPrunesOnlyWhatNoUnitNames(unittest.TestCase):
         bin_ = d / "bin"
         bin_.mkdir()
         log = d / "calls.log"
-        (bin_ / "sudo").write_text(f'#!/bin/bash\necho "sudo $*" >> "{log}"\nexit 0\n')
+        # unit_put reads the installed file back before clearing a pending update.
+        (bin_ / "sudo").write_text(f'''#!/bin/bash
+echo "sudo $*" >> "{log}"
+if [ "$#" = 5 ] && [ "$1 $2 $3" = "install -m 644" ] && [ "$5" = "$HOME/systemd/{unit}" ]; then
+  exec install -m 644 -- "$4" "$5"
+fi
+[ "$*" = "systemctl daemon-reload" ]
+''')
         (bin_ / "systemctl").write_text(f'#!/bin/bash\necho "systemctl $*" >> "{log}"\nexit 0\n')
         (bin_ / "docker").write_text(f'#!/bin/bash\necho "docker $*" >> "{log}"\n'
                                      f'[ "$1" = images ] && {{ echo {image_repo}:new; echo {image_repo}:old; }}\nexit 0\n')
@@ -281,6 +288,7 @@ class TheServiceStepPrunesOnlyWhatNoUnitNames(unittest.TestCase):
         r = subprocess.run(["bash", "-c", script_text], capture_output=True, text=True, timeout=30,
                            env=dict(os.environ, PATH=f"{bin_}:/usr/bin:/bin", HOME=str(d)))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((sd / unit).is_file())
         return log.read_text(), r.stdout
 
     def test_a_nemotron_lane_keeps_the_build_the_other_lanes_unit_names(self):
