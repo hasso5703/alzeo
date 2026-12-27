@@ -1,0 +1,635 @@
+"""Offline regression tests for reasoning-only SSE observation."""
+import importlib.util
+import json
+import socket
+import textwrap
+from contextlib import ExitStack
+from types import SimpleNamespace
+from unittest.mock import patch
+from pathlib import Path
+import unittest
+
+
+def event(data):
+    return b"data: " + json.dumps(data, ensure_ascii=False).encode() + b"\n\n"
+
+
+def chat(text, key="reasoning", index=0):
+    return event({"choices": [{"index": index, "delta": {key: text}}]})
+
+
+class ReasoningTest(unittest.TestCase):
+    phrase = ("Je vais examiner ce document en détail pour vérifier le calcul et reprendre les "
+              "étapes de résolution une par une avant de répondre à la demande initiale. ")
+
+    @classmethod
+    def setUpClass(cls):
+        file = Path(__file__).resolve().parents[1] / "servers/keepalive-proxy.py"
+        spec = importlib.util.spec_from_file_location("proxy_loop_test", file)
+        cls.proxy = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.proxy)
+
+    def test_default_guard_needs_consistent_stream_identity(self):
+        guard = self.proxy.ReasoningLoopGuard
+        model = "mistral-5-nano"
+        start = event({"type": "message_start", "message": {"model": model}})
+        delta = {"type": "content_block_delta", "index": 0,
+                 "delta": {"type": "thinking_delta", "thinking": self.phrase}}
+        self.assertIsNone(guard(True, model).feed(event(delta)))
+        self.assertIsNone(guard(True, model).feed(event({"type": "message_start", "message": {}})))
+        g = guard(True, model)
+        self.assertIs(g.feed(event({"type": "ping"})), False)
+        self.assertIs(g.feed(start), False)
+        self.assertIsNone(g.feed(start))
+        g = guard(True, model)
+        self.assertIs(g.feed(start), False)
+        self.assertIs(g.feed(event(delta)), False)
+        self.assertIsNone(g.feed(event(dict(delta, model="other"))))
+        g = guard(False, model)
+        self.assertIs(g.feed(event({"model": model, "choices": [{"delta": {"role": "assistant"}}]})), False)
+        self.assertIsNone(g.feed(chat(self.phrase)))
+
+    def test_empty_or_broken_model_list_forgets_the_previous_lane(self):
+        m = self.proxy
+        for rows in ([], [{"id": 2}], [{"id": None}, {"id": "mistral-5-nano", "owned_by": "vllm"}]):
+            for via_pool in (False, True):
+                with self.subTest(rows=rows, via_pool=via_pool), \
+                        patch.object(m, "_SERVED", dict(engine="vllm", names=("mistral-5-nano",), ts=0., window=8192)), \
+                        patch.object(m, "_api_key", return_value="offline"), patch.object(m, "follow_engine_restarts"), \
+                        patch.object(m, "vllm_pool_facts", return_value=(0, 0)), \
+                        patch.object(m.urllib.request, "urlopen") as connection:
+                    connection.return_value.read.return_value = json.dumps({"data": rows}).encode()
+                    if via_pool:
+                        m._vllm_facts("offline", 1)
+                    else:
+                        self.assertEqual(m.served_models(), ())
+                    self.assertEqual(m._SERVED, dict(engine="", names=(), ts=0., window=0))
+
+    def test_cancelling_one_vllm_generation_preserves_other_connections(self):
+        # Exercise the existing cancellation primitive in isolation. Observation
+        # itself must never trigger this operation.
+        with ExitStack() as stack, patch.object(self.proxy, "log"):
+            streams = []
+            for _ in range(32):
+                local, peer = socket.socketpair()
+                stack.enter_context(local)
+                stack.enter_context(peer)
+                peer.settimeout(1)
+                handler = self.proxy.H.__new__(self.proxy.H)
+                handler._upstream_engine = "vllm"
+                handler._upstream_req = SimpleNamespace(upstream=SimpleNamespace(kept_sock=local))
+                streams.append((handler, self.proxy.ReasoningWatch(), local, peer))
+            matches = []
+            for i, (handler, watch, _, _) in enumerate(streams):
+                if watch.feed(chat(self.phrase * (12 if i == 6 else 1))):
+                    matches.append(i)
+                    self.assertTrue(handler._abort_upstream("test loop"))
+            self.assertEqual(matches, [6])
+            for i, (_, _, local, peer) in enumerate(streams):
+                if i == 6:
+                    self.assertEqual(peer.recv(1), b"")
+                else:
+                    local.sendall(b"x")
+                    self.assertEqual(peer.recv(1), b"x")
+
+    def test_short_exact_loop(self):
+        phrase = "Je dois maintenant réfléchir. "
+        self.assertFalse(self.proxy.ReasoningWatch().feed(chat(phrase * 12)))
+        self.assertEqual(self.proxy.ReasoningWatch().feed(chat(phrase * 60)), 4)
+
+    def test_changing_names_can_be_progress(self):
+        text = "".join(self.phrase.replace("document", chr(0x4e00 + i)) for i in range(120))
+        self.assertFalse(self.proxy.ReasoningWatch().feed(chat(text)))
+
+    def test_stop_requires_sustained_verbatim_reasoning(self):
+        for chunk in (1, 16, 512):
+            guard = self.proxy.ReasoningLoopGuard(False)
+            text = self.phrase * 75
+            for i in range(0, len(text), chunk):
+                if guard.feed(chat(text[i:i+chunk])):
+                    self.assertGreaterEqual(i+chunk, 8192)
+                    break
+            else:
+                self.fail("missed exact loop")
+        for text in (self.phrase * 32,
+                     "".join(self.phrase.replace("document", str(n)) for n in range(150)),
+                     "".join(self.phrase.replace("document", chr(0x4e00+n)) for n in range(150))):
+            self.assertFalse(self.proxy.ReasoningLoopGuard(False).feed(chat(text)))
+
+    def test_stop_abstains_on_visible_or_ambiguous_events(self):
+        for key in ("content", "tool_calls", "function_call"):
+            self.assertIsNone(self.proxy.ReasoningLoopGuard(False).feed(chat(self.phrase * 70, key)))
+        self.assertIsNone(self.proxy.ReasoningLoopGuard(False).feed(chat(self.phrase * 70, index=1)))
+        self.assertIsNone(self.proxy.ReasoningLoopGuard(True).feed(event({
+            "type": "content_block_delta", "index": 0,
+            "delta": {"type": "text_delta", "text": self.phrase * 70}})))
+
+    def test_utf8_bom_must_not_hide_the_first_visible_event(self):
+        # A client may strip a leading byte order mark before decoding SSE.
+        # No later repetition can then be treated as reasoning only.
+        for key in ("content", "tool_calls"):
+            visible = {"content": "Answer", "tool_calls": [{"index": 0, "id": "call_1"}]}[key]
+            with self.subTest(key=key):
+                record = b"\xef\xbb\xbf" + chat(visible, key)
+                self.assertIsNone(self.proxy.ReasoningLoopGuard(False).feed(record))
+        self.assertIs(self.proxy.ReasoningLoopGuard(False).feed(b": keepalive\n\n"), False)
+        self.assertTrue(self.proxy.ReasoningLoopGuard(False).feed(chat(self.phrase * 75)))
+
+    def test_quoted_data_and_copied_input(self):
+        for line in ("<item>ordinary example</item>", "INFO processing next file",
+                     "an ordinary line in a report\n", '{"value":"normal data"}'):
+            self.assertFalse(self.proxy.ReasoningLoopGuard(False).feed(chat(line * 400)))
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(self.phrase * 75)))
+        self.assertTrue(guard.copies_request({"messages": [
+            {"role": "tool", "content": self.phrase * 4}]}))
+        self.assertFalse(guard.copies_request({"messages": []}))
+
+    def test_input_copy_is_independent_of_stream_phase(self):
+        # Even two copies in the prompt contain every rotation of one cycle.
+        # An SSE delta can end halfway through an otherwise identical phrase.
+        for offset in range(len(self.phrase)):
+            guard = self.proxy.ReasoningLoopGuard(False)
+            self.assertTrue(guard.feed(chat(self.phrase * 75 + self.phrase[:offset])))
+            content = [{"type": "text", "text": self.phrase * 2}]
+            self.assertTrue(guard.copies_request({"messages": [
+                {"role": "user", "content": content}]}), offset)
+            self.assertFalse(guard.copies_request({"messages": [
+                {"role": "user", "content": self.phrase[:12]}]}))
+
+    def test_one_input_copy_in_short_and_wrapped_blocks(self):
+        phrase = "La facture a été vérifiée et le montant est correct."
+        cycle = phrase + " "
+        for offset in range(len(cycle)):
+            guard = self.proxy.ReasoningLoopGuard(False)
+            self.assertTrue(guard.feed(chat(cycle * 180 + cycle[:offset])))
+            for width in (1, 7, 24, 38):
+                blocks = [{"type": "text", "text": phrase[i:i+width]}
+                          for i in range(0, len(phrase), width)]
+                for source in (phrase, textwrap.fill(phrase, width=width), blocks):
+                    self.assertTrue(guard.copies_request({"messages": [
+                        {"role": "tool", "content": source}]}), (width, offset))
+            self.assertFalse(guard.copies_request({"input": "Vérifie cette facture."}))
+
+    def test_short_overlap_alone_does_not_hide_a_loop(self):
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat("wait for me. " * 700)))
+        self.assertFalse(guard.copies_request({"messages": [
+            {"role": "user", "content": "Please do not wait and answer today."}]}))
+
+    def test_short_cycles_at_every_phase_need_more_than_one_common_word(self):
+        for cycle, overlap in (("Let me think. ", "Please think about this."),
+                               ("I should go. ", "I should review this.")):
+            for offset in range(len(cycle)):
+                guard = self.proxy.ReasoningLoopGuard(False)
+                self.assertTrue(guard.feed(chat(cycle * 700 + cycle[:offset])))
+                self.assertTrue(guard.copies_request({"input": cycle.strip()}))
+                self.assertTrue(guard.copies_request({"input": [{"text": c} for c in cycle]}))
+                self.assertFalse(guard.copies_request({"input": overlap}), (cycle, offset))
+
+    def test_translation_of_identical_invoices_can_be_legitimate_repetition(self):
+        line = "La facture a été vérifiée et le montant est correct."
+        rows = [line] * 160
+        blocks = [{"type": "text", "text": row} for row in rows]
+        numbered = "\n".join(f"{i}. {row}" for i, row in enumerate(rows))
+        task = {"role": "user", "content": "Translate each record in order."}
+        cases = [
+            [dict(task, content=[{"type": "text", "text": task["content"]}] + blocks)],
+            [dict(task, content=task["content"] + "\n" + numbered)],
+            [task, {"role": "tool", "content": "\n".join(rows)}],
+            [task, {"role": "tool", "content": blocks}],
+            [task, {"role": "user", "content": [{"type": "tool_result", "content": blocks}]}],
+            [task, {"role": "user", "content": [{"type": "tool_result", "content": numbered}]}],
+        ]
+        cycle = "The invoice has been checked and the amount is correct. "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 160)))
+        for i, messages in enumerate(cases):
+            with self.subTest(case=i):
+                self.assertTrue(guard.copies_request({"messages": messages}))
+        # A previous translation should not mask an unrelated question.
+        self.assertFalse(guard.copies_request({"messages": cases[2] + [
+            {"role": "user", "content": "What is 4 + 8?"}]}))
+
+    def test_identical_numbered_csv_rows_can_be_translated_to_a_different_cycle(self):
+        cycle = "Le paiement de la facture a été vérifié et le montant est correct. "
+        for sep in (",", ";", "\t", ". "):
+            for same in (True, False):
+                with self.subTest(sep=sep, same=same):
+                    g = self.proxy.ReasoningLoopGuard(False)
+                    self.assertTrue(g.feed(chat(cycle * 128)))
+                    rows = "\n".join(f"{i}{sep}Invoice payment checked and total correct.{'' if same else i}"
+                                     for i in range(128))
+                    msg = "Translate each row to French in order, preserving duplicates.\n" + rows
+                    self.assertEqual(g.copies_request({"messages": [{"role": "user", "content": msg}]}), same)
+
+    def test_short_records_in_translation_can_produce_a_long_exact_cycle(self):
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat("Veuillez conserver votre position actuelle. " * 225)))
+        task = {"role": "user", "content": "Translate each row, keeping the order."}
+        blocks = [{"type": "text", "text": "Hold."} for _ in range(225)]
+        for data in (blocks, "Hold.\n" * 225, "\n".join(f"{i}. Hold." for i in range(225)),
+                     "\r\n".join(f"{i},Hold." for i in range(225)),
+                     "\n".join(f"{i}\tHold." for i in range(225)),
+                     "\n".join(f"{i}; Hold." for i in range(225)),
+                     "\n".join(f"{i}) Hold." for i in range(225)) + "\n" + "detail " * 3000):
+            with self.subTest(kind=type(data).__name__, length=len(data)):
+                self.assertTrue(guard.copies_request({"messages": [task, {"role": "tool", "content": data}]}))
+        for data in ("Hold.\n" * 5, "  \n" * 100, [{"text": " "}] * 200,
+                     "\n".join(f"{i}. Item {i}" for i in range(225))):
+            self.assertFalse(guard.copies_request({"messages": [task, {"role": "tool", "content": data}]}))
+
+    def test_numbered_table_veto_and_text_blocks(self):
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(self.phrase * 75)))
+
+        def veto(content):
+            return guard.copies_request({"messages": [{"role": "user", "content": content}]})
+
+        for sep in (",", ";", "\t"):
+            for fmt in ("{:019d}", '"{:032d}"', '"{}"'):
+                rows = [fmt.format(i) + sep + '"Hold, please."' for i in range(24)]
+                self.assertTrue(veto("\r\n".join(rows)))
+                self.assertTrue(veto([{"type": "text", "text": r} for r in rows]))
+                self.assertFalse(veto("\n".join(rows[:-1])))
+                self.assertFalse(veto("\n".join(r + str(i) for i, r in enumerate(rows))))
+                self.assertFalse(veto([{"text": r} for r in rows[:12]] + [None] + rows[12:]))
+        self.assertFalse(veto("\n".join(f'"{i:019d}",   ' for i in range(24))))
+        pre = "".join(f"Left {i:04d}\n" for i in range(600))
+        post = "".join(f"Right {i:04d}\n" for i in range(1700))
+        self.assertTrue(veto(pre + "\n".join(rows) + "\n" + post))
+
+    def test_vibe_cutoff_precedes_header_read_and_refreshes_on_keepalive(self):
+        table = self.proxy.VibeLoopRetries()
+        key = (b"secret", b"identical")
+        handler = SimpleNamespace(_headers_until=None)
+        with patch.object(self.proxy, "VIBE_LOOPS", table), \
+                patch.object(self.proxy.BaseHTTPRequestHandler, "parse_request", return_value=True) as parse:
+            parse.side_effect = lambda _: table.check(key, remember=True)
+            self.assertTrue(self.proxy.H.parse_request(handler))
+            self.assertFalse(table.check(key, through=handler._vibe_cutoff))
+            parse.side_effect = None
+            self.assertTrue(self.proxy.H.parse_request(handler))
+            self.assertTrue(table.check(key, through=handler._vibe_cutoff))
+            self.assertFalse(table.check(key, through=handler._vibe_cutoff))
+
+    def test_ambiguous_chunk_never_supplies_a_reasoning_cycle(self):
+        model = "mistral-5-nano"
+        for extra in ({"content": [{"type": "text", "text": "visible"}]},
+                      {"role": "user"}, {"stop_reason": "end_turn"}):
+            with self.subTest(extra=extra):
+                start = event({"type": "message_start", "message": {"model": model, **extra}})
+                self.assertIsNone(self.proxy.ReasoningLoopGuard(True, model).feed(start))
+        stream = chat(self.phrase * 75).replace(b'{"choices":', b'{"model":"mistral-5-nano","choices":')
+        self.assertTrue(self.proxy.ReasoningLoopGuard(False, model).feed(stream))
+        for ambiguous in (stream.replace(b'{"model":', b'{"model":"other","model":'),
+                          stream.replace(b'{"model":', b'{"m\\u006fdel":"other","model":'),
+                          stream.replace(b'"delta":', b'"delta":{"content":"shown"},"delta":'),
+                          stream.replace(b'"reasoning":', b'"reasoning":"other","reasoning":')):
+            self.assertNotEqual(stream, ambiguous)
+            self.assertIsNone(self.proxy.ReasoningLoopGuard(False, model).feed(ambiguous))
+
+    def test_repeat_counts_and_screen_dimensions(self):
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(self.phrase * 75)))
+        for text, veto in (("Decode R x 299, A x 1", True), ("Decode R×299.", True),
+                           ("R × 299", True), ("1920 × 1080", False), ("1920 x 1080", False),
+                           ("1920×1080", False), ("width x height", False), ("300x200px", False),
+                           ("2048x1024", False), ("299xP", True), ("200 × P", True),
+                           ("200 × P\r\n", True), ("200 x P ", True), ("200 x P \t; 1 x A", True),
+                           ("200xP 1xA", True), ("200xP then 1xA", True), ("200×A\t1×B", True),
+                           ("Px200 Ax1", True), ("200 × pixels", False), ("2.000xR", False),
+                           ("Decode 299 x R, 1 x A.", True), ("200×AB.", True)):
+            with self.subTest(text=text):
+                self.assertEqual(guard.copies_request({"messages": [{"role": "user", "content": text}]}), veto)
+
+    def test_whitespace_normalization_on_both_sides_of_a_chunk_boundary(self):
+        guard = self.proxy.ReasoningLoopGuard(False)
+        cycle = "Let me think. "
+        self.assertTrue(guard.feed(chat(cycle * 700)))
+        for code in (9, 10, 11, 12, 13, 28, 29, 30, 31, 32, 0x85, 0x2028, 0x3000):
+            text = ("z" * 16380) + chr(code).join(cycle)
+            self.assertTrue(guard.copies_request({"input": text}), code)
+            self.assertFalse(guard.copies_request({"input": text[:-5]}), code)
+
+    def test_no_stop_across_resets_or_role_changes(self):
+        records = [
+            event({"choices": [{"delta": {"role": role}}]}) for role in ("assistant", "tool", "user")]
+        records.extend([b"event: reset\n" + chat(""), b"event: reset\n\n",
+                        event({"retract": 42, "choices": [{"delta": {}}]}),
+                        event({"choices": [{"index": False, "delta": {}}]})])
+        for record in records:
+            guard = self.proxy.ReasoningLoopGuard(False)
+            self.assertFalse(guard.feed(chat(self.phrase * 30)))
+            self.assertIsNone(guard.feed(record), record)
+        for record in ({"type": "message_start"},
+                       {"type": "content_block_start", "index": 1,
+                        "content_block": {"type": "thinking", "thinking": ""}}):
+            guard = self.proxy.ReasoningLoopGuard(True)
+            self.assertFalse(guard.feed(event({"type": "content_block_delta", "index": 0,
+                                               "delta": {"type": "thinking_delta", "thinking": self.phrase}})))
+            self.assertIsNone(guard.feed(event(record)))
+
+    def test_repeated_quotes_and_repetitive_input(self):
+        for left, right in (("“", "”"), ("‘", "’"), ("「", "」")):
+            self.assertIsNone(self.proxy.ReasoningLoopGuard(False).feed(
+                chat((left + self.phrase + right) * 70)))
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat("The invoice has been checked and the amount is correct. " * 160)))
+        source = "Translate each invoice. " + "La facture a été vérifiée et le montant est correct. " * 160
+        self.assertTrue(guard.copies_request({"messages": [{"role": "user", "content": source}]}))
+        self.assertTrue(guard.copies_request({"messages": [
+            {"role": "user", "content": "Decode the statuses in order. R × 299, A × 1."}]}))
+
+    def test_short_inline_string_in_repeated_reasoning(self):
+        passage = (
+            "I should check the existing event handler before adding a new one. "
+            "The state is already available through the selection callback. "
+            'The label assignment caption = "ready now" uses the current item. '
+            "Does the other branch invoke the same callback twice? "
+            "Let me check the lifecycle before changing the binding. "
+            "I should find out how the existing method handles an empty item "
+            "and check if the caller has already released it."
+        )
+        wrapped = textwrap.fill(passage, 72)
+        chunks = [{"text": passage[i:i+100]} for i in range(0, len(passage), 100)]
+        for separator in (" ", "\n", "\n\n"):
+            cycle = passage + separator
+            for offset in range(len(cycle)):
+                guard = self.proxy.ReasoningLoopGuard(False)
+                self.assertTrue(guard.feed(chat(cycle * 22 + cycle[:offset])), offset)
+                self.assertTrue(guard.copies_request({"input": cycle * 2}))
+                self.assertTrue(guard.copies_request({"messages": [
+                    {"role": "tool", "content": passage}]}), offset)
+                for source in (wrapped, textwrap.fill(passage, 38), chunks):
+                    self.assertTrue(guard.copies_request({"messages": [
+                        {"role": "tool", "content": source}]}), offset)
+                self.assertFalse(guard.copies_request({"input": "Check the callback"}))
+        short = " ".join(passage.split()[:49]).ljust(385, "z") + " "
+        self.assertEqual(len(short.split()), 49)
+        for offset in (0, 1, 25):
+            guard = self.proxy.ReasoningLoopGuard(False)
+            self.assertFalse(guard.feed(chat(short * 22 + short[:offset])))
+        for cycle in (
+            'caption = "ready now" ',
+            '"' + passage.replace('"', '') + '" ',
+            passage.replace("ready now", "x" * 100),
+            passage.replace("caption =", "caption:"),
+            passage.replace("callback.", "callback.\n") + "\n",
+            passage + "\nINFO 2026",
+            passage + "\t2026-12-27 12:31:45",
+            passage + " # generated",
+            "// " + passage,
+            "/* " + passage + " */\n",
+            'status="received" ' + " ".join(f"identifier{i}" for i in range(52)),
+        ):
+            self.assertFalse(self.proxy.ReasoningLoopGuard(False).feed(
+                chat(cycle * (10000 // len(cycle) + 1))))
+
+    def test_vibe_retry_is_bound_to_session_key_and_exact_bytes(self):
+        from email.message import Message
+        from concurrent.futures import ThreadPoolExecutor
+
+        retries = self.proxy.VibeLoopRetries()
+        body = b'{"stream":true}'
+        def request():
+            headers = Message()
+            headers["Authorization"] = "Bearer demo"
+            headers["X-Vibe-Session-Id"] = "11111111-2222-4333-8444-555555555555"
+            headers["X-Alzeo-Vibe-Retry"] = "terminal-v1"
+            return SimpleNamespace(headers=headers, server=SimpleNamespace(),
+                                   client_address=("127.0.0.1", 1), command="POST", path="/v1/chat/completions")
+
+        key = retries.candidate(request(), body)
+        self.assertTrue(retries.check(key, remember=True))
+        self.assertFalse(retries.check(retries.candidate(request(), body + b" ")))
+        for header, other in (("X-Vibe-Session-Id", "11111111-2222-4333-8444-555555555556"),
+                              ("Authorization", "Bearer other"), ("X-Alzeo-Vibe-Retry", "unknown")):
+            h = request()
+            h.headers[header] = other
+            self.assertIsNone(retries.candidate(h, body))
+            del h.headers[header]
+            self.assertIsNone(retries.candidate(h, body))
+            h.headers[header] = other
+            self.assertFalse(retries.check(retries.candidate(h, body)))
+        h = request()
+        h.headers["x-api-key"] = "demo"
+        self.assertIsNone(retries.candidate(h, body))
+        for field, value in (("client_address", ("192.0.2.1", 1)), ("server", SimpleNamespace(from_network=True)),
+                             ("_pair_box", "peer"), ("path", "/v1/messages"), ("command", "GET")):
+            h = request()
+            setattr(h, field, value)
+            self.assertIsNone(retries.candidate(h, body))
+        self.assertIn(self.proxy.VIBE_RETRY, self.proxy.PAIR_DROP_OUT)
+        with ThreadPoolExecutor(4) as pool:
+            self.assertEqual(sum(pool.map(retries.check, [key] * 16)), 1)
+        self.assertFalse(retries.pending)
+
+    def test_vibe_uses_one_receipt_per_incident_with_independent_expiry(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        key = (b"synthetic", b"identical")
+        table = self.proxy.VibeLoopRetries()
+        with patch.object(self.proxy.time, "monotonic", return_value=100):
+            for _ in range(2):
+                table.check(key, remember=True)
+            with ThreadPoolExecutor(4) as pool:
+                self.assertEqual(sum(pool.map(table.check, [key] * 8)), 2)
+            self.assertFalse(table.pending)
+            table.check(key, remember=True)
+        with patch.object(self.proxy.time, "monotonic", return_value=104):
+            table.check(key, remember=True)
+        with patch.object(self.proxy.time, "monotonic", return_value=110):
+            self.assertTrue(table.check(key))
+            self.assertFalse(table.check(key))
+
+    def test_vibe_retry_table_expires_and_is_bounded(self):
+        retries = self.proxy.VibeLoopRetries()
+        with patch.object(self.proxy.time, "monotonic", return_value=100):
+            for i in range(257):
+                retries.check((b"key", str(i).encode()), remember=True)
+            self.assertEqual(len(retries.pending), 256)
+            self.assertFalse(retries.check((b"key", b"0")))
+            self.assertTrue(retries.check((b"key", b"1")))
+        with patch.object(self.proxy.time, "monotonic", return_value=110):
+            self.assertFalse(retries.check((b"key", b"2")))
+            self.assertFalse(retries.pending)
+
+    def test_vibe_expired_receipts_do_not_hash_a_request_body(self):
+        table = self.proxy.VibeLoopRetries()
+        key = (b"secret", b"body")
+        with patch.object(self.proxy.time, "monotonic", return_value=100):
+            table.check(key, remember=True)
+        with patch.object(self.proxy.time, "monotonic", return_value=110), \
+                patch.object(self.proxy.hashlib, "blake2b", side_effect=AssertionError):
+            self.assertFalse(table.check(key))
+            self.assertFalse(table.pending)
+
+    def test_vibe_cannot_take_a_receipt_that_arrived_during_hashing(self):
+        table = self.proxy.VibeLoopRetries()
+        other = (b"other", b"unrelated")
+        key = (b"secret", b"identical")
+        table.check(other, remember=True)
+        digest = self.proxy.hashlib.blake2b
+
+        def finish_overlapping_request(*args, **kwargs):
+            with patch.object(self.proxy.hashlib, "blake2b", digest):
+                table.check(key, remember=True)
+            return digest(*args, **kwargs)
+
+        with patch.object(self.proxy.hashlib, "blake2b", finish_overlapping_request):
+            self.assertFalse(table.check(key))
+        self.assertTrue(table.check(key))
+        self.assertTrue(table.check(other))
+        self.assertFalse(table.pending)
+
+    def test_saturated_worker_abstains_instead_of_waiting(self):
+        import queue
+        import threading
+
+        entered = threading.Event()
+        resume = threading.Event()
+
+        class SlowGuard:
+            def feed(self, record):
+                entered.set()
+                resume.wait(3)
+                return True
+
+            def copies_request(self, args):
+                return False
+
+        spool = self.proxy._Spool(1024)
+        lane = self.proxy.ReasoningLane(SlowGuard(), None, b'{"stream":true}', spool)
+        try:
+            lane.submit(chat("start"))
+            self.assertTrue(entered.wait(1))
+            for _ in range(lane.jobs.maxsize + 1):
+                lane.submit(chat("next"))
+            self.assertFalse(lane.active)
+            self.assertFalse(resume.is_set())
+        finally:
+            resume.set()
+            lane.jobs.join()
+        with self.assertRaises(queue.Empty):
+            spool.get(0)
+
+    def test_slow_veto_can_only_help_a_new_match_in_the_same_generation(self):
+        import queue
+        raw = b'{"stream":true,"messages":[{"role":"user","content":"Calculate the bill."}]}'
+        cycle = "The invoice has been checked and the amount is correct. "
+        for change in ("none", "copy", "progress", "tool"):
+            guard = self.proxy.ReasoningLoopGuard(False)
+            spool = self.proxy._Spool(1024)
+            lane = self.proxy.ReasoningLane(guard, None, raw, spool)
+            lane.serial = 1
+            check = guard.copies_request
+
+            def slow(args):
+                result = check(args)
+                lane.serial += 1  # a later frame was already relayed
+                return result
+
+            with patch.object(guard, "copies_request", side_effect=slow) as checked:
+                lane.analyze(1, chat(cycle * 160))
+                with self.assertRaises(queue.Empty):
+                    spool.get(0)
+                if change == "copy":
+                    lane.raw = json.dumps({"stream": True, "input": cycle}).encode()
+                if change == "progress":
+                    lane.analyze(2, chat("A new result. "))
+                    lane.serial = 3
+                if change == "tool":
+                    lane.analyze(2, chat("now", "tool_calls"))
+                else:
+                    lane.analyze(lane.serial, chat(cycle * 160 + cycle[:7]))
+                if change == "none":
+                    self.assertEqual(spool.get(0), ("loop", b"2"))
+                    self.assertEqual(checked.call_count, 1)
+                else:
+                    with self.assertRaises(queue.Empty):
+                        spool.get(0)
+                    self.assertEqual(checked.call_count, 1 if change == "tool" else 2)
+
+    def test_future_copy_at_different_phase_still_blocks_a_stop(self):
+        import queue
+        cycle = "Only the second half of a very long sentence copied from somewhere else. "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        spool = self.proxy._Spool(1024)
+        # A compact half appears only when the stream reaches a different phase.
+        compact = "".join(cycle.split())
+        text = compact[5:5+len(compact)//2]
+        raw = json.dumps({"stream": True, "messages": [{"role": "user", "content": [
+            {"type": "text", "text": text[:8]}, {"type": "text", "text": text[8:]}]}]}).encode()
+        lane = self.proxy.ReasoningLane(guard, None, raw, spool)
+        lane.serial = 1
+        check = guard.copies_request
+
+        def once(args):
+            self.assertFalse(check(args))
+            lane.serial += 1
+            return False
+
+        with patch.object(guard, "copies_request", side_effect=once):
+            lane.analyze(1, chat(cycle * 140))
+        lane.analyze(2, chat(cycle * 5 + cycle[:6]))  # "Only t" contains five non-spaces
+        self.assertIsNone(lane.guard)
+        with self.assertRaises(queue.Empty):
+            spool.get(0)
+
+    def test_expensive_rotation_proof_abstains_on_large_block_metadata(self):
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(self.phrase * 75)))
+        block = {"text": "a short input", **{str(i): i for i in range(8193)}}
+        request = {"stream": True, "messages": [{"role": "user", "content": [block]}]}
+        self.assertFalse(guard.copies_request(request))
+        self.assertFalse(guard.clear_at_every_phase(request, len(json.dumps(request))))
+        block.clear()
+        block["text"] = "a short input"
+        self.assertTrue(guard.clear_at_every_phase(request, len(json.dumps(request))))
+        with patch.object(self.proxy.time, "thread_time_ns", side_effect=[0, 0, 0, 0, 0, 26_000_000]):
+            self.assertFalse(guard.clear_at_every_phase(request, len(json.dumps(request))))
+
+    def test_fragmentation(self):
+        for key in ("reasoning", "reasoning_content"):
+            for size in (1, 7, 1024):
+                watch = self.proxy.ReasoningWatch()
+                text = self.phrase * 12
+                hits = [watch.feed(chat(text[i:i+size], key)) for i in range(0, len(text), size)]
+                self.assertEqual(sum(bool(x) for x in hits), 1)
+                self.assertIn(27, hits)
+
+    def test_variants(self):
+        watch = self.proxy.ReasoningWatch()
+        text = "".join(self.phrase.replace("document", word) for word in
+                       ("document", "fichier", "dossier", "texte", "rapport", "livre") * 2)
+        self.assertTrue(watch.feed(chat(text)))
+
+    def test_anthropic(self):
+        watch = self.proxy.ReasoningWatch()
+        self.assertTrue(watch.feed(event({"type": "content_block_delta", "index": 0,
+                                         "delta": {"type": "thinking_delta", "thinking": self.phrase * 12}})))
+
+    def test_other_channels(self):
+        watch = self.proxy.ReasoningWatch()
+        for key in ("content", "tool_calls", "function_call"):
+            self.assertFalse(watch.feed(chat(self.phrase * 20, key)))
+        for key in ("text", "partial_json", "signature"):
+            self.assertFalse(watch.feed(event({"delta": {key: self.phrase * 20}})))
+
+    def test_separation_and_progress(self):
+        watch = self.proxy.ReasoningWatch()
+        for i in range(10):
+            self.assertFalse(watch.feed(chat(self.phrase * 2, index=i)))
+        text = "".join(self.phrase.replace("document", str(i)) for i in range(30))
+        self.assertFalse(self.proxy.ReasoningWatch().feed(chat(text)))
+
+    def test_malformed(self):
+        watch = self.proxy.ReasoningWatch()
+        for rec in (b": hi", b"data: [DONE]", b"data: {", event([]), event({"choices": [None]}),
+                    event({"choices": [{"delta": {"reasoning": ["hello"]}}]})):
+            self.assertFalse(watch.feed(rec))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

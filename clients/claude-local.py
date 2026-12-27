@@ -313,6 +313,10 @@ def main(argv: list[str]) -> int:
         "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS": env.get("CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS") or "1800000",
         **NO_ANTHROPIC_ENV,
     })
+    # On Nano a non-streaming fallback after a loop would repeat the same
+    # generation without observable reasoning. Leave other lanes alone.
+    if model == "mistral-5-nano":
+        env["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"] = "1"
     # the box itself, never through a proxy the shell names (Claude Code reads HTTPS_PROXY too)
     host = urllib.parse.urlsplit(base).hostname or ""
     if host in ("127.0.0.1", "localhost", "::1"):

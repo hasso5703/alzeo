@@ -286,6 +286,60 @@ since v6.63, under the same ceilings. A gateway that relays many users from
 one machine may need a higher `PROXY_MAX_CONN_PER_ADDRESS`, set in a drop-in as
 below (`0` turns a ceiling off).
 
+## When a client reports a reasoning loop
+
+The proxy stops the affected generation and leaves the engine running. A stream
+error contains `reasoning_loop` and an instruction to resume. Some clients show
+only a generic connection error. Check which actions already finished, especially
+if a tool might have written a file or sent a request. Then send one new message
+in the same session, for example
+
+> Resume from the last verified result. You were repeating your reasoning.
+> Use a different approach. Check the effects of completed actions and do
+> not repeat them.
+
+The proxy never resubmits the request or runs tools. The client controls any
+retry. On Nano the local Claude launcher disables the fallback to a non-streaming request,
+including on ordinary stream failures. For Vibe CLI, see
+[how the generated profile handles an immediate retry](vibe.md#if-vibe-reports-a-reasoning-loop).
+If a second attempt loops, inspect the task and context before continuing.
+
+### What the guard checks
+
+- The default applies to Mistral 5 Nano on vLLM, on `/v1/chat/completions` and
+  `/v1/messages`. The engine must advertise only `mistral-5-nano` and confirm
+  that name in each OpenAI chunk or in the Anthropic message start. Ambiguous
+  model lists, missing identity and lane changes that yield another name
+  disable intervention. A client alias alone cannot enable the guard.
+  The request to the engine must explicitly stream a single choice and
+  fit in 4 MiB. The guard does not inspect
+  non-streaming replies or the Responses API.
+- It looks for a continuous exact cycle of 12 to 2,048 characters in the
+  explicit reasoning channel. At least 8,192 characters and six repeats
+  must match, including numbers, punctuation and whitespace. It checks for
+  copied text and repetitive tasks, including repeated translation rows and
+  run-length instructions, before stopping. Visible answers, tool calls,
+  mixed channels and ambiguous events end monitoring for that stream.
+- A background worker uses a bounded queue. If the worker cannot start or
+  drops an event, that stream continues without the guard. If the client has
+  already received another event, an old match cannot stop the stream.
+  The guard keeps a short reasoning window in memory. It never writes the
+  passage or the prompt to the journal.
+- This can miss paraphrases or shorter cycles. A legitimate highly repetitive
+  task can still look like a loop. To disable the stop, set
+  `ALZEO_REASONING_GUARD=off` in the proxy service environment. The separate
+  `ALZEO_OBSERVE_REASONING_LOOPS=1` option logs potential repeated word
+  patterns without their text. It never triggers a stop on its own.
+
+To try it on other vLLM lanes, set `ALZEO_REASONING_GUARD=on`.
+On Qwen4, `ALZEO_QWEN4_REASONING_GUARD=1` also enables the guard for
+TensorFold and for SGLang chat completions. SGLang requires a verified
+request ID and an acknowledged cancellation. The proxy continues relaying
+if it cannot confirm the cancellation. Both controls are server settings,
+applied when the proxy next starts. For other models using Claude local,
+also set `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` in the launch
+environment to avoid a blind non-streaming retry.
+
 ## Measured on the reference box
 
 - **opencode**: the primary client; the installer writes its provider

@@ -1695,6 +1695,7 @@ jobs:
           files="tests/test_proxy_pair_one_model_inprocess.py tests/test_proxy_pair_one_model.py \
                  tests/test_proxy_pair.py tests/test_proxy_pair_inprocess.py tests/test_proxy_hold.py \
                  tests/test_proxy_guard.py tests/test_proxy_abort.py tests/test_proxy_keepalive.py \
+                 tests/test_reasoning_loop.py \
                  tests/test_proxy_client_keys.py tests/test_proxy_systemone.py \
                  tests/test_proxy_short_body.py tests/test_proxy_engine_withholds_headers.py \
                  tests/test_proxy_door.py tests/test_proxy_follows_engine_restarts.py \

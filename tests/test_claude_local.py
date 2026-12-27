@@ -157,6 +157,7 @@ class EndToEnd(unittest.TestCase):
                                                       "env": {**cl.NO_ANTHROPIC_ENV, "ANTHROPIC_BASE_URL": self.base}})
         env = saw["env"]
         self.assertEqual(env["ANTHROPIC_BASE_URL"], self.base)
+        self.assertNotIn("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK", env)
         self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], KEY)
         self.assertEqual(env["ANTHROPIC_API_KEY"], "")
         self.assertEqual(env["ANTHROPIC_MODEL"], "qwen3.8-flash-next-fp4")
@@ -252,6 +253,7 @@ class EndToEnd(unittest.TestCase):
                 r, saw = self.launch(env={"QWEN38_PROXY_URL": self.base})
                 self.assertEqual(r.returncode, 0, r.stderr)
                 env = saw["env"]
+                self.assertEqual(env["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"], "1")
                 self.assertEqual(env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], str(prompt + 23_000))
                 self.assertEqual(json.loads(env["CLAUDE_CODE_EXTRA_BODY"]), {"max_tokens": answer})
                 self.assertGreaterEqual(window - prompt - answer, cl.STEP_MARGIN)
