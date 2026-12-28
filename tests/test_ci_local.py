@@ -411,6 +411,7 @@ class CockpitDiagnostics(unittest.TestCase):
             root.mkdir(parents=True)
             (root / "__init__.py").touch()
             (root / "test_sample.py").write_text(source)
+            (root.parent / "local_helper.py").touch()
             return subprocess.run(["bash", "-eo", "pipefail", "-c", self.step], cwd=work, text=True,
                                   env={"PATH": os.environ["PATH"], "HOME": work, "PYTHONNOUSERSITE": "1"},
                                   capture_output=True, timeout=30)
@@ -437,6 +438,53 @@ class CockpitDiagnostics(unittest.TestCase):
         result = self.exercise(source + "    def " "test_one(self): pass\nimport os\nos._exit(17)\n")
         self.assertEqual(result.returncode, 17)
         self.assertIn("cockpit unittest exited with status 17", result.stdout)
+        zero = self.exercise(source + "    def " "test_one(self): pass\nimport os\nos._exit(0)\n")
+        self.assertNotEqual(zero.returncode, 0)
+
+    def test_test_output_cannot_announce_a_failure_or_expose_a_skip_reason(self):
+        body = ("import unittest\nclass Sample(unittest.TestCase):\n"
+                "    def " "test_one(self):\n"
+                "        with self.subTest(key='private-detail'):\n            ")
+        fake = "ERROR: ignored (tests.test_sample.Fake.canary)"
+        for action in ("self.fail('message\\n" + fake + "')",
+                       "print('" + fake + "'); self.fail()",
+                       "self.skipTest('private-reason')"):
+            with self.subTest(action=action):
+                result = self.exercise(body + action + "\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("tests.test_sample.Sample.test_one", result.stdout)
+                for value in ("private-", "Fake.canary"):
+                    self.assertNotIn(value, result.stdout + result.stderr)
+
+    def test_success_only_reports_counts(self):
+        body = ("import unittest\nclass Sample(unittest.TestCase):\n"
+                "    def " "test_one(self): print('private-output')\n")
+        result = self.exercise(body)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("declared 1, ran 1", result.stdout)
+        self.assertNotIn("private-output", result.stdout + result.stderr)
+
+    def test_imports_still_resolve_after_entering_a_temporary_directory(self):
+        body = ("import os, tempfile, unittest\nclass Sample(unittest.TestCase):\n"
+                "    def " "test_one(self):\n"
+                "        with tempfile.TemporaryDirectory() as d:\n"
+                "            old = os.getcwd()\n            os.chdir(d)\n"
+                "            try: import local_helper\n            finally: os.chdir(old)\n")
+        result = self.exercise(body)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_fixture_errors_unexpected_successes_and_a_method_named_test_case(self):
+        for extra, method, label in [
+                ("", "    def " "test_case(self): self.fail()", "FAIL: tests.test_sample.Sample.test_case"),
+                ("    @classmethod\n    def setUpClass(cls): raise RuntimeError('private-trace')\n",
+                 "    def " "test_one(self): pass", "ERROR: tests.test_sample.Sample"),
+                ("    @unittest.expectedFailure\n", "    def " "test_one(self): pass",
+                 "UNEXPECTED: tests.test_sample.Sample.test_one")]:
+            with self.subTest(label=label):
+                result = self.exercise("import unittest\nclass Sample(unittest.TestCase):\n" + extra + method + "\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(label, result.stdout)
+                self.assertNotIn("private-trace", result.stdout + result.stderr)
 
     def test_success_skip_missing_and_broken_module_stay_distinct(self):
         body = "import unittest\nclass Sample(unittest.TestCase):\n    def " "test_one(self): pass\n"
