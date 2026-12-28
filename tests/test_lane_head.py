@@ -152,6 +152,17 @@ class TheHead(unittest.TestCase):
                     self.assertIn("cannot protect", out)
                     self.assertNotIn("started", out)
 
+    def test_manual_call_with_no_watcher_does_not_pass_the_lock_to_the_command(self):
+        config = self.h.t / "config"
+        config.mkdir()
+        head = config / HEAD.name
+        head.write_bytes(HEAD.read_bytes())
+        unit = "qwen38-flash.service"
+        lock = config / (".start-" + unit)
+        rc, out = self.h.run("", "flock", "-nx", str(lock), "echo", "started", head=head, unit=unit)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("started", out)
+
     def test_it_refuses_what_it_was_not_made_for(self):
         for args in ([], [UNIT], ["sshd.service", URL], [UNIT, "/health"], [UNIT, URL, "extra"], [UNIT, URL, "--"]):
             with self.subTest(args=args):

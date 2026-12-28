@@ -48,7 +48,7 @@ SYSTEMCTL="${QWEN38_HEAD_SYSTEMCTL:-systemctl}"
 CURL="${QWEN38_HEAD_CURL:-curl}"
 SS="${QWEN38_HEAD_SS:-ss}"
 POLL_S="${QWEN38_HEAD_POLL_S:-5}"          # how often the watcher asks
-WATCH_S="${QWEN38_HEAD_WATCH_S:-7200}"     # how long it asks at most: no lane loads for 2 h
+WATCH_S="${QWEN38_HEAD_WATCH_S:-7200}"     # normal watch limit, except while guarding a live start
 PORT_WAIT_S="${QWEN38_HEAD_PORT_WAIT_S:-20}"  # a program on its way out of the port, before it is taken for good
 LONG_S="${QWEN38_HEAD_LONG_S:-120}"        # an engine that lived this long was loading
 RETRY_S="${QWEN38_HEAD_RETRY_S:-600}"      # how long one that stops within seconds is tried again
@@ -173,13 +173,14 @@ while away; do
 done
 [ "$told" -lt 0 ] || echo "preflight: $UNIT starts: the disk of its models is there" >&2
 
-# without systemd's id for this start, a folder to keep it in, or the curl its watcher asks with, nothing can be told
-# from one start to the next: the start goes on as before (never a give-up on what it cannot see)
+# Without a watcher, keep the old fallback except for a managed command/template pair:
+# do not let the cockpit replace it before the starting engine has read it.
 if [ -z "$INV" ] || ! command -v "$CURL" >/dev/null 2>&1 || ! mkdir -p "$STATE" 2>/dev/null; then
   if [ -n "$INV" ] && [ -n "$start_fd" ]; then
     echo "preflight: $UNIT cannot protect its start. Check curl and write access to $STATE, then retry." >&2
     exit 78
   fi
+  if [ -n "$start_fd" ]; then exec {start_fd}<&-; fi
   go "$@"
 fi
 
@@ -247,8 +248,13 @@ fi
 # its loopback when it listens on every address, as the cockpit asks it
 case "$URL" in http://0.0.0.0:*) URL="http://127.0.0.1:${URL#http://0.0.0.0:}" ;; esac
 printf '%s %s\n' "$INV" "$(up)" > "$STATE/run"   # now that its port is free: that wait is no part of its engine's life
+# The 27B wrapper execs docker after this script returns. Flash execs
+# its launcher in place. A timer alone cannot prove either has loaded.
+main_pid=$PPID
+if [ "$CMD" = 1 ]; then main_pid=$$; fi
 ( ( t0=$SECONDS
-    while [ $((SECONDS - t0)) -lt "$WATCH_S" ]; do
+    while [ $((SECONDS - t0)) -lt "$WATCH_S" ] ||
+          { [ -n "$start_fd" ] && kill -0 "$main_pid" 2>/dev/null; }; do
       # how long its engine lived is read from this at the next start (a .new, then mv: never read half written)
       printf '%s %s\n' "$INV" "$(up)" > "$STATE/alive.new" && mv -f "$STATE/alive.new" "$STATE/alive"
       if "$CURL" -fsS --noproxy '*' -o /dev/null -m 5 "$URL" 2>/dev/null; then

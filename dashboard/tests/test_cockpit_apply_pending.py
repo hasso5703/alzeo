@@ -767,7 +767,7 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
                 health.chmod(0o700)
                 env = dict(PATH="/usr/bin:/bin", HOME=folder, INVOCATION_ID="a" * 32,
                            QWEN38_HEAD_SYSTEMCTL=str(ctl), QWEN38_HEAD_CURL=str(health), QWEN38_HEAD_SS="/bin/true",
-                           QWEN38_HEAD_FSTAB="/dev/null", QWEN38_HEAD_POLL_S=".05", QWEN38_HEAD_WATCH_S="30",
+                           QWEN38_HEAD_FSTAB="/dev/null", QWEN38_HEAD_POLL_S=".05", QWEN38_HEAD_WATCH_S="1",
                            QWEN38_LANE_STATE=folder)
                 args = ["bash", str(head), unit, "http://127.0.0.1:1/health"]
                 engine = 'touch "$HOME/started"; while [ ! -e "$HOME/stop" ] && (( SECONDS < 30 )); do sleep .05; done'
@@ -791,6 +791,8 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
                             if not waiting:
                                 (root / "disk").mkdir()
                                 until((root / "started").exists)
+                                # Pass the normal watcher timeout with the engine still starting.
+                                time.sleep(1.2)
                             job = self.act(unit)
                             self.assertEqual(job.status, "failed", job.lines)
                             self.assertIn("starting", " ".join(job.lines))
