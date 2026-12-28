@@ -1041,6 +1041,9 @@ class FeedOutcomes(unittest.TestCase):
         "UPSTREAM CUT": "fail",
         "UPSTREAM CUT non-sse": "fail",    # v6.25: the engine ended a non-streamed body early
         "REFUSED corrupted output": "fail",
+        "REFUSED reasoning loop": "fail",
+        "REFUSED reasoning loop pair": "fail",
+        "400 reasoning loop": "fail",
         "400 oversize refused": "fail",
         "400 bad Content-Length": "fail",
         "400 bad body framing": "fail",      # v6.63: chunks and a Content-Length, chunks on HTTP/1.0, or chunks cut wrong

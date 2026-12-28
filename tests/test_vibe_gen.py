@@ -67,6 +67,7 @@ class Generator(VibeBox):
         # vLLM names the field reasoning: under Vibe's default, reasoning_content, the thoughts were lost both ways
         self.assertEqual(provider, {"name": "alzeo-nano", "api_base": "http://127.0.0.1:30001/v1",
                                     "credential_command": ["head", "-n", "1", str(self.key)],
+                                    "extra_headers": {"X-Alzeo-Vibe-Retry": "terminal-v1"},
                                     "reasoning_field_name": "reasoning"})
         self.assertEqual((model["name"], model["provider"], model["alias"]), (NAME, "alzeo-nano", ALIAS))
         self.assertEqual((model["thinking"], model["thinking_levels"]), ("max", ["low", "high", "max"]))
