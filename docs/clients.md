@@ -322,11 +322,13 @@ If a second attempt loops, inspect the task and context before continuing.
   user messages or tool results, even if the agent requested the fragments
   in separate turns. Visible answers, tool calls,
   mixed channels and ambiguous events end monitoring for that stream.
-- A background worker uses a bounded queue. A second worker can check
-  large Flash-Next requests after a match. Both queues are bounded.
-  If a worker cannot start or drops an event, that stream continues
-  without the guard. If the client has
-  already received another event, an old match cannot stop the stream.
+- A background worker checks reasoning as the proxy forwards the stream.
+  After a match on a request larger than 512 KiB, a second worker checks
+  for copies and processes subsequent events for that stream in order.
+  Both workers use bounded queues. If a worker cannot start, drops an
+  event or runs out of time to check the request, the stream continues
+  without the guard. Once a newer event reaches the relay, an old match
+  cannot stop the stream.
   The guard keeps a short reasoning window in memory. It never writes the
   passage or the prompt to the journal.
 - This can miss paraphrases or shorter cycles. A legitimate highly repetitive
@@ -365,8 +367,8 @@ TensorFold and for SGLang chat completions. For SGLang the guard checks
 the model and the full proxy-issued request ID throughout the stream.
 The abort endpoint can return HTTP 200 without stopping anything. The
 proxy keeps reading and reports a loop only after the matching stream
-confirms the abort. A normal finish still reaches the client. These controls are server settings,
-applied when the proxy next starts. For other models using Claude local,
+confirms the abort. A normal finish still reaches the client. These controls
+are server settings applied when the proxy next starts. For other models using Claude local,
 also set `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` in the launch
 environment to avoid a blind non-streaming retry.
 
