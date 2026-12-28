@@ -4,10 +4,13 @@ import http.client
 import http.server
 import json
 import os
+import runpy
 import sys
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_proxy_vllm_lane import KEY, FakeVllm, _keep_env, load_proxy  # noqa: E402
@@ -223,6 +226,50 @@ class NanoResponses(unittest.TestCase):
         self.p._SERVED.update(engine="", names=())
         self.assertNotEqual(self.p.nano_responses(raw, ROUTE), raw)
         self.untouched([msg("user", parts("hi"))], model="another")
+
+    def test_registered_text_lanes_keep_their_own_responses_history(self):
+        """Check model and history rewrites through the proxy, independently of native engine support."""
+        registry = runpy.run_path(str(Path(__file__).resolve().parents[1] / "lanes/lane_registry.py"))
+        user = msg("user", parts("Keep ", "this."))
+        custom = {"type": "custom_tool_call", "name": "find", "input": "a", "call_id": B}
+        cited = assistant("part one", "part two")
+        cited["content"][1]["annotations"] = [{"type": "url_citation", "start_index": 0, "end_index": 4}]
+        histories = (
+            ([user], [msg("user", "Keep this.")]),
+            ([USER, assistant("a", "b"), USER], [USER, assistant("ab"), USER]),
+            ([USER, cited, USER], [USER, cited, USER]),
+            ([msg("user", parts("List ", "files")), call(A), result(A), DEV],
+             [msg("user", "List files"), call(A), result(A), BRIDGE, DEV]),
+            ([USER, call(A), {**result(A), "output": parts("a.", "txt")}, DEV], [*TURN, BRIDGE, DEV]),
+            ([USER, custom, {"type": "custom_tool_call_output", "call_id": B, "output": parts("b.", "txt")}, DEV],
+             [USER, custom, {"type": "custom_tool_call_output", "call_id": B, "output": "b.txt"}, BRIDGE, DEV]),
+            ([USER, call(A), result(B), DEV], [USER, call(A), result(B), DEV]),
+        )
+        handler = SimpleNamespace(path=ROUTE + "?stream=true", _peer="test")
+        # A Codex profile can keep an earlier model name across a lane switch.
+        # vLLM alone gets the new served name. Only Nano needs the extra turn.
+        owners = {"ds4": self.p.DS4_ENGINE, "vllm": "vllm", "sglang": "sglang",
+                  "tensorfold": "tensorfold", "llamacpp": "llamacpp"}
+        with patch.object(self.p, "follow_engine_restarts"), patch.object(self.p, "log"), patch.dict(self.p._SERVED):
+            for lane in registry["lanes"](kind="text"):
+                spec = registry["LANES"][lane]
+                name = spec["served"]
+                engine = owners[spec["engine"]]
+                self.assertEqual(name == NAME, lane == NAME)
+                self.p._SERVED.update(engine=engine, names=(name,))
+                for asked in (name, "previous" if name == NAME else NAME):
+                    for items, adapted in histories:
+                        with self.subTest(lane=lane, asked=asked, history=items):
+                            doc = {"model": asked, "input": items, "stream": True, "store": False,
+                                   "instructions": "Use the tool if needed."}
+                            raw = json.dumps(doc).encode()
+                            want = dict(doc, model=name if engine == "vllm" else asked,
+                                        input=adapted if name == NAME else items)
+                            got = self.p.H._served_name(handler, raw)
+                            self.assertEqual(json.loads(got), want)
+                            if want == doc:
+                                self.assertEqual(got, raw)
+                            self.assertEqual(self.p.H._served_name(handler, got), got)
 
     def test_invalid_or_ambiguous_json_passes_through(self):
         valid = b'{"model":"mistral-5-nano","input":[{"role":"user","content":[{"type":"input_text","text":"ok"}]}]}'
