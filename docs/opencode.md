@@ -11,9 +11,22 @@ On OpenCode 1.x the launcher also lifts the hidden 32K output cap.
 For interactive sessions and `oc run`, the launcher normally adds
 `--auto` on OpenCode 2 or `--yolo` on 1.x. This can approve tool calls
 without asking you. If you supply an approval flag or the `--` argument
-separator, the launcher passes your arguments through unchanged.
-Administrative commands such as `oc models`, `oc stats` and
-`oc session list` also run without an added flag.
+separator, the launcher skips its default approval flag.
+Administrative commands run without an added approval flag.
+
+On OpenCode 2, the managed launcher uses `--standalone` for `oc models`,
+`oc stats`, `oc session list`, `oc auth list`, `oc mcp list`,
+`oc debug agents` and `oc debug config`. Each starts a private server
+for that command. This can take longer than using a running service.
+It avoids starting the background service, which can [resume interrupted
+turns](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/server/src/process.ts#L133-L139).
+The private server still uses your OpenCode data and can run scheduled
+work. An existing service stays up.
+
+Explicit `--server` and `--standalone` choices take precedence. For
+example, `oc models --standalone=false` allows the background service
+to start. Running `opencode` directly also follows OpenCode's own
+defaults.
 
 `./install.sh --no-opencode` installs the API and nothing else, and the choice sticks. What each piece is for, and why the config points at the proxy port rather than the
 engine: below.

@@ -46,8 +46,12 @@ class AForeignOcIsLeftAlone(unittest.TestCase):
                 oc = root / ".local/bin/oc"
                 binary = root / ".opencode/bin/opencode"
                 binary.parent.mkdir(parents=True)
-                binary.write_text('#!/bin/sh\nif [ "$1" = --version ]; then echo "$OC_SERVE_MAJOR.0.0"; exit; fi\n'
-                                  'printf "%s\\0" "$OPENCODE_CONFIG" "$@"\n')
+                # The launcher's version probe runs first. Record the final argv even when
+                # that invocation also asks for --version and prints no arguments.
+                forwarded = root / "forwarded"
+                binary.write_text('#!/bin/sh\n'
+                                  'printf "%s\\0" "$OPENCODE_CONFIG" "$@" > "$HOME/forwarded"\n'
+                                  'if [ "$1" = --version ]; then echo "$OC_SERVE_MAJOR.0.0"; fi\n')
                 binary.chmod(0o700)
                 config = root / ".config/qwen38/opencode.json"
                 config.parent.mkdir(parents=True)
@@ -57,13 +61,8 @@ class AForeignOcIsLeftAlone(unittest.TestCase):
                        "OPENCODE_VERSION": "1.19.6", "OPENCODE2_VERSION": "2.5.1"}
                 subprocess.run(["bash", "-c", "set -euo pipefail\n" + BLOCK], check=True, timeout=10,
                                capture_output=True, env=env)
-                utilities = (["models"], ["models", "my provider"], ["stats"], ["debug", "config"],
-                             ["session", "list"], ["--print-logs", "models"], ["--log-level", "INFO", "stats"],
-                             ["--log-level=DEBUG", "session", "list"], ["--help"], ["--version", "--help"],
-                             ["run", "--auto=false", "ask each time"], ["run", "--", "a message"],
-                             ["run", "text", flag], ["--", "models"], ["--print-logs=false", "models"],
-                             ["--no-print-logs", "stats"], ["--print-logs", "false", "models"],
-                             ["--print-logs", "true", "--log-level", "INFO", "session", "list"],
+                utilities = (["--help"], ["--version", "--help"], ["run", "--auto=false", "ask each time"],
+                             ["run", "--", "a message"], ["run", "text", flag], ["--", "models"],
                              ["run", "--no-auto", "query"], ["run", "--no-yolo", "query"])
                 specific = ([["agent", "list"], ["--pure", "models"], ["providers", "list"],
                              ["--logLevel=INFO", "stats"], ["--logLevel", "INFO", "models"],
@@ -74,21 +73,37 @@ class AForeignOcIsLeftAlone(unittest.TestCase):
                             else [["--standalone", "models"], ["--server", "http://local", "stats"],
                                   ["--standalone", "true", "models"], ["--standalone=true", "stats"],
                                   ["--standalone", "on", "models"], ["--standalone", "1", "models"],
-                                  ["--print-logs", "off", "stats"], ["--print-logs", "no", "stats"],
                                   ["--standalone=1", "--print-logs=false", "models"],
                                   ["models", "--standalone"], ["service", "status"]])
                 interactive = ([], ["."], ["./models"], ["--prompt", "models"], ["run", "session"],
                                ["--print-logs", "false", "run", "stats"], ["--print-logs=true", "./stats"],
                                ["--print-logs=false", "run", "models"], ["--print-logs", "./false"],
                                ["run", "two words", ""], ["--log-level", "INFO", "run", "models"])
-                for args in (*utilities, *specific, *interactive):
+                reads = (["models"], ["models", "my provider"], ["stats"], ["debug", "config"],
+                         ["session", "list"], ["--print-logs", "models"], ["--log-level", "INFO", "stats"],
+                         ["--log-level=DEBUG", "session", "list"], ["--print-logs=false", "models"],
+                         ["--no-print-logs", "stats"], ["--print-logs", "false", "models"],
+                         ["--print-logs", "true", "--log-level", "INFO", "session", "list"])
+                extra_reads = (["debug", "agents"], ["auth", "list"], ["mcp", "list"],
+                               ["session", "--print-logs", "list"], ["stats", "--models"],
+                               ["models", "--"], ["session", "list", "-n", "5"])
+                explicit = (["--standalone=false", "models"], ["models", "--standalone", "false"],
+                            ["--server", "http://local", "session", "list"], ["stats", "--server=http://local"],
+                            ["mcp", "list", "--standalone"], ["auth", "list", "--server", "http://local"],
+                            ["debug", "config", "--server", "http://local"], ["--server=local", "models"],
+                            ["session", "delete", "list"], ["auth", "login"], ["debug", "paths"])
+                reads += extra_reads
+                if major == "2":
+                    reads += (["--print-logs", "off", "stats"], ["--print-logs", "no", "stats"])
+                for args in (*utilities, *specific, *interactive, *reads, *explicit):
                     with self.subTest(argv=args):
+                        forwarded.unlink(missing_ok=True)
                         out = subprocess.check_output([str(oc), *args], env=env, timeout=5).decode()
-                        if args[:1] == ["--version"]:
-                            self.assertEqual(out, major + ".0.0\n")
-                            continue
-                        expected = [str(config), *args] + ([flag] if args in interactive else [])
-                        self.assertEqual(out.split("\0"), [*expected, ""])
+                        self.assertEqual(out, major + ".0.0\n" if args[:1] == ["--version"] else "")
+                        private = major == "2" and args in reads
+                        prefix = ["--standalone"] if private else []
+                        expected = [str(config), *prefix, *args] + ([flag] if args in interactive else [])
+                        self.assertEqual(forwarded.read_bytes().decode().split("\0"), [*expected, ""])
 
     def test_a_managed_launcher_follows_the_major_even_when_another_oc_comes_first(self):
         start = TEXT.index('      OC_START="oc"')

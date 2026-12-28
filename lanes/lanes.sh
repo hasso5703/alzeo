@@ -2197,33 +2197,40 @@ our_launcher(){
   esac
 }
 
-# Embedded in both oc scripts. Listing models and other administrative
-# commands reject --auto and --yolo. A word in the request or a project
-# directory such as ./models must not be mistaken for a subcommand.
-oc_forward_unchanged(){
-  local arg
+# Both launchers use this to distinguish an interactive project (including
+# ./models) or run from a command that rejects the approval flag. On 2.x,
+# ordinary lookups can start the managed service and resume interrupted turns.
+oc_launch_mode(){
+  local arg parent="" other=approve lookup=private
   for arg in "$@"; do
     case "$arg" in
-      --|--auto|--auto=*|--no-auto|--no-auto=*|--yolo|--yolo=*|--no-yolo|--no-yolo=*) return 0 ;;
+      --) other=plain; break ;;
+      --auto|--auto=*|--no-auto|--no-auto=*|--yolo|--yolo=*|--no-yolo|--no-yolo=*) echo plain; return ;;
+      --server|--server=*|--standalone|--standalone=*|--no-standalone|--no-standalone=*) lookup=plain ;;
     esac
   done
   while [ "$#" -gt 0 ]; do
     case "$1" in
       # Both majors accept explicit boolean values. OpenCode 1.x also
-      # accepts camelCase aliases. Only inspect, never rewrite the argv.
+      # accepts camelCase aliases. Leave the caller's arguments in order.
       --standalone|--print-logs|--printLogs|--pure)
         shift
         case "${1-}" in true|false|1|0|yes|no|on|off) shift ;; esac ;;
       --standalone=*|--print-logs=*|--printLogs=*|--pure=*|--no-standalone|--no-print-logs|--no-printLogs|--no-pure) shift ;;
       --log-level=*|--logLevel=*|--server=*|--help=false|--version=false|--no-help|--no-version) shift ;;
-      --log-level|--logLevel|--server) [ "$#" -ge 2 ] || return 0; shift 2 ;;
-      -h|--help|--help=*|-v|--version|--version=*|--completions|--completions=*|--wizard) return 0 ;;
-      models|stats|debug|session|auth|providers|agent|plugin|plug|mcp|acp|serve|upgrade|update|uninstall) return 0 ;;
-      api|machine|pair|service|reload|completion|db|export|import|github|pr|attach|web|mini) return 0 ;;
-      *) return 1 ;;
+      --log-level|--logLevel|--server) [ "$#" -ge 2 ] || { echo plain; return; }; shift 2 ;;
+      -h|--help|--help=*|-v|--version|--version=*|--completions|--completions=*|--wizard) echo plain; return ;;
+      session|debug|auth|mcp) [ -z "$parent" ] || break; parent=$1; shift ;;
+      *) break ;;
     esac
   done
-  return 1
+  case "$parent:${1-}" in
+    :models|:stats|session:list|auth:list|mcp:list|debug:agents|debug:config) echo "$lookup" ;;
+    session:*|auth:*|mcp:*|debug:*) echo plain ;;
+    :providers|:agent|:plugin|:plug|:acp|:serve|:upgrade|:update|:uninstall) echo plain ;;
+    :api|:machine|:pair|:service|:reload|:completion|:db|:export|:import|:github|:pr|:attach|:web|:mini) echo plain ;;
+    *) echo "$other" ;;
+  esac
 }
 
 # The direct command when a user manages their own oc. Select the local

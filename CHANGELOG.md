@@ -7,6 +7,11 @@ extra approval flag that caused OpenCode to reject them. This applies
 to both OpenCode 1.x and 2.x, including commands with global options
 such as `--print-logs=false`.
 
+On OpenCode 2 these lookups use a private server by default.
+Starting the background service to list models could resume
+interrupted work. Explicit `--server` or `--standalone` choices
+still apply.
+
 The managed launcher still enables automatic approval by default for
 interactive sessions and `oc run`. It leaves an explicit approval flag
 or a `--` separator alone. Check [OpenCode](docs/opencode.md) before
