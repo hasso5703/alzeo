@@ -476,11 +476,13 @@ unit_pending_unlock
         fetched = switch[switch.index("fetched(){"):switch.index("boot_only_end(){")]
         read = install[install.index('FLASH_UNIT_PATH="/etc/systemd/system/qwen38-flash.service"'):
                        install.index("KOLIBRI_UNIT_PATH=")]
-        check = install[install.index('if [ "$LANE" != flash ]; then\n  unit_pending_lock'):
-                        install.index("apply_context_configs              # the configs")]
+        end = install.index("apply_context_configs              # the configs")
+        check = install[install.rindex('if [ "$LANE" != flash ]; then', 0, end):end]
+        self.assertIn('unit_install_lock "$UNIT_NAME"', check)
         for fetch_only in (1, 0, 0, 1):
             with self.subTest(fetch=fetch_only):
-                r = self.b.sh(fetched + '\nPLAN_ONLY=0; LANE=27b; SGL_UNIT_PATH="$HOME/untouched"; TMP_UNIT="$HOME/render"\n' + read +
+                r = self.b.sh(fetched + '\nPLAN_ONLY=0; LANE=27b; UNIT_NAME=qwen38-sglang.service\n'
+                              'SGL_UNIT_PATH="$HOME/untouched"; TMP_UNIT="$HOME/render"\n' + read +
                               f'\n(FETCH_ONLY={fetch_only}; fetched Nano)\n' + check + '\necho installing')
                 self.assertEqual(r.returncode, 0 if fetch_only else 1, r.stderr)
                 if fetch_only:
@@ -1025,7 +1027,7 @@ class TheFlashLauncherWaitsByTheSameDecisionAsUnitPut(unittest.TestCase):
         put = put[:put.index("\n}\n") + 3]
         script = (f'REPO_DIR="{REPO}"\nRENDERED=()\nrender_tpl(){{ cat "{newf}"; }}\ndie(){{ echo "DIE: $*" >&2; exit 1; }}\n'
                   + put + self.BLOCK + "\n")
-        env = {"PENDING_PUT": str(pending_put)}
+        env = {"PENDING_PUT": str(pending_put), "UNIT_NAME": "qwen38-flash.service"}
         if docker_down:
             env["DOCKER_DOWN"] = "1"
         if force:
