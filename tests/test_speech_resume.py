@@ -357,11 +357,24 @@ sudo(){
       fi
       [[ $FAULT != start-lost && $FAULT != no-receipt && $FAULT != slow-journal ]] || return 1
       [[ $FAULT != interrupted ]] || exec /bin/bash -c 'exit 77' ;;
-    stop) [[ $FAULT != refused ]] || return 1; [[ $FAULT != not-stopped ]] || return 0; echo 'inactive - 20' > "$HOME/state" ;;
+    stop)
+      [[ $FAULT != refused ]] || return 1
+      [[ $FAULT != not-stopped ]] || return 0
+      if [[ $FAULT == stop-timeout ]]; then echo 'failed - 20' > "$HOME/state"; return 0; fi
+      echo 'inactive - 20' > "$HOME/state" ;;
     *) exit 93 ;;
   esac
 }
 curl(){
+  if [[ $FAULT == startup-crash && $* == *health* ]]; then
+    if [[ -f $HOME/first ]]; then
+      echo 'active bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 30' > "$HOME/state"
+      return 0
+    fi
+    touch "$HOME/first"
+    echo 'activating aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 20' > "$HOME/state"
+    return 1
+  fi
   if [[ $FAULT == replaced ]];then echo 'active bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 20' > "$HOME/state";fi
   if [[ $FAULT == crash ]]; then echo 'activating aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 20' > "$HOME/state"; fi
   if [[ $FAULT == another-crash ]]; then echo 'activating bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 20' > "$HOME/state"; fi
@@ -402,10 +415,11 @@ python3(){ cat >/dev/null; }
                     self.assertEqual(restore.exists(), rc != 0)
                     self.assertEqual((d / "speech.unproved").exists(), rc != 0)
 
-                if final != "inactive":
+                if final not in ("inactive", "failed"):
                     retry(1)
                     self.assertEqual((d / "ops").read_text().split(), actions)
-                (d / "state").write_text("inactive - 30\n")
+                if final != "failed":
+                    (d / "state").write_text("inactive - 30\n")
                 retry(0)
                 self.assertEqual((d / "ops").read_text().split(), [*actions, "start", "stop"])
 
@@ -443,6 +457,12 @@ python3(){ cat >/dev/null; }
         self.exercise("inactive", "crash", ["start", "stop"], "inactive")
         self.exercise("inactive", "another-crash", ["start"], "activating", pending=True)
         self.exercise("active", "crash", [], "activating")
+
+    def test_stop_failure_must_not_prevent_a_fresh_proof_after_processes_and_jobs_are_gone(self):
+        self.exercise("inactive", "stop-timeout", ["start", "stop"], "failed", pending=True)
+
+    def test_check_for_a_startup_crash_before_retrying_health(self):
+        self.exercise("inactive", "startup-crash", ["start", "stop"], "inactive")
 
     def test_a_failed_request_still_restores_the_original_state_and_requires_a_new_proof(self):
         self.exercise("inactive", "no-audio", ["start", "stop"], "inactive")

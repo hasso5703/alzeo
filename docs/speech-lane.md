@@ -57,8 +57,9 @@ alone and reports the failure.
 If a temporary start is unresolved, check `systemctl status qwen38-speech`
 and make sure no one is using the service. When it is safe to stop it,
 run `sudo systemctl stop qwen38-speech` and retry the installer. It checks
-that the service is inactive with no main process or queued job before
-clearing `speech.restore`. A failed round trip still needs a new audio check.
+that the service is inactive or failed with no main process or queued
+job before clearing `speech.restore`. A failed round trip still needs a new
+audio check.
 
 While DeepSeek V4.1 is running or enabled at boot, speech restarts and the
 round trip wait. With `--no-smoke`, `SPEECH_BOOT=1` can still enable speech

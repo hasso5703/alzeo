@@ -312,7 +312,10 @@ require_stopped(){
 RESTORE="$CONFIG_DIR/speech.restore"
 if [ -e "$RESTORE" ] || [ -L "$RESTORE" ]; then
   [[ -f $RESTORE && ! -L $RESTORE ]] || die "unexpected path: $RESTORE"
-  speech_stopped || die "a temporary speech start is unresolved. Check $UNIT and retry with speech stopped"
+  # A failed start (including the launcher's exit 78) may stay failed.
+  # It can be retried once the process and job are gone. It never counts
+  # as a successful proof.
+  speech_stopped || speech_stopped failed || die "a temporary speech start is unresolved. Check $UNIT and retry with speech stopped"
   rm -f "$RESTORE"
 fi
 OWED=reload
@@ -652,17 +655,28 @@ if [[ -n $START_ID && $PROVING != *" $START_ID "* ]]; then
   PROVING=""
   die "speech changed during start. Check $UNIT before retrying."
 fi
+proof_live(){
+  local current
+  current="$(speech_run active)" && [ "$current" = "$PROVING" ] \
+    || die "speech changed during the audio check. Check $UNIT before retrying."
+}
+# The unit retries after ten seconds. Check between probes while the
+# original invocation can still be identified and its retry cancelled.
 READY=0
+checking_since=$SECONDS
 for i in $(seq 1 60); do
-  curl -fsS -m 5 "http://$BIND:$PORT/health" >/dev/null 2>&1 && { READY=1; break; }
-  sleep 3
+  if curl -fsS -m 5 "http://$BIND:$PORT/health" >/dev/null 2>&1; then READY=1; fi
+  proof_live
+  [ "$READY" = 0 ] || break
+  if [ "$i" -lt 60 ]; then sleep 3; fi
 done
-[ "$READY" -eq 1 ] || { sudo journalctl -u "$UNIT" -n 40 --no-pager || true; die "the lane did not answer /health within 3 min; the journal above says why."; }
-echo "   up after ~$(( (i - 1) * 3 )) s"
+[ "$READY" -eq 1 ] || { sudo journalctl -u "$UNIT" -n 40 --no-pager || true; die "the lane did not answer /health after 60 checks. Check the service journal."; }
+echo "   up after ~$(( SECONDS - checking_since )) s"
 SAY="The speech lane on this box can hear what it says."
 CODE=$(curl -sS -o "$SMOKE_DIR/say.wav" -w '%{http_code}' -m 120 "http://$BIND:$PORT/v1/audio/speech" \
   -H 'Content-Type: application/json' -d "{\"input\":\"$SAY\",\"voice\":\"af_heart\"}" || true)
 [ "$CODE" = 200 ] || { head -c 300 "$SMOKE_DIR/say.wav" 2>/dev/null; echo; sudo journalctl -u "$UNIT" -n 30 --no-pager || true; die "the voice did not answer (HTTP ${CODE:-000})."; }
+proof_live
 CODE=$(curl -sS -o "$SMOKE_DIR/heard.json" -w '%{http_code}' -m 300 "http://$BIND:$PORT/v1/audio/transcriptions" \
   -F "file=@$SMOKE_DIR/say.wav" -F language=en || true)
 [ "$CODE" = 200 ] || { head -c 300 "$SMOKE_DIR/heard.json" 2>/dev/null; echo; sudo journalctl -u "$UNIT" -n 30 --no-pager || true; die "the recognizer did not answer (HTTP ${CODE:-000})."; }
@@ -677,11 +691,20 @@ missing = [w for w in said if w not in got]
 print(f"   spoken: {seconds:.1f} s of audio; heard back: \"{heard}\"")
 sys.exit(0 if seconds > 1 and len(missing) <= 1 and "<asr_text>" not in heard else 1)
 PY
-CG="/sys/fs/cgroup$(systemctl show -p ControlGroup --value "$UNIT" 2>/dev/null)"
-if [ -r "$CG/cpu.stat" ]; then
-  sleep 3; U0=$(awk '/^usage_usec/{print $2}' "$CG/cpu.stat"); sleep 10
+proof_live
+group="$(systemctl show -p ControlGroup --value "$UNIT" 2>/dev/null)"
+CG="/sys/fs/cgroup$group"
+if [[ $group == /?* && -r $CG/cpu.stat ]]; then
+  sleep 3
+  proof_live
+  read -r t0 _ < /proc/uptime
+  U0=$(awk '/^usage_usec/{print $2}' "$CG/cpu.stat")
+  sleep 5
+  proof_live
+  sleep 5
   U1=$(awk '/^usage_usec/{print $2}' "$CG/cpu.stat")
-  echo "   at rest: $(awk -v a="$U0" -v b="$U1" 'BEGIN{printf "%.2f", (b-a)/1e7}') CPU cores"
+  read -r t1 _ < /proc/uptime
+  echo "   at rest: $(LC_ALL=C awk -v a="$U0" -v b="$U1" -v t="$t0" -v u="$t1" 'BEGIN{printf "%.2f", (b-a)/1e6/(u-t)}') CPU cores"
   # What the processes hold, not the cgroup's count: that one leaves out the model's pages
   # when something else read them into the page cache first (the download, on a first run).
   RSS_KB=$(for p in $(cat "$CG/cgroup.procs" 2>/dev/null); do awk '/^VmRSS:/ { print $2 }' "/proc/$p/status" 2>/dev/null; done | awk '{ s += $1 } END { print s + 0 }')
