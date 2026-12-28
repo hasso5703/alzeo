@@ -78,6 +78,7 @@ class Pins(unittest.TestCase):
                     (d / f).unlink(missing_ok=True)
                 code, _, err = bash(f'export PATH="{d}/bin:$PATH" SEEN="{d}" HF_TOKEN="{token}"\n'
                                     f'MODELS="{d}/models"; CHANGED=0\ndie(){{ echo "$*" >&2; exit 1; }}\n'
+                                    f'MUTATING=0; RELOAD="{d}/reload"\n' + function("save_reload") + function("before_change")
                                     + function("fetch") + f'fetch "{url}" a.gguf {sha}\n')
                 self.assertEqual(code, 0, err)
                 argv = (d / "argv").read_text()
@@ -85,6 +86,8 @@ class Pins(unittest.TestCase):
                 self.assertEqual("@-" in argv.split(), to_hf)
                 self.assertEqual(f"Authorization: Bearer {token}" in (d / "stdin").read_text(), to_hf)
                 self.assertEqual((d / "models" / "a.gguf").read_text(), "weights")
+                self.assertEqual((d / "reload").read_text(), "reload\n")
+                (d / "reload").unlink()
 
     def test_a_file_that_does_not_match_is_not_kept(self):
         fetch = function("fetch")
@@ -181,7 +184,8 @@ class TheRecognizers(unittest.TestCase):
     def build(self, d, size, fails=0):
         (d / "calls").write_text("")
         code, out, err = bash(f'CALLS="{d}/calls"; BUILD_FAILS={fails}; LANE_DIR="{d}/lane"; LLAMA_DIR="$LANE_DIR/llama.cpp"\n'
-                              f'ASR_SIZE={size}\n' + BUILD_STUBS + SETTINGS + BUILD_STEP + 'echo "SERVER=$LLAMA_SERVER"\n')
+                              f'ASR_SIZE={size}; MUTATING=0; RELOAD="{d}/reload"\n' + function("save_reload")
+                              + function("before_change") + BUILD_STUBS + SETTINGS + BUILD_STEP + 'echo "SERVER=$LLAMA_SERVER"\n')
         return code, out, err, (d / "calls").read_text()
 
     def test_cohere_is_built_beside_the_llama_server_the_installed_lane_runs(self):
@@ -276,7 +280,7 @@ class TheRecognizers(unittest.TestCase):
             with self.subTest(before=before):
                 self.assertLess(SCRIPT.index(before), removal)
         # and before the restart that makes a running lane read the launcher again
-        self.assertLess(removal, SCRIPT.index('sudo systemctl restart "$UNIT"'))
+        self.assertLess(removal, SCRIPT.index('sudo systemctl try-restart "$UNIT"'))
 
 
 RENDER_ENV = """
@@ -391,8 +395,12 @@ class TheGuards(unittest.TestCase):
         self.assertLess(SCRIPT.index('rm -rf "$LLAMA_BUILD/tools/ui"'), SCRIPT.index('cmake -S "$LLAMA_DIR" -B "$LLAMA_BUILD"'))
 
     def test_it_is_not_started_at_boot_unless_asked(self):
-        self.assertIn('if [ "${SPEECH_BOOT:-0}" = "1" ]; then\n  sudo systemctl enable --now "$UNIT"', SCRIPT)
         self.assertEqual(len(re.findall(r"systemctl enable", SCRIPT)), 1)
+        i = SCRIPT.index("# Asked to run with the box:")
+        block = SCRIPT[i:SCRIPT.index('if [ "$SMOKE" -eq 0 ]; then step "Done (round trip skipped)"', i)]
+        for value in ("unset SPEECH_BOOT", "SPEECH_BOOT=0", "SPEECH_BOOT=other"):
+            code, out, err = bash(f"{value}\nsudo(){{ exit 98; }}\nsystemctl(){{ exit 99; }}\n" + block)
+            self.assertEqual((code, out, err), (0, "", ""))
 
     def test_the_proof_leaves_the_lane_as_it_found_it(self):
         self.assertIn('if [ "$KEEP" -eq 0 ]; then sudo systemctl stop "$UNIT"', SCRIPT)
@@ -424,18 +432,30 @@ class TheGuards(unittest.TestCase):
         block = SCRIPT[i:SCRIPT.index('if [ "$SMOKE" -eq 0 ]; then step "Done (round trip skipped)"; exit 0; fi', i)]
         for active, enabled, alone in ((True, False, True), (False, True, True), (False, False, False)):
             with self.subTest(active=active, enabled=enabled):
-                env = ('SPEECH_BOOT=1; UNIT=qwen38-speech.service\nsudo(){ :; }\n'
+                env = ('SPEECH_BOOT=1; UNIT=qwen38-speech.service; called=""\nsudo(){ called+="$*"; }\n'
                        'systemctl(){ case "$2 $3" in '
+                       '"--quiet qwen38-speech.service") return 0 ;; '
                        f'"is-active qwen38-deepseek-v41.service") return {0 if active else 3} ;; '
                        f'"is-enabled qwen38-deepseek-v41.service") return {0 if enabled else 1} ;; esac; return 1; }}\n')
-                code, out, err = bash(env + block)
+                code, out, err = bash(env + block + '\necho "$called" >&2')
                 self.assertEqual(code, 0, err)
                 if alone:
-                    self.assertEqual(out.strip(), "enabled at boot, not running: the DeepSeek V4.1 Flash 1214 lane takes the "
-                                                  "box alone, and this lane does not start beside it, nor while it is the "
-                                                  "boot lane (SPEECH_BOOT=1)")
+                    self.assertEqual(err.strip(), "systemctl enable qwen38-speech.service")
+                    self.assertIn("start deferred", out)
+                    self.assertIn("DeepSeek V4.1", out)
                 else:
+                    self.assertEqual(err.strip(), "systemctl enable --now qwen38-speech.service")
                     self.assertEqual(out.strip(), "enabled at boot and running (SPEECH_BOOT=1)")
+
+    def test_enable_failure_cannot_report_success(self):
+        i = SCRIPT.index("# Asked to run with the box:")
+        block = SCRIPT[i:SCRIPT.index('if [ "$SMOKE" -eq 0 ]; then step "Done (round trip skipped)"', i)]
+        env = ('SPEECH_BOOT=1; UNIT=qwen38-speech.service\nsudo(){ return 1; }\nsystemctl(){ return 1; }\n'
+               'die(){ echo "$*" >&2; exit 1; }\n')
+        code, out, err = bash(env + block)
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("enabled at boot", out)
+        self.assertIn("could not enable", err)
 
     def uninstall(self, with_models):
         """The --uninstall branch as written, against a lane folder of the test's own, with
@@ -456,6 +476,7 @@ class TheGuards(unittest.TestCase):
         launcher.write_text("launcher")
         env = (f"ACTION=uninstall; UNIT=qwen38-speech.service; INSTALLED={d}/no-unit; LAUNCHER={launcher}\n"
                f"LANE_DIR={lane}; VENV={lane}/venv; LLAMA_DIR={lane}/llama.cpp; MODELS={lane}/models\n"
+               'systemctl(){ [[ $* == "show -p ActiveState --value $UNIT" ]] || exit 90; echo inactive; }\n'
                "step(){ :; }\nsudo(){ echo \"sudo $*\" >&2; return 1; }\n")
         code, out, err = bash(env + block)
         self.assertEqual(code, 0, err)

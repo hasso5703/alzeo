@@ -60,6 +60,13 @@ esac; done
 # What the installed unit and launcher say, so a re-run without variables changes nothing.
 installed(){ { grep -m1 -E "^$1=" "$INSTALLED" 2>/dev/null || true; } | cut -d= -f2-; }
 CONFIG_DIR="$HOME/.config/qwen38"
+# Hold the same lock through install and uninstall, before reading the launcher.
+# Keep the directory after unlocking so a second caller always sees the same inode.
+lock_dir="$CONFIG_DIR/.speech-install"
+mkdir -p -- "$lock_dir"
+[[ -d $lock_dir && ! -L $lock_dir ]] || die "unexpected path: $lock_dir"
+exec {speech_lock}<"$lock_dir"
+flock -n "$speech_lock" || die "another speech update is running"
 LAUNCHER="$CONFIG_DIR/launch-speech.sh"
 # Every occurrence, last one kept: the recognizer's --host and --port come first in the
 # launcher, the routes' own after them.
@@ -158,13 +165,23 @@ UNIT_CPUS="$(printf '%s\n' "${CORE_LIST[@]}" | paste -sd' ' -)"
 
 if [ "$ACTION" = uninstall ]; then
   step "Removing the speech lane"
+  remove_unit=0
   if [ -f "$INSTALLED" ]; then
-    sudo systemctl disable --now "$UNIT" 2>/dev/null || true
+    sudo systemctl disable --now "$UNIT" || die "could not disable and stop $UNIT. Keeping its files."
+    remove_unit=1
+  fi
+  # A running service can outlive its unit file.
+  state="$(systemctl show -p ActiveState --value "$UNIT")" || die "cannot confirm $UNIT stopped. Keeping its files."
+  case "$state" in
+    inactive|failed) ;;
+    *) die "cannot confirm $UNIT stopped. Keeping its files." ;;
+  esac
+  if [ "$remove_unit" -eq 1 ]; then
     sudo rm -f "$INSTALLED"; sudo systemctl daemon-reload
     echo "unit removed"
   fi
   # and install.sh's marker of a lane that had not proved it serves, beside the launcher
-  rm -f "$LAUNCHER" "${LAUNCHER%/*}/speech.unproved"
+  rm -f "$LAUNCHER" "${LAUNCHER%/*}/speech.unproved" "${LAUNCHER%/*}/speech.reload"
   # Only what this script put there: LANE_DIR can be shared with other work. The models
   # stay, as the image and video lanes keep their weights: the reclaim command is printed.
   if [ -d "$LANE_DIR" ]; then
@@ -216,6 +233,88 @@ echo "OK: $(uname -m), recognizer $ASR_NAME, default voice $VOICE, recognizer on
 # Whatever this run changes that the running lane reads (the build, the routes' script, a
 # model, the launcher, the unit) restarts it at the end of step 5.
 CHANGED=0
+# A copy can succeed before a later step fails. A matching file on the
+# next run does not mean the service or systemd has read it.
+RELOAD="$CONFIG_DIR/speech.reload"
+save_reload(){
+  local tmp
+  tmp="$(mktemp "$RELOAD.XXXXXXXX")" || return 1
+  printf '%s\n' "$1" > "$tmp" && mv -fT -- "$tmp" "$RELOAD" || { rm -f "$tmp"; return 1; }
+}
+MUTATING=0
+before_change(){
+  # A failed check or download before touching any live file is no
+  # reason to restart a working service on the next run.
+  if [ "$MUTATING" -eq 0 ]; then
+    save_reload reload || die "could not record the pending speech update"
+    MUTATING=1
+  fi
+}
+speech_boot_id(){
+  [[ $1 =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && $1 != 00000000-0000-0000-0000-000000000000 ]]
+}
+speech_run(){
+  local report boot id at
+  report="$(systemctl show "$UNIT" -p ActiveState -p InvocationID -p StateChangeTimestampMonotonic)" || return 1
+  grep -qx "ActiveState=$1" <<< "$report" || return 1
+  boot="$(cat /proc/sys/kernel/random/boot_id)" || return 1
+  id="$(sed -n 's/^InvocationID=//p' <<< "$report")"
+  at="$(sed -n 's/^StateChangeTimestampMonotonic=//p' <<< "$report")"
+  speech_boot_id "$boot" && [[ $id =~ ^[0-9a-f]{32}$ && $id != 00000000000000000000000000000000 && $at =~ ^[1-9][0-9]{0,17}$ ]] || return 1
+  printf '%s %s %s %s\n' "$1" "$boot" "$id" "$at"
+}
+speech_advanced(){  # same boot, a different active invocation, strictly later
+  local boot id at next_boot next_id next_at
+  [[ $1 =~ ^active\ [0-9a-f-]{36}\ [0-9a-f]{32}\ [1-9][0-9]{0,17}$ ]] || return 1
+  read -r _ boot id at <<< "$1"
+  read -r _ next_boot next_id next_at <<< "$2"
+  [[ $boot = "$next_boot" && $id != 00000000000000000000000000000000 && $id != "$next_id" && $next_at -gt $at ]]
+}
+speech_applied(){
+  local previous id boot current
+  [[ $1 =~ ^active\ [0-9a-f-]{36}\ [0-9a-f]{32}\ [1-9][0-9]{0,17}$ ]] || return 1
+  read -r _ previous id _ <<< "$1"
+  speech_boot_id "$previous" && [ "$id" != 00000000000000000000000000000000 ] || return 1
+  boot="$(cat /proc/sys/kernel/random/boot_id)" && speech_boot_id "$boot" || return 1
+  # Neither the old job nor the stale process can survive a reboot.
+  [ "$previous" = "$boot" ] || return 0
+  if current="$(speech_run active)"; then
+    speech_advanced "$1" "$current"
+  else
+    # A deferred restart was never requested. An explicit stop settles it.
+    [ "$2" = deferred ] && current="$(systemctl show -p ActiveState --value "$UNIT")" && [ "$current" = inactive ]
+  fi
+}
+check_owed(){
+  local state
+  [ "$OWED" != reload ] || return 0
+  state="${OWED%% *}"
+  [[ $state = active ]] && [ "$(speech_run "$state")" = "$OWED" ] \
+    || die "cannot confirm the previous speech restart. Check $UNIT and $RELOAD before retrying"
+}
+OWED=reload
+RECHECK=0
+if [ -e "$RELOAD" ] || [ -L "$RELOAD" ]; then
+  [[ -f $RELOAD && ! -L $RELOAD ]] || die "unexpected path: $RELOAD"
+  OWED="$(cat "$RELOAD")"
+  # The active stamp was saved after the files and daemon-reload. A
+  # completed restart may have outlived its caller. Do not replay it.
+  kind="${OWED%% *}"
+  if [[ $OWED == "deferred active "* ]]; then OWED="${OWED#deferred }"; fi
+  if speech_applied "$OWED" "$kind"; then
+    OWED=reload
+  else
+    check_owed
+    CHANGED=1
+    RECHECK=1
+  fi
+else
+  # Updates from before speech.reload could fail after copying the server.
+  if [ -e "$CONFIG_DIR/speech.unproved" ] && lane_serves_older "$UNIT" "$LANE_DIR/speech-server.py" "$LAUNCHER" "$INSTALLED"; then
+    CHANGED=1
+    RECHECK=1
+  fi
+fi
 
 step "2/6 llama.cpp at ${LLAMA_CPP_PIN:0:12}, the recognizer's server, built for the CPU"
 mkdir -p "$LANE_DIR"
@@ -241,6 +340,7 @@ else
   # UI changed its files, this commit's own check refused them ("UI: missing required asset(s)") and
   # every new install failed (issue #75, 2026-11-22). The lane serves an API, never that page. A build
   # directory that failed that way keeps the downloaded files and would embed them again: they go first.
+  before_change
   rm -rf "$LLAMA_BUILD/tools/ui"
   cmake -S "$LLAMA_DIR" -B "$LLAMA_BUILD" -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF \
     -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
@@ -256,6 +356,7 @@ LLAMA_SERVER="$LLAMA_BUILD/bin/llama-server"
 step "3/6 Python runtime ($VENV)"
 NEW_VENV=0
 if [ ! -x "$VENV/bin/python" ] || ! "$VENV/bin/python" -m pip --version >/dev/null 2>&1; then
+  before_change
   python3 -m venv --clear "$VENV" || die "could not make the venv at $VENV"
   NEW_VENV=1
 fi
@@ -270,6 +371,7 @@ else
   # (a freeze that fails is an empty list, not the end of this script under pipefail)
   pkgs(){ { "$VENV/bin/python" -m pip freeze 2>/dev/null || true; } | sha256sum; }
   PKGS_BEFORE="$(pkgs)"
+  before_change
   # pip's own upgrade is a convenience on a new venv, never a reason to stop
   [ "$NEW_VENV" -eq 0 ] || "$VENV/bin/python" -m pip install --quiet --upgrade pip >/dev/null 2>&1 || true
   # Wheels only: every pin has an aarch64 wheel, so nothing is compiled and no header or
@@ -281,7 +383,7 @@ else
   [ "$PKGS_BEFORE" = "$(pkgs)" ] || CHANGED=1
 fi
 cmp -s "$HERE/servers/speech-server.py" "$LANE_DIR/speech-server.py" \
-  || { install -m 644 "$HERE/servers/speech-server.py" "$LANE_DIR/speech-server.py"; CHANGED=1; }
+  || { before_change; install -m 644 "$HERE/servers/speech-server.py" "$LANE_DIR/speech-server.py"; CHANGED=1; }
 echo "venv ready: kokoro-onnx $("$VENV/bin/python" -c 'import importlib.metadata as m; print(m.version("kokoro-onnx"))')"
 
 step "4/6 Models ($MODELS)"
@@ -301,6 +403,7 @@ fetch(){  # $1 url, $2 file, $3 sha256: download once, check, keep only a file t
     || die "could not download $2 from $url (no internet, or HuggingFace throttling: set HF_TOKEN). Re-running resumes."
   [ "$(sha256sum "$out.part" | cut -d' ' -f1)" = "$sha" ] \
     || { rm -f "$out.part"; die "$2 does not match its pinned sha256: not keeping it."; }
+  before_change
   mv "$out.part" "$out"; CHANGED=1; echo "   $2: downloaded and checked"
 }
 fetch "https://huggingface.co/$ASR_REPO/resolve/$ASR_REV/$ASR_FILE" "$ASR_FILE" "$ASR_SHA"
@@ -337,7 +440,10 @@ render "$HERE/systemd/qwen38-speech-launch.sh.template" > "$RENDER_LAUNCH"
 for f in "$RENDER_UNIT" "$RENDER_LAUNCH"; do
   grep -q '__[A-Z][A-Z0-9_]*__' "$f" && die "a template still holds an unsubstituted placeholder: $(grep -o '__[A-Z][A-Z0-9_]*__' "$f" | sort -u | tr '\n' ' ')"
 done
-if ! cmp -s "$RENDER_LAUNCH" "$LAUNCHER"; then install -m 755 "$RENDER_LAUNCH" "$LAUNCHER"; CHANGED=1; fi
+if ! cmp -s "$RENDER_LAUNCH" "$LAUNCHER"; then
+  before_change
+  install -m 755 "$RENDER_LAUNCH" "$LAUNCHER"; CHANGED=1
+fi
 # The other recognizer's files, after a SPEECH_ASR change: only the files this lane names, by the two names each recognizer
 # has, and only now that the launcher names this run's. They went in step 4, before the voice was checked and the launcher
 # written: a run that stopped between the two left a launcher that names files that were gone (review of PR #103).
@@ -348,21 +454,59 @@ for f in "$MODELS"/Qwen3-ASR-*.gguf "$MODELS"/mmproj-Qwen3-ASR-*.gguf \
 done
 if [ -f "$INSTALLED" ] && sudo cmp -s "$RENDER_UNIT" "$INSTALLED"; then
   echo "unit unchanged"
+  [ "$RECHECK" -eq 0 ] || sudo systemctl daemon-reload
 else
+  before_change
   sudo install -m 644 "$RENDER_UNIT" "$INSTALLED"; sudo systemctl daemon-reload; CHANGED=1
   echo "unit installed at $INSTALLED"
 fi
 # A running lane serves what it read when it started: anything this run changed needs a restart.
-if systemctl is-active --quiet "$UNIT" && [ "$CHANGED" -eq 1 ]; then
-  sudo systemctl restart "$UNIT"; echo "restarted, to serve what this run installed"
+DEFERRED=0
+if [ "$CHANGED" -eq 1 ]; then
+  if [ "$OWED" = reload ]; then
+    state="$(systemctl show -p ActiveState --value "$UNIT")"
+  else
+    check_owed
+    state="${OWED%% *}"
+  fi
+  case "$state" in
+    active)
+      before="$(speech_run active)" || die "cannot identify the running speech lane"
+      [ "$OWED" = reload ] || [ "$before" = "$OWED" ] || die "speech changed before restart"
+      if systemctl -q is-active qwen38-deepseek-v41.service || systemctl -q is-enabled qwen38-deepseek-v41.service; then
+        save_reload "deferred $before"
+        [ "$SMOKE" -eq 0 ] || die "speech restart deferred while DeepSeek V4.1 is running or enabled at boot"
+        DEFERRED=1
+        echo "Speech files installed. Restart pending while DeepSeek V4.1 is running or enabled at boot."
+      else
+        save_reload "$before"
+        if ! sudo systemctl try-restart "$UNIT"; then
+          after="$(speech_run active || true)"
+          [ "$after" = "$before" ] || speech_advanced "$before" "$after" || save_reload uncertain
+          die "speech restart failed. Check $UNIT before retrying"
+        fi
+        after="$(speech_run active)" || die "speech is not active after restart"
+        speech_advanced "$before" "$after" || die "no new speech invocation confirmed"
+        echo "restarted, to serve what this run installed"
+      fi ;;
+    failed) : ;;
+    inactive) : ;;
+    *) die "speech is $state. Retry when its state is stable" ;;
+  esac
 fi
+[ "$DEFERRED" -eq 1 ] || rm -f "$RELOAD"
 # Asked to run with the box: from now on, not only from the next boot. Beside the DeepSeek V4.1 Flash 1214 lane, serving
 # or the boot lane, its launcher refuses to start (exit 78): said so, where it said running (found in review, 2026-12-17)
 if [ "${SPEECH_BOOT:-0}" = "1" ]; then
-  sudo systemctl enable --now "$UNIT" >/dev/null 2>&1
+  enable=(--now)
   if systemctl -q is-active qwen38-deepseek-v41.service 2>/dev/null || systemctl -q is-enabled qwen38-deepseek-v41.service 2>/dev/null; then
-    echo "enabled at boot, not running: the DeepSeek V4.1 Flash 1214 lane takes the box alone, and this lane does not start beside it, nor while it is the boot lane (SPEECH_BOOT=1)"
+    enable=()
+  fi
+  sudo systemctl enable "${enable[@]}" "$UNIT" || die "could not enable $UNIT. Check its status before retrying."
+  if [ "${#enable[@]}" -eq 0 ]; then
+    echo "enabled at boot, start deferred while DeepSeek V4.1 is running or enabled at boot (SPEECH_BOOT=1)"
   else
+    systemctl is-active --quiet "$UNIT" || die "enabled $UNIT but it is not active. Check its journal."
     echo "enabled at boot and running (SPEECH_BOOT=1)"
   fi
 fi

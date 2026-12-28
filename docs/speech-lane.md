@@ -30,6 +30,26 @@ an installed lane changes only what changed, and restarts the lane if it was run
 one command's updates bring this lane to the version they install, the same way (v1.58.0),
 keeping its settings (recognizer, voice, port, bind, started with the box or not).
 
+If an update fails, some files may already have changed. Run the installer
+again. It reloads a pending unit even when the files now match. If it was
+interrupted during a restart, it retries only on the same active invocation.
+A newer active invocation on the same boot confirms the restart already
+happened. After a reboot the old process is gone, so there is no restart
+to repeat. If it cannot tell, the installer stops and keeps
+`~/.config/qwen38/speech.reload`. Check the service before retrying. To keep
+speech stopped, confirm the service is inactive and no update is running,
+remove only that marker, then run `./lanes/install-speech.sh --no-smoke` with
+`SPEECH_BOOT` unset. The separate `speech.unproved` marker records a round
+trip still to be checked.
+
+While DeepSeek V4.1 is running or enabled at boot, speech restarts and the
+round trip wait. With `--no-smoke`, `SPEECH_BOOT=1` can still enable speech
+for boot without starting it now. Rerun the installer once DeepSeek is
+neither running nor enabled. If you stopped speech during this wait, use
+`--no-smoke` with `SPEECH_BOOT` unset to leave it stopped.
+Uninstall keeps the files if disabling the unit fails or the installer
+cannot confirm the service is stopped, even if its unit file is gone.
+
 It is not started at boot unless `SPEECH_BOOT=1`: running, it holds host memory that a
 flash lane's long prompts also want, 2.5 GB resident at rest and 2.7 GB at work with the
 0.6B (4.2 GB with the 1.7B, 1.6 with Cohere's), and no GPU memory at all. At rest it costs 0.01 of a core.

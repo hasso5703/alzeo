@@ -2583,7 +2583,9 @@ speech_step(){  # $1 "beside" on a box that boots another lane than its text lan
   fi
   step "Speech lane (speech recognition and synthesis on the CPU, beside any lane but the DeepSeek V4.1 Flash 1214 lane)"
   if "$REPO_DIR/lanes/install-speech.sh" ${opt[@]+"${opt[@]}"}; then
-    if [ "${#opt[@]}" -eq 0 ]; then
+    if [ -e "$CONFIG_DIR/speech.reload" ]; then
+      SPEECH_STATE=deferred; : > "$SPEECH_UNPROVED"
+    elif [ "${#opt[@]}" -eq 0 ]; then
       SPEECH_STATE=proved; rm -f "$SPEECH_UNPROVED"
     elif [ "$SPEECH_ALONE" -eq 1 ] || [ "$SPEECH_HAD" -eq 0 ] || [ -e "$SPEECH_UNPROVED" ]; then
       # installed and never proved (a box booting another lane, or the DeepSeek lane's): said, and the next plain run of
@@ -2599,12 +2601,13 @@ speech_step(){  # $1 "beside" on a box that boots another lane than its text lan
 }
 speech_line(){  # the summary's line for it
   case "$SPEECH_STATE" in
+    deferred)  echo "  Speech     : files installed, restart pending. Retry ./lanes/install-speech.sh once DeepSeek V4.1 is neither active nor enabled at boot." ;;
     proved)    echo "  Speech     : installed and proved it hears what it says; start it from the cockpit (or: sudo systemctl start qwen38-speech.service); docs/speech-lane.md" ;;
     installed) echo "  Speech     : installed and up to date$(systemctl is-active --quiet qwen38-speech.service 2>/dev/null && echo ', running')" ;;
     unproved)  if [ "$SPEECH_ALONE" -eq 1 ]; then echo "  Speech     : installed, its round trip not run: the DeepSeek V4.1 Flash 1214 lane takes the box alone, and this lane does not start beside it; load another lane, then ./install.sh --with-speech proves it"
                else echo "  Speech     : installed, its round trip not run beside the lane that serves: ./install.sh --with-speech (or ./lanes/install-speech.sh) proves it"; fi ;;
-    # an update that failed leaves the lane that was there as it was: not the same news as a lane that never came
-    failed)    if [ "$SPEECH_HAD" -eq 1 ]; then echo "  Speech     : its update did NOT go through, see its NOTE above; the lane installed before is as it was: ./lanes/install-speech.sh tries again"
+    # A failed update may have replaced files before restarting the running service.
+    failed)    if [ "$SPEECH_HAD" -eq 1 ]; then echo "  Speech     : its update did NOT go through, see its NOTE above; some files may have changed. Check the service before retrying ./lanes/install-speech.sh"
                else echo "  Speech     : NOT ready, see its NOTE above: ./lanes/install-speech.sh installs it"; fi ;;
     off)       if [ -f "$SPEECH_UNIT_PATH" ]; then echo "  Speech     : left as it is, as asked (--no-speech)"
                else echo "  Speech     : left out of this run, as asked (--no-speech); ./lanes/install-speech.sh installs it"; fi ;;

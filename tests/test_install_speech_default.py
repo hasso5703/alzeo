@@ -26,7 +26,7 @@ STEP = between('SPEECH_UNIT_PATH="/etc/systemd/system/qwen38-speech.service"', "
 WANTED = (between("lane_title(){", "\n}\n") + "\n}\n" + between("lane_wanted(){", "\n}\n") + "\n}\n")
 
 
-def run_step(want=1, with_=0, had=False, installer_rc=0, beside=False, marker=False, deepseek=None):
+def run_step(want=1, with_=0, had=False, installer_rc=0, beside=False, marker=False, deepseek=None, deferred=False):
     """deepseek: None, "active" or "enabled", the DeepSeek V4.1 Flash 1214 lane as a systemctl of the test's says it (the
     box's own systemctl answered before, and the box the suite runs on may boot that lane)."""
     d = pathlib.Path(tempfile.mkdtemp(prefix="speech-step-"))
@@ -45,6 +45,8 @@ def run_step(want=1, with_=0, had=False, installer_rc=0, beside=False, marker=Fa
         unit.write_text("[Unit]\n")
     cfg = d / "cfg"
     cfg.mkdir()
+    if deferred:
+        (cfg / "speech.reload").write_text("reload\n")
     if marker:
         (cfg / "speech.unproved").write_text("")
     script = ("set -euo pipefail\n" 'step(){ echo "STEP: $*"; }\n'
@@ -97,6 +99,16 @@ class TheSpeechLaneIsInstalledByAPlainRun(unittest.TestCase):
         r, calls = run_step(had=True, deepseek="enabled")
         self.assertEqual((calls, "STATE=installed" in r.stdout, r.marker), (["ARGS=[--no-smoke]"], True, False))
 
+    def test_a_deferred_restart_does_not_claim_the_running_process_is_current(self):
+        for deepseek in ("enabled", "active"):
+            r, calls = run_step(had=True, deepseek=deepseek, deferred=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(calls, ["ARGS=[--no-smoke]"])
+            self.assertIn("STATE=deferred", r.stdout)
+            self.assertIn("restart pending", r.stdout)
+            self.assertNotIn("up to date", r.stdout)
+            self.assertTrue(r.marker)
+
     def test_a_failure_is_said_and_the_run_goes_on(self):
         for had in (False, True):
             r, calls = run_step(had=had, installer_rc=1)
@@ -111,7 +123,7 @@ class TheSpeechLaneIsInstalledByAPlainRun(unittest.TestCase):
         self.assertIn("Speech     : NOT ready, see its NOTE above: ./lanes/install-speech.sh installs it", r.stdout)
         r, _ = run_step(had=True, installer_rc=1)
         self.assertIn("its update did NOT go through", r.stdout)
-        self.assertIn("the lane installed before is as it was", r.stdout)
+        self.assertIn("some files may have changed. Check the service", r.stdout)
         self.assertNotIn("installs it", r.stdout)
 
     def test_a_lane_whose_first_proof_failed_is_proved_again_by_a_plain_run(self):
@@ -208,6 +220,7 @@ class ItsBuildToolsAreAskedForOnce(unittest.TestCase):
 
 
 SPEECH = (REPO / "lanes/install-speech.sh").read_text()
+RELOAD_HELPERS = SPEECH[SPEECH.index("save_reload(){"):SPEECH.index("speech_run(){")]
 VENV_STEP = SPEECH[SPEECH.index("NEW_VENV=0\n"):SPEECH.index('cmp -s "$HERE/servers/speech-server.py"')]
 
 
@@ -241,11 +254,13 @@ class AnInstalledLaneAsksPyPINothing(unittest.TestCase):
             if stamp is not None:
                 (v / ".qwen38-requirements").write_text((sha if stamp == "same" else "0" * 64) + "\n")
         script = ('set -euo pipefail\ndie(){ echo "DIE: $*"; exit 9; }\n'
-                  f'HERE="{here}"; VENV="{v}"; CHANGED=0\n{VENV_STEP}\necho "CHANGED=$CHANGED"\n')
+                  f'HERE="{here}"; VENV="{v}"; CHANGED=0; RELOAD="{d}/speech.reload"\n'
+                  f'{RELOAD_HELPERS}\n{VENV_STEP}\necho "CHANGED=$CHANGED"\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{fake}:/usr/bin:/bin", "HOME": str(d)})
         calls = (d / "calls").read_text().splitlines() if (d / "calls").exists() else []
         stamped = (v / ".qwen38-requirements").read_text().strip() == sha if (v / ".qwen38-requirements").exists() else False
+        self.assertEqual((d / "speech.reload").exists(), not venv or stamp != "same")
         return r, calls, stamped
 
     def test_a_venv_at_the_pins_is_left_alone(self):
