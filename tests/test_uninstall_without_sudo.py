@@ -12,7 +12,10 @@ A copy of the script runs here with its three system paths moved into a sandbox,
 image lane folder pinned to the sandbox, and sudo, docker and systemctl replaced by stubs
 that only record what they were asked (sudo never runs anything).
 """
+import fcntl
+import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -53,18 +56,42 @@ class Box:
         stub = self.d / "bin"
         stub.mkdir()
         log = self.d / "calls"
-        (stub / "sudo").write_text(f"#!/bin/sh\necho \"sudo $*\" >> {log}\nexit {0 if sudo_ok else 1}\n")
+        (stub / "sudo").write_text(f"""#!/bin/sh
+echo "sudo $*" >> {log}
+if [ "$*" = "systemctl disable --now $TEST_UNIT" ] && [ "$FAULT" = refuse ]; then exit 1; fi
+exit {0 if sudo_ok else 1}
+""")
         (stub / "docker").write_text(f"#!/bin/sh\necho \"docker $*\" >> {log}\nexit 1\n")
-        (stub / "systemctl").write_text(f"#!/bin/sh\necho \"systemctl $*\" >> {log}\nexit 1\n")
+        (stub / "systemctl").write_text(f"""#!/bin/sh
+echo "systemctl $*" >> {log}
+[ "$1" = show ] || exit 1
+state=inactive; main=0; control=0; job=; enabled=
+[ ! -e "{self.etc}/$2" ] || enabled=disabled
+if [ "$2" = "$TEST_UNIT" ]; then
+  case "$FAULT" in
+    unknown) exit 1 ;;
+    active|activating|deactivating|failed) state=$FAULT ;;
+    process) main=321 ;;
+    helper) control=987 ;;
+    job) job=23 ;;
+    enabled) enabled=enabled ;;
+    enabled-runtime) enabled=enabled-runtime ;;
+    wrong-id) set -- show qwen38-different.service ;;
+    duplicate) echo MainPID=0 ;;
+    missing) echo ActiveState=inactive; exit 0 ;;
+  esac
+fi
+printf 'Id=%s\\nActiveState=%s\\nMainPID=%s\\nControlPID=%s\\nJob=%s\\nUnitFileState=%s\\n' "$2" "$state" "$main" "$control" "$job" "$enabled"
+""")
         for f in stub.iterdir():
             f.chmod(0o755)
         self.stub, self.log = stub, log
 
-    def run(self, *args):
+    def run(self, *args, fault="", target="qwen38-speech.service"):
         r = subprocess.run(["bash", str(self.script), *args], capture_output=True, text=True, timeout=60,
                            stdin=subprocess.DEVNULL, cwd=str(self.d),
                            env={"PATH": f"{self.stub}:/usr/bin:/bin", "HOME": str(self.home),
-                                "IMAGE_LANE_DIR": str(self.lane)})
+                                "IMAGE_LANE_DIR": str(self.lane), "FAULT": fault, "TEST_UNIT": target})
         calls = self.log.read_text() if self.log.exists() else ""
         return r.returncode, r.stdout + r.stderr, calls
 
@@ -118,6 +145,37 @@ class WithoutSudo(unittest.TestCase):
         self.assertIn(f"sudo rm -f {box.etc}/qwen38-sglang.service", calls)
         self.assertIn("services removed.", out)
 
+    def test_all_units_stop_once_with_the_memory_guard_last(self):
+        names = re.search(r"^for u in (qwen38-sglang\.service .+?); do$", TEXT, re.M)[1].split()
+        box = Box(units=names)
+        self.addCleanup(shutil.rmtree, box.d, True)
+        rc, out, calls = box.run("--yes")
+        self.assertEqual(rc, 0, out)
+        stops = re.findall(r"^sudo systemctl disable --now (.+)$", calls, re.M)
+        self.assertCountEqual(stops, names)
+        self.assertEqual(stops[-1], "qwen38-memory-guard.service")
+        self.assertLess(stops.index("qwen38-speech.service"), stops.index("qwen38-dashboard.service"))
+
+    def test_a_failed_engine_stop_never_takes_the_memory_guard_with_it(self):
+        helpers = ("qwen38-dashboard.service", "qwen38-keepalive.service", "qwen38-box-settings.service",
+                   "qwen38-memory-guard.service")
+        for fault in ("refuse", "job", "active", "unknown"):
+            for name in ("qwen38-image.service", "qwen38-mistral-5-nano.service", "qwen38-dashboard.service"):
+                with self.subTest(fault=fault, name=name):
+                    box = Box(units=(*helpers, "qwen38-image.service", "qwen38-mistral-5-nano.service",
+                                     "qwen38-speech.service"))
+                    self.addCleanup(shutil.rmtree, box.d, True)
+                    rc, out, calls = box.run("--yes", target=name, fault=fault)
+                    self.assertNotEqual(rc, 0, out)
+                    self.assertIn(name, out)
+                    self.assertNotIn("disable --now qwen38-memory-guard.service", calls)
+                    if name not in helpers:
+                        for unit in helpers:
+                            self.assertNotIn("disable --now " + unit, calls)
+                    self.assertNotIn("sudo rm", calls)
+                    self.assertNotIn("docker rm", calls)
+                    self.assertTrue((box.home / ".config/qwen38/api-key").exists())
+
 
 class TheSpeechLane(unittest.TestCase):
     """install-speech.sh keeps its models in its own folder, not in the HF cache: the
@@ -125,6 +183,7 @@ class TheSpeechLane(unittest.TestCase):
 
     def box(self, sudo_ok):
         box = Box(units=("qwen38-speech.service",), sudo_ok=sudo_ok)
+        self.addCleanup(shutil.rmtree, box.d, True)
         lane = box.d / "speech"
         for sub in ("venv/bin", "llama.cpp/build/bin", "models"):
             (lane / sub).mkdir(parents=True)
@@ -132,6 +191,120 @@ class TheSpeechLane(unittest.TestCase):
         (lane / "models/Qwen3-ASR-0.6B-Q8_0.gguf").write_text("weights")
         (box.etc / "qwen38-speech.service").write_text(f"[Service]\nWorkingDirectory={lane}\n")
         return box, lane
+
+    def test_incomplete_stop_keeps_runtime_and_all_removal_steps_pending(self):
+        for fault in ("refuse", "active", "activating", "deactivating", "job", "process", "helper",
+                      "enabled", "enabled-runtime", "wrong-id", "duplicate", "missing", "unknown"):
+            with self.subTest(fault=fault):
+                box, lane = self.box(sudo_ok=True)
+                config = box.home / ".config/qwen38"
+                for name in ("speech.reload", "speech.restore", "speech.unproved", "cockpit-gpu-clock.json", "text-lane"):
+                    (config / name).write_text("pending")
+                rc, out, calls = box.run("--yes", fault=fault)
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn("qwen38-speech.service", out)
+                self.assertNotIn("services removed.", out)
+                for action in ("sudo rm", "docker rm", "nvidia-smi -rgc", "daemon-reload"):
+                    self.assertNotIn(action, calls)
+                self.assertEqual((lane / "speech-server.py").read_text(), "routes")
+                self.assertTrue((lane / "venv").is_dir())
+                self.assertTrue((box.lane / "venv").is_dir())
+                self.assertTrue((box.home / ".local/bin/oc").is_file())
+                self.assertEqual((config / "api-key").read_text(), "k\n")
+                for name in ("speech.reload", "speech.restore", "speech.unproved", "cockpit-gpu-clock.json", "text-lane"):
+                    self.assertEqual((config / name).read_text(), "pending")
+
+    def test_failed_but_stopped_can_be_removed_with_config_kept(self):
+        box, lane = self.box(sudo_ok=True)
+        config = box.home / ".config/qwen38"
+        for name in ("speech.reload", "speech.restore", "speech.unproved"):
+            (config / name).touch()
+        rc, out, calls = box.run(fault="failed")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(p.name for p in lane.iterdir()), ["models"])
+        self.assertNotIn("disable --now opencode-web.service", calls)
+        self.assertFalse(any((config / name).exists() for name in ("speech.reload", "speech.restore", "speech.unproved")))
+        self.assertEqual((config / "api-key").read_text(), "k\n")
+
+    def test_no_removal_while_the_speech_installer_holds_the_lock(self):
+        box, lane = self.box(sudo_ok=True)
+        lock = box.home / ".config/qwen38/.speech-install"
+        lock.mkdir()
+        fd = os.open(lock, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(box.run("--list")[0], 0)
+            rc, out, calls = box.run("--yes")
+            self.assertNotEqual(rc, 0, out)
+            self.assertNotIn("sudo ", calls)
+            self.assertNotIn("docker rm", calls)
+            self.assertTrue((lane / "speech-server.py").exists())
+        finally:
+            os.close(fd)
+
+    def test_an_active_service_without_a_unit_file_protects_its_runtime(self):
+        box, lane = self.box(sudo_ok=True)
+        (box.etc / "qwen38-speech.service").unlink()
+        dest = box.home / ".local/share/qwen38-speech"
+        dest.parent.mkdir(parents=True)
+        lane.rename(dest)
+        rc, out, calls = box.run("--yes", fault="active")
+        self.assertNotEqual(rc, 0, out)
+        self.assertNotIn("sudo ", calls)
+        self.assertNotIn("docker rm", calls)
+        self.assertTrue((dest / "speech-server.py").exists())
+
+    def test_check_orphans_before_disabling_other_services(self):
+        for fault in ("active", "job", "helper", "enabled", "unknown"):
+            with self.subTest(fault=fault):
+                box = Box(units=("qwen38-dashboard.service",))
+                self.addCleanup(shutil.rmtree, box.d, True)
+                rc, out, calls = box.run("--yes", fault=fault)
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn("qwen38-speech.service", out)
+                self.assertNotIn("disable --now", calls)
+                self.assertNotIn("sudo rm", calls)
+                self.assertNotIn("docker rm", calls)
+
+    def test_a_dangling_unit_link_is_checked_and_removed_without_a_stop(self):
+        box = Box()
+        self.addCleanup(shutil.rmtree, box.d, True)
+        link = box.etc / "qwen38-speech.service"
+        link.symlink_to(box.d / "gone")
+        rc, out, calls = box.run(fault="refuse")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("disable --now", calls)
+        self.assertIn("systemctl show qwen38-speech.service ", calls)
+        self.assertTrue(any(str(link) in line.split() for line in calls.splitlines() if line.startswith("sudo rm -f ")))
+
+    def test_retry_after_unit_removal_clears_only_the_stale_records(self):
+        for fault in ("", "active"):
+            with self.subTest(fault=fault):
+                box = Box(sudo_ok=False)
+                self.addCleanup(shutil.rmtree, box.d, True)
+                config = box.home / ".config/qwen38"
+                records = ("speech.restore", "speech.unproved", "speech.reload", "text-lane", "text-lane-sglang",
+                           "text-lane-before", "lane-before-image", "lane-before-video", "lane-before-kolibri")
+                for name in (*records, "speech.user", "text-lane.user"):
+                    (config / name).touch()
+                rc, out, calls = box.run(fault=fault)
+                self.assertEqual(rc == 0, not fault, out)
+                self.assertNotIn("sudo ", calls)
+                for name in records:
+                    self.assertEqual((config / name).exists(), bool(fault), name)
+                for name in ("api-key", "speech.user", "text-lane.user"):
+                    self.assertTrue((config / name).is_file())
+
+    def test_any_installed_engine_can_block_removal(self):
+        for unit in ("qwen38-mistral-5-nano.service", "opencode-web.service", "qwen38-dashboard.service"):
+            with self.subTest(unit=unit):
+                box = Box(units=(unit,))
+                self.addCleanup(shutil.rmtree, box.d, True)
+                rc, out, calls = box.run("--yes", fault="active", target=unit)
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn(unit, out)
+                self.assertNotIn("docker rm", calls)
+                self.assertNotIn("sudo rm", calls)
 
     def test_the_runtime_goes_and_the_models_stay_with_their_command(self):
         box, lane = self.box(sudo_ok=True)
