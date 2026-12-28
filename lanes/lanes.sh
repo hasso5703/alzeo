@@ -906,6 +906,23 @@ unit_pair_target=""
 unit_pair_created=0
 unit_install_context=0
 unit_context_dirty=0
+unit_kept_template=""
+# A custom checkpoint has no upstream template we can regenerate. A retry
+# may keep the existing file only for the same model and the same bytes.
+unit_kept_digest(){
+  local digest sum
+  digest="$(unit_pending_digest "$TEMPLATE")" || return 1
+  sum="$(printf '%s\0%s\0' "$MODEL_REPO" "$digest" | sha256sum)" || return 1
+  [[ "${sum%% *}" =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s\n' "${sum%% *}"
+}
+unit_kept_matches(){
+  local hint="$1/installer/kept-$unit_kept_template" entries
+  # Only installer/ and its empty proof may be moved aside at completion.
+  [ -n "$unit_kept_template" ] && [ ! -L "$1/installer" ] &&
+    [ -d "$hint" ] && [ ! -L "$hint" ] && [ "$unit_kept_template" = "$(unit_kept_digest)" ] &&
+    entries="$(find "$1" -mindepth 1 -maxdepth 3 -printf .)" && [ "$entries" = .. ]
+}
 unit_pair_ready(){
   local marker="$CONFIG_DIR/.start-$1/applying" lane=27b
   [ "$1" != qwen38-flash.service ] || lane=flash
@@ -925,23 +942,46 @@ unit_pair_held(){
     [ ! -L "$start/applying" ] && [ ! -L "$start/applying/installer" ]
 }
 unit_pair_mark(){
-  local marker="$CONFIG_DIR/.start-$1/applying"
+  local marker="$CONFIG_DIR/.start-$1/applying" hint stage
   unit_pair_held "$1" || return 1
-  if [ ! -d "$marker" ]; then
-    mkdir -m 700 -- "$marker" || return 1
-    unit_pair_created=1
-  fi
   # The cockpit can finish its own pending update. An installer or
   # switch also owes the context, wrapper, boot selection or reload.
-  if [ ! -d "$marker/installer" ]; then
+  if [ ! -d "$marker" ]; then
+    # A crash while creating the proof must not leave a partial marker.
+    stage="$(mktemp -d -- "$marker.XXXXXXXX")" || return 1
+    mkdir -m 700 -- "$stage/installer" || return 1
+    if [ -n "$unit_kept_template" ]; then
+      mkdir -m 700 -- "$stage/installer/kept-$unit_kept_template" || return 1
+    fi
+    [ ! -e "$marker" ] && [ ! -L "$marker" ] && mv -T -- "$stage" "$marker" || return 1
+    unit_pair_created=1
+  elif [ ! -d "$marker/installer" ]; then
     mkdir -m 700 -- "$marker/installer" || return 1
+  fi
+  if [ -n "$unit_kept_template" ]; then
+    unit_kept_matches "$marker" || return 1
+  else
+    # A full replacement supersedes the custom installation. Invalidate
+    # its retry proof before changing even the first checkpoint config.
+    for hint in "$marker/installer"/kept-*; do
+      [[ "${hint##*/}" =~ ^kept-[0-9a-f]{64}$ ]] || continue
+      [ ! -L "$hint" ] && rmdir -- "$hint" || return 1
+    done
   fi
   unit_pair_held "$1"
 }
 unit_pair_clear(){
-  local start="$CONFIG_DIR/.start-$1"
+  local start="$CONFIG_DIR/.start-$1" marker="$CONFIG_DIR/.start-$1/applying" retired
   unit_pair_held "$1" || return 1
-  rmdir -- "$start/applying/installer" && rmdir -- "$start/applying"
+  if [ -n "$unit_kept_template" ]; then
+    unit_kept_matches "$marker" || return 1
+    # Never leave a custom install blocked without its proof of identity.
+    retired="$(mktemp -d -- "$start/.finished.XXXXXXXX")" || return 1
+    mv -T -- "$marker" "$retired" || return 1
+    marker="$retired"
+    rmdir -- "$marker/installer/kept-$unit_kept_template" || return 1
+  fi
+  rmdir -- "$marker/installer" && rmdir -- "$marker"
 }
 # The manager can still have the old command even after both files are in
 # place. Only retire the marker under the original locks after daemon-reload.
@@ -957,8 +997,12 @@ unit_pair_finish(){
 }
 unit_install_template(){
   local marker="$CONFIG_DIR/.start-$UNIT_NAME/applying"
+  if [ "$1" = check ] && (( unit_install_context )) && [ "${KEEP_MODEL_VERBATIM:-0}" = 1 ] && [ -z "${TEMPLATE_DIR:-}" ]; then
+    unit_kept_template="$(unit_kept_digest)" || return 1
+  fi
   if [ -e "$marker" ] || [ -L "$marker" ]; then
-    if [ -L "$marker" ] || [ ! -d "$marker" ] || [ -z "${TEMPLATE_DIR:-}" ] || [ "$1" = foreground ]; then
+    if [ -L "$marker" ] || [ ! -d "$marker" ] || [ "$1" = foreground ] ||
+       { [ -z "${TEMPLATE_DIR:-}" ] && ! unit_kept_matches "$marker"; }; then
       unit_pair_ready "$UNIT_NAME"
       return 1
     fi

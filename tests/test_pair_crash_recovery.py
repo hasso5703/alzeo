@@ -101,8 +101,8 @@ class PairCrashRecovery(unittest.TestCase):
                                 env=self.env, cwd=self.home, capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, expected, f"{unit} preflight. {result.stderr}")
 
-    def crash(self, script, unit):
-        self.preflight(unit, 0)
+    def crash(self, script, unit, initial=0):
+        self.preflight(unit, initial)
         env = {**self.env, "TARGET_UNIT_NAME": unit, "TARGET_LANE": "flash" if unit == FLASH else "27b"}
         result = subprocess.run(["bash", "-c", script], cwd=self.home, capture_output=True, text=True, timeout=10,
                                 env=env)
@@ -175,6 +175,107 @@ class PairCrashRecovery(unittest.TestCase):
         # A retry with an unchanged command after a failed reload.
         self.context_run(end='unit_pair_finish "$UNIT_NAME"\n')
         self.preflight(SGL, 0)
+
+    def test_custom_model_can_retry_its_own_interrupted_context_update(self):
+        unit, configs = self.context_fixture()
+        template = self.cfg / "chat-template-sglang.jinja"
+        template.write_text("custom template\n")
+        before = template.stat()
+        self.crash(CONTEXT_CRASH.replace("KEEP_MODEL_VERBATIM=0", "KEEP_MODEL_VERBATIM=1"), SGL)
+        self.preflight(SGL, 78)
+        self.context_run("KEEP_MODEL_VERBATIM=1\n", end='unit_pair_finish "$UNIT_NAME"\n')
+        self.preflight(SGL, 0)
+        self.assertIn("--context-length 262144", unit.read_text())
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in configs], [262144, 262144])
+        self.assertEqual(template.read_text(), "custom template\n")
+        self.assertEqual((template.stat().st_ino, template.stat().st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+
+    def test_units_only_cannot_clear_a_context_interruption(self):
+        unit, configs = self.context_fixture()
+        self.crash(CONTEXT_CRASH, SGL)
+        for extra in ("UNITS_ONLY=1", "KEEP_MODEL_VERBATIM=1", "UNITS_ONLY=1;KEEP_MODEL_VERBATIM=1"):
+            self.context_run(extra + "\n", expect=1)
+            self.preflight(SGL, 78)
+        self.assertIn("--context-length 1010000", unit.read_text())
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in configs], [262144, 1010000])
+
+    def test_kept_model_cannot_inherit_a_different_template_or_checkpoint(self):
+        self.context_fixture()
+        self.crash(CONTEXT_CRASH.replace("KEEP_MODEL_VERBATIM=0", "KEEP_MODEL_VERBATIM=1"), SGL)
+        self.context_run("KEEP_MODEL_VERBATIM=1; MODEL_REPO=org/another\n", expect=1)
+        self.preflight(SGL, 78)
+        template = self.cfg / "chat-template-sglang.jinja"
+        template.write_text("unrelated template\n")
+        self.context_run("KEEP_MODEL_VERBATIM=1\n", expect=1)
+        self.preflight(SGL, 78)
+        # A full installer can still prepare a known template from scratch.
+        self.context_run(end='unit_pair_finish "$UNIT_NAME"\n')
+        self.preflight(SGL, 0)
+
+    def test_change_during_custom_install_preserves_the_block(self):
+        self.context_fixture()
+        self.context_run("KEEP_MODEL_VERBATIM=1\n", end='echo changed > "$TEMPLATE"\nunit_pair_finish "$UNIT_NAME"\n',
+                         expect=1)
+        self.preflight(SGL, 78)
+
+    def test_interrupted_replacement_retires_the_custom_retry_before_the_first_patch(self):
+        self.context_fixture()
+        custom = CONTEXT_CRASH.replace("KEEP_MODEL_VERBATIM=0", "KEEP_MODEL_VERBATIM=1")
+        self.crash(custom, SGL)
+        self.crash(custom, SGL, initial=78)
+        self.crash(CONTEXT_CRASH, SGL, initial=78)
+        self.context_run("KEEP_MODEL_VERBATIM=1\n", expect=1)
+        self.preflight(SGL, 78)
+        self.context_run(end='unit_pair_finish "$UNIT_NAME"\n')
+        self.preflight(SGL, 0)
+
+    def test_custom_model_interrupted_while_preparing_the_block_is_retryable(self):
+        self.context_fixture()
+        self.context_run(r'''
+KEEP_MODEL_VERBATIM=1
+mkdir(){
+  command mkdir "$@" || return
+  case "${!#}" in */installer) kill -KILL "$BASHPID";; esac
+}
+''', expect=-signal.SIGKILL)
+        # No checkpoint could have been touched before the block was complete.
+        self.preflight(SGL, 0)
+        self.context_run("KEEP_MODEL_VERBATIM=1\n", end='unit_pair_finish "$UNIT_NAME"\n')
+        self.preflight(SGL, 0)
+
+    def test_custom_model_interrupted_while_retiring_a_verified_block_is_retryable(self):
+        self.context_fixture()
+        self.context_run("KEEP_MODEL_VERBATIM=1\n", end=r'''
+rmdir(){
+  command rmdir "$@" || return
+  case "${!#}" in */kept-*) kill -KILL "$BASHPID";; esac
+}
+unit_pair_finish "$UNIT_NAME"
+''', expect=-signal.SIGKILL)
+        self.preflight(SGL, 0)
+        self.context_run("KEEP_MODEL_VERBATIM=1\n", end='unit_pair_finish "$UNIT_NAME"\n')
+        self.preflight(SGL, 0)
+
+    def test_a_link_is_not_a_custom_retry(self):
+        self.context_fixture()
+        self.crash(CONTEXT_CRASH.replace("KEEP_MODEL_VERBATIM=0", "KEEP_MODEL_VERBATIM=1"), SGL)
+        proof, = (self.cfg / f".start-{SGL}" / "applying" / "installer").iterdir()
+        original = self.cfg / "original"
+        proof.rename(original)
+        proof.symlink_to(original)
+        self.context_run("KEEP_MODEL_VERBATIM=1\n", expect=1)
+        self.context_run(expect=1)
+        self.assertTrue(proof.is_symlink() and original.is_dir())
+        self.preflight(SGL, 78)
+
+    def test_a_custom_retry_cannot_retire_a_block_with_unknown_files(self):
+        self.context_fixture()
+        self.crash(CONTEXT_CRASH.replace("KEEP_MODEL_VERBATIM=0", "KEEP_MODEL_VERBATIM=1"), SGL)
+        unknown = self.cfg / f".start-{SGL}" / "applying" / "installer" / ".other"
+        unknown.write_text("unrelated")
+        self.context_run("KEEP_MODEL_VERBATIM=1\n", expect=1)
+        self.assertEqual(unknown.read_text(), "unrelated")
+        self.preflight(SGL, 78)
 
     def test_draft_restore_failure_requires_a_complete_retry(self):
         unit, configs = self.context_fixture()
