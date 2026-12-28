@@ -5008,14 +5008,13 @@ fi
 # turn ends silently). Never clobbers a foreign oc binary (e.g. OpenShift).
 OC_BIN="$HOME/.local/bin/oc"
 OC_EXISTING="$(command -v oc || true)"
-# Not ours: a file at the launcher's own path without this repo's mark (OpenShift's oc
-# lives there too), or another oc first on the PATH. Only the second was looked at, so an
-# oc at the very path was overwritten, and so was one in a ~/.local/bin this shell's PATH
-# lacks (found in review, 2026-09-24).
+# Never overwrite another command or introduce a new oc in front of it.
+# An existing Alzeo launcher still has to follow a change of OpenCode
+# major even when another oc comes first. The summary gives its full path.
 OC_FOREIGN=""
 if [ -L "$OC_BIN" ] || { [ -e "$OC_BIN" ] && ! our_launcher "$OC_BIN"; }; then
   OC_FOREIGN="$OC_BIN"
-elif [ -n "$OC_EXISTING" ] && [ "$OC_EXISTING" != "$OC_BIN" ] && ! our_launcher "$OC_EXISTING"; then
+elif [ ! -e "$OC_BIN" ] && [ -n "$OC_EXISTING" ] && [ "$OC_EXISTING" != "$OC_BIN" ] && ! our_launcher "$OC_EXISTING"; then
   OC_FOREIGN="$OC_EXISTING"
 fi
 if [ -n "$OC_FOREIGN" ]; then

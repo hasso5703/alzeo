@@ -39,6 +39,46 @@ def run(existing=None, on_path=True):
 
 
 class AForeignOcIsLeftAlone(unittest.TestCase):
+    def test_a_managed_launcher_follows_the_major_even_when_another_oc_comes_first(self):
+        start = TEXT.index('      OC_START="oc"')
+        summary = TEXT[start:TEXT.index('      OC_READS=', start)]
+        script = 'set -euo pipefail\n' + BLOCK + summary + 'printf "START=%s\\n" "$OC_START"\n'
+        for kind in ("foreign", "link"):
+            for major in (1, 2):
+                with self.subTest(kind=kind, major=major), tempfile.TemporaryDirectory() as d:
+                    home = pathlib.Path(d)
+                    local = home / ".local/bin/oc"
+                    first = home / "other/oc"
+                    first.parent.mkdir()
+                    env = {"HOME": d, "PATH": f"{first.parent}:{local.parent}:/usr/bin:/bin",
+                           "CONFIG_DIR": d + "/.config/qwen38", "REPO_DIR": "/repo", "OC_OUT_CAP": "200000",
+                           "OC_OUT": "200000", "OPENCODE_VERSION": "1.19.6", "OPENCODE2_VERSION": "2.5.1"}
+
+                    def install(version):
+                        return subprocess.run(["bash", "-c", script], text=True, capture_output=True, timeout=30,
+                                              env=dict(env, OC_SERVE_MAJOR=str(version)), check=True).stdout
+
+                    if kind == "foreign":
+                        first.write_bytes(FOREIGN)
+                        first.chmod(0o755)
+                        self.assertIn("an unrelated 'oc' command exists", install(major))
+                        self.assertFalse(local.exists())
+                        first.unlink()
+                    self.assertIn("START=oc\n", install(major))
+                    if kind == "link":
+                        first.symlink_to(local)
+                    else:
+                        first.write_bytes(FOREIGN)
+                        first.chmod(0o755)
+                    out = install(3 - major)
+                    self.assertIn(f"START={local}\n", out)
+                    self.assertNotIn("Launch opencode with", out)
+                    self.assertTrue(local.read_text().endswith(" --auto\n" if major == 1 else " --yolo\n"))
+                    if kind == "link":
+                        self.assertEqual(first.readlink(), local)
+                    else:
+                        self.assertEqual(first.read_bytes(), FOREIGN)
+
     def test_failed_write_preserves_the_installed_command(self):
         with tempfile.TemporaryDirectory() as d:
             path = pathlib.Path(d) / "oc"
