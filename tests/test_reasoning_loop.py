@@ -619,6 +619,18 @@ class ReasoningTest(unittest.TestCase):
         with patch.object(self.proxy.time, "thread_time_ns", side_effect=[0, 0, 0, 0, 0, 26_000_000]):
             self.assertFalse(guard.clear_at_every_phase(request, len(json.dumps(request))))
 
+    def test_skip_only_isolated_fields_shorter_than_the_smallest_copy_sample(self):
+        guard = self.proxy.ReasoningLoopGuard(False)
+        cycle = self.phrase[:95] + " "
+        self.assertTrue(guard.feed(chat(cycle * 90)))
+        # A raw third of this period is shorter than either compact half.
+        self.assertGreater(len("".join(cycle.split())) // 2, 32)
+        with patch.object(guard, "_copied", wraps=guard._copied) as scan:
+            self.assertFalse(guard.copies_request({"tools": [{"type": "function", "name": "read"}]}))
+            scan.assert_not_called()
+        self.assertTrue(guard.copies_request({"metadata": cycle[32:64]}))
+        self.assertTrue(guard.copies_request({"input": [{"text": c} for c in cycle]}))
+
     def test_fragmentation(self):
         for key in ("reasoning", "reasoning_content"):
             for size in (1, 7, 1024):

@@ -8308,6 +8308,9 @@ class ReasoningLoopGuard:
 
     def _request_contains(self, request, pieces, excerpts, deadline=None):
         stack = [request]
+        # Isolated metadata cannot match a longer sample. Text blocks
+        # still carry partial words across boundaries regardless of size.
+        shortest = min(map(len, pieces + excerpts))
         # The extra proof is optional. Limit both the number of fields and
         # the comparisons on many small text blocks, including their metadata.
         remaining = min(8192, 131072 // len(pieces)) if deadline is not None else None
@@ -8355,7 +8358,8 @@ class ReasoningLoopGuard:
                     found, carry = self._copied(text, carry, pieces, excerpts, deadline)
                     if found:
                         return True
-            elif isinstance(value, str) and self._copied(value, "", pieces, excerpts, deadline)[0]:
+            elif (isinstance(value, str) and len(value) >= shortest
+                  and self._copied(value, "", pieces, excerpts, deadline)[0]):
                 return True
         return deadline is not None and time.thread_time_ns() >= deadline
 
@@ -8469,7 +8473,10 @@ class ReasoningLoopGuard:
             if deadline is not None and time.thread_time_ns() >= deadline:
                 return True, ""
             chunk = text[start:start+16384]
-            compact = chunk.translate(ReasoningLoopGuard._space) if chunk.isascii() else "".join(chunk.split())
+            # Split short fragments directly. For long ASCII text, avoid
+            # building a temporary list of words.
+            compact = (chunk.translate(ReasoningLoopGuard._space)
+                       if len(chunk) >= 256 and chunk.isascii() else "".join(chunk.split()))
             part = carry + compact
             if any(piece in part for piece in pieces):
                 return True, ""
