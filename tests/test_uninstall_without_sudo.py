@@ -50,7 +50,8 @@ class Box:
         assert "/etc/" not in text.replace(str(self.etc), "") and "/usr/local" not in text, "a real system path is left"
         self.script = self.d / "uninstall.sh"
         self.script.write_text(text)
-        (mkfile(self.d / where("oc-merge-limits.py"))).write_text((REPO / "clients/oc-merge-limits.py").read_text())
+        for client in ("oc-merge-limits.py", "oc-permissions.py", "oc-mistral-5-nano.py", "vibe-gen.py"):
+            (mkfile(self.d / "clients" / client)).write_text((REPO / "clients" / client).read_text())
         # the library it sources since v1.37.2, for the docker group of a terminal older than it
         (mkfile(self.d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())
         stub = self.d / "bin"
@@ -87,11 +88,13 @@ printf 'Id=%s\\nActiveState=%s\\nMainPID=%s\\nControlPID=%s\\nJob=%s\\nUnitFileS
             f.chmod(0o755)
         self.stub, self.log = stub, log
 
-    def run(self, *args, fault="", target="qwen38-speech.service"):
+    def run(self, *args, fault="", target="qwen38-speech.service", vibe_home=""):
         r = subprocess.run(["bash", str(self.script), *args], capture_output=True, text=True, timeout=60,
                            stdin=subprocess.DEVNULL, cwd=str(self.d),
                            env={"PATH": f"{self.stub}:/usr/bin:/bin", "HOME": str(self.home),
-                                "IMAGE_LANE_DIR": str(self.lane), "FAULT": fault, "TEST_UNIT": target})
+                                "IMAGE_LANE_DIR": str(self.lane), "FAULT": fault, "TEST_UNIT": target,
+                                "XDG_CONFIG_HOME": str(self.home / ".config"), "VIBE_HOME": vibe_home,
+                                "TEST_PATH": str(self.home / ".config/qwen38/api-key")})
         calls = self.log.read_text() if self.log.exists() else ""
         return r.returncode, r.stdout + r.stderr, calls
 
@@ -130,6 +133,12 @@ class WithoutSudo(unittest.TestCase):
 
     def test_refused_sudo_leaves_the_running_services_whole(self):
         box = Box(units=("qwen38-sglang.service", "qwen38-image.service"), sudo_ok=False)
+        self.addCleanup(shutil.rmtree, box.d, True)
+        launchers = box.home / ".local/bin"
+        shutil.copyfile(launchers / "oc", launchers / "claude-local")
+        vibe = box.home / ".vibe/config.d/alzeo.toml"
+        vibe.parent.mkdir(parents=True)
+        vibe.write_text("# Written by Alzeo's clients/vibe-gen.py\n")
         rc, out, calls = box.run("--yes")
         self.assertEqual(rc, 0, out)
         self.assertIn("sudo was refused", out)
@@ -137,6 +146,139 @@ class WithoutSudo(unittest.TestCase):
         self.assertTrue((box.etc / "qwen38-sglang.service").exists())
         self.assertTrue((box.lane / "venv").exists(), "the image lane's runtime went while it may run")
         self.assertTrue((box.home / ".config/qwen38/api-key").exists(), "the key the services read went")
+        for launcher in ("oc", "claude-local"):
+            self.assertTrue((launchers / launcher).is_file(), "the services kept running without their launcher")
+        self.assertTrue(vibe.is_file())
+
+    def test_vibe_home_with_a_literal_tilde_is_listed_and_removed(self):
+        box = Box()
+        self.addCleanup(shutil.rmtree, box.d, True)
+        vibe = box.home / "custom vibe/config.d/alzeo.toml"
+        vibe.parent.mkdir(parents=True)
+        vibe.write_text("# Written by Alzeo's clients/vibe-gen.py\n")
+        rc, out, _ = box.run("--list", vibe_home="~/custom vibe")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(vibe.exists())
+        self.assertIn(str(vibe), out)
+        rc, out, _ = box.run("--yes", vibe_home="~/custom vibe")
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(vibe.exists())
+
+    def test_an_unfinished_provider_edit_keeps_the_key_for_a_retry(self):
+        for kind in ("invalid", "directory", "foreign", "relative", "slashes", "symlink", "mixed",
+                     "env", "inline", "block", "double", "xdg", "variable", "linked", "dotdir", "otherfile"):
+            with self.subTest(kind=kind):
+                box = Box()
+                self.addCleanup(shutil.rmtree, box.d, True)
+                config = box.home / ".config/opencode/opencode.jsonc"
+                config.parent.mkdir()
+                key = box.home / ".config/qwen38/api-key"
+                ref = '"{file:' + str(key) + '}"'
+                if kind == "directory":
+                    config.mkdir()
+                elif kind == "invalid":
+                    config.write_text('{"provider":{"mine":{"options":{"apiKey":' + ref)
+                elif kind == "symlink":
+                    real = box.home / "dotfiles.jsonc"
+                    real.write_text('{"provider":{"mine":{"options":{"apiKey":' + ref + '}}}}')
+                    config.symlink_to(real)
+                elif kind == "mixed":
+                    config.write_text('{"provider":{"auto":{"options":{"apiKey":' + ref
+                                      + '}},"mine":{"options":{"headers":{"X-Test":' + ref + '}}}}}')
+                elif kind == "inline":
+                    config.write_text('{} // formerly ' + ref + '\n')
+                elif kind == "block":
+                    config.write_text('/* ' + ref + ' */\n{}\n')
+                else:
+                    if kind in ("relative", "dotdir"):
+                        if kind == "dotdir":
+                            real = box.home / "dotfiles/opencode"
+                            real.mkdir(parents=True)
+                            config.parent.rmdir()
+                            config.parent.symlink_to(real, target_is_directory=True)
+                        ref = '"{file:../qwen38/api-key}"'
+                    elif kind == "otherfile":
+                        extra = key.with_name("custom")
+                        extra.write_text("custom")
+                        ref = '"{file:' + str(extra) + '}"'
+                    elif kind == "slashes":
+                        ref = '"{file:~/.config//qwen38//api-key}"'
+                    elif kind == "env":
+                        ref = '"{file:{env:HOME}/.config/qwen38/api-key}"'
+                    elif kind == "xdg":
+                        ref = '"{file:{env:XDG_CONFIG_HOME}/qwen38/api-key}"'
+                    elif kind == "variable":
+                        ref = '"{file:{env:TEST_PATH}}"'
+                    elif kind == "double":
+                        ref = '"{file:/' + str(key) + '}"'
+                    elif kind == "linked":
+                        (box.home / "link").symlink_to(key.parent, target_is_directory=True)
+                        ref = '"{file:~/link/api-key}"'
+                    config.write_text('{"provider":{"mine":{"options":{"headers":{"X-Test":' + ref + '}}}}}')
+                original = config.read_bytes() if config.is_file() else None
+                rc, out, _ = box.run("--yes")
+                self.assertNotIn("Traceback", out)
+                self.assertNotIn("can't open file", out)
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn("api-key", out)
+                if kind not in ("invalid", "directory", "symlink"):
+                    self.assertIn("Check the reference by hand", out)
+                    self.assertNotIn("not valid JSON", out)
+                if kind == "otherfile":
+                    self.assertEqual(extra.read_text(), "custom")
+                self.assertNotIn("config removed.", out)
+                self.assertEqual(key.read_text(), "k\n")
+                if kind == "symlink":
+                    self.assertTrue(config.is_symlink())
+                if original is not None:
+                    self.assertEqual(config.read_bytes(), original)
+                    config.unlink()
+                else:
+                    config.rmdir()
+                rc, out, _ = box.run("--yes")
+                self.assertEqual(rc, 0, out)
+                self.assertFalse(key.exists())
+
+    def test_a_comment_or_another_key_does_not_prevent_cleanup(self):
+        box = Box()
+        self.addCleanup(shutil.rmtree, box.d, True)
+        config = box.home / ".config/opencode/opencode.jsonc"
+        config.parent.mkdir()
+        text = ('  // example {file:~/.config/qwen38/api-key}\n'
+                '{"provider":{"mine":{"options":{"apiKey":"{file:~/.config/elsewhere/api-key}"}}}}')
+        config.write_text(text)
+        rc, out, _ = box.run("--yes")
+        self.assertEqual(rc, 0, out)
+        self.assertFalse((box.home / ".config/qwen38/api-key").exists())
+        self.assertEqual(config.read_text(), text)
+
+    def test_a_header_name_alone_does_not_request_a_provider_edit(self):
+        box = Box()
+        self.addCleanup(shutil.rmtree, box.d, True)
+        config = box.home / ".config/opencode/opencode.jsonc"
+        config.parent.mkdir()
+        text = ('{"provider":{"other":{"options":{"headers":{"x-api-key":"{env:KEY}",'
+                '"X-Other":"{file:~/.config/qwen38-other/key}"},"timeout":{env:MS}}}}}')
+        config.write_text(text)
+        rc, out, _ = box.run("--yes")
+        self.assertEqual(rc, 0, out)
+        self.assertFalse((box.home / ".config/qwen38/api-key").exists())
+        self.assertEqual(config.read_text(), text)
+
+    def test_a_mixed_symlink_stays_a_symlink_and_only_loses_the_dependent_provider(self):
+        box = Box()
+        self.addCleanup(shutil.rmtree, box.d, True)
+        config = box.home / ".config/opencode/opencode.jsonc"
+        config.parent.mkdir()
+        real = box.home / "dotfiles.jsonc"
+        real.write_text('{"provider":{"mine":{},"auto":{"options":{"apiKey":"{file:~/.config/qwen38/api-key}"}}}}')
+        config.symlink_to(real)
+        rc, out, _ = box.run("--yes")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(config.is_symlink())
+        self.assertFalse((box.home / ".config/qwen38/api-key").exists())
+        self.assertIn('"mine"', real.read_text())
+        self.assertNotIn('"auto"', real.read_text())
 
     def test_granted_sudo_removes_the_units(self):
         box = Box(units=("qwen38-sglang.service",), sudo_ok=True)

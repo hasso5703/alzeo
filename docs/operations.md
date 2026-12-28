@@ -50,6 +50,22 @@ with `systemctl status`, resolve the problem and rerun `./uninstall.sh`.
 Ask the administrator for help if a system service outlived its unit file.
 You can still inspect the installation with `./uninstall.sh --list`.
 
+If sudo is refused, the services, their launchers and the Vibe
+settings stay in place.
+Before deleting the API key, uninstall checks the three standard
+OpenCode files under `~/.config/opencode/` (config.json, opencode.json
+and opencode.jsonc). OpenCode 1 can fail to start even for another
+provider if a file reference points to a missing key. This can happen
+even in an inline or block comment. If an edit fails, would remove a
+symlink, or would leave a reference to a file in the box's config
+directory, uninstall keeps the key and names the config to check.
+Uninstall backs up a config before editing it. If only Alzeo providers
+were present, a custom compaction rule such as setting `auto` to
+`false` keeps the config in place after the provider edit.
+Resolve any remaining references locally, then rerun
+`./uninstall.sh --yes` to finish. Services may already be gone. Check
+project configs and alternate config locations yourself before removal.
+
 What the box does when an engine dies or restarts (the start guard, requests held through
 the boot, a server left without its scheduler) is in [engine-restarts.md](engine-restarts.md).
 

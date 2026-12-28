@@ -309,13 +309,17 @@ esac''')
 
     def test_the_box_uninstall_takes_it_away_with_the_unit(self):
         text = (REPO / "uninstall.sh").read_text()
-        start = text.index('if [ ! -f "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" ]; then\n  python3')
-        block = f'set -eu\nSYSTEMD_DIR="{self.units}"; REPO_DIR="{REPO}"\n' + text[start:text.index("\nfi\n", start) + 4]
+        start = text.index("# Keep the clients with the services")
+        self.assertEqual(self.env["HOME"], str(self.home))
+        block = (f'set -eu\nSYSTEMD_DIR="{self.units}"; REPO_DIR="{REPO}"; VIBE_FILE="{self.file}"\n'
+                 + next(line for line in text.splitlines() if line.startswith("die(){")) + "\n"
+                 + 'PRIV=1; PRIV_DONE="$1"\n' + text[start:text.index("\nfi\n", start) + 4])
         self.gen()
         for sudo_refused in (True, False):
             if not sudo_refused:
                 self.unit.unlink()
-            r = subprocess.run(["bash", "-c", block], env=self.env, text=True, check=False, stdout=subprocess.PIPE,
+            r = subprocess.run(["bash", "-c", block, "_", str(int(not sudo_refused))],
+                               env=self.env, text=True, check=False, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, timeout=30)
             self.assertEqual(r.returncode, 0, r.stdout)
             self.assertEqual(self.file.exists(), sudo_refused, r.stdout)

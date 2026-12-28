@@ -274,12 +274,17 @@ if [ -x "$HOME/.opencode/bin/opencode" ] && grep -qs 'opencode, installed by dgx
   echo "  opencode  $HOME/.opencode (installed by this repo; kept. Yours to remove: rm -rf ~/.opencode, and its PATH line in ~/.bashrc)"
 fi
 for f in "${OC_USER_CFGS[@]}"; do
-  if grep -qsF '.config/qwen38/api-key' "$f"; then
+  if [ -f "$f" ] && grep -qsF '.config/qwen38/api-key' "$f"; then
     echo "  opencode  $f (opencode's own config: lists providers that read this box's API key)"
   fi
 done
 VIBE_FILE="${VIBE_HOME:-$HOME/.vibe}/config.d/alzeo.toml"
-if grep -qsF 'clients/vibe-gen.py' "$VIBE_FILE"; then
+if [[ "$VIBE_FILE" == '~'* ]]; then
+  # Match clients/vibe-gen.py even for a literal tilde in VIBE_HOME.
+  VIBE_FILE=$(python3 -IB -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).expanduser())' "$VIBE_FILE") \
+    || die "could not resolve VIBE_HOME. Check the directory before uninstalling."
+fi
+if [ -f "$VIBE_FILE" ] && grep -qsF 'clients/vibe-gen.py' "$VIBE_FILE"; then
   echo "  vibe      $VIBE_FILE (the Mistral 5 Nano lane in Mistral Vibe's settings; goes with the lane)"
 fi
 inventory_images
@@ -491,16 +496,17 @@ if [ -n "$DSV_BASE" ] && [ -n "$DSV_WINDOW" ] && [ -f "$DEEPSEEK_V41_DIR/$DSV_BA
     rm -f "$DEEPSEEK_V41_DIR/.checked/$DSV_BASE" "$DEEPSEEK_V41_DIR/.checked"/pins-*
   fi
 fi
-# The oc and claude-local launchers, only if they are ours (never a foreign oc binary)
-if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/oc" 2>/dev/null; then
-  rm -f "$HOME/.local/bin/oc"
-fi
-if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/claude-local" 2>/dev/null; then
-  rm -f "$HOME/.local/bin/claude-local"
-fi
-# The Mistral 5 Nano lane's file in Mistral Vibe's settings (docs/vibe.md) goes with the lane, and stays with it when sudo was refused
-if [ ! -f "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" ]; then
-  python3 -IB "$REPO_DIR/clients/vibe-gen.py" --remove || echo "NOTE: could not take the lane out of Vibe's settings; run ./clients/vibe-gen.py --remove by hand"
+# Keep the clients with the services when sudo was refused.
+if [ "$PRIV" -eq 0 ] || [ "$PRIV_DONE" -eq 1 ]; then
+  for launcher in "$HOME/.local/bin/oc" "$HOME/.local/bin/claude-local"; do
+    if [ -f "$launcher" ] && grep -qsF 'dgx-spark-qwen38' "$launcher"; then
+      rm -f "$launcher"
+    fi
+  done
+  if [ ! -f "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" ] && [ -f "$VIBE_FILE" ]; then
+    python3 -IB "$REPO_DIR/clients/vibe-gen.py" --remove \
+      || die "could not update Vibe's settings. Keeping the API key. Check $VIBE_FILE and rerun ./uninstall.sh"
+  fi
 fi
 if [ "$PRIV_DONE" -eq 1 ]; then
   echo "services removed."
@@ -521,9 +527,16 @@ if [ "$PURGE_CONFIG" -eq 1 ]; then
   # points at a file that is gone, and the providers install.sh writes read the API key
   # this deletes (reference box, 2026-09-23: "bad file reference"). They go first.
   for f in "${OC_USER_CFGS[@]}"; do
-    if ! grep -qsF '.config/qwen38/api-key' "$f"; then continue; fi
-    python3 "$REPO_DIR/clients/oc-merge-limits.py" "$f" --remove-providers "$CONFIG_DIR/api-key" \
-      || echo "NOTE: $f still reads $CONFIG_DIR/api-key: remove those providers by hand, or opencode will not start."
+    [ -e "$f" ] || continue
+    if [ -f "$f" ]; then
+      if grep -qsF '{file:' "$f"; then
+        if python3 -IB "$REPO_DIR/clients/oc-merge-limits.py" "$f" --remove-providers "$CONFIG_DIR/api-key"; then continue; fi
+      elif [ "$?" -eq 1 ]; then
+        continue
+      fi
+    fi
+    echo "ERROR: could not clear OpenCode references in $f. Keeping $CONFIG_DIR/api-key. Check that file and rerun ./uninstall.sh --yes." >&2
+    exit 1
   done
   # The engine container runs as root and writes its compile cache here (the
   # .../sglang-cache:/cache mount), in directories that are root's: a plain rm died on
@@ -540,7 +553,7 @@ if [ "$PURGE_CONFIG" -eq 1 ]; then
 else
   [ "${KEPT_SAID:-0}" -eq 1 ] || echo "config kept at ~/.config/qwen38 (delete manually or re-run with --yes)."
   for f in "${OC_USER_CFGS[@]}"; do
-    if grep -qsF '.config/qwen38/api-key' "$f"; then
+    if [ -f "$f" ] && grep -qsF '.config/qwen38/api-key' "$f"; then
       echo "opencode's config ($f) still lists this box's providers: they answer again after ./install.sh."
     fi
   done
