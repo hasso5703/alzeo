@@ -232,8 +232,7 @@ class SwitchBox(unittest.TestCase):
 
 
 class LateSwitchFailures(SwitchBox):
-    def test_slow_flash_download_cannot_undo_a_later_stock_selection(self):
-        self.new_box()
+    def old_flash_launcher(self):
         launcher = self.cfg / "launch-flash.sh"
         launcher.write_text(
             "#!/bin/bash\nexec docker run \\\n"
@@ -243,8 +242,42 @@ class LateSwitchFailures(SwitchBox):
             "  --quantization old --fp4-gemm-backend flashinfer_cutlass \\\n"
             "  --port 30000\n")
         launcher.chmod(0o755)
-        old = launcher.read_bytes()
         (self.units / "qwen38-flash.service").write_text(f"[Service]\nExecStart=/bin/bash {launcher}\n")
+        return launcher
+
+    def test_interrupted_wait_survives_fetch_and_blocks_an_explicit_rewrite(self):
+        for choice in ("stock", "flash"):
+            with self.subTest(choice=choice):
+                self.new_box()
+                pending = self.cfg / "pending"
+                pending.mkdir()
+                if choice == "stock":
+                    dest = self.sgl
+                    invocation = dest
+                    dest.write_text(re.sub(r"--revision \w+", "--revision b", dest.read_text()))
+                else:
+                    dest = self.units / "qwen38-flash.service"
+                    invocation = self.old_flash_launcher()
+                    (pending / invocation.name).write_bytes(invocation.read_bytes() + b"# waiting\n")
+                (pending / (dest.name + ".needs")).write_text("checkpoint\n")
+                # The writer died without publishing the unit or proof.
+                def snapshot():
+                    return invocation.read_bytes(), {p.name: p.read_bytes() for p in pending.iterdir()}
+
+                before = snapshot()
+                rc, out, _ = self.switch(choice, "--fetch")
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(before, snapshot())
+                rc, out, calls = self.switch(choice, "--boot-only")
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn("incomplete update", out)
+                self.assertNotIn("systemctl enable ", calls)
+                self.assertEqual(before, snapshot())
+
+    def test_slow_flash_download_cannot_undo_a_later_stock_selection(self):
+        self.new_box()
+        launcher = self.old_flash_launcher()
+        old = launcher.read_bytes()
         # A second, real switch finishes inside the outer download. The
         # invocation and all pending files for Flash remain unchanged.
         (self.bin / "docker").write_text(
@@ -346,14 +379,7 @@ class LateSwitchFailures(SwitchBox):
         if target == "flash":
             for folder in ("active", "enabled"):
                 (self.st / folder / flash.name).rename(self.st / folder / old.name)
-            invocation = self.cfg / "launch-flash.sh"
-            invocation.write_text(
-                "#!/bin/bash\nexec docker run \\\n"
-                f"  -v {self.hf}:/root/.cache/huggingface \\\n"
-                "  lmsysorg/sglang@sha256:" + "a" * 64 + " \\\n"
-                "  python3 -m sglang.launch_server --model-path old --revision b \\\n"
-                "  --quantization old --fp4-gemm-backend flashinfer_cutlass \\\n"
-                "  --port 30000\n")
+            invocation = self.old_flash_launcher()
             # A local executable can be less widely readable than a fresh install.
             invocation.chmod(0o750 if fault == "final-reload" else 0o755)
         else:

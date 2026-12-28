@@ -3218,6 +3218,13 @@ fi
 # consume the pending bytes, but a rewrite can invalidate that wait.
 if [ "$FETCH_ONLY" -eq 0 ]; then
   unit_render_begin "$INVOCATION" || exit 1
+  # A rewrite discards an obsolete wait only after a successful switch.
+  # Do not mistake an interrupted publication for one we can discard.
+  waiting="$CONFIG_DIR/pending/$TARGET_UNIT_NAME"
+  if [ -f "$waiting" ] || [ -f "$waiting.base" ] || [ -f "$waiting.needs" ] ||
+     [ -f "$CONFIG_DIR/pending/${INVOCATION##*/}" ]; then
+    unit_pending_switch "$INVOCATION" >/dev/null || exit 1
+  fi
 fi
 # The cache the installed engine mounts, read back the way install.sh does (CUR_HF),
 # not the default: a box installed with HF_CACHE=/data/hf and switched from the cockpit,
@@ -3388,6 +3395,7 @@ BOOT_ADDED=0
 BOOT_REMOVED=()
 rewrite_saved=""
 rewrite_dest=""
+rewrite_expected=""
 TEMPLATE_DIR=""
 TEMPLATE_OLD=""
 TEMPLATE_PUBLISH=0
