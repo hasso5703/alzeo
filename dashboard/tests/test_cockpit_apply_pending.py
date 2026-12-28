@@ -270,6 +270,12 @@ class ApplyPending(unittest.TestCase):
                                        str(candidate), str(wrapper) if flash else ""], capture_output=True,
                                       text=True, timeout=10, env=env)
 
+            def waiting_files():
+                # Include the private recovery directories as well as the
+                # published files. A refused Load must leave both untouched.
+                return {p.relative_to(self.pdir): None if p.is_dir() else p.read_bytes()
+                        for p in self.pdir.rglob("*")}
+
             if flash:
                 # First install, no wrapper or launcher in pending yet.
                 self.assertNotEqual(publish("first", payload).returncode, 0)
@@ -280,20 +286,25 @@ class ApplyPending(unittest.TestCase):
                 with self.subTest(unit=unit, stop=stop.name):
                     prior = publish("first")
                     self.assertEqual(prior.returncode, 0, prior.stderr)
+                    existing = set(self.pdir.glob(".stage.*/previous"))
+                    previous = {p.name: p.read_bytes() for p in (marker, needs, base, payload)}
                     failed = publish("second", stop)
                     self.assertNotEqual(failed.returncode, 0)
                     self.assertFalse(marker.exists(), "an old cockpit could consume this partial wait")
                     self.assertIn("incomplete", self.cp.pending_units()[unit][0])
                     self.assertNotIn(unit, self.cp.collect_pending_targets())
-                    before = {p.name: p.read_bytes() for p in self.pdir.iterdir()}
+                    saved, = set(self.pdir.glob(".stage.*/previous")) - existing
+                    self.assertEqual(previous, {p.name: p.read_bytes() for p in saved.iterdir()})
+                    before = waiting_files()
                     ok, lines, _ = self.cp.job_apply_pending(job)
                     self.assertFalse(ok, lines)
                     self.assertIn("incomplete", lines[0])
                     self.assertFalse(self.calls)
-                    self.assertEqual(before, {p.name: p.read_bytes() for p in self.pdir.iterdir()})
+                    self.assertEqual(before, waiting_files())
                     self.assertEqual(installed.read_bytes(), old)
                     repaired = publish("second")
                     self.assertEqual(repaired.returncode, 0, repaired.stderr)
+                    self.assertEqual(previous, {p.name: p.read_bytes() for p in saved.iterdir()})
                     self.assertEqual(self.cp.pending_state(unit), "current")
                     self.assertEqual(self.cp.pending_units()[unit], ["image second"])
                     self.assertEqual(payload.read_bytes(), candidate.read_bytes())
