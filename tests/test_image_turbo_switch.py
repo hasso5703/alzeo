@@ -33,7 +33,7 @@ DLFREE += f'. "{REPO}/lanes/lanes.sh"\n'
 # runs with FETCH_ONLY=0, so it returns at once)
 _ft = next(i for i, ln in enumerate(_lines) if ln.startswith("fetched(){"))
 _fe = next(i for i in range(_ft, len(_lines)) if _lines[i].rstrip() == "}")
-DLFREE += "FETCH_ONLY=0\n" + "".join(_lines[_ft:_fe + 1])
+DLFREE += 'FETCH_ONLY=0\nunit_render_begin "$CONFIG_DIR/switch-generation"\n' + "".join(_lines[_ft:_fe + 1])
 # and the end of the boot it reaches past its boot, as the script defines it (a switch runs with BOOT_ONLY=0, so it returns
 # at once; --boot-only ends the run there, tests/test_switch_boot_only.py)
 _bt = next(i for i, ln in enumerate(_lines) if ln.startswith("boot_only_end(){"))

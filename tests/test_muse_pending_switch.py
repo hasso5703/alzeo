@@ -50,6 +50,7 @@ class MuseSwitch(unittest.TestCase):
 set -euo pipefail
 CONFIG_DIR=$HOME; LANES_UNIT_DIR=$HOME; FETCH_ONLY=0
 . "$SOURCE/lanes/lanes.sh"
+unit_render_begin "$CONFIG_DIR/switch-generation"
 MUSE_GLIMMER_UNIT_NAME=qwen38-muse-glimmer.service
 MUSE_GLIMMER_UNIT="$HOME/$MUSE_GLIMMER_UNIT_NAME"
 MUSE_GLIMMER_STAGE="$HOME/stage"

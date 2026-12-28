@@ -466,6 +466,26 @@ unit_pending_unlock
                     self.assertIn("changed since rendering", r.stderr)
                     self.assertNotIn("installing", r.stdout)
 
+    def test_a_switch_needs_a_snapshot_of_the_selection_before_download(self):
+        switch = (REPO / "switch-model.sh").read_text()
+        fetched = switch[switch.index("fetched(){"):switch.index("boot_only_end(){")]
+        stamp = self.b.config / "switch-generation"
+        r = self.b.sh(fetched + '\nFETCH_ONLY=0; fetched Nano')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("switch-generation", r.stderr)
+        self.assertNotIn("cache; switching", r.stdout)
+        self.assertFalse(stamp.exists())
+
+    def test_reject_an_unexpected_switch_stamp_before_reading_its_contents(self):
+        stamp = self.b.config / "switch-generation"
+        stamp.symlink_to(self.b.unit)
+        r = self.b.sh('sha256sum(){ echo read-bytes >&2; return 1; }\n'
+                      'unit_render_begin "$CONFIG_DIR/switch-generation"')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unexpected switch stamp", r.stderr)
+        self.assertNotIn("read-bytes", r.stderr)
+        self.assertTrue(stamp.is_symlink())
+
     def test_no_switch_stamp_for_discovery_or_a_surprising_path(self):
         install = (REPO / "install.sh").read_text()
         switch = (REPO / "switch-model.sh").read_text()

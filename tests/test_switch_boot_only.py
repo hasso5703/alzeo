@@ -179,8 +179,10 @@ class SwitchBox(unittest.TestCase):
                   "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
             shutil.copy(REPO / where(f), mkfile(repo / where(f)))
         # the checkpoint's own files are patched by tools tested on their own (test_patch_template.py, patch-yarn's)
-        for f in ("patch-yarn.py", "patch-template.py"):
-            mkfile(repo / where(f)).write_text("import sys\nsys.exit(0)\n")
+        mkfile(repo / where("patch-yarn.py")).write_text("import sys\nsys.exit(0)\n")
+        mkfile(repo / where("patch-template.py")).write_text(
+            "import pathlib, sys\n"
+            "pathlib.Path(sys.argv[2]).write_text('template for ' + sys.argv[3])\n")
         pins = dict(re.findall(r'^(STOCK_REPO|STOCK_REV)="([^"]+)"$', (REPO / "install.sh").read_text(), re.M))
         self.hf = self.t / "hf"
         self.sgl = self.units / "qwen38-sglang.service"
@@ -318,6 +320,16 @@ class LateSwitchFailures(SwitchBox):
                     self.new_box()
                     self.check_failure(target, fault)
 
+    def test_second_signal_during_rollback_cannot_split_settings_and_templates(self):
+        for signal in ("TERM", "PIPE"):
+            with self.subTest(signal=signal):
+                self.new_box()
+                script = self.script.read_text()
+                hook = '    unit_boot_undo "$TARGET_UNIT_NAME"'
+                self.assertEqual(script.count(hook), 1)
+                self.script.write_text(script.replace(hook, f'    kill -{signal} "$BASHPID"\n' + hook))
+                self.check_failure("stock", "final-reload")
+
     def test_a_failed_reload_and_a_second_failure_on_undo_leave_a_boot_lane(self):
         for target in ("stock", "flash"):
             for loss in ("before", "after", "once", "silent", "stuck", "unreadable"):
@@ -364,6 +376,11 @@ class LateSwitchFailures(SwitchBox):
 
         (self.cfg / "text-lane").write_text(old.name + "\n")
 
+        template = self.cfg / ("chat-template-sglang.jinja" if target == "stock" else "chat-template-flashnext.jinja")
+        template.write_text("original template")
+        template.chmod(0o640)
+        stamp = template.stat().st_mtime_ns
+
         def snapshot():
             files = [self.sgl, flash, self.ka, invocation, *pending.iterdir(), *self.cfg.glob("text-lane*")]
             state = {p: (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mode) for p in files}
@@ -375,6 +392,16 @@ class LateSwitchFailures(SwitchBox):
         self.assertIn("injected " + fault, calls, out)
         pin = "FLASH_REV" if target == "flash" else "STOCK_REV"
         revision = re.search(rf'^{pin}="([^"]+)"$', (REPO / "install.sh").read_text(), re.M)[1]
+        backups = list(self.cfg.glob(".switch-template.*/previous"))
+        if loss in ("before", "silent", "stuck", "unreadable"):
+            self.assertEqual(template.read_text(), "template for " + revision)
+            self.assertEqual([p.read_text() for p in backups], ["original template"])
+            self.assertIn(str(backups[0]), out)
+        else:
+            self.assertEqual(template.read_text(), "original template")
+            self.assertEqual(template.stat().st_mtime_ns, stamp)
+            self.assertFalse(list(self.cfg.glob(".switch-template.*")))
+        self.assertEqual(template.stat().st_mode & 0o777, 0o640)
         self.assertIn("--revision " + revision, (self.st / "changed").read_text())
         if fault in ("enable", "silent-enable"):
             self.assertNotIn("sudo systemctl disable " + old.name, calls)
@@ -415,6 +442,114 @@ class LateSwitchFailures(SwitchBox):
 
 class The27bLane(SwitchBox):
     setUp = SwitchBox.new_box
+
+    def test_partial_template_on_patch_failure_never_reaches_the_installed_file(self):
+        template = self.cfg / "chat-template-sglang.jinja"
+        template.write_text("previous")
+        (self.script.parent / where("patch-template.py")).write_text(
+            "from pathlib import Path\nimport sys\nPath(sys.argv[2]).write_text('torn')\nsys.exit(1)\n")
+        rc, out, calls = self.switch("stock", "--boot-only")
+        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(template.read_text(), "previous")
+        self.assertNotIn("systemctl enable ", calls)
+        self.assertFalse(list(self.cfg.glob(".switch-template.*")))
+
+    def test_a_failed_boot_restores_the_absence_of_a_template(self):
+        rc, out, calls = self.switch("stock", "--boot-only", FAULT="final-reload", DEST_UNIT=self.sgl.name,
+                                 INVOCATION_PATH=str(self.sgl), RESTORE="qwen38-flash.service")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("injected final-reload", calls, out)
+        self.assertFalse((self.cfg / "chat-template-sglang.jinja").exists())
+        self.assertFalse(list(self.cfg.glob(".switch-template.*")))
+
+    def test_a_template_link_cannot_overwrite_an_unrelated_file(self):
+        template = self.cfg / "chat-template-sglang.jinja"
+        other = self.cfg / "other"
+        other.write_text("independent")
+        template.symlink_to(other)
+        rc, out, calls = self.switch("stock", "--boot-only")
+        self.assertNotEqual(rc, 0, out)
+        self.assertTrue(template.is_symlink())
+        self.assertEqual(other.read_text(), "independent")
+        self.assertNotIn("systemctl enable ", calls)
+
+    def at_final_reload(self, action):
+        sudo = self.bin / "sudo"
+        hook = '    echo "injected $FAULT" >> "$LOG"'
+        self.assertEqual(sudo.read_text().count(hook), 1)
+        sudo.write_text(sudo.read_text().replace(hook, f'    {action}\n' + hook))
+
+    def test_a_late_edit_of_an_unchanged_unit_cannot_commit_the_switch(self):
+        self.at_final_reload('echo "# edited" >> "$INVOCATION_PATH"')
+        rc, out, calls = self.switch("stock", "--boot-only", FAULT="silent-final-reload", DEST_UNIT=self.sgl.name,
+                                     INVOCATION_PATH=str(self.sgl), RESTORE="qwen38-flash.service")
+        self.assertIn("injected silent-final-reload", calls, out)
+        self.assertIn("unit unchanged", out)
+        self.assertNotEqual(rc, 0)
+        self.assertTrue(self.sgl.read_text().endswith("# edited\n"))
+        self.assertEqual([x.name for x in (self.st / "enabled").iterdir()], ["qwen38-flash.service"])
+        self.assertFalse((self.cfg / "chat-template-sglang.jinja").exists())
+
+    def test_concurrent_template_edit_is_kept_with_the_original_backup(self):
+        template = self.cfg / "chat-template-sglang.jinja"
+        template.write_text("previous")
+        old = re.sub(r"--revision \w+", "--revision b", self.sgl.read_text())
+        self.sgl.write_text(old)
+        # Edit the published template between enabling the new lane and
+        # the final verification. No rollback may erase this edit.
+        self.at_final_reload(f'printf edited > "{template}"')
+        rc, out, calls = self.switch("stock", "--boot-only", FAULT="final-reload", DEST_UNIT=self.sgl.name,
+                                     INVOCATION_PATH=str(self.sgl), RESTORE="qwen38-flash.service")
+        self.assertIn("injected final-reload", calls, out)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(template.read_text(), "edited")
+        previous, = self.cfg.glob(".switch-template.*/previous")
+        self.assertEqual(previous.read_text(), "previous")
+        self.assertIn(str(previous.parent), out)
+        original, = self.cfg.glob(".switch-backup.*")
+        self.assertEqual(original.read_text(), old)
+        self.assertIn(str(original), out)
+        self.assertEqual(self.sgl.read_bytes(), (self.st / "changed").read_bytes())
+
+    def test_concurrent_edit_of_a_rewritten_unit_is_not_erased_on_failure(self):
+        old = re.sub(r"--revision \w+", "--revision b", self.sgl.read_text())
+        self.sgl.write_text(old)
+        self.at_final_reload('echo "# edited" >> "$INVOCATION_PATH"')
+        rc, out, calls = self.switch("stock", "--boot-only", FAULT="final-reload", DEST_UNIT=self.sgl.name,
+                                     INVOCATION_PATH=str(self.sgl), RESTORE="qwen38-flash.service")
+        self.assertIn("injected final-reload", calls, out)
+        self.assertNotEqual(rc, 0)
+        self.assertTrue(self.sgl.read_text().endswith("# edited\n"))
+        original, = self.cfg.glob(".switch-backup.*")
+        self.assertEqual(original.read_text(), old)
+        self.assertIn(str(original), out)
+        self.assertTrue((self.cfg / "chat-template-sglang.jinja").exists())
+        self.assertIn("absent", out)
+
+    def test_existing_template_supplies_the_effort_to_the_renderer(self):
+        template = self.cfg / "chat-template-sglang.jinja"
+        template.write_text("lean")
+        (self.script.parent / where("patch-template.py")).write_text(
+            "from pathlib import Path\nimport sys\np = Path(sys.argv[2])\n"
+            "p.write_text('new ' + p.read_text())\n")
+        rc, out, _ = self.switch("stock", "--boot-only")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(template.read_text(), "new lean")
+
+    def test_switch_publishes_the_template_once_and_keeps_its_mode(self):
+        template = self.cfg / "chat-template-sglang.jinja"
+        template.write_text("previous")
+        template.chmod(0o640)
+        rc, out, _ = self.switch("stock", "--boot-only")
+        self.assertEqual(rc, 0, out)
+        revision = re.search(r" --revision (\w+)", self.sgl.read_text())[1]
+        self.assertEqual(template.read_text(), "template for " + revision)
+        self.assertEqual(template.stat().st_mode & 0o777, 0o640)
+        stamp = template.stat().st_mtime_ns
+        rc, out, _ = self.switch("stock", "--boot-only")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(template.stat().st_mtime_ns, stamp)
+        self.assertFalse(list(self.cfg.glob(".switch-template.*")))
 
     def test_selecting_text_after_video_only_replaces_the_boot_choice(self):
         video = "qwen38-video.service"

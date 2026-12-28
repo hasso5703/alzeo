@@ -327,9 +327,22 @@ unit_pending_unlock(){
 # installer reads preferences, then compare under the writer lock. Unlike
 # a Load, an install may repair a missing or incomplete wait. Track those
 # states too. stat also works for old root-only units needing mode repair.
+unit_switch_stamp(){
+  if [[ -L $1 || -e $1 && ( ! -f $1 || -s $1 ) ]]; then
+    echo "ERROR: unexpected switch stamp at $1. Check this path before switching." >&2
+    return 1
+  fi
+}
 unit_render_generation(){
   local file d="${CONFIG_DIR:-$HOME/.config/qwen38}/pending" n="${1##*/}"
   local -a files=()
+  # This is an empty marker, never a service file. A switch replaces its
+  # inode. Never open a custom file or a link found in its place.
+  if [ "$n" = switch-generation ]; then
+    unit_switch_stamp "$1" || return 1
+    if [ -e "$1" ]; then LC_ALL=C TZ=UTC stat -c '%d:%i:%f:%s:%y:%z' -- "$1"; else echo absent; fi
+    return
+  fi
   [ "${2:-}" = pending ] || files+=("$1")
   if [ "$n" = launch-flash.sh ]; then
     files+=("$d/$n" "$LANES_UNIT_DIR/qwen38-flash.service")
@@ -355,7 +368,7 @@ unit_render_check(){
   local now
   [ -n "${unit_render_inputs[$1]:-}" ] || return 0
   now="$(unit_render_generation "$1")" && [ "$now" = "${unit_render_inputs[$1]}" ] || {
-    echo "ERROR: $1 or its update changed since rendering began. Retry the install." >&2
+    echo "ERROR: $1 or its update changed since rendering began. Retry the operation." >&2
     return 1
   }
 }
@@ -1022,7 +1035,7 @@ unit_pending_clear(){  # $1 where a unit goes: it is in place, nothing waits for
 #   $1 the lane (27b|flash), $2 the switch target (arete and daisyrose say so), $3 the unit or launcher that
 #      will serve the checkpoint (read for the 1M window flag), $4 the cache it mounts,
 #      $5 the checkpoint's repo, $6 its revision.
-patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision
+patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision, optional staged template
   local lane="$1" choice="$2" unit="$3" hf="$4" repo="$5" rev="$6" out
   # 2) 1M YaRN patch on the target's cached config.json (27B pair only, and only
   #    if its unit uses it; flash serves its native window)
@@ -1048,11 +1061,10 @@ patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision
       || die "the fp8 KV cache declaration failed for $repo (the unit was NOT rewritten yet)"
   fi
   # 2b) regenerate the patched chat template FROM the target's own snapshot.
-  # One template file per engine; the served template always follows the served
-  # model. Read at service startup only, so writing it now is safe.
+  # The switch renders a private copy until the invocation is ready.
   out="${CONFIG_DIR:-$HOME/.config/qwen38}/chat-template-sglang.jinja"
   [ "$lane" = "flash" ] && out="${CONFIG_DIR:-$HOME/.config/qwen38}/chat-template-flashnext.jinja"
-  python3 "$(_lanes_dir)/patch-template.py" "$hf" "$out" "$rev" "$repo" \
+  python3 "$(_lanes_dir)/patch-template.py" "$hf" "${7:-$out}" "$rev" "$repo" \
     || die "template patch failed for $repo (the unit was NOT rewritten yet)"
 }
 # The lane that serves or loads now, by its unit, whatever starts at boot; nothing when none does. One at most, as each

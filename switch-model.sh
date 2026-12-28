@@ -161,8 +161,9 @@ fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the r
     # Invalidate any earlier install decision, even if a later boot command fails.
     local generation stamp="$CONFIG_DIR/switch-generation"
     unit_stage_locked || exit 1
-    if [[ -L $stamp || -e $stamp && ( ! -f $stamp || -s $stamp ) ]]; then
-      echo "ERROR: unexpected switch stamp at $stamp. Check this path before switching." >&2
+    unit_switch_stamp "$stamp" || exit 1
+    if [ -z "${unit_render_inputs[$stamp]:-}" ]; then
+      echo "ERROR: the snapshot of $stamp is missing. Retry the switch." >&2
       exit 1
     fi
     # A later switch can select a different unit without touching this
@@ -3370,17 +3371,8 @@ docker run --rm --init --network host --user "$(ckpt_fetch_user)" \
 fetched "$TARGET_REPO @ ${TARGET_REV:0:12}"
 unit_render_check "$INVOCATION" || exit 1
 
-# 2, 2a, 2b) the fetched checkpoint's own files, patched for what will serve them: one function
-# lanes.sh holds, which the switch calls here with the unit in place, and the cockpit's
-# apply_pending (patch_waiting_checkpoint) with the unit that waited, once that unit is in place,
-# each with the cache that unit mounts. A Load's prepare (prepare-lane.sh) does not call it since
-# v1.53.1: in --fetch, fetched() ends the run before this line, and a Load poses a wait through
-# apply_pending, which patches after the pose (sixth review of v1.52.0, 2026-11-19, GLM 5.3: the
-# Load's --fetch stopped right after the download, and a lane serving its target with an update
-# waiting restarted on a config the switch's steps never patched, which does not load in 1M).
-patch_served_checkpoint "$TARGET_LANE" "$CHOICE" "$TARGET_UNIT" "$HF_CACHE" "$TARGET_REPO" "$TARGET_REV"
-
-# 3) point the target unit at the exact checkpoint. For the 27B pair, rewrite
+# Keep the checkpoint template and the target invocation together through
+# the boot change. For the 27B pair, rewrite
 #    ONLY --model-path/--revision (the draft's own revision flag has a
 #    different name and is never touched). For flash, refresh --revision to
 #    the repo pin. The 27B unit is installed with sudo, so it is staged at a
@@ -3396,29 +3388,88 @@ BOOT_ADDED=0
 BOOT_REMOVED=()
 rewrite_saved=""
 rewrite_dest=""
+TEMPLATE_DIR=""
+TEMPLATE_OLD=""
+TEMPLATE_PUBLISH=0
+INVOCATION_READY=0
 SWITCH_COMMITTED=0
+
+# All checkpoints of an engine read the same template at startup. Keep
+# the old bytes, mode and timestamp with the invocation until boot commits.
+template_stamp(){
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %h -- "$1")" = 1 ] &&
+    LC_ALL=C TZ=UTC stat -c '%f:%s:%y' -- "$1" && sha256sum < "$1"
+}
+template_put(){
+  unit_stage_locked && unit_render_check "$TEMPLATE" || return 1
+  [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE_DIR/next")" ] || return 1
+  if cmp -s "$TEMPLATE" "$TEMPLATE_DIR/next"; then
+    TEMPLATE_NEXT="$TEMPLATE_OLD"
+    return 0
+  fi
+  TEMPLATE_PUBLISH=1
+  mv -fT -- "$TEMPLATE_DIR/next" "$TEMPLATE" &&
+    [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE")" ]
+}
+template_recoverable(){
+  # A signal can arrive before the atomic rename. Do not overwrite
+  # another writer's edits or remove them to restore an absent template.
+  if [ -f "$TEMPLATE_DIR/next" ]; then unit_render_check "$TEMPLATE"; return; fi
+  [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE")" ] || return 1
+  [ -z "$TEMPLATE_OLD" ] || [ "$TEMPLATE_OLD" = "$(template_stamp "$TEMPLATE_DIR/previous")" ]
+}
+template_restore(){
+  template_recoverable || return 1
+  [ ! -f "$TEMPLATE_DIR/next" ] || return 0
+  if [ -n "$TEMPLATE_OLD" ]; then
+    mv -fT -- "$TEMPLATE_DIR/previous" "$TEMPLATE" &&
+      [ "$TEMPLATE_OLD" = "$(template_stamp "$TEMPLATE")" ]
+  else
+    rm -f -- "$TEMPLATE"
+  fi
+}
+switch_recovery_paths(){
+  if [ -n "$rewrite_saved" ]; then echo "Previous settings saved in $rewrite_saved" >&2; fi
+  if [ -n "$TEMPLATE_OLD" ]; then
+    echo "Check the previous template in $TEMPLATE_DIR/previous" >&2
+  elif (( TEMPLATE_PUBLISH )); then
+    echo "The previous template was absent. Check $TEMPLATE before reverting." >&2
+  fi
+}
 switch_cleanup(){
-  local rc=$? reload=0 undo=0
-  trap - EXIT INT TERM HUP
+  trap '' INT TERM HUP PIPE
+  local rc=$1 reload=0 undo=0 keep=0
+  trap - EXIT
   set +e
   rm -f -- "$TMP_UNIT"
   if (( ! SWITCH_COMMITTED )); then
     unit_boot_undo "$TARGET_UNIT_NAME" "$BOOT_ADDED" "${BOOT_REMOVED[@]}" || undo=$?
     if (( undo )); then echo "ERROR: check the boot selection before restarting." >&2; fi
     if (( undo >= 2 )); then
-      if [ -n "$rewrite_saved" ]; then echo "Previous settings saved in $rewrite_saved" >&2; fi
+      if ! unit_stage_locked || ! unit_rewrite_verify || [ "$TEMPLATE_NEXT" != "$(template_stamp "$TEMPLATE")" ]; then
+        echo "ERROR: check the selected settings and $TEMPLATE before restarting." >&2
+      fi
+      switch_recovery_paths
       if [ -n "$CEIL_BACK" ]; then echo "Previous proxy ceiling saved in $CEIL_BACK" >&2; fi
       sudo systemctl daemon-reload || echo "ERROR: systemd could not reload the selected settings." >&2
       exit "$rc"
     fi
   fi
   if unit_stage_locked; then
+    # Check both files before undoing either one. A third party may have
+    # edited them after enable. A failed install itself can be partial.
+    if (( ! SWITCH_COMMITTED && TEMPLATE_PUBLISH )) && ! template_recoverable; then keep=1; fi
     if (( ! SWITCH_COMMITTED )) && [ -n "$rewrite_dest" ]; then
       reload=1
-      if ! unit_rewrite_restore; then
-        echo "ERROR: could not restore $rewrite_dest. Previous settings saved in $rewrite_saved" >&2
-        rewrite_saved=""
+      if (( INVOCATION_READY )) && [ "$(unit_stage_digest "$rewrite_dest")" != "$rewrite_expected" ]; then
+        keep=1
       fi
+      if (( ! keep )) && ! unit_rewrite_restore; then keep=1; fi
+    fi
+    if (( ! SWITCH_COMMITTED && TEMPLATE_PUBLISH && ! keep )) && ! template_restore; then keep=1; fi
+    if (( keep )); then
+      echo "ERROR: check $TEMPLATE and its invocation before restarting. Recovery files kept in $TEMPLATE_DIR" >&2
+      switch_recovery_paths
     fi
     if (( ! SWITCH_COMMITTED && CEIL_RESTORE )); then
       reload=1
@@ -3430,18 +3481,51 @@ switch_cleanup(){
     if (( reload )); then
       sudo systemctl daemon-reload || echo "ERROR: systemd could not reload the restored settings." >&2
     fi
-    if [ -n "$rewrite_saved" ]; then rm -f -- "$rewrite_saved"; fi
+    if (( ! keep )) && [ -n "$TEMPLATE_DIR" ] && [ ! -L "$TEMPLATE_DIR" ]; then
+      rm -f -- "$TEMPLATE_DIR/previous" "$TEMPLATE_DIR/next"
+      rmdir -- "$TEMPLATE_DIR" || echo "WARNING: check the template staging folder $TEMPLATE_DIR" >&2
+    fi
+    if (( ! keep )) && [ -n "$rewrite_saved" ]; then rm -f -- "$rewrite_saved"; fi
     if [ -n "$CEIL_BACK" ]; then rm -f -- "$CEIL_BACK"; fi
     if ((${#SWITCH_STAGES[@]})); then rm -f -- "${SWITCH_STAGES[@]}"; fi
   elif (( ! SWITCH_COMMITTED )); then
-    echo "ERROR: configuration directory replaced. Check the target and proxy ceiling before restarting." >&2
+    echo "ERROR: configuration directory replaced. Check the target, template and proxy ceiling before restarting." >&2
+    switch_recovery_paths
   fi
   exit "$rc"
 }
-trap switch_cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+trap 'switch_cleanup $?' EXIT
+trap 'trap "" INT TERM HUP PIPE; exit 130' INT
+trap 'trap "" INT TERM HUP PIPE; exit 143' TERM
+trap 'trap "" INT TERM HUP PIPE; exit 129' HUP
+trap 'trap "" INT TERM HUP PIPE; exit 141' PIPE
+
+# 2, 2a, 2b) the fetched checkpoint's own files, patched for what will serve them: one function
+# lanes.sh holds, which the switch calls here with the unit in place, and the cockpit's
+# apply_pending (patch_waiting_checkpoint) with the unit that waited, once that unit is in place,
+# each with the cache that unit mounts. A Load's prepare (prepare-lane.sh) does not call it since
+# v1.53.1: in --fetch, fetched() ends the run before this line, and a Load poses a wait through
+# apply_pending, which patches after the pose (sixth review of v1.52.0, 2026-11-19, GLM 5.3: the
+# Load's --fetch stopped right after the download, and a lane serving its target with an update
+# waiting restarted on a config the switch's steps never patched, which does not load in 1M).
+TEMPLATE="$CONFIG_DIR/chat-template-sglang.jinja"
+if [ "$TARGET_LANE" = flash ]; then TEMPLATE="$CONFIG_DIR/chat-template-flashnext.jinja"; fi
+TEMPLATE_DIR="$(mktemp -d "$CONFIG_DIR/.switch-template.XXXXXXXX")"
+[ ! -L "$TEMPLATE" ] || die "cannot inspect the current template $TEMPLATE"
+unit_render_begin "$TEMPLATE"
+if [ -e "$TEMPLATE" ] || [ -L "$TEMPLATE" ]; then
+  TEMPLATE_OLD="$(template_stamp "$TEMPLATE")" || die "cannot inspect the current template $TEMPLATE"
+  cp --preserve=mode,timestamps -- "$TEMPLATE" "$TEMPLATE_DIR/previous"
+  [ "$TEMPLATE_OLD" = "$(template_stamp "$TEMPLATE_DIR/previous")" ] || die "cannot verify the backup of $TEMPLATE"
+  # The patcher reads the old template to retain the selected reasoning effort.
+  cp -- "$TEMPLATE_DIR/previous" "$TEMPLATE_DIR/next"
+  chmod u+rw "$TEMPLATE_DIR/next"
+fi
+patch_served_checkpoint "$TARGET_LANE" "$CHOICE" "$TARGET_UNIT" "$HF_CACHE" "$TARGET_REPO" "$TARGET_REV" "$TEMPLATE_DIR/next"
+unit_stage_digest "$TEMPLATE_DIR/next" >/dev/null || die "no complete template for $TARGET_REPO"
+if [ -n "$TEMPLATE_OLD" ]; then chmod --reference="$TEMPLATE_DIR/previous" "$TEMPLATE_DIR/next"; fi
+TEMPLATE_NEXT="$(template_stamp "$TEMPLATE_DIR/next")" || die "cannot verify the new template"
+
 # Reject an invalid legacy proxy setting or staging path before rewriting
 # the service or launcher and dropping the update based on its old bytes.
 ORIGINAL_BOOT_STATE="$(unit_boot_state "$TARGET_UNIT_NAME")" || exit 1
@@ -3567,6 +3651,8 @@ else
   fi
 fi
 
+INVOCATION_READY=1
+template_put || die "cannot publish the verified template for $TARGET_REPO"
 # 3b) Install the legacy ceiling only after the target was verified.
 if [ -n "$CEIL" ]; then
   CEIL_RESTORE=1
@@ -3615,6 +3701,8 @@ done
 unit_boot_check "$TARGET_UNIT_NAME" "${BOOT_REMOVED[@]}" || die "could not confirm the new boot selection"
 sudo systemctl daemon-reload
 unit_stage_locked && unit_rewrite_verify || die "the new configuration or its pending update changed during the switch"
+if [ -z "$rewrite_dest" ]; then unit_render_check "$INVOCATION" || exit 1; fi
+[ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE")" ] || die "the template changed during the switch"
 # Only consume an obsolete wait after the boot selection succeeded.
 SWITCH_COMMITTED=1
 unit_rewrite_commit
