@@ -5056,6 +5056,8 @@ fi
 if [ "\$( { "\$OPENCODE_BIN" --version 2>/dev/null || true; } | tail -1 | { grep -Eo '[0-9]+\\.[0-9]+\\.[0-9]+' || true; } | tail -1 | cut -d. -f1 )" != "2" ]; then
   echo "oc: \$OPENCODE_BIN is not OpenCode 2, but this box chose ./install.sh --opencode 2. Re-run ./install.sh, or remove the other opencode from your PATH." >&2
 fi
+$(declare -f oc_forward_unchanged)
+if oc_forward_unchanged "\$@"; then exec "\$OPENCODE_BIN" "\$@"; fi
 # --auto goes LAST: opencode's parser rejects global flags before a
 # subcommand (opencode --auto run ... prints the help instead of running)
 exec "\$OPENCODE_BIN" "\$@" --auto
@@ -5083,6 +5085,8 @@ if [ ! -x "\$OPENCODE_BIN" ]; then
   echo "oc: opencode is not installed. Re-run ./install.sh in $REPO_DIR: it installs the opencode this repo tests ($OPENCODE_VERSION)." >&2
   exit 127
 fi
+$(declare -f oc_forward_unchanged)
+if oc_forward_unchanged "\$@"; then exec "\$OPENCODE_BIN" "\$@"; fi
 # --yolo goes LAST: opencode's parser rejects global flags before a
 # subcommand (opencode --yolo run ... prints the help instead of running)
 exec "\$OPENCODE_BIN" "\$@" --yolo

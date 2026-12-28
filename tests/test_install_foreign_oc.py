@@ -39,6 +39,43 @@ def run(existing=None, on_path=True):
 
 
 class AForeignOcIsLeftAlone(unittest.TestCase):
+    def test_only_interactive_use_and_run_get_automatic_approval(self):
+        for major, flag in (("1", "--yolo"), ("2", "--auto")):
+            with self.subTest(major=major), tempfile.TemporaryDirectory(prefix="my home ") as d:
+                root = pathlib.Path(d)
+                oc = root / ".local/bin/oc"
+                binary = root / ".opencode/bin/opencode"
+                binary.parent.mkdir(parents=True)
+                binary.write_text('#!/bin/sh\nif [ "$1" = --version ]; then echo "$OC_SERVE_MAJOR.0.0"; exit; fi\n'
+                                  'printf "%s\\0" "$OPENCODE_CONFIG" "$@"\n')
+                binary.chmod(0o700)
+                config = root / ".config/qwen38/opencode.json"
+                config.parent.mkdir(parents=True)
+                config.write_text("{}")
+                env = {"HOME": d, "PATH": "/usr/bin:/bin", "CONFIG_DIR": str(config.parent), "REPO_DIR": "/repo",
+                       "OC_OUT_CAP": "200000", "OC_OUT": "200000", "OC_SERVE_MAJOR": major,
+                       "OPENCODE_VERSION": "1.19.6", "OPENCODE2_VERSION": "2.5.1"}
+                subprocess.run(["bash", "-c", "set -euo pipefail\n" + BLOCK], check=True, timeout=10,
+                               capture_output=True, env=env)
+                utilities = (["models"], ["models", "my provider"], ["stats"], ["debug", "config"],
+                             ["session", "list"], ["--print-logs", "models"], ["--log-level", "INFO", "stats"],
+                             ["--log-level=DEBUG", "session", "list"], ["--help"], ["--version", "--help"],
+                             ["run", "--auto=false", "ask each time"], ["run", "--", "a message"],
+                             ["run", "text", flag], ["--", "models"])
+                specific = ([["agent", "list"], ["--pure", "models"], ["providers", "list"]] if major == "1"
+                            else [["--standalone", "models"], ["--server", "http://local", "stats"],
+                                  ["models", "--standalone"], ["service", "status"]])
+                interactive = ([], ["."], ["./models"], ["--prompt", "models"], ["run", "session"],
+                               ["run", "two words", ""], ["--log-level", "INFO", "run", "models"])
+                for args in (*utilities, *specific, *interactive):
+                    with self.subTest(argv=args):
+                        out = subprocess.check_output([str(oc), *args], env=env, timeout=5).decode()
+                        if args[:1] == ["--version"]:
+                            self.assertEqual(out, major + ".0.0\n")
+                            continue
+                        expected = [str(config), *args] + ([flag] if args in interactive else [])
+                        self.assertEqual(out.split("\0"), [*expected, ""])
+
     def test_a_managed_launcher_follows_the_major_even_when_another_oc_comes_first(self):
         start = TEXT.index('      OC_START="oc"')
         summary = TEXT[start:TEXT.index('      OC_READS=', start)]

@@ -2197,6 +2197,29 @@ our_launcher(){
   esac
 }
 
+# Embedded in both oc scripts. Listing models and other administrative
+# commands reject --auto and --yolo. A word in the request or a project
+# directory such as ./models must not be mistaken for a subcommand.
+oc_forward_unchanged(){
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --|--auto|--auto=*|--no-auto|--yolo|--yolo=*|--no-yolo) return 0 ;;
+    esac
+  done
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --standalone|--print-logs|--pure|--log-level=*|--server=*) shift ;;
+      --log-level|--server) [ "$#" -ge 2 ] || return 0; shift 2 ;;
+      -h|--help|-v|--version|--completions|--wizard) return 0 ;;
+      models|stats|debug|session|auth|providers|agent|plugin|plug|mcp|acp|serve|upgrade|update|uninstall) return 0 ;;
+      api|machine|pair|service|reload|completion|db|export|import|github|pr|attach|web|mini) return 0 ;;
+      *) return 1 ;;
+    esac
+  done
+  return 1
+}
+
 # The direct command when a user manages their own oc. Select the local
 # config explicitly, with no switch granting permission to run tools.
 oc_manual_command(){

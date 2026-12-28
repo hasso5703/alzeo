@@ -4,9 +4,17 @@ What the installer writes for [opencode](https://opencode.ai), why each piece is
 
 ## In short
 
-The installer writes a ready-to-use provider config, an `oc` launcher (on OpenCode 2, the default
-since v1.56.0, it appends `--auto`; on 1.x it lifts opencode's hidden 32K output cap), limits that
-cannot 400, reasoning-effort variants, and a chat template patched for agentic clients.
+The installer writes a provider config, an `oc` launcher, model limits,
+reasoning-effort variants and a chat template for agentic clients.
+On OpenCode 1.x the launcher also lifts the hidden 32K output cap.
+
+For interactive sessions and `oc run`, the launcher normally adds
+`--auto` on OpenCode 2 or `--yolo` on 1.x. This can approve tool calls
+without asking you. If you supply an approval flag or the `--` argument
+separator, the launcher passes your arguments through unchanged.
+Administrative commands such as `oc models`, `oc stats` and
+`oc session list` also run without an added flag.
+
 `./install.sh --no-opencode` installs the API and nothing else, and the choice sticks. What each piece is for, and why the config points at the proxy port rather than the
 engine: below.
 
@@ -147,7 +155,8 @@ Since v1.56.0 (2026-11-20, replacing the opt-in of 2026-10-22) OpenCode 2 is the
 
 What the 2.x server is, measured on 2.3.0 on this box (the binary, its answers and its bundle, 2026-11-14 and 15):
 
-- `serve` takes `--hostname --port --cors --service` and the globals, and no `--yolo`: `oc` launches 2.x with `--auto`, which approves every tool call no rule asks about (a rule of yours still asks, a deny still stops).
+- `serve` takes `--hostname --port --cors --service` and the globals.
+  The launcher passes `oc serve` through without adding `--auto`.
 - the unit's `ExecStart` says `--print-logs --log-level info`: 2.x refuses the capitals 1.x wants (`Invalid value for flag --log-level: "INFO"`), so the flag's case follows the major.
 - the health probe is `GET /api/info`, JSON behind the Basic auth, and it must be read as JSON: `/global/health` answers the app's HTML page with a 200 on 2.x (the 1.x health route), so a probe that takes any 200 certifies a dead server.
 - `/api/config`, `/api/provider`, `/api/model` answer the provider options after resolving `{file:...}`: the box's API key came back in clear on each of them, and `/api/credential` carries stored secrets too. The Agent relay reads these answers, scrubs every secret and refuses what it cannot read (compressed, not JSON, oversized), and asks for identity encoding to begin with. A path is classified after normalizing it, because the server's router answers `/api//config` and `/foo/../api/config` as `/api/config`.
