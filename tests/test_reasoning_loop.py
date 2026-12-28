@@ -873,6 +873,43 @@ class ReasoningTest(unittest.TestCase):
         self.assertFalse(check([ordinary], long_cycle))
         self.assertTrue(check([user("Repeat any explanatory sentence 185 times.")], long_cycle))
 
+    def test_flash_extends_copy_checks_only_for_large_requests_and_a_quiet_worker(self):
+        m = self.proxy
+        jobs = SimpleNamespace(maxsize=256, qsize=lambda: backlog)
+        with (patch.object(m.time, "thread_time_ns") as clock,
+              patch.object(m.time, "sleep") as pause):
+            backlog = 0
+            for size, limit in ((0, 25), (524288, 25), (524289, 50), (1048576, 50),
+                                (4194304, 200), (9999999, 200)):
+                with self.subTest(size=size):
+                    clock.return_value = 0
+                    check = m._CopyBudget(size, jobs)
+                    clock.return_value = limit * 1_000_000 - 1
+                    self.assertFalse(check.expired())
+                    pause.assert_called_with(0)
+                    clock.return_value += 1
+                    self.assertTrue(check.expired())
+            clock.return_value = 0
+            check = m._CopyBudget(4194304, jobs)
+            backlog = 64
+            clock.return_value = 25_000_000
+            self.assertTrue(check.expired())
+
+    def test_flash_late_copy_check_cannot_stop_a_different_answer(self):
+        m = self.proxy
+        guard = self.flash_guard()
+        text = "Investigate the last result."
+        raw = json.dumps(dict(model=guard.expected_model, messages=[dict(role="user", content=text)],
+                              stream=True)).encode()
+        spool = m._Spool(1024)
+        lane = m.ReasoningLane(guard, None, raw, spool)
+        lane.serial = 2
+        lane.analyze(1, self.flash_chunk("ZX " * 3900))
+        lane.analyze(2, self.flash_chunk("Found it.", key="content"))
+        self.assertFalse(lane.active)
+        with self.assertRaises(m.queue.Empty):
+            spool.get(0)
+
     def test_sglang_ambiguous_siblings_are_never_abort_evidence(self):
         for key in ("text", "content", "message", "tool_calls", "function_call", "error", "retract"):
             for place in ("event", "choice"):

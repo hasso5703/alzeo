@@ -8083,6 +8083,29 @@ def tool_targets(calls):
     return hits
 
 
+class _CopyBudget:
+    """CPU limit for checking a possible copy, after a repeated passage."""
+    def __init__(self, size=0, jobs=None):
+        now = time.thread_time_ns()
+        slices = min(8, max(1, (size + 524287) // 524288))
+        self.end = now + slices * 25_000_000
+        self.check_at = now + 2_000_000
+        self.jobs = jobs
+
+    def expired(self):
+        now = time.thread_time_ns()
+        if now >= self.end:
+            return True
+        if self.jobs is not None and now >= self.check_at:
+            # Never keep scanning a large request at the expense of an
+            # accumulating queue of unexamined events from other streams.
+            if self.jobs.qsize() >= self.jobs.maxsize // 4:
+                return True
+            self.check_at = now + 2_000_000
+            time.sleep(0)  # let runnable relay threads take their turn
+        return False
+
+
 class ReasoningLoopGuard:
     """Only stop sustained verbatim cycles in a single explicit thinking channel.
 
@@ -8112,6 +8135,7 @@ class ReasoningLoopGuard:
         self.expected_model = expected_model
         self.expected_id = expected_id
         self.flash = bool(expected_id and expected_model == "qwen3.8-flash-next")
+        self.request_size = 0
         self.trimmed = False
         self.word = None
         self.started = False
@@ -8367,7 +8391,7 @@ class ReasoningLoopGuard:
         standalone = re.compile(r"(?<!\w)" + term + r"(?!\w)") if term else None
         carry = ""
         for message in messages:
-            if not isinstance(message, dict) or time.thread_time_ns() >= self.task_deadline:
+            if not isinstance(message, dict) or self.task_deadline.expired():
                 return True
             role = message.get("role")
             if role not in ("system", "developer", "user", "tool", "assistant"):
@@ -8382,10 +8406,10 @@ class ReasoningLoopGuard:
             nonempty = False
             for block in blocks:
                 text = block.get("text") if isinstance(block, dict) else block
-                if not isinstance(text, str) or time.thread_time_ns() >= self.task_deadline:
+                if not isinstance(text, str) or self.task_deadline.expired():
                     return True
                 for pos in range(0, len(text), 4096):
-                    if time.thread_time_ns() >= self.task_deadline:
+                    if self.task_deadline.expired():
                         return True
                     chunk = text[pos:pos+4096].casefold()
                     nonempty |= bool(chunk.strip())
@@ -8435,7 +8459,7 @@ class ReasoningLoopGuard:
             if any(k in request for k in ("response_format", "json_schema", "grammar", "regex", "ebnf",
                                            "structured_outputs", "guided_json", "guided_regex", "guided_grammar")):
                 return True
-            deadline = self.task_deadline = time.thread_time_ns() + 25_000_000
+            deadline = self.task_deadline = _CopyBudget(self.request_size, ReasoningLane.jobs)
             if self._word_task(messages):
                 return True
         if self.period == 3:
@@ -8445,7 +8469,7 @@ class ReasoningLoopGuard:
             pieces = tuple(left + right for left in variants for right in variants)
         if isinstance(messages, list):
             for message in reversed(messages):
-                if deadline is not None and time.thread_time_ns() >= deadline:
+                if deadline is not None and deadline.expired():
                     return True
                 if not isinstance(message, dict) or message.get("role") not in ("user", "tool"):
                     continue
@@ -8464,7 +8488,7 @@ class ReasoningLoopGuard:
 
     def clear_at_every_phase(self, request, size):
         """Only after a stale, negative copy check. No text leaves this generation."""
-        deadline = time.thread_time_ns() + 25_000_000
+        deadline = _CopyBudget()
         cycle = self.tail[-self.period:]
         compact = "".join(cycle.split())
         if len(compact) < 24 and self.period < 96:
@@ -8502,7 +8526,7 @@ class ReasoningLoopGuard:
             value = stack.pop()
             if deadline is not None and isinstance(value, (dict, list)):
                 remaining -= len(value)
-                if remaining < 0 or time.thread_time_ns() >= deadline:
+                if remaining < 0 or deadline.expired():
                     return True
             if isinstance(value, dict):
                 stack.extend(value.values())
@@ -8535,7 +8559,7 @@ class ReasoningLoopGuard:
                         continue
                     if deadline is not None:
                         remaining -= len(block) + (len(text) if nested else 0)
-                        if remaining < 0 or (nested and time.thread_time_ns() >= deadline):
+                        if remaining < 0 or (nested and deadline.expired()):
                             return True
                     stack.extend(v for k, v in block.items() if k != key)
                     in_result = in_result or block.get("type") == "tool_result"
@@ -8557,7 +8581,7 @@ class ReasoningLoopGuard:
             elif (isinstance(value, str) and len(value) >= shortest
                   and self._copied(value, "", pieces, excerpts, deadline)[0]):
                 return True
-        return deadline is not None and time.thread_time_ns() >= deadline
+        return deadline is not None and deadline.expired()
 
     @staticmethod
     def _table_run(lines):
@@ -8667,7 +8691,7 @@ class ReasoningLoopGuard:
         width = len(pieces[0])
         # Bound temporary storage even for multi-megabyte tool results.
         for start in range(0, len(text), 16384):
-            if deadline is not None and time.thread_time_ns() >= deadline:
+            if deadline is not None and deadline.expired():
                 return True, "", None
             chunk = text[start:start+16384]
             # Split short fragments directly. For long ASCII text, avoid
@@ -8839,6 +8863,8 @@ class ReasoningLane:
                         self.spool.put("loop", str(serial).encode(), capped=False)
                     return
                 args = ReasoningLoopGuard.unambiguous(raw)
+                if getattr(self.guard, "flash", False):
+                    self.guard.request_size = len(raw)
                 if (not isinstance(args, dict) or args.get("stream") is not True
                         or type(args.get("n", 1)) is not int or args.get("n", 1) != 1
                         or (self.guard.expected_id is not None and args.get("model") != self.guard.expected_model)
