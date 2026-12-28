@@ -1069,8 +1069,38 @@ class ReasoningTest(unittest.TestCase):
         self.assertGreater(len(page), 65536)
         self.assertFalse(copy(page, r"C:\src\project\file.py"))
         self.assertFalse(copy(page, r"C:\users\alice\file.py"))
+        self.assertFalse(copy(page, 'step "build" ok\n', r"C:\src\project\file.py"))
+        self.assertFalse(copy(page, 'step "build" ok\n', r"C:\users\alice\file.py"))
+        for split in range(1, 7):
+            output = r'Z\u0009X"'
+            self.assertTrue(copy(page, 'after "' + output[:split], output[split:]))
+        for sep in (r"\t", r"\n", r"\r", r"\f", r"\\t"):
+            self.assertTrue(copy(page, 'after "Z' + sep[:1], sep[1:] + 'X"'))
         self.assertTrue(copy(page, "field: \\", r"u005a\u0058"))
         self.assertTrue(copy("  ", "[", page, r'"\t"]'))
+
+    def test_diagnostic_quotes_and_paths_do_not_disable_copy_checks(self):
+        user = dict(role="user", content="Explain what went wrong.")
+        for flash in (True, False):
+            guard = self.flash_guard() if flash else self.proxy.ReasoningLoopGuard(False)
+            cycle = "Déjà résolu. "
+            event = self.flash_chunk if flash else chat
+            self.assertTrue(guard.feed(event(cycle * 850)))
+            for value in (r'grep -n "a\|b" f.py', r'Error: "x.ini" missing in C:\app',
+                          r'git grep "abc" src\lib', 'step "build" ok\n' + "C:\\src\\m.c compiled\n" * 4000):
+                tool = dict(role="tool", content=value)
+                messages = [user, tool, user]
+                if len(value) < 65536:
+                    call = {"function": {"name": "sh", "arguments": json.dumps({"cmd": value})}}
+                    messages.insert(1, dict(role="assistant", tool_calls=[call]))
+                with self.subTest(flash=flash, size=len(value)):
+                    self.assertFalse(guard.copies_request(dict(messages=messages)))
+            for value in ('note "x" file ' + json.dumps(cycle * 500) + " other",
+                          'step "build" ' + "C:\\src\\m.c compiled\n" * 4000 + json.dumps(cycle * 500),
+                          'raw "x" ' + r'"\u0044\u00e9j\u00e0 r\u00e9solu." trailing'):
+                tool = dict(role="tool", content=value)
+                with self.subTest(flash=flash, size=len(value)):
+                    self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
 
     def test_flash_shared_stems_only_veto_full_phrases(self):
         guard = self.flash_guard()
@@ -1108,6 +1138,9 @@ class ReasoningTest(unittest.TestCase):
                      "Vérifie le décalage sur chaque ligne."):
             with self.subTest(text=text):
                 self.assertFalse(guard.copies_request(dict(messages=[dict(role="user", content=text)])))
+                self.assertFalse(guard.copies_request(dict(messages=[
+                    dict(role="system", content="You are a helpful programming assistant."),
+                    dict(role="user", content=text)])))
         for text in ("Fix the parser and print the country codes.", "Explain each row. Then fill the status column.",
                      "Vérifie chaque ligne et affiche sa catégorie.", "Check the country codes for 4035 entries."):
             with self.subTest(text=text):
@@ -1119,6 +1152,12 @@ class ReasoningTest(unittest.TestCase):
         guard = self.flash_guard()
         self.assertTrue(guard.feed(self.flash_chunk("FR " * 4035)))
         for instruction in ("Change each line to the ISO country code for France.",
+                            "Fix the alignment so each line shows the country code of France.",
+                            "Fix the alignment using the country code of France for each line.",
+                            "Fix the grid so each row contains the country code of France.",
+                            "Fix the grid to display the country code of France for each row.",
+                            "Corrige la grille pour que chaque ligne indique le code pays de la France.",
+                            "Vérifie le décalage et mets le code pays de la France sur chaque ligne.",
                             "Modifie chaque ligne pour mettre le code pays de la France.",
                             "Correct each row to use the country code for France.",
                             "Check each line and give the ISO country code for France.",
@@ -1130,6 +1169,11 @@ class ReasoningTest(unittest.TestCase):
         more = [{"text": "Fix the parser of ISO country codes."},
                 {"text": " Then give the resulting values for 4035 records."}]
         self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=more)])))
+        for role in ("system", "developer", "user", "tool"):
+            messages = [dict(role=role, content="Print the two-letter country code of France."),
+                        dict(role="user", content="Fix the alignment of each line.")]
+            with self.subTest(role=role):
+                self.assertTrue(guard.copies_request(dict(messages=messages)))
 
     def test_source_scan_budget_is_shared_across_calls_and_results(self):
         guard = self.flash_guard()

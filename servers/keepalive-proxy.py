@@ -8353,6 +8353,7 @@ class ReasoningLoopGuard:
     _operation = re.compile(r"loop(?!back)|copy(?!right)")
     _field_label = re.compile(r"[\w .-]{1,40}[:=]|\w{1,32}\s{1,8}\d")
     _embedded_json = re.compile(r'[\[{]\s{0,32}"')
+    _json_escape = re.compile(r'\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})')
     _diagnostic = re.compile(r"^\s*(?:please\s+)?(?:fix|check|explain|debug|change|correct|inspect|"
                              r"vérifie|corrige|explique|modifie)\b")
     _layout = re.compile(r"\b(?:indentation|parser|grid|align\w*|layout|décalage|affichage)\b")
@@ -8373,7 +8374,7 @@ class ReasoningLoopGuard:
                     and cls._multiplier.search(lower)))
 
     @classmethod
-    def _column_task(cls, text, single):
+    def _column_task(cls, text, diagnostic=None):
         if not ("status column" in text or "each line" in text or "deux lettres" in text
                 or (" row" in text and any(c in text for c in ("each row", "every row", "per row")))
                 or ("code" in text and any(c in text for c in ("country codes", "codes pays", "colonne de codes")))
@@ -8381,10 +8382,14 @@ class ReasoningLoopGuard:
             return False
         # A short request to debug layout is not a request to emit a
         # column. Keep numbers, output instructions and mixed tasks safe.
-        return (not single or len(text) > 256 or not cls._diagnostic.match(text) or not cls._layout.search(text)
-                or any(c.isdigit() or c in ".!?;\n" for c in text.strip().rstrip(".!?"))
-                or any(c in text for c in ("emit", "write", "return", "print", "output", "generate", "expand",
-                                           "fill ", "list ", "donne", "affiche", "écri", "produi", "génèr")))
+        # A preceding system message isn't part of the user's sentence.
+        return (not diagnostic or not cls._diagnostic.match(diagnostic) or not cls._layout.search(diagnostic)
+                or any(c.isdigit() or c in ".!?;\n" for c in diagnostic.strip().rstrip(".!?"))
+                or any(c in text for c in (
+                    "emit", "write", "return", "print", "output", "generate", "expand", "fill ", "list ",
+                    "show", "display", "give ", "contain", "so each", "so every", "country code of ",
+                    "country code for ", "donne", "affiche",
+                    "écri", "produi", "génèr", "indique", "mets ", "pour que", "code pays de ")))
 
     @classmethod
     def _stuck_word(cls, tail, clipped):
@@ -8467,13 +8472,25 @@ class ReasoningLoopGuard:
                     values.append(item)
             return True
 
+        def quoted_escape(text, quoted=False):
+            # A JSON string cannot cross a literal LF. A quoted label
+            # in an earlier log line says nothing about a path here.
+            if "\\" not in text or (not quoted and '"' not in text):
+                return False
+            for line in text.split("\n"):
+                begin = 0 if quoted else line.find('"')
+                if begin >= 0 and self._json_escape.search(line, begin):
+                    return True
+                quoted = False
+            return False
+
         def embedded(text, start, nested=False):
             # A tool may print a quoted JSON string, then a separate
             # metadata object. Do not lose escapes before that object.
             prefix = text[:start.start()] if start else text
             if "\\" in prefix:
                 quote = prefix.find('"')
-                if quote >= 0 and "\\" in prefix[quote:]:
+                if quote >= 0 and quoted_escape(prefix):
                     if not collect(prefix[quote:]):
                         return False
                     prefix = prefix[:quote]
@@ -8517,12 +8534,16 @@ class ReasoningLoopGuard:
                             if prefix in ("{", "[", '"'):
                                 return False
                         part = tail + piece
-                        quoted |= '"' in piece
-                        if quoted and "\\" in piece:
+                        if quoted_escape(part, quoted):
                             return False
                         if self._embedded_json.search(part) or ("\\u" in part and self._unicode_escape.search(part)):
                             return False
-                        tail = part[-33:]
+                        # Keep quote state at the beginning of the overlap.
+                        head, tail = part[:-33], part[-33:]
+                        if "\n" in head:
+                            quoted = '"' in head.rpartition("\n")[2]
+                        else:
+                            quoted |= '"' in head
                 return True
             return embedded(text, None)
 
@@ -8653,7 +8674,9 @@ class ReasoningLoopGuard:
                     if self._task_cue(sample, following):
                         return True
                     if term and stripped:
-                        if self._column_task(sample, len(blocks) == 1 and len(text) <= 256):
+                        single = role == "user" and not seen_user and len(blocks) == 1 and len(text) <= 256
+                        diagnostic = chunk if single else None
+                        if self._column_task(sample, diagnostic):
                             return True
                         continues = following[:1].isalnum() or following.startswith("_")
                         if term[0] in chunk and term[1] in chunk:
