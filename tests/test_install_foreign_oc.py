@@ -88,6 +88,8 @@ class AForeignOcIsLeftAlone(unittest.TestCase):
                                ["session", "--print-logs", "list"], ["stats", "--models"],
                                ["models", "--"], ["session", "list", "-n", "5"])
                 explicit = (["--standalone=false", "models"], ["models", "--standalone", "false"],
+                            ["models", "--auto=false"], ["--no-auto", "stats"],
+                            ["session", "list", "--no-yolo"], ["auth", "list", "--yolo=false"],
                             ["--server", "http://local", "session", "list"], ["stats", "--server=http://local"],
                             ["mcp", "list", "--standalone"], ["auth", "list", "--server", "http://local"],
                             ["debug", "config", "--server", "http://local"], ["--server=local", "models"],

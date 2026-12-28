@@ -14,7 +14,7 @@ without asking you. If you supply an approval flag or the `--` argument
 separator, the launcher skips its default approval flag.
 Administrative commands run without an added approval flag.
 
-On OpenCode 2, the managed launcher uses `--standalone` for `oc models`,
+On OpenCode 2, the managed launcher normally adds `--standalone` to `oc models`,
 `oc stats`, `oc session list`, `oc auth list`, `oc mcp list`,
 `oc debug agents` and `oc debug config`. Each starts a private server
 for that command. This can take longer than using a running service.
@@ -25,8 +25,11 @@ work. An existing service stays up.
 
 Explicit `--server` and `--standalone` choices take precedence. For
 example, `oc models --standalone=false` allows the background service
-to start. Running `opencode` directly also follows OpenCode's own
-defaults.
+to start. An approval flag such as `--auto` or `--yolo` before the
+`--` separator also makes the launcher pass the arguments through
+unchanged, even for a negative flag or an explicit false value.
+For example, the launcher adds no `--standalone` to `oc models --auto=false`.
+Running `opencode` directly follows OpenCode's own defaults.
 
 `./install.sh --no-opencode` installs the API and nothing else, and the choice sticks. What each piece is for, and why the config points at the proxy port rather than the
 engine: below.
