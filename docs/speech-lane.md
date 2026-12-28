@@ -46,11 +46,19 @@ queued job before recovery and again after reloading the service manager.
 It does not start speech or run the audio check. The separate
 `speech.unproved` marker records a round trip still to be checked.
 
-The round trip checks the running service before and after the audio test.
-If it starts speech just for the test, it checks that the same invocation
-is still running before stopping it and confirms the stop. A failed check
-leaves the proof pending. Check the service before retrying, especially if
-the installer was interrupted while speech was running.
+The round trip leaves a service it found running in place. Before a
+temporary start it records the need to stop speech in `speech.restore`.
+It checks the service invocation before stopping it, including while
+systemd is waiting to restart it after a crash. If the start reply is
+lost, the installer looks for the matching start job in the system
+journal. If it cannot identify that invocation, it leaves the service
+alone and reports the failure.
+
+If a temporary start is unresolved, check `systemctl status qwen38-speech`
+and make sure no one is using the service. When it is safe to stop it,
+run `sudo systemctl stop qwen38-speech` and retry the installer. It checks
+that the service is inactive with no main process or queued job before
+clearing `speech.restore`. A failed round trip still needs a new audio check.
 
 While DeepSeek V4.1 is running or enabled at boot, speech restarts and the
 round trip wait. With `--no-smoke`, `SPEECH_BOOT=1` can still enable speech

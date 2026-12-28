@@ -95,7 +95,8 @@ def run(text, fault, state=active, retry="", changed=None, version=boot, recover
         def one(f, b, stopped=False):
             r = subprocess.run(
                 ["/bin/bash", "-c", base + segment(text)],
-                env=dict(BOOT=b, HOME=name, PATH="/usr/bin:/bin", fault=f, RESUME_STOPPED=str(int(stopped))),
+                check=False,
+                env={"BOOT": b, "HOME": name, "PATH": "/usr/bin:/bin", "fault": f, "RESUME_STOPPED": str(int(stopped))},
                 text=True,
                 capture_output=True,
                 timeout=3,
@@ -130,7 +131,8 @@ class SpeechResume(unittest.TestCase):
             def attempt(*args, boot="0"):
                 return subprocess.run(
                     ["/bin/bash", "-c", prefix, "speech", *args],
-                    env=dict(HOME=name, PATH="/usr/bin:/bin", SPEECH_BOOT=boot),
+                    check=False,
+                    env={"HOME": name, "PATH": "/usr/bin:/bin", "SPEECH_BOOT": boot},
                     capture_output=True,
                     text=True,
                     timeout=3,
@@ -199,7 +201,7 @@ systemctl(){
 }
 """ + block
                 p = subprocess.run(["bash", "-c", script], env={"HOME": name, "PATH": "/usr/bin:/bin", "CHECK": check},
-                                   text=True, capture_output=True, timeout=5)
+                                   text=True, capture_output=True, timeout=5, check=False)
                 if check == "inactive":
                     self.assertEqual(p.returncode, 0, p.stderr)
                     self.assertFalse(any(f.exists() for f in files))
@@ -249,14 +251,14 @@ systemctl(){
 
     def test_unknown(self):
         for kw in [
-            dict(),
-            dict(changed="inactive - 30"),
-            dict(changed=failed.replace(" 20", " 21")),
-            dict(changed=failed.replace("b", "c")),
-            dict(changed=active),
-            dict(version=boot.replace("1", "2")),
-            dict(retry="ds"),
-            dict(changed="failed - 20"),
+            {},
+            {"changed": "inactive - 30"},
+            {"changed": failed.replace(" 20", " 21")},
+            {"changed": failed.replace("b", "c")},
+            {"changed": active},
+            {"version": boot.replace("1", "2")},
+            {"retry": "ds"},
+            {"changed": "failed - 20"},
         ]:
             with self.subTest(kw=kw):
                 a, b, c, actions, live = run(SCRIPT, "failed", **kw)
@@ -293,7 +295,7 @@ systemctl(){
 class SpeechProof(unittest.TestCase):
     """Run the actual proof and exit trap, with no network or system service."""
 
-    def exercise(self, initial, fault, actions, final, success=False):
+    def exercise(self, initial, fault, actions, final, success=False, pending=False):
         begin = SCRIPT.index("CHANGED=0\n")
         before = SCRIPT[begin:SCRIPT.index('step "2/6', begin)]
         proof = SCRIPT[SCRIPT.index('step "6/6 Proving'):]
@@ -309,24 +311,60 @@ systemctl(){
   case "$*" in
     "show -p ActiveState --value $UNIT") [[ $FAULT != unreadable ]] || return 1; echo "$state" ;;
     "show $UNIT -p ActiveState -p InvocationID -p StateChangeTimestampMonotonic")
+      if [[ $FAULT == read-once && $state == active && ! -f $HOME/read ]]; then
+        touch "$HOME/read"; return 1
+      fi
+      [[ $FAULT != no-read || $state != active ]] || return 1
       printf 'ActiveState=%s\nInvocationID=%s\nStateChangeTimestampMonotonic=%s\n' "$state" "$id" "$at" ;;
+    "show $UNIT -p ActiveState -p MainPID -p Job")
+      job=; pid=0
+      if [[ $state == active ]]; then pid=214; fi
+      if [[ $FAULT == queued && $at == 20 ]]; then job=15; fi
+      printf 'ActiveState=%s\nMainPID=%s\nJob=%s\n' "$state" "$pid" "$job" ;;
+    "show $UNIT -p ActiveState -p SubState -p InvocationID -p StateChangeTimestampMonotonic -p Job")
+      [[ $FAULT != no-read ]] || return 1
+      sub=running; job=
+      if [[ $state == activating ]]; then sub=auto-restart; fi
+      if [[ $FAULT == other-job ]]; then job=32; fi
+      printf 'ActiveState=%s\nSubState=%s\nInvocationID=%s\nStateChangeTimestampMonotonic=%s\nJob=%s\n' \
+          "$state" "$sub" "$id" "$at" "$job" ;;
     "show -p ControlGroup --value $UNIT") echo /nonexistent-test-only ;;
     "is-active --quiet $UNIT") [[ $FAULT != unreadable && $state == active ]] ;;
     *) exit 91 ;;
   esac
 }
 sudo(){
-  [[ $1 != journalctl ]] || return 0
+  if [[ $1 == journalctl ]]; then
+    [[ $* == *'--output-fields=INVOCATION_ID'* ]] || return 0
+    [[ $* == *"_PID=1 UNIT=$UNIT JOB_ID=31 JOB_TYPE=start JOB_RESULT=done" ]] || return 1
+    [[ $FAULT != no-receipt && $FAULT != no-journal ]] || return 1
+    if [[ $FAULT == slow-journal && ! -e $HOME/lag ]]; then
+      touch "$HOME/lag"; return 0
+    fi
+    echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    return 0
+  fi
   [[ $1 == systemctl && $3 == "$UNIT" ]] || exit 92
   echo "$2" >> "$HOME/ops"
   case "$2" in
-    start) [[ $FAULT != bad-start ]] || return 0; echo 'active aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 10' > "$HOME/state" ;;
+    start)
+      [[ $FAULT != bad-start ]] || return 0
+      if [[ $* == *--show-transaction* ]]; then echo "Enqueued anchor job 31 $UNIT/start." >&2; fi
+      echo 'active aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 10' > "$HOME/state"
+      if [[ $FAULT == lost-replaced || $FAULT == early-replaced ]]; then
+        echo 'active bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 20' > "$HOME/state"
+        [[ $FAULT != lost-replaced ]]; return
+      fi
+      [[ $FAULT != start-lost && $FAULT != no-receipt && $FAULT != slow-journal ]] || return 1
+      [[ $FAULT != interrupted ]] || exec /bin/bash -c 'exit 77' ;;
     stop) [[ $FAULT != refused ]] || return 1; [[ $FAULT != not-stopped ]] || return 0; echo 'inactive - 20' > "$HOME/state" ;;
     *) exit 93 ;;
   esac
 }
 curl(){
   if [[ $FAULT == replaced ]];then echo 'active bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 20' > "$HOME/state";fi
+  if [[ $FAULT == crash ]]; then echo 'activating aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 20' > "$HOME/state"; fi
+  if [[ $FAULT == another-crash ]]; then echo 'activating bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 20' > "$HOME/state"; fi
   if [[ "$*" != *health* ]]; then
     if [[ $FAULT == no-audio ]]; then echo 500;else echo 200;fi
   fi
@@ -339,17 +377,43 @@ python3(){ cat >/dev/null; }
             (d / "state").write_text((active if initial == "active" else initial + " - 1") + "\n")
             (d / "ops").touch()
             body = (env + before + proof).replace("cat /proc/sys/kernel/random/boot_id", 'echo "$BOOT"')
-            r = subprocess.run(["/bin/bash", "-c", body], cwd=name, timeout=5, capture_output=True, text=True,
-                               env=dict(FAULT=fault, HOME=name, TMPDIR=name, PATH="/usr/bin:/bin", BOOT=boot))
-            self.assertEqual(r.returncode, 0 if success else 1, (r.stdout, r.stderr))
+
+            def invoke(mode):
+                return subprocess.run(
+                    ["/bin/bash", "-c", body], cwd=name, timeout=5, capture_output=True, text=True, check=False,
+                    env={"FAULT": mode, "HOME": name, "TMPDIR": name, "PATH": "/usr/bin:/bin", "BOOT": boot},
+                )
+
+            r = invoke(fault)
+            code = 77 if fault == "interrupted" else (0 if success else 1)
+            self.assertEqual(r.returncode, code, (r.stdout, r.stderr))
             self.assertEqual("proved it hears" in r.stdout, success)
             self.assertEqual((d / "ops").read_text().split(), actions)
             self.assertEqual((d / "state").read_text().split()[0], final)
             self.assertEqual((d / "speech.unproved").exists(), not success)
+            restore = d / "speech.restore"
+            self.assertEqual(restore.exists(), pending)
+            if pending:
+                # Another run must not count an unresolved temporary service
+                # as an intentional start, even with working audio.
+                def retry(rc):
+                    result = invoke("normal")
+                    self.assertEqual(result.returncode, rc, (result.stdout, result.stderr))
+                    self.assertEqual(restore.exists(), rc != 0)
+                    self.assertEqual((d / "speech.unproved").exists(), rc != 0)
+
+                if final != "inactive":
+                    retry(1)
+                    self.assertEqual((d / "ops").read_text().split(), actions)
+                (d / "state").write_text("inactive - 30\n")
+                retry(0)
+                self.assertEqual((d / "ops").read_text().split(), [*actions, "start", "stop"])
 
     def test_round_trip_leaves_an_existing_service_running(self):
         self.exercise("active", "normal", [], "active", success=True)
         self.exercise("inactive", "normal", ["start", "stop"], "inactive", success=True)
+        self.exercise("failed", "normal", ["start", "stop"], "inactive", success=True)
+        self.exercise("inactive", "no-journal", ["start", "stop"], "inactive", success=True)
 
     def test_no_service_action_on_uncertain_state(self):
         for state, fault in [("active", "unreadable"), ("activating", "normal"), ("deactivating", "normal")]:
@@ -360,11 +424,25 @@ python3(){ cat >/dev/null; }
         self.exercise("inactive", "bad-start", ["start"], "inactive")
         for fault in ("refused", "not-stopped"):
             with self.subTest(fault=fault):
-                self.exercise("inactive", fault, ["start", "stop"], "active")
+                self.exercise("inactive", fault, ["start", "stop"], "active", pending=True)
+        self.exercise("inactive", "queued", ["start", "stop"], "inactive", pending=True)
 
     def test_a_replacement_is_neither_proved_nor_stopped(self):
-        self.exercise("inactive", "replaced", ["start"], "active")
+        self.exercise("inactive", "replaced", ["start"], "active", pending=True)
         self.exercise("active", "replaced", [], "active")
+
+    def test_temporary_start_failure_never_counts_as_a_successful_proof(self):
+        for fault in ("start-lost", "read-once", "slow-journal"):
+            with self.subTest(fault=fault):
+                self.exercise("inactive", fault, ["start", "stop"], "inactive")
+        for fault in ("no-read", "no-receipt", "lost-replaced", "early-replaced", "interrupted", "other-job"):
+            with self.subTest(fault=fault):
+                self.exercise("inactive", fault, ["start"], "active", pending=True)
+
+    def test_temporary_crash_cancels_only_its_own_restart(self):
+        self.exercise("inactive", "crash", ["start", "stop"], "inactive")
+        self.exercise("inactive", "another-crash", ["start"], "activating", pending=True)
+        self.exercise("active", "crash", [], "activating")
 
     def test_a_failed_request_still_restores_the_original_state_and_requires_a_new_proof(self):
         self.exercise("inactive", "no-audio", ["start", "stop"], "inactive")
