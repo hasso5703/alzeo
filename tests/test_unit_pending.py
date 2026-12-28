@@ -513,7 +513,7 @@ unit_pending_unlock
 
     def test_install_keeps_the_writer_lock_until_the_boot_selection_is_recorded(self):
         install = (REPO / "install.sh").read_text()
-        after = install.split('UNIT_PUT="$(unit_put_locked "$TMP_UNIT"', 1)[1].split("\n", 1)[1]
+        after = install.split('\nunit_put_locked "$TMP_UNIT"', 1)[1].split("\n", 1)[1]
         after = after.split('[ "$UNIT_PUT" != deps ]', 1)[0]
         choose = install.split('if [ -z "$ATS_CANNOT" ] && [ "$SIDE_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then\n'
                                '  sudo systemctl enable "$UNIT_NAME"', 1)[1].split("\nelse", 1)[0]

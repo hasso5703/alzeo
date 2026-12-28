@@ -64,7 +64,7 @@ render_tpl(){ echo changed; }
 die(){ exit 88; }
 check_lock(){ if ( unit_pending_lock ) 2>/dev/null; then exit 90; fi; }
 python3(){ echo "$*" >> calls; check_lock; }
-sudo(){ check_lock; case $1 in install|cmp|cat) "$@";; *) exit 85;; esac; }
+sudo(){ check_lock; case $1 in install|cmp|cat|mktemp|mv|rm) "$@";; *) exit 85;; esac; }
 echo original > "$SGL_UNIT_PATH"
 unit_render_begin "$CONFIG_DIR/switch-generation"
 unit_render_begin "$SGL_UNIT_PATH"

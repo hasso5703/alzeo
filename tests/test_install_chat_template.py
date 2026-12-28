@@ -48,10 +48,18 @@ write_command(){
   "$@" || return 1
   if [ "$CASE" = late ]; then return 1; fi
 }
-sudo(){ check_lock; case "$1" in install) write_command "$@";; cmp|cat) "$@";; *) exit 83;; esac; }
+sudo(){
+  check_lock
+  case "$1" in
+    install) if [ "$CASE" = partial ]; then printf 'torn\n' > "${!#}"; return 1; fi; "$@";;
+    mv) write_command "$@";;
+    mktemp|cmp|cat|rm) "$@";;
+    *) exit 83;;
+  esac
+}
 render_tpl(){ printf '#!/bin/sh\necho desired\n'; }
 put_whole(){ write_command cp -- "$1" "$2" || die install-fails; }
-apply_context_configs(){ check_lock; [ "$CASE" != "configs-fail" ] || die configs-fail; }
+apply_context_configs(){ check_lock; echo config >> events; [ "$CASE" != "configs-fail" ] || die configs-fail; }
 unit_put_waits(){ check_lock; [ "$CASE" = pending ]; }
 unit_pending_put(){ check_lock; echo pending >> events; }
 python3(){
@@ -63,10 +71,14 @@ python3(){
   if [ "$CASE" = fresh ] || [ "$CASE" = no-old ]; then [ ! -s "$3" ] || exit 85
   else grep -q lean "$3" || exit 86; fi
   printf 'template for %s lean\n' "$4" > "$3"
+  if [ "$CASE" = aged ]; then touch -d @1600000000 "$3"; fi
 }
 PENDING_PUT=1
 invocation=$SGL_UNIT_PATH
 if [ "$LANE" = flash ]; then invocation="$CONFIG_DIR/launch-flash.sh"; fi
+case "$CASE" in
+  wait-*) mkdir -p "$CONFIG_DIR/pending"; echo waiting > "$CONFIG_DIR/pending/${invocation##*/}${CASE#wait-}";;
+esac
 unit_render_begin "$CONFIG_DIR/switch-generation"
 unit_render_begin "$invocation"
 competing_switch(){
@@ -79,6 +91,7 @@ competing_switch(){
 if [ "$CASE" = switch-before ]; then competing_switch; fi
 '''
 AFTER = r'''
+if [ "$CASE" = aged ]; then touch started; fi
 if [ "$CASE" = switch-after ]; then competing_switch; fi
 if [ "$CASE" = edited ]; then echo 'edited lean' > "$TARGET"; fi
 if [ "$CASE" = damaged ]; then echo changed > "$TEMPLATE_DIR/next"; fi
@@ -136,7 +149,7 @@ class InstallChatTemplate(unittest.TestCase):
                      "FOREGROUND": str(int(foreground)), "LANE": lane, "CASE": case, "TARGET": str(target)})
             output = result.stdout + result.stderr
             self.assertNotIn("lost-lock", output)
-            succeeds = case in ("success", "same", "same-command", "keep", "on-demand", "fresh", "pending", "real")
+            succeeds = case in ("success", "same", "same-command", "keep", "on-demand", "fresh", "pending", "real", "aged")
             self.assertEqual(result.returncode == 0, succeeds, output)
             if case.startswith("switch-"):
                 self.assertIn("changed since rendering", output)
@@ -168,6 +181,13 @@ class InstallChatTemplate(unittest.TestCase):
                     self.assertEqual(target.stat().st_mode & 0o777, 0o640)
                 if case == "same":
                     self.assertEqual(target.stat().st_mtime, 1_700_000_000)
+                if case == "aged":
+                    self.assertGreaterEqual(target.stat().st_mtime_ns, (home / "started").stat().st_mtime_ns)
+                if case.startswith("wait-"):
+                    self.assertIn("27B", output)
+                    self.assertNotIn("config", (home / "events").read_text())
+                    waiting, = (cfg / "pending").iterdir()
+                    self.assertEqual(waiting.read_text(), "waiting\n")
                 if case == "symlink":
                     self.assertTrue(target.is_symlink())
                 if case == "hardlink":
@@ -178,6 +198,7 @@ class InstallChatTemplate(unittest.TestCase):
                     self.assertIn("moving", (home / "events").read_text())
                     self.assertEqual(target.stat().st_mtime, 1_700_000_000)
             self.assertFalse(list(cfg.glob(".install-template.*")), output)
+            self.assertFalse(list(home.glob(".alzeo-unit.*")), output)
 
     def test_committed_switch_wins_even_if_the_installer_renders_later(self):
         for lane, foreground in (("27b", False), ("flash", False), ("27b", True)):
@@ -200,6 +221,19 @@ class InstallChatTemplate(unittest.TestCase):
         for lane in ("27b", "flash"):
             with self.subTest(lane=lane):
                 self.exercise(lane, "late")
+
+    def test_a_short_unit_write_cannot_truncate_the_installed_command(self):
+        self.exercise("27b", "partial")
+
+    def test_foreground_refuses_to_change_the_service_template_while_an_update_waits(self):
+        for marker in ("", ".base", ".needs"):
+            with self.subTest(marker=marker):
+                self.exercise("27b", "wait-" + marker, foreground=True)
+
+    def test_new_template_is_dated_when_published_not_when_rendered(self):
+        for lane, foreground in (("27b", False), ("flash", False), ("27b", True)):
+            with self.subTest(lane=lane, foreground=foreground):
+                self.exercise(lane, "aged", foreground)
 
     def test_only_the_selected_checkpoint_gets_a_new_template(self):
         for lane, foreground in (("27b", False), ("flash", False), ("27b", True)):

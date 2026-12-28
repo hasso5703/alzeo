@@ -420,9 +420,35 @@ unit_put_waits(){  # $1 the rendered unit or launcher, $2 the one in place
 unit_checkpoint_rev(){  # $1 a unit, $2 the repository
   { grep -m1 -F "X-Checkpoint=$2@" "$1" 2>/dev/null || true; } | { grep -E '^X-Checkpoint=' || true; } | sed 's/.*@//'
 }
-unit_put(){  # $1 the rendered unit, $2 where it goes (root's: read and written with sudo)
-  ( unit_pending_lock && unit_put_locked "$@" )
+# install(1) can truncate a live service before a failed copy. Write,
+# compare and set the date beside the destination, then rename in place.
+# The random staging file is not a unit name, even on a forced shutdown.
+unit_staged_file=""
+unit_file_cleanup(){
+  if [ -n "$unit_staged_file" ] && [ -f "$unit_staged_file" ]; then
+    sudo rm -f -- "$unit_staged_file" || echo "Could not remove $unit_staged_file" >&2
+  fi
+  unit_staged_file=""
 }
+unit_put_file(){
+  local dir="${2%/*}" stage
+  [ "$dir" != "$2" ] || dir=.
+  stage="$(sudo mktemp -- "$dir/.alzeo-unit.XXXXXXXX")" || return 1
+  [[ "$stage" == "$dir"/.alzeo-unit.???????? && -f "$stage" && ! -L "$stage" ]] || return 1
+  unit_staged_file="$stage"
+  sudo install -m 644 "$1" "$stage" && cmp -s "$1" "$stage" || return 1
+  if [ -n "${3:-}" ]; then sudo touch -m -d "@$3" "$stage" || return 1; fi
+  unit_render_check "$2" || return 1
+  if [ "$2" = "$unit_template_target" ]; then unit_install_template publish || return 1; fi
+  sudo mv -fT -- "$stage" "$2" && cmp -s "$1" "$2" || return 1
+  unit_staged_file=""
+}
+unit_put(){  # $1 the rendered unit, $2 where it goes (root's: read and written with sudo)
+  ( trap unit_file_cleanup EXIT; unit_pending_lock && unit_put_locked "$@" && echo "$UNIT_PUT" )
+}
+# The main installer calls this directly so its EXIT handler sees the
+# publication state, including the final timestamp. unit_put keeps the
+# printed result for the lane installers.
 unit_put_locked(){
   unit_render_check "$2" || return 1
   unit_pending_digest "$1" >/dev/null || {
@@ -438,35 +464,34 @@ unit_put_locked(){
   # changed goes in place at its date, as one whose lines naming the other lanes alone changed (v1.64.0, the private
   # references taken out of ten templates: else a lane that serves was restarted, or said to serve older files)
   local old keys="$UNIT_DEP_KEYS|^[[:space:]]*[#;]"
-  if [ "${PENDING_FORCE:-0}" != 1 ] && [ -f "$2" ] && sudo cmp -s "$1" "$2"; then unit_pending_clear "$2" || return 1; echo same; return 0; fi
+  if [ "${PENDING_FORCE:-0}" != 1 ] && [ -f "$2" ] && sudo cmp -s "$1" "$2"; then
+    unit_pending_clear "$2" || return 1
+    UNIT_PUT=same; return 0
+  fi
   if [ "${PENDING_PUT:-0}" = 1 ] && [ -f "$2" ]; then
     if unit_put_waits "$1" "$2"; then
       unit_pending_put "$1" "$2" || {
         echo "ERROR: could not stage the update of $1 or $2" >&2
         return 1
       }
-      echo pending; return 0
+      UNIT_PUT=pending; return 0
     elif [ "$?" != 1 ]; then
       echo "ERROR: could not check the update of $1 or $2" >&2
       return 1
     fi
   fi
-  if [ "$2" = "$unit_template_target" ]; then unit_install_template publish || return 1; fi
   # a unit from before its X-Checkpoint line takes it, and the words that say it, as it takes those lines: the engine
   # serves what it served
   if [ -f "$2" ] && grep -q '^X-Checkpoint=' "$1" && ! sudo cat "$2" | grep '^X-Checkpoint=' >/dev/null; then keys="$keys|^X-Checkpoint=|^#"; fi
   if [ -f "$2" ] && cmp -s <(sudo cat "$2" | grep -vE "$keys" || true) <(grep -vE "$keys" "$1" || true); then
     old="$(stat -c %Y "$2")" || return 1
-    sudo install -m 644 "$1" "$2" || return 1
-    cmp -s "$1" "$2" || return 1
-    sudo touch -m -d "@$old" "$2" || return 1
+    unit_put_file "$1" "$2" "$old" || return 1
     unit_pending_clear "$2" || return 1
-    echo deps; return 0
+    UNIT_PUT=deps; return 0
   fi
-  sudo install -m 644 "$1" "$2" || return 1
-  cmp -s "$1" "$2" || return 1
+  unit_put_file "$1" "$2" || return 1
   unit_pending_clear "$2" || return 1
-  echo new
+  UNIT_PUT=new
 }
 
 # One bounded call to docker: a daemon that does not answer (suspended, not refusing) must not hold an update
@@ -807,6 +832,12 @@ template_put(){
     TEMPLATE_NEXT="$TEMPLATE_OLD"
     return 0
   fi
+  # Rendering can predate an engine restart. Date changed bytes now,
+  # while the lock is held, and recheck the mode and digest after touch.
+  local rendered="$TEMPLATE_NEXT"
+  touch -chm -- "$TEMPLATE_DIR/next" || return 1
+  TEMPLATE_NEXT="$(template_stamp "$TEMPLATE_DIR/next")" || return 1
+  [ "${rendered%%:*}" = "${TEMPLATE_NEXT%%:*}" ] && [ "${rendered##*$'\n'}" = "${TEMPLATE_NEXT##*$'\n'}" ] || return 1
   TEMPLATE_PUBLISH=1
   mv -fT -- "$TEMPLATE_DIR/next" "$TEMPLATE" &&
     [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE")" ]
@@ -830,8 +861,7 @@ template_restore(){
 }
 # An installer can wait for a later Load instead of replacing its unit.
 # Only put the template when that decision is made, with the lock held.
-# The parent retains the expected invocation across unit_put_locked's
-# command substitution, even if an install or signal cuts it short.
+# Retain the expected invocation if a signal cuts installation short.
 unit_template_target=""
 unit_install_template(){
   [ -n "${TEMPLATE_DIR:-}" ] || return 0
@@ -844,6 +874,15 @@ unit_install_template(){
       echo "ERROR: chat template changed during installation. Retry before starting the model." >&2
       return 1
     }
+  if [ "$1" = foreground ] && ! cmp -s "$TEMPLATE" "$TEMPLATE_DIR/next"; then
+    local marker
+    for marker in "$CONFIG_DIR/pending/qwen38-sglang.service"{,.base,.needs}; do
+      if [ -e "$marker" ] || [ -L "$marker" ]; then
+        echo "ERROR: a 27B update is pending. Finish its Load or rerun ./install.sh before changing the shared template with --no-service." >&2
+        return 1
+      fi
+    done
+  fi
   if [ "$#" = 3 ]; then
     unit_template_expected="$(unit_pending_digest "$2")" || return 1
     unit_template_target="$3"
@@ -858,9 +897,7 @@ unit_template_recover(){
 }
 forget_install_template(){
   [ -n "${TEMPLATE_DIR:-}" ] && [ ! -L "$TEMPLATE_DIR" ] || return 0
-  # A rename inside unit_put_locked consumes the staged file but the
-  # command substitution cannot set TEMPLATE_PUBLISH in the parent.
-  if [ -n "$unit_template_target" ] && { (( TEMPLATE_PUBLISH )) || [ ! -f "$TEMPLATE_DIR/next" ]; }; then
+  if [ -n "$unit_template_target" ] && (( TEMPLATE_PUBLISH )); then
     trap '' HUP TERM INT PIPE
     if ! unit_template_recover; then
       echo "ERROR: check $TEMPLATE and $unit_template_target before restarting. Recovery files kept in $TEMPLATE_DIR" >&2

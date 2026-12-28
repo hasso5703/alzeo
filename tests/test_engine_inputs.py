@@ -381,8 +381,10 @@ class AUnitIsPutInPlaceDatedByWhatItsEngineReads(unittest.TestCase):
         for script in ("install.sh", "install-image.sh", "install-video.sh"):
             with self.subTest(script=script):
                 text = (REPO / where(script)).read_text()
-                helper = "unit_put_locked" if script == "install.sh" else "unit_put"
-                self.assertIn(f'UNIT_PUT="$({helper} "', text)
+                if script == "install.sh":
+                    self.assertIn('\nunit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME" || exit 1', text)
+                else:
+                    self.assertIn('UNIT_PUT="$(unit_put "', text)
                 self.assertNotRegex(text, r'sudo install -m 644 "\$(RENDER|TMP_UNIT)"')
         # the three vLLM lanes' installers, through what they share (vllm-lane.sh)
         shared = (REPO / "lanes/vllm-lane.sh").read_text()
@@ -584,7 +586,7 @@ class TheInstallerDecides(unittest.TestCase):
         # the next run restarted it: on the reference box every second run did, until the
         # unit and the flash launcher were compared first (the template, in patch-template.py).
         text = (REPO / "install.sh").read_text()
-        self.assertIn('UNIT_PUT="$(unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME")"', text)
+        self.assertIn('\nunit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME" || exit 1', text)
         self.assertNotIn('sudo install -m 644 "$TMP_UNIT"', text, "the unit goes in through unit_put alone")
         # the launcher is installed in the branch where the comparison found a difference,
         # and only there (it also says which of the two happened, since 2026-09-30)

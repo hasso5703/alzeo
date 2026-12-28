@@ -394,7 +394,7 @@ SAFE_SUDO = """while [ -n "${1:-}" ] && [ "${1#-}" != "$1" ]; do shift; done
 [ "$#" -eq 0 ] && exit 0
 case "$1" in
   true) exit 0 ;;
-  install|cp|chown|rm|rmdir|touch|cat|cmp|systemctl|mkdir|chmod|stat) ;;
+  install|cp|chown|rm|rmdir|touch|cat|cmp|systemctl|mkdir|chmod|stat|mktemp|mv) ;;
   *) echo "sudo stub refuses: $1" >&2; exit 1 ;;
 esac
 for a in "$@"; do case "$a" in /*) case "$a" in "$SAFE_ROOT"/*|/tmp/tmp.*) ;; *) echo "sudo stub refuses path $a" >&2; exit 1 ;; esac ;; esac; done

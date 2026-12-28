@@ -5290,7 +5290,7 @@ if [ "$NO_SERVICE" -eq 1 ]; then
     unit_pending_lock || exit 1
     unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
     unit_render_check "$SGL_UNIT_PATH" || exit 1
-    unit_install_template check || exit 1
+    unit_install_template foreground || exit 1
   fi
   apply_context_configs
   if [ "$LANE" = 27b ]; then
@@ -5421,6 +5421,7 @@ RENDERED=()
 forget_rendered(){
   local f
   forget_install_template
+  unit_file_cleanup
   for f in "${RENDERED[@]}"; do if [ -f "$f" ]; then rm -f -- "$f"; fi; done
   return 0
 }
@@ -5524,7 +5525,7 @@ fi
 apply_context_configs              # the configs, then at once the unit that reads them
 # the same rule for the unit: an identical one is left as it is, mtime included, and one changed
 # only in the lines naming the other lanes keeps its date (lanes.sh unit_put)
-UNIT_PUT="$(unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME")"
+unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME" || exit 1
 [ "$UNIT_PUT" != deps ] || echo "unit updated: only its comments or the lines naming the other lanes changed, which the engine does not read"
 [ "$UNIT_PUT" != pending ] || echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "/etc/systemd/system/$UNIT_NAME")"
 if [ "$LANE" != flash ] && [ "$UNIT_PUT" = same ]; then unit_install_template publish || exit 1; fi

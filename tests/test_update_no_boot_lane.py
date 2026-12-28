@@ -120,7 +120,11 @@ class Update:
         for runs in ("dashboard/install-dashboard.sh", "dashboard/install-agent.sh", "prepare-lane.sh", "switch-model.sh"):
             (repo / where(runs)).write_text(f'#!/bin/bash\necho "{runs} $*" >> "{self.calls_file}"\n')
             (repo / where(runs)).chmod(0o755)
-        for helper in ("patch-template.py", "patch-yarn.py", "patch-kv.py", "build-token-map.py"):
+        # A successful template renderer has to leave a nonempty file
+        # at the requested path, including when that path is private.
+        (repo / where("patch-template.py")).write_text(
+            "import pathlib, sys\npathlib.Path(sys.argv[2]).write_text('mock template for ' + sys.argv[4])\n")
+        for helper in ("patch-yarn.py", "patch-kv.py", "build-token-map.py"):
             (repo / where(helper)).write_text("import sys\nsys.exit(0)\n")   # they read a checkpoint's own files
         self.home = wall._tmp("no-boot-home-")
         self.cfg = self.home / ".config" / "qwen38"
