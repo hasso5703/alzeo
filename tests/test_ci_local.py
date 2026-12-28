@@ -443,6 +443,10 @@ class CockpitDiagnostics(unittest.TestCase):
         result = self.exercise(body)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("declared 1, ran 1", result.stdout)
+        missing = self.exercise("import missing_fixture_for_cockpit_ci\n" + body)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertRegex(missing.stdout, r"ERROR: unittest\.loader\._FailedTest\.(tests\.)?test_sample")
+        self.assertNotIn("missing_fixture_for_cockpit_ci", missing.stdout + missing.stderr)
         for source in (body.replace("pass", "self.skipTest('unsupported')"),
                        body.replace("unittest.TestCase", "object"),
                        "raise RuntimeError('private-trace')\n" + body):

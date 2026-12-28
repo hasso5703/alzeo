@@ -1981,7 +1981,7 @@ jobs:
             echo "cockpit unittest exited with status $status"
             awk '
               /^(FAIL|ERROR): / && length($3) <= 240 &&
-              $3 ~ /^\((unittest[.]loader[.]_FailedTest[.])?tests[.]test_[A-Za-z0-9._]+\)$/ &&
+              $3 ~ /^\((tests[.]|unittest[.]loader[.]_FailedTest[.](tests[.])?)test_[A-Za-z0-9._]+\)$/ &&
               !seen[$3]++ && n++ < 25 {print $1, substr($3, 2, length($3)-2)}
             ' <<< "$out"
             exit "$status"
