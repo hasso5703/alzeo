@@ -341,8 +341,18 @@ in uppercase ASCII repeated with one space between copies. It requires
 at least 8,192 matching characters from the start of one chat reasoning
 channel (`reasoning_content` or `reasoning`). The journal reports a period
 of one word once per stream. An intentional repetition or a copied trace
-can produce the same signal. This pattern never triggers cancellation,
-including on Nano.
+can produce the same signal. The observer never cancels a request.
+
+To try stopping loops on these three variants, set
+`ALZEO_FLASH_REASONING_GUARD=1` in the proxy service environment.
+This opt-in experiment covers streaming chat completions. It also checks
+for one two-letter uppercase word repeated at least 3,072 times with a
+single space between words. The run must start the reasoning or follow
+an earlier burst of the same word. The guard checks for copied input,
+repetition instructions and structured output. If the context is
+ambiguous or the check runs out of time, the stream continues. A large
+chunk that already shows new progress can also prevent a stop. The
+two-letter rule does not apply to Nano.
 
 To try it on other vLLM lanes, set `ALZEO_REASONING_GUARD=on`.
 On Qwen4, `ALZEO_QWEN4_REASONING_GUARD=1` also enables the guard for
@@ -350,7 +360,7 @@ TensorFold and for SGLang chat completions. For SGLang the guard checks
 the model and the full proxy-issued request ID throughout the stream.
 The abort endpoint can return HTTP 200 without stopping anything. The
 proxy keeps reading and reports a loop only after the matching stream
-confirms the abort. A normal finish still reaches the client. Both controls are server settings,
+confirms the abort. A normal finish still reaches the client. These controls are server settings,
 applied when the proxy next starts. For other models using Claude local,
 also set `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` in the launch
 environment to avoid a blind non-streaming retry.

@@ -731,6 +731,175 @@ class ReasoningTest(unittest.TestCase):
                         self.assertFalse(guard.feed(record))
                     self.assertEqual(hits, [1])
 
+    @staticmethod
+    def flash_chunk(text, key="reasoning_content", **extra):
+        return event({"id": "d" * 32, "model": "qwen3.8-flash-next", "object": "chat.completion.chunk",
+                      "choices": [{"index": 0, "delta": {key: text}}], **extra})
+
+    def flash_guard(self):
+        return self.proxy.ReasoningLoopGuard(False, "qwen3.8-flash-next", "d" * 32)
+
+    def test_flash_short_loop_from_start_or_after_an_earlier_burst(self):
+        for prefix in ("", "Investigate the last result. " + "ZX " * 64 + "Let me reconsider the evidence. "):
+            text = prefix + " ".join(["ZX"] * 4035)
+            for key in ("reasoning_content", "reasoning"):
+                for step in (1, 2, 3, 7, 16, 128, 512, len(text)):
+                    with self.subTest(key=key, size=step, prefix=bool(prefix)):
+                        guard = self.flash_guard()
+                        for i in range(0, len(text), step):
+                            if guard.feed(self.flash_chunk(text[i:i+step], key)):
+                                self.assertGreaterEqual(i + step, len(prefix) + 9215)
+                                self.assertEqual(guard.period, 3)
+                                break
+                        else:
+                            self.fail("missed a sustained short loop")
+
+    def test_flash_short_abstains_on_novelty_and_ambiguous_context(self):
+        run = "ZX " * 4035
+        samples = ["ZX " * 3071, "I am reviewing this output. " + run, '"' + run,
+                   "ZX " * 100 + "Read this quote. " + run, "ZX " * 20 + "Output:\n" + run,
+                   "ZA " * 64 + "Let me reconsider. " + run, "ZX " * 30 + " \x60ZX\x60 " + run,
+                   "ZX " * 30 + " step " + ("x" * 1024) + " " + run,
+                   "ZX " * 2000 + "ZY " + "ZX " * 2000, run + "done", run + "next " + run[:64],
+                   "example: " + run * 3, " ".join("ZX " + str(i) for i in range(4096))]
+        for text in samples + [s * 4035 for s in ("Z ", "zz ", "ZX\n", "ZX\t", "ZX  ", "ZZ,", "Z1 ")]:
+            with self.subTest(length=len(text), head=text[:20]):
+                self.assertFalse(self.flash_guard().feed(self.flash_chunk(text)))
+        for field in ("content", "tool_calls", "function_call"):
+            self.assertIsNone(self.flash_guard().feed(self.flash_chunk(run, field)))
+        for name in ("error", "retract", "rollback", "delta"):
+            self.assertIsNone(self.flash_guard().feed(self.flash_chunk(run, **{name: "changed"})))
+
+    def test_flash_short_checks_the_original_word_at_every_chunk_phase(self):
+        def msg(role, content):
+            return {"role": role, "content": content}
+
+        for shift in range(3):
+            guard = self.flash_guard()
+            self.assertTrue(guard.feed(self.flash_chunk(("ZX " * 4035)[:11010+shift])))
+            normal = msg("user", "Calculate the total and check the arithmetic.")
+            self.assertFalse(guard.copies_request({"messages": [normal]}))
+            for others in ([msg("user", "Quote ZX")], [msg("user", "Écris zx 4000 fois")],
+                           [msg("tool", "First Z"), msg("assistant", "next"), msg("tool", "X result")],
+                           [msg("tool", [{"text": "Z"}, {"text": "X"}])],
+                           [msg("user", "Repeat the initials of Zebra Xylophone a thousand times.")],
+                           [msg("user", "Étudie les boucles de raisonnement de ce journal.")],
+                           [msg("user", "Analyse an infinite loop in the trace.")],
+                           [msg("user", "请重复字母缩写。")], [msg("user", "Print the same word 5000 times.")]):
+                with self.subTest(shift=shift, others=others):
+                    self.assertTrue(guard.copies_request({"messages": [normal, *others]}))
+            self.assertTrue(guard.copies_request({}))
+
+    def test_flash_complete_words_not_bytes_or_separators(self):
+        run = ("ZX " * 3072).rstrip()
+        for prefix in ("", " ", "\n", "ZX " * 16 + "Let me reconsider. "):
+            for step in (1, 47, 512, len(run) + len(prefix)):
+                guard = self.flash_guard()
+                whole = prefix + run
+                with self.subTest(prefix=prefix, step=step):
+                    for i in range(0, len(whole), step):
+                        hit = guard.feed(self.flash_chunk(whole[i:i+step]))
+                        self.assertEqual(hit, i + step >= len(whole))
+        for prefix in ("AZX " + "ZX " * 14 + "ZXA Next. ", "ZX " * 16 + "Section 2: ",
+                       "'" + "ZX " * 16 + " Let me examine the example. ", "ZX " * 15 + "Let me check. "):
+            with self.subTest(prefix=prefix):
+                self.assertFalse(self.flash_guard().feed(self.flash_chunk(prefix + run + " ZX " + run)))
+                self.assertFalse(self.flash_guard().feed(self.flash_chunk(prefix + run + " ZX ")))
+        self.assertTrue(self.flash_guard().feed(self.flash_chunk("ZX " * 5600)))
+        self.assertFalse(self.flash_guard().feed(self.flash_chunk("Please quote: " + "ZX " * 5600)))
+        self.assertFalse(self.flash_guard().feed(self.flash_chunk(run[:-1])))
+        self.assertFalse(self.flash_guard().feed(self.flash_chunk(run + ". New progress.")))
+        for ending in (" ", " Z"):
+            for step in (1, 47, 60, 127):
+                whole = "ZX " * 16 + "Let me reconsider. " + run + ending
+                with self.subTest(ending=ending, step=step):
+                    guard = self.flash_guard()
+                    self.assertTrue(any(guard.feed(self.flash_chunk(whole[i:i+step]))
+                                        for i in range(0, len(whole), step)))
+
+    def test_flash_a_colon_in_prose_is_different_from_a_list_or_quote(self):
+        run = "ZX " * 3900
+        prefix = "A thought: investigate this. " + "ZX " * 50
+        for bridge in ("Check: does the sum of those values look correct? ",
+                       "Check how to apply the next instruction. "):
+            with self.subTest(bridge=bridge):
+                self.assertTrue(self.flash_guard().feed(self.flash_chunk(prefix + bridge + run)))
+        for bridge in ("Example: ", "Output: here are the strings. ", "Entries: the data follows. ",
+                       "Section 24: ", "Review the quoted text: ", "Next: yes. ", "The labels: as below. ",
+                       "Row: Here is what was received. ", "Next: "):
+            with self.subTest(bridge=bridge):
+                self.assertFalse(self.flash_guard().feed(self.flash_chunk(prefix + bridge + run)))
+        self.assertFalse(self.flash_guard().feed(self.flash_chunk(
+            "ZX " * 16 + "Thought: calculate the total and verify. " + run)))
+
+    def test_flash_vetoes_transformations_without_matching_substrings(self):
+        def part(role, text):
+            return {"role": role, "content": text}
+
+        def user(text):
+            return part("user", text)
+
+        def check(messages, word="ZX", **settings):
+            guard = self.flash_guard()
+            self.assertTrue(guard.feed(self.flash_chunk((word + " ") * (4035 if len(word) == 2 else 200))))
+            return guard.copies_request(dict(messages=messages, **settings))
+
+        ordinary = user("Calculate the total.")
+        cases = [[user("Decode RLE (4035, zx) in uppercase.")],
+                 [user("Print the initials of Zebra Xylophone once for each of the 4035 entries.")],
+                 [part("system", "Repeat the initials."), ordinary],
+                 [part("developer", "Copy each line."), ordinary],
+                 [user([{"type": "text", "text": "Rep"}, {"type": "text", "text": "eat the pattern."}])],
+                 [user("Translate the identical labels.")], [user([])], [user("  ")],
+                 [ordinary, part("tool", "z"), part("assistant", "next"), part("tool", "x")],
+                 [ordinary, part("tool", "zX zX zX zX")],
+                 [ordinary, part("tool", "Look at this Zx.")],
+                 [user("Check"), part("tool", "ZX")],
+                 [ordinary, part("assistant", "ZX")],
+                 [ordinary, part("tool", "First Z "), part("tool", " X result")],
+                 [user("Analyse le raisonnement qui suit.")], [user("Trace the transitions.")]]
+        for text in ("zxzx", "ZxZx", "zXzx"):
+            for cut in range(1, 4):
+                cases.append([ordinary, part("tool", text[:cut]), part("tool", text[cut:])])
+        for messages in cases:
+            with self.subTest(messages=messages):
+                self.assertTrue(check(messages))
+        for field in ("response_format", "json_schema", "grammar", "regex", "structured_outputs"):
+            with self.subTest(field=field):
+                self.assertTrue(check([ordinary], **{field: "structured"}))
+        self.assertFalse(check([user("BOOK a room for two.")], "OK"))
+        self.assertFalse(check([user("Fix this traceback by guarding the null pointer.")]))
+        long_cycle = "Check the code and verify that the total is correct."
+        self.assertFalse(check([ordinary], long_cycle))
+        self.assertTrue(check([user("Repeat any explanatory sentence 185 times.")], long_cycle))
+
+    def test_sglang_ambiguous_siblings_are_never_abort_evidence(self):
+        for key in ("text", "content", "message", "tool_calls", "function_call", "error", "retract"):
+            for place in ("event", "choice"):
+                with self.subTest(field=key, place=place):
+                    content = json.loads(self.flash_chunk("ZX " * 4035)[5:])
+                    choice = content["choices"][0]
+                    (choice if place == "choice" else content)[key] = "present"
+                    self.assertIsNone(self.flash_guard().feed(event(content)))
+                    choice.update(delta={}, finish_reason="abort")
+                    self.assertFalse(self.flash_guard().confirmed_abort(event(content)))
+
+    def test_sglang_abort_diagnostics_distinguish_acceptance_and_keep_loop_ids_private(self):
+        m = self.proxy
+        h = m.H.__new__(m.H)
+        lines, rid, marker = [], "d" * 32, "PRIVATE_VALUE"
+        with (patch.object(m, "log", lines.append), patch.object(m, "_upstream_auth", return_value=None),
+              patch.object(m.urllib.request, "urlopen") as opener):
+            self.assertTrue(h._post_abort(rid, "reasoning loop"))
+            opener.side_effect = OSError(marker)
+            self.assertFalse(h._post_abort(rid, "reasoning loop"))
+            self.assertNotIn(rid, str(lines))
+            self.assertNotIn(marker, str(lines))
+            self.assertNotIn("aborted upstream", str(lines))
+            opener.side_effect = None
+            self.assertTrue(h._post_abort(rid, "client gone"))
+            self.assertIn(f"aborted upstream rid={rid} (client gone)", lines[-1])
+
     def test_one_word_requires_the_same_letters_and_spaces_from_the_start(self):
         run = "ZX " * 4035
         samples = [run[:8191], "I am reviewing a trace. " + run, '"' + run + '"',

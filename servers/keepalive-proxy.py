@@ -8111,12 +8111,19 @@ class ReasoningLoopGuard:
         self.anthropic = anthropic
         self.expected_model = expected_model
         self.expected_id = expected_id
+        self.flash = bool(expected_id and expected_model == "qwen3.8-flash-next")
+        self.trimmed = False
+        self.word = None
         self.started = False
         self.tail = ""
         self.channel = None
         self.pending = 0
         self.checked_period = None
         self.clear_body = None
+
+    _siblings = frozenset(("error", "retract", "rollback", "reset", "replace",
+                           "message", "text", "content", "tool_calls", "function_call",
+                           "reasoning", "reasoning_content", "refusal"))
 
     def confirmed_abort(self, record):
         """A terminal SGLang chat chunk for the exact generation we asked to stop."""
@@ -8128,7 +8135,7 @@ class ReasoningLoopGuard:
         event = self.unambiguous(lines[0][5:])
         if (not event or event.get("id") != self.expected_id or event.get("model") != self.expected_model
                 or event.get("object") != "chat.completion.chunk"
-                or any(k in event for k in ("error", "retract", "rollback", "reset", "replace"))):
+                or "delta" in event or not self._siblings.isdisjoint(event)):
             return False
         choices = event.get("choices")
         if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
@@ -8136,7 +8143,7 @@ class ReasoningLoopGuard:
         item = choices[0]
         delta = item.get("delta")
         return (type(item.get("index")) is int and item["index"] == 0 and item.get("finish_reason") == "abort"
-                and "message" not in item and isinstance(delta, dict)
+                and self._siblings.isdisjoint(item) and isinstance(delta, dict)
                 and all((k in ("content", "reasoning_content", "role") and v in (None, ""))
                         or (k == "tool_calls" and v is None) for k, v in delta.items()))
 
@@ -8191,8 +8198,8 @@ class ReasoningLoopGuard:
         else:
             if self.expected_model is not None and event.get("model") != self.expected_model:
                 return None
-            if self.expected_id is not None and (event.get("id") != self.expected_id or "error" in event
-                                                 or event.get("object") != "chat.completion.chunk"):
+            if self.expected_id is not None and (event.get("id") != self.expected_id or not self._siblings.isdisjoint(event)
+                                                 or "delta" in event or event.get("object") != "chat.completion.chunk"):
                 return None
             if any(k in event for k in ("retract", "rollback", "reset", "replace")):
                 return None
@@ -8200,7 +8207,9 @@ class ReasoningLoopGuard:
             if not isinstance(choices, list) or len(choices) != 1:
                 return None
             item = choices[0]
-            if not isinstance(item, dict) or "message" in item or (self.expected_id is not None and "index" not in item):
+            if not isinstance(item, dict) or "message" in item:
+                return None
+            if self.expected_id is not None and ("index" not in item or not self._siblings.isdisjoint(item)):
                 return None
             index = item.get("index", 0)
             if type(index) is not int or index != 0 or item.get("finish_reason") is not None:
@@ -8223,14 +8232,24 @@ class ReasoningLoopGuard:
         if not isinstance(text, str) or self.channel not in (None, channel):
             return None
         self.channel = channel
-        if self.checked_period:
-            p = self.checked_period
+        if self.checked_period or self.word:
+            p = self.checked_period or 3
             expected = self.tail[-p:] * (len(text) // p + 1)
             if not expected.startswith(text):
                 self.checked_period = self.clear_body = None
-        self.tail = (self.tail + text)[-16384:]
+                self.word = None
+        window = self.tail + text
+        self.tail = window[-16384:]
+        clipped = self.trimmed
+        self.trimmed |= len(window) > 16384
         self.pending += len(text)
-        if len(self.tail) < 8192 or self.pending < 256:
+        if len(self.tail) < 8192:
+            return False
+        # A final word need not include its separator. Do not lose the
+        # threshold on a boundary between scheduled 256-character checks.
+        if self.pending < 256 and not (
+                self.flash and not self.word and len(window) >= 9215
+                and " " in window[-3:] and window[-27:-3] == window[-24:]):
             return False
         self.pending = 0
         # A match on a short suffix only nominates the period. Compare the
@@ -8240,6 +8259,12 @@ class ReasoningLoopGuard:
         if previous < 0:
             return False
         period = len(s)-96-previous
+        if period == 3 and self.flash:
+            word = self.word or self._stuck_word(window, clipped)
+            if not word:
+                return False
+            self.period, self.word = period, word
+            return True
         span = max(8192, 6 * period)
         if period < 12 or len(s) < span or s[-span:-period] != s[-span+period:]:
             return False
@@ -8270,6 +8295,120 @@ class ReasoningLoopGuard:
         self.period = period
         return True
 
+    # Only after a Flash hit. Search small case-folded chunks with fixed
+    # strings. A single case-insensitive regular expression over a long
+    # request can monopolize the interpreter, including the relay threads.
+    _task_cues = (
+        "repeat", "repet", "répét", "répèt", "boucle", "loop", "quote", "quoting", "citation",
+        "copy", "copie", "reproduc", "verbatim", "run length", "run-length", "initials",
+        "initiales", "uppercase", "majuscule", "translat", "tradui", "capitaliz",
+        "analyse le raisonnement", "inspect the reasoning", "wiederhol", "schleife", "repite",
+        "ripet", "повтор", "цикл", "重复", "重複", "繰り返", "반복", "تكرار",
+    )
+    _command = re.compile(r"\b(?:trace|traces|tracé|rle)\b")
+    _times_x = re.compile(r"x\b")
+    _multiplier = re.compile(r"\d\s{0,8}(?:fois|times|mal\b|veces|volte|回|次|раз|x\b|×)")
+
+    @classmethod
+    def _task_cue(cls, lower):
+        return (any(cue in lower for cue in cls._task_cues)
+                or (("trac" in lower or "rle" in lower) and cls._command.search(lower))
+                or ((cls._times_x.search(lower) or any(c in lower for c in
+                     ("fois", "times", "mal", "veces", "volte", "回", "次", "раз", "×")))
+                    and cls._multiplier.search(lower)))
+
+    @classmethod
+    def _stuck_word(cls, tail, clipped):
+        # The retained history is bounded even when a whole run arrives
+        # at once. Check the current event before truncating its prefix.
+        phase = tail[-3:]
+        split = phase.find(" ")
+        if split < 0:
+            return None
+        word = (phase * 2)[split+1:split+3]
+        if not re.fullmatch("[A-Z]{2}", word):
+            return None
+        cycle = word + " "
+        end = len(tail) - ((3 - split) % 3)
+        if end < 9215 or tail[end-9215:end] != cycle * 3071 + word:
+            return None
+        end -= 9215
+        for step in (cycle * 128, cycle):
+            while end >= len(step) and tail.startswith(step, end-len(step)):
+                end -= len(step)
+        if not clipped and not tail[:end].strip(" \n"):
+            return word
+        if not end or tail[end-1] != " " or (clipped and end <= 512):
+            return None
+        before = tail[max(0, end-512):end]
+        lower = before.casefold()
+        if (any(c in before for c in "\"'<>[]{}|«»“”‘’#\x60") or any(c.isdigit() for c in before)
+                or cls._task_cue(lower)):
+            return None
+        # A heading just before the run can introduce data. A colon
+        # earlier in the reasoning needs a longer independent first run.
+        minimum = 16
+        if ":" in before:
+            if (len(before.rpartition(":")[2].split()) < 4
+                    or re.search(r"\b(?:examples?|samples?|rows?|entries|output|data|labels?|lists?|text|logs?|"
+                                 r"exemples?|texte|liste|sortie|données)\s*:", lower)):
+                return None
+            minimum = 32
+        # Word boundaries on both sides. A clipped first or last word
+        # must not provide the sixteenth occurrence.
+        burst = re.compile(r"(?<!\w)" + cycle * (minimum - 1) + word + r"(?!\w)")
+        return word if burst.search(tail, max(0, end-512), end) else None
+
+    def _word_task(self, messages):
+        if not isinstance(messages, list) or not messages or len(messages) > 4096:
+            return True
+        seen_user = False
+        term = self.word.casefold() if self.word else ""
+        standalone = re.compile(r"(?<!\w)" + term + r"(?!\w)") if term else None
+        carry = ""
+        for message in messages:
+            if not isinstance(message, dict) or time.thread_time_ns() >= self.task_deadline:
+                return True
+            role = message.get("role")
+            if role not in ("system", "developer", "user", "tool", "assistant"):
+                return True
+            content = message.get("content")
+            if role == "assistant" and not content:
+                continue
+            previous = carry
+            blocks = content if isinstance(content, list) else [content]
+            if not blocks or len(blocks) > 4096:
+                return True
+            nonempty = False
+            for block in blocks:
+                text = block.get("text") if isinstance(block, dict) else block
+                if not isinstance(text, str) or time.thread_time_ns() >= self.task_deadline:
+                    return True
+                for pos in range(0, len(text), 4096):
+                    if time.thread_time_ns() >= self.task_deadline:
+                        return True
+                    chunk = text[pos:pos+4096].casefold()
+                    nonempty |= bool(chunk.strip())
+                    # Carry a partial instruction or word across adjacent
+                    # blocks and tool results, even with an assistant turn.
+                    sample = carry + chunk
+                    if self._task_cue(sample):
+                        return True
+                    if term:
+                        if term in sample and (standalone.search(chunk) or standalone.search(sample)):
+                            return True
+                        if carry and carry.rstrip().endswith(term[0]) and chunk.lstrip().startswith(term[1]):
+                            if standalone.search(carry.rstrip() + chunk.lstrip()[:2]):
+                                return True
+                    carry = sample[-64:]
+            if role == "assistant":
+                carry = previous  # an interposed turn never splits a copied tool result
+            if role == "user":
+                if not nonempty:
+                    return True
+                seen_user = True
+        return not seen_user
+
     def copies_request(self, request):
         # Called off the relay and only after a sustained verbatim match.
         # Removing whitespace is ONLY a veto. If a cycle was copied once
@@ -8291,8 +8430,23 @@ class ReasoningLoopGuard:
             n = self.period // 3
             excerpts = (cycle[:n], cycle[n:2*n], cycle[2*n:])
         messages = request.get("messages")
+        deadline = None
+        if self.flash:
+            if any(k in request for k in ("response_format", "json_schema", "grammar", "regex", "ebnf",
+                                           "structured_outputs", "guided_json", "guided_regex", "guided_grammar")):
+                return True
+            deadline = self.task_deadline = time.thread_time_ns() + 25_000_000
+            if self._word_task(messages):
+                return True
+        if self.period == 3:
+            # A single standalone term has already vetoed the hit. Look
+            # for adjacent copies in all cases and across split results.
+            variants = {self.word, self.word.title(), self.word.lower(), self.word.lower()[0] + self.word[1]}
+            pieces = tuple(left + right for left in variants for right in variants)
         if isinstance(messages, list):
             for message in reversed(messages):
+                if deadline is not None and time.thread_time_ns() >= deadline:
+                    return True
                 if not isinstance(message, dict) or message.get("role") not in ("user", "tool"):
                     continue
                 content = message.get("content")
@@ -8306,7 +8460,7 @@ class ReasoningLoopGuard:
                         return True
                     if not results or len(results) != len(content):
                         break
-        return self._request_contains(request, pieces, excerpts)
+        return self._request_contains(request, pieces, excerpts, deadline)
 
     def clear_at_every_phase(self, request, size):
         """Only after a stale, negative copy check. No text leaves this generation."""
@@ -10066,10 +10220,16 @@ class H(BaseHTTPRequestHandler):
             req = urllib.request.Request(UPSTREAM + "/abort_request",
                                          json.dumps({"rid": rid}).encode(), hdrs)
             urllib.request.urlopen(req, timeout=ABORT_TIMEOUT_S).read()
-            log(f"abort accepted upstream rid={rid} ({why})")
+            if why == "reasoning loop":
+                log("reasoning loop abort accepted upstream, awaiting confirmation")
+            else:
+                log(f"aborted upstream rid={rid} ({why})")
             return True
         except Exception as e:
-            log(f"abort_request failed for rid={rid}: {e}")
+            if why == "reasoning loop":
+                log(f"abort_request failed for rid=redacted (reasoning loop, {type(e).__name__})")
+            else:
+                log(f"abort_request failed for rid={rid}: {e}")
             return False
 
     def _shut_upstream(self):
@@ -10845,11 +11005,13 @@ class H(BaseHTTPRequestHandler):
         qwen_guard = (engine in ("sglang", "tensorfold") and qwen4_lane(names)
                       and os.environ.get("ALZEO_QWEN4_REASONING_GUARD") == "1"
                       and (engine != "sglang" or not anthropic))
+        flash_guard = (engine == "sglang" and not anthropic and names == ("qwen3.8-flash-next",)
+                       and os.environ.get("ALZEO_FLASH_REASONING_GUARD") == "1")
         raw = getattr(getattr(self, "_upstream_req", None), "data", None)
         try:
             if (mode in ("nano", "on")
                     and self.path.split("?")[0] in ("/v1/messages", "/v1/chat/completions")
-                    and (vllm_guard or qwen_guard)
+                    and (vllm_guard or qwen_guard or flash_guard)
                     and isinstance(raw, bytes) and len(raw) <= 4 * 1024 * 1024):
                 if engine == "sglang":
                     rid = getattr(self, "_frid", None)
@@ -10965,6 +11127,7 @@ class H(BaseHTTPRequestHandler):
                             _GENERATIONS.discard(self)
                             stop.set()
                     if confirmed:
+                        log("aborted upstream rid=redacted (reasoning loop)")
                         self._shut_upstream()
                         report_loop()
                         return

@@ -422,12 +422,19 @@ class KeepaliveInjection(Base):
                         release.set()
 
     def test_sglang_confirmed_abort_is_scoped_to_one_concurrent_stream(self):
+        self.check_concurrent_abort("qwen4-35b-a3b", "ALZEO_QWEN4_REASONING_GUARD",
+                                    "Start over and reconsider the first assumption. " * 205)
+
+    def test_flash_short_abort_is_scoped_to_one_concurrent_stream(self):
+        self.check_concurrent_abort("qwen3.8-flash-next", "ALZEO_FLASH_REASONING_GUARD",
+                                    "Check the result. " + "ZX " * 64 + "Check the arithmetic. " + "ZX " * 4035)
+
+    def check_concurrent_abort(self, model, flag, repeated):
         from concurrent.futures import ThreadPoolExecutor
         from unittest.mock import patch
 
         mod = self.mod
         original = mod.H._open
-        model = "qwen4-35b-a3b"
         active = threading.Event()
         aborted = threading.Event()
         ids = {}
@@ -465,20 +472,20 @@ class KeepaliveInjection(Base):
                     send({"content": "other answer"})
                     send({}, "stop")
             else:
-                send({"reasoning_content": "Start over and reconsider the first assumption. " * 205})
+                send({"reasoning_content": repeated})
                 if aborted.wait(4):
                     send({"reasoning_content": None}, "abort")
             engine.wfile.write(b"data: [DONE]\n\n")
 
         with (patch.object(Engine, "do_POST", serve), patch.object(mod.H, "_open", open_sglang),
               patch.dict(mod._SERVED, names=(model,), engine="sglang", ts=time.time()),
-              patch.dict(os.environ, ALZEO_QWEN4_REASONING_GUARD="1"), ThreadPoolExecutor(1) as pool):
+              patch.dict(os.environ, {flag: "1"}), ThreadPoolExecutor(1) as pool):
             second = pool.submit(self.ask, "other", stream=True, model=model)
             self.assertTrue(active.wait(3))
-            first = self.ask("repeat", stream=True, model=model)
+            first = self.ask("calculate", stream=True, model=model)
             other = second.result(timeout=6)
-            self.assertNotEqual(ids["repeat"], ids["other"])
-            self.assertEqual(posted, [{"rid": ids["repeat"]}])
+            self.assertNotEqual(ids["calculate"], ids["other"])
+            self.assertEqual(posted, [{"rid": ids["calculate"]}])
             self.assertIn(b"reasoning_loop", first)
             self.assertIn(b"[DONE]", first)
             self.assertNotIn(b"reasoning_loop", other)
