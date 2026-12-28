@@ -233,6 +233,79 @@ class ApplyPending(unittest.TestCase):
                 self.assertNotIn(UNIT, self.cp.collect_pending_targets())
                 self.assertIn("incomplete", self.cp.pending_units()[UNIT][0])
 
+    def test_a_legacy_load_cannot_drop_the_launcher_or_needs_between_renames(self):
+        from types import SimpleNamespace
+        # v1.73.3 enters apply_pending only when the unit name is visible.
+        # It accepts a missing proof and deletes every file on any mismatch.
+        # Interrupt the real writer before each public rename, then reinstall.
+        script = """
+            . "$1/lanes/lanes.sh"
+            unit_needs(){ echo "image $GEN"; }
+            mv(){ [ "$3" != "$STOP" ] && command mv "$@"; }
+            unit_render_begin "$2"
+            unit_pending_lock
+            unit_pending_put "$3" "$2" "$4"
+        """
+        for unit in (UNIT, "qwen38-flash.service"):
+            flash = unit != UNIT
+            job = SimpleNamespace(params={"unit": unit})
+            installed = self.cp.CONFIG_DIR / "launch-flash.sh" if flash else self.in_place
+            old = b"#!/bin/bash\nold\n" if flash else installed.read_bytes()
+            installed.write_bytes(old)
+            wrapper = self.cp.UNIT_DIR / unit
+            if flash:
+                wrapper.write_text("[Service]\nExecStart=launch\n")
+            candidate = self.tmp / "rendered"
+            marker = self.pdir / unit
+            needs = self.pdir / (unit + ".needs")
+            base = self.pdir / (unit + ".base")
+            payload = self.pdir / installed.name
+
+            def publish(gen, stop=""):
+                candidate.write_text(("#!/bin/bash\n" if flash else "[Service]\nExecStart=") + gen + "\n")
+                env = {"HOME": str(self.tmp), "TMPDIR": str(self.tmp), "PATH": os.environ["PATH"],
+                       "CONFIG_DIR": str(self.cp.CONFIG_DIR), "LANES_UNIT_DIR": str(self.cp.UNIT_DIR),
+                       "GEN": gen, "STOP": str(stop)}
+                return subprocess.run(["bash", "-eu", "-c", script, "test", str(REPO), str(installed),
+                                       str(candidate), str(wrapper) if flash else ""], capture_output=True,
+                                      text=True, timeout=10, env=env)
+
+            if flash:
+                # First install, no wrapper or launcher in pending yet.
+                self.assertNotEqual(publish("first", payload).returncode, 0)
+                self.assertFalse(marker.exists() or payload.exists())
+                self.assertFalse(self.cp.job_apply_pending(job)[0])
+                self.assertEqual(needs.read_text(), "image first\n")
+            for stop in [needs, base, marker] + ([payload] if flash else []):
+                with self.subTest(unit=unit, stop=stop.name):
+                    prior = publish("first")
+                    self.assertEqual(prior.returncode, 0, prior.stderr)
+                    failed = publish("second", stop)
+                    self.assertNotEqual(failed.returncode, 0)
+                    self.assertFalse(marker.exists(), "an old cockpit could consume this partial wait")
+                    self.assertIn("incomplete", self.cp.pending_units()[unit][0])
+                    self.assertNotIn(unit, self.cp.collect_pending_targets())
+                    before = {p.name: p.read_bytes() for p in self.pdir.iterdir()}
+                    ok, lines, _ = self.cp.job_apply_pending(job)
+                    self.assertFalse(ok, lines)
+                    self.assertIn("incomplete", lines[0])
+                    self.assertFalse(self.calls)
+                    self.assertEqual(before, {p.name: p.read_bytes() for p in self.pdir.iterdir()})
+                    self.assertEqual(installed.read_bytes(), old)
+                    repaired = publish("second")
+                    self.assertEqual(repaired.returncode, 0, repaired.stderr)
+                    self.assertEqual(self.cp.pending_state(unit), "current")
+                    self.assertEqual(self.cp.pending_units()[unit], ["image second"])
+                    self.assertEqual(payload.read_bytes(), candidate.read_bytes())
+                    self.assertEqual(marker.read_bytes(), (wrapper if flash else candidate).read_bytes())
+            ok, lines, _ = self.cp.job_apply_pending(job)
+            self.assertTrue(ok, lines)
+            self.assertEqual(installed.read_bytes(), candidate.read_bytes())
+            self.assertNotIn(unit, self.cp.pending_units())
+            if flash:
+                self.assertFalse(self.calls)
+            self.calls.clear()
+
     def test_lost_installed_unit_or_marker_does_not_authorize_install(self):
         from types import SimpleNamespace
         self.in_place.unlink()

@@ -738,7 +738,8 @@ unit_pending_candidate(){
 unit_pending_snapshot(){
   local src="${CONFIG_DIR:-$HOME/.config/qwen38}/pending/${1##*/}"
   [ -s "$1" ] && [ -r "$1" ] || { echo "ERROR: cannot read $1. Run ./install.sh to repair the unit and its permissions." >&2; return 1; }
-  if [ -f "$src" ]; then
+  # A writer interrupted before the final rename can leave only side files.
+  if [ -f "$src" ] || [ -f "$src.needs" ] || [ -f "$src.base" ]; then
     unit_pending_switch "$1" || return 1
     unit_pending_candidate "$src" || return 1
   fi
@@ -979,7 +980,7 @@ unit_pending_rebase(){  # after an intentional rewrite of a verified wait's unit
 unit_pending_put(){  # rendered file, installed file, optional Flash wrapper (only a marker)
   (
     local d="${CONFIG_DIR:-$HOME/.config/qwen38}/pending" n="${2##*/}" tmp sha
-    local rendered staged before
+    local rendered staged before marker_sha needs_sha
     rendered="$(unit_pending_digest "$1")" || return 1
     before="$(unit_render_generation "$2")" || return 1
     mkdir -p "$d" || return 1
@@ -1000,17 +1001,28 @@ unit_pending_put(){  # rendered file, installed file, optional Flash wrapper (on
     printf '%s\n' "$sha" > "$tmp/base" || return 1
     [ "$rendered" = "$(unit_pending_digest "$staged")" ] || return 1
     cmp -s "$1" "$staged" || return 1
+    marker_sha="$(unit_pending_digest "$tmp/$n")" || return 1
+    needs_sha="$(sha256sum < "$tmp/needs")" || return 1  # may be empty
+    # An older job already past its name check ignores the writer lock.
+    # Detect a cleanup or install both before and after the final rename.
+    pending_parts_match(){
+      [ "$sha" = "$(unit_pending_digest "$1")" ] &&
+        cmp -s "$d/$n.base" <(printf '%s\n' "$sha") &&
+        [ "$needs_sha" = "$(sha256sum < "$d/$n.needs")" ] &&
+        { [ "$staged" = "$tmp/$n" ] || [ "$rendered" = "$(unit_pending_digest "$d/launch-flash.sh")" ]; }
+    }
     [ "$before" = "$(unit_render_generation "$2")" ] || return 1
     unit_render_check "$2" || return 1
-    # Until this point an earlier wait is intact. Invalidate it before replacing
-    # any file, and publish the proof last, also for the two-file Flash wait.
-    # Older readers accepted an absent proof. Leave an explicit invalid one
-    # until all the files of the new generation are in place.
-    printf 'incomplete\n' > "$tmp/invalid" && mv -fT "$tmp/invalid" "$d/$n.base" || return 1
+    # v1.73.3 checks the unit name first, accepts an absent proof and deletes
+    # the whole wait on a mismatch. Hide that name before changing anything
+    # beside it. Only the last rename makes the new wait visible to a Load.
+    rm -f -- "$d/$n" || return 1
     mv -fT "$tmp/needs" "$d/$n.needs" || return 1
     if [ -n "${3:-}" ]; then mv -fT "$tmp/launch-flash.sh" "$d/launch-flash.sh" || return 1; fi
+    mv -fT "$tmp/base" "$d/$n.base" || return 1
+    pending_parts_match "$2" || return 1
     mv -fT "$tmp/$n" "$d/$n" || return 1
-    mv -fT "$tmp/base" "$d/$n.base"
+    pending_parts_match "$2" && [ "$marker_sha" = "$(unit_pending_digest "$d/$n")" ]
   )
 }
 unit_pending_says(){  # $1 where a unit goes: what its unit waiting in $CONFIG_DIR/pending lacks, in one line

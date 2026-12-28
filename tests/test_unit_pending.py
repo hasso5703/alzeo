@@ -602,6 +602,7 @@ unit_pending_unlock
         new = self.b.d / "candidate"
         new.write_text("replacement\n")
         for fault in ("unit_needs(){ return 1; }", "sha256sum(){ return 1; }",
+                      f'rm(){{ [ "${{@: -1}}" != "{self.pending}" ] && command rm "$@"; }}',
                       f'unit_needs(){{ echo switched > "{self.b.unit}"; }}'):
             with self.subTest(fault=fault):
                 r = self.b.sh(f'{fault}\nunit_pending_put "{new}" "{self.b.unit}"')
@@ -617,6 +618,46 @@ unit_pending_unlock
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(self.b.sh(f'unit_pending_state "{self.b.unit}"').stdout.strip(), "incomplete")
         self.assertEqual(self.b.unit.read_text(), self.b.text())
+
+    def test_a_switch_refuses_an_interrupted_publication_without_the_unit_name(self):
+        rendered = self.b.d / "candidate"
+        rendered.write_text(service("new"))
+        publish = f'unit_render_begin "{self.b.unit}"\nunit_put "{rendered}" "{self.b.unit}"'
+        env = {"PENDING_PUT": "1", "PENDING_FORCE": "1"}
+        interrupted = self.b.sh('mv(){ case "$2" in */base) return 1;; esac; command mv "$@"; }\n'
+                                'unit_needs(){ echo "image new"; }\n' + publish, env)
+        self.assertNotEqual(interrupted.returncode, 0)
+        self.assertNotIn("pending", interrupted.stdout)
+        self.assertFalse(self.pending.exists())
+        needs = self.pending.with_name(self.pending.name + ".needs")
+        self.assertEqual(needs.read_text(), "image new\n")
+        snapshot = self.b.sh(f'unit_pending_snapshot "{self.b.unit}"')
+        self.assertNotEqual(snapshot.returncode, 0)
+        self.assertIn("incomplete update", snapshot.stderr)
+        self.assertEqual(needs.read_text(), "image new\n")
+        repaired = self.b.sh(publish, env)
+        self.assertEqual(repaired.returncode, 0, repaired.stderr)
+        self.assertEqual(repaired.stdout.strip(), "pending")
+        self.assertEqual(self.pending.read_bytes(), rendered.read_bytes())
+        self.assertEqual(self.b.sh(f'unit_pending_snapshot "{self.b.unit}"').returncode, 0)
+
+    def test_a_legacy_cleanup_during_publication_cannot_pass_as_success(self):
+        # A v1.73.3 job which already saw the old name may still unlink
+        # side files before or just after the new unit becomes visible.
+        rendered = self.b.d / "candidate"
+        rendered.write_text(service("new"))
+        for cut in ("base", self.pending.name):
+            with self.subTest(cut=cut):
+                r = self.b.sh('mv(){ command mv "$@" || return 1;\n'
+                              f'  if [ "${{2##*/}}" = "{cut}" ]; then rm -f "{self.pending}.needs"; fi; }}\n'
+                              f'unit_put "{rendered}" "{self.b.unit}"',
+                              {"PENDING_PUT": "1", "PENDING_FORCE": "1"})
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertNotIn("pending", r.stdout)
+                self.assertIn("could not stage", r.stderr)
+                self.assertEqual(self.b.unit.read_text(), self.b.text())
+                if cut == "base":
+                    self.assertFalse(self.pending.exists())
 
     def test_only_the_full_digest_of_a_present_unit_is_current(self):
         self.assertEqual(self.b.put(self.b.text(img=NEW_IMG)), "PUT=pending")

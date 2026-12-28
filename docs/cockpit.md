@@ -347,6 +347,10 @@ themes.
   downloads ...", and the Lanes view's badge reads "update". Its Load downloads what it lacks, puts the new unit in place
   (the 27B's by the cockpit, from its fixed staging path; a lane beside it by its own switch) and restarts the lane.
 
+  Let any Load finish before updating. A Load already running in a cockpit from v1.73.3 or earlier can still
+  change files during installation because it does not take the installer's lock. If the installer stops while
+  writing an update or the cockpit reports an incomplete update, run `./install.sh` again before loading the lane.
+
   **What another project of the box keeps.** `~/.config/qwen38/library-keep` names, one per line, a repository
   (`owner/name`) or an image (one of its names, a digest reference by 12 characters of its digest or more, or its id),
   then `# who uses it`. Library shows each "kept for ..." with no Delete, and the server refuses its Delete. Any

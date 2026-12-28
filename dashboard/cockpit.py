@@ -5850,6 +5850,12 @@ def pending_stale(unit: str) -> bool:
     return pending_state(unit) != "current"
 
 
+def pending_present(unit: str) -> bool:
+    """The writer publishes the unit last. Keep partial waits visible for repair."""
+    return (any((PENDING_DIR / (unit + suffix)).is_file() for suffix in ("", ".needs", ".base"))
+            or (unit == "qwen38-flash.service" and (PENDING_DIR / "launch-flash.sh").is_file()))
+
+
 def pending_replace(path: Path, data: bytes, mode: int = 0o600):
     """Make complete private copies before replacing a proof, backup or fixed staging path."""
     with tempfile.TemporaryDirectory(dir=path.parent) as folder:
@@ -5865,8 +5871,7 @@ def pending_units() -> dict:
     which would otherwise download what it lacks and then drop it (apply_pending)."""
     out = {}
     for unit in sorted(SERVING_UNITS):
-        f = PENDING_DIR / unit
-        if not f.is_file() and not (unit == "qwen38-flash.service" and (PENDING_DIR / "launch-flash.sh").is_file()):
+        if not pending_present(unit):
             continue
         try:
             lacks = [ln for ln in (PENDING_DIR / (unit + ".needs")).read_text().splitlines() if ln.strip()]
@@ -5990,9 +5995,9 @@ def pending_service_candidate(data: bytes) -> bool:
 def apply_pending_locked(unit: str):
     src = PENDING_DIR / unit
     launch = PENDING_DIR / "launch-flash.sh" if unit == "qwen38-flash.service" else None
-    if not src.is_file() and not (launch and launch.is_file()):
+    if not pending_present(unit):
         return True, [f"no update waits for {unit}"], {"ok": True}
-    if launch is not None and not launch.is_file():
+    if launch is not None and src.is_file() and not launch.is_file():
         # the flash lane's wait is its launcher's: without it there is nothing to pose (src is a copy of the
         # unit in place, not the new launcher), so the incoherent wait is cleared and refused, and unit_needs
         # is not run on that copy (fifth review of v1.52.0, 2026-11-19, GLM 5.3: the job said ok, posed nothing)
