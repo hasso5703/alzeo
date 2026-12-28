@@ -896,9 +896,60 @@ template_restore(){
 # Only put the template when that decision is made, with the lock held.
 # Retain the expected invocation if a signal cuts installation short.
 unit_template_target=""
+unit_pair_target=""
+unit_pair_created=0
+unit_pair_ready(){
+  local marker="$CONFIG_DIR/.start-$1/applying" lane=27b
+  [ "$1" != qwen38-flash.service ] || lane=flash
+  if [ -e "$marker" ] || [ -L "$marker" ]; then
+    if [ -d "$marker/installer" ]; then
+      echo "ERROR: incomplete installation of $1. Rerun ./install.sh --with-$lane with the intended checkpoint before Load or restart." >&2
+      return 1
+    fi
+    echo "ERROR: incomplete update of $1. If a complete update waits for its Load, retry the Load. Otherwise rerun ./install.sh --with-$lane with the intended checkpoint before restarting." >&2
+    return 1
+  fi
+}
+unit_pair_clear(){
+  local start="$CONFIG_DIR/.start-$1"
+  unit_stage_locked && [ ! -L "$start" ] && [ ! -L "$start/applying" ] &&
+    [[ "$start" -ef "/proc/self/fd/$pending_start_fd" ]] || return 1
+  rmdir -- "$start/applying/installer" && rmdir -- "$start/applying"
+}
+# The manager can still have the old command even after both files are in
+# place. Only retire the marker under the original locks after daemon-reload.
+unit_pair_finish(){
+  if [ -z "$unit_pair_target" ]; then unit_pair_ready "$1"; return; fi
+  if [ "$unit_template_expected" != "$(unit_stage_digest "$unit_pair_target")" ] ||
+     [ "$TEMPLATE_NEXT" != "$(template_stamp "$TEMPLATE")" ] || ! unit_pair_clear "$1"; then
+    echo "ERROR: could not verify the installed command and template of $1. Rerun ./install.sh before restarting." >&2
+    return 1
+  fi
+  unit_pair_target=""
+}
 unit_install_template(){
+  local marker="$CONFIG_DIR/.start-$UNIT_NAME/applying"
+  if [ -e "$marker" ] || [ -L "$marker" ]; then
+    if [ -L "$marker" ] || [ ! -d "$marker" ] || [ -z "${TEMPLATE_DIR:-}" ] || [ "$1" = foreground ]; then
+      unit_pair_ready "$UNIT_NAME"
+      return 1
+    fi
+  fi
   [ -n "${TEMPLATE_DIR:-}" ] || return 0
   if [ "$1" = publish ]; then
+    if [ -n "$unit_template_target" ] && { [ -d "$marker" ] || ! cmp -s "$TEMPLATE" "$TEMPLATE_DIR/next"; }; then
+      if [ ! -d "$marker" ]; then
+        mkdir -m 700 -- "$marker" || return 1
+        unit_pair_created=1
+      fi
+      # Load can finish its own command and template. An interrupted installer
+      # also owes the wrapper, context settings and reload, even on Flash.
+      [ ! -L "$marker/installer" ] || return 1
+      if [ ! -d "$marker/installer" ]; then
+        mkdir -m 700 -- "$marker/installer" || return 1
+      fi
+      unit_pair_target="$unit_template_target"
+    fi
     template_put || { echo "ERROR: could not install $TEMPLATE. Retry before starting the model." >&2; return 1; }
     return 0
   fi
@@ -925,12 +976,18 @@ unit_template_recover(){
   unit_stage_locked && unit_render_check "$CONFIG_DIR/switch-generation" && template_recoverable || return 1
   # The invocation may have been fully installed before a later step
   # failed. Keep that pair. Only restore for the exact original selection.
-  if [ "$unit_template_expected" = "$(unit_stage_digest "$unit_template_target")" ]; then return 0; fi
-  unit_render_check "$unit_template_target" && template_restore
+  if [ ! -f "$TEMPLATE_DIR/next" ] &&
+     [ "$unit_template_expected" = "$(unit_stage_digest "$unit_template_target")" ]; then return 0; fi
+  unit_render_check "$unit_template_target" && template_restore || return 1
+  # The original command was never replaced. After a verified rollback
+  # remove only a block we created, never one inherited from an earlier run.
+  if (( unit_pair_created )); then
+    unit_render_check "$unit_template_target" && unit_pair_clear "$UNIT_NAME" || return 1
+  fi
 }
 forget_install_template(){
   [ -n "${TEMPLATE_DIR:-}" ] && [ ! -L "$TEMPLATE_DIR" ] || return 0
-  if [ -n "$unit_template_target" ] && (( TEMPLATE_PUBLISH )); then
+  if [ -n "$unit_template_target" ] && (( TEMPLATE_PUBLISH || unit_pair_created )); then
     trap '' HUP TERM INT PIPE
     if ! unit_template_recover; then
       echo "ERROR: check $TEMPLATE and $unit_template_target before restarting. Recovery files kept in $TEMPLATE_DIR" >&2

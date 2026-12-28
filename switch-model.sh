@@ -3217,6 +3217,7 @@ fi
 # A switch here rewrites the installed invocation in place. It does not
 # consume the pending bytes, but a rewrite can invalidate that wait.
 if [ "$FETCH_ONLY" -eq 0 ]; then
+  unit_pair_ready "$TARGET_UNIT_NAME" || exit 1
   unit_render_begin "$INVOCATION" || exit 1
   # A rewrite discards an obsolete wait only after a successful switch.
   # Do not mistake an interrupted publication for one we can discard.
@@ -3376,6 +3377,7 @@ docker run --rm --init --network host --user "$(ckpt_fetch_user)" \
   "$DL_IMAGE" /opt/qwen38/ckpt-fetch.py "$TARGET_REPO" "$TARGET_REV" --offline-first --refs-main fill \
   || die "download failed ($(dl_free_gb) GiB left under $HF_CACHE; if that is near 0 the disk filled up, otherwise re-run to resume: HuggingFace throttles unauthenticated downloads, set HF_TOKEN=<your token> if it stalls)"
 fetched "$TARGET_REPO @ ${TARGET_REV:0:12}"
+unit_pair_ready "$TARGET_UNIT_NAME" || exit 1
 unit_render_check "$INVOCATION" || exit 1
 
 # Keep the checkpoint template and the target invocation together through

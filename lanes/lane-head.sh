@@ -96,7 +96,8 @@ case "$UNIT" in
       exit 78
     fi
     proof="$config/pending/$UNIT.base"
-    if [ -f "$proof" ] && [ ! -L "$proof" ] && IFS= read -r -n 9 first < "$proof" && [ "$first" = applying ]; then
+    if [ -e "$start_dir/applying" ] || [ -L "$start_dir/applying" ] ||
+       { [ -f "$proof" ] && [ ! -L "$proof" ] && IFS= read -r -n 9 first < "$proof" && [ "$first" = applying ]; }; then
       echo "preflight: $UNIT update in progress or interrupted. Let the Load finish. If interrupted, rerun ./install.sh before restarting." >&2
       exit 78
     fi ;;

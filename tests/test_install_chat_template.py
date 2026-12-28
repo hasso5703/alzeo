@@ -63,7 +63,7 @@ sudo(){
 render_tpl(){ printf '#!/bin/sh\necho desired\n'; }
 put_whole(){ write_command cp -- "$1" "$2" || die install-fails; }
 apply_context_configs(){ check_lock; echo config >> events; [ "$CASE" != "configs-fail" ] || die configs-fail; }
-unit_put_waits(){ check_lock; [ "$CASE" = pending ]; }
+unit_put_waits(){ check_lock; [ "$CASE" = pending ] && [ "$2" = "$invocation" ]; }
 unit_pending_put(){ check_lock; echo pending >> events; }
 python3(){
   [ "$1" = "$REPO_DIR/lanes/patch-template.py" ] || exit 80
@@ -123,14 +123,30 @@ mv(){
 
 
 class InstallChatTemplate(unittest.TestCase):
-    def exercise(self, lane, case, foreground=False, waiting=False):
+    def exercise(self, lane, case, foreground=False, waiting=False, interrupted=False):
         body = FOREGROUND if foreground else SERVICE_CLEANUP + (FLASH if lane == "flash" else UNIT)
-        if case == "reload":
-            body += '\ncheck_start_blocked\nunit_pending_unlock\nflock -sn "$lock_path" true\n'
+        check_wrapper = interrupted and case == "pending" and lane == "flash"
+        if check_wrapper:
+            body += UNIT
+        if not foreground:
+            body += '\ncheck_start_blocked\n'
+            if interrupted or case in ("success", "same-command", "reload", "reload-fails", "fresh", "aged", "real"):
+                body += '[ -d "$lock_path/applying/installer" ] || exit 93\n'
+            body += section('sudo systemctl daemon-reload\n', 'if [ -n "$SECONDARY" ]; then').replace(
+                "sudo systemctl daemon-reload", 'check_start_blocked; [ "$CASE" != reload-fails ]')
+            body += '\nunit_pending_unlock\nflock -sn "$lock_path" true\n'
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             cfg = home / "cfg"
             cfg.mkdir()
+            unit = "qwen38-flash.service" if lane == "flash" else "qwen38-sglang.service"
+            repair = cfg / (".start-" + unit) / "applying"
+            if check_wrapper:
+                wrapper = home / unit
+                original = b"[Service]\nExecStart=/bin/true\n"
+                wrapper.write_bytes(original)
+            if interrupted:
+                (repair / "installer").mkdir(parents=True)
             name = "flashnext" if lane == "flash" else "sglang"
             target = cfg / f"chat-template-{name}.jinja"
             inv = cfg / "launch-flash.sh" if lane == "flash" else home / "qwen38-sglang.service"
@@ -173,7 +189,23 @@ class InstallChatTemplate(unittest.TestCase):
                      "FOREGROUND": str(int(foreground)), "LANE": lane, "CASE": case, "TARGET": str(target)})
             output = result.stdout + result.stderr
             self.assertNotIn("lost-lock", output)
+            if check_wrapper:
+                self.assertEqual(wrapper.read_bytes(), original, output)
+                self.assertNotIn("config", (home / "events").read_text())
             succeeds = case in ("success", "same", "same-command", "keep", "on-demand", "fresh", "pending", "real", "aged", "reload")
+            if interrupted:
+                succeeds = succeeds and not foreground and case not in ("keep", "on-demand", "pending")
+                self.assertEqual(repair.exists(), not succeeds, output)
+                self.assertEqual((repair / "installer").is_dir(), not succeeds, output)
+                if case == "pending":
+                    self.assertIn("Load", output)
+                if case in ("keep", "on-demand"):
+                    self.assertIn("--with-" + lane, output)
+            elif not foreground:
+                # Only a committed change awaiting reload, an unverified edit
+                # or a killed publication of a new pair must keep the block.
+                self.assertEqual(repair.exists(), case in ("external", "late", "reload-fails")
+                                 or (waiting and case == "term-after"), output)
             self.assertEqual(result.returncode == 0, succeeds, output)
             if case == "starting":
                 self.assertIn("starting", output)
@@ -198,7 +230,7 @@ class InstallChatTemplate(unittest.TestCase):
                 self.assertEqual((folder / "previous").read_text(), previous)
                 return
             else:
-                replaced = case == "late" or (succeeds and case != "pending") or (waiting and case == "term-after")
+                replaced = case in ("late", "reload-fails") or (succeeds and case != "pending") or (waiting and case == "term-after")
                 self.assertEqual(inv.read_text(), "#!/bin/sh\necho desired\n" if replaced and not foreground else old)
                 if case == "real":
                     self.assertTrue(target.read_text().startswith("desired\n"))
@@ -230,6 +262,13 @@ class InstallChatTemplate(unittest.TestCase):
             self.assertFalse(list(cfg.glob(".install-template.*")), output)
             self.assertFalse(list(home.glob(".alzeo-unit.*")), output)
 
+    def test_only_a_complete_repair_removes_an_interrupted_publication_marker(self):
+        for lane in ("27b", "flash"):
+            for case in ("success", "same-command", "on-demand", "keep", "install-fails", "pending"):
+                with self.subTest(lane=lane, case=case):
+                    self.exercise(lane, case, interrupted=True)
+        self.exercise("27b", "success", foreground=True, interrupted=True)
+
     def test_committed_switch_wins_even_if_the_installer_renders_later(self):
         for lane, foreground in (("27b", False), ("flash", False), ("27b", True)):
             for case in ("switch-before", "switch-after", "edited"):
@@ -238,7 +277,7 @@ class InstallChatTemplate(unittest.TestCase):
 
     def test_service_publication_and_start_are_exclusive_through_daemon_reload(self):
         for lane in ("27b", "flash"):
-            for case in ("starting", "reload"):
+            for case in ("starting", "reload", "reload-fails"):
                 with self.subTest(lane=lane, case=case):
                     self.exercise(lane, case)
         block = section('unit_put_locked "$TMP_UNIT"', 'sudo systemctl daemon-reload')
