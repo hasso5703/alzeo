@@ -362,6 +362,9 @@ chunk that already shows new progress can also prevent a stop. The
 two-letter rule does not apply to Nano.
 
 To try it on other vLLM lanes, set `ALZEO_REASONING_GUARD=on`.
+All opt-in modes also require one advertised model and confirmation of
+its name in the response stream. A missing or mismatched name leaves
+the request running.
 On Qwen4, `ALZEO_QWEN4_REASONING_GUARD=1` also enables the guard for
 TensorFold and for SGLang chat completions. For SGLang the guard checks
 the model and the full proxy-issued request ID throughout the stream.

@@ -29,6 +29,58 @@ class ReasoningTest(unittest.TestCase):
         cls.proxy = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.proxy)
 
+    def test_every_registered_text_lane_has_an_explicit_stop_policy(self):
+        import os
+        import runpy
+        registry = runpy.run_path(str(Path(__file__).resolve().parents[1] / "lanes/lane_registry.py"))
+        chat, messages = "/v1/chat/completions", "/v1/messages"
+        default = {"mistral-5-nano"}
+        both = default | {"kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
+                          "lfm3", "qwen4-35b-fp8", "cyber-frost-35b"}
+        chat_only = {"flash", "qwen4-35b"}
+        disabled = {"27b", "lfm25", "inkling", "muse-glimmer", "flash-unsloth", "deepseek-v41"}
+        text = set(registry["lanes"](kind="text"))
+        self.assertEqual(text, both | chat_only | disabled)
+        choices = {"ALZEO_REASONING_GUARD": "on", "ALZEO_QWEN4_REASONING_GUARD": "1",
+                   "ALZEO_FLASH_REASONING_GUARD": "1"}
+        rid = "b" * 32
+        select = self.proxy.ReasoningLoopGuard.for_stream
+        for mode in ("default", "on", "off"):
+            with patch.dict(os.environ):
+                for key in choices:
+                    os.environ.pop(key, None)
+                if mode != "default":
+                    os.environ.update(choices, ALZEO_REASONING_GUARD=mode)
+                for lane in sorted(text):
+                    spec = registry["LANES"][lane]
+                    name = spec["served"]
+                    engine = self.proxy.DS4_ENGINE if spec["engine"] == "ds4" else spec["engine"]
+                    for route in (chat, messages, "/v1/responses", "/v1/completions"):
+                        enabled = (lane in default if mode == "default" else
+                                   mode == "on" and (lane in both or lane in chat_only and route == chat))
+                        with self.subTest(lane=lane, route=route, mode=mode):
+                            guard = select(engine, (name,), route + "?stream=1", b"{}", rid, {})
+                            self.assertEqual(guard is not None, enabled and route in (chat, messages))
+                            if guard:
+                                self.assertEqual(guard.expected_model, name)
+                                self.assertEqual(guard.anthropic, route == messages)
+                                self.assertEqual(guard.expected_id, rid if engine == "sglang" else None)
+                                self.assertEqual(guard.flash, lane == "flash")
+
+    def test_opt_in_does_not_override_ambiguous_request_identity_or_size(self):
+        import os
+        select = self.proxy.ReasoningLoopGuard.for_stream
+        route, model = "/v1/chat/completions", "mistral-5-nano"
+        with patch.dict(os.environ, ALZEO_REASONING_GUARD="on", ALZEO_QWEN4_REASONING_GUARD="1"):
+            for names in (None, model, (), ("",), (None,), (model, model), (model, "other")):
+                self.assertIsNone(select("vllm", names, route, b"{}", None, {}))
+            for raw in (None, "{}", b" " * (4 * 1024 * 1024 + 1)):
+                self.assertIsNone(select("vllm", (model,), route, raw, None, {}))
+            for rid in (None, "a" * 31, "a" * 33, "Z" * 32):
+                self.assertIsNone(select("sglang", ("qwen4-35b-a3b",), route, b"{}", rid, {}))
+            for headers in (None, {"x-override-rid": ""}):
+                self.assertIsNone(select("sglang", ("qwen4-35b-a3b",), route, b"{}", "b" * 32, headers))
+
     def test_sglang_checks_the_entire_stream_and_its_abort(self):
         model, rid = "qwen4-35b-a3b", "b" * 32
         guard = self.proxy.ReasoningLoopGuard(False, model, rid)

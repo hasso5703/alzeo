@@ -8139,6 +8139,32 @@ class ReasoningLoopGuard:
             return None
         return data if isinstance(data, dict) else None
 
+    @classmethod
+    def for_stream(cls, engine, names, path, raw, request_id, headers):
+        """Choose the stop protocol once. The worker verifies the model in the stream."""
+        mode = os.environ.get("ALZEO_REASONING_GUARD", "nano")
+        route = path.partition("?")[0]
+        if (mode not in ("nano", "on") or route not in ("/v1/messages", "/v1/chat/completions")
+                or not isinstance(raw, bytes) or len(raw) > 4 * 1024 * 1024
+                or not isinstance(names, tuple) or len(names) != 1
+                or not isinstance(names[0], str) or not names[0]):
+            return None
+        # A cached name may outlive a lane switch, even with an explicit
+        # opt-in. Never let a client alias or stale cache identify the stream.
+        model = names[0]
+        messages = route == "/v1/messages"
+        if engine == "vllm":
+            return cls(messages, model) if mode == "on" or model == "mistral-5-nano" else None
+        qwen = qwen4_lane(names) and os.environ.get("ALZEO_QWEN4_REASONING_GUARD") == "1"
+        if engine == "tensorfold" and qwen:
+            return cls(messages, model)
+        if engine == "sglang" and not messages:
+            flash = model == "qwen3.8-flash-next" and os.environ.get("ALZEO_FLASH_REASONING_GUARD") == "1"
+            if ((flash or qwen) and headers is not None and isinstance(request_id, str)
+                    and re.fullmatch("[0-9a-f]{32}", request_id) and "x-override-rid" not in headers):
+                return cls(False, model, request_id)
+        return None
+
     def __init__(self, anthropic, expected_model=None, expected_id=None):
         self.anthropic = anthropic
         self.expected_model = expected_model
@@ -11472,29 +11498,11 @@ class H(BaseHTTPRequestHandler):
         anthropic = self.path.startswith("/v1/messages")
         guard = observer = lane = None
         engine = getattr(self, "_upstream_engine", "")
-        # A cached name may outlive a lane switch. For the default, require a
-        # single advertised model and confirm it from the stream on the worker.
-        names = getattr(self, "_upstream_names", ()) or ()
-        mode = os.environ.get("ALZEO_REASONING_GUARD", "nano")
-        vllm_guard = engine == "vllm" and (mode == "on" or names == ("mistral-5-nano",))
-        qwen_guard = (engine in ("sglang", "tensorfold") and qwen4_lane(names)
-                      and os.environ.get("ALZEO_QWEN4_REASONING_GUARD") == "1"
-                      and (engine != "sglang" or not anthropic))
-        flash_guard = (engine == "sglang" and not anthropic and names == ("qwen3.8-flash-next",)
-                       and os.environ.get("ALZEO_FLASH_REASONING_GUARD") == "1")
         raw = getattr(getattr(self, "_upstream_req", None), "data", None)
         try:
-            if (mode in ("nano", "on")
-                    and self.path.split("?")[0] in ("/v1/messages", "/v1/chat/completions")
-                    and (vllm_guard or qwen_guard or flash_guard)
-                    and isinstance(raw, bytes) and len(raw) <= 4 * 1024 * 1024):
-                if engine == "sglang":
-                    rid = getattr(self, "_frid", None)
-                    if (len(names) == 1 and isinstance(rid, str) and re.fullmatch("[0-9a-f]{32}", rid)
-                            and "x-override-rid" not in self.headers):
-                        guard = ReasoningLoopGuard(False, names[0], rid)
-                else:
-                    guard = ReasoningLoopGuard(anthropic, names[0] if vllm_guard and mode == "nano" else None)
+            guard = ReasoningLoopGuard.for_stream(engine, getattr(self, "_upstream_names", ()),
+                                                  self.path, raw, getattr(self, "_frid", None),
+                                                  getattr(self, "headers", None))
             observer = ReasoningWatch() if os.environ.get("ALZEO_OBSERVE_REASONING_LOOPS") == "1" else None
             if guard or observer:
                 lane = ReasoningLane(guard, observer, raw, spool)
@@ -11527,7 +11535,7 @@ class H(BaseHTTPRequestHandler):
                     # Ignore stale detections, including queued or completed
                     # answers and a concurrent stop from the memory floor.
                     with _GEN_LOCK:
-                        if (not lane or not lane.active or lane.serial != int(val)
+                        if (not lane or lane.guard is None or not lane.active or lane.serial != int(val)
                                 or self not in _GENERATIONS or self._stop_why or not spool.caught_up()):
                             continue
                         if engine != "sglang":

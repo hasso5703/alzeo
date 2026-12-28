@@ -304,7 +304,7 @@ class KeepaliveInjection(Base):
         def open_tensorfold(handler, body):
             response = original(handler, body)
             handler._upstream_engine = "tensorfold"
-            handler._upstream_names = ("qwen4-35b-a3b",)
+            handler._upstream_names = ("qwen4-35b-a3b-fp8",)
             return response
 
         with (patch.object(self.mod.H, "_open", open_tensorfold),
@@ -314,8 +314,10 @@ class KeepaliveInjection(Base):
             self.assertIn(b"hello", self.ask("repeat", stream=True))
             os.environ["ALZEO_QWEN4_REASONING_GUARD"] = "1"
             for path in ("/v1/chat/completions", "/v1/messages"):
-                self.assertIn(b"reasoning_loop", self.ask("repeat", path, stream=True))
-                self.assertIn(b"hello", self.ask("progress", path, stream=True))
+                self.assertIn(b"hello", self.ask("repeat", path, stream=True))
+                headers = "X-Test-Stream-Model: qwen4-35b-a3b-fp8\r\n"
+                self.assertIn(b"reasoning_loop", self.ask("repeat", path, stream=True, headers=headers))
+                self.assertIn(b"hello", self.ask("progress", path, stream=True, headers=headers))
             post.assert_not_called()
 
     def test_sglang_loop_abort_races(self):
@@ -617,8 +619,16 @@ class KeepaliveInjection(Base):
                         self.assertIn(b"hello", answer)
                         self.assertNotIn(b"reasoning_loop", answer)
             os.environ["ALZEO_REASONING_GUARD"] = "on"
+            for names in ((), ("another-lane", "mistral-5-nano"), ("another-lane",)):
+                for path in ("/v1/chat/completions", "/v1/messages"):
+                    with self.subTest(path=path, names=names):
+                        result = self.ask("repeat", path, stream=True)
+                        self.assertIn(b"hello", result)
+                        self.assertNotIn(b"reasoning_loop", result)
             names = ("another-lane",)
-            self.assertIn(b"reasoning_loop", self.ask("repeat", stream=True))
+            for path in ("/v1/chat/completions", "/v1/messages"):
+                result = self.ask("repeat", path, stream=True, headers="X-Test-Stream-Model: another-lane\r\n")
+                self.assertIn(b"reasoning_loop", result)
 
     def test_unavailable_guard_resources_leave_the_stream_intact(self):
         import queue
