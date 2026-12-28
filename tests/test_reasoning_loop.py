@@ -895,6 +895,77 @@ class ReasoningTest(unittest.TestCase):
             clock.return_value = 25_000_000
             self.assertTrue(check.expired())
 
+    def test_flash_large_copy_check_does_not_block_another_lane(self):
+        import threading
+        m = self.proxy
+        raw = json.dumps(dict(model="qwen3.8-flash-next", stream=True,
+                              messages=[dict(role="user", content="Check the result.")])).encode()
+        raw += b" " * 524288
+        for outcome in ("clear", "continued", "answer", "tool", "overload", "veto", "failure", "closed"):
+            with self.subTest(outcome=outcome):
+                entered, proceed, processed = (threading.Event() for _ in range(3))
+
+                def check(request):
+                    entered.set()
+                    if not proceed.wait(4) or outcome == "failure":
+                        raise ValueError("unavailable")
+                    return outcome == "veto"
+
+                guard = self.flash_guard()
+                guard.copies_request = check
+                spool = m._Spool(1024)
+                lane = m.ReasoningLane(guard, None, raw, spool)
+                peer = m.ReasoningLane(None, SimpleNamespace(feed=lambda _: processed.set()), raw, m._Spool(1024))
+                try:
+                    lane.submit(self.flash_chunk("ZX " * 4035))
+                    self.assertTrue(entered.wait(2))
+                    if outcome == "continued":
+                        lane.submit(self.flash_chunk("ZX " * 100))
+                    if outcome in ("answer", "tool"):
+                        lane.submit(self.flash_chunk("done", "content" if outcome == "answer" else "tool_calls"))
+                    if outcome == "overload":
+                        for _ in range(lane.copy_jobs.maxsize + 1):
+                            lane.submit(self.flash_chunk("ZX " * 100))
+                    if outcome == "closed":
+                        lane.active = False
+                    peer.submit(self.flash_chunk("Good."))
+                    self.assertTrue(processed.wait(2))
+                    self.assertTrue(peer.active)
+                    if outcome == "overload":
+                        self.assertFalse(lane.active)
+                finally:
+                    proceed.set()
+                    lane.jobs.join()
+                    lane.copy_jobs.join()
+                if outcome in ("clear", "continued"):
+                    self.assertEqual(spool.get(0), ("loop", b"1" if outcome == "clear" else b"2"))
+                else:
+                    self.assertFalse(lane.active)
+                with self.assertRaises(m.queue.Empty):
+                    spool.get(0)
+
+    def test_flash_large_copy_handoff_does_not_keep_the_request(self):
+        import weakref
+        m = self.proxy
+        raw = json.dumps(dict(model="qwen3.8-flash-next", stream=True,
+                              messages=[dict(role="user", content="Summarize the invoice.")])).encode()
+        lane = m.ReasoningLane(self.flash_guard(), None, raw + b" " * 524288, m._Spool(1024))
+        lane.submit(self.flash_chunk("ZX " * 4035))
+        lane.jobs.join()
+        lane.copy_jobs.join()
+        self.assertTrue(lane.transferred)
+        self.assertEqual(lane.spool.get(0), ("loop", b"1"))
+        pointer = weakref.ref(lane)
+        del lane
+        # A second item on both queues gives each thread an opportunity
+        # to drop the previous item, even if join() woke immediately.
+        next_lane = m.ReasoningLane(self.flash_guard(), None, raw + b" " * 524288, m._Spool(1024))
+        next_lane.submit(self.flash_chunk("ZX " * 4035))
+        next_lane.jobs.join()
+        next_lane.copy_jobs.join()
+        self.assertEqual(next_lane.spool.get(0), ("loop", b"1"))
+        self.assertIsNone(pointer())
+
     def test_flash_late_copy_check_cannot_stop_a_different_answer(self):
         m = self.proxy
         guard = self.flash_guard()

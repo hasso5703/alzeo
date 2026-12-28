@@ -8794,24 +8794,31 @@ VIBE_LOOPS = VibeLoopRetries()
 
 
 class ReasoningLane:
-    """One bounded, best-effort worker. Only the relay owns cancellation."""
+    """Bounded, best-effort analysis. Only the relay owns cancellation."""
     jobs = queue.Queue(maxsize=256)
+    copy_jobs = queue.Queue(maxsize=64)
     launch = threading.Lock()
-    worker = None
+    worker = copy_worker = None
 
     @classmethod
-    def _run(cls):
+    def _run(cls, copying=False):
+        source = cls.copy_jobs if copying else cls.jobs
         while True:
-            ref, serial, record = cls.jobs.get()
+            ref, serial, record = source.get()
             lane = ref()
             try:
                 if lane is not None and lane.active:
-                    lane.analyze(serial, record)
+                    if not copying and lane.transferred:
+                        cls.copy_jobs.put_nowait((ref, serial, record))
+                    elif copying and record is None:
+                        lane._check_request(serial)
+                    else:
+                        lane.analyze(serial, record)
             except Exception:
                 if lane is not None:
                     lane.active = False
             finally:
-                cls.jobs.task_done()
+                source.task_done()
                 del lane, record, ref
 
     def __init__(self, guard, observer, raw, spool):
@@ -8819,6 +8826,7 @@ class ReasoningLane:
         self.raw, self.spool = raw, spool
         self.serial = 0
         self.active = True
+        self.transferred = False
         self.ref = weakref.ref(self)
         cls = type(self)
         if cls.worker is None:
@@ -8854,32 +8862,52 @@ class ReasoningLane:
             if hit is None:
                 self.guard = None
             elif hit and self.active and serial == self.serial:
-                # Only a new sustained match can stop a stream. A slow copy
-                # check can help with that match if the exact cycle continued
-                # and the immutable request excludes *all* its rotations.
-                raw = self.raw
-                if type(raw) is bytes and self.guard.clear_body is raw and self.guard.checked_period == self.guard.period:
-                    if self.active and serial == self.serial:
-                        self.spool.put("loop", str(serial).encode(), capped=False)
+                if (not self.transferred and getattr(self.guard, "flash", False)
+                        and len(self.raw) > 524288):
+                    # Hand off ALL subsequent records in order, never just
+                    # the slow check. Only one worker owns the guard at once.
+                    # A dropped record invalidates this stream in _run.
+                    cls = type(self)
+                    if cls.copy_worker is None:
+                        with cls.launch:
+                            if cls.copy_worker is None:
+                                thread = threading.Thread(target=cls._run, args=(True,), daemon=True,
+                                                          name="reasoning-copy")
+                                thread.start()
+                                cls.copy_worker = thread
+                    self.transferred = True
+                    cls.copy_jobs.put_nowait((self.ref, serial, None))
                     return
-                args = ReasoningLoopGuard.unambiguous(raw)
-                if getattr(self.guard, "flash", False):
-                    self.guard.request_size = len(raw)
-                if (not isinstance(args, dict) or args.get("stream") is not True
-                        or type(args.get("n", 1)) is not int or args.get("n", 1) != 1
-                        or (self.guard.expected_id is not None and args.get("model") != self.guard.expected_model)
-                        or args.get("best_of")
-                        or self.guard.copies_request(args)):
-                    self.guard = None
-                elif self.active and raw is self.raw and serial == self.serial:
-                    self.spool.put("loop", str(serial).encode(), capped=False)
-                elif (self.active and raw is self.raw and type(raw) is bytes
-                      and self.guard.checked_period is None):
-                    self.guard.checked_period = self.guard.period
-                    if self.guard.clear_at_every_phase(args, len(raw)):
-                        self.guard.clear_body = raw
+                self._check_request(serial)
         if self.guard is None and self.observer is None:
             self.active = False
+
+    def _check_request(self, serial):
+        # A stale negative check can only help a new match if the exact
+        # cycle continued and the immutable request excludes all rotations.
+        raw = self.raw
+        if type(raw) is bytes and self.guard.clear_body is raw and self.guard.checked_period == self.guard.period:
+            if self.active and serial == self.serial:
+                self.spool.put("loop", str(serial).encode(), capped=False)
+            return
+        args = ReasoningLoopGuard.unambiguous(raw)
+        if getattr(self.guard, "flash", False):
+            self.guard.request_size = len(raw)
+        if (not isinstance(args, dict) or args.get("stream") is not True
+                or type(args.get("n", 1)) is not int or args.get("n", 1) != 1
+                or (self.guard.expected_id is not None and args.get("model") != self.guard.expected_model)
+                or args.get("best_of")
+                or self.guard.copies_request(args)):
+            self.guard = None
+            if self.observer is None:
+                self.active = False
+        elif self.active and raw is self.raw and serial == self.serial:
+            self.spool.put("loop", str(serial).encode(), capped=False)
+        elif (self.active and raw is self.raw and type(raw) is bytes
+              and self.guard.checked_period is None):
+            self.guard.checked_period = self.guard.period
+            if self.guard.clear_at_every_phase(args, len(raw)):
+                self.guard.clear_body = raw
 
 
 class _RepeatedReasoningWord:
