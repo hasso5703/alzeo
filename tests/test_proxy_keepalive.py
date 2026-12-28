@@ -205,6 +205,49 @@ class Base(unittest.TestCase):
 
 
 class KeepaliveInjection(Base):
+    def test_chat_usage_request_and_final_empty_choice_event_survive_the_relay(self):
+        requests = []
+        usage = {"prompt_tokens": 12, "completion_tokens": 7, "total_tokens": 19,
+                 "completion_tokens_details": {"reasoning_tokens": 5}}
+
+        class AccountingEngine(Engine):
+            def do_POST(self):
+                if self.path.split("?")[0] != "/v1/chat/completions":
+                    return super().do_POST()
+                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                requests.append(req)
+                self._sse_head()
+                for delta, reason in (({"reasoning": "Check the sum."}, None), ({"content": "It works."}, "stop")):
+                    choice = {"index": 0, "delta": delta, "finish_reason": reason}
+                    self.wfile.write(b"data: " + json.dumps({"choices": [choice]}).encode() + b"\n\n")
+                if req.get("stream_options", {}).get("include_usage"):
+                    # The last record is separate from the stop and can span writes.
+                    self.wfile.write(b'data: {"choices":[],"usage":')
+                    self.wfile.write(json.dumps(usage).encode() + b"}\n\n")
+                self.wfile.write(b"data: [DONE]\n\n")
+
+        self.addCleanup(setattr, self.engine, "RequestHandlerClass", self.engine.RequestHandlerClass)
+        self.engine.RequestHandlerClass = AccountingEngine
+        for flag in (None, False, True):
+            with self.subTest(include_usage=flag):
+                requests.clear()
+                options = {} if flag is None else {"stream_options": {"include_usage": flag}}
+                got = self.ask("Verify the sum.", model="mistral-5-nano", stream=True, **options)
+                self.assertIn(b" 200 ", got.partition(b"\r\n")[0])
+                self.assertEqual(len(requests), 1)
+                request = requests.pop()
+                self.assertEqual("stream_options" in request, flag is not None)
+                self.assertEqual(request.get("stream_options"), options.get("stream_options"))
+                data = [line[6:] for line in b"".join(self.sse_records(got)).splitlines() if line.startswith(b"data: ")]
+                self.assertEqual(data[-1], b"[DONE]")
+                events = [json.loads(line) for line in data[:-1]]
+                events = [event for event in events if event.get("id") != "keepalive"]
+                self.assertEqual(events[0]["choices"][0]["delta"], {"reasoning": "Check the sum."})
+                self.assertEqual(events[1]["choices"][0]["delta"], {"content": "It works."})
+                self.assertEqual(events[1]["choices"][0]["finish_reason"], "stop")
+                self.assertEqual(events[2:], [{"choices": [], "usage": usage}] if flag else [])
+                self.assertEqual(sum("usage" in event for event in events), int(bool(flag)))
+
     def test_a_silent_engine_gets_keepalives_and_the_answer_still_arrives(self):
         got = self.ask(f"silent:{KEEPALIVE_S * 3:.2f}")
         self.assertIn(b"hello", got)
