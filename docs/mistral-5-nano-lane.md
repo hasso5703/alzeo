@@ -298,8 +298,8 @@ uses the [managed limits](clients.md) when available.
 Send requests for `mistral-5-nano` to the Alzeo proxy at `/v1/responses`.
 Clients such as Codex CLI send text as a list of `input_text` parts.
 The proxy joins the parts of each text-only user, system or developer
-message and each text-only function result. It preserves whitespace and
-adds no separator. For an assistant message with multiple plain text parts
+message and each text-only function or custom tool result. It preserves
+whitespace and adds no separator. For an assistant message with multiple plain text parts
 of one type, it puts all the text in one part so the engine reads the
 whole message. Empty annotations and null or empty token scores are
 accepted. The proxy leaves mixed media, citations and nonempty token
@@ -308,17 +308,16 @@ read only the first part of an assistant message.
 
 Nano maps developer instructions to system messages. Its tokenizer rejects
 a system message immediately after a tool result. For a self-contained
-history with matching function calls and results, the proxy inserts an
+history with matching tool calls and results, the proxy inserts an
 empty user turn between the last result and the developer instruction.
 This adds two delimiter tokens. The instruction keeps its original role
 and position, separate from the tool output.
 
-The proxy skips the insertion if the request references a previous
-response, has an unknown item or is missing a tool result. If a later
-user request includes a matched custom tool call and text result,
-earlier turns keep their delimiters. The proxy inserts none from the
-first turn with custom tools onwards. Unsupported turns can still return
-HTTP 400. These translations apply to Nano on the Responses route only.
+Each function or custom tool result must match both the call ID and the
+kind of call. The proxy skips the insertion if the request references a
+previous response, has an unknown item or is missing a tool result.
+Unsupported turns can still return HTTP 400. These translations apply to
+Nano on the Responses route only.
 
 ## What runs locally
 

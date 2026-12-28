@@ -99,14 +99,20 @@ class NanoResponses(unittest.TestCase):
         self.untouched(TURN + [USER, DEV])
         self.untouched(TURN + [msg("system", "Different process.")])
 
-    def test_later_opaque_turn_keeps_the_completed_prefix(self):
+    def test_custom_calls_match_by_kind_and_keep_earlier_turns(self):
         custom = [{"type": "custom_tool_call", "name": "ls", "input": "", "call_id": B},
                   {"type": "custom_tool_call_output", "call_id": B, "output": "b.txt"}]
         completed = TURN + [DEV, assistant("a.txt"), USER]
         adapted = TURN + [BRIDGE, DEV, assistant("a.txt"), USER]
         self.changed(completed + custom, adapted + custom, tools=[TOOL])
-        self.changed(completed + custom + [DEV], adapted + custom + [DEV])
-        self.changed(completed + custom + TURN + [DEV], adapted + custom + TURN + [DEV])
+        self.changed(completed + custom + [DEV], adapted + custom + [BRIDGE, DEV])
+        self.changed(completed + custom + TURN + [DEV], adapted + custom + TURN + [BRIDGE, DEV])
+        self.changed([USER, *custom, DEV], [USER, *custom, BRIDGE, DEV])
+        for pair in ([result(A), custom[1]], [custom[1], result(A)]):
+            batch = [USER, call(A), custom[0], *pair]
+            self.changed(batch + [DEV], batch + [BRIDGE, DEV])
+        self.untouched([USER, call(B), *custom, result(B), DEV])
+        self.untouched([USER, custom[0], {**custom[1], "status": "in_progress"}, DEV])
         for later in ([call(B)], [call(B), {**result(B), "status": "in_progress"}],
                       [call(B), result(A)], [{"type": "item_reference", "id": "ref"}],
                       custom[:1], custom[1:], [call(B), custom[1]], [custom[0], result(B)],
@@ -115,13 +121,22 @@ class NanoResponses(unittest.TestCase):
             self.untouched(completed + later, tools=[TOOL])
             self.untouched(completed + later + [DEV])
         self.changed(completed + [call(B), result(B), DEV] + custom,
-                     adapted + [call(B), result(B), DEV] + custom)
+                     adapted + [call(B), result(B), BRIDGE, DEV] + custom)
         self.changed(completed + [call(B), result(B), DEV, USER] + custom,
                      adapted + [call(B), result(B), BRIDGE, DEV, USER] + custom)
-        for pending in ([], [BRIDGE], [assistant("a.txt")], [msg("user", [])]):
-            self.untouched(TURN + [DEV] + pending + custom)
         self.untouched(custom + completed + TURN + [DEV])
         self.untouched(completed + custom, previous_response_id="resp_1")
+
+    def test_custom_tool_results_are_text_only(self):
+        invoke = {"type": "custom_tool_call", "name": "ls", "input": "list", "call_id": B}
+        output = {"type": "custom_tool_call_output", "call_id": B, "id": "result", "output": parts("b.", "txt")}
+        tools = [{"type": "custom", "name": "ls", "format": {"type": "text"}}]
+        self.changed([USER, invoke, output, DEV],
+                     [USER, invoke, {**output, "output": "b.txt"}, BRIDGE, DEV], tools=tools)
+        self.changed([USER, invoke, output], [USER, invoke, {**output, "output": "b.txt"}])
+        for value in (parts("x") + [{"type": "input_image", "image_url": "file-id"}],
+                      [{"type": "input_text", "text": "x", "extra": True}], [], None):
+            self.untouched([USER, invoke, {**output, "output": value}, DEV])
 
     def test_text_tool_results_and_assistant_history_keep_all_parts(self):
         pieces = ("De\u0301jà  ", "漢字 👩\u200d💻", "\r\n\t", "نهاية")

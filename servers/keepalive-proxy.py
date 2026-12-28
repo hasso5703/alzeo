@@ -2320,9 +2320,7 @@ def _nano_developer_turns(items):
     """
     pending = {}
     turns = set()
-    results = False
-    last_user = None
-    limit = len(items)
+    results = user_seen = False
     for i, item in enumerate(items):
         kind = item.get("type", "message")
         role = item.get("role")
@@ -2334,14 +2332,10 @@ def _nano_developer_turns(items):
                 return set()
             if kind in ("function_call", "custom_tool_call"):
                 field = "arguments" if kind == "function_call" else "input"
-                if (last_user is None or (results and pending) or key in pending
+                if (not user_seen or (results and pending) or key in pending
                         or not isinstance(item.get("name"), str) or not item["name"].strip()
                         or not isinstance(item.get(field), str)):
                     return set()
-                if kind == "custom_tool_call":
-                    # Preserve verified earlier turns, but do not infer a boundary
-                    # in or after a turn that uses custom tools. Still check IDs.
-                    limit = min(limit, last_user)
                 pending[key] = kind
                 results = False
             else:
@@ -2359,15 +2353,13 @@ def _nano_developer_turns(items):
             text = item.get("content")
             if isinstance(text, str) and text:
                 if role == "user":
-                    last_user = i
+                    user_seen = True
                 elif role == "developer" and results:
                     turns.add(i)
         else:
             return set()
         results = False
-    if pending:
-        return set()
-    return {i for i in turns if i < limit}
+    return set() if pending else turns
 
 
 def nano_responses(body, path):
@@ -2396,7 +2388,8 @@ def nano_responses(body, path):
         changed = developer = False
         for item in items:
             kind = item.get("type", "message")
-            if kind == "function_call_output":
+            # vLLM sends both forms of result to the same Mistral tool message.
+            if kind in ("function_call_output", "custom_tool_call_output"):
                 text = _nano_text(item.get("output"))
                 if text is not None:
                     item["output"] = text

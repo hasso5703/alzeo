@@ -7,7 +7,7 @@ Codex CLI can now start a text session with Nano through Alzeo’s
 and keeps developer instructions separate from completed tool results.
 Both cases could previously return HTTP 400.
 
-This fix covers text and matched function calls. Mixed media and
+This fix covers text and matched tool calls. Mixed media and
 incomplete tool histories can still fail. The engine and the model
 weights are unchanged.
 
