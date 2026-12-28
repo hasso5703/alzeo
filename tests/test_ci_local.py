@@ -394,5 +394,63 @@ class TheStepsSeeWhatARunnerSees(unittest.TestCase):
         self.assertIn("ok   A step sees what a runner sees", r.stdout)
 
 
+@unittest.skipUnless(HAVE_YAML, "the workflow reader requires PyYAML")
+class CockpitDiagnostics(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        steps = "yaml.safe_load(sys.stdin)['jobs']['cockpit']['steps']"
+        script = "import sys, yaml; steps = " + steps + "\n" + (
+            "step, = [s for s in steps if s.get('name', '').startswith('Cockpit unit tests')]\n"
+            "print(step['run'])")
+        cls.step = subprocess.check_output(["python3", "-c", script],
+                                           input=(REPO / ".github/workflows/ci.yml").read_text(), text=True)
+
+    def exercise(self, source):
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work) / "dashboard" / "tests"
+            root.mkdir(parents=True)
+            (root / "__init__.py").touch()
+            (root / "test_sample.py").write_text(source)
+            return subprocess.run(["bash", "-eo", "pipefail", "-c", self.step], cwd=work, text=True,
+                                  env={"PATH": os.environ["PATH"], "HOME": work, "PYTHONNOUSERSITE": "1"},
+                                  capture_output=True, timeout=30)
+
+    def test_failure_names_the_test_without_its_trace_or_subtest_data(self):
+        # Keep the fixture declarations out of this module's own text count.
+        source = ("import unittest\nclass Sample(unittest.TestCase):\n"
+                  "    def " "test_one(self):\n"
+                  "        with self.subTest(key='private-detail'):\n"
+                  "            self.fail('private-message')\n"
+                  "    def " "test_two(self):\n"
+                  "        raise ValueError('private-trace')\n")
+        result = self.exercise(source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAIL: tests.test_sample.Sample.test_one", result.stdout)
+        self.assertIn("ERROR: tests.test_sample.Sample.test_two", result.stdout)
+        self.assertNotIn("private-", result.stdout + result.stderr)
+
+    def test_many_failures_are_bounded_and_an_early_exit_keeps_its_status(self):
+        source = "import unittest\nclass Sample(unittest.TestCase):\n"
+        result = self.exercise(source + "".join("    def " f"test_{i}(self): self.fail()\n" for i in range(32)))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.count("FAIL: tests.test_sample.Sample."), 25)
+        result = self.exercise(source + "    def " "test_one(self): pass\nimport os\nos._exit(17)\n")
+        self.assertEqual(result.returncode, 17)
+        self.assertIn("cockpit unittest exited with status 17", result.stdout)
+
+    def test_success_skip_missing_and_broken_module_stay_distinct(self):
+        body = "import unittest\nclass Sample(unittest.TestCase):\n    def " "test_one(self): pass\n"
+        result = self.exercise(body)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("declared 1, ran 1", result.stdout)
+        for source in (body.replace("pass", "self.skipTest('unsupported')"),
+                       body.replace("unittest.TestCase", "object"),
+                       "raise RuntimeError('private-trace')\n" + body):
+            with self.subTest(source=source):
+                result = self.exercise(source)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("private-trace", result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

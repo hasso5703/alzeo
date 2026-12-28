@@ -1973,7 +1973,19 @@ jobs:
           mods=$(for f in $files; do printf 'tests.%s ' "${f%.py}"; done)
           echo "suites: $mods"
           declared=$(cd tests && cat $files | grep -c 'def test_')
-          out=$(python3 -m unittest -v $mods 2>&1)
+          # With errexit an assignment that fails exits before the output
+          # is printed. Report bounded test IDs, without exception text,
+          # subtest values or tracebacks, and preserve the original status.
+          out=$(python3 -m unittest -v $mods 2>&1) || {
+            status=$?
+            echo "cockpit unittest exited with status $status"
+            awk '
+              /^(FAIL|ERROR): / && length($3) <= 240 &&
+              $3 ~ /^\((unittest[.]loader[.]_FailedTest[.])?tests[.]test_[A-Za-z0-9._]+\)$/ &&
+              !seen[$3]++ && n++ < 25 {print $1, substr($3, 2, length($3)-2)}
+            ' <<< "$out"
+            exit "$status"
+          }
           echo "$out" | tail -5
           ran=$(echo "$out" | grep -oE '^Ran [0-9]+' | grep -oE '[0-9]+' || echo 0)
           echo "declared $declared, ran $ran"
