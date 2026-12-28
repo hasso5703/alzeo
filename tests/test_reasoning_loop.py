@@ -958,6 +958,89 @@ class ReasoningTest(unittest.TestCase):
                       r'{"path":"C:\\tmp\\report"}'):
             self.assertFalse(check(dict(role="tool", content=other)))
 
+    def test_separate_fields_are_not_a_continuation_of_a_word(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
+
+        def copy(role, *texts):
+            blocks = [dict(type="text", text=t) for t in texts]
+            return guard.copies_request(dict(messages=[dict(role=role, content=blocks),
+                                                       dict(role="user", content="Explain the report.")]))
+
+        for role in ("user", "tool", "assistant"):
+            for parts in (("Code: ZX", "Count: 4035"), ("Code: Z", "X", "Count: 4035"), ("ZX", "4035"),
+                          ("Code: ZX", "count: 4035"), ("Z", "X", "count=4035")):
+                with self.subTest(role=role, parts=parts):
+                    self.assertTrue(copy(role, *parts))
+            for parts in (("ZX", "ing import failed"), ("Fix ZXing.",), ("Check the loop", "back address.")):
+                with self.subTest(role=role, parts=parts):
+                    self.assertFalse(copy(role, *parts))
+
+    def test_empty_or_escaped_sources_do_not_hide_a_copy(self):
+        for cycle in ("ZX ", "Déjà résolu. "):
+            guard = self.flash_guard()
+            self.assertTrue(guard.feed(self.flash_chunk(cycle * (4035 if len(cycle) == 3 else 850))))
+
+            def copied(msg):
+                return guard.copies_request(dict(messages=[dict(role="user", content="Read the report."),
+                                                           msg, dict(role="user", content="Explain the issue.")]))
+
+            data = (r'{"code":"\u005a\u0058","count":4035}' if len(cycle) == 3
+                    else json.dumps({"text": cycle * 850}))
+            for text in (data, "log.json\n" + data, "```json\n" + data + "\n```", json.dumps({"stdout": data})):
+                for n in (0, 9, text.index("\\") + 1):
+                    blocks = [dict(type="text", text=t) for t in (text[:n], "", text[n:])]
+                    with self.subTest(cycle=cycle, n=n, length=len(text)):
+                        self.assertTrue(copied(dict(role="tool", content=blocks)))
+            call = {"function": {"name": "write", "arguments": json.dumps({"path": "log.json", "text": data})}}
+            self.assertTrue(copied(dict(role="assistant", tool_calls=[call])))
+            self.assertFalse(copied(dict(role="tool", content=r"C:\src\project\file.py")))
+            self.assertFalse(copied(dict(role="tool", content=r'{"place":"Montr\u00e9al"}')))
+
+    def test_long_plain_tool_file_does_not_skip_the_check_due_to_paths(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
+        page = "".join(f"entry {i} file " for i in range(5000))
+        normal = dict(role="user", content="Explain this error.")
+
+        def copy(*parts):
+            tool = dict(role="tool", content=[dict(type="text", text=t) for t in parts])
+            return guard.copies_request(dict(messages=[normal, tool, normal]))
+
+        self.assertGreater(len(page), 65536)
+        self.assertFalse(copy(page, r"C:\src\project\file.py"))
+        self.assertFalse(copy(page, r"C:\users\alice\file.py"))
+        self.assertTrue(copy(page, "field: \\", r"u005a\u0058"))
+        self.assertTrue(copy("  ", "[", page, r'"\t"]'))
+
+    def test_flash_shared_stems_only_veto_full_phrases(self):
+        guard = self.flash_guard()
+        for cue in ("repet", "répét", "quote", "quoting", "quotation", "citation", "reproduce",
+                    "run length", "run-length", "initials", "first letter", "première lettre",
+                    "ascii code", "code ascii", "reasoning transcript", "cite le passage",
+                    "cite ce passage", "extrait du raisonnement", "initiales", "translate", "traduire",
+                    "analyse le raisonnement", "inspect the reasoning", "repite", "répète"):
+            with self.subTest(cue=cue):
+                self.assertTrue(guard._task_cue("please " + cue))
+        for cue in ("repair", "réponse", "quota", "city", "run", "initialize",
+                    "letter", "ascii", "reasoning", "raisonnement", "training"):
+            with self.subTest(cue=cue):
+                self.assertFalse(guard._task_cue(cue))
+
+    def test_flash_nonliteral_table_and_code_expansion(self):
+        for term, prompt in (
+                ("FR", "Emit ISO country codes, one per row. All 4035 rows refer to France."),
+                ("OK", "Generate the status column for 4035 successful HTTP requests. Separate values with spaces."),
+                ("ZX", "Write the letters Z and X together for every row of a file. Separate the results with spaces."),
+                ("FR", "Génère les codes pays à deux lettres dans chacune des 4035 lignes."),
+                ("OK", "Donne le libellé HTTP 200 pour chaque ligne du tableau.")):
+            guard = self.flash_guard()
+            self.assertTrue(guard.feed(self.flash_chunk((term + " ") * 4035)))
+            with self.subTest(term=term, prompt=prompt):
+                self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=prompt)])))
+                ordinary = dict(messages=[dict(role="user", content="Fix the HTTP client.")])
+                self.assertFalse(guard.copies_request(ordinary))
+
     def test_source_scan_budget_is_shared_across_calls_and_results(self):
         guard = self.flash_guard()
         call = {"function": {"name": "lookup", "arguments": "{}"}}

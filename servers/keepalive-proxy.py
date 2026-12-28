@@ -8330,22 +8330,36 @@ class ReasoningLoopGuard:
     # strings. A single case-insensitive regular expression over a long
     # request can monopolize the interpreter, including the relay threads.
     _task_cues = (
-        "repeat", "repet", "répét", "répèt", "boucle", "quote", "quoting", "quotation", "citation",
-        "copie", "reproduc", "verbatim", "run length", "run-length", "initials", "first letter",
-        "première lettre", "ascii code", "code ascii", "reasoning transcript", "long excerpt",
-        "cite le passage", "cite ce passage", "extrait du raisonnement",
-        "initiales", "uppercase", "majuscule", "translat", "tradui", "capitaliz",
-        "analyse le raisonnement", "inspect the reasoning", "wiederhol", "schleife", "repite",
+        "boucle", "copie", "verbatim", "long excerpt", "uppercase", "majuscule", "capitaliz",
+        "wiederhol", "schleife",
         "ripet", "повтор", "цикл", "重复", "重複", "繰り返", "반복", "تكرار",
+    )
+    # Share a necessary substring before looking for a family of phrases
+    # in a large prompt. A stem alone must never veto a detection.
+    _cue_groups = (
+        ("rep", ("repeat", "repet", "reproduc", "repite")),
+        ("rép", ("répét", "répèt")),
+        ("quot", ("quote", "quoting", "quotation")),
+        ("cit", ("citation", "cite le passage", "cite ce passage")),
+        ("run", ("run length", "run-length")),
+        ("initial", ("initials", "initiales")),
+        ("lett", ("first letter", "première lettre")),
+        ("ascii", ("ascii code", "code ascii")),
+        ("reasoning", ("reasoning transcript", "inspect the reasoning")),
+        ("raisonnement", ("extrait du raisonnement", "analyse le raisonnement")),
+        ("tra", ("translat", "tradui")),
     )
     _command = re.compile(r"\b(?:trace|traces|tracé|rle|acronyme?s?|sigles?)\b")
     _operation = re.compile(r"loop(?!back)|copy(?!right)")
+    _field_label = re.compile(r"[\w .-]{1,40}[:=]")
+    _unicode_escape = re.compile(r"\\{1,8}u([0-9a-fA-F]{4})")
     _times_x = re.compile(r"x\b")
     _multiplier = re.compile(r"\d\s{0,8}(?:fois|times|mal\b|veces|volte|回|次|раз|x\b|×)")
 
     @classmethod
     def _task_cue(cls, lower, following=""):
         return (any(cue in lower for cue in cls._task_cues)
+                or any(stem in lower and any(cue in lower for cue in cues) for stem, cues in cls._cue_groups)
                 or (("loop" in lower or "copy" in lower) and any(
                     m.end() <= len(lower) for m in cls._operation.finditer(lower + following)))
                 or (("trac" in lower or "rle" in lower or "acronym" in lower or "sigle" in lower) and any(
@@ -8353,6 +8367,13 @@ class ReasoningLoopGuard:
                 or ((cls._times_x.search(lower) or any(c in lower for c in
                      ("fois", "times", "mal", "veces", "volte", "回", "次", "раз", "×")))
                     and cls._multiplier.search(lower)))
+
+    @staticmethod
+    def _column_task(text):
+        return ("status column" in text or "each line" in text or "deux lettres" in text
+                or (" row" in text and any(c in text for c in ("each row", "every row", "per row")))
+                or ("code" in text and any(c in text for c in ("country codes", "codes pays", "colonne de codes")))
+                or ("ligne" in text and ("chaque ligne" in text or "chacune des lignes" in text)))
 
     @classmethod
     def _stuck_word(cls, tail, clipped):
@@ -8405,11 +8426,13 @@ class ReasoningLoopGuard:
             return None
         values, keys = [], []
         remaining = 4096
+        parse_left = 131072
 
         def collect(value, arguments=False):
-            nonlocal remaining
+            nonlocal remaining, parse_left
             if isinstance(value, str):
-                if len(value) > 65536:
+                parse_left -= len(value)
+                if len(value) > 65536 or parse_left < 0:
                     return False
                 try:
                     value = self._decoder.decode(value)
@@ -8431,6 +8454,38 @@ class ReasoningLoopGuard:
                         stack.extend(reversed(item))
                 elif isinstance(item, str):
                     values.append(item)
+            return True
+
+        def result_text(parts):
+            # A file read may split one JSON document across text blocks.
+            # Join only bounded results with possible escapes, off the relay.
+            words = [p.get("text") if isinstance(p, dict) else p for p in parts]
+            words = [w for w in words if isinstance(w, str)]
+            if not any("\\" in w for w in words):
+                return True
+            if sum(map(len, words)) > 65536:
+                # Large plain logs often contain paths. An ambiguous JSON
+                # document or Unicode escape still disables intervention.
+                prefix = tail = ""
+                for word in words:
+                    for pos in range(0, len(word), 16384):
+                        if deadline is not None and deadline.expired():
+                            return False
+                        piece = word[pos:pos+16384]
+                        if not prefix:
+                            prefix = piece.lstrip()[:1]
+                            if prefix in ("{", "[", '"'):
+                                return False
+                        part = tail + piece
+                        if "\\u" in part and self._unicode_escape.search(part):
+                            return False
+                        tail = part[-5:]
+                return True
+            text = "".join(words)
+            if text.lstrip().startswith(("{", "[", '"')):
+                return collect(text)
+            if "\\u" in text:
+                values.append(text)
             return True
 
         for message in messages:
@@ -8459,34 +8514,40 @@ class ReasoningLoopGuard:
             remaining -= len(blocks)
             if remaining < 0:
                 return None
+            if role == "tool" and not result_text(blocks):
+                return None
             for block in blocks:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     if not collect(block.get("input"), arguments=True):
                         return None
-                result = isinstance(block, dict) and block.get("type") == "tool_result"
-                if not result and role != "tool":
+                if not isinstance(block, dict) or block.get("type") != "tool_result":
                     continue
-                body = block.get("content") if result else block
+                body = block.get("content")
                 parts = body if isinstance(body, list) else [body]
-                if isinstance(body, list):
-                    remaining -= len(parts)
-                    if remaining < 0:
-                        return None
-                for part in parts:
-                    text = part.get("text") if isinstance(part, dict) else part
-                    # Plain tool output is already scanned. Only parse a
-                    # second layer for JSON with possible escape sequences.
-                    if isinstance(text, str) and "\\" in text:
-                        prefix = text[:65536].lstrip()
-                        if not prefix and len(text) > 65536:
-                            return None
-                        if prefix.startswith(("{", "[", '"')) and not collect(text):
-                            return None
+                remaining -= len(parts)
+                if remaining < 0 or not result_text(parts):
+                    return None
         if not values and not keys:
             return request
+        # A tool may quote a serialized file as a string, wrap it in a
+        # fence, or prepend its name. Reveal Unicode escapes for the veto
+        # only. Do not recursively parse untrusted documents.
+        decoded = []
+        for value in itertools.chain(values, keys):
+            if "\\u" not in value:
+                continue
+            parse_left -= len(value)
+            remaining -= value.count("\\u")
+            if parse_left < 0 or remaining < 0 or (deadline is not None and deadline.expired()):
+                return None
+            plain = self._unicode_escape.sub(lambda m: chr(int(m[1], 16)), value)
+            if self._unicode_escape.search(plain):
+                return None
+            if plain != value:
+                decoded.append(plain)
         # A key may itself be the code being expanded. Keep keys separate
         # so they cannot interrupt a passage split across adjacent values.
-        blocks = [{"text": v} for v in itertools.chain(values, keys)]
+        blocks = [{"text": v} for v in itertools.chain(values, keys, decoded)]
         extra = {"role": "assistant", "content": blocks}
         return dict(request, messages=[*messages, extra])
 
@@ -8518,6 +8579,8 @@ class ReasoningLoopGuard:
             if not all(isinstance(t, str) for t in texts):
                 return True
             texts = [t for t in texts if t]
+            join_words = role != "assistant" or any(
+                isinstance(b, dict) and b.get("type") == "text" for b in blocks)
             for idx, text in enumerate(texts):
                 for pos in range(0, len(text), 4096):
                     if self.task_deadline.expired():
@@ -8528,8 +8591,12 @@ class ReasoningLoopGuard:
                     # code. Inspect the next few characters, never the
                     # next message or a separate JSON field.
                     following = text[pos+4096:pos+4104]
-                    if role != "assistant" and len(following) < 8:
+                    if join_words and len(following) < 8:
                         for piece in texts[idx+1:idx+9]:
+                            # Count fields and labels such as "Code: ZX"
+                            # and "Count: 4035" can be separate blocks.
+                            if not following and (not piece[0].islower() or self._field_label.match(piece)):
+                                break
                             following += piece[:8]
                             if len(following) >= 8:
                                 break
@@ -8542,6 +8609,8 @@ class ReasoningLoopGuard:
                     if self._task_cue(sample, following):
                         return True
                     if term and stripped:
+                        if self._column_task(sample):
+                            return True
                         continues = following[:1].isalnum() or following.startswith("_")
                         if term[0] in chunk and term[1] in chunk:
                             for match in pair.finditer(chunk):
