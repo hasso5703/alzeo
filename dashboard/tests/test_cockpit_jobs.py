@@ -629,6 +629,9 @@ class AJobThatDownloadsCanBeStopped(Base):
         self.cp.JOB_CURRENT["id"] = job.id
         th = threading.Thread(target=self.cp.run_job, args=(job,), daemon=True)
         th.start()
+        # If an assertion fails, stop the test child and let the job release
+        # its own lock before another case reuses the cockpit.
+        self.addCleanup(th.join, 20)
         self.addCleanup(self.kill_child, pidfile)
         for _ in range(100):
             if job.lines:
@@ -660,6 +663,7 @@ class AJobThatDownloadsCanBeStopped(Base):
         config = self.tmp / "switch config"
         script = (f"CONFIG_DIR={shlex.quote(str(config))}\n"
                   f"source {shlex.quote(str(REPO / 'lanes/lanes.sh'))} || exit 1\n"
+                  'unit_render_begin "$CONFIG_DIR/switch-generation" || exit 1\n'
                   "sleep 300 & echo $! > PIDFILE; echo verifying\nFETCH_ONLY=0\n"
                   f"{fetched}fetched 'org/model @ abc'\nwait")
         job, th, pidfile = self.started(script, "switch")
