@@ -478,7 +478,7 @@ unit_pending_unlock
                        install.index("KOLIBRI_UNIT_PATH=")]
         end = install.index("apply_context_configs              # the configs")
         check = install[install.rindex('if [ "$LANE" != flash ]; then', 0, end):end]
-        self.assertIn('unit_install_lock "$UNIT_NAME"', check)
+        self.assertTrue(check.startswith('if [ "$LANE" != flash ]; then\n  unit_install_lock "$UNIT_NAME" || exit 1\n'))
         for fetch_only in (1, 0, 0, 1):
             with self.subTest(fetch=fetch_only):
                 r = self.b.sh(fetched + '\nPLAN_ONLY=0; LANE=27b; UNIT_NAME=qwen38-sglang.service\n'
@@ -1003,7 +1003,7 @@ class TheFlashLauncherWaitsByTheSameDecisionAsUnitPut(unittest.TestCase):
     BLOCK = TEXT[START:TEXT.index('  rm -f "$TMP_LAUNCH"', START) + len('  rm -f "$TMP_LAUNCH"')]
 
     def run_block(self, docker_down=False, new_rev=REV2, old_rev=REV1, ckpt_new=False, pending_put=1, prior_wait=False,
-                  installed_text=None, candidate_text=None, force=False, expected=0):
+                  installed_text=None, candidate_text=None, force=False, refusal=None):
         b = Box(self)
         b.ckpt("RadixArk/Qwen3.8-Flash-Next-NVFP4", old_rev)
         if ckpt_new:
@@ -1033,7 +1033,9 @@ class TheFlashLauncherWaitsByTheSameDecisionAsUnitPut(unittest.TestCase):
         if force:
             env["PENDING_FORCE"] = "1"
         r = b.sh(script, env=env)
-        self.assertEqual(r.returncode, expected, r.stderr)
+        self.assertEqual(r.returncode, 1 if refusal else 0, r.stderr)
+        if refusal:
+            self.assertIn(refusal, r.stderr)
         return b, cfg, old, new, r.stdout
 
     def test_a_docker_down_during_the_update_keeps_the_launcher_in_place_and_waits(self):
@@ -1071,13 +1073,14 @@ class TheFlashLauncherWaitsByTheSameDecisionAsUnitPut(unittest.TestCase):
         for name in ("launch-flash.sh", "qwen38-flash.service", "qwen38-flash.service.needs", "qwen38-flash.service.base"):
             self.assertFalse((cfg / "pending" / name).exists(), name)
 
-        b, cfg, old, new, out = self.run_block(installed_text="", force=True, expected=1)
+        b, cfg, old, new, out = self.run_block(installed_text="", force=True, refusal="cannot stage a forced update from an empty")
         self.assertEqual((cfg / "launch-flash.sh").read_bytes(), b"")
         for name in ("launch-flash.sh", "qwen38-flash.service", "qwen38-flash.service.needs", "qwen38-flash.service.base"):
             self.assertFalse((cfg / "pending" / name).exists(), name)
 
     def test_an_empty_launcher_candidate_is_refused_without_clearing_a_wait(self):
-        b, cfg, old, new, out = self.run_block(installed_text="", candidate_text="", prior_wait=True, expected=1)
+        b, cfg, old, new, out = self.run_block(installed_text="", candidate_text="", prior_wait=True,
+                                              refusal="refusing an empty Flash launcher candidate")
         self.assertEqual((cfg / "launch-flash.sh").read_bytes(), b"")
         pend = cfg / "pending"
         self.assertEqual((pend / "launch-flash.sh").read_text(), "#!/bin/bash\nolder\n")
@@ -1087,7 +1090,7 @@ class TheFlashLauncherWaitsByTheSameDecisionAsUnitPut(unittest.TestCase):
         self.assertEqual((pend / "qwen38-flash.service.base").read_text(), "0" * 64 + "\n")
 
     def test_an_empty_launcher_candidate_is_refused_without_pending_put(self):
-        b, cfg, old, new, out = self.run_block(candidate_text="", pending_put=0, expected=1)
+        b, cfg, old, new, out = self.run_block(candidate_text="", pending_put=0, refusal="refusing an empty Flash launcher candidate")
         self.assertEqual((cfg / "launch-flash.sh").read_text(), old)
         for name in ("launch-flash.sh", "qwen38-flash.service", "qwen38-flash.service.needs", "qwen38-flash.service.base"):
             self.assertFalse((cfg / "pending" / name).exists(), name)
