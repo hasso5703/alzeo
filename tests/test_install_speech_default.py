@@ -26,10 +26,15 @@ STEP = between('SPEECH_UNIT_PATH="/etc/systemd/system/qwen38-speech.service"', "
 WANTED = (between("lane_title(){", "\n}\n") + "\n}\n" + between("lane_wanted(){", "\n}\n") + "\n}\n")
 
 
-def run_step(want=1, with_=0, had=False, installer_rc=0, beside=False, marker=False, deepseek=None, deferred=False):
+def run_step(**options):
+    with tempfile.TemporaryDirectory(prefix="speech-step-") as work:
+        return _run_step(pathlib.Path(work), **options)
+
+
+def _run_step(d, want=1, with_=0, had=False, installer_rc=0, beside=False, marker=False, deepseek=None,
+              deferred=False, later_proof=False):
     """deepseek: None, "active" or "enabled", the DeepSeek V4.1 Flash 1214 lane as a systemctl of the test's says it (the
     box's own systemctl answered before, and the box the suite runs on may boot that lane)."""
-    d = pathlib.Path(tempfile.mkdtemp(prefix="speech-step-"))
     (d / "bin").mkdir()
     (d / "bin" / "systemctl").write_text(
         '#!/bin/sh\ncase "$2 $3" in\n'
@@ -38,7 +43,9 @@ def run_step(want=1, with_=0, had=False, installer_rc=0, beside=False, marker=Fa
         'esac\nexit 3\n')
     (d / "bin" / "systemctl").chmod(0o755)
     stub = mkfile(d / where("install-speech.sh"))
-    stub.write_text(f'#!/bin/sh\necho "ARGS=[$*]" >> "{d}/calls"\nexit {installer_rc}\n')
+    stub.write_text(f'#!/bin/sh\necho "ARGS=[$*]" >> "{d}/calls"\n'
+                    f'if [ $# = 0 ] && [ {installer_rc} = 0 ]; then rm -f "{d}/cfg/speech.unproved"; fi\n'
+                    f'if [ {int(later_proof)} = 1 ]; then touch "{d}/cfg/speech.unproved"; fi\nexit {installer_rc}\n')
     stub.chmod(0o755)
     unit = d / "qwen38-speech.service"
     if had:
@@ -137,6 +144,11 @@ class TheSpeechLaneIsInstalledByAPlainRun(unittest.TestCase):
         self.assertIn("STATE=failed", r.stdout)
         self.assertTrue(r.marker)
 
+    def test_an_earlier_proof_cannot_clear_a_newer_request_after_returning(self):
+        r, _ = run_step(had=True, marker=True, later_proof=True)
+        self.assertTrue(r.marker)
+        self.assertNotIn("STATE=proved", r.stdout)
+
     def test_beside_a_lane_that_serves_nothing_is_proved_and_it_is_said(self):
         """A box that boots another lane than its text lane: every lane is updated with --no-smoke there, and the
         speech lane's round trip would start two engines beside a lane that may be at work."""
@@ -231,7 +243,7 @@ class AnInstalledLaneAsksPyPINothing(unittest.TestCase):
     pins, by the sha256 of the requirements file, is left alone."""
 
     def step(self, stamp, pip_rc=0, venv=True):
-        d = pathlib.Path(tempfile.mkdtemp(prefix="speech-venv-"))
+        d = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory(prefix="speech-venv-")))
         here, v = d / "repo", d / "venv"
         here.mkdir()
         (mkfile(here / "servers/speech-requirements.txt")).write_text("kokoro-onnx==0.4.9\n")
@@ -293,7 +305,7 @@ class AnInstalledLaneAsksPyPINothing(unittest.TestCase):
 
 class ItsFlags(unittest.TestCase):
     def want(self, no, with_):
-        cfg = pathlib.Path(tempfile.mkdtemp(prefix="speech-want-")) / ".config" / "qwen38"
+        cfg = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory(prefix="speech-want-"))) / ".config" / "qwen38"
         script = (f'set -euo pipefail\nRECOMMENDED=0\nMEM_CLASS=128\nCONFIG_DIR="{cfg}"\nPLAN_ONLY=0\nLANE=27b\nSIDE_BOOT=0\n'
                   'serves_anyway(){ [ "$1" = "$LANE" ] && [ "$SIDE_BOOT" -eq 0 ]; }\nserves_said(){ :; }\n'
                   f'{WANTED}\nlane_wanted speech {no} {with_}\necho "WANT=$WANT"\n')
@@ -308,7 +320,7 @@ class ItsFlags(unittest.TestCase):
 
     def head(self, *flags):
         cut = TEXT.index('step "1/10 Preflight checks"')
-        d = pathlib.Path(tempfile.mkdtemp(prefix="speech-flags-"))
+        d = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory(prefix="speech-flags-")))
         (d / "install.sh").write_text(TEXT[:cut] + 'echo "FLAGS OK want=$WANT_SPEECH"; exit 0\n')
         (mkfile(d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())
         return subprocess.run(["bash", str(d / "install.sh"), *flags], capture_output=True, text=True, timeout=60,

@@ -402,8 +402,7 @@ class TheGuards(unittest.TestCase):
             code, out, err = bash(f"{value}\nsudo(){{ exit 98; }}\nsystemctl(){{ exit 99; }}\n" + block)
             self.assertEqual((code, out, err), (0, "", ""))
 
-    def test_the_proof_leaves_the_lane_as_it_found_it(self):
-        self.assertIn('if [ "$KEEP" -eq 0 ]; then sudo systemctl stop "$UNIT"', SCRIPT)
+    def test_the_proof_checks_the_transcript(self):
         self.assertIn('"<asr_text>" not in heard', SCRIPT)
 
     def test_its_round_trip_is_refused_at_once_beside_the_deepseek_lane(self):
@@ -434,6 +433,7 @@ class TheGuards(unittest.TestCase):
             with self.subTest(active=active, enabled=enabled):
                 env = ('SPEECH_BOOT=1; UNIT=qwen38-speech.service; called=""\nsudo(){ called+="$*"; }\n'
                        'systemctl(){ case "$2 $3" in '
+                       '"-p UnitFileState") echo enabled; return 0 ;; '
                        '"--quiet qwen38-speech.service") return 0 ;; '
                        f'"is-active qwen38-deepseek-v41.service") return {0 if active else 3} ;; '
                        f'"is-enabled qwen38-deepseek-v41.service") return {0 if enabled else 1} ;; esac; return 1; }}\n')
@@ -456,6 +456,21 @@ class TheGuards(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertNotIn("enabled at boot", out)
         self.assertIn("could not enable", err)
+
+    def test_enable_must_be_confirmed_at_boot_even_if_the_service_is_running(self):
+        i = SCRIPT.index("# Asked to run with the box:")
+        block = SCRIPT[i:SCRIPT.index('if [ "$SMOKE" -eq 0 ]; then step "Done (round trip skipped)"', i)]
+        for ds in (0, 1):
+            for enabled in ("disabled", "enabled-runtime", "static", ""):
+                with self.subTest(deepseek=ds, state=enabled):
+                    env = ('SPEECH_BOOT=1; UNIT=qwen38-speech.service\nsudo(){ :; }\n'
+                           'die(){ echo "$*" >&2; exit 1; }\n'
+                           'systemctl(){ case "$1" in is-active) return 0 ;; '
+                           f'-q) return {ds} ;; show) echo "{enabled}" ;; *) exit 91 ;; esac; }}\n')
+                    code, out, err = bash(env + block)
+                    self.assertEqual(code, 1, (out, err))
+                    self.assertNotIn("enabled at boot", out)
+                    self.assertIn("confirm", err)
 
     def uninstall(self, with_models):
         """The --uninstall branch as written, against a lane folder of the test's own, with

@@ -316,6 +316,14 @@ else
   fi
 fi
 
+# Keep a failed or interrupted round trip visible to a later install.sh,
+# including one requested directly through this installer.
+if [ "$SMOKE" -eq 1 ]; then
+  unproved="$CONFIG_DIR/speech.unproved"
+  if [ ! -e "$unproved" ]; then (set -C; : > "$unproved") || die "cannot record the pending speech proof"; fi
+  [[ -f $unproved && ! -L $unproved ]] || die "unexpected path: $unproved"
+fi
+
 step "2/6 llama.cpp at ${LLAMA_CPP_PIN:0:12}, the recognizer's server, built for the CPU"
 mkdir -p "$LANE_DIR"
 LLAMA_BUILD="$LLAMA_DIR/build$LLAMA_FLAVOR"
@@ -503,6 +511,8 @@ if [ "${SPEECH_BOOT:-0}" = "1" ]; then
     enable=()
   fi
   sudo systemctl enable "${enable[@]}" "$UNIT" || die "could not enable $UNIT. Check its status before retrying."
+  enabled="$(systemctl show -p UnitFileState --value "$UNIT")" && [ "$enabled" = enabled ] \
+    || die "cannot confirm $UNIT is enabled at boot. Check its status before retrying."
   if [ "${#enable[@]}" -eq 0 ]; then
     echo "enabled at boot, start deferred while DeepSeek V4.1 is running or enabled at boot (SPEECH_BOOT=1)"
   else
@@ -520,16 +530,36 @@ if systemctl -q is-active "$DS4_UNIT" 2>/dev/null || systemctl -q is-enabled "$D
 fi
 
 step "6/6 Proving it serves (one sentence spoken, then heard back)"
-WAS_ACTIVE=0; systemctl is-active --quiet "$UNIT" && WAS_ACTIVE=1
-KEEP=$WAS_ACTIVE; [ "${SPEECH_BOOT:-0}" = "1" ] && KEEP=1   # asked to run with the box: left running
+state="$(systemctl show -p ActiveState --value "$UNIT")" || die "cannot confirm $UNIT state before the round trip"
+case "$state" in
+  active) KEEP=1 ;;
+  inactive|failed) KEEP=0 ;;
+  *) die "speech is $state. Retry when its state is stable" ;;
+esac
+if [ "${SPEECH_BOOT:-0}" = "1" ] && [ "$KEEP" = 0 ]; then die "$UNIT is no longer active"; fi
 SMOKE_DIR="$(mktemp -d)"
+PROVING=""
+finish_proof(){
+  local expected="$PROVING" current
+  PROVING=""  # only one stop, even if it fails
+  [ -n "$expected" ] || return 0
+  current="$(speech_run active)" && [ "$current" = "$expected" ] || return 1
+  [ "$KEEP" = 0 ] || return 0
+  sudo systemctl stop "$UNIT" || return 1
+  current="$(systemctl show -p ActiveState --value "$UNIT")" && [ "$current" = inactive ]
+}
 cleanup(){
+  local status=$?
+  if ! finish_proof; then
+    echo "could not confirm the original speech state. Check $UNIT before retrying." >&2
+    status=1
+  fi
   rm -f "$RENDER_UNIT" "$RENDER_LAUNCH"; rm -rf "$SMOKE_DIR"
-  # Left as found: a lane that was not running before the proof is stopped after it.
-  if [ "$KEEP" -eq 0 ]; then sudo systemctl stop "$UNIT" 2>/dev/null || true; fi
+  exit "$status"
 }
 trap cleanup EXIT
-[ "$WAS_ACTIVE" -eq 1 ] || sudo systemctl start "$UNIT"
+[ "$KEEP" = 1 ] || sudo systemctl start "$UNIT" || die "could not start $UNIT. Check its status before retrying."
+PROVING="$(speech_run active)" || die "cannot identify the active speech service. Check $UNIT before retrying."
 READY=0
 for i in $(seq 1 60); do
   curl -fsS -m 5 "http://$BIND:$PORT/health" >/dev/null 2>&1 && { READY=1; break; }
@@ -566,7 +596,8 @@ if [ -r "$CG/cpu.stat" ]; then
   echo "   memory : $(awk -v k="$RSS_KB" 'BEGIN { printf "%.1f GiB", k / 1048576 }') resident"
 fi
 
-# proved: install.sh's marker of a lane that had not proved it serves goes (its speech_step)
+# Do not count another invocation's reply or leave a temporary service running silently.
+finish_proof || die "could not confirm the original speech state. Check $UNIT before retrying."
 rm -f "$CONFIG_DIR/speech.unproved"
 step "Done: the speech lane is installed and proved it hears what it says, on $BIND:$PORT"
 echo "  transcribe : curl http://$BIND:$PORT/v1/audio/transcriptions -F file=@audio.wav -F language=en"

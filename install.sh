@@ -2563,6 +2563,15 @@ SPEECH_UNIT_PATH="/etc/systemd/system/qwen38-speech.service"
 # (review of v1.58.0, 2026-11-23). While the marker is there, a plain run proves the lane again.
 SPEECH_UNPROVED="$CONFIG_DIR/speech.unproved"
 SPEECH_STATE=off; SPEECH_HAD=0; SPEECH_ALONE=0
+speech_needs_proof(){
+  # Never truncate a marker left by a later invocation.
+  if [ ! -e "$SPEECH_UNPROVED" ] && [ ! -L "$SPEECH_UNPROVED" ]; then
+    (set -C; : > "$SPEECH_UNPROVED") 2>/dev/null || true
+  fi
+  if [ ! -f "$SPEECH_UNPROVED" ] || [ -L "$SPEECH_UNPROVED" ]; then
+    echo "NOTE: could not record the pending speech proof. Check $SPEECH_UNPROVED before retrying."
+  fi
+}
 speech_step(){  # $1 "beside" on a box that boots another lane than its text lane: nothing is proved beside what serves
   [ "$WANT_SPEECH" -eq 1 ] || return 0
   local opt=()
@@ -2584,23 +2593,25 @@ speech_step(){  # $1 "beside" on a box that boots another lane than its text lan
   step "Speech lane (speech recognition and synthesis on the CPU, beside any lane but the DeepSeek V4.1 Flash 1214 lane)"
   if "$REPO_DIR/lanes/install-speech.sh" ${opt[@]+"${opt[@]}"}; then
     if [ -e "$CONFIG_DIR/speech.reload" ]; then
-      SPEECH_STATE=deferred; : > "$SPEECH_UNPROVED"
+      SPEECH_STATE=deferred; speech_needs_proof
     elif [ "${#opt[@]}" -eq 0 ]; then
-      SPEECH_STATE=proved; rm -f "$SPEECH_UNPROVED"
+      # Only the speech installer clears the marker, while holding its lock.
+      if [ -e "$SPEECH_UNPROVED" ]; then SPEECH_STATE=pending; else SPEECH_STATE=proved; fi
     elif [ "$SPEECH_ALONE" -eq 1 ] || [ "$SPEECH_HAD" -eq 0 ] || [ -e "$SPEECH_UNPROVED" ]; then
       # installed and never proved (a box booting another lane, or the DeepSeek lane's): said, and the next plain run of
       # a box back on its text lane proves it
-      SPEECH_STATE=unproved; : > "$SPEECH_UNPROVED"
+      SPEECH_STATE=unproved; speech_needs_proof
     else
       SPEECH_STATE=installed
     fi
   else
-    SPEECH_STATE=failed; : > "$SPEECH_UNPROVED"
+    SPEECH_STATE=failed; speech_needs_proof
     echo "NOTE: the speech lane did not install or update (the lines above say why); the rest goes on. Retry with ./lanes/install-speech.sh"
   fi
 }
 speech_line(){  # the summary's line for it
   case "$SPEECH_STATE" in
+    pending)   echo "  Speech     : a round trip is pending. Wait for any other update to finish and check ./lanes/install-speech.sh" ;;
     deferred)  echo "  Speech     : files installed, restart pending. Retry ./lanes/install-speech.sh once DeepSeek V4.1 is neither active nor enabled at boot." ;;
     proved)    echo "  Speech     : installed and proved it hears what it says; start it from the cockpit (or: sudo systemctl start qwen38-speech.service); docs/speech-lane.md" ;;
     installed) echo "  Speech     : installed and up to date$(systemctl is-active --quiet qwen38-speech.service 2>/dev/null && echo ', running')" ;;

@@ -255,5 +255,86 @@ systemctl(){
         self.assertNotEqual(run(SCRIPT, "noop")[0], 0)
 
 
+class SpeechProof(unittest.TestCase):
+    """Run the actual proof and exit trap, with no network or system service."""
+
+    def exercise(self, initial, fault, actions, final, success=False):
+        begin = SCRIPT.index("CHANGED=0\n")
+        before = SCRIPT[begin:SCRIPT.index('step "2/6', begin)]
+        proof = SCRIPT[SCRIPT.index('step "6/6 Proving'):]
+        env = r"""
+set -euo pipefail
+UNIT=qwen38-speech.service; CONFIG_DIR=$HOME; LAUNCHER=$HOME/l; LANE_DIR=$HOME
+SMOKE=1; BIND=127.0.0.1; PORT=30024; VOICE=test; RENDER_UNIT=$HOME/r; RENDER_LAUNCH=$HOME/s; INSTALLED=$HOME/i
+step(){ echo "$*"; }
+lane_serves_older(){ return 1; }
+die(){ echo "$*" >&2; exit 1; }
+systemctl(){
+  read -r state id at < "$HOME/state"
+  case "$*" in
+    "show -p ActiveState --value $UNIT") [[ $FAULT != unreadable ]] || return 1; echo "$state" ;;
+    "show $UNIT -p ActiveState -p InvocationID -p StateChangeTimestampMonotonic")
+      printf 'ActiveState=%s\nInvocationID=%s\nStateChangeTimestampMonotonic=%s\n' "$state" "$id" "$at" ;;
+    "show -p ControlGroup --value $UNIT") echo /nonexistent-test-only ;;
+    "is-active --quiet $UNIT") [[ $FAULT != unreadable && $state == active ]] ;;
+    *) exit 91 ;;
+  esac
+}
+sudo(){
+  [[ $1 != journalctl ]] || return 0
+  [[ $1 == systemctl && $3 == "$UNIT" ]] || exit 92
+  echo "$2" >> "$HOME/ops"
+  case "$2" in
+    start) [[ $FAULT != bad-start ]] || return 0; echo 'active aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 10' > "$HOME/state" ;;
+    stop) [[ $FAULT != refused ]] || return 1; [[ $FAULT != not-stopped ]] || return 0; echo 'inactive - 20' > "$HOME/state" ;;
+    *) exit 93 ;;
+  esac
+}
+curl(){
+  if [[ $FAULT == replaced ]];then echo 'active bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 20' > "$HOME/state";fi
+  if [[ "$*" != *health* ]]; then
+    if [[ $FAULT == no-audio ]]; then echo 500;else echo 200;fi
+  fi
+}
+sleep(){ :; }
+python3(){ cat >/dev/null; }
+"""
+        with tempfile.TemporaryDirectory() as name:
+            d = Path(name)
+            (d / "state").write_text((active if initial == "active" else initial + " - 1") + "\n")
+            (d / "ops").touch()
+            body = (env + before + proof).replace("cat /proc/sys/kernel/random/boot_id", 'echo "$BOOT"')
+            r = subprocess.run(["/bin/bash", "-c", body], cwd=name, timeout=5, capture_output=True, text=True,
+                               env=dict(FAULT=fault, HOME=name, TMPDIR=name, PATH="/usr/bin:/bin", BOOT=boot))
+            self.assertEqual(r.returncode, 0 if success else 1, (r.stdout, r.stderr))
+            self.assertEqual("proved it hears" in r.stdout, success)
+            self.assertEqual((d / "ops").read_text().split(), actions)
+            self.assertEqual((d / "state").read_text().split()[0], final)
+            self.assertEqual((d / "speech.unproved").exists(), not success)
+
+    def test_round_trip_leaves_an_existing_service_running(self):
+        self.exercise("active", "normal", [], "active", success=True)
+        self.exercise("inactive", "normal", ["start", "stop"], "inactive", success=True)
+
+    def test_no_service_action_on_uncertain_state(self):
+        for state, fault in [("active", "unreadable"), ("activating", "normal"), ("deactivating", "normal")]:
+            with self.subTest(state=state):
+                self.exercise(state, fault, [], state)
+
+    def test_an_unconfirmed_start_or_stop_cannot_pass(self):
+        self.exercise("inactive", "bad-start", ["start"], "inactive")
+        for fault in ("refused", "not-stopped"):
+            with self.subTest(fault=fault):
+                self.exercise("inactive", fault, ["start", "stop"], "active")
+
+    def test_a_replacement_is_neither_proved_nor_stopped(self):
+        self.exercise("inactive", "replaced", ["start"], "active")
+        self.exercise("active", "replaced", [], "active")
+
+    def test_a_failed_request_still_restores_the_original_state_and_requires_a_new_proof(self):
+        self.exercise("inactive", "no-audio", ["start", "stop"], "inactive")
+        self.exercise("active", "no-audio", [], "active")
+
+
 if __name__ == "__main__":
     unittest.main()
