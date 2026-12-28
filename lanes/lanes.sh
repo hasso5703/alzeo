@@ -322,6 +322,10 @@ unit_pending_lock(){
   fi
 }
 unit_install_lock(){
+  unit_pending_lock || return 1
+  if ! unit_start_lock "$1"; then unit_pending_unlock; return 1; fi
+}
+unit_start_lock(){
   # When installing a pair, also exclude a concurrent restart through
   # daemon-reload. After a rename the manager still has the old command.
   local start
@@ -329,19 +333,21 @@ unit_install_lock(){
     qwen38-sglang.service|qwen38-flash.service) start="$CONFIG_DIR/.start-$1" ;;
     *) return 1 ;;
   esac
-  unit_pending_lock || return 1
+  unit_stage_locked && [ -z "$pending_start_fd" ] || return 1
   if ! (umask 077; mkdir -p -- "$start") || [ -L "$start" ] ||
      ! exec {pending_start_fd}<"$start" || ! flock -n "$pending_start_fd"; then
-    unit_pending_unlock
     echo "ERROR: cannot lock $1. If the engine is starting, let it finish or stop it, then retry." >&2
     return 1
   fi
 }
-unit_pending_unlock(){
+unit_start_unlock(){
   if [ -n "$pending_start_fd" ]; then
     exec {pending_start_fd}<&-
     pending_start_fd=""
   fi
+}
+unit_pending_unlock(){
+  unit_start_unlock
   exec {pending_fd}<&-
 }
 # Rendering can outlive a competing update. Record the inputs before the
@@ -898,6 +904,8 @@ template_restore(){
 unit_template_target=""
 unit_pair_target=""
 unit_pair_created=0
+unit_install_context=0
+unit_context_dirty=0
 unit_pair_ready(){
   local marker="$CONFIG_DIR/.start-$1/applying" lane=27b
   [ "$1" != qwen38-flash.service ] || lane=flash
@@ -910,10 +918,29 @@ unit_pair_ready(){
     return 1
   fi
 }
+unit_pair_held(){
+  local start="$CONFIG_DIR/.start-$1"
+  unit_stage_locked && [ -n "$pending_start_fd" ] && [ ! -L "$start" ] &&
+    [[ "$start" -ef "/proc/self/fd/$pending_start_fd" ]] &&
+    [ ! -L "$start/applying" ] && [ ! -L "$start/applying/installer" ]
+}
+unit_pair_mark(){
+  local marker="$CONFIG_DIR/.start-$1/applying"
+  unit_pair_held "$1" || return 1
+  if [ ! -d "$marker" ]; then
+    mkdir -m 700 -- "$marker" || return 1
+    unit_pair_created=1
+  fi
+  # The cockpit can finish its own pending update. An installer or
+  # switch also owes the context, wrapper, boot selection or reload.
+  if [ ! -d "$marker/installer" ]; then
+    mkdir -m 700 -- "$marker/installer" || return 1
+  fi
+  unit_pair_held "$1"
+}
 unit_pair_clear(){
   local start="$CONFIG_DIR/.start-$1"
-  unit_stage_locked && [ ! -L "$start" ] && [ ! -L "$start/applying" ] &&
-    [[ "$start" -ef "/proc/self/fd/$pending_start_fd" ]] || return 1
+  unit_pair_held "$1" || return 1
   rmdir -- "$start/applying/installer" && rmdir -- "$start/applying"
 }
 # The manager can still have the old command even after both files are in
@@ -921,7 +948,8 @@ unit_pair_clear(){
 unit_pair_finish(){
   if [ -z "$unit_pair_target" ]; then unit_pair_ready "$1"; return; fi
   if [ "$unit_template_expected" != "$(unit_stage_digest "$unit_pair_target")" ] ||
-     [ "$TEMPLATE_NEXT" != "$(template_stamp "$TEMPLATE")" ] || ! unit_pair_clear "$1"; then
+     { [ -n "${TEMPLATE_DIR:-}" ] && [ "$TEMPLATE_NEXT" != "$(template_stamp "$TEMPLATE")" ]; } ||
+     ! unit_pair_clear "$1"; then
     echo "ERROR: could not verify the installed command and template of $1. Rerun ./install.sh before restarting." >&2
     return 1
   fi
@@ -935,24 +963,25 @@ unit_install_template(){
       return 1
     fi
   fi
-  [ -n "${TEMPLATE_DIR:-}" ] || return 0
   if [ "$1" = publish ]; then
-    if [ -n "$unit_template_target" ] && { [ -d "$marker" ] || ! cmp -s "$TEMPLATE" "$TEMPLATE_DIR/next"; }; then
-      if [ ! -d "$marker" ]; then
-        mkdir -m 700 -- "$marker" || return 1
-        unit_pair_created=1
-      fi
-      # Load can finish its own command and template. An interrupted installer
-      # also owes the wrapper, context settings and reload, even on Flash.
-      [ ! -L "$marker/installer" ] || return 1
-      if [ ! -d "$marker/installer" ]; then
-        mkdir -m 700 -- "$marker/installer" || return 1
-      fi
+    if [ -n "$unit_template_target" ]; then
+      unit_pair_mark "$UNIT_NAME" || return 1
       unit_pair_target="$unit_template_target"
+      # Only a command going live can change the context. A pending
+      # selection must leave both of the previous checkpoint files alone.
+      if (( unit_install_context )); then
+        apply_context_configs || return 1
+      fi
     fi
+    [ -n "${TEMPLATE_DIR:-}" ] || return 0
     template_put || { echo "ERROR: could not install $TEMPLATE. Retry before starting the model." >&2; return 1; }
     return 0
   fi
+  if [ "$#" = 3 ] && { (( unit_install_context )) || [ -n "${TEMPLATE_DIR:-}" ]; }; then
+    unit_template_expected="$(unit_pending_digest "$2")" || return 1
+    unit_template_target="$3"
+  fi
+  [ -n "${TEMPLATE_DIR:-}" ] || return 0
   unit_stage_locked && unit_render_check "$CONFIG_DIR/switch-generation" &&
     unit_render_check "$TEMPLATE" && [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE_DIR/next")" ] || {
       echo "ERROR: chat template changed during installation. Retry before starting the model." >&2
@@ -967,10 +996,6 @@ unit_install_template(){
       fi
     done
   fi
-  if [ "$#" = 3 ]; then
-    unit_template_expected="$(unit_pending_digest "$2")" || return 1
-    unit_template_target="$3"
-  fi
 }
 unit_template_recover(){
   unit_stage_locked && unit_render_check "$CONFIG_DIR/switch-generation" && template_recoverable || return 1
@@ -982,6 +1007,12 @@ unit_template_recover(){
   # The original command was never replaced. After a verified rollback
   # remove only a block we created, never one inherited from an earlier run.
   if (( unit_pair_created )); then
+    # The two cached configs have their own recovery procedure. Rolling
+    # back the command and template cannot vouch for either of them.
+    if (( unit_context_dirty )); then
+      echo "ERROR: check the 27B context. Rerun ./install.sh --with-27b with the intended window before loading the model." >&2
+      return 0
+    fi
     unit_render_check "$unit_template_target" && unit_pair_clear "$UNIT_NAME" || return 1
   fi
 }
@@ -1288,6 +1319,13 @@ unit_pending_clear(){  # $1 where a unit goes: it is in place, nothing waits for
         "${CONFIG_DIR:-$HOME/.config/qwen38}/pending/$(basename "$1").base"
 }
 
+patch_draft_window(){  # 27B unit, cache, draft repo, draft revision
+  if grep -q -- '--context-length 1010000' "$1"; then
+    python3 "$(_lanes_dir)/patch-yarn.py" "$2" "$3" "$4" || die "YaRN patch failed on the DFlash2 draft"
+  else
+    python3 "$(_lanes_dir)/patch-yarn.py" --restore "$2" "$3" "$4" || die "YaRN restore failed on the DFlash2 draft"
+  fi
+}
 # The switch's steps 2, 2a and 2b after its fetch, as one function the switch and the cockpit's
 # apply_pending both call, so a checkpoint the Load fetched is patched the same way whichever of
 # the two runs them: switch-model.sh calls it with the unit in place, apply_pending
@@ -1302,13 +1340,14 @@ unit_pending_clear(){  # $1 where a unit goes: it is in place, nothing waits for
 #      $5 the checkpoint's repo, $6 its revision.
 patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision, [staged template [mode]]
   # Load renders a private template before the install and patches the
-  # checkpoint config afterwards. The switch still requests both at once.
+  # checkpoint configs afterwards. A switch keeps its current draft and
+  # window. Only apply_pending can put a different draft or window in place.
   # An older checkout silently ignores extra arguments. A Load checks
   # support before rendering a template against a still pending command.
   if [ "$#" = 1 ] && [ "$1" = --modes ]; then echo "template-only config-only"; return; fi
   local lane="$1" choice="$2" unit="$3" hf="$4" repo="$5" rev="$6" out mode="${8-}"
   case "$#:$mode" in
-    6:|7:|8:config-only|8:template-only) ;;
+    6:|7:|8:config-only|8:target-config|8:template-only) ;;
     *) die "unknown checkpoint patch mode: $mode" ;;
   esac
   # 2) 1M YaRN patch on the target's cached config.json (27B pair only, and only
@@ -1336,7 +1375,15 @@ patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision,
     python3 "$(_lanes_dir)/patch-kv.py" "$hf" "$repo" "$rev" \
       || die "the fp8 KV cache declaration failed for $repo"
   fi
-  [ "$mode" != config-only ] || return 0
+  if [ "$mode" = config-only ] && [ "$lane" = 27b ]; then
+    local draft drev
+    draft="$(awk '$1 !~ /^[#;]/ {for (i=1; i<NF; i++) if ($i=="--speculative-draft-model-path") {print $(i+1); exit}}' "$unit")" || die "cannot read the draft model"
+    if [ -n "$draft" ]; then
+      drev="$(awk '$1 !~ /^[#;]/ {for (i=1; i<NF; i++) if ($i=="--speculative-draft-model-revision") {print $(i+1); exit}}' "$unit")" || die "cannot read the draft revision"
+      patch_draft_window "$unit" "$hf" "$draft" "${drev:-main}"
+    fi
+  fi
+  case "$mode" in config-only|target-config) return 0 ;; esac
   # 2b) regenerate the patched chat template FROM the target's own snapshot.
   # The switch renders a private copy until the invocation is ready.
   out="${CONFIG_DIR:-$HOME/.config/qwen38}/chat-template-sglang.jinja"

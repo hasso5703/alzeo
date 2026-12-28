@@ -1,0 +1,187 @@
+"""Kill the publishing shell, then ask a fresh lane-head whether the engine may start."""
+import json
+import signal
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SWITCH = (ROOT / "switch-model.sh").read_text()
+INSTALL = (ROOT / "install.sh").read_text()
+SGL = "qwen38-sglang.service"
+FLASH = "qwen38-flash.service"
+
+
+def section(source, first, end):
+    start = source.index(first)
+    return source[start:source.index(end, start)].replace("/etc/systemd/system/", "$LANES_UNIT_DIR/")
+
+
+COMMON = r'''
+set -euo pipefail
+CONFIG_DIR="$PWD/cfg"; LANES_UNIT_DIR="$PWD"; HF_CACHE="$PWD/hf"
+SGL_UNIT_PATH="$PWD/qwen38-sglang.service"
+. "$REPO_DIR/lanes/lanes.sh"
+die(){ echo "$*" >&2; exit 90; }
+systemctl(){ die "unexpected systemctl"; }
+docker(){ die "unexpected container command"; }
+sudo(){
+  [[ "${!#}" == "$PWD/"* ]] || die "unexpected destination"
+  case "$1" in
+    install|mktemp|cmp|mv|touch|cat|rm) command "$@" ;;
+    *) die "unexpected sudo command" ;;
+  esac
+}
+unit_render_begin "$CONFIG_DIR/switch-generation"
+'''
+
+# Keep the switch's real selection checks, lock, rewrite, EXIT trap and publication.
+# Skip the download and simulate the staged template and boot state.
+SWITCH_CRASH = COMMON + r'''
+FETCH_ONLY=0; TARGET_REPO=org/next; TARGET_REV=def
+TARGET_UNIT="$PWD/$TARGET_UNIT_NAME"; INVOCATION="$TARGET_UNIT"; CHOICE=stock
+if [ "$TARGET_LANE" = flash ]; then
+  INVOCATION="$CONFIG_DIR/launch-flash.sh"; CHOICE=flash
+fi
+unit_boot_state(){ echo enabled; }
+patch_served_checkpoint(){
+  [ "${8:-}" != target-config ] || return 0
+  echo "template for $5" > "$7"
+}
+mv(){
+  if [[ "${!#}" == "${TEMPLATE:-}" ]]; then kill -KILL "$BASHPID"; fi
+  command mv "$@"
+}
+''' + section(SWITCH, "fetched(){", "boot_only_end(){") + section(
+    SWITCH, "# A switch here rewrites", "# The cache the installed engine"
+) + section(SWITCH, "rewrite_27b_unit() {", 'DL_IMAGE="$(unit_image') + section(
+    SWITCH, 'fetched "$TARGET_REPO @', "# 3b) Install the legacy ceiling")
+
+
+# The target and draft both start in 1M mode. Use the real YaRN restore and
+# interrupt it immediately after restoring the target, before touching the draft.
+CONTEXT_CRASH = COMMON + r'''
+LANE=27b; UNIT_NAME=qwen38-sglang.service; UNIT_TPL=stub; RENDERED=()
+KEEP_MODEL_VERBATIM=0; UNITS_ONLY=0; NO_SERVICE=0; CONTEXT_MODE=native
+MODEL_CHOICE=stock; MODEL_REPO=org/old; MODEL_REV=abc; DRAFT2_REPO=org/draft; DRAFT2_REV=abc
+unit_render_begin "$SGL_UNIT_PATH"
+render_tpl(){ sed 's/1010000/262144/' "$SGL_UNIT_PATH"; }
+forget_run_mark(){ :; }
+forget_sudo_keeper(){ :; }
+python3(){
+  case "$1" in
+    */patch-template.py) return 0 ;;  # template_prepare seeded the unchanged template
+    */patch-yarn.py)
+      command python3 -IB "$@" || exit 91
+      if [[ "$2" == --restore && "$4" == "$MODEL_REPO" ]]; then kill -KILL "$BASHPID"; fi ;;
+    *) die "unexpected patch" ;;
+  esac
+}
+''' + section(INSTALL, "# One patched template per engine file name:", "# ── The other text lane") + section(
+    INSTALL, 'TMP_UNIT="$(mktemp)"; RENDERED+=', "# Cross-engine switch:")
+
+
+class PairCrashRecovery(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.cfg = self.home / "cfg"
+        self.cfg.mkdir()
+        self.head = self.cfg / "lane-head.sh"
+        self.head.write_bytes((ROOT / "lanes/lane-head.sh").read_bytes())
+        self.env = {"HOME": tmp.name, "TMPDIR": tmp.name, "PATH": "/usr/bin:/bin", "REPO_DIR": str(ROOT),
+                    "QWEN38_HEAD_SYSTEMCTL": "/bin/false", "QWEN38_HEAD_CURL": "/bin/false",
+                    "QWEN38_HEAD_SS": "/bin/false"}
+
+    def preflight(self, unit, expected):
+        result = subprocess.run(["bash", str(self.head), unit, "http://unused/health", "--", "/bin/true"],
+                                env=self.env, cwd=self.home, capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, expected, f"{unit} preflight. {result.stderr}")
+
+    def crash(self, script, unit):
+        self.preflight(unit, 0)
+        env = {**self.env, "TARGET_UNIT_NAME": unit, "TARGET_LANE": "flash" if unit == FLASH else "27b"}
+        result = subprocess.run(["bash", "-c", script], cwd=self.home, capture_output=True, text=True, timeout=10,
+                                env=env)
+        self.assertEqual(result.returncode, -signal.SIGKILL, result.stdout + result.stderr)
+
+    def check_interrupted_switch(self, unit):
+        flash = unit == FLASH
+        command = self.cfg / "launch-flash.sh" if flash else self.home / SGL
+        template = self.cfg / ("chat-template-flashnext.jinja" if flash else "chat-template-sglang.jinja")
+        template.write_text("template for org/old\n")
+        start = "#!/bin/bash\nexec true" if flash else "[Service]\nExecStart=/bin/true"
+        flags = "--quantization modelopt_fp4" if flash else "--mem-fraction-static 0.50"
+        command.write_text(f"{start} --model-path org/old --revision abc \\\n  {flags} \\\n  --tp-size 1\n")
+        self.crash(SWITCH_CRASH, unit)
+        self.assertIn("--model-path org/next --revision def", command.read_text())
+        self.assertEqual(template.read_text(), "template for org/old\n")
+        self.preflight(SGL if flash else FLASH, 0)
+        self.preflight(unit, 78)
+
+    def test_interrupted_27b_switch_blocks_only_27b(self):
+        self.check_interrupted_switch(SGL)
+
+    def test_interrupted_flash_switch_blocks_only_flash(self):
+        self.check_interrupted_switch(FLASH)
+
+    def context_fixture(self):
+        unit = self.home / SGL
+        unit.write_text("[Service]\nExecStart=/bin/true --model-path org/old --revision abc --context-length 1010000\n")
+        (self.cfg / "chat-template-sglang.jinja").write_text("template for org/old\n")
+        configs = []
+        for name in ("old", "draft"):
+            snap = self.home / f"hf/hub/models--org--{name}/snapshots/abc"
+            snap.mkdir(parents=True)
+            configs.append(snap / "config.json")
+            configs[-1].write_text('{"max_position_embeddings": 1010000}')
+            (snap / "config.json.pre-yarn").write_text('{"max_position_embeddings": 262144}')
+        return unit, configs
+
+    def test_interrupted_native_restore_blocks_the_installed_1m_service(self):
+        unit, configs = self.context_fixture()
+        self.crash(CONTEXT_CRASH, SGL)
+        self.assertIn("--context-length 1010000", unit.read_text())
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in configs], [262144, 1010000])
+        self.preflight(FLASH, 0)
+        self.preflight(SGL, 78)
+
+    def context_run(self, before="", end="", expect=0):
+        script = CONTEXT_CRASH.replace('kill -KILL "$BASHPID"', ":") + end
+        script = script.replace("unit_render_begin \"$SGL_UNIT_PATH\"", before + 'unit_render_begin "$SGL_UNIT_PATH"')
+        result = subprocess.run(["bash", "-c", script], cwd=self.home, env=self.env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, expect, result.stdout + result.stderr)
+
+    def test_pending_context_change_leaves_both_configs_and_service_alone(self):
+        unit, configs = self.context_fixture()
+        self.context_run("PENDING_PUT=1; PENDING_FORCE=1\nunit_needs(){ echo 'image test'; }\n",
+                         end='test "$UNIT_PUT" = pending\n')
+        self.assertIn("--context-length 262144", (self.cfg / "pending" / SGL).read_text())
+        self.assertIn("--context-length 1010000", unit.read_text())
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in configs], [1010000, 1010000])
+        self.preflight(SGL, 0)
+
+    def test_resume_restore_after_crash_checks_context_and_waits_for_reload(self):
+        unit, configs = self.context_fixture()
+        self.crash(CONTEXT_CRASH, SGL)
+        self.context_run(end='test -d "$CONFIG_DIR/.start-$UNIT_NAME/applying/installer"\n')
+        self.assertIn("--context-length 262144", unit.read_text())
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in configs], [262144, 262144])
+        self.preflight(SGL, 78)
+        # A retry with an unchanged command after a failed reload.
+        self.context_run(end='unit_pair_finish "$UNIT_NAME"\n')
+        self.preflight(SGL, 0)
+
+    def test_draft_restore_failure_requires_a_complete_retry(self):
+        unit, configs = self.context_fixture()
+        configs[1].with_suffix(".json.pre-yarn").unlink()
+        configs[1].write_text('{"rope_scaling":{"type":"yarn","factor":4},"max_position_embeddings":1010000}')
+        self.context_run(expect=91)
+        self.assertIn("--context-length 1010000", unit.read_text())
+        self.assertEqual(json.loads(configs[0].read_text())["max_position_embeddings"], 262144)
+        self.preflight(SGL, 78)
+        self.preflight(FLASH, 0)

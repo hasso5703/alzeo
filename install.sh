@@ -3460,6 +3460,10 @@ apply_context_configs(){
     [ "$LANE" = "27b" ] && echo "the checkpoints' configs for the $CONTEXT_MODE window: set at the lane's first Load"
     return 0
   fi
+  if (( unit_install_context )); then
+    unit_pair_held "$UNIT_NAME" && [ -d "$CONFIG_DIR/.start-$UNIT_NAME/applying/installer" ] || die "context update without start protection"
+    unit_context_dirty=1
+  fi
   if [ "$CONTEXT_MODE" = "1m" ]; then
     # Both configs must carry the YaRN patch (target AND draft, or the draft
     # crashes at load). Idempotent; originals backed up as config.json.pre-yarn.
@@ -5543,9 +5547,13 @@ if [ "$LANE" != flash ]; then
   unit_install_lock "$UNIT_NAME" || exit 1
   unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
   unit_render_check "$SGL_UNIT_PATH" || exit 1
+  # Defer the live 27B configs until unit_put_locked has ruled out a wait.
+  if [ "$UNITS_ONLY" -eq 0 ]; then unit_install_context=1; fi
   unit_install_template check "$TMP_UNIT" "$SGL_UNIT_PATH" || exit 1
 fi
-apply_context_configs              # the configs, then at once the unit that reads them
+if (( ! unit_install_context )); then
+  apply_context_configs
+fi
 # the same rule for the unit: an identical one is left as it is, mtime included, and one changed
 # only in the lines naming the other lanes keeps its date (lanes.sh unit_put)
 unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME" || exit 1

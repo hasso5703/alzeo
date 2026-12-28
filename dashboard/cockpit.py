@@ -5711,7 +5711,7 @@ def draft_in_cache(text: str) -> bool:
     (a ref such as main read through refs/), and its config set for the window the unit serves:
     its config, every weight file its index names or one when it has none, a link counting once
     its blob is there, and the YaRN window in its config when the unit serves 1M, none otherwise
-    (patch-yarn.py, which prepare-lane.sh runs after the fetch). A config with one weight file of
+    (patch-yarn.py, run after the fetch or when a waiting unit is applied). A config with one weight file of
     two, a link to a blob gone, or a fetch whose patch failed read as prepared: the next Load
     skipped the preparation and started the 1M unit on a native draft (found in review,
     2026-10-15). lanes.sh asks less (a config and a weights file): install.sh reads it to update
@@ -5998,7 +5998,7 @@ def pending_patch(unit: str, src: Path, template: Path | None):
 
 def patch_waiting_checkpoint(unit: str, src: Path):
     """Only change YaRN and KV after the verified command is installed. The previous
-    command can serve the very same snapshot with a different context window."""
+    command can serve the same target or draft snapshot with a different window."""
     if unit != "qwen38-sglang.service":
         return subprocess.CompletedProcess([], 0, "", "")
     return pending_patch(unit, src, None)

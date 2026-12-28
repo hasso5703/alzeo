@@ -3377,6 +3377,7 @@ docker run --rm --init --network host --user "$(ckpt_fetch_user)" \
   "$DL_IMAGE" /opt/qwen38/ckpt-fetch.py "$TARGET_REPO" "$TARGET_REV" --offline-first --refs-main fill \
   || die "download failed ($(dl_free_gb) GiB left under $HF_CACHE; if that is near 0 the disk filled up, otherwise re-run to resume: HuggingFace throttles unauthenticated downloads, set HF_TOKEN=<your token> if it stalls)"
 fetched "$TARGET_REPO @ ${TARGET_REV:0:12}"
+unit_start_lock "$TARGET_UNIT_NAME" || exit 1
 unit_pair_ready "$TARGET_UNIT_NAME" || exit 1
 unit_render_check "$INVOCATION" || exit 1
 
@@ -3402,6 +3403,7 @@ TEMPLATE_DIR=""
 TEMPLATE_OLD=""
 TEMPLATE_PUBLISH=0
 INVOCATION_READY=0
+CHECKPOINT_READY=0
 SWITCH_COMMITTED=0
 
 switch_recovery_paths(){
@@ -3455,7 +3457,19 @@ switch_cleanup(){
       fi
     fi
     if (( reload )); then
-      sudo systemctl daemon-reload || echo "ERROR: systemd could not reload the restored settings." >&2
+      if ! sudo systemctl daemon-reload; then
+        echo "ERROR: systemd could not reload the restored settings." >&2
+        keep=1
+      fi
+    fi
+    if (( ! SWITCH_COMMITTED && unit_pair_created )); then
+      if (( keep || undo || ! CHECKPOINT_READY )) ||
+         { [ -z "$rewrite_dest" ] && ! unit_render_check "$INVOCATION"; } ||
+         { (( ! TEMPLATE_PUBLISH )) && ! unit_render_check "$TEMPLATE"; } ||
+         ! unit_pair_clear "$TARGET_UNIT_NAME"; then
+        keep=1
+        echo "ERROR: incomplete switch of $TARGET_UNIT_NAME. Rerun ./install.sh with the intended checkpoint before restarting." >&2
+      fi
     fi
     if (( ! keep )) && [ -n "$TEMPLATE_DIR" ] && [ ! -L "$TEMPLATE_DIR" ]; then
       rm -f -- "$TEMPLATE_DIR/previous" "$TEMPLATE_DIR/next"
@@ -3488,7 +3502,7 @@ TEMPLATE="$CONFIG_DIR/chat-template-sglang.jinja"
 if [ "$TARGET_LANE" = flash ]; then TEMPLATE="$CONFIG_DIR/chat-template-flashnext.jinja"; fi
 TEMPLATE_DIR="$(mktemp -d "$CONFIG_DIR/.switch-template.XXXXXXXX")"
 template_prepare
-patch_served_checkpoint "$TARGET_LANE" "$CHOICE" "$TARGET_UNIT" "$HF_CACHE" "$TARGET_REPO" "$TARGET_REV" "$TEMPLATE_DIR/next"
+patch_served_checkpoint "$TARGET_LANE" "$CHOICE" "$TARGET_UNIT" "$HF_CACHE" "$TARGET_REPO" "$TARGET_REV" "$TEMPLATE_DIR/next" template-only
 unit_stage_digest "$TEMPLATE_DIR/next" >/dev/null || die "no complete template for $TARGET_REPO"
 template_seal
 
@@ -3528,6 +3542,12 @@ else
   (set -C; printf '[Service]\nEnvironment=PROMPT_CEILING_TOKENS=%s\n' "$CEIL" > "$STAGE_CEIL")
   CEIL_EXPECTED="$(unit_stage_digest "$STAGE_CEIL")" || die "cannot read the prepared prompt ceiling"
 fi
+
+# Keep the old start blocked across checkpoint patching, both file writes
+# and the final manager reload. SIGKILL cannot run the rollback trap.
+unit_pair_ready "$TARGET_UNIT_NAME" && unit_pair_mark "$TARGET_UNIT_NAME" || exit 1
+patch_served_checkpoint "$TARGET_LANE" "$CHOICE" "$TARGET_UNIT" "$HF_CACHE" "$TARGET_REPO" "$TARGET_REV" "" target-config
+CHECKPOINT_READY=1
 
 if [ "$TARGET_LANE" = "27b" ]; then
   # The KV cache dtype follows the checkpoint, exactly as install.sh decides it:
@@ -3672,6 +3692,8 @@ if [ -z "$rewrite_dest" ]; then unit_render_check "$INVOCATION" || exit 1; fi
 # Only consume an obsolete wait after the boot selection succeeded.
 SWITCH_COMMITTED=1
 unit_rewrite_commit
+unit_pair_clear "$TARGET_UNIT_NAME" || die "the switch completed but the start marker could not be retired. Rerun ./install.sh"
+unit_start_unlock
 text_lane_note "$TARGET_UNIT_NAME"
 # 4b) restart an older proxy only after boot selection succeeded.
 if [ -n "$CEIL" ]; then

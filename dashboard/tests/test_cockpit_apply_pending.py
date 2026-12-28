@@ -751,6 +751,36 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         (self.pdir / installed.name).write_text(f"{command} --chat-template /out/{name}\n")
         return unit, installed, template
 
+    def pending_draft(self):
+        draft = self.hf / "hub/models--org--draft/snapshots/abc"
+        draft.mkdir(parents=True)
+        command = self.pdir / UNIT
+        args = "--speculative-draft-model-path org/draft --speculative-draft-model-revision abc "
+        command.write_text(command.read_text().replace("--port 30000", args + "--port 30000"))
+        return draft / "config.json"
+
+    def test_pending_window_includes_the_draft_on_success(self):
+        cfg = self.pending_draft()
+        cfg.write_text('{"text_config":{"max_position_embeddings":262144}}')
+        job = self.act()
+        self.assertEqual(job.status, "done", job.lines)
+        self.assertEqual(json.loads(cfg.read_text())["text_config"]["max_position_embeddings"], 1010000)
+        self.assertFalse(self.cp.pair_interrupted(UNIT))
+
+    def test_pending_draft_restore_failure_keeps_the_wait_and_blocks_start(self):
+        cfg = self.pending_draft()
+        command = self.pdir / UNIT
+        command.write_text(command.read_text().replace("--context-length 1010000", "--context-length 262144"))
+        cfg.write_text('{"text_config":{"max_position_embeddings":1010000}}')
+        job = self.act()
+        self.assertEqual(job.status, "failed", job.lines)
+        self.assertTrue(command.exists())
+        self.assertTrue(self.cp.pair_interrupted(UNIT))
+        cfg.with_suffix(".json.pre-yarn").write_text('{"text_config":{"max_position_embeddings":262144}}')
+        self.assertEqual(self.act().status, "done")
+        self.assertEqual(json.loads(cfg.read_text())["text_config"]["max_position_embeddings"], 262144)
+        self.assertFalse(self.cp.pair_interrupted(UNIT))
+
     def test_start_holds_its_pair_through_disk_wait_and_engine_start(self):
         # A real lane-head with a missing disk, then a long-running stand-in
         # for docker. The 27B wrapper runs docker *after* lane-head returns.
