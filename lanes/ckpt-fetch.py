@@ -151,8 +151,12 @@ def download(repo, rev, kw):
     after, so every other file keeps the transfer path that measured 89 MB/s against its 0-8."""
     try:
         return snapshot_download(repo, revision=rev, **kw)
-    except Exception as e:
-        if "too large to be downloaded" not in str(e) or not getattr(constants, "HF_HUB_DISABLE_XET", False):
+    except ValueError as e:
+        # Only the Hub client's local size check authorizes switching
+        # backends. HTTP failures may quote the same text from a server.
+        limit = "The file is too large to be downloaded using the regular download method."
+        if (type(e) is not ValueError or not str(e).startswith(limit)
+                or not getattr(constants, "HF_HUB_DISABLE_XET", False)):
             raise
         print("a file is over the classic CDN limit; retrying this repo with Xet", flush=True)
         constants.HF_HUB_DISABLE_XET = False

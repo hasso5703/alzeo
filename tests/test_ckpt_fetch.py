@@ -113,6 +113,11 @@ def snapshot_download(repo, revision=None, local_files_only=False, allow_pattern
                 raise wrapped from BrokenResponse(detail)
             if error == "timeout":
                 raise wrapped from TimeoutError(detail)
+            if os.environ.get("FAKE_SIZE_TEXT"):
+                message = "The file is too large to be downloaded using the regular download method. Use hf_xet."
+                if error == "value":
+                    raise ValueError(f"{detail}: {message}")
+                detail = message
             cause = HfHubHTTPError(detail)
             cause.response = Response()
             if "FAKE_HEADER" in os.environ:
@@ -121,6 +126,8 @@ def snapshot_download(repo, revision=None, local_files_only=False, allow_pattern
                 cause.response.headers = None
             if "FAKE_MESSAGE" in os.environ:
                 cause.server_message = os.environ["FAKE_MESSAGE"]
+            if os.environ.get("FAKE_SIZE_TEXT"):
+                raise cause
             if n and os.environ.get("FAKE_LATER"):
                 cause.server_message = os.environ["FAKE_LATER"]
             if os.environ.get("FAKE_CONTEXT"):
@@ -456,6 +463,17 @@ class Resumes(unittest.TestCase):
         self.assertIsNone(box.ref())
         self.assertIn("unavailable in your region", err)
         self.assertNotRegex(out + err, r"PRIVATE|example\.invalid|Traceback")
+
+    def test_server_text_and_unrelated_validation_failures_never_enable_xet(self):
+        for error in ("403", "value"):
+            with self.subTest(error=error):
+                box = Box(cached=False, fails=5)
+                box.env.update(FAKE_FAULT=error, FAKE_SIZE_TEXT="1", FAKE_HEADER=self.unavailable)
+                rc, out, err, calls = box.run()
+                self.assertNotEqual(rc, 0)
+                self.assertEqual([c["xet_off"] for c in calls], [True] * (1 if error == "403" else 5))
+                self.assertEqual("unavailable in your region" in err, error == "403")
+                self.assertNotRegex(out + err, r"retrying this repo with Xet|PRIVATE|Traceback")
 
     def test_exact_refusal_header_with_additional_untrusted_server_text(self):
         box = Box(cached=False, fails=5)
