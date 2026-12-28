@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.73.5 (2026-12-28): Speech update recovery and download diagnostics
+
+**Speech.** Rerunning the speech installer after an interruption can now
+finish a pending reload without replaying a confirmed restart. If you have
+deliberately stopped speech, leave the pending record in place and use
+`./lanes/install-speech.sh --resume-stopped` to recover without starting it.
+The audio check verifies the running service and confirms the stop of a
+temporary service before reporting success. A failed check stays pending
+for the next eligible install. The speech installer's `--uninstall` keeps
+the files if it cannot confirm the service is stopped.
+See [Speech](docs/speech-lane.md) for recovery steps.
+
+**Checkpoint downloads.** When a download keeps retrying, look for the
+HTTP status or error code on the retry and failure lines. The downloader
+reports recognized errors without copying raw exception messages into these
+lines. It still makes up to five attempts. A network or access problem may
+still need attention on the machine doing the download.
+
+Finish running jobs before updating. An active speech service may restart
+if its files change. This release keeps the inference engines and weights
+unchanged.
+
 ## v1.73.4 (2026-12-28): Lane switches, loading progress and cockpit installation
 
 **Changing lanes.** A switch checks for a newer selection after downloading. When you
