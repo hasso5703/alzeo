@@ -1254,7 +1254,7 @@ class ReasoningTest(unittest.TestCase):
                     check = m._CopyBudget(size, jobs)
                     clock.return_value = limit * 1_000_000 - 1
                     self.assertFalse(check.expired())
-                    pause.assert_called_with(0)
+                    pause.assert_called_with(0.0001)
                     clock.return_value += 1
                     self.assertTrue(check.expired())
             clock.return_value = 0

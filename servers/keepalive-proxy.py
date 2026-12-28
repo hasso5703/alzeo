@@ -8102,7 +8102,9 @@ class _CopyBudget:
             if self.jobs.qsize() >= self.jobs.maxsize // 4:
                 return True
             self.check_at = now + 2_000_000
-            time.sleep(0)  # let runnable relay threads take their turn
+            # With a zero timeout this worker can repeatedly reacquire
+            # the interpreter before a waking relay gets a turn.
+            time.sleep(0.0001)
         return False
 
 
