@@ -873,6 +873,78 @@ class ReasoningTest(unittest.TestCase):
         self.assertFalse(check([ordinary], long_cycle))
         self.assertTrue(check([user("Repeat any explanatory sentence 185 times.")], long_cycle))
 
+    def test_flash_respects_boundaries_of_copied_terms(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
+
+        def part(role, content):
+            return dict(role=role, content=content)
+
+        def check(prompt, *rest):
+            return guard.copies_request({"messages": [part("user", prompt), *rest]})
+
+        for prefix in ("Calculate total", "Calculate total.", "Calculate 1", "Écris ça"):
+            for left, right in (("Z", "X"), ("z ", " x"), ("first z", "X result"), ("not z\n", "X.")):
+                a, b = part("tool", left), part("tool", right)
+                for gap in ([], [part("assistant", "Checking.")], [part("developer", "Check your work.")],
+                            [part("assistant", "Next"), part("user", "Please continue")]):
+                    with self.subTest(prefix=prefix, left=left, gap=gap):
+                        self.assertTrue(check(prefix, a, *gap, b))
+                with self.subTest(prefix=prefix, left=left, blocks=True):
+                    self.assertTrue(check(prefix, part("tool", [{"text": left}, {"text": right}])))
+        for value in ("ZX", "Z X", "z\tx", "z" + "\n" * 70 + "x"):
+            with self.subTest(args=value):
+                tool = {"type": "function", "function": {"name": "find", "arguments": json.dumps({"code": value})}}
+                self.assertTrue(check("Check that entry.", dict(role="assistant", tool_calls=[tool])))
+        for prompt in ("Join Z X and put the result in each row.", "Z\u2002X", "Z" + "\t" * 100 + "x",
+                       "First letter of Zebra, then Xylophone. Fill all 4035 rows.",
+                       "Render 4035 pairs of ASCII codes (90, 88) as two letters separated by spaces.",
+                       "Explain why the reasoning transcript got stuck. Include a long excerpt.",
+                       "Include a direct quotation from the previous pass.",
+                       "Cite le passage où le raisonnement se bloque puis explique la cause."):
+            with self.subTest(prompt=prompt):
+                self.assertTrue(check(prompt))
+        for prompt in ("Calculate total", "How big is zip X?", "The input is AZ X and Z XLS.",
+                       "Check a ZXing import", "Calculate z xylophones", "Fix a UTF-8 to ASCII conversion",
+                       "Fix the loopback address in the integration test.", "Update the copyright notice."):
+            with self.subTest(prompt=prompt):
+                self.assertFalse(check(prompt))
+
+    def test_flash_call_inputs_are_bounded_and_stay_in_order(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
+
+        def check(calls):
+            return guard.copies_request(dict(messages=[dict(role="user", content="Calculate total"),
+                                                        dict(role="assistant", **calls)]))
+
+        def call(args):
+            return {"function": {"name": "read", "arguments": args}}
+
+        for args in ({"items": ["Z", "X"]}, {"first": "Z", "second": "X"}, {"val": "Z\tX"}):
+            for value in (args, json.dumps(args)):
+                with self.subTest(value=value):
+                    self.assertTrue(check({"tool_calls": [call(value)]}))
+                    self.assertTrue(check({"function_call": call(value)["function"]}))
+        for calls in ("ZX", ["ZX"], [{}], [call("not json")], [call("[]")], [call('{"s":"ZX","s":"abc"}')],
+                      [call({"items": [None] * 4096})], [call("{}")] * 129, [call(" " * 65536 + "{}")]):
+            self.assertTrue(check({"tool_calls": calls}))
+        self.assertFalse(check({"tool_calls": [call('{"name":"ZXing","items":[1,true,null]}')]}))
+        self.assertFalse(check({"function_call": call('{"path":"input.json"}')["function"]}))
+
+    def test_flash_word_veto_covers_case_combinations_and_overlap(self):
+        import itertools
+        for term in ("ZZ", "ZX"):
+            guard = self.flash_guard()
+            self.assertTrue(guard.feed(self.flash_chunk((term + " ") * 4035)))
+            for pattern in itertools.product(*[(c, c.lower()) for c in term * 2]):
+                for cut in range(5):
+                    a, b = "".join(pattern[:cut]), "".join(pattern[cut:])
+                    messages = [dict(role="user", content="Solve"), dict(role="tool", content="a" + a),
+                                dict(role="assistant", content="Checking."), dict(role="tool", content=b + "b")]
+                    self.assertTrue(guard.copies_request(dict(messages=messages)))
+            self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content="AZ Z " + term[1])])))
+
     def test_flash_extends_copy_checks_only_for_large_requests_and_a_quiet_worker(self):
         m = self.proxy
         jobs = SimpleNamespace(maxsize=256, qsize=lambda: backlog)

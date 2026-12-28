@@ -8323,8 +8323,10 @@ class ReasoningLoopGuard:
     # strings. A single case-insensitive regular expression over a long
     # request can monopolize the interpreter, including the relay threads.
     _task_cues = (
-        "repeat", "repet", "répét", "répèt", "boucle", "loop", "quote", "quoting", "citation",
-        "copy", "copie", "reproduc", "verbatim", "run length", "run-length", "initials",
+        "repeat", "repet", "répét", "répèt", "boucle", "quote", "quoting", "quotation", "citation",
+        "copie", "reproduc", "verbatim", "run length", "run-length", "initials", "first letter",
+        "première lettre", "ascii code", "code ascii", "reasoning transcript", "long excerpt",
+        "cite le passage", "cite ce passage", "extrait du raisonnement",
         "initiales", "uppercase", "majuscule", "translat", "tradui", "capitaliz",
         "analyse le raisonnement", "inspect the reasoning", "wiederhol", "schleife", "repite",
         "ripet", "повтор", "цикл", "重复", "重複", "繰り返", "반복", "تكرار",
@@ -8336,6 +8338,8 @@ class ReasoningLoopGuard:
     @classmethod
     def _task_cue(cls, lower):
         return (any(cue in lower for cue in cls._task_cues)
+                or ("loop" in lower and "loop" in lower.replace("loopback", " "))
+                or ("copy" in lower and "copy" in lower.replace("copyright", " "))
                 or (("trac" in lower or "rle" in lower) and cls._command.search(lower))
                 or ((cls._times_x.search(lower) or any(c in lower for c in
                      ("fois", "times", "mal", "veces", "volte", "回", "次", "раз", "×")))
@@ -8383,12 +8387,46 @@ class ReasoningLoopGuard:
         burst = re.compile(r"(?<!\w)" + cycle * (minimum - 1) + word + r"(?!\w)")
         return word if burst.search(tail, max(0, end-512), end) else None
 
+    def _call_strings(self, calls):
+        # A previous tool input may be the source being inspected. Read
+        # decoded strings so escaped whitespace cannot hide a quoted word.
+        if not isinstance(calls, list) or len(calls) > 128:
+            return None
+        result = []
+        remaining = 4096
+        for call in calls:
+            if not isinstance(call, dict) or self.task_deadline.expired():
+                return None
+            fn = call.get("function")
+            args = fn.get("arguments") if isinstance(fn, dict) else None
+            if isinstance(args, str) and len(args) <= 65536:
+                try:
+                    args = self._decoder.decode(args)
+                except (ValueError, RecursionError):
+                    return None
+            if not isinstance(args, dict):
+                return None
+            stack = [args]
+            while stack:
+                value = stack.pop()
+                if isinstance(value, (dict, list)):
+                    remaining -= len(value)
+                    if remaining < 0 or self.task_deadline.expired():
+                        return None
+                    stack.extend(reversed(value.values() if isinstance(value, dict) else value))
+                elif isinstance(value, str):
+                    result.append(value)
+        return result
+
     def _word_task(self, messages):
         if not isinstance(messages, list) or not messages or len(messages) > 4096:
             return True
         seen_user = False
         term = self.word.casefold() if self.word else ""
-        standalone = re.compile(r"(?<!\w)" + term + r"(?!\w)") if term else None
+        # A literal prefix keeps the scan fast. Look ahead for the second
+        # letter so adjacent candidates in "AZ Z Z" can overlap.
+        pair = re.compile(term[0] + r"(?=\s*" + term[1] + r"\b)") if term else None
+        pending = tool_pending = False
         carry = ""
         for message in messages:
             if not isinstance(message, dict) or self.task_deadline.expired():
@@ -8397,10 +8435,23 @@ class ReasoningLoopGuard:
             if role not in ("system", "developer", "user", "tool", "assistant"):
                 return True
             content = message.get("content")
-            if role == "assistant" and not content:
-                continue
-            previous = carry
             blocks = content if isinstance(content, list) else [content]
+            if role == "assistant":
+                if not content:
+                    blocks = []
+                if term and (message.get("tool_calls") or message.get("function_call")):
+                    calls = message.get("tool_calls") or []
+                    if message.get("function_call"):
+                        if calls:
+                            return True
+                        calls = [{"function": message["function_call"]}]
+                    strings = self._call_strings(calls)
+                    if strings is None:
+                        return True
+                    blocks = [*blocks, *strings]
+                if not blocks:
+                    continue
+            previous = carry, pending
             if not blocks or len(blocks) > 4096:
                 return True
             nonempty = False
@@ -8412,21 +8463,31 @@ class ReasoningLoopGuard:
                     if self.task_deadline.expired():
                         return True
                     chunk = text[pos:pos+4096].casefold()
-                    nonempty |= bool(chunk.strip())
+                    stripped = chunk.strip()
+                    nonempty |= bool(stripped)
                     # Carry a partial instruction or word across adjacent
                     # blocks and tool results, even with an assistant turn.
                     sample = carry + chunk
                     if self._task_cue(sample):
                         return True
-                    if term:
-                        if term in sample and (standalone.search(chunk) or standalone.search(sample)):
+                    if term and stripped:
+                        if term[0] in chunk and term[1] in chunk:
+                            for match in pair.finditer(chunk):
+                                if not match.start() or not re.match(r"\w", chunk[match.start()-1]):
+                                    return True
+                        # A block boundary can separate the two letters.
+                        # A previous user's last word must not be joined to
+                        # the start of the first tool result.
+                        if ((pending or (role == "tool" and tool_pending)) and stripped[0] == term[1]
+                                and (len(stripped) == 1 or not re.match(r"\w", stripped[1]))):
                             return True
-                        if carry and carry.rstrip().endswith(term[0]) and chunk.lstrip().startswith(term[1]):
-                            if standalone.search(carry.rstrip() + chunk.lstrip()[:2]):
-                                return True
+                        pending = stripped[-1] == term[0] and (
+                            len(stripped) == 1 or not re.match(r"\w", stripped[-2]))
+                        if role == "tool":
+                            tool_pending = pending
                     carry = sample[-64:]
             if role == "assistant":
-                carry = previous  # an interposed turn never splits a copied tool result
+                carry, pending = previous  # an interposed turn never splits a copied tool result
             if role == "user":
                 if not nonempty:
                     return True
@@ -8465,8 +8526,7 @@ class ReasoningLoopGuard:
         if self.period == 3:
             # A single standalone term has already vetoed the hit. Look
             # for adjacent copies in all cases and across split results.
-            variants = {self.word, self.word.title(), self.word.lower(), self.word.lower()[0] + self.word[1]}
-            pieces = tuple(left + right for left in variants for right in variants)
+            pieces = (self.word.lower() * 2,)
         if isinstance(messages, list):
             for message in reversed(messages):
                 if deadline is not None and deadline.expired():
@@ -8684,8 +8744,7 @@ class ReasoningLoopGuard:
 
     _space = str.maketrans("", "", " \r\n\t\f\v\x1c\x1d\x1e\x1f")
 
-    @staticmethod
-    def _copied(text, carry, pieces, excerpts, deadline=None, result_tail=None):
+    def _copied(self, text, carry, pieces, excerpts, deadline=None, result_tail=None):
         if any(sample in text for sample in excerpts):
             return True, "", None
         width = len(pieces[0])
@@ -8698,6 +8757,10 @@ class ReasoningLoopGuard:
             # building a temporary list of words.
             compact = (chunk.translate(ReasoningLoopGuard._space)
                        if len(chunk) >= 256 and chunk.isascii() else "".join(chunk.split()))
+            if self.word and (self.word[0] in compact or self.word[1] in compact):
+                # Normalize only for a Flash word veto. The repetition
+                # threshold itself still requires the exact original text.
+                compact = compact.lower()
             part = carry + compact
             if any(piece in part for piece in pieces):
                 return True, "", None
