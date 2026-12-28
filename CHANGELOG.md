@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.73.9 (2026-12-28): Nano checkpoint checks during updates
+
+When an update checks an existing Nano installation without starting the
+model, Alzeo asks Linux to avoid filling the page cache just to verify
+the weights. This can leave more memory free for a running model.
+If you start Nano immediately afterwards, it may need to read more data
+from disk.
+
+Alzeo still checks all eight files against their expected hashes.
+Systems without support for the hint keep the usual read path.
+The change leaves downloads, engine settings and the model untouched.
+
 ## v1.73.8 (2026-12-28): Checkpoint access errors
 
 When a download fails, check access to the repository named in the error.
