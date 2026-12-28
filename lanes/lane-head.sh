@@ -81,6 +81,19 @@ go() {  # the start goes on: the command after "--", or back to the unit's own s
   exit 0
 }
 
+# A cockpit Load marks the proof before it writes either half of the
+# command and template pair. Do not start that lane between the writes,
+# including after the process was killed. A normal waiting update leaves
+# the old pair usable. The file is next to this installed script.
+case "$UNIT" in
+  qwen38-sglang.service|qwen38-flash.service)
+    proof="$(dirname -- "$0")/pending/$UNIT.base"
+    if [ -f "$proof" ] && [ ! -L "$proof" ] && IFS= read -r -n 9 first < "$proof" && [ "$first" = applying ]; then
+      echo "preflight: $UNIT update in progress or interrupted. Let the Load finish. If interrupted, rerun ./install.sh before restarting." >&2
+      exit 78
+    fi ;;
+esac
+
 # 1. the guard gave up at this same start (its line is said again, so that it is the lane's last word): read first,
 # before anything that would let the start go on without counting
 if [ -n "$INV" ] && [ -f "$STATE/give-up" ] && IFS= read -r line < "$STATE/give-up" && [ "${line%% *}" = "$INV" ]; then

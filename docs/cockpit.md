@@ -356,6 +356,10 @@ themes.
   On 27B and Flash-Next, the command and chat template live in separate files. If the machine loses
   power or the process is killed while installing, switching or applying a waiting update, they may
   disagree. Run `./install.sh` again before the next Load or service restart and check the selected model.
+  While the cockpit applies a waiting 27B or Flash-Next command, it marks the update as incomplete.
+  If the next start finds that mark it stops before launching the engine. Let any active Load finish.
+  If the Load was interrupted, use the same repair procedure. Keep the `.prev` copy of the previous
+  command in `~/.config/qwen38/` until you have checked the installation.
 
   **What another project of the box keeps.** `~/.config/qwen38/library-keep` names, one per line, a repository
   (`owner/name`) or an image (one of its names, a digest reference by 12 characters of its digest or more, or its id),

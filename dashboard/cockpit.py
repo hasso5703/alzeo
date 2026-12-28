@@ -6120,9 +6120,35 @@ def apply_pending_locked(unit: str):
         backup = CONFIG_DIR / (installed.name + ".prev")
         if original != candidate:
             pending_replace(backup, original, 0o700 if launch else 0o600)
+
+        # The exact sudoers rule permits install, not an atomic rename.
+        # Publish an explicitly incomplete proof *before* touching either
+        # file. A short write or a killed process must never look like a
+        # completed switch to either the cockpit or a CLI reader.
+        applying = b"applying\n" + proof
+
+        def our_wait():
+            return base.read_bytes() == applying and payload.read_bytes() == candidate
+
+        def on_disk():
+            try:
+                return installed.read_bytes() if installed.is_file() else None
+            except OSError:
+                return None
+
         try:
+            pending_replace(base, applying)
+            if not our_wait() or on_disk() != original:
+                return refused
             out = put_command(candidate, mode | 0o100)
-            if installed.read_bytes() != candidate:
+            actual = on_disk()
+            if actual != candidate:
+                if actual != original:
+                    prior = f" Previous command: {backup}." if original != candidate else ""
+                    return False, [f"{unit}: incomplete install. Run ./install.sh again before restarting."
+                                   f"{prior} The wait is kept."], {"ok": False}
+                if our_wait():
+                    pending_replace(base, proof)
                 if not answered(out):
                     return False, [f"install failed: {str(out).strip()[:200]}"], {"ok": False}
                 return refused
@@ -6139,24 +6165,25 @@ def apply_pending_locked(unit: str):
                     os.replace(staged, template)
                     if pending_template_file(template) != current:
                         raise OSError(f"Could not verify {template}")
-            if installed.read_bytes() != candidate or payload.read_bytes() != candidate or base.read_bytes() != proof:
+            if on_disk() != candidate or not our_wait():
                 return refused
             pending_replace(base, new_proof)
         except BaseException:
             # Ordinary errors before the proof commits undo only our own
             # install. The two paths cannot be replaced atomically. SIGKILL
-            # between the install and the proof can leave a mismatched pair
-            # or a stale wait. Rerun ./install.sh before Load or restart.
-            if (template and original != candidate and installed.read_bytes() == candidate
-                    and payload.read_bytes() == candidate and base.read_bytes() == proof):
+            # between the install and the proof leaves the wait incomplete.
+            # Rerun ./install.sh before Load or restart.
+            if template and original != candidate and on_disk() == candidate and our_wait():
                 put_command(original, mode)
-                if installed.read_bytes() != original:
+                if on_disk() != original:
                     raise OSError(f"Check {installed} and {template} before restarting. Previous command: {backup}")
                 if current and current != previous and pending_template_file(template) == current:
                     if previous:
                         pending_replace(template, previous.data, previous.mode, previous.mtime_ns)
                     else:
                         template.unlink()
+            if on_disk() == original and our_wait():
+                pending_replace(base, proof)
             raise
     proof = new_proof
     if changed():

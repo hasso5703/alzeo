@@ -207,6 +207,55 @@ class ApplyPending(unittest.TestCase):
         self.assertFalse(self.calls)
         self.assertEqual(self.cp.pending_state(UNIT), "current")
 
+    def test_partial_install_is_incomplete_on_retry_and_keeps_the_wait(self):
+        candidate = (self.pdir / UNIT).read_bytes()
+        original = self.in_place.read_bytes()
+        backup = self.cp.CONFIG_DIR / f"{UNIT}.prev"
+        proof = self.pdir / f"{UNIT}.base"
+        for damaged in (candidate[:11], b"", None, b"external edit"):
+            with self.subTest(damaged=damaged):
+                self.calls.clear()
+                self.in_place.write_bytes(original)
+                proof.write_text(hashlib.sha256(original).hexdigest() + "\n")
+
+                def partial(argv, **kwargs):
+                    self.calls.append(argv)
+                    if damaged is None:
+                        self.in_place.unlink()
+                    else:
+                        self.in_place.write_bytes(damaged)
+                    return RanFail("interrupted")
+
+                self.cp.run = partial
+                first = self.act()
+                self.assertEqual(first.status, "failed")
+                self.assertIn(backup.name, "\n".join(first.lines))
+                self.assertEqual(self.cp.pending_state(UNIT), "incomplete")
+                self.assertNotIn(UNIT, self.cp.collect_pending_targets())
+                retry = self.act()
+                self.assertEqual(retry.status, "failed")
+                self.assertIn("incomplete", "\n".join(retry.lines))
+                self.assertEqual(len(self.calls), 1)
+                self.assertEqual(backup.read_bytes(), original)
+                self.assertEqual((self.pdir / UNIT).read_bytes(), candidate)
+                self.assertEqual(self.in_place.read_bytes() if self.in_place.exists() else None, damaged)
+
+    def test_a_failed_install_that_changed_nothing_restores_the_original_proof(self):
+        proof = self.pdir / f"{UNIT}.base"
+        saved = proof.read_bytes().strip()
+        proof.write_bytes(saved)
+        states = []
+
+        def untouched(argv, **kwargs):
+            states.append(self.cp.pending_state(UNIT))
+            return RanFail("no write")
+
+        self.cp.run = untouched
+        self.assertEqual(self.act().status, "failed")
+        self.assertEqual(states, ["incomplete"])
+        self.assertEqual(proof.read_bytes(), saved)
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+
     def test_installed_bytes_must_match_before_daemon_reload(self):
         def wrong_install(argv, **kwargs):
             self.calls.append(argv)
@@ -771,13 +820,17 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
             unit, installed, template = self.pair(flash)
             proof = self.pdir / (unit + ".base")
             before = installed.read_bytes(), template.read_bytes(), proof.read_bytes()
-            for path, after in ((template, False), (template, True), (proof, False), (proof, True)):
-                with self.subTest(flash=flash, path=path.name, after=after):
+            for path, step, after in ((proof, "begin", False), (proof, "begin", True),
+                                      (template, "publish", False), (template, "publish", True),
+                                      (proof, "commit", False), (proof, "commit", True)):
+                with self.subTest(flash=flash, path=path.name, step=step, after=after):
                     fired = False
 
                     def interrupt(src, dst):
                         nonlocal fired
                         if fired or dst != path:
+                            return replace(src, dst)
+                        if path == proof and (step == "begin") != Path(src).read_bytes().startswith(b"applying\n"):
                             return replace(src, dst)
                         fired = True
                         if after:
@@ -787,7 +840,7 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
                     with patch.object(os, "replace", interrupt):
                         self.assertEqual(self.act(unit).status, "failed")
                     self.assertTrue(fired)
-                    if path == proof and after:
+                    if step == "commit" and after:
                         self.assertEqual(installed.read_bytes(), (self.pdir / installed.name).read_bytes())
                         self.assertIn("'max', 'high'", template.read_text())
                     else:

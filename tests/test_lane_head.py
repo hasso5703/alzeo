@@ -65,14 +65,14 @@ class Head:
             (self.t / "up").write_text("")
         self.script("curl", f'for a in "$@"; do :; done; echo "$a" >> {self.t}/asked; [ -f {self.t}/up ]')
 
-    def run(self, inv, *cmd, extra=None, url=URL):
+    def run(self, inv, *cmd, extra=None, url=URL, head=HEAD, unit=UNIT):
         env = {"PATH": "/usr/bin:/bin", "HOME": str(self.t), "QWEN38_LANE_STATE": str(self.state),
                "QWEN38_HEAD_SYSTEMCTL": str(self.t / "systemctl"), "QWEN38_HEAD_CURL": str(self.t / "curl"),
                "QWEN38_HEAD_SS": str(self.t / "ss"), "QWEN38_HEAD_POLL_S": "1", "QWEN38_HEAD_PORT_WAIT_S": "0",
                # the watcher ends within the test (on a box, it ends with its unit)
                "QWEN38_HEAD_WATCH_S": "8", "QWEN38_HEAD_UPTIME": str(self.t / "uptime"),
                **({"INVOCATION_ID": inv} if inv else {}), **(extra or {})}
-        args = ["bash", str(HEAD), UNIT, url] + (["--", *cmd] if cmd else [])
+        args = ["bash", str(head), unit, url] + (["--", *cmd] if cmd else [])
         r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=60)
         return r.returncode, r.stdout + r.stderr
 
@@ -110,6 +110,28 @@ class TheHead(unittest.TestCase):
     def setUp(self):
         self.h = Head()
         self.addCleanup(self.h.done)
+
+    def test_interrupted_command_publication_stops_only_its_lane(self):
+        config = self.h.t / "config"
+        pending = config / "pending"
+        pending.mkdir(parents=True)
+        head = config / HEAD.name
+        head.write_bytes(HEAD.read_bytes())
+        proof = "1" * 64 + "\n"
+        sgl, flash = "qwen38-sglang.service", "qwen38-flash.service"
+        for unit, other in ((sgl, flash), (flash, sgl)):
+            with self.subTest(unit=unit):
+                marker = pending / (unit + ".base")
+                marker.write_text("applying\n" + proof)
+                for cmd in ((), ("/bin/echo", "engine started")):
+                    rc, out = self.h.run("", *cmd, head=head, unit=unit)
+                    self.assertEqual(rc, 78, out)
+                    self.assertIn("./install.sh", out)
+                    self.assertNotIn("engine started", out)
+                self.assertEqual(self.h.run("", head=head, unit=other)[0], 0)
+                marker.write_text(proof)
+                self.assertEqual(self.h.run("", head=head, unit=unit)[0], 0)
+                marker.unlink()
 
     def test_it_refuses_what_it_was_not_made_for(self):
         for args in ([], [UNIT], ["sshd.service", URL], [UNIT, "/health"], [UNIT, URL, "extra"], [UNIT, URL, "--"]):
