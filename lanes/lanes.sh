@@ -2204,14 +2204,20 @@ oc_forward_unchanged(){
   local arg
   for arg in "$@"; do
     case "$arg" in
-      --|--auto|--auto=*|--no-auto|--yolo|--yolo=*|--no-yolo) return 0 ;;
+      --|--auto|--auto=*|--no-auto|--no-auto=*|--yolo|--yolo=*|--no-yolo|--no-yolo=*) return 0 ;;
     esac
   done
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --standalone|--print-logs|--pure|--log-level=*|--server=*) shift ;;
-      --log-level|--server) [ "$#" -ge 2 ] || return 0; shift 2 ;;
-      -h|--help|-v|--version|--completions|--wizard) return 0 ;;
+      # Both majors accept explicit boolean values. OpenCode 1.x also
+      # accepts camelCase aliases. Only inspect, never rewrite the argv.
+      --standalone|--print-logs|--printLogs|--pure)
+        shift
+        case "${1-}" in true|false|1|0|yes|no|on|off) shift ;; esac ;;
+      --standalone=*|--print-logs=*|--printLogs=*|--pure=*|--no-standalone|--no-print-logs|--no-printLogs|--no-pure) shift ;;
+      --log-level=*|--logLevel=*|--server=*|--help=false|--version=false|--no-help|--no-version) shift ;;
+      --log-level|--logLevel|--server) [ "$#" -ge 2 ] || return 0; shift 2 ;;
+      -h|--help|--help=*|-v|--version|--version=*|--completions|--completions=*|--wizard) return 0 ;;
       models|stats|debug|session|auth|providers|agent|plugin|plug|mcp|acp|serve|upgrade|update|uninstall) return 0 ;;
       api|machine|pair|service|reload|completion|db|export|import|github|pr|attach|web|mini) return 0 ;;
       *) return 1 ;;

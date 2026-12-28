@@ -61,11 +61,25 @@ class AForeignOcIsLeftAlone(unittest.TestCase):
                              ["session", "list"], ["--print-logs", "models"], ["--log-level", "INFO", "stats"],
                              ["--log-level=DEBUG", "session", "list"], ["--help"], ["--version", "--help"],
                              ["run", "--auto=false", "ask each time"], ["run", "--", "a message"],
-                             ["run", "text", flag], ["--", "models"])
-                specific = ([["agent", "list"], ["--pure", "models"], ["providers", "list"]] if major == "1"
+                             ["run", "text", flag], ["--", "models"], ["--print-logs=false", "models"],
+                             ["--no-print-logs", "stats"], ["--print-logs", "false", "models"],
+                             ["--print-logs", "true", "--log-level", "INFO", "session", "list"],
+                             ["run", "--no-auto", "query"], ["run", "--no-yolo", "query"])
+                specific = ([["agent", "list"], ["--pure", "models"], ["providers", "list"],
+                             ["--logLevel=INFO", "stats"], ["--logLevel", "INFO", "models"],
+                             ["--no-pure", "models"], ["--pure", "true", "models"], ["--pure=false", "stats"],
+                             ["--no-printLogs", "models"], ["--printLogs=false", "models"],
+                             ["--printLogs", "models"], ["--help=false", "models"], ["--no-version", "models"]]
+                            if major == "1"
                             else [["--standalone", "models"], ["--server", "http://local", "stats"],
+                                  ["--standalone", "true", "models"], ["--standalone=true", "stats"],
+                                  ["--standalone", "on", "models"], ["--standalone", "1", "models"],
+                                  ["--print-logs", "off", "stats"], ["--print-logs", "no", "stats"],
+                                  ["--standalone=1", "--print-logs=false", "models"],
                                   ["models", "--standalone"], ["service", "status"]])
                 interactive = ([], ["."], ["./models"], ["--prompt", "models"], ["run", "session"],
+                               ["--print-logs", "false", "run", "stats"], ["--print-logs=true", "./stats"],
+                               ["--print-logs=false", "run", "models"], ["--print-logs", "./false"],
                                ["run", "two words", ""], ["--log-level", "INFO", "run", "models"])
                 for args in (*utilities, *specific, *interactive):
                     with self.subTest(argv=args):
