@@ -8085,12 +8085,13 @@ def tool_targets(calls):
 
 class _CopyBudget:
     """CPU limit for checking a possible copy, after a repeated passage."""
-    def __init__(self, size=0, jobs=None):
+    def __init__(self, size=0, jobs=None, primary=None):
         now = time.thread_time_ns()
         slices = min(8, max(1, (size + 524287) // 524288))
         self.end = now + slices * 25_000_000
         self.check_at = now + 2_000_000
         self.jobs = jobs
+        self.primary = primary
 
     def expired(self):
         now = time.thread_time_ns()
@@ -8099,7 +8100,12 @@ class _CopyBudget:
         if self.jobs is not None and now >= self.check_at:
             # Never keep scanning a large request at the expense of an
             # accumulating queue of unexamined events from other streams.
-            if self.jobs.qsize() >= self.jobs.maxsize // 4:
+            # The copy worker also queues the rest of the same stream.
+            # Allow a burst there, reserving room for 16 more events.
+            # In either worker protect the primary queue independently.
+            main = self.primary if self.primary is not None else self.jobs
+            if (main.qsize() >= main.maxsize // 4 or
+                    (self.primary is not None and self.jobs.qsize() >= 3 * self.jobs.maxsize // 4)):
                 return True
             self.check_at = now + 2_000_000
             # With a zero timeout this worker can repeatedly reacquire
@@ -8625,7 +8631,7 @@ class ReasoningLoopGuard:
         extra = {"role": "assistant", "content": blocks}
         return dict(request, messages=[*messages, extra])
 
-    def _word_task(self, messages):
+    def _word_task(self, messages, deadline):
         if not isinstance(messages, list) or not messages or len(messages) > 4096:
             return True
         seen_user = False
@@ -8637,7 +8643,7 @@ class ReasoningLoopGuard:
         pending = tool_pending = False
         carry = ""
         for message in messages:
-            if not isinstance(message, dict) or self.task_deadline.expired():
+            if not isinstance(message, dict) or deadline.expired():
                 return True
             role = message.get("role")
             if role not in ("system", "developer", "user", "tool", "assistant"):
@@ -8662,7 +8668,7 @@ class ReasoningLoopGuard:
                 isinstance(b, dict) and b.get("type") == "text" for b in blocks)
             for idx, text in enumerate(texts):
                 for pos in range(0, len(text), 4096):
-                    if self.task_deadline.expired():
+                    if deadline.expired():
                         return True
                     chunk = text[pos:pos+4096].casefold()
                     # A split in a word such as copy|right or ZX|ing
@@ -8741,9 +8747,8 @@ class ReasoningLoopGuard:
             if any(k in request for k in ("response_format", "json_schema", "grammar", "regex", "ebnf",
                                            "structured_outputs", "guided_json", "guided_regex", "guided_grammar")):
                 return True
-            self.task_deadline = deadline
         request = self._tool_sources(request, deadline)
-        if request is None or (self.flash and self._word_task(request.get("messages"))):
+        if request is None or (self.flash and self._word_task(request.get("messages"), deadline)):
             return True
         if self.period == 3:
             # A single standalone term has already vetoed the hit. Look
@@ -8770,7 +8775,8 @@ class ReasoningLoopGuard:
 
     def clear_at_every_phase(self, request, size):
         """Only after a stale, negative copy check. No text leaves this generation."""
-        deadline = _CopyBudget(jobs=self.request_budget.jobs if self.request_budget else None)
+        prior = self.request_budget
+        deadline = _CopyBudget(jobs=prior.jobs, primary=prior.primary) if prior else _CopyBudget()
         cycle = self.tail[-self.period:]
         compact = "".join(cycle.split())
         if len(compact) < 24 and self.period < 96:
@@ -9184,8 +9190,16 @@ class ReasoningLane:
             return
         # Charge decoding and copy checks to the same worker's CPU
         # budget, including on Nano. No producer waits on this queue.
-        self.guard.request_size = len(raw)
-        budget = self.guard.request_budget = _CopyBudget(len(raw), self.copy_jobs if self.transferred else self.jobs)
+        guard = self.guard
+        guard.request_size = len(raw)
+        budget = guard.request_budget = (_CopyBudget(len(raw), self.copy_jobs, self.jobs)
+                                         if self.transferred else _CopyBudget(len(raw), self.jobs))
+        try:
+            self._verify_body(serial, raw, budget)
+        finally:
+            guard.request_budget = None
+
+    def _verify_body(self, serial, raw, budget):
         args = ReasoningLoopGuard.unambiguous(raw)
         if (budget.expired() or not isinstance(args, dict) or args.get("stream") is not True
                 or type(args.get("n", 1)) is not int or args.get("n", 1) != 1

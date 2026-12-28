@@ -1308,6 +1308,86 @@ class ReasoningTest(unittest.TestCase):
                     self.assertIs(budgets[0].jobs, lane.copy_jobs if lane.transferred else lane.jobs)
                     self.assertEqual(guard.request_size, len(raw))
 
+    def test_backlog_during_long_copy_is_not_an_immediate_veto(self):
+        import threading
+        m = self.proxy
+        raw = b'{"stream":true,"messages":[{"role":"user","content":"Calculate the bill."}]}'.ljust(800000)
+        cycle = "The invoice has been checked and the amount is correct. "
+        for outcome in ("continued", "answer", "tool", "overload"):
+            with self.subTest(outcome=outcome):
+                entered = threading.Event()
+                proceed = threading.Event()
+                guard = m.ReasoningLoopGuard(False)
+                lane = m.ReasoningLane(guard, None, raw, m._Spool(1024))
+                now = 0
+                original = m.ReasoningLoopGuard.unambiguous
+
+                def slow_decode(data):
+                    nonlocal now
+                    if data is raw:
+                        entered.set()
+                        if not proceed.wait(4):
+                            raise ValueError("unavailable")
+                        now += 3_000_000  # past the first pressure check
+                    return original(data)
+
+                with (patch.object(m.time, "thread_time_ns", side_effect=lambda: now),
+                      patch.object(m.ReasoningLoopGuard, "unambiguous", side_effect=slow_decode)):
+                    try:
+                        lane.submit(chat(cycle * 160))
+                        self.assertTrue(entered.wait(2))
+                        count = lane.copy_jobs.maxsize if outcome == "overload" else 20
+                        for _ in range(count):
+                            lane.submit(chat(cycle))
+                        if outcome in ("answer", "tool"):
+                            lane.submit(chat("done", "content" if outcome == "answer" else "tool_calls"))
+                        # The last event must trigger the next scheduled
+                        # 256-character check, not just another stale hit.
+                        lane.submit(chat(cycle * 6))
+                        lane.jobs.join()
+                        with self.assertRaises(m.queue.Empty):
+                            lane.spool.get(0)
+                    finally:
+                        proceed.set()
+                        lane.copy_jobs.join()
+                if outcome == "continued":
+                    self.assertEqual(lane.spool.get(0), ("loop", b"22"))
+                with self.assertRaises(m.queue.Empty):
+                    lane.spool.get(0)
+                self.assertIsNone(guard.request_budget)
+
+    def test_copy_budget_checks_both_queues_and_does_not_leak(self):
+        m = self.proxy
+        raw = b'{"stream":true,"messages":[{"role":"user","content":"Calculate the total."}]}'.ljust(600000)
+        cycle = "The invoice has been checked and the amount is correct. "
+        for primary, copies, expected in ((0, 0, True), (64, 0, False), (0, 48, False)):
+            with self.subTest(primary=primary, copies=copies):
+                guard = m.ReasoningLoopGuard(False)
+                lane = m.ReasoningLane(guard, None, raw, m._Spool(1024))
+                lane.jobs = SimpleNamespace(maxsize=256, qsize=lambda: primary)
+                lane.copy_jobs = SimpleNamespace(maxsize=64, qsize=lambda: copies)
+                lane.transferred = True
+                lane.serial = 1
+                now = 0
+                original = m.ReasoningLoopGuard.unambiguous
+
+                def delayed(data):
+                    nonlocal now
+                    if data is raw:
+                        now += 3_000_000
+                    return original(data)
+
+                with (patch.object(m.time, "thread_time_ns", side_effect=lambda: now),
+                      patch.object(m.ReasoningLoopGuard, "unambiguous", side_effect=delayed)):
+                    lane.analyze(1, chat(cycle * 160))
+                    if expected:
+                        self.assertEqual(lane.spool.get(0), ("loop", b"1"))
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
+                    now += 300_000_000
+                    self.assertFalse(guard.copies_request(json.loads(raw)))
+                    self.assertIsNone(guard.request_budget)
+
     def test_cpu_budget_includes_initial_request_decode(self):
         m = self.proxy
         raw = b'{"stream":true,"messages":[{"role":"user","content":"Calculate the total."}]}'
