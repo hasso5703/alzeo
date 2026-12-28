@@ -78,6 +78,23 @@ def snapshot_download(repo, revision=None, local_files_only=False, allow_pattern
                 raise type("PRIVATE", (Exception,), {})(detail)
             if error == "disk":
                 raise wrapped from OSError(28, detail)
+            if error == "access":
+                raise wrapped from PermissionError(13, detail, "/cache/PRIVATE")
+            if error == "denied":
+                raise wrapped from PermissionError(13, detail)
+            if error == "connect":
+                class ConnectError(Exception): pass
+                cause = ConnectError(detail)
+                cause.__cause__ = PermissionError(1, detail)
+                raise wrapped from cause
+            if error == "chunked":
+                from http.client import IncompleteRead
+                class ChunkedEncodingError(Exception): pass
+                class ProtocolError(Exception): pass
+                cause = ChunkedEncodingError(detail)
+                cause.__cause__ = ProtocolError(detail)
+                cause.__cause__.__cause__ = IncompleteRead(b"PRIVATE")
+                raise wrapped from cause
             if error == "dns":
                 import socket
                 raise wrapped from socket.gaierror(-3, detail)
@@ -366,6 +383,8 @@ class Resumes(unittest.TestCase):
                 ("401", "HTTP 401", "access"), ("403", "HTTP 403", "access"),
                 ("404", "HTTP 404", "revision"), ("429", "HTTP 429", "rate"),
                 ("503", "HTTP 503", "retry"), ("disk", "ENOSPC", "space"),
+                ("access", "EACCES", "cache"), ("denied", "EACCES", "PermissionError"),
+                ("connect", "EPERM", "connection"), ("chunked", "ChunkedEncodingError", "connection"),
                 ("dns", "gaierror", "DNS"), ("timeout", "TimeoutError", "connection"),
                 ("cert", "SSLCertVerificationError", "certificate")):
             with self.subTest(fault=fault):
@@ -383,6 +402,10 @@ class Resumes(unittest.TestCase):
                 self.assertNotRegex(out + err, r"PRIVATE|example\.invalid|Traceback")
                 if fault == "cert":
                     self.assertNotRegex(out + err, r"EPERM|write access")
+                if fault in ("denied", "connect"):
+                    self.assertNotIn("cache", err.lower())
+                if fault == "chunked":
+                    self.assertIn("ProtocolError, IncompleteRead", err)
 
     def test_a_wrapped_interruption_still_resumes_and_pins_the_snapshot(self):
         box = Box(cached=False, fails=1)

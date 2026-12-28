@@ -73,9 +73,10 @@ revisions cached, that metadata probe is the only network call.
 **If a checkpoint download keeps retrying.** In `resuming (3/5)`, the third of five
 attempts failed. Keep the existing cache. The downloader reuses files already present.
 `LocalEntryNotFoundError` alone does not explain why a file could not be fetched.
-When the Hub client supplies a cause, check the last `Download failed` line for the
-HTTP status, connection error or filesystem error. For a containerized download,
-check access from the container as well as the host. If you ask for help, include
+Check the `download interrupted` lines during retries or the `Download failed` line
+after five failures. These show the HTTP status and recognized error codes when
+available. For a containerized download, check access from the container as well
+as the host. If you ask for help, include
 the model, the revision and the error codes. Leave out tokens, headers and signed URLs.
 
 Notes: the server's own `watchdog_timeout=300` is a *hang* detector (kills a genuinely stuck forward so systemd restarts it); it does not limit generation length. Two concurrent generations share the memory bus (~half speed each): the GB10 is a batch-1-per-moment machine.

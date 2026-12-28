@@ -181,6 +181,7 @@ def download_failure(exc):
             "GatedRepoError", "HfHubHTTPError", "HTTPError", "HTTPStatusError", "ProxyError", "ConnectError",
             "ConnectTimeout", "ConnectionError", "ReadTimeout", "Timeout", "TimeoutError", "RemoteProtocolError",
             "ReadError", "SSLError", "SSLEOFError", "SSLCertVerificationError", "gaierror", "PermissionError",
+            "ChunkedEncodingError", "ProtocolError", "IncompleteRead",
             "FileNotFoundError", "ConnectionResetError", "ConnectionRefusedError", "OSError", "RuntimeError",
             "TypeError", "ValueError",
         } and name not in names:
@@ -195,7 +196,8 @@ def download_failure(exc):
                 names.append(label)
             if label in ("ENOSPC", "EDQUOT"):
                 hint = "Check free space and the quota on the cache filesystem."
-            elif label in ("EACCES", "EPERM", "EROFS"):
+            # A blocked connect() can also return EACCES or EPERM.
+            elif label == "EROFS" or (label in ("EACCES", "EPERM") and exc.filename is not None):
                 hint = "Check write access to the cache."
         if name == "gaierror":
             hint = "Check DNS resolution in the download environment."
@@ -203,9 +205,9 @@ def download_failure(exc):
             hint = "Check the system clock and trusted certificates."
         elif name == "OfflineModeIsEnabled":
             hint = "Check the Hub offline setting."
-        elif name == "PermissionError":
-            hint = "Check access to the cache."
-        elif not hint and ("Timeout" in name or name in ("ConnectionError", "ConnectError", "ProxyError")):
+        elif not hint and ("Timeout" in name or name in (
+                "ConnectionError", "ConnectError", "ProxyError", "ChunkedEncodingError",
+                "ProtocolError", "RemoteProtocolError", "IncompleteRead", "ReadError")):
             hint = "Check the network connection in the download environment."
         exc = exc.__cause__ if exc.__cause__ is not None or exc.__suppress_context__ else exc.__context__
     if status is not None:
