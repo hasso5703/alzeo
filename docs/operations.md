@@ -70,6 +70,14 @@ miss then becomes a hard `LocalEntryNotFoundError` at startup
 ([reported by helge](https://forums.developer.nvidia.com/t/380257/10)). With the pinned
 revisions cached, that metadata probe is the only network call.
 
+**If a checkpoint download keeps retrying.** In `resuming (3/5)`, the third of five
+attempts failed. Keep the existing cache. The downloader reuses files already present.
+`LocalEntryNotFoundError` alone does not explain why a file could not be fetched.
+When the Hub client supplies a cause, check the last `Download failed` line for the
+HTTP status, connection error or filesystem error. For a containerized download,
+check access from the container as well as the host. If you ask for help, include
+the model, the revision and the error codes. Leave out tokens, headers and signed URLs.
+
 Notes: the server's own `watchdog_timeout=300` is a *hang* detector (kills a genuinely stuck forward so systemd restarts it); it does not limit generation length. Two concurrent generations share the memory bus (~half speed each): the GB10 is a batch-1-per-moment machine.
 
 **Idle power**: without `--sleep-on-idle`, SGLang's scheduler busy-spins a full CPU core while doing nothing (reported as +10-12 W at the wall by [alef204 and emX0r](https://forums.developer.nvidia.com/t/380257/56), diagnosed in [MiaAI-Lab issue #4](https://github.com/MiaAI-Lab/Qwen3.8-27B-SGLang-DGX-Spark/issues/4)). Every serving lane ships the flag, and a CI gate requires it: the 27B units and `run.sh` since v1.2.6, the flash launcher since v1.8.5, where the lane was measured holding a core at 101 % for 12 h 21 min of idle because the launcher had been written without it. A/B on the reference box: scheduler CPU 101 % -> 1.7 % at idle, module power 12.1 -> 10.5 W, and wake-up TTFT unchanged (0.234-0.240 s before, 0.234-0.239 s after, measured after 60 s and 300 s of idle), throughput in family (41.5 tok/s code, 52.8 math).
