@@ -457,7 +457,7 @@ unit_pending_unlock
                         install.index("apply_context_configs              # the configs")]
         for fetch_only in (1, 0, 0, 1):
             with self.subTest(fetch=fetch_only):
-                r = self.b.sh(fetched + '\nPLAN_ONLY=0; LANE=27b; SGL_UNIT_PATH="$HOME/untouched"\n' + read +
+                r = self.b.sh(fetched + '\nPLAN_ONLY=0; LANE=27b; SGL_UNIT_PATH="$HOME/untouched"; TMP_UNIT="$HOME/render"\n' + read +
                               f'\n(FETCH_ONLY={fetch_only}; fetched Nano)\n' + check + '\necho installing')
                 self.assertEqual(r.returncode, 0 if fetch_only else 1, r.stderr)
                 if fetch_only:

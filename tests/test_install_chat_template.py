@@ -21,6 +21,8 @@ FLASH = section('  TMP_LAUNCH="$(mktemp)"; RENDERED+=', '  rm -f "$TMP_LAUNCH"')
 UNIT = section('TMP_UNIT="$(mktemp)"; RENDERED+=', '# Cross-engine switch:').replace(
     '"/etc/systemd/system/$UNIT_NAME"', '"$HOME/$UNIT_NAME"')
 FOREGROUND = section("  # A foreground install can still change", "  printf ")
+SERVICE_CLEANUP = section("forget_rendered(){", "# The lanes beside every lane") + \
+    "start_held(){ :; }\n" + section("trap 'forget_rendered;", "\n") + "\n"
 
 SETUP = r'''
 set -euo pipefail
@@ -36,9 +38,19 @@ die(){ echo "DIE: $*" >&2; exit 1; }
 forget_run_mark(){ :; }
 forget_sudo_keeper(){ :; }
 check_lock(){ if flock -n "$CONFIG_DIR" true; then echo lost-lock >&2; exit 88; fi; }
-sudo(){ check_lock; case "$1" in install|cmp|cat) "$@";; *) exit 83;; esac; }
+write_command(){
+  check_lock
+  case "$CASE" in
+    install-fails) return 1;;
+    no-old) return 1;;
+    external) echo 'manual edit' > "$TARGET"; return 1;;
+  esac
+  "$@" || return 1
+  if [ "$CASE" = late ]; then return 1; fi
+}
+sudo(){ check_lock; case "$1" in install) write_command "$@";; cmp|cat) "$@";; *) exit 83;; esac; }
 render_tpl(){ printf '#!/bin/sh\necho desired\n'; }
-put_whole(){ check_lock; [ "$CASE" != "install-fails" ] || die install-fails; cp -- "$1" "$2"; }
+put_whole(){ write_command cp -- "$1" "$2" || die install-fails; }
 apply_context_configs(){ check_lock; [ "$CASE" != "configs-fail" ] || die configs-fail; }
 unit_put_waits(){ check_lock; [ "$CASE" = pending ]; }
 unit_pending_put(){ check_lock; echo pending >> events; }
@@ -48,7 +60,7 @@ python3(){
   if [ "$CASE" = real ]; then "$PYTHON" -B "$@"; return; fi
   if [ "$CASE" = patch-fails ]; then echo partial > "$3"; return 1; fi
   if [ "$CASE" = empty ]; then : > "$3"; return; fi
-  if [ "$CASE" = fresh ]; then [ ! -s "$3" ] || exit 85
+  if [ "$CASE" = fresh ] || [ "$CASE" = no-old ]; then [ ! -s "$3" ] || exit 85
   else grep -q lean "$3" || exit 86; fi
   printf 'template for %s lean\n' "$4" > "$3"
 }
@@ -69,17 +81,25 @@ if [ "$CASE" = switch-before ]; then competing_switch; fi
 AFTER = r'''
 if [ "$CASE" = switch-after ]; then competing_switch; fi
 if [ "$CASE" = edited ]; then echo 'edited lean' > "$TARGET"; fi
-if [ "$CASE" = damaged ]; then echo changed > "$INSTALL_TEMPLATE"; fi
+if [ "$CASE" = damaged ]; then echo changed > "$TEMPLATE_DIR/next"; fi
 if [ "$CASE" = step-7 ]; then die interrupted; fi
-if [ "$CASE" = install-fails ]; then
-  sudo(){ if [ "$1" = install ]; then return 1; fi; "$@"; }
-fi
+mv(){
+  if [ "$1" = -fT ] && [ "$4" = "$TARGET" ] && [ "${3##*/}" != previous ]; then
+    echo moving >> events
+    case "$CASE" in
+      rename-fails) return 1;;
+      term-before) kill -TERM "$$"; return 143;;
+      term-after) command mv "$@" || return; kill -TERM "$$"; return 143;;
+    esac
+  fi
+  command mv "$@"
+}
 '''
 
 
 class InstallChatTemplate(unittest.TestCase):
     def exercise(self, lane, case, foreground=False):
-        body = FOREGROUND if foreground else FLASH if lane == "flash" else UNIT
+        body = FOREGROUND if foreground else SERVICE_CLEANUP + (FLASH if lane == "flash" else UNIT)
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             cfg = home / "cfg"
@@ -99,7 +119,7 @@ class InstallChatTemplate(unittest.TestCase):
                 (snap / "chat_template.jinja").write_text("desired\n" + "\n".join(
                     anchors[k + "_ANCHOR"] for k in ("EFFORT", "MSG", "LEAN", "SYSTEM", "TOOL_REF")))
                 previous = "previous\n'lean' %}\nreasoning_effort|default('xhigh')\n"
-            if case != "fresh":
+            if case not in ("fresh", "no-old"):
                 target.write_text(previous)
                 target.chmod(0o640)
                 os.utime(target, (1_700_000_000, 1_700_000_000))
@@ -125,8 +145,18 @@ class InstallChatTemplate(unittest.TestCase):
             elif case == "edited":
                 self.assertEqual(target.read_text(), "edited lean\n")
                 self.assertEqual(inv.read_text(), old)
+            elif case == "no-old":
+                self.assertEqual(inv.read_text(), old)
+                self.assertFalse(target.exists())
+            elif case == "external":
+                self.assertEqual(inv.read_text(), old)
+                self.assertEqual(target.read_text(), "manual edit\n")
+                self.assertIn("Recovery files kept", output)
+                folder, = cfg.glob(".install-template.*")
+                self.assertEqual((folder / "previous").read_text(), previous)
+                return
             else:
-                replaced = succeeds and case != "pending"
+                replaced = case == "late" or (succeeds and case != "pending")
                 self.assertEqual(inv.read_text(), "#!/bin/sh\necho desired\n" if replaced and not foreground else old)
                 if case == "real":
                     self.assertTrue(target.read_text().startswith("desired\n"))
@@ -144,6 +174,9 @@ class InstallChatTemplate(unittest.TestCase):
                     self.assertTrue(target.samefile(home / "independent"))
                 if case == "pending":
                     self.assertIn("pending", (home / "events").read_text())
+                if case in ("rename-fails", "term-before", "term-after"):
+                    self.assertIn("moving", (home / "events").read_text())
+                    self.assertEqual(target.stat().st_mtime, 1_700_000_000)
             self.assertFalse(list(cfg.glob(".install-template.*")), output)
 
     def test_committed_switch_wins_even_if_the_installer_renders_later(self):
@@ -158,10 +191,15 @@ class InstallChatTemplate(unittest.TestCase):
             if lane == "27b":
                 cases.append("configs-fail")
             if not foreground:
-                cases.extend(["install-fails", "pending"])
+                cases.extend(["install-fails", "pending", "rename-fails", "term-before", "term-after", "no-old", "external"])
             for case in cases:
                 with self.subTest(lane=lane, foreground=foreground, case=case):
                     self.exercise(lane, case, foreground)
+
+    def test_a_late_error_keeps_a_fully_written_pair(self):
+        for lane in ("27b", "flash"):
+            with self.subTest(lane=lane):
+                self.exercise(lane, "late")
 
     def test_only_the_selected_checkpoint_gets_a_new_template(self):
         for lane, foreground in (("27b", False), ("flash", False), ("27b", True)):

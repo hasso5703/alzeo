@@ -3402,17 +3402,14 @@ cmp -s "$REPO_DIR/lanes/flash-ats-check.sh" "$CONFIG_DIR/flash-ats-check.sh" \
 # the served model (the five fixes: reasoning_effort normalization, lean, the
 # refusal's wording, mid-conversation system messages as <system-reminder> blocks,
 # and Claude Code's tool_reference blocks as text; see patch-template.py).
-TEMPLATE_OUT="$CONFIG_DIR/chat-template-sglang.jinja"
-[ "$LANE" = "flash" ] && TEMPLATE_OUT="$CONFIG_DIR/chat-template-flashnext.jinja"
-INSTALL_TEMPLATE=""
-INSTALL_TEMPLATE_SHA=""
-forget_install_template(){
-  if [ -n "$INSTALL_TEMPLATE" ]; then rm -f -- "$INSTALL_TEMPLATE" || echo "Could not remove $INSTALL_TEMPLATE" >&2; fi
-  return 0
-}
+TEMPLATE="$CONFIG_DIR/chat-template-sglang.jinja"
+[ "$LANE" = "flash" ] && TEMPLATE="$CONFIG_DIR/chat-template-flashnext.jinja"
+TEMPLATE_DIR=""
+TEMPLATE_OLD=""
+TEMPLATE_PUBLISH=0
 if [ "$KEEP_MODEL_VERBATIM" -eq 1 ]; then
-  [ -s "$TEMPLATE_OUT" ] \
-    || die "custom model kept, but no patched template at $TEMPLATE_OUT. Pass MODEL_CHOICE=stock, uncensored, fp8, uncensored-fp8, arete or daisyrose to regenerate it."
+  [ -s "$TEMPLATE" ] \
+    || die "custom model kept, but no patched template at $TEMPLATE. Pass MODEL_CHOICE=stock, uncensored, fp8, uncensored-fp8, arete or daisyrose to regenerate it."
   echo "custom target model kept: existing patched template left untouched"
 elif [ "$UNITS_ONLY" -eq 1 ]; then
   [ -n "$ATS_CANNOT" ] || echo "the chat template comes from the checkpoint: the lane's $([ "$LEFT_OUT" -eq 1 ] && echo next || echo first) Load writes it (its switch)"
@@ -3421,17 +3418,13 @@ else
   # Keep the installed template (including its choice of default effort)
   # until this model's invocation is accepted under the writer lock.
   unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
-  if [ -L "$TEMPLATE_OUT" ] || { [ -e "$TEMPLATE_OUT" ] && { [ ! -f "$TEMPLATE_OUT" ] || [ "$(stat -c %h -- "$TEMPLATE_OUT")" != 1 ]; }; }; then
-    die "Expected a regular chat template without links at $TEMPLATE_OUT. Check this path before retrying."
-  fi
-  unit_render_begin "$TEMPLATE_OUT" || exit 1
   trap 'forget_install_template; forget_run_mark; forget_sudo_keeper' EXIT
-  INSTALL_TEMPLATE="$(mktemp "$CONFIG_DIR/.install-template.XXXXXXXX")"
-  if [ -f "$TEMPLATE_OUT" ]; then cp -- "$TEMPLATE_OUT" "$INSTALL_TEMPLATE"; fi
-  python3 "$REPO_DIR/lanes/patch-template.py" "$HF_CACHE" "$INSTALL_TEMPLATE" "$MODEL_REV" "$MODEL_REPO" \
+  TEMPLATE_DIR="$(mktemp -d "$CONFIG_DIR/.install-template.XXXXXXXX")"
+  template_prepare
+  python3 "$REPO_DIR/lanes/patch-template.py" "$HF_CACHE" "$TEMPLATE_DIR/next" "$MODEL_REV" "$MODEL_REPO" \
     || die "Template patch failed (see message above). If the upstream template changed, please open an issue on this repo."
-  INSTALL_TEMPLATE_SHA="$(unit_pending_digest "$INSTALL_TEMPLATE")" || die "Empty or unreadable chat template."
-  if [ -f "$TEMPLATE_OUT" ]; then chmod --reference="$TEMPLATE_OUT" -- "$INSTALL_TEMPLATE"; fi
+  unit_pending_digest "$TEMPLATE_DIR/next" >/dev/null || die "Empty or unreadable chat template."
+  template_seal
 fi
 # The checkpoint configs the context mode needs, YaRN patched in or restored. Written right
 # before the unit that reads them, never at this step: a run that died between the two
@@ -5485,7 +5478,7 @@ if [ "$LANE" = "flash" ]; then
   unit_pending_lock || die "could not lock the Flash launcher"
   unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
   unit_render_check "$CONFIG_DIR/launch-flash.sh" || exit 1
-  unit_install_template check || exit 1
+  unit_install_template check "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh" || exit 1
   if cmp -s "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh"; then
     echo "launch script unchanged: $CONFIG_DIR/launch-flash.sh"
     unit_install_template publish || exit 1
@@ -5503,9 +5496,9 @@ if [ "$LANE" = "flash" ]; then
   elif [ "$?" != 1 ]; then
     die "could not check the Flash launcher"
   else
+    unit_install_template publish || exit 1
     put_whole "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh"
     cmp -s "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh" || die "Flash launcher installation failed verification."
-    unit_install_template publish || exit 1
     # the new launcher is in place and reads what the box has: a wait of an earlier run (rendered against
     # another launcher) is cleared here, as the unchanged branch above and unit_put's unit_pending_clear do
     # (fifth review of v1.52.0, 2026-11-19, GLM 5.3: it stayed, and the Load then prepared for a launcher
@@ -5514,6 +5507,7 @@ if [ "$LANE" = "flash" ]; then
           "$CONFIG_DIR/pending/qwen38-flash.service.needs" "$CONFIG_DIR/pending/qwen38-flash.service.base"
     echo "wrote $CONFIG_DIR/launch-flash.sh"
   fi
+  unit_template_target=""
   # The wrapper follows the launcher under the same lock.
   rm -f "$TMP_LAUNCH"
 fi
@@ -5525,7 +5519,7 @@ if [ "$LANE" != flash ]; then
   unit_pending_lock || exit 1
   unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
   unit_render_check "$SGL_UNIT_PATH" || exit 1
-  unit_install_template check || exit 1
+  unit_install_template check "$TMP_UNIT" "$SGL_UNIT_PATH" || exit 1
 fi
 apply_context_configs              # the configs, then at once the unit that reads them
 # the same rule for the unit: an identical one is left as it is, mtime included, and one changed
@@ -5533,7 +5527,8 @@ apply_context_configs              # the configs, then at once the unit that rea
 UNIT_PUT="$(unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME")"
 [ "$UNIT_PUT" != deps ] || echo "unit updated: only its comments or the lines naming the other lanes changed, which the engine does not read"
 [ "$UNIT_PUT" != pending ] || echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "/etc/systemd/system/$UNIT_NAME")"
-if [ "$LANE" != flash ] && [ "$UNIT_PUT" != pending ]; then unit_install_template publish || exit 1; fi
+if [ "$LANE" != flash ] && [ "$UNIT_PUT" = same ]; then unit_install_template publish || exit 1; fi
+unit_template_target=""
 rm -f "$TMP_UNIT"
 # Cross-engine switch: exactly one serving unit may start at boot. The other
 # engine's unit (if present) is disabled now and stopped at step 9, right

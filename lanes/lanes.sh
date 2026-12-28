@@ -340,8 +340,9 @@ unit_render_generation(){
   # inode. Never open a custom file or a link found in its place.
   if [ "$n" = switch-generation ]; then
     unit_switch_stamp "$1" || return 1
-    if [ -e "$1" ]; then LC_ALL=C TZ=UTC stat -c '%d:%i:%f:%s:%y:%z' -- "$1"; else echo absent; fi
-    return
+    # A bare return in an EXIT trap can repeat the failing command's status.
+    if [ -e "$1" ]; then LC_ALL=C TZ=UTC stat -c '%d:%i:%f:%s:%y:%z' -- "$1"; else echo absent; fi || return 1
+    return 0
   fi
   [ "${2:-}" = pending ] || files+=("$1")
   if [ "$n" = launch-flash.sh ]; then
@@ -450,6 +451,7 @@ unit_put_locked(){
       return 1
     fi
   fi
+  if [ "$2" = "$unit_template_target" ]; then unit_install_template publish || return 1; fi
   # a unit from before its X-Checkpoint line takes it, and the words that say it, as it takes those lines: the engine
   # serves what it served
   if [ -f "$2" ] && grep -q '^X-Checkpoint=' "$1" && ! sudo cat "$2" | grep '^X-Checkpoint=' >/dev/null; then keys="$keys|^X-Checkpoint=|^#"; fi
@@ -776,24 +778,98 @@ unit_stage_digest(){
   unit_stage_locked && [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %h -- "$1")" = 1 ] &&
     unit_pending_digest "$1"
 }
-# install.sh prepares one private template beside the installed one. Check
-# it before changing the invocation, then publish only for the invocation
-# that went into place. A pending update still runs the old checkpoint.
+# All checkpoints of an engine read the same template at startup. Keep
+# the old bytes, mode and timestamp with the invocation until boot commits.
+template_stamp(){
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %h -- "$1")" = 1 ] &&
+    LC_ALL=C TZ=UTC stat -c '%f:%s:%y' -- "$1" && sha256sum < "$1"
+}
+template_prepare(){
+  [ ! -L "$TEMPLATE" ] || die "cannot inspect the current template $TEMPLATE"
+  unit_render_begin "$TEMPLATE"
+  if [ -e "$TEMPLATE" ] || [ -L "$TEMPLATE" ]; then
+    TEMPLATE_OLD="$(template_stamp "$TEMPLATE")" || die "cannot inspect the current template $TEMPLATE"
+    cp --preserve=mode,timestamps -- "$TEMPLATE" "$TEMPLATE_DIR/previous"
+    [ "$TEMPLATE_OLD" = "$(template_stamp "$TEMPLATE_DIR/previous")" ] || die "cannot verify the backup of $TEMPLATE"
+    # The patcher reads the old template to retain the selected reasoning effort.
+    cp -- "$TEMPLATE_DIR/previous" "$TEMPLATE_DIR/next"
+    chmod u+rw "$TEMPLATE_DIR/next"
+  fi
+}
+template_seal(){
+  if [ -n "$TEMPLATE_OLD" ]; then chmod --reference="$TEMPLATE_DIR/previous" "$TEMPLATE_DIR/next"; fi
+  TEMPLATE_NEXT="$(template_stamp "$TEMPLATE_DIR/next")" || die "cannot verify the new template"
+}
+template_put(){
+  unit_stage_locked && unit_render_check "$TEMPLATE" || return 1
+  [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE_DIR/next")" ] || return 1
+  if cmp -s "$TEMPLATE" "$TEMPLATE_DIR/next"; then
+    TEMPLATE_NEXT="$TEMPLATE_OLD"
+    return 0
+  fi
+  TEMPLATE_PUBLISH=1
+  mv -fT -- "$TEMPLATE_DIR/next" "$TEMPLATE" &&
+    [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE")" ]
+}
+template_recoverable(){
+  # A signal can arrive before the atomic rename. Do not overwrite
+  # another writer's edits or remove them to restore an absent template.
+  if [ -f "$TEMPLATE_DIR/next" ]; then unit_render_check "$TEMPLATE" || return 1; return 0; fi
+  [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE")" ] || return 1
+  [ -z "$TEMPLATE_OLD" ] || [ "$TEMPLATE_OLD" = "$(template_stamp "$TEMPLATE_DIR/previous")" ]
+}
+template_restore(){
+  template_recoverable || return 1
+  [ ! -f "$TEMPLATE_DIR/next" ] || return 0
+  if [ -n "$TEMPLATE_OLD" ]; then
+    mv -fT -- "$TEMPLATE_DIR/previous" "$TEMPLATE" &&
+      [ "$TEMPLATE_OLD" = "$(template_stamp "$TEMPLATE")" ]
+  else
+    rm -f -- "$TEMPLATE"
+  fi
+}
+# An installer can wait for a later Load instead of replacing its unit.
+# Only put the template when that decision is made, with the lock held.
+# The parent retains the expected invocation across unit_put_locked's
+# command substitution, even if an install or signal cuts it short.
+unit_template_target=""
 unit_install_template(){
-  [ -n "${INSTALL_TEMPLATE:-}" ] || return 0
-  local sha
+  [ -n "${TEMPLATE_DIR:-}" ] || return 0
+  if [ "$1" = publish ]; then
+    template_put || { echo "ERROR: could not install $TEMPLATE. Retry before starting the model." >&2; return 1; }
+    return 0
+  fi
   unit_stage_locked && unit_render_check "$CONFIG_DIR/switch-generation" &&
-    unit_render_check "$TEMPLATE_OUT" && [ ! -L "$TEMPLATE_OUT" ] &&
-    sha="$(unit_stage_digest "$INSTALL_TEMPLATE")" && [ "$sha" = "$INSTALL_TEMPLATE_SHA" ] || {
+    unit_render_check "$TEMPLATE" && [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE_DIR/next")" ] || {
       echo "ERROR: chat template changed during installation. Retry before starting the model." >&2
       return 1
     }
-  if [ "$1" = check ] || cmp -s "$INSTALL_TEMPLATE" "$TEMPLATE_OUT"; then return 0; fi
-  [ "$1" = publish ] && mv -fT -- "$INSTALL_TEMPLATE" "$TEMPLATE_OUT" &&
-    sha="$(unit_stage_digest "$TEMPLATE_OUT")" && [ "$sha" = "$INSTALL_TEMPLATE_SHA" ] || {
-      echo "ERROR: could not install $TEMPLATE_OUT. Retry before starting the model." >&2
-      return 1
-    }
+  if [ "$#" = 3 ]; then
+    unit_template_expected="$(unit_pending_digest "$2")" || return 1
+    unit_template_target="$3"
+  fi
+}
+unit_template_recover(){
+  unit_stage_locked && unit_render_check "$CONFIG_DIR/switch-generation" && template_recoverable || return 1
+  # The invocation may have been fully installed before a later step
+  # failed. Keep that pair. Only restore for the exact original selection.
+  if [ "$unit_template_expected" = "$(unit_stage_digest "$unit_template_target")" ]; then return 0; fi
+  unit_render_check "$unit_template_target" && template_restore
+}
+forget_install_template(){
+  [ -n "${TEMPLATE_DIR:-}" ] && [ ! -L "$TEMPLATE_DIR" ] || return 0
+  # A rename inside unit_put_locked consumes the staged file but the
+  # command substitution cannot set TEMPLATE_PUBLISH in the parent.
+  if [ -n "$unit_template_target" ] && { (( TEMPLATE_PUBLISH )) || [ ! -f "$TEMPLATE_DIR/next" ]; }; then
+    trap '' HUP TERM INT PIPE
+    if ! unit_template_recover; then
+      echo "ERROR: check $TEMPLATE and $unit_template_target before restarting. Recovery files kept in $TEMPLATE_DIR" >&2
+      return 0
+    fi
+  fi
+  rm -f -- "$TEMPLATE_DIR/previous" "$TEMPLATE_DIR/next" && rmdir -- "$TEMPLATE_DIR" ||
+    echo "Could not remove $TEMPLATE_DIR" >&2
+  return 0
 }
 # Pass the expected SHA-256, source, destination and optional -D.
 unit_stage_put(){

@@ -3402,40 +3402,6 @@ TEMPLATE_PUBLISH=0
 INVOCATION_READY=0
 SWITCH_COMMITTED=0
 
-# All checkpoints of an engine read the same template at startup. Keep
-# the old bytes, mode and timestamp with the invocation until boot commits.
-template_stamp(){
-  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %h -- "$1")" = 1 ] &&
-    LC_ALL=C TZ=UTC stat -c '%f:%s:%y' -- "$1" && sha256sum < "$1"
-}
-template_put(){
-  unit_stage_locked && unit_render_check "$TEMPLATE" || return 1
-  [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE_DIR/next")" ] || return 1
-  if cmp -s "$TEMPLATE" "$TEMPLATE_DIR/next"; then
-    TEMPLATE_NEXT="$TEMPLATE_OLD"
-    return 0
-  fi
-  TEMPLATE_PUBLISH=1
-  mv -fT -- "$TEMPLATE_DIR/next" "$TEMPLATE" &&
-    [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE")" ]
-}
-template_recoverable(){
-  # A signal can arrive before the atomic rename. Do not overwrite
-  # another writer's edits or remove them to restore an absent template.
-  if [ -f "$TEMPLATE_DIR/next" ]; then unit_render_check "$TEMPLATE"; return; fi
-  [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE")" ] || return 1
-  [ -z "$TEMPLATE_OLD" ] || [ "$TEMPLATE_OLD" = "$(template_stamp "$TEMPLATE_DIR/previous")" ]
-}
-template_restore(){
-  template_recoverable || return 1
-  [ ! -f "$TEMPLATE_DIR/next" ] || return 0
-  if [ -n "$TEMPLATE_OLD" ]; then
-    mv -fT -- "$TEMPLATE_DIR/previous" "$TEMPLATE" &&
-      [ "$TEMPLATE_OLD" = "$(template_stamp "$TEMPLATE")" ]
-  else
-    rm -f -- "$TEMPLATE"
-  fi
-}
 switch_recovery_paths(){
   if [ -n "$rewrite_saved" ]; then echo "Previous settings saved in $rewrite_saved" >&2; fi
   if [ -n "$TEMPLATE_OLD" ]; then
@@ -3519,20 +3485,10 @@ trap 'trap "" INT TERM HUP PIPE; exit 141' PIPE
 TEMPLATE="$CONFIG_DIR/chat-template-sglang.jinja"
 if [ "$TARGET_LANE" = flash ]; then TEMPLATE="$CONFIG_DIR/chat-template-flashnext.jinja"; fi
 TEMPLATE_DIR="$(mktemp -d "$CONFIG_DIR/.switch-template.XXXXXXXX")"
-[ ! -L "$TEMPLATE" ] || die "cannot inspect the current template $TEMPLATE"
-unit_render_begin "$TEMPLATE"
-if [ -e "$TEMPLATE" ] || [ -L "$TEMPLATE" ]; then
-  TEMPLATE_OLD="$(template_stamp "$TEMPLATE")" || die "cannot inspect the current template $TEMPLATE"
-  cp --preserve=mode,timestamps -- "$TEMPLATE" "$TEMPLATE_DIR/previous"
-  [ "$TEMPLATE_OLD" = "$(template_stamp "$TEMPLATE_DIR/previous")" ] || die "cannot verify the backup of $TEMPLATE"
-  # The patcher reads the old template to retain the selected reasoning effort.
-  cp -- "$TEMPLATE_DIR/previous" "$TEMPLATE_DIR/next"
-  chmod u+rw "$TEMPLATE_DIR/next"
-fi
+template_prepare
 patch_served_checkpoint "$TARGET_LANE" "$CHOICE" "$TARGET_UNIT" "$HF_CACHE" "$TARGET_REPO" "$TARGET_REV" "$TEMPLATE_DIR/next"
 unit_stage_digest "$TEMPLATE_DIR/next" >/dev/null || die "no complete template for $TARGET_REPO"
-if [ -n "$TEMPLATE_OLD" ]; then chmod --reference="$TEMPLATE_DIR/previous" "$TEMPLATE_DIR/next"; fi
-TEMPLATE_NEXT="$(template_stamp "$TEMPLATE_DIR/next")" || die "cannot verify the new template"
+template_seal
 
 # Reject an invalid legacy proxy setting or staging path before rewriting
 # the service or launcher and dropping the update based on its old bytes.
