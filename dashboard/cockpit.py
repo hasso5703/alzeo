@@ -46,6 +46,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import NamedTuple
 from collections import deque
 
 import agent_relay as ar
@@ -5856,12 +5857,14 @@ def pending_present(unit: str) -> bool:
             or (unit == "qwen38-flash.service" and (PENDING_DIR / "launch-flash.sh").is_file()))
 
 
-def pending_replace(path: Path, data: bytes, mode: int = 0o600):
+def pending_replace(path: Path, data: bytes, mode: int = 0o600, mtime_ns: int | None = None):
     """Make complete private copies before replacing a proof, backup or fixed staging path."""
     with tempfile.TemporaryDirectory(dir=path.parent) as folder:
         tmp = Path(folder) / "copy"
         tmp.write_bytes(data)
         tmp.chmod(mode)
+        if mtime_ns is not None:
+            os.utime(tmp, ns=(mtime_ns, mtime_ns))
         os.replace(tmp, path)
 
 
@@ -5922,13 +5925,8 @@ def collect_pending_targets():
             if (PENDING_DIR / unit).is_file() and not pending_stale(unit)}
 
 
-def patch_waiting_checkpoint(unit: str, src: Path):
-    """lanes.sh's patch_served_checkpoint for the checkpoint the unit that waited serves (YaRN for the
-    window that unit serves, Arete's fp8 KV declaration, the chat template regenerated from its own
-    snapshot), everything read from the verified installed file. apply_pending runs it once the unit is IN
-    PLACE: run in the prepare, while the unit previously in place still serves the same snapshot with
-    another window, the patch would leave a 1M lane that no longer loads if it restarts before the
-    pose (seventh pass of the v1.52.0 reviews, 2026-11-19)."""
+def pending_patch(unit: str, src: Path, template: Path | None):
+    """Render a private template before installation or patch the installed checkpoint afterwards."""
     if unit not in PENDING_UNITS:
         return subprocess.CompletedProcess(["bash"], 0, "", "")   # not a unit apply_pending takes: nothing to patch
     lane = "27b" if unit == "qwen38-sglang.service" else "flash"
@@ -5937,18 +5935,52 @@ def patch_waiting_checkpoint(unit: str, src: Path):
         text = src.read_text(errors="replace")
     except OSError as exc:
         return subprocess.CompletedProcess(["bash"], 1, "", str(exc))
-    if "--model-path" not in text:
+    command = "\n".join(_real_unit_lines(text))
+    repo = re.search(r"--model-path\s+(\S+)", command)
+    if not repo and template:
+        return subprocess.CompletedProcess(["bash"], 1, "", "missing checkpoint name")
+    if not repo:
         return subprocess.CompletedProcess(["bash"], 0, "", "")   # names no checkpoint: nothing to patch
+    revision = re.search(r"--revision\s+(\S+)", command)
     return subprocess.run(
         ["bash", "-c",
-         'set -u; die(){ printf "ERROR: %s\\n" "$*" >&2; exit 1; }; . "$1/lanes/lanes.sh"; src="$2"; '
-         'repo="$(grep -m1 -oE -- \'--model-path [^ ]+\' "$src" | head -1 | cut -d" " -f2)"; '
-         'rev="$(grep -m1 -oE -- \'--revision [^ ]+\' "$src" | head -1 | cut -d" " -f2)"; '
+         'set -u; die(){ printf "ERROR: %s\\n" "$*" >&2; exit 1; }; . "$1/lanes/lanes.sh" || exit 1; src="$2"; '
+         '[ "$(patch_served_checkpoint --modes 2>/dev/null)" = "template-only config-only" ] '
+         '|| die "Incompatible checkpoint helper. Finish updating before retrying the Load."; '
          'hf="$(unit_hf_cache "$src")"; hf="${hf:-${HF_CACHE:-$HOME/.cache/huggingface}}"; '
-         'patch_served_checkpoint "$3" "$4" "$src" "$hf" "$repo" "${rev:-main}"',
-         "x", str(REPO_DIR), str(src), lane, target],
+         'patch_served_checkpoint "$3" "$4" "$src" "$hf" "$5" "$6" "$7" "$8"',
+         "x", str(REPO_DIR), str(src), lane, target, repo[1], revision[1] if revision else "main",
+         str(template or ""), "template-only" if template else "config-only"],
         capture_output=True, text=True, timeout=300,
         env={**os.environ, "CONFIG_DIR": str(CONFIG_DIR)})
+
+
+def patch_waiting_checkpoint(unit: str, src: Path):
+    """Only change YaRN and KV after the verified command is installed. The previous
+    command can serve the very same snapshot with a different context window."""
+    if unit != "qwen38-sglang.service":
+        return subprocess.CompletedProcess([], 0, "", "")
+    return pending_patch(unit, src, None)
+
+
+class PendingTemplate(NamedTuple):
+    data: bytes
+    mode: int
+    mtime_ns: int
+    identity: tuple[int, int]
+
+
+def pending_template_file(path: Path) -> PendingTemplate | None:
+    """A template can be absent, but never follow a link when staging or restoring it."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise OSError(f"Unexpected chat template path: {path}")
+        return PendingTemplate(stream.read(), info.st_mode & 0o777, info.st_mtime_ns, (info.st_dev, info.st_ino))
 
 
 def job_apply_pending(job: Job):
@@ -6028,6 +6060,12 @@ def apply_pending_locked(unit: str):
         return False, [f"{unit}: incomplete candidate kept. Run ./install.sh again before loading."], {"ok": False}
     installed = CONFIG_DIR / launch.name if launch else UNIT_DIR / unit
     original = installed.read_bytes()
+    mode = installed.stat().st_mode & 0o777
+    template = None
+    if unit in PENDING_UNITS and any("--model-path" in line
+                                     for line in _real_unit_lines(candidate.decode(errors="replace"))):
+        template = CONFIG_DIR / ("chat-template-flashnext.jinja" if launch else "chat-template-sglang.jinja")
+    previous = current = pending_template_file(template) if template else None
     base = PENDING_DIR / (unit + ".base")
     proof = base.read_bytes()
     r = subprocess.run(["bash", "-c", 'set -u; . "$1/lanes/lanes.sh"; unit_needs "$2"', "x", str(REPO_DIR),
@@ -6043,32 +6081,86 @@ def apply_pending_locked(unit: str):
 
     def changed():
         # The check can take up to 120 seconds. A switch or a new render invalidates it.
-        return pending_stale(unit) or base.read_bytes() != proof or payload.read_bytes() != candidate
+        return (pending_stale(unit) or base.read_bytes() != proof or payload.read_bytes() != candidate
+                or (template is not None and pending_template_file(template) != current))
 
-    refused = False, [f"{unit}: files changed during the update. Check the installed files and retry."], {"ok": False}
-    if changed() or installed.read_bytes() != original:
-        return refused
-    # A retry after a failed patch must preserve the previous working version.
-    backup = CONFIG_DIR / (installed.name + ".prev")
-    if original != candidate:
-        pending_replace(backup, original, 0o700 if launch else 0o600)
-    if launch:
-        pending_replace(installed, candidate, 0o755)
-    else:
+    def put_command(data, mode):
+        if launch:
+            pending_replace(installed, data, mode)
+            return ""
         stage = CONFIG_DIR / f"{unit}.switch-stage"
-        pending_replace(stage, candidate)
+        pending_replace(stage, data)
         try:
-            out = run(["sudo", "-n", "/usr/bin/install", "-m", "644", str(stage), f"/etc/systemd/system/{unit}"],
-                      timeout=60, merge_err=True)
+            return run(["sudo", "-n", "/usr/bin/install", "-m", "644", str(stage), f"/etc/systemd/system/{unit}"],
+                       timeout=60, merge_err=True)
         finally:
             stage.unlink(missing_ok=True)
-        if not answered(out) and installed.read_bytes() != candidate:
-            return False, [f"install failed: {str(out).strip()[:200]}"], {"ok": False}
-    # Never rebase a different wait, or reload a unit other than the one checked.
-    if installed.read_bytes() != candidate or payload.read_bytes() != candidate or base.read_bytes() != proof:
+
+    refused = False, [f"{unit}: files changed during the update. Check the installed files and retry."], {"ok": False}
+    new_proof = hashlib.sha256(candidate).hexdigest().encode() + b"\n"
+    with (tempfile.TemporaryDirectory(dir=CONFIG_DIR) if template else contextlib.nullcontext()) as work:
+        if template:
+            # Render against the pending pin while the old command, template
+            # and checkpoint are still intact. Seed the selected effort.
+            staged = Path(work) / "next"
+            command = Path(work) / payload.name
+            command.write_bytes(candidate)
+            if previous:
+                staged.write_bytes(previous.data)
+            pr = pending_patch(unit, command, staged)
+            rendered = pending_template_file(staged) if not pr.returncode else None
+            if not rendered or not rendered.data:
+                reason = (pr.stderr.strip() or pr.stdout.strip() or "empty template")[-300:]
+                return False, [f"{unit}: could not prepare the chat template: {reason}. The wait is kept."], {"ok": False}
+            rendered = rendered._replace(mode=previous.mode if previous else 0o600)
+            staged.chmod(rendered.mode)
+        if changed() or installed.read_bytes() != original or (installed.stat().st_mode & 0o777) != mode:
+            return refused
+        # A retry after a failed patch must preserve the previous working version.
+        backup = CONFIG_DIR / (installed.name + ".prev")
+        if original != candidate:
+            pending_replace(backup, original, 0o700 if launch else 0o600)
+        try:
+            out = put_command(candidate, mode | 0o100)
+            if installed.read_bytes() != candidate:
+                if not answered(out):
+                    return False, [f"install failed: {str(out).strip()[:200]}"], {"ok": False}
+                return refused
+            # A timed-out install may have succeeded. Publish the matching
+            # template before rebasing the wait or asking systemd to reload.
+            if template:
+                if pending_template_file(template) != previous:
+                    raise OSError(f"{template} changed during installation")
+                if not previous or previous.data != rendered.data:
+                    if pending_template_file(staged) != rendered:
+                        raise OSError("Staged chat template changed during installation")
+                    os.utime(staged, follow_symlinks=False)
+                    current = rendered._replace(mtime_ns=staged.lstat().st_mtime_ns)
+                    os.replace(staged, template)
+                    if pending_template_file(template) != current:
+                        raise OSError(f"Could not verify {template}")
+            if installed.read_bytes() != candidate or payload.read_bytes() != candidate or base.read_bytes() != proof:
+                return refused
+            pending_replace(base, new_proof)
+        except BaseException:
+            # Ordinary errors before the proof commits undo only our own
+            # install. The two paths cannot be replaced atomically. SIGKILL
+            # between the install and the proof can leave a mismatched pair
+            # or a stale wait. Rerun ./install.sh before Load or restart.
+            if (template and original != candidate and installed.read_bytes() == candidate
+                    and payload.read_bytes() == candidate and base.read_bytes() == proof):
+                put_command(original, mode)
+                if installed.read_bytes() != original:
+                    raise OSError(f"Check {installed} and {template} before restarting. Previous command: {backup}")
+                if current and current != previous and pending_template_file(template) == current:
+                    if previous:
+                        pending_replace(template, previous.data, previous.mode, previous.mtime_ns)
+                    else:
+                        template.unlink()
+            raise
+    proof = new_proof
+    if changed():
         return refused
-    proof = hashlib.sha256(candidate).hexdigest().encode() + b"\n"
-    pending_replace(base, proof)
     if not launch and not answered(out):
         # install may have completed before a timeout. No reload on this
         # uncertain result, and the next attempt must not discard the wait.

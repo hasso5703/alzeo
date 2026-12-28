@@ -1210,11 +1210,22 @@ unit_pending_clear(){  # $1 where a unit goes: it is in place, nothing waits for
 #   $1 the lane (27b|flash), $2 the switch target (arete and daisyrose say so), $3 the unit or launcher that
 #      will serve the checkpoint (read for the 1M window flag), $4 the cache it mounts,
 #      $5 the checkpoint's repo, $6 its revision.
-patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision, optional staged template
-  local lane="$1" choice="$2" unit="$3" hf="$4" repo="$5" rev="$6" out
+patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision, [staged template [mode]]
+  # Load renders a private template before the install and patches the
+  # checkpoint config afterwards. The switch still requests both at once.
+  # An older checkout silently ignores extra arguments. A Load checks
+  # support before rendering a template against a still pending command.
+  if [ "$#" = 1 ] && [ "$1" = --modes ]; then echo "template-only config-only"; return; fi
+  local lane="$1" choice="$2" unit="$3" hf="$4" repo="$5" rev="$6" out mode="${8-}"
+  case "$#:$mode" in
+    6:|7:|8:config-only|8:template-only) ;;
+    *) die "unknown checkpoint patch mode: $mode" ;;
+  esac
   # 2) 1M YaRN patch on the target's cached config.json (27B pair only, and only
   #    if its unit uses it; flash serves its native window)
-  if [ "$lane" = "27b" ] && grep -q -- '--context-length 1010000' "$unit"; then
+  if [ "$mode" = template-only ]; then
+    [ -n "$7" ] || die "a staged template path is required"
+  elif [ "$lane" = "27b" ] && grep -q -- '--context-length 1010000' "$unit"; then
     python3 "$(_lanes_dir)/patch-yarn.py" "$hf" "$repo" "$rev" || die "YaRN patch failed"
   elif [ "$lane" = "27b" ]; then
     # A native unit crashes at load on a YaRN-patched config, and a target this box served
@@ -1224,23 +1235,24 @@ patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision,
     # a patched config lost its backup (found in review, 2026-09-24).
     echo "unit does not use the 1M context flag: restoring the target's native config if it carries YaRN"
     python3 "$(_lanes_dir)/patch-yarn.py" --restore "$hf" "$repo" "$rev" \
-      || die "the target's config carries the 1M YaRN patch and could not be restored (the unit was NOT rewritten yet)"
+      || die "the target's config carries the 1M YaRN patch and could not be restored"
   fi
   # 2a) Arete's checkpoint declares no KV cache, and served so it gets a bf16 one and about half
   #     the pool: the lane's fp8 declaration goes into its config, as install.sh writes it, and its
   #     unit stays stock's, with no --kv-cache-dtype (patch-kv.py says why). After the window's
   #     configs: a YaRN restore puts back a config saved before the declaration.
   # DaisyRose's checkpoint declares no KV cache either (the same lane's fp8 declaration, in the same place)
-  if [ "$choice" = arete ] || [ "$choice" = daisyrose ]; then
+  if [ "$mode" != template-only ] && { [ "$choice" = arete ] || [ "$choice" = daisyrose ]; }; then
     python3 "$(_lanes_dir)/patch-kv.py" "$hf" "$repo" "$rev" \
-      || die "the fp8 KV cache declaration failed for $repo (the unit was NOT rewritten yet)"
+      || die "the fp8 KV cache declaration failed for $repo"
   fi
+  [ "$mode" != config-only ] || return 0
   # 2b) regenerate the patched chat template FROM the target's own snapshot.
   # The switch renders a private copy until the invocation is ready.
   out="${CONFIG_DIR:-$HOME/.config/qwen38}/chat-template-sglang.jinja"
   [ "$lane" = "flash" ] && out="${CONFIG_DIR:-$HOME/.config/qwen38}/chat-template-flashnext.jinja"
   python3 "$(_lanes_dir)/patch-template.py" "$hf" "${7:-$out}" "$rev" "$repo" \
-    || die "template patch failed for $repo (the unit was NOT rewritten yet)"
+    || die "template patch failed for $repo"
 }
 # The lane that serves or loads now, by its unit, whatever starts at boot; nothing when none does. One at most, as each
 # lane's unit is in Conflicts= with the others. A lane that loads counts (activating: its preflight waits for the GPU's

@@ -572,9 +572,8 @@ class ApplyPending(unittest.TestCase):
         self.assertFalse((self.pdir / (flash + ".needs")).exists())
 
 class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
-    """Seventh pass of the v1.52.0 reviews (2026-11-19): apply_pending puts the waiting unit in place and
-    THEN runs lanes.sh's patch_served_checkpoint on the checkpoint that unit serves (the config patched
-    for the window that unit serves, the chat template regenerated from its own snapshot). Run in the
+    """Render a private template before installing the command, publish the pair before daemon-reload,
+    and only then patch the checkpoint config for the window the installed unit serves. Run in the
     prepare, the patch touched the config the unit previously in place still served when the wait serves
     the same snapshot with another window: a restart before the pose left a 1M lane that no longer
     loads. The cockpit runs live here, on a config folder and a cache of the test's own; only the
@@ -667,6 +666,169 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
             time.sleep(0.05)
         return job
 
+    def pair(self, flash=False):
+        cfg = self.cp.CONFIG_DIR
+        unit = "qwen38-flash.service" if flash else UNIT
+        name = "chat-template-flashnext.jinja" if flash else "chat-template-sglang.jinja"
+        template = cfg / name
+        template.write_text("previous\n'lean' %}\nreasoning_effort|default('xhigh')\n")
+        template.chmod(0o640)
+        os.utime(template, (1_700_000_000, 1_700_000_000))
+        installed = cfg / "launch-flash.sh" if flash else self.in_place
+        if flash:
+            installed.write_text("#!/bin/bash\nold\n")
+            installed.chmod(0o750)
+            (self.pdir / unit).write_text("[Service]\nExecStart=launch\n")
+            (self.pdir / (unit + ".needs")).write_text("image new\n")
+            (self.pdir / (unit + ".base")).write_text(hashlib.sha256(installed.read_bytes()).hexdigest())
+            command = (f"#!/bin/bash\ntrue -v {self.hf}:/root/.cache/huggingface "
+                       f"--model-path {self.REPO_MODEL} --revision {self.REV}")
+        else:
+            command = (self.pdir / UNIT).read_text().rstrip()
+        (self.pdir / installed.name).write_text(f"{command} --chat-template /out/{name}\n")
+        return unit, installed, template
+
+    def test_bad_checkpoint_template_keeps_both_commands_and_their_waits_for_retry(self):
+        source = self.snap / "chat_template.jinja"
+        valid = source.read_bytes()
+        config = (self.snap / "config.json").read_bytes()
+        for flash in (True, False):
+            with self.subTest(flash=flash):
+                unit, installed, template = self.pair(flash)
+                files = [installed, template, *self.pdir.iterdir()]
+                before = {p: p.read_bytes() for p in files}
+                source.write_text("missing patch anchors")
+                job = self.act(unit)
+                self.assertEqual(job.status, "failed", job.lines)
+                self.assertIn("template", " ".join(job.lines).lower())
+                self.assertEqual({p: p.read_bytes() for p in files}, before)
+                self.assertEqual(template.stat().st_mtime, 1_700_000_000)
+                self.assertEqual((self.snap / "config.json").read_bytes(), config)
+                self.assertFalse(self.calls)
+                self.assertEqual(self.cp.pending_state(unit), "current")
+                source.write_bytes(valid)
+                candidate = (self.pdir / installed.name).read_bytes()
+                self.assertEqual(self.act(unit).status, "done")
+                self.assertEqual(installed.read_bytes(), candidate)
+                self.assertEqual(template.stat().st_mode & 0o777, 0o640)
+                self.assertIn("reasoning_effort|default('xhigh')", template.read_text())
+                self.assertIn("'max', 'high'", template.read_text())
+                self.assertNotIn(unit, self.cp.pending_units())
+
+    def test_reload_sees_the_matching_template_and_a_late_install_error_remains_retryable(self):
+        unit, installed, template = self.pair()
+        pose = self.cp.run
+        observed = []
+
+        def late(argv, **kwargs):
+            pose(argv, **kwargs)
+            if "daemon-reload" in argv:
+                observed.append(template.read_text())
+            return RanFail("timeout") if len(self.calls) == 1 else Ran("")
+
+        self.cp.run = late
+        self.assertEqual(self.act().status, "failed")
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(installed.read_bytes(), (self.pdir / unit).read_bytes())
+        self.assertIn("'max', 'high'", template.read_text())
+        self.assertEqual(self.cp.pending_state(unit), "current")
+        stamp = template.stat().st_mtime_ns
+        self.assertEqual(self.act().status, "done")
+        self.assertEqual(observed, [template.read_text()])
+        self.assertEqual(template.stat().st_mtime_ns, stamp)
+
+    def test_template_links_never_redirect_the_patch_or_change_the_command(self):
+        unit, installed, template = self.pair()
+        other = self.tmp / "unrelated"
+        template.rename(other)
+        old = installed.read_bytes(), other.read_bytes()
+        for link in (template.symlink_to, template.hardlink_to):
+            with self.subTest(link=link.__name__):
+                link(other)
+                try:
+                    self.assertEqual(self.act(unit).status, "failed")
+                    self.assertFalse(self.calls)
+                    self.assertTrue(template.samefile(other))
+                    self.assertEqual((installed.read_bytes(), other.read_bytes()), old)
+                finally:
+                    template.unlink()
+
+    def test_interruptions_restore_the_old_pair_until_the_proof_is_committed(self):
+        from unittest.mock import patch
+        replace = os.replace
+        for flash in (True, False):
+            unit, installed, template = self.pair(flash)
+            proof = self.pdir / (unit + ".base")
+            before = installed.read_bytes(), template.read_bytes(), proof.read_bytes()
+            for path, after in ((template, False), (template, True), (proof, False), (proof, True)):
+                with self.subTest(flash=flash, path=path.name, after=after):
+                    fired = False
+
+                    def interrupt(src, dst):
+                        nonlocal fired
+                        if fired or dst != path:
+                            return replace(src, dst)
+                        fired = True
+                        if after:
+                            replace(src, dst)
+                        raise InterruptedError()
+
+                    with patch.object(os, "replace", interrupt):
+                        self.assertEqual(self.act(unit).status, "failed")
+                    self.assertTrue(fired)
+                    if path == proof and after:
+                        self.assertEqual(installed.read_bytes(), (self.pdir / installed.name).read_bytes())
+                        self.assertIn("'max', 'high'", template.read_text())
+                    else:
+                        self.assertEqual((installed.read_bytes(), template.read_bytes(), proof.read_bytes()), before)
+                        self.assertEqual(template.stat().st_mtime, 1_700_000_000)
+                    self.assertEqual(template.stat().st_mode & 0o777, 0o640)
+                    self.assertEqual(self.cp.pending_state(unit), "current")
+                    self.assertFalse(any("daemon-reload" in cmd for cmd in self.calls))
+            self.assertEqual(self.act(unit).status, "done")
+            self.assertEqual((self.cp.CONFIG_DIR / (installed.name + ".prev")).read_bytes(), before[0])
+
+    def test_a_change_to_either_template_during_install_prevents_reload(self):
+        from unittest.mock import patch
+        unit, installed, template = self.pair()
+        original = installed.read_bytes()
+        old = template.read_text()
+        pose = self.cp.run
+
+        def edit(argv, **kwargs):
+            answer = pose(argv, **kwargs)
+            if len(self.calls) == 1:
+                path = template if live else render.call_args.args[2]
+                path.write_text("manual edit")
+            return answer
+
+        self.cp.run = edit
+        for live in (False, True):
+            with self.subTest(live=live), patch.object(self.cp, "pending_patch", wraps=self.cp.pending_patch) as render:
+                self.calls.clear()
+                self.assertEqual(self.act().status, "failed")
+                self.assertEqual(installed.read_bytes(), original)
+                self.assertEqual(template.read_text(), "manual edit" if live else old)
+                self.assertEqual(self.cp.pending_state(unit), "current")
+                self.assertFalse(any("daemon-reload" in cmd for cmd in self.calls))
+
+    def test_an_older_helper_cannot_patch_the_live_checkpoint_during_preparation(self):
+        from unittest.mock import patch
+        unit, installed, template = self.pair()
+        before = installed.read_bytes(), template.read_bytes()
+        repo = self.tmp / "old"
+        (repo / "lanes").mkdir(parents=True)
+        (repo / "lanes/lanes.sh").write_text(
+            'patch_served_checkpoint(){ local lane="$1" choice="$2" unit="$3" hf="$4" repo="$5" rev="$6"; '
+            'echo wrong > "$CONFIG_DIR/chat-template-sglang.jinja"; }\n')
+        with patch.object(self.cp, "REPO_DIR", repo):
+            job = self.act(unit)
+        self.assertEqual(job.status, "failed", job.lines)
+        self.assertIn("Incompatible checkpoint helper", " ".join(job.lines))
+        self.assertFalse(self.calls)
+        self.assertEqual((installed.read_bytes(), template.read_bytes()), before)
+        self.assertEqual(self.cp.pending_state(unit), "current")
+
     def test_the_posed_units_checkpoint_is_patched_once_the_unit_is_in_place(self):
         job = self.act()
         self.assertEqual(job.status, "done", job.lines)
@@ -730,6 +892,9 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
 
         def interrupted(argv, **kwargs):
             if "daemon-reload" in argv:
+                self.assertIn("'max', 'high'", (self.cp.CONFIG_DIR / "chat-template-sglang.jinja").read_text())
+                cfg = json.loads((self.snap / "config.json").read_text())
+                self.assertEqual(cfg["text_config"]["max_position_embeddings"], 262144)
                 raise InterruptedError()
             return pose(argv, **kwargs)
 
@@ -801,20 +966,15 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
     def test_a_flash_patch_that_fails_at_the_pose_keeps_the_wait(self):
         # flash branch, same review: the launcher is posed, but a failed patch keeps the waiting
         # launcher (and the wait) with its .base naming the launcher in place now, and says the .prev
-        import hashlib
-        flash = "qwen38-flash.service"
-        new_launch = "#!/bin/bash\n--model-path r/flash --revision " + "4" * 40 + "\n"
-        (self.pdir / flash).write_text("[Service]\nExecStart=launch\n")
-        (self.pdir / "launch-flash.sh").write_text(new_launch)
-        (self.pdir / (flash + ".needs")).write_text("image x\n")
-        launcher = self.cp.CONFIG_DIR / "launch-flash.sh"
-        launcher.write_text("#!/bin/bash\nold\n")
-        (self.pdir / (flash + ".base")).write_text(hashlib.sha256(launcher.read_bytes()).hexdigest() + "\n")
+        flash, launcher, template = self.pair(flash=True)
+        new_launch = (self.pdir / launcher.name).read_text()
         self.fail_patch()
         job = self.act(flash)
         self.assertEqual(job.status, "failed", job.lines)
         self.assertEqual(self.calls, [], "no sudo for the user's own launcher")
         self.assertEqual(launcher.read_text(), new_launch, "the new launcher is in place")
+        self.assertEqual(launcher.stat().st_mode & 0o777, 0o750)
+        self.assertIn("'max', 'high'", template.read_text())
         self.assertTrue((self.pdir / "launch-flash.sh").exists(), "the waiting launcher is kept for the retry")
         self.assertTrue((self.pdir / flash).exists() and (self.pdir / (flash + ".needs")).exists())
         base = self.pdir / (flash + ".base")
