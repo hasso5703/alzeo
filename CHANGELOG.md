@@ -1,16 +1,20 @@
 # Changelog
 
-## v1.73.4 (2026-12-27): Lane switches, loading progress and cockpit installation
+## v1.73.4 (2026-12-28): Lane switches, loading progress and cockpit installation
 
-**Changing lanes.** If the selection or a pending update changes while a download runs, Alzeo
-checks again before applying the files. If it asks you to retry, check the selected lane and
-the waiting update first. When changing which model starts at boot, Alzeo confirms the new
-choice before disabling the previous one. If it cannot confirm recovery, it keeps the backups
-and tells you to check the boot selection before restarting the box.
+**Changing lanes.** A switch checks for a newer selection after downloading. When you
+select the SGLang 27B or Flash-Next lane, or Mistral 5 Nano, for startup, Alzeo checks
+that the requested engine is enabled before disabling the previous one. For those two
+SGLang lanes it also stages the chat template alongside the new settings. If recovery
+is uncertain, check the boot selection and the recovery paths in the log before restarting.
 
-**Loading progress.** A few unusually slow starts can hide the next slow load. The cockpit
-now labels the reference it uses and keeps the full history for planning. It accounts for
-irregular sampling and buffers that the loader reuses. The warning does not stop a load.
+**Interrupted updates.** An incomplete pending update no longer blocks `--fetch`. The
+cockpit shows which lanes need repair. Run `./install.sh` again before loading those lanes.
+The installer can replace an empty service file when its replacement is ready.
+
+**Loading progress.** The cockpit shows how many starts contributed to the reference time,
+even when the chart displays only the last five. It accounts for irregular sampling and
+buffers that the loader reuses. A slow start warning does not stop a load.
 
 **Cockpit installation.** The installer checks the active service and the local health response
 against the release in the checkout. An HTTP error, a redirect or an older release can no
