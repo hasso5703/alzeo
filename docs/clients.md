@@ -318,7 +318,9 @@ If a second attempt loops, inspect the task and context before continuing.
   explicit reasoning channel. At least 8,192 characters and six repeats
   must match, including numbers, punctuation and whitespace. It checks for
   copied text and repetitive tasks, including repeated translation rows and
-  run-length instructions, before stopping. Visible answers, tool calls,
+  run-length instructions, before stopping. A copied trace can span several
+  user messages or tool results, even if the agent requested the fragments
+  in separate turns. Visible answers, tool calls,
   mixed channels and ambiguous events end monitoring for that stream.
 - A background worker uses a bounded queue. If the worker cannot start or
   drops an event, that stream continues without the guard. If the client has

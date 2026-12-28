@@ -171,6 +171,35 @@ class ReasoningTest(unittest.TestCase):
                         {"role": "tool", "content": source}]}), (width, offset))
             self.assertFalse(guard.copies_request({"input": "Vérifie cette facture."}))
 
+    def test_trace_in_separate_messages_or_tool_results_vetoes_every_rotation(self):
+        task = {"role": "user", "content": "Inspect the trace fragments in order."}
+        cycle = self.phrase
+        parts = [cycle[i:i+64] for i in range(0, len(cycle), 64)]
+        for nested in (False, True):
+            blocks = [[{"type": "text", "text": part}] for part in parts] if nested else parts
+            results = [{"type": "tool_result", "tool_use_id": str(i), "content": b}
+                       for i, b in enumerate(blocks)]
+            tools = [{"role": "tool", "tool_call_id": str(i), "content": b} for i, b in enumerate(blocks)]
+            calls, anthropic = [], []
+            for i, (tool, result) in enumerate(zip(tools, results)):
+                call = {"id": str(i), "type": "function", "function": {"name": "read", "arguments": "{}"}}
+                use = {"type": "tool_use", "id": str(i), "name": "read", "input": {}}
+                calls.extend([{"role": "assistant", "tool_calls": [call]}, tool])
+                anthropic.extend([{"role": "assistant", "content": [use]}, {"role": "user", "content": [result]}])
+            cases = {
+                "user": [{"role": "user", "content": b} for b in blocks],
+                "tool": tools, "results": [{"role": "user", "content": results}],
+                "successive calls": calls, "successive uses": anthropic,
+            }
+            for kind, messages in cases.items():
+                with self.subTest(nested=nested, kind=kind):
+                    request = {"stream": True, "messages": [task] + messages}
+                    for phase in range(len(cycle)):
+                        guard = self.proxy.ReasoningLoopGuard(False)
+                        self.assertTrue(guard.feed(chat(cycle * 75 + cycle[:phase])))
+                        self.assertTrue(guard.copies_request(request), phase)
+                        self.assertFalse(guard.copies_request({"messages": [task]}))
+
     def test_short_overlap_alone_does_not_hide_a_loop(self):
         guard = self.proxy.ReasoningLoopGuard(False)
         self.assertTrue(guard.feed(chat("wait for me. " * 700)))

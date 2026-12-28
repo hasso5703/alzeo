@@ -8320,19 +8320,38 @@ class ReasoningLoopGuard:
             if isinstance(value, dict):
                 stack.extend(value.values())
             elif isinstance(value, list):
-                # Adjacent tool text blocks may split even a single word.
+                # A trace may arrive in adjacent messages or tool results,
+                # each with its own text blocks. Carry only the compact
+                # suffix across their boundaries, never the whole trace.
                 carry = ""
-                for block in value:
-                    text = block.get("text") if isinstance(block, dict) else None
-                    if not isinstance(text, str):
-                        carry = ""
+                groups = [iter(value)]
+                while groups:
+                    try:
+                        block = next(groups[-1])
+                    except StopIteration:
+                        groups.pop()
+                        continue
+                    key = "text"
+                    if (isinstance(block, dict) and "text" not in block
+                            and (block.get("role") in ("user", "tool") or block.get("type") == "tool_result")):
+                        key = "content"
+                    text = block.get(key) if isinstance(block, dict) else None
+                    nested = key == "content" and isinstance(text, list)
+                    if not nested and not isinstance(text, str):
+                        # The assistant may have requested the next fragment
+                        # in a separate turn. Scan that turn independently.
+                        if not isinstance(block, dict) or block.get("role") != "assistant":
+                            carry = ""
                         stack.append(block)
                         continue
                     if deadline is not None:
-                        remaining -= len(block)
-                        if remaining < 0:
+                        remaining -= len(block) + (len(text) if nested else 0)
+                        if remaining < 0 or (nested and time.thread_time_ns() >= deadline):
                             return True
-                    stack.extend(v for k, v in block.items() if k != "text")
+                    stack.extend(v for k, v in block.items() if k != key)
+                    if nested:
+                        groups.append(iter(text))
+                        continue
                     found, carry = self._copied(text, carry, pieces, excerpts, deadline)
                     if found:
                         return True
