@@ -99,6 +99,24 @@ class NanoResponses(unittest.TestCase):
         self.untouched(TURN + [USER, DEV])
         self.untouched(TURN + [msg("system", "Different process.")])
 
+    def test_later_opaque_turn_keeps_the_completed_prefix(self):
+        custom = [{"type": "custom_tool_call", "name": "ls", "input": "", "call_id": B},
+                  {"type": "custom_tool_call_output", "call_id": B, "output": "b.txt"}]
+        completed = TURN + [DEV, assistant("a.txt"), USER]
+        adapted = TURN + [BRIDGE, DEV, assistant("a.txt"), USER]
+        for later in (custom, [call(B)], [call(B), {**result(B), "status": "in_progress"}],
+                      [call(B), result(A)], [{"type": "item_reference", "id": "ref"}]):
+            self.changed(completed + later, adapted + later, tools=[TOOL])
+            self.changed(completed + later + [DEV], adapted + later + [DEV])
+        self.changed(completed + [call(B), result(B), DEV] + custom,
+                     adapted + [call(B), result(B), DEV] + custom)
+        self.changed(completed + [call(B), result(B), DEV, USER] + custom,
+                     adapted + [call(B), result(B), BRIDGE, DEV, USER] + custom)
+        for pending in ([], [BRIDGE], [assistant("a.txt")], [msg("user", [])]):
+            self.untouched(TURN + [DEV] + pending + custom)
+        self.untouched(custom + completed + TURN + [DEV])
+        self.untouched(completed + custom, previous_response_id="resp_1")
+
     def test_text_tool_results_and_assistant_history_keep_all_parts(self):
         pieces = ("De\u0301jà  ", "漢字 👩\u200d💻", "\r\n\t", "نهاية")
         for texts in (pieces, ("", "suite"), ("a.txt",), ('{ "cost": ', '42 }'), ("", "  ", "")):

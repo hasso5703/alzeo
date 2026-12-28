@@ -2320,45 +2320,53 @@ def _nano_developer_turns(items):
     """
     pending = set()
     turns = set()
+    verified = set()
     results = user_seen = False
     for i, item in enumerate(items):
         kind = item.get("type", "message")
         role = item.get("role")
         if item.get("status") not in (None, "completed"):
-            return set()
+            return verified
         if kind in ("function_call", "function_call_output"):
             key = item.get("call_id")
             if not isinstance(key, str) or not key.strip() or key == "null":
-                return set()
+                return verified
             if kind == "function_call":
                 if (not user_seen or (results and pending) or key in pending
                         or not isinstance(item.get("name"), str) or not item["name"].strip()
                         or not isinstance(item.get("arguments"), str)):
-                    return set()
+                    return verified
                 pending.add(key)
                 results = False
             else:
                 if key not in pending or not isinstance(item.get("output"), str):
-                    return set()
+                    return verified
                 pending.remove(key)
                 results = True
             continue
         if kind == "reasoning" or (kind == "message" and role == "assistant"):
             if results and pending:
-                return set()
+                return verified
         elif kind == "message" and role in ("user", "developer", "system"):
             if pending:
-                return set()
+                return verified
             text = item.get("content")
             if isinstance(text, str) and text:
                 if role == "user":
                     user_seen = True
+                    # A new user request closes the previous tool groups. An
+                    # opaque later call cannot invalidate that earlier turn.
+                    if turns:
+                        verified.update(turns)
+                        turns.clear()
                 elif role == "developer" and results:
                     turns.add(i)
         else:
-            return set()  # opaque references, custom tools or other unknown boundaries
+            return verified  # opaque references, custom tools or other unknown boundaries
         results = False
-    return set() if pending else turns
+    if not pending:
+        verified.update(turns)
+    return verified
 
 
 def nano_responses(body, path):

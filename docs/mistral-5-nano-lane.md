@@ -313,10 +313,13 @@ empty user turn between the last result and the developer instruction.
 This adds two delimiter tokens. The instruction keeps its original role
 and position, separate from the tool output.
 
-The proxy skips that insertion when it cannot verify the history, including
-references to a previous response, custom tools and missing results. Such
-requests can still return HTTP 400. These translations apply to Nano on
-the Responses route only.
+When the request references a previous response, the proxy cannot check
+the whole history and skips the insertion. Within a self-contained
+history, an unsupported item or a missing tool result stops the check.
+Earlier turns confirmed by a new user text message keep their delimiters.
+The proxy makes no assumptions about later tools, so an unsupported
+turn can still return HTTP 400. These translations apply to Nano on the
+Responses route only.
 
 ## What runs locally
 
