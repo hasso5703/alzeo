@@ -2362,6 +2362,371 @@ def _nano_developer_turns(items):
     return set() if pending else turns
 
 
+class NanoNameConflict(ValueError):
+    """Two tool identities cannot be distinguished on the engine leg."""
+
+
+class NanoToolError(ValueError):
+    """The proxy cannot safely relay a tool event. Messages here are static."""
+
+
+_NANO_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _nano_short(name, limit):
+    if len(name) <= limit:
+        return name
+    # Keep both the connector prefix and the verb/object suffix readable.
+    tag = hashlib.sha256(name.encode("ascii")).hexdigest()[:16]
+    left = (limit - 18) // 2
+    return name[:left] + "_" + tag + "_" + name[-(limit - left - 18):]
+
+
+def _nano_groups(tools):
+    return [t for t in tools if t.get("type") == "namespace"]
+
+
+def _nano_rename(groups, mapping, spaces):
+    for group in groups:
+        ns = group["name"]
+        group["name"] = spaces.get(ns, ns)
+        for member in group["tools"]:
+            key = ns, member["name"]
+            if key in mapping:
+                member["name"] = mapping[key][1]
+
+
+def _nano_symbols(tools):
+    for t in tools:
+        if t.get("type") == "namespace":
+            for member in t["tools"]:
+                yield t["name"], member["name"], member["type"]
+        elif t.get("type") in ("function", "custom"):
+            yield None, t["name"], t["type"]
+
+
+class _NanoToolBatch:
+    """Codex can execute output_item.done immediately and retry a later error.
+
+    On adapted streams keep the suffix from the first tool through the
+    engine's confirmation. Earlier text and reasoning still stream live.
+    """
+
+    def __init__(self):
+        self.open = {}
+        self.done = {}
+        self.size = 0
+        self.closed = False
+
+    @staticmethod
+    def _identity(call):
+        return tuple(call.get(k) for k in ("id", "call_id", "type", "namespace", "name"))
+
+    @staticmethod
+    def _id(call):
+        key = call.get("call_id") or call.get("id")
+        if not isinstance(key, str) or not key:
+            raise NanoToolError("Missing Nano tool call ID")
+        return key
+
+    def observe(self, event):
+        kind = event["type"]
+        if kind in ("response.output_item.added", "response.output_item.done"):
+            item = event["item"]
+            if not item["type"].endswith("_call"):
+                return
+            key = self._id(item)
+            identity = self._identity(item)
+            if self.closed or key in self.done:
+                raise NanoToolError("Unexpected Nano tool call")
+            if kind == "response.output_item.added":
+                if key in self.open:
+                    raise NanoToolError("Duplicate Nano tool call")
+                self.open[key] = identity
+            else:
+                if self.open.pop(key, None) != identity:
+                    raise NanoToolError("Inconsistent Nano tool call")
+                self.done[key] = item
+        elif kind == "response.completed":
+            response = event["response"]
+            calls = [c for c in response["output"] if c.get("type", "").endswith("_call")]
+            if (self.closed or self.open or response.get("status") != "completed"
+                    or len(calls) != len(self.done) or any(
+                        self._id(c) != key or c != item for c, (key, item) in zip(calls, self.done.items())
+                    )):
+                raise NanoToolError("Inconsistent Nano tool results")
+            self.closed = True
+            self.done.clear()
+
+    def holding(self):
+        return bool(self.open or self.done)
+
+
+class _NanoNames:
+    """One local Responses attempt. Never store client tool names across requests."""
+
+    def __init__(self, names, declarations, reserved, choice, groups):
+        self.forward = {}
+        self.reverse = {}
+        self.flat = {}
+        self.local = {}
+        self.choice = None
+        self.expected = () if choice == "none" else None
+        self.engine_names = {}
+        self.declarations = declarations
+        # The group has to keep a single name, even in additional_tools and
+        # tool_search_output. A changed group can also have short members.
+        long_groups = {ns for ns, name in names if len(ns) + 2 + len(name) > 64}
+        if not long_groups:
+            return
+
+        def claim(table, key, value):
+            if table.setdefault(key, value) != value:
+                raise NanoNameConflict
+
+        spaces = {g["name"]: g["name"] for g in groups}
+        spaces.update((ns, ns) for ns, _ in names)
+        self.groups = {ns: _nano_short(ns, 32) for ns in long_groups}
+        self.original_groups = {short: ns for ns, short in self.groups.items()}
+        local = {name: name for _, name in names}
+        local.update({name: name for name in reserved})
+        used = {name: None for name in reserved}
+        by_name = {}
+        exact = reserved.copy()
+        for ns, name in declarations:
+            flat = ns + "__" + name
+            claim(used, flat, (ns, name))
+            by_name.setdefault(name, set()).add(flat)
+            exact.add(flat)
+        for ns, name in names - declarations.keys():
+            # A connector can switch to flat names between turns. Reserve
+            # old names against aliases without shadowing a current tool.
+            flat = ns + "__" + name
+            if len(flat) > 64 or self.groups.get(ns, ns) != ns:
+                claim(used, flat, (ns, name))
+            else:
+                used.setdefault(flat, (ns, name))
+        for ns, name in names:
+            if ns not in long_groups:
+                continue
+            alias = self.groups[ns]
+            member = _nano_short(name, 62 - len(alias))
+            if (alias, member) == (ns, name):
+                continue
+            claim(spaces, alias, ns)
+            if alias + "__" + member in by_name:
+                raise NanoNameConflict
+            claim(used, alias + "__" + member, (ns, name))
+            # response.function_call_arguments.done carries only the local name.
+            if member != name:
+                claim(local, member, name)
+                self.local[member] = name
+            self.forward[ns, name] = alias, member
+            self.reverse[alias, member] = ns, name
+            self.flat[ns + "__" + name] = alias + "__" + member
+            self.engine_names[alias + "__" + member] = ns, name
+
+        if isinstance(choice, dict) and choice.get("type") in ("function", "custom"):
+            name, ns = choice["name"], choice.get("namespace")
+            # Resolve before shortening. Otherwise one of two homonyms could
+            # suddenly become the only candidate for a previously ambiguous choice.
+            if ns is not None:
+                if (ns, name) not in declarations:
+                    raise NanoNameConflict
+                flat = ns + "__" + name
+            elif name in exact:
+                flat = name
+            elif name in by_name:
+                if len(by_name[name]) != 1:
+                    raise NanoNameConflict
+                flat, = by_name[name]
+            else:
+                raise NanoNameConflict
+            selected = used[flat] or (None, flat)
+            self.expected = (*selected, "function_call" if choice["type"] == "function" else "custom_tool_call")
+            if flat in self.flat or ns is not None:
+                new = self.flat.get(flat, flat)
+                self.choice = new, choice.copy()
+                choice["name"] = new
+                choice.pop("namespace", None)
+
+    def _check_current(self, original, kind):
+        # History is context, not a declaration for the next turn. Never
+        # turn a stale alias into a call to a removed or retyped connector.
+        required = "function" if kind == "function_call" else "custom"
+        if self.declarations.get(original) != required:
+            raise NanoToolError("Nano returned an unavailable tool")
+
+    def _call(self, call):
+        kind = call.get("type", "")
+        if kind in ("function_call", "custom_tool_call"):
+            key = call.get("namespace"), call.get("name")
+            # A historical call no longer in tools can come back flattened.
+            original = self.reverse.get(key) if key[0] else self.engine_names.get(key[1])
+            # A named choice can reach the renderer without constraining decode.
+            # Do not let a conflicting prompt dispatch a different connector.
+            if self.expected is not None and (*(original or key), call["type"]) != self.expected:
+                raise NanoToolError("Nano returned a different tool than requested")
+            if original:
+                self._check_current(original, kind)
+                call["namespace"], call["name"] = original
+                return True
+        elif self.expected is not None and kind.endswith("_call"):
+            # A client-executed tool_search_call, for example, has no name.
+            raise NanoToolError("Nano returned a different tool than requested")
+        return False
+
+    def _response(self, doc):
+        if doc.get("tools"):
+            _nano_rename(_nano_groups(doc["tools"]), self.reverse, self.original_groups)
+        for call in doc.get("output") or ():
+            self._call(call)
+        choice = doc.get("tool_choice")
+        if self.choice and isinstance(choice, dict) and choice.get("name") == self.choice[0]:
+            choice.update(self.choice[1])
+
+    def answer(self, data):
+        doc = _json_finite(data, object_pairs_hook=_nano_unique)
+        self._response(doc)
+        return rewritten(doc)
+
+    def event(self, record, batch=None):
+        try:
+            result = self._event(record, batch)
+            if batch and batch.holding():
+                batch.size += len(result)
+                if batch.size > min(PAIR_ANSWER_MAX, SPOOL_MAX_BYTES or 32 * 1024 * 1024):
+                    raise NanoToolError("Nano tool stream too large to verify")
+            return result
+        except NanoToolError:
+            raise
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
+            raise NanoToolError("Cannot restore Nano tool names") from None
+
+    def _event(self, record, batch):
+        # Work on a complete SSE event. Keep IDs, comments, line endings and
+        # non-tool events intact. Neither argument deltas nor text are tool names.
+        if (b'"name"' not in record and b"\\u" not in record
+                and ((self.expected is None and not batch) or b"_call" not in record)
+                and not (batch and b"response.completed" in record)):
+            return record
+        lines = record.splitlines(keepends=True)
+        indexes = [i for i, line in enumerate(lines) if line.startswith(b"data:")]
+        if not indexes:
+            return record
+        data = b"\n".join(lines[i][5:].rstrip(b"\r\n") for i in indexes)
+        if data.strip() in (b"", b"[DONE]"):
+            return record
+        obj = _json_finite(data, object_pairs_hook=_nano_unique)
+        kind = obj.get("type")
+        if kind in ("response.output_item.added", "response.output_item.done"):
+            changed = self._call(obj["item"])
+            if batch:
+                batch.observe(obj)
+            if not changed:
+                return record
+        elif kind == "response.function_call_arguments.done":
+            name = obj.get("name")
+            if name in self.engine_names:
+                self._check_current(self.engine_names[name], "function_call")
+                obj["name"] = self.engine_names[name][1]
+            elif name in self.local:
+                obj["name"] = self.local[name]
+            else:
+                return record
+        elif kind in ("response.created", "response.in_progress", "response.completed",
+                      "response.incomplete", "response.failed", "response.queued"):
+            self._response(obj["response"])
+            if batch and kind == "response.completed":
+                batch.observe(obj)
+        else:
+            return record
+        first = indexes[0]
+        ending = lines[first][len(lines[first].rstrip(b"\r\n")):]
+        lines[first] = b"data: " + rewritten(obj) + ending
+        for index in indexes[1:]:
+            lines[index] = b""
+        return b"".join(lines)
+
+
+def _nano_unique(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate key")
+    return obj
+
+
+def nano_namespace_names(body, path):
+    """vLLM flattens namespace__member before Mistral's 64-character check (#151)."""
+    if (not body or path.partition("?")[0] != "/v1/responses"
+            or _SERVED["engine"] != "vllm" or "mistral-5-nano" not in _SERVED["names"]
+            or (b'"namespace"' not in body and b"\\u" not in body)):
+        return body, None
+    try:
+        doc = _json_finite(body, object_pairs_hook=_nano_unique)
+        if (doc.get("model") != "mistral-5-nano" or doc.get("background")
+                or doc.get("previous_response_id")):
+            return body, None  # request-local names cannot be recovered by a later GET
+        items = doc.get("input")
+        items = items if isinstance(items, list) else ()
+        initial = doc.get("tools") or ()
+        tools, loaded = list(initial), []
+        for item in items:
+            if item.get("type") == "additional_tools":
+                tools.extend(item["tools"])
+            elif item.get("type") == "tool_search_output":
+                loaded.extend(item["tools"])
+        groups = _nano_groups(tools) + _nano_groups(loaded)
+        calls = [c for c in items if c.get("type") in ("function_call", "custom_tool_call")]
+        history = {(c["namespace"], c["name"]) for c in calls if c.get("namespace")}
+        names = {(g["name"], t["name"]) for g in groups for t in g["tools"]} | history
+        if not any(len(ns) + len(name) > 62 for ns, name in names) or any(
+                not _NANO_NAME.fullmatch(part) for key in names for part in key):
+            return body, None
+
+        # vLLM hoists additional_tools first. A search result never shadows
+        # an existing flat name, regardless of type. Equal redefinitions
+        # within the history are merged. A function and a custom shim are not.
+        effective = {}
+        shadows = []
+        for source in (tools, loaded):
+            for ns, name, kind in _nano_symbols(source):
+                flat = ns + "__" + name if ns is not None else name
+                key = ns, name, kind
+                if effective.setdefault(flat, key) != key:
+                    if source is tools:
+                        raise NanoNameConflict
+                    shadows.append((flat, ns, name))
+        reserved = {name for ns, name, _ in effective.values() if ns is None}
+        declarations = {(ns, name): kind for ns, name, kind in effective.values() if ns is not None}
+        mapping = _NanoNames(declarations.keys() | history, declarations, reserved, doc.get("tool_choice"), groups)
+        if not mapping.forward:
+            return body, None
+        for flat, ns, name in shadows:
+            # Do not let shortening unexpectedly expose a previously hidden tool.
+            if (ns, name) != effective[flat][:2] and (flat in mapping.flat or mapping.groups.get(ns, ns) != ns):
+                raise NanoNameConflict
+        if mapping.choice:
+            original = mapping.choice[1]
+            if original.get("namespace") is None and original["name"] not in effective and sum(
+                    name == original["name"] for _, name, _ in _nano_symbols(initial)) > 1:
+                raise NanoNameConflict
+        _nano_rename(groups, mapping.forward, mapping.groups)
+        for c in calls:
+            ns, name = c.get("namespace"), c["name"]
+            if (ns, name) in mapping.forward:
+                c["namespace"], c["name"] = mapping.forward[ns, name]
+            elif not ns and name in mapping.flat:
+                c["name"] = mapping.flat[name]
+            elif not ns and name in mapping.engine_names:
+                raise NanoNameConflict
+        return rewritten(doc), mapping
+    except NanoNameConflict:
+        raise
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
+        return body, None  # validate malformed inputs at the engine as usual
+
+
 def nano_responses(body, path):
     """Translate Nano Responses inputs the engine would reject or silently truncate."""
     if not body or path.partition("?")[0] != "/v1/responses":
@@ -2372,14 +2737,8 @@ def nano_responses(body, path):
     if not any(marker in body for marker in (b'"input_text"', b'"output_text"', b'"developer"', b"\\u")):
         return body
 
-    def unique(pairs):
-        obj = dict(pairs)
-        if len(obj) != len(pairs):
-            raise ValueError("duplicate key")
-        return obj
-
     try:
-        doc = _json_finite(body, object_pairs_hook=unique)
+        doc = _json_finite(body, object_pairs_hook=_nano_unique)
         if not isinstance(doc, dict) or doc.get("model") != "mistral-5-nano":
             return body
         items = doc.get("input")
@@ -8688,11 +9047,13 @@ class H(BaseHTTPRequestHandler):
             h["X-Override-Rid"] = rid
         return h
 
-    def _open(self, body):
+    def _open(self, body, *, identity=False):
         # a HEAD is asked as the GET it is the head of (v6.63): the engines answer 405 to HEAD on most routes
         method = "GET" if self.command == "HEAD" else self.command
         req = urllib.request.Request(UPSTREAM + self.path, data=body,
                                      headers=self._hdrs(), method=method)
+        if identity:
+            req.add_header("Accept-Encoding", "identity")  # local tool aliases must be reversed before relay
         self._upstream_req = req            # _watch_client ends req.upstream
         # v6.37: whose request this is (_abort_upstream). Read again when unknown: a pool read
         # that failed on the way here drops the lane's facts, and an abandoned Kolibri stream
@@ -9401,14 +9762,14 @@ class H(BaseHTTPRequestHandler):
                     json.dumps({"stopped": stopped, "abort_all": all_sent, "finishing": finishing}).encode())
         self._done("ok stop")
 
-    def _relay(self, resp):
+    def _relay(self, resp, names=None):
         """A client that vanishes before the relay can start (30/08: a request that
         showed as 'in flight' forever) used to leave the upstream response open and
         unnamed. The engine had already been given the request, so it kept decoding:
         one such disconnect cost 1,742 flood lines and 3 minutes of dead decode here on
         2026-09-09. Every exit path now either aborts the generation or drains it."""
         try:
-            self._relay_inner(resp)
+            self._relay_inner(resp, names)
         except BaseException:
             if "text/event-stream" not in (resp.headers.get("Content-Type") or ""):
                 # the engine sends a non-streamed answer once all of it exists: nothing
@@ -9680,7 +10041,7 @@ class H(BaseHTTPRequestHandler):
                 log(f"drained an abandoned {self.path.split('?')[0]} for {time.monotonic()-t0:.0f}s")
         threading.Thread(target=go, daemon=True).start()
 
-    def _relay_inner(self, resp):
+    def _relay_inner(self, resp, names=None):
         sse = "text/event-stream" in (resp.headers.get("Content-Type") or "")
         if getattr(self, "_stop_why", None):
             # v6.47: the engine answered after the memory floor stopped this request: the part it
@@ -9702,6 +10063,27 @@ class H(BaseHTTPRequestHandler):
                          "the engine answered this streamed request without a stream: "
                          + raw[:200].decode("utf-8", "replace")}}).encode())
             self._done("UPSTREAM CUT non-sse"); return
+        answer = read_error = None
+        if names:
+            try:
+                if resp.headers.get("Content-Encoding", "identity").lower() != "identity":
+                    raise ValueError("unexpected encoding")
+                if not sse:
+                    data = _pair_read_whole(resp, PAIR_ANSWER_MAX)
+                    if len(data) > PAIR_ANSWER_MAX:
+                        raise ValueError("answer too large")
+                    answer = io.BytesIO(names.answer(data))
+            except (OSError, http.client.HTTPException) as exc:
+                read_error = exc  # same interrupted transfer and engine bookkeeping as a plain answer
+            except (ValueError, TypeError, AttributeError, KeyError, RecursionError, OverflowError) as exc:
+                if sse and not self._abort_upstream("unexpected encoding"):
+                    self._drain_detached(resp)
+                else:
+                    resp.close()
+                message = str(exc) if isinstance(exc, NanoToolError) else "Cannot restore Nano tool names"
+                self._answer(502, {"Content-Type": "application/json"},
+                             rewritten({"error": {"type": "upstream_error", "message": message}}))
+                self._done("502 Nano tool names"); return
         self._begin(resp.status, resp.headers)
         if not sse:
             # A non-streamed answer is relayed as it arrives, so it cannot be withheld;
@@ -9709,15 +10091,15 @@ class H(BaseHTTPRequestHandler):
             # of exclamation marks to be explained later.
             worst = 0
             detached = False
-            cut = None
+            cut = read_error
             nd = getattr(self, "_out_ndjson", False)      # the Ollama routes' NDJSON stream
             part = b""                      # its line not whole yet
             try:
-                while True:
+                while cut is None:
                     # read1, as role 1 reads SSE (v6.6): read(65536) of a chunked body waited for 64 KiB or its end,
                     # and the Ollama routes' NDJSON streams reached their clients in bursts (the 4th review of v1.43.0,
                     # 2026-11-04)
-                    c = resp.read1(65536)
+                    c = (answer or resp).read1(65536)
                     if not c: break
                     if nd:
                         if getattr(self, "_stop_why", None):
@@ -9790,6 +10172,7 @@ class H(BaseHTTPRequestHandler):
             self._done("ok non-sse"); return
 
         responses = _ResponsesEnd() if _ResponsesEnd.matches(self.path) else None
+        batch = _NanoToolBatch() if names else None
         spool = _Spool(SPOOL_MAX_BYTES)
         self._relay_q = spool               # v6.47: a stop wakes the loop below through it
         self._order_put = False             # a hop's box told its request ended by order (the pump decides it)
@@ -9835,7 +10218,9 @@ class H(BaseHTTPRequestHandler):
 
         def put(kind, rec=b"", end=False):
             # the answer's events are capped; what ends it is not (_Spool.put)
-            if spool.put(kind, rec, kind == "d" and not end):
+            if kind == "d" and batch and batch.holding():
+                kind = "h"
+            if spool.put(kind, rec, kind in ("d", "h") and not end):
                 return True
             too_slow()
             return False
@@ -9867,7 +10252,13 @@ class H(BaseHTTPRequestHandler):
                     # read1: returns as soon as bytes exist, where read(8192)
                     # blocks until 8 KB accumulate (bursty stream)
                     c = resp.read1(8192)
-                    if not c: break
+                    if not c:
+                        # read1() can return EOF before Content-Length. Do not
+                        # parse an interrupted tool name as a final SSE record.
+                        owed = getattr(resp, "length", None)
+                        if names and isinstance(owed, int) and owed > 0:
+                            raise http.client.IncompleteRead(b"", owed)
+                        break
                     if drain.is_set():
                         # nobody is listening any more and the engine cannot be told to
                         # stop: read the answer to its end anyway. The decode costs the
@@ -9890,6 +10281,8 @@ class H(BaseHTTPRequestHandler):
                         end = boundary.end()
                         rec, buf = buf[:end], buf[end:]
                         start = 0
+                        if names:
+                            rec = names.event(rec, batch)
                         self._ds4_admission(rec)
                         if not died and engine_died_in(rec, self._generates_no_more):
                             # vLLM's engine died during this answer: decided as it is read, the
@@ -9913,6 +10306,20 @@ class H(BaseHTTPRequestHandler):
                             continue
                         if not put("d", rec):
                             break           # too slow: stopped, or drained from here (too_slow)
+                if names and buf and not ours():
+                    buf = names.event(buf, batch)
+                if batch and batch.holding() and not (ours() or died or aborted):
+                    raise NanoToolError("Unconfirmed Nano tool calls")
+            except NanoToolError as exc:
+                # A local rejection is not the death of this box's engine.
+                if not ours():
+                    cut = True
+                    self._generates_no_more()
+                    put("n", str(exc).encode())
+                    if self._abort_upstream("invalid Nano tool event"):
+                        resp.close()
+                    else:
+                        self._drain_detached(resp)
             except Exception as e:
                 if not ours():
                     cut = True
@@ -9973,6 +10380,8 @@ class H(BaseHTTPRequestHandler):
 
         anthropic = self.path.startswith("/v1/messages")
         silence = 0.0
+        held = bytearray() if batch else None
+        next_ping = 0.0
         died = False                        # vLLM ended the stream on its engine's death: no "ok" (the delta's review)
         while True:
             if getattr(self, "_stop_why", None):
@@ -10003,6 +10412,14 @@ class H(BaseHTTPRequestHandler):
             if kind == "o":
                 self._say_ended_by_order()  # the pump read its lane's stop: said before the death or the cut
                 continue
+            if kind == "n":
+                try: self._chunk(sse_error_openai(val.decode(), "upstream_error"))
+                except OSError: pass
+                self._say_ended_by_order()
+                self.close_connection = True
+                try: self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError: pass
+                self._done("REFUSED Nano tool event"); return
             if kind == "e":
                 log(f"upstream cut mid-stream: {val.decode(errors='replace')[:120]}")
                 # The engine's end, passed on as it came: the client's stream is cut too, with
@@ -10054,7 +10471,21 @@ class H(BaseHTTPRequestHandler):
                 except Exception: pass
                 self._finish(); self._done("REFUSED corrupted output"); return
             self._watch_tools(val, anthropic)
-            try: self._chunk(val)
+            try:
+                if kind == "h":
+                    if not held:
+                        next_ping = time.monotonic() + KEEPALIVE_S
+                    held.extend(val)
+                    if time.monotonic() >= next_ping:
+                        self._chunk(self._keepalive())
+                        next_ping = time.monotonic() + KEEPALIVE_S
+                elif kind == "d" and held:
+                    # Only a matching response.completed releases the batch.
+                    held.extend(val)
+                    self._chunk(held)
+                    held.clear()
+                else:
+                    self._chunk(val)
             except Exception:
                 if spool.over:
                     cut_too_slow(); return  # its write ended by too_slow's wait: the upstream is the pump's to end
@@ -12045,6 +12476,24 @@ class H(BaseHTTPRequestHandler):
                                                       "param": "messages",
                                                       "message": msg}}).encode())
                     self._done("400 oversize refused"); return None
+        # Translate only on the local leg. A hold, retry or peer takeover
+        # must start with the client's original names, never a previous mapping.
+        names = None
+        if gen and self.command == "POST" and self.path.partition("?")[0] == "/v1/responses":
+            # A failed pool lookup can clear the lane even after model routing.
+            # Do the lookup _open would make before translating this attempt.
+            if not _SERVED["engine"] and (b'"namespace"' in body or b"\\u" in body):
+                try:
+                    served_models()
+                except EngineUnreachable:
+                    pass
+            try:
+                body, names = nano_namespace_names(body, self.path)
+            except NanoNameConflict:
+                self._answer(400, {"Content-Type": "application/json"},
+                             b'{"error":{"type":"invalid_request_error","param":"tools",'
+                             b'"message":"Ambiguous tool name or tool choice on Nano"}}')
+                self._done("400 ambiguous tool names"); return None
         # The engine's headers come once a non-streamed answer is whole, and once a stream's
         # first chunk is out, after its queue and its prefill (_keep_waiting). Until then this
         # proxy waits inside _open, and the caller is watched for that wait: its leaving ends
@@ -12062,7 +12511,7 @@ class H(BaseHTTPRequestHandler):
                                       args=(done,), daemon=True)
             keeper.start()
         try:
-            resp, herr, cerr = self._open(body)
+            resp, herr, cerr = self._open(body, identity=True) if names else self._open(body)
             # the engine's answer, or its error: neither generates any more. A stop that cut an error's relay held new
             # generations back 60 s for nothing and gave its client no answer (the 9th review of v1.43.0, 2026-11-05);
             # the flag is reset at each try (_forward), where on a 503 held and sent again it outlived its answer
@@ -12113,7 +12562,7 @@ class H(BaseHTTPRequestHandler):
             _gen_discard(self)
             return ("upstream", answered_status(herr.code, raw), herr.code)
         if herr is not None: self._upstream_error(herr); return None
-        self._relay(resp)
+        self._relay(resp, names)
         return None
 
     def _systemone(self, body):
