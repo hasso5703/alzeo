@@ -20,9 +20,16 @@ NEW_IMG = "lmsysorg/sglang@sha256:" + "b" * 64
 REV1, REV2, DREV = "1" * 40, "2" * 40, "d" * 40
 
 
+def scratch_dir(case, prefix):
+    scratch = tempfile.TemporaryDirectory(prefix=prefix)
+    case.addCleanup(scratch.cleanup)
+    return pathlib.Path(scratch.name)
+
+
 class Box:
-    def __init__(self):
-        self.d = pathlib.Path(tempfile.mkdtemp(prefix="unit-pending-"))
+    def __init__(self, case):
+        self.t = case
+        self.d = scratch_dir(case, "unit-pending-")
         self.bin = self.d / "bin"
         self.bin.mkdir()
         (self.bin / "sudo").write_text('#!/bin/bash\nexec "$@"\n')
@@ -83,8 +90,7 @@ class Box:
 
 class UnitNeeds(unittest.TestCase):
     def setUp(self):
-        self.b = Box()
-        self.b.t = self
+        self.b = Box(self)
 
     def test_a_unit_whose_inputs_are_all_here_needs_nothing(self):
         self.assertEqual(self.b.needs(self.b.text()), [])
@@ -370,8 +376,7 @@ class UnitNeeds(unittest.TestCase):
 
 class UnitPutOnAnUpdate(unittest.TestCase):
     def setUp(self):
-        self.b = Box()
-        self.b.t = self
+        self.b = Box(self)
         self.b.unit.write_text(self.b.text())
         os.utime(self.b.unit, (1_700_000_000, 1_700_000_000))
         self.pending = self.b.config / "pending" / self.b.unit.name
@@ -640,6 +645,104 @@ unit_pending_unlock
         self.assertEqual(self.b.put(new, pending=False), "PUT=new")
         self.assertEqual(self.b.unit.read_text(), new)
 
+    def test_an_empty_installed_unit_is_repaired_when_the_candidate_is_complete(self):
+        self.b.unit.write_bytes(b"")
+        new = self.b.text()
+        self.assertEqual(self.b.put(new), "PUT=new")
+        self.assertEqual(self.b.unit.read_text(), new)
+        self.assertFalse(self.pending.exists())
+        self.assertFalse(pathlib.Path(str(self.pending) + ".needs").exists())
+        self.assertFalse(pathlib.Path(str(self.pending) + ".base").exists())
+
+    def test_an_empty_installed_unit_is_replaced_and_a_forced_wait_is_refused(self):
+        self.b.unit.write_bytes(b"")
+        new = self.b.text(img=NEW_IMG)
+        self.assertEqual(self.b.put(new), "PUT=new")
+        self.assertEqual(self.b.unit.read_text(), new)
+        self.assertFalse(self.pending.exists())
+        self.assertFalse(pathlib.Path(str(self.pending) + ".needs").exists())
+        self.assertFalse(pathlib.Path(str(self.pending) + ".base").exists())
+
+        self.b.unit.write_bytes(b"")
+        rendered = self.b.d / "rendered"
+        rendered.write_text(new)
+        r = self.b.sh(f'unit_put "{rendered}" "{self.b.unit}"',
+                      {"PENDING_PUT": "1", "PENDING_FORCE": "1"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.b.unit.read_bytes(), b"")
+        self.assertFalse(self.pending.exists())
+        self.assertFalse(pathlib.Path(str(self.pending) + ".needs").exists())
+        self.assertFalse(pathlib.Path(str(self.pending) + ".base").exists())
+
+    def test_an_empty_candidate_is_refused_even_when_the_installed_unit_is_empty(self):
+        self.assertEqual(self.b.put(self.b.text(img=NEW_IMG)), "PUT=pending")
+        before = {f.name: f.read_bytes() for f in self.pending.parent.iterdir()}
+        self.b.unit.write_bytes(b"")
+        rendered = self.b.d / "rendered"
+        rendered.write_bytes(b"")
+        r = self.b.sh(f'unit_put "{rendered}" "{self.b.unit}"', {"PENDING_PUT": "1"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.b.unit.read_bytes(), b"")
+        self.assertEqual({f.name: f.read_bytes() for f in self.pending.parent.iterdir()}, before)
+
+    def test_an_empty_candidate_is_refused_even_without_pending_put(self):
+        original = self.b.unit.read_text()
+        rendered = self.b.d / "rendered"
+        rendered.write_bytes(b"")
+        r = self.b.sh(f'unit_put "{rendered}" "{self.b.unit}"')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.b.unit.read_text(), original)
+        self.assertFalse(self.pending.exists())
+
+    def test_empty_repair_does_not_undo_an_uninstall_or_a_new_wait_during_probes(self):
+        rendered = self.b.d / "candidate"
+        rendered.write_text(self.b.text())
+        for action in ("uninstall", "replace", "wait"):
+            with self.subTest(action=action):
+                self.b.unit.write_bytes(b"")
+                self.pending.parent.mkdir(exist_ok=True)
+                self.pending.write_text("previous")
+                change = {
+                    "uninstall": 'mv "$1" "$1.removed"',
+                    "replace": 'mv "$1" "$1.removed"; : > "$1"',
+                    "wait": f'printf newer > "{self.pending}"',
+                }[action]
+                probe = f'unit_needs(){{ if [ "$1" = "{self.b.unit}" ]; then {change}; fi; }}'
+                r = self.b.sh(f'{probe}\nunit_put "{rendered}" "{self.b.unit}"', {"PENDING_PUT": "1"})
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                if action == "uninstall":
+                    self.assertFalse(self.b.unit.exists())
+                else:
+                    self.assertEqual(self.b.unit.read_bytes(), b"")
+                self.assertEqual(self.pending.read_text(), "newer" if action == "wait" else "previous")
+
+    def test_an_empty_candidate_is_not_a_forced_wait(self):
+        rendered = self.b.d / "candidate"
+        rendered.write_bytes(b"")
+        r = self.b.sh(f'unit_put_waits "{rendered}" "{self.b.unit}"', {"PENDING_FORCE": "1"})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+    def test_a_changed_staged_copy_never_replaces_a_previous_wait(self):
+        self.b.put(self.b.text(img=NEW_IMG))
+        before = {p.name: p.read_bytes() for p in self.pending.parent.iterdir()}
+        rendered = self.b.d / "candidate"
+        rendered.write_text(self.b.text())
+        probe = 'unit_needs(){ echo altered > "$1"; }'
+        r = self.b.sh(f'{probe}\nunit_pending_put "{rendered}" "{self.b.unit}"')
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual({p.name: p.read_bytes() for p in self.pending.parent.iterdir()}, before)
+
+    def test_an_empty_installed_unit_that_becomes_nonempty_during_preparation_is_refused(self):
+        self.b.unit.write_bytes(b"")
+        rendered = self.b.d / "rendered"
+        rendered.write_text(self.b.text())
+        fault = f'unit_needs(){{ if [ "$1" = "{self.b.unit}" ]; then echo switched > "$1"; fi; }}'
+        r = self.b.sh(f'{fault}\nunit_put "{rendered}" "{self.b.unit}"', {"PENDING_PUT": "1"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.b.unit.read_text(), "switched\n")
+        self.assertNotEqual(self.b.unit.read_text(), rendered.read_text())
+        self.assertFalse(self.pending.exists())
+
     def test_a_lane_that_cannot_serve_as_it_is_gets_its_new_unit(self):
         # emptied (its image gone): nothing to keep serving, its Load prepares the new unit
         self.b.images.write_text("")
@@ -761,14 +864,14 @@ class TheFlashLauncherWaitsByTheSameDecisionAsUnitPut(unittest.TestCase):
     START = TEXT.index('  TMP_LAUNCH="$(mktemp)"; RENDERED+=("$TMP_LAUNCH")')
     BLOCK = TEXT[START:TEXT.index('  rm -f "$TMP_LAUNCH"', START) + len('  rm -f "$TMP_LAUNCH"')]
 
-    def run_block(self, docker_down=False, new_rev=REV2, old_rev=REV1, ckpt_new=False, pending_put=1, prior_wait=False):
-        b = Box()
-        b.t = self
+    def run_block(self, docker_down=False, new_rev=REV2, old_rev=REV1, ckpt_new=False, pending_put=1, prior_wait=False,
+                  installed_text=None, candidate_text=None, force=False, expected=0):
+        b = Box(self)
         b.ckpt("RadixArk/Qwen3.8-Flash-Next-NVFP4", old_rev)
         if ckpt_new:
             b.ckpt("RadixArk/Qwen3.8-Flash-Next-NVFP4", new_rev)
         cfg = b.config
-        old = b.launch(rev=old_rev)
+        old = b.launch(rev=old_rev) if installed_text is None else installed_text
         (cfg / "launch-flash.sh").write_text(old)
         os.utime(cfg / "launch-flash.sh", (1_700_000_000, 1_700_000_000))
         if prior_wait:
@@ -780,7 +883,7 @@ class TheFlashLauncherWaitsByTheSameDecisionAsUnitPut(unittest.TestCase):
             (pend / "qwen38-flash.service.needs").write_text(f"checkpoint RadixArk/Qwen3.8-Flash-Next-NVFP4@{REV2}\n")
             (pend / "qwen38-flash.service.base").write_text("0" * 64 + "\n")
         newf = b.d / "new-launch.sh"
-        new = b.launch(rev=new_rev)
+        new = b.launch(rev=new_rev) if candidate_text is None else candidate_text
         newf.write_text(new)
         put = self.TEXT[self.TEXT.index("put_whole(){"):]
         put = put[:put.index("\n}\n") + 3]
@@ -789,8 +892,10 @@ class TheFlashLauncherWaitsByTheSameDecisionAsUnitPut(unittest.TestCase):
         env = {"PENDING_PUT": str(pending_put)}
         if docker_down:
             env["DOCKER_DOWN"] = "1"
+        if force:
+            env["PENDING_FORCE"] = "1"
         r = b.sh(script, env=env)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.returncode, expected, r.stderr)
         return b, cfg, old, new, r.stdout
 
     def test_a_docker_down_during_the_update_keeps_the_launcher_in_place_and_waits(self):
@@ -822,6 +927,33 @@ class TheFlashLauncherWaitsByTheSameDecisionAsUnitPut(unittest.TestCase):
         self.assertEqual((cfg / "launch-flash.sh").read_text(), new)
         self.assertFalse((cfg / "pending" / "launch-flash.sh").exists())
 
+    def test_an_empty_launcher_is_replaced_and_a_forced_wait_is_refused(self):
+        b, cfg, old, new, out = self.run_block(installed_text="")
+        self.assertEqual((cfg / "launch-flash.sh").read_text(), new)
+        for name in ("launch-flash.sh", "qwen38-flash.service", "qwen38-flash.service.needs", "qwen38-flash.service.base"):
+            self.assertFalse((cfg / "pending" / name).exists(), name)
+
+        b, cfg, old, new, out = self.run_block(installed_text="", force=True, expected=1)
+        self.assertEqual((cfg / "launch-flash.sh").read_bytes(), b"")
+        for name in ("launch-flash.sh", "qwen38-flash.service", "qwen38-flash.service.needs", "qwen38-flash.service.base"):
+            self.assertFalse((cfg / "pending" / name).exists(), name)
+
+    def test_an_empty_launcher_candidate_is_refused_without_clearing_a_wait(self):
+        b, cfg, old, new, out = self.run_block(installed_text="", candidate_text="", prior_wait=True, expected=1)
+        self.assertEqual((cfg / "launch-flash.sh").read_bytes(), b"")
+        pend = cfg / "pending"
+        self.assertEqual((pend / "launch-flash.sh").read_text(), "#!/bin/bash\nolder\n")
+        self.assertEqual((pend / "qwen38-flash.service").read_text(), "[Service]\nExecStart=older\n")
+        self.assertEqual((pend / "qwen38-flash.service.needs").read_text(),
+                         f"checkpoint RadixArk/Qwen3.8-Flash-Next-NVFP4@{REV2}\n")
+        self.assertEqual((pend / "qwen38-flash.service.base").read_text(), "0" * 64 + "\n")
+
+    def test_an_empty_launcher_candidate_is_refused_without_pending_put(self):
+        b, cfg, old, new, out = self.run_block(candidate_text="", pending_put=0, expected=1)
+        self.assertEqual((cfg / "launch-flash.sh").read_text(), old)
+        for name in ("launch-flash.sh", "qwen38-flash.service", "qwen38-flash.service.needs", "qwen38-flash.service.base"):
+            self.assertFalse((cfg / "pending" / name).exists(), name)
+
     def test_a_run_that_does_not_ask_for_it_writes_the_launcher_as_before(self):
         b, cfg, old, new, out = self.run_block(pending_put=0)
         self.assertIn("wrote ", out)
@@ -848,7 +980,7 @@ class PrepareReadsTheWaitingUnit(unittest.TestCase):
     def test_the_unit_it_reads(self):
         text = (REPO / "lanes/prepare-lane.sh").read_text()
         block = text[text.index("  # an update left its new unit waiting for this Load"):text.index("  img=\"$(engine_image \"$unit\")\"")]
-        d = pathlib.Path(tempfile.mkdtemp(prefix="prepare-pending-"))
+        d = scratch_dir(self, "prepare-pending-")
         (d / "pending").mkdir()
         (d / "qwen38-sglang.service").write_text("old")
         (d / "pending" / "qwen38-sglang.service.base").write_text(hashlib.sha256(b"old").hexdigest())
@@ -881,7 +1013,7 @@ class TheTextLaneSwitchClearsTheWaitItMakesStale(unittest.TestCase):
             start = text.index('  if cmp -s "$TMP_UNIT" "$FLASH_LAUNCH"; then')
         end = text.index("\n  fi\n", start) + len("\n  fi\n")
         block = text[start:end]
-        d = pathlib.Path(tempfile.mkdtemp(prefix=f"switch-clear-{which}-"))
+        d = scratch_dir(self, f"switch-clear-{which}-")
         cfg = d / "config"
         (cfg / "pending").mkdir(parents=True)
         log = d / "log"
@@ -1000,7 +1132,7 @@ class TheVideoAndImageH3SwitchAppliesTheWaitingUnit(unittest.TestCase):
         return text[start:end], text, lane, unit_var, stage_var
 
     def run_block(self, lane, unit_var, stage_var, pending_text=service("new unit\n"), base=None, needs="", same=False, switched=False, probe=""):
-        d = pathlib.Path(tempfile.mkdtemp(prefix=f"switch-{lane}-"))
+        d = scratch_dir(self, f"switch-{lane}-")
         cfg, etc = d / "config", d / "etc"
         (cfg / "pending").mkdir(parents=True)
         etc.mkdir()
@@ -1141,7 +1273,7 @@ class TheImageSwitchAppliesTheWaitingUnit(unittest.TestCase):
         return text[start:end]
 
     def run_block(self, pending_text=service("new unit\n"), base=None, needs="", same=False, cur="pin-a", model="pin-a"):
-        d = pathlib.Path(tempfile.mkdtemp(prefix="switch-image-"))
+        d = scratch_dir(self, "switch-image-")
         cfg, etc = d / "config", d / "etc"
         (cfg / "pending").mkdir(parents=True)
         etc.mkdir()
@@ -1208,7 +1340,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
 
     def test_without_a_wait_the_switch_between_the_two_checkpoints_still_rewrites(self):
         # no pending unit: the piecemeal rewrite between the lane's two checkpoints is unchanged
-        d = pathlib.Path(tempfile.mkdtemp(prefix="switch-image-nopend-"))
+        d = scratch_dir(self, "switch-image-nopend-")
         cfg, etc = d / "config", d / "etc"
         cfg.mkdir(parents=True)
         etc.mkdir()
@@ -1258,7 +1390,7 @@ class ThePrepareReadsTheWaitingTarget(unittest.TestCase):
         return text[start:end]
 
     def run_block(self, which, in_place_model, waiting_model, target="", waiting_rev=""):
-        d = pathlib.Path(tempfile.mkdtemp(prefix=f"prepare-{which}-"))
+        d = scratch_dir(self, f"prepare-{which}-")
         cfg = d / "config"
         (cfg / "pending").mkdir(parents=True)
         launch = cfg / ("launch-flash.sh" if which == "flash" else "qwen38-sglang.service")
@@ -1317,7 +1449,7 @@ target_fits(){{ return 0; }}
         self.assertIn(f"TARGET=flash-nvda MODEL=r/nvda REV={'x' * 40}", r.stdout)
 
     def test_flash_without_a_wait_the_card_target_is_prepared(self):
-        d = pathlib.Path(tempfile.mkdtemp(prefix="prepare-flash-nopend-"))
+        d = scratch_dir(self, "prepare-flash-nopend-")
         cfg = d / "config"
         cfg.mkdir()
         launch = cfg / "launch-flash.sh"
@@ -1392,7 +1524,7 @@ class TheKolibriAndNemotronSwitchAppliesTheWaitingUnit(unittest.TestCase):
         nem_want = (f"r/old --revision {e}", "--gpu-memory-utilization 0.9", "--speculative-config.model d/old",
                     f"--speculative-config.revision {e}", "--max-num-seqs 8", f"models--r--old/snapshots/{e}/") \
             if wellformed else ("", "", "", "", "", "")
-        d = pathlib.Path(tempfile.mkdtemp(prefix=f"switch-{unit_name}-"))
+        d = scratch_dir(self, f"switch-{unit_name}-")
         cfg, etc = d / "config", d / "etc"
         (cfg / "pending").mkdir(parents=True)
         etc.mkdir()
@@ -1502,7 +1634,7 @@ class TheSwitchToTheLanesOtherTargetServesTheAskedOne(unittest.TestCase):
 
     def run_kolibri(self, pending_text, unit_text="old unit\n", want=None, want_gmu="--gpu-memory-utilization 0.95",
                     cur=None, cur_gmu="--gpu-memory-utilization 0.9", needs="", base=None):
-        d = pathlib.Path(tempfile.mkdtemp(prefix="switch-kol-other-"))
+        d = scratch_dir(self, "switch-kol-other-")
         cfg, etc = d / "config", d / "etc"
         (cfg / "pending").mkdir(parents=True)
         etc.mkdir()
@@ -1538,7 +1670,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
 
     def run_image(self, pending_text, unit_text="--model-path pin-a \\nother\\n", model="pin-t", cur="pin-a",
                   needs="", base=None):
-        d = pathlib.Path(tempfile.mkdtemp(prefix="switch-img-other-"))
+        d = scratch_dir(self, "switch-img-other-")
         cfg, etc = d / "config", d / "etc"
         (cfg / "pending").mkdir(parents=True)
         etc.mkdir()
@@ -1702,7 +1834,7 @@ class TheStaysWaitSurvivesTheNextLoad(unittest.TestCase):
 
     def run_kolibri_twice(self, pend_text, unit_text, needs1, cur1, gmu1, cur2, gmu2):
         import hashlib
-        d = pathlib.Path(tempfile.mkdtemp(prefix="switch-kol-stays-"))
+        d = scratch_dir(self, "switch-kol-stays-")
         cfg, etc = d / "config", d / "etc"
         (cfg / "pending").mkdir(parents=True)
         etc.mkdir()
@@ -1738,7 +1870,7 @@ unit_pending_clear(){{ echo "clear $1" >> "{log}"; rm -f "$CONFIG_DIR/pending/$(
 
     def run_image_twice(self, pend_text, unit_text, needs1, cur1, cur2):
         import hashlib
-        d = pathlib.Path(tempfile.mkdtemp(prefix="switch-img-stays-"))
+        d = scratch_dir(self, "switch-img-stays-")
         cfg, etc = d / "config", d / "etc"
         (cfg / "pending").mkdir(parents=True)
         etc.mkdir()
@@ -1844,8 +1976,7 @@ class PathsWithASpace(unittest.TestCase):
     read truncated or nowhere, and a unit was posed without its weights)."""
 
     def setUp(self):
-        self.b = Box()
-        self.b.t = self
+        self.b = Box(self)
         self.b.hf = self.b.d / "my cache"
         self.b.hf.mkdir()
         self.b.ckpt("RadixArk/Qwen3.8-27B-NVFP4", REV1)
@@ -1915,7 +2046,7 @@ class TheNemotronSwitchRewritesTheWaitingUnitToTheAskedRevision(unittest.TestCas
 
     def dirs(self, pending_text, unit_text):
         import hashlib
-        d = pathlib.Path(tempfile.mkdtemp(prefix="switch-nem-rev-"))
+        d = scratch_dir(self, "switch-nem-rev-")
         cfg, etc = d / "config", d / "etc"
         (cfg / "pending").mkdir(parents=True)
         etc.mkdir()

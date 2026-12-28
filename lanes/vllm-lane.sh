@@ -242,7 +242,8 @@ vlane_put_unit(){  # $1 the rendered unit, $2... what else the lane's start read
       [ -e "$src" ] || missing="$missing $src"
     done < <(grep -o 'type=bind,source=[^,]*' "$1" | cut -d= -f3)
     if [ -n "$missing" ]; then
-      echo "NOTE: $VLANE_SHORT starts at boot, and its new unit mounts what is not there yet:$missing. The unit it has is kept; a Load, or ./install.sh once its checkpoint is in reach, brings the new one."
+      local note="NOTE: $VLANE_SHORT starts at boot, and its new unit mounts what is not there yet:$missing."
+      local kept="The unit it has is kept; a Load, or ./install.sh once its checkpoint is in reach, brings the new one."
       # an update (PENDING_PUT=1) says so as for every unit that waits: the new unit and what it lacks wait for
       # the lane's Load, which writes them. unit_pending_put writes the .needs from unit_needs, which already
       # says each mount it lacks as a path line (lanes.sh), so nothing is appended here again (sixth review of
@@ -250,6 +251,7 @@ vlane_put_unit(){  # $1 the rendered unit, $2... what else the lane's start read
       # run stayed, and install.sh went on to update the lane whole (Vibe's blind review of v1.52.0, Mistral Large 4).
       # Not an update: the boot lane keeps the unit it has (the note above says why).
       if [ "${PENDING_PUT:-0}" != 1 ]; then
+        echo "$note $kept"
         return 0
       fi
       # An update: the wait is posed only when the unit in place has all it reads, the very decision
@@ -261,18 +263,20 @@ vlane_put_unit(){  # $1 the rendered unit, $2... what else the lane's start read
       if unit_put_waits "$1" "$INSTALLED"; then
         unit_pending_put "$1" "$INSTALLED" || { unit_pending_unlock; return 1; }
         unit_pending_unlock
+        echo "$note $kept"
         return 0
       elif [ "$?" != 1 ]; then
         unit_pending_unlock
         return 1
       fi
       unit_pending_unlock
+      echo "$note Its Load prepares the missing files."
       # the unit in place lacks what it reads too: it has nothing to keep, the new unit goes in place below
       # (unit_put), and the lane's Load prepares what it reads
     fi
   fi
   local put
-  put="$(unit_put "$1" "$INSTALLED")"
+  put="$(unit_put "$1" "$INSTALLED")" || return 1
   shift
   case "$put" in
     same) echo "unit unchanged" ;;

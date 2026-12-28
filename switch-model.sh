@@ -298,7 +298,9 @@ KOLIBRI_UNIT_NAME="qwen38-kolibri.service"
 KOL_STAGE="$CONFIG_DIR/qwen38-kolibri.service.switch-stage"
 if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   [ -f "$KOLIBRI_UNIT" ] || die "the Kolibri-1 lane is not installed on this box (no $KOLIBRI_UNIT). Install it once: ./install.sh --with-kolibri (about 102 GB)"
-  _selection="$(unit_pending_snapshot "$KOLIBRI_UNIT")" || exit 1
+  if [ "$FETCH_ONLY" -eq 0 ]; then
+    _selection="$(unit_pending_snapshot "$KOLIBRI_UNIT")" || exit 1
+  fi
   # The lane's two checkpoints, their pinned revisions, memory shares and sizes, from
   # install-kolibri.sh, the one place they are declared (the shares and sizes were copied
   # here by hand, and a share tuned there came back at the next switch: found in review,
@@ -546,7 +548,9 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   if [ "$(box_mem_class)" = 64 ]; then eval "NEM_GMU=\"\${${NEM_PIN}_GMU_64:-\$NEM_GMU}\""; fi
   eval "NEM_DRAFT=\"\$${NEM_PIN}_DRAFT_REPO\"; NEM_DREV=\"\$${NEM_PIN}_DRAFT_REV\""
   # the two lanes run the one image the Bolt lane builds (install-nemotron-super.sh says why)
-  _selection="$(unit_pending_snapshot "$NEM_UNIT")" || exit 1
+  if [ "$FETCH_ONLY" -eq 0 ]; then
+    _selection="$(unit_pending_snapshot "$NEM_UNIT")" || exit 1
+  fi
   NEM_IMAGE="$(grep -m1 -oE 'qwen38-nemotron:[^ ]+' "$NEM_UNIT" || true)"
   [ -n "$NEM_IMAGE" ] && docker image inspect "$NEM_IMAGE" >/dev/null 2>&1 \
     || die "the $NEM_TITLE lane's image (${NEM_IMAGE:-none named in its unit}) is missing: ./lanes/prepare-lane.sh $CHOICE builds it (no sudo; its first Load from the cockpit runs it), then switch again"
@@ -1226,7 +1230,9 @@ fi
 # "unless image" through four hundred lines written for SGLang's text server.
 if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   [ -f "$IMAGE_UNIT" ] || die "the image lane is not installed on this box (no $IMAGE_UNIT). Install it once: ./install.sh --with-image (46 GB)"
-  _selection="$(unit_pending_snapshot "$IMAGE_UNIT")" || exit 1
+  if [ "$FETCH_ONLY" -eq 0 ]; then
+    _selection="$(unit_pending_snapshot "$IMAGE_UNIT")" || exit 1
+  fi
   IMG_WD="$(grep -m1 -E '^WorkingDirectory=' "$IMAGE_UNIT" | cut -d= -f2- || true)"
   IMG_PY="${IMG_WD:-$HOME/.local/share/qwen38-image}/venv/bin/python"
   [ -x "$IMG_PY" ] || die "the image lane's runtime is missing ($IMG_PY): ./lanes/prepare-lane.sh image builds it (no sudo; its first Load from the cockpit runs it), then switch again"
@@ -1451,7 +1457,9 @@ fi
 # Handled here, whole, and exits.
 if [ "$CHOICE" = "video" ]; then
   [ -f "$VIDEO_UNIT" ] || die "the video lane is not installed on this box (no $VIDEO_UNIT). Install it once: ./install.sh --with-video (about 174 GB of headroom)"
-  _selection="$(unit_pending_snapshot "$VIDEO_UNIT")" || exit 1
+  if [ "$FETCH_ONLY" -eq 0 ]; then
+    _selection="$(unit_pending_snapshot "$VIDEO_UNIT")" || exit 1
+  fi
   VID_WD="$(grep -m1 -E '^WorkingDirectory=' "$VIDEO_UNIT" | cut -d= -f2- || true)"
   VID_PY="${VID_WD:-$HOME/.local/share/qwen38-video}/venv/bin/python"
   [ -x "$VID_PY" ] || die "the video lane's runtime is missing ($VID_PY): ./lanes/prepare-lane.sh video builds it (no sudo; its first Load from the cockpit runs it), then switch again"
@@ -1630,7 +1638,9 @@ fi
 # same files, and nothing is downloaded for it. Handled here, whole, and exits.
 if [ "$CHOICE" = "image-h3" ]; then
   [ -f "$IMAGE_H3_UNIT" ] || die "the MiniMax-H3-Image lane is not installed on this box (no $IMAGE_H3_UNIT). Install it once: ./install.sh --with-image-h3 (about 151 GB of headroom, 84 beside the video lane)"
-  _selection="$(unit_pending_snapshot "$IMAGE_H3_UNIT")" || exit 1
+  if [ "$FETCH_ONLY" -eq 0 ]; then
+    _selection="$(unit_pending_snapshot "$IMAGE_H3_UNIT")" || exit 1
+  fi
   H3_WD="$(grep -m1 -E '^WorkingDirectory=' "$IMAGE_H3_UNIT" | cut -d= -f2- || true)"
   H3_PY="${H3_WD:-$HOME/.local/share/qwen38-image-h3}/venv/bin/python"
   [ -x "$H3_PY" ] || die "the MiniMax-H3-Image lane's runtime is missing ($H3_PY): ./lanes/prepare-lane.sh image-h3 builds it (no sudo; its first Load from the cockpit runs it), then switch again"
@@ -2896,7 +2906,9 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
   if [ "$CLIENTS_ONLY" -eq 0 ]; then
     NANO_INSTALLER="$REPO_DIR/lanes/install-mistral-5-nano.sh"
     # The installer owns the pins, image identity, mount and cache selection.
-    _selection="$(unit_pending_snapshot "$MISTRAL_5_NANO_UNIT")" || exit 1
+    if [ "$FETCH_ONLY" -eq 0 ]; then
+      _selection="$(unit_pending_snapshot "$MISTRAL_5_NANO_UNIT")" || exit 1
+    fi
     bash "$NANO_INSTALLER" --fetch || die "Nano checkpoint verification failed. Prepare with ./lanes/prepare-lane.sh mistral-5-nano and retry."
     fetched "Mistral 5 Nano"
     _after="$(unit_pending_snapshot "$MISTRAL_5_NANO_UNIT")" || exit 1

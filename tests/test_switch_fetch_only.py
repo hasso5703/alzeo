@@ -9,10 +9,12 @@ fake docker whose download succeeds and a fake systemctl that records every call
 """
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import weakref
 __import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
 from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
@@ -31,6 +33,7 @@ exit 0
 class Box:
     def __init__(self):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix="switch-fetch-"))
+        self._cleanup = weakref.finalize(self, shutil.rmtree, self.t, ignore_errors=True)
         self.home = self.t / "home"
         (self.home / ".config/qwen38").mkdir(parents=True)
         units = self.t / "units"
@@ -241,6 +244,28 @@ class FetchOnly(unittest.TestCase):
         self.assertEqual(box.nemotron_unit.read_bytes(), unit_before)
         self.assertFalse([c for c in calls if re.search(r"\b(enable|disable|daemon-reload|restart|start|stop)\b", c)], calls)
         self.assertFalse((box.home / ".config/qwen38/text-lane").exists(), "--fetch wrote the text-lane record")
+
+    def test_an_incomplete_wait_does_not_block_fetch_but_still_blocks_a_switch(self):
+        box = Box()
+        pending = box.home / ".config/qwen38/pending"
+        pending.mkdir()
+        (pending / "qwen38-nemotron.service").write_text("[Service]\n")
+
+        rc, out, runs, _ = box.run("nemotron", "--fetch")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(runs), 2, runs)
+        pins = box.nemotron_pins
+        self.assertIn(f"/opt/qwen38/ckpt-fetch.py {pins['NEMOTRON_BOLT_REPO']} {pins['NEMOTRON_BOLT_REV']} ", runs[0])
+        self.assertIn(f"/opt/qwen38/ckpt-fetch.py {pins['NEMOTRON_BOLT_DRAFT_REPO']} {pins['NEMOTRON_BOLT_DRAFT_REV']} ", runs[1])
+        self.assertIn(f"--need-gb {pins['NEMOTRON_BOLT_GB']} ", runs[0])
+        self.assertIn("--need-gb 1 ", runs[1])
+        self.assertIn(" qwen38-nemotron:test ", runs[0])
+
+        rc, out, runs, _ = box.run("nemotron")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("incomplete update", out)
+        self.assertEqual(len(runs), 2, runs)
+        self.assertEqual((pending / "qwen38-nemotron.service").read_text(), "[Service]\n")
 
     def test_the_nemotron_super_lane_fetches_its_drafter_before_it_stops(self):
         box = Box()

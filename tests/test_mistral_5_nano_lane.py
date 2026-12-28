@@ -913,6 +913,20 @@ esac''')
         self.assertEqual(before, self.unit.read_bytes())
         self.assertFalse((self.config / "nano-warmup.py").exists())
 
+    def test_fetch_ignores_an_incomplete_wait_but_switch_refuses_it(self):
+        pending = self.config / "pending" / UNIT
+        pending.parent.mkdir()
+        pending.write_text("[Service]\n")
+
+        log = self.invoke("switch-model.sh", NAME, "--fetch")
+        self.assertIn("ckpt-fetch.py", log)
+        self.assertIn("--offline-first", log)
+
+        log = self.invoke("switch-model.sh", NAME, ok=False)
+        self.assertIn("incomplete update", self.output)
+        self.assertNotRegex(log, r"docker (run|build|pull)")
+        self.assertEqual(pending.read_text(), "[Service]\n")
+
     def preflight(self, target):
         self.fake("nvidia-smi", "exit 0")
         mem = self.root / "meminfo"

@@ -7,7 +7,6 @@ which writes no template, and put the new unit: docker refuses an absent source,
 that lane would not have served at its next boot (found in review, 2026-10-24). vllm-lane.sh's own
 vlane_put_unit runs here against an installed unit, a new one, and a systemctl that says whether the
 lane starts at boot."""
-import os
 import pathlib
 import subprocess
 import tempfile
@@ -21,6 +20,7 @@ class TheUnitOfALaneThatStartsAtBoot(unittest.TestCase):
         self.d = pathlib.Path(tempfile.mkdtemp(prefix="vlane-boot-"))
         self.addCleanup(lambda: __import__("shutil").rmtree(self.d, True))
         (self.d / "cfg").mkdir()
+        (self.d / "hf").mkdir(exist_ok=True)
         self.bin = self.d / "bin"
         self.bin.mkdir()
         (self.bin / "systemctl").write_text(
@@ -35,24 +35,32 @@ class TheUnitOfALaneThatStartsAtBoot(unittest.TestCase):
         self.installed.write_text("[Service]\nExecStart=/bin/bash -c 'exec docker run old'\n")
         self.template = self.d / "cfg" / "chat-template.jinja"
 
-    def put(self, enabled, new=None, pending_put=False, installed_text=None, hf=None):
+    def put(self, enabled, new=None, pending_put=False, installed_text=None, hf=None, force=False, expected=0):
         new_unit = self.d / "new.service"
         new_unit.write_text(new or ("[Service]\nExecStart=/bin/bash -c 'exec docker run \\\n"
                                     f"  --mount type=bind,source={self.template},target=/out/t.jinja,readonly \\\n"
                                     f"  --mount type=bind,source={self.d}/cfg,target=/out/cfg,readonly new'\n"))
         if installed_text is not None:
             self.installed.write_text(installed_text)
-        env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", ENABLED="1" if enabled else "0",
-                   SUDO_LOG=str(self.sudo_log), PENDING_PUT="1" if pending_put else "0")
-        if hf is not None:
-            env["HF_CACHE"] = str(hf)
+        env = {
+            "PATH": f"{self.bin}:/usr/bin:/bin",
+            "HOME": str(self.d),
+            "TMPDIR": str(self.d),
+            "LC_ALL": "C",
+            "ENABLED": "1" if enabled else "0",
+            "SUDO_LOG": str(self.sudo_log),
+            "PENDING_PUT": "1" if pending_put else "0",
+            "PENDING_FORCE": "1" if force else "0",
+            "HF_CACHE": str(hf) if hf is not None else str(self.d / "hf"),
+            "QWEN38_MEMORY_CLASS": "128",
+        }
         script = "\n".join([
-            "set -euo pipefail", f'. "{REPO}/lanes/lanes.sh"' if pending_put else ":", f'. "{REPO}/lanes/vllm-lane.sh"',
-            'die(){ echo "die: $*"; exit 1; }', 'unit_put(){ cp "$1" "$2"; echo installed; }',
+            "set -euo pipefail", f'. "{REPO}/lanes/lanes.sh"', f'. "{REPO}/lanes/vllm-lane.sh"',
+            'die(){ echo "die: $*"; exit 1; }',
             f'CONFIG_DIR="{self.d}/cfg"', f'INSTALLED="{self.installed}"', "UNIT=qwen38-x.service",
             "VLANE_SHORT=X", "SMOKE=1", f'vlane_put_unit "{new_unit}"'])
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30, env=env)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, expected, r.stdout + r.stderr)
         return r.stdout, self.installed.read_text()
 
     def test_no_wait_without_a_unit_in_place_even_if_enabled(self):
@@ -110,7 +118,8 @@ class TheUnitOfALaneThatStartsAtBoot(unittest.TestCase):
         self.assertNotIn("NOTE", out)
         self.assertIn(" new'", installed)
         # the reload went to the stubs, never to the box's systemd
-        self.assertEqual(self.sudo_log.read_text(), "sudo systemctl daemon-reload\n")
+        self.assertEqual([s for s in self.sudo_log.read_text().splitlines() if s.startswith("sudo systemctl ")],
+                         ["sudo systemctl daemon-reload"])
 
     def test_an_unchanged_unit_is_not_held_back(self):
         out, installed = self.put(enabled=True, new=self.installed.read_text())
@@ -147,7 +156,7 @@ class TheUnitOfALaneThatStartsAtBoot(unittest.TestCase):
         # one reading), not a wait posed on a lane that cannot serve as it is (seventh pass of the v1.52.0
         # reviews, 2026-11-19: the mounts branch posed the wait whatever the unit in place read)
         hf = self.d / "hf"
-        hf.mkdir()
+        hf.mkdir(exist_ok=True)
         installed_text = ("[Service]\nExecStart=/bin/bash -c 'exec docker run old' "
                           f"--model-path org/one --revision {'1' * 40}\n")
         out, installed = self.put(enabled=True, pending_put=True, installed_text=installed_text, hf=hf)
@@ -155,6 +164,17 @@ class TheUnitOfALaneThatStartsAtBoot(unittest.TestCase):
         self.assertIn("new'", installed, "unit_put put the new unit in place")
         self.assertFalse((self.d / "cfg" / "pending" / "installed.service").exists(),
                          "no wait: the lane cannot serve as it is, its Load prepares the new unit")
+
+    def test_an_empty_unit_is_replaced_and_a_forced_wait_is_refused(self):
+        out, installed = self.put(enabled=True, pending_put=True, installed_text="")
+        self.assertIn("new'", installed)
+        self.assertNotIn("unit it has is kept", out)
+        self.assertIn("unit installed", out)
+        self.assertFalse((self.d / "cfg" / "pending" / "installed.service").exists())
+
+        _, installed = self.put(enabled=True, pending_put=True, installed_text="", force=True, expected=1)
+        self.assertEqual(installed, "")
+        self.assertFalse((self.d / "cfg" / "pending" / "installed.service").exists())
 
 
 if __name__ == "__main__":

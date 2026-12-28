@@ -5449,6 +5449,7 @@ if [ "$LANE" = "flash" ]; then
   # arguments (--speculative-config, splitting_ops) do not survive two rounds.
   TMP_LAUNCH="$(mktemp)"; RENDERED+=("$TMP_LAUNCH")
   render_tpl "$REPO_DIR/systemd/qwen38-flash-launch.sh.template" > "$TMP_LAUNCH"
+  unit_pending_digest "$TMP_LAUNCH" >/dev/null || die "refusing an empty Flash launcher candidate"
   bash -n "$TMP_LAUNCH" || die "rendered flash launch script does not parse (report this repo bug)"
   # rewritten only when it changes: the engine reads it at start, and a rewrite, even an
   # identical one, would make the next run restart a running engine (engine-inputs.py)

@@ -370,16 +370,31 @@ fi
 # unit went in place when the unit in place already lacked what it reads, losing the moved runtime in silence).
 unit_put_waits(){  # $1 the rendered unit or launcher, $2 the one in place
   # 0 waits, 1 installs, 2 refuses either operation. Callers test all three.
-  local new_needs old_needs sha="" rendered
-  [ "${PENDING_FORCE:-0}" = 1 ] && return 0
+  local new_needs old_needs rendered before after
   rendered="$(unit_pending_digest "$1")" || return 2
-  if [ -r "$2" ]; then sha="$(unit_pending_digest "$2")" || return 2; fi
+  [ -f "$2" ] || return 2
+  if [ "${PENDING_FORCE:-0}" = 1 ]; then
+    if [ ! -s "$2" ]; then
+      echo "ERROR: cannot stage a forced update from an empty $2" >&2
+      return 2
+    fi
+    return 0
+  fi
+  # The probes may outlive an uninstall, a repair or a second update.
+  # An empty file has no base digest. Check its identity and the wait too.
+  before="$(unit_render_generation "$2")" || return 2
   new_needs="$(unit_needs "$1")" && old_needs="$(unit_needs "$2")" || return 2
-  [ "$rendered" = "$(unit_pending_digest "$1")" ] || return 2
-  if [ -n "$sha" ] && [ "$sha" != "$(unit_pending_digest "$2")" ]; then
-    echo "ERROR: $2 changed during preparation. Retry the update." >&2
+  [ "$rendered" = "$(unit_pending_digest "$1")" ] || {
+    echo "ERROR: $1 changed during preparation. Retry the update." >&2
+    return 2
+  }
+  if ! after="$(unit_render_generation "$2")" || [ ! -f "$2" ] || [ "$after" != "$before" ]; then
+    echo "ERROR: $2 or its update changed during preparation. Retry the update." >&2
     return 2
   fi
+  unit_render_check "$2" || return 2
+  # There is no working unit to keep and no sound base for a wait.
+  [ -s "$2" ] || return 1
   # an "unknown" line on the unit in place: unit_needs could not conclude on it (docker did not answer, the
   # cache cannot be read), so it keeps serving what it served and the new unit waits for its Load, never the
   # reverse (review of v1.52.0, 2026-11-19: a docker down during the update made the unit in place look
@@ -396,6 +411,10 @@ unit_put(){  # $1 the rendered unit, $2 where it goes (root's: read and written 
 }
 unit_put_locked(){
   unit_render_check "$2" || return 1
+  unit_pending_digest "$1" >/dev/null || {
+    echo "ERROR: empty or unreadable candidate $1. The update is refused." >&2
+    return 1
+  }
   # Each step returns on its failure: a function run in $(...) does not stop at one under set -e,
   # and the caller, which assigns what it prints, stops on that return.
   # PENDING_FORCE=1 (install.sh's side_install, when a side lane's runtime moved): the rendered unit waits
@@ -408,10 +427,13 @@ unit_put_locked(){
   if [ "${PENDING_FORCE:-0}" != 1 ] && [ -f "$2" ] && sudo cmp -s "$1" "$2"; then unit_pending_clear "$2" || return 1; echo same; return 0; fi
   if [ "${PENDING_PUT:-0}" = 1 ] && [ -f "$2" ]; then
     if unit_put_waits "$1" "$2"; then
-      unit_pending_put "$1" "$2" || return 1
+      unit_pending_put "$1" "$2" || {
+        echo "ERROR: could not stage the update of $1 or $2" >&2
+        return 1
+      }
       echo pending; return 0
     elif [ "$?" != 1 ]; then
-      echo "ERROR: could not check the update of $2" >&2
+      echo "ERROR: could not check the update of $1 or $2" >&2
       return 1
     fi
   fi
@@ -944,7 +966,9 @@ unit_pending_rebase(){  # after an intentional rewrite of a verified wait's unit
 unit_pending_put(){  # rendered file, installed file, optional Flash wrapper (only a marker)
   (
     local d="${CONFIG_DIR:-$HOME/.config/qwen38}/pending" n="${2##*/}" tmp sha
-    [ -s "$1" ] || return 1
+    local rendered staged before
+    rendered="$(unit_pending_digest "$1")" || return 1
+    before="$(unit_render_generation "$2")" || return 1
     mkdir -p "$d" || return 1
     tmp="$(mktemp -d "$d/.stage.XXXXXX")" || return 1
     trap 'rm -rf -- "$tmp"' EXIT
@@ -956,14 +980,15 @@ unit_pending_put(){  # rendered file, installed file, optional Flash wrapper (on
     else
       cp "$1" "$tmp/$n" || return 1
     fi
-    if [ -n "${3:-}" ]; then
-      unit_needs "$tmp/launch-flash.sh" > "$tmp/needs" || return 1
-    else
-      unit_needs "$tmp/$n" > "$tmp/needs" || return 1
-    fi
+    staged="$tmp/$n"
+    if [ -n "${3:-}" ]; then staged="$tmp/launch-flash.sh"; fi
+    unit_needs "$staged" > "$tmp/needs" || return 1
     if [ -n "${PENDING_RUNTIME:-}" ]; then printf '%s\n' "$PENDING_RUNTIME" >> "$tmp/needs" || return 1; fi
     printf '%s\n' "$sha" > "$tmp/base" || return 1
-    [ "$sha" = "$(unit_pending_digest "$2")" ] || return 1
+    [ "$rendered" = "$(unit_pending_digest "$staged")" ] || return 1
+    cmp -s "$1" "$staged" || return 1
+    [ "$before" = "$(unit_render_generation "$2")" ] || return 1
+    unit_render_check "$2" || return 1
     # Until this point an earlier wait is intact. Invalidate it before replacing
     # any file, and publish the proof last, also for the two-file Flash wait.
     # Older readers accepted an absent proof. Leave an explicit invalid one
