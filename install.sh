@@ -3404,6 +3404,12 @@ cmp -s "$REPO_DIR/lanes/flash-ats-check.sh" "$CONFIG_DIR/flash-ats-check.sh" \
 # and Claude Code's tool_reference blocks as text; see patch-template.py).
 TEMPLATE_OUT="$CONFIG_DIR/chat-template-sglang.jinja"
 [ "$LANE" = "flash" ] && TEMPLATE_OUT="$CONFIG_DIR/chat-template-flashnext.jinja"
+INSTALL_TEMPLATE=""
+INSTALL_TEMPLATE_SHA=""
+forget_install_template(){
+  if [ -n "$INSTALL_TEMPLATE" ]; then rm -f -- "$INSTALL_TEMPLATE" || echo "Could not remove $INSTALL_TEMPLATE" >&2; fi
+  return 0
+}
 if [ "$KEEP_MODEL_VERBATIM" -eq 1 ]; then
   [ -s "$TEMPLATE_OUT" ] \
     || die "custom model kept, but no patched template at $TEMPLATE_OUT. Pass MODEL_CHOICE=stock, uncensored, fp8, uncensored-fp8, arete or daisyrose to regenerate it."
@@ -3411,8 +3417,21 @@ if [ "$KEEP_MODEL_VERBATIM" -eq 1 ]; then
 elif [ "$UNITS_ONLY" -eq 1 ]; then
   [ -n "$ATS_CANNOT" ] || echo "the chat template comes from the checkpoint: the lane's $([ "$LEFT_OUT" -eq 1 ] && echo next || echo first) Load writes it (its switch)"
 else
-  python3 "$REPO_DIR/lanes/patch-template.py" "$HF_CACHE" "$TEMPLATE_OUT" "$MODEL_REV" "$MODEL_REPO" \
+  # A switch can finish while this run downloads or configures other lanes.
+  # Keep the installed template (including its choice of default effort)
+  # until this model's invocation is accepted under the writer lock.
+  unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
+  if [ -L "$TEMPLATE_OUT" ] || { [ -e "$TEMPLATE_OUT" ] && { [ ! -f "$TEMPLATE_OUT" ] || [ "$(stat -c %h -- "$TEMPLATE_OUT")" != 1 ]; }; }; then
+    die "Expected a regular chat template without links at $TEMPLATE_OUT. Check this path before retrying."
+  fi
+  unit_render_begin "$TEMPLATE_OUT" || exit 1
+  trap 'forget_install_template; forget_run_mark; forget_sudo_keeper' EXIT
+  INSTALL_TEMPLATE="$(mktemp "$CONFIG_DIR/.install-template.XXXXXXXX")"
+  if [ -f "$TEMPLATE_OUT" ]; then cp -- "$TEMPLATE_OUT" "$INSTALL_TEMPLATE"; fi
+  python3 "$REPO_DIR/lanes/patch-template.py" "$HF_CACHE" "$INSTALL_TEMPLATE" "$MODEL_REV" "$MODEL_REPO" \
     || die "Template patch failed (see message above). If the upstream template changed, please open an issue on this repo."
+  INSTALL_TEMPLATE_SHA="$(unit_pending_digest "$INSTALL_TEMPLATE")" || die "Empty or unreadable chat template."
+  if [ -f "$TEMPLATE_OUT" ]; then chmod --reference="$TEMPLATE_OUT" -- "$INSTALL_TEMPLATE"; fi
 fi
 # The checkpoint configs the context mode needs, YaRN patched in or restored. Written right
 # before the unit that reads them, never at this step: a run that died between the two
@@ -5278,9 +5297,13 @@ if [ "$NO_SERVICE" -eq 1 ]; then
     unit_pending_lock || exit 1
     unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
     unit_render_check "$SGL_UNIT_PATH" || exit 1
+    unit_install_template check || exit 1
   fi
   apply_context_configs
-  if [ "$LANE" = 27b ]; then unit_pending_unlock; fi
+  if [ "$LANE" = 27b ]; then
+    unit_install_template publish || exit 1
+    unit_pending_unlock
+  fi
   printf '\n'"${C_DONE-}${C_CHECK-}"'Prepared (no systemd, nothing needed sudo).'"${C_OFF-}"'\n'
   echo "  Run in the foreground: ./lanes/run.sh     (Ctrl+C stops it; first boot ≈ 9 min)"
   # Not just two folders: the summary said so, and left out the serving image, opencode,
@@ -5402,7 +5425,12 @@ render_tpl() {  # $1 template file; substituted result on stdout
 # What this run renders before installing it is removed however the run ends: a die between
 # a mktemp and its rm left the rendered file in /tmp (2026-10-03). Subshells reset the trap.
 RENDERED=()
-forget_rendered(){ local f; for f in "${RENDERED[@]}"; do if [ -f "$f" ]; then rm -f -- "$f"; fi; done; return 0; }
+forget_rendered(){
+  local f
+  forget_install_template
+  for f in "${RENDERED[@]}"; do if [ -f "$f" ]; then rm -f -- "$f"; fi; done
+  return 0
+}
 # The lanes beside every lane that the DeepSeek V4.1 Flash 1214 lane's proof stopped (it takes the box alone) start
 # again however the run ends: a run cut short during that proof (a Ctrl-C, a closed terminal, a die) left them stopped
 # (found in review, 2026-12-17). Cut short by a signal, this shell does not wait for its proof, whose own trap stops the
@@ -5457,8 +5485,10 @@ if [ "$LANE" = "flash" ]; then
   unit_pending_lock || die "could not lock the Flash launcher"
   unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
   unit_render_check "$CONFIG_DIR/launch-flash.sh" || exit 1
+  unit_install_template check || exit 1
   if cmp -s "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh"; then
     echo "launch script unchanged: $CONFIG_DIR/launch-flash.sh"
+    unit_install_template publish || exit 1
     rm -f "$CONFIG_DIR/pending/launch-flash.sh" "$CONFIG_DIR/pending/qwen38-flash.service" \
           "$CONFIG_DIR/pending/qwen38-flash.service.needs" "$CONFIG_DIR/pending/qwen38-flash.service.base"
   elif [ "${PENDING_PUT:-0}" = 1 ] && [ -f "$CONFIG_DIR/launch-flash.sh" ] && unit_put_waits "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh"; then
@@ -5474,6 +5504,8 @@ if [ "$LANE" = "flash" ]; then
     die "could not check the Flash launcher"
   else
     put_whole "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh"
+    cmp -s "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh" || die "Flash launcher installation failed verification."
+    unit_install_template publish || exit 1
     # the new launcher is in place and reads what the box has: a wait of an earlier run (rendered against
     # another launcher) is cleared here, as the unchanged branch above and unit_put's unit_pending_clear do
     # (fifth review of v1.52.0, 2026-11-19, GLM 5.3: it stayed, and the Load then prepared for a launcher
@@ -5493,6 +5525,7 @@ if [ "$LANE" != flash ]; then
   unit_pending_lock || exit 1
   unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
   unit_render_check "$SGL_UNIT_PATH" || exit 1
+  unit_install_template check || exit 1
 fi
 apply_context_configs              # the configs, then at once the unit that reads them
 # the same rule for the unit: an identical one is left as it is, mtime included, and one changed
@@ -5500,6 +5533,7 @@ apply_context_configs              # the configs, then at once the unit that rea
 UNIT_PUT="$(unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME")"
 [ "$UNIT_PUT" != deps ] || echo "unit updated: only its comments or the lines naming the other lanes changed, which the engine does not read"
 [ "$UNIT_PUT" != pending ] || echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "/etc/systemd/system/$UNIT_NAME")"
+if [ "$LANE" != flash ] && [ "$UNIT_PUT" != pending ]; then unit_install_template publish || exit 1; fi
 rm -f "$TMP_UNIT"
 # Cross-engine switch: exactly one serving unit may start at boot. The other
 # engine's unit (if present) is disabled now and stopped at step 9, right

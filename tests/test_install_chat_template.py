@@ -1,0 +1,174 @@
+"""Exercise the template, launcher, unit and foreground blocks of install.sh without a service manager."""
+import os
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+INSTALL = (ROOT / "install.sh").read_text()
+
+
+def section(start, end):
+    a = INSTALL.index(start)
+    return INSTALL[a:INSTALL.index(end, a)]
+
+
+STAGE = section("# One patched template per engine file name:", "# The checkpoint configs the context mode")
+FLASH = section('  TMP_LAUNCH="$(mktemp)"; RENDERED+=', '  rm -f "$TMP_LAUNCH"') + '  rm -f "$TMP_LAUNCH"\n'
+UNIT = section('TMP_UNIT="$(mktemp)"; RENDERED+=', '# Cross-engine switch:').replace(
+    '"/etc/systemd/system/$UNIT_NAME"', '"$HOME/$UNIT_NAME"')
+FOREGROUND = section("  # A foreground install can still change", "  printf ")
+
+SETUP = r'''
+set -euo pipefail
+CONFIG_DIR="$PWD/cfg"; LANES_UNIT_DIR=$PWD; HF_CACHE=$PWD
+SGL_UNIT_PATH="$PWD/qwen38-sglang.service"; UNIT_NAME=qwen38-sglang.service
+MODEL_REPO=org/desired; MODEL_REV=desired; UNIT_TPL=stub
+RENDERED=(); NO_SERVICE=0; UNITS_ONLY=0; KEEP_MODEL_VERBATIM=0; LEFT_OUT=0; ATS_CANNOT=""
+[ "$FOREGROUND" != 1 ] || NO_SERVICE=1
+[ "$CASE" != "keep" ] || KEEP_MODEL_VERBATIM=1
+[ "$CASE" != "on-demand" ] || UNITS_ONLY=1
+die(){ echo "DIE: $*" >&2; exit 1; }
+. "$REPO_DIR/lanes/lanes.sh"
+forget_run_mark(){ :; }
+forget_sudo_keeper(){ :; }
+check_lock(){ if flock -n "$CONFIG_DIR" true; then echo lost-lock >&2; exit 88; fi; }
+sudo(){ check_lock; case "$1" in install|cmp|cat) "$@";; *) exit 83;; esac; }
+render_tpl(){ printf '#!/bin/sh\necho desired\n'; }
+put_whole(){ check_lock; [ "$CASE" != "install-fails" ] || die install-fails; cp -- "$1" "$2"; }
+apply_context_configs(){ check_lock; [ "$CASE" != "configs-fail" ] || die configs-fail; }
+unit_put_waits(){ check_lock; [ "$CASE" = pending ]; }
+unit_pending_put(){ check_lock; echo pending >> events; }
+python3(){
+  [ "$1" = "$REPO_DIR/lanes/patch-template.py" ] || exit 80
+  echo rendered >> events
+  if [ "$CASE" = real ]; then "$PYTHON" -B "$@"; return; fi
+  if [ "$CASE" = patch-fails ]; then echo partial > "$3"; return 1; fi
+  if [ "$CASE" = empty ]; then : > "$3"; return; fi
+  if [ "$CASE" = fresh ]; then [ ! -s "$3" ] || exit 85
+  else grep -q lean "$3" || exit 86; fi
+  printf 'template for %s lean\n' "$4" > "$3"
+}
+PENDING_PUT=1
+invocation=$SGL_UNIT_PATH
+if [ "$LANE" = flash ]; then invocation="$CONFIG_DIR/launch-flash.sh"; fi
+unit_render_begin "$CONFIG_DIR/switch-generation"
+unit_render_begin "$invocation"
+competing_switch(){
+  unit_pending_lock
+  echo switched > "$invocation"
+  echo 'selected template lean' > "$TARGET"
+  touch "$CONFIG_DIR/switch-generation"
+  unit_pending_unlock
+}
+if [ "$CASE" = switch-before ]; then competing_switch; fi
+'''
+AFTER = r'''
+if [ "$CASE" = switch-after ]; then competing_switch; fi
+if [ "$CASE" = edited ]; then echo 'edited lean' > "$TARGET"; fi
+if [ "$CASE" = damaged ]; then echo changed > "$INSTALL_TEMPLATE"; fi
+if [ "$CASE" = step-7 ]; then die interrupted; fi
+if [ "$CASE" = install-fails ]; then
+  sudo(){ if [ "$1" = install ]; then return 1; fi; "$@"; }
+fi
+'''
+
+
+class InstallChatTemplate(unittest.TestCase):
+    def exercise(self, lane, case, foreground=False):
+        body = FOREGROUND if foreground else FLASH if lane == "flash" else UNIT
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            cfg = home / "cfg"
+            cfg.mkdir()
+            name = "flashnext" if lane == "flash" else "sglang"
+            target = cfg / f"chat-template-{name}.jinja"
+            inv = cfg / "launch-flash.sh" if lane == "flash" else home / "qwen38-sglang.service"
+            old = "#!/bin/sh\necho original\n"
+            if case == "same-command":
+                old = "#!/bin/sh\necho desired\n"
+            inv.write_text(old)
+            previous = "template for desired lean\n" if case == "same" else "previous lean\n"
+            if case == "real":
+                anchors = runpy.run_path(str(ROOT / "lanes/patch-template.py"))
+                snap = home / "hub/models--org--desired/snapshots/desired"
+                snap.mkdir(parents=True)
+                (snap / "chat_template.jinja").write_text("desired\n" + "\n".join(
+                    anchors[k + "_ANCHOR"] for k in ("EFFORT", "MSG", "LEAN", "SYSTEM", "TOOL_REF")))
+                previous = "previous\n'lean' %}\nreasoning_effort|default('xhigh')\n"
+            if case != "fresh":
+                target.write_text(previous)
+                target.chmod(0o640)
+                os.utime(target, (1_700_000_000, 1_700_000_000))
+            if case == "symlink":
+                other = home / "independent"
+                target.rename(other)
+                target.symlink_to(other)
+            if case == "hardlink":
+                os.link(target, home / "independent")
+            result = subprocess.run(
+                ["bash", "-c", SETUP + STAGE + AFTER + body], check=False, text=True, capture_output=True,
+                timeout=15, cwd=home,
+                env={"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": tmp, "REPO_DIR": str(ROOT), "PYTHON": sys.executable,
+                     "FOREGROUND": str(int(foreground)), "LANE": lane, "CASE": case, "TARGET": str(target)})
+            output = result.stdout + result.stderr
+            self.assertNotIn("lost-lock", output)
+            succeeds = case in ("success", "same", "same-command", "keep", "on-demand", "fresh", "pending", "real")
+            self.assertEqual(result.returncode == 0, succeeds, output)
+            if case.startswith("switch-"):
+                self.assertIn("changed since rendering", output)
+                self.assertEqual(inv.read_text(), "switched\n")
+                self.assertEqual(target.read_text(), "selected template lean\n")
+            elif case == "edited":
+                self.assertEqual(target.read_text(), "edited lean\n")
+                self.assertEqual(inv.read_text(), old)
+            else:
+                replaced = succeeds and case != "pending"
+                self.assertEqual(inv.read_text(), "#!/bin/sh\necho desired\n" if replaced and not foreground else old)
+                if case == "real":
+                    self.assertTrue(target.read_text().startswith("desired\n"))
+                    self.assertIn("reasoning_effort|default('xhigh')", target.read_text())
+                else:
+                    self.assertEqual(target.read_text(), "template for desired lean\n"
+                                     if replaced and case not in ("keep", "on-demand") else previous)
+                if case != "fresh":
+                    self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+                if case == "same":
+                    self.assertEqual(target.stat().st_mtime, 1_700_000_000)
+                if case == "symlink":
+                    self.assertTrue(target.is_symlink())
+                if case == "hardlink":
+                    self.assertTrue(target.samefile(home / "independent"))
+                if case == "pending":
+                    self.assertIn("pending", (home / "events").read_text())
+            self.assertFalse(list(cfg.glob(".install-template.*")), output)
+
+    def test_committed_switch_wins_even_if_the_installer_renders_later(self):
+        for lane, foreground in (("27b", False), ("flash", False), ("27b", True)):
+            for case in ("switch-before", "switch-after", "edited"):
+                with self.subTest(lane=lane, foreground=foreground, case=case):
+                    self.exercise(lane, case, foreground)
+
+    def test_failures_and_pending_updates_keep_the_installed_template(self):
+        for lane, foreground in (("27b", False), ("flash", False), ("27b", True)):
+            cases = ["patch-fails", "step-7", "symlink", "hardlink", "empty", "damaged"]
+            if lane == "27b":
+                cases.append("configs-fail")
+            if not foreground:
+                cases.extend(["install-fails", "pending"])
+            for case in cases:
+                with self.subTest(lane=lane, foreground=foreground, case=case):
+                    self.exercise(lane, case, foreground)
+
+    def test_only_the_selected_checkpoint_gets_a_new_template(self):
+        for lane, foreground in (("27b", False), ("flash", False), ("27b", True)):
+            for case in ("success", "same", "same-command", "fresh", "keep", "on-demand", "real"):
+                with self.subTest(lane=lane, foreground=foreground, case=case):
+                    self.exercise(lane, case, foreground)
+
+
+if __name__ == "__main__":
+    unittest.main()

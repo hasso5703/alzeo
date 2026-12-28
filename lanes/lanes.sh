@@ -776,6 +776,25 @@ unit_stage_digest(){
   unit_stage_locked && [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %h -- "$1")" = 1 ] &&
     unit_pending_digest "$1"
 }
+# install.sh prepares one private template beside the installed one. Check
+# it before changing the invocation, then publish only for the invocation
+# that went into place. A pending update still runs the old checkpoint.
+unit_install_template(){
+  [ -n "${INSTALL_TEMPLATE:-}" ] || return 0
+  local sha
+  unit_stage_locked && unit_render_check "$CONFIG_DIR/switch-generation" &&
+    unit_render_check "$TEMPLATE_OUT" && [ ! -L "$TEMPLATE_OUT" ] &&
+    sha="$(unit_stage_digest "$INSTALL_TEMPLATE")" && [ "$sha" = "$INSTALL_TEMPLATE_SHA" ] || {
+      echo "ERROR: chat template changed during installation. Retry before starting the model." >&2
+      return 1
+    }
+  if [ "$1" = check ] || cmp -s "$INSTALL_TEMPLATE" "$TEMPLATE_OUT"; then return 0; fi
+  [ "$1" = publish ] && mv -fT -- "$INSTALL_TEMPLATE" "$TEMPLATE_OUT" &&
+    sha="$(unit_stage_digest "$TEMPLATE_OUT")" && [ "$sha" = "$INSTALL_TEMPLATE_SHA" ] || {
+      echo "ERROR: could not install $TEMPLATE_OUT. Retry before starting the model." >&2
+      return 1
+    }
+}
 # Pass the expected SHA-256, source, destination and optional -D.
 unit_stage_put(){
   local sha=$1 src=$2 dest=$3
