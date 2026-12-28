@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.73.10 (2026-12-28): Codex CLI with Mistral 5 Nano
+
+Codex CLI can now start a text session with Nano through Alzeo’s
+`/v1/responses` proxy. The proxy joins text parts within each message
+and keeps developer instructions separate from completed tool results.
+Both cases could previously return HTTP 400.
+
+This fix covers text and matched function calls. Mixed media and
+incomplete tool histories can still fail. The engine and the model
+weights are unchanged.
+
 ## v1.73.9 (2026-12-28): Nano checkpoint checks during updates
 
 When an update checks an existing Nano installation without starting the
