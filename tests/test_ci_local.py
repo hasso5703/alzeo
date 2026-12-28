@@ -394,5 +394,115 @@ class TheStepsSeeWhatARunnerSees(unittest.TestCase):
         self.assertIn("ok   A step sees what a runner sees", r.stdout)
 
 
+@unittest.skipUnless(HAVE_YAML, "the workflow reader requires PyYAML")
+class CockpitDiagnostics(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        steps = "yaml.safe_load(sys.stdin)['jobs']['cockpit']['steps']"
+        script = "import sys, yaml; steps = " + steps + "\n" + (
+            "step, = [s for s in steps if s.get('name', '').startswith('Cockpit unit tests')]\n"
+            "print(step['run'])")
+        cls.step = subprocess.check_output(["python3", "-c", script],
+                                           input=(REPO / ".github/workflows/ci.yml").read_text(), text=True)
+
+    def exercise(self, source):
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work) / "dashboard" / "tests"
+            root.mkdir(parents=True)
+            (root / "__init__.py").touch()
+            (root / "test_sample.py").write_text(source)
+            (root.parent / "local_helper.py").touch()
+            return subprocess.run(["bash", "-eo", "pipefail", "-c", self.step], cwd=work, text=True,
+                                  env={"PATH": os.environ["PATH"], "HOME": work, "PYTHONNOUSERSITE": "1"},
+                                  capture_output=True, timeout=30)
+
+    def test_failure_names_the_test_without_its_trace_or_subtest_data(self):
+        # Keep the fixture declarations out of this module's own text count.
+        source = ("import unittest\nclass Sample(unittest.TestCase):\n"
+                  "    def " "test_one(self):\n"
+                  "        with self.subTest(key='private-detail'):\n"
+                  "            self.fail('private-message')\n"
+                  "    def " "test_two(self):\n"
+                  "        raise ValueError('private-trace')\n")
+        result = self.exercise(source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAIL: tests.test_sample.Sample.test_one", result.stdout)
+        self.assertIn("ERROR: tests.test_sample.Sample.test_two", result.stdout)
+        self.assertNotIn("private-", result.stdout + result.stderr)
+
+    def test_many_failures_are_bounded_and_an_early_exit_keeps_its_status(self):
+        source = "import unittest\nclass Sample(unittest.TestCase):\n"
+        result = self.exercise(source + "".join("    def " f"test_{i}(self): self.fail()\n" for i in range(32)))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.count("FAIL: tests.test_sample.Sample."), 25)
+        result = self.exercise(source + "    def " "test_one(self): pass\nimport os\nos._exit(17)\n")
+        self.assertEqual(result.returncode, 17)
+        self.assertIn("cockpit unittest exited with status 17", result.stdout)
+        zero = self.exercise(source + "    def " "test_one(self): pass\nimport os\nos._exit(0)\n")
+        self.assertNotEqual(zero.returncode, 0)
+
+    def test_test_output_cannot_announce_a_failure_or_expose_a_skip_reason(self):
+        body = ("import unittest\nclass Sample(unittest.TestCase):\n"
+                "    def " "test_one(self):\n"
+                "        with self.subTest(key='private-detail'):\n            ")
+        fake = "ERROR: ignored (tests.test_sample.Fake.canary)"
+        for action in ("self.fail('message\\n" + fake + "')",
+                       "print('" + fake + "'); self.fail()",
+                       "self.skipTest('private-reason')"):
+            with self.subTest(action=action):
+                result = self.exercise(body + action + "\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("tests.test_sample.Sample.test_one", result.stdout)
+                for value in ("private-", "Fake.canary"):
+                    self.assertNotIn(value, result.stdout + result.stderr)
+
+    def test_success_only_reports_counts(self):
+        body = ("import unittest\nclass Sample(unittest.TestCase):\n"
+                "    def " "test_one(self): print('private-output')\n")
+        result = self.exercise(body)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("declared 1, ran 1", result.stdout)
+        self.assertNotIn("private-output", result.stdout + result.stderr)
+
+    def test_imports_still_resolve_after_entering_a_temporary_directory(self):
+        body = ("import os, tempfile, unittest\nclass Sample(unittest.TestCase):\n"
+                "    def " "test_one(self):\n"
+                "        with tempfile.TemporaryDirectory() as d:\n"
+                "            old = os.getcwd()\n            os.chdir(d)\n"
+                "            try: import local_helper\n            finally: os.chdir(old)\n")
+        result = self.exercise(body)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_fixture_errors_unexpected_successes_and_a_method_named_test_case(self):
+        for extra, method, label in [
+                ("", "    def " "test_case(self): self.fail()", "FAIL: tests.test_sample.Sample.test_case"),
+                ("    @classmethod\n    def setUpClass(cls): raise RuntimeError('private-trace')\n",
+                 "    def " "test_one(self): pass", "ERROR: tests.test_sample.Sample"),
+                ("    @unittest.expectedFailure\n", "    def " "test_one(self): pass",
+                 "UNEXPECTED: tests.test_sample.Sample.test_one")]:
+            with self.subTest(label=label):
+                result = self.exercise("import unittest\nclass Sample(unittest.TestCase):\n" + extra + method + "\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(label, result.stdout)
+                self.assertNotIn("private-trace", result.stdout + result.stderr)
+
+    def test_success_skip_missing_and_broken_module_stay_distinct(self):
+        body = "import unittest\nclass Sample(unittest.TestCase):\n    def " "test_one(self): pass\n"
+        result = self.exercise(body)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("declared 1, ran 1", result.stdout)
+        missing = self.exercise("import missing_fixture_for_cockpit_ci\n" + body)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertRegex(missing.stdout, r"ERROR: unittest\.loader\._FailedTest\.(tests\.)?test_sample")
+        self.assertNotIn("missing_fixture_for_cockpit_ci", missing.stdout + missing.stderr)
+        for source in (body.replace("pass", "self.skipTest('unsupported')"),
+                       body.replace("unittest.TestCase", "object"),
+                       "raise RuntimeError('private-trace')\n" + body):
+            with self.subTest(source=source):
+                result = self.exercise(source)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("private-trace", result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

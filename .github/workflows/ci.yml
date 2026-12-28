@@ -1973,15 +1973,46 @@ jobs:
           mods=$(for f in $files; do printf 'tests.%s ' "${f%.py}"; done)
           echo "suites: $mods"
           declared=$(cd tests && cat $files | grep -c 'def test_')
-          out=$(python3 -m unittest -v $mods 2>&1)
-          echo "$out" | tail -5
-          ran=$(echo "$out" | grep -oE '^Ran [0-9]+' | grep -oE '[0-9]+' || echo 0)
-          echo "declared $declared, ran $ran"
-          [ "$ran" = "$declared" ] || { echo "unittest ran $ran of $declared declared tests"; exit 1; }
-          # "Ran" counts a skipped test as run, so a skip on a whole class stayed green
-          # (found in review, 2026-09-24). No cockpit test has a reason to skip here.
-          skips=$(echo "$out" | grep -E "\.\.\. skipped '" || true)
-          [ -z "$skips" ] || { echo "cockpit tests skipped:"; echo "$skips"; exit 1; }
+          # Only the result object supplies test IDs. Output and exception
+          # text can contain private values or resemble unittest headers.
+          status=0
+          out=$(python3 - -v $mods 3>&1 >/dev/null 2>&1 <<'PY'
+          import os, re, sys, unittest
+
+          # Keep the initial import root as python -m unittest does, even
+          # while a test temporarily changes the working directory.
+          if sys.path and sys.path[0] == '':
+              sys.path[0] = os.getcwd()
+          report = os.fdopen(3, 'w')
+          result = unittest.main(module=None, exit=False).result
+          seen = set()
+          unexpected = ((case, None) for case in result.unexpectedSuccesses)
+          for kind, cases in (('FAIL', result.failures), ('ERROR', result.errors),
+                              ('SKIP', result.skipped), ('UNEXPECTED', unexpected)):
+              for case, _ in cases:
+                  # Discard subtest arguments. Fixture failures have a
+                  # separate setUpClass (tests.test_file.Class) form.
+                  name, _, detail = case.id().partition(' ')
+                  if name in ('setUpClass', 'tearDownClass', 'setUpModule', 'tearDownModule'):
+                      name = detail.removeprefix('(').removesuffix(')')
+                  if (len(seen) < 25 and name not in seen and len(name) <= 238 and
+                          re.fullmatch(r'(?:tests\.|unittest\.loader\._FailedTest\.(?:tests\.)?)test_[A-Za-z0-9._]+', name)):
+                      print(kind + ':', name, file=report)
+                      seen.add(name)
+          print('ran', result.testsRun, file=report)
+          report.close()
+          if not result.testsRun and not result.skipped:
+              raise SystemExit(5)
+          raise SystemExit(0 if result.wasSuccessful() and not result.skipped else 1)
+          PY
+          ) || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "cockpit unittest exited with status $status"
+            printf '%s\n' "$out"
+            exit "$status"
+          fi
+          echo "declared $declared, $out"
+          [ "$out" = "ran $declared" ] || { echo "unexpected cockpit test count or missing report"; exit 1; }
           # Each file is also run on its own, the way a human runs it, by the suite job's
           # offline step, under its witness HOME, with the count it reports checked: a
           # file without a __main__ block exits 0 having run nothing, and a file that
