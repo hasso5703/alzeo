@@ -110,10 +110,21 @@ revisions cached, that metadata probe is the only network call.
 **If a checkpoint download keeps retrying.** In `resuming (3/5)`, the third of five
 attempts failed. Keep the existing cache. The downloader reuses files already present.
 `LocalEntryNotFoundError` alone does not explain why a file could not be fetched.
-Check the `download interrupted` lines during retries or the `Download failed` line
-after five failures. These show the HTTP status and recognized error codes when
-available. For a containerized download, check access from the container as well
-as the host. If you ask for help, include
+Check the `download interrupted` lines during retries or the final `Download failed`
+line. These show the HTTP status and recognized error codes when available.
+
+A 403 means a request was refused. Check file access for the particular repository
+named in the error. A model can have a separate assistant with different access
+requirements. Seeing a file list does not guarantee access to the files, and an
+anonymous request warning alone does not mean you need a token.
+
+Alzeo stops retrying a download when the Hub client reports HTTP 403 with
+the exact message `This model is not available in your region` (with or
+without a final period) in the error header or server message. A metadata
+request may omit that explanation. A 403 without this message keeps the
+usual five attempts.
+For a containerized download, check access from the container as well as the
+host. If you ask for help, include
 the model, the revision and the error codes. Leave out tokens, headers and signed URLs.
 
 Notes: the server's own `watchdog_timeout=300` is a *hang* detector (kills a genuinely stuck forward so systemd restarts it); it does not limit generation length. Two concurrent generations share the memory bus (~half speed each): the GB10 is a batch-1-per-moment machine.

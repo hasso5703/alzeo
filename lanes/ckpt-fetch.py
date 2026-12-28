@@ -17,8 +17,9 @@ answers without a single request (a cockpit Load on a box whose cache is complet
 throttled). Without it the Hub is asked, which finds and fetches any missing file. A fetch is
 refused before the first byte when the disk has no room for what it lacks of the revision, by the
 Hub's own sizes, or, when the Hub does not give them, when --need-gb, less what the cache holds
-of the repo, is over --free-gb. Five attempts, each resuming from the files already
-whole, with the byte count of hf-progress.py when it is beside this file. --refs-main says what
+of the repo, is over --free-gb. Up to five attempts, each resuming from the files already
+whole. An explicit regional refusal ends the fetch early. The byte count comes from
+hf-progress.py when it is beside this file. --refs-main says what
 becomes of refs/main, which a download by commit never writes and an offline unit that names
 the repo resolves: pin points it at the commit fetched (the image and video installers and the
 image switch: those units serve the repo by name, so refs/main is what they serve), fill writes
@@ -161,19 +162,39 @@ def download(repo, rev, kw):
             constants.HF_HUB_DISABLE_XET = True
 
 
+def regional_refusal(exc, response):
+    """Match only the known wording on a 403. Never print any server text."""
+    reason = "This model is not available in your region"
+
+    def matches(s):
+        return type(s) is str and len(s) < 128 and s.strip() in (reason, reason + ".")
+
+    try:
+        # The Hub client may combine the header with additional error text
+        # in server_message. Compare the header independently.
+        header = response.headers.get("X-Error-Message")
+    except (AttributeError, TypeError, KeyError, ValueError, RuntimeError):
+        header = None
+    return matches(header) or matches(getattr(exc, "server_message", None))
+
+
 def download_failure(exc):
     """Keep the useful part of a Hub exception chain, without a signed URL, headers or a cache path."""
     names = []
     hint = ""
     status = None
+    regional = False
+    explicit = True
     for _ in range(8):
         if exc is None:
             break
         # A wrapper such as LocalEntryNotFoundError can hide a network or HTTP error.
         # Some HTTP clients make a failed response false in a boolean expression.
-        code = getattr(getattr(exc, "response", None), "status_code", None)
+        response = getattr(exc, "response", None)
+        code = getattr(response, "status_code", None)
         if status is None and type(code) is int and 400 <= code <= 599:
             status = code
+            regional = explicit and status == 403 and regional_refusal(exc, response)
         name = type(exc).__name__
         if name in {
             "LocalEntryNotFoundError", "IncompleteSnapshotError", "OfflineModeIsEnabled", "FileMetadataError",
@@ -212,10 +233,21 @@ def download_failure(exc):
             hint = "Check the connection and any proxy. Retry with the existing cache."
         elif not hint and ("Timeout" in name or name in ("ConnectionError", "ConnectError", "ProxyError")):
             hint = "Check the network connection in the download environment."
-        exc = exc.__cause__ if exc.__cause__ is not None or exc.__suppress_context__ else exc.__context__
+        # An implicit context may be an earlier, handled error. Keep it
+        # for diagnostics only. It must not stop a resumable transfer.
+        if exc.__cause__ is None and not exc.__suppress_context__:
+            explicit = False
+            exc = exc.__context__
+        else:
+            exc = exc.__cause__
     if status is not None:
         names.append(f"HTTP {status}")
-        if status in (401, 403):
+        if regional:
+            hint = "The server reports that this model is unavailable in your region. Keep your cache."
+        elif status == 403:
+            hint = ("Check file access for this repository in your browser, "
+                    "its regional availability and any configured Hub token.")
+        elif status == 401:
             hint = "Check repository access and any configured Hub token."
         elif status == 404:
             hint = "Check the repository, revision and file access."
@@ -223,7 +255,7 @@ def download_failure(exc):
             hint = "Wait for the rate limit to reset before retrying."
         elif status >= 500:
             hint = "The server returned an error. Please retry later."
-    return ", ".join(names) or "download error", hint
+    return ", ".join(names) or "download error", hint, regional
 
 
 def whole_here(repo, rev, kw):
@@ -387,10 +419,12 @@ def main():
                     break
                 except Exception as e:
                     try:
-                        detail, hint = download_failure(e)
+                        detail, hint, regional = download_failure(e)
                     except Exception:
                         # A diagnostic must not break resumable downloads.
-                        detail, hint = "download error", ""
+                        detail, hint, regional = "download error", "", False
+                    if regional:
+                        raise SystemExit(f"Download failed ({detail}). {hint}") from None
                     if attempt == ATTEMPTS:
                         raise SystemExit(f"Download failed after {attempt} attempts ({detail}). {hint}".rstrip()) from None
                     print(f"download interrupted ({detail}), resuming ({attempt}/{ATTEMPTS})...", flush=True)

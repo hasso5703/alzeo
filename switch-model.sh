@@ -2369,7 +2369,7 @@ if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; th
       -v "$REPO_DIR/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" \
       -v "$MUSE_GLIMMER_HF":/hf "$MUSE_IMAGE" /opt/qwen38/ckpt-fetch.py "$_muse_repo" "$_muse_rev" --offline-first --refs-main pin \
       --need-gb "$_muse_gb" --free-gb "$(dl_free_gb "$MUSE_GLIMMER_HF")" \
-      || die "$_muse_repo could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
+      || die "$_muse_repo could not be verified or fetched. Check the error above. Keep the existing cache and retry after resolving the cause."
   done
   fetched "$MUSE_REPO @ ${MUSE_REV:0:12} and $MUSE_DRAFT_REPO @ ${MUSE_DRAFT_REV:0:12}"
   unit_stage_check "$MUSE_GLIMMER_UNIT" || exit 1

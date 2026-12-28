@@ -300,6 +300,39 @@ class TheChoices(unittest.TestCase):
 
 
 class TheServiceInstaller(unittest.TestCase):
+    def test_failed_assistant_fetch_names_the_repository_without_assuming_a_token_will_help(self):
+        source = (REPO / "lanes/vllm-lane.sh").read_text()
+        start = source.index("vlane_fetch(){")
+        fetch = source[start:source.index("\n}", start) + 2]
+        start = TEXT.index("fetch_files(){")
+        pair = TEXT[start:TEXT.index("\n}", start) + 2]
+        with tempfile.TemporaryDirectory() as home:
+            script = """
+set -euo pipefail
+die(){ echo "$*" >&2; exit 1; }
+ckpt_fetch_user(){ echo 1000:1000; }
+docker(){
+  if [[ $* == *"$DRAFT_REPO"* ]]; then echo "HTTP 403" >&2; return 1; fi
+  echo "cached main model"
+}
+HERE=$HOME
+HF_CACHE=$HOME/cache
+LOCAL_IMAGE=fixture
+""" + fetch + "\n" + pair + "\nfetch_files\n"
+            for prefix in ("MUSE", "MUSE_DERISKED"):
+                with self.subTest(prefix=prefix):
+                    env = {"PATH": "/usr/bin:/bin", "HOME": home, "MODEL": PINS[f"{prefix}_REPO"],
+                           "MODEL_REV": PINS[f"{prefix}_REV"], "DRAFT_REPO": PINS["MUSE_DRAFT_REPO"],
+                           "DRAFT_REV": PINS["MUSE_DRAFT_REV"]}
+                    r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True,
+                                       timeout=15, check=False)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn("cached main model", r.stdout)
+                    self.assertIn("HTTP 403", r.stderr)
+                    self.assertIn(env["DRAFT_REPO"], r.stderr)
+                    self.assertIn("Keep the existing cache", r.stderr)
+                    self.assertNotIn("HF_TOKEN", r.stderr)
+
     def test_its_help_names_every_option_it_takes(self):
         result = subprocess.run(["bash", str(INSTALLER), "--help"], capture_output=True, text=True, timeout=30,
                                 env={"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"})
@@ -516,7 +549,7 @@ class TheSwitch(unittest.TestCase):
             "models": {"qwen3.8-27b": {"limit": {"context": 700000, "output": 200000}}}}}}))
         self.log = self.t / "calls.log"
 
-    def switch(self, *args, active="none", target="muse-glimmer"):
+    def switch(self, *args, active="none", target="muse-glimmer", deny_draft=False):
         """(rc, what it said, the calls it made), the 27B lane at boot; `active`: the unit systemd says is up, its engine
         still loading (nothing answers on its port)."""
         stub = {"docker": f'echo "docker $*" >> "{self.log}"\nexit 0',
@@ -528,6 +561,10 @@ class TheSwitch(unittest.TestCase):
                 "curl": f'echo "curl $*" >> "{self.log}"\nexit 7',
                 "sleep": f'echo "sleep $*" >> "{self.log}"\nexit 0',
                 "df": "echo Avail; echo 500G"}
+        if deny_draft:
+            stub["docker"] = (f'echo "docker $*" >> "{self.log}"\n'
+                              f'if [[ $* == *"{PINS["MUSE_DRAFT_REPO"]}"* ]]; then echo "HTTP 403" >&2; exit 1; fi\n'
+                              'exit 0')
         for name, body in stub.items():
             (self.bin / name).write_text("#!/bin/bash\n" + body + "\n")
             (self.bin / name).chmod(0o755)
@@ -535,6 +572,19 @@ class TheSwitch(unittest.TestCase):
         r = subprocess.run([str(self.script), target, *args], capture_output=True, text=True, timeout=120,
                            env={"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "QWEN38_MEMORY_CLASS": "128"})
         return r.returncode, r.stdout + r.stderr, self.log.read_text() if self.log.exists() else ""
+
+    def test_denied_assistant_leaves_the_previous_lane_and_client_configuration_in_place(self):
+        before = self.unit.read_bytes(), self.oc.read_bytes()
+        for target in ("muse-glimmer", "muse-glimmer-derisked"):
+            with self.subTest(target=target):
+                rc, out, calls = self.switch(target=target, deny_draft=True)
+                self.assertNotEqual(rc, 0)
+                self.assertIn("HTTP 403", out)
+                self.assertIn(f"{PINS['MUSE_DRAFT_REPO']} could not be verified", out)
+                self.assertIn("Keep the existing cache", out)
+                self.assertNotIn("HF_TOKEN", out)
+                self.assertEqual((self.unit.read_bytes(), self.oc.read_bytes()), before)
+                self.assertNotRegex(calls, r"systemctl (enable|disable|start|stop|restart) qwen38-")
 
     def test_it_puts_in_its_unit_moves_the_boot_and_points_opencode_at_it(self):
         rc, out, calls = self.switch()

@@ -404,7 +404,7 @@ vlane_fetch(){  # $1 the repo, $2 the revision, $3 optional: pin or fill, passed
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 -e HF_HUB_DISABLE_PROGRESS_BARS "${token_args[@]}" \
     -v "$HERE/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" "${progress_args[@]}" \
     "${binds[@]}" "$LOCAL_IMAGE" /opt/qwen38/ckpt-fetch.py "$1" "$2" --offline-first "${refs_args[@]}" "${extra[@]}" \
-    || die "download of $1 failed. Causes: no internet, HuggingFace throttling an unauthenticated download (set HF_TOKEN=<your token>), a pinned revision removed upstream, or a permission error in $HF_CACHE. Re-running resumes."
+    || die "download of $1 failed. Check the error above. Keep the existing cache and retry after resolving the cause."
 }
 
 # ── The proof ────────────────────────────────────────────────────────────────────────────────

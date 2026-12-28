@@ -59,6 +59,8 @@ def snapshot_download(repo, revision=None, local_files_only=False, allow_pattern
             raise FileNotFoundError(repo)
         return str(snap)
     count = pathlib.Path(os.environ["FAKE_LOG"] + ".fails")
+    if os.environ.get("FAKE_TOO_LARGE") and constants.HF_HUB_DISABLE_XET:
+        raise ValueError("The file is too large to be downloaded using the regular download method. Use hf_xet.")
     n = int(count.read_text()) if count.exists() else 0
     if n < int(os.environ.get("FAKE_FAILS", "0")):
         count.write_text(str(n + 1))
@@ -113,10 +115,21 @@ def snapshot_download(repo, revision=None, local_files_only=False, allow_pattern
                 raise wrapped from TimeoutError(detail)
             cause = HfHubHTTPError(detail)
             cause.response = Response()
+            if "FAKE_HEADER" in os.environ:
+                cause.response.headers = {"X-Error-Message": os.environ["FAKE_HEADER"]}
+            if os.environ.get("FAKE_NO_HEADERS"):
+                cause.response.headers = None
+            if "FAKE_MESSAGE" in os.environ:
+                cause.server_message = os.environ["FAKE_MESSAGE"]
+            if n and os.environ.get("FAKE_LATER"):
+                cause.server_message = os.environ["FAKE_LATER"]
+            if os.environ.get("FAKE_CONTEXT"):
+                try:
+                    raise cause
+                except HfHubHTTPError:
+                    raise ConnectionError("reset by peer")
             raise wrapped from cause
         raise ConnectionError("reset by peer")
-    if os.environ.get("FAKE_TOO_LARGE") and constants.HF_HUB_DISABLE_XET:
-        raise ValueError("The file is too large to be downloaded using the regular download method. Use hf_xet.")
     snap.mkdir(parents=True, exist_ok=True)
     for name in json.loads(os.environ.get("FAKE_FILES", "[]")):
         (snap / name).parent.mkdir(parents=True, exist_ok=True)
@@ -380,6 +393,80 @@ class Online(unittest.TestCase):
 
 
 class Resumes(unittest.TestCase):
+    unavailable = "This model is not available in your region."
+
+    def test_explicit_region_refusal_stops_without_another_attempt_or_a_new_ref(self):
+        for field in ("FAKE_HEADER", "FAKE_MESSAGE", "FAKE_LATER"):
+            with self.subTest(field=field):
+                box = Box(cached=False, fails=5)
+                box.env.update(FAKE_FAULT="403", **{field: self.unavailable})
+                rc, out, err, calls = box.run("--offline-first", "--refs-main", "pin")
+                self.assertNotEqual(rc, 0)
+                expected = 2 if field == "FAKE_LATER" else 1
+                self.assertEqual([c["local"] for c in calls], [True] + [False] * expected)
+                self.assertIsNone(box.ref())
+                self.assertEqual(out.count("resuming ("), expected - 1)
+                self.assertIn("HTTP 403", err)
+                self.assertIn("unavailable in your region", err)
+                self.assertNotRegex(out + err, r"PRIVATE|example\.invalid|Traceback|HF_TOKEN")
+
+    def test_only_a_matching_server_message_and_status_justify_an_early_stop(self):
+        for status, value in (("401", self.unavailable), ("429", self.unavailable),
+                              ("503", self.unavailable), ("403", "Not the same. " + self.unavailable),
+                              ("403", self.unavailable + " Refer to PRIVATE."),
+                              ("403", "An expired URL with signature=PRIVATE"), ("403", "")):
+            with self.subTest(status=status, value=value):
+                box = Box(cached=False, fails=5)
+                box.env.update(FAKE_FAULT=status, FAKE_MESSAGE=value)
+                rc, out, err, calls = box.run()
+                self.assertNotEqual(rc, 0)
+                self.assertEqual(len(calls), 5)
+                self.assertIn("HTTP " + status, err)
+                self.assertNotIn("unavailable in your region", err)
+                self.assertNotRegex(out + err, r"PRIVATE|example\.invalid|Traceback")
+                if status == "403":
+                    self.assertIn("regional", err)
+
+    def test_temporary_403_can_still_resume_with_the_same_cache(self):
+        box = Box(cached=False, fails=1)
+        box.env.update(FAKE_FAULT="403", FAKE_HEADER="a signed URL expired PRIVATE")
+        rc, out, err, calls = box.run("--refs-main", "pin")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("HTTP 403", out)
+        self.assertNotRegex(out + err, r"PRIVATE|example\.invalid")
+        self.assertEqual(box.ref(), SHA)
+
+    def test_a_handled_403_in_the_context_of_a_transient_fault_does_not_cancel_retries(self):
+        box = Box(cached=False, fails=1)
+        box.env.update(FAKE_FAULT="403", FAKE_MESSAGE=self.unavailable, FAKE_CONTEXT="1")
+        rc, out, err, calls = box.run("--refs-main", "pin")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("ConnectionError", out)
+        self.assertNotRegex(out + err, r"unavailable in your region|PRIVATE|example\.invalid|Traceback")
+        self.assertEqual(box.ref(), SHA)
+
+    def test_regional_refusal_without_headers_during_the_large_file_fallback(self):
+        box = Box(cached=False, fails=5)
+        box.env.update(FAKE_TOO_LARGE="1", FAKE_FAULT="403", FAKE_NO_HEADERS="1", FAKE_MESSAGE=self.unavailable)
+        rc, out, err, calls = box.run("--refs-main", "pin")
+        self.assertNotEqual(rc, 0)
+        self.assertEqual([c["xet_off"] for c in calls], [True, False])
+        self.assertIsNone(box.ref())
+        self.assertIn("unavailable in your region", err)
+        self.assertNotRegex(out + err, r"PRIVATE|example\.invalid|Traceback")
+
+    def test_exact_refusal_header_with_additional_untrusted_server_text(self):
+        box = Box(cached=False, fails=5)
+        box.env.update(FAKE_FAULT="403", FAKE_HEADER=self.unavailable,
+                       FAKE_MESSAGE=self.unavailable + "\nDetails: PRIVATE")
+        rc, out, err, calls = box.run()
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("unavailable in your region", err)
+        self.assertNotRegex(out + err, r"PRIVATE|example\.invalid|Traceback")
+
     def test_wrapped_causes_appear_on_retries_and_failure_without_private_details(self):
         for fault, detail, advice in (
                 ("401", "HTTP 401", "access"), ("403", "HTTP 403", "access"),

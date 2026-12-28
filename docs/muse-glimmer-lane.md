@@ -16,6 +16,12 @@ The lane has a second checkpoint, an option to choose: [Blackfrost AI's DERISKED
 refusals its publisher removed, for authorized security research. Everything below is about Meta Models' own, unless it
 says otherwise.
 
+Both variants also need the [DFlash assistant](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant).
+If the main model is in the cache but the assistant returns HTTP 403, check
+access to the assistant's files in your browser. The two repositories may
+have different access requirements. Keep the main model in the cache.
+See the [download checks](operations.md) before retrying.
+
 ## Context and memory
 
 The Load asks two things: the longest conversation a request may hold, and how much memory goes to the cache every request

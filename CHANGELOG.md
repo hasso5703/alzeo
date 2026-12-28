@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.73.8 (2026-12-28): Checkpoint access errors
+
+When a download fails, check access to the repository named in the error.
+Both Muse Glimmer variants need a separate DFlash assistant. Seeing the
+main model in the cache does not mean the assistant is available.
+
+The shared downloader now stops retrying a 403 if the Hub client gives
+the exact regional refusal described in [Operations](docs/operations.md).
+A 403 alone still allows up to five attempts. Keep your cache and retry
+once you have access. Alzeo leaves the model and revision unchanged.
+
 ## v1.73.7 (2026-12-28): OpenCode management commands
 
 `oc models`, `oc stats` and `oc session list` now run without the
