@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.73.7 (2026-12-28): OpenCode management commands
+
+`oc models`, `oc stats` and `oc session list` now run without the
+extra approval flag that caused OpenCode to reject them. This applies
+to both OpenCode 1.x and 2.x, including commands with global options
+such as `--print-logs=false`.
+
+The managed launcher still enables automatic approval by default for
+interactive sessions and `oc run`. It leaves an explicit approval flag
+or a `--` separator alone. Check [OpenCode](docs/opencode.md) before
+running tools on a project you do not trust.
+
+Updating refreshes the Alzeo launcher. If you maintain your own `oc`,
+check how it passes approval flags. This update keeps the inference
+engines, models and OpenCode versions unchanged.
+
 ## v1.73.6 (2026-12-28): Safer removal of services and client settings
 
 **Service removal.** `./uninstall.sh` now checks that systemd has
