@@ -479,7 +479,9 @@ class CockpitDiagnostics(unittest.TestCase):
                 ("    @classmethod\n    def setUpClass(cls): raise RuntimeError('private-trace')\n",
                  "    def " "test_one(self): pass", "ERROR: tests.test_sample.Sample"),
                 ("    @unittest.expectedFailure\n", "    def " "test_one(self): pass",
-                 "UNEXPECTED: tests.test_sample.Sample.test_one")]:
+                 "UNEXPECTED: tests.test_sample.Sample.test_one"),
+                ("    @unittest.expectedFailure\n", "    def " "test_one(self): self.fail('private-trace')",
+                 "XFAIL: tests.test_sample.Sample.test_one")]:
             with self.subTest(label=label):
                 result = self.exercise("import unittest\nclass Sample(unittest.TestCase):\n" + extra + method + "\n")
                 self.assertNotEqual(result.returncode, 0)

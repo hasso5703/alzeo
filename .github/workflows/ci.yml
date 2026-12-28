@@ -1987,8 +1987,8 @@ jobs:
           result = unittest.main(module=None, exit=False).result
           seen = set()
           unexpected = ((case, None) for case in result.unexpectedSuccesses)
-          for kind, cases in (('FAIL', result.failures), ('ERROR', result.errors),
-                              ('SKIP', result.skipped), ('UNEXPECTED', unexpected)):
+          for kind, cases in (('FAIL', result.failures), ('ERROR', result.errors), ('SKIP', result.skipped),
+                              ('XFAIL', result.expectedFailures), ('UNEXPECTED', unexpected)):
               for case, _ in cases:
                   # Discard subtest arguments. Fixture failures have a
                   # separate setUpClass (tests.test_file.Class) form.
@@ -2003,7 +2003,9 @@ jobs:
           report.close()
           if not result.testsRun and not result.skipped:
               raise SystemExit(5)
-          raise SystemExit(0 if result.wasSuccessful() and not result.skipped else 1)
+          # A known failure still leaves one of the declared tests unproved.
+          passed = result.wasSuccessful() and not result.skipped and not result.expectedFailures
+          raise SystemExit(0 if passed else 1)
           PY
           ) || status=$?
           if [ "$status" -ne 0 ]; then
