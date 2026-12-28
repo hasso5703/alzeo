@@ -353,6 +353,9 @@ themes.
   When replacing a complete pending update requires changing its companion files, the installer saves the
   previous set in `pending/.stage.*/previous/` until the replacement is verified. After an interruption,
   leave that directory alone. The installer rebuilds the wait from the selected version on the next run.
+  On 27B and Flash-Next, the command and chat template live in separate files. If the machine loses
+  power or the process is killed while installing, switching or applying a waiting update, they may
+  disagree. Run `./install.sh` again before the next Load or service restart and check the selected model.
 
   **What another project of the box keeps.** `~/.config/qwen38/library-keep` names, one per line, a repository
   (`owner/name`) or an image (one of its names, a digest reference by 12 characters of its digest or more, or its id),
