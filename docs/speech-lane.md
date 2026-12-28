@@ -48,11 +48,13 @@ It does not start speech or run the audio check. The separate
 
 The round trip leaves a service it found running in place. Before a
 temporary start it records the need to stop speech in `speech.restore`.
-It checks the service invocation before stopping it, including while
-systemd is waiting to restart it after a crash. If the start reply is
-lost, the installer looks for the matching start job in the system
-journal. If it cannot identify that invocation, it leaves the service
-alone and reports the failure.
+It uses the system journal to link a temporary start job to the service
+invocation and checks the invocation before stopping it, including while
+systemd is waiting to restart it after a crash. If the journal lacks
+start records, the installer skips the temporary start and reports a
+failed check. You can start speech yourself and retry the audio check
+with speech running. If the record goes missing during the start, the
+installer leaves the service alone and reports the failure.
 
 If a temporary start is unresolved, check `systemctl status qwen38-speech`
 and make sure no one is using the service. When it is safe to stop it,
