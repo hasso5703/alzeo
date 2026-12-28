@@ -6244,6 +6244,7 @@ def apply_pending_locked(unit: str):
                 if safe.returncode:
                     restore_proof()
                     return False, [f"{unit}: could not confirm a safe start. Let any startup finish, then retry. "
+                                   "If the listener cannot be verified, stop that lane first. "
                                    "If the service is out of date, finish ./install.sh. The wait is kept."], {"ok": False}
             # A timed-out sudo may leave an install process that finishes
             # after we read the unit. Keep the start blocked on that path.

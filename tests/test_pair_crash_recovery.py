@@ -109,6 +109,7 @@ case "$*" in
     state=$LIVE
     sub=start-pre
     invocation=1111
+    if [[ "$LIVE" == modern ]]; then state=inactive; sub=dead; fi
     if [[ "$LIVE" == active ]]; then sub=running; fi
     if [[ "$LIVE" == auto-restart* ]]; then state=activating; sub=$LIVE; fi
     if [[ -e "$HOME/restarted" ]]; then invocation=2222; fi
@@ -117,13 +118,50 @@ case "$*" in
   *ExecStart*) case "$LIVE" in
        modern) echo "{ argv[]=/bin/bash $CONFIG_DIR/lane-head.sh ${!#} http://127.0.0.1:30000/health ; }" ;;
        unknown) exit 1 ;;
-       *) echo "{ argv[]=/bin/bash -c exec docker run --port 30000 ; }" ;;
+       *) echo "{ argv[]=/bin/bash -c ${HEAD_CMD:-} exec docker run --port 30000 ; }" ;;
      esac ;;
   *ActiveState*) echo "$LIVE" ;;
   *InvocationID*) if [[ -e "$HOME/restarted" ]]; then echo 2222; else echo 1111; fi ;;
   *SubState*) echo start-pre ;;
   *) exit 99 ;;
 esac
+''')
+        self.stub("docker", r'''
+[[ "$1" == inspect && "${!#}" == "$EXPECTED" ]] || exit 99
+case "${OWNER:-}" in
+    error) exit 2 ;;
+    stopped) printf '%064d false host\n' 7 ;;
+    remote) printf '%064d true bridge\n' 7 ;;
+    malformed) echo "broken true host" ;;
+    *) printf '%064d true host\n' 7 ;;
+esac
+''')
+        self.stub("ss", r'''
+[[ "$*" == *"sport = :30000"* ]] || exit 99
+owner="${OWNER:-}"
+if [[ "$owner" == gone && -e "$HOME/probed" ]]; then exit 0; fi
+if [[ "$owner" == changed && -e "$HOME/probed" ]]; then owner=other; fi
+id=$(printf '%064d' 7)
+group="/system.slice/docker-$id.scope"
+address="127.0.0.1"
+case "$owner" in
+  missing) exit 0 ;;
+  unknown) group=/ ;;
+  nonlocal) address=192.0.2.1 ;;
+  other) group="/system.slice/docker-$(printf '%064d' 8).scope" ;;
+  device) group=/system.slice/app.service ;;
+  cgroupfs) group="/docker/$id" ;;
+  custom) group="/gpu.slice/docker-$id.scope" ;;
+  user) group="/user.slice/user-1000.slice/user@1000.service/app.slice/docker-$id.scope" ;;
+  truncated) group="/system.slice/docker-${id:0:12}.scope" ;;
+  mismatch) group="/gpu.slice/docker-$id.scope-else" ;;
+  wildcard) address=0.0.0.0 ;;
+  both) address='*' ;;
+  two) echo 'LISTEN 0 128 0.0.0.0:30000 0.0.0.0:* ino:25 cgroup:/system.slice/app.service <->' ;;
+  away) echo 'LISTEN 0 128 192.0.2.1:30000 0.0.0.0:* ino:25 cgroup:/system.slice/app.service <->' ;;
+esac
+echo "LISTEN 0 128 $address:30000 0.0.0.0:* ino:42 sk:c3 cgroup:$group <->"
+[[ "$owner" != partial ]] || exit 1
 ''')
         self.stub("curl", r'''
 [[ "$*" == *"http://127.0.0.1:30000/health"* ]] || exit 99
@@ -172,7 +210,7 @@ set -euo pipefail
 unit_install_lock "$1"
 unit_pair_mark "$1"
 unit_pair_clear "$1"
-''', "test", unit], cwd=self.home, env=dict(self.env, LIVE=live, REPLY_KIND=reply),
+''', "test", unit], cwd=self.home, env=dict(self.env, LIVE=live, REPLY_KIND=reply, EXPECTED=unit.removesuffix(".service")),
                               capture_output=True, timeout=10, text=True)
 
     def test_older_start_must_finish_before_a_writer_changes_the_template(self):
@@ -189,6 +227,29 @@ unit_pair_clear "$1"
                     self.assertEqual(p.returncode == 0, ok, p.stdout + p.stderr)
                     self.assertEqual(probe.exists(), live == "active")
                     self.assertFalse((self.cfg / (".start-" + unit) / "applying").exists())
+
+    def test_health_must_come_from_the_expected_container(self):
+        for unit in (SGL, FLASH):
+            for owner in ("other", "unknown", "missing", "nonlocal", "device", "stopped", "error",
+                          "remote", "malformed", "partial", "two", "gone", "changed",
+                          "truncated", "mismatch", "wildcard", "cgroupfs", "both", "away", "custom", "user"):
+                with self.subTest(unit=unit, owner=owner):
+                    self.env["OWNER"] = owner
+                    (self.home / "probed").unlink(missing_ok=True)
+                    result = self.mark(unit, "active", "200")
+                    self.assertEqual(result.returncode == 0, owner in ("wildcard", "cgroupfs", "both", "away", "custom", "user"),
+                                     result.stdout + result.stderr)
+                    self.assertFalse((self.cfg / (".start-" + unit) / "applying").exists())
+
+    def test_lane_head_may_have_started_before_start_locks_were_introduced(self):
+        for unit in (SGL, FLASH):
+            self.env["HEAD_CMD"] = f"/bin/bash {self.cfg}/lane-head.sh {unit} http://127.0.0.1:30000/health; "
+            for state, owner, ok in (("activating", "", False), ("active", "other", False),
+                                     ("active", "", True), ("inactive", "", True)):
+                with self.subTest(unit=unit, state=state, owner=owner):
+                    self.env["OWNER"] = owner
+                    result = self.mark(unit, state, "200")
+                    self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
 
     def test_an_outdated_start_hook_cannot_protect_a_switch(self):
         for script in ("engine-preflight.sh", "lane-head.sh"):

@@ -338,6 +338,7 @@ class TheHead(unittest.TestCase):
                 pass
 
         srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        self.addCleanup(srv.server_close)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.shutdown)
         curl = shutil.which("curl")

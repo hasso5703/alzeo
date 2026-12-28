@@ -941,6 +941,36 @@ unit_pair_held(){
     [[ "$start" -ef "/proc/self/fd/$pending_start_fd" ]] &&
     [ ! -L "$start/applying" ] && [ ! -L "$start/applying/installer" ]
 }
+# Both engines use host networking. A different program may already be
+# serving /health on that port while docker run is still starting. Match
+# the loopback listener to the running container without entering it.
+unit_pair_listener(){
+  local details id sockets port="$2"
+  details="$(timeout -k 1 3 docker inspect --type container \
+    --format '{{.Id}} {{.State.Running}} {{.HostConfig.NetworkMode}}' "${1%.service}" 2>/dev/null)" || return 1
+  id="${details%% *}"
+  [[ "$id" =~ ^[a-f0-9]{64}$ && "$details" = "$id true host" ]] || return 1
+  sockets="$(timeout -k 1 2 ss -H -O -ltne "sport = :$port" 2>/dev/null)" || return 1
+  awk -v port="$port" -v id="$id" '
+    $1 == "LISTEN" {
+      a=$4
+      if (!sub(":" port "$", "", a)) next
+      sub(/%[^]]*$/, "", a)
+      if (sub(/^\[::ffff:/, "", a)) sub(/\]$/, "", a)
+      if (a!="127.0.0.1" && a!="0.0.0.0" && a!="*") next
+      seen++
+      matched=0
+      # The parent can be a custom or per-user slice. Require the full
+      # container ID as the last component, with either Docker driver.
+      for (i=6; i<=NF; i++)
+        if ($i ~ /^cgroup:\// && ($i ~ ("/docker-" id "[.]scope$") || $i ~ ("/" id "$"))) matched++
+      if (matched!=1) unknown=1
+    }
+    END { exit !(seen && !unknown) }
+  ' <<< "$sockets" || return 1
+  printf '%s\n' "$id"
+}
+
 # Check after posting the block, before touching anything the engine reads.
 # A pending start may already have passed the old preflight. The loaded
 # command, not the file on disk, tells us which guard will run next.
@@ -962,14 +992,16 @@ unit_pair_start_safe(){
     return 1
   fi
   cmd="$(timeout -k 2 4 systemctl show -p ExecStart --value "$unit")" && [ -n "$cmd" ] || return 1
-  [[ "$cmd" != *"$CONFIG_DIR/lane-head.sh $unit "* ]] || return 0
-  if [ -L "$CONFIG_DIR/engine-preflight.sh" ] ||
+  # A current head will see the marker on its next start. Older versions
+  # of the same script did not take a lock. Check the current start too.
+  if [[ "$cmd" != *"$CONFIG_DIR/lane-head.sh $unit "* ]] && {
+     [ -L "$CONFIG_DIR/engine-preflight.sh" ] ||
      ! cmp -s "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" ||
      ! awk -v hook="$CONFIG_DIR/engine-preflight.sh" -v unit="$unit" '
        !sub(/^[[:space:]]*ExecStartPre[[:space:]]*=[[:space:]]*/, "") { next }
        $1 == "/bin/bash" && $2 == hook && $3 == unit && NF == 3 { ok=1 }
        END { exit !ok }
-     ' "$file"; then
+     ' "$file"; }; then
     echo "ERROR: run ./install.sh first to update engine-preflight.sh and the service." >&2
     return 1
   fi
@@ -994,8 +1026,11 @@ unit_pair_start_safe(){
       [[ "$cmd" =~ $port_arg ]] || return 1
       port="${BASH_REMATCH[1]}"
       (( port <= 65535 )) || return 1
+      local container after
+      container="$(unit_pair_listener "$unit" "$port")" || return 1
       status="$(curl -q --noproxy '*' -fsS -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null)" &&
         [ "$status" = 200 ] &&
+        after="$(unit_pair_listener "$unit" "$port")" && [ "$after" = "$container" ] &&
         status="$(timeout -k 2 4 systemctl show -p ActiveState,SubState,InvocationID "$unit")" &&
         [ "$status" = "$snapshot" ] ;;
     *) return 1 ;;
@@ -1019,7 +1054,7 @@ unit_pair_mark(){
   # An existing block may belong to a cockpit retry or identify a kept
   # checkpoint. Do not take it over until the update can actually proceed.
   if ! unit_pair_start_safe "$1"; then
-    echo "ERROR: could not confirm a safe start for $1. Let any startup finish, then retry." >&2
+    echo "ERROR: could not verify the start of $1. Let it finish and retry. If its listener cannot be verified, stop that lane first." >&2
     if (( unit_pair_created )); then
       unit_pair_clear "$1" || return 1
       unit_pair_created=0

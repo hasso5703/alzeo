@@ -751,6 +751,29 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         (self.pdir / installed.name).write_text(f"{command} --chat-template /out/{name}\n")
         return unit, installed, template
 
+    def test_start_check_timeout_before_any_write_restores_the_original_wait(self):
+        from unittest.mock import patch
+        unit, installed, template = self.pair()
+        marker = self.cp.CONFIG_DIR / (".start-" + unit) / "applying"
+        watched = [installed, template, self.pdir / (unit + ".base"), self.pdir / unit]
+        before = [f.read_bytes() for f in watched]
+        checking = []
+        run = self.cp.subprocess.run
+
+        def timeout(argv, **kwargs):
+            if argv[:2] == ["bash", "-c"] and "unit_pair_start_safe" in argv[2]:
+                checking.append(marker.is_dir())
+                raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+            return run(argv, **kwargs)
+
+        with patch.object(self.cp.subprocess, "run", timeout):
+            job = self.act(unit)
+        self.assertEqual(checking, [True])
+        self.assertEqual(job.status, "failed")
+        self.assertEqual([f.read_bytes() for f in watched], before)
+        self.assertFalse(marker.exists())
+        self.assertFalse(self.calls)
+
     def test_wait_retained_while_an_older_service_is_already_starting(self):
         import hashlib
         import tempfile
