@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.73.6 (2026-12-28): Safer removal of services and client settings
+
+**Service removal.** `./uninstall.sh` now checks that systemd has
+stopped the engines before taking down the memory guard. If a service
+cannot be stopped or its state cannot be verified, the script names it
+and stops before removing unit files. Some services may already be
+disabled. Check the named service and rerun the script. If you decline
+sudo, the launchers and Vibe profile stay with the services.
+
+**OpenCode.** Before deleting the API key, uninstall checks the standard
+OpenCode config files for references to the box configuration. If an
+edit fails or a reference remains, the script keeps the key and asks
+you to check the file. Custom settings such as disabled automatic
+compaction survive removal of the last Alzeo provider. Check any
+project or alternate config files yourself before uninstalling.
+See [Operations](docs/operations.md) for recovery steps.
+
+Finish running jobs before updating. This release keeps the inference
+engines and model weights unchanged.
+
 ## v1.73.5 (2026-12-28): Speech update recovery and download diagnostics
 
 **Speech.** Rerunning the speech installer after an interruption can now
