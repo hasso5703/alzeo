@@ -5476,7 +5476,7 @@ if [ "$LANE" = "flash" ]; then
   # rewritten only when it changes: the engine reads it at start, and a rewrite, even an
   # identical one, would make the next run restart a running engine (engine-inputs.py)
   # said as it is: an update that changed nothing here read "wrote" all the same
-  unit_pending_lock || die "could not lock the Flash launcher"
+  unit_install_lock "$UNIT_NAME" || die "could not lock the Flash launcher"
   unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
   unit_render_check "$CONFIG_DIR/launch-flash.sh" || exit 1
   unit_install_template check "$TMP_LAUNCH" "$CONFIG_DIR/launch-flash.sh" || exit 1
@@ -5517,7 +5517,7 @@ render_tpl "$UNIT_TPL" > "$TMP_UNIT"
 # Flash already holds the writer lock. Check the 27B generation before
 # restoring or patching the checkpoint used by the installed service.
 if [ "$LANE" != flash ]; then
-  unit_pending_lock || exit 1
+  unit_install_lock "$UNIT_NAME" || exit 1
   unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
   unit_render_check "$SGL_UNIT_PATH" || exit 1
   unit_install_template check "$TMP_UNIT" "$SGL_UNIT_PATH" || exit 1

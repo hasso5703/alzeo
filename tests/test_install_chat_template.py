@@ -41,6 +41,7 @@ forget_sudo_keeper(){ :; }
 check_lock(){ if flock -n "$CONFIG_DIR" true; then echo lost-lock >&2; exit 88; fi; }
 write_command(){
   check_lock
+  if [ "$CASE" = reload ]; then check_start_blocked; fi
   case "$CASE" in
     install-fails) return 1;;
     no-old) return 1;;
@@ -77,7 +78,16 @@ python3(){
 }
 PENDING_PUT=1
 invocation=$SGL_UNIT_PATH
-if [ "$LANE" = flash ]; then invocation="$CONFIG_DIR/launch-flash.sh"; fi
+if [ "$LANE" = flash ]; then invocation="$CONFIG_DIR/launch-flash.sh"; UNIT_NAME=qwen38-flash.service; fi
+lock_path="$CONFIG_DIR/.start-$UNIT_NAME"
+check_start_blocked(){
+  if [ ! -d "$lock_path" ] || flock -sn "$lock_path" true; then echo lost-start-lock >&2; exit 92; fi
+}
+if [ "$CASE" = starting ]; then
+  mkdir "$lock_path"
+  exec {engine}<"$lock_path"
+  flock -sn "$engine"
+fi
 case "$CASE" in
   wait-*) mkdir -p "$CONFIG_DIR/pending"; echo waiting > "$CONFIG_DIR/pending/${invocation##*/}${CASE#wait-}";;
 esac
@@ -115,6 +125,8 @@ mv(){
 class InstallChatTemplate(unittest.TestCase):
     def exercise(self, lane, case, foreground=False, waiting=False):
         body = FOREGROUND if foreground else SERVICE_CLEANUP + (FLASH if lane == "flash" else UNIT)
+        if case == "reload":
+            body += '\ncheck_start_blocked\nunit_pending_unlock\nflock -sn "$lock_path" true\n'
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             cfg = home / "cfg"
@@ -161,8 +173,11 @@ class InstallChatTemplate(unittest.TestCase):
                      "FOREGROUND": str(int(foreground)), "LANE": lane, "CASE": case, "TARGET": str(target)})
             output = result.stdout + result.stderr
             self.assertNotIn("lost-lock", output)
-            succeeds = case in ("success", "same", "same-command", "keep", "on-demand", "fresh", "pending", "real", "aged")
+            succeeds = case in ("success", "same", "same-command", "keep", "on-demand", "fresh", "pending", "real", "aged", "reload")
             self.assertEqual(result.returncode == 0, succeeds, output)
+            if case == "starting":
+                self.assertIn("starting", output)
+                self.assertNotIn("config", (home / "events").read_text())
             if waiting:
                 self.assertEqual({p.name: p.read_text() for p in pending.iterdir()}, {} if succeeds else saved)
             if case.startswith("switch-"):
@@ -220,6 +235,14 @@ class InstallChatTemplate(unittest.TestCase):
             for case in ("switch-before", "switch-after", "edited"):
                 with self.subTest(lane=lane, foreground=foreground, case=case):
                     self.exercise(lane, case, foreground)
+
+    def test_service_publication_and_start_are_exclusive_through_daemon_reload(self):
+        for lane in ("27b", "flash"):
+            for case in ("starting", "reload"):
+                with self.subTest(lane=lane, case=case):
+                    self.exercise(lane, case)
+        block = section('unit_put_locked "$TMP_UNIT"', 'sudo systemctl daemon-reload')
+        self.assertNotIn("unit_pending_unlock", block)
 
     def test_failures_and_pending_updates_keep_the_installed_template(self):
         for lane, foreground in (("27b", False), ("flash", False), ("27b", True)):

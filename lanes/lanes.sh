@@ -311,6 +311,7 @@ UNIT_DEP_KEYS='^(Description|Documentation|Wants|Requires|Requisite|BindsTo|Part
 # Share the config directory lock with the cockpit, without a lock file to
 # replace or remove. Fail fast even when invoked by another installer. Hold it
 # only in the writing shell or subshell, never while waiting for another writer.
+pending_start_fd=""
 unit_pending_lock(){
   local dir="${CONFIG_DIR:-$HOME/.config/qwen38}"
   mkdir -p "$dir" && exec {pending_fd}<"$dir" || return 1
@@ -320,7 +321,27 @@ unit_pending_lock(){
     return 1
   fi
 }
+unit_install_lock(){
+  # When installing a pair, also exclude a concurrent restart through
+  # daemon-reload. After a rename the manager still has the old command.
+  local start
+  case "${1:-}" in
+    qwen38-sglang.service|qwen38-flash.service) start="$CONFIG_DIR/.start-$1" ;;
+    *) return 1 ;;
+  esac
+  unit_pending_lock || return 1
+  if ! (umask 077; mkdir -p -- "$start") || [ -L "$start" ] ||
+     ! exec {pending_start_fd}<"$start" || ! flock -n "$pending_start_fd"; then
+    unit_pending_unlock
+    echo "ERROR: cannot lock $1. If the engine is starting, let it finish or stop it, then retry." >&2
+    return 1
+  fi
+}
 unit_pending_unlock(){
+  if [ -n "$pending_start_fd" ]; then
+    exec {pending_start_fd}<&-
+    pending_start_fd=""
+  fi
   exec {pending_fd}<&-
 }
 # Rendering can outlive a competing update. Record the inputs before the

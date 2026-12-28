@@ -357,7 +357,8 @@ themes.
   power or the process is killed while installing, switching or applying a waiting update, they may
   disagree. Run `./install.sh` again before the next Load or service restart and check the selected model.
   If a 27B or Flash-Next service is already starting, including while it waits for its disk, the cockpit
-  keeps its waiting update. Let the engine answer or stop the service before retrying the Load.
+  keeps its waiting update and the installer refuses to replace its settings. Let the engine answer
+  or stop the service before retrying the Load or installation.
   While the cockpit applies a waiting 27B or Flash-Next command, it marks the update as incomplete.
   If the next start finds that mark it stops before launching the engine. Let any active Load finish.
   If the Load was interrupted, use the same repair procedure. Keep the `.prev` copy of the previous
