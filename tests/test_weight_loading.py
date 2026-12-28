@@ -300,3 +300,7 @@ lane_prune_images(){ :; }
                     plan = conformity.plan(cfg, "27b", units_dir=self.home)
                     self.assertFalse(any("pending" in row for row in plan if row["knob"] == key))
                     self.assertEqual(self.render(lane), versions[installed])
+
+
+if __name__ == "__main__":
+    unittest.main()
