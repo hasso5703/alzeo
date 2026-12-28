@@ -1014,6 +1014,34 @@ class ReasoningTest(unittest.TestCase):
                     with self.subTest(flash=flash, value=value, length=len(content)):
                         self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
 
+    def test_escaped_output_before_metadata_is_still_a_source(self):
+        user = dict(role="user", content="Explain what went wrong with this file.")
+        for flash in (True, False):
+            chunk = self.flash_chunk if flash else chat
+            for cycle in ("Déjà résolu. ", r"C:\temp\folder\file.py "):
+                guard = self.flash_guard() if flash else self.proxy.ReasoningLoopGuard(False)
+                self.assertTrue(guard.feed(chunk(cycle * 850)))
+                output = "stdout: " + json.dumps(cycle * 850)
+                meta = '\n{"exit_code":0}'
+                for content in (output, output + meta, json.dumps({"stdout": output + meta}),
+                                [dict(type="text", text=t) for t in (output[:11], output[11:], meta)]):
+                    tool = dict(role="tool", content=content)
+                    with self.subTest(flash=flash, cycle=cycle, length=len(content)):
+                        self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
+                for output in (r'log: "Montr\u00e9al"', r'stdout: "C:\\files\\sample.py"'):
+                    tool = dict(role="tool", content=output + meta)
+                    self.assertFalse(guard.copies_request(dict(messages=[user, tool, user])))
+                for content in (json.dumps({"stdout": json.dumps({"result": json.dumps({"path": cycle * 850})})}),
+                                "result: " + json.dumps(cycle * 3550)):
+                    tool = dict(role="tool", content=content)
+                    with self.subTest(flash=flash, value=cycle, length=len(content)):
+                        self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
+
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
+        tool = dict(role="tool", content=r'Code: \u005a\u0058' + '\n{"count":4035}')
+        self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
+
     def test_escaped_whitespace_in_short_label(self):
         guard = self.flash_guard()
         self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
@@ -1086,6 +1114,22 @@ class ReasoningTest(unittest.TestCase):
                 self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=text)])))
         call = dict(type="tool_use", input={"text": "x" * 65536 + "\\"})
         self.assertIsNone(guard._tool_sources(dict(messages=[dict(role="assistant", content=[call])]), None))
+
+    def test_column_transforms_are_not_diagnostic_requests(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("FR " * 4035)))
+        for instruction in ("Change each line to the ISO country code for France.",
+                            "Modifie chaque ligne pour mettre le code pays de la France.",
+                            "Correct each row to use the country code for France.",
+                            "Check each line and give the ISO country code for France.",
+                            "Change each line to the ISO country code for France and separate the results with spaces."):
+            extra = "\nInput summary: 4035 identical records in this batch."
+            for content in (instruction, instruction + extra, [{"text": instruction}, {"text": extra}]):
+                with self.subTest(prompt=instruction, blocks=isinstance(content, list)):
+                    self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=content)])))
+        more = [{"text": "Fix the parser of ISO country codes."},
+                {"text": " Then give the resulting values for 4035 records."}]
+        self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=more)])))
 
     def test_source_scan_budget_is_shared_across_calls_and_results(self):
         guard = self.flash_guard()

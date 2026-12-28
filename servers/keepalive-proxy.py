@@ -8355,6 +8355,7 @@ class ReasoningLoopGuard:
     _embedded_json = re.compile(r'[\[{]\s{0,32}"')
     _diagnostic = re.compile(r"^\s*(?:please\s+)?(?:fix|check|explain|debug|change|correct|inspect|"
                              r"vérifie|corrige|explique|modifie)\b")
+    _layout = re.compile(r"\b(?:indentation|parser|grid|align\w*|layout|décalage|affichage)\b")
     _unicode_escape = re.compile(r"\\{1,8}u([0-9a-fA-F]{4})")
     _times_x = re.compile(r"x\b")
     _multiplier = re.compile(r"\d\s{0,8}(?:fois|times|mal\b|veces|volte|回|次|раз|x\b|×)")
@@ -8372,7 +8373,7 @@ class ReasoningLoopGuard:
                     and cls._multiplier.search(lower)))
 
     @classmethod
-    def _column_task(cls, text):
+    def _column_task(cls, text, single):
         if not ("status column" in text or "each line" in text or "deux lettres" in text
                 or (" row" in text and any(c in text for c in ("each row", "every row", "per row")))
                 or ("code" in text and any(c in text for c in ("country codes", "codes pays", "colonne de codes")))
@@ -8380,7 +8381,7 @@ class ReasoningLoopGuard:
             return False
         # A short request to debug layout is not a request to emit a
         # column. Keep numbers, output instructions and mixed tasks safe.
-        return (len(text) > 256 or not cls._diagnostic.match(text)
+        return (not single or len(text) > 256 or not cls._diagnostic.match(text) or not cls._layout.search(text)
                 or any(c.isdigit() or c in ".!?;\n" for c in text.strip().rstrip(".!?"))
                 or any(c in text for c in ("emit", "write", "return", "print", "output", "generate", "expand",
                                            "fill ", "list ", "donne", "affiche", "écri", "produi", "génèr")))
@@ -8466,6 +8467,20 @@ class ReasoningLoopGuard:
                     values.append(item)
             return True
 
+        def embedded(text, start, nested=False):
+            # A tool may print a quoted JSON string, then a separate
+            # metadata object. Do not lose escapes before that object.
+            prefix = text[:start.start()] if start else text
+            if "\\" in prefix:
+                quote = prefix.find('"')
+                if quote >= 0 and "\\" in prefix[quote:]:
+                    if not collect(prefix[quote:]):
+                        return False
+                    prefix = prefix[:quote]
+                if not nested and "\\u" in prefix:
+                    values.append(prefix)
+            return start is None or collect(text[start.start():])
+
         def result_text(parts):
             # A file read may split one JSON document across text blocks.
             # Join only bounded results with possible escapes, off the relay.
@@ -8482,7 +8497,7 @@ class ReasoningLoopGuard:
                 # in the same block or across a split in the document.
                 start = self._embedded_json.search(text)
                 if start:
-                    return collect(text[start.start():])
+                    return embedded(text, start)
             # A later block may be a separate JSON string or array.
             for word in words[1:]:
                 if "\\" in word and word[:65536].lstrip().startswith(("{", "[", '"')) and not collect(word):
@@ -8491,6 +8506,7 @@ class ReasoningLoopGuard:
                 # Large plain logs often contain paths. An ambiguous JSON
                 # document or Unicode escape still disables intervention.
                 prefix = tail = ""
+                quoted = False
                 for word in words:
                     for pos in range(0, len(word), 16384):
                         if deadline is not None and deadline.expired():
@@ -8501,13 +8517,14 @@ class ReasoningLoopGuard:
                             if prefix in ("{", "[", '"'):
                                 return False
                         part = tail + piece
+                        quoted |= '"' in piece
+                        if quoted and "\\" in piece:
+                            return False
                         if self._embedded_json.search(part) or ("\\u" in part and self._unicode_escape.search(part)):
                             return False
                         tail = part[-33:]
                 return True
-            if "\\u" in text:
-                values.append(text)
-            return True
+            return embedded(text, None)
 
         for message in messages:
             if not isinstance(message, dict) or (deadline is not None and deadline.expired()):
@@ -8550,14 +8567,17 @@ class ReasoningLoopGuard:
                     return None
         if not values and not keys:
             return request
-        # A stdout field may itself hold a serialized file. Inspect one
-        # additional layer under the same parse and field budgets.
-        for value in tuple(values):
+        # A stdout field may itself hold a serialized file. Each new
+        # parse spends the same character and field budgets. Walk the growing
+        # list iteratively so nested strings cannot exhaust the stack.
+        index = 0
+        while index < len(values):
+            value = values[index]
+            index += 1
             if "\\" in value:
                 if len(value) > 65536 or (deadline is not None and deadline.expired()):
                     return None
-                start = self._embedded_json.search(value)
-                if start and not collect(value[start.start():]):
+                if not embedded(value, self._embedded_json.search(value), nested=True):
                     return None
         # Reveal remaining Unicode escapes for the veto only.
         decoded = []
@@ -8633,7 +8653,7 @@ class ReasoningLoopGuard:
                     if self._task_cue(sample, following):
                         return True
                     if term and stripped:
-                        if self._column_task(sample):
+                        if self._column_task(sample, len(blocks) == 1 and len(text) <= 256):
                             return True
                         continues = following[:1].isalnum() or following.startswith("_")
                         if term[0] in chunk and term[1] in chunk:
