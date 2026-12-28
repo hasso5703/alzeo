@@ -322,8 +322,10 @@ If a second attempt loops, inspect the task and context before continuing.
   user messages or tool results, even if the agent requested the fragments
   in separate turns. Visible answers, tool calls,
   mixed channels and ambiguous events end monitoring for that stream.
-- A background worker uses a bounded queue. If the worker cannot start or
-  drops an event, that stream continues without the guard. If the client has
+- A background worker uses a bounded queue. A second worker can check
+  large Flash-Next requests after a match. Both queues are bounded.
+  If a worker cannot start or drops an event, that stream continues
+  without the guard. If the client has
   already received another event, an old match cannot stop the stream.
   The guard keeps a short reasoning window in memory. It never writes the
   passage or the prompt to the journal.

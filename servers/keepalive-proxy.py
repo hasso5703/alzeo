@@ -8331,16 +8331,18 @@ class ReasoningLoopGuard:
         "analyse le raisonnement", "inspect the reasoning", "wiederhol", "schleife", "repite",
         "ripet", "повтор", "цикл", "重复", "重複", "繰り返", "반복", "تكرار",
     )
-    _command = re.compile(r"\b(?:trace|traces|tracé|rle)\b")
+    _command = re.compile(r"\b(?:trace|traces|tracé|rle|acronyme?s?|sigles?)\b")
+    _operation = re.compile(r"loop(?!back)|copy(?!right)")
     _times_x = re.compile(r"x\b")
     _multiplier = re.compile(r"\d\s{0,8}(?:fois|times|mal\b|veces|volte|回|次|раз|x\b|×)")
 
     @classmethod
-    def _task_cue(cls, lower):
+    def _task_cue(cls, lower, following=""):
         return (any(cue in lower for cue in cls._task_cues)
-                or ("loop" in lower and "loop" in lower.replace("loopback", " "))
-                or ("copy" in lower and "copy" in lower.replace("copyright", " "))
-                or (("trac" in lower or "rle" in lower) and cls._command.search(lower))
+                or (("loop" in lower or "copy" in lower) and any(
+                    m.end() <= len(lower) for m in cls._operation.finditer(lower + following)))
+                or (("trac" in lower or "rle" in lower or "acronym" in lower or "sigle" in lower) and any(
+                    m.end() <= len(lower) for m in cls._command.finditer(lower + following)))
                 or ((cls._times_x.search(lower) or any(c in lower for c in
                      ("fois", "times", "mal", "veces", "volte", "回", "次", "раз", "×")))
                     and cls._multiplier.search(lower)))
@@ -8387,36 +8389,99 @@ class ReasoningLoopGuard:
         burst = re.compile(r"(?<!\w)" + cycle * (minimum - 1) + word + r"(?!\w)")
         return word if burst.search(tail, max(0, end-512), end) else None
 
-    def _call_strings(self, calls):
-        # A previous tool input may be the source being inspected. Read
-        # decoded strings so escaped whitespace cannot hide a quoted word.
-        if not isinstance(calls, list) or len(calls) > 128:
+    def _tool_sources(self, request, deadline):
+        """Add decoded tool text to the local copy check, never to the wire request."""
+        messages = request.get("messages")
+        if not isinstance(messages, list):
+            return request
+        if len(messages) > 4096:
             return None
-        result = []
+        values, keys = [], []
         remaining = 4096
-        for call in calls:
-            if not isinstance(call, dict) or self.task_deadline.expired():
-                return None
-            fn = call.get("function")
-            args = fn.get("arguments") if isinstance(fn, dict) else None
-            if isinstance(args, str) and len(args) <= 65536:
+
+        def collect(value, arguments=False):
+            nonlocal remaining
+            if isinstance(value, str):
+                if len(value) > 65536:
+                    return False
                 try:
-                    args = self._decoder.decode(args)
+                    value = self._decoder.decode(value)
                 except (ValueError, RecursionError):
-                    return None
-            if not isinstance(args, dict):
-                return None
-            stack = [args]
+                    return False
+            if arguments and not isinstance(value, dict):
+                return False
+            stack = [value]
             while stack:
-                value = stack.pop()
-                if isinstance(value, (dict, list)):
-                    remaining -= len(value)
-                    if remaining < 0 or self.task_deadline.expired():
+                item = stack.pop()
+                if isinstance(item, (dict, list)):
+                    remaining -= len(item)
+                    if remaining < 0 or (deadline is not None and deadline.expired()):
+                        return False
+                    if isinstance(item, dict):
+                        keys.extend(item)
+                        stack.extend(reversed(item.values()))
+                    else:
+                        stack.extend(reversed(item))
+                elif isinstance(item, str):
+                    values.append(item)
+            return True
+
+        for message in messages:
+            if not isinstance(message, dict) or (deadline is not None and deadline.expired()):
+                return None
+            role = message.get("role")
+            if role == "assistant":
+                calls = message.get("tool_calls") or []
+                if message.get("function_call"):
+                    if calls:
                         return None
-                    stack.extend(reversed(value.values() if isinstance(value, dict) else value))
-                elif isinstance(value, str):
-                    result.append(value)
-        return result
+                    calls = [{"function": message["function_call"]}]
+                if not isinstance(calls, list) or len(calls) > 128:
+                    return None
+                remaining -= len(calls)
+                if remaining < 0:
+                    return None
+                for call in calls:
+                    fn = call.get("function") if isinstance(call, dict) else None
+                    if not isinstance(fn, dict) or not collect(fn.get("arguments"), arguments=True):
+                        return None
+            if role not in ("tool", "user", "assistant"):
+                continue
+            content = message.get("content")
+            blocks = content if isinstance(content, list) else [content]
+            remaining -= len(blocks)
+            if remaining < 0:
+                return None
+            for block in blocks:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    if not collect(block.get("input"), arguments=True):
+                        return None
+                result = isinstance(block, dict) and block.get("type") == "tool_result"
+                if not result and role != "tool":
+                    continue
+                body = block.get("content") if result else block
+                parts = body if isinstance(body, list) else [body]
+                if isinstance(body, list):
+                    remaining -= len(parts)
+                    if remaining < 0:
+                        return None
+                for part in parts:
+                    text = part.get("text") if isinstance(part, dict) else part
+                    # Plain tool output is already scanned. Only parse a
+                    # second layer for JSON with possible escape sequences.
+                    if isinstance(text, str) and "\\" in text:
+                        prefix = text[:65536].lstrip()
+                        if not prefix and len(text) > 65536:
+                            return None
+                        if prefix.startswith(("{", "[", '"')) and not collect(text):
+                            return None
+        if not values and not keys:
+            return request
+        # A key may itself be the code being expanded. Keep keys separate
+        # so they cannot interrupt a passage split across adjacent values.
+        blocks = [{"text": v} for v in itertools.chain(values, keys)]
+        extra = {"role": "assistant", "content": blocks}
+        return dict(request, messages=[*messages, extra])
 
     def _word_task(self, messages):
         if not isinstance(messages, list) or not messages or len(messages) > 4096:
@@ -8425,7 +8490,7 @@ class ReasoningLoopGuard:
         term = self.word.casefold() if self.word else ""
         # A literal prefix keeps the scan fast. Look ahead for the second
         # letter so adjacent candidates in "AZ Z Z" can overlap.
-        pair = re.compile(term[0] + r"(?=\s*" + term[1] + r"\b)") if term else None
+        pair = re.compile(term[0] + r"(?=\s*(" + term[1] + r")\b)") if term else None
         pending = tool_pending = False
         carry = ""
         for message in messages:
@@ -8436,50 +8501,53 @@ class ReasoningLoopGuard:
                 return True
             content = message.get("content")
             blocks = content if isinstance(content, list) else [content]
-            if role == "assistant":
-                if not content:
-                    blocks = []
-                if term and (message.get("tool_calls") or message.get("function_call")):
-                    calls = message.get("tool_calls") or []
-                    if message.get("function_call"):
-                        if calls:
-                            return True
-                        calls = [{"function": message["function_call"]}]
-                    strings = self._call_strings(calls)
-                    if strings is None:
-                        return True
-                    blocks = [*blocks, *strings]
-                if not blocks:
-                    continue
+            if role == "assistant" and not content:
+                continue
             previous = carry, pending
             if not blocks or len(blocks) > 4096:
                 return True
             nonempty = False
-            for block in blocks:
-                text = block.get("text") if isinstance(block, dict) else block
-                if not isinstance(text, str) or self.task_deadline.expired():
-                    return True
+            texts = [b.get("text") if isinstance(b, dict) else b for b in blocks]
+            if not all(isinstance(t, str) for t in texts):
+                return True
+            texts = [t for t in texts if t]
+            for idx, text in enumerate(texts):
                 for pos in range(0, len(text), 4096):
                     if self.task_deadline.expired():
                         return True
                     chunk = text[pos:pos+4096].casefold()
+                    # A split in a word such as copy|right or ZX|ing
+                    # is not an instruction or a standalone two-letter
+                    # code. Inspect the next few characters, never the
+                    # next message or a separate JSON field.
+                    following = text[pos+4096:pos+4104]
+                    if role != "assistant" and len(following) < 8:
+                        for piece in texts[idx+1:idx+9]:
+                            following += piece[:8]
+                            if len(following) >= 8:
+                                break
+                    following = following.casefold()
                     stripped = chunk.strip()
                     nonempty |= bool(stripped)
                     # Carry a partial instruction or word across adjacent
                     # blocks and tool results, even with an assistant turn.
                     sample = carry + chunk
-                    if self._task_cue(sample):
+                    if self._task_cue(sample, following):
                         return True
                     if term and stripped:
+                        continues = following[:1].isalnum() or following.startswith("_")
                         if term[0] in chunk and term[1] in chunk:
                             for match in pair.finditer(chunk):
+                                if match.end(1) == len(chunk) and continues:
+                                    continue
                                 if not match.start() or not re.match(r"\w", chunk[match.start()-1]):
                                     return True
                         # A block boundary can separate the two letters.
                         # A previous user's last word must not be joined to
                         # the start of the first tool result.
                         if ((pending or (role == "tool" and tool_pending)) and stripped[0] == term[1]
-                                and (len(stripped) == 1 or not re.match(r"\w", stripped[1]))):
+                                and (len(stripped) == 1 and (chunk[-1].isspace() or not continues)
+                                     or len(stripped) > 1 and not re.match(r"\w", stripped[1]))):
                             return True
                         pending = stripped[-1] == term[0] and (
                             len(stripped) == 1 or not re.match(r"\w", stripped[-2]))
@@ -8521,8 +8589,9 @@ class ReasoningLoopGuard:
                                            "structured_outputs", "guided_json", "guided_regex", "guided_grammar")):
                 return True
             deadline = self.task_deadline = _CopyBudget(self.request_size, ReasoningLane.jobs)
-            if self._word_task(messages):
-                return True
+        request = self._tool_sources(request, deadline)
+        if request is None or (self.flash and self._word_task(request.get("messages"))):
+            return True
         if self.period == 3:
             # A single standalone term has already vetoed the hit. Look
             # for adjacent copies in all cases and across split results.
@@ -8572,7 +8641,8 @@ class ReasoningLoopGuard:
         anchors = tuple(ring[i:i+step] for i in range(0, len(compact), step))
         if size * len(anchors) > 96 * 1024 * 1024:
             return False
-        return not self._request_contains(request, anchors, (), deadline)
+        request = self._tool_sources(request, deadline)
+        return request is not None and not self._request_contains(request, anchors, (), deadline)
 
     def _request_contains(self, request, pieces, excerpts, deadline=None):
         stack = [request]
