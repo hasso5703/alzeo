@@ -599,6 +599,96 @@ class ReasoningTest(unittest.TestCase):
                 self.assertEqual(sum(bool(x) for x in hits), 1)
                 self.assertIn(27, hits)
 
+    def test_one_two_letter_word_repeated_4035_times_is_observed_once(self):
+        text = " ".join(["ZX"] * 4035)
+        for key in ("reasoning_content", "reasoning"):
+            for size in (1, 2, 3, 7, 512, len(text)):
+                with self.subTest(key=key, size=size):
+                    watch = self.proxy.ReasoningWatch()
+                    guard = self.proxy.ReasoningLoopGuard(False)
+                    hits = []
+                    for i in range(0, len(text), size):
+                        record = chat(text[i:i+size], key)
+                        period = watch.feed(record)
+                        if period:
+                            self.assertGreaterEqual(i + size, 8192)
+                            hits.append(period)
+                        self.assertFalse(guard.feed(record))
+                    self.assertEqual(hits, [1])
+
+    def test_one_word_requires_the_same_letters_and_spaces_from_the_start(self):
+        run = "ZX " * 4035
+        samples = [run[:8191], "I am reviewing a trace. " + run, '"' + run + '"',
+                   '{"status":"' + run + '"}', "<data>" + run, "ZX " * 2500 + "ZY " + run]
+        samples += [s * 4035 for s in ("Z ", "ZXY ", "Z1 ", "Zx ", "zx ", "ZÉ ",
+                                       "ZX,", "ZX\n", "ZX\t", "ZX  ", "ZX\u00a0", "ZX")]
+        for sample in samples:
+            with self.subTest(start=sample[:10], length=len(sample)):
+                self.assertFalse(self.proxy.ReasoningWatch().feed(chat(sample)))
+                self.assertFalse(self.proxy.ReasoningLoopGuard(False).feed(chat(sample)))
+        self.assertEqual(self.proxy.ReasoningWatch().feed(chat(run[:8192])), 1)
+
+    def test_one_word_does_not_span_visible_tool_or_ambiguous_events(self):
+        run = "ZX " * 4035
+        for record in (chat(run, "content"), chat([{"id": "call_1"}], "tool_calls"),
+                       chat({"name": "tool"}, "function_call"), chat(run, index=1),
+                       chat(run, "reasoning_content"), chat(run, "content", index=1),
+                       event({"choices": [{"index": 0, "delta": {"role": "assistant"}}]}),
+                       event({"choices": [{"index": 0, "delta": {"reasoning": run, "content": "answer"}}]}),
+                       event({"choices": [{"index": 0, "delta": {"reasoning": run, "reasoning_content": run}}]}),
+                       event({"choices": [{"index": 0, "delta": {"reasoning": run}, "finish_reason": "stop"}]}),
+                       event({"choices": [{}, {}]}), b"event: reset\n\n", b"data: {\n\n",
+                       chat(run).replace(b'"delta":', b'"delta":{"content":"shown"},"delta":'),
+                       b"\xef\xbb\xbf" + chat("answer", "content"), chat("ZX " * 23000)):
+            with self.subTest(start=record[:70]):
+                watch = self.proxy.ReasoningWatch()
+                self.assertFalse(watch.feed(chat("ZX " * 1000)))
+                self.assertFalse(watch.feed(record))
+                self.assertFalse(watch.feed(chat(run)))
+
+    def test_one_word_does_not_cross_a_change_of_identity(self):
+        model = "qwen3.8-flash-next"
+        start = {"model": model, "id": "test", "choices": [{"index": 0, "delta": {"role": "assistant"}}]}
+        delta = [{"index": 0, "delta": {"reasoning_content": "AB " * 4035}}]
+        for fields, expected in (({}, 1), ({"model": "other"}, 0), ({"id": "other"}, 0), ({"id": []}, 0)):
+            with self.subTest(fields=fields):
+                watch = self.proxy.ReasoningWatch()
+                self.assertFalse(watch.feed(event(start)))
+                self.assertFalse(watch.feed(b": keepalive\n\n"))
+                self.assertEqual(watch.feed(event(dict(start, choices=delta, **fields))), expected)
+
+    def test_agent_can_copy_a_loop_from_user_or_tool_and_continue_its_analysis(self):
+        import queue
+        task = {"role": "user", "content": "Diagnose this trace. Find the first repeated passage."}
+        for cycle in ("ZX ", "Let me think. ", self.phrase):
+            passage = cycle * (12000 // len(cycle) + 1)
+            for role in ("user", "tool"):
+                for width in (0, 1, 7):
+                    for phase in (0, 1, len(cycle) // 2, len(cycle) - 1):
+                        with self.subTest(period=len(cycle), role=role, width=width, phase=phase):
+                            # With fragmented blocks, supply just one copy.
+                            # A repeated-input heuristic alone cannot catch it.
+                            source = passage if not width else [
+                                {"type": "text", "text": cycle[i:i+width]}
+                                for i in range(0, len(cycle), width)]
+                            messages = [task, {"role": role, "content": source}]
+                            raw = json.dumps({"stream": True, "messages": messages}).encode()
+                            spool = self.proxy._Spool(1024)
+                            guard = self.proxy.ReasoningLoopGuard(False)
+                            lane = self.proxy.ReasoningLane(guard, self.proxy.ReasoningWatch(), raw, spool)
+                            with patch.object(self.proxy, "log"):
+                                for serial, text in enumerate(("I will inspect the trace. ",
+                                                               passage + cycle[:phase],
+                                                               "The next step changes the state."), 1):
+                                    lane.serial = serial
+                                    if lane.active:
+                                        lane.analyze(serial, chat(text, "reasoning_content"))
+                            if len(cycle) > 3:
+                                self.assertEqual(guard.period, len(cycle))
+                                self.assertIsNone(lane.guard)
+                            with self.assertRaises(queue.Empty):
+                                spool.get(0)
+
     def test_variants(self):
         watch = self.proxy.ReasoningWatch()
         text = "".join(self.phrase.replace("document", word) for word in

@@ -151,9 +151,15 @@ class Engine(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(b"data: " + json.dumps(data).encode() + end)
                 self.wfile.flush()
                 time.sleep(.1)
-            if body == "observe":
-                phrase = " ".join("term" + str(i) for i in range(32)) + " "
-                data = {"choices": [{"delta": {"reasoning": phrase * 7}}]}
+            if body in ("observe", "observe-word", "observe-word\n"):
+                if body.startswith("observe-word"):
+                    model = json.loads(raw)["model"]
+                    key = "reasoning" if model == "mistral-5-nano" else "reasoning_content"
+                    data = {"model": model, "id": "synthetic",
+                            "choices": [{"index": 0, "delta": {key: ("ZX " * 4035).rstrip()}}]}
+                else:
+                    phrase = " ".join("term" + str(i) for i in range(32)) + " "
+                    data = {"choices": [{"delta": {"reasoning": phrase * 7}}]}
                 record = b"data: " + json.dumps(data).encode() + b"\n\n"
                 self.wfile.write(record[:100])
                 self.wfile.flush()
@@ -543,7 +549,7 @@ class KeepaliveInjection(Base):
     def test_observer_preserves_the_stream(self):
         from unittest.mock import patch
 
-        def observe(mode):
+        def observe(mode, prompt="observe", **fields):
             with patch.dict(os.environ, {"ALZEO_OBSERVE_REASONING_LOOPS": mode}), patch.object(self.mod, "log") as log:
                 observed = threading.Event()
                 def signal(message):
@@ -551,7 +557,7 @@ class KeepaliveInjection(Base):
                         observed.set()
                 log.side_effect = signal
                 with patch.object(self.engine, "observed", observed if mode == "1" else None, create=True):
-                    records = self.sse_records(self.ask("observe"))
+                    records = self.sse_records(self.ask(prompt, **fields))
                 hits = [str(x) for x in log.call_args_list if "reasoning repetition candidate" in str(x)]
                 return records, hits
 
@@ -563,6 +569,23 @@ class KeepaliveInjection(Base):
         self.assertEqual(off, [])
         self.assertEqual(len(on), 1)
         self.assertNotIn("term", on[0])
+
+        for engine, model in (("sglang", "qwen3.8-flash-next"), ("vllm", "mistral-5-nano")):
+            with (self.subTest(engine=engine),
+                  patch.dict(self.mod._SERVED, names=(model,), engine=engine, ts=time.time()),
+                  patch.object(self.mod.H, "_post_abort") as abort):
+                original, off = observe("0", "observe-word", model=model, stream=True)
+                observed, on = observe("1", "observe-word", model=model, stream=True)
+                self.assertEqual(observed, original)
+                self.assertEqual(b"".join(observed).count(b"ZX"), 4035)
+                self.assertIn(b"hello", b"".join(observed))
+                self.assertIn(b"[DONE]", b"".join(observed))
+                self.assertEqual(off, [])
+                self.assertEqual(len(on), 1)
+                self.assertIn("period 1 word", on[0])
+                self.assertNotIn("ZX", on[0])
+                self.assertNotIn("synthetic", on[0])
+                abort.assert_not_called()
 
     def test_a_silent_engine_gets_keepalives_and_the_answer_still_arrives(self):
         got = self.ask(f"silent:{KEEPALIVE_S * 3:.2f}")

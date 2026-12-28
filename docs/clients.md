@@ -331,6 +331,17 @@ If a second attempt loops, inspect the task and context before continuing.
   `ALZEO_OBSERVE_REASONING_LOOPS=1` option logs potential repeated word
   patterns without their text. It never triggers a stop on its own.
 
+On Flash-Next with SGLang, the three NVFP4 variants share the served name
+`qwen3.8-flash-next`. To observe a suspected loop, set
+`ALZEO_OBSERVE_REASONING_LOOPS=1` in the proxy service environment and
+restart the proxy. The observer also recognizes a single two-letter word
+in uppercase ASCII repeated with one space between copies. It requires
+at least 8,192 matching characters from the start of one chat reasoning
+channel (`reasoning_content` or `reasoning`). The journal reports a period
+of one word once per stream. An intentional repetition or a copied trace
+can produce the same signal. This pattern never triggers cancellation,
+including on Nano.
+
 To try it on other vLLM lanes, set `ALZEO_REASONING_GUARD=on`.
 On Qwen4, `ALZEO_QWEN4_REASONING_GUARD=1` also enables the guard for
 TensorFold and for SGLang chat completions. SGLang requires a verified

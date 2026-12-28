@@ -8592,7 +8592,8 @@ class ReasoningLane:
         if self.observer is not None:
             period = self.observer.feed(record)
             if period:
-                log(f"reasoning repetition candidate, period {period} words, observation only")
+                unit = "word" if period == 1 else "words"
+                log(f"reasoning repetition candidate, period {period} {unit}, observation only")
                 self.observer = None
         if self.guard is not None:
             hit = self.guard.feed(record)
@@ -8624,6 +8625,65 @@ class ReasoningLane:
             self.active = False
 
 
+class _RepeatedReasoningWord:
+    """Observe a single word from the start of one chat reasoning channel.
+
+    The ordinary observer folds case and discards separators. Check the raw
+    fragments first, retaining only two letters of the text and a count.
+    None retires this check permanently, including on a change of channel.
+    """
+    def __init__(self):
+        self.origin = None
+        self.channel = None
+        self.word = ""
+        self.count = 0
+
+    def feed(self, event):
+        choices = event.get("choices")
+        if (not isinstance(choices, list) or len(choices) != 1
+                or any(k in event for k in ("retract", "rollback", "reset", "replace", "delta", "error"))):
+            return None
+        # Do not keep IDs or join deltas across a change of identity.
+        identity = event.get("model", ""), event.get("id", "")
+        if not all(isinstance(s, str) for s in identity):
+            return None
+        origin = hash(identity)
+        if self.origin not in (None, origin):
+            return None
+        self.origin = origin
+        item = choices[0]
+        if (not isinstance(item, dict) or type(item.get("index")) is not int or item["index"] != 0
+                or item.get("finish_reason") is not None):
+            return None
+        delta = item.get("delta")
+        if not isinstance(delta, dict) or any(
+                v and k not in ("reasoning", "reasoning_content", "role") for k, v in delta.items()):
+            return None
+        role = delta.get("role")
+        if role is not None and (role != "assistant" or self.count):
+            return None
+        fields = [k for k in ("reasoning", "reasoning_content") if delta.get(k)]
+        if not fields:
+            return False
+        if len(fields) != 1 or self.channel not in (None, fields[0]):
+            return None
+        self.channel = fields[0]
+        text = delta[self.channel]
+        if not isinstance(text, str):
+            return None
+        if self.count < 2:
+            self.word += text[:2-self.count]
+            if not all("A" <= c <= "Z" for c in self.word):
+                return None
+        phase = self.count % 3
+        # A partial first word can only be one letter. All later fragments
+        # must align exactly, including each single ASCII space.
+        if len(self.word) == 2 and not ((self.word + " ") * (len(text)//3 + 2)).startswith(text, phase):
+            return None
+        self.count += len(text)
+        return self.count >= 8192
+
+
 class ReasoningWatch:
     """Observe one SSE stream without changing or retaining its answer.
 
@@ -8634,6 +8694,7 @@ class ReasoningWatch:
     def __init__(self):
         self.channels = {}
         self.reported = False
+        self.single = _RepeatedReasoningWord()
 
     @staticmethod
     def _period(words):
@@ -8705,14 +8766,29 @@ class ReasoningWatch:
 
     def feed(self, rec):
         if self.reported or len(rec) > 65536:
+            self.single = None
             return 0
-        for line in rec.splitlines():
+        lines = rec.splitlines()
+        if self.single and (sum(line.startswith(b"data:") for line in lines) > 1
+                            or any(line and not line.startswith((b"data:", b":")) for line in lines)):
+            self.single = None
+        for line in lines:
             if not line.startswith(b"data:"):
                 continue
             try:
-                j = json.loads(line[5:])
+                j = ReasoningLoopGuard.unambiguous(line[5:]) if self.single else json.loads(line[5:])
                 if not isinstance(j, dict):
+                    self.single = None
                     continue
+                if self.single:
+                    hit = self.single.feed(j)
+                    if hit is None:
+                        self.single = None
+                    elif hit:
+                        self.single = None
+                        self.reported = True
+                        self.channels.clear()
+                        return 1
                 choices = j.get("choices")
                 if isinstance(choices, list):
                     for ch in choices[:4]:
