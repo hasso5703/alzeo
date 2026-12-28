@@ -282,6 +282,9 @@ fi
 if [ "$#" = 5 ] && [ "$1 $2 $3" = "mv -fT --" ] && [ "$4" = "$stage" ] && [ "$5" = "$HOME/systemd/{unit}" ]; then
   exec mv -fT -- "$stage" "$5"
 fi
+if [ "$#" = 4 ] && [ "$1 $2 $3" = "touch -chm --" ] && [ "$4" = "$HOME/systemd/{unit}" ] && [ -f "$4" ]; then
+  exec touch -chm -- "$4"
+fi
 [ "$*" = "systemctl daemon-reload" ]
 ''')
         (bin_ / "systemctl").write_text(f'#!/bin/bash\necho "systemctl $*" >> "{log}"\nexit 0\n')
@@ -301,6 +304,7 @@ fi
                            env=dict(os.environ, PATH=f"{bin_}:/usr/bin:/bin", HOME=str(d)))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue((sd / unit).is_file())
+        self.assertIn(f"sudo touch -chm -- {sd / unit}\n", log.read_text())
         self.assertFalse(list(sd.glob(".alzeo-unit.*")))
         return log.read_text(), r.stdout
 

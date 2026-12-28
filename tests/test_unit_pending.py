@@ -397,6 +397,29 @@ class UnitPutOnAnUpdate(unittest.TestCase):
                 self.assertEqual(self.b.unit.read_bytes(), b"switched\n" if "switched" in fault else old)
                 self.assertEqual({f.name: f.read_bytes() for f in self.pending.parent.iterdir()}, before)
 
+    def test_a_failed_timestamp_after_publication_reports_the_change_and_clears_the_old_wait(self):
+        self.assertEqual(self.b.put(self.b.text(img=NEW_IMG)), "PUT=pending")
+        rendered = self.b.d / "candidate"
+        rendered.write_text(service("new command"))
+        fault = 'sudo(){ if [ "$1" = touch ]; then return 7; fi; "$@"; }'
+        r = self.b.sh(f'{fault}\nunit_put "{rendered}" "{self.b.unit}"')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("timestamp", r.stderr)
+        self.assertEqual(self.b.unit.read_bytes(), rendered.read_bytes())
+        self.assertFalse(list(self.pending.parent.iterdir()))
+        self.assertFalse(list(self.b.d.glob(".alzeo-unit.*")))
+
+    def test_a_unit_removed_before_touch_is_not_recreated_and_its_wait_is_kept(self):
+        self.assertEqual(self.b.put(self.b.text(img=NEW_IMG)), "PUT=pending")
+        before = {p.name: p.read_bytes() for p in self.pending.parent.iterdir()}
+        rendered = self.b.d / "candidate"
+        rendered.write_text(service("new command"))
+        fault = 'sudo(){ if [ "$1" = touch ]; then rm -- "$4"; fi; "$@"; }'
+        r = self.b.sh(f'{fault}\nunit_put "{rendered}" "{self.b.unit}"')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(self.b.unit.exists())
+        self.assertEqual({p.name: p.read_bytes() for p in self.pending.parent.iterdir()}, before)
+
     def test_snapshot_rejects_an_incomplete_wait_and_sees_replacements(self):
         self.b.put(self.b.text(img=NEW_IMG))
         snapshot = f'unit_pending_snapshot "{self.b.unit}"'

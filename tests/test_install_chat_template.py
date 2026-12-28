@@ -54,6 +54,7 @@ sudo(){
   case "$1" in
     install) if [ "$CASE" = partial ]; then printf 'torn\n' > "${!#}"; return 1; fi; "$@";;
     mv) write_command "$@";;
+    touch) [ "$*" = "touch -chm -- $SGL_UNIT_PATH" ] || exit 83; "$@";;
     mktemp|cmp|cat|rm) "$@";;
     *) exit 83;;
   esac

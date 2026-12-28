@@ -91,13 +91,14 @@ class TheUnitsOnlyRunToItsEnd(unittest.TestCase):
         self.assertFalse((home / "hf" / "hub").exists() and any((home / "hf" / "hub").iterdir()))
         # root for the unit and nothing else: not enabled, not started
         sudo = [c for c in calls if c.startswith("sudo ") and c not in ("sudo -n true", "sudo -v")]
-        self.assertEqual([c.split()[1] for c in sudo], ["mktemp", "install", "mv", "systemctl"], sudo)
+        self.assertEqual([c.split()[1] for c in sudo], ["mktemp", "install", "mv", "touch", "systemctl"], sudo)
         self.assertEqual(sudo[0], f"sudo mktemp -- {units}/.alzeo-unit.XXXXXXXX")
         self.assertTrue(sudo[1].startswith("sudo install -m 644 "), sudo)
         stage = pathlib.Path(sudo[1].rsplit(" ", 1)[1])
         self.assertEqual(stage.parent, units)
         self.assertRegex(stage.name, r"^\.alzeo-unit\.[a-zA-Z0-9]{8}$")
         self.assertEqual(sudo[2], f"sudo mv -fT -- {stage} {units / unit}")
+        self.assertEqual(sudo[3], f"sudo touch -chm -- {units / unit}")
         self.assertFalse(stage.exists())
         self.assertEqual(sudo[-1], "sudo systemctl daemon-reload")
         self.assertTrue((units / unit).is_file())

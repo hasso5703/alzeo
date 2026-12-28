@@ -368,6 +368,39 @@ class AUnitIsPutInPlaceDatedByWhatItsEngineReads(unittest.TestCase):
                 self.assertEqual(unit.read_text(), new)
                 self.assertGreater(unit.stat().st_mtime, time.time() - 60)
 
+    def test_an_engine_started_between_the_copy_and_rename_still_needs_the_new_unit(self):
+        box = Box()
+        old = box.unit.read_text()
+        for path in (box.unit, box.template, box.cfg / "api-key", box.config_json):
+            os.utime(path, (1_700_000_000, 1_700_000_000))
+        box.started = 1_700_000_200
+        self.assertEqual(box.run("running"), "yes")
+        rendered = box.t / "rendered"
+        rendered.write_text(old.replace("docker run", "docker run --rm"))
+        # Age the staged copy at the last possible moment. The restart
+        # still reads the old command even if someone touched the stage.
+        script = """
+            set -eu
+            . "$1/lanes/lanes.sh"
+            sudo(){
+                if [ "$1" = mv ]; then
+                    touch -m -d @1700000100 "$4"
+                    cp -- "$5" at-start
+                fi
+                "$@"
+            }
+            unit_put rendered "$2"
+        """
+        r = subprocess.run(["bash", "-c", script, "test", str(REPO), str(box.unit)], cwd=box.t,
+                           env={"HOME": str(box.t), "CONFIG_DIR": str(box.cfg), "PATH": "/usr/bin:/bin"},
+                           capture_output=True, text=True, timeout=10)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((box.t / "at-start").read_text(), old)
+        self.assertEqual(box.unit.read_bytes(), rendered.read_bytes())
+        self.assertEqual(box.run("running"), f"no: {box.unit} changed after {box.unit.name} started")
+        box.started = int(box.unit.stat().st_mtime)  # same second as publication
+        self.assertEqual(box.run("running"), "yes")
+
     def test_a_step_that_fails_stops_the_installer(self):
         # in $(...) a function does not stop at a failure under set -e: unit_put returns on each
         for fails, new in (("install", self.OLD.replace("/bin/true", "/bin/false")),

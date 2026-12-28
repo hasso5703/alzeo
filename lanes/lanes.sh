@@ -420,8 +420,8 @@ unit_put_waits(){  # $1 the rendered unit or launcher, $2 the one in place
 unit_checkpoint_rev(){  # $1 a unit, $2 the repository
   { grep -m1 -F "X-Checkpoint=$2@" "$1" 2>/dev/null || true; } | { grep -E '^X-Checkpoint=' || true; } | sed 's/.*@//'
 }
-# install(1) can truncate a live service before a failed copy. Write,
-# compare and set the date beside the destination, then rename in place.
+# install(1) can truncate a live service before a failed copy. Write
+# and compare beside the destination, then rename in place.
 # The random staging file is not a unit name, even on a forced shutdown.
 unit_staged_file=""
 unit_file_cleanup(){
@@ -431,7 +431,7 @@ unit_file_cleanup(){
   unit_staged_file=""
 }
 unit_put_file(){
-  local dir="${2%/*}" stage
+  local dir="${2%/*}" stage result=0
   [ "$dir" != "$2" ] || dir=.
   stage="$(sudo mktemp -- "$dir/.alzeo-unit.XXXXXXXX")" || return 1
   [[ "$stage" == "$dir"/.alzeo-unit.???????? && -f "$stage" && ! -L "$stage" ]] || return 1
@@ -440,8 +440,19 @@ unit_put_file(){
   if [ -n "${3:-}" ]; then sudo touch -m -d "@$3" "$stage" || return 1; fi
   unit_render_check "$2" || return 1
   if [ "$2" = "$unit_template_target" ]; then unit_install_template publish || return 1; fi
-  sudo mv -fT -- "$stage" "$2" && cmp -s "$1" "$2" || return 1
+  sudo mv -fT -- "$stage" "$2" || result=1
+  [ ! -e "$stage" ] && [ -f "$2" ] && [ ! -L "$2" ] && cmp -s "$1" "$2" || return 1
   unit_staged_file=""
+  # A restart before the rename still read the old command. Date a new
+  # command after publication, leaving an explicit dependency date alone.
+  if [ -z "${3:-}" ] && ! sudo touch -chm -- "$2"; then
+    echo "ERROR: installed $2 but could not refresh its timestamp. Reload systemd and restart the service before trusting its status." >&2
+    result=1
+  fi
+  # Even a late error can leave the verified new unit in place. Its
+  # previous wait is obsolete. Do not clear it for a missing or edited file.
+  [ -f "$2" ] && [ ! -L "$2" ] && cmp -s "$1" "$2" && unit_pending_clear "$2" || return 1
+  return "$result"
 }
 unit_put(){  # $1 the rendered unit, $2 where it goes (root's: read and written with sudo)
   ( trap unit_file_cleanup EXIT; unit_pending_lock && unit_put_locked "$@" && echo "$UNIT_PUT" )
@@ -489,11 +500,9 @@ unit_put_locked(){
   if [ -f "$2" ] && cmp -s <(sudo cat "$2" | grep -vE "$keys" || true) <(grep -vE "$keys" "$1" || true); then
     old="$(stat -c %Y "$2")" || return 1
     unit_put_file "$1" "$2" "$old" || return 1
-    unit_pending_clear "$2" || return 1
     UNIT_PUT=deps; return 0
   fi
   unit_put_file "$1" "$2" || return 1
-  unit_pending_clear "$2" || return 1
   UNIT_PUT=new
 }
 
