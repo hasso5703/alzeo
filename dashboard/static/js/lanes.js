@@ -35,7 +35,8 @@ function laneCard(unit){
     return b;
   });
   const pickLine = el('p', 'pick-line');
-  pick.append(...opts); pickBox.append(pickLab, pick, pickLine);
+  pick.append(...opts); pickBox.append(pickLab, pick);
+  if (opts.length > 1) pickBox.append(pickLine);
   // the arrow keys move the choice, as in any group of radio buttons, over the versions to be picked:
   // a disabled one took neither the click nor the focus, and the focus stayed (found in review, 2026-10-23)
   pick.addEventListener('keydown', ev => {
@@ -74,7 +75,7 @@ function laneCard(unit){
   more.addEventListener('click', () => { const open = rest.hidden; rest.hidden = !open; root.classList.toggle('open', open);
     more.setAttribute('aria-expanded', String(open)); setText(more, open ? 'Less' : 'More');
     more.setAttribute('aria-label', `${open ? 'Less' : 'More'} about ${LANE_NAME[unit]}`); });   // its name holds what it shows
-  root.append(head, grid); if (LANE_TARGETS[unit].length > 1) root.append(pickBox); root.append(actions, rest);
+  root.append(head, grid, opts.length > 1 ? pickBox : pickLine, actions, rest);
   c = {root, kind, main, more, rest, watch, h, state, desc, boot, why, target: LANE_TARGETS[unit][0], pickBox, opts, pickLine, load, stop, start, atBoot: boot_, bootRow, logs, right, hist, touched: false};
   // a choice holds the selector until the lane serves it; a journey not gone through
   // gives the selector back to the lane
@@ -105,7 +106,7 @@ function bootChart(box, e, unit){
   boots.forEach(b => { const bar = el('span'); bar.title = fmtDur(b); bar.style.cssText = `flex:0 0 18px; border-radius:4px 4px 2px 2px; height:${Math.max(6, 50 * b / mx).toFixed(0)}px; background:linear-gradient(180deg, var(--bootbar-top), var(--bootbar-bottom)); opacity:.85`; wrap.append(bar); });
   // one boot is said in the singular, with no median of one beside it
   const lab = el('p', 'help'); lab.textContent = boots.length === 1 ? `Last boot: ${fmtDur(boots[0])}.`
-    : `Last ${boots.length} boots: ${boots.map(fmtDur).join(', ')}. Median ${fmtDur(bootSeconds(unit))}.`;
+    : `Last ${boots.length} boots: ${boots.map(fmtDur).join(', ')}. Median ${fmtDur(bootMedian(boots))}.`;
   const row = el('div'); row.style.cssText = 'display:flex; gap:var(--s-4); align-items:flex-end; flex-wrap:wrap'; row.append(wrap, lab);
   box.append(row);
   const pool = lanePool(unit, e);
@@ -153,8 +154,14 @@ function renderLanes(){
     // is proposed for it, one that would download what it lacks and then drop it (review of v1.52.0, 2026-11-19)
     const stale = !!pendAll && pendAll.length > 0 && String(pendAll[0]).startsWith('stale:');
     const pend = stale ? null : pendAll;
-    setText(c.pickLine, `${TARGET_NAME[target]}.` + (TARGET_LINE[target] ? ` ${TARGET_LINE[target]}.` : '') + (live && target === served ? ' Serving now.' : '')
-      + (stale && String(pendAll[0]).startsWith('stale: incomplete') ? ' The incomplete update was kept. Run ./install.sh again before loading.'
+    const incomplete = stale && String(pendAll[0]).startsWith('stale: incomplete');
+    const repair = 'The incomplete update was kept. Run ./install.sh again before loading.';
+    // A single-target card has no picker. Keep its repair visible when collapsed.
+    c.pickLine.hidden = c.opts.length === 1 && !incomplete;
+    c.pickLine.classList.toggle('repair', incomplete);
+    setText(c.pickLine, c.opts.length === 1 ? (incomplete ? repair : '') :
+      `${TARGET_NAME[target]}.` + (TARGET_LINE[target] ? ` ${TARGET_LINE[target]}.` : '') + (live && target === served ? ' Serving now.' : '')
+      + (incomplete ? ' ' + repair
         : stale ? ' An update waited for its Load, but the unit in place changed since (a switch): it is dropped, and ./install.sh writes it again.'
         : pend ? ` An update waits for its Load, which downloads ${pend.length ? pend.join('; ') : 'what it lacks'}; until then it serves the release it served.` : ''));
     const on = !!e && (!UNIT_DOWN.has(st) || !!e.restarting);
@@ -228,7 +235,7 @@ function renderLanes(){
     // another checkpoint than the one serving, and the card named the next one as served
     const servesNow = servedTarget(unit), pending = !!(servesNow && e && e.target && servesNow !== e.target && F.model);
     // Keep the full estimate for planning, even if the watch uses a shorter series or the reference.
-    const bootLabel = e && e.usual && e.usual.n < (e.boots || []).length ? 'Historical median' : 'Boot takes';
+    const bootLabel = e && e.usual && startFiltered(e.usual, e) ? 'Historical median' : 'Boot takes';
     facts(c.right, [
       // '…' is a value on its way: once the lifecycle is in and names no checkpoint (a launch
       // file unreadable, a lane it does not list), it read '…' for good (found by the monkey

@@ -39,6 +39,23 @@ def run(test, body, **kw):
 
 
 class AStartSaysWhereItIs(unittest.TestCase):
+    def test_six_recent_starts_from_eight_are_not_confused_with_the_five_bars(self):
+        r = run(self, r"""
+        const values = {boots: [110, 180, 190, 200, 210], boot_count: 8, eta: 195};
+        const e = start('loading-weights', 60, W(), {...values, usual: {s: 185, n: 6, long: 232}});
+        box(e);
+        const filtered = [said().card, startLeft(I, e), readyIn(I)];
+        const all = start('loading-weights', 60, W(), {...values, usual: {s: 195, n: 8, long: 244}});
+        box(all);
+        report([filtered, [said().card, startLeft(I, all), readyIn(I)]]);""")
+        self.assertIn("Historical median", r[0][0])
+        self.assertIn("median of 6 recent starts", r[0][1])
+        self.assertNotIn("Historical median", r[1][0])
+        self.assertIn("median of 8 starts", r[1][1])
+        for card, _, planning in r:
+            self.assertIn("Median 3 min 10.", card)  # five bars
+            self.assertEqual(planning, "about 3 min 15")
+
     def test_distinguish_the_historical_median_from_the_active_watch(self):
         r = run(self, r"""
         const out = [];

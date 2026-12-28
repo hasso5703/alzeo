@@ -214,6 +214,17 @@ class FollowedStart(Base):
 
 
 class AStartThatBarelyMoves(FollowedStart):
+    def test_watch_counts_all_starts_even_when_only_five_are_drawn(self):
+        history = self.box / self.ck.HISTORY_FILE_NAME
+        starts = [1440, 1260, 108, 110, 180, 190, 200, 210]
+        history.write_text(json.dumps({INKLING: starts}))
+        engine = self.tick()
+        self.assertEqual(engine["boots"], starts[-5:])
+        self.assertEqual(engine["boot_count"], 8)
+        self.assertEqual(engine["usual"]["n"], 6)
+        self.assertEqual(engine["usual"]["s"], 185)
+        self.assertEqual(engine["eta"], 195)
+
     def test_slow_initial_start_and_rate_drift_produce_one_warning(self):
         history = self.box / self.ck.HISTORY_FILE_NAME
         history.write_text(json.dumps({INKLING: [377.0]}))

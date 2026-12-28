@@ -186,6 +186,28 @@ class AStaleWaitIsSaidBeforeTheLoad(unittest.TestCase):
 
     STALE = ["stale: the unit in place changed since this update waited (a switch); it is dropped, ./install.sh writes it again"]
 
+    def test_single_target_cards_show_the_repair_even_without_a_picker(self):
+        r = run(self, r"""
+        const names = [EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
+        const units = JSON.parse(JSON.stringify(UNITS)), pending = {};
+        for (const u of names) {
+          units.units[u] = {active: 'inactive', enabled: 'disabled'};
+          pending[u] = ['stale: incomplete update kept. Run ./install.sh again before loading.'];
+        }
+        feed({config: CONFIG, units, pending, lifecycle: life({})});
+        showView('lanes');
+        const cards = () => names.map(u => {
+          const c = LCARDS.get(u);
+          return [...c.root.children].filter(n => !n.hidden).map(n => n.textContent).join(' ');
+        });
+        const kept = cards();
+        feed({pending: {}});
+        report([kept, cards()]);""")
+        for card in r[0]:
+            self.assertIn("Run ./install.sh again before loading", card)
+        for card in r[1]:
+            self.assertNotIn("Run ./install.sh again before loading", card)
+
     def test_incomplete_wait_is_kept_and_not_offered(self):
         r = self.card(["stale: incomplete update kept. Run ./install.sh again before loading."])
         self.assertIn("incomplete update was kept", r["pick"])

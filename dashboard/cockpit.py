@@ -5528,6 +5528,9 @@ def collect_lifecycle():
                 READY_SINCE.pop(unit, None)
             witnessed = LIFE["witnessed"].get(unit, False)
         eta, usual = lc.eta_for(history, unit, booted), lc.boot_usual(history, unit, booted)
+        # Match the history used for the watch, before note_ready can add a
+        # start. Only the five most recent bars are sent to the chart.
+        boot_count = len(lc.boots_for(history, unit, booted))
         # this activation's own name: its InvocationID, its enter timestamp where systemd gave none
         life = d.get("InvocationID") or (enter_key if enter_key != "0" else "")
         starting = st["state"] in lc.TRANSITIONAL and st["state"] != "stopping"
@@ -5579,7 +5582,7 @@ def collect_lifecycle():
                          "restarts": int(d.get("NRestarts") or 0) if str(d.get("NRestarts", "")).isdigit() else 0,
                          "elapsed": round(elapsed, 1) if elapsed else None,
                          "state_elapsed": round(state_elapsed, 1) if state_elapsed is not None else None,
-                         "eta": eta,
+                         "eta": eta, "boot_count": boot_count,
                          # what a start usually takes here, and the one under way as it goes
                          "usual": usual, "watch": watch,
                          # the last one, when it ended before it was ready

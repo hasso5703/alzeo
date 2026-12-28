@@ -484,10 +484,16 @@ const transcribeServing = () => { const s = servingEngine(); return !!s && s[0] 
 // answering on its own port: only at ready or degraded, like the capsule of the Now view, so a copied
 // test is not offered while the lane boots and its curl would fail (review of v1.53.0, 2026-11-19)
 const transcribeReady = () => { const s = servingEngine(); return !!s && s[0] === TRANSCRIBE_UNIT && (s[1].state === 'ready' || s[1].state === 'degraded'); };
+function bootMedian(boots){
+  const b = boots.slice().sort((a, c) => a - c), n = b.length;
+  return n % 2 ? b[(n - 1) / 2] : Math.round((b[n / 2 - 1] + b[n / 2]) / 2);
+}
 function bootSeconds(unit){
-  const b = ((engines()[unit] || {}).boots || []).slice().sort((a, c) => a - c), n = b.length;
-  // the median: the middle boot, or the mean of the two middle ones for an even count
-  return n ? (n % 2 ? b[(n - 1) / 2] : Math.round((b[n / 2 - 1] + b[n / 2]) / 2)) : (READY_DEFAULT[unit] || 540);
+  const e = engines()[unit] || {};
+  const boots = e.boots || [];
+  // The graph shows five bars. Use the full median when the series is longer.
+  if (e.boot_count > boots.length && Number.isFinite(e.eta) && e.eta > 0) return e.eta;
+  return boots.length ? bootMedian(boots) : (READY_DEFAULT[unit] || 540);
 }
 const readyIn = unit => 'about ' + fmtDur(bootSeconds(unit));
 // ── a start under way, in the words every place that shows one shares ─────────────────────────
@@ -498,8 +504,9 @@ const readyIn = unit => 'about ' + fmtDur(bootSeconds(unit));
 const startLevel = e => (e && TRANSITIONAL.has(e.state) && e.watch && e.watch.level) || 'normal';
 const startKind = e => ({still: 'err', long: 'warn'})[startLevel(e)] || '';
 const startUsual = (unit, e) => e.usual || {s: e.eta || READY_DEFAULT[unit] || 540, n: e.eta ? (e.boots || []).length : 0};
+const startFiltered = (u, e) => u.n < (e.boot_count ?? (e.boots || []).length);
 const startFrom = (u, e) => !u.n ? 'the reference box' : u.n === 1 ? 'the one start recorded here' :
-  u.n < (e.boots || []).length ? `median of ${u.n} recent starts` : `median of ${u.n} starts`;
+  startFiltered(u, e) ? `median of ${u.n} recent starts` : `median of ${u.n} starts`;
 const startPct = (unit, e) => { const u = startUsual(unit, e); return u.s && e.elapsed ? Math.min(97, 100 * e.elapsed / u.s) : null; };
 function startLeft(unit, e){
   const u = startUsual(unit, e), level = startLevel(e);
