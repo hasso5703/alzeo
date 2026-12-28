@@ -1,4 +1,5 @@
 """Exercise the template, launcher, unit and foreground blocks of install.sh without a service manager."""
+import hashlib
 import os
 import runpy
 import subprocess
@@ -111,7 +112,7 @@ mv(){
 
 
 class InstallChatTemplate(unittest.TestCase):
-    def exercise(self, lane, case, foreground=False):
+    def exercise(self, lane, case, foreground=False, waiting=False):
         body = FOREGROUND if foreground else SERVICE_CLEANUP + (FLASH if lane == "flash" else UNIT)
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
@@ -121,9 +122,19 @@ class InstallChatTemplate(unittest.TestCase):
             target = cfg / f"chat-template-{name}.jinja"
             inv = cfg / "launch-flash.sh" if lane == "flash" else home / "qwen38-sglang.service"
             old = "#!/bin/sh\necho original\n"
-            if case == "same-command":
+            if case == "same-command" or waiting:
                 old = "#!/bin/sh\necho desired\n"
             inv.write_text(old)
+            if waiting:
+                pending = cfg / "pending"
+                pending.mkdir()
+                marker = "qwen38-flash.service" if lane == "flash" else inv.name
+                saved = {marker: "[Service]\nExecStart=/bin/true\n", marker + ".needs": "image\n",
+                         marker + ".base": hashlib.sha256(inv.read_bytes()).hexdigest() + "\n"}
+                if lane == "flash":
+                    saved["launch-flash.sh"] = "#!/bin/sh\necho waiting\n"
+                for part, data in saved.items():
+                    (pending / part).write_text(data)
             previous = "template for desired lean\n" if case == "same" else "previous lean\n"
             if case == "real":
                 anchors = runpy.run_path(str(ROOT / "lanes/patch-template.py"))
@@ -151,6 +162,8 @@ class InstallChatTemplate(unittest.TestCase):
             self.assertNotIn("lost-lock", output)
             succeeds = case in ("success", "same", "same-command", "keep", "on-demand", "fresh", "pending", "real", "aged")
             self.assertEqual(result.returncode == 0, succeeds, output)
+            if waiting:
+                self.assertEqual({p.name: p.read_text() for p in pending.iterdir()}, {} if succeeds else saved)
             if case.startswith("switch-"):
                 self.assertIn("changed since rendering", output)
                 self.assertEqual(inv.read_text(), "switched\n")
@@ -169,7 +182,7 @@ class InstallChatTemplate(unittest.TestCase):
                 self.assertEqual((folder / "previous").read_text(), previous)
                 return
             else:
-                replaced = case == "late" or (succeeds and case != "pending")
+                replaced = case == "late" or (succeeds and case != "pending") or (waiting and case == "term-after")
                 self.assertEqual(inv.read_text(), "#!/bin/sh\necho desired\n" if replaced and not foreground else old)
                 if case == "real":
                     self.assertTrue(target.read_text().startswith("desired\n"))
@@ -196,7 +209,8 @@ class InstallChatTemplate(unittest.TestCase):
                     self.assertIn("pending", (home / "events").read_text())
                 if case in ("rename-fails", "term-before", "term-after"):
                     self.assertIn("moving", (home / "events").read_text())
-                    self.assertEqual(target.stat().st_mtime, 1_700_000_000)
+                    if not replaced:
+                        self.assertEqual(target.stat().st_mtime, 1_700_000_000)
             self.assertFalse(list(cfg.glob(".install-template.*")), output)
             self.assertFalse(list(home.glob(".alzeo-unit.*")), output)
 
@@ -216,6 +230,12 @@ class InstallChatTemplate(unittest.TestCase):
             for case in cases:
                 with self.subTest(lane=lane, foreground=foreground, case=case):
                     self.exercise(lane, case, foreground)
+
+    def test_same_command_clears_an_older_wait_only_after_template_success(self):
+        for lane in ("27b", "flash"):
+            for case in ("rename-fails", "term-before", "term-after", "same-command"):
+                with self.subTest(lane=lane, case=case):
+                    self.exercise(lane, case, waiting=True)
 
     def test_a_late_error_keeps_a_fully_written_pair(self):
         for lane in ("27b", "flash"):

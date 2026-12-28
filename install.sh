@@ -5528,7 +5528,6 @@ apply_context_configs              # the configs, then at once the unit that rea
 unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME" || exit 1
 [ "$UNIT_PUT" != deps ] || echo "unit updated: only its comments or the lines naming the other lanes changed, which the engine does not read"
 [ "$UNIT_PUT" != pending ] || echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "/etc/systemd/system/$UNIT_NAME")"
-if [ "$LANE" != flash ] && [ "$UNIT_PUT" = same ]; then unit_install_template publish || exit 1; fi
 unit_template_target=""
 rm -f "$TMP_UNIT"
 # Cross-engine switch: exactly one serving unit may start at boot. The other

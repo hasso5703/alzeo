@@ -465,6 +465,9 @@ unit_put_locked(){
   # references taken out of ten templates: else a lane that serves was restarted, or said to serve older files)
   local old keys="$UNIT_DEP_KEYS|^[[:space:]]*[#;]"
   if [ "${PENDING_FORCE:-0}" != 1 ] && [ -f "$2" ] && sudo cmp -s "$1" "$2"; then
+    # An unchanged command can still need a new template. Keep the
+    # previous wait until publication succeeds, as for a changed unit.
+    if [ "$2" = "$unit_template_target" ]; then unit_install_template publish || return 1; fi
     unit_pending_clear "$2" || return 1
     UNIT_PUT=same; return 0
   fi
