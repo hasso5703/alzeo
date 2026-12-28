@@ -1112,12 +1112,19 @@ unit_pending_rebase(){  # after an intentional rewrite of a verified wait's unit
 unit_pending_put(){  # rendered file, installed file, optional Flash wrapper (only a marker)
   (
     local d="${CONFIG_DIR:-$HOME/.config/qwen38}/pending" n="${2##*/}" tmp sha
-    local rendered staged before marker_sha needs_sha
+    local rendered staged before marker_sha needs_sha replacing=0
     rendered="$(unit_pending_digest "$1")" || return 1
     before="$(unit_render_generation "$2")" || return 1
     mkdir -p "$d" || return 1
     tmp="$(mktemp -d "$d/.stage.XXXXXX")" || return 1
-    trap 'rm -rf -- "$tmp"' EXIT
+    pending_stage_cleanup(){
+      if [ -f "$tmp/previous/$n" ] && { [ "$replacing" = 1 ] || [ ! -f "$d/$n" ]; }; then
+        echo "ERROR: previous update saved in $tmp/previous. Rerun ./install.sh before loading this lane." >&2
+        return 0
+      fi
+      rm -rf -- "$tmp"
+    }
+    trap pending_stage_cleanup EXIT
     sha="$(unit_pending_digest "$2")" || return 1
     if [ -n "${3:-}" ]; then
       n=qwen38-flash.service
@@ -1145,16 +1152,40 @@ unit_pending_put(){  # rendered file, installed file, optional Flash wrapper (on
     }
     [ "$before" = "$(unit_render_generation "$2")" ] || return 1
     unit_render_check "$2" || return 1
+    # If only the unit changed, publish it with one rename. The old
+    # complete wait remains usable right up to that point.
+    if [ -f "$d/$n" ] && [ -f "$d/$n.needs" ] && [ -f "$d/$n.base" ] && pending_parts_match "$2"; then
+      mv -fT "$tmp/$n" "$d/$n" || return 1
+      pending_parts_match "$2" && [ "$marker_sha" = "$(unit_pending_digest "$d/$n")" ] || return 1
+      return 0
+    fi
+    # When the side files also change we must hide the old unit. Keep
+    # its complete set together in the private staging directory until
+    # the replacement is visible. Never feed an interrupted set to Load.
+    if [ -f "$d/$n.needs" ] && [ "$(unit_pending_state "$2")" = current ]; then
+      local part
+      local -a previous=("$n.needs" "$n.base")
+      if [ -n "${3:-}" ]; then previous+=(launch-flash.sh); fi
+      mkdir -m 700 "$tmp/previous" || return 1
+      for part in "${previous[@]}" "$n"; do
+        [ -f "$d/$part" ] && [ ! -L "$d/$part" ] &&
+          cp --preserve=mode,timestamps -- "$d/$part" "$tmp/previous/$part" &&
+          cmp -s "$d/$part" "$tmp/previous/$part" || return 1
+      done
+      [ "$before" = "$(unit_render_generation "$2")" ] || return 1
+    fi
     # v1.73.3 checks the unit name first, accepts an absent proof and deletes
     # the whole wait on a mismatch. Hide that name before changing anything
     # beside it. Only the last rename makes the new wait visible to a Load.
     rm -f -- "$d/$n" || return 1
+    replacing=1
     mv -fT "$tmp/needs" "$d/$n.needs" || return 1
     if [ -n "${3:-}" ]; then mv -fT "$tmp/launch-flash.sh" "$d/launch-flash.sh" || return 1; fi
     mv -fT "$tmp/base" "$d/$n.base" || return 1
     pending_parts_match "$2" || return 1
     mv -fT "$tmp/$n" "$d/$n" || return 1
-    pending_parts_match "$2" && [ "$marker_sha" = "$(unit_pending_digest "$d/$n")" ]
+    pending_parts_match "$2" && [ "$marker_sha" = "$(unit_pending_digest "$d/$n")" ] || return 1
+    replacing=0
   )
 }
 unit_pending_says(){  # $1 where a unit goes: what its unit waiting in $CONFIG_DIR/pending lacks, in one line

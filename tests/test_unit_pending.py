@@ -609,6 +609,58 @@ unit_pending_unlock
                 self.assertNotEqual(r.returncode, 0)
                 self.assertEqual({p.name: p.read_bytes() for p in self.pending.parent.iterdir()}, before)
 
+    def test_wait_with_unchanged_side_files_has_no_gap_before_rename(self):
+        old = self.b.text(img=NEW_IMG)
+        self.assertEqual(self.b.put(old), "PUT=pending")
+        new = self.b.d / "candidate"
+        new.write_text(old + "# new comment\n")
+        before = {p.name: p.read_bytes() for p in self.pending.parent.iterdir()}
+        r = self.b.sh('mv(){ if [ "${3:-}" = "$marker" ]; then return 1; fi; command mv "$@"; }\n'
+                      f'unit_pending_put "{new}" "{self.b.unit}"', {"marker": str(self.pending)})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual({p.name: p.read_bytes() for p in self.pending.parent.iterdir()}, before)
+        self.assertEqual(self.b.sh(f'unit_pending_state "{self.b.unit}"').stdout.strip(), "current")
+
+    def test_interrupted_replacement_saves_the_previous_complete_wait(self):
+        for flash in (False, True):
+            with self.subTest(flash=flash), tempfile.TemporaryDirectory() as work:
+                root = pathlib.Path(work)
+                directory = root / "pending"
+                unit = "qwen38-flash.service" if flash else self.b.unit.name
+                invocation = root / ("launch-flash.sh" if flash else unit)
+                invocation.write_text("current")
+                wrapper = root / unit
+                source = root / "candidate"
+                source.write_text("original")
+                publish = (f'CONFIG_DIR="{root}"\nunit_needs(){{ cat "$1"; }}\n'
+                           f'unit_pending_put "{source}" "{invocation}"' + (f' "{wrapper}"' if flash else ""))
+                self.assertEqual(self.b.sh(publish).returncode, 0)
+                before = {p.name: p.read_bytes() for p in directory.iterdir()}
+                source.write_text("replacement")
+                r = self.b.sh('mv(){ case "$2" in */base) return 1;; esac; command mv "$@"; }\n' + publish)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("previous update", r.stderr)
+                self.assertFalse((directory / unit).exists())
+                backup, = directory.glob(".stage.*/previous")
+                self.assertEqual({p.name: p.read_bytes() for p in backup.iterdir()}, before)
+                self.assertEqual(invocation.read_text(), "current")
+                self.assertEqual(self.b.sh(publish).returncode, 0)
+                self.assertEqual((directory / invocation.name).read_text(), "replacement")
+                self.assertEqual({p.name: p.read_bytes() for p in backup.iterdir()}, before)
+
+    def test_old_cleanup_after_final_rename_keeps_the_saved_wait(self):
+        self.assertEqual(self.b.put(self.b.text(img=NEW_IMG)), "PUT=pending")
+        before = {p.name: p.read_bytes() for p in self.pending.parent.iterdir()}
+        new = self.b.d / "candidate"
+        new.write_text("replacement\n")
+        r = self.b.sh('mv(){ command mv "$@" || return 1; if [ "$3" = "$marker" ]; then rm "$marker.base"; fi; }\n'
+                      f'unit_pending_put "{new}" "{self.b.unit}"', {"marker": str(self.pending)})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.pending.read_text(), "replacement\n")
+        self.assertEqual(self.b.sh(f'unit_pending_state "{self.b.unit}"').stdout.strip(), "incomplete")
+        backup, = self.pending.parent.glob(".stage.*/previous")
+        self.assertEqual({p.name: p.read_bytes() for p in backup.iterdir()}, before)
+
     def test_incomplete_publish_cannot_reuse_a_valid_base(self):
         self.assertEqual(self.b.put(self.b.text(img=NEW_IMG)), "PUT=pending")
         new = self.b.d / "candidate"
