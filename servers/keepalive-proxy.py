@@ -2318,55 +2318,56 @@ def _nano_developer_turns(items):
     vLLM can merge reasoning, assistant text and calls into one assistant message.
     Check the full group, even when two calls are not adjacent in the input.
     """
-    pending = set()
+    pending = {}
     turns = set()
-    verified = set()
-    results = user_seen = False
+    results = False
+    last_user = None
+    limit = len(items)
     for i, item in enumerate(items):
         kind = item.get("type", "message")
         role = item.get("role")
         if item.get("status") not in (None, "completed"):
-            return verified
-        if kind in ("function_call", "function_call_output"):
+            return set()
+        if kind in ("function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output"):
             key = item.get("call_id")
             if not isinstance(key, str) or not key.strip() or key == "null":
-                return verified
-            if kind == "function_call":
-                if (not user_seen or (results and pending) or key in pending
+                return set()
+            if kind in ("function_call", "custom_tool_call"):
+                field = "arguments" if kind == "function_call" else "input"
+                if (last_user is None or (results and pending) or key in pending
                         or not isinstance(item.get("name"), str) or not item["name"].strip()
-                        or not isinstance(item.get("arguments"), str)):
-                    return verified
-                pending.add(key)
+                        or not isinstance(item.get(field), str)):
+                    return set()
+                if kind == "custom_tool_call":
+                    # Preserve verified earlier turns, but do not infer a boundary
+                    # in or after a turn that uses custom tools. Still check IDs.
+                    limit = min(limit, last_user)
+                pending[key] = kind
                 results = False
             else:
-                if key not in pending or not isinstance(item.get("output"), str):
-                    return verified
-                pending.remove(key)
+                if pending.get(key) != kind.removesuffix("_output") or not isinstance(item.get("output"), str):
+                    return set()
+                del pending[key]
                 results = True
             continue
         if kind == "reasoning" or (kind == "message" and role == "assistant"):
             if results and pending:
-                return verified
+                return set()
         elif kind == "message" and role in ("user", "developer", "system"):
             if pending:
-                return verified
+                return set()
             text = item.get("content")
             if isinstance(text, str) and text:
                 if role == "user":
-                    user_seen = True
-                    # A new user request closes the previous tool groups. An
-                    # opaque later call cannot invalidate that earlier turn.
-                    if turns:
-                        verified.update(turns)
-                        turns.clear()
+                    last_user = i
                 elif role == "developer" and results:
                     turns.add(i)
         else:
-            return verified  # opaque references, custom tools or other unknown boundaries
+            return set()
         results = False
-    if not pending:
-        verified.update(turns)
-    return verified
+    if pending:
+        return set()
+    return {i for i in turns if i < limit}
 
 
 def nano_responses(body, path):

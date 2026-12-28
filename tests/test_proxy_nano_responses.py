@@ -104,10 +104,16 @@ class NanoResponses(unittest.TestCase):
                   {"type": "custom_tool_call_output", "call_id": B, "output": "b.txt"}]
         completed = TURN + [DEV, assistant("a.txt"), USER]
         adapted = TURN + [BRIDGE, DEV, assistant("a.txt"), USER]
-        for later in (custom, [call(B)], [call(B), {**result(B), "status": "in_progress"}],
-                      [call(B), result(A)], [{"type": "item_reference", "id": "ref"}]):
-            self.changed(completed + later, adapted + later, tools=[TOOL])
-            self.changed(completed + later + [DEV], adapted + later + [DEV])
+        self.changed(completed + custom, adapted + custom, tools=[TOOL])
+        self.changed(completed + custom + [DEV], adapted + custom + [DEV])
+        self.changed(completed + custom + TURN + [DEV], adapted + custom + TURN + [DEV])
+        for later in ([call(B)], [call(B), {**result(B), "status": "in_progress"}],
+                      [call(B), result(A)], [{"type": "item_reference", "id": "ref"}],
+                      custom[:1], custom[1:], [call(B), custom[1]], [custom[0], result(B)],
+                      [custom[0], {**custom[1], "call_id": A}], [*custom, call(A)],
+                      [{**custom[0], "input": {}}, custom[1]], [custom[0], {**custom[1], "output": []}]):
+            self.untouched(completed + later, tools=[TOOL])
+            self.untouched(completed + later + [DEV])
         self.changed(completed + [call(B), result(B), DEV] + custom,
                      adapted + [call(B), result(B), DEV] + custom)
         self.changed(completed + [call(B), result(B), DEV, USER] + custom,
