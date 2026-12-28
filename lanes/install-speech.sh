@@ -186,7 +186,7 @@ if [ "$ACTION" = uninstall ]; then
     echo "unit removed"
   fi
   # and install.sh's marker of a lane that had not proved it serves, beside the launcher
-  rm -f "$LAUNCHER" "${LAUNCHER%/*}/speech.unproved" "${LAUNCHER%/*}/speech.reload"
+  rm -f "$LAUNCHER" "${LAUNCHER%/*}/speech.unproved" "${LAUNCHER%/*}/speech.reload" "${LAUNCHER%/*}/speech.restore"
   # Only what this script put there: LANE_DIR can be shared with other work. The models
   # stay, as the image and video lanes keep their weights: the reclaim command is printed.
   if [ -d "$LANE_DIR" ]; then
@@ -297,14 +297,27 @@ check_owed(){
   [[ $state = active ]] && [ "$(speech_run "$state")" = "$OWED" ] \
     || die "cannot confirm the previous speech restart. Check $UNIT and $RELOAD. If deliberately stopped, retry with --resume-stopped"
 }
-require_stopped(){
+speech_stopped(){
   local report
   report="$(systemctl show "$UNIT" -p ActiveState -p MainPID -p Job)" \
-    && grep -qx 'ActiveState=inactive' <<< "$report" \
+    && grep -qx "ActiveState=${1:-inactive}" <<< "$report" \
     && grep -qx 'MainPID=0' <<< "$report" \
-    && grep -qx 'Job=' <<< "$report" \
-    || die "cannot confirm $UNIT is inactive with no queued job. Keeping $RELOAD"
+    && grep -qx 'Job=' <<< "$report"
 }
+require_stopped(){
+  speech_stopped || die "cannot confirm $UNIT is inactive with no queued job. Keeping $RELOAD"
+}
+# If a temporary start outlived its caller, a retry must not mistake it
+# for a service the operator wanted to leave running.
+RESTORE="$CONFIG_DIR/speech.restore"
+if [ -e "$RESTORE" ] || [ -L "$RESTORE" ]; then
+  [[ -f $RESTORE && ! -L $RESTORE ]] || die "unexpected path: $RESTORE"
+  # A failed start (including the launcher's exit 78) may stay failed.
+  # It can be retried once the process and job are gone. It never counts
+  # as a successful proof.
+  speech_stopped || speech_stopped failed || die "a temporary speech start is unresolved. Check $UNIT and retry with speech stopped"
+  rm -f "$RESTORE"
+fi
 OWED=reload
 RECHECK=0
 if [ "${RESUME_STOPPED:-0}" -eq 1 ]; then
@@ -561,18 +574,63 @@ esac
 if [ "${SPEECH_BOOT:-0}" = "1" ] && [ "$KEEP" = 0 ]; then die "$UNIT is no longer active"; fi
 SMOKE_DIR="$(mktemp -d)"
 PROVING=""
+TEMPORARY=0
+START_ID=""
+start_receipt(){
+  # A failed start command can still have enqueued a job. Only PID 1's
+  # record of that very job can tie a lost reply to a running service.
+  local job id delay
+  job="$(awk -v unit="$UNIT/start." '$NF == unit && NF > 1 {print $(NF-1)}' "$SMOKE_DIR/start")" || return 1
+  [[ $job =~ ^[1-9][0-9]{0,9}$ ]] || return 1
+  # journald may still be catching up when systemctl returns.
+  for delay in 0 0.1 0.3; do
+    [ "$delay" = 0 ] || sleep "$delay"
+    id="$(sudo journalctl -b --quiet -o cat --output-fields=INVOCATION_ID _PID=1 "UNIT=$UNIT" \
+        "JOB_ID=$job" JOB_TYPE=start JOB_RESULT=done)" || return 1
+    [ -z "$id" ] || break
+  done
+  [[ $id =~ ^[0-9a-f]{32}$ && $id != 00000000000000000000000000000000 ]] || return 1
+  printf '%s\n' "$id"
+}
 finish_proof(){
-  local expected="$PROVING" current
+  local expected="$PROVING" current temporary="$TEMPORARY" id report ok=1
+  if [ "${1:-}" = cleanup ]; then ok=0; fi # the proof already failed
   PROVING=""  # only one stop, even if it fails
-  [ -n "$expected" ] || return 0
-  current="$(speech_run active)" && [ "$current" = "$expected" ] || return 1
-  [ "$KEEP" = 0 ] || return 0
-  sudo systemctl stop "$UNIT" || return 1
-  current="$(systemctl show -p ActiveState --value "$UNIT")" && [ "$current" = inactive ]
+  TEMPORARY=0
+  if [ "$temporary" = 0 ]; then
+    [ -n "$expected" ] || return 0
+    current="$(speech_run active)" && [ "$current" = "$expected" ]
+    return
+  fi
+  if speech_stopped; then
+    rm -f "$RESTORE" || return 1
+    return "$ok"  # already gone before we could verify the round trip
+  fi
+  if [ -n "$expected" ]; then
+    read -r _ _ id _ <<< "$expected"
+  else
+    [ -n "$START_ID" ] || return 1
+    id="$START_ID"
+  fi
+  report="$(systemctl show "$UNIT" -p ActiveState -p SubState -p InvocationID -p StateChangeTimestampMonotonic -p Job)" || return 1
+  grep -qx "InvocationID=$id" <<< "$report" && grep -qx 'Job=' <<< "$report" || return 1
+  if grep -qx 'ActiveState=active' <<< "$report"; then
+    if [ -n "$expected" ]; then
+      grep -qx "StateChangeTimestampMonotonic=${expected##* }" <<< "$report" || return 1
+      ok=0
+    fi
+  else
+    # A crash can leave this same invocation waiting for RestartSec.
+    # Cancel its retry, but never count the failed check as a success.
+    grep -qx 'ActiveState=activating' <<< "$report" && grep -qx 'SubState=auto-restart' <<< "$report" || return 1
+  fi
+  sudo systemctl stop "$UNIT" --job-mode=fail || return 1
+  speech_stopped && rm -f "$RESTORE" || return 1
+  return "$ok"
 }
 cleanup(){
   local status=$?
-  if ! finish_proof; then
+  if ! finish_proof cleanup; then
     echo "could not confirm the original speech state. Check $UNIT before retrying." >&2
     status=1
   fi
@@ -580,19 +638,45 @@ cleanup(){
   exit "$status"
 }
 trap cleanup EXIT
-[ "$KEEP" = 1 ] || sudo systemctl start "$UNIT" || die "could not start $UNIT. Check its status before retrying."
+if [ "$KEEP" = 0 ]; then
+  speech_stopped "$state" || die "speech changed before the temporary start"
+  (set -C; : > "$RESTORE") || die "cannot record the temporary speech start"
+  TEMPORARY=1
+  started=1
+  sudo systemctl start "$UNIT" --job-mode=fail --show-transaction 2>"$SMOKE_DIR/start" || started=0
+  START_ID="$(start_receipt || true)"
+  if [ "$started" = 0 ]; then
+    cat "$SMOKE_DIR/start" >&2
+    die "could not start $UNIT. Check its status before retrying."
+  fi
+fi
 PROVING="$(speech_run active)" || die "cannot identify the active speech service. Check $UNIT before retrying."
+if [[ -n $START_ID && $PROVING != *" $START_ID "* ]]; then
+  PROVING=""
+  die "speech changed during start. Check $UNIT before retrying."
+fi
+proof_live(){
+  local current
+  current="$(speech_run active)" && [ "$current" = "$PROVING" ] \
+    || die "speech changed during the audio check. Check $UNIT before retrying."
+}
+# The unit retries after ten seconds. Check between probes while the
+# original invocation can still be identified and its retry cancelled.
 READY=0
+checking_since=$SECONDS
 for i in $(seq 1 60); do
-  curl -fsS -m 5 "http://$BIND:$PORT/health" >/dev/null 2>&1 && { READY=1; break; }
-  sleep 3
+  if curl -fsS -m 5 "http://$BIND:$PORT/health" >/dev/null 2>&1; then READY=1; fi
+  proof_live
+  [ "$READY" = 0 ] || break
+  if [ "$i" -lt 60 ]; then sleep 3; fi
 done
-[ "$READY" -eq 1 ] || { sudo journalctl -u "$UNIT" -n 40 --no-pager || true; die "the lane did not answer /health within 3 min; the journal above says why."; }
-echo "   up after ~$(( (i - 1) * 3 )) s"
+[ "$READY" -eq 1 ] || { sudo journalctl -u "$UNIT" -n 40 --no-pager || true; die "the lane did not answer /health after 60 checks. Check the service journal."; }
+echo "   up after ~$(( SECONDS - checking_since )) s"
 SAY="The speech lane on this box can hear what it says."
 CODE=$(curl -sS -o "$SMOKE_DIR/say.wav" -w '%{http_code}' -m 120 "http://$BIND:$PORT/v1/audio/speech" \
   -H 'Content-Type: application/json' -d "{\"input\":\"$SAY\",\"voice\":\"af_heart\"}" || true)
 [ "$CODE" = 200 ] || { head -c 300 "$SMOKE_DIR/say.wav" 2>/dev/null; echo; sudo journalctl -u "$UNIT" -n 30 --no-pager || true; die "the voice did not answer (HTTP ${CODE:-000})."; }
+proof_live
 CODE=$(curl -sS -o "$SMOKE_DIR/heard.json" -w '%{http_code}' -m 300 "http://$BIND:$PORT/v1/audio/transcriptions" \
   -F "file=@$SMOKE_DIR/say.wav" -F language=en || true)
 [ "$CODE" = 200 ] || { head -c 300 "$SMOKE_DIR/heard.json" 2>/dev/null; echo; sudo journalctl -u "$UNIT" -n 30 --no-pager || true; die "the recognizer did not answer (HTTP ${CODE:-000})."; }
@@ -607,11 +691,20 @@ missing = [w for w in said if w not in got]
 print(f"   spoken: {seconds:.1f} s of audio; heard back: \"{heard}\"")
 sys.exit(0 if seconds > 1 and len(missing) <= 1 and "<asr_text>" not in heard else 1)
 PY
-CG="/sys/fs/cgroup$(systemctl show -p ControlGroup --value "$UNIT" 2>/dev/null)"
-if [ -r "$CG/cpu.stat" ]; then
-  sleep 3; U0=$(awk '/^usage_usec/{print $2}' "$CG/cpu.stat"); sleep 10
+proof_live
+group="$(systemctl show -p ControlGroup --value "$UNIT" 2>/dev/null)"
+CG="/sys/fs/cgroup$group"
+if [[ $group == /?* && -r $CG/cpu.stat ]]; then
+  sleep 3
+  proof_live
+  read -r t0 _ < /proc/uptime
+  U0=$(awk '/^usage_usec/{print $2}' "$CG/cpu.stat")
+  sleep 5
+  proof_live
+  sleep 5
   U1=$(awk '/^usage_usec/{print $2}' "$CG/cpu.stat")
-  echo "   at rest: $(awk -v a="$U0" -v b="$U1" 'BEGIN{printf "%.2f", (b-a)/1e7}') CPU cores"
+  read -r t1 _ < /proc/uptime
+  echo "   at rest: $(LC_ALL=C awk -v a="$U0" -v b="$U1" -v t="$t0" -v u="$t1" 'BEGIN{printf "%.2f", (b-a)/1e6/(u-t)}') CPU cores"
   # What the processes hold, not the cgroup's count: that one leaves out the model's pages
   # when something else read them into the page cache first (the download, on a first run).
   RSS_KB=$(for p in $(cat "$CG/cgroup.procs" 2>/dev/null); do awk '/^VmRSS:/ { print $2 }' "/proc/$p/status" 2>/dev/null; done | awk '{ s += $1 } END { print s + 0 }')
