@@ -30,17 +30,21 @@ an installed lane changes only what changed, and restarts the lane if it was run
 one command's updates bring this lane to the version they install, the same way (v1.58.0),
 keeping its settings (recognizer, voice, port, bind, started with the box or not).
 
-If an update fails, some files may already have changed. Run the installer
-again. It reloads a pending unit even when the files now match. If it was
-interrupted during a restart, it retries only on the same active invocation.
-A newer active invocation on the same boot confirms the restart already
-happened. After a reboot the old process is gone, so there is no restart
-to repeat. If it cannot tell, the installer stops and keeps
-`~/.config/qwen38/speech.reload`. Check the service before retrying. To keep
-speech stopped, confirm the service is inactive and no update is running,
-remove only that marker, then run `./lanes/install-speech.sh --no-smoke` with
-`SPEECH_BOOT` unset. The separate `speech.unproved` marker records a round
-trip still to be checked.
+If an update fails, some files may already have changed. Leave
+`~/.config/qwen38/speech.reload` in place and run the installer again.
+An interrupted copy or a pending unit reload can still require a reload
+and a restart of a running lane, even after a reboot. If the installer
+recorded the previous service invocation before a restart, it retries
+that restart only on the same active invocation. A newer active invocation
+on the same boot or a change of boot settles that particular restart.
+
+If the restart result is uncertain, check `systemctl status qwen38-speech`.
+To recover with speech deliberately stopped, wait for updates to finish,
+leave `SPEECH_BOOT` unset and run `./lanes/install-speech.sh --resume-stopped`.
+This requires a pending update. It checks for an inactive service with no
+queued job before recovery and again after reloading the service manager.
+It does not start speech or run the audio check. The separate
+`speech.unproved` marker records a round trip still to be checked.
 
 The round trip checks the running service before and after the audio test.
 If it starts speech just for the test, it checks that the same invocation
@@ -53,7 +57,7 @@ round trip wait. With `--no-smoke`, `SPEECH_BOOT=1` can still enable speech
 for boot without starting it now. Rerun the installer once DeepSeek is
 neither running nor enabled. If you stopped speech during this wait, use
 `--no-smoke` with `SPEECH_BOOT` unset to leave it stopped.
-Uninstall keeps the files if disabling the unit fails or the installer
+`./lanes/install-speech.sh --uninstall` keeps the files if disabling the unit fails or the installer
 cannot confirm the service is stopped, even if its unit file is gone.
 
 It is not started at boot unless `SPEECH_BOOT=1`: running, it holds host memory that a

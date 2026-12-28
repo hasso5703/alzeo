@@ -37,6 +37,16 @@ systemctl(){
   if [[ "$1" == -q ]]; then [[ $fault == ds ]]; return; fi
   read -r st id at < "$HOME/state"
   if [[ $1 == is-active ]]; then [[ $st == active ]];return;fi
+  if [[ $1 == show && $* == *" -p Job"* ]]; then
+    [[ $fault != unreadable ]] || return 1
+    printf 'ActiveState=%s\nMainPID=0\n' "$st"
+    case "$fault" in
+      queued) echo Job=200 ;;
+      missing) : ;;
+      *) echo Job= ;;
+    esac
+    return
+  fi
   if [[ $1 == show && $2 == -p ]]; then echo "$st";return;fi
   if [[ $1 == show ]]; then printf 'InvocationID=%s\nActiveState=%s\nStateChangeTimestampMonotonic=%s\n' "$id" "$st" "$at";return;fi
   echo "unexpected $*" >&2;exit 90
@@ -46,7 +56,10 @@ sudo(){
  if [[ $1 == install ]]; then "$@";return;fi
  [[ $1 == systemctl && $# -le 3 ]] || exit 91
  echo "$2" >> "$HOME/log"
- if [[ $2 == daemon-reload ]]; then [[ $fault != daemon ]];return;fi
+ if [[ $2 == daemon-reload ]]; then
+   if [[ $fault == concurrent ]];then echo "active aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 42" > "$HOME/state";fi
+   [[ $fault != daemon ]];return
+ fi
  if [[ $fault == noop ]];then return 0;fi
  if [[ $fault == refused ]];then return 1;fi
  if [[ $fault == stopped ]];then echo "inactive - 20" > "$HOME/state";return 1;fi
@@ -58,7 +71,7 @@ sudo(){
 """
 
 
-def run(text, fault, state=active, retry="", changed=None, version=boot):
+def run(text, fault, state=active, retry="", changed=None, version=boot, recover=False):
     with tempfile.TemporaryDirectory() as name:
         d = Path(name)
         (d / "servers").mkdir()
@@ -79,10 +92,10 @@ def run(text, fault, state=active, retry="", changed=None, version=boot):
             (d / "speech-server.py").write_text("new")
             (d / "live").write_text("new")
 
-        def one(f, b):
+        def one(f, b, stopped=False):
             r = subprocess.run(
                 ["/bin/bash", "-c", base + segment(text)],
-                env=dict(BOOT=b, HOME=name, PATH="/usr/bin:/bin", fault=f),
+                env=dict(BOOT=b, HOME=name, PATH="/usr/bin:/bin", fault=f, RESUME_STOPPED=str(int(stopped))),
                 text=True,
                 capture_output=True,
                 timeout=3,
@@ -93,8 +106,10 @@ def run(text, fault, state=active, retry="", changed=None, version=boot):
         rc1 = one(fault, boot)
         if changed:
             (d / "state").write_text(changed + "\n")
-        rc2 = one(retry, version)
-        rc3 = one(retry, version)
+        rc2 = one(retry, version, recover)
+        if recover and rc2:
+            assert (d / "speech.reload").exists()
+        rc3 = one(retry, version, recover and rc2 != 0)
         acts = (d / "log").read_text().splitlines()
         live = (d / "live").read_text()
         result = (rc1, rc2, rc3, acts, live)
@@ -112,10 +127,10 @@ class SpeechResume(unittest.TestCase):
             directory = Path(name) / ".config" / "qwen38" / ".speech-install"
             directory.mkdir(parents=True)
 
-            def attempt(*args):
+            def attempt(*args, boot="0"):
                 return subprocess.run(
                     ["/bin/bash", "-c", prefix, "speech", *args],
-                    env=dict(HOME=name, PATH="/usr/bin:/bin"),
+                    env=dict(HOME=name, PATH="/usr/bin:/bin", SPEECH_BOOT=boot),
                     capture_output=True,
                     text=True,
                     timeout=3,
@@ -124,7 +139,7 @@ class SpeechResume(unittest.TestCase):
             lock = os.open(directory, os.O_DIRECTORY | os.O_RDONLY)
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                for args in [(), ("--no-smoke",), ("--uninstall",)]:
+                for args in [(), ("--no-smoke",), ("--uninstall",), ("--resume-stopped",)]:
                     with self.subTest(args=args):
                         r = attempt(*args)
                         self.assertEqual(r.returncode, 1)
@@ -132,6 +147,9 @@ class SpeechResume(unittest.TestCase):
             finally:
                 os.close(lock)
             self.assertEqual(attempt("--uninstall").returncode, 0)
+            self.assertNotEqual(attempt("--resume-stopped", "--uninstall").returncode, 0)
+            self.assertNotEqual(attempt("--uninstall", "--resume-stopped").returncode, 0)
+            self.assertNotEqual(attempt("--resume-stopped", boot="1").returncode, 0)
             directory.rmdir()
             directory.symlink_to(name, target_is_directory=True)
             self.assertNotEqual(attempt().returncode, 0)
@@ -253,6 +271,23 @@ systemctl(){
         self.assertEqual(actions, ["try-restart"])
         self.assertEqual(live, "old")
         self.assertNotEqual(run(SCRIPT, "noop")[0], 0)
+
+    def test_explicit_recovery_of_a_stopped_lane_reloads_the_manager(self):
+        for fault in ("stopped", "failed", "daemon", "refused"):
+            with self.subTest(fault=fault):
+                a, b, c, acts, _ = run(SCRIPT, fault, changed="inactive - 30", recover=True)
+                self.assertEqual((a, b, c), (1, 0, 0))
+                self.assertEqual(acts[1:], ["daemon-reload"])
+
+    def test_stopped_recovery_never_restarts_or_forgets_an_unsettled_update(self):
+        for f in ("active", "concurrent", "queued", "missing", "daemon", "unreadable"):
+            with self.subTest(f=f):
+                a, b, c, acts, _ = run(SCRIPT, "refused", retry=f, changed=active if f == "active" else "inactive - 30",
+                                       recover=True)
+                self.assertEqual((a, b, c), (1, 1, 1))
+                self.assertEqual(acts.count("try-restart"), 1)
+                if f in ("active", "queued", "missing", "unreadable"):
+                    self.assertNotIn("daemon-reload", acts)
 
 
 class SpeechProof(unittest.TestCase):

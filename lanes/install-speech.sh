@@ -5,6 +5,7 @@
 #
 #   ./lanes/install-speech.sh                 first install, or update in place
 #   ./lanes/install-speech.sh --no-smoke      skip the round trip at the end
+#   ./lanes/install-speech.sh --resume-stopped   retry a pending update with speech stopped, without a round trip
 #   ./lanes/install-speech.sh --uninstall     remove the unit and the runtime (models kept)
 #
 # Variables: SPEECH_ASR (0.6b, the default, or 1.7b: French WER 9.7% against 5.6% here,
@@ -49,13 +50,17 @@ if [ "$(id -u)" = "0" ] && [ "${ALLOW_ROOT:-0}" != "1" ]; then
   die "run this as the user who will use the box, not as root (everything it installs is addressed from \$HOME)."
 fi
 
-SMOKE=1; ACTION=install
+SMOKE=1; ACTION=install; RESUME_STOPPED=0
 for a in "$@"; do case "$a" in
   --no-smoke) SMOKE=0 ;;
+  --resume-stopped) RESUME_STOPPED=1; SMOKE=0 ;;
   --uninstall) ACTION=uninstall ;;
   -h|--help) awk 'NR == 1 { next } /^#/ { print; next } { exit }' "$0"; exit 0 ;;
   *) die "unknown option: $a" ;;
 esac; done
+if [ "$RESUME_STOPPED" -eq 1 ]; then
+  [[ $ACTION == install && ${SPEECH_BOOT:-0} != 1 ]] || die "--resume-stopped cannot be used with --uninstall or SPEECH_BOOT=1"
+fi
 
 # What the installed unit and launcher say, so a re-run without variables changes nothing.
 installed(){ { grep -m1 -E "^$1=" "$INSTALLED" 2>/dev/null || true; } | cut -d= -f2-; }
@@ -290,11 +295,26 @@ check_owed(){
   [ "$OWED" != reload ] || return 0
   state="${OWED%% *}"
   [[ $state = active ]] && [ "$(speech_run "$state")" = "$OWED" ] \
-    || die "cannot confirm the previous speech restart. Check $UNIT and $RELOAD before retrying"
+    || die "cannot confirm the previous speech restart. Check $UNIT and $RELOAD. If deliberately stopped, retry with --resume-stopped"
+}
+require_stopped(){
+  local report
+  report="$(systemctl show "$UNIT" -p ActiveState -p MainPID -p Job)" \
+    && grep -qx 'ActiveState=inactive' <<< "$report" \
+    && grep -qx 'MainPID=0' <<< "$report" \
+    && grep -qx 'Job=' <<< "$report" \
+    || die "cannot confirm $UNIT is inactive with no queued job. Keeping $RELOAD"
 }
 OWED=reload
 RECHECK=0
-if [ -e "$RELOAD" ] || [ -L "$RELOAD" ]; then
+if [ "${RESUME_STOPPED:-0}" -eq 1 ]; then
+  # Never tell the operator to discard an uncertain stamp. Even a matching
+  # unit may still need daemon-reload. Keep the stamp on any failure.
+  [[ -f $RELOAD && ! -L $RELOAD ]] || die "expected a pending update in $RELOAD"
+  require_stopped
+  CHANGED=1
+  RECHECK=1
+elif [ -e "$RELOAD" ] || [ -L "$RELOAD" ]; then
   [[ -f $RELOAD && ! -L $RELOAD ]] || die "unexpected path: $RELOAD"
   OWED="$(cat "$RELOAD")"
   # The active stamp was saved after the files and daemon-reload. A
@@ -470,7 +490,9 @@ else
 fi
 # A running lane serves what it read when it started: anything this run changed needs a restart.
 DEFERRED=0
-if [ "$CHANGED" -eq 1 ]; then
+if [ "${RESUME_STOPPED:-0}" -eq 1 ]; then
+  require_stopped
+elif [ "$CHANGED" -eq 1 ]; then
   if [ "$OWED" = reload ]; then
     state="$(systemctl show -p ActiveState --value "$UNIT")"
   else
