@@ -269,6 +269,11 @@ for i in "${!files[@]}"; do
     die "damaged Nano snapshot, unexpected length for ${files[i]}. Check the blob or set MISTRAL_5_NANO_HF_CACHE to a fresh cache. Do not remove a shared blob."
   fi
 done
+# A maintenance install verifies a cached snapshot without loading the
+# model. Avoid warming all four shards solely for the integrity check.
+if [[ $MODE == full && $SMOKE == 0 && $WEIGHTS_NEED == 0 ]]; then
+  pins+=(--avoid-cache-fill)
+fi
 vlane_fetch "$MODEL" "$MODEL_REV" "" --allow "${files[*]}" --need-gb "$WEIGHTS_GB" "${pins[@]}"
 if [ "$MODE" = fetch ]; then exit 0; fi
 install_service

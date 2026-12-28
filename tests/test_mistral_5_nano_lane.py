@@ -468,6 +468,13 @@ exec /usr/bin/install "$@"''')
             f.truncate(64_000_000_000)
         self.invoke(INSTALL, "--fetch")
         self.assertIn("checkpoint about 64 GB to download", self.output)
+        # Stop at the verification step before touching even the dummy service.
+        self.env["FETCH"] = "no"
+        incomplete = self.invoke(INSTALL, "--no-smoke", ok=False)
+        self.assertEqual(incomplete.count("--sha256 "), 8)
+        self.assertNotIn("--cached-only", incomplete)
+        self.assertNotIn("--avoid-cache-fill", incomplete)
+        self.env["FETCH"] = "yes"
         files = {"LICENSE.md": 3010, "params.json": 3908, "tekken.json": 33_528_416,
                  "consolidated.safetensors.index.json": 5_169_469}
         sizes = (19_998_636_842, 19_978_548_978, 19_998_712_196, 3_314_684_526)
@@ -479,6 +486,21 @@ exec /usr/bin/install "$@"''')
         log = self.invoke(INSTALL, "--fetch")
         self.assertIn("checkpoint already cached", self.output)
         self.assertEqual(log.count("--sha256 "), 8)
+        self.assertNotIn("--avoid-cache-fill", log)
+        self.env["FETCH"] = "no"
+        startup = self.invoke(INSTALL, ok=False)
+        self.assertEqual(startup.count("--sha256 "), 8)
+        self.assertIn("--cached-only", startup)
+        self.assertNotIn("--avoid-cache-fill", startup)
+        maintenance = self.invoke(INSTALL, "--no-smoke", ok=False)
+        self.assertIn("--cached-only", maintenance)
+        self.assertIn("--avoid-cache-fill", maintenance)
+        self.assertEqual(maintenance.count("--sha256 "), 8)
+        fetch = self.invoke(INSTALL, "--fetch", "--no-smoke", ok=False)
+        self.assertEqual(fetch.count("--sha256 "), 8)
+        self.assertIn("--cached-only", fetch)
+        self.assertNotIn("--avoid-cache-fill", fetch)
+        self.env["FETCH"] = "yes"
         # A Spark can share blobs between repositories, or use absolute file
         # symlinks. The download check and inference must see the same files.
         shared = cache / "hub/blobs/12/1234"

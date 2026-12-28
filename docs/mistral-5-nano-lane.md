@@ -48,6 +48,12 @@ Leave room for each missing file in full, even on a resumed download. The space 
 includes a 5% reserve for missing files, up to 1 GB. If a length or digest check fails,
 check the named file. You can point Nano at a fresh cache without deleting a shared blob.
 
+When an update verifies a complete Nano snapshot without starting the model
+(`--no-smoke`), it still hashes every pinned file. On Linux it asks the filesystem
+to avoid keeping pages brought in just for that read. This is a hint. Pages already
+cached can stay in memory, and systems without this support use ordinary reads.
+Fetching the model and starting the engine use their usual paths.
+
 ```bash
 # In the Alzeo checkout, prepare the runtime while the current model runs.
 ./lanes/prepare-lane.sh mistral-5-nano

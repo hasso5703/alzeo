@@ -10,7 +10,7 @@ installer retried, the image switch counted the room in GiB and Kolibri's in GB,
 exception the flash checkpoint needs lived in the text lanes' copies alone.
 
     ckpt-fetch.py REPO REV [--allow "PATTERN ..."] [--offline-first] [--need-gb N --free-gb N]
-                           [--refs-main pin|fill] [--sha256 PATH=SHA256 ...]
+                           [--refs-main pin|fill] [--sha256 PATH=SHA256 ...] [--cached-only [--avoid-cache-fill]]
 
 --offline-first asks the cache before the network, and a snapshot every shard of which is there
 answers without a single request (a cockpit Load on a box whose cache is complete, offline or
@@ -40,6 +40,7 @@ import json
 import os
 import pathlib
 import re
+import sys
 import time
 
 from huggingface_hub import constants, snapshot_download
@@ -325,7 +326,35 @@ def room(repo, rev, kw, need_gb, free_gb, known=False):
                          "free some space first")
 
 
-def pinned(path, specs):
+def file_hash(fh, avoid_cache_fill):
+    """Hash the open descriptor to EOF, even if a cache hint isn't available."""
+    h = hashlib.sha256()
+    buf = memoryview(bytearray(1 << 20))
+    if avoid_cache_fill and sys.platform == "linux" and hasattr(os, "preadv"):
+        # Linux UAPI since 6.14, not exposed by every Python build.
+        # Only advise on pages brought in by this read. Never evict a
+        # range that another program already had cached.
+        flags = getattr(os, "RWF_DONTCACHE", 0x80)
+        offset = 0
+        while True:
+            try:
+                n = os.preadv(fh.fileno(), [buf], offset, flags)
+            except (NotImplementedError, OSError) as exc:
+                if isinstance(exc, OSError) and exc.errno not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+                    raise
+                # Positional reads haven't moved the descriptor's offset.
+                fh.seek(offset)
+                break
+            if not n:
+                return h.hexdigest()
+            h.update(buf[:n])
+            offset += n
+    while n := fh.readinto(buf):
+        h.update(buf[:n])
+    return h.hexdigest()
+
+
+def pinned(path, specs, *, avoid_cache_fill=False):
     """Check all bytes of every pinned file, even for an already cached revision.
 
     Large snapshots consist of independent shards. Keep memory bounded per reader,
@@ -340,13 +369,9 @@ def pinned(path, specs):
         f = os.path.join(path, rel)
         if not os.path.isfile(f):
             raise SystemExit(f"--sha256: {rel} is not in the snapshot at {path}: the pin names a file the revision does not hold")
-        h = hashlib.sha256()
         with open(f, "rb", buffering=0) as fh:
             first = os.fstat(fh.fileno())
-            buf = memoryview(bytearray(1 << 20))
-            while n := fh.readinto(buf):
-                h.update(buf[:n])
-        got = h.hexdigest()
+            got = file_hash(fh, avoid_cache_fill)
         if got != want:
             raise SystemExit(f"{rel}: sha256 {got}, the pin says {want}: refused, the file is not the one pinned. "
                              "Verify the blob or use a fresh cache. Do not remove shared blobs.")
@@ -400,12 +425,16 @@ def main():
     ap.add_argument("--allow", default="", help="allow patterns, space separated (the whole repo when empty)")
     ap.add_argument("--offline-first", action="store_true")
     ap.add_argument("--cached-only", action="store_true")
+    ap.add_argument("--avoid-cache-fill", action="store_true",
+                    help="ask Linux to avoid filling the page cache when verifying a cached snapshot")
     ap.add_argument("--need-gb", type=gb, default=0)
     ap.add_argument("--free-gb", type=gb, default=0)
     ap.add_argument("--refs-main", choices=("pin", "fill"))
     ap.add_argument("--sha256", action="append", default=[], metavar="PATH=SHA256",
                     help="a file of the revision pinned by its sha256, verified on the snapshot as it stands")
     a = ap.parse_args()
+    if a.avoid_cache_fill and not a.cached_only:
+        ap.error("--avoid-cache-fill requires --cached-only")
     kw = {"allow_patterns": a.allow.split()} if a.allow.split() else {}
     path = None
     if a.offline_first or a.cached_only:
@@ -433,7 +462,7 @@ def main():
                         raise SystemExit(f"Download failed after {attempt} attempts ({detail}). {hint}".rstrip()) from None
                     print(f"download interrupted ({detail}), resuming ({attempt}/{ATTEMPTS})...", flush=True)
                     time.sleep(10)
-    pinned(path, a.sha256)
+    pinned(path, a.sha256, avoid_cache_fill=a.avoid_cache_fill)
     refs_main(path, a.rev, a.refs_main)
     print(path, flush=True)
 

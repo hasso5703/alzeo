@@ -353,6 +353,78 @@ os.fstat = mutate
         self.assertIn("changed during verification", err)
         self.assertNotIn(str(self.b.snap), out)
 
+    def test_cache_advice_keeps_every_byte_on_short_reads_and_fallback(self):
+        content = bytes(range(251)) * 4300 + b"x"
+        name = "model.safetensors"
+        (self.b.snap / name).write_bytes(content)
+        expected = name + "=" + hashlib.sha256(content).hexdigest()
+        with (self.b.d / "py/sitecustomize.py").open("a") as f:
+            f.write("""
+import errno, sys
+def advise(fd, buffers, offset, flags):
+    assert flags == 0x80
+    print("read hint", offset, file=sys.stderr)
+    mode = os.environ.get("TEST_ADVICE")
+    if mode == "short" or (mode == "late" and offset == 0):
+        return os.preadv_for_test(fd, [buffers[0][:197531]], offset)
+    if mode == "late":
+        raise OSError(errno.EOPNOTSUPP, "hint not supported")
+    if mode == "not-implemented":
+        raise NotImplementedError
+    if mode == "replace":
+        path = os.path.join(os.environ["SNAP"], "model.safetensors")
+        if not offset:
+            with open(path + ".new", "wb") as target:
+                target.write(os.pread(fd, os.fstat(fd).st_size, 0))
+            os.replace(path + ".new", path)
+        return os.preadv_for_test(fd, buffers, offset)
+    raise OSError(getattr(errno, mode), "test read error")
+os.preadv_for_test = getattr(os, "preadv", None)
+if os.environ.get("TEST_ADVICE") == "absent":
+    if hasattr(os, "preadv"):
+        del os.preadv
+else:
+    os.preadv = advise
+""")
+        opts = ("--cached-only", "--avoid-cache-fill", "--sha256", expected)
+        for mode in ("short", "late", "EINVAL", "EOPNOTSUPP", "ENOSYS", "not-implemented", "absent", "replace", "EIO"):
+            with self.subTest(mode=mode):
+                self.b.env["TEST_ADVICE"] = mode
+                self.b.log.unlink(missing_ok=True)
+                rc, out, err, calls = self.b.run(*opts)
+                self.assertEqual([c["local"] for c in calls], [True])
+                if mode == "absent":
+                    self.assertNotIn("read hint", err)
+                else:
+                    self.assertIn("read hint 0", err)
+                if mode in ("short", "late"):
+                    self.assertIn("read hint 197531", err)
+                if mode in ("replace", "EIO"):
+                    self.assertNotEqual(rc, 0)
+                    self.assertNotIn(str(self.b.snap), out)
+                    self.assertIn("changed during verification" if mode == "replace" else "test read error", err)
+                else:
+                    self.assertEqual(rc, 0, err)
+        self.b.env["TEST_ADVICE"] = "late"
+        (self.b.snap / name).write_bytes(content[:-1] + b"z")
+        rc, out, err, _ = self.b.run(*opts)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("the pin says", err)
+        self.assertNotIn(str(self.b.snap), out)
+
+    def test_advice_is_for_cached_verification_only(self):
+        with (self.b.d / "py/sitecustomize.py").open("a") as f:
+            f.write("os.preadv = lambda *a: 1 / 0\n")
+        args = ("--sha256", f"model.safetensors={self.good}")
+        for choice in ("--offline-first", "--cached-only"):
+            rc, _, err, _ = self.b.run(choice, *args)
+            self.assertEqual(rc, 0, err)
+        self.b.log.unlink(missing_ok=True)
+        rc, _, err, calls = self.b.run("--avoid-cache-fill", *args)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("--cached-only", err)
+        self.assertEqual(calls, [])
+
     def test_disallowed_paths_checked_before_open(self):
         for bad in ("/etc/hosts", "../other", "x/../y", "x//file", "./foo"):
             with self.subTest(path=bad):
