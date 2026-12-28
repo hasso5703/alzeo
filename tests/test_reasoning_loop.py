@@ -969,7 +969,9 @@ class ReasoningTest(unittest.TestCase):
 
         for role in ("user", "tool", "assistant"):
             for parts in (("Code: ZX", "Count: 4035"), ("Code: Z", "X", "Count: 4035"), ("ZX", "4035"),
-                          ("Code: ZX", "count: 4035"), ("Z", "X", "count=4035")):
+                          ("Code: ZX", "count: 4035"), ("Z", "X", "count=4035"),
+                          ("Code: ZX", "count 4035"), ("Code: ZX", "count", ": 4035"),
+                          ("Code: ZX", "count", "=4035"), ("Code: ZX", "count\t4035")):
                 with self.subTest(role=role, parts=parts):
                     self.assertTrue(copy(role, *parts))
             for parts in (("ZX", "ing import failed"), ("Fix ZXing.",), ("Check the loop", "back address.")):
@@ -996,6 +998,35 @@ class ReasoningTest(unittest.TestCase):
             self.assertTrue(copied(dict(role="assistant", tool_calls=[call])))
             self.assertFalse(copied(dict(role="tool", content=r"C:\src\project\file.py")))
             self.assertFalse(copied(dict(role="tool", content=r'{"place":"Montr\u00e9al"}')))
+
+    def test_header_before_escaped_tool_result_does_not_hide_a_copy(self):
+        user = dict(role="user", content="Explain what went wrong with this file.")
+        cases = (("Déjà\trésolu.\n", "Déjà résolu. "), (r"C:\temp\folder\file.py ", r"C:\temp\folder\file.py "))
+        for flash in (True, False):
+            for value, cycle in cases:
+                guard = self.flash_guard() if flash else self.proxy.ReasoningLoopGuard(False)
+                chunk = self.flash_chunk if flash else chat
+                self.assertTrue(guard.feed(chunk(cycle * 850)))
+                data = json.dumps({"text": value * 850}, ensure_ascii=False)
+                for content in (data, "log.json\n" + data, json.dumps({"stdout": data}, ensure_ascii=False),
+                                [dict(type="text", text=t) for t in ("log.json\n", data)]):
+                    tool = dict(role="tool", content=content)
+                    with self.subTest(flash=flash, value=value, length=len(content)):
+                        self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
+
+    def test_escaped_whitespace_in_short_label(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
+        user = dict(role="user", content="Expand the count table.")
+        for sep in ("\t", "\n"):
+            data = json.dumps({"code": "Z" + sep + "X", "count": 4035})
+            for content in (data, "log.json\n" + data, json.dumps({"stdout": data}),
+                            [dict(type="text", text=t) for t in ("log.json\n", data)]):
+                tool = dict(role="tool", content=content)
+                with self.subTest(sep=sep, length=len(content)):
+                    self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
+        doc = [dict(type="text", text=t) for t in ('{"city":', r'"Montr\u00e9al"}')]
+        self.assertFalse(guard.copies_request(dict(messages=[user, dict(role="tool", content=doc)])))
 
     def test_long_plain_tool_file_does_not_skip_the_check_due_to_paths(self):
         guard = self.flash_guard()
@@ -1040,6 +1071,21 @@ class ReasoningTest(unittest.TestCase):
                 self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=prompt)])))
                 ordinary = dict(messages=[dict(role="user", content="Fix the HTTP client.")])
                 self.assertFalse(guard.copies_request(ordinary))
+
+    def test_column_names_in_ordinary_diagnostic_requests_still_allow_intervention(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
+        for text in ("Explain the indentation of each line in this file.", "Fix how this grid shuffles each row.",
+                     "Fix the parser of ISO country codes.", "Change how the UI aligns a status column header.",
+                     "Vérifie le décalage sur chaque ligne."):
+            with self.subTest(text=text):
+                self.assertFalse(guard.copies_request(dict(messages=[dict(role="user", content=text)])))
+        for text in ("Fix the parser and print the country codes.", "Explain each row. Then fill the status column.",
+                     "Vérifie chaque ligne et affiche sa catégorie.", "Check the country codes for 4035 entries."):
+            with self.subTest(text=text):
+                self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=text)])))
+        call = dict(type="tool_use", input={"text": "x" * 65536 + "\\"})
+        self.assertIsNone(guard._tool_sources(dict(messages=[dict(role="assistant", content=[call])]), None))
 
     def test_source_scan_budget_is_shared_across_calls_and_results(self):
         guard = self.flash_guard()

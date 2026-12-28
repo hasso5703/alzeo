@@ -8351,7 +8351,10 @@ class ReasoningLoopGuard:
     )
     _command = re.compile(r"\b(?:trace|traces|tracé|rle|acronyme?s?|sigles?)\b")
     _operation = re.compile(r"loop(?!back)|copy(?!right)")
-    _field_label = re.compile(r"[\w .-]{1,40}[:=]")
+    _field_label = re.compile(r"[\w .-]{1,40}[:=]|\w{1,32}\s{1,8}\d")
+    _embedded_json = re.compile(r'[\[{]\s{0,32}"')
+    _diagnostic = re.compile(r"^\s*(?:please\s+)?(?:fix|check|explain|debug|change|correct|inspect|"
+                             r"vérifie|corrige|explique|modifie)\b")
     _unicode_escape = re.compile(r"\\{1,8}u([0-9a-fA-F]{4})")
     _times_x = re.compile(r"x\b")
     _multiplier = re.compile(r"\d\s{0,8}(?:fois|times|mal\b|veces|volte|回|次|раз|x\b|×)")
@@ -8368,12 +8371,19 @@ class ReasoningLoopGuard:
                      ("fois", "times", "mal", "veces", "volte", "回", "次", "раз", "×")))
                     and cls._multiplier.search(lower)))
 
-    @staticmethod
-    def _column_task(text):
-        return ("status column" in text or "each line" in text or "deux lettres" in text
+    @classmethod
+    def _column_task(cls, text):
+        if not ("status column" in text or "each line" in text or "deux lettres" in text
                 or (" row" in text and any(c in text for c in ("each row", "every row", "per row")))
                 or ("code" in text and any(c in text for c in ("country codes", "codes pays", "colonne de codes")))
-                or ("ligne" in text and ("chaque ligne" in text or "chacune des lignes" in text)))
+                or ("ligne" in text and ("chaque ligne" in text or "chacune des lignes" in text))):
+            return False
+        # A short request to debug layout is not a request to emit a
+        # column. Keep numbers, output instructions and mixed tasks safe.
+        return (len(text) > 256 or not cls._diagnostic.match(text)
+                or any(c.isdigit() or c in ".!?;\n" for c in text.strip().rstrip(".!?"))
+                or any(c in text for c in ("emit", "write", "return", "print", "output", "generate", "expand",
+                                           "fill ", "list ", "donne", "affiche", "écri", "produi", "génèr")))
 
     @classmethod
     def _stuck_word(cls, tail, clipped):
@@ -8463,7 +8473,21 @@ class ReasoningLoopGuard:
             words = [w for w in words if isinstance(w, str)]
             if not any("\\" in w for w in words):
                 return True
-            if sum(map(len, words)) > 65536:
+            large = sum(map(len, words)) > 65536
+            if not large:
+                text = "".join(words)
+                if text.lstrip().startswith(("{", "[", '"')):
+                    return collect(text)
+                # File names and line headings can precede a JSON record,
+                # in the same block or across a split in the document.
+                start = self._embedded_json.search(text)
+                if start:
+                    return collect(text[start.start():])
+            # A later block may be a separate JSON string or array.
+            for word in words[1:]:
+                if "\\" in word and word[:65536].lstrip().startswith(("{", "[", '"')) and not collect(word):
+                    return False
+            if large:
                 # Large plain logs often contain paths. An ambiguous JSON
                 # document or Unicode escape still disables intervention.
                 prefix = tail = ""
@@ -8477,13 +8501,10 @@ class ReasoningLoopGuard:
                             if prefix in ("{", "[", '"'):
                                 return False
                         part = tail + piece
-                        if "\\u" in part and self._unicode_escape.search(part):
+                        if self._embedded_json.search(part) or ("\\u" in part and self._unicode_escape.search(part)):
                             return False
-                        tail = part[-5:]
+                        tail = part[-33:]
                 return True
-            text = "".join(words)
-            if text.lstrip().startswith(("{", "[", '"')):
-                return collect(text)
             if "\\u" in text:
                 values.append(text)
             return True
@@ -8529,9 +8550,16 @@ class ReasoningLoopGuard:
                     return None
         if not values and not keys:
             return request
-        # A tool may quote a serialized file as a string, wrap it in a
-        # fence, or prepend its name. Reveal Unicode escapes for the veto
-        # only. Do not recursively parse untrusted documents.
+        # A stdout field may itself hold a serialized file. Inspect one
+        # additional layer under the same parse and field budgets.
+        for value in tuple(values):
+            if "\\" in value:
+                if len(value) > 65536 or (deadline is not None and deadline.expired()):
+                    return None
+                start = self._embedded_json.search(value)
+                if start and not collect(value[start.start():]):
+                    return None
+        # Reveal remaining Unicode escapes for the veto only.
         decoded = []
         for value in itertools.chain(values, keys):
             if "\\u" not in value:
@@ -8591,15 +8619,11 @@ class ReasoningLoopGuard:
                     # code. Inspect the next few characters, never the
                     # next message or a separate JSON field.
                     following = text[pos+4096:pos+4104]
-                    if join_words and len(following) < 8:
-                        for piece in texts[idx+1:idx+9]:
-                            # Count fields and labels such as "Code: ZX"
-                            # and "Count: 4035" can be separate blocks.
-                            if not following and (not piece[0].islower() or self._field_label.match(piece)):
-                                break
-                            following += piece[:8]
-                            if len(following) >= 8:
-                                break
+                    if join_words and len(following) < 8 and idx + 1 < len(texts):
+                        # A label such as "count 4035" can itself span blocks.
+                        ahead = "".join(piece[:48] for piece in texts[idx+1:idx+9])[:48]
+                        if following or (ahead[0].islower() and not self._field_label.match(ahead)):
+                            following += ahead[:8]
                     following = following.casefold()
                     stripped = chunk.strip()
                     nonempty |= bool(stripped)
