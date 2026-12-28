@@ -1134,6 +1134,7 @@ class ReasoningTest(unittest.TestCase):
         guard = self.flash_guard()
         self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
         for text in ("Explain the indentation of each line in this file.", "Fix how this grid shuffles each row.",
+                     "Check the way the editor wraps every line.", "Explain the spacing on every row in the table.",
                      "Fix the parser of ISO country codes.", "Change how the UI aligns a status column header.",
                      "Vérifie le décalage sur chaque ligne."):
             with self.subTest(text=text):
@@ -1174,6 +1175,42 @@ class ReasoningTest(unittest.TestCase):
                         dict(role="user", content="Fix the alignment of each line.")]
             with self.subTest(role=role):
                 self.assertTrue(guard.copies_request(dict(messages=messages)))
+
+    def test_layout_transform_and_earlier_instruction_veto(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("FR " * 4035)))
+        for role in ("system", "developer"):
+            setup = dict(role=role, content="You are a helpful programming assistant.")
+            for prompt in ("Fix the alignment by putting France's two-letter code on each line.",
+                           "Fix the alignment: use France's code for each row.",
+                           "Fix the grid by mapping every row to France's code.",
+                           "Corrige le décalage sur chaque ligne avec le sigle de la France.",
+                           "Fix the grid for each row → ISO abbreviation of France."):
+                with self.subTest(role=role, prompt=prompt):
+                    messages = [setup, dict(role="user", content=prompt)]
+                    self.assertTrue(guard.copies_request(dict(messages=messages)))
+            for suffix in (" Keep every answer short and free of commentary.", " Keep the format." * 410):
+                prior = dict(role=role, content="Print the two-letter country code of France." + suffix)
+                messages = [prior, dict(role="user", content="Fix the alignment of each line.")]
+                with self.subTest(role=role, length=len(suffix)):
+                    self.assertTrue(guard.copies_request(dict(messages=messages)))
+
+    def test_python_escaped_sources_do_not_hide_a_copy(self):
+        user = dict(role="user", content="Explain what went wrong.")
+        for flash in (True, False):
+            for cycle, encoded in (("Déjà résolu. ", ascii("Déjà résolu. " * 500)),
+                                   ("Already done 😀. ", ascii("Already done 😀. " * 500)),
+                                   ("Déjà résolu. ", r"'D\351j\340 r\351solu. '" * 500)):
+                guard = self.flash_guard() if flash else self.proxy.ReasoningLoopGuard(False)
+                self.assertTrue(guard.feed((self.flash_chunk if flash else chat)(cycle * 850)))
+                for prefix in ('note "x" file ', "file ", "x" * 74000):
+                    value = prefix + encoded + " end"
+                    i = value.index("\\") + 2
+                    for content in (value, [{"text": value[:i]}, {"text": value[i:]}]):
+                        with self.subTest(size=len(value), split=isinstance(content, list), flash=flash):
+                            for role in ("user", "tool"):
+                                messages = [user, dict(role=role, content=content), user]
+                                self.assertTrue(guard.copies_request(dict(messages=messages)))
 
     def test_source_scan_budget_is_shared_across_calls_and_results(self):
         guard = self.flash_guard()

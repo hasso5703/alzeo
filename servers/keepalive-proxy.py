@@ -8357,9 +8357,20 @@ class ReasoningLoopGuard:
     _field_label = re.compile(r"[\w .-]{1,40}[:=]|\w{1,32}\s{1,8}\d")
     _embedded_json = re.compile(r'[\[{]\s{0,32}"')
     _json_escape = re.compile(r'\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})')
-    _diagnostic = re.compile(r"^\s*(?:please\s+)?(?:fix|check|explain|debug|change|correct|inspect|"
-                             r"vérifie|corrige|explique|modifie)\b")
-    _layout = re.compile(r"\b(?:indentation|parser|grid|align\w*|layout|décalage|affichage)\b")
+    # Only exempt a complete, unambiguous layout question. A verb such
+    # as "fix" can equally introduce a request to transform every row.
+    _layout_question = re.compile(
+        r"(?:(?:please )?(?:fix|check|explain|debug|change|correct|inspect) "
+        r"(?:(?:the )?(?:indentation|alignment|layout|spacing) (?:of|on|for) "
+        r"(?:each|every) (?:row|line)(?: in (?:this|the) (?:file|grid|table))?"
+        r"|(?:the )?parser (?:of|for) (?:iso )?country codes"
+        r"|(?:how|the way) (?:this |the )?(?:grid|table|ui|editor) (?:aligns|shuffles|indents|wraps) "
+        r"(?:(?:each|every) (?:row|line)|(?:a |the )?status column(?: header)?))"
+        r"|(?:vérifie|corrige|explique|modifie) (?:le décalage|l['’]affichage|l['’]alignement) "
+        r"(?:sur|de|pour) chaque ligne)[.!?]?")
+    _neutral_setup = re.compile(
+        r"you are (?:a|an) (?:helpful )?(?:(?:programming|coding|ai) )?(?:assistant|agent)[.!]?")
+    _literal_escape = re.compile(r"\\(?:x[0-9a-fA-F]{2}|[uU][0-9a-fA-F]{8}|[0-7]{3}|[Nn]\{)")
     _unicode_escape = re.compile(r"\\{1,8}u([0-9a-fA-F]{4})")
     _times_x = re.compile(r"x\b")
     _multiplier = re.compile(r"\d\s{0,8}(?:fois|times|mal\b|veces|volte|回|次|раз|x\b|×)")
@@ -8383,16 +8394,7 @@ class ReasoningLoopGuard:
                 or ("code" in text and any(c in text for c in ("country codes", "codes pays", "colonne de codes")))
                 or ("ligne" in text and ("chaque ligne" in text or "chacune des lignes" in text))):
             return False
-        # A short request to debug layout is not a request to emit a
-        # column. Keep numbers, output instructions and mixed tasks safe.
-        # A preceding system message isn't part of the user's sentence.
-        return (not diagnostic or not cls._diagnostic.match(diagnostic) or not cls._layout.search(diagnostic)
-                or any(c.isdigit() or c in ".!?;\n" for c in diagnostic.strip().rstrip(".!?"))
-                or any(c in text for c in (
-                    "emit", "write", "return", "print", "output", "generate", "expand", "fill ", "list ",
-                    "show", "display", "give ", "contain", "so each", "so every", "country code of ",
-                    "country code for ", "donne", "affiche",
-                    "écri", "produi", "génèr", "indique", "mets ", "pour que", "code pays de ")))
+        return not (diagnostic and cls._layout_question.fullmatch(diagnostic.strip()))
 
     @classmethod
     def _stuck_word(cls, tail, clipped):
@@ -8627,6 +8629,7 @@ class ReasoningLoopGuard:
         if not isinstance(messages, list) or not messages or len(messages) > 4096:
             return True
         seen_user = False
+        neutral = True
         term = self.word.casefold() if self.word else ""
         # A literal prefix keeps the scan fast. Look ahead for the second
         # letter so adjacent candidates in "AZ Z Z" can overlap.
@@ -8651,6 +8654,10 @@ class ReasoningLoopGuard:
             if not all(isinstance(t, str) for t in texts):
                 return True
             texts = [t for t in texts if t]
+            if term and role != "user":
+                # The short carry below is not a record of prior instructions.
+                neutral = (neutral and role in ("system", "developer") and len(texts) == 1
+                           and len(texts[0]) <= 128 and bool(self._neutral_setup.fullmatch(texts[0].strip().casefold())))
             join_words = role != "assistant" or any(
                 isinstance(b, dict) and b.get("type") == "text" for b in blocks)
             for idx, text in enumerate(texts):
@@ -8677,7 +8684,7 @@ class ReasoningLoopGuard:
                     if self._task_cue(sample, following):
                         return True
                     if term and stripped:
-                        single = role == "user" and not seen_user and len(blocks) == 1 and len(text) <= 256
+                        single = neutral and role == "user" and not seen_user and len(blocks) == 1 and len(text) <= 256
                         diagnostic = chunk if single else None
                         if self._column_task(sample, diagnostic):
                             return True
@@ -8967,7 +8974,9 @@ class ReasoningLoopGuard:
     def _copied(self, text, carry, pieces, excerpts, deadline=None, result_tail=None):
         if any(sample in text for sample in excerpts):
             return True, "", None
-        width = len(pieces[0])
+        # A Python repr or byte escape can split across text blocks and
+        # tool results. Abstain on ambiguous encodings without evaluating them.
+        width = max(10, len(pieces[0]))
         # Bound temporary storage even for multi-megabyte tool results.
         for start in range(0, len(text), 16384):
             if deadline is not None and deadline.expired():
@@ -8982,13 +8991,13 @@ class ReasoningLoopGuard:
                 # threshold itself still requires the exact original text.
                 compact = compact.lower()
             part = carry + compact
-            if any(piece in part for piece in pieces):
+            if ("\\" in part and self._literal_escape.search(part)) or any(piece in part for piece in pieces):
                 return True, "", None
             if result_tail is not None:
                 # Only the join can differ. Never rescan a whole result.
                 if result_tail and result_tail != carry:
                     edge = result_tail + compact[:width]
-                    if any(piece in edge for piece in pieces):
+                    if ("\\" in edge and self._literal_escape.search(edge)) or any(piece in edge for piece in pieces):
                         return True, "", None
                 result_tail = compact[-width:] if len(compact) >= width else (result_tail + compact)[-width:]
             carry = part[-width:]
