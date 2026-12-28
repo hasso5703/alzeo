@@ -429,6 +429,46 @@ class KeepaliveInjection(Base):
         self.check_concurrent_abort("qwen3.8-flash-next", "ALZEO_FLASH_REASONING_GUARD",
                                     "Check the result. " + "ZX " * 64 + "Check the arithmetic. " + "ZX " * 4035)
 
+    def test_flash_single_reasoning_block_can_finish_with_an_answer(self):
+        from unittest.mock import patch
+        mod = self.mod
+        model = "qwen3.8-flash-next"
+        original, check = mod.H._open, mod.ReasoningLane._check_request
+        checked = threading.Event()
+
+        def opened(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "sglang"
+            handler._upstream_names = (model,)
+            return response
+
+        def completed(lane, serial):
+            check(lane, serial)
+            checked.set()
+
+        def serve(engine):
+            engine.rfile.read(int(engine.headers["Content-Length"]))
+            engine._sse_head()
+            for delta in ({"reasoning_content": "ZX " * 4035}, {"content": "The answer is ready."}):
+                data = {"id": engine.headers["x-override-rid"], "model": model, "object": "chat.completion.chunk",
+                        "choices": [{"index": 0, "delta": delta}]}
+                engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+                engine.wfile.flush()
+                if "reasoning_content" in delta and not checked.wait(3):
+                    return
+            engine.wfile.write(b"data: [DONE]\n\n")
+
+        with (patch.object(Engine, "do_POST", serve), patch.object(mod.H, "_open", opened),
+              patch.object(mod.ReasoningLane, "_check_request", completed), patch.object(mod.H, "_post_abort") as abort,
+              patch.dict(mod._SERVED, names=(model,), engine="sglang", ts=time.time()),
+              patch.dict(os.environ, {"ALZEO_FLASH_REASONING_GUARD": "1"})):
+            body = self.ask("calculate", stream=True, model=model)
+            self.assertTrue(checked.is_set())
+            self.assertIn(b"The answer is ready.", body)
+            self.assertIn(b"[DONE]", body)
+            self.assertNotIn(b"reasoning_loop", body)
+            abort.assert_not_called()
+
     def check_concurrent_abort(self, model, flag, repeated):
         from concurrent.futures import ThreadPoolExecutor
         from unittest.mock import patch
@@ -473,6 +513,8 @@ class KeepaliveInjection(Base):
                     send({}, "stop")
             else:
                 send({"reasoning_content": repeated})
+                if model == "qwen3.8-flash-next":
+                    send({"reasoning_content": "ZX " * 8})
                 if aborted.wait(4):
                     send({"reasoning_content": None}, "abort")
             engine.wfile.write(b"data: [DONE]\n\n")

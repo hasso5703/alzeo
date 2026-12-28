@@ -350,7 +350,10 @@ To try stopping loops on these three variants, set
 This opt-in experiment covers streaming chat completions. It also checks
 for one two-letter uppercase word repeated at least 3,072 times with a
 single space between words. The run must start the reasoning or follow
-an earlier burst of the same word. The guard checks for copied input,
+an earlier burst of the same word. Once it detects that pattern, the
+guard waits for another eight copies in subsequent reasoning events
+before requesting a stop. A single block followed by an answer can
+therefore pass through. The guard checks for copied input,
 repetition instructions and structured output. If the context is
 ambiguous or the check runs out of time, the stream continues. A large
 chunk that already shows new progress can also prevent a stop. The

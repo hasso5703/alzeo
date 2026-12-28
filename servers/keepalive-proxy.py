@@ -8138,6 +8138,7 @@ class ReasoningLoopGuard:
         self.request_size = 0
         self.trimmed = False
         self.word = None
+        self.word_pending = False
         self.started = False
         self.tail = ""
         self.channel = None
@@ -8262,6 +8263,7 @@ class ReasoningLoopGuard:
             if not expected.startswith(text):
                 self.checked_period = self.clear_body = None
                 self.word = None
+                self.word_pending = False
         window = self.tail + text
         self.tail = window[-16384:]
         clipped = self.trimmed
@@ -8271,7 +8273,7 @@ class ReasoningLoopGuard:
             return False
         # A final word need not include its separator. Do not lose the
         # threshold on a boundary between scheduled 256-character checks.
-        if self.pending < 256 and not (
+        if self.pending < (24 if self.word_pending else 256) and not (
                 self.flash and not self.word and len(window) >= 9215
                 and " " in window[-3:] and window[-27:-3] == window[-24:]):
             return False
@@ -8287,6 +8289,11 @@ class ReasoningLoopGuard:
             word = self.word or self._stuck_word(window, clipped)
             if not word:
                 return False
+            # A large single event may be a finished excerpt. It can
+            # nominate a candidate and start the copy check. Require
+            # another eight full periods in later reasoning deltas
+            # before asking the relay to cancel this generation.
+            self.word_pending = self.word is None
             self.period, self.word = period, word
             return True
         span = max(8192, 6 * period)
@@ -9016,11 +9023,12 @@ class ReasoningLane:
             self.active = False
 
     def _check_request(self, serial):
-        # A stale negative check can only help a new match if the exact
-        # cycle continued and the immutable request excludes all rotations.
+        # A provisional or stale negative check can only help a new
+        # match if the exact cycle continued and the immutable request
+        # excludes all rotations.
         raw = self.raw
         if type(raw) is bytes and self.guard.clear_body is raw and self.guard.checked_period == self.guard.period:
-            if self.active and serial == self.serial:
+            if self.active and serial == self.serial and not self.guard.word_pending:
                 self.spool.put("loop", str(serial).encode(), capped=False)
             return
         args = ReasoningLoopGuard.unambiguous(raw)
@@ -9034,7 +9042,7 @@ class ReasoningLane:
             self.guard = None
             if self.observer is None:
                 self.active = False
-        elif self.active and raw is self.raw and serial == self.serial:
+        elif self.active and raw is self.raw and serial == self.serial and not self.guard.word_pending:
             self.spool.put("loop", str(serial).encode(), capped=False)
         elif (self.active and raw is self.raw and type(raw) is bytes
               and self.guard.checked_period is None):

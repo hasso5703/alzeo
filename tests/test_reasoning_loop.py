@@ -1046,6 +1046,45 @@ class ReasoningTest(unittest.TestCase):
             clock.return_value = 25_000_000
             self.assertTrue(check.expired())
 
+    def test_flash_waits_for_more_of_the_same_word_after_a_candidate(self):
+        m = self.proxy
+        pattern = "ZX " * 4140
+        raw = json.dumps(dict(model="qwen3.8-flash-next", stream=True,
+                              messages=[dict(role="user", content="Check the result.")])).encode()
+        for size in (0, 524289):
+            for key in ("reasoning", "reasoning_content"):
+                for end in (9215, 12105, 12106):
+                    for kind in ("continue", "progress", "answer", "tool", "finish", "different"):
+                        with self.subTest(size=size, key=key, end=end, outcome=kind):
+                            lane = m.ReasoningLane(self.flash_guard(), None, raw.ljust(size), m._Spool(1024))
+
+                            def send(record, *, confirmed=False):
+                                lane.submit(record)
+                                lane.jobs.join()
+                                lane.copy_jobs.join()
+                                if confirmed:
+                                    self.assertEqual(lane.spool.get(0), ("loop", str(lane.serial).encode()))
+                                with self.assertRaises(m.queue.Empty):
+                                    lane.spool.get(0)
+
+                            send(self.flash_chunk(pattern[:end], key))
+                            self.assertEqual(lane.guard.word, "ZX")
+                            self.assertEqual(lane.transferred, bool(size))
+                            send(b": ping\n\n")
+                            send(self.flash_chunk(pattern[end:end+22], key))
+                            send(self.flash_chunk(pattern[end+22:end+23], key))
+                            if kind == "continue":
+                                send(self.flash_chunk(pattern[end+23:end+24], key), confirmed=True)
+                            elif kind == "progress":
+                                send(self.flash_chunk("I found a new result.", key))
+                            elif kind == "finish":
+                                send(b"data: [DONE]\n\n")
+                            elif kind == "different":
+                                send(self.flash_chunk("Discuss. " + "ZX " * 64 + "Check the sum. " + "ZX " * 4000, key))
+                                send(self.flash_chunk("ZX " * 8, key), confirmed=True)
+                            else:
+                                send(self.flash_chunk("done", "content" if kind == "answer" else "tool_calls"))
+
     def test_flash_large_copy_check_does_not_block_another_lane(self):
         import threading
         m = self.proxy
@@ -1088,8 +1127,10 @@ class ReasoningTest(unittest.TestCase):
                     proceed.set()
                     lane.jobs.join()
                     lane.copy_jobs.join()
-                if outcome in ("clear", "continued"):
-                    self.assertEqual(spool.get(0), ("loop", b"1" if outcome == "clear" else b"2"))
+                if outcome == "continued":
+                    self.assertEqual(spool.get(0), ("loop", b"2"))
+                elif outcome == "clear":
+                    self.assertTrue(lane.active)
                 else:
                     self.assertFalse(lane.active)
                 with self.assertRaises(m.queue.Empty):
@@ -1105,7 +1146,12 @@ class ReasoningTest(unittest.TestCase):
         lane.jobs.join()
         lane.copy_jobs.join()
         self.assertTrue(lane.transferred)
-        self.assertEqual(lane.spool.get(0), ("loop", b"1"))
+        with self.assertRaises(m.queue.Empty):
+            lane.spool.get(0)
+        lane.submit(self.flash_chunk("ZX " * 8))
+        lane.jobs.join()
+        lane.copy_jobs.join()
+        self.assertEqual(lane.spool.get(0), ("loop", b"2"))
         pointer = weakref.ref(lane)
         del lane
         # A second item on both queues gives each thread an opportunity
@@ -1114,7 +1160,12 @@ class ReasoningTest(unittest.TestCase):
         next_lane.submit(self.flash_chunk("ZX " * 4035))
         next_lane.jobs.join()
         next_lane.copy_jobs.join()
-        self.assertEqual(next_lane.spool.get(0), ("loop", b"1"))
+        with self.assertRaises(m.queue.Empty):
+            next_lane.spool.get(0)
+        next_lane.submit(self.flash_chunk("ZX " * 8))
+        next_lane.jobs.join()
+        next_lane.copy_jobs.join()
+        self.assertEqual(next_lane.spool.get(0), ("loop", b"2"))
         self.assertIsNone(pointer())
 
     def test_flash_late_copy_check_cannot_stop_a_different_answer(self):
