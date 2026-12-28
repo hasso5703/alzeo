@@ -250,6 +250,26 @@ class Names(unittest.TestCase):
         for docs in ({"background": True, "store": True}, {"previous_response_id": "resp_prior"}):
             self.untouched(raw(request(group(), **docs)))
 
+    def test_enabled_connectors_keep_their_unchanged_tools_only(self):
+        flat = func("list_files")
+        custom = {"type": "custom", "name": "patch", "format": {"type": "text"}}
+        search = {"type": "tool_search", "execution": "client"}
+        loaded = {"type": "tool_search_output", "execution": "client", "call_id": "tsc",
+                  "tools": [func("fetch"), func("tool_search"), {**custom, "name": "list_files"}]}
+        _, aliases = self.convert(request(group(), flat, custom, search, group("docs", "get"), input=[loaded]))
+        find = {"type": "tool_search_call", "execution": "client", "arguments": {}, "call_id": "tsc"}
+        for call in (item(None, "list_files"), item(None, "fetch"), item("docs", "get"), find,
+                     {"type": "custom_tool_call", "name": "patch", "input": "a", "call_id": "c1"}):
+            self.assertEqual(json.loads(aliases.answer(raw({"output": [call]})))["output"], [call])
+        for call in (item(None, "no_such_tool"), item(None, "get"), item("docs", "list_files"),
+                     item(None, "patch"), item(None, "tool_search"), {**find, "execution": "server"},
+                     {"type": "custom_tool_call", "name": "list_files", "input": "a", "call_id": "c2"}):
+            with self.subTest(call=call), self.assertRaises(self.p.NanoToolError):
+                aliases.answer(raw({"output": [call]}))
+        _, no_search = self.convert(request(group()))
+        with self.assertRaises(self.p.NanoToolError):
+            no_search.answer(raw({"output": [find]}))
+
     def test_explicit_choice_also_blocks_unnamed_tool_calls(self):
         search = {"type": "tool_search", "execution": "client"}
         other = {"type": "tool_search_call", "execution": "client", "arguments": {}, "call_id": "tsc_1"}
@@ -289,7 +309,8 @@ class Names(unittest.TestCase):
         for kind in ("created", "in_progress", "completed", "failed", "incomplete"):
             event = {"type": "response." + kind, "response": {"output": [call], "tools": out["tools"]}}
             result = aliases.event(b"data: " + raw(event))
-            self.assertEqual(json.loads(result[6:]), {**event, "response": {"output": [expected], "tools": [group()]}})
+            output = [] if kind in ("failed", "incomplete") else [expected]
+            self.assertEqual(json.loads(result[6:]), {**event, "response": {"output": output, "tools": [group()]}})
         done = {"type": "response.function_call_arguments.done", "name": name, "item_id": "fc_id",
                 "arguments": call["arguments"]}
         self.assertEqual(json.loads(aliases.event(b"data: " + raw(done))[6:]), {**done, "name": NAME})
@@ -333,6 +354,11 @@ class Reflect(FakeVllm):
                 self.wfile.write(b'{"id":"resp_1","output":[')
             self.close_connection = True
             return
+        if body.get("metadata", {}).get("partial"):
+            # At max_output_tokens the model can have emitted only a prefix
+            # of the name. The API reports an incomplete call, not a choice.
+            call.update(namespace=None, name=(ns + "__" + name)[:43], status="incomplete")
+            answer.update(status="incomplete", incomplete_details={"reason": "max_output_tokens"})
         if not body.get("stream"):
             self._json(200, answer)
             return
@@ -340,16 +366,30 @@ class Reflect(FakeVllm):
                   {"type": "response.function_call_arguments.done", "name": name, "item_id": "fc_id"},
                   {"type": "response.output_item.done", "item": call},
                   {"type": "response.completed", "response": answer}]
+        if body.get("metadata", {}).get("partial"):
+            events[0]["item"] = {**call, "status": "in_progress"}
+            events[1]["name"] = call["name"]
+            events[-1]["type"] = "response.incomplete"
         batch = body.get("metadata", {}).get("batch")
         if batch:
             second = {**call, "call_id": "id2", "id": "fc_2"}
             if batch == "wrong":
                 second["type"] = "custom_tool_call"
+            if batch == "unknown":
+                second.update(namespace=None, name="no_such_tool")
+            if batch == "expired":
+                old = body["input"][0]
+                second.update(namespace=None, name=old["namespace"] + "__" + old["name"])
             if batch == "duplicate":
                 second["call_id"] = call["call_id"]
             answer["output"].append(second)
             events[-1:-1] = [{"type": "response.output_item.added", "item": second},
                               {"type": "response.output_item.done", "item": second}]
+            if batch == "expired":
+                events.insert(-2, {"type": "response.function_call_arguments.done", "name": second["name"],
+                                   "item_id": "fc_2"})
+                answer.update(status="incomplete", incomplete_details={"reason": "max_output_tokens"})
+                events[-1]["type"] = "response.incomplete"
             if batch == "missing":
                 events.pop()
             if batch in ("incomplete", "failed"):
@@ -357,6 +397,8 @@ class Reflect(FakeVllm):
                 answer["status"] = batch
             if batch == "different":
                 answer["output"][1] = {**second, "arguments": "{}"}
+            if batch == "metadata":
+                answer["output"][1] = {**second, "status": "completed", "caller": None}
             events.insert(0, {"type": "response.reasoning_text.delta", "delta": "Before any tool"})
         payload = b"".join(b"event: " + e["type"].encode() + b"\r\ndata: " + raw(e) + b"\r\n\r\n" for e in events)
         if body.get("metadata", {}).get("bad"):
@@ -476,7 +518,7 @@ class ThroughProxy(unittest.TestCase):
                 self.assertNotIn(NAME.encode(), data)
 
     def test_a_rejected_late_call_does_not_expose_the_first_one_to_retries(self):
-        for batch in ("wrong", "duplicate", "missing", "incomplete", "failed", "different"):
+        for batch in ("wrong", "duplicate", "missing", "different", "unknown"):
             with self.subTest(batch=batch), patch.object(self.p.H, "_engine_end") as died:
                 with self.assertRaises(http.client.IncompleteRead) as cut:
                     self.post(request(group(), stream=True, metadata={"batch": batch}))
@@ -485,6 +527,53 @@ class ThroughProxy(unittest.TestCase):
                 self.assertNotIn(b"function_call", cut.exception.partial)
                 self.assertNotIn(b"abc123def", cut.exception.partial)
                 self.assertNotIn(NAME.encode(), cut.exception.partial)
+
+    def test_incomplete_or_failed_response_preserves_the_reason_without_dispatch(self):
+        for batch in ("incomplete", "failed"):
+            status, data = self.post(request(group(), stream=True, metadata={"batch": batch}))
+            self.assertEqual(status, 200)
+            events = [json.loads(line[6:]) for line in data.splitlines() if line.startswith(b"data: {")]
+            self.assertEqual([e["type"] for e in events], ["response.reasoning_text.delta", "response." + batch])
+            self.assertEqual(events[-1]["response"]["status"], batch)
+            self.assertEqual(events[-1]["response"]["output"], [])
+            self.assertNotIn(b"abc123def", data)
+
+    def test_truncated_batch_can_end_with_a_stale_flat_name(self):
+        old = item("older_" + NS, NAME)
+        status, data = self.post(request(group(), input=[old], stream=True, metadata={"batch": "expired"}))
+        self.assertEqual(status, 200)
+        events = [json.loads(line[6:]) for line in data.splitlines() if line.startswith(b"data: {")]
+        self.assertEqual([e["type"] for e in events], ["response.reasoning_text.delta", "response.incomplete"])
+        result = events[-1]["response"]
+        self.assertEqual(result["incomplete_details"]["reason"], "max_output_tokens")
+        self.assertEqual(result["usage"], {"output_tokens": 23})
+        self.assertEqual(result["output"], [])
+
+    def test_truncation_in_a_name_is_not_a_different_tool(self):
+        for stream in (False, True):
+            with self.subTest(stream=stream):
+                status, data = self.post(request(group(), stream=stream, metadata={"partial": "1"},
+                                                 tool_choice={"name": NAME, "type": "function"}))
+                self.assertEqual(status, 200)
+                if stream:
+                    events = [json.loads(line[6:]) for line in data.splitlines() if line.startswith(b"data: {")]
+                    self.assertEqual([e["type"] for e in events], ["response.incomplete"])
+                    result = events[-1]["response"]
+                else:
+                    result = json.loads(data)
+                self.assertEqual(result["status"], "incomplete")
+                self.assertEqual(result["incomplete_details"]["reason"], "max_output_tokens")
+                self.assertEqual(result["usage"], {"output_tokens": 23})
+                self.assertEqual(result["output"], [])
+                self.assertEqual(result["tools"], [group()])
+                self.assertNotIn(b"abc123def", data)
+
+    def test_normalized_status_fields_do_not_change_the_action(self):
+        status, data = self.post(request(group(), stream=True, metadata={"batch": "metadata"}))
+        self.assertEqual(status, 200)
+        events = [json.loads(line[6:]) for line in data.splitlines() if line.startswith(b"data: {")]
+        self.assertEqual(events[-1]["type"], "response.completed")
+        self.assertEqual(len(events[-1]["response"]["output"]), 2)
 
     def test_only_complete_batches_of_calls_are_released_in_original_order(self):
         for tail in (False, True):
