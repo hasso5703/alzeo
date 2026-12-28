@@ -1362,7 +1362,7 @@ TOOL_ANSWER_MAX = 8 << 20
 TOOL_WATCH_MAX = 1 << 20
 # What an event carrying a piece of a tool call holds, in one of the three dialects, whatever the
 # spaces an engine writes around "tool_calls" (only two spellings were known, found in review).
-TOOL_EVENT_RE = re.compile(rb'"tool_calls"\s*:\s*\[\s*\{|tool_use|input_json|function_call')
+TOOL_EVENT_RE = re.compile(rb'"tool_calls"\s*:\s*\[\s*\{|tool_use|input_json|function_call|custom_tool_call')
 # Role 9 (v6.49, issue #61): a long prompt its client left without an answer, then sent again. A body
 # under RESEND_MIN_BYTES computes in seconds, and a client that left before RESEND_MIN_S left for
 # another reason than a timeout; RESEND_WINDOW_S is how soon the same prompt counts as sent again.
@@ -2437,6 +2437,21 @@ class _NanoToolBatch:
             raise NanoToolError("Unconfirmed Nano tool call")
         return (*cls._identity(call), call.get("arguments"), call.get("input"))
 
+    @classmethod
+    def check_answer(cls, response):
+        """A whole reply must also confirm each client action just once."""
+        seen = set()
+        for item in response.get("output") or ():
+            if item.get("type") not in ("function_call", "custom_tool_call", "tool_search_call"):
+                continue
+            if response.get("status") not in (None, "completed"):
+                raise NanoToolError("Unconfirmed Nano tool call")
+            key = cls._id(item)
+            if key in seen:
+                raise NanoToolError("Duplicate Nano tool call")
+            cls._action(item)
+            seen.add(key)
+
     def discard(self):
         self.open.clear()
         self.done.clear()
@@ -2604,7 +2619,8 @@ class _NanoNames:
     def _response(self, doc, terminal=""):
         # A token limit can land *inside* the flattened name. Preserve
         # the engine's reason and usage, never an unfinished action.
-        discard = terminal in ("response.incomplete", "response.failed") or doc.get("status") in ("incomplete", "failed")
+        discard = terminal in ("response.incomplete", "response.failed") or doc.get("status") in (
+            "incomplete", "failed", "cancelled")
         if discard and doc.get("output"):
             doc["output"] = [c for c in doc["output"] if not c.get("type", "").endswith("_call")]
         if doc.get("tools"):
@@ -2619,6 +2635,7 @@ class _NanoNames:
     def answer(self, data):
         doc = _json_finite(data, object_pairs_hook=_nano_unique)
         self._response(doc)
+        _NanoToolBatch.check_answer(doc)
         return rewritten(doc)
 
     def event(self, record, batch=None):
@@ -8408,14 +8425,20 @@ def tool_pieces(j, anthropic):
                 yield ("a", j.get("index")), "", d.get("partial_json") or "", False
         return
     t = j.get("type")
-    if t == "response.output_item.added":
+    if t in ("response.output_item.added", "response.output_item.done"):
         it = j.get("item") or {}
-        if isinstance(it, dict) and it.get("type") == "function_call":
+        if isinstance(it, dict) and it.get("type") == "custom_tool_call":
+            done = t == "response.output_item.done"
+            if not done or isinstance(it.get("input"), str):
+                yield ("r", j.get("output_index")), it.get("name") or "", it.get("input") or "", done
+        elif t == "response.output_item.added" and isinstance(it, dict) and it.get("type") == "function_call":
             yield ("r", j.get("output_index")), it.get("name") or "", it.get("arguments") or "", False
-    elif t == "response.function_call_arguments.delta":
+    elif t in ("response.function_call_arguments.delta", "response.custom_tool_call_input.delta"):
         yield ("r", j.get("output_index")), "", j.get("delta") or "", False
     elif t == "response.function_call_arguments.done":
         yield ("r", j.get("output_index")), "", j.get("arguments") or "", True
+    elif t == "response.custom_tool_call_input.done" and isinstance(j.get("input"), str):
+        yield ("r", j.get("output_index")), "", j["input"], True
     for ch in j.get("choices") or []:
         if not isinstance(ch, dict):
             continue
@@ -8450,6 +8473,8 @@ def answer_tool_calls(body):
     for it in items(j.get("output")):
         if isinstance(it, dict) and it.get("type") == "function_call":
             out.append((it.get("name") or "", it.get("arguments") or ""))
+        elif isinstance(it, dict) and it.get("type") == "custom_tool_call":
+            out.append((it.get("name") or "", it.get("input") or ""))
     return out
 
 
@@ -10358,7 +10383,13 @@ class H(BaseHTTPRequestHandler):
                         if not put("d", rec):
                             break           # too slow: stopped, or drained from here (too_slow)
                 if names and buf and not ours():
+                    closed = batch.closed
                     buf = names.event(buf, batch)
+                    if batch.closed and not closed:
+                        # Clean HTTP EOF after a complete terminal object. SSE
+                        # readers drop it unless a blank line ends the event.
+                        ending = b"\r\n" if b"\r\n" in buf else b"\n"
+                        buf = buf.rstrip(b"\r\n") + ending * 2
                 if batch and batch.holding() and not (ours() or died or aborted):
                     raise NanoToolError("Unconfirmed Nano tool calls")
             except NanoToolError as exc:

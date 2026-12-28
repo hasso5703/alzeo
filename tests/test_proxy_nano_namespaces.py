@@ -126,6 +126,39 @@ class Names(unittest.TestCase):
         history, _ = self.convert(request(input=hist[:1]))
         self.assertEqual(history["input"][0], {**hist[0], "namespace": s, "name": f})
 
+    def test_short_choice_in_an_adapted_request_retains_its_group(self):
+        choice = {"type": "function", "name": "local", "namespace": "short"}
+        a, aliases = self.convert(request(group(), group("short", "local"), tool_choice=choice))
+        self.assertEqual(a["tool_choice"], {"type": "function", "name": "short__local"})
+        response = {"tool_choice": a["tool_choice"], "output": [item("short", "local")]}
+        self.assertEqual(json.loads(aliases.answer(raw(response))), {**response, "tool_choice": choice})
+
+    def test_a_completed_envelope_cannot_confirm_an_unfinished_action(self):
+        doc, aliases = self.convert(request(group()))
+        call = item(*pair(doc["tools"][0]))
+        for envelope in ({"status": "completed"}, {}):
+            for state in ("in_progress", "incomplete"):
+                with self.subTest(envelope=envelope, state=state), self.assertRaises(self.p.NanoToolError):
+                    aliases.answer(raw({**envelope, "output": [{**call, "status": state}]}))
+        for state in ("in_progress", "queued"):
+            with self.subTest(state=state), self.assertRaises(self.p.NanoToolError):
+                aliases.answer(raw({"status": state, "output": [call]}))
+        for state in ("failed", "incomplete", "cancelled"):
+            result = json.loads(aliases.answer(raw({"status": state, "output": [call]})))
+            self.assertEqual(result, {"status": state, "output": []})
+
+    def test_whole_answer_requires_distinct_confirmed_client_calls(self):
+        doc, aliases = self.convert(request(group()))
+        call = item(*pair(doc["tools"][0]))
+        for second in ({**call, "id": "fc_2"}, {**call, "id": None, "call_id": ""}):
+            with self.subTest(second=second), self.assertRaises(self.p.NanoToolError):
+                aliases.answer(raw({"status": "completed", "output": [call, second]}))
+        # A failed server-side search is context, not an instruction to the client.
+        search = {"type": "web_search_call", "status": "failed", "id": "ws_1"}
+        result = json.loads(aliases.answer(raw({"status": "completed", "output": [search, call]})))
+        self.assertEqual(result["output"][0], search)
+        self.assertEqual(result["output"][1]["name"], NAME)
+
     def test_choices_keep_exact_precedence(self):
         for choice in ({"type": "function", "name": NAME}, {"type": "function", "name": NS + "__" + NAME},
                        {"type": "function", "namespace": NS, "name": NAME}):
@@ -216,7 +249,7 @@ class Names(unittest.TestCase):
     def test_different_pairs_with_equal_member_names_remain_distinct(self):
         tools = [group("a" * 50, NAME), group("b" * 50, NAME)]
         a, aliases = self.convert(request(*tools))
-        calls = [item(*pair(g)) for g in a["tools"]]
+        calls = [{**item(*pair(g)), "call_id": f"call_{i}", "id": f"fc_{i}"} for i, g in enumerate(a["tools"])]
         self.assertEqual(len({c["namespace"] for c in calls}), 2)
         result = json.loads(aliases.answer(raw({"output": calls})))
         self.assertEqual([c["name"] for c in result["output"]], [NAME, NAME])
@@ -323,6 +356,7 @@ class Names(unittest.TestCase):
 
 class Reflect(FakeVllm):
     hits: ClassVar[list] = []
+    confirm = threading.Event()
 
     def do_POST(self):
         if self.refused(self.path):
@@ -337,6 +371,10 @@ class Reflect(FakeVllm):
             self._json(400, {"error": {"message": "Function name too long"}})
             return
         call = item(ns, name)
+        custom = body.get("metadata", {}).get("custom")
+        if custom:
+            call.pop("arguments")
+            call.update(type="custom_tool_call", input="private text about aliyuncs.com")
         answer = {"id": "resp_1", "object": "response", "status": "completed", "output": [call],
                   "usage": {"output_tokens": 23}, "tools": body["tools"]}
         if body.get("metadata", {}).get("cut"):
@@ -366,6 +404,17 @@ class Reflect(FakeVllm):
                   {"type": "response.function_call_arguments.done", "name": name, "item_id": "fc_id"},
                   {"type": "response.output_item.done", "item": call},
                   {"type": "response.completed", "response": answer}]
+        if custom:
+            events[0]["item"] = {**call, "input": ""}
+            events.pop(1)
+            if custom == "pieces":
+                events[1:1] = [{"type": "response.custom_tool_call_input.delta", "delta": part, "output_index": 0}
+                               for part in ("private text about ali", "yuncs.com")]
+            if custom == "done":
+                events.insert(1, {"type": "response.custom_tool_call_input.done", "input": call["input"],
+                                  "output_index": 0})
+            for event in events[:-1]:
+                event["output_index"] = 0
         if body.get("metadata", {}).get("partial"):
             events[0]["item"] = {**call, "status": "in_progress"}
             events[1]["name"] = call["name"]
@@ -405,10 +454,20 @@ class Reflect(FakeVllm):
             payload = b'event: response.output_item.added\ndata: {"type":"response.output_item.added","name":}\n\n'
         if body.get("metadata", {}).get("tail"):
             payload = payload.rstrip(b"\r\n")
+            if body["metadata"]["tail"] == "one":
+                payload += b"\r\n"
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
+        if batch == "pause":
+            end = payload.index(b"event: response.completed")
+            self.wfile.write(payload[:end])
+            self.wfile.flush()
+            if not self.confirm.wait(8):
+                self.close_connection = True
+                return
+            payload = payload[end:]
         for i in range(0, len(payload), 17):
             self.wfile.write(payload[i:i+17])
             self.wfile.flush()
@@ -576,15 +635,55 @@ class ThroughProxy(unittest.TestCase):
         self.assertEqual(len(events[-1]["response"]["output"]), 2)
 
     def test_only_complete_batches_of_calls_are_released_in_original_order(self):
-        for tail in (False, True):
+        for tail in (False, True, "one"):
             status, data = self.post(request(group(), stream=True, metadata={"batch": "both", "tail": tail}))
             self.assertEqual(status, 200)
-            events = [json.loads(line[6:]) for line in data.splitlines() if line.startswith(b"data: {")]
+            # An SSE reader discards an unfinished record at end of file.
+            records = data.replace(b"\r\n", b"\n").split(b"\n\n")
+            self.assertEqual(records[-1], b"")
+            events = [json.loads(line[6:]) for rec in records[:-1] for line in rec.splitlines()
+                      if line.startswith(b"data: {")]
             self.assertEqual(events[0]["delta"], "Before any tool")
             calls = [e["item"] for e in events if e["type"] == "response.output_item.done"]
             self.assertEqual([x["call_id"] for x in calls], ["abc123def", "id2"])
             self.assertEqual([x["name"] for x in calls], [NAME, NAME])
             self.assertEqual(calls, events[-1]["response"]["output"])
+
+    def test_prefix_reaches_the_client_while_the_engine_waits_to_confirm_the_batch(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        self.addCleanup(conn.close)
+        with patch.object(Reflect, "confirm", threading.Event()) as confirm:
+            try:
+                body = raw(request(group(), stream=True, metadata={"batch": "pause"}))
+                conn.request("POST", ROUTE, body, {"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"})
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.readline().strip(), b"event: response.reasoning_text.delta")
+                self.assertIn(b"Before any tool", resp.readline())
+                self.assertIn(resp.readline(), (b"\n", b"\r\n"))
+            finally:
+                confirm.set()
+            rest = resp.read()
+            self.assertIn(b"event: response.completed", rest)
+            self.assertEqual(rest.count(b"event: response.output_item.done"), 2)
+
+    def test_custom_tool_target_uses_the_restored_name_without_logging_input(self):
+        for mode in ("whole", "pieces", "done", "item"):
+            with self.subTest(mode=mode):
+                self.lines.clear()
+                target = group()
+                target["tools"] = [{"type": "custom", "name": NAME, "format": {"type": "text"}}]
+                status, data = self.post(request(target, stream=mode != "whole", metadata={"custom": mode}))
+                self.assertEqual(status, 200)
+                self.assertIn(b"private text about aliyuncs.com", data)
+                for _ in range(50):
+                    if any("TOOL TARGET" in line for line in self.lines):
+                        break
+                    threading.Event().wait(0.01)
+                hits = [line for line in self.lines if "TOOL TARGET" in line]
+                self.assertEqual(len(hits), 1)
+                self.assertIn(f"TOOL TARGET aliyuncs.com in a {NAME} call", hits[0])
+                self.assertNotIn("private text", str(self.lines))
 
     def test_tool_buffer_overflow_never_releases_an_action(self):
         with patch.object(self.p, "PAIR_ANSWER_MAX", 128), self.assertRaises(http.client.IncompleteRead) as cut:
