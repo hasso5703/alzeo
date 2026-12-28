@@ -346,9 +346,11 @@ including on Nano.
 
 To try it on other vLLM lanes, set `ALZEO_REASONING_GUARD=on`.
 On Qwen4, `ALZEO_QWEN4_REASONING_GUARD=1` also enables the guard for
-TensorFold and for SGLang chat completions. SGLang requires a verified
-request ID and an acknowledged cancellation. The proxy continues relaying
-if it cannot confirm the cancellation. Both controls are server settings,
+TensorFold and for SGLang chat completions. For SGLang the guard checks
+the model and the full proxy-issued request ID throughout the stream.
+The abort endpoint can return HTTP 200 without stopping anything. The
+proxy keeps reading and reports a loop only after the matching stream
+confirms the abort. A normal finish still reaches the client. Both controls are server settings,
 applied when the proxy next starts. For other models using Claude local,
 also set `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` in the launch
 environment to avoid a blind non-streaming retry.

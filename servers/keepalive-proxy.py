@@ -8107,15 +8107,38 @@ class ReasoningLoopGuard:
             return None
         return data if isinstance(data, dict) else None
 
-    def __init__(self, anthropic, expected_model=None):
+    def __init__(self, anthropic, expected_model=None, expected_id=None):
         self.anthropic = anthropic
         self.expected_model = expected_model
+        self.expected_id = expected_id
         self.started = False
         self.tail = ""
         self.channel = None
         self.pending = 0
         self.checked_period = None
         self.clear_body = None
+
+    def confirmed_abort(self, record):
+        """A terminal SGLang chat chunk for the exact generation we asked to stop."""
+        if not self.expected_id or len(record) > 65536:
+            return False
+        lines = record.rstrip(b"\r\n").splitlines()
+        if len(lines) != 1 or not lines[0].startswith(b"data:"):
+            return False
+        event = self.unambiguous(lines[0][5:])
+        if (not event or event.get("id") != self.expected_id or event.get("model") != self.expected_model
+                or event.get("object") != "chat.completion.chunk"
+                or any(k in event for k in ("error", "retract", "rollback", "reset", "replace"))):
+            return False
+        choices = event.get("choices")
+        if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+            return False
+        item = choices[0]
+        delta = item.get("delta")
+        return (type(item.get("index")) is int and item["index"] == 0 and item.get("finish_reason") == "abort"
+                and "message" not in item and isinstance(delta, dict)
+                and all((k in ("content", "reasoning_content", "role") and v in (None, ""))
+                        or (k == "tool_calls" and v is None) for k, v in delta.items()))
 
     def feed(self, record):
         # A client may strip a UTF-8 BOM, exposing a data field we would
@@ -8168,16 +8191,23 @@ class ReasoningLoopGuard:
         else:
             if self.expected_model is not None and event.get("model") != self.expected_model:
                 return None
+            if self.expected_id is not None and (event.get("id") != self.expected_id or "error" in event
+                                                 or event.get("object") != "chat.completion.chunk"):
+                return None
             if any(k in event for k in ("retract", "rollback", "reset", "replace")):
                 return None
             choices = event.get("choices")
             if not isinstance(choices, list) or len(choices) != 1:
                 return None
             item = choices[0]
+            if not isinstance(item, dict) or "message" in item or (self.expected_id is not None and "index" not in item):
+                return None
             index = item.get("index", 0)
             if type(index) is not int or index != 0 or item.get("finish_reason") is not None:
                 return None
             delta = item.get("delta", {})
+            if not isinstance(delta, dict):
+                return None
             role = delta.get("role")
             if role is not None and (role != "assistant" or self.channel is not None):
                 return None
@@ -8657,6 +8687,7 @@ class ReasoningLane:
                 args = ReasoningLoopGuard.unambiguous(raw)
                 if (not isinstance(args, dict) or args.get("stream") is not True
                         or type(args.get("n", 1)) is not int or args.get("n", 1) != 1
+                        or (self.guard.expected_id is not None and args.get("model") != self.guard.expected_model)
                         or args.get("best_of")
                         or self.guard.copies_request(args)):
                     self.guard = None
@@ -10820,13 +10851,30 @@ class H(BaseHTTPRequestHandler):
                     and self.path.split("?")[0] in ("/v1/messages", "/v1/chat/completions")
                     and (vllm_guard or qwen_guard)
                     and isinstance(raw, bytes) and len(raw) <= 4 * 1024 * 1024):
-                guard = ReasoningLoopGuard(anthropic, names[0] if vllm_guard and mode == "nano" else None)
+                if engine == "sglang":
+                    rid = getattr(self, "_frid", None)
+                    if (len(names) == 1 and isinstance(rid, str) and re.fullmatch("[0-9a-f]{32}", rid)
+                            and "x-override-rid" not in self.headers):
+                        guard = ReasoningLoopGuard(False, names[0], rid)
+                else:
+                    guard = ReasoningLoopGuard(anthropic, names[0] if vllm_guard and mode == "nano" else None)
             observer = ReasoningWatch() if os.environ.get("ALZEO_OBSERVE_REASONING_LOOPS") == "1" else None
             if guard or observer:
                 lane = ReasoningLane(guard, observer, raw, spool)
         except (RuntimeError, OSError, MemoryError):
             pass  # Optional observation must not break the existing relay.
         del guard, observer, raw
+
+        def report_loop():
+            drop_upstream("reasoning loop")
+            try:
+                self._chunk(LOOP_MESSAGES if anthropic else LOOP_CHAT + b"data: [DONE]\n\n")
+            except OSError:
+                pass
+            self._finish()
+            self._done("REFUSED reasoning loop")
+
+        waiting_abort = None
         silence = 0.0
         died = False                        # vLLM ended the stream on its engine's death: no "ok" (the delta's review)
         while True:
@@ -10849,36 +10897,16 @@ class H(BaseHTTPRequestHandler):
                             _GENERATIONS.discard(self)
                             stop.set()
                     if engine == "sglang":
-                        # Do not block other generations on a network call.
-                        # If the server cannot confirm cancellation, keep
-                        # relaying instead of risking an orphaned request.
+                        # HTTP 200 only acknowledges the POST, even when the
+                        # request has gone away. Keep reading the stream.
                         lane.active = False
-                        if not self._loop_rid_verified() or not self._post_abort(self._frid, "reasoning loop"):
-                            continue
-                        with _GEN_LOCK:
-                            # A real end, engine failure or emergency stop may
-                            # have won while the POST was in flight.
-                            if self in _FINISHING or self._pump_death or spool.over:
-                                continue
-                            self._aborted = True
-                            stopped = self._stop_why
-                            if not stopped:
-                                _GENERATIONS.discard(self)
-                            stop.set()
-                        # Acknowledging the POST need not wake read1. Wake
-                        # the pump before resp.close waits on its read lock.
-                        self._shut_upstream()
-                        if stopped:
-                            continue  # the normal stop path owns the client
+                        if self._loop_rid_verified() and self._post_abort(self._frid, "reasoning loop"):
+                            waiting_abort = lane.guard
+                            confirm_by = time.monotonic() + ABORT_TIMEOUT_S
+                        continue
                     if engine == "vllm":
                         VIBE_LOOPS.check(getattr(self, "_vibe_retry", None), remember=True)
-                    drop_upstream("reasoning loop")
-                    try:
-                        self._chunk(LOOP_MESSAGES if anthropic else LOOP_CHAT + b"data: [DONE]\n\n")
-                    except OSError:
-                        pass
-                    self._finish()
-                    self._done("REFUSED reasoning loop")
+                    report_loop()
                     return
                 if kind == "s":
                     continue                # a stop: read at the top of the loop
@@ -10922,6 +10950,31 @@ class H(BaseHTTPRequestHandler):
             if kind == "x":
                 died = True                 # vLLM's engine died during this answer, bound as the pump read it
             self._note_rid(val)
+            if waiting_abort is not None:
+                # Only this exceptional path does extra work on the relay.
+                # A normal finish, tool or visible text wins the race.
+                if time.monotonic() > confirm_by or kind != "d":
+                    waiting_abort = None
+                elif waiting_abort.confirmed_abort(val) and self._loop_rid_verified():
+                    with _GEN_LOCK:
+                        if self._stop_why or spool.over:
+                            continue
+                        confirmed = not self._pump_death and self not in _FINISHING
+                        if confirmed:
+                            self._aborted = True
+                            _GENERATIONS.discard(self)
+                            stop.set()
+                    if confirmed:
+                        self._shut_upstream()
+                        report_loop()
+                        return
+                    waiting_abort = None
+                else:
+                    try:
+                        if waiting_abort.feed(val) is None:
+                            waiting_abort = None
+                    except Exception:
+                        waiting_abort = None
             if not anthropic and engine_aborted(val):
                 # v6.47: the engine ended this generation as aborted (finish_reason "abort", which
                 # LiteLLM reads as "stop", opencode as a reason to go on, pi as an error): the

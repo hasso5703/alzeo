@@ -29,6 +29,37 @@ class ReasoningTest(unittest.TestCase):
         cls.proxy = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.proxy)
 
+    def test_sglang_checks_the_entire_stream_and_its_abort(self):
+        model, rid = "qwen4-35b-a3b", "b" * 32
+        guard = self.proxy.ReasoningLoopGuard(False, model, rid)
+        head = {"model": model, "id": rid, "object": "chat.completion.chunk"}
+        part = {"index": 0, "delta": {"reasoning_content": self.phrase * 40}}
+        frame = dict(head, choices=[part])
+        self.assertFalse(guard.feed(event(frame)))
+        for field in ("model", "id", "object"):
+            for value in (None, "other"):
+                with self.subTest(field=field, value=value):
+                    self.assertIsNone(guard.feed(event({**frame, field: value})))
+        for item in ({"delta": part["delta"]}, {**part, "index": False}, {**part, "message": {}}, None):
+            self.assertIsNone(guard.feed(event(dict(head, choices=[item]))))
+        self.assertTrue(guard.feed(event(frame)))
+        terminal = {"index": 0, "delta": {"reasoning_content": None}, "finish_reason": "abort"}
+        record = event(dict(head, choices=[terminal]))
+        self.assertTrue(guard.confirmed_abort(record))
+        # SGLang's SSE builder omits unused fields. A serializer that
+        # retains a null tool_calls field must not be mistaken for a call.
+        empty = dict(terminal, delta={"content": None, "reasoning_content": None, "tool_calls": None, "role": None})
+        self.assertTrue(guard.confirmed_abort(event(dict(head, choices=[empty]))))
+        for bad in (b"event: error\n" + record, record + record, record.replace(b'"id":', b'"id":"mixed","id":'),
+                    event(dict(head, choices=[terminal], error="timeout")), event(dict(head, choices=[])),
+                    event(dict(head, choices=[terminal], rollback=True)),
+                    event(dict(head, choices=[dict(terminal, finish_reason="stop")])),
+                    event(dict(head, choices=[dict(terminal, message={})])),
+                    event(dict(head, choices=[dict(terminal, delta={"tool_calls": [{"index": 0}]})])),
+                    event(dict(head, choices=[dict(terminal, delta={"tool_calls": ""})])),
+                    event(dict(head, choices=[dict(terminal, delta={"tool_calls": []})]))):
+            self.assertFalse(guard.confirmed_abort(bad))
+
     def test_default_guard_needs_consistent_stream_identity(self):
         guard = self.proxy.ReasoningLoopGuard
         model = "mistral-5-nano"

@@ -145,7 +145,8 @@ class Engine(http.server.BaseHTTPRequestHandler):
                     data = {"type": "content_block_delta", "index": 0,
                             "delta": {"type": "thinking_delta", "thinking": text}}
                 else:
-                    data = {"model": model, "choices": [{"index": 0, "delta": {"reasoning": text}}]}
+                    data = {"model": model, "object": "chat.completion.chunk",
+                            "choices": [{"index": 0, "delta": {"reasoning": text}}]}
                     if self.headers.get("x-override-rid"):
                         data["id"] = self.headers["x-override-rid"]
                 self.wfile.write(b"data: " + json.dumps(data).encode() + end)
@@ -270,22 +271,30 @@ class KeepaliveInjection(Base):
             handler._upstream_names = ("qwen4-35b-a3b",)
             return response
 
+        def repeat(path="/v1/chat/completions", headers="", model="qwen4-35b-a3b"):
+            return self.ask("repeat", path, stream=True, model=model,
+                            headers=headers + "X-Test-Stream-Model: qwen4-35b-a3b\r\n")
+
         with (patch.object(Engine, "do_POST", serve), patch.object(self.mod.H, "_open", open_sglang),
               patch.dict(self.mod._SERVED, names=("qwen4-35b-a3b",), engine="sglang", ts=time.time()),
               patch.object(self.mod, "_rid_override_honoured", True),
               patch.dict(os.environ, ALZEO_QWEN4_REASONING_GUARD="1")):
             for header in ("x-override-rid: a", "x-override-rid: " + "b" * 32):
-                self.assertIn(b"hello", self.ask("repeat", headers=header + "\r\n", stream=True))
-            self.assertIn(b"hello", self.ask("repeat", "/v1/messages", stream=True))
+                self.assertIn(b"hello", repeat(headers=header + "\r\n"))
+            self.assertIn(b"hello", repeat("/v1/messages"))
+            self.assertIn(b"hello", repeat(model="other"))
             for observed in (None, "not-the-forced-id"):
                 with patch.object(self.mod.H, "_note_rid", lambda h, _: setattr(h, "_rid", observed)):
-                    self.assertIn(b"hello", self.ask("repeat", stream=True))
+                    self.assertIn(b"hello", repeat())
             self.assertEqual(calls, [])
-            self.assertIn(b"reasoning_loop", self.ask("repeat", stream=True))
+            # A POST returning 200 with no effect is not an abort.
+            result = repeat()
+            self.assertNotIn(b"reasoning_loop", result)
+            self.assertIn(b"hello", result)
             self.assertEqual(len(calls), 1)
             self.assertRegex(calls[0]["rid"], r"^[0-9a-f]{32}$")
             with patch.object(self.mod.H, "_post_abort", return_value=False):
-                self.assertIn(b"hello", self.ask("repeat", stream=True))
+                self.assertIn(b"hello", repeat())
 
     def test_tensorfold_loops_are_opt_in_and_close_only_the_stream(self):
         from unittest.mock import patch
@@ -347,25 +356,52 @@ class KeepaliveInjection(Base):
                 return
             engine._sse_head()
             text = "I need to check my previous assumption before continuing. " * 180
-            data = {"id": engine.headers["x-override-rid"], "choices": [{"delta": {"reasoning": text}}]}
+            data = {"id": engine.headers["x-override-rid"], "model": "qwen4-35b-a3b", "object": "chat.completion.chunk",
+                    "choices": [{"index": 0, "delta": {"reasoning_content": text}}]}
             engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
             engine.wfile.flush()
             if case == "finished":
                 if abort.wait(3):
                     engine._event("hello")
                     engine.wfile.write(b"data: [DONE]\n\n")
-            else:
+            elif case in ("silent", "stop"):
                 release.wait(3)  # a successful POST need not wake a blocked pump
+            elif abort.wait(2):
+                if case == "visible":
+                    engine._event("hello")
+                if case == "tool":
+                    data["choices"][0]["delta"] = {"tool_calls": [{"index": 0}]}
+                    engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+                if case == "extra":
+                    engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+                if case == "wrong-id":
+                    data["id"] = "0" * 32
+                if case == "wrong-model":
+                    data["model"] = "other"
+                choice = {"index": 0, "finish_reason": "abort", "matched_stop": None,
+                          "logprobs": None, "delta": {"reasoning_content": None}}
+                if case == "extra":
+                    choice["delta"].update(role=None, content=None, tool_calls=None)
+                if case == "terminal-tool":
+                    choice["delta"]["tool_calls"] = [{"index": 0}]
+                if case == "mixed":
+                    choice["delta"]["content"] = "text"
+                if case == "wrong-index":
+                    choice["index"] = 1
+                data["choices"] = [choice, choice] if case == "two" else [choice]
+                engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\ndata: [DONE]\n\n")
+                engine.wfile.flush()
 
         with (patch.object(Engine, "do_POST", serve), patch.object(mod.H, "_open", open_sglang),
               patch.object(mod.H, "_generates_no_more", track_end),
               patch.dict(mod._SERVED, names=("qwen4-35b-a3b",), engine="sglang", ts=time.time()),
               patch.dict(os.environ, ALZEO_QWEN4_REASONING_GUARD="1")):
-            for case in ("finished", "stop", "silent"):
+            for case in ("finished", "stop", "silent", "confirmed", "extra", "visible", "tool", "wrong-id",
+                         "wrong-model", "mixed", "wrong-index", "two", "terminal-tool"):
                 with self.subTest(case=case):
                     abort, finished, release = threading.Event(), threading.Event(), threading.Event()
                     try:
-                        result = self.ask("repeat", stream=True, read_for=.8)
+                        result = self.ask("repeat", stream=True, model="qwen4-35b-a3b", read_for=.8)
                         self.assertTrue(abort.is_set())
                         if case == "finished":
                             self.assertTrue(finished.is_set())
@@ -375,10 +411,79 @@ class KeepaliveInjection(Base):
                         elif case == "stop":
                             self.assertNotIn(b"reasoning_loop", result)
                             self.assertNotIn(b"[DONE]", result)
-                        else:
+                        elif case in ("confirmed", "extra"):
                             self.assertIn(b"reasoning_loop", result)
+                            self.assertIn(b"[DONE]", result)
+                        else:
+                            self.assertNotIn(b"reasoning_loop", result)
+                            if case == "visible":
+                                self.assertIn(b"hello", result)
                     finally:
                         release.set()
+
+    def test_sglang_confirmed_abort_is_scoped_to_one_concurrent_stream(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import patch
+
+        mod = self.mod
+        original = mod.H._open
+        model = "qwen4-35b-a3b"
+        active = threading.Event()
+        aborted = threading.Event()
+        ids = {}
+        posted = []
+
+        def open_sglang(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "sglang"
+            handler._upstream_names = (model,)
+            return response
+
+        def serve(engine):
+            body = json.loads(engine.rfile.read(int(engine.headers["Content-Length"])))
+            if engine.path == "/abort_request":
+                posted.append(body)
+                engine.send_response(200)
+                engine.send_header("Content-Length", "0")
+                engine.end_headers()
+                aborted.set()
+                return
+            prompt = body["messages"][0]["content"]
+            ids[prompt] = engine.headers["x-override-rid"]
+            engine._sse_head()
+
+            def send(delta, finish=None):
+                data = {"id": ids[prompt], "model": model, "object": "chat.completion.chunk",
+                        "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+                engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+                engine.wfile.flush()
+
+            send({"role": "assistant", "content": "", "reasoning_content": None})
+            if prompt == "other":
+                active.set()
+                if aborted.wait(4):
+                    send({"content": "other answer"})
+                    send({}, "stop")
+            else:
+                send({"reasoning_content": "Start over and reconsider the first assumption. " * 205})
+                if aborted.wait(4):
+                    send({"reasoning_content": None}, "abort")
+            engine.wfile.write(b"data: [DONE]\n\n")
+
+        with (patch.object(Engine, "do_POST", serve), patch.object(mod.H, "_open", open_sglang),
+              patch.dict(mod._SERVED, names=(model,), engine="sglang", ts=time.time()),
+              patch.dict(os.environ, ALZEO_QWEN4_REASONING_GUARD="1"), ThreadPoolExecutor(1) as pool):
+            second = pool.submit(self.ask, "other", stream=True, model=model)
+            self.assertTrue(active.wait(3))
+            first = self.ask("repeat", stream=True, model=model)
+            other = second.result(timeout=6)
+            self.assertNotEqual(ids["repeat"], ids["other"])
+            self.assertEqual(posted, [{"rid": ids["repeat"]}])
+            self.assertIn(b"reasoning_loop", first)
+            self.assertIn(b"[DONE]", first)
+            self.assertNotIn(b"reasoning_loop", other)
+            self.assertIn(b"other answer", other)
+            self.assertIn(b"[DONE]", other)
 
     def test_vibe_exact_retry_gets_the_message_before_a_second_generation(self):
         from unittest.mock import patch
