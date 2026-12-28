@@ -230,6 +230,33 @@ class SwitchBox(unittest.TestCase):
 
 
 class LateSwitchFailures(SwitchBox):
+    def test_slow_flash_download_cannot_undo_a_later_stock_selection(self):
+        self.new_box()
+        launcher = self.cfg / "launch-flash.sh"
+        launcher.write_text(
+            "#!/bin/bash\nexec docker run \\\n"
+            f"  -v {self.hf}:/root/.cache/huggingface \\\n"
+            "  lmsysorg/sglang@sha256:" + "a" * 64 + " \\\n"
+            "  python3 -m sglang.launch_server --model-path old --revision b \\\n"
+            "  --quantization old --fp4-gemm-backend flashinfer_cutlass \\\n"
+            "  --port 30000\n")
+        launcher.chmod(0o755)
+        old = launcher.read_bytes()
+        (self.units / "qwen38-flash.service").write_text(f"[Service]\nExecStart=/bin/bash {launcher}\n")
+        # A second, real switch finishes inside the outer download. The
+        # invocation and all pending files for Flash remain unchanged.
+        (self.bin / "docker").write_text(
+            '#!/bin/bash\nif [ "$1" = run ] && [ -n "$RIVAL" ]; then\n'
+            '  rival=$RIVAL; unset RIVAL; "$rival" stock --boot-only || exit 1\n'
+            '  echo selected-stock >> "$LOG"\nfi\n' + FAKE_DOCKER + '\n')
+        rc, out, calls = self.switch("flash", "--boot-only", RIVAL=str(self.script))
+        self.assertIn("selected-stock", calls, out)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("switch-generation", out)
+        self.assertNotIn("systemctl enable qwen38-flash.service", calls)
+        self.assertEqual(launcher.read_bytes(), old)
+        self.assertEqual([p.name for p in (self.st / "enabled").iterdir()], [self.sgl.name])
+
     def test_discovery_errors_never_change_boot_links(self):
         self.new_box()
         old = "qwen38-flash.service"

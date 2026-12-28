@@ -165,6 +165,9 @@ fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the r
       echo "ERROR: unexpected switch stamp at $stamp. Check this path before switching." >&2
       exit 1
     fi
+    # A later switch can select a different unit without touching this
+    # switch's launcher or wait. Do not supersede it after a long download.
+    unit_render_check "$stamp" || exit 1
     generation="$(mktemp "$CONFIG_DIR/switch-generation.XXXXXXXX")" || exit 1
     mv -fT -- "$generation" "$stamp" || { rm -f -- "$generation"; exit 1; }
     echo "${C_MARK-}$1 is in the cache; switching"
@@ -282,7 +285,10 @@ dl_free_gb(){ { df -BG --output=avail "$(existing "${1:-$HF_CACHE}")" 2>/dev/nul
 # A terminal opened before the account joined Docker can relaunch with the
 # group (lanes.sh). Client settings never need Docker or a new group session.
 [ "$CLIENTS_ONLY" -eq 1 ] || docker_session bash "$REPO_DIR/${BASH_SOURCE[0]##*/}" "$@"
-[ "$FETCH_ONLY" -eq 1 ] || [ "$CLIENTS_ONLY" -eq 1 ] || text_lane_migrate
+if [ "$FETCH_ONLY" -eq 0 ] && [ "$CLIENTS_ONLY" -eq 0 ]; then
+  unit_render_begin "$CONFIG_DIR/switch-generation" || exit 1
+  text_lane_migrate
+fi
 
 # ── The Kolibri lane: a text lane on vLLM, switched to the way the image lane is ────
 # For the proxy and its clients Kolibri is a text lane like the 27B and the flash: the same
