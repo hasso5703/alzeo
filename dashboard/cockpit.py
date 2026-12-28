@@ -5711,7 +5711,7 @@ def draft_in_cache(text: str) -> bool:
     (a ref such as main read through refs/), and its config set for the window the unit serves:
     its config, every weight file its index names or one when it has none, a link counting once
     its blob is there, and the YaRN window in its config when the unit serves 1M, none otherwise
-    (patch-yarn.py, which prepare-lane.sh runs after the fetch). A config with one weight file of
+    (patch-yarn.py, run after the fetch or when a waiting unit is applied). A config with one weight file of
     two, a link to a blob gone, or a fetch whose patch failed read as prepared: the next Load
     skipped the preparation and started the 1M unit on a native draft (found in review,
     2026-10-15). lanes.sh asks less (a config and a weights file): install.sh reads it to update
@@ -5850,8 +5850,23 @@ def lane_prepared(lane: str):
 PENDING_DIR = CONFIG_DIR / "pending"
 
 
+def pair_interrupted(unit: str) -> bool:
+    # Older cockpits can remove the entire wait, including its .base proof.
+    # Keep a separate start interlock in the directory the lane already locks.
+    return unit in PENDING_UNITS and os.path.lexists(CONFIG_DIR / (".start-" + unit) / "applying")
+
+
 def pending_state(unit: str) -> str:
-    """Match lanes.sh's unit_pending_state. Only a complete digest proves a switch."""
+    """As in lanes.sh, except an interrupted pair needs repair before stale cleanup."""
+    # A complete wait covers the command. Do not consume it when only
+    # install.sh can finish the wrapper and the remaining context settings.
+    if pair_interrupted(unit):
+        marker = CONFIG_DIR / (".start-" + unit) / "applying"
+        try:
+            if marker.is_symlink() or any(marker.iterdir()):
+                return "incomplete"
+        except OSError:
+            return "incomplete"
     src = PENDING_DIR / unit
     flash = unit == "qwen38-flash.service"
     in_place = CONFIG_DIR / "launch-flash.sh" if flash else UNIT_DIR / unit
@@ -5865,7 +5880,9 @@ def pending_state(unit: str) -> str:
         if not re.fullmatch(rb"[0-9a-f]{64}\n?", digest):
             return "incomplete"
         current = hashlib.sha256(in_place.read_bytes()).hexdigest().encode()
-        return "current" if digest[:64] == current else "stale"
+        if digest[:64] == current:
+            return "current"  # retryable even if a committed pair still needs a reload
+        return "incomplete" if pair_interrupted(unit) else "stale"
     except OSError:
         return "incomplete"
 
@@ -5876,7 +5893,8 @@ def pending_stale(unit: str) -> bool:
 
 def pending_present(unit: str) -> bool:
     """The writer publishes the unit last. Keep partial waits visible for repair."""
-    return (any((PENDING_DIR / (unit + suffix)).is_file() for suffix in ("", ".needs", ".base"))
+    return (pair_interrupted(unit)
+            or any((PENDING_DIR / (unit + suffix)).is_file() for suffix in ("", ".needs", ".base"))
             or (unit == "qwen38-flash.service" and (PENDING_DIR / "launch-flash.sh").is_file()))
 
 
@@ -5980,7 +5998,7 @@ def pending_patch(unit: str, src: Path, template: Path | None):
 
 def patch_waiting_checkpoint(unit: str, src: Path):
     """Only change YaRN and KV after the verified command is installed. The previous
-    command can serve the very same snapshot with a different context window."""
+    command can serve the same target or draft snapshot with a different window."""
     if unit != "qwen38-sglang.service":
         return subprocess.CompletedProcess([], 0, "", "")
     return pending_patch(unit, src, None)
@@ -6068,6 +6086,10 @@ def apply_pending_locked(unit: str):
     launch = PENDING_DIR / "launch-flash.sh" if unit == "qwen38-flash.service" else None
     if not pending_present(unit):
         return True, [f"no update waits for {unit}"], {"ok": True}
+    marker = CONFIG_DIR / (".start-" + unit) / "applying"
+    interrupted = pair_interrupted(unit)
+    if interrupted and (marker.is_symlink() or not marker.is_dir() or pending_stale(unit)):
+        return False, [f"{unit}: incomplete update kept. Run ./install.sh again before loading."], {"ok": False}
     if launch is not None and src.is_file() and not launch.is_file():
         # the flash lane's wait is its launcher's: without it there is nothing to pose (src is a copy of the
         # unit in place, not the new launcher), so the incoherent wait is cleared and refused, and unit_needs
@@ -6104,6 +6126,20 @@ def apply_pending_locked(unit: str):
     if unit in PENDING_UNITS and any("--model-path" in line
                                      for line in _real_unit_lines(candidate.decode(errors="replace"))):
         template = CONFIG_DIR / ("chat-template-flashnext.jinja" if launch else "chat-template-sglang.jinja")
+    if interrupted and not template:
+        return False, [f"{unit}: incomplete pair. Run ./install.sh again before loading."], {"ok": False}
+    if template:
+        # A checkout can move ahead of the installed start script. An older
+        # preflight ignores the independent marker after a failed reload.
+        head = CONFIG_DIR / "lane-head.sh"
+        try:
+            ready = (not head.is_symlink() and head.is_file()
+                     and head.read_bytes() == (REPO_DIR / "lanes/lane-head.sh").read_bytes())
+        except OSError:
+            ready = False
+        if not ready:
+            return False, [f"{unit}: finish the update with ./install.sh before loading. "
+                           "The installed lane-head.sh is missing or out of date. The wait is kept."], {"ok": False}
     previous = current = pending_template_file(template) if template else None
     base = PENDING_DIR / (unit + ".base")
     proof = base.read_bytes()
@@ -6175,11 +6211,46 @@ def apply_pending_locked(unit: str):
             except OSError:
                 return None
 
+        armed = False
+        uncertain = False
+
+        def restore_proof():
+            pending_replace(base, proof)
+            # Never disarm an earlier interrupted attempt on a failed retry.
+            if armed and not uncertain and on_disk() == original and base.read_bytes() == proof:
+                restored = pending_template_file(template)
+                if ((restored == previous) or (restored and previous and
+                        restored._replace(identity=previous.identity) == previous)):
+                    marker.rmdir()
+
         try:
             pending_replace(base, applying)
             if not our_wait() or on_disk() != original:
                 return refused
+            if template and not interrupted:
+                marker.mkdir(mode=0o700)
+                armed = True
+            if template:
+                # The loaded service can still be older than lane-head.
+                # Ask under the same block as install.sh and switch-model.sh.
+                safe = subprocess.run(
+                    ["bash", "-c", 'set -u; REPO_DIR=$1; CONFIG_DIR=$2; LANES_UNIT_DIR=$3; '
+                     '. "$REPO_DIR/lanes/lanes.sh" && unit_pair_start_safe "$4"',
+                     "x", str(REPO_DIR), str(CONFIG_DIR), str(UNIT_DIR), unit],
+                    capture_output=True, timeout=30)
+                if (not our_wait() or on_disk() != original or payload.read_bytes() != candidate
+                        or pending_template_file(template) != current):
+                    return refused
+                if safe.returncode:
+                    restore_proof()
+                    return False, [f"{unit}: could not confirm a safe start. Let any startup finish, then retry. "
+                                   "If the listener cannot be verified, stop that lane first. "
+                                   "If the service is out of date, finish ./install.sh. The wait is kept."], {"ok": False}
+            # A timed-out sudo may leave an install process that finishes
+            # after we read the unit. Keep the start blocked on that path.
+            uncertain = not launch
             out = put_command(candidate, mode | 0o100)
+            uncertain = not answered(out) and (getattr(out, "rc", None) or 0) <= 0
             actual = on_disk()
             if actual != candidate:
                 if actual != original:
@@ -6187,7 +6258,7 @@ def apply_pending_locked(unit: str):
                     return False, [f"{unit}: incomplete install. Run ./install.sh again before restarting."
                                    f"{prior} The wait is kept."], {"ok": False}
                 if our_wait():
-                    pending_replace(base, proof)
+                    restore_proof()
                 if not answered(out):
                     return False, [f"install failed: {str(out).strip()[:200]}"], {"ok": False}
                 return refused
@@ -6222,7 +6293,7 @@ def apply_pending_locked(unit: str):
                     else:
                         template.unlink()
             if on_disk() == original and our_wait():
-                pending_replace(base, proof)
+                restore_proof()
             raise
     proof = new_proof
     if changed():
@@ -6239,6 +6310,9 @@ def apply_pending_locked(unit: str):
         reloaded = answered(out)
         if changed():
             return refused
+        if not reloaded and template:
+            return False, [f"{unit}: systemd did not reload the new command. The wait is kept. "
+                           "Retry the Load before restarting."], {"ok": False}
     pr = patch_waiting_checkpoint(unit, installed)
     if changed():
         return refused
@@ -6250,6 +6324,10 @@ def apply_pending_locked(unit: str):
                      f"{(pr.stderr.strip() or pr.stdout.strip())[-300:]}.{previous} "
                      "The update failed and the wait is kept. Its next Load retries the patch.")
     else:
+        if template:
+            # A late error can leave the manager using its old command. Allow
+            # a start only after the pair, reload and patch have all succeeded.
+            marker.rmdir()
         for path in (launch, src, PENDING_DIR / (unit + ".needs"), base):
             if path is not None:
                 path.unlink(missing_ok=True)

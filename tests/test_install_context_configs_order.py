@@ -99,12 +99,18 @@ if [ "$CONFLICT" = 1 ]; then echo switched > "$SGL_UNIT_PATH"; fi
         exit_pos = TEXT.index("exit 0", no_service)
         block = TEXT[TEXT.rfind('if [ "$NO_SERVICE" -eq 1 ]; then', 0, no_service):exit_pos]
         self.assertIn("Prepared (no systemd", block, "the first call is not the --no-service exit")
-        after = TEXT[step8:].split("\n", 1)[1]
-        nxt = next(ln for ln in after.splitlines() if ln.strip() and not ln.strip().startswith("#"))
-        # the unit goes through the locked part of lanes.sh's unit_put (its date kept when only the
-        # lines naming the other lanes change)
-        self.assertIn('unit_put_locked "$TMP_UNIT"', nxt,
-                      "something that can fail runs between the configs and the unit")
+        # A live 27B update now waits for the pending decision and the start
+        # lock. Other installs only have the closing 'fi' before the unit.
+        self.assertTrue(TEXT[:step8].rstrip().endswith("if (( ! unit_install_context )); then"))
+        after = [ln.strip() for ln in TEXT[step8:].splitlines()[1:] if ln.strip() and not ln.lstrip().startswith("#")]
+        self.assertEqual(after[0], "fi")
+        self.assertTrue(after[1].startswith('unit_put_locked "$TMP_UNIT"'))
+        lanes = (REPO / "lanes/lanes.sh").read_text()
+        publish = lanes.split("unit_install_template(){", 1)[1].split("\n}", 1)[0]
+        self.assertLess(publish.index("unit_pair_mark "), publish.index("apply_context_configs "))
+        self.assertLess(publish.index("apply_context_configs "), publish.index("template_put "))
+        write = lanes.split("unit_put_file(){", 1)[1].split("\n}", 1)[0]
+        self.assertLess(write.index("unit_install_template publish"), write.index("sudo mv -fT"))
 
 
 if __name__ == "__main__":

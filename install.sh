@@ -3460,6 +3460,10 @@ apply_context_configs(){
     [ "$LANE" = "27b" ] && echo "the checkpoints' configs for the $CONTEXT_MODE window: set at the lane's first Load"
     return 0
   fi
+  if (( unit_install_context )); then
+    unit_pair_held "$UNIT_NAME" && [ -d "$CONFIG_DIR/.start-$UNIT_NAME/applying/installer" ] || die "context update without start protection"
+    unit_context_dirty=1
+  fi
   if [ "$CONTEXT_MODE" = "1m" ]; then
     # Both configs must carry the YaRN patch (target AND draft, or the draft
     # crashes at load). Idempotent; originals backed up as config.json.pre-yarn.
@@ -5529,6 +5533,9 @@ if [ "$LANE" = "flash" ]; then
     echo "wrote $CONFIG_DIR/launch-flash.sh"
   fi
   unit_template_target=""
+  # A staged Flash repair still needs its Load. Leave the live wrapper and
+  # context alone while its matching launcher cannot be installed.
+  if [ -z "$unit_pair_target" ]; then unit_pair_ready "$UNIT_NAME" || exit 1; fi
   # The wrapper follows the launcher under the same lock.
   rm -f "$TMP_LAUNCH"
 fi
@@ -5540,9 +5547,13 @@ if [ "$LANE" != flash ]; then
   unit_install_lock "$UNIT_NAME" || exit 1
   unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
   unit_render_check "$SGL_UNIT_PATH" || exit 1
+  # Defer the live 27B configs until unit_put_locked has ruled out a wait.
+  if [ "$UNITS_ONLY" -eq 0 ]; then unit_install_context=1; fi
   unit_install_template check "$TMP_UNIT" "$SGL_UNIT_PATH" || exit 1
 fi
-apply_context_configs              # the configs, then at once the unit that reads them
+if (( ! unit_install_context )); then
+  apply_context_configs
+fi
 # the same rule for the unit: an identical one is left as it is, mtime included, and one changed
 # only in the lines naming the other lanes keeps its date (lanes.sh unit_put)
 unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME" || exit 1
@@ -5550,6 +5561,9 @@ unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME" || exit 1
 [ "$UNIT_PUT" != pending ] || echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "/etc/systemd/system/$UNIT_NAME")"
 unit_template_target=""
 rm -f "$TMP_UNIT"
+# An interrupted earlier change with only a queued repair must remain
+# blocked. Report it before touching any other lane's boot selection.
+if [ -z "$unit_pair_target" ]; then unit_pair_ready "$UNIT_NAME" || exit 1; fi
 # Cross-engine switch: exactly one serving unit may start at boot. The other
 # engine's unit (if present) is disabled now and stopped at step 9, right
 # before this one starts; its unit file is kept for a fast switch back.
@@ -5723,6 +5737,7 @@ if [ -f "/etc/systemd/system/$UNIT_NAME.d/warmup.conf" ]; then
 fi
 rm -f "$CONFIG_DIR/warmup-claude-code.sh"
 sudo systemctl daemon-reload
+unit_pair_finish "$UNIT_NAME" || exit 1
 if [ -n "$SECONDARY" ]; then
   unit_pending_unlock
   # Installed, not enabled and not started: the serving run proves it once it is new.

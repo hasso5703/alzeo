@@ -359,10 +359,16 @@ themes.
   If a 27B or Flash-Next service is already starting, including while it waits for its disk, the cockpit
   keeps its waiting update and the installer refuses to replace its settings. Let the engine answer
   or stop the service before retrying the Load or installation.
-  While the cockpit applies a waiting 27B or Flash-Next command, it marks the update as incomplete.
-  If the next start finds that mark it stops before launching the engine. Let any active Load finish.
-  If the Load was interrupted, use the same repair procedure. Keep the `.prev` copy of the previous
-  command in `~/.config/qwen38/` until you have checked the installation.
+  The installer and cockpit block a 27B or Flash-Next start while replacing the command and
+  template. A separate marker in the lane's start directory survives removal of the pending
+  files by an older cockpit. Complete the installation before using the updated cockpit, since
+  the installed start script must also recognize that marker.
+  If Load reports a failed reload or checkpoint patch and the update is still complete, retry
+  Load. After an interrupted installation only the installer can finish the service and its
+  context settings. If Load reports an incomplete update, rerun `./install.sh --with-27b` or
+  `./install.sh --with-flash` for the affected lane with its intended checkpoint. Leave
+  the marker in place and keep the `.prev` copy of the previous command in
+  `~/.config/qwen38/` until you have checked the installation.
 
   **What another project of the box keeps.** `~/.config/qwen38/library-keep` names, one per line, a repository
   (`owner/name`) or an image (one of its names, a digest reference by 12 characters of its digest or more, or its id),

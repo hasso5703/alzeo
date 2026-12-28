@@ -132,6 +132,16 @@ class TheHead(unittest.TestCase):
                 marker.write_text(proof)
                 self.assertEqual(self.h.run("", head=head, unit=unit)[0], 0)
                 marker.unlink()
+                # Older cockpits may drop all pending files during recovery.
+                active = config / (".start-" + unit) / "applying"
+                active.mkdir()
+                self.assertEqual(self.h.run("", head=head, unit=unit)[0], 78)
+                self.assertEqual(self.h.run("", head=head, unit=other)[0], 0)
+                active.rmdir()
+                self.assertEqual(self.h.run("", head=head, unit=unit)[0], 0)
+                active.symlink_to(config / "missing")
+                self.assertEqual(self.h.run("", head=head, unit=unit)[0], 78)
+                active.unlink()
 
     def test_managed_pair_wont_start_without_a_reliable_lock_or_watcher(self):
         config = self.h.t / "config"
@@ -328,6 +338,7 @@ class TheHead(unittest.TestCase):
                 pass
 
         srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        self.addCleanup(srv.server_close)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.shutdown)
         curl = shutil.which("curl")

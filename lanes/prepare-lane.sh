@@ -263,12 +263,10 @@ prepare_27b(){
       -v "$HERE/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" -v "$hf":/hf \
       "$img" /opt/qwen38/ckpt-fetch.py "$draft" "${drev:-main}" --offline-first --refs-main fill \
       || die "the DFlash2 draft did not come (no internet, or HuggingFace throttling: set HF_TOKEN, or Load again: downloads resume)"
-    # Its config carries the YaRN patch when the unit serves the 1M window, or the draft crashes
-    # at load; the switch patches the target's (install.sh does both, at once).
-    if grep -q -- '--context-length 1010000' "$unit"; then
-      python3 "$HERE/lanes/patch-yarn.py" "$hf" "$draft" "${drev:-main}" || die "YaRN patch failed on the DFlash2 draft"
-    else
-      python3 "$HERE/lanes/patch-yarn.py" --restore "$hf" "$draft" "${drev:-main}" || die "YaRN restore failed on the DFlash2 draft"
+    # A waiting unit can use the installed draft with a different window.
+    # Its apply_pending patches both configs once the new command is in place.
+    if [ -z "$pend" ]; then
+      patch_draft_window "$unit" "$hf" "$draft" "${drev:-main}"
     fi
   fi
   # The fetch goes into the cache the unit that waits mounts ($hf, read above from it when an
