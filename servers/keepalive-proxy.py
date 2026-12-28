@@ -8375,7 +8375,12 @@ class ReasoningLoopGuard:
         r"(?:sur|de|pour) chaque ligne)[.!?]?")
     _neutral_setup = re.compile(
         r"you are (?:a|an) (?:helpful )?(?:(?:programming|coding|ai) )?(?:assistant|agent)[.!]?")
-    _literal_escape = re.compile(r"\\(?:x[0-9a-fA-F]{2}|[uU][0-9a-fA-F]{8}|[0-7]{3}|[Nn]\{)")
+    # x64 and x86 directly below a Windows drive are common directories.
+    # Require the following separator and a child name. A truncated path
+    # or any other escape in the same input still vetoes intervention.
+    _literal_escape = re.compile(
+        r"\\(?!(?<=[a-zA-Z]:\\)x(?:64|86)\\[a-zA-Z0-9_.-])"
+        r"(?:x[0-9a-fA-F]{2}|[uU][0-9a-fA-F]{8}|[0-7]{3}|[Nn]\{)")
     _unicode_escape = re.compile(r"\\{1,8}u([0-9a-fA-F]{4})")
     _times_x = re.compile(r"x\b")
     _multiplier = re.compile(r"\d\s{0,8}(?:fois|times|mal\b|veces|volte|回|次|раз|x\b|×)")
@@ -8394,7 +8399,8 @@ class ReasoningLoopGuard:
 
     @classmethod
     def _column_task(cls, text, diagnostic=None):
-        if not ("status column" in text or "each line" in text or "deux lettres" in text
+        if not ("status column" in text or "deux lettres" in text
+                or (" line" in text and any(c in text for c in ("each line", "every line", "per line")))
                 or (" row" in text and any(c in text for c in ("each row", "every row", "per row")))
                 or ("code" in text and any(c in text for c in ("country codes", "codes pays", "colonne de codes")))
                 or ("ligne" in text and ("chaque ligne" in text or "chacune des lignes" in text))):
@@ -8689,7 +8695,11 @@ class ReasoningLoopGuard:
                     if self._task_cue(sample, following):
                         return True
                     if term and stripped:
-                        single = neutral and role == "user" and not seen_user and len(blocks) == 1 and len(text) <= 256
+                        # The exception must cover the whole task. A later
+                        # instruction can require transforming this column
+                        # even if the cue has since left the short carry.
+                        single = (neutral and role == "user" and not seen_user and message is messages[-1]
+                                  and len(blocks) == 1 and len(text) <= 256)
                         diagnostic = chunk if single else None
                         if self._column_task(sample, diagnostic):
                             return True
@@ -8976,6 +8986,12 @@ class ReasoningLoopGuard:
 
     _space = str.maketrans("", "", " \r\n\t\f\v\x1c\x1d\x1e\x1f")
 
+    @classmethod
+    def _new_escape(cls, text, offset):
+        # A previously checked suffix may no longer include the drive
+        # letter. Still check any escape straddling this boundary.
+        return "\\" in text and any(m.end() > offset for m in cls._literal_escape.finditer(text))
+
     def _copied(self, text, carry, pieces, excerpts, deadline=None, result_tail=None):
         if any(sample in text for sample in excerpts):
             return True, "", None
@@ -8996,13 +9012,13 @@ class ReasoningLoopGuard:
                 # threshold itself still requires the exact original text.
                 compact = compact.lower()
             part = carry + compact
-            if ("\\" in part and self._literal_escape.search(part)) or any(piece in part for piece in pieces):
+            if self._new_escape(part, len(carry)) or any(piece in part for piece in pieces):
                 return True, "", None
             if result_tail is not None:
                 # Only the join can differ. Never rescan a whole result.
                 if result_tail and result_tail != carry:
                     edge = result_tail + compact[:width]
-                    if ("\\" in edge and self._literal_escape.search(edge)) or any(piece in edge for piece in pieces):
+                    if self._new_escape(edge, len(result_tail)) or any(piece in edge for piece in pieces):
                         return True, "", None
                 result_tail = compact[-width:] if len(compact) >= width else (result_tail + compact)[-width:]
             carry = part[-width:]
@@ -9094,6 +9110,10 @@ class ReasoningLane:
     """Bounded, best-effort analysis. Only the relay owns cancellation."""
     jobs = queue.Queue(maxsize=256)
     copy_jobs = queue.Queue(maxsize=64)
+    # A busy copy worker can need more than 64 token intervals to reach
+    # the last of 32 large requests. Keep the 64 KiB per-stream payload
+    # cap and rotate after 64 entries, regardless of record count.
+    deferred_limit = 128
     launch = threading.Lock()
     worker = copy_worker = None
 
@@ -9115,6 +9135,13 @@ class ReasoningLane:
                 if lane is not None:
                     lane.active = False
             finally:
+                # This also runs when the relay has already abandoned a
+                # queued stream or the check raised. Never lock the relay.
+                if lane is not None and not lane.active and lane.transferred:
+                    with lane._defer_lock:
+                        lane._deferred.clear()
+                        lane._deferred_bytes = 0
+                        lane._scheduled = False
                 source.task_done()
                 del lane, record, ref
 
@@ -9155,7 +9182,7 @@ class ReasoningLane:
             if not self.active:
                 return
             size = len(record) if record is not None else 0
-            if len(self._deferred) >= 64 or self._deferred_bytes + size > 65536:
+            if len(self._deferred) >= self.deferred_limit or self._deferred_bytes + size > 65536:
                 self.active = False
                 self._deferred.clear()
                 self._deferred_bytes = 0

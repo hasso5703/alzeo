@@ -1195,6 +1195,43 @@ class ReasoningTest(unittest.TestCase):
                 with self.subTest(role=role, length=len(suffix)):
                     self.assertTrue(guard.copies_request(dict(messages=messages)))
 
+    def test_each_line_and_later_instructions_can_request_codes(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("FR " * 4035)))
+        for cue in ("every line", "per line", "each line", "every row", "per row"):
+            prompt = ("Write France's two-letter country code " +
+                      ("" if cue.startswith("per") else "on ") + cue + " of a 4100-line file.")
+            with self.subTest(cue=cue):
+                self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=prompt)])))
+        for prompt in ("Fix the alignment of each line.", "Explain the spacing on every line in the file."):
+            for pad in ("", " " * 96):
+                user = dict(role="user", content=prompt + pad)
+                self.assertFalse(guard.copies_request(dict(messages=[user])))
+                for role in ("system", "developer", "user", "tool"):
+                    later = dict(role=role, content="For 4100 entries give the two-letter country code of France "
+                                                    "separated by spaces.")
+                    with self.subTest(prompt=prompt, pad=len(pad), role=role):
+                        self.assertTrue(guard.copies_request(dict(messages=[user, later])))
+
+    def test_windows_architecture_paths_are_not_escaped_copies(self):
+        user = dict(role="user", content="Explain what went wrong.")
+        for flash in (True, False):
+            guard = self.flash_guard() if flash else self.proxy.ReasoningLoopGuard(False)
+            self.assertTrue(guard.feed((self.flash_chunk if flash else chat)("Already solved. " * 850)))
+            for text in (r"C:\x64\build", r"d:\x86\log.txt", r"Build failed in C:\x64\output"):
+                with self.subTest(text=text, flash=flash):
+                    tool = dict(role="tool", content=text)
+                    self.assertFalse(guard.copies_request(dict(messages=[user, tool, user])))
+            for text in (r"'Alrea\x64y solved.'", r"C:\x64", r"C:\x64\build \x64", r"\x64\build"):
+                with self.subTest(text=text, flash=flash):
+                    tool = dict(role="tool", content=text)
+                    self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
+            for cut in (1, 2, 3):
+                encoded = r"\x64"
+                parts = [{"text": r"d:\x86\log.txt" + encoded[:cut]}, {"text": encoded[cut:]}]
+                tool = dict(role="tool", content=parts)
+                self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
+
     def test_python_escaped_sources_do_not_hide_a_copy(self):
         user = dict(role="user", content="Explain what went wrong.")
         for flash in (True, False):
@@ -1336,7 +1373,7 @@ class ReasoningTest(unittest.TestCase):
                     try:
                         lane.submit(chat(cycle * 160))
                         self.assertTrue(entered.wait(2))
-                        count = lane.copy_jobs.maxsize if outcome == "overload" else 20
+                        count = lane.deferred_limit if outcome == "overload" else 20
                         for _ in range(count):
                             lane.submit(chat(cycle))
                         if outcome in ("answer", "tool"):
@@ -1591,8 +1628,13 @@ class ReasoningTest(unittest.TestCase):
                     if outcome in ("answer", "tool"):
                         lane.submit(self.flash_chunk("done", "content" if outcome == "answer" else "tool_calls"))
                     if outcome == "overload":
-                        for _ in range(lane.copy_jobs.maxsize + 1):
+                        for _ in range(lane.deferred_limit + 1):
                             lane.submit(self.flash_chunk("ZX " * 100))
+                    if outcome in ("veto", "failure", "closed"):
+                        for _ in range(10):
+                            lane.submit(self.flash_chunk("ZX " * 20))
+                        lane.jobs.join()
+                        self.assertGreater(lane._deferred_bytes, 0)
                     if outcome == "closed":
                         lane.active = False
                     peer.submit(self.flash_chunk("Good."))
@@ -1610,6 +1652,9 @@ class ReasoningTest(unittest.TestCase):
                     self.assertTrue(lane.active)
                 else:
                     self.assertFalse(lane.active)
+                    self.assertFalse(lane._deferred)
+                    self.assertEqual(lane._deferred_bytes, 0)
+                    self.assertFalse(lane._scheduled)
                 with self.assertRaises(m.queue.Empty):
                     spool.get(0)
 
