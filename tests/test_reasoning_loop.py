@@ -206,6 +206,49 @@ class ReasoningTest(unittest.TestCase):
         self.assertFalse(guard.copies_request({"messages": [
             {"role": "user", "content": "Please do not wait and answer today."}]}))
 
+    def test_an_image_or_a_reminder_between_read_results_cannot_hide_a_copy(self):
+        import queue
+        model = "mistral-5-nano"
+        left, right = "Le vent du nord", " souffle sur la plaine grise."
+        cycle = left + right + " "
+        start = event({"type": "message_start", "message": {"model": model}})
+        block = event({"type": "content_block_start", "index": 0,
+                       "content_block": {"type": "thinking", "thinking": ""}})
+        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+
+        def read(offset, content, *extra):
+            call = {"type": "tool_use", "name": "Read", "id": str(offset), "input": {"offset": offset}}
+            result = {"type": "tool_result", "tool_use_id": str(offset), "content": content}
+            return {"role": "assistant", "content": [call]}, {"role": "user", "content": [result, *extra]}
+
+        for copied in (True, False):
+            end = right if copied else " est annoncé pour jeudi."
+            quote = [{"role": "user", "content": [
+                {"type": "text", "text": "Cite : " + left}, image, {"type": "text", "text": end}]}]
+            pages = [{"role": "user", "content": "Lis poeme.md"},
+                     *read(0, left, {"type": "text", "text": "Rappel automatique."}),
+                     *read(len(left), [{"type": "text", "text": end[:3]}, {"type": "text", "text": end[3:]}])]
+            for kind, messages in (("image", quote), ("reminder", pages)):
+                raw = json.dumps({"model": model, "stream": True, "messages": messages}).encode()
+                for length in (8192, 8199, 8209, 8221):
+                    with self.subTest(kind=kind, copied=copied, phase=length % len(cycle)):
+                        guard = self.proxy.ReasoningLoopGuard(True, model)
+                        spool = self.proxy._Spool(1024)
+                        lane = self.proxy.ReasoningLane(guard, None, raw, spool)
+                        thinking = (cycle * 200)[:length]
+                        lane.submit(start)
+                        lane.submit(block)
+                        lane.submit(event({"type": "content_block_delta", "index": 0,
+                                           "delta": {"type": "thinking_delta", "thinking": thinking}}))
+                        lane.jobs.join()
+                        self.assertEqual(guard.period, len(cycle))
+                        if copied:
+                            self.assertIsNone(lane.guard)
+                            with self.assertRaises(queue.Empty):
+                                spool.get(0)
+                        else:
+                            self.assertEqual(spool.get(0), ("loop", b"3"))
+
     def test_short_cycles_at_every_phase_need_more_than_one_common_word(self):
         for cycle, overlap in (("Let me think. ", "Please think about this."),
                                ("I should go. ", "I should review this.")):

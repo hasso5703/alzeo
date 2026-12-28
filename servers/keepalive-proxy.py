@@ -8326,11 +8326,12 @@ class ReasoningLoopGuard:
                 # A trace may arrive in adjacent messages or tool results,
                 # each with its own text blocks. Carry only the compact
                 # suffix across their boundaries, never the whole trace.
-                carry = ""
-                groups = [iter(value)]
+                carry = result_tail = ""
+                groups = [(iter(value), False)]
                 while groups:
+                    blocks, in_result = groups[-1]
                     try:
-                        block = next(groups[-1])
+                        block = next(blocks)
                     except StopIteration:
                         groups.pop()
                         continue
@@ -8341,10 +8342,11 @@ class ReasoningLoopGuard:
                     text = block.get(key) if isinstance(block, dict) else None
                     nested = key == "content" and isinstance(text, list)
                     if not nested and not isinstance(text, str):
-                        # The assistant may have requested the next fragment
-                        # in a separate turn. Scan that turn independently.
-                        if not isinstance(block, dict) or block.get("role") != "assistant":
-                            carry = ""
+                        # Scan intervening assistant turns and images
+                        # separately. Neither interrupts a quoted passage.
+                        if not isinstance(block, dict) or (
+                                block.get("role") != "assistant" and block.get("type") not in IMAGE_BLOCKS):
+                            carry = result_tail = ""
                         stack.append(block)
                         continue
                     if deadline is not None:
@@ -8352,12 +8354,22 @@ class ReasoningLoopGuard:
                         if remaining < 0 or (nested and time.thread_time_ns() >= deadline):
                             return True
                     stack.extend(v for k, v in block.items() if k != key)
+                    in_result = in_result or block.get("type") == "tool_result"
+                    if result_tail and block.get("role") == "user":
+                        if not nested or not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in text):
+                            result_tail = ""  # a separate user instruction
                     if nested:
-                        groups.append(iter(text))
+                        groups.append((iter(text), in_result))
                         continue
-                    found, carry = self._copied(text, carry, pieces, excerpts, deadline)
+                    # Preserve the ordinary text order as well as a suffix
+                    # of just the results. A client can insert a reminder
+                    # beside a result between two reads of the same file.
+                    found, carry, tail = self._copied(text, carry, pieces, excerpts, deadline,
+                                                      result_tail if in_result else None)
                     if found:
                         return True
+                    if in_result:
+                        result_tail = tail
             elif (isinstance(value, str) and len(value) >= shortest
                   and self._copied(value, "", pieces, excerpts, deadline)[0]):
                 return True
@@ -8465,13 +8477,14 @@ class ReasoningLoopGuard:
     _space = str.maketrans("", "", " \r\n\t\f\v\x1c\x1d\x1e\x1f")
 
     @staticmethod
-    def _copied(text, carry, pieces, excerpts, deadline=None):
+    def _copied(text, carry, pieces, excerpts, deadline=None, result_tail=None):
         if any(sample in text for sample in excerpts):
-            return True, ""
+            return True, "", None
+        width = len(pieces[0])
         # Bound temporary storage even for multi-megabyte tool results.
         for start in range(0, len(text), 16384):
             if deadline is not None and time.thread_time_ns() >= deadline:
-                return True, ""
+                return True, "", None
             chunk = text[start:start+16384]
             # Split short fragments directly. For long ASCII text, avoid
             # building a temporary list of words.
@@ -8479,9 +8492,16 @@ class ReasoningLoopGuard:
                        if len(chunk) >= 256 and chunk.isascii() else "".join(chunk.split()))
             part = carry + compact
             if any(piece in part for piece in pieces):
-                return True, ""
-            carry = part[-len(pieces[0]):]
-        return False, carry
+                return True, "", None
+            if result_tail is not None:
+                # Only the join can differ. Never rescan a whole result.
+                if result_tail and result_tail != carry:
+                    edge = result_tail + compact[:width]
+                    if any(piece in edge for piece in pieces):
+                        return True, "", None
+                result_tail = compact[-width:] if len(compact) >= width else (result_tail + compact)[-width:]
+            carry = part[-width:]
+        return False, carry, result_tail
 
 
 LOOP_MESSAGE = ("reasoning_loop: Repeated reasoning detected. Only this generation was stopped. "
