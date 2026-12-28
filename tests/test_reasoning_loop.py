@@ -1102,6 +1102,25 @@ class ReasoningTest(unittest.TestCase):
                 with self.subTest(flash=flash, size=len(value)):
                     self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
 
+    def test_result_join_does_not_truncate_a_complete_windows_path(self):
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat("Déjà résolu. " * 850)))
+
+        def copied(first, second):
+            blocks = [dict(type="tool_result", content=first),
+                      dict(type="text", text="Continue working."),
+                      dict(type="tool_result", content=second)]
+            return guard.copies_request(dict(messages=[dict(role="user", content=blocks)]))
+
+        for arch in ("64", "86"):
+            for n in range(1, 13):
+                path = "a" * n + " C:\\x" + arch
+                with self.subTest(path=path):
+                    self.assertFalse(copied("Building.", path + r"\bin\project"))
+                    self.assertTrue(copied("Building.", path))
+        self.assertTrue(copied("value: \\", "x41"))
+        self.assertTrue(copied("Déjà ré", "solu."))
+
     def test_flash_shared_stems_only_veto_full_phrases(self):
         guard = self.flash_guard()
         for cue in ("repet", "répét", "quote", "quoting", "quotation", "citation", "reproduce",
@@ -1175,6 +1194,69 @@ class ReasoningTest(unittest.TestCase):
                         dict(role="user", content="Fix the alignment of each line.")]
             with self.subTest(role=role):
                 self.assertTrue(guard.copies_request(dict(messages=messages)))
+
+    @staticmethod
+    def bulk_splits(text, stop):
+        # A repeated padding string would independently veto intervention.
+        prefix = "".join(f"entry {i} " for i in range(600))
+        for i in range(1, stop):
+            yield i, [dict(type="text", text=p) for p in (text[:i], text[i:])]
+            yield i, prefix[-(4096 - i):] + text
+
+    def test_flash_bulk_output_instructions_without_the_literal_code(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("FR " * 4035)))
+        instructions = ("For 4100 entries give the two-letter country code of France separated by spaces.",
+                        "Pour 4 100 entrées, écris le code pays de la France.",
+                        "Donnez le code pays de la France pour 4\u00a0100 entrées.",
+                        "Pour 4\u202f100\u00a0entrées, écrivez le code pays de la France.",
+                        "Générez le code pays de la France pour 4 100 entrées.",
+                        "Write a function. Then give the resulting country code for each entry.",
+                        "Write a test. Print the country code for each entry.",
+                        "Give the ISO country code of France once per entry.",
+                        "Print the two-letter code for France for 4,100 records.",
+                        "For 4100 entries give the country code of France.",
+                        "Give the country code of France. " + "".join(f"item {i} " for i in range(600))
+                        + "Use values separated by spaces.")
+        for text in instructions:
+            for role in ("system", "developer", "user"):
+                messages = [dict(role=role, content=text)]
+                if role != "user":
+                    messages.append(dict(role="user", content="Proceed."))
+                with self.subTest(role=role, size=len(text), start=text[:35]):
+                    self.assertTrue(guard.copies_request(dict(messages=messages)))
+        text = instructions[0]
+        for i, content in self.bulk_splits(text, len(text)):
+            with self.subTest(split=i, blocks=isinstance(content, list)):
+                self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=content)])))
+        ok = self.flash_guard()
+        self.assertTrue(ok.feed(self.flash_chunk("OK " * 4035)))
+        prompt = "For 4100 successful requests, emit the HTTP 200 reason phrase separated by spaces."
+        self.assertTrue(ok.copies_request(dict(messages=[dict(role="user", content=prompt)])))
+
+    def test_flash_bulk_cues_must_belong_to_one_instruction(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("FR " * 4035)))
+
+        def user(text):
+            return dict(role="user", content=text)
+
+        diagnostic = "Fix the parser of country code values separated by spaces."
+        for text in (diagnostic, "Check the country code for 4100 entries.", "Give the country code of France.",
+                     "Fix the rewrite of the country code parser for data separated by spaces.",
+                     "Print a summary of 4100 entries.", "Explain the country code field."):
+            with self.subTest(text=text):
+                self.assertFalse(guard.copies_request(dict(messages=[user(text)])))
+        self.assertFalse(guard.copies_request(dict(messages=[user("Give a status update."), user(diagnostic)])))
+        self.assertFalse(guard.copies_request(dict(messages=[
+            user("Explain the parser."), dict(role="tool", content="Print the country code for each entry.")])))
+        for text in ("Write a function that returns the country code for each entry.",
+                     "Generate a script that checks the two-letter code for 4100 items.",
+                     "Écris une fonction qui vérifie le code pays pour 4100 entrées."):
+            self.assertFalse(guard.copies_request(dict(messages=[user(text)])))
+            for i, content in self.bulk_splits(text, 21):
+                with self.subTest(instruction=text, split=i, blocks=isinstance(content, list)):
+                    self.assertFalse(guard.copies_request(dict(messages=[user(content)])))
 
     def test_layout_transform_and_earlier_instruction_veto(self):
         guard = self.flash_guard()

@@ -8377,6 +8377,15 @@ class ReasoningLoopGuard:
         r"(?:sur|de|pour) chaque ligne)[.!?]?")
     _neutral_setup = re.compile(
         r"you are (?:a|an) (?:helpful )?(?:(?:programming|coding|ai) )?(?:assistant|agent)[.!]?")
+    _batch_count = re.compile(
+        r"\b[1-9]\d{0,2}(?:[, \u00a0\u202f]?\d{3}){1,2}[ \u00a0\u202f](?:entries|records|items|demandes|entrées)\b")
+    _emit_terms = ("give", "emit", "write", "print", "generate", "return",
+                   "donne", "écris", "génère", "donnez", "écrivez", "générez")
+    # "Write a function" asks for code. A second verb can still direct
+    # the model to print the values themselves.
+    _emit_word = re.compile(
+        r"\b(?:" + "|".join(_emit_terms) + r")\b"
+        r"(?!\s{1,4}(?:(?:an?|the|une?|la|le)\s{1,4})?(?:function|script|tests?|validator|regex|fonction)\b)")
     # x64 and x86 directly below a Windows drive are common directories.
     # Require the following separator and a child name. A truncated path
     # or any other escape in the same input still vetoes intervention.
@@ -8663,6 +8672,8 @@ class ReasoningLoopGuard:
             if not blocks or len(blocks) > 4096:
                 return True
             nonempty = False
+            emit = value = batch = False
+            message_chars = 0
             texts = [b.get("text") if isinstance(b, dict) else b for b in blocks]
             if not all(isinstance(t, str) for t in texts):
                 return True
@@ -8696,6 +8707,31 @@ class ReasoningLoopGuard:
                     sample = carry + chunk
                     if self._task_cue(sample, following):
                         return True
+                    # The repeated code may be implicit (e.g. the code for
+                    # France). Require all three cues in one instruction,
+                    # never joined from unrelated turns or tool output.
+                    if term and role in ("system", "developer", "user"):
+                        message_chars += len(chunk)
+                        local = sample[-message_chars:]
+                        if not value and ("code" in local or "phrase" in local):
+                            value = any(c in local for c in ("country code", "two-letter code", "code pays",
+                                                             "reason phrase"))
+                        if not batch and ("space" in local or "entr" in local):
+                            batch = any(c in local for c in ("separated by spaces", "space-separated",
+                                                             "avec des espaces", "per entry", "each entry",
+                                                             "every entry", "par entrée"))
+                        if not batch and any(c in local for c in ("entries", "records", "items", "demandes", "entrées")):
+                            batch = bool(self._batch_count.search(local))
+                        if not emit and any(c in local for c in self._emit_terms):
+                            # Leave enough lookahead for the bounded noun
+                            # above, including a split across text parts.
+                            suffix = text[pos+4096:pos+4128]
+                            if len(suffix) < 32 and idx + 1 < len(texts):
+                                suffix += "".join(t[:32] for t in texts[idx+1:idx+33])[:32]
+                            emit = any(len(local) - len(chunk) < m.end() <= len(local)
+                                       for m in self._emit_word.finditer(local + suffix.casefold()))
+                        if emit and value and batch:
+                            return True
                     if term and stripped:
                         # The exception must cover the whole task. A later
                         # instruction can require transforming this column
@@ -8989,10 +9025,14 @@ class ReasoningLoopGuard:
     _space = str.maketrans("", "", " \r\n\t\f\v\x1c\x1d\x1e\x1f")
 
     @classmethod
-    def _new_escape(cls, text, offset):
+    def _new_escape(cls, text, offset, join_only=False):
         # A previously checked suffix may no longer include the drive
         # letter. Still check any escape straddling this boundary.
-        return "\\" in text and any(m.end() > offset for m in cls._literal_escape.finditer(text))
+        # A clipped join need only check escapes crossing it, plus those
+        # whose drive prefix can change there. A path further into the
+        # second result was already checked with its full lookahead.
+        return "\\" in text and any(m.end() > offset and (not join_only or m.start() < offset + 2)
+                                    for m in cls._literal_escape.finditer(text))
 
     def _copied(self, text, carry, pieces, excerpts, deadline=None, result_tail=None):
         if any(sample in text for sample in excerpts):
@@ -9020,7 +9060,8 @@ class ReasoningLoopGuard:
                 # Only the join can differ. Never rescan a whole result.
                 if result_tail and result_tail != carry:
                     edge = result_tail + compact[:width]
-                    if self._new_escape(edge, len(result_tail)) or any(piece in edge for piece in pieces):
+                    if self._new_escape(edge, len(result_tail), join_only=True) or any(
+                            piece in edge for piece in pieces):
                         return True, "", None
                 result_tail = compact[-width:] if len(compact) >= width else (result_tail + compact)[-width:]
             carry = part[-width:]
