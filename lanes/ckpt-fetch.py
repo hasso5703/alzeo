@@ -31,6 +31,7 @@ that moved upstream, a damaged cache). The snapshot's path is the last line prin
 """
 import argparse
 import contextlib
+import errno
 import fnmatch
 import hashlib
 import importlib.util
@@ -158,6 +159,66 @@ def download(repo, rev, kw):
             return snapshot_download(repo, revision=rev, **kw)
         finally:
             constants.HF_HUB_DISABLE_XET = True
+
+
+def download_failure(exc):
+    """Keep the useful part of a Hub exception chain, without a signed URL, headers or a cache path."""
+    names = []
+    hint = ""
+    status = None
+    for _ in range(8):
+        if exc is None:
+            break
+        # A wrapper such as LocalEntryNotFoundError can hide a network or HTTP error.
+        # Some HTTP clients make a failed response false in a boolean expression.
+        code = getattr(getattr(exc, "response", None), "status_code", None)
+        if status is None and type(code) is int and 400 <= code <= 599:
+            status = code
+        name = type(exc).__name__
+        if name in {
+            "LocalEntryNotFoundError", "IncompleteSnapshotError", "OfflineModeIsEnabled", "FileMetadataError",
+            "EntryNotFoundError", "RemoteEntryNotFoundError", "RevisionNotFoundError", "RepositoryNotFoundError",
+            "GatedRepoError", "HfHubHTTPError", "HTTPError", "HTTPStatusError", "ProxyError", "ConnectError",
+            "ConnectTimeout", "ConnectionError", "ReadTimeout", "Timeout", "TimeoutError", "RemoteProtocolError",
+            "ReadError", "SSLError", "SSLEOFError", "SSLCertVerificationError", "gaierror", "PermissionError",
+            "FileNotFoundError", "ConnectionResetError", "ConnectionRefusedError", "OSError", "RuntimeError",
+            "TypeError", "ValueError",
+        } and name not in names:
+            names.append(name)
+        number = getattr(exc, "errno", None)
+        # SSL and resolver exceptions are also OSError subclasses. Their
+        # numeric codes are not POSIX errno values (SSL_ERROR_SSL is 1).
+        if (type(exc).__module__ == "builtins" and isinstance(exc, OSError)
+                and type(number) is int and number in errno.errorcode):
+            label = errno.errorcode[number]
+            if label not in names:
+                names.append(label)
+            if label in ("ENOSPC", "EDQUOT"):
+                hint = "Check free space and the quota on the cache filesystem."
+            elif label in ("EACCES", "EPERM", "EROFS"):
+                hint = "Check write access to the cache."
+        if name == "gaierror":
+            hint = "Check DNS resolution in the download environment."
+        elif name == "SSLCertVerificationError":
+            hint = "Check the system clock and trusted certificates."
+        elif name == "OfflineModeIsEnabled":
+            hint = "Check the Hub offline setting."
+        elif name == "PermissionError":
+            hint = "Check access to the cache."
+        elif not hint and ("Timeout" in name or name in ("ConnectionError", "ConnectError", "ProxyError")):
+            hint = "Check the network connection in the download environment."
+        exc = exc.__cause__ if exc.__cause__ is not None or exc.__suppress_context__ else exc.__context__
+    if status is not None:
+        names.append(f"HTTP {status}")
+        if status in (401, 403):
+            hint = "Check repository access and any configured Hub token."
+        elif status == 404:
+            hint = "Check the repository, revision and file access."
+        elif status == 429:
+            hint = "Wait for the rate limit to reset before retrying."
+        elif status >= 500:
+            hint = "The server returned an error. Please retry later."
+    return ", ".join(names) or "download error", hint
 
 
 def whole_here(repo, rev, kw):
@@ -320,9 +381,14 @@ def main():
                     path = download(a.repo, a.rev, kw)
                     break
                 except Exception as e:
+                    try:
+                        detail, hint = download_failure(e)
+                    except Exception:
+                        # A diagnostic must not break resumable downloads.
+                        detail, hint = "download error", ""
                     if attempt == ATTEMPTS:
-                        raise
-                    print(f"download interrupted ({type(e).__name__}), resuming ({attempt}/{ATTEMPTS})...", flush=True)
+                        raise SystemExit(f"Download failed after {attempt} attempts ({detail}). {hint}".rstrip()) from None
+                    print(f"download interrupted ({detail}), resuming ({attempt}/{ATTEMPTS})...", flush=True)
                     time.sleep(10)
     pinned(path, a.sha256)
     refs_main(path, a.rev, a.refs_main)

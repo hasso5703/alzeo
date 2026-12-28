@@ -62,6 +62,39 @@ def snapshot_download(repo, revision=None, local_files_only=False, allow_pattern
     n = int(count.read_text()) if count.exists() else 0
     if n < int(os.environ.get("FAKE_FAILS", "0")):
         count.write_text(str(n + 1))
+        if os.environ.get("FAULT"):
+            error = os.environ["FAULT"]
+            detail = "request to https://example.invalid/?signature=PRIVATE from /cache/PRIVATE"
+            class LocalEntryNotFoundError(Exception): pass
+            class HfHubHTTPError(Exception): pass
+            class Response:
+                status_code = int(error) if error.isdigit() else error
+                def __bool__(self):
+                    return False  # requests.Response with an HTTP error
+            wrapped = LocalEntryNotFoundError(detail)
+            if error == "cycle":
+                raise wrapped from wrapped
+            if error == "unknown":
+                raise type("PRIVATE", (Exception,), {})(detail)
+            if error == "disk":
+                raise wrapped from OSError(28, detail)
+            if error == "dns":
+                import socket
+                raise wrapped from socket.gaierror(-3, detail)
+            if error == "cert":
+                import ssl
+                raise wrapped from ssl.SSLCertVerificationError(1, detail)
+            if error == "property":
+                class BrokenResponse(Exception):
+                    @property
+                    def response(self):
+                        raise RuntimeError(detail)
+                raise wrapped from BrokenResponse(detail)
+            if error == "timeout":
+                raise wrapped from TimeoutError(detail)
+            cause = HfHubHTTPError(detail)
+            cause.response = Response()
+            raise wrapped from cause
         raise ConnectionError("reset by peer")
     if os.environ.get("FAKE_TOO_LARGE") and constants.HF_HUB_DISABLE_XET:
         raise ValueError("The file is too large to be downloaded using the regular download method. Use hf_xet.")
@@ -91,7 +124,9 @@ def filter_repo_objects(items, allow_patterns=None, ignore_patterns=None, key=No
 class Box:
     def __init__(self, files=(), index=None, cached=True, fails=0, too_large=False, online_files=None,
                  refs=None, blobs_gib=0, blobs_bytes=0):
-        self.d = pathlib.Path(tempfile.mkdtemp(prefix="ckpt-fetch-"))
+        scratch = tempfile.TemporaryDirectory(prefix="ckpt-fetch-")
+        unittest.addModuleCleanup(scratch.cleanup)
+        self.d = pathlib.Path(scratch.name)
         (self.d / "py" / "huggingface_hub").mkdir(parents=True)
         (self.d / "py" / "huggingface_hub" / "__init__.py").write_text(FAKE_HUB)
         (self.d / "py" / "huggingface_hub" / "utils.py").write_text(FAKE_UTILS)
@@ -325,6 +360,51 @@ class Online(unittest.TestCase):
 
 
 class Resumes(unittest.TestCase):
+    def test_wrapped_causes_appear_on_retries_and_failure_without_private_details(self):
+        for fault, detail, advice in (
+                ("401", "HTTP 401", "access"), ("403", "HTTP 403", "access"),
+                ("404", "HTTP 404", "revision"), ("429", "HTTP 429", "rate"),
+                ("503", "HTTP 503", "retry"), ("disk", "ENOSPC", "space"),
+                ("dns", "gaierror", "DNS"), ("timeout", "TimeoutError", "connection"),
+                ("cert", "SSLCertVerificationError", "certificate")):
+            with self.subTest(fault=fault):
+                box = Box(cached=False, fails=5)
+                box.env["FAULT"] = fault
+                rc, out, err, calls = box.run("--offline-first", "--refs-main", "pin")
+                self.assertNotEqual(rc, 0)
+                self.assertEqual([c["local"] for c in calls], [True] + [False] * 5)
+                self.assertIsNone(box.ref())
+                self.assertEqual(out.count(detail), 4, out)
+                self.assertIn("LocalEntryNotFoundError", out)
+                self.assertIn("resuming (3/5)", out)
+                self.assertIn(detail, err)
+                self.assertIn(advice, err)
+                self.assertNotRegex(out + err, r"PRIVATE|example\.invalid|Traceback")
+                if fault == "cert":
+                    self.assertNotRegex(out + err, r"EPERM|write access")
+
+    def test_a_wrapped_interruption_still_resumes_and_pins_the_snapshot(self):
+        box = Box(cached=False, fails=1)
+        box.env["FAULT"] = "502"
+        rc, out, err, calls = box.run("--refs-main", "pin")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("HTTP 502", out)
+        self.assertEqual(out.splitlines()[-1], str(box.snap))
+        self.assertEqual(box.ref(), SHA)
+
+    def test_unknown_errors_and_cycles_are_bounded(self):
+        for fault in ("cycle", "unknown", "PRIVATE", "999", "property"):
+            with self.subTest(fault=fault):
+                box = Box(cached=False, fails=5)
+                box.env["FAULT"] = fault
+                rc, out, err, calls = box.run()
+                self.assertNotEqual(rc, 0)
+                self.assertEqual(len(calls), 5)
+                self.assertNotRegex(out + err, r"PRIVATE|example\.invalid|Traceback|HTTP 999")
+                self.assertIn("5 attempts", err)
+                self.assertLess(len(err), 400)
+
     def test_four_interruptions_then_the_fetch(self):
         rc, out, err, calls = Box(cached=False, fails=4).run()
         self.assertEqual(rc, 0, err)
