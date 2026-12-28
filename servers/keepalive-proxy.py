@@ -2417,6 +2417,8 @@ class _NanoToolBatch:
         self.done = {}
         self.size = 0
         self.closed = False
+        self.discarded = False
+        self.invalid = None
 
     @staticmethod
     def _identity(call):
@@ -2428,6 +2430,18 @@ class _NanoToolBatch:
         if not isinstance(key, str) or not key:
             raise NanoToolError("Missing Nano tool call ID")
         return key
+
+    @classmethod
+    def _action(cls, call):
+        if call.get("status") not in (None, "completed"):
+            raise NanoToolError("Unconfirmed Nano tool call")
+        return (*cls._identity(call), call.get("arguments"), call.get("input"))
+
+    def discard(self):
+        self.open.clear()
+        self.done.clear()
+        self.invalid = None
+        self.discarded = self.closed = True
 
     def observe(self, event):
         kind = event["type"]
@@ -2446,26 +2460,31 @@ class _NanoToolBatch:
             else:
                 if self.open.pop(key, None) != identity:
                     raise NanoToolError("Inconsistent Nano tool call")
-                self.done[key] = item
+                self.done[key] = self._action(item)
         elif kind == "response.completed":
+            if self.invalid:
+                raise NanoToolError(self.invalid)
             response = event["response"]
-            calls = [c for c in response["output"] if c.get("type", "").endswith("_call")]
+            calls = [c for c in response.get("output") or () if c.get("type", "").endswith("_call")]
+            if not (calls or self.holding()):
+                self.closed = True
+                return
             if (self.closed or self.open or response.get("status") != "completed"
                     or len(calls) != len(self.done) or any(
-                        self._id(c) != key or c != item for c, (key, item) in zip(calls, self.done.items())
+                        self._id(c) != key or self._action(c) != item for c, (key, item) in zip(calls, self.done.items())
                     )):
                 raise NanoToolError("Inconsistent Nano tool results")
             self.closed = True
             self.done.clear()
 
     def holding(self):
-        return bool(self.open or self.done)
+        return bool(self.open or self.done or self.invalid)
 
 
 class _NanoNames:
     """One local Responses attempt. Never store client tool names across requests."""
 
-    def __init__(self, names, declarations, reserved, choice, groups):
+    def __init__(self, history, effective, choice, groups, client_search):
         self.forward = {}
         self.reverse = {}
         self.flat = {}
@@ -2473,7 +2492,11 @@ class _NanoNames:
         self.choice = None
         self.expected = () if choice == "none" else None
         self.engine_names = {}
-        self.declarations = declarations
+        self.client_search = client_search
+        self.declarations = {(ns, name): kind for ns, name, kind in effective.values()}
+        declarations = {key for key in self.declarations if key[0] is not None}
+        reserved = {name for ns, name in self.declarations if ns is None}
+        names = declarations | history
         # The group has to keep a single name, even in additional_tools and
         # tool_search_output. A changed group can also have short members.
         long_groups = {ns for ns, name in names if len(ns) + 2 + len(name) > 64}
@@ -2498,7 +2521,7 @@ class _NanoNames:
             claim(used, flat, (ns, name))
             by_name.setdefault(name, set()).add(flat)
             exact.add(flat)
-        for ns, name in names - declarations.keys():
+        for ns, name in names - declarations:
             # A connector can switch to flat names between turns. Reserve
             # old names against aliases without shadowing a current tool.
             flat = ns + "__" + name
@@ -2567,16 +2590,23 @@ class _NanoNames:
             # Do not let a conflicting prompt dispatch a different connector.
             if self.expected is not None and (*(original or key), call["type"]) != self.expected:
                 raise NanoToolError("Nano returned a different tool than requested")
+            self._check_current(original or key, kind)
             if original:
-                self._check_current(original, kind)
                 call["namespace"], call["name"] = original
                 return True
         elif self.expected is not None and kind.endswith("_call"):
             # A client-executed tool_search_call, for example, has no name.
             raise NanoToolError("Nano returned a different tool than requested")
+        elif kind == "tool_search_call" and (not self.client_search or call.get("execution") != "client"):
+            raise NanoToolError("Nano returned an unavailable tool")
         return False
 
-    def _response(self, doc):
+    def _response(self, doc, terminal=""):
+        # A token limit can land *inside* the flattened name. Preserve
+        # the engine's reason and usage, never an unfinished action.
+        discard = terminal in ("response.incomplete", "response.failed") or doc.get("status") in ("incomplete", "failed")
+        if discard and doc.get("output"):
+            doc["output"] = [c for c in doc["output"] if not c.get("type", "").endswith("_call")]
         if doc.get("tools"):
             _nano_rename(_nano_groups(doc["tools"]), self.reverse, self.original_groups)
         for call in doc.get("output") or ():
@@ -2584,6 +2614,7 @@ class _NanoNames:
         choice = doc.get("tool_choice")
         if self.choice and isinstance(choice, dict) and choice.get("name") == self.choice[0]:
             choice.update(self.choice[1])
+        return discard
 
     def answer(self, data):
         doc = _json_finite(data, object_pairs_hook=_nano_unique)
@@ -2607,8 +2638,9 @@ class _NanoNames:
         # Work on a complete SSE event. Keep IDs, comments, line endings and
         # non-tool events intact. Neither argument deltas nor text are tool names.
         if (b'"name"' not in record and b"\\u" not in record
-                and ((self.expected is None and not batch) or b"_call" not in record)
-                and not (batch and b"response.completed" in record)):
+                and ((self.expected is None and not batch) or b"_call" not in record or b"output_item" not in record)
+                and not (batch and any(token in record for token in (
+                    b"response.completed", b"response.incomplete", b"response.failed", b'"error"')))):
             return record
         lines = record.splitlines(keepends=True)
         indexes = [i for i, line in enumerate(lines) if line.startswith(b"data:")]
@@ -2619,25 +2651,39 @@ class _NanoNames:
             return record
         obj = _json_finite(data, object_pairs_hook=_nano_unique)
         kind = obj.get("type")
-        if kind in ("response.output_item.added", "response.output_item.done"):
-            changed = self._call(obj["item"])
-            if batch:
-                batch.observe(obj)
-            if not changed:
+        if kind in ("response.output_item.added", "response.output_item.done", "response.function_call_arguments.done"):
+            try:
+                if kind == "response.function_call_arguments.done":
+                    name = obj.get("name")
+                    if name in self.engine_names:
+                        self._check_current(self.engine_names[name], "function_call")
+                        obj["name"] = self.engine_names[name][1]
+                    elif name in self.local:
+                        obj["name"] = self.local[name]
+                    else:
+                        return record
+                else:
+                    changed = self._call(obj["item"])
+                    if batch:
+                        batch.observe(obj)
+                    if not changed:
+                        return record
+            except NanoToolError as exc:
+                if not batch or batch.closed:
+                    raise
+                # A later response.incomplete can explain a partial name.
+                # This record remains withheld even if a retry follows.
+                batch.invalid = str(exc)
                 return record
-        elif kind == "response.function_call_arguments.done":
-            name = obj.get("name")
-            if name in self.engine_names:
-                self._check_current(self.engine_names[name], "function_call")
-                obj["name"] = self.engine_names[name][1]
-            elif name in self.local:
-                obj["name"] = self.local[name]
-            else:
-                return record
+        elif kind == "error" and batch and batch.holding():
+            batch.discard()
+            return record
         elif kind in ("response.created", "response.in_progress", "response.completed",
                       "response.incomplete", "response.failed", "response.queued"):
-            self._response(obj["response"])
-            if batch and kind == "response.completed":
+            discard = self._response(obj["response"], kind)
+            if batch and discard:
+                batch.discard()
+            elif batch and kind == "response.completed":
                 batch.observe(obj)
         else:
             return record
@@ -2692,14 +2738,15 @@ def nano_namespace_names(body, path):
         for source in (tools, loaded):
             for ns, name, kind in _nano_symbols(source):
                 flat = ns + "__" + name if ns is not None else name
+                if source is loaded and flat == "tool_search":
+                    continue  # vLLM reserves this even without a search declaration
                 key = ns, name, kind
                 if effective.setdefault(flat, key) != key:
                     if source is tools:
                         raise NanoNameConflict
                     shadows.append((flat, ns, name))
-        reserved = {name for ns, name, _ in effective.values() if ns is None}
-        declarations = {(ns, name): kind for ns, name, kind in effective.values() if ns is not None}
-        mapping = _NanoNames(declarations.keys() | history, declarations, reserved, doc.get("tool_choice"), groups)
+        client_search = any(t.get("type") == "tool_search" and t.get("execution") == "client" for t in tools)
+        mapping = _NanoNames(history, effective, doc.get("tool_choice"), groups, client_search)
         if not mapping.forward:
             return body, None
         for flat, ns, name in shadows:
@@ -10218,8 +10265,12 @@ class H(BaseHTTPRequestHandler):
 
         def put(kind, rec=b"", end=False):
             # the answer's events are capped; what ends it is not (_Spool.put)
-            if kind == "d" and batch and batch.holding():
-                kind = "h"
+            if kind == "d" and batch:
+                if batch.holding():
+                    kind = "h"
+                elif batch.discarded:
+                    batch.discarded = False
+                    kind = "r"
             if spool.put(kind, rec, kind in ("d", "h") and not end):
                 return True
             too_slow()
@@ -10472,7 +10523,10 @@ class H(BaseHTTPRequestHandler):
                 self._finish(); self._done("REFUSED corrupted output"); return
             self._watch_tools(val, anthropic)
             try:
-                if kind == "h":
+                if kind == "r":
+                    held.clear()
+                    self._chunk(val)
+                elif kind == "h":
                     if not held:
                         next_ping = time.monotonic() + KEEPALIVE_S
                     held.extend(val)
