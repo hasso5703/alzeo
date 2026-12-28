@@ -8100,9 +8100,8 @@ class _CopyBudget:
         if self.jobs is not None and now >= self.check_at:
             # Never keep scanning a large request at the expense of an
             # accumulating queue of unexamined events from other streams.
-            # The copy worker also queues the rest of the same stream.
-            # Allow a burst there, reserving room for 16 more events.
-            # In either worker protect the primary queue independently.
+            # The copy queue holds one entry per pending stream. Leave
+            # room for 16 more. Always protect the primary queue as well.
             main = self.primary if self.primary is not None else self.jobs
             if (main.qsize() >= main.maxsize // 4 or
                     (self.primary is not None and self.jobs.qsize() >= 3 * self.jobs.maxsize // 4)):
@@ -9106,10 +9105,10 @@ class ReasoningLane:
             lane = ref()
             try:
                 if lane is not None and lane.active:
-                    if not copying and lane.transferred:
-                        cls.copy_jobs.put_nowait((ref, serial, record))
-                    elif copying and record is None:
-                        lane._check_request(serial)
+                    if copying:
+                        lane._drain_deferred()
+                    elif lane.transferred:
+                        lane._defer(serial, record)
                     else:
                         lane.analyze(serial, record)
             except Exception:
@@ -9148,6 +9147,46 @@ class ReasoningLane:
             # Abstain for the rest of this stream, never wait on the analyzer.
             self.active = False
 
+    def _defer(self, serial, record):
+        # Only the primary analyzer calls this. The relay never takes
+        # this lock. Allow one entry per stream in the secondary queue,
+        # not one per token received while a long copy check is running.
+        with self._defer_lock:
+            if not self.active:
+                return
+            size = len(record) if record is not None else 0
+            if len(self._deferred) >= 64 or self._deferred_bytes + size > 65536:
+                self.active = False
+                self._deferred.clear()
+                self._deferred_bytes = 0
+                return
+            self._deferred.append((serial, record))
+            self._deferred_bytes += size
+            if not self._scheduled:
+                self.copy_jobs.put_nowait((self.ref, None, None))
+                self._scheduled = True
+
+    def _drain_deferred(self):
+        # The copy worker alone owns this guard after the transfer. Bound
+        # the turn even if the primary worker keeps appending new events.
+        for _ in range(64):
+            with self._defer_lock:
+                if not self.active or not self._deferred:
+                    self._scheduled = False
+                    return
+                serial, record = self._deferred.popleft()
+                if record is not None:
+                    self._deferred_bytes -= len(record)
+            if record is None:
+                self._check_request(serial)
+            else:
+                self.analyze(serial, record)
+        with self._defer_lock:
+            if self.active and self._deferred:
+                self.copy_jobs.put_nowait((self.ref, None, None))
+            else:
+                self._scheduled = False
+
     def analyze(self, serial, record):
         if self.observer is not None:
             period = self.observer.feed(record)
@@ -9172,8 +9211,12 @@ class ReasoningLane:
                                                           name="reasoning-copy")
                                 thread.start()
                                 cls.copy_worker = thread
+                    self._defer_lock = threading.Lock()
+                    self._deferred = collections.deque()
+                    self._deferred_bytes = 0
+                    self._scheduled = False
                     self.transferred = True
-                    cls.copy_jobs.put_nowait((self.ref, serial, None))
+                    self._defer(serial, None)
                     return
                 self._check_request(serial)
         if self.guard is None and self.observer is None:

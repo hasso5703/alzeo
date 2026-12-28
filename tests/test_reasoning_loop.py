@@ -1388,6 +1388,89 @@ class ReasoningTest(unittest.TestCase):
                     self.assertFalse(guard.copies_request(json.loads(raw)))
                     self.assertIsNone(guard.request_budget)
 
+    def test_concurrent_large_requests_do_not_fill_the_queue_with_each_delta(self):
+        import threading
+        m = self.proxy
+        cycle = "The invoice has been checked and the amount is correct. "
+        raw = b'{"stream":true,"messages":[{"role":"user","content":"Calculate the bill."}]}'.ljust(800000)
+        lanes = [m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024)) for _ in range(32)]
+        entered, proceed = threading.Event(), threading.Event()
+        original = m.ReasoningLoopGuard.unambiguous
+
+        def delayed(data):
+            if data is raw:
+                entered.set()
+                if not proceed.wait(4):
+                    raise ValueError("unavailable")
+            return original(data)
+
+        with patch.object(m.ReasoningLoopGuard, "unambiguous", side_effect=delayed):
+            try:
+                for lane in lanes:
+                    lane.submit(chat(cycle * 160))
+                self.assertTrue(entered.wait(2))
+                lanes[0].jobs.join()
+                for _ in range(5):
+                    for lane in lanes:
+                        lane.submit(chat(cycle * 6))
+                    lanes[0].jobs.join()
+                lanes[1].submit(chat("completed", "content"))
+                lanes[2].submit(chat("finished", "tool_calls"))
+                for _ in range(3):
+                    lanes[3].submit(chat(cycle * 450))  # too many pending bytes for this stream
+                lanes[0].jobs.join()
+                self.assertFalse(lanes[3].active)
+                self.assertTrue(all(lane.active for i, lane in enumerate(lanes) if i != 3))
+                self.assertLessEqual(lanes[0].copy_jobs.qsize(), len(lanes))
+            finally:
+                proceed.set()
+                lanes[0].copy_jobs.join()
+        for i, lane in enumerate(lanes):
+            with self.subTest(i=i):
+                if i not in (1, 2, 3):
+                    self.assertEqual(lane.spool.get(0), ("loop", b"6"))
+                with self.assertRaises(m.queue.Empty):
+                    lane.spool.get(0)
+
+    def test_deferred_lane_requeues_only_once_and_preserves_order(self):
+        import collections
+        import threading
+        m = self.proxy
+        lane = m.ReasoningLane(None, None, b"", m._Spool(1024))
+        lane._defer_lock = threading.Lock()
+        lane._deferred = collections.deque()
+        lane._deferred_bytes = 0
+        lane._scheduled = False
+        lane.transferred = True
+        lane.copy_jobs = m.queue.Queue(maxsize=64)
+        seen = []
+
+        def append(serial, record):
+            self.assertEqual(serial, int(record))
+            seen.append(serial)
+            if serial <= 32:
+                # The primary analyzer got another record while this
+                # one was being checked, without blocking on the check.
+                lane._defer(serial + 64, str(serial + 64).encode())
+
+        lane.analyze = append
+        for i in range(1, 65):
+            lane._defer(i, str(i).encode())
+        for expected, queued in ((64, 1), (96, 0)):
+            self.assertEqual(lane.copy_jobs.get_nowait(), (lane.ref, None, None))
+            lane._drain_deferred()
+            lane.copy_jobs.task_done()
+            self.assertEqual(seen, list(range(1, expected + 1)))
+            self.assertEqual(lane.copy_jobs.qsize(), queued)
+            self.assertEqual(lane._scheduled, bool(queued))
+        self.assertEqual(lane._deferred_bytes, 0)
+        lane._defer(97, b"z" * 65536)
+        self.assertTrue(lane.active)
+        lane._defer(98, b"z")
+        self.assertFalse(lane.active)
+        self.assertEqual(lane._deferred_bytes, 0)
+        self.assertFalse(lane._deferred)
+
     def test_cpu_budget_includes_initial_request_decode(self):
         m = self.proxy
         raw = b'{"stream":true,"messages":[{"role":"user","content":"Calculate the total."}]}'
