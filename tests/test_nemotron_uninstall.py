@@ -13,6 +13,7 @@ every call, as in test_kolibri_uninstall_chain.py.
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,7 @@ class UninstallHarness(unittest.TestCase):
         """lane: whose uninstall runs; units: what the fake /etc/systemd/system holds (unit_texts: what
         some of them say); images: the builds docker lists."""
         d = pathlib.Path(tempfile.mkdtemp(prefix="nem-uninstall-"))
+        self.addCleanup(shutil.rmtree, d)
         sd = d / "systemd"
         sd.mkdir()
         self.home = d / "home"
@@ -257,6 +259,7 @@ class TheServiceStepPrunesOnlyWhatNoUnitNames(unittest.TestCase):
         start = text.index("install_service(){")
         body = text[start:text.index("\n}\n", start) + 3]
         d = pathlib.Path(tempfile.mkdtemp(prefix="vllm-service-"))
+        self.addCleanup(shutil.rmtree, d)
         sd = d / "systemd"
         sd.mkdir()
         for name, says in units.items():
@@ -264,11 +267,20 @@ class TheServiceStepPrunesOnlyWhatNoUnitNames(unittest.TestCase):
         bin_ = d / "bin"
         bin_.mkdir()
         log = d / "calls.log"
-        # unit_put reads the installed file back before clearing a pending update.
+        # Only the temporary file created beside this test's unit may
+        # receive the copy and move into place. Nothing reaches real sudo.
         (bin_ / "sudo").write_text(f'''#!/bin/bash
 echo "sudo $*" >> "{log}"
-if [ "$#" = 5 ] && [ "$1 $2 $3" = "install -m 644" ] && [ "$5" = "$HOME/systemd/{unit}" ]; then
-  exec install -m 644 -- "$4" "$5"
+if [ "$#" = 3 ] && [ "$1 $2" = "mktemp --" ] && [ "$3" = "$HOME/systemd/.alzeo-unit.XXXXXXXX" ]; then
+  mktemp -- "$3" > "$HOME/stage" && cat "$HOME/stage"
+  exit $?
+fi
+stage=$(cat "$HOME/stage") || exit 1
+if [ "$#" = 5 ] && [ "$1 $2 $3" = "install -m 644" ] && [ "$5" = "$stage" ]; then
+  exec install -m 644 -- "$4" "$stage"
+fi
+if [ "$#" = 5 ] && [ "$1 $2 $3" = "mv -fT --" ] && [ "$4" = "$stage" ] && [ "$5" = "$HOME/systemd/{unit}" ]; then
+  exec mv -fT -- "$stage" "$5"
 fi
 [ "$*" = "systemctl daemon-reload" ]
 ''')
@@ -289,6 +301,7 @@ fi
                            env=dict(os.environ, PATH=f"{bin_}:/usr/bin:/bin", HOME=str(d)))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue((sd / unit).is_file())
+        self.assertFalse(list(sd.glob(".alzeo-unit.*")))
         return log.read_text(), r.stdout
 
     def test_a_nemotron_lane_keeps_the_build_the_other_lanes_unit_names(self):
