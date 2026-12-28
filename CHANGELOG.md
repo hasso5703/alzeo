@@ -11,8 +11,9 @@ is uncertain, check the boot selection and the recovery paths in the log before 
 **Interrupted updates.** An incomplete pending update no longer blocks `--fetch`. The
 cockpit shows which lanes need repair. Run `./install.sh` again before loading those lanes.
 The installer can replace an empty service file when its replacement is ready.
-If an abrupt shutdown interrupts a 27B or Flash-Next update, rerun `./install.sh` before
-restarting the lane. Its start command and chat template are written separately.
+On 27B or Flash-Next, if installation, a switch or a Load applying a waiting update is
+interrupted, rerun `./install.sh` before the next Load or service restart. The command
+and chat template are written separately.
 
 **Loading progress.** The cockpit shows how many starts contributed to the reference time,
 even when the chart displays only the last five. It accounts for irregular sampling and

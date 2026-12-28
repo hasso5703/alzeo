@@ -81,13 +81,21 @@ go() {  # the start goes on: the command after "--", or back to the unit's own s
   exit 0
 }
 
-# A cockpit Load marks the proof before it writes either half of the
-# command and template pair. Do not start that lane between the writes,
-# including after the process was killed. A normal waiting update leaves
-# the old pair usable. The file is next to this installed script.
+# Share this lane's start lock with its health watcher, across the disk
+# and port waits and until its engine answers. The cockpit takes it
+# exclusively to apply a waiting pair. The proof outlives a killed
+# writer. An ordinary wait still leaves the old pair usable.
+start_fd=""
 case "$UNIT" in
   qwen38-sglang.service|qwen38-flash.service)
-    proof="$(dirname -- "$0")/pending/$UNIT.base"
+    config="$(dirname -- "$0")"
+    start_dir="$config/.start-$UNIT"
+    if ! (umask 077; mkdir -p -- "$start_dir") || [ -L "$start_dir" ] ||
+       ! exec {start_fd}<"$start_dir" || ! flock -sn "$start_fd"; then
+      echo "preflight: $UNIT cannot lock its start. Let any active Load finish and retry." >&2
+      exit 78
+    fi
+    proof="$config/pending/$UNIT.base"
     if [ -f "$proof" ] && [ ! -L "$proof" ] && IFS= read -r -n 9 first < "$proof" && [ "$first" = applying ]; then
       echo "preflight: $UNIT update in progress or interrupted. Let the Load finish. If interrupted, rerun ./install.sh before restarting." >&2
       exit 78
@@ -168,6 +176,10 @@ done
 # without systemd's id for this start, a folder to keep it in, or the curl its watcher asks with, nothing can be told
 # from one start to the next: the start goes on as before (never a give-up on what it cannot see)
 if [ -z "$INV" ] || ! command -v "$CURL" >/dev/null 2>&1 || ! mkdir -p "$STATE" 2>/dev/null; then
+  if [ -n "$INV" ] && [ -n "$start_fd" ]; then
+    echo "preflight: $UNIT cannot protect its start. Check curl and write access to $STATE, then retry." >&2
+    exit 78
+  fi
   go "$@"
 fi
 
@@ -240,9 +252,13 @@ printf '%s %s\n' "$INV" "$(up)" > "$STATE/run"   # now that its port is free: th
       # how long its engine lived is read from this at the next start (a .new, then mv: never read half written)
       printf '%s %s\n' "$INV" "$(up)" > "$STATE/alive.new" && mv -f "$STATE/alive.new" "$STATE/alive"
       if "$CURL" -fsS --noproxy '*' -o /dev/null -m 5 "$URL" 2>/dev/null; then
+        if [ -n "$start_fd" ]; then exec {start_fd}<&-; fi
         printf '%s %s\n' "$INV" "$(date +%s)" > "$STATE/answered.new" && mv -f "$STATE/answered.new" "$STATE/answered"
         exit 0
       fi
       sleep "$POLL_S"
-    done ) </dev/null >/dev/null 2>&1 & )
+    done ) </dev/null >/dev/null 2>&1 & ) || exit 78
+# Close only our copy. Unlocking here would also unlock the watcher's.
+# In particular, do not pass it on to the long-lived Flash launcher.
+if [ -n "$start_fd" ]; then exec {start_fd}<&-; fi
 go "$@"

@@ -133,6 +133,25 @@ class TheHead(unittest.TestCase):
                 self.assertEqual(self.h.run("", head=head, unit=unit)[0], 0)
                 marker.unlink()
 
+    def test_managed_pair_wont_start_without_a_reliable_lock_or_watcher(self):
+        config = self.h.t / "config"
+        config.mkdir()
+        head = config / HEAD.name
+        head.write_bytes(HEAD.read_bytes())
+        for unit in ("qwen38-sglang.service", "qwen38-flash.service"):
+            with self.subTest(unit=unit):
+                lock = config / (".start-" + unit)
+                lock.symlink_to(config)
+                rc, out = self.h.run(INV[0], "echo", "started", head=head, unit=unit)
+                self.assertEqual(rc, 78, out)
+                self.assertNotIn("started", out)
+                lock.unlink()
+                for extra in ({"QWEN38_HEAD_CURL": "/not/here"}, {"QWEN38_LANE_STATE": str(head)}):
+                    rc, out = self.h.run(INV[0], "echo", "started", head=head, unit=unit, extra=extra)
+                    self.assertEqual(rc, 78, out)
+                    self.assertIn("cannot protect", out)
+                    self.assertNotIn("started", out)
+
     def test_it_refuses_what_it_was_not_made_for(self):
         for args in ([], [UNIT], ["sshd.service", URL], [UNIT, "/health"], [UNIT, URL, "extra"], [UNIT, URL, "--"]):
             with self.subTest(args=args):

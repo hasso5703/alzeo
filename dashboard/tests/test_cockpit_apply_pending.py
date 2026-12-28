@@ -748,6 +748,92 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         (self.pdir / installed.name).write_text(f"{command} --chat-template /out/{name}\n")
         return unit, installed, template
 
+    def test_start_holds_its_pair_through_disk_wait_and_engine_start(self):
+        # A real lane-head with a missing disk, then a long-running stand-in
+        # for docker. The 27B wrapper runs docker *after* lane-head returns.
+        head = self.cp.CONFIG_DIR / "lane-head.sh"
+        shutil.copyfile(REPO / "lanes" / head.name, head)
+        for flash in (False, True):
+            with self.subTest(flash=flash), tempfile.TemporaryDirectory(dir=self.tmp) as folder:
+                root = Path(folder)
+                unit, installed, template = self.pair(flash)
+                files = [installed, template, *self.pdir.iterdir()]
+                before = {p: p.read_bytes() for p in files}
+                (root / "link").symlink_to(root / "disk")
+                ctl, health = root / "ctl", root / "health"
+                ctl.write_text('#!/bin/sh\nif [ "$3" = ExecStart ]; then echo "docker run -v $HOME/link:/model"; fi\n')
+                health.write_text('#!/bin/sh\ntest -f "$HOME/ready"\n')
+                ctl.chmod(0o700)
+                health.chmod(0o700)
+                env = dict(PATH="/usr/bin:/bin", HOME=folder, INVOCATION_ID="a" * 32,
+                           QWEN38_HEAD_SYSTEMCTL=str(ctl), QWEN38_HEAD_CURL=str(health), QWEN38_HEAD_SS="/bin/true",
+                           QWEN38_HEAD_FSTAB="/dev/null", QWEN38_HEAD_POLL_S=".05", QWEN38_HEAD_WATCH_S="30",
+                           QWEN38_LANE_STATE=folder)
+                args = ["bash", str(head), unit, "http://127.0.0.1:1/health"]
+                engine = 'touch "$HOME/started"; while [ ! -e "$HOME/stop" ] && (( SECONDS < 30 )); do sleep .05; done'
+                if flash:
+                    args += ["--", "bash", "-c", engine]
+                else:
+                    args = ["bash", "-c", '"$@" || exit $?; ' + engine, "wrapper", *args]
+                log = root / "log"
+
+                def until(condition):
+                    end = time.monotonic() + 10
+                    while not condition():
+                        self.assertIsNone(proc.poll(), log.read_text())
+                        self.assertLess(time.monotonic(), end, log.read_text())
+                        time.sleep(.025)
+
+                with log.open("w") as err, subprocess.Popen(args, env=env, stderr=err) as proc:
+                    try:
+                        until(lambda: "waits for its disk" in log.read_text())
+                        for waiting in (True, False):
+                            if not waiting:
+                                (root / "disk").mkdir()
+                                until((root / "started").exists)
+                            job = self.act(unit)
+                            self.assertEqual(job.status, "failed", job.lines)
+                            self.assertIn("starting", " ".join(job.lines))
+                            self.assertEqual({p: p.read_bytes() for p in files}, before)
+                        (root / "ready").touch()
+                        until((root / unit / "answered").exists)
+                        job = self.act(unit)
+                        self.assertEqual(job.status, "done", job.lines)
+                        self.assertNotEqual(installed.read_bytes(), before[installed])
+                        self.assertNotEqual(template.read_bytes(), before[template])
+                        self.assertIsNone(proc.poll())
+                    finally:
+                        (root / "disk").mkdir(exist_ok=True)
+                        (root / "stop").touch()
+                        (root / "ready").touch()
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            raise
+
+    def test_publisher_excludes_only_its_lane_even_before_the_marker(self):
+        from unittest.mock import patch
+        head = self.cp.CONFIG_DIR / "lane-head.sh"
+        shutil.copyfile(REPO / "lanes" / head.name, head)
+        replace = self.cp.pending_replace
+        for flash in (False, True):
+            unit, _, _ = self.pair(flash)
+            starts = []
+
+            def during(path, data, *args, **kw):
+                if path == self.pdir / (unit + ".base") and data.startswith(b"applying\n"):
+                    for lane in (unit, UNIT if flash else "qwen38-flash.service"):
+                        starts.append(subprocess.run(
+                            ["bash", str(head), lane, "http://127.0.0.1:1", "--", "echo", "started"],
+                            env={"PATH": "/usr/bin:/bin", "QWEN38_HEAD_SYSTEMCTL": "/bin/false"},
+                            capture_output=True, timeout=5))
+                return replace(path, data, *args, **kw)
+
+            with self.subTest(flash=flash), patch.object(self.cp, "pending_replace", side_effect=during):
+                self.assertEqual(self.act(unit).status, "done")
+                self.assertEqual([(r.returncode, r.stdout) for r in starts], [(78, b""), (0, b"started\n")])
+
     def test_bad_checkpoint_template_keeps_both_commands_and_their_waits_for_retry(self):
         source = self.snap / "chat_template.jinja"
         valid = source.read_bytes()

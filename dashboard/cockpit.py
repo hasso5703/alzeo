@@ -5995,7 +5995,23 @@ def job_apply_pending(job: Job):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return False, ["Another switch or installation is in progress. Retry the Load."], {"ok": False}
-        return apply_pending_locked(job.params["unit"])
+        unit = job.params["unit"]
+        if unit not in PENDING_UNITS or not pending_present(unit):
+            return apply_pending_locked(unit)
+        # A start can already have checked the proof and be waiting for
+        # its disk. The lane-head watcher shares this lock until health.
+        # Use a stable directory, not a file replaced during publication.
+        start = CONFIG_DIR / (".start-" + unit)
+        start.mkdir(mode=0o700, exist_ok=True)
+        lane = os.open(start, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            try:
+                fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False, [f"{unit} is starting. Let it finish or stop it, then retry the Load."], {"ok": False}
+            return apply_pending_locked(unit)
+        finally:
+            os.close(lane)
     finally:
         os.close(fd)
 
