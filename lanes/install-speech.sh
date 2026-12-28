@@ -576,6 +576,12 @@ SMOKE_DIR="$(mktemp -d)"
 PROVING=""
 TEMPORARY=0
 START_ID=""
+start_records_available(){
+  # With no usable start records we could neither identify a temporary
+  # invocation nor clean it up safely. Only request the ID field.
+  sudo journalctl -b --quiet -n 20 -o cat --output-fields=INVOCATION_ID _PID=1 JOB_TYPE=start JOB_RESULT=done \
+    | grep -Ex '[0-9a-f]{32}' | grep -vx '00000000000000000000000000000000' >/dev/null
+}
 start_receipt(){
   # A failed start command can still have enqueued a job. Only PID 1's
   # record of that very job can tie a lost reply to a running service.
@@ -583,7 +589,7 @@ start_receipt(){
   job="$(awk -v unit="$UNIT/start." '$NF == unit && NF > 1 {print $(NF-1)}' "$SMOKE_DIR/start")" || return 1
   [[ $job =~ ^[1-9][0-9]{0,9}$ ]] || return 1
   # journald may still be catching up when systemctl returns.
-  for delay in 0 0.1 0.3; do
+  for delay in 0 0.1 0.3 1; do
     [ "$delay" = 0 ] || sleep "$delay"
     id="$(sudo journalctl -b --quiet -o cat --output-fields=INVOCATION_ID _PID=1 "UNIT=$UNIT" \
         "JOB_ID=$job" JOB_TYPE=start JOB_RESULT=done)" || return 1
@@ -593,7 +599,7 @@ start_receipt(){
   printf '%s\n' "$id"
 }
 finish_proof(){
-  local expected="$PROVING" current temporary="$TEMPORARY" id report ok=1
+  local expected="$PROVING" current temporary="$TEMPORARY" report ok=1
   if [ "${1:-}" = cleanup ]; then ok=0; fi # the proof already failed
   PROVING=""  # only one stop, even if it fails
   TEMPORARY=0
@@ -606,14 +612,9 @@ finish_proof(){
     rm -f "$RESTORE" || return 1
     return "$ok"  # already gone before we could verify the round trip
   fi
-  if [ -n "$expected" ]; then
-    read -r _ _ id _ <<< "$expected"
-  else
-    [ -n "$START_ID" ] || return 1
-    id="$START_ID"
-  fi
+  [ -n "$START_ID" ] || return 1
   report="$(systemctl show "$UNIT" -p ActiveState -p SubState -p InvocationID -p StateChangeTimestampMonotonic -p Job)" || return 1
-  grep -qx "InvocationID=$id" <<< "$report" && grep -qx 'Job=' <<< "$report" || return 1
+  grep -qx "InvocationID=$START_ID" <<< "$report" && grep -qx 'Job=' <<< "$report" || return 1
   if grep -qx 'ActiveState=active' <<< "$report"; then
     if [ -n "$expected" ]; then
       grep -qx "StateChangeTimestampMonotonic=${expected##* }" <<< "$report" || return 1
@@ -639,16 +640,18 @@ cleanup(){
 }
 trap cleanup EXIT
 if [ "$KEEP" = 0 ]; then
+  start_records_available || die "cannot verify systemd start records. Start $UNIT yourself and retry to test a running service"
   speech_stopped "$state" || die "speech changed before the temporary start"
   (set -C; : > "$RESTORE") || die "cannot record the temporary speech start"
   TEMPORARY=1
   started=1
-  sudo systemctl start "$UNIT" --job-mode=fail --show-transaction 2>"$SMOKE_DIR/start" || started=0
+  { sudo systemctl start "$UNIT" --job-mode=fail --show-transaction; } >"$SMOKE_DIR/start" 2>&1 || started=0
   START_ID="$(start_receipt || true)"
   if [ "$started" = 0 ]; then
     cat "$SMOKE_DIR/start" >&2
     die "could not start $UNIT. Check its status before retrying."
   fi
+  [ -n "$START_ID" ] || die "cannot identify the temporary start job. Check $UNIT before retrying."
 fi
 PROVING="$(speech_run active)" || die "cannot identify the active speech service. Check $UNIT before retrying."
 if [[ -n $START_ID && $PROVING != *" $START_ID "* ]]; then

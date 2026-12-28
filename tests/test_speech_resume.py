@@ -336,8 +336,15 @@ systemctl(){
 sudo(){
   if [[ $1 == journalctl ]]; then
     [[ $* == *'--output-fields=INVOCATION_ID'* ]] || return 0
+    if [[ $* == *'_PID=1 JOB_TYPE=start JOB_RESULT=done' ]]; then
+      [[ $FAULT != no-journal ]] || return 1
+      echo 123456789012345678901234567890ab
+      return 0
+    fi
     [[ $* == *"_PID=1 UNIT=$UNIT JOB_ID=31 JOB_TYPE=start JOB_RESULT=done" ]] || return 1
-    [[ $FAULT != no-receipt && $FAULT != no-journal ]] || return 1
+    [[ $FAULT != no-receipt && $FAULT != no-journal && $FAULT != replaced-no-receipt ]] || return 1
+    if [[ $FAULT == empty ]]; then return 0; fi
+    if [[ $FAULT == duplicate ]]; then echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
     if [[ $FAULT == slow-journal && ! -e $HOME/lag ]]; then
       touch "$HOME/lag"; return 0
     fi
@@ -351,7 +358,7 @@ sudo(){
       [[ $FAULT != bad-start ]] || return 0
       if [[ $* == *--show-transaction* ]]; then echo "Enqueued anchor job 31 $UNIT/start." >&2; fi
       echo 'active aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 10' > "$HOME/state"
-      if [[ $FAULT == lost-replaced || $FAULT == early-replaced ]]; then
+      if [[ $FAULT == lost-replaced || $FAULT == early-replaced || $FAULT == replaced-no-receipt ]]; then
         echo 'active bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 20' > "$HOME/state"
         [[ $FAULT != lost-replaced ]]; return
       fi
@@ -427,7 +434,15 @@ python3(){ cat >/dev/null; }
         self.exercise("active", "normal", [], "active", success=True)
         self.exercise("inactive", "normal", ["start", "stop"], "inactive", success=True)
         self.exercise("failed", "normal", ["start", "stop"], "inactive", success=True)
-        self.exercise("inactive", "no-journal", ["start", "stop"], "inactive", success=True)
+        self.exercise("active", "no-journal", [], "active", success=True)
+
+    def test_temporary_proof_needs_a_receipt_even_if_start_returns_success(self):
+        for fault in ("replaced-no-receipt", "empty", "duplicate"):
+            with self.subTest(fault=fault):
+                self.exercise("inactive", fault, ["start"], "active", pending=True)
+
+    def test_check_for_start_records_before_asking_for_a_temporary_start(self):
+        self.exercise("inactive", "no-journal", [], "inactive")
 
     def test_no_service_action_on_uncertain_state(self):
         for state, fault in [("active", "unreadable"), ("activating", "normal"), ("deactivating", "normal")]:
