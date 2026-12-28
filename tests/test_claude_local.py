@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import localports  # noqa: E402
+from test_uninstall_without_sudo import Box  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "clients/claude-local.py"
@@ -512,23 +514,58 @@ class TheInstallerWritesIt(unittest.TestCase):
     TEXT = (REPO / "install.sh").read_text()
     # a function since v1.64.2, which step 1 calls before the downloads (tests/test_install_follows_the_clone_early.py)
     START = TEXT.index("\nclaude_local_launcher(){") + 1
-    BLOCK = (TEXT[TEXT.index("\nclaude_local_text(){") + 1:TEXT.index("\n}\n", TEXT.index("\nclaude_local_text(){")) + 3]
+    BLOCK = (f'. "{REPO}/lanes/lanes.sh"\n'
+             + TEXT[TEXT.index("\nclaude_local_text(){") + 1:TEXT.index("\n}\n", TEXT.index("\nclaude_local_text(){")) + 3]
              + TEXT[START:TEXT.index("\n}\n", START) + 3] + "claude_local_launcher\n")
 
-    def run_block(self, existing=None):
+    def run_block(self, existing=None, *, link=False, saved=None, fail_write=False):
         home = pathlib.Path(tempfile.mkdtemp(prefix="claude-local-home-"))
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(home)]))
         bindir = self.bindir = home / ".local/bin"
         bindir.mkdir(parents=True)
+        path = bindir / "claude-local"
+        if link:
+            path.symlink_to(home / "my-script")
         if existing is not None:
-            (bindir / "claude-local").write_bytes(existing)
+            path.write_bytes(existing)
+        if saved is not None:
+            (bindir / "claude-local.from-59").write_bytes(saved)
         script = ("set -euo pipefail\n"
                   f'HOME="{home}"; CONFIG_DIR="{home}/.config/qwen38"; REPO_DIR=/the/clone; SECONDARY=""; PROXY_PORT=31001\n'
+                  + ("mktemp(){ return 1; }\n" if fail_write else "")
                   + self.BLOCK)
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(home)})
         out = bindir / "claude-local"
         return r, out.read_bytes() if out.exists() else None
+
+    def test_a_personal_launcher_or_link_is_never_an_update_target(self):
+        marked = b'#!/bin/bash\n# claude-local launcher installed by dgx-spark-qwen38: old\nexec python3 -I "/old/claude-local.py" "$@"\n'
+        personal = b'#!/bin/bash\ncd "$HOME/dgx-spark-qwen38"\nexec claude "$@"\n'
+        for original, link in ((personal, False), (marked, True), (None, True), (FROM_59, True)):
+            with self.subTest(original=original, link=link):
+                r, text = self.run_block(existing=original, link=link)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("an unrelated 'claude-local' exists", r.stdout)
+                self.assertEqual((self.bindir / "claude-local").is_symlink(), link)
+                self.assertEqual(text, original)
+                self.assertFalse((self.bindir / "claude-local.from-59").exists())
+
+    def test_an_existing_copy_of_the_59_launcher_is_not_overwritten(self):
+        r, text = self.run_block(existing=FROM_59, saved=b"my earlier copy\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.bindir / "claude-local.from-59").read_bytes(), b"my earlier copy\n")
+        self.assertEqual(text, FROM_59)
+
+    def test_a_failed_replacement_leaves_the_current_launcher_in_place(self):
+        marked = b'#!/bin/bash\n# claude-local launcher installed by dgx-spark-qwen38: old\nexec python3 -I "/old/claude-local.py" "$@"\n'
+        for current in (marked, FROM_59):
+            with self.subTest(generated=current == marked):
+                r, text = self.run_block(existing=current, fail_write=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("could not write", r.stdout)
+                self.assertEqual(text, current)
+                self.assertFalse((self.bindir / "claude-local.from-59").exists())
 
     def test_a_box_gets_the_launcher(self):
         r, text = self.run_block()
@@ -601,10 +638,24 @@ class TheInstallerWritesIt(unittest.TestCase):
         self.assertIn(f"kept      {home}/.local/bin/claude-local.from-59", r.stdout)
 
     def test_the_uninstaller_lists_and_removes_only_ours(self):
-        text = (REPO / "uninstall.sh").read_text()
-        self.assertIn("""if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/claude-local" 2>/dev/null; then
-  rm -f "$HOME/.local/bin/claude-local\"""", text)
-        self.assertIn('"  launcher  $HOME/.local/bin/claude-local (this repo\'s Claude Code launcher)"', text)
+        r, installed = self.run_block()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        personal = b'#!/bin/bash\ncd "$HOME/dgx-spark-qwen38"\nexec claude "$@"\n'
+        for content in (installed, FROM_59, personal):
+            with self.subTest(generated=content == installed):
+                box = Box()
+                self.addCleanup(shutil.rmtree, box.d, True)
+                launcher = box.home / ".local/bin/claude-local"
+                launcher.write_bytes(content)
+                rc, out, _ = box.run("--yes")
+                self.assertEqual(rc, 0, out)
+                listed = f"  launcher  {launcher} (this repo's Claude Code launcher)"
+                if content == installed:
+                    self.assertIn(listed, out)
+                    self.assertFalse(launcher.exists())
+                else:
+                    self.assertNotIn(listed, out)
+                    self.assertEqual(launcher.read_bytes(), content)
 
 
 if __name__ == "__main__":

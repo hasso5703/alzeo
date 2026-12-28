@@ -13,6 +13,7 @@ image lane folder pinned to the sandbox, and sudo, docker and systemctl replaced
 that only record what they were asked (sudo never runs anything).
 """
 import fcntl
+import json
 import os
 import pathlib
 import re
@@ -25,6 +26,8 @@ from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role'
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "uninstall.sh").read_text()
+OC = '#!/bin/bash\n# oc launcher installed by dgx-spark-qwen38\nexec "$OPENCODE_BIN" "$@" --auto\n'
+CL = '#!/bin/bash\n# claude-local launcher installed by dgx-spark-qwen38\nexec python3 -I "/clone/claude-local.py" "$@"\n'
 
 
 class Box:
@@ -36,7 +39,7 @@ class Box:
         (self.home / ".config/qwen38").mkdir(parents=True)
         (self.home / ".config/qwen38/api-key").write_text("k\n")
         (self.home / ".local/bin").mkdir(parents=True)
-        (self.home / ".local/bin/oc").write_text("#!/bin/bash\n# oc launcher installed by dgx-spark-qwen38\n")
+        (self.home / ".local/bin/oc").write_text(OC)
         self.lane = self.d / "lane"
         (self.lane / "venv").mkdir(parents=True)
         for u in units:
@@ -131,11 +134,41 @@ class WithoutSudo(unittest.TestCase):
         self.assertFalse((box.home / ".local/bin/oc").exists(), "the launcher was left")
         self.assertFalse((box.home / ".config/qwen38").exists(), "the config was left")
 
+    def test_personal_launchers_and_links_are_neither_listed_nor_deleted(self):
+        for kind in ("mention", "link", "wrong-name", "edited"):
+            with self.subTest(kind=kind):
+                box = Box()
+                self.addCleanup(shutil.rmtree, box.d, True)
+                launchers = box.home / ".local/bin"
+                oc, cl = launchers / "oc", launchers / "claude-local"
+                cl.write_text(CL)
+                if kind == "link":
+                    for path in (oc, cl):
+                        target = path.rename(path.with_suffix(".original"))
+                        path.symlink_to(target)
+                elif kind == "edited":
+                    oc.write_text(OC.replace(" --auto", ""))
+                    cl.write_text(CL.replace("exec python3", "exec my-python"))
+                elif kind == "mention":
+                    oc.write_text('#!/bin/bash\ncd "$HOME/dgx-spark-qwen38"\nexec opencode "$@"\n')
+                    cl.write_text("#!/bin/bash\n# custom\n" + cl.read_text())
+                else:
+                    original = oc.read_bytes()
+                    oc.write_bytes(cl.read_bytes())
+                    cl.write_bytes(original)
+                before = {p: p.read_bytes() for p in (oc, cl)}
+                rc, out, _ = box.run("--yes")
+                self.assertEqual(rc, 0, out)
+                for path, data in before.items():
+                    self.assertNotIn(f"  launcher  {path} (", out)
+                    self.assertEqual(path.is_symlink(), kind == "link")
+                    self.assertEqual(path.read_bytes(), data)
+
     def test_refused_sudo_leaves_the_running_services_whole(self):
         box = Box(units=("qwen38-sglang.service", "qwen38-image.service"), sudo_ok=False)
         self.addCleanup(shutil.rmtree, box.d, True)
         launchers = box.home / ".local/bin"
-        shutil.copyfile(launchers / "oc", launchers / "claude-local")
+        (launchers / "claude-local").write_text(CL)
         vibe = box.home / ".vibe/config.d/alzeo.toml"
         vibe.parent.mkdir(parents=True)
         vibe.write_text("# Written by Alzeo's clients/vibe-gen.py\n")
@@ -238,6 +271,51 @@ class WithoutSudo(unittest.TestCase):
                 rc, out, _ = box.run("--yes")
                 self.assertEqual(rc, 0, out)
                 self.assertFalse(key.exists())
+
+    def test_decoded_box_references_are_checked_before_deleting_the_key(self):
+        for home in ("caf\u00e9", "home{test}", "escaped-slashes", "escaped-braces", "test{", "a}b", "caf\u00e9{x}"):
+            for header in (False, True):
+                with self.subTest(home=home, header=header):
+                    box = Box()
+                    self.addCleanup(shutil.rmtree, box.d, True)
+                    box.home = box.home.rename(box.home.with_name(home))
+                    config = box.home / ".config/opencode/opencode.json"
+                    config.parent.mkdir()
+                    key = box.home / ".config/qwen38/api-key"
+                    ref = "{file:" + str(key) + "}"
+                    other = ref.replace("/.config/", "//.config/") if home in ("test{", "a}b", "caf\u00e9{x}") else ref
+                    mine = {"options": {"headers": {"X-Test": "Bearer " + other}}} if header else {}
+                    providers = {"mine": mine, "auto": {"options": {"apiKey": ref}}}
+                    text = json.dumps({"provider": providers, "model": "auto/m"})
+                    if home in ("escaped-slashes", "caf\u00e9{x}"):
+                        text = text.replace("/", r"\/")
+                    if home == "escaped-braces":
+                        text = text.replace("{file:", r"\u007bfile:")
+                    config.write_text(text)
+                    rc, out, _ = box.run("--yes")
+                    if header:
+                        self.assertNotEqual(rc, 0, out)
+                        self.assertIn("Check the reference by hand", out)
+                        self.assertEqual(config.read_text(), text)
+                        self.assertEqual(key.read_text(), "k\n")
+                    else:
+                        self.assertEqual(rc, 0, out)
+                        self.assertFalse(key.exists())
+                        self.assertEqual(json.loads(config.read_text()), {"provider": {"mine": {}}})
+
+    def test_unquoted_substitution_cannot_hide_a_decoded_reference(self):
+        box = Box()
+        self.addCleanup(shutil.rmtree, box.d, True)
+        config = box.home / ".config/opencode/opencode.jsonc"
+        config.parent.mkdir()
+        text = (r'{"provider":{"mine":{"options":{"timeout":{env:MS},'
+                r'"apiKey":"\u007bfile:~\/.config\/qwen38\/api-key}"}}}}')
+        config.write_text(text)
+        rc, out, _ = box.run("--yes")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("api-key", out)
+        self.assertEqual(config.read_text(), text)
+        self.assertEqual((box.home / ".config/qwen38/api-key").read_text(), "k\n")
 
     def test_a_comment_or_another_key_does_not_prevent_cleanup(self):
         box = Box()

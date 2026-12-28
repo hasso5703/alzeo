@@ -2177,3 +2177,51 @@ unmounted_disk_of(){
 lane_ip_deny(){  # $1 the lane's bind
   case "$1" in 127.*|localhost) echo any ;; *) echo "" ;; esac
 }
+
+# Shared by install, update and removal. A personal wrapper may mention
+# the clone directory too. Check the header for this specific command.
+our_launcher(){
+  local path="$1" first second marker last
+  [ -f "$path" ] && [ ! -L "$path" ] || return 1
+  [ "$(stat -c %s -- "$path")" -le 65536 ] || return 1
+  { IFS= read -r -n 32 first && IFS= read -r -n 160 second; } < "$path" || return 1
+  marker="# ${path##*/} launcher installed by dgx-spark-qwen38"
+  [[ "$first" == '#!/bin/bash' && ( "$second" == "$marker" || "$second" == "$marker:"* ) ]] || return 1
+  # In particular, do not silently restore --yolo or --auto when a user
+  # followed the launcher's advice and removed automatic approval.
+  last="$(tail -n 1 -- "$path")" || return 1
+  case "${path##*/}" in
+    oc) [[ "$last" == 'exec "$OPENCODE_BIN" "$@" --yolo' || "$last" == 'exec "$OPENCODE_BIN" "$@" --auto' ]] ;;
+    claude-local) [[ "$last" == 'exec python3 -I "'*'/claude-local.py" "$@"' ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+# The direct command when a user manages their own oc. Select the local
+# config explicitly, with no switch granting permission to run tools.
+oc_manual_command(){
+  local binary=opencode config
+  printf -v config %q "$CONFIG_DIR/opencode.json"
+  if [ -x "$HOME/.opencode/bin/opencode" ]; then printf -v binary %q "$HOME/.opencode/bin/opencode"; fi
+  if [ "${OC_SERVE_MAJOR:-1}" = 2 ]; then
+    echo "OPENCODE_CONFIG=$config OPENCODE_DISABLE_CLAUDE_CODE_PROMPT=1 $binary"
+  else
+    echo "OPENCODE_CONFIG=$config ${OC_OUT_CAP:+OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=$OC_OUT_CAP }$binary"
+  fi
+}
+
+# Write beside the launcher, never through an existing link. A failed
+# write leaves the installed command intact. Only replace our own file.
+write_launcher(){
+  local path="$1" tmp
+  tmp="$(mktemp -- "$path.tmp.XXXXXXXX")" || return 1
+  if cat > "$tmp"; then
+    if our_launcher "$path"; then
+      if chmod --reference="$path" "$tmp" && chmod +x "$tmp" && mv -fT -- "$tmp" "$path"; then return 0; fi
+    elif [ ! -e "$path" ] && [ ! -L "$path" ]; then
+      if chmod +rwx "$tmp" && mv -nT -- "$tmp" "$path" && [ ! -e "$tmp" ]; then return 0; fi
+    fi
+  fi
+  rm -f -- "$tmp"
+  return 1
+}

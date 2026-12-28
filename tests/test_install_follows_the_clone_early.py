@@ -70,7 +70,8 @@ class TheyComeBeforeAnyDownload(unittest.TestCase):
         self.assertNotIn("systemctl restart", plan)
 
 
-LAUNCHER_FNS = (function(INSTALL, "claude_local_text") + function(INSTALL, "claude_local_will_change")
+LAUNCHER_FNS = (function(LANES, "our_launcher") + function(LANES, "write_launcher")
+                + function(INSTALL, "claude_local_text") + function(INSTALL, "claude_local_will_change")
                 + function(INSTALL, "claude_local_launcher") + function(INSTALL, "claude_local_repair"))
 
 

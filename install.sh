@@ -2716,9 +2716,10 @@ CLWRAP
 }
 claude_local_will_change(){   # the run would write a launcher in place of this one: this repo's or #59's, not this text
   local CL_BIN="$HOME/.local/bin/claude-local"
-  [ -z "$SECONDARY" ] && [ -e "$CL_BIN" ] || return 1
-  grep -q 'dgx-spark-qwen38' "$CL_BIN" 2>/dev/null \
-    || { grep -qx '# ~/.local/bin/claude-local: Claude Code on the lane the box serves' "$CL_BIN" && grep -qx 'exec claude "$@"' "$CL_BIN"; } \
+  [ -z "$SECONDARY" ] && [ -f "$CL_BIN" ] && [ ! -L "$CL_BIN" ] || return 1
+  our_launcher "$CL_BIN" \
+    || { [ ! -e "$CL_BIN.from-59" ] && [ ! -L "$CL_BIN.from-59" ] \
+         && grep -qx '# ~/.local/bin/claude-local: Claude Code on the lane the box serves' "$CL_BIN" && grep -qx 'exec claude "$@"' "$CL_BIN"; } \
     || return 1
   [ ! -x "$CL_BIN" ] || [ "$(cat "$CL_BIN")" != "$(claude_local_text)" ]
 }
@@ -2727,30 +2728,36 @@ claude_local_will_change(){   # the run would write a launcher in place of this 
 # that step 2 refuses never points it there (review of v1.64.2).
 claude_local_repair(){
   local CL_BIN="$HOME/.local/bin/claude-local" named
-  [ -z "$SECONDARY" ] && [ -f "$CL_BIN" ] && grep -q 'dgx-spark-qwen38' "$CL_BIN" 2>/dev/null || return 0
+  [ -z "$SECONDARY" ] && our_launcher "$CL_BIN" || return 0
   named="$(sed -n 's/^exec python3 -I "\([^"]*\)".*/\1/p' "$CL_BIN" | head -1)"
   case "$named" in "$REPO_DIR"/*) [ -e "$named" ] || claude_local_launcher ;; esac
   return 0
 }
 claude_local_launcher(){
   [ -z "$SECONDARY" ] || return 0
-  local CL_BIN="$HOME/.local/bin/claude-local" new
-  if [ -f "$CL_BIN" ] && grep -qx '# ~/.local/bin/claude-local: Claude Code on the lane the box serves' "$CL_BIN" \
+  local CL_BIN="$HOME/.local/bin/claude-local" new saved=""
+  new="$(claude_local_text)"
+  if [ -f "$CL_BIN" ] && [ ! -L "$CL_BIN" ] && grep -qx '# ~/.local/bin/claude-local: Claude Code on the lane the box serves' "$CL_BIN" \
      && grep -qx 'exec claude "$@"' "$CL_BIN"; then
-    if mv -f "$CL_BIN" "$CL_BIN.from-59"; then
-      echo "the claude-local of discussion #59's reply is kept as $CL_BIN.from-59, and this repo's launcher replaces it"
+    if mv -nT -- "$CL_BIN" "$CL_BIN.from-59" && [ ! -e "$CL_BIN" ]; then
+      saved="$CL_BIN.from-59"
     fi
   fi
-  if [ -e "$CL_BIN" ] && ! grep -q 'dgx-spark-qwen38' "$CL_BIN" 2>/dev/null; then
+  if [ -L "$CL_BIN" ] || { [ -e "$CL_BIN" ] && ! our_launcher "$CL_BIN"; }; then
     echo "NOTE: an unrelated 'claude-local' exists at $CL_BIN; not installing the launcher."
     echo "      Launch Claude Code on this box with:  python3 -I $REPO_DIR/clients/claude-local.py"
     return 0
   fi
-  new="$(claude_local_text)"
   [ -f "$CL_BIN" ] && [ -x "$CL_BIN" ] && [ "$(cat "$CL_BIN")" = "$new" ] && return 0
-  if mkdir -p "$HOME/.local/bin" && printf '%s\n' "$new" > "$CL_BIN" && chmod +x "$CL_BIN"; then
+  if mkdir -p "$HOME/.local/bin" && write_launcher "$CL_BIN" <<< "$new"; then
+    if [ -n "$saved" ]; then
+      echo "the claude-local of discussion #59's reply is kept as $saved, and this repo's launcher replaces it"
+    fi
     echo "installed the claude-local launcher at $CL_BIN (Claude Code on the lane that serves)"
   else
+    if [ -n "$saved" ] && { ! mv -nT -- "$saved" "$CL_BIN" || [ -e "$saved" ]; }; then
+      echo "NOTE: could not restore the old launcher at $CL_BIN. Your copy is at $saved."
+    fi
     echo "NOTE: could not write the claude-local launcher at $CL_BIN (see above); the install goes on."
     echo "      Launch Claude Code on this box with:  python3 -I $REPO_DIR/clients/claude-local.py"
   fi
@@ -3619,7 +3626,7 @@ elif [ "$OPENCODE" -eq 0 ]; then
     fi
     rm -f "$oc_defer"
   fi
-  if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/oc" 2>/dev/null; then
+  if our_launcher "$HOME/.local/bin/oc"; then
     rm -f "$HOME/.local/bin/oc"; echo "removed this repo's oc launcher"
   fi
   if [ "$oc_keep" -eq 0 ]; then rm -f "$CONFIG_DIR/opencode.json"; fi
@@ -5006,25 +5013,19 @@ OC_EXISTING="$(command -v oc || true)"
 # oc at the very path was overwritten, and so was one in a ~/.local/bin this shell's PATH
 # lacks (found in review, 2026-09-24).
 OC_FOREIGN=""
-if [ -e "$OC_BIN" ] && ! grep -q 'dgx-spark-qwen38' "$OC_BIN" 2>/dev/null; then
+if [ -L "$OC_BIN" ] || { [ -e "$OC_BIN" ] && ! our_launcher "$OC_BIN"; }; then
   OC_FOREIGN="$OC_BIN"
-elif [ -n "$OC_EXISTING" ] && [ "$OC_EXISTING" != "$OC_BIN" ] && ! grep -q 'dgx-spark-qwen38' "$OC_EXISTING" 2>/dev/null; then
+elif [ -n "$OC_EXISTING" ] && [ "$OC_EXISTING" != "$OC_BIN" ] && ! our_launcher "$OC_EXISTING"; then
   OC_FOREIGN="$OC_EXISTING"
 fi
 if [ -n "$OC_FOREIGN" ]; then
   echo "NOTE: an unrelated 'oc' command exists at $OC_FOREIGN; not installing the launcher."
   # OPENCODE_CONFIG as the launcher sets it: without it opencode sends the prompts to its
   # own hosted model when the global config names no provider for this box (2026-09-23)
-  if [ "${OC_SERVE_MAJOR:-1}" = 2 ]; then
-    echo "      Launch opencode with:  OPENCODE_CONFIG=$CONFIG_DIR/opencode.json opencode --auto"
-    echo "      (OpenCode 2 has no cap to lift: the answer length follows the model's"
-    echo "       limit.output, measured on 2.3.0 the 2026-11-14, and --yolo is not a flag of it)"
-  else
-    echo "      Launch opencode with:  OPENCODE_CONFIG=$CONFIG_DIR/opencode.json OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=$OC_OUT_CAP opencode --yolo"
-  fi
+  echo "      Launch opencode with:  $(oc_manual_command)"
 elif [ "${OC_SERVE_MAJOR:-1}" = 2 ]; then
   mkdir -p "$HOME/.local/bin"
-  cat > "$OC_BIN" <<OCWRAP2
+  write_launcher "$OC_BIN" <<OCWRAP2
 #!/bin/bash
 # oc launcher installed by dgx-spark-qwen38: opencode wired to the local server.
 # This one starts OpenCode 2 (the ./install.sh --opencode 2 choice). It has no
@@ -5060,10 +5061,9 @@ fi
 # subcommand (opencode --auto run ... prints the help instead of running)
 exec "\$OPENCODE_BIN" "\$@" --auto
 OCWRAP2
-  chmod +x "$OC_BIN"
 else
   mkdir -p "$HOME/.local/bin"
-  cat > "$OC_BIN" <<OCWRAP
+  write_launcher "$OC_BIN" <<OCWRAP
 #!/bin/bash
 # oc launcher installed by dgx-spark-qwen38: opencode wired to the local server.
 # Lifts opencode's hidden 32000 max_tokens cap above every output limit this
@@ -5088,7 +5088,6 @@ fi
 # subcommand (opencode --yolo run ... prints the help instead of running)
 exec "\$OPENCODE_BIN" "\$@" --yolo
 OCWRAP
-  chmod +x "$OC_BIN"
   echo "installed the oc launcher at $OC_BIN (output ceiling $OC_OUT_CAP, this target's limit $OC_OUT)"
   case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
@@ -6644,14 +6643,10 @@ except Exception as e:
       # What starts it from the user's own shell: this script's PATH is not theirs, the
       # launcher is skipped when another oc exists, and ~/.local/bin may be new.
       OC_START="oc"
-      if ! grep -qs 'dgx-spark-qwen38' "$HOME/.local/bin/oc"; then
-        if [ "${OC_SERVE_MAJOR:-1}" = 2 ]; then
-          OC_START="OPENCODE_CONFIG=$CONFIG_DIR/opencode.json opencode --auto"
-        else
-          OC_START="${OC_OUT_CAP:+OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=$OC_OUT_CAP }opencode --yolo"
-        fi
+      if ! our_launcher "$HOME/.local/bin/oc"; then
+        OC_START="$(oc_manual_command)"
       elif [ "$(command -v oc || true)" != "$HOME/.local/bin/oc" ]; then
-        OC_START="$HOME/.local/bin/oc"
+        printf -v OC_START %q "$HOME/.local/bin/oc"
       fi
       OC_READS="${OC_PERSONAL_ONLY:-${OC_USER_CFG:-$HOME/.config/opencode/opencode.json}}"
       if [ -z "$OC_NOW" ]; then

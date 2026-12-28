@@ -17,8 +17,9 @@ TEXT = (REPO / "install.sh").read_text()
 START = TEXT.index('OC_BIN="$HOME/.local/bin/oc"')
 A = TEXT.index('echo "installed the oc launcher at', START)
 END = TEXT.index("\nfi\n", A) + len("\nfi\n")
-BLOCK = TEXT[START:END]
+BLOCK = f'. "{REPO}/lanes/lanes.sh"\n' + TEXT[START:END]
 FOREIGN = b"\x7fELF\x02\x01 openshift client, not ours\n"
+OLD = b'#!/bin/bash\n# oc launcher installed by dgx-spark-qwen38: old\nexec "$OPENCODE_BIN" "$@" --yolo\n'
 
 
 def run(existing=None, on_path=True):
@@ -38,6 +39,73 @@ def run(existing=None, on_path=True):
 
 
 class AForeignOcIsLeftAlone(unittest.TestCase):
+    def test_failed_write_preserves_the_installed_command(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "oc"
+            original = OLD
+            path.write_bytes(original)
+            path.chmod(0o751)
+            script = (f'. "{REPO}/lanes/lanes.sh"\n' + 'cat(){ printf partial; return 1; }\n'
+                      + 'write_launcher "$HOME/oc" <<< new')
+            p = subprocess.run(["bash", "-c", script], capture_output=True, timeout=30,
+                               env={"PATH": "/usr/bin:/bin", "HOME": d})
+            self.assertEqual(p.returncode, 1, p.stderr)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o751)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_no_opencode_keeps_an_unrelated_command(self):
+        start = TEXT.index('  if our_launcher "$HOME/.local/bin/oc"; then')
+        block = TEXT[start:TEXT.index("\n  fi\n", start) + len("\n  fi\n")]
+        for kind in ("ours", "foreign", "link", "edited"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as d:
+                oc = pathlib.Path(d) / ".local/bin/oc"
+                oc.parent.mkdir(parents=True)
+                if kind == "link":
+                    oc.symlink_to(oc.parent / "personal")
+                data = OLD.decode() if kind != "foreign" else '#!/bin/sh\ncd "$HOME/dgx-spark-qwen38"\n'
+                if kind == "edited":
+                    data = data.replace(" --yolo", "")
+                oc.write_text(data)
+                script = f'set -euo pipefail\n. "{REPO}/lanes/lanes.sh"\n' + block
+                p = subprocess.run(["bash", "-c", script], capture_output=True, timeout=30,
+                                   env={"PATH": "/usr/bin:/bin", "HOME": d})
+                self.assertEqual(p.returncode, 0, p.stderr)
+                if kind == "ours":
+                    self.assertFalse(oc.exists())
+                else:
+                    self.assertEqual(oc.is_symlink(), kind == "link")
+                    self.assertEqual(oc.read_text(), data)
+
+    def test_the_clone_name_in_a_personal_launcher_does_not_make_it_ours(self):
+        personal = b'#!/bin/bash\ncd "$HOME/dgx-spark-qwen38"\nexec opencode "$@"\n'
+        rc, out, after = run(existing=personal)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("an unrelated 'oc' command exists", out)
+        self.assertEqual(after, personal)
+
+    def test_install_does_not_write_through_a_user_link(self):
+        marked = OLD
+        for major in ("1", "2"):
+            for existing in (marked, None):
+                with self.subTest(major=major, existing=existing), tempfile.TemporaryDirectory() as d:
+                    home = pathlib.Path(d)
+                    oc = home / ".local/bin/oc"
+                    oc.parent.mkdir(parents=True)
+                    target = home / "my-script"
+                    if existing:
+                        target.write_bytes(existing)
+                    oc.symlink_to(target)
+                    env = {"HOME": d, "PATH": "/usr/bin:/bin", "CONFIG_DIR": d + "/.config/qwen38",
+                           "REPO_DIR": "/repo", "OC_OUT_CAP": "200000", "OC_OUT": "200000",
+                           "OPENCODE_VERSION": "1.18.32", "OC_SERVE_MAJOR": major}
+                    p = subprocess.run(["bash", "-c", "set -euo pipefail\n" + BLOCK], env=env,
+                                       capture_output=True, text=True, timeout=30)
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    self.assertIn("an unrelated 'oc' command exists", p.stdout)
+                    self.assertTrue(oc.is_symlink())
+                    self.assertEqual(target.read_bytes() if target.exists() else None, existing)
+
     def test_an_oc_at_the_launchers_own_path_is_kept(self):
         rc, out, after = run(existing=FOREIGN)
         self.assertEqual(after, FOREIGN, "the foreign oc was overwritten")
@@ -48,8 +116,19 @@ class AForeignOcIsLeftAlone(unittest.TestCase):
         rc, out, after = run(existing=FOREIGN, on_path=False)
         self.assertEqual(after, FOREIGN)
 
+    def test_removing_auto_approval_survives_an_update(self):
+        rc, out, generated = run()
+        self.assertEqual(rc, 0, out)
+        custom = generated.replace(b'"$@" --yolo', b'"$@"')
+        self.assertNotEqual(custom, generated)
+        rc, out, after = run(existing=custom)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(after, custom)
+        self.assertIn("OPENCODE_CONFIG=", out)
+        self.assertNotIn("opencode --yolo", out)
+
     def test_our_own_launcher_is_rewritten(self):
-        rc, out, after = run(existing=b"#!/bin/bash\n# oc launcher installed by dgx-spark-qwen38: old\n")
+        rc, out, after = run(existing=OLD)
         self.assertEqual(rc, 0, out)
         self.assertIn(b"OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX", after)
 

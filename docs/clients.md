@@ -307,9 +307,11 @@ below (`0` turns a ceiling off).
   conflicting addresses it uses the proxy port saved in the launcher.
   It rejects redirects, reaches the box directly, bypasses
   any HTTP proxy your shell names, and tells
-  Claude Code to do the same. The installer leaves any other `claude-local` where it is, but
-  for the one the reply to discussion #59 gave to copy there (2026-10-22): that
-  one is kept beside it as `claude-local.from-59`, and replaced. The pair comes
+  Claude Code to do the same. The installer recognizes the launcher from
+  discussion #59 (2026-10-22) and saves it as `claude-local.from-59`
+  before replacing it. If that backup name is already taken, both
+  files stay in place. See [Operations](operations.md) for how Alzeo
+  recognizes personal launchers. The pair comes
   from the lane's opencode limits, which the installer and the cockpit fit to
   its pool, its window and the proxy's ceiling:
   `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is opencode's context plus 23,000, so Claude

@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -187,16 +188,46 @@ class TheConfigAsOpencodeReadsIt(unittest.TestCase):
         self.assertEqual(out["real"]["default"], "other/m")
 
     def test_the_launcher_is_read_as_the_opencode_it_starts(self):
-        # OpenCode 2's launcher, the default since v1.56.0, lifts no cap: the page read "output cap ?" (found 2026-11-30)
+        # Render the installer's actual launchers, with both clients' variables.
+        install = (REPO / "install.sh").read_text()
         oc = self.tmp / ".local" / "bin" / "oc"
         oc.parent.mkdir(parents=True, exist_ok=True)
-        for text, want in (("#!/bin/bash\n# oc launcher installed by dgx-spark-qwen38: ...\n# This one starts OpenCode 2 (...)\n", (True, None, 2)),
-                           ("#!/bin/bash\n# oc launcher installed by dgx-spark-qwen38\nexport OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=200000\n", (True, 200000, 1))):
-            oc.write_text(text)
+        oc.unlink(missing_ok=True)
+        self.addCleanup(oc.unlink, missing_ok=True)
+        for marker, cap, major in (("OCWRAP2", None, 2), ("OCWRAP", 200000, 1)):
+            start = install.index('write_launcher "$OC_BIN" <<' + marker + '\n')
+            end = install.index("\n" + marker + "\n", start) + len(marker) + 2
+            cmd = f'set -euo pipefail\n. "{REPO}/lanes/lanes.sh"\n' + install[start:end]
+            env = dict(PATH="/usr/bin:/bin", HOME=str(self.tmp), CONFIG_DIR=str(self.tmp / "cfg"),
+                       REPO_DIR="/the/clone", OC_BIN=str(oc), OC_OUT_CAP="200000",
+                       OPENCODE_VERSION="1.19.6", OPENCODE2_VERSION="2.5.1")
+            subprocess.run(["bash", "-c", cmd], check=True, env=env, timeout=15)
             out = self.cp.collect_opencode()
             got = out.get("data", out)["launcher"]
-            self.assertEqual((got["ours"], got["cap"], got["major"]), want)
-        oc.unlink()
+            self.assertEqual((got["ours"], got["cap"], got["major"]), (True, cap, major))
+
+    def test_an_unmanaged_oc_is_not_presented_as_the_launcher(self):
+        oc = self.tmp / ".local" / "bin" / "oc"
+        oc.parent.mkdir(parents=True, exist_ok=True)
+        other = self.tmp / "other-oc"
+        self.addCleanup(oc.unlink, missing_ok=True)
+        self.addCleanup(other.unlink, missing_ok=True)
+        header = '#!/bin/bash\n# oc launcher installed by dgx-spark-qwen38\n'
+        other.write_text(header + 'exec "$OPENCODE_BIN" "$@" --auto\n')
+        for kind in ("mention", "edited", "link", "broken", "large", "nonexec"):
+            with self.subTest(kind=kind):
+                oc.unlink(missing_ok=True)
+                if kind in ("link", "broken"):
+                    oc.symlink_to(other if kind == "link" else self.tmp / "missing")
+                else:
+                    oc.write_text({"mention": '#!/bin/bash\ncd "$HOME/dgx-spark-qwen38"\n',
+                                   "edited": header + 'exec "$OPENCODE_BIN" "$@"\n',
+                                   "large": header + "x" * 65536 + '\nexec "$OPENCODE_BIN" "$@" --auto\n',
+                                   "nonexec": other.read_text()}[kind])
+                    oc.chmod(0o600 if kind == "nonexec" else 0o700)
+                out = self.cp.collect_opencode()
+                got = out.get("data", out)["launcher"]
+                self.assertEqual(got, {"present": True, "ours": False, "cap": None, "major": None})
 
     def test_comments_and_trailing_commas_are_read(self):
         real = self.collect(COMMENTED)

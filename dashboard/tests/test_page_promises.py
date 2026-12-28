@@ -790,10 +790,20 @@ class SettingsSaysItsLauncher(unittest.TestCase):
         self.assertEqual(one[0], "oc, output cap 200,000")
         self.assertIn("lifts the output cap", one[1])
 
-    def test_the_cockpit_reads_which_one_it_is_off_the_installers_own_words(self):
-        src = (pagejs.DASH / "cockpit.py").read_text()
-        self.assertIn('2 if "starts OpenCode 2" in txt else 1', src)
-        self.assertIn("# This one starts OpenCode 2", (REPO / "install.sh").read_text())
+    def test_no_command_or_auto_approval_claim_for_a_personal_or_missing_oc(self):
+        for present in ("true", "false"):
+            with self.subTest(present=present):
+                r = run(self, r"""
+                feed({opencode: {enabled: true, real: {present: true, limits: {}},
+                     launcher: {present: true, ours: true, major: 2}, fit: null}});
+                const first = [$('oc-cmd').hidden, txt('oc-cmd')];
+                feed({opencode: {enabled: true, real: {present: true, limits: {}},
+                     launcher: {present: %s, ours: false, major: null}, fit: null}});
+                report([first, $('oc-cmd').hidden, txt('oc-note')]);
+                """ % present)
+                self.assertEqual(r[0], [False, "~/.local/bin/oc"])
+                self.assertTrue(r[1])
+                self.assertNotIn("approv", r[2])
 
 
 class TheSheetShowsACommandWhenThereIsOne(unittest.TestCase):

@@ -52,6 +52,17 @@ You can still inspect the installation with `./uninstall.sh --list`.
 
 If sudo is refused, the services, their launchers and the Vibe
 settings stay in place.
+
+Alzeo checks the header and final command of `~/.local/bin/oc` and
+`~/.local/bin/claude-local` during installation and removal. A symbolic
+link or a different final command, including an `oc` with `--yolo` or
+`--auto` removed, is left in place. Keep other edits in a separate
+script. Changes between the header and final command alone do not
+identify a personal copy. If you maintain your own `oc`, review its
+config path and flags after changing OpenCode versions. The installer
+prints a direct command using the local config when it skips the
+launcher. That command omits the automatic approval flags.
+
 Before deleting the API key, uninstall checks the three standard
 OpenCode files under `~/.config/opencode/` (config.json, opencode.json
 and opencode.jsonc). OpenCode 1 can fail to start even for another

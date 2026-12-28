@@ -444,19 +444,22 @@ def _read_text(path: str):
         return None
 
 
-def _open(path: str, text=None):
+def _config_object(text: str) -> dict:
+    doc = load(text)
+    if not isinstance(doc, dict):
+        raise ValueError("the document is not an object")
+    return doc
+
+
+def _open(path: str):
     """(text, document), or None once the reason it cannot be used is printed."""
+    text = _read_text(path)
     if text is None:
-        text = _read_text(path)
-        if text is None:
-            return None
+        return None
     try:
-        doc = load(text)
+        doc = _config_object(text)
     except ValueError as e:
         print(f"{path} is not valid JSON(C): {e}")
-        return None
-    if not isinstance(doc, dict):
-        print(f"{path} is not valid JSON(C): the document is not an object")
         return None
     return text, doc
 
@@ -1683,6 +1686,34 @@ def _ref_path(ref):
     return os.path.normpath(os.path.expanduser(ref[len("{file:"):-1]))
 
 
+def _reference_lines(text: str):
+    """Look both before substitution and after JSON string decoding."""
+    for line in text.split("\n"):
+        if not line.lstrip().startswith("//"):
+            yield line
+    if "\\" not in text:
+        return
+    # Read individual string tokens so unquoted {env:...} elsewhere and
+    # duplicate members cannot hide an escaped file reference.
+    try:
+        source = blank(text)
+    except ValueError:
+        source = text
+    i = 0
+    while (i := source.find('"', i)) >= 0:
+        try:
+            end = _string_end(source, i)
+        except ValueError:
+            return
+        token = source[i:end]
+        i = end
+        if "\\" in token:
+            try:
+                yield json.loads(token)
+            except ValueError:
+                continue
+
+
 def reads_box_file(text: str, path: str, key_file: str) -> bool:
     """OpenCode 1 expands file references even outside provider.apiKey.
 
@@ -1695,9 +1726,14 @@ def reads_box_file(text: str, path: str, key_file: str) -> bool:
     # Keep both the lexical and physical interpretation on a match.
     directory = os.path.dirname(os.path.abspath(key_file))
     roots = {directory, os.path.realpath(directory)}
-    for line in text.split("\n"):
-        if "{file:" not in line or line.lstrip().startswith("//"):
+    home = os.path.abspath(os.path.expanduser("~"))
+    for line in _reference_lines(text):
+        if "{file:" not in line:
             continue
+        # A brace in HOME would terminate the match or be taken for a
+        # substitution. Restore the actual path on expanduser below.
+        if "{" in home or "}" in home:
+            line = re.sub(r"/+", "/", line).replace("{file:" + home + "/", "{file:~/")
         # Expand variables in a file name only. Header values and other
         # settings on the same line are irrelevant to this check.
         for ref in re.findall(r"\{file:((?:[^{}\r\n]|\{env:[A-Za-z0-9_]+\})+)\}", line):
@@ -1750,17 +1786,21 @@ def remove_providers(path: str, key_file: str) -> int:
         return 1
     # An unrelated config can use OpenCode substitutions outside JSON
     # strings. Do not require an editable document until we need an edit.
-    if not reads_box_file(text, path, key_file):
-        print(f"no provider in {path} reads {key_file}: unchanged")
-        return 0
-    opened = _open(path, text)
-    if opened is None:
-        return 1
-    text, doc = opened
+    invalid = None
+    try:
+        doc = _config_object(text)
+    except ValueError as e:
+        invalid, doc = str(e), {}
     prov = doc.get("provider") if isinstance(doc.get("provider"), dict) else {}
     want = _ref_path(f"{{file:{key_file}}}")
     gone = [p for p, b in prov.items() if want and _ref_path(_dig(b, "options", "apiKey")) == want]
     if not gone:
+        if not reads_box_file(text, path, key_file):
+            print(f"no provider in {path} reads {key_file}: unchanged")
+            return 0
+        if invalid is not None:
+            print(f"{path} is not valid JSON(C): {invalid}")
+            return 1
         print(f"{path} reads a file in the box's config directory. Check the reference by hand.")
         return 1
     steps = []                      # (path of the member, the document once it is gone), in order

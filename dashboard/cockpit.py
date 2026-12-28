@@ -3448,6 +3448,33 @@ def _oc_limits(cfg, limits):
                     seen[field] = lim[field]
 
 
+def _oc_launcher(path):
+    """Match the executable wrapper, including the final command checked by lanes.sh."""
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 65536 or not os.access(path, os.X_OK):
+            return None
+        flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+        with os.fdopen(os.open(path, flags), "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return None
+            if stream.readline(32) != b"#!/bin/bash\n":
+                return None
+            marker = stream.readline(161)
+            if not re.fullmatch(rb"# oc launcher installed by dgx-spark-qwen38(?::.*)?\n", marker):
+                return None
+            body = stream.read(65537)
+    except OSError:
+        return None
+    last = body.removesuffix(b"\n").rpartition(b"\n")[2]
+    if last == b'exec "$OPENCODE_BIN" "$@" --auto':
+        return 2, None
+    if last == b'exec "$OPENCODE_BIN" "$@" --yolo':
+        m = re.search(rb"OUTPUT_TOKEN_MAX[^0-9]*?(\d{4,7})", body)
+        return 1, int(m[1]) if m else None
+    return None
+
+
 @guard
 def collect_opencode():
     """What the installer and the switch act on: the --no-opencode marker, the config
@@ -3458,7 +3485,7 @@ def collect_opencode():
     launcher = Path.home() / ".local/bin/oc"
     out = {"node_id": "local", "enabled": not off.exists(),
            "off_note": off.read_text(errors="replace").strip()[:100] if off.exists() else None,
-           "launcher": {"present": launcher.exists(), "ours": False, "cap": None, "major": None},
+           "launcher": {"present": launcher.is_symlink() or launcher.exists(), "ours": False, "cap": None, "major": None},
            "real": {"present": real.exists() or real.with_suffix(".jsonc").exists(), "default": None, "limits": {}},
            "artifact": {"present": art.exists(), "default": None}}
     if not out["enabled"]:
@@ -3469,13 +3496,9 @@ def collect_opencode():
     out["nano_refresh"] = (CONFIG_DIR / ".nano-web-restart").is_file()
     # Match the major switch-model.sh will use, including pre-marker installs.
     out["major_choice"] = opencode_major_choice() or "1"
-    if launcher.exists():
-        txt = launcher.read_text(errors="replace")
-        out["launcher"]["ours"] = "dgx-spark-qwen38" in txt
-        m = re.search(r"OUTPUT_TOKEN_MAX[^0-9]*?(\d{4,7})", txt)
-        out["launcher"]["cap"] = int(m.group(1)) if m else None
-        # OpenCode 2's launcher (the default since v1.56.0) lifts no cap and says so: the page read "output cap ?"
-        out["launcher"]["major"] = 2 if "starts OpenCode 2" in txt else 1
+    managed = _oc_launcher(launcher)
+    if managed:
+        out["launcher"].update(ours=True, major=managed[0], cap=managed[1])
     # Read global settings in client order. OpenCode 2 ignores the older config.json.
     paths = [("real", real), ("real", real.with_suffix(".jsonc")), ("artifact", art)]
     if out["major_choice"] == "1":

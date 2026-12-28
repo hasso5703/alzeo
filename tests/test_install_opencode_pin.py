@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 INSTALL = REPO / "install.sh"
+LAUNCHERS = f'. "{REPO}/lanes/lanes.sh"\n'
+OC_LAUNCHER = '#!/bin/bash\n# oc launcher installed by dgx-spark-qwen38\nexec "$OPENCODE_BIN" "$@" --yolo\n'
 PINNED = "1.19.6"
 
 FAKE_OC = """#!/bin/sh
@@ -1038,8 +1040,8 @@ class AMissingOpencodeIsSaidPlainly(Scratch, unittest.TestCase):
 
     def test_the_oc_launcher_says_so_instead_of_failing_on_a_path(self):
         text = INSTALL.read_text()
-        start = text.index('cat > "$OC_BIN" <<OCWRAP\n')
-        body = text[start:text.index("\nOCWRAP\n", start) + len("\nOCWRAP\n")]
+        start = text.index('write_launcher "$OC_BIN" <<OCWRAP\n')
+        body = LAUNCHERS + text[start:text.index("\nOCWRAP\n", start) + len("\nOCWRAP\n")]
         t = pathlib.Path(tempfile.mkdtemp(prefix="oc-render-"))
         (t / "home").mkdir()
         render = (f'OC_BIN="{t}/oc"; OC_OUT_CAP=200000; REPO_DIR=/opt/repo; OPENCODE_VERSION={PINNED}; '
@@ -1056,8 +1058,8 @@ class AMissingOpencodeIsSaidPlainly(Scratch, unittest.TestCase):
         # OpenCode 2 and OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX is read by nobody there
         # (both measured on 2.3.0 the 2026-11-14), and --auto goes last like --yolo did
         text = INSTALL.read_text()
-        start = text.index('cat > "$OC_BIN" <<OCWRAP2')
-        body = text[start:text.index("\nOCWRAP2\n", start) + len("\nOCWRAP2\n")]
+        start = text.index('write_launcher "$OC_BIN" <<OCWRAP2')
+        body = LAUNCHERS + text[start:text.index("\nOCWRAP2\n", start) + len("\nOCWRAP2\n")]
         t = pathlib.Path(tempfile.mkdtemp(prefix="oc-render2-"))
         (t / "home").mkdir()
         (t / "bin").mkdir()
@@ -1082,8 +1084,8 @@ class AMissingOpencodeIsSaidPlainly(Scratch, unittest.TestCase):
         # ~/.opencode/bin was the one oc ran, with --auto and the v2 config it cannot read;
         # the launcher takes the copy install.sh put in ~/.opencode/bin first
         text = INSTALL.read_text()
-        start = text.index('cat > "$OC_BIN" <<OCWRAP2')
-        body = text[start:text.index("\nOCWRAP2\n", start) + len("\nOCWRAP2\n")]
+        start = text.index('write_launcher "$OC_BIN" <<OCWRAP2')
+        body = LAUNCHERS + text[start:text.index("\nOCWRAP2\n", start) + len("\nOCWRAP2\n")]
         t = pathlib.Path(tempfile.mkdtemp(prefix="oc-render2-path-"))
         (t / "home" / ".opencode" / "bin").mkdir(parents=True)
         (t / "other").mkdir()
@@ -1136,8 +1138,8 @@ class AMissingOpencodeIsSaidPlainly(Scratch, unittest.TestCase):
             subprocess.run(["bash", "-c", pre + body], check=True)
             return t, calls
 
-        start = text.index('cat > "$OC_BIN" <<OCWRAP2')
-        body2 = text[start:text.index("\nOCWRAP2\n", start) + len("\nOCWRAP2\n")]
+        start = text.index('write_launcher "$OC_BIN" <<OCWRAP2')
+        body2 = LAUNCHERS + text[start:text.index("\nOCWRAP2\n", start) + len("\nOCWRAP2\n")]
         t, calls = render(body2, "v2", "OPENCODE2_VERSION", "2.3.2", major=2)
         base_env = {"HOME": str(t / "home"), "PATH": f"{t}/bin:/usr/bin:/bin"}
         r = subprocess.run(["bash", str(t / "oc"), "run", "hi"], capture_output=True, text=True, env=base_env)
@@ -1149,8 +1151,8 @@ class AMissingOpencodeIsSaidPlainly(Scratch, unittest.TestCase):
         self.assertIn("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT=0", calls.read_text(),
                       "the launcher's default yields to an explicit value")
 
-        start = text.index('cat > "$OC_BIN" <<OCWRAP\n')
-        body1 = text[start:text.index("\nOCWRAP\n", start) + len("\nOCWRAP\n")]
+        start = text.index('write_launcher "$OC_BIN" <<OCWRAP\n')
+        body1 = LAUNCHERS + text[start:text.index("\nOCWRAP\n", start) + len("\nOCWRAP\n")]
         t1, calls1 = render(body1, "v1", "OPENCODE_VERSION", PINNED)
         r = subprocess.run(["bash", str(t1 / "oc"), "run", "hi"], capture_output=True, text=True,
                            env={"HOME": str(t1 / "home"), "PATH": f"{t1}/bin:/usr/bin:/bin"})
@@ -1161,8 +1163,8 @@ class AMissingOpencodeIsSaidPlainly(Scratch, unittest.TestCase):
 
     def test_the_v2_launcher_says_when_the_binary_is_not_opencode_2(self):
         text = INSTALL.read_text()
-        start = text.index('cat > "$OC_BIN" <<OCWRAP2')
-        body = text[start:text.index("\nOCWRAP2\n", start) + len("\nOCWRAP2\n")]
+        start = text.index('write_launcher "$OC_BIN" <<OCWRAP2')
+        body = LAUNCHERS + text[start:text.index("\nOCWRAP2\n", start) + len("\nOCWRAP2\n")]
         t = pathlib.Path(tempfile.mkdtemp(prefix="oc-render2b-"))
         (t / "home").mkdir()
         (t / "bin").mkdir()
@@ -1187,11 +1189,11 @@ class AMissingOpencodeIsSaidPlainly(Scratch, unittest.TestCase):
             (t / "bin" / "opencode").write_text(f"#!/bin/sh\necho {PINNED}\n")
             (t / "bin" / "opencode").chmod(0o755)
         if launcher:
-            (t / ".local" / "bin" / "oc").write_text("#!/bin/bash\n# oc launcher installed by dgx-spark-qwen38\n")
+            (t / ".local" / "bin" / "oc").write_text(OC_LAUNCHER)
             (t / ".local" / "bin" / "oc").chmod(0o755)
         path = f"{t}/bin:" + (f"{t}/.local/bin:" if on_path else "") + "/usr/bin:/bin"
         prelude = f'OPENCODE_VERSION={PINNED}; OC_OUT_CAP=200000; CONFIG_DIR="{t}/.config/qwen38"\n'
-        r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + prelude + text[start:end]],
+        r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + LAUNCHERS + prelude + text[start:end]],
                            capture_output=True, text=True, env={"HOME": str(t), "PATH": path})
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.replace(str(t), "~")
@@ -1208,12 +1210,12 @@ class AMissingOpencodeIsSaidPlainly(Scratch, unittest.TestCase):
         (t / "bin" / "opencode").write_text(f"#!/bin/sh\necho {oc_version}\n")
         (t / "bin" / "opencode").chmod(0o755)
         if launcher:
-            (t / ".local" / "bin" / "oc").write_text("#!/bin/bash\n# oc launcher installed by dgx-spark-qwen38\n")
+            (t / ".local" / "bin" / "oc").write_text(OC_LAUNCHER)
             (t / ".local" / "bin" / "oc").chmod(0o755)
         path = f"{t}/bin:{t}/.local/bin:/usr/bin:/bin"
         prelude = (f'OPENCODE_VERSION={PINNED}; OC_OUT_CAP=200000; CONFIG_DIR="{t}/.config/qwen38"\n'
                    f'OC_START_MAJOR="{start_major}"; OC_SERVE_MAJOR="{serve_major}"\n')
-        r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + prelude + text[start:end]],
+        r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + LAUNCHERS + prelude + text[start:end]],
                            capture_output=True, text=True, env={"HOME": str(t), "PATH": path})
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.replace(str(t), "~")
@@ -1233,8 +1235,12 @@ class AMissingOpencodeIsSaidPlainly(Scratch, unittest.TestCase):
         # ~/.local/bin created by this install is not in the shell that ran it
         self.assertIn("start it with: ~/.local/bin/oc   (", self.summary(launcher=True, on_path=False))
         # another program owns "oc": the launcher was not installed, so "oc" would run it
-        self.assertIn("start it with: OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=200000 opencode --yolo   (",
+        self.assertIn("start it with: OPENCODE_CONFIG=~/.config/qwen38/opencode.json "
+                      "OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=200000 opencode   (",
                       self.summary(launcher=False, on_path=True))
+        self.assertIn("start it with: OPENCODE_CONFIG=~/.config/qwen38/opencode.json "
+                      "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT=1 opencode   (",
+                      self.summary_full(launcher=False, serve_major="2", oc_version="2.3.2"))
 
     def test_the_last_lines_say_when_opencode_is_not_there(self):
         out = self.summary(launcher=True, on_path=True, opencode=False)
@@ -1281,8 +1287,8 @@ class TheBoxsModelIsWhatOcAndTheAgentTabUse(unittest.TestCase):
 
     def launcher(self, t):
         text = INSTALL.read_text()
-        start = text.index('cat > "$OC_BIN" <<OCWRAP\n')
-        body = text[start:text.index("\nOCWRAP\n", start) + len("\nOCWRAP\n")]
+        start = text.index('write_launcher "$OC_BIN" <<OCWRAP\n')
+        body = LAUNCHERS + text[start:text.index("\nOCWRAP\n", start) + len("\nOCWRAP\n")]
         (t / "bin").mkdir()
         (t / "bin" / "opencode").write_text('#!/bin/sh\necho "OPENCODE_CONFIG=${OPENCODE_CONFIG:-unset}"\n')
         (t / "bin" / "opencode").chmod(0o755)

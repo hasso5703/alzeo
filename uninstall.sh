@@ -256,10 +256,10 @@ if [ -d "$CONFIG_DIR" ]; then
     echo "  setting   $CONFIG_DIR/cockpit-gpu-clock.json (the cockpit's GPU clock cap${_cap:+, $_cap MHz}, set again at each of its starts: lifted with the cockpit)"
   fi
 fi
-if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/oc" 2>/dev/null; then
+if our_launcher "$HOME/.local/bin/oc"; then
   echo "  launcher  $HOME/.local/bin/oc (this repo's opencode launcher)"
 fi
-if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/claude-local" 2>/dev/null; then
+if our_launcher "$HOME/.local/bin/claude-local"; then
   echo "  launcher  $HOME/.local/bin/claude-local (this repo's Claude Code launcher)"
 fi
 # the launcher #59's reply gave, which an install moved aside: the user's, listed, never removed
@@ -499,7 +499,7 @@ fi
 # Keep the clients with the services when sudo was refused.
 if [ "$PRIV" -eq 0 ] || [ "$PRIV_DONE" -eq 1 ]; then
   for launcher in "$HOME/.local/bin/oc" "$HOME/.local/bin/claude-local"; do
-    if [ -f "$launcher" ] && grep -qsF 'dgx-spark-qwen38' "$launcher"; then
+    if our_launcher "$launcher"; then
       rm -f "$launcher"
     fi
   done
@@ -528,12 +528,9 @@ if [ "$PURGE_CONFIG" -eq 1 ]; then
   # this deletes (reference box, 2026-09-23: "bad file reference"). They go first.
   for f in "${OC_USER_CFGS[@]}"; do
     [ -e "$f" ] || continue
-    if [ -f "$f" ]; then
-      if grep -qsF '{file:' "$f"; then
-        if python3 -IB "$REPO_DIR/clients/oc-merge-limits.py" "$f" --remove-providers "$CONFIG_DIR/api-key"; then continue; fi
-      elif [ "$?" -eq 1 ]; then
-        continue
-      fi
+    # Escaped JSON can hide even the opening brace of a file reference.
+    if [ -f "$f" ] && python3 -IB "$REPO_DIR/clients/oc-merge-limits.py" "$f" --remove-providers "$CONFIG_DIR/api-key"; then
+      continue
     fi
     echo "ERROR: could not clear OpenCode references in $f. Keeping $CONFIG_DIR/api-key. Check that file and rerun ./uninstall.sh --yes." >&2
     exit 1

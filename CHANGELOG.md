@@ -17,6 +17,13 @@ compaction survive removal of the last Alzeo provider. Check any
 project or alternate config files yourself before uninstalling.
 See [Operations](docs/operations.md) for recovery steps.
 
+**Client launchers.** Alzeo checks the launcher header and the command
+it runs before replacing or removing `oc` and `claude-local`. Updates
+leave symbolic links and launchers with automatic approval removed in
+place. The cockpit shows the start command only for a recognized,
+executable `oc`. If you have your own launcher, check its settings
+when you change OpenCode versions.
+
 Finish running jobs before updating. This release keeps the inference
 engines and model weights unchanged.
 
