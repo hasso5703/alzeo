@@ -62,8 +62,8 @@ def snapshot_download(repo, revision=None, local_files_only=False, allow_pattern
     n = int(count.read_text()) if count.exists() else 0
     if n < int(os.environ.get("FAKE_FAILS", "0")):
         count.write_text(str(n + 1))
-        if os.environ.get("FAULT"):
-            error = os.environ["FAULT"]
+        if os.environ.get("FAKE_FAULT"):
+            error = os.environ["FAKE_FAULT"]
             detail = "request to https://example.invalid/?signature=PRIVATE from /cache/PRIVATE"
             class LocalEntryNotFoundError(Exception): pass
             class HfHubHTTPError(Exception): pass
@@ -149,7 +149,8 @@ class Box:
             with open(self.cache / "blobs" / ("0" * 64 + ".incomplete"), "wb") as f:
                 f.truncate(blobs_gib * 2**30 + blobs_bytes)
         self.log = self.d / "calls.log"
-        self.env = dict(os.environ, PYTHONPATH=str(self.d / "py"), HF_HOME=str(self.d), FAKE_LOG=str(self.log),
+        env = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_")}
+        self.env = dict(env, PYTHONPATH=str(self.d / "py"), HF_HOME=str(self.d), FAKE_LOG=str(self.log),
                         SNAP=str(self.snap), FAKE_FAILS=str(fails),
                         FAKE_FILES=json.dumps(list(online_files if online_files is not None else files or ["model.safetensors"])))
         if too_large:
@@ -369,7 +370,7 @@ class Resumes(unittest.TestCase):
                 ("cert", "SSLCertVerificationError", "certificate")):
             with self.subTest(fault=fault):
                 box = Box(cached=False, fails=5)
-                box.env["FAULT"] = fault
+                box.env["FAKE_FAULT"] = fault
                 rc, out, err, calls = box.run("--offline-first", "--refs-main", "pin")
                 self.assertNotEqual(rc, 0)
                 self.assertEqual([c["local"] for c in calls], [True] + [False] * 5)
@@ -385,7 +386,7 @@ class Resumes(unittest.TestCase):
 
     def test_a_wrapped_interruption_still_resumes_and_pins_the_snapshot(self):
         box = Box(cached=False, fails=1)
-        box.env["FAULT"] = "502"
+        box.env["FAKE_FAULT"] = "502"
         rc, out, err, calls = box.run("--refs-main", "pin")
         self.assertEqual(rc, 0, err)
         self.assertEqual(len(calls), 2)
@@ -397,7 +398,7 @@ class Resumes(unittest.TestCase):
         for fault in ("cycle", "unknown", "PRIVATE", "999", "property"):
             with self.subTest(fault=fault):
                 box = Box(cached=False, fails=5)
-                box.env["FAULT"] = fault
+                box.env["FAKE_FAULT"] = fault
                 rc, out, err, calls = box.run()
                 self.assertNotEqual(rc, 0)
                 self.assertEqual(len(calls), 5)
