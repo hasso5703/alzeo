@@ -436,13 +436,20 @@ def commit(path: str, new_text: str, want) -> tuple[str, str]:
     return saved, ""
 
 
-def _open(path: str):
-    """(text, document), or None once the reason it cannot be used is printed."""
+def _read_text(path: str):
     try:
-        text = read(path)
+        return read(path)
     except (OSError, UnicodeDecodeError) as e:
         print(f"cannot read {path}: {e}")
         return None
+
+
+def _open(path: str, text=None):
+    """(text, document), or None once the reason it cannot be used is printed."""
+    if text is None:
+        text = _read_text(path)
+        if text is None:
+            return None
     try:
         doc = load(text)
     except ValueError as e:
@@ -1676,6 +1683,58 @@ def _ref_path(ref):
     return os.path.normpath(os.path.expanduser(ref[len("{file:"):-1]))
 
 
+def reads_box_file(text: str, path: str, key_file: str) -> bool:
+    """OpenCode 1 expands file references even outside provider.apiKey.
+
+    Check the proposed raw text, before writing it. A whole // line is
+    ignored by that client, but inline and block comments are expanded.
+    Never open a file named by the config or print a header's contents.
+    """
+    # Uninstall removes the whole directory. OpenCode can resolve ".."
+    # before following a symlink (a linked ~/.config/opencode is common).
+    # Keep both the lexical and physical interpretation on a match.
+    directory = os.path.dirname(os.path.abspath(key_file))
+    roots = {directory, os.path.realpath(directory)}
+    for line in text.split("\n"):
+        if "{file:" not in line or line.lstrip().startswith("//"):
+            continue
+        # Expand variables in a file name only. Header values and other
+        # settings on the same line are irrelevant to this check.
+        for ref in re.findall(r"\{file:((?:[^{}\r\n]|\{env:[A-Za-z0-9_]+\})+)\}", line):
+            name = re.sub(r"\{env:([A-Za-z0-9_]+)\}", lambda m: os.environ.get(m[1], ""), ref)
+            candidate = os.path.join(os.path.dirname(path), os.path.expanduser(name.strip()))
+            absolute = os.path.abspath(candidate)
+            for value in (absolute, os.path.realpath(absolute), os.path.realpath(candidate)):
+                if any(value == root or value.startswith(root + os.sep) for root in roots):
+                    return True
+    return False
+
+
+def _generated_preferences(path: str, doc: dict) -> bool:
+    """Only retire a whole copy with settings found in Alzeo's templates."""
+    if doc.get("$schema", "https://opencode.ai/config.json") != "https://opencode.ai/config.json":
+        return False
+    update = doc.get("autoupdate", False)
+    if update is not False and update != "notify":
+        return False
+    block = doc.get("compaction", {})
+    if not isinstance(block, dict) or personal_reserve(_pl.Path(path), doc):
+        return False
+    compact = dict(block)
+    compact.pop("buffer", None)  # personal_reserve checked the recorded Nano value
+    if not compact:
+        return True
+    if set(compact) == {"preserve_recent_tokens", "prune"}:
+        # Older releases wrote prune=true, more recent ones write false.
+        n = compact["preserve_recent_tokens"]
+        return type(n) is int and n > 0 and type(compact["prune"]) is bool
+    if set(compact) == {"keep", "background"} and compact["background"] is True:
+        keep = compact["keep"]
+        return (isinstance(keep, dict) and set(keep) == {"tokens"}
+                and type(keep["tokens"]) is int and keep["tokens"] > 0)
+    return False
+
+
 def remove_providers(path: str, key_file: str) -> int:
     """Take out of an opencode.json the providers that read this box's API key file.
 
@@ -1686,7 +1745,15 @@ def remove_providers(path: str, key_file: str) -> int:
     but what install.sh writes ($schema, autoupdate, compaction, no provider, and since v1.40.4 the
     rules of deny_permission) was this repo's, and is moved to a backup instead of being kept empty.
     """
-    opened = _open(path)
+    text = _read_text(path)
+    if text is None:
+        return 1
+    # An unrelated config can use OpenCode substitutions outside JSON
+    # strings. Do not require an editable document until we need an edit.
+    if not reads_box_file(text, path, key_file):
+        print(f"no provider in {path} reads {key_file}: unchanged")
+        return 0
+    opened = _open(path, text)
     if opened is None:
         return 1
     text, doc = opened
@@ -1694,8 +1761,8 @@ def remove_providers(path: str, key_file: str) -> int:
     want = _ref_path(f"{{file:{key_file}}}")
     gone = [p for p, b in prov.items() if want and _ref_path(_dig(b, "options", "apiKey")) == want]
     if not gone:
-        print(f"no provider in {path} reads {key_file}: unchanged")
-        return 0
+        print(f"{path} reads a file in the box's config directory. Check the reference by hand.")
+        return 1
     steps = []                      # (path of the member, the document once it is gone), in order
     cur = copy.deepcopy(doc)
     for p in gone:
@@ -1717,10 +1784,14 @@ def remove_providers(path: str, key_file: str) -> int:
     if (set(cur) <= {"$schema", "autoupdate", "compaction", "provider", "permission", "permissions",
                      *ours_v2}
             and not cur.get("provider")
+            and _generated_preferences(path, cur)
             # ours in today's shape or in the one of a release before v1.57.0 (the shell rules alone)
             and cur.get("permission", deny_permission()) in (deny_permission(), {DENY_KEY: deny_permission()[DENY_KEY]})
             and ("permissions" not in cur or _only_ours_v2(cur["permissions"]))
             and all(cur.get(k, v) == v and type(cur.get(k, v)) is type(v) for k, v in ours_v2.items())):
+        if os.path.islink(path):
+            print(f"{path} is a symbolic link. Leaving it in place. Remove the providers by hand.")
+            return 1
         saved = backup(path)
         os.unlink(path)
         print(f"{path} held only this box's providers ({', '.join(gone)}): moved to {saved}")
@@ -1738,6 +1809,9 @@ def remove_providers(path: str, key_file: str) -> int:
             return 1
         new_text = cand
     new_text, update = nano_buffer(path, new_text, cur, remove=True) if "mistral-5-nano" not in cur.get("provider", {}) else (new_text, None)
+    if reads_box_file(new_text, path, key_file):
+        print(f"{path} would still read a file in the box's config directory. Check the reference by hand. No change made.")
+        return 1
     saved, bad = commit(path, new_text, cur)
     if bad:
         print(f"{path}: refused, {bad}; unchanged.")

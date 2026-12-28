@@ -65,6 +65,22 @@ class UninstallLeavesOpencodeStartable(unittest.TestCase):
         self.assertIn("held only this box's providers (qwen38): moved to", out)
         self.assertEqual(len(list(oc.parent.glob("opencode.json.bak-*"))), 1, "no backup was kept")
 
+    def test_personal_choices_remain_active_when_the_last_box_provider_goes(self):
+        for prefs in ({"autoupdate": True}, {"$schema": "file:///custom.json"},
+                      {"compaction": {"auto": False, "prune": False}},
+                      {"compaction": {"reserved": 40000}},
+                      {"compaction": {"keep": {"tokens": 40000}, "background": False}},
+                      {"compaction": {"keep": {"turns": 4}, "background": True}},
+                      {"compaction": {"buffer": 18000}},
+                      {"compaction": {"preserve_recent_tokens": 40000, "prune": False, "extra": 1}}):
+            with self.subTest(settings=prefs):
+                def mine(k):
+                    return json.dumps({**prefs, "provider": {"qwen38": box(k.replace("/qwen38/", "//qwen38//"))}})
+                out, home, cfg, oc = self.run_it(mine, purge=1)
+                self.assertFalse(cfg.exists(), out)
+                self.assertTrue(oc.is_file(), out)
+                self.assertEqual(json.loads(oc.read_text()), {**prefs, "provider": {}})
+
     def test_the_copy_with_the_rules_goes_with_the_key_too(self):
         # v1.40.4 puts the bash rules in the copy: it stayed, its provider gone and autoupdate off for good
         # (found in review, 2026-10-29). Rules of the user's own keep the file.

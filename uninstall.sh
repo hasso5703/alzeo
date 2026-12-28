@@ -91,6 +91,16 @@ die(){ printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' %s\n' "$*" >&2; exit 1; }
 . "$REPO_DIR/lanes/lanes.sh"
 docker_session bash "$REPO_DIR/${BASH_SOURCE[0]##*/}" "$@"
 
+# A speech install may still be proving a temporary service. Take its
+# directory lock before reading any of the paths we might remove.
+if [ "$LIST_ONLY" = 0 ] && [ -d "$CONFIG_DIR" ]; then
+  lock_dir="$CONFIG_DIR/.speech-install"
+  mkdir -p -- "$lock_dir"
+  [[ -d $lock_dir && ! -L $lock_dir ]] || die "unexpected path: $lock_dir"
+  exec {speech_lock}<"$lock_dir"
+  flock -n "$speech_lock" || die "a speech update is running. Wait for it before uninstalling"
+fi
+
 # ── Inventory: every name this repo has ever created, shown only if present ──
 # Local serving images built by install.sh across versions (any tag: v1.2,
 # v1.2.2, v1.4, v1.5, ...), plus the pinned base images, matched by tag AND by
@@ -151,8 +161,10 @@ rm_cmd() {
   if [ -n "$(find "$1" -type d ! -writable -print -quit 2>/dev/null)" ]; then echo "sudo rm -rf"; else echo "rm -rf"; fi
 }
 
+service_units=()
 echo "${C_MARK-}Inventory (everything any version of this repo may have left here)${C_MARK:+ ──}"
 for u in qwen38-sglang.service qwen38-flash.service qwen38-keepalive.service qwen38-dashboard.service qwen38-memory-guard.service qwen38-box-settings.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-embed.service qwen38-clipstral.service qwen38-ocr.service qwen38-speech.service opencode-web.service; do
+  service_units+=("$u")
   if [ -f "$SYSTEMD_DIR/$u" ]; then
     STATE="$(systemctl is-enabled "$u" 2>/dev/null || true)/$(systemctl is-active "$u" 2>/dev/null || true)"
     echo "  unit      $SYSTEMD_DIR/$u ($STATE)"
@@ -262,12 +274,17 @@ if [ -x "$HOME/.opencode/bin/opencode" ] && grep -qs 'opencode, installed by dgx
   echo "  opencode  $HOME/.opencode (installed by this repo; kept. Yours to remove: rm -rf ~/.opencode, and its PATH line in ~/.bashrc)"
 fi
 for f in "${OC_USER_CFGS[@]}"; do
-  if grep -qsF '.config/qwen38/api-key' "$f"; then
+  if [ -f "$f" ] && grep -qsF '.config/qwen38/api-key' "$f"; then
     echo "  opencode  $f (opencode's own config: lists providers that read this box's API key)"
   fi
 done
 VIBE_FILE="${VIBE_HOME:-$HOME/.vibe}/config.d/alzeo.toml"
-if grep -qsF 'clients/vibe-gen.py' "$VIBE_FILE"; then
+if [[ "$VIBE_FILE" == '~'* ]]; then
+  # Match clients/vibe-gen.py even for a literal tilde in VIBE_HOME.
+  VIBE_FILE=$(python3 -IB -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).expanduser())' "$VIBE_FILE") \
+    || die "could not resolve VIBE_HOME. Check the directory before uninstalling."
+fi
+if [ -f "$VIBE_FILE" ] && grep -qsF 'clients/vibe-gen.py' "$VIBE_FILE"; then
   echo "  vibe      $VIBE_FILE (the Mistral 5 Nano lane in Mistral Vibe's settings; goes with the lane)"
 fi
 inventory_images
@@ -318,8 +335,37 @@ for f in "$SYSTEMD_DIR/qwen38-sglang.service" "$SYSTEMD_DIR/qwen38-flash.service
          "$SYSTEMD_DIR/qwen38-nemotron.service" "$SYSTEMD_DIR/qwen38-nemotron-super.service" "$SYSTEMD_DIR/qwen38-flash-local.service" "$SYSTEMD_DIR/qwen38-ornith-122b.service" "$SYSTEMD_DIR/qwen38-flash-unsloth.service" "$SYSTEMD_DIR/qwen38-image-h3.service" "$SYSTEMD_DIR/qwen38-transcribe.service" "$SYSTEMD_DIR/qwen38-lfm25.service" "$SYSTEMD_DIR/qwen38-lfm3.service" "$SYSTEMD_DIR/qwen38-inkling.service" "$SYSTEMD_DIR/qwen38-muse-glimmer.service" "$SYSTEMD_DIR/qwen38-qwen4-35b.service" "$SYSTEMD_DIR/qwen38-qwen4-35b-fp8.service" "$SYSTEMD_DIR/qwen38-cyber-frost-35b.service" "$SYSTEMD_DIR/qwen38-deepseek-v41.service" "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" "$SYSTEMD_DIR/qwen38-embed.service" "$SYSTEMD_DIR/qwen38-clipstral.service" "$SYSTEMD_DIR/qwen38-ocr.service" "$SYSTEMD_DIR/qwen38-speech.service" "$SYSTEMD_DIR/opencode-web.service" \
          "$SYSTEMD_DIR/qwen38-sglang.service.d" "$SYSTEMD_DIR/qwen38-dashboard.service.d" \
          "$SYSTEMD_DIR/qwen38-keepalive.service.d" "$SUDOERS_FILE" "$PYSPY_WRAPPER" "$GPU_CAP_FILE"; do
-  [ -e "$f" ] && PRIV=1
+  if [ -e "$f" ] || [ -L "$f" ]; then PRIV=1; fi
 done
+# A service can outlive a removed unit file. Even a successful disable
+# does not prove a stop. Check all of them before deleting anything.
+check_stopped(){
+  local unit report
+  for unit in "$@"; do
+    if ! report="$(systemctl show "$unit" -p Id -p ActiveState -p MainPID -p ControlPID -p Job -p UnitFileState 2>/dev/null)"; then
+      # --no-service also works on hosts without a system manager.
+      if [ "$PRIV" = 0 ] && [ ! -d /run/systemd/system ]; then continue; fi
+      die "cannot check $unit. Keeping the files. Check systemd and retry"
+    fi
+    awk -v unit="$unit" '
+      $0 == "Id=" unit { id++ }
+      /^ActiveState=(inactive|failed)$/ { stopped++ }
+      /^MainPID=0$/ { main++ }
+      /^ControlPID=0$/ { control++ }
+      /^Job=$/ { idle++ }
+      /^UnitFileState=(disabled|static|masked|masked-runtime|not-found|)$/ { disabled++ }
+      END { exit !(NR==6 && id && stopped && main && control && idle && disabled) }
+    ' <<< "$report" || die "cannot confirm $unit stopped and disabled. Keeping the files. Check the service and retry"
+  done
+}
+stop_group(){
+  local unit
+  for unit in "$@"; do
+    [ -e "$SYSTEMD_DIR/$unit" ] || continue
+    sudo systemctl disable --now "$unit" || die "could not disable and stop $unit. Keeping the files. Check systemd and retry"
+  done
+  check_stopped "$@"
+}
 # What only root can remove, asked for only when some of it is there. A --no-service box has
 # none of it and is the one made for boxes without sudo: sudo was called anyway, and the
 # first refusal ended this script under set -e before it removed any of the user's own files
@@ -328,9 +374,21 @@ done
 PRIV_DONE=0
 if [ "$PRIV" -eq 1 ]; then
   if sudo -v; then
-    for u in qwen38-sglang qwen38-flash qwen38-keepalive qwen38-dashboard qwen38-memory-guard qwen38-box-settings qwen38-image qwen38-video qwen38-kolibri qwen38-nemotron qwen38-nemotron-super qwen38-flash-local qwen38-ornith-122b qwen38-flash-unsloth qwen38-image-h3 qwen38-transcribe qwen38-lfm25 qwen38-lfm3 qwen38-inkling qwen38-muse-glimmer qwen38-qwen4-35b qwen38-qwen4-35b-fp8 qwen38-cyber-frost-35b qwen38-deepseek-v41 qwen38-mistral-5-nano qwen38-embed qwen38-clipstral qwen38-ocr qwen38-speech opencode-web; do
-      sudo systemctl disable --now "$u.service" 2>/dev/null || true
+    # Check orphaned services first. An active one must not take down
+    # the cockpit or another engine on every attempt to uninstall.
+    missing=()
+    for u in "${service_units[@]}"; do
+      [ -e "$SYSTEMD_DIR/$u" ] || missing+=("$u")
     done
+    check_stopped "${missing[@]}"
+    # Keep the cockpit and memory protection while an engine can still
+    # fail to stop. Recheck the engines after the cockpit has stopped.
+    engines=(qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-embed.service qwen38-clipstral.service qwen38-ocr.service qwen38-speech.service opencode-web.service)
+    stop_group "${engines[@]}"
+    stop_group qwen38-dashboard.service qwen38-keepalive.service qwen38-box-settings.service
+    check_stopped "${engines[@]}"
+    stop_group qwen38-memory-guard.service
+    check_stopped "${service_units[@]}"
     docker rm -f qwen38-sglang qwen38-sglang-run qwen38-flash qwen38-kolibri qwen38-nemotron qwen38-nemotron-super qwen38-flash-local qwen38-ornith-122b qwen38-flash-unsloth qwen38-transcribe qwen38-lfm25 qwen38-lfm3 qwen38-inkling qwen38-muse-glimmer qwen38-qwen4-35b qwen38-qwen4-35b-fp8 qwen38-cyber-frost-35b qwen38-deepseek-v41 qwen38-mistral-5-nano qwen38-embed qwen38-clipstral qwen38-ocr 2>/dev/null || true
     # The GPU clock cap the cockpit set, lifted now that the cockpit is stopped (it can no longer set it
     # again) and before its sudoers lines go: left, it held until the next reboot with nothing to say it.
@@ -360,17 +418,21 @@ if [ "$PRIV" -eq 1 ]; then
     # after an uninstall is the one leftover that is not merely clutter.
     sudo rm -rf "$ROOT_LIB"; sudo rm -f "$BOX_KEPT" "$SUDOERS_FILE" "$PYSPY_WRAPPER"
     sudo systemctl daemon-reload
-    # The text lane the box had at boot last (lanes.sh) names nothing once its unit is gone, and install.sh reads it:
-    # with the config kept, a new install cut before its unit was enabled passed for a box whose boot lane somebody took
-    # away, which an update leaves with none (install.sh, STARTS_NONE).
-    rm -f "$CONFIG_DIR/text-lane" "$CONFIG_DIR/text-lane-sglang" "$CONFIG_DIR/text-lane-before" "$CONFIG_DIR/lane-before-image" "$CONFIG_DIR/lane-before-video" "$CONFIG_DIR/lane-before-kolibri"
     PRIV_DONE=1
   else
     echo "NOTE: sudo was refused, so the services, their units and the cockpit's sudoers entry stay,"
     echo "      running as they were. Re-run ./uninstall.sh where sudo works to remove them."
   fi
 else
+  check_stopped "${service_units[@]}"
   docker rm -f qwen38-sglang-run 2>/dev/null || true      # ./lanes/run.sh's foreground engine, if one was left
+fi
+# Also on a retry after the last unit file went. These records belong to
+# the units. Keeping them can restore speech or suppress a new boot lane
+# on the next install with a retained config (install.sh, STARTS_NONE).
+if [ "$PRIV" -eq 0 ] || [ "$PRIV_DONE" -eq 1 ]; then
+  rm -f "$CONFIG_DIR/speech.restore" "$CONFIG_DIR/speech.unproved" "$CONFIG_DIR/speech.reload"
+  rm -f "$CONFIG_DIR/text-lane" "$CONFIG_DIR/text-lane-sglang" "$CONFIG_DIR/text-lane-before" "$CONFIG_DIR/lane-before-image" "$CONFIG_DIR/lane-before-video" "$CONFIG_DIR/lane-before-kolibri"
 fi
 # The image lane's runtime is the user's, not root's: no sudo, and the 31 GiB checkpoint
 # stays in the HF cache with every other checkpoint, which this script reports separately.
@@ -434,16 +496,17 @@ if [ -n "$DSV_BASE" ] && [ -n "$DSV_WINDOW" ] && [ -f "$DEEPSEEK_V41_DIR/$DSV_BA
     rm -f "$DEEPSEEK_V41_DIR/.checked/$DSV_BASE" "$DEEPSEEK_V41_DIR/.checked"/pins-*
   fi
 fi
-# The oc and claude-local launchers, only if they are ours (never a foreign oc binary)
-if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/oc" 2>/dev/null; then
-  rm -f "$HOME/.local/bin/oc"
-fi
-if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/claude-local" 2>/dev/null; then
-  rm -f "$HOME/.local/bin/claude-local"
-fi
-# The Mistral 5 Nano lane's file in Mistral Vibe's settings (docs/vibe.md) goes with the lane, and stays with it when sudo was refused
-if [ ! -f "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" ]; then
-  python3 -IB "$REPO_DIR/clients/vibe-gen.py" --remove || echo "NOTE: could not take the lane out of Vibe's settings; run ./clients/vibe-gen.py --remove by hand"
+# Keep the clients with the services when sudo was refused.
+if [ "$PRIV" -eq 0 ] || [ "$PRIV_DONE" -eq 1 ]; then
+  for launcher in "$HOME/.local/bin/oc" "$HOME/.local/bin/claude-local"; do
+    if [ -f "$launcher" ] && grep -qsF 'dgx-spark-qwen38' "$launcher"; then
+      rm -f "$launcher"
+    fi
+  done
+  if [ ! -f "$SYSTEMD_DIR/qwen38-mistral-5-nano.service" ] && [ -f "$VIBE_FILE" ]; then
+    python3 -IB "$REPO_DIR/clients/vibe-gen.py" --remove \
+      || die "could not update Vibe's settings. Keeping the API key. Check $VIBE_FILE and rerun ./uninstall.sh"
+  fi
 fi
 if [ "$PRIV_DONE" -eq 1 ]; then
   echo "services removed."
@@ -464,9 +527,16 @@ if [ "$PURGE_CONFIG" -eq 1 ]; then
   # points at a file that is gone, and the providers install.sh writes read the API key
   # this deletes (reference box, 2026-09-23: "bad file reference"). They go first.
   for f in "${OC_USER_CFGS[@]}"; do
-    if ! grep -qsF '.config/qwen38/api-key' "$f"; then continue; fi
-    python3 "$REPO_DIR/clients/oc-merge-limits.py" "$f" --remove-providers "$CONFIG_DIR/api-key" \
-      || echo "NOTE: $f still reads $CONFIG_DIR/api-key: remove those providers by hand, or opencode will not start."
+    [ -e "$f" ] || continue
+    if [ -f "$f" ]; then
+      if grep -qsF '{file:' "$f"; then
+        if python3 -IB "$REPO_DIR/clients/oc-merge-limits.py" "$f" --remove-providers "$CONFIG_DIR/api-key"; then continue; fi
+      elif [ "$?" -eq 1 ]; then
+        continue
+      fi
+    fi
+    echo "ERROR: could not clear OpenCode references in $f. Keeping $CONFIG_DIR/api-key. Check that file and rerun ./uninstall.sh --yes." >&2
+    exit 1
   done
   # The engine container runs as root and writes its compile cache here (the
   # .../sglang-cache:/cache mount), in directories that are root's: a plain rm died on
@@ -483,7 +553,7 @@ if [ "$PURGE_CONFIG" -eq 1 ]; then
 else
   [ "${KEPT_SAID:-0}" -eq 1 ] || echo "config kept at ~/.config/qwen38 (delete manually or re-run with --yes)."
   for f in "${OC_USER_CFGS[@]}"; do
-    if grep -qsF '.config/qwen38/api-key' "$f"; then
+    if [ -f "$f" ] && grep -qsF '.config/qwen38/api-key' "$f"; then
       echo "opencode's config ($f) still lists this box's providers: they answer again after ./install.sh."
     fi
   done

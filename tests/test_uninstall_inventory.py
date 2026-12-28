@@ -67,8 +67,11 @@ class UninstallKnowsEveryResidue(unittest.TestCase):
         # Presence anywhere in the file proved nothing, since a container's name is a
         # prefix of its unit's (found in review, 2026-09-24).
         priv = _between(ui, "  if sudo -v; then\n", "\n  else\n")
-        cls.disabled = {f"{u}.service" for u in re.findall(
-            r"for u in (.*?); do\n\s*sudo systemctl disable --now \"\$u\.service\"", priv)[0].split()}
+        # The multi-unit sandbox also checks the actual commands and their order.
+        cls.disabled = set(re.findall(
+            r'engines=\((.*?)\)\n\s*stop_group "\$\{engines\[@\]\}"', priv)[0].split())
+        for group in re.findall(r"^\s*stop_group (qwen38-.*)$", priv, re.M):
+            cls.disabled.update(group.split())
         cls.unit_files = set(re.findall(r"^\s*sudo rm -f (.*)$", priv, re.M)[0].replace(
             '"$SYSTEMD_DIR/', " ").replace('"', " ").split())
         cls.removed_priv = set(re.findall(r"^\s*docker rm -f (.*?) 2>/dev/null", priv, re.M)[0].split())

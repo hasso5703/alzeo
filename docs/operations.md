@@ -35,10 +35,36 @@ journalctl -u qwen38-keepalive -f       # one line per proxied request (bytes, f
 ./bench/bench-matrix.sh                       # per-workload profile, works on any engine
 ./uninstall.sh --list                   # inventory: everything any version of this repo left here, with sizes
 # one model, engine image, runtime, table or cache, the rest kept: its Delete in the cockpit's Library view
-./uninstall.sh                          # removes services + config; prints reclaim commands for data it found
+./uninstall.sh                          # removes services, prompts for config on a terminal, prints data reclaim commands
 ./uninstall.sh --yes                    # same, and deletes ~/.config/qwen38 (API key) without asking; opencode's config loses this box's providers
 # the images the installer pulls by digest are tagged qwen38-pinned:<lane>-<digest>, so a docker image prune leaves them alone
 ```
+
+Finish any running jobs before uninstalling. A speech update holds a lock
+until its audio check finishes. Uninstall checks the engines before
+disabling the memory guard. If systemd cannot confirm a stop, still lists
+a main or control process, or shows a queued job, removal stops before
+deleting service files. This includes services whose unit files are gone.
+Some services may already be stopped or disabled. Check the named service
+with `systemctl status`, resolve the problem and rerun `./uninstall.sh`.
+Ask the administrator for help if a system service outlived its unit file.
+You can still inspect the installation with `./uninstall.sh --list`.
+
+If sudo is refused, the services, their launchers and the Vibe
+settings stay in place.
+Before deleting the API key, uninstall checks the three standard
+OpenCode files under `~/.config/opencode/` (config.json, opencode.json
+and opencode.jsonc). OpenCode 1 can fail to start even for another
+provider if a file reference points to a missing key. This can happen
+even in an inline or block comment. If an edit fails, would remove a
+symlink, or would leave a reference to a file in the box's config
+directory, uninstall keeps the key and names the config to check.
+Uninstall backs up a config before editing it. If only Alzeo providers
+were present, a custom compaction rule such as setting `auto` to
+`false` keeps the config in place after the provider edit.
+Resolve any remaining references locally, then rerun
+`./uninstall.sh --yes` to finish. Services may already be gone. Check
+project configs and alternate config locations yourself before removal.
 
 What the box does when an engine dies or restarts (the start guard, requests held through
 the boot, a server left without its scheduler) is in [engine-restarts.md](engine-restarts.md).
