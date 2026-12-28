@@ -1241,6 +1241,66 @@ class ReasoningTest(unittest.TestCase):
                     self.assertTrue(guard.copies_request(dict(messages=messages)))
             self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content="AZ Z " + term[1])])))
 
+    def test_large_copy_handoff_and_cpu_budget_follow_the_actual_worker(self):
+        m = self.proxy
+        request = json.dumps(dict(model="qwen3.8-flash-next", stream=True,
+                                  messages=[dict(role="user", content="Calculate the total.")])).encode()
+        cycle = "The invoice is correct and the expense has already been checked. "
+        for flash in (False, True):
+            for size in (0, 524288, 524289, 4194304):
+                with self.subTest(flash=flash, size=size):
+                    raw = request.ljust(size)
+                    guard = self.flash_guard() if flash else m.ReasoningLoopGuard(False)
+                    spool = m._Spool(1024)
+                    lane = m.ReasoningLane(guard, None, raw, spool)
+                    budgets = []
+                    original = m._CopyBudget
+
+                    def budget(*args, **kwargs):
+                        actual = original(*args, **kwargs)
+                        budgets.append(actual)
+                        return actual
+
+                    with patch.object(m, "_CopyBudget", side_effect=budget):
+                        lane.submit((self.flash_chunk if flash else chat)(cycle * 160))
+                        lane.jobs.join()
+                        lane.copy_jobs.join()
+                    self.assertEqual(lane.transferred, size > 524288)
+                    self.assertEqual(spool.get(0), ("loop", b"1"))
+                    self.assertEqual(len(budgets), 1)
+                    self.assertIs(budgets[0].jobs, lane.copy_jobs if lane.transferred else lane.jobs)
+                    self.assertEqual(guard.request_size, len(raw))
+
+    def test_cpu_budget_includes_initial_request_decode(self):
+        m = self.proxy
+        raw = b'{"stream":true,"messages":[{"role":"user","content":"Calculate the total."}]}'
+        cycle = "The invoice is correct and the expense has already been checked. "
+        now = 0
+        original = m.ReasoningLoopGuard.unambiguous
+
+        def delayed(data):
+            nonlocal now
+            result = original(data)
+            if data is raw:
+                now += 25_000_000
+            return result
+
+        for flash in (False, True):
+            guard = self.flash_guard() if flash else m.ReasoningLoopGuard(False)
+            data = json.loads(raw)
+            if flash:
+                data["model"] = "qwen3.8-flash-next"
+                raw = json.dumps(data).encode()
+            spool = m._Spool(1024)
+            lane = m.ReasoningLane(guard, None, raw, spool)
+            lane.serial = 1
+            with (patch.object(m.time, "thread_time_ns", side_effect=lambda: now),
+                  patch.object(m.ReasoningLoopGuard, "unambiguous", side_effect=delayed)):
+                lane.analyze(1, (self.flash_chunk if flash else chat)(cycle * 160))
+            self.assertFalse(lane.active)
+            with self.assertRaises(m.queue.Empty):
+                spool.get(0)
+
     def test_flash_extends_copy_checks_only_for_large_requests_and_a_quiet_worker(self):
         m = self.proxy
         jobs = SimpleNamespace(maxsize=256, qsize=lambda: backlog)

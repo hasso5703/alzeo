@@ -8138,6 +8138,7 @@ class ReasoningLoopGuard:
         self.expected_id = expected_id
         self.flash = bool(expected_id and expected_model == "qwen3.8-flash-next")
         self.request_size = 0
+        self.request_budget = None
         self.trimmed = False
         self.word = None
         self.word_pending = False
@@ -8728,12 +8729,12 @@ class ReasoningLoopGuard:
             n = self.period // 3
             excerpts = (cycle[:n], cycle[n:2*n], cycle[2*n:])
         messages = request.get("messages")
-        deadline = None
+        deadline = self.request_budget or _CopyBudget(self.request_size)
         if self.flash:
             if any(k in request for k in ("response_format", "json_schema", "grammar", "regex", "ebnf",
                                            "structured_outputs", "guided_json", "guided_regex", "guided_grammar")):
                 return True
-            deadline = self.task_deadline = _CopyBudget(self.request_size, ReasoningLane.jobs)
+            self.task_deadline = deadline
         request = self._tool_sources(request, deadline)
         if request is None or (self.flash and self._word_task(request.get("messages"))):
             return True
@@ -8762,7 +8763,7 @@ class ReasoningLoopGuard:
 
     def clear_at_every_phase(self, request, size):
         """Only after a stale, negative copy check. No text leaves this generation."""
-        deadline = _CopyBudget()
+        deadline = _CopyBudget(jobs=self.request_budget.jobs if self.request_budget else None)
         cycle = self.tail[-self.period:]
         compact = "".join(cycle.split())
         if len(compact) < 24 and self.period < 96:
@@ -8787,21 +8788,23 @@ class ReasoningLoopGuard:
         if size * len(anchors) > 96 * 1024 * 1024:
             return False
         request = self._tool_sources(request, deadline)
-        return request is not None and not self._request_contains(request, anchors, (), deadline)
+        return request is not None and not self._request_contains(request, anchors, (), deadline, extra=True)
 
-    def _request_contains(self, request, pieces, excerpts, deadline=None):
+    def _request_contains(self, request, pieces, excerpts, deadline, *, extra=False):
         stack = [request]
         # Isolated metadata cannot match a longer sample. Text blocks
         # still carry partial words across boundaries regardless of size.
         shortest = min(map(len, pieces + excerpts))
         # The extra proof is optional. Limit both the number of fields and
         # the comparisons on many small text blocks, including their metadata.
-        remaining = min(8192, 131072 // len(pieces)) if deadline is not None else None
+        remaining = min(8192, 131072 // len(pieces)) if self.flash or extra else None
         while stack:
             value = stack.pop()
-            if deadline is not None and isinstance(value, (dict, list)):
+            if deadline.expired():
+                return True
+            if remaining is not None and isinstance(value, (dict, list)):
                 remaining -= len(value)
-                if remaining < 0 or deadline.expired():
+                if remaining < 0:
                     return True
             if isinstance(value, dict):
                 stack.extend(value.values())
@@ -8832,10 +8835,12 @@ class ReasoningLoopGuard:
                             carry = result_tail = ""
                         stack.append(block)
                         continue
-                    if deadline is not None:
+                    if remaining is not None:
                         remaining -= len(block) + (len(text) if nested else 0)
-                        if remaining < 0 or (nested and deadline.expired()):
+                        if remaining < 0:
                             return True
+                    if nested and deadline.expired():
+                        return True
                     stack.extend(v for k, v in block.items() if k != key)
                     in_result = in_result or block.get("type") == "tool_result"
                     if result_tail and block.get("role") == "user":
@@ -8856,7 +8861,7 @@ class ReasoningLoopGuard:
             elif (isinstance(value, str) and len(value) >= shortest
                   and self._copied(value, "", pieces, excerpts, deadline)[0]):
                 return True
-        return deadline is not None and deadline.expired()
+        return deadline.expired()
 
     @staticmethod
     def _table_run(lines):
@@ -9140,8 +9145,7 @@ class ReasoningLane:
             if hit is None:
                 self.guard = None
             elif hit and self.active and serial == self.serial:
-                if (not self.transferred and getattr(self.guard, "flash", False)
-                        and len(self.raw) > 524288):
+                if not self.transferred and len(self.raw) > 524288:
                     # Hand off ALL subsequent records in order, never just
                     # the slow check. Only one worker owns the guard at once.
                     # A dropped record invalidates this stream in _run.
@@ -9169,14 +9173,16 @@ class ReasoningLane:
             if self.active and serial == self.serial and not self.guard.word_pending:
                 self.spool.put("loop", str(serial).encode(), capped=False)
             return
+        # Charge decoding and copy checks to the same worker's CPU
+        # budget, including on Nano. No producer waits on this queue.
+        self.guard.request_size = len(raw)
+        budget = self.guard.request_budget = _CopyBudget(len(raw), self.copy_jobs if self.transferred else self.jobs)
         args = ReasoningLoopGuard.unambiguous(raw)
-        if getattr(self.guard, "flash", False):
-            self.guard.request_size = len(raw)
-        if (not isinstance(args, dict) or args.get("stream") is not True
+        if (budget.expired() or not isinstance(args, dict) or args.get("stream") is not True
                 or type(args.get("n", 1)) is not int or args.get("n", 1) != 1
                 or (self.guard.expected_id is not None and args.get("model") != self.guard.expected_model)
                 or args.get("best_of")
-                or self.guard.copies_request(args)):
+                or self.guard.copies_request(args) or budget.expired()):
             self.guard = None
             if self.observer is None:
                 self.active = False
