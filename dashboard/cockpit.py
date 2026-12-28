@@ -6230,6 +6230,21 @@ def apply_pending_locked(unit: str):
             if template and not interrupted:
                 marker.mkdir(mode=0o700)
                 armed = True
+            if template:
+                # The loaded service can still be older than lane-head.
+                # Ask under the same block as install.sh and switch-model.sh.
+                safe = subprocess.run(
+                    ["bash", "-c", 'set -u; REPO_DIR=$1; CONFIG_DIR=$2; LANES_UNIT_DIR=$3; '
+                     '. "$REPO_DIR/lanes/lanes.sh" && unit_pair_start_safe "$4"',
+                     "x", str(REPO_DIR), str(CONFIG_DIR), str(UNIT_DIR), unit],
+                    capture_output=True, timeout=30)
+                if (not our_wait() or on_disk() != original or payload.read_bytes() != candidate
+                        or pending_template_file(template) != current):
+                    return refused
+                if safe.returncode:
+                    restore_proof()
+                    return False, [f"{unit}: could not confirm a safe start. Let any startup finish, then retry. "
+                                   "If the service is out of date, finish ./install.sh. The wait is kept."], {"ok": False}
             # A timed-out sudo may leave an install process that finishes
             # after we read the unit. Keep the start blocked on that path.
             uncertain = not launch

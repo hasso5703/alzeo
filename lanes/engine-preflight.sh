@@ -459,6 +459,31 @@ give_up() {  # $1 the reason; returns only when this start is not given up
   printf '%s\n' "$1" > "$STATE_DIR/refused"
 }
 
+# The service manager may still hold a command from before v1.70.2,
+# without lane-head, even after the installer replaced the unit on disk.
+# Refuse it before the GPU wait and check again after a successful wait.
+# Newer commands refuse in ExecStart, where exit 78 also stops retries.
+check_pair(){
+  local pair_dir block proof first cmd
+  # -- main lanes only: side lanes cannot read the config directory --
+  if [[ -z $MODE && ( "$LANE" == qwen38-sglang.service || "$LANE" == qwen38-flash.service ) ]]; then
+    pair_dir="$(dirname -- "$0")" || exit 78
+    block="$pair_dir/.start-$LANE/applying"
+    proof="$pair_dir/pending/$LANE.base"
+    if [ -e "$block" ] || [ -L "$block" ] ||
+       { [ -f "$proof" ] && [ ! -L "$proof" ] && IFS= read -r -n 9 first < "$proof" && [ "$first" = applying ]; }; then
+      if [ ! -f "$pair_dir/lane-head.sh" ] ||
+         ! cmd="$(timeout -k 2 4 "$SYSTEMCTL" show -p ExecStart --value "$LANE" 2>/dev/null)" ||
+         [[ "$cmd" != *"$pair_dir/lane-head.sh $LANE "* ]]; then
+        echo "preflight: $LANE update in progress or interrupted. Finish ./install.sh before restarting." >&2
+        exit 78
+      fi
+    fi
+  fi
+  # -- end of main lanes only --
+}
+
+check_pair
 start=$SECONDS; said=""; oth=""
 while :; do
   reason=""
@@ -474,6 +499,7 @@ while :; do
     fi
   fi
   if [ -z "$reason" ]; then
+    check_pair
     # Nano can be loaded temporarily while a different lane remains the
     # startup choice. A direct Start or reboot bypasses switch-model.sh.
     # -- main lanes only: a lane beside (MODE beside) runs this script from a read-only view of the config folder that

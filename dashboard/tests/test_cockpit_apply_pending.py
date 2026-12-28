@@ -751,6 +751,42 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         (self.pdir / installed.name).write_text(f"{command} --chat-template /out/{name}\n")
         return unit, installed, template
 
+    def test_wait_retained_while_an_older_service_is_already_starting(self):
+        import hashlib
+        import tempfile
+        from unittest.mock import patch
+        unit, installed, template = self.pair()
+        cfg = self.cp.CONFIG_DIR
+        marker = cfg / (".start-" + unit) / "applying"
+        shutil.copyfile(REPO / "lanes/engine-preflight.sh", cfg / "engine-preflight.sh")
+        installed.write_text(f"[Service]\nExecStartPre=/bin/bash {cfg}/engine-preflight.sh {unit}\nExecStart=old\n")
+        base = self.pdir / (unit + ".base")
+        base.write_text(hashlib.sha256(installed.read_bytes()).hexdigest() + "\n")
+        watched = [installed, template, base, self.pdir / unit]
+        before = [f.read_bytes() for f in watched]
+        with tempfile.TemporaryDirectory(dir=self.tmp) as tmp:
+            manager = Path(tmp) / "systemctl"
+            manager.write_text("""#!/bin/bash
+test -d "$CHECK_MARKER" || exit 1
+case "$*" in
+  *ActiveState,SubState,InvocationID*) printf '%s\\n' ActiveState=activating SubState=start-pre; touch "$OBSERVED" ;;
+  *ExecStart*) echo old ;;
+  *ActiveState*) echo activating; touch "$OBSERVED" ;;
+  *SubState*) echo start-pre ;;
+  *) exit 1 ;;
+esac
+""")
+            manager.chmod(0o700)
+            path = Path(tmp) / "observed"
+            with patch.dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"],
+                            CHECK_MARKER=str(marker), OBSERVED=str(path)):
+                job = self.act(unit)
+            self.assertTrue(path.is_file())
+            self.assertEqual(job.status, "failed")
+        self.assertEqual([f.read_bytes() for f in watched], before)
+        self.assertFalse(marker.exists())
+        self.assertFalse(self.calls)
+
     def pending_draft(self):
         draft = self.hf / "hub/models--org--draft/snapshots/abc"
         draft.mkdir(parents=True)

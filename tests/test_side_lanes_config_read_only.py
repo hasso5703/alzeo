@@ -129,12 +129,15 @@ class SideLanesConfigReadOnly(unittest.TestCase):
                 self.assertIn(PREFLIGHT, values(lines, "ExecStartPre"))
                 self.assertFalse(hidden(lines, PREFLIGHT))
         script = (REPO / "lanes/engine-preflight.sh").read_text()
-        # the client refresh after a temporary Nano reads the config folder, in a block only a main lane enters (its MODE
-        # empty, a lane beside's "beside"): out of that block, nothing beside the script is read
+        # The client refresh and the interrupted install check read the config folder
+        # only for a main lane. A side lane's MODE is "beside", never empty.
         main = re.findall(r"# -- main lanes only:.*?# -- end of main lanes only --", script, re.S)
-        self.assertEqual(len(main), 1)
-        self.assertRegex(main[0], r"\n\s*if \[\[ -z \$MODE && ")
-        script = script.replace(main[0], "")
+        self.assertEqual(len(main), 2)
+        self.assertEqual(sum("nano-client-on-start" in block for block in main), 1)
+        self.assertEqual(sum("applying" in block for block in main), 1)
+        for block in main:
+            self.assertRegex(block, r"\n\s*if \[\[ -z \$MODE && ")
+            script = script.replace(block, "")
         self.assertNotIn("api-key", script)
         self.assertNotIn(".config", script)
         self.assertNotRegex(script, r"\bdirname\b|BASH_SOURCE")

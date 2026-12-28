@@ -941,6 +941,66 @@ unit_pair_held(){
     [[ "$start" -ef "/proc/self/fd/$pending_start_fd" ]] &&
     [ ! -L "$start/applying" ] && [ ! -L "$start/applying/installer" ]
 }
+# Check after posting the block, before touching anything the engine reads.
+# A pending start may already have passed the old preflight. The loaded
+# command, not the file on disk, tells us which guard will run next.
+unit_pair_start_safe(){
+  local unit="$1" file="$LANES_UNIT_DIR/$1" cmd state="" sub="" invocation="" port status snapshot key value
+  case "$unit" in qwen38-sglang.service|qwen38-flash.service) ;; *) return 1 ;; esac
+  [ -e "$file" ] || [ -L "$file" ] || return 0
+  [ -f "$file" ] && [ -r "$file" ] || return 1
+  # A nonstandard spelling of the managed hook must not look like a unit
+  # with no hook at all. Never assume a read error meant no match.
+  if grep -Eq '^[[:space:]]*ExecStart(Pre)?[[:space:]]*=.*(engine-preflight|lane-head)\.sh' "$file"; then
+    :
+  else
+    [ "$?" = 1 ] || return 1
+    return 0
+  fi
+  if [ -L "$CONFIG_DIR/lane-head.sh" ] || ! cmp -s "$REPO_DIR/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"; then
+    echo "ERROR: run ./install.sh first to update lane-head.sh." >&2
+    return 1
+  fi
+  cmd="$(timeout -k 2 4 systemctl show -p ExecStart --value "$unit")" && [ -n "$cmd" ] || return 1
+  [[ "$cmd" != *"$CONFIG_DIR/lane-head.sh $unit "* ]] || return 0
+  if [ -L "$CONFIG_DIR/engine-preflight.sh" ] ||
+     ! cmp -s "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" ||
+     ! awk -v hook="$CONFIG_DIR/engine-preflight.sh" -v unit="$unit" '
+       !sub(/^[[:space:]]*ExecStartPre[[:space:]]*=[[:space:]]*/, "") { next }
+       $1 == "/bin/bash" && $2 == hook && $3 == unit && NF == 3 { ok=1 }
+       END { exit !ok }
+     ' "$file"; then
+    echo "ERROR: run ./install.sh first to update engine-preflight.sh and the service." >&2
+    return 1
+  fi
+  snapshot="$(timeout -k 2 4 systemctl show -p ActiveState,SubState,InvocationID "$unit")" || return 1
+  while IFS='=' read -r key value; do
+    case "$key" in ActiveState) state=$value ;; SubState) sub=$value ;; InvocationID) invocation=$value ;; esac
+  done <<< "$snapshot"
+  case "$state" in
+    inactive|failed) return 0 ;;
+    activating)
+      # There is no live start between automatic attempts. The next one
+      # runs the new preflight and sees the marker.
+      case "$sub" in auto-restart|auto-restart-queued) return 0 ;; *) return 1 ;; esac ;;
+    active)
+      # Type=simple can be active long before the engine has read the
+      # template. Let an already serving engine stay up during an update.
+      [ "$sub" = running ] && [ -n "$invocation" ] || return 1
+      if [ "$unit" = qwen38-flash.service ]; then
+        cmd="$(cat "$CONFIG_DIR/launch-flash.sh")" || return 1
+      fi
+      local port_arg="--port[[:space:]]+([1-9][0-9]{0,4})([[:space:]']|$)"
+      [[ "$cmd" =~ $port_arg ]] || return 1
+      port="${BASH_REMATCH[1]}"
+      (( port <= 65535 )) || return 1
+      status="$(curl -q --noproxy '*' -fsS -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null)" &&
+        [ "$status" = 200 ] &&
+        status="$(timeout -k 2 4 systemctl show -p ActiveState,SubState,InvocationID "$unit")" &&
+        [ "$status" = "$snapshot" ] ;;
+    *) return 1 ;;
+  esac
+}
 unit_pair_mark(){
   local marker="$CONFIG_DIR/.start-$1/applying" hint stage
   unit_pair_held "$1" || return 1
@@ -955,9 +1015,19 @@ unit_pair_mark(){
     fi
     [ ! -e "$marker" ] && [ ! -L "$marker" ] && mv -T -- "$stage" "$marker" || return 1
     unit_pair_created=1
-  elif [ ! -d "$marker/installer" ]; then
-    mkdir -m 700 -- "$marker/installer" || return 1
   fi
+  # An existing block may belong to a cockpit retry or identify a kept
+  # checkpoint. Do not take it over until the update can actually proceed.
+  if ! unit_pair_start_safe "$1"; then
+    echo "ERROR: could not confirm a safe start for $1. Let any startup finish, then retry." >&2
+    if (( unit_pair_created )); then
+      unit_pair_clear "$1" || return 1
+      unit_pair_created=0
+    fi
+    return 1
+  fi
+  unit_pair_held "$1" || return 1
+  [ -d "$marker/installer" ] || mkdir -m 700 -- "$marker/installer" || return 1
   if [ -n "$unit_kept_template" ]; then
     unit_kept_matches "$marker" || return 1
   else

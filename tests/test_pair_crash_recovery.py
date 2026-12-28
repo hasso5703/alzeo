@@ -83,6 +83,169 @@ python3(){
     INSTALL, 'TMP_UNIT="$(mktemp)"; RENDERED+=', "# Cross-engine switch:")
 
 
+class OlderUnit(unittest.TestCase):
+    """The manager can still have a pre-lane-head command after the on-disk unit changed."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.cfg = self.home / "cfg"
+        self.cfg.mkdir()
+        for script in ("engine-preflight.sh", "lane-head.sh"):
+            (self.cfg / script).write_bytes((ROOT / "lanes" / script).read_bytes())
+        self.env = {"HOME": tmp.name, "TMPDIR": tmp.name, "REPO_DIR": str(ROOT),
+                    "PATH": f"{tmp.name}:/usr/bin:/bin", "CONFIG_DIR": str(self.cfg), "LANES_UNIT_DIR": tmp.name}
+        (self.home / "mem").write_text("MemTotal: 134217728 kB\nMemFree: 132120576 kB\nMemAvailable: 132120576 kB\n")
+        for unit in (SGL, FLASH):
+            (self.home / unit).write_text(
+                f"ExecStartPre=/bin/bash {self.cfg}/engine-preflight.sh {unit}\n"
+                f"ExecStart=/bin/bash {self.cfg}/lane-head.sh {unit} http://127.0.0.1:30001/health\n")
+        (self.cfg / "launch-flash.sh").write_text("#!/bin/bash\nexec true --port 30000\n")
+        self.stub("systemctl", r'''
+case "$*" in
+  *NRestarts*) echo 0 ;;
+  *ActiveState,SubState,InvocationID*)
+    state=$LIVE
+    sub=start-pre
+    invocation=1111
+    if [[ "$LIVE" == active ]]; then sub=running; fi
+    if [[ "$LIVE" == auto-restart* ]]; then state=activating; sub=$LIVE; fi
+    if [[ -e "$HOME/restarted" ]]; then invocation=2222; fi
+    if [[ -e "$HOME/drained" ]]; then state=deactivating; sub=stop; fi
+    printf 'SubState=%s\nActiveState=%s\nInvocationID=%s\n' "$sub" "$state" "$invocation" ;;
+  *ExecStart*) case "$LIVE" in
+       modern) echo "{ argv[]=/bin/bash $CONFIG_DIR/lane-head.sh ${!#} http://127.0.0.1:30000/health ; }" ;;
+       unknown) exit 1 ;;
+       *) echo "{ argv[]=/bin/bash -c exec docker run --port 30000 ; }" ;;
+     esac ;;
+  *ActiveState*) echo "$LIVE" ;;
+  *InvocationID*) if [[ -e "$HOME/restarted" ]]; then echo 2222; else echo 1111; fi ;;
+  *SubState*) echo start-pre ;;
+  *) exit 99 ;;
+esac
+''')
+        self.stub("curl", r'''
+[[ "$*" == *"http://127.0.0.1:30000/health"* ]] || exit 99
+echo checked >> "$HOME/probed"
+if [[ "$REPLY_KIND" == restart ]]; then touch "$HOME/restarted"; fi
+if [[ "$REPLY_KIND" == draining ]]; then touch "$HOME/drained"; printf 200; exit; fi
+[[ "$REPLY_KIND" != busy ]] || exit 7
+if [[ "$REPLY_KIND" == restart ]]; then printf 200; else printf '%s' "$REPLY_KIND"; fi
+''')
+
+    def stub(self, name, content):
+        script = self.home / name
+        script.write_text("#!/bin/bash\nset -eu\n" + content)
+        script.chmod(0o700)
+
+    def run_guard(self, unit, live, smi="/bin/true", *mode):
+        env = dict(self.env, LIVE=live, QWEN38_PREFLIGHT_SMI=smi, QWEN38_PREFLIGHT_WAIT_S="0",
+                   QWEN38_PREFLIGHT_MEMINFO=str(self.home / "mem"), QWEN38_PREFLIGHT_PROC=str(self.home),
+                   QWEN38_PREFLIGHT_LLAMACPP_CONTAINER="empty", QWEN38_PREFLIGHT_DOCKER="/bin/false")
+        return subprocess.run(["bash", str(self.cfg / "engine-preflight.sh"), unit, *mode], cwd=self.home, env=env,
+                              capture_output=True, timeout=7, text=True)
+
+    def test_only_the_current_manager_command_can_defer_to_lane_head(self):
+        for unit in (SGL, FLASH):
+            with self.subTest(unit=unit):
+                marker = self.cfg / (".start-" + unit) / "applying"
+                marker.mkdir(parents=True)
+                for state, rc in (("inactive", 78), ("unknown", 78), ("modern", 0)):
+                    p = self.run_guard(unit, state)
+                    self.assertEqual(p.returncode, rc, p.stdout + p.stderr)
+                marker.rmdir()
+                marker.symlink_to("missing")
+                self.assertEqual(self.run_guard(unit, "inactive").returncode, 78)
+                marker.unlink()
+                proof = self.cfg / "pending" / (unit + ".base")
+                proof.parent.mkdir(exist_ok=True)
+                proof.write_text("applying\n")
+                self.assertEqual(self.run_guard(unit, "inactive").returncode, 78)
+                proof.write_text("ordinary wait\n")
+                self.assertEqual(self.run_guard(unit, "inactive").returncode, 0)
+
+    def mark(self, unit, live, reply):
+        return subprocess.run(["bash", "-c", r'''
+set -euo pipefail
+. "$REPO_DIR/lanes/lanes.sh"
+unit_install_lock "$1"
+unit_pair_mark "$1"
+unit_pair_clear "$1"
+''', "test", unit], cwd=self.home, env=dict(self.env, LIVE=live, REPLY_KIND=reply),
+                              capture_output=True, timeout=10, text=True)
+
+    def test_older_start_must_finish_before_a_writer_changes_the_template(self):
+        for unit in (SGL, FLASH):
+            for live, reply, ok in (("inactive", "", True), ("failed", "", True), ("activating", "", False),
+                                    ("modern", "", True), ("unknown", "", False), ("active", "busy", False),
+                                    ("active", "302", False), ("active", "503", False), ("active", "200", True),
+                                    ("active", "restart", False)):
+                with self.subTest(unit=unit, live=live, reply=reply):
+                    probe = self.home / "probed"
+                    probe.unlink(missing_ok=True)
+                    (self.home / "restarted").unlink(missing_ok=True)
+                    p = self.mark(unit, live, reply)
+                    self.assertEqual(p.returncode == 0, ok, p.stdout + p.stderr)
+                    self.assertEqual(probe.exists(), live == "active")
+                    self.assertFalse((self.cfg / (".start-" + unit) / "applying").exists())
+
+    def test_an_outdated_start_hook_cannot_protect_a_switch(self):
+        for script in ("engine-preflight.sh", "lane-head.sh"):
+            with self.subTest(script=script):
+                hook = self.cfg / script
+                hook.write_text("exit 0\n")
+                self.assertNotEqual(self.mark(SGL, "inactive", "").returncode, 0)
+                hook.write_bytes((ROOT / "lanes" / script).read_bytes())
+
+    def test_refusing_a_busy_replacement_leaves_the_original_retry_intact(self):
+        for unit in (SGL, FLASH):
+            marker = self.cfg / (".start-" + unit) / "applying"
+            marker.mkdir(parents=True)
+            self.assertNotEqual(self.mark(unit, "activating", "").returncode, 0)
+            self.assertEqual(list(marker.iterdir()), [], "cockpit wait turned into an install")
+
+    def test_refused_replacement_does_not_consume_a_custom_retry(self):
+        for unit in (SGL, FLASH):
+            marker = self.cfg / (".start-" + unit) / "applying"
+            proof = marker / "installer" / ("kept-" + "7" * 64)
+            proof.mkdir(parents=True, exist_ok=True)
+            self.assertNotEqual(self.mark(unit, "activating", "").returncode, 0)
+            self.assertTrue(proof.is_dir(), "custom context lost its retry proof")
+
+    def test_an_old_start_reports_a_block_before_waiting_for_other_gpu_users(self):
+        self.stub("smi", 'touch "$HOME/gpu"; exit 1')
+        (self.cfg / (".start-" + SGL) / "applying").mkdir(parents=True)
+        p = self.run_guard(SGL, "inactive", str(self.home / "smi"))
+        self.assertEqual(p.returncode, 78, p.stderr + p.stdout)
+        self.assertFalse((self.home / "gpu").exists())
+        self.assertEqual(self.run_guard(SGL, "inactive", "/bin/true", "beside").returncode, 0)
+
+    def test_a_wait_that_arrives_during_the_gpu_probe_is_still_seen(self):
+        self.stub("smi", f'mkdir -p "$CONFIG_DIR/.start-{SGL}/applying"')
+        self.assertEqual(self.run_guard(SGL, "inactive", str(self.home / "smi")).returncode, 78)
+
+    def test_a_managed_service_with_different_whitespace_cannot_bypass_the_check(self):
+        for unit in (SGL, FLASH):
+            file = self.home / unit
+            file.write_text(file.read_text().replace("ExecStartPre=", " ExecStartPre =  "))
+            self.assertNotEqual(self.mark(unit, "activating", "").returncode, 0)
+
+    def test_a_modern_loaded_command_uses_its_own_guard(self):
+        (self.cfg / "engine-preflight.sh").write_text("exit 0\n")
+        self.assertEqual(self.mark(SGL, "modern", "").returncode, 0)
+        (self.cfg / "lane-head.sh").write_text("exit 0\n")
+        self.assertNotEqual(self.mark(SGL, "modern", "").returncode, 0)
+
+    def test_a_queued_attempt_does_not_hold_a_legacy_migration(self):
+        for sub in ("auto-restart", "auto-restart-queued"):
+            with self.subTest(sub=sub):
+                self.assertEqual(self.mark(SGL, sub, "").returncode, 0)
+
+    def test_a_health_response_after_shutdown_began_is_not_enough(self):
+        self.assertNotEqual(self.mark(SGL, "active", "draining").returncode, 0)
+
+
 class PairCrashRecovery(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
