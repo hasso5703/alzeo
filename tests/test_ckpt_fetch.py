@@ -80,6 +80,8 @@ def snapshot_download(repo, revision=None, local_files_only=False, allow_pattern
                 raise wrapped from OSError(28, detail)
             if error == "access":
                 raise wrapped from PermissionError(13, detail, "/cache/PRIVATE")
+            if error == "readonly":
+                raise wrapped from OSError(30, detail, "/cache/PRIVATE")
             if error == "denied":
                 raise wrapped from PermissionError(13, detail)
             if error == "connect":
@@ -383,8 +385,9 @@ class Resumes(unittest.TestCase):
                 ("401", "HTTP 401", "access"), ("403", "HTTP 403", "access"),
                 ("404", "HTTP 404", "revision"), ("429", "HTTP 429", "rate"),
                 ("503", "HTTP 503", "retry"), ("disk", "ENOSPC", "space"),
-                ("access", "EACCES", "cache"), ("denied", "EACCES", "PermissionError"),
-                ("connect", "EPERM", "connection"), ("chunked", "ChunkedEncodingError", "connection"),
+                ("access", "EACCES", "permissions"), ("readonly", "EROFS", "write access"),
+                ("denied", "EACCES", "PermissionError"), ("connect", "EPERM", "connection"),
+                ("chunked", "ChunkedEncodingError", "existing cache"),
                 ("dns", "gaierror", "DNS"), ("timeout", "TimeoutError", "connection"),
                 ("cert", "SSLCertVerificationError", "certificate")):
             with self.subTest(fault=fault):
@@ -404,6 +407,10 @@ class Resumes(unittest.TestCase):
                     self.assertNotRegex(out + err, r"EPERM|write access")
                 if fault in ("denied", "connect"):
                     self.assertNotIn("cache", err.lower())
+                if fault == "denied":
+                    self.assertNotIn("connection", err.lower())
+                if fault == "access":
+                    self.assertNotIn("write access", err.lower())
                 if fault == "chunked":
                     self.assertIn("ProtocolError, IncompleteRead", err)
 

@@ -196,18 +196,21 @@ def download_failure(exc):
                 names.append(label)
             if label in ("ENOSPC", "EDQUOT"):
                 hint = "Check free space and the quota on the cache filesystem."
-            # A blocked connect() can also return EACCES or EPERM.
-            elif label == "EROFS" or (label in ("EACCES", "EPERM") and exc.filename is not None):
+            elif label == "EROFS":
                 hint = "Check write access to the cache."
+            # A denied open can be a read or a write. A blocked connect()
+            # can also return EACCES or EPERM without naming any file.
+            elif label in ("EACCES", "EPERM") and exc.filename is not None:
+                hint = "Check file and directory permissions, including the cache."
         if name == "gaierror":
             hint = "Check DNS resolution in the download environment."
         elif name == "SSLCertVerificationError":
             hint = "Check the system clock and trusted certificates."
         elif name == "OfflineModeIsEnabled":
             hint = "Check the Hub offline setting."
-        elif not hint and ("Timeout" in name or name in (
-                "ConnectionError", "ConnectError", "ProxyError", "ChunkedEncodingError",
-                "ProtocolError", "RemoteProtocolError", "IncompleteRead", "ReadError")):
+        elif not hint and name in ("ChunkedEncodingError", "ProtocolError", "RemoteProtocolError", "IncompleteRead", "ReadError"):
+            hint = "Check the connection and any proxy. Retry with the existing cache."
+        elif not hint and ("Timeout" in name or name in ("ConnectionError", "ConnectError", "ProxyError")):
             hint = "Check the network connection in the download environment."
         exc = exc.__cause__ if exc.__cause__ is not None or exc.__suppress_context__ else exc.__context__
     if status is not None:
