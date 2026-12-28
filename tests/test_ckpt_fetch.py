@@ -387,7 +387,8 @@ else:
     os.preadv = advise
 """)
         opts = ("--cached-only", "--avoid-cache-fill", "--sha256", expected)
-        for mode in ("short", "late", "EINVAL", "EOPNOTSUPP", "ENOSYS", "not-implemented", "absent", "replace", "EIO"):
+        for mode in ("short", "late", "EINVAL", "EOPNOTSUPP", "ENOSYS", "EPERM", "EACCES",
+                     "not-implemented", "absent", "replace", "EIO"):
             with self.subTest(mode=mode):
                 self.b.env["TEST_ADVICE"] = mode
                 self.b.log.unlink(missing_ok=True)
@@ -405,11 +406,46 @@ else:
                     self.assertIn("changed during verification" if mode == "replace" else "test read error", err)
                 else:
                     self.assertEqual(rc, 0, err)
-        self.b.env["TEST_ADVICE"] = "late"
         (self.b.snap / name).write_bytes(content[:-1] + b"z")
-        rc, out, err, _ = self.b.run(*opts)
+        for mode in ("late", "EPERM", "EACCES"):
+            self.b.env["TEST_ADVICE"] = mode
+            rc, out, err, _ = self.b.run(*opts)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("the pin says", err)
+            self.assertNotIn(str(self.b.snap), out)
+
+    def test_denial_of_both_read_paths_is_fatal(self):
+        with (self.b.d / "py/sitecustomize.py").open("a") as f:
+            f.write("""
+import builtins, errno
+def refuse(*args):
+    raise PermissionError(errno.EPERM, "positioned read unavailable")
+os.preadv = refuse
+class RefusingFile:
+    def __init__(self, fh):
+        self.fh = fh
+    def __enter__(self):
+        return self
+    def __exit__(self, *exc):
+        self.fh.close()
+    def fileno(self):
+        return self.fh.fileno()
+    def seek(self, pos):
+        return self.fh.seek(pos)
+    def readinto(self, buf):
+        raise PermissionError(errno.EACCES, "ordinary read denied")
+_open = builtins.open
+def limited(name, *args, **kwargs):
+    fh = _open(name, *args, **kwargs)
+    if str(name) == os.path.join(os.environ["SNAP"], "model.safetensors"):
+        return RefusingFile(fh)
+    return fh
+builtins.open = limited
+""")
+        rc, out, err, _ = self.b.run("--cached-only", "--avoid-cache-fill", "--sha256",
+                                      f"model.safetensors={self.good}")
         self.assertNotEqual(rc, 0)
-        self.assertIn("the pin says", err)
+        self.assertIn("ordinary read denied", err)
         self.assertNotIn(str(self.b.snap), out)
 
     def test_advice_is_for_cached_verification_only(self):

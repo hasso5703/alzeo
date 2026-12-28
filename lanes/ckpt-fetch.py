@@ -340,7 +340,11 @@ def file_hash(fh, avoid_cache_fill):
             try:
                 n = os.preadv(fh.fileno(), [buf], offset, flags)
             except (NotImplementedError, OSError) as exc:
-                if isinstance(exc, OSError) and exc.errno not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+                # Some container policies also restrict preadv2. Only
+                # the optional read can fall back. The normal read must
+                # still succeed on the same descriptor.
+                unavailable = (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP, errno.EPERM, errno.EACCES)
+                if isinstance(exc, OSError) and exc.errno not in unavailable:
                     raise
                 # Positional reads haven't moved the descriptor's offset.
                 fh.seek(offset)
