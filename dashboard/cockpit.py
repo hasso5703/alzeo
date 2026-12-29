@@ -510,7 +510,7 @@ class Ran(str):
     rc = None
 
 
-def run(argv: list[str], timeout: float = 5.0, merge_err: bool = False, errors: str = "strict") -> str:
+def run(argv: list[str], timeout: float | None = 5.0, merge_err: bool = False, errors: str = "strict") -> str:
     """Fixed-argv runner: never a shell, never client input.
 
     merge_err folds stderr into the result: docker logs streams the
@@ -6090,7 +6090,7 @@ def job_apply_pending(job: Job):
             return False, ["Another switch or installation is in progress. Retry the Load."], {"ok": False}
         unit = job.params["unit"]
         if unit not in PENDING_UNITS or not pending_present(unit):
-            return apply_pending_locked(unit)
+            return apply_pending_locked(unit, (fd,))
         # A start can already have checked the proof and be waiting for
         # its disk. The lane-head watcher shares this lock until health.
         # Use a stable directory, not a file replaced during publication.
@@ -6102,9 +6102,13 @@ def job_apply_pending(job: Job):
                 fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return False, [f"{unit} is starting. Let it finish or stop it, then retry the Load."], {"ok": False}
-            return apply_pending_locked(unit)
+            return apply_pending_locked(unit, (fd, lane))
         finally:
             os.close(lane)
+    except PendingWriterBusy:
+        retry = "./install.sh --with-27b" if unit == "qwen38-sglang.service" else "./install.sh"
+        return False, [f"{unit}: the install is still finishing. Wait for it to exit, then rerun "
+                       f"{retry} before Load. The update stays incomplete."], {"ok": False}
     finally:
         os.close(fd)
 
@@ -6156,7 +6160,46 @@ def custom_checkpoint(command: bytes):
     return checkpoint
 
 
-def apply_pending_locked(unit: str):
+PENDING_INSTALL_TIMEOUT = 60
+
+
+class PendingWriterBusy(Exception):
+    """The job timed out, but the writer still owns the install locks."""
+
+
+def install_pending_stage(argv, stage, locks):
+    # Killing sudo at the deadline can leave install writing to the unit.
+    # Bound the job's wait instead. The writer owns the staging path and
+    # copies of the same flock descriptions through its actual exit.
+    # If it outlives the job, only the installer can finish the update.
+    result = concurrent.futures.Future()
+    held = contextlib.ExitStack()
+
+    def write():
+        try:
+            with held:
+                out = run(argv, timeout=None, merge_err=True)
+            result.set_result(out)
+        except BaseException as exc:
+            result.set_exception(exc)
+
+    try:
+        for fd in locks:
+            held.callback(os.close, os.dup(fd))
+        held.callback(stage.unlink, missing_ok=True)
+        thread = threading.Thread(target=write, name="pending-install", daemon=True)
+        thread.start()
+    except BaseException:
+        held.close()
+        stage.unlink(missing_ok=True)
+        raise
+    thread.join(PENDING_INSTALL_TIMEOUT)
+    if thread.is_alive():
+        raise PendingWriterBusy
+    return result.result()
+
+
+def apply_pending_locked(unit: str, locks):
     src = PENDING_DIR / unit
     launch = PENDING_DIR / "launch-flash.sh" if unit == "qwen38-flash.service" else None
     if not pending_present(unit):
@@ -6254,18 +6297,12 @@ def apply_pending_locked(unit: str):
             return ""
         stage = CONFIG_DIR / f"{unit}.switch-stage"
         pending_replace(stage, data)
-        try:
-            # Only a child that may have started can still write after a
-            # timeout. A failure to stage locally leaves the old pair safe.
-            earlier = uncertain
-            uncertain = True
-            out = run(["sudo", "-n", "/usr/bin/install", "-m", "644", str(stage), f"/etc/systemd/system/{unit}"],
-                      timeout=60, merge_err=True)
-            # A confirmed rollback cannot rule out a late *earlier* write.
-            uncertain = earlier or (not answered(out) and (getattr(out, "rc", None) or 0) <= 0)
-            return out
-        finally:
-            stage.unlink(missing_ok=True)
+        argv = ["sudo", "-n", "/usr/bin/install", "-m", "644", str(stage), f"/etc/systemd/system/{unit}"]
+        earlier = uncertain
+        uncertain = True
+        out = install_pending_stage(argv, stage, locks)
+        uncertain = earlier or (not answered(out) and (getattr(out, "rc", None) or 0) <= 0)
+        return out
 
     def refused():
         # A concurrent edit can invalidate either half of the pair. Do not
@@ -6399,8 +6436,7 @@ def apply_pending_locked(unit: str):
                     return False, [f"{unit}: could not confirm a safe start. Let any startup finish, then retry. "
                                    "If the listener cannot be verified, stop that lane first. "
                                    "If the service is out of date, finish ./install.sh. The wait is kept."], {"ok": False}
-            # A timed-out sudo may leave an install process that finishes
-            # after we read the unit. Keep the start blocked on that path.
+            # Keep the start blocked on an uncertain return from sudo.
             out = put_command(candidate, mode | 0o100)
             actual = on_disk()
             if actual != candidate:
@@ -6432,6 +6468,10 @@ def apply_pending_locked(unit: str):
             pending_replace(base, new_proof)
             if keep:
                 os.replace(marker / "installer", marker / "verified")
+        except PendingWriterBusy:
+            # Never race a still-running writer with a rollback. Keep the
+            # incomplete proof even if the command already looks correct.
+            raise
         except BaseException:
             if initial:
                 # Even if the initial proof landed, we have not tried to install

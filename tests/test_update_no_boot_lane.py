@@ -62,6 +62,16 @@ case "$verb" in
               [ "$quiet" -eq 1 ] || echo "$w"; [ "$w" = enabled ] ;;
   is-active)  s="$(state "$u")"; [ "$quiet" -eq 1 ] || echo "$s"; [ "$s" = active ] ;;
   show)       case "$prop" in ActiveState) state "$u" ;; NRestarts) echo 0 ;; ExecMainStartTimestamp) echo "@$(date +%s)" ;;
+                LoadState,ActiveState)
+                  if [ -f "$UNITS/$u" ]; then echo LoadState=loaded; else echo LoadState=not-found; fi
+                  echo "ActiveState=$(state "$u")" ;;
+                ActiveState,SubState,InvocationID)
+                  echo "ActiveState=$(state "$u")"; echo SubState=running; echo "InvocationID=fixture-$u" ;;
+                ExecStartPre)
+                  pre="/bin/bash $HOME/.config/qwen38/engine-preflight.sh $u"
+                  grep -Fqx "ExecStartPre=$pre" "$UNITS/$u" &&
+                    echo "{ path=/bin/bash ; argv[]=$pre ; ignore_errors=no ; }" ;;
+                ExecStart) grep -A8 '^ExecStart=' "$UNITS/$u" ;;
                 Result) cat "$ST/result/$u" 2>/dev/null || echo success ;; Restart) echo always ;;
                 InactiveEnterTimestampMonotonic) if [ -e "$ST/stopped/$u" ]; then echo 127608705904; else echo 0; fi ;; esac; exit 0 ;;
   enable)     touch "$ST/enabled/$u" ;;
@@ -149,6 +159,9 @@ class Update:
                 body = SGL_UNIT.format(hf=hf, repo=STOCK[0], rev=STOCK[1], draft=draft, ctx=1010000, port=PORT)
             elif u == FLASH:
                 body = f"[Service]\nExecStart=/bin/bash {self.cfg}/launch-flash.sh\n"
+            if u in (SGL, FLASH):
+                hook = f"ExecStartPre=/bin/bash {self.cfg}/engine-preflight.sh {u}\n"
+                body = body.replace("[Service]\n", "[Service]\n" + hook)
             (self.units / u).write_text(body)
         if launcher:
             (self.cfg / "launch-flash.sh").write_text("exec /usr/bin/docker run --rm \\\n  " + ENGINE.format(
@@ -182,9 +195,16 @@ class Update:
                                '*addressing_mode*) echo ATS ;; *) echo "NVIDIA GB10" ;; esac\n'),
                 ("uname", 'case "$1" in -m) echo aarch64 ;; *) exec /usr/bin/uname "$@" ;; esac\n'),
                 ("docker", f'case "$1 $2" in "info "*) echo "{docker_root}"; exit 0 ;; "image inspect") exit 0 ;; '
+                           '"inspect --type") printf "%064d true host\\n" 1; exit 0 ;;\n'
                            '"inspect "*) exit 1 ;; esac\n'
                            'case "$*" in *nvidia-smi*) echo "GPU 0: NVIDIA GB10" ;; esac\nexit 0\n'),
-                ("sudo", SAFE_SUDO), ("ss", "exit 0\n"), ("apt-get", "exit 1\n"),
+                ("sudo", SAFE_SUDO), ("apt-get", "exit 1\n"),
+                # The box calls a serving engine active. Answer only its
+                # matching listener and the health probe used during a switch.
+                ("ss", f'if [ "$*" = "-H -O -ltne sport = :{PORT}" ]; then\n'
+                       f'  echo "LISTEN 0 128 127.0.0.1:{PORT} *:* cgroup:/docker/{1:064d}"\nfi\n'),
+                ("curl", f'case "$*" in "-q --noproxy * -fsS -m 2 -o /dev/null -w %{{http_code}} '
+                         f'http://127.0.0.1:{PORT}/health") echo 200 ;; *) exit 97 ;; esac\n'),
                 ("df", 'echo " Avail"; echo "  900G"\n')):       # not the disk the suite runs on
             (stubs / name).write_text(f'#!/bin/bash\necho "{name} $*" >> "{self.calls_file}"\n' + body)
             (stubs / name).chmod(0o755)

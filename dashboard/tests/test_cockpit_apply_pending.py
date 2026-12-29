@@ -656,6 +656,7 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("cockpit_apply_patch_under_test", DASH / "cockpit.py")
         cls.cp = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.cp)
+        cls.real_run = staticmethod(cls.cp.run)
         units = cls.tmp / "units"
         units.mkdir()
         for name, value in list(vars(cls.cp).items()):
@@ -1308,6 +1309,121 @@ esac
                     self.assertEqual(self.cp.pending_state(unit), "current")
                     self.assertFalse(self.calls)
                     self.assertFalse(self.cp.pair_interrupted(unit))
+
+    def check_late_writer(self, rollback, partial=False, embed=False):
+        # A timeout on sudo can kill the parent while install still has
+        # the file open. A retry must never overtake that writer.
+        import fcntl
+        import threading
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        unit, installed, template = self.pair()
+        if embed:
+            unit = "qwen38-embed.service"
+            installed = self.cp.UNIT_DIR / unit
+            installed.write_text("[Service]\nExecStart=old embed\n")
+            self.addCleanup(installed.unlink, missing_ok=True)
+            (self.pdir / unit).write_text("[Service]\nExecStart=new embed\n")
+            (self.pdir / (unit + ".needs")).write_text("image new\n")
+            (self.pdir / (unit + ".base")).write_text(hashlib.sha256(installed.read_bytes()).hexdigest())
+        job = SimpleNamespace(params={"unit": unit})
+        candidate, old = (self.pdir / unit).read_bytes(), installed.read_bytes()
+        previous = template.read_bytes()
+        stage = self.cp.CONFIG_DIR / f"{unit}.switch-stage"
+        started = threading.Event()
+        writers, answers = [], []
+        release = self.tmp / ("release-rollback" if rollback else "release-install")
+        paths = [self.cp.CONFIG_DIR]
+        if not embed:
+            paths.append(self.cp.CONFIG_DIR / (".start-" + unit))
+        self.addCleanup(release.unlink, missing_ok=True)
+
+        def delayed(argv, **kwargs):
+            self.assertEqual(argv[:3], ["sudo", "-n", "/usr/bin/install"])
+            self.assertIsNone(kwargs["timeout"])
+            if rollback and Path(argv[5]).read_bytes() == candidate:
+                shutil.copyfile(stage, installed)
+                return Ran("")
+            writers.append(threading.current_thread())
+            started.set()
+            # Run a child in the fixture only. It can write after the job returns.
+            program = """import sys, time
+from pathlib import Path
+src, dst, release = map(Path, sys.argv[1:4])
+data = src.read_bytes()
+deadline = time.monotonic() + 8
+while not release.exists():
+    if time.monotonic() > deadline: sys.exit(1)
+    time.sleep(.01)
+if sys.argv[4] == 'partial':
+    dst.write_bytes(data[:2])
+    sys.exit(1)
+dst.write_bytes(data)
+"""
+            command = [sys.executable, "-IBS", "-c", program, str(stage), str(installed), str(release),
+                       "partial" if partial else "complete"]
+            answers.append(self.real_run(command, **kwargs))
+            return answers[-1]
+
+        replace = os.replace
+
+        def fail_template(src, dst):
+            if dst == template:
+                self.cp.PENDING_INSTALL_TIMEOUT = 0
+                raise OSError("failed to publish the template")
+            return replace(src, dst)
+
+        self.cp.run = delayed
+        try:
+            with patch.object(self.cp, "PENDING_INSTALL_TIMEOUT", 60 if rollback else 0), \
+                    patch.object(os, "replace", fail_template):
+                ok, lines, _ = self.cp.job_apply_pending(job)
+            self.assertFalse(ok)
+            self.assertIn("still finishing", lines[0])
+            self.assertTrue(started.wait(5))
+            self.assertEqual(self.cp.pending_state(unit), "incomplete")
+            self.assertEqual(stage.read_bytes(), old if rollback else candidate)
+            self.assertEqual(installed.read_bytes(), candidate if rollback else old)
+            self.assertFalse(self.cp.job_apply_pending(job)[0])
+            for path in paths:
+                fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                finally:
+                    os.close(fd)
+        finally:
+            release.touch()
+            for thread in writers:
+                thread.join(10)
+        self.assertEqual(len(writers), 1)
+        self.assertFalse(writers[0].is_alive())
+        self.assertEqual(answers[0].ok, not partial)
+        for path in paths:
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(fd)
+        self.assertFalse(stage.exists())
+        expected = old if rollback else candidate
+        self.assertEqual(installed.read_bytes(), expected[:2] if partial else expected)
+        self.assertEqual(template.read_bytes(), previous)
+        self.assertEqual(self.cp.pair_interrupted(unit), not embed)
+        self.assertEqual(self.cp.pending_state(unit), "incomplete")
+
+    def test_a_slow_27b_writer_cannot_outlive_the_pair_lock(self):
+        self.check_late_writer(rollback=False)
+
+    def test_a_slow_27b_rollback_cannot_outlive_the_pair_lock(self):
+        self.check_late_writer(rollback=True)
+
+    def test_a_partial_write_after_the_deadline_keeps_the_start_blocked(self):
+        self.check_late_writer(rollback=False, partial=True)
+
+    def test_an_embedding_update_keeps_the_install_lock_until_the_writer_exits(self):
+        self.check_late_writer(rollback=False, embed=True)
 
     def test_an_install_timeout_before_the_write_does_not_authorize_a_late_start(self):
         unit, installed, template = self.pair()
