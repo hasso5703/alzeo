@@ -34,29 +34,32 @@ class ReasoningTest(unittest.TestCase):
         import runpy
         registry = runpy.run_path(str(Path(__file__).resolve().parents[1] / "lanes/lane_registry.py"))
         chat, messages = "/v1/chat/completions", "/v1/messages"
-        default = {"mistral-5-nano"}
-        both = default | {"kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
+        nano = {"mistral-5-nano"}
+        both = nano | {"kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                           "lfm3", "qwen4-35b-fp8", "cyber-frost-35b"}
         chat_only = {"flash", "qwen4-35b"}
-        disabled = {"27b", "lfm25", "inkling", "muse-glimmer", "flash-unsloth", "deepseek-v41"}
+        additional = {"27b", "lfm25", "inkling", "muse-glimmer", "flash-unsloth", "deepseek-v41"}
         text = set(registry["lanes"](kind="text"))
-        self.assertEqual(text, both | chat_only | disabled)
+        self.assertEqual(text, both | chat_only | additional)
         choices = {"ALZEO_REASONING_GUARD": "on", "ALZEO_QWEN4_REASONING_GUARD": "1",
                    "ALZEO_FLASH_REASONING_GUARD": "1"}
         rid = "b" * 32
         select = self.proxy.ReasoningLoopGuard.for_stream
-        for mode in ("default", "on", "off"):
+        for mode in ("default", "on", "off", "all", "nano", "", "invalid", "1", "true", "ALL"):
             with patch.dict(os.environ):
                 for key in choices:
                     os.environ.pop(key, None)
-                if mode != "default":
+                if mode in ("all", "nano"):
+                    os.environ["ALZEO_REASONING_GUARD"] = mode
+                elif mode != "default":
                     os.environ.update(choices, ALZEO_REASONING_GUARD=mode)
                 for lane in sorted(text):
                     spec = registry["LANES"][lane]
                     name = spec["served"]
                     engine = self.proxy.DS4_ENGINE if spec["engine"] == "ds4" else spec["engine"]
                     for route in (chat, messages, "/v1/responses", "/v1/completions"):
-                        enabled = (lane in default if mode == "default" else
+                        enabled = ((route == chat or engine != "sglang") if mode in ("default", "all") else
+                                   lane in nano if mode == "nano" else
                                    mode == "on" and (lane in both or lane in chat_only and route == chat))
                         with self.subTest(lane=lane, route=route, mode=mode):
                             guard = select(engine, (name,), route + "?stream=1", b"{}", rid, {})
@@ -66,6 +69,67 @@ class ReasoningTest(unittest.TestCase):
                                 self.assertEqual(guard.anthropic, route == messages)
                                 self.assertEqual(guard.expected_id, rid if engine == "sglang" else None)
                                 self.assertEqual(guard.flash, lane == "flash")
+
+    def test_default_and_all_keep_lane_specific_disables(self):
+        import os
+        chat = "/v1/chat/completions"
+        select = self.proxy.ReasoningLoopGuard.for_stream
+        rid = "2" * 32
+        with patch.dict(os.environ, ALZEO_FLASH_REASONING_GUARD="0", ALZEO_QWEN4_REASONING_GUARD="0"):
+            for mode in (None, "all"):
+                if mode is None:
+                    os.environ.pop("ALZEO_REASONING_GUARD", None)
+                else:
+                    os.environ["ALZEO_REASONING_GUARD"] = mode
+                for engine, name in (("sglang", "qwen4-35b-a3b"), ("sglang", "qwen3.8-flash-next"),
+                                     ("tensorfold", "cyber-frost-35b-fp8"), ("tensorfold", "qwen4-35b-a3b-fp8")):
+                    with self.subTest(mode=mode, model=name):
+                        self.assertIsNone(select(engine, (name,), chat, b"{}", rid, {}))
+                for engine, name in (("sglang", "qwen3.8-27b"), ("vllm", "mistral-5-nano"),
+                                     ("vllm", "qwen3.8-flash-next-fp4")):
+                    with self.subTest(mode=mode, model=name):
+                        self.assertIsNotNone(select(engine, (name,), chat, b"{}", rid, {}))
+
+    def test_invalid_family_switch_only_disables_its_family(self):
+        import os
+        select = self.proxy.ReasoningLoopGuard.for_stream
+        for key, lane, other in (("ALZEO_FLASH_REASONING_GUARD", "qwen3.8-flash-next", "qwen4-35b-a3b"),
+                                 ("ALZEO_QWEN4_REASONING_GUARD", "qwen4-35b-a3b", "qwen3.8-flash-next")):
+            for value in ("", "on", "true", "2"):
+                env = dict(ALZEO_REASONING_GUARD="all", ALZEO_FLASH_REASONING_GUARD="1",
+                           ALZEO_QWEN4_REASONING_GUARD="1")
+                env[key] = value
+                with self.subTest(key=key, value=value), patch.dict(os.environ, env):
+                    args = ("/v1/chat/completions", b"{}", "2" * 32, {})
+                    self.assertIsNone(select("sglang", (lane,), *args))
+                    self.assertIsNotNone(select("sglang", (other,), *args))
+
+    def test_all_lanes_reject_unknown_and_crossed_identities(self):
+        import os
+        import runpy
+        registry = runpy.run_path(str(Path(__file__).resolve().parents[1] / "lanes/lane_registry.py"))
+        engines = {"vllm", "sglang", "tensorfold", "llamacpp", self.proxy.DS4_ENGINE}
+        signatures = set()
+        for lane in registry["lanes"](kind="text"):
+            spec = registry["LANES"][lane]
+            engine = self.proxy.DS4_ENGINE if spec["engine"] == "ds4" else spec["engine"]
+            signatures.add((engine, spec["served"]))
+        select = self.proxy.ReasoningLoopGuard.for_stream
+        chat = "/v1/chat/completions"
+        with patch.dict(os.environ, ALZEO_REASONING_GUARD="all", ALZEO_FLASH_REASONING_GUARD="1",
+                        ALZEO_QWEN4_REASONING_GUARD="1"):
+            for name in self.proxy.LANE_NAMES | {"qwen4-experimental", "alias"}:
+                for engine in engines | {"unknown"}:
+                    for path in (chat, "/v1/messages"):
+                        with self.subTest(model=name, engine=engine, path=path):
+                            picked = select(engine, (name,), path, b"{}", "b" * 32, {})
+                            eligible = (engine, name) in signatures and (engine != "sglang" or path == chat)
+                            self.assertEqual(picked is not None, eligible)
+            for engine, name in signatures:
+                if engine == "sglang":
+                    self.assertIsNone(select(engine, (name,), chat, b"{}", "b" * 32, {"x-override-rid": "test"}))
+                    self.assertIsNone(select(engine, (name,), chat, b"{}", "abbreviated", {}))
+                    self.assertIsNone(select(engine, (name,), chat, b"{}", "b" * 32, None))
 
     def test_opt_in_does_not_override_ambiguous_request_identity_or_size(self):
         import os
@@ -203,6 +267,129 @@ class ReasoningTest(unittest.TestCase):
                      "".join(self.phrase.replace("document", str(n)) for n in range(150)),
                      "".join(self.phrase.replace("document", chr(0x4e00+n)) for n in range(150))):
             self.assertFalse(self.proxy.ReasoningLoopGuard(False).feed(chat(text)))
+
+    def test_exact_threshold_after_unrelated_reasoning(self):
+        # The 256-character polling interval must not decide whether a
+        # complete loop is seen before the last reasoning delta.
+        for cycle in (self.phrase, "".join(chr(0x4e00+i) for i in range(2048))):
+            span = max(8192, 6 * len(cycle))
+            loop = (cycle * (span // len(cycle) + 1))[:span]
+            for prefix in (1, 17, 255, 13272):
+                for chunk in (7, 64, 256, 511):
+                    with self.subTest(period=len(cycle), prefix=prefix, chunk=chunk):
+                        guard = self.proxy.ReasoningLoopGuard(False)
+                        intro = "".join(chr(0x6000 + i) for i in range(prefix))
+                        body = intro + loop[:-1]
+                        for i in range(0, len(body), chunk):
+                            self.assertIs(guard.feed(chat(body[i:i+chunk])), False)
+                        self.assertIs(guard.feed(chat(loop[-1])), True)
+                        self.assertEqual(guard.period, len(cycle))
+
+    def test_near_threshold_still_requires_the_entire_cycle(self):
+        loop = (self.phrase * 75)[:8192]
+        for ending in (chat("!"), chat(loop[-1], "content"), chat(loop[-1], "tool_calls")):
+            guard = self.proxy.ReasoningLoopGuard(False)
+            self.assertIs(guard.feed(chat("Check input." + loop[:-1])), False)
+            self.assertFalse(guard.feed(ending))
+
+    def test_exact_period_with_a_recurring_short_suffix(self):
+        # Shared boilerplate midway through a cycle is not its period.
+        for period in (1024, 2048):
+            half = "".join(chr(0x4e00 + i) for i in range(period // 2))
+            cycle = half + "另" + half[1:]
+            need = max(8192, 6 * period)
+            for width in (256, period // 2, period):
+                with self.subTest(period=period, width=width):
+                    guard = self.proxy.ReasoningLoopGuard(False)
+                    text = cycle * (need // period)
+                    for i in range(0, need - width, width):
+                        self.assertIs(guard.feed(chat(text[i:i+width])), False)
+                    self.assertIs(guard.feed(chat(text[-width:])), True)
+                    self.assertEqual(guard.period, period)
+                    self.assertIs(guard.feed(chat("New result. " * 22)), False)
+
+    def test_stale_during_request_check_needs_a_fresh_continuation(self):
+        m = self.proxy
+        loop = (self.phrase * 75)[:8193]
+        raw = json.dumps(dict(stream=True, messages=[dict(role="user", content="Explain tides.")])).encode()
+        for last, stop in ((chat(loop[-1]), True), (chat("!"), False),
+                           (chat(loop[-1], "content"), False), (chat(loop[-1], "tool_calls"), False)):
+            with self.subTest(last=last):
+                guard = m.ReasoningLoopGuard(False)
+                lane = m.ReasoningLane(guard, None, raw, m._Spool(1024))
+                lane.serial = 1
+                check = guard.copies_request
+
+                def during_check(request):
+                    lane.serial = 2
+                    return check(request)
+
+                with patch.object(guard, "copies_request", side_effect=during_check) as verified:
+                    lane.analyze(1, chat(loop[:8192]))
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
+                    lane.analyze(2, last)
+                    if stop:
+                        self.assertEqual(lane.spool.get(0), ("loop", b"2"))
+                    else:
+                        with self.assertRaises(m.queue.Empty):
+                            lane.spool.get(0)
+                    self.assertEqual(verified.call_count, 1)
+
+    def test_progress_invalidates_a_stale_request_check(self):
+        m = self.proxy
+        loop = (self.phrase * 75)[:8192]
+        raw = json.dumps(dict(stream=True, messages=[dict(role="user", content="Explain tides.")])).encode()
+        guard = m.ReasoningLoopGuard(False)
+        lane = m.ReasoningLane(guard, None, raw, m._Spool(1024))
+        lane.serial = 1
+        check = guard.copies_request
+
+        def during_check(request):
+            lane.serial = max(2, lane.serial)
+            return check(request)
+
+        with patch.object(guard, "copies_request", side_effect=during_check) as verified:
+            lane.analyze(1, chat(loop))
+            self.assertIs(guard.clear_body, raw)
+            lane.analyze(2, chat("New result. "))
+            self.assertIsNone(guard.clear_body)
+            with self.assertRaises(m.queue.Empty):
+                lane.spool.get(0)
+            lane.serial = 3
+            lane.analyze(3, chat(loop))
+            self.assertEqual(verified.call_count, 2)
+            self.assertEqual(lane.spool.get(0), ("loop", b"3"))
+
+    def test_long_repetitions_do_not_turn_visible_output_into_reasoning(self):
+        m = self.proxy
+        motif = "I need to think now. "
+        for channel in ("reasoning", "content"):
+            for count in (100, 200, 900):
+                with self.subTest(channel=channel, count=count):
+                    guard = m.ReasoningLoopGuard(False)
+                    self.assertEqual(guard.feed(chat(motif * count, channel)),
+                                     (count == 900) if channel == "reasoning" else None)
+
+    def test_stale_hit_waits_for_current_reasoning_and_rechecks_it(self):
+        m = self.proxy
+        loop = (self.phrase * 75)[:8193]
+        raw = json.dumps(dict(stream=True, messages=[dict(role="user", content="Explain tides.")])).encode()
+        for last, stop in ((chat(loop[-1]), True), (chat("!"), False), (chat(loop[-1], "content"), False),
+                           (chat(loop[-1], "tool_calls"), False)):
+            with self.subTest(last=last):
+                lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                lane.serial = 3
+                lane.analyze(1, chat(loop[:8192]))
+                lane.analyze(2, chat(""))
+                with self.assertRaises(m.queue.Empty):
+                    lane.spool.get(0)
+                lane.analyze(3, last)
+                if stop:
+                    self.assertEqual(lane.spool.get(0), ("loop", b"3"))
+                else:
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
 
     def test_stop_abstains_on_visible_or_ambiguous_events(self):
         for key in ("content", "tool_calls", "function_call"):

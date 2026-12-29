@@ -159,7 +159,7 @@ class EndToEnd(unittest.TestCase):
                                                       "env": {**cl.NO_ANTHROPIC_ENV, "ANTHROPIC_BASE_URL": self.base}})
         env = saw["env"]
         self.assertEqual(env["ANTHROPIC_BASE_URL"], self.base)
-        self.assertNotIn("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK", env)
+        self.assertEqual(env["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"], "1")
         self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], KEY)
         self.assertEqual(env["ANTHROPIC_API_KEY"], "")
         self.assertEqual(env["ANTHROPIC_MODEL"], "qwen3.8-flash-next-fp4")
@@ -259,6 +259,28 @@ class EndToEnd(unittest.TestCase):
                 self.assertEqual(env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], str(prompt + 23_000))
                 self.assertEqual(json.loads(env["CLAUDE_CODE_EXTRA_BODY"]), {"max_tokens": answer})
                 self.assertGreaterEqual(window - prompt - answer, cl.STEP_MARGIN)
+
+    def test_non_streaming_retry_is_disabled_for_messages_lanes(self):
+        import runpy
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        registry = runpy.run_path(str(REPO / "lanes/lane_registry.py"))
+        lanes = [registry["LANES"][i] for i in registry["lanes"](kind="text")]
+        expected = {lane["served"] for lane in lanes if lane["engine"] != "sglang"}
+        for name in sorted({lane["served"] for lane in lanes} | {"some-new-lane"}):
+            with self.subTest(name=name):
+                Fake.models = {"data": [{"id": name, "max_model_len": 262144}]}
+                r, saw = self.launch(env={"QWEN38_PROXY_URL": self.base})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                value = saw["env"].get("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK")
+                self.assertEqual(value, "1" if name in expected else None)
+        self.assertEqual(cl.GUARDED_MESSAGES_MODELS, expected)
+
+    def test_guarded_peer_selected_with_a_local_sglang_model(self):
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        Fake.models = {"data": [{"id": "qwen3.8-27b"}, {"id": "mistral-5-nano"}]}
+        r, saw = self.launch(env={"QWEN38_PROXY_URL": self.base, "ANTHROPIC_MODEL": "mistral-5-nano"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(saw["env"]["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"], "1")
 
     def test_nano_does_not_read_stale_opencode_limits_after_opt_out(self):
         self.addCleanup(setattr, Fake, "models", Fake.models)

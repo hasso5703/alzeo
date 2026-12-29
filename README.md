@@ -107,10 +107,10 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
   have worked through the proxy since v1.73.10. In these sessions the proxy now shortens
   [long connector names](docs/mistral-5-nano-lane.md#long-connector-names-in-codex-cli)
   to fit Nano's 64-character limit and restores them in replies (v1.73.11).
-- Since v1.74.0, Alzeo can stop a Nano request that keeps repeating its reasoning.
-  The [reasoning loop guard](docs/clients.md#what-the-guard-checks) is on by default
-  for eligible Chat Completions and Messages streams. Check the last completed action
-  before [asking your client to resume](docs/clients.md#when-a-client-reports-a-reasoning-loop).
+- The [reasoning loop guard](docs/clients.md#what-the-guard-checks) checks all 17 text lanes by default
+  when Chat streams reasoning separately. It also checks Messages on the 11 non-SGLang lanes.
+  A stop affects one request. Check the last completed action before
+  [asking your client to resume](docs/clients.md#when-a-client-reports-a-reasoning-loop).
 - [Muse Glimmer 1.5 30B](docs/muse-glimmer-lane.md) has been available on 128 GB Sparks since v1.72.0.
   [@erikvullings](https://github.com/erikvullings) contributed [the NVFP4 lane](https://github.com/hasso5703/alzeo/pull/107).
 - In v1.75.0, open [Multi-Spark (beta)](docs/multi-spark.md) to see this Spark and its paired machines.
@@ -129,7 +129,7 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 | Project | What we are checking |
 |---|---|
 | [Nano performance and quality](docs/mistral-5-nano-evidence.md) | Comparing individual kernels and the full engine with Mistral's reference on the same weights. We check speed, numerical differences and task scores separately. |
-| [Reasoning on other lanes](docs/clients.md#which-streams-can-stop) | Testing the optional checks for Qwen4 and Flash-Next. We are also studying loops that change wording and tasks that legitimately repeat text. |
+| [Reasoning loops](docs/clients.md#which-streams-can-stop) | Checking how quickly engines free a stopped request and how to distinguish a loop that changes wording from a legitimate repetitive task. |
 | [Loading large models](https://github.com/hasso5703/alzeo/pull/134) | Measuring startup time and peak memory with different ways of reading Nemotron 3.5 Super VL and Muse Glimmer weights. |
 | Cockpit suggestions | Testing when to suggest memory safeguards or clock limits, with a choice to review or dismiss each suggestion. |
 | [Multi-Spark field tests](docs/multi-spark.md#connect-2-4-or-8-sparks) | We tested with one physical GB10 and simulated peers. If you have two to eight Sparks, [tell us how pairing and switching went](https://github.com/hasso5703/alzeo/discussions/45). |

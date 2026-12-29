@@ -290,7 +290,7 @@ below (`0` turns a ceiling off).
 
 ## When a client reports a reasoning loop
 
-A `reasoning_loop` error means Alzeo stopped the affected generation and left the
+A `reasoning_loop` error means Alzeo interrupted the affected request and left the
 engine running. The error includes an instruction to resume. Some clients show
 only a generic connection error, which can have other causes. Check which actions already finished, especially
 if a tool might have written a file or sent a request. Then send one new message
@@ -301,18 +301,20 @@ in the same session, for example
 > not repeat them.
 
 The guard never resubmits the request or runs tools. The client controls any
-retry. When you select Nano, the local Claude launcher disables the fallback to a non-streaming request,
-including on ordinary stream failures. For Vibe CLI, see
+retry. When the primary or selected model is on the launcher's list of
+Messages lanes, Claude local disables non-streaming fallback,
+including on ordinary stream failures. This launcher setting also applies
+if the proxy runs with the guard disabled. For Vibe CLI, see
 [how the generated profile handles an immediate retry](vibe.md#if-vibe-reports-a-reasoning-loop).
 If a second attempt loops, inspect the task and context before continuing.
 
 ### What the guard checks
 
-- The default applies to Mistral 5 Nano on vLLM, on `/v1/chat/completions` and
-  `/v1/messages`. The engine must advertise only `mistral-5-nano` and confirm
-  that name in each OpenAI chunk or in the Anthropic message start. Ambiguous
-  model lists, missing identity and lane changes that yield another name
-  disable intervention. A client alias alone cannot enable the guard.
+- By default the proxy checks every registered text lane on
+  [eligible streams](#which-streams-can-stop). The serving engine must
+  advertise one model and confirm its name in each OpenAI chunk or in
+  the Anthropic message start. Ambiguous identities and lane changes to
+  another name disable intervention. A client alias alone cannot enable it.
   The request to the engine must explicitly stream a single choice and
   fit in 4 MiB. The guard does not inspect
   non-streaming replies or the Responses API.
@@ -360,9 +362,7 @@ channel (`reasoning_content` or `reasoning`). The journal reports a period
 of one word once per stream. An intentional repetition or a copied trace
 can produce the same signal. The observer never cancels a request.
 
-To try stopping loops on these three variants, set
-`ALZEO_FLASH_REASONING_GUARD=1` in the proxy service environment.
-This opt-in experiment covers streaming chat completions. It also checks
+For those three SGLang variants, the Chat guard also checks
 for one two-letter uppercase word repeated at least 3,072 times with a
 single space between words. The run must start the reasoning or follow
 an earlier burst of the same word. Once it detects that pattern, the
@@ -376,22 +376,53 @@ two-letter rule does not apply to Nano.
 
 ### Which streams can stop
 
-Chat means `/v1/chat/completions`. Messages means `/v1/messages`.
-All rows require streaming, one advertised model and a matching response.
-The experimental settings enable checks on the listed routes. Each engine
-and client can still differ in what reasoning it sends.
+The proxy checks all 17 registered text lanes by default. **Chat** means
+streamed `/v1/chat/completions`. **Messages** means streamed `/v1/messages`.
+The guard only reads separate reasoning events. It leaves ordinary answers,
+tool calls, non-streaming requests and the Responses API alone.
 
-| Engine and model | Routes | Proxy service setting |
-| --- | --- | --- |
-| vLLM, Mistral 5 Nano | Chat and Messages | On by default |
-| Other vLLM text models | Chat and Messages | `ALZEO_REASONING_GUARD=on` |
-| TensorFold, Qwen4 FP8 and Cyber-Frost | Chat and Messages | `ALZEO_QWEN4_REASONING_GUARD=1` |
-| SGLang, Qwen4 35B | Chat only | `ALZEO_QWEN4_REASONING_GUARD=1` |
-| SGLang, Flash-Next NVFP4 | Chat only | `ALZEO_FLASH_REASONING_GUARD=1` |
+| Engine | Text lanes | Routes eligible for a stop |
+| --- | ---: | --- |
+| vLLM | 7 | Chat and Messages |
+| TensorFold | 2 | Chat and Messages |
+| llama.cpp | 1 | Chat and Messages |
+| ds4-dfm-rs | 1 | Chat and Messages |
+| SGLang | 6 | Chat only |
 
-These settings apply when the proxy next starts. Other engines and routes
-continue without intervention. `ALZEO_REASONING_GUARD=off` disables all stops
-by this guard.
+Selection requires an exact match between the engine and its served model
+name. SGLang Messages lacks confirmation of the individual engine request ID.
+If no separate reasoning arrives, there is nothing for the guard to check.
+
+To turn the guard off, run `sudo systemctl edit qwen38-keepalive` on the Spark
+serving the model. Add the following setting under `[Service]`.
+
+```ini
+[Service]
+Environment=ALZEO_REASONING_GUARD=off
+```
+
+Save, then run `sudo systemctl restart qwen38-keepalive` **when idle**.
+To restore the default, remove just that setting and restart when idle.
+On paired machines, each proxy has its own setting.
+
+- Unset or `all` selects the routes above. Leave the two older family settings
+  unset or use `1` to enable their routes. `ALZEO_FLASH_REASONING_GUARD=0`
+  excludes the SGLang Flash-Next lane. `ALZEO_QWEN4_REASONING_GUARD=0`
+  excludes Qwen4 and Cyber-Frost.
+- Existing explicit `nano` and `on` settings retain their previous scope.
+  `nano` selects Nano on vLLM. `on` also selects other vLLM models.
+  In both modes, set the relevant family setting to `1` to opt in to Qwen4,
+  Cyber-Frost or SGLang Flash-Next. `off` always disables the stop.
+- Values are case-sensitive. An unrecognized or empty global value disables
+  stopping, including `1`, `true` and `ALL`. A family setting other than
+  `1` disables stopping for that family. Remove a setting to use its default.
+- Observation is separate. To observe without stopping, set both
+  `ALZEO_REASONING_GUARD=off` and `ALZEO_OBSERVE_REASONING_LOOPS=1`.
+
+The route tests use simulated engines. They cannot establish that every
+engine version sends the required events or promptly frees the request.
+On vLLM, TensorFold, llama.cpp and ds4-dfm-rs the proxy closes that request's
+connection to the engine.
 
 For SGLang, use the exact served name in `model` and omit `x-override-rid`.
 The guard checks the model and the full proxy-issued request ID throughout

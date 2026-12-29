@@ -300,7 +300,7 @@ class KeepaliveInjection(Base):
             with patch.object(self.mod.H, "_post_abort", return_value=False):
                 self.assertIn(b"hello", repeat())
 
-    def test_tensorfold_loops_are_opt_in_and_close_only_the_stream(self):
+    def test_tensorfold_loops_default_and_override_close_only_the_stream(self):
         from unittest.mock import patch
 
         original = self.mod.H._open
@@ -315,8 +315,13 @@ class KeepaliveInjection(Base):
               patch.object(self.mod.H, "_post_abort") as post,
               patch.object(self.mod, "VIBE_LOOPS", self.mod.VibeLoopRetries()) as retries,
               patch.dict(os.environ)):
+            os.environ.pop("ALZEO_REASONING_GUARD", None)
             os.environ.pop("ALZEO_QWEN4_REASONING_GUARD", None)
             self.assertIn(b"hello", self.ask("repeat", stream=True))
+            headers = "X-Test-Stream-Model: qwen4-35b-a3b-fp8\r\n"
+            self.assertIn(b"reasoning_loop", self.ask("repeat", stream=True, headers=headers))
+            os.environ["ALZEO_QWEN4_REASONING_GUARD"] = "0"
+            self.assertIn(b"hello", self.ask("repeat", stream=True, headers=headers))
             os.environ["ALZEO_QWEN4_REASONING_GUARD"] = "1"
             for path in ("/v1/chat/completions", "/v1/messages"):
                 self.assertIn(b"hello", self.ask("repeat", path, stream=True))
@@ -444,12 +449,44 @@ class KeepaliveInjection(Base):
                         release.set()
 
     def test_sglang_confirmed_abort_is_scoped_to_one_concurrent_stream(self):
-        self.check_concurrent_abort("qwen4-35b-a3b", "ALZEO_QWEN4_REASONING_GUARD",
-                                    "Start over and reconsider the first assumption. " * 205)
+        from unittest.mock import patch
+        with patch.dict(os.environ, ALZEO_QWEN4_REASONING_GUARD="1"):
+            self.check_concurrent_abort("sglang", "qwen4-35b-a3b")
 
     def test_flash_short_abort_is_scoped_to_one_concurrent_stream(self):
-        self.check_concurrent_abort("qwen3.8-flash-next", "ALZEO_FLASH_REASONING_GUARD",
-                                    "Check the result. " + "ZX " * 64 + "Check the arithmetic. " + "ZX " * 4035)
+        from unittest.mock import patch
+        with patch.dict(os.environ, ALZEO_FLASH_REASONING_GUARD="1"):
+            self.check_concurrent_abort("sglang", "qwen3.8-flash-next", short=True)
+
+    def test_all_text_lanes_stop_only_the_looping_stream(self):
+        import runpy
+        from collections import Counter
+        from unittest.mock import patch
+
+        registry = runpy.run_path(str(REPO / "lanes/lane_registry.py"))
+        pairs = set()
+        for lane in registry["lanes"](kind="text"):
+            spec = registry["LANES"][lane]
+            owner = "ds4.c" if spec["engine"] == "ds4" else spec["engine"]
+            pairs.add((owner, spec["served"]))
+        self.assertEqual(Counter(owner for owner, _ in pairs),
+                         {"sglang": 6, "vllm": 7, "tensorfold": 2, "llamacpp": 1, "ds4.c": 1})
+        with patch.dict(os.environ):
+            for key in ("ALZEO_REASONING_GUARD", "ALZEO_QWEN4_REASONING_GUARD", "ALZEO_FLASH_REASONING_GUARD"):
+                os.environ.pop(key, None)
+            for owner, model in sorted(pairs):
+                if owner == "sglang":
+                    # The other stream repeats the same reasoning, but has no usable RID.
+                    for other in ("messages", "client-rid", "wrong-rid"):
+                        with self.subTest(owner=owner, model=model, other=other):
+                            self.check_concurrent_abort(owner, model, other=other)
+                    # A 200 on /abort_request can still race a normal answer.
+                    with self.subTest(owner=owner, model=model, confirmed=False):
+                        self.check_concurrent_abort(owner, model, other="mixed", confirm=False)
+                else:
+                    for path, other in (("/v1/chat/completions", "mixed"), ("/v1/messages", "visible")):
+                        with self.subTest(owner=owner, model=model, path=path):
+                            self.check_concurrent_abort(owner, model, path, other=other)
 
     def test_flash_single_reasoning_block_can_finish_with_an_answer(self):
         from unittest.mock import patch
@@ -491,22 +528,33 @@ class KeepaliveInjection(Base):
             self.assertNotIn(b"reasoning_loop", body)
             abort.assert_not_called()
 
-    def check_concurrent_abort(self, model, flag, repeated):
+    def check_concurrent_abort(self, owner, model, path="/v1/chat/completions", *,
+                               other="visible", short=False, confirm=True):
         from concurrent.futures import ThreadPoolExecutor
         from unittest.mock import patch
 
         mod = self.mod
-        original = mod.H._open
+        repeated = "Start over and reconsider the first assumption. " * 205
+        if short:
+            repeated = "Check the result. " + "ZX " * 64 + "Check the arithmetic. " + "ZX " * 4035
+        key = "reasoning" if owner == "vllm" else "reasoning_content"
+        other_path = "/v1/messages" if other == "messages" else path
+        headers = "x-override-rid: " + "b" * 32 + "\r\n" if other == "client-rid" else ""
         active = threading.Event()
         aborted = threading.Event()
+        release = threading.Event()
         ids = {}
         posted = []
 
-        def open_sglang(handler, body):
-            response = original(handler, body)
-            handler._upstream_engine = "sglang"
-            handler._upstream_names = (model,)
-            return response
+        # Wait until the relay has submitted the neighbour's entire delta to the
+        # worker before starting the loop. Its final answer stays upstream until
+        # the first request has ended, so a premature EOF cannot hide a false hit.
+        write = mod.H._chunk
+
+        def relayed(handler, chunk):
+            write(handler, chunk)
+            if handler._frid == ids.get("other") and repeated.encode() in chunk:
+                active.set()
 
         def serve(engine):
             body = json.loads(engine.rfile.read(int(engine.headers["Content-Length"])))
@@ -517,44 +565,93 @@ class KeepaliveInjection(Base):
                 engine.end_headers()
                 aborted.set()
                 return
-            prompt = body["messages"][0]["content"]
+            prompt = body["messages"][0]["content"].rstrip("\n")  # Nano ends a user turn with a newline.
             ids[prompt] = engine.headers["x-override-rid"]
+            rid = "0" * 32 if prompt == "other" and other == "wrong-rid" else ids[prompt]
             engine._sse_head()
 
-            def send(delta, finish=None):
-                data = {"id": ids[prompt], "model": model, "object": "chat.completion.chunk",
-                        "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+            def send(data):
+                if "type" in data:
+                    engine.wfile.write(b"event: " + data["type"].encode() + b"\n")
                 engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
                 engine.wfile.flush()
 
-            send({"role": "assistant", "content": "", "reasoning_content": None})
-            if prompt == "other":
-                active.set()
-                if aborted.wait(4):
-                    send({"content": "other answer"})
-                    send({}, "stop")
+            def chat(delta, finish=None):
+                send({"id": rid, "model": model, "object": "chat.completion.chunk",
+                      "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]})
+
+            messages = engine.path == "/v1/messages"
+            if messages:
+                send({"type": "message_start", "message": {"model": model, "id": "msg_" + rid}})
+                delta = ({"type": "text_delta", "text": repeated} if prompt == "other" and other == "visible"
+                         else {"type": "thinking_delta", "thinking": repeated})
+                send({"type": "content_block_delta", "index": 0, "delta": delta})
             else:
-                send({"reasoning_content": repeated})
-                if model == "qwen3.8-flash-next":
-                    send({"reasoning_content": "ZX " * 8})
-                if aborted.wait(4):
-                    send({"reasoning_content": None}, "abort")
+                chat({"role": "assistant", "content": "", key: None})
+                delta = {key: repeated}
+                if prompt == "other" and other == "mixed":
+                    delta["content"] = "Already visible"
+                if prompt == "other" and other == "visible":
+                    delta = {"content": repeated}
+                chat(delta)
+                if short and prompt != "other":
+                    chat({key: "ZX " * 8})
+
+            if prompt == "other":
+                if not release.wait(5):
+                    return
+                if messages:
+                    send({"type": "content_block_delta", "index": int(other == "messages"),
+                          "delta": {"type": "text_delta", "text": "other answer"}})
+                    send({"type": "message_stop"})
+                    return
+                chat({"content": "other answer"})
+                chat({}, "stop")
+            elif owner != "sglang":
+                # The engine is still generating. Only a disconnect can stop it.
+                engine.connection.settimeout(4)
+                if engine.connection.recv(1) == b"":
+                    aborted.set()
+                return
+            elif aborted.wait(4):
+                if confirm:
+                    chat({key: None}, "abort")
+                else:
+                    chat({"content": "normal answer"})
+                    chat({}, "stop")
             engine.wfile.write(b"data: [DONE]\n\n")
 
-        with (patch.object(Engine, "do_POST", serve), patch.object(mod.H, "_open", open_sglang),
-              patch.dict(mod._SERVED, names=(model,), engine="sglang", ts=time.time()),
-              patch.dict(os.environ, {flag: "1"}), ThreadPoolExecutor(1) as pool):
-            second = pool.submit(self.ask, "other", stream=True, model=model)
-            self.assertTrue(active.wait(3))
-            first = self.ask("calculate", stream=True, model=model)
-            other = second.result(timeout=6)
+        with (patch.object(Engine, "do_POST", serve), patch.object(mod.H, "_chunk", relayed),
+              patch.object(mod, "HOLD_UNITS", ()),
+              patch.object(mod, "pool_tokens", return_value=131072),
+              patch.object(mod, "_rid_override_honoured", None),
+              patch.dict(mod._SERVED, names=(model,), engine=owner, ts=time.time()),
+              ThreadPoolExecutor(1) as pool):
+            second = pool.submit(self.ask, "other", other_path, headers=headers, stream=True, model=model)
+            try:
+                self.assertTrue(active.wait(3))
+                first = self.ask("calculate", path, stream=True, model=model)
+            finally:
+                release.set()
+            neighbour = second.result(timeout=6)
+            self.assertTrue(aborted.wait(3))
             self.assertNotEqual(ids["calculate"], ids["other"])
-            self.assertEqual(posted, [{"rid": ids["calculate"]}])
-            self.assertIn(b"reasoning_loop", first)
-            self.assertIn(b"[DONE]", first)
-            self.assertNotIn(b"reasoning_loop", other)
-            self.assertIn(b"other answer", other)
-            self.assertIn(b"[DONE]", other)
+            if owner == "sglang":
+                self.assertRegex(ids["calculate"], r"^[0-9a-f]{32}$")
+                self.assertEqual(posted, [{"rid": ids["calculate"]}])
+            else:
+                self.assertEqual(posted, [])
+            if confirm:
+                self.assertIn(b"reasoning_loop", first)
+                self.assertIn(b'"type": "invalid_request_error"', first)
+            else:
+                self.assertIn(b"normal answer", first)
+                self.assertNotIn(b"reasoning_loop", first)
+            self.assertIn(b"event: error" if path == "/v1/messages" else b"[DONE]", first)
+            self.assertNotIn(b"reasoning_loop", neighbour)
+            self.assertTrue(repeated.encode() in neighbour, "the neighbour lost its repeated text")
+            self.assertIn(b"other answer", neighbour)
+            self.assertIn(b"event: message_stop" if other_path == "/v1/messages" else b"[DONE]", neighbour)
 
     def test_vibe_exact_retry_gets_the_message_before_a_second_generation(self):
         from unittest.mock import patch
@@ -613,7 +710,7 @@ class KeepaliveInjection(Base):
                 self.assertIn(b"reasoning_loop", b"".join(chunks))
                 self.assertNotIn(b"hello", b"".join(chunks))
 
-    def test_other_vllm_lanes_and_unknown_models_require_opt_in(self):
+    def test_unknown_vllm_models_require_explicit_legacy_opt_in(self):
         from unittest.mock import patch
         original = self.mod.H._open
 

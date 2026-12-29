@@ -11,7 +11,8 @@ vibe --model mistral-5-nano-local
 ```
 
 Load Nano first. If another lane is active, it can answer under the Nano name.
-An SGLang lane can accept this alias without checking for a reasoning loop.
+For SGLang, the guard needs the exact served name and a confirmed request ID.
+A request sent under the Nano alias can still get an answer without a loop check.
 See [which streams can stop](clients.md#which-streams-can-stop).
 
 Without a Mistral account, make it your default first: Vibe checks the key of the default model before it reads `--model`. Put this line in `~/.vibe/config.toml`, above any `[section]`:

@@ -46,6 +46,13 @@ from pathlib import Path
 # taken for it (found in review, 2026-10-24). The launcher install.sh writes sets it.
 CONFIG_DIR = Path(os.environ.get("QWEN38_CONFIG_DIR") or Path.home() / ".config/qwen38")
 DEFAULT_BASE = "http://127.0.0.1:30001"
+# The launcher runs on its own, possibly on a different machine from the proxy.
+# Keep the Messages list in sync with the lane registry (checked by test_claude_local).
+GUARDED_MESSAGES_MODELS = frozenset({
+    "mistral-5-nano", "kolibri-1", "nemotron-3.5-bolt", "nemotron-3.5-super-vl", "qwen3.8-flash-next-fp4",
+    "ornith-1.5-122b", "lfm3-1.7b", "qwen4-35b-a3b-fp8", "cyber-frost-35b-fp8",
+    "qwen3.8-flash-next-unsloth", "deepseek-v4.1-flash",
+})
 # What fits every lane's window but one (262,144 tokens on the smallest of them), every pool measured on a
 # 128 GB box and Bolt's on a 64 GB one, for a box whose opencode limits say nothing about the lane that
 # serves. The one is the Liquid AI LFM2.5 24B-A2B lane's, 131,072 tokens, which its engine says on
@@ -313,9 +320,9 @@ def main(argv: list[str]) -> int:
         "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS": env.get("CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS") or "1800000",
         **NO_ANTHROPIC_ENV,
     })
-    # On Nano a non-streaming fallback after a loop would repeat the same
-    # generation without observable reasoning. Leave other lanes alone.
-    if model == "mistral-5-nano":
+    # A non-streaming fallback could replay a stopped request with no
+    # observable reasoning. The selected model can belong to a paired Spark.
+    if model in GUARDED_MESSAGES_MODELS or env["ANTHROPIC_MODEL"] in GUARDED_MESSAGES_MODELS:
         env["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"] = "1"
     # the box itself, never through a proxy the shell names (Claude Code reads HTTPS_PROXY too)
     host = urllib.parse.urlsplit(base).hostname or ""

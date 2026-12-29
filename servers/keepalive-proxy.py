@@ -8671,12 +8671,24 @@ class ReasoningLoopGuard:
             return None
         return data if isinstance(data, dict) else None
 
+    # Keep cancellation tied to the exact engine/model pair, even during
+    # a lane switch. The registry test covers every text lane and route.
+    _registered_models = {
+        "sglang": frozenset({"qwen3.8-27b", "qwen3.8-flash-next", "lfm2.5-24b-a2b", "inkling-2-mini",
+                              "muse-glimmer-1.5-30b", "qwen4-35b-a3b"}),
+        "vllm": frozenset({"mistral-5-nano", "kolibri-1", "nemotron-3.5-bolt", "nemotron-3.5-super-vl",
+                            "qwen3.8-flash-next-fp4", "ornith-1.5-122b", "lfm3-1.7b"}),
+        "tensorfold": frozenset({"qwen4-35b-a3b-fp8", "cyber-frost-35b-fp8"}),
+        "llamacpp": frozenset({"qwen3.8-flash-next-unsloth"}),
+        DS4_ENGINE: frozenset({"deepseek-v4.1-flash"}),
+    }
+
     @classmethod
     def for_stream(cls, engine, names, path, raw, request_id, headers):
         """Choose the stop protocol once. The worker verifies the model in the stream."""
-        mode = os.environ.get("ALZEO_REASONING_GUARD", "nano")
+        mode = os.environ.get("ALZEO_REASONING_GUARD", "all")
         route = path.partition("?")[0]
-        if (mode not in ("nano", "on") or route not in ("/v1/messages", "/v1/chat/completions")
+        if (mode not in ("nano", "on", "all") or route not in ("/v1/messages", "/v1/chat/completions")
                 or not isinstance(raw, bytes) or len(raw) > 4 * 1024 * 1024
                 or not isinstance(names, tuple) or len(names) != 1
                 or not isinstance(names[0], str) or not names[0]):
@@ -8685,16 +8697,29 @@ class ReasoningLoopGuard:
         # opt-in. Never let a client alias or stale cache identify the stream.
         model = names[0]
         messages = route == "/v1/messages"
-        if engine == "vllm":
-            return cls(messages, model) if mode == "on" or model == "mistral-5-nano" else None
-        qwen = qwen4_lane(names) and os.environ.get("ALZEO_QWEN4_REASONING_GUARD") == "1"
-        if engine == "tensorfold" and qwen:
-            return cls(messages, model)
-        if engine == "sglang" and not messages:
+        if mode == "all":
+            if not isinstance(engine, str) or model not in cls._registered_models.get(engine, ()):
+                return None
+            # Preserve explicit per-family opt-outs across an upgrade.
+            if qwen4_lane(names) and os.environ.get("ALZEO_QWEN4_REASONING_GUARD", "1") != "1":
+                return None
+            if model == "qwen3.8-flash-next" and os.environ.get("ALZEO_FLASH_REASONING_GUARD", "1") != "1":
+                return None
+            if engine in CLOSE_ABORTS:
+                return cls(messages, model)
+        else:
+            # Keep the pre-upgrade scope of explicit "on" and "nano" settings.
+            if engine == "vllm":
+                return cls(messages, model) if mode == "on" or model == "mistral-5-nano" else None
+            qwen = qwen4_lane(names) and os.environ.get("ALZEO_QWEN4_REASONING_GUARD") == "1"
+            if engine == "tensorfold" and qwen:
+                return cls(messages, model)
             flash = model == "qwen3.8-flash-next" and os.environ.get("ALZEO_FLASH_REASONING_GUARD") == "1"
-            if ((flash or qwen) and headers is not None and isinstance(request_id, str)
-                    and re.fullmatch("[0-9a-f]{32}", request_id) and "x-override-rid" not in headers):
-                return cls(False, model, request_id)
+            if not (flash or qwen):
+                return None
+        if (engine == "sglang" and not messages and headers is not None and isinstance(request_id, str)
+                and re.fullmatch("[0-9a-f]{32}", request_id) and "x-override-rid" not in headers):
+            return cls(False, model, request_id)
         return None
 
     def __init__(self, anthropic, expected_model=None, expected_id=None):
@@ -8715,6 +8740,7 @@ class ReasoningLoopGuard:
         self.tail = ""
         self.channel = None
         self.pending = 0
+        self.next_check = 256
         self.checked_period = None
         self.clear_body = None
 
@@ -8888,18 +8914,23 @@ class ReasoningLoopGuard:
             return False
         # A final word need not include its separator. Do not lose the
         # threshold on a boundary between scheduled 256-character checks.
-        if self.pending < (24 if self.word_pending else 256) and not (
+        if self.pending < (24 if self.word_pending else self.next_check) and not (
                 self.flash and not self.word and len(window) >= 9215
                 and " " in window[-3:] and window[-27:-3] == window[-24:]):
             return False
         self.pending = 0
-        # A match on a short suffix only nominates the period. Compare the
-        # entire suffix including numbers, punctuation, case and whitespace.
+        self.next_check = 256
+        # A short suffix is a cheap rejection, but can occur several
+        # times within the cycle. Match one full maximum period before
+        # choosing the nearest candidate. Use forward search on a bounded
+        # reversed window even for cycles with long runs of one character.
         s = self.tail
-        previous = s.rfind(s[-96:], max(0, len(s)-96-2048), len(s)-1)
-        if previous < 0:
+        if s.rfind(s[-96:], len(s)-96-2048, len(s)-1) < 0:
             return False
-        period = len(s)-96-previous
+        backward = s[-4096:][::-1]
+        period = backward.find(backward[:2048], 1)
+        if period < 0:
+            return False
         if period == 3 and self.flash:
             word = self.word or self._stuck_word(window, clipped)
             if not word:
@@ -8912,7 +8943,21 @@ class ReasoningLoopGuard:
             self.period, self.word = period, word
             return True
         span = max(8192, 6 * period)
-        if period < 12 or len(s) < span or s[-span:-period] != s[-span+period:]:
+        if period < 12:
+            return False
+        if len(s) < span or s[-span:-period] != s[-span+period:]:
+            # A preamble can put the threshold between scheduled checks.
+            # Only a nearly complete run earns an earlier look. Find the
+            # longest matching suffix in at most eight more comparisons.
+            lo, hi = span - 255, min(len(s), span - 1)
+            if lo <= hi and s[-lo:-period] == s[-lo+period:]:
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    if s[-mid:-period] == s[-mid+period:]:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                self.next_check = span - lo
             return False
         cycle = s[-period:]
         if any(c in cycle for c in '<>{}[]|\r«»“”‘「」『』\x60'):
@@ -10475,6 +10520,7 @@ class ReasoningLane:
         self.guard, self.observer = guard, observer
         self.raw, self.spool = raw, spool
         self.serial = 0
+        self.recheck = False
         self.active = True
         self.transferred = False
         self.ref = weakref.ref(self)
@@ -10548,10 +10594,18 @@ class ReasoningLane:
                 log(f"reasoning repetition candidate, period {period} {unit}, observation only")
                 self.observer = None
         if self.guard is not None:
+            # A queued match cannot cancel the request. When caught up,
+            # recheck the full suffix on fresh reasoning, not every record
+            # in the backlog. Flash's extra word confirmation still applies.
+            if self.recheck and serial == self.serial:
+                self.guard.next_check = 1
+                self.recheck = False
             hit = self.guard.feed(record)
             if hit is None:
                 self.guard = None
-            elif hit and self.active and serial == self.serial:
+            elif hit and self.active and serial != self.serial:
+                self.recheck = True
+            elif hit and self.active:
                 if not self.transferred and len(self.raw) > 524288:
                     # Hand off ALL subsequent records in order, never just
                     # the slow check. Only one worker owns the guard at once.
@@ -10576,6 +10630,13 @@ class ReasoningLane:
             self.active = False
 
     def _check_request(self, serial):
+        # A new delta can arrive while a large body is being checked.
+        # Only a fresh match on the continuation may stop that stream.
+        self._check_match(serial)
+        if self.active and self.guard is not None and serial != self.serial:
+            self.recheck = True
+
+    def _check_match(self, serial):
         # A provisional or stale negative check can only help a new
         # match if the exact cycle continued and the immutable request
         # excludes all rotations.
