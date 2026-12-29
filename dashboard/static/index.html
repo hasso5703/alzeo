@@ -510,7 +510,7 @@
         </div>
         <section id="ms-plan" class="ms-plan" aria-labelledby="ms-plan-title" hidden>
           <h3 id="ms-plan-title" tabindex="-1">Review changes</h3>
-          <p class="ms-intro">Each Spark checks its own resources and waits for active requests. One change can fail while the others finish. Starting a model can take several minutes.</p>
+          <p class="ms-intro">Each Spark checks its own resources and waits for active requests by default. Clients may see errors for several minutes while a model loads. A failed switch can leave that Spark without a running model. Other Sparks continue independently.</p>
           <div id="ms-changes"></div>
           <p id="ms-change-warning" class="ms-foot" role="status"></p>
           <div class="btn-row">
@@ -533,7 +533,7 @@
           <pre id="ms-trial-report" role="region" tabindex="0" aria-label="Trial report preview" hidden></pre>
           <div class="btn-row">
             <button type="button" class="btn" id="ms-trial-save" hidden>Download JSON</button>
-            <button type="button" class="btn" id="ms-trial-copy" hidden>Copy report</button>
+            <button type="button" class="btn" id="ms-trial-copy" hidden>Copy trial report</button>
           </div>
         </div>
         <p class="ms-intro" id="ms-check-note">Check each card and the local links using the latest readings. No new requests are made. The report excludes names, addresses, model IDs and prompts.</p>
@@ -543,7 +543,7 @@
         <p id="ms-changed" class="ms-foot" role="status"></p>
         <pre id="ms-report" role="region" hidden tabindex="0" aria-label="Multi-Spark report preview"></pre>
         <div class="btn-row">
-          <button type="button" class="btn" id="ms-copy" hidden aria-describedby="ms-changed">Copy report</button>
+          <button type="button" class="btn" id="ms-copy" hidden aria-describedby="ms-changed">Copy setup report</button>
           <button type="button" class="btn" id="ms-download" hidden aria-describedby="ms-changed">Download TXT</button>
           <a href="https://github.com/hasso5703/alzeo/discussions/45" target="_blank" rel="noopener noreferrer">Discussion #45</a>
         </div>
@@ -572,7 +572,10 @@
             <button id="ms-copy-cmd" type="button" class="btn" hidden>Copy command</button>
             <p class="ms-foot">Pairing enables model routing in both directions. Lane controls require a separate approval. Use the guide for SSH aliases, IPv6 or a custom installation.</p>
           </details>
-          <a class="btn" href="https://github.com/hasso5703/alzeo/blob/main/docs/pair.md" target="_blank" rel="noopener noreferrer">Pairing guide</a>
+          <div class="btn-row">
+            <a class="btn" href="https://github.com/hasso5703/alzeo/blob/beta/multi-spark/docs/pair.md" target="_blank" rel="noopener noreferrer">Pairing guide</a>
+            <a class="btn" href="https://github.com/hasso5703/alzeo/blob/beta/multi-spark/docs/multi-spark.md" target="_blank" rel="noopener noreferrer">Trial and rollback</a>
+          </div>
         </section>
       </div>
 

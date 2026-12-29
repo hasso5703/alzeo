@@ -9856,7 +9856,7 @@ class H(BaseHTTPRequestHandler):
                     status = 200
         self._plain(status, {"Content-Type": "application/json", "Cache-Control": "no-store"},
                     json.dumps(reply or {"error": "spark gate refused"}).encode())
-        self._done(f"{status} spark gate", quiet=status == 200)
+        self._done("ok spark gate" if status == 200 else f"{status} spark gate refused", quiet=status == 200)
 
     def _stop_route(self, with_body):
         """POST STOP_PATH (v6.47): the cockpit stops every generation through this proxy, for its

@@ -551,7 +551,8 @@ class TheRailsButtonsHaveNames(unittest.TestCase):
 
     def test_every_nav_button_is_labelled(self):
         navs = re.findall(r'<button class="nav" ([^>]*)>.*?<span class="lab">([^<]+)</span>', PAGE)
-        self.assertEqual(len(navs), 15)   # the OCR view's since v1.62.0, Notifications' since v1.64.0, Updates' since v1.66.0
+        self.assertEqual(len(navs), 16)
+        self.assertIn("Multi-Spark", [label for _, label in navs])
         for attrs, lab in navs:
             with self.subTest(lab=lab):
                 self.assertIn(f'aria-label="{lab}"', attrs)

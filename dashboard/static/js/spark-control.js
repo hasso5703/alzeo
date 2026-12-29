@@ -41,7 +41,7 @@ const sparkControls = (() => {
   const age = mark => performance.now() - mark;
   const controls = new Map(), selected = new Map(), live = new Map(), flights = new Map();
   const switching = new Set(), deciding = new Set(), alerts = new Map(), uncertain = new Map(), missing = new Map();
-  let view = [], roster, rosterAt, lastError = '', plan, update, refreshTimer, submitting = false;
+  let view = [], roster, rosterAt, lastError = '', plan, opener, update, refreshTimer, submitting = false;
   const show = (part, text) => {
     setText(part, text);
     part.hidden = !text;
@@ -145,6 +145,11 @@ const sparkControls = (() => {
   function forBox(row, body){
     return row.local ? {op: 'local', marker: row.marker, body} : remote(row.peer, body);
   }
+  // The receiving cockpit distinguishes a refusal before dispatch from a
+  // missing acknowledgement. Keep unknown replies locked until verified.
+  const refused = result => ['denied','expired','pending'].includes(result?.status) ||
+    ['busy','conflict','no_approval','expired','declined','changed','blocked','memory','memory_unknown',
+     'stale','side_busy','no_metrics','not_installed','not_ready','unsupported','invalid','csrf'].includes(result?.error);
   async function issue(row, req){
     const decision = req.op === 'approve' || req.op === 'deny';
     const pending = decision ? deciding : switching;
@@ -154,13 +159,11 @@ const sparkControls = (() => {
       const reading = !decision && flights.get(row.link);
       if (reading) await reading;
       const result = await send(req);
+      if (req.body?.op === 'run' && !refused(result)) uncertain.set(row.link, req.body);
       if (result.error) {
         alerts.set(row.link, errorText(result.error));
-        if (req.body?.op === 'run' && !['busy','conflict','no_approval','expired','declined'].includes(result.error))
-          uncertain.set(row.link, req.body);
       } else {
         if (result.data && row.peer) remember(row.peer, result);
-        if (req.body?.op === 'run') uncertain.set(row.link, req.body);
         if (req.body?.op === 'release') live.delete(row.link);
         if (['denied','expired'].includes(result.status) && req.op === 'remote')
           alerts.set(row.link, result.status === 'expired' ? hint.expired : hint.declined);
@@ -178,15 +181,20 @@ const sparkControls = (() => {
     const help = el('p', 'ms-help'), error = el('p', 'ms-error');
     error.setAttribute('role','status');
     line.setAttribute('aria-live','polite');
-    box.append(consent, load, select, help, line, commands, error); host.append(box);
-    return {box, consent, load, line, select, commands, help, error};
+    // A sticky footer could intercept a tap on the next Spark. Keep the
+    // review step within reach without covering another card.
+    const here = action('Review changes', review, true);
+    here.classList.add('ms-review-here');
+    here.setAttribute('aria-controls', 'ms-plan');
+    box.append(consent, load, select, help, here, line, commands, error); host.append(box);
+    return {box, consent, load, line, select, help, here, commands, error};
   }
   function interruptWarning(){
     return 'A change is in progress. A Spark may be left without a running model. Continue?';
   }
   function agreement(row, parts){
     const p = row.peer, incoming = p?.incoming;
-    const key = JSON.stringify([row.link, incoming, row.out, row.data?.job?.id, row.data?.job?.state, row.data?.job?.own,
+    const key = JSON.stringify([row.link, row.name, incoming, row.out, row.data?.job?.id, row.data?.job?.state, row.data?.job?.own,
       uncertain.get(row.link)?.id, row.status, row.local]);
     if (key !== parts.key){
       parts.key = key;
@@ -196,12 +204,15 @@ const sparkControls = (() => {
         const decide = op => issue(row, {op, name: p.name, link: p.link, marker: incoming.marker, body: null});
         const text = incoming.state === 'pending'
           ? 'Match ' + incoming.code + ' on ' + p.name + '. Allow it to change installed text models here for up to 4 hours?'
+          : incoming.changing ? p.name + ' requested the change in progress here. Revoking control can leave this Spark without a running model.'
           : p.name + ' can change models here. You can revoke control at any time.';
         area.append(el('p', null, text));
         if (incoming.state === 'pending'){
           area.append(action('Allow control', () => decide('approve'), true),
                       action('Decline', () => decide('deny')));
-        } else area.append(action('Revoke control', () => decide('deny')));
+        } else area.append(action('Revoke control', () => {
+          if (!incoming.changing || window.confirm(interruptWarning())) decide('deny');
+        }));
       }
       const job = row.data?.job;
       if (job?.own && ['checking','waiting'].includes(job.state)){
@@ -227,6 +238,7 @@ const sparkControls = (() => {
           uncertain.delete(row.link); alerts.delete(row.link); draw();
         }));
       }
+      for (const b of parts.box.querySelectorAll('button')) b.setAttribute('aria-label', b.textContent + ' · ' + row.name);
       area.hidden = !area.childElementCount;
       buttons.hidden = !buttons.childElementCount;
     }
@@ -284,6 +296,13 @@ const sparkControls = (() => {
     }
     const choice = selected.get(row.id);
     select.value = choice?.unit || '';
+    parts.here.hidden = !choice;
+    parts.here.disabled = !!plan || submitting || !choice;
+    if (choice){
+      const label = 'Review changes (' + selected.size + ')';
+      setText(parts.here, label);
+      parts.here.setAttribute('aria-label', label + ' · from ' + row.name);
+    }
     select.hidden = !d || !opts.length;
     select.disabled = submitting || !!plan || progress(d?.job) || switching.has(row.link)
       || uncertain.has(row.link) || !opts.some(o => o.revision);
@@ -401,8 +420,9 @@ const sparkControls = (() => {
       requests:r.data?.requests, waiting:r.data?.waiting, proxy:r.data?.proxy, job:r.data?.job
     })))) verifyPreview();
   }
-  function review(){
+  function review(event){
     if (plan || submitting || !selected.size) return;
+    opener = event.currentTarget;
     const items = rows();
     const area = $('ms-changes'); area.replaceChildren();
     plan = [];
@@ -444,7 +464,9 @@ const sparkControls = (() => {
     try {
       const results = await Promise.all(work.map(v => issue(v.row, v.req)));
       const failed = results.filter(r => !r || r.error || !['connected','local'].includes(r.status)).length;
-      announce(failed ? failed + ' of ' + results.length + ' changes unconfirmed. Check each card.'
+      const rejected = results.filter(refused).length;
+      const amounts = [rejected && (rejected + ' declined'), failed > rejected && ((failed - rejected) + ' unconfirmed')];
+      announce(failed ? 'Changes requested · ' + amounts.filter(Boolean).join(' · ') + '. Check each card.'
         : 'Changes sent. Each Spark will report its own result.');
     } finally {
       submitting = false;
@@ -485,7 +507,8 @@ const sparkControls = (() => {
     $('ms-back').addEventListener('click', () => {
       if (submitting) return;
       plan = null; draw();
-      if ($('ms-review').disabled) $('ms-enable').focus(); else $('ms-review').focus();
+      if (opener?.isConnected && !opener.hidden && !opener.disabled) opener.focus();
+      else ($('ms-review').disabled ? $('ms-enable') : $('ms-review')).focus();
     });
     $('ms-reset').addEventListener('click', () => { selected.clear(); draw(); });
     $('ms-submit').addEventListener('click', apply);

@@ -33,7 +33,7 @@ REASONS = {
     "unsupported_box": "unsupported", "pending_update": "pending",
     "requests_busy": "busy", "requests_changed": "changed",
     "counts_unknown": "no_metrics", "counts_stale": "no_metrics", "counts_invalid": "no_metrics",
-    "engine_failed": "failed",
+    "engine_failed": "failed", "blocked": "blocked",
 }
 
 
@@ -114,6 +114,8 @@ class Jobs:
         with self.lock:
             if change.state in FINAL:
                 return
+            if change.stop is not None and state == "blocked":
+                state = "failed"  # The previous model may already have stopped.
             change.state, change.reason = state, reason
             if state in FINAL:
                 change.ended = self.clock()
@@ -149,6 +151,10 @@ class Jobs:
         finally:
             with self.lock:
                 self.reading = False
+
+    def active_owner(self):
+        with self.lock:
+            return self.latest.owner if self.latest and self.latest.state in ACTIVE else None
 
     def snapshot(self, owner=None):
         serving, activation, options = _options(self.cp)
@@ -261,8 +267,10 @@ class Jobs:
                         last = REASONS.get(row["error"], "not_ready")
                         if row["error"] in ("pending_update", "not_startable", "side_busy", "engine_failed"):
                             raise Halt(last)
-            except (lanes.Refused, KeyError):
-                pass  # The lifecycle, unit and memory samplers tick independently.
+            except (lanes.Refused, KeyError) as exc:
+                if str(exc) == "engine_conflict":
+                    raise Halt("conflict", "failed") from exc
+                # The lifecycle, unit and memory samplers tick independently.
             self.sleep(1)
         raise Halt(last, "failed")
 
@@ -274,73 +282,63 @@ class Jobs:
         waited, idle_since = False, None
         while self.clock() < deadline:
             self._check(change)
+            acquired_at = None
             try:
                 if self._plan(change) != old:
                     raise Halt("changed")
                 activation = lanes._View(self.cp, None).activation(old)
-            except Halt as e:
-                if change.interrupt or e.reason not in ("busy", "stale", "memory_unknown"):
-                    raise
-                waited, idle_since = True, None
-                self._record(change, "waiting", e.reason)
-                self.sleep(2)
-                continue
-            with self.io:
-                reading = self._counts(old, activation, gate)
-            if reading["requests"] != expected or reading["proxy"] != expected:
-                unknown = reading["requests"] is None or reading["proxy"] is None
-                if change.interrupt:
-                    raise Halt("no_metrics" if unknown else "changed")
-                waited, idle_since = True, None
-                self._record(change, "waiting", "no_metrics" if unknown else "busy")
-                self.sleep(2)
-                continue
-            # After waiting, require a new poll from that controller once
-            # idle. A queue must not run unattended after a lost connection.
-            if waited and contact:
-                if idle_since is None:
-                    idle_since = self.clock()
-                if not contact(idle_since):
-                    self._record(change, "waiting")
-                    self.sleep(1)
-                    continue
-            self._record(change, "checking")
-            lanes.preflight(self.cp, change.target, replacing=old)
-            if self._plan(change) != old:
-                raise Halt("changed")
-            if not gate.acquire(expected):
-                if change.interrupt:
-                    raise Halt("changed")
-                waited, idle_since = True, None
-                self._record(change, "waiting", "busy")
-                self.sleep(2)
-                continue
-            acquired_at = self.clock()
-            try:
                 with self.io:
-                    try:
-                        stop = lanes.resolve(self.cp, old, "unit.stop", interrupt_count=change.interrupt)
-                    except lanes.Refused as exc:
-                        if not change.interrupt and str(exc) == "requests_busy":
-                            waited, idle_since = True, None
-                            self._record(change, "waiting", "busy")
-                            continue
-                        raise
+                    reading = self._counts(old, activation, gate)
+                if reading["requests"] != expected or reading["proxy"] != expected:
+                    if reading["requests"] is None or reading["proxy"] is None:
+                        raise Halt("no_metrics")
+                    raise Halt("changed" if change.interrupt else "busy")
+                # After waiting, require a new poll from that controller once
+                # idle. A queue must not run unattended after a lost connection.
+                if waited and contact:
+                    if idle_since is None:
+                        idle_since = self.clock()
+                    if not contact(idle_since):
+                        self._record(change, "waiting")
+                        self.sleep(1)
+                        continue
+                self._record(change, "checking")
+                lanes.preflight(self.cp, change.target, replacing=old)
+                if self._plan(change) != old:
+                    raise Halt("changed")
+                if not gate.acquire(expected):
+                    raise Halt("changed" if change.interrupt else "busy")
+                acquired_at = self.clock()
+                with self.io:
+                    stop = lanes.resolve(self.cp, old, "unit.stop", interrupt_count=change.interrupt)
                 if self._plan(change) != old or self.clock() >= deadline:
                     raise Halt("changed")
+            except (Halt, lanes.Refused) as exc:
+                if isinstance(exc, lanes.Refused) and str(exc) not in (
+                        "job_busy", "installer_busy", "room_unknown", "state_stale",
+                        "requests_busy", "counts_unknown", "counts_stale"):
+                    raise
+                reason = exc.reason if isinstance(exc, Halt) else REASONS[str(exc)]
+                if change.interrupt or reason not in ("busy", "stale", "memory_unknown", "no_metrics"):
+                    raise
+                waited, idle_since = True, None
+                self._record(change, "waiting", reason)
+            else:
+                # A refusal at or after dispatch must never repeat the stop.
                 self._commit(change, "stopping")
                 if gate.count() != expected or not gate.valid() or self.clock() >= deadline:
                     raise Halt("changed")
                 self._action(change, stop, stopping=True)
                 with self.lock:
                     change.stop = "done"
+                break
             finally:
-                gate.release()
-                if change.state == "waiting":
-                    self.sleep(max(0, acquired_at + 2 - self.clock()))
-            self._wait_for_room(change, old, target_config)
-            return
-        raise Halt("timeout", "expired")
+                if acquired_at is not None:
+                    gate.release()
+            self.sleep(2 if acquired_at is None else max(0, acquired_at + 2 - self.clock()))
+        else:
+            raise Halt("timeout", "expired")
+        self._wait_for_room(change, old, target_config)
 
     def _verify(self, change, target_config):
         started = self.clock()
@@ -361,15 +359,16 @@ class Jobs:
                         and all(view.now - view.samples[k]["ts"] < grace for k in ("units", "lifecycle"))):
                     raise Halt("start_failed", "failed")
                 if active == change.target and engine and engine.get("state") == "ready":
-                    view.activation(change.target)
+                    activation = view.activation(change.target)
                     if _config(engine) != target_config:
                         raise Halt("changed", "failed")
-                    invocation = self.cp.LAST_RUN.get(active)
-                    if invocation and self.cp.unit_invocation(active) == invocation:
+                    if (self.cp.unit_invocation(active) == activation[2]
+                            and lanes._View(self.cp, None).activation(active) == activation):
                         self._record(change, "ready")
                         return
-            except (lanes.Refused, KeyError):
-                pass
+            except (lanes.Refused, KeyError) as exc:
+                if str(exc) == "engine_conflict":
+                    raise Halt("conflict", "failed") from exc
             self.sleep(1)
         raise Halt("timeout", "failed")
 

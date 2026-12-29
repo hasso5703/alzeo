@@ -139,6 +139,35 @@ class Base(unittest.TestCase):
                 if n.startswith("collect_") and callable(getattr(self.cp, n))}
 
 
+class ReadySampleForASparkSwitch(Base):
+    def test_a_ready_state_and_its_systemd_invocation_must_come_from_the_same_tick(self):
+        import spark_lanes
+        cp, unit = self.cp, "qwen38-sglang.service"
+        cp.STATE["engine_fast"] = {"data": {"healthy": True}}
+        units = {u: {"active": "inactive", "enabled": ""} for u in cp.lc.ENGINE_UNITS}
+        units[unit] = {"active": "active", "enabled": "enabled"}
+        cp.STATE["units"] = {"ts": time.time(), "data": {"units": units}}
+        cp.LIFE["states"] = {unit: "ready"}
+
+        def tick(invocation):
+            self.box({f"systemctl show {unit}": "ActiveState=active\nSubState=running\n"
+                      f"ActiveEnterTimestampMonotonic=1000\nInvocationID={invocation}\n",
+                      "docker ps -q -f name=^qwen38-sglang$": "c0ffee\n",
+                      "systemctl show ": "ActiveState=inactive\nSubState=dead\n"})
+            data = cp.collect_lifecycle()
+            self.assertEqual(data["engines"][unit]["state"], "ready")
+            return {"ts": time.time(), "data": data}
+
+        cp.STATE["lifecycle"] = tick("first")
+        self.assertEqual(spark_lanes._View(cp, None).activation(unit), (unit, "1000", "first"))
+        fresh = tick("second")
+        # A collection has finished but the sampler has not published the new data yet.
+        with self.assertRaises(spark_lanes.Refused):
+            spark_lanes._View(cp, None).activation(unit)
+        cp.STATE["lifecycle"] = fresh
+        self.assertEqual(spark_lanes._View(cp, None).activation(unit), (unit, "1000", "second"))
+
+
 class TheOpencodeChoiceIsRead(Base):
     """The major a box chose, from install.sh's marker, for the page's orange banner."""
 

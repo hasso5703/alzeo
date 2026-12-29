@@ -66,6 +66,7 @@ class _View:
         with cp.LIFE_LOCK:
             self.states = dict(cp.LIFE["states"])
             self.enter = dict(cp.LIFE["enter"])
+            self.ready_runs = cp.LIFE.get("ready_runs", {}).copy()
         self.now = time.time() if now is None else now
 
     def data(self, name):
@@ -118,7 +119,14 @@ class _View:
         enter = self.enter.get(unit)
         _check(isinstance(enter, str) and enter.isascii() and enter.isdecimal()
                and enter.strip("0"), "state_unknown")
-        return unit, enter
+        engine = self.engine(unit)
+        observed = self.ready_runs.get(unit)
+        _check(observed and observed[1] == enter and observed[2]
+               and self.cp.LAST_RUN.get(unit) == observed[2], "state_changed")
+        # LIFE publishes ready_runs just before STATE publishes the matching
+        # lifecycle sample. Reject the gap even on two ticks of the same run.
+        _check(observed[0] is engine, "state_stale")
+        return unit, enter, observed[2]
 
     def side_checks(self, lane, target):
         # base.js laneJourneySteps normally adds automatic stops. A remote
@@ -450,8 +458,7 @@ def resolve(cockpit, unit, action, *, now=None, interrupt_count=None):
             before.require(unit, action)
             _check(not cp.install_running(), "installer_busy")
             key = before.activation(unit)
-            invocation = cp.LAST_RUN.get(unit)
-            _check(invocation, "state_unknown")
+            invocation = key[2]
             started = time.monotonic()
             load = counts(cp, unit, now=now)
             _check(load["error"] is None, load["error"])

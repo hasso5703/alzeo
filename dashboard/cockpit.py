@@ -5317,7 +5317,7 @@ def collect_lifecycle():
     history = load_history()
     engines = {}
     prev = dict(LIFE.get("states", {}))
-    states = {}
+    states, ready_runs = {}, {}
     for unit in lc.ENGINE_UNITS + ("qwen38-keepalive.service", EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT):
         raw = run(["systemctl", "show", unit, "-p",
                    "ActiveState,SubState,ActiveEnterTimestampMonotonic,StateChangeTimestampMonotonic,"
@@ -5754,6 +5754,11 @@ def collect_lifecycle():
                          "boots": lc.boots_for(history, unit, booted)[-5:],
                          "pools": lc.pool_spread(history, unit, booted)}
         states[unit] = st["state"]
+        # Keep the invocation with the exact ready reading that observed it.
+        # LAST_RUN may already be updating during the next collector pass.
+        # Neither the invocation nor this table is sent to browsers or peers.
+        if st["state"] == "ready" and d.get("InvocationID"):
+            ready_runs[unit] = (engines[unit], enter_key, d["InvocationID"])
         # transitions: events + boot-duration learning
         was = prev.get(unit)
         if was and was != st["state"]:
@@ -5789,6 +5794,7 @@ def collect_lifecycle():
                     LIFE["witnessed"][unit] = False
     with LIFE_LOCK:
         LIFE["states"] = states
+        LIFE["ready_runs"] = ready_runs
     if prev and any(s == "ready" and prev.get(u) not in ("ready", "degraded") for u, s in states.items()):
         CANARY_DUE.set()
     blocked = {}

@@ -11,7 +11,9 @@ both boxes over the ConnectX-7 link is a later stage.
 
 ## Before you start
 
-- Both boxes run this version of Alzeo: `curl -fsSL https://get.alzeo.ai | bash` on each.
+- Both boxes run the same version of Alzeo. For Multi-Spark controls, install
+  [the same beta build](multi-spark.md#1-install-the-same-build-on-each-spark) on every box.
+  The normal installer at `https://get.alzeo.ai` installs the stable channel.
 - SSH works from one box to the other without a password, as step 4 of NVIDIA's
   [connect-two-sparks playbook](https://github.com/NVIDIA/dgx-spark-playbooks/tree/main/nvidia/connect-two-sparks)
   sets it up: `ssh <the other box> true` must work without a question.
@@ -232,7 +234,7 @@ They do not infer your wiring. Each engine still runs on one box.
 
 To share feedback in [discussion #45](https://github.com/hasso5703/alzeo/discussions/45),
 select **Check setup**. Match the numbers in the report to the cards, then review the model counts
-and local link states. Choose **Copy report** or **Download TXT**. If the readings change, check
+and local link states. Choose **Copy setup report** or **Download TXT**. If the readings change, check
 again before sharing. The report leaves out machine names, addresses, model names and prompts.
 You decide whether to share it.
 

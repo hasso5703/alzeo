@@ -1754,6 +1754,7 @@ body.agentmax .view{animation:none}
 .ms-diagrams figcaption{font-size:var(--t-13); color:var(--fg-2); line-height:1.5}
 .ms-diagrams strong{display:block; margin-top:var(--s-2); color:var(--fg-1); font-size:var(--t-15)}
 .ms-guide a,.ms-feedback .btn-row{margin-top:var(--s-4)}
+.ms-examples p a{display:inline-block; max-width:100%}
 .ms-feedback .btn-row{align-items:center; flex-wrap:wrap}
 .ms-tools,.ms-actions,.ms-buttons,.ms-consent{display:flex; align-items:center; gap:var(--s-3); flex-wrap:wrap}
 .ms-tools{justify-content:space-between; margin-block:var(--s-4); padding-block:var(--s-4);
@@ -1779,10 +1780,10 @@ body.agentmax .view{animation:none}
 .ms-select:disabled{color:var(--fg-3); cursor:default}
 .ms-actions,.ms-add,.ms-plan,.ms-plan-row,.ms-plan .btn-row{margin-top:var(--s-4)}
 .ms-actions{padding-top:var(--s-4); border-top:1px solid var(--rule-2)}
-.ms-actions.ms-chosen{position:sticky; z-index:4; bottom:calc(8px + env(safe-area-inset-bottom,0px));
-  border:1px solid var(--brand); border-radius:14px; padding:var(--s-2); background:var(--raised);
+.ms-actions.ms-chosen{border:1px solid var(--brand); border-radius:14px; padding:var(--s-2); background:var(--raised);
   box-shadow:var(--shadow-2); width:fit-content; max-width:100%}
 .ms-controls :is(select,button){scroll-margin-block:110px}
+.ms-controls .ms-review-here{min-height:44px; white-space:normal}
 @media (max-width:500px){
   .ms-actions.ms-chosen{gap:4px}
   .ms-actions.ms-chosen .btn{font-size:var(--t-13); padding-inline:8px; min-height:44px}

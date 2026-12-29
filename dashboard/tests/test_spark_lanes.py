@@ -69,6 +69,11 @@ def put(cp, lane, state="stopped"):
     cp.LIFE["states"][unit] = state
     cp.LIFE["enter"][unit] = "12345" if state == "ready" else "0"
     cp.LAST_RUN[unit] = "invocation"
+    runs = cp.LIFE.setdefault("ready_runs", {})
+    if state == "ready":
+        runs[unit] = (engine, cp.LIFE["enter"][unit], cp.LAST_RUN[unit])
+    else:
+        runs.pop(unit, None)
     cp.d["lanes_startable"][lane] = True
     cp.d["room"]["units"][unit] = {"fits": True, "verdict": "fits"}
     if state in lifecycle.BUSY_STATES and unit in lifecycle.ENGINE_UNITS:
@@ -402,6 +407,12 @@ class Counts(Isolated):
         self.assertEqual(self.read()["error"], "state_stale")
         self.cp.STATE["lifecycle"]["ts"] = NOW
         self.assertIsNone(self.read(fresh=False)["total"])
+
+    def test_stop_refuses_a_half_published_new_invocation(self):
+        self.cp.LAST_RUN[Q] = "new"
+        self.cp.unit_invocation.return_value = "new"
+        self.refused("state_changed", self.stop)
+        self.connect.assert_not_called()
 
     def test_stop_rejects_an_activation_change_before_sampler_catches_up(self):
         self.serve(loads(0, 0), loads(1, 0))

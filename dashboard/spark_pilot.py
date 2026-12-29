@@ -166,9 +166,12 @@ class Pilot:
             peer = self.peers.get(name)
             if not peer or peer.pin != pin:
                 peer = Peer(name, pin)
-            for access in (peer.incoming, peer.outgoing):
-                if access:
-                    access.expire(self.clock())
+            if peer.incoming:
+                peer.incoming.expire(self.clock())
+            # Only the receiving cockpit knows whether it approved an offer
+            # while the controller tab was asleep. Let the next poll ask it.
+            if peer.outgoing and peer.outgoing.state == "connected":
+                peer.outgoing.expire(self.clock())
             peers[name] = peer
         self.peers = peers
 
@@ -257,7 +260,9 @@ class Pilot:
             except (Halt, Unavailable) as exc:
                 self.peers.clear()
                 error = exc.reason
-            rows = [dict(name=p.name, link=p.link, incoming=p.incoming.summary() if p.incoming else None,
+            owner = self.jobs.active_owner()
+            rows = [dict(name=p.name, link=p.link,
+                         incoming=dict(p.incoming.summary(), changing=owner == p.incoming.marker) if p.incoming else None,
                          outgoing=p.outgoing.summary() if p.outgoing else None) for p in self.peers.values()]
             try:
                 local = _snapshot(self.jobs.snapshot(), self.cp)
@@ -287,19 +292,19 @@ class Pilot:
             except (Halt, Unavailable):
                 pass  # The receiving cockpit enforces its own contact timeout.
 
-    def _track(self, peer, access, command, job):
+    def _track(self, peer, access, job):
         access.seen = self.clock()
         if job is None or not job["own"] or job["state"] not in ACTIVE:
             access.watch = None
-        elif command["op"] == "run" and job["id"] == command["id"]:
+        else:
+            # A poll can be our first receipt after a lost response. Only
+            # follow a job owned by this grant and never repeat the command.
             access.watch = job["id"]
             if not access.watching:
                 worker = threading.Thread(target=self._follow, args=(peer, access),
                                           name="spark-contact", daemon=True)
                 worker.start()
                 access.watching = True
-        elif job["id"] != access.watch:
-            access.watch = None
 
     def _exchange(self, peer, marker, command):
         # Serialize requests for this one Spark. Network I/O never takes the
@@ -341,7 +346,7 @@ class Pilot:
                 if reply["status"] == "connected":
                     require(keys(reply, "status data"))
                     _snapshot(reply["data"], self.cp)
-                    self._track(peer, access, command, reply["data"]["job"])
+                    self._track(peer, access, reply["data"]["job"])
                     if access.state == "pending":
                         access.since = self.clock()
                 else:

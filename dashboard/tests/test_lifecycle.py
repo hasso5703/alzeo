@@ -1115,6 +1115,10 @@ class FeedOutcomes(unittest.TestCase):
         "STOPPED by the cockpit": "fail",
         "529 memory floor": "fail",
         "503 memory floor": "fail",
+        "503 lane switch": "fail",  # retry after the serving Spark releases the switch reservation
+        "ok spark gate": "ok",
+        "502 spark gate refused": "fail",  # placeholder for a refused HTTP status
+        "pair pilot unavailable": "fail",
         "UPSTREAM ABORTED": "fail",
         "ok stop": "ok",
         "400 stop refused": "fail",

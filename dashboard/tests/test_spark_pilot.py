@@ -102,6 +102,57 @@ class PilotTest(unittest.TestCase):
         self.assertEqual(self.controller.send("right"), {"status": "expired"})
         self.assertFalse(self.cp.calls)
 
+    def test_returning_after_the_offer_window_reads_an_approval_given_on_time(self):
+        self.paired()
+        now = 0
+        self.controller.pilot.clock = self.worker.pilot.clock = lambda: now
+        self.assertEqual(self.controller.send("right", "offer"), {"status": "pending"})
+        now = OFFER_LIFE - 1
+        self.assertEqual(self.worker.decide("left"), {"status": "connected"})
+        now = OFFER_LIFE + 60
+        # The browser only polls outgoing requests in pending or connected state.
+        self.assertEqual(self.controller.peer("right")["outgoing"]["state"], "pending")
+        self.assertEqual(self.controller.send("right")["status"], "connected")
+        now = OFFER_LIFE - 1 + APPROVAL_LIFE
+        self.assertEqual(self.controller.send("right"), {"status": "expired"})
+        self.assertFalse(self.cp.calls)
+
+    def test_a_blocked_local_job_remains_readable_on_both_machines(self):
+        change = request(self.authorize(), "mistral-5-nano")
+        with patch.object(self.cp, "start_action", return_value=(409, {"error":"blocked"})):
+            self.send(change)
+            self.assertEqual(self.worker.done()["reason"], "blocked")
+        local = self.worker.pilot.status()["local"]
+        self.assertIsNotNone(local)
+        self.assertEqual(local["job"]["state"], "blocked")
+        latest = self.controller.send("right")["data"]
+        self.assertEqual(latest["job"]["reason"], "blocked")
+        self.assertEqual(latest["lane"], Q)
+        self.assertFalse(self.cp.calls)
+
+    def test_poll_after_a_lost_receipt_can_keep_an_owned_change_in_contact(self):
+        self.cp.proxy = self.cp.count = 1
+        cmd = request(self.authorize(), "mistral-5-nano")
+        wire = self.controller.links
+        with patch("spark_pilot.FOLLOW_INTERVAL", .04), patch.object(wire, "call", wraps=wire.call) as calls:
+            wire.drop = True
+            self.assertEqual(self.send(cmd), {"error": "unverified"})
+            wire.drop = False
+            wait_until(lambda: self.worker.jobs.latest.state == "waiting")
+            job = self.controller.send("right")["data"]["job"]
+            self.assertEqual((job["id"], job["own"]), (cmd["id"], True))
+            access = self.controller.pilot.peers["right"].outgoing
+            self.assertTrue(access.watching)
+            self.assertTrue(self.worker.peer("left")["incoming"]["changing"])
+            self.cp.count = self.cp.proxy = 0
+            self.assertEqual(self.worker.done()["state"], "ready")
+            wait_until(lambda: not access.watching)
+            self.assertFalse(self.worker.peer("left")["incoming"]["changing"])
+            ops = [call.args[2]["body"]["op"] for call in calls.call_args_list]
+            self.assertEqual(ops.count("run"), 1)
+            self.assertEqual(set(ops[1:]), {"poll"})
+        self.assertEqual(self.cp.calls, [(Q, "stop"), (N, "start")])
+
     def test_start_a_different_lane_per_box(self):
         self.controller.enable()
         lanes = ["27b", "mistral-5-nano", "flash", "kolibri", "nemotron",
@@ -363,3 +414,185 @@ class PilotTest(unittest.TestCase):
         result = self.controller.done()
         self.assertEqual((result["state"], result["reason"]), ("failed", "start_failed"))
         self.assertEqual(t[0], 15)
+
+    def test_real_cockpit_queue_starts_and_switches_installed_text_units(self):
+        # Exercise the actual action validators, job receipts, work queue
+        # and completion contract. Only the systemd boundary is simulated.
+        import os
+        import tempfile
+        from spark_fixture import model, settle
+        from test_cockpit_http import FakeBox, load_cockpit, offline
+
+        simulated = machine(*TEXT)
+        actions = []
+
+        def dispatch(job):
+            u, verb = job.params["unit"], job.params["verb"]
+            actions.append((job.argv, job.origin, job.action, box.cp.held))
+            put(simulated, model(simulated, u), "ready" if verb == "start" else "stopped")
+            settle(simulated)
+            return True, [], {"rc": 0}
+
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ), patch.object(sys, "path", sys.path.copy()):
+            cp = load_cockpit(Path(root))
+            cp.run, cp._get_json = FakeBox(), offline
+            # Keep the real service table, target names, timeouts and job locks.
+            for field in ("STATE", "LIFE", "LAST_RUN", "unit_invocation", "unit_target",
+                          "install_running", "pending_present", "lane_startable",
+                          "count", "proxy", "held", "refuse", "valid"):
+                setattr(cp, field, getattr(simulated, field))
+            cp.refresh_owed = lambda: None
+            cp.JOB_FUNCS["unit"] = dispatch
+            with patch.object(cp.subprocess, "Popen", side_effect=AssertionError("no subprocess")) as popen:
+                cp.DRY_RUN = False
+                box = self.box("combined", cp)
+                self.controller.enable()
+                box.enable()
+                data = self.controller.accept(box)
+                self.assertEqual(len([opt for opt in data["options"] if opt["revision"]]), len(TEXT))
+                for lane, ident in (("27b", "7"), ("mistral-5-nano", "8")):
+                    command = request(data, lane, ident * 32)
+                    self.assertNotIn("error", self.controller.send("combined", "run", **command))
+                    self.assertEqual(box.done()["state"], "ready")
+                    data = self.controller.send("combined")["data"]
+                    self.assertEqual(data["lane"], TEXT[lane])
+                self.assertFalse(cp.JOB_LOCK.locked())
+                self.assertEqual([j.status for j in cp.JOBS.values()], ["done"] * 3)
+                popen.assert_not_called()
+        self.assertEqual(actions, [
+            (["sudo", "-n", "/usr/bin/systemctl", verb, unit], "multi-spark", "unit", verb == "stop")
+            for verb, unit in (("start", Q), ("stop", Q), ("start", N))
+        ])
+
+    def test_a_ready_sample_from_before_a_restart_cannot_confirm_the_new_start(self):
+        command = request(self.authorize(), "mistral-5-nano")
+
+        def advance_during_sample(unit, verb):
+            if verb == "start":
+                self.cp.LAST_RUN[unit] = "next"
+                self.cp.unit_invocation.return_value = "next"
+
+        self.cp.after = advance_during_sample
+        with patch("spark_jobs.MAX_BOOT", .12):
+            self.send(command)
+            result = self.worker.done()
+        self.assertEqual((result["state"], result["stop"], result["reason"]), ("failed", "done", "timeout"))
+
+    def test_only_one_running_engine_can_confirm_a_start(self):
+        command = request(self.authorize(), "mistral-5-nano")
+
+        def competing_engine(unit, verb):
+            if verb == "start":
+                put(self.cp, "27b", "ready")
+
+        self.cp.after = competing_engine
+        with patch("spark_jobs.MAX_BOOT", .4):
+            self.send(command)
+            result = self.worker.done()
+        self.assertEqual((result["state"], result["reason"]), ("failed", "conflict"))
+
+    def test_block_after_stop_reports_a_failed_switch(self):
+        command = request(self.authorize(), "mistral-5-nano")
+        self.cp.deny = "start"
+        self.send(command)
+        result = self.worker.done()
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual(result["stop"], "done")
+        self.assertEqual(self.cp.calls, [(Q, "stop")])
+
+
+class StopWait(unittest.TestCase):
+    def switch(self, cp, on_wait=None, *, interrupt=None, counts=None):
+        from spark_fixture import Gate, fake_counts
+        from spark_jobs import Change, Jobs, _options
+
+        now, waits = 0, []
+
+        def advance(dt):
+            nonlocal now
+            self.assertFalse(cp.held or cp.calls)
+            waits.append(change.reason)
+            now += dt
+            if on_wait:
+                on_wait(len(waits))
+
+        jobs = Jobs(cp, Gate, clock=lambda: now, sleep=advance)
+        command = request({"options": _options(cp)[2]}, "mistral-5-nano", interrupt=interrupt)
+        change = jobs.latest = Change(owner="test", created=now, **command)
+        jobs.permitted = lambda: True
+        with patch("spark_lanes.counts", side_effect=counts or fake_counts), patch("spark_jobs.MAX_WAIT", 9):
+            jobs._run(change, lambda idle: now > idle)
+        self.assertFalse(cp.held)
+        return change, waits
+
+    def test_wait_survives_two_publications_of_the_same_ready_run(self):
+        cp = machine("27b", "mistral-5-nano", active="27b")
+        cp.count = 1
+        engine, enter, invocation = cp.LIFE["ready_runs"][Q]
+        fresh = dict(engine)
+
+        def publish(step):
+            if step == 1:
+                cp.count = 0
+                cp.LIFE["ready_runs"][Q] = (fresh, enter, invocation)
+            if step == 2:
+                cp.d["lifecycle"]["engines"][Q] = fresh
+
+        change, waits = self.switch(cp, publish)
+        self.assertEqual((change.state, waits), ("ready", ["busy", "stale", None]))
+        self.assertEqual(cp.calls, [(Q, "stop"), (N, "start")])
+
+    def test_preflight_busy_then_unknown_final_count_each_require_a_new_poll(self):
+        from spark_fixture import fake_counts
+        cp = machine("27b", "mistral-5-nano", active="27b")
+        cp.install_running.side_effect = lambda: cp.install_running.call_count == 1
+        missed = False
+
+        def readings(cp, unit, **kwargs):
+            nonlocal missed
+            if cp.held and not missed:
+                missed = True
+                return {"error": "counts_unknown"}
+            return fake_counts(cp, unit)
+
+        change, waits = self.switch(cp, counts=readings)
+        self.assertEqual((change.state, waits), ("ready", ["busy", None, "no_metrics", None]))
+        self.assertEqual(cp.calls, [(Q, "stop"), (N, "start")])
+
+    def test_wait_cannot_authorize_a_different_run_target_or_competing_engine(self):
+        for reason, alter in (("changed", lambda c: c.LAST_RUN.update({Q: "next"})),
+                              ("changed", lambda c: setattr(c.unit_invocation, "return_value", "next")),
+                              ("changed", lambda c: put(c, "mistral-5-nano").update(model="other")),
+                              ("conflict", lambda c: put(c, "flash", "ready"))):
+            with self.subTest(reason=reason):
+                cp = machine("27b", "mistral-5-nano", active="27b")
+                cp.count = 1
+
+                def during_wait(step, cp=cp, alter=alter):
+                    if step == 1:
+                        cp.count = 0
+                        alter(cp)
+
+                change, _ = self.switch(cp, during_wait)
+                self.assertEqual((change.state, change.reason, cp.calls), ("blocked", reason, []))
+
+    def test_no_retry_of_interrupt_or_dispatch_and_no_deadline_extension(self):
+        cp = machine("27b", "mistral-5-nano", active="27b")
+        cp.install_running.return_value = True
+        cp.proxy = cp.count = 1
+        change, waits = self.switch(cp, interrupt=1)
+        self.assertEqual((change.state, change.reason, waits), ("blocked", "busy", []))
+
+        cp.proxy = cp.count = 0
+        change, _ = self.switch(cp)
+        self.assertEqual((change.state, change.reason, change.ended), ("expired", "timeout", 9))
+
+        cp.install_running.return_value = False
+        cp.deny = "stop"
+        change, waits = self.switch(cp)
+        self.assertEqual((change.state, change.reason, waits), ("blocked", "busy", []))
+        self.assertFalse(cp.calls)
+
+
+if __name__ == "__main__":
+    unittest.main()

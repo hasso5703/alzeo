@@ -4461,6 +4461,122 @@ class AnEmptyTimelineReadsAsOneLine(unittest.TestCase):
 
 
 class MultiSparkOverview(unittest.TestCase):
+    # A peer deliberately never answers. An independent change must still
+    # reach its intended recipient, once, and only after an operator review.
+    PILOT = """
+    globalThis.performance = {now: () => Date.now()};
+    crypto.getRandomValues = a => a.fill(7);
+    const lane = 'qwen38-sglang.service', target = 'qwen38-mistral-5-nano.service';
+    const data = {lane, requests: 2, waiting: 1, proxy: 2, job: null,
+      options: [{unit: target, state:'stopped', revision:'d'.repeat(32)}]};
+    const roster = {enabled: true, marker:'e'.repeat(32), local:{...data, lane:null}, peers:
+      ['slow','studio'].map((name,i) => ({name, link:String(i).repeat(32),
+        outgoing:{state:'connected', marker:String(i+3).repeat(32)}}))};
+    const actions = [];
+    let ack = {error:'unverified'};
+    __fetch = (url, init) => {
+      if (url === '/api/csrf') return __response(200, {token:'dummy'});
+      if (url !== '/api/sparks') return new Promise(() => {});
+      if (!init.body) return __response(200, roster);
+      const req = JSON.parse(init.body).request;
+      if (req.body?.op === 'poll') {
+        if (req.name === 'slow') return new Promise(() => {});
+        return __response(200, {status:'connected', data: JSON.parse(JSON.stringify(data))});
+      }
+      actions.push(req);
+      return __response(200, ack);
+    };
+    const tick = async (ms = 2500) => { __advance(ms); await __settle(); };
+    const find = (label, root = document) => [...root.querySelectorAll('button')].find(b => b.textContent === label);
+    const choose = () => { select.value = target; select.onchange(); $('ms-review').click(); };
+    feed({config: CONFIG, units: UNITS, lifecycle: life({}), pair:{boxes:{slow:{}, studio:{}}}});
+    showView('sparks'); await tick(1);
+    const select = [...document.querySelectorAll('.ms-select')].find(s => s.getAttribute('aria-label')?.endsWith('studio'));
+    const confirm = () => $('ms-changes').querySelector('input');
+    """
+
+    def test_interrupt_needs_matching_counts_at_review_and_dispatch(self):
+        r = run(self, self.PILOT + """
+        choose();
+        const c = confirm(), optedIn = !!c.checked;
+        c.checked = true; c.dispatchEvent({type:'change'});
+        const canInterrupt = !isOff('ms-submit');
+        data.requests = 1;
+        await tick();
+        const blocked = isOff('ms-submit');
+        $('ms-submit').click(); await __settle();
+        const before = actions.length;
+        $('ms-back').click(); choose();
+        const offered = !!confirm();
+        $('ms-submit').click(); $('ms-submit').click(); await __settle();
+        await tick(); await tick();
+        const locked = select.disabled && !!find('I checked this Spark');
+        const req = actions[0];
+        data.job = {id:req.body.id, target, state:'waiting', own:true, elapsed:2};
+        await tick();
+        report({optedIn, canInterrupt, blocked, before, offered, locked, calls:actions.length,
+                req, cancel:!!find('Cancel change'), uncertain:!!find('I checked this Spark')});
+        """)
+        self.assertFalse(r["optedIn"] or r["offered"] or r["uncertain"], r)
+        self.assertTrue(r["canInterrupt"] and r["blocked"] and r["locked"] and r["cancel"], r)
+        self.assertEqual((r["before"], r["calls"]), (0, 1), r)
+        self.assertEqual((r["req"]["op"], r["req"]["name"]), ("remote", "studio"), r)
+        self.assertEqual(r["req"]["body"], {"op": "run", "id": "07" * 16,
+                         "target": "qwen38-mistral-5-nano.service", "revision": "d" * 32, "interrupt": None}, r)
+
+    def test_revoking_the_source_of_an_active_switch_warns_about_the_stopped_model(self):
+        r = run(self, self.PILOT + """
+        const peer = roster.peers[1];
+        peer.incoming = {marker:'a'.repeat(32), code:'eb017bed', state:'connected', changing:true};
+        await tick();
+        const warnings = [];
+        window.confirm = text => { warnings.push(text); return warnings.length === 2; };
+        find('Revoke control').click(); await __settle();
+        const before = actions.length;
+        find('Revoke control').click(); await __settle();
+        report({warnings, before, actions});
+        """)
+        self.assertEqual(len(r["warnings"]), 2, r)
+        self.assertIn("without a running model", r["warnings"][0])
+        self.assertEqual((r["before"], len(r["actions"])), (0, 1))
+        self.assertEqual(r["actions"][0]["op"], "deny")
+        self.assertEqual(r["actions"][0]["name"], "studio")
+
+    def test_refused_changes_do_not_require_lost_receipt_confirmation(self):
+        r = run(self, self.PILOT + """
+        const results = [];
+        for (const result of [{error:'changed'}, {status:'expired'}, {status:'denied'}, {error:'busy'}]){
+          ack = result;
+          choose(); $('ms-submit').click(); await __settle(); await tick();
+          results.push([select.disabled, !!find('I checked this Spark'), txt('ms-sent').includes('declined')]);
+        }
+        report({calls:actions.length, results});
+        """)
+        self.assertEqual(r["calls"], 4, r)
+        self.assertEqual(r["results"], [[False, False, True]] * 4, r)
+
+    def test_consent_is_separate_and_only_the_owner_can_cancel(self):
+        r = run(self, self.PILOT + """
+        const peer = roster.peers[1];
+        peer.incoming = {marker:'a'.repeat(32), code:'eb017bed', state:'pending'};
+        data.job = {id:'b'.repeat(32), target, state:'waiting', elapsed:2, own:false};
+        await tick();
+        const other = !!find('Cancel change'), before = actions.length;
+        const prompt = find('Allow control');
+        const showsCode = prompt.parentNode.textContent.includes('eb017bed');
+        ack = {status:'connected'}; prompt.click(); prompt.click(); await __settle();
+        data.job.own = true;
+        await tick(); await tick();  // the refresh scheduled by approval can already be in flight
+        find('Cancel change').click(); await __settle();
+        report({other, before, showsCode, actions});
+        """)
+        self.assertTrue(r["showsCode"], r)
+        self.assertFalse(r["other"] or r["before"], r)
+        approve, cancel = r["actions"]
+        self.assertEqual(approve, {"op": "approve", "marker": "a" * 32, "link": "1" * 32,
+                                   "name": "studio", "body": None})
+        self.assertEqual((cancel["name"], cancel["body"]), ("studio", {"op": "cancel", "id": "b" * 32}))
+
     def test_trial_report_privacy_and_outcomes(self):
         suite = pathlib.Path(__file__).with_name("sparks-report.test.cjs")
         result = subprocess.run([pagejs.node_binary(self), "--test", str(suite)],
