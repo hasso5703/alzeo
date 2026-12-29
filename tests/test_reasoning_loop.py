@@ -2235,6 +2235,39 @@ class ReasoningTest(unittest.TestCase):
         self.assertFalse(guard.copies_request(dict(messages=history + [
             dict(role="user", content=r"Find Montr\u00e9al.")])))
 
+    def test_decoded_views_do_not_wrap_around_or_join_unrelated_sources(self):
+        cycle = "我需要仔细检查这个问题。 "
+        first, last = cycle[:6], cycle[6:]
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 800)))
+        def escaped(fragment):
+            return ascii(fragment)[1:-1]
+
+        for turns in (
+            [dict(role="user", content=escaped(last) + r"\n"),
+             dict(role="user", content="Discuss that fragment alone."),
+             dict(role="user", content=first)],
+            [dict(role="user", content=escaped(last)),
+             dict(role="assistant", content=escaped(first))],
+        ):
+            with self.subTest(count=len(turns)):
+                self.assertFalse(guard.copies_request(dict(messages=turns)))
+        # The same two halves in order are a real quotation.
+        self.assertTrue(guard.copies_request(dict(messages=[
+            dict(role="user", content=first),
+            dict(role="user", content=escaped(last) + r"\n")])))
+
+    def test_short_plain_turns_keep_room_for_a_deferred_copy_check(self):
+        cycle = "我需要仔细检查之前的计算结果再继续处理这个问题。 "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 400)))
+        turns = [dict(role="user", content="ok") for _ in range(2000)]
+        for term in ("Montréal", r"Montr\u00e9al", r"Montr\u00e9al\n"):
+            request = dict(messages=turns + [dict(role="user", content=term)])
+            with self.subTest(term=term):
+                self.assertFalse(guard.copies_request(request))
+                self.assertTrue(guard.clear_at_every_phase(request, len(json.dumps(request))))
+
     def test_final_text_blocks_get_the_same_finite_allowance_as_strings(self):
         m = self.proxy
         cycle = "我需要仔细检查这个问题。 "

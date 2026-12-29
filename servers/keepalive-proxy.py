@@ -9383,31 +9383,47 @@ class ReasoningLoopGuard:
                 for escape in ("\\n", "\\t", "\\r", "\\f", "\\v"):
                     text = text.replace(escape, " ")
                 alternate.append(text)
-        if user_slots:
-            # Substitute each decoded user fragment in place. Appending
-            # just the decoded fragments would invent adjacency across
-            # plain text or lose part of a mixed quotation.
-            def ordered(spellings):
-                result = [s for i, s in enumerate(spellings) if i not in user_slots]
-                for part in user_text:
-                    if isinstance(part, int):
-                        result.append(spellings[part])
-                    else:
-                        result.extend(part)
-                return result
-            decoded = ordered(decoded)
-            if alternate:
-                alternate = ordered(alternate)
-        # Keep adjacent fields in order in both spellings of a file edit.
+        # Scan each spelling as a separate source. A suffix from the
+        # end of one view must never meet the start of the next one.
+        extra = []
+
+        def add_view(texts):
+            blocks = [{"text": v} for v in texts]
+            if blocks:
+                extra.append({"role": "assistant", "content": blocks})
+
+        def ordered(spellings):
+            # Put decoded fragments back between the same plain turns.
+            # Pack small adjacent fragments so one escaped word in a long
+            # chat doesn't spend the field budget on thousands of copies.
+            # Large documents stay by reference.
+            small = []
+            for part in user_text:
+                for text in ([spellings[part]] if isinstance(part, int) else part):
+                    if len(text) <= 64:
+                        small.append(text)
+                        if len(small) < 64:
+                            continue
+                    if small:
+                        yield "".join(small)
+                        small.clear()
+                    if len(text) > 64:
+                        yield text
+            if small:
+                yield "".join(small)
+
+        add_view(values)
+        add_view(keys)
+        for spelling in (decoded, alternate):
+            if spelling:
+                add_view(s for i, s in enumerate(spelling) if i not in user_slots)
+                if user_slots:
+                    add_view(ordered(spelling))
         if edits:
-            decoded.extend(edits.get(i, v) for i, v in enumerate(values))
-        # A key may itself be the code being expanded. Keep keys separate
-        # so they cannot interrupt a passage split across adjacent values.
-        blocks = [{"text": v} for v in itertools.chain(values, keys, decoded, alternate)]
-        extra = {"role": "assistant", "content": blocks}
+            add_view(edits.get(i, v) for i, v in enumerate(values))
         # A finite repetition instruction is recognized only in the actual
         # final turn. A decoded source must not take its place.
-        return dict(request, messages=[extra, *messages])
+        return dict(request, messages=[*extra, *messages])
 
     def _word_task(self, messages, deadline):
         if not isinstance(messages, list) or not messages or len(messages) > 4096:
