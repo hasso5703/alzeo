@@ -9437,7 +9437,7 @@ class ReasoningLoopGuard:
                 room -= len(pieces[-1])
                 if not room:
                     break
-            sample = "".join(reversed(pieces) if reverse else pieces).casefold()
+            sample = "".join(reversed(pieces) if reverse else pieces).casefold().replace("\r\n", "\n")
             # A count in a quoted incident belongs to the source, not the instruction.
             sample = re.sub(r"(?s)(\x60\x60\x60|~~~).*?(?:\1|$)", " ", sample)
             quotes = cls._source_quote.findall(sample)
@@ -9455,7 +9455,7 @@ class ReasoningLoopGuard:
             # Keep list boundaries. In particular "300 times" followed
             # by "2. Explain" must not become a multiplication.
             sample = re.sub(r"[ \t\u00a0\u202f]+", " ", sample)
-            sample = re.sub(r"(?<=\w) ?\r?\n ?(?=[1-9]\d{0,5} (?:(?:separate|identical) )?"
+            sample = re.sub(r"(?<=\w) ?\n ?(?=[1-9]\d{0,5} (?:(?:separate|identical) )?"
                             r"(?:lines|lignes|paragraphs|paragraphes|times|fois)\b)", " ", sample)
             sample = cls._paragraph_count.sub(lambda m: "repeat " + m[m.lastindex] + " times", sample, 64)
             # A reproduction recipe is quoted context, including its
