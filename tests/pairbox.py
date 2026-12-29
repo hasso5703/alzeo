@@ -254,6 +254,15 @@ def fake_engine(name, model):
                 return
             # float(): a null delay fails at once, as time.sleep did, where wait(None) would wait for good (review)
             Handler.release.wait(float(body.get("x_delay", Handler.delay)))
+            try:
+                self.answer_generation(body)
+            except (BrokenPipeError, ConnectionResetError):
+                # Only the delayed request whose client deliberately left may have no reader.
+                if not body.get("x_client_leaves"):
+                    raise
+                self.close_connection = True
+
+        def answer_generation(self, body):
             if self.path.startswith("/v1/messages"):
                 return self.reply({"id": "m", "type": "message", "role": "assistant", "model": Handler.served[0],
                                    "content": [{"type": "text", "text": f"from {name}"}]})

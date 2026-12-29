@@ -576,7 +576,7 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
                 c = http.client.HTTPConnection("127.0.0.1", self.port1, timeout=60)
                 t0 = time.monotonic()
                 c.request("POST", "/v1/chat/completions",
-                          json.dumps(self.chat("qwen3.8-flash-next-fp4", stream=stream)).encode(),
+                          json.dumps(self.chat("qwen3.8-flash-next-fp4", stream=stream, x_client_leaves=True)).encode(),
                           {"Content-Type": "application/json", "Authorization": f"Bearer {KEY_1}"})
                 time.sleep(1.5)
                 c.close()                           # the client leaves before the answer
@@ -630,11 +630,22 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
             def do_POST(self):
                 self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 self.reply(400, json.dumps({"error": {"message": "x" * 1_300_000}}).encode())
+
+        class CappedBigError(BigError):
+            def reply(self, code, out):
+                try:
+                    super().reply(code, out)
+                except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
+                    # Only the capped peer can legitimately hang up after the error headers.
+                    if code != 400:
+                        raise
+                    self.close_connection = True
+
         port = self.spare_proxy("big-error", KEY_1, peers=[("spark2", tls_peer(self, BigError))])
         st, out, _ = self.call("/v1/chat/completions", self.chat("qwen3.8-flash-next-fp4"), port=port)
         self.assertEqual(st, 400, out[:300])
         self.assertEqual(len(json.loads(out)["error"]["message"]), 1_300_000, "the whole answer")
-        port = self.spare_proxy("big-error-capped", KEY_1, peers=[("spark2", tls_peer(self, BigError))],
+        port = self.spare_proxy("big-error-capped", KEY_1, peers=[("spark2", tls_peer(self, CappedBigError))],
                                 extra={"MAX_BODY_BYTES": "8192"})
         st, out, _ = self.call("/v1/chat/completions", self.chat("qwen3.8-flash-next-fp4"), port=port)
         self.assertEqual(st, 502, out[:300])
