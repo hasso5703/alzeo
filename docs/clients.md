@@ -306,13 +306,15 @@ retry. At startup, Claude local checks for an exact match to one of the
 [11 lanes eligible for Messages stops](#which-streams-can-stop) in the
 proxy's model list (including peers), `--model`, `--fallback-model`,
 `ANTHROPIC_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL` and the Opus, Sonnet and
-Haiku `ANTHROPIC_DEFAULT_*_MODEL` environment variables.
+Haiku `ANTHROPIC_DEFAULT_*_MODEL` variables in the launch environment.
+The launcher does not read Claude settings files to discover model names.
 A match disables non-streaming fallback for the
 session, including ordinary stream failures, even if the guard is off
 or you use another model. This covers switching to a listed peer with
 `/model`. An alias or a model that appears later does not change this
-startup decision. If you supply your own `--settings`, check that its
-`env` does not override `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1`.
+startup decision. Supplying your own `--settings` replaces the generated
+settings. In that case, check that your settings files do not override
+`CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1`.
 For Vibe CLI, see
 [how the generated profile handles an immediate retry](vibe.md#if-vibe-reports-a-reasoning-loop).
 If a second attempt loops, inspect the task and context before continuing.

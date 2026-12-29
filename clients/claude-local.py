@@ -299,7 +299,8 @@ def session_flags(argv: list[str], base: str | None = None, *, guarded: bool = F
     traffic back on, and these come after them (measured with `claude doctor`, 2.1.304, 2026-10-24)."""
     if argv and argv[0] in CLAUDE_COMMANDS or argv in (["--update"], ["--upgrade"]):
         return []
-    given = {a.split("=", 1)[0] for a in argv if a.startswith("--")}
+    options = argv[:argv.index("--")] if "--" in argv else argv
+    given = {a.split("=", 1)[0] for a in options if a.startswith("--")}
     flags = [] if given & set(PERMISSION_FLAGS) else ["--permission-mode", "default"]
     if "--settings" not in given:
         env = {**NO_ANTHROPIC_ENV, **({"ANTHROPIC_BASE_URL": base} if base else {})}
@@ -342,7 +343,8 @@ def main(argv: list[str]) -> int:
     # observable reasoning. A session can switch to a listed peer with /model.
     selection = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
                  "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL")
-    guarded = guarded or guarded_model_flag(argv) or any(env.get(k) in GUARDED_MESSAGES_MODELS for k in selection)
+    guarded = (guarded or guarded_model_flag(argv) or env.get("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK") == "1"
+               or any(env.get(k) in GUARDED_MESSAGES_MODELS for k in selection))
     if guarded:
         env["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"] = "1"
     # the box itself, never through a proxy the shell names (Claude Code reads HTTPS_PROXY too)

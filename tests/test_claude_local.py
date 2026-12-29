@@ -306,6 +306,7 @@ class EndToEnd(unittest.TestCase):
                 (["--model", "mistral-5-nano"], "1"),
                 (["--model=mistral-5-nano"], "1"),
                 (["--fallback-model", "mistral-5-nano"], "1"),
+                (["--fallback-model=mistral-5-nano"], "1"),
                 (["--", "--model", "mistral-5-nano"], None),
                 (["--model", "mistral-5-nano-test"], None),
                 (["--model", "qwen3.8-27b"], None),
@@ -328,6 +329,24 @@ class EndToEnd(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(saw["env"]["ANTHROPIC_MODEL"], "qwen3.8-27b")
                 self.assertEqual(json.loads(saw["argv"][4])["env"]["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"], "1")
+
+    def test_literal_settings_after_separator_do_not_replace_generated_settings(self):
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        Fake.models = {"data": [{"id": "mistral-5-nano"}]}
+        args = ["-p", "--", "--settings"]
+        r, saw = self.launch(*args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(saw["argv"][3], "--settings")
+        self.assertEqual(saw["argv"][5:], args)
+        self.assertEqual(json.loads(saw["argv"][4])["env"]["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"], "1")
+
+    def test_preserve_manual_retry_opt_out_in_generated_settings(self):
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        Fake.models = {"data": [{"id": "qwen3.8-27b"}]}
+        key = "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"
+        r, saw = self.launch(env={key: "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(saw["argv"][4])["env"][key], "1")
 
     def test_nano_does_not_read_stale_opencode_limits_after_opt_out(self):
         self.addCleanup(setattr, Fake, "models", Fake.models)

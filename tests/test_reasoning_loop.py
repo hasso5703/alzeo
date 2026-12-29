@@ -367,6 +367,38 @@ class ReasoningTest(unittest.TestCase):
                         with self.assertRaises(m.queue.Empty):
                             lane.spool.get(0)
 
+    def test_slow_uncacheable_copy_check_does_not_repeat_for_every_delta(self):
+        # A part of the reasoning matches the prompt, so a clear check at
+        # one rotation cannot authorize all other rotations of the cycle.
+        m = self.proxy
+        loop = self.phrase * 73
+        content = "Check this excerpt " + loop[8192-len(self.phrase):][:35] + " then summarize."
+        raw = json.dumps(dict(stream=True, messages=[dict(role="user", content=content)])).encode()
+        guard = m.ReasoningLoopGuard(False)
+        lane = m.ReasoningLane(guard, None, raw, m._Spool(1024))
+        check = guard.copies_request
+        calls = []
+
+        def arriving(request):
+            calls.append(lane.serial)
+            if lane.serial < 100:
+                lane.serial += 1
+            return check(request)
+
+        with patch.object(guard, "copies_request", side_effect=arriving):
+            for serial in range(1, 130):
+                lane.serial = serial
+                start = 8192 + (serial - 2) * 4
+                delta = loop[:8192] if serial == 1 else loop[start:start + 4]
+                lane.analyze(serial, chat(delta))
+                if serial == 1:
+                    self.assertIs(lane.guard, guard)
+                    self.assertIsNone(guard.clear_body)
+            self.assertEqual(calls, [1, 65, 129])
+            self.assertEqual(lane.spool.get(0), ("loop", b"129"))
+            with self.assertRaises(m.queue.Empty):
+                lane.spool.get(0)
+
     def test_progress_invalidates_a_stale_request_check(self):
         m = self.proxy
         loop = (self.phrase * 75)[:8192]

@@ -10633,7 +10633,11 @@ class ReasoningLane:
         # A new delta can arrive while a large body is being checked.
         # Only a fresh match on the continuation may stop that stream.
         self._check_match(serial)
-        if self.active and self.guard is not None and serial != self.serial:
+        # Recheck on the next delta only with a reusable copy check. If
+        # every check takes longer than a delta, decoding the whole request
+        # again each time can monopolize a worker. Keep the normal cadence.
+        if (self.active and self.guard is not None and serial != self.serial
+                and self.guard.clear_body is self.raw):
             self.recheck = True
 
     def _check_match(self, serial):
