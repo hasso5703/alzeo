@@ -2165,6 +2165,21 @@ class ReasoningTest(unittest.TestCase):
         for value in (r"\u0061" * 5000, r"\u005cu0041", r"\uD83D"):
             self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=value)])))
 
+    def test_sparse_escapes_across_history_do_not_hide_a_loop(self):
+        cycle = "今度はこのファイルを確認してから作業を進めます。 "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 530)))
+        earlier = [dict(role=role, content="x" * 50000 + r" Montr\u00e9al")
+                   for role in ("user", "assistant", "developer")]
+        last = dict(role="user", content="Summarize what happened.")
+        guard.request_size = 151000
+        # The three messages alone exceed the decoder budget for tools.
+        self.assertFalse(guard.copies_request(dict(messages=[*earlier, last])))
+        copy = dict(role="user", content="Explain this trace " + ascii(cycle))
+        self.assertTrue(guard.copies_request(dict(messages=[*earlier, copy])))
+        # A document across turns can still exceed the separate allowance.
+        self.assertTrue(guard.copies_request(dict(messages=[*earlier * 4, last])))
+
     def test_escaped_copy_across_turns_and_escaped_line_breaks(self):
         cycle = "我需要仔细检查这个问题。 "
         guard = self.proxy.ReasoningLoopGuard(False)

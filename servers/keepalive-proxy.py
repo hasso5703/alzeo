@@ -9131,8 +9131,13 @@ class ReasoningLoopGuard:
 
         literal_tail = ""
 
+        # A long chat may have only a few escaped characters per turn.
+        # Bound those turns separately from the tool parser, before
+        # retaining any joined blocks for decoding.
+        literal_left = 524288
+
         def literal_text(parts, final_user=False):
-            nonlocal literal_tail
+            nonlocal literal_tail, literal_left
             # An instruction may itself quote ascii(text) or a JSON string.
             # Decode four-digit escapes only for the copy check. An unrelated
             # escaped city name must not suppress a genuine loop.
@@ -9162,6 +9167,9 @@ class ReasoningLoopGuard:
             tail = (literal_tail + text[-5:])[-5:]
             literal_tail = tail if "\\" in tail else ""
             if self._unicode_escape.search(text):
+                literal_left -= len(text)
+                if literal_left < 0:
+                    return False
                 literals.append((text, final_user))
             return True
 
@@ -9298,12 +9306,17 @@ class ReasoningLoopGuard:
         # already been checked for those escapes by plain_text.
         decoded = []
         tool_text = itertools.chain((v for v in values if len(v) <= 65536), keys)
-        for value, final_user in itertools.chain(((v, False) for v in tool_text), literals):
+        tool_literals = []
+        for value in tool_text:
             if "\\u" not in value:
                 continue
             parse_left -= len(value)
+            if parse_left < 0 or (deadline is not None and deadline.expired()):
+                return None
+            tool_literals.append((value, False))
+        for value, final_user in itertools.chain(tool_literals, literals):
             remaining -= value.count("\\u")
-            if parse_left < 0 or remaining < 0 or (deadline is not None and deadline.expired()):
+            if remaining < 0 or (deadline is not None and deadline.expired()):
                 return None
             plain = self._unicode_escape.sub(lambda m: chr(int(m[1], 16)), value)
             if self._unicode_escape.search(plain):

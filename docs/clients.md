@@ -326,9 +326,11 @@ If a second attempt loops, inspect the task and context before continuing.
   to phrase a request or detect a change of task.
   A copied trace can span several user messages or tool results, even if
   the agent requested the fragments in separate turns. The guard checks
-  quoted Unicode text such as `\u4e2d` as well. If a single instruction
-  exceeds 65,536 characters and contains such an escape, the guard lets
-  the stream continue to keep the copy check bounded.
+  quoted Unicode text such as `\u4e2d` as well. The guard lets the stream
+  continue if a message containing such an escape exceeds 65,536 characters
+  or if those messages together exceed 524,288 characters. Tool results
+  have separate limits. The copy check also limits CPU time and the
+  number of escapes and content blocks it can examine.
   Visible answers, tool calls,
   mixed channels and ambiguous events end monitoring for that stream.
 - A background worker checks reasoning as the proxy forwards the stream.
