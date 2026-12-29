@@ -4460,6 +4460,262 @@ class AnEmptyTimelineReadsAsOneLine(unittest.TestCase):
                         f"no rule takes the empty line out of the event grid: {mine}")
 
 
+class MultiSparkOverview(unittest.TestCase):
+    def test_waiting_for_a_frame_ages_the_cards_and_the_copy_together(self):
+        r = run(self, """
+        const boxes = {unit1: {state: {models: ['paired-model']}}};
+        const links = {status: 'partial', ports: [{port: 0, paths: [
+          {domain: 2, state: 'up', observed: true, speed_mbps: 100000}]}]};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({}), pair: {boxes}, spark_links: links});
+        showView('sparks');
+        $('ms-preview').click();
+        $('ms-copy').focus();
+        const before = txt('ms-machines'), live = txt('ms-ports');
+        lastFrameAt = Date.now() - 180000;
+        freshness();
+        const aged = txt('ms-machines'), ports = txt('ms-ports'), disabled = isOff('ms-copy');
+        const status = txt('ms-changed'), linksNote = txt('ms-links-note'), pairNote = txt('ms-overview');
+        const focused = document.activeElement === $('ms-copy') && !$('ms-copy').disabled;
+        $('ms-preview').click();
+        report({before, live, aged, ports, disabled, focused, status, linksNote, pairNote,
+                reset: txt('ms-changed'), report: txt('ms-report')});
+        """)
+        self.assertIn("Connected", r["before"], r)
+        self.assertIn("100 Gb/s", r["live"], r)
+        self.assertNotIn("Connected", r["aged"], r)
+        self.assertNotIn("100 Gb/s", r["ports"], r)
+        self.assertTrue(r["disabled"], r)
+        self.assertTrue(r["focused"], r)
+        self.assertIn("Refresh", r["status"], r)
+        self.assertIn("out of date", r["linksNote"], r)
+        self.assertIn("out of date", r["pairNote"], r)
+        self.assertFalse(r["reset"], r)
+        self.assertIn("Paired machines: unknown", r["report"], r)
+
+    def test_a_single_box_has_no_example_peers_or_model_claims(self):
+        r = run(self, """
+        showView('sparks');
+        feed({config: CONFIG, units: UNITS, lifecycle: life({}), pair: {boxes: {}},
+              spark_links: {status: 'unavailable', ports: []}});
+        report({title: txt('h-sparks'), names: txt('ms-machines'), overview: txt('ms-overview'),
+                links: txt('ms-links-note'), machines: $('ms-machines').children.length});
+        """)
+        self.assertEqual((r["title"], r["machines"]), ("Multi-Spark", 1), r)
+        self.assertIn("No main lane running", r["names"], r)
+        self.assertIn("No paired", r["overview"], r)
+        self.assertIn("unavailable", r["links"], r)
+
+    def test_eight_sparks_are_visible_when_a_peer_drops_and_recovers(self):
+        r = run(self, """
+        const boxes = Object.fromEntries(Array.from({length: 7}, (_, i) =>
+          ['desk' + (i + 2), {state: {models: [i === 6 ? 'last-model' : 'same-model']}}]));
+        const renderPair = (pair) => feed({config: CONFIG, units: UNITS, lifecycle: life({}), pair});
+        showView('sparks');
+        renderPair({boxes: {...boxes, desk4: {error: 'no answer'}}});
+        const list = () => [...$('ms-machines').children].map(e => e.textContent);
+        const first = list(), before = txt('ms-overview');
+        $('ms-preview').click();
+        const sample = txt('ms-report');
+        renderPair({boxes});
+        const next = list(), after = txt('ms-overview');
+        const extra = {...boxes, desk9: {state: {models: ['ninth']}}};
+        renderPair({boxes: extra, more: true});
+        $('ms-preview').click();
+        report({first, next, before, after, sample, full: txt('ms-overview'), cardCount: list().length,
+                extraSummary: txt('ms-report')});
+        """)
+        self.assertEqual(len(r["first"]), 8, r)
+        self.assertIn("No reply", r["first"][3], r)
+        self.assertIn("last-model", r["first"][7], r)
+        self.assertIn("6 of 7 responding", r["before"], r)
+        self.assertIn("7 of 7 responding", r["after"], r)
+        self.assertIn("same-model", r["next"][3], r)
+        self.assertIn("Paired machines: 7", r["sample"], r)
+        self.assertIn("Model lists received: 6", r["sample"], r)
+        self.assertIn("Spark 4: fresh · no reply · models unknown", r["sample"], r)
+        self.assertIn("Spark 8: fresh · list received · 1 model reported", r["sample"], r)
+        self.assertNotIn("Spark 9:", r["sample"], r)
+        self.assertNotIn("desk", r["sample"], r)
+        self.assertEqual(r["cardCount"], 9, r)
+        self.assertIn("first 8", r["full"], r)
+        self.assertIn("first 8", r["extraSummary"], r)
+        self.assertIn("Spark 9: fresh · list received · 1 model reported", r["extraSummary"], r)
+        self.assertNotIn("Spark 10:", r["extraSummary"], r)
+        self.assertNotIn("desk", r["extraSummary"], r)
+
+    def test_two_peers_serving_the_same_model_have_their_own_memory(self):
+        r = run(self, """
+        const boxes = {p1: {state: {models: ['duplicate'], mem_total: 128 * GIB, mem_available: 0}},
+                       p2: {state: {models: ['duplicate'], mem_total: 128 * GIB}}};
+        const d = {config: CONFIG, units: UNITS,
+                   lifecycle: life({'qwen38-sglang.service': eng('ready')}), pair: {boxes}};
+        feed(d); showView('sparks');
+        const rows = [...$('ms-machines').children].map(e => e.textContent);
+        const meters = [...$('ms-machines').children].map(e =>
+          [...e.children].find(c => c.classList.contains('ms-meter')).style.visibility);
+        const first = $('ms-machines').children[0];
+        feed({...d, pair: {boxes: {p2: {state: {models: ['next']}}}}});
+        report({rows, meters, after: txt('ms-machines'), same: $('ms-machines').children[0] === first});
+        """)
+        self.assertEqual(len(r["rows"]), 3, r)
+        self.assertNotIn("duplicate", r["rows"][0], r)
+        self.assertIn("Qwen", r["rows"][0], r)
+        for i in (1, 2):
+            self.assertIn("p" + str(i), r["rows"][i], r)
+            self.assertIn("duplicate", r["rows"][i], r)
+        self.assertIn("128.0 GiB / 128.0 GiB", r["rows"][1], r)
+        self.assertNotIn("GiB", r["rows"][2], r)
+        self.assertNotEqual(r["meters"][1], "hidden", r)
+        self.assertEqual(r["meters"][2], "hidden", r)
+        self.assertTrue(r["same"], r)
+        self.assertIn("next", r["after"], r)
+        self.assertNotIn("duplicate", r["after"], r)
+
+    def test_report_contains_only_counts_and_states_and_waits_for_a_click(self):
+        r = run(self, """
+        const state = {models: ['<img id="ms-unwanted">'], cockpit: 'private error'};
+        const data = {config: CONFIG, units: UNITS, lifecycle: life({}),
+                      pair: {boxes: {secret: {state}, private: {error:'127.0.0.1'}, broken: {state: {}}}},
+                      spark_links: {status: 'partial', ports: [
+                        {port: 0, paths: [{domain: 2, state: 'down', observed: true, speed_mbps: 43000},
+                                          {domain: 0, state: 'up', observed: true, speed_mbps: 100000}]},
+                        {port: 1, paths: [{domain: 0, state: 'invalid-private', observed: true}]}]}};
+        feed(data); showView('sparks');
+        const before = txt('ms-report'), overview = txt('ms-overview');
+        $('ms-preview').click();
+        const text = txt('ms-report'), view = txt('ms-machines'), ports = txt('ms-ports');
+        const stale = wrap(data);
+        stale.pair.ts -= 60; stale.spark_links.ts -= 80;
+        apply(stale);
+        const waiting = txt('ms-report'), old = txt('ms-machines');
+        const stalePreview = isOff('ms-copy') && !$('ms-changed').hidden && !!txt('ms-changed');
+        $('ms-preview').click();
+        const newPreview = !isOff('ms-copy') && !txt('ms-changed');
+        report({before, overview, text, view, ports, waiting, old, stalePreview, newPreview,
+                updated: txt('ms-report'), bad: !!$('ms-unwanted')});
+        """)
+        self.assertEqual(r["before"], "", r)
+        self.assertFalse(r["bad"], r)
+        self.assertIn("1 of 3 responding", r["overview"], r)
+        for status in ("Proxy only", "No reply", "No model list"):
+            self.assertIn(status, r["view"], r)
+        self.assertIn("100 Gb/s", r["ports"], r)
+        self.assertNotIn("43 Gb/s", r["ports"], r)
+        self.assertEqual(r["text"], r["waiting"], r)
+        self.assertTrue(r["stalePreview"], r)
+        self.assertTrue(r["newPreview"], r)
+        self.assertEqual(r["text"].splitlines(), [
+            "Alzeo Multi-Spark beta · read-only snapshot", "Local cockpit: v1.1.2",
+            "Pair check: some lists missing", "Paired machines: 3", "Model lists received: 1", "",
+            "Local: fresh · main lane idle · models unknown",
+            "Spark 2: fresh · proxy only · 1 model reported",
+            "Spark 3: fresh · no reply · models unknown",
+            "Spark 4: fresh · no model list · models unknown", "", "Local links: fresh · partial",
+            "Port 0 (PCI 0, 2): up, down", "Port 1 (PCI 0, 2): unknown, unknown"], r)
+        self.assertIn("Stale", r["old"], r)
+        self.assertNotIn("ms-unwanted", r["old"], r)
+        self.assertIn("Paired machines: unknown", r["updated"], r)
+        self.assertNotIn(": up", r["updated"], r)
+        self.assertIn("Spark 2: stale · unknown · models unknown", r["updated"], r)
+        self.assertNotIn("proxy only", r["updated"], r)
+
+    def test_check_setup_copies_and_downloads_only_the_preview(self):
+        r = run(self, """
+        const boxes = {desk: {state: {models: ['secret', 'private'], version: '8.8.8'}}};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({}), pair: {boxes}});
+        showView('sparks');
+        const copies = [], files = [], clicks = [], revoked = [], writes = [];
+        navigator.clipboard.writeText = async s => copies.push(s);
+        window.Blob = class { constructor(parts, opts){ this.text = parts.join(''); this.type = opts.type; } };
+        window.URL = {createObjectURL(blob){ files.push(blob); return 'blob:report'; },
+                      revokeObjectURL(url){ revoked.push(url); }};
+        const create = document.createElement.bind(document);
+        document.createElement = tag => {
+          const a = create(tag);
+          if (tag === 'a') a.click = () => clicks.push([a.download, a.href]);
+          return a;
+        };
+        localStorage.setItem = sessionStorage.setItem = k => writes.push(k);
+        const n = __fetches.length, check = $('ms-preview'), copy = $('ms-copy'), download = $('ms-download');
+        const hidden = $('ms-report').hidden && copy.hidden && download.hidden;
+        copy.click(); download.click();
+        check.click();
+        const text = txt('ms-report'), focused = document.activeElement === $('ms-report');
+        const shown = !copy.hidden && !download.hidden && !$('ms-report').hidden;
+        copy.click(); download.click();
+        download.focus();
+        lastFrameAt = Date.now() - 60000;   // the buttons recheck even before the next timer
+        download.click(); copy.click();
+        const blocked = isOff('ms-copy') && isOff('ms-download') && !download.disabled;
+        const kept = document.activeElement === download && txt('ms-report') === text;
+        const requests = __fetches.length - n, saved = writes.length;
+        await __advance(4100);
+        report({text, copies, files, clicks, revoked, requests, saved, hidden, focused, shown, blocked, kept,
+                label: check.textContent, controls: check.getAttribute('aria-controls'), role: $('ms-changed').getAttribute('role')});
+        """)
+        self.assertEqual((r["label"], r["controls"], r["role"]), ("Check setup", "ms-report", "status"), r)
+        for key in ("hidden", "focused", "shown", "blocked", "kept"):
+            self.assertTrue(r[key], r)
+        self.assertEqual((r["requests"], r["saved"]), (0, 0), r)
+        self.assertEqual(r["copies"], [r["text"]], r)
+        self.assertEqual(r["files"], [{"text": r["text"], "type": "text/plain;charset=utf-8"}], r)
+        self.assertEqual(r["clicks"], [["alzeo-multi-spark.txt", "blob:report"]], r)
+        self.assertEqual(r["revoked"], ["blob:report"], r)
+        self.assertIn("Spark 2: fresh · list received · 2 models reported", r["text"], r)
+        self.assertNotRegex(r["text"], r"private|secret|desk|8\.8\.8")
+
+    def test_the_check_changes_with_the_counts_and_freshness_not_the_clock(self):
+        r = run(self, """
+        const read = models => feed({config: CONFIG, units: UNITS, lifecycle: life({'qwen38-sglang.service': eng('ready')}),
+          engine_info: {served_target: 'stock'}, pair: {boxes: {peer: {state: {models}}}}});
+        showView('sparks'); read(['private']);
+        $('ms-preview').click();
+        const first = txt('ms-report');
+        lastFrameAt = Date.now() - 8000; freshness();
+        read(['changed']);
+        const kept = first === txt('ms-report') && !isOff('ms-copy') && !isOff('ms-download') && !txt('ms-changed');
+        read([]);
+        const changed = first === txt('ms-report') && isOff('ms-copy') && isOff('ms-download');
+        $('ms-preview').click();
+        const empty = txt('ms-report');
+        read(Array(20).fill('private'));
+        $('ms-preview').click();
+        report({first, kept, changed, empty, capped: txt('ms-report'), enabled: !isOff('ms-download')});
+        """)
+        self.assertTrue(r["kept"] and r["changed"] and r["enabled"], r)
+        self.assertIn("Local: fresh · main lane ready · 1 model reported", r["first"], r)
+        self.assertIn("Spark 2: fresh · list received · 0 models reported", r["empty"], r)
+        self.assertIn("Spark 2: fresh · list received · 16 models reported (list limit)", r["capped"], r)
+        self.assertNotRegex(r["capped"], "private|stock|changed")
+
+    def test_missing_and_malformed_readings_do_not_turn_into_success(self):
+        r = run(self, r"""
+        const check = () => { $('ms-preview').click(); return txt('ms-report'); };
+        showView('sparks');
+        const waiting = check();
+        const data = {config: {...CONFIG, version: '1.2.3\nprivate'}, units: UNITS, lifecycle: life({}),
+                      spark_links: {status: 'unavailable', ports: [{port: 0, paths: [
+                        {domain: 2, state: 'up', observed: true}]}]}, pair: {boxes: {}}};
+        feed(data);
+        const alone = check();
+        const state = {models: ['private', null], name: 'private', job: {action: 'private'}, version: '9.9.9'};
+        feed({...data, pair: {boxes: {private: {state}}}});
+        const broken = check();
+        feed({...data, pair: {error: 'private'}, lifecycle: {error: 'private'}});
+        report({waiting, alone, broken, failed: check()});
+        """)
+        self.assertIn("Pair check: unavailable", r["waiting"], r)
+        self.assertIn("Pair check: no peers listed", r["alone"], r)
+        self.assertIn("Local links: unavailable", r["alone"], r)
+        self.assertNotIn(": up", r["alone"], r)
+        self.assertNotIn("Spark 2:", r["alone"], r)
+        self.assertIn("Spark 2: fresh · no model list · models unknown", r["broken"], r)
+        self.assertIn("Paired machines: unknown", r["failed"], r)
+        self.assertIn("Local: unavailable · main lane unknown", r["failed"], r)
+        for text in r.values():
+            self.assertNotRegex(text, r"private|9\.9\.9|Local cockpit:|ready|all listed")
+
+
 class TheOtherBoxOfAPairIsShownInNow(unittest.TestCase):
     """The tile of the other box of a pair (docs/pair.md), as the captures of 2026-11-03 read
     it: hidden on a box alone, the other box's figures as this box says its own, its words as text only."""
@@ -4475,6 +4731,12 @@ class TheOtherBoxOfAPairIsShownInNow(unittest.TestCase):
     def test_a_box_alone_shows_no_tile(self):
         r = run(self, self.BODY % json.dumps({"node_id": "local", "boxes": {}}))
         self.assertTrue(r["hidden"], r)
+
+    def test_an_incomplete_memory_sample_never_says_the_box_is_full(self):
+        for available in (None, -1, 129 * self.GIB, "12", True):
+            state = {"mem_total": 128 * self.GIB, "mem_available": available}
+            r = run(self, self.BODY % json.dumps({"node_id": "local", "boxes": {"peer": {"state": state}}}))
+            self.assertEqual(r["rows"], ["peer: no models reported"], r)
 
     def test_the_other_box_is_said_with_the_figures_this_box_gives_its_own(self):
         state = {"name": "spark2", "version": "1.42.0", "models": ["qwen3.8-27b"], "mem_total": 121.6 * self.GIB,

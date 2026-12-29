@@ -709,6 +709,12 @@ function sharedRow(sent){
   if (saved) parts.push(`${saved} sent there when this box could not serve it`);
   return parts.length ? ['shared', parts.join(', ')] : null;
 }
+// Both pair views need a complete reading before they can report RAM in use.
+function pairMemory(total, available){
+  if (!Number.isFinite(total) || total <= 0 || total > Number.MAX_SAFE_INTEGER ||
+      !Number.isFinite(available) || available < 0 || available > total) return null;
+  return {used: total - available, total, pct: 100 * (1 - available / total)};
+}
 function renderPair(){
   const sec = $('now-pair'); if (!sec) return;
   const boxes = (F.pair || {}).boxes || {}, names = Object.keys(boxes);
@@ -727,12 +733,13 @@ function renderPair(){
       if (shared) rows.push(shared);
       continue;
     }
-    const models = (Array.isArray(s.models) ? s.models : []).join(', ');
-    rows.push([n, models ? `serves ${models}` : 'serves nothing now']);
+    const models = (Array.isArray(s.models) ? s.models : []).filter(v => typeof v === 'string').join(', ');
+    rows.push([n, models ? `serves ${models}` : 'no models reported']);
     // its cockpit stopped or not installed: what it serves is still known, the rest is not
     if (s.cockpit) rows.push(['cockpit', `does not answer: ${s.cockpit}`]);
     // the same figures as this box's own memory card: 121.6 GiB, not 122
-    if (s.mem_total) rows.push(['memory', `${fmtGiB(s.mem_total - (s.mem_available || 0))} of ${fmtGiB(s.mem_total)} in use`]);
+    const m = pairMemory(s.mem_total, s.mem_available);
+    if (m) rows.push(['memory', `${fmtGiB(m.used)} of ${fmtGiB(m.total)} in use`]);
     if (s.gpu_temp_c != null || s.gpu_power_w != null)
       rows.push(['GPU', [s.gpu_temp_c != null ? `${Number(s.gpu_temp_c).toFixed(0)} °C` : '', s.gpu_power_w != null ? `${Number(s.gpu_power_w).toFixed(0)} W` : ''].filter(Boolean).join(', ')]);
     if (s.job && s.job.action) rows.push(['job', `${s.job.action}${s.job.status ? ', ' + s.job.status : ''}${s.job.elapsed != null ? ', ' + fmtDur(s.job.elapsed) : ''}`]);

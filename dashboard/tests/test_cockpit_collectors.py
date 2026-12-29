@@ -587,19 +587,32 @@ class TheOtherBoxOfAPair(Base):
     def setUp(self):
         class Proxy(http.server.BaseHTTPRequestHandler):
             seen: list = []
+            ready = None
+            raw = {"/proxy/pair/spark-nan/state": (200, b'{"gpu_temp_c": NaN}'),
+                   "/proxy/pair/spark-big/state": (200, b'{"mem_total": 1e400}')}
 
             def log_message(self, *a):
                 pass
 
             def do_GET(self):
                 Proxy.seen.append((self.path, self.headers.get("Authorization")))
-                if self.path == "/proxy/pair/spark2/state":
-                    code, obj = 200, {"name": "spark2", "models": ["qwen3.8-flash-next-fp4"], "mem_total": 1 << 37}
-                elif self.path in ("/proxy/pair/spark-nan/state", "/proxy/pair/spark-big/state"):
-                    out = (b'{"gpu_temp_c": NaN}' if "nan" in self.path else b'{"mem_total": 1e400}')
-                    self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers()
+                if Proxy.ready:
+                    try:
+                        Proxy.ready.wait()
+                    except threading.BrokenBarrierError:
+                        self.send_error(504)
+                        return
+                if self.path in Proxy.raw:
+                    code, out = Proxy.raw[self.path]
+                    self.send_response(code)
+                    if code == 302:
+                        self.send_header("Location", "/proxy/pair/spark2/state")
+                    self.send_header("Content-Length", str(len(out)))
+                    self.end_headers()
                     self.wfile.write(out)
                     return
+                if self.path == "/proxy/pair/spark2/state":
+                    code, obj = 200, {"name": "spark2", "models": ["qwen3.8-flash-next-fp4"], "mem_total": 1 << 37}
                 elif self.path == "/proxy/pair/spark3/state":
                     code, obj = 503, {"error": {"type": "engine_unavailable",
                                                 "message": "keepalive-proxy: box spark3 does not answer: no answer in time"}}
@@ -652,10 +665,60 @@ class TheOtherBoxOfAPair(Base):
         self.assertTrue(all("error" in b and "state" not in b for b in boxes.values()), boxes)
         json.dumps(boxes, allow_nan=False)
 
+    def test_no_second_request_on_a_redirect_even_on_this_box(self):
+        self.Proxy.raw["/proxy/pair/moved/state"] = (302, b"")
+        self.pair.write_text(json.dumps({"peers": [{"name": "moved"}]}))
+        self.assertEqual(self.cp.collect_pair()["boxes"], {"moved": {"error": "HTTP 302"}})
+        self.assertEqual(self.Proxy.seen, [("/proxy/pair/moved/state", "Bearer k")])
+
+    def test_only_whole_utf8_answers_fit_in_the_frame(self):
+        self.pair.write_text(json.dumps({"peers": [{"name": n} for n in ("spark2", "bad", "away", "edge")]}))
+        raw = self.Proxy.raw
+        raw["/proxy/pair/edge/state"] = (200, b'{"ok":1}'.ljust(1 << 20))
+        for bad, away in ((b'{"ok":1}'.ljust((1 << 20) + 1), b'{"error":{"message":"cut"}}'.ljust((1 << 16) + 1)),
+                          (b'{"job":' + b'[' * 64 + b']' * 64 + b'}', b'{}'),
+                          (b'{"job":{"action":"\\ud800"}}', b'{"error":{"message":"\\udfff"}}')):
+            raw["/proxy/pair/bad/state"] = (200, bad)
+            raw["/proxy/pair/away/state"] = (503, away)
+            out = self.cp.collect_pair()
+            boxes = out["boxes"]
+            self.assertEqual(boxes["spark2"]["state"]["name"], "spark2")
+            self.assertEqual(boxes["edge"], {"state": {"ok": 1}})
+            self.assertIn("error", boxes["bad"])
+            self.assertEqual(boxes["away"], {"error": "HTTP 503"})
+            json.dumps({"pair": {"data": out}}, allow_nan=False, ensure_ascii=False).encode()
+
+    def test_eight_sparks_keep_the_last_peer_when_another_is_offline(self):
+        names = [f"spark{i}" for i in range(2, 9)]
+        self.Proxy.ready = threading.Barrier(len(names), timeout=3)
+        for n in names[3:]:
+            self.Proxy.raw[f"/proxy/pair/{n}/state"] = (200, json.dumps({"name": n, "models": ["nano"]}).encode())
+        self.pair.write_text(json.dumps({"name": "spark1", "peers": [{"name": n} for n in [names[0], *names]]}))
+        report = self.cp.collect_pair()
+        boxes = report["boxes"]
+        self.assertEqual(list(boxes), names)
+        self.assertFalse(report.get("more"))
+        self.assertCountEqual([path for path, _ in self.Proxy.seen], [f"/proxy/pair/{n}/state" for n in names])
+        self.assertEqual(boxes["spark2"]["state"]["name"], "spark2")
+        self.assertIn("error", boxes["spark3"])
+        self.assertEqual(boxes["spark8"]["state"]["name"], "spark8")
+        self.assertEqual(boxes["spark8"]["state"]["models"], ["nano"])
+
+    def test_peer_collector_is_bounded_and_reports_when_a_machine_is_not_shown(self):
+        names = [f"spark{i}" for i in range(2, 10)]
+        for extra, more in (([names[1], "../../invalid"], False), (["spark10"], True)):
+            self.Proxy.seen.clear()
+            self.pair.write_text(json.dumps({"peers": [{"name": n} for n in [*names, *extra]]}))
+            report = self.cp.collect_pair()
+            self.assertEqual(list(report["boxes"]), names)
+            self.assertEqual(bool(report.get("more")), more)
+            self.assertCountEqual([path for path, _ in self.Proxy.seen], [f"/proxy/pair/{n}/state" for n in names])
+
     def test_a_box_alone_reads_nothing(self):
         self.assertEqual(self.cp.collect_pair(), {"node_id": "local", "boxes": {}})
-        self.pair.write_text("{not json")
-        self.assertEqual(self.cp.collect_pair(), {"node_id": "local", "boxes": {}})
+        for broken in ("{not json", '{"peers":1}', '{"peers":true}', "[" * 20000):
+            self.pair.write_text(broken)
+            self.assertEqual(self.cp.collect_pair(), {"node_id": "local", "boxes": {}})
         self.assertEqual(self.Proxy.seen, [])
 
     def test_it_has_a_tier_of_its_own(self):

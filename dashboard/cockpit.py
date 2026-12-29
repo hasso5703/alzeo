@@ -693,6 +693,74 @@ def collect_machine():
             "load": [load1, load5, load15], "disks": disks, "box": box_info(), "ts": time.time()}
 
 
+# https://docs.nvidia.com/dgx/dgx-spark/spark-clustering.html
+# NVIDIA's DGX Spark port map: each QSFP port has one PCI function on each of
+# two domains. Interface names can change. A missing function says nothing
+# about the hardware present, and even two paths up do not identify a cable.
+SPARK_NET = Path("/sys/class/net")
+
+
+def collect_spark_links() -> dict:
+    """Local observations only. Keep both paths of both ports, even on a box with no visible card."""
+    ports = [{"port": port, "paths": [
+        {"domain": domain, "observed": False, "state": "unknown", "speed_mbps": None}
+        for domain in (0, 2)]} for port in (0, 1)]
+    data = {"node_id": "local", "status": "ok", "ports": ports}
+    try:
+        devices = list(SPARK_NET.iterdir())
+    except OSError:
+        data["status"] = "unavailable"
+        return data
+
+    by_slot = {}
+    for dev in devices:
+        try:
+            slot = (dev / "device").readlink().name
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # a virtual interface, or a sysfs file such as bonding_masters
+        except OSError:
+            data["status"] = "partial"
+            continue
+        by_slot.setdefault(slot, []).append(dev)
+
+    for port in ports:
+        for path in port["paths"]:
+            slot = f'{path["domain"]:04x}:01:00.{port["port"]}'
+            matches = by_slot.get(slot, [])
+            if not matches:
+                continue
+            if len(matches) != 1:  # no unambiguous reading for this path
+                data["status"] = "partial"
+                continue
+            dev = matches[0]
+            try:
+                pci = dev / "device"
+                vendor = (pci / "vendor").read_text(encoding="ascii").strip().lower()
+                if not re.fullmatch(r"0x[0-9a-f]{4}", vendor):
+                    data["status"] = "partial"
+                    continue
+                if vendor != "0x15b3":
+                    continue
+                if (pci / "driver").readlink().name != "mlx5_core":
+                    continue
+                path["observed"] = True
+                state = (dev / "operstate").read_text(encoding="ascii").strip()
+                if state not in ("up", "down"):
+                    data["status"] = "partial"
+                    continue
+                path["state"] = state
+                if state == "up":
+                    speed = (dev / "speed").read_text(encoding="ascii").strip()
+                    mbps = int(speed) if re.fullmatch(r"[0-9]{1,10}", speed) else 0
+                    if 0 < mbps < 0xffffffff:  # Linux also reports SPEED_UNKNOWN as an unsigned value
+                        path["speed_mbps"] = mbps
+                    else:
+                        data["status"] = "partial"
+            except (OSError, UnicodeError):
+                data["status"] = "partial"  # preserve any facts read before the failure
+    return data
+
+
 # ── The GPU clock cap (decision of 2026-11-11) ─────────────────────────────────
 # A ceiling on the GPU's clock, set from the Machine view: none (the factory setting, the default),
 # 2,400, 2,200 or 2,000 MHz. On the reference box (2026-11-11, the Qwen3.8 Flash-Next FP4-Local lane,
@@ -2954,6 +3022,11 @@ def _finite_float(text):
 PAIR_SENT_KEYS = ("affinity", "balance", "failover", "too_long", "rescued")   # the proxy's PAIR_SPREAD_WHYS
 
 
+# Bound work on the five-second sampler, independently of proxy routing.
+# Room for seven other Sparks in an eight-node group, or eight remote peers.
+PAIR_DISPLAY_LIMIT = 8
+
+
 @guard
 def collect_pair():
     """5 s tier, a thread of its own: the other boxes of this box's pair (docs/pair.md), each summed up by its own
@@ -2962,26 +3035,65 @@ def collect_pair():
     try:
         conf = json.loads((CONFIG_DIR / "pair.json").read_text())
         peers = conf.get("peers") if isinstance(conf, dict) else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         peers = None
-    names = [p["name"] for p in (peers or []) if isinstance(p, dict) and isinstance(p.get("name"), str)
-             and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}", p["name"])]
-    boxes = {}
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),   # this machine's proxy, straight
-                                         urllib.request.HTTPSHandler(**PROXY_TLS))
-    for name in names[:4]:
-        req = urllib.request.Request(f"{PROXY_BASE}/proxy/pair/{name}/state",
-                                     headers={"Authorization": f"Bearer {api_key()}"})
+    if not isinstance(peers, list):
+        return {"node_id": "local", "boxes": {}}
+    names = []
+    more = False
+    for peer in peers:
+        name = peer.get("name") if isinstance(peer, dict) else None
+        if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}", name) and name not in names:
+            if len(names) == PAIR_DISPLAY_LIMIT:
+                more = True
+                break
+            names.append(name)
+    boxes = dict.fromkeys(names)  # configuration order, whatever order the answers arrive in
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None  # this box's key goes only to its own proxy
+
+    def check(value, depth=0):
+        # The proxy's summary is only two levels deep. A deeply nested answer can
+        # parse on its own but overflow the encoder inside the cockpit's frame.
+        if depth > 32:
+            raise ValueError("pair reply nested too deeply")
+        if isinstance(value, str):
+            value.encode()  # json.loads accepts escaped lone surrogates
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                key.encode()
+                check(item, depth + 1)
+        elif isinstance(value, list):
+            for item in value:
+                check(item, depth + 1)
+
+    def read_json(r, cap):
+        data = r.read(cap + 1)
+        if len(data) > cap:
+            raise ValueError(f"pair reply exceeds {cap} bytes")
+        if getattr(r, "length", None):
+            raise ValueError("incomplete pair reply")
+        # No NaN or Infinity in a frame the browser has to parse.
+        doc = json.loads(data, parse_constant=_not_json, parse_float=_finite_float)
+        check(doc)
+        return doc
+
+    def read(name):
         try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect,
+                                                 urllib.request.HTTPSHandler(**PROXY_TLS))
+            req = urllib.request.Request(f"{PROXY_BASE}/proxy/pair/{name}/state",
+                                         headers={"Authorization": f"Bearer {api_key()}"})
             with opener.open(req, timeout=8) as r:
-                # no NaN or Infinity: json.dumps(STATE) would write them, and every view of this cockpit froze on
-                # a frame the browser cannot parse (found in review, 2026-11-03)
-                state = json.loads(r.read(1 << 20), parse_constant=_not_json, parse_float=_finite_float)
+                state = read_json(r, 1 << 20)
             boxes[name] = {"state": state if isinstance(state, dict) else {}}
         except urllib.error.HTTPError as e:
             msg, sent = "", None
             try:
-                doc = json.loads(e.read(1 << 16))
+                with e:
+                    doc = read_json(e, 1 << 16)
                 msg = doc.get("error", {}).get("message", "")
                 sent = doc.get("sent")
             except Exception:  # noqa: BLE001 (its status says enough)
@@ -2994,7 +3106,24 @@ def collect_pair():
                                        and not isinstance(v, bool) and 0 <= v < 1 << 53}
         except Exception as e:  # noqa: BLE001 (said on its row)
             boxes[name] = {"error": f"{type(e).__name__}: {e}"[:300]}
-    return {"node_id": "local", "boxes": boxes}
+
+    # The pair sampler reads the first box itself. Join its helpers before the next turn,
+    # but never hold up interpreter shutdown on a proxy that keeps a read alive.
+    with contextlib.ExitStack() as joins:
+        for name in names[1:]:
+            worker = threading.Thread(target=read, args=(name,), daemon=True)
+            try:
+                worker.start()
+            except RuntimeError:  # no thread left
+                read(name)
+            else:
+                joins.callback(worker.join)
+        if names:
+            read(names[0])
+    report = {"node_id": "local", "boxes": boxes}
+    if more:
+        report["more"] = True
+    return report
 
 
 @guard
@@ -6940,7 +7069,7 @@ TIERS = [
     (5.0, {"pair": collect_pair}),
     # the room a Load needs (v1.70.2): its own thread, as it reads every process's status
     (5.0, {"room": collect_room}),
-    (15.0, {"box": collect_box}),
+    (15.0, {"box": collect_box, "spark_links": collect_spark_links}),
     (30.0, {"engine_info": collect_engine_info, "engine_table": collect_engine_table, "api": collect_api,
             "repo": collect_repo,
             "kernel": collect_kernel,

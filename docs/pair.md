@@ -173,6 +173,44 @@ The other box's proxy reads its own cockpit with its own key and sends only that
 TLS: its request log, its paths and its settings stay on it. To switch the other box's lane, use its own
 cockpit for now.
 
+### Multi-Spark beta
+
+Open **Multi-Spark** in the cockpit to see this Spark and the machines already paired with it.
+This view is read-only. To run a different model, open **Lanes** on the machine that will serve it.
+To pair two machines for the first time, follow [Pair the boxes](#pair-the-boxes).
+The cockpit reads the pair configuration without scanning the network.
+
+For **eight Sparks**, choose the machine where you want the overview. Pair the other seven
+directly with it, one at a time. Check each machine's name and connection in **Multi-Spark**.
+The cockpit reads up to eight directly paired peers in parallel and flags longer lists.
+Each peer needs its own name and certificate. A link through another Spark does not add
+a card here. The beta has been tested with simulated peers. Hardware validation on an
+eight-Spark setup is still pending.
+
+If you use the [NVIDIA Sync Cluster Assistant](https://docs.nvidia.com/sync/latest/cluster-assistant.html),
+use a switch and one cable per Spark for five to eight machines. The four-machine ring in
+the diagram is a separate cabling option. Network setup and pairing in Alzeo are separate steps.
+
+- **Connected** means the other box returned its model list and cockpit summary.
+  **Proxy only** means the model list arrived without a cockpit summary.
+  For **No reply**, check **Now** on this machine and run `python3 ~/dgx-spark-qwen38/clients/pair.py status`.
+- **Stale** means a reading has expired. If a number disappears, wait for a fresh reading before
+  using it to decide where to load a model.
+- The link panel shows what Linux reports locally. On a DGX Spark, each ConnectX-7 port has
+  [two PCI paths](https://docs.nvidia.com/dgx/dgx-spark/spark-clustering.html).
+  An **Unknown** path can mean the interface is hidden from the cockpit or mapped differently.
+  The speed beside a path is its reported link speed. An **Up** link alone cannot identify
+  a remote box or measure how fast a model will run.
+
+The diagrams illustrate [NVIDIA cabling options](https://build.nvidia.com/spark/connect-multiple-sparks/cable-devices).
+They do not infer your wiring. Each engine still runs on one box.
+
+To share feedback in [discussion #45](https://github.com/hasso5703/alzeo/discussions/45),
+select **Check setup**. Match the numbers in the report to the cards, then review the model counts
+and local link states. Choose **Copy report** or **Download TXT**. If the readings change, check
+again before sharing. The report leaves out machine names, addresses, model names and prompts.
+You decide whether to share it.
+
 ## Security
 
 - The two boxes talk over TLS 1.3 both ways, on port 30002. Each box has a certificate of its own, made

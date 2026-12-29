@@ -72,6 +72,7 @@
       <button class="nav" data-view="lanes" aria-label="Lanes" aria-describedby="bdg-lanes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg><span class="lab">Lanes</span><span class="bdg" id="bdg-lanes"></span></button>
       <button class="nav" data-view="traffic" aria-label="Traffic" aria-describedby="bdg-traffic"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg><span class="lab">Traffic</span><span class="bdg" id="bdg-traffic"></span></button>
       <button class="nav" data-view="machine" aria-label="Machine" aria-describedby="bdg-machine"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><span class="lab">Machine</span><span class="bdg" id="bdg-machine"></span></button>
+      <button class="nav" data-view="sparks" aria-label="Multi-Spark" aria-describedby="bdg-sparks"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="2" width="8" height="6" rx="1.5"/><rect x="2" y="16" width="8" height="6" rx="1.5"/><rect x="14" y="16" width="8" height="6" rx="1.5"/><path d="M12 8v4M6 16v-4h12v4"/></svg><span class="lab">Multi-Spark</span><span class="bdg" id="bdg-sparks">Beta</span></button>
     </div>
     <div class="grp">
       <h2>Create</h2>
@@ -481,6 +482,84 @@
           <p class="why-off" id="bx-why" hidden></p>
         </section>
       </div>
+    </section>
+
+    <!-- Multi-Spark -->
+    <section class="view" id="view-sparks" aria-labelledby="h-sparks">
+      <div class="vhead">
+        <div class="vhead-title"><h1 id="h-sparks">Multi-Spark</h1><p>See which models run on this Spark and the machines paired with it.</p></div>
+        <span class="ms-beta">Beta · Read only</span>
+      </div>
+      <section class="panel ms-overview" data-src="lifecycle,machine,gpu,pair">
+        <header><h2>Machines</h2><span class="aside age"></span></header>
+        <p id="ms-overview">Reading this Spark and its pair settings…</p>
+        <div class="ms-grid" id="ms-machines"></div>
+        <p class="ms-foot">Each card shows one machine. Change models on the Spark that runs them.</p>
+      </section>
+
+      <section class="panel ms-feedback">
+        <header><h2>Help test Multi-Spark</h2></header>
+        <p class="ms-intro" id="ms-check-note">Check each card and the local links using the latest readings. No new requests are made. The report excludes names, addresses, model IDs and prompts.</p>
+        <div class="btn-row">
+          <button type="button" class="btn primary" id="ms-preview" aria-controls="ms-report" aria-describedby="ms-check-note">Check setup</button>
+        </div>
+        <p id="ms-changed" class="ms-foot" role="status"></p>
+        <pre id="ms-report" role="region" hidden tabindex="0" aria-label="Multi-Spark report preview"></pre>
+        <div class="btn-row">
+          <button type="button" class="btn" id="ms-copy" hidden aria-describedby="ms-changed">Copy report</button>
+          <button type="button" class="btn" id="ms-download" hidden aria-describedby="ms-changed">Download TXT</button>
+          <a href="https://github.com/hasso5703/alzeo/discussions/45" target="_blank" rel="noopener noreferrer">Discussion #45</a>
+        </div>
+        <p class="ms-foot">Review the exact text before sharing it yourself. Nothing is sent.</p>
+      </section>
+
+      <div class="grid g2 ms-grid-bottom">
+        <section class="panel" data-src="spark_links">
+          <header><h2>Local QSFP ports</h2><span class="aside age"></span></header>
+          <p class="ms-intro" id="ms-links-note">Checking local network interfaces…</p>
+          <div class="ms-grid ms-ports" id="ms-ports"></div>
+          <p class="ms-foot">Each port has two PCI paths. The link state alone cannot identify the device at the other end.</p>
+        </section>
+
+        <section class="panel ms-guide">
+          <header><h2>Connect a Spark</h2></header>
+          <p class="ms-intro">Install Alzeo on each machine, then follow the pairing guide. An existing pair appears here automatically.</p>
+          <p class="ms-foot">A pair can use your LAN, a tailnet or a direct link. This view never scans your network.</p>
+          <a class="btn" href="https://github.com/hasso5703/alzeo/blob/main/docs/pair.md" target="_blank" rel="noopener noreferrer">Pairing guide</a>
+        </section>
+      </div>
+
+      <section class="panel ms-examples">
+        <header><h2>Cabling examples</h2></header>
+        <p class="ms-intro">These diagrams show possible layouts from NVIDIA. Pairing routes requests to separate models. This view cannot split one model across machines.</p>
+        <div class="ms-diagrams">
+          <figure>
+            <svg viewBox="0 0 170 62" aria-hidden="true" focusable="false">
+              <path d="M56 31H114"/><rect x="22" y="13" width="36" height="36" rx="8"/><rect x="112" y="13" width="36" height="36" rx="8"/>
+            </svg>
+            <figcaption><strong>Direct</strong>Two Sparks, one cable</figcaption>
+          </figure>
+          <figure>
+            <svg viewBox="0 0 170 62" aria-hidden="true" focusable="false">
+              <path d="M41 15H129V47H41Z"/><rect x="28" y="4" width="26" height="22" rx="5"/><rect x="116" y="4" width="26" height="22" rx="5"/><rect x="28" y="36" width="26" height="22" rx="5"/><rect x="116" y="36" width="26" height="22" rx="5"/>
+            </svg>
+            <figcaption><strong>Ring</strong>Three or four Sparks</figcaption>
+          </figure>
+          <figure>
+            <svg viewBox="0 0 170 62" aria-hidden="true" focusable="false">
+              <path d="M36 17L15 44M50 17L35 44M64 17L55 44M78 17L75 44M92 17L95 44M106 17L115 44M120 17L135 44M134 17L155 44"/>
+              <rect class="ms-switch" x="27" y="4" width="116" height="15" rx="4"/>
+              <rect x="8" y="40" width="14" height="15" rx="3"/><rect x="28" y="40" width="14" height="15" rx="3"/>
+              <rect x="48" y="40" width="14" height="15" rx="3"/><rect x="68" y="40" width="14" height="15" rx="3"/>
+              <rect x="88" y="40" width="14" height="15" rx="3"/><rect x="108" y="40" width="14" height="15" rx="3"/>
+              <rect x="128" y="40" width="14" height="15" rx="3"/><rect x="148" y="40" width="14" height="15" rx="3"/>
+            </svg>
+            <figcaption><strong>Switch</strong>Two to eight Sparks</figcaption>
+          </figure>
+        </div>
+        <p>For five to eight Sparks, the <a href="https://docs.nvidia.com/sync/latest/cluster-assistant.html" target="_blank" rel="noopener noreferrer">NVIDIA Sync Cluster Assistant</a> needs a switch and one cable per Spark.</p>
+        <a href="https://build.nvidia.com/spark/connect-multiple-sparks/cable-devices" target="_blank" rel="noopener noreferrer">NVIDIA cabling guide</a>
+      </section>
     </section>
 
     <!-- ══ AGENT ════════════════════════════════════════════════════════════ -->
@@ -1118,6 +1197,7 @@
 <script src="/static/js/backdrop.js" defer></script>
 <script src="/static/js/base.js" defer></script>
 <script src="/static/js/now.js" defer></script>
+<script src="/static/js/sparks.js" defer></script>
 <script src="/static/js/lanes.js" defer></script>
 <script src="/static/js/ops.js" defer></script>
 <script src="/static/js/agent.js" defer></script>

@@ -1095,6 +1095,59 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         self.assertEqual(Ornith.seen, [], "Ornith is never asked a request for Flash")
 
 
+class EightBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
+    """Seven direct peers, one entry. Eight real proxies, each serving a different fake engine."""
+
+    def test_eighth_box_is_reachable_even_if_an_earlier_peer_goes_offline(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        models = [self.MODELS[0][0], self.MODELS[1][0], "ornith-1.5-122b", "nemotron-3.5-bolt",
+                  "kolibri-1", "lfm3-1.7b", "inkling-2-mini", "qwen4-35b-a3b"]
+        handlers = [self.E1, self.E2]
+        entry = self.home1 / ".config/qwen38"
+        peers = json.loads((entry / "pair.json").read_text())["peers"]
+        for i, model in enumerate(models[2:], 3):
+            name = f"spark{i}"
+            handler = fake_engine(name, model)
+            handlers.append(handler)
+            engine = Engine(("127.0.0.1", 0), handler)
+            threading.Thread(target=engine.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+            self.engines.append(engine)
+            home = self.home(self.tmp / name, f"test-box-{i}", None, who=name)
+            back = peer_entry(home / ".config/qwen38", "spark1", self.pport1)
+            self.start_proxy(home, engine, name)
+            if i == 3:
+                third = self.procs[-1]
+            self.addCleanup(FakeCockpit.homes.pop, name, None)
+            self.write_pair(home / ".config/qwen38", name, {"name": name, "peers": [back]})
+            peers.append(peer_entry(entry, name, self.pair_port(name)))
+        self.write_pair(entry, "spark1", {"name": "spark1", "peers": peers})
+
+        def listing():
+            status, data, _ = self.call("/v1/models", method="GET")
+            self.assertEqual(status, 200)
+            return sorted((row["box"], row["id"]) for row in json.loads(data)["data"])
+
+        def ask(model):
+            status, answer, _ = self.call("/v1/chat/completions", self.chat(model))
+            self.assertEqual(status, 200, answer[:300])
+            self.assertIn(f"from spark{models.index(model) + 1}".encode(), answer)
+
+        expected = [(f"spark{i}", model) for i, model in enumerate(models, 1)]
+        self.assertTrue(_until(lambda: listing() == expected, 15), listing())
+        with ThreadPoolExecutor(max_workers=8) as workers:
+            list(workers.map(ask, models))
+        for model, handler in zip(models, handlers):
+            self.assertEqual([row[1] for row in handler.seen], [model])
+
+        third.terminate()
+        third.wait(timeout=10)
+        remaining = expected[:2] + expected[3:]
+        self.assertTrue(_until(lambda: listing() == remaining, 15), listing())
+        ask(models[-1])
+        self.assertEqual([len(handler.seen) for handler in handlers], [1] * 7 + [2])
+
+
 class ThePairsPieces(unittest.TestCase):
     """The pair's functions one by one, in this process: what pair.json may say, the TLS made of it, how a
     peer's list is read and kept, the hop header, the union of /v1/models, the pair port and its keeper."""

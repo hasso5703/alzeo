@@ -632,8 +632,10 @@ const blockedFor = key => ((F.life || {}).blocked || {})[key] || null;
 // ── the bus: renderers per collector, isolated ────────────────────────────────
 const HANDLERS = {};       // collector -> [fn]
 const AFTER = [];          // hooks after every payload
+const AGE_HOOKS = [];      // also run without new payloads, on the existing offline clock
 function on(src, fn){ (HANDLERS[src] = HANDLERS[src] || []).push(fn); }
 function afterApply(fn){ AFTER.push(fn); }
+function onFreshness(fn){ AGE_HOOKS.push(fn); }
 // lastMsgAt: the last frame drawn (the figures on screen are its age); lastFrameAt: the last frame come, drawn or held by
 // Calm (the link is alive). Calm held frames, and the sections said "live" over figures 30 s old (review of v1.64.3). Set
 // as a frame comes (applyCalm, the first one too), never as one is drawn: Calm's timer drew a frame held from before a link
@@ -711,6 +713,7 @@ function freshness(){
     if (age){ setText(age, err ? 'no data: ' + err.slice(0, 60) : stale ? `stale, ${fmtDur(worst)} old` : calmAt || (shown > 4 ? `${Math.round(shown)} s ago` : 'live')); }
     sec.classList.toggle('stale', stale || !!err);
   });
+  AGE_HOOKS.forEach(fn => { try { fn(); } catch(e){ warnOnce('freshness', e.message); } });
 }
 
 // ── the calm page (accessibility, 2026-12-07): the figures every 30 s, or when asked ──────────
@@ -825,7 +828,7 @@ async function postJSON(path, body){
 }
 
 // ── router: views, the rail, the phone menu ───────────────────────────────────
-const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'agent', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'updates', 'logs', 'settings'];
+const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'sparks', 'agent', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'updates', 'logs', 'settings'];
 // the old tab names still land: links in the docs and bookmarks say #agent, #engines
 const ALIAS = {overview: 'now', engines: 'lanes', requests: 'traffic', systemone: 'decide', models: 'library', setup: 'settings'};
 const ON_SHOW = {};
