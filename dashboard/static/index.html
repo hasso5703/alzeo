@@ -498,6 +498,7 @@
             <strong>Run a different model on each Spark</strong>
             <p class="ms-intro" id="ms-explain">Enable controls here and on each paired Spark. Each owner approves access separately. Only installed text models can start.</p>
           </div>
+          <button type="button" class="btn" id="ms-pair" aria-controls="ms-add">Pair a Spark</button>
           <button type="button" class="btn" id="ms-enable" aria-describedby="ms-explain" disabled>Enable controls</button>
         </div>
         <p class="ms-intro" id="ms-access" role="status" hidden></p>
@@ -560,21 +561,21 @@
 
         <section class="panel ms-guide">
           <header><h2>Connect a Spark</h2></header>
-          <p class="ms-intro">Install Alzeo on each machine, then follow the pairing guide. An existing pair appears here automatically.</p>
+          <p class="ms-intro">Use the same Alzeo release on each machine. Existing pairs appear here automatically.</p>
           <p class="ms-foot">Use your LAN, tailnet or direct link. This view never scans your network.</p>
-          <details class="ms-add">
-            <summary>Pair by address</summary>
-            <p class="ms-intro">On the other Spark, install this beta. Confirm it has a unique name. From this Spark, check that you can open a normal SSH connection to it.</p>
+          <details class="ms-add" id="ms-add">
+            <summary id="ms-add-title">Pair by address</summary>
+            <p class="ms-intro">Update Alzeo on both Sparks. Give each Spark a different name and check that you can reach the other one over SSH.</p>
             <label for="ms-ip">Other Spark’s IPv4 address</label>
-            <input id="ms-ip" type="text" inputmode="decimal" maxlength="15" autocomplete="off" placeholder="192.168.100.2">
+            <input id="ms-ip" type="text" autocapitalize="off" spellcheck="false" maxlength="15" autocomplete="off" placeholder="192.168.100.2">
             <p id="ms-ip-note" class="ms-foot" role="status">Enter an address to prepare a command. Run it yourself on this Spark.</p>
             <pre id="ms-cmd" hidden></pre>
             <button id="ms-copy-cmd" type="button" class="btn" hidden>Copy command</button>
             <p class="ms-foot">Pairing enables model routing in both directions. Lane controls require a separate approval. Use the guide for SSH aliases, IPv6 or a custom installation.</p>
           </details>
           <div class="btn-row">
-            <a class="btn" href="https://github.com/hasso5703/alzeo/blob/beta/multi-spark/docs/pair.md" target="_blank" rel="noopener noreferrer">Pairing guide</a>
-            <a class="btn" href="https://github.com/hasso5703/alzeo/blob/beta/multi-spark/docs/multi-spark.md" target="_blank" rel="noopener noreferrer">Trial and rollback</a>
+            <a class="btn" href="https://github.com/hasso5703/alzeo/blob/main/docs/pair.md" target="_blank" rel="noopener noreferrer">Pairing guide</a>
+            <a class="btn" href="https://github.com/hasso5703/alzeo/blob/main/docs/multi-spark.md" target="_blank" rel="noopener noreferrer">Multi-Spark guide</a>
           </div>
         </section>
       </div>

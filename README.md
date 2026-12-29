@@ -107,14 +107,16 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
   have worked through the proxy since v1.73.10. In these sessions the proxy now shortens
   [long connector names](docs/mistral-5-nano-lane.md#long-connector-names-in-codex-cli)
   to fit Nano's 64-character limit and restores them in replies (v1.73.11).
-- If Nano keeps repeating its reasoning, Alzeo can now stop just that request.
+- Since v1.74.0, Alzeo can stop a Nano request that keeps repeating its reasoning.
   The [reasoning loop guard](docs/clients.md#what-the-guard-checks) is on by default
   for eligible Chat Completions and Messages streams. Check the last completed action
   before [asking your client to resume](docs/clients.md#when-a-client-reports-a-reasoning-loop).
 - [Muse Glimmer 1.5 30B](docs/muse-glimmer-lane.md) has been available on 128 GB Sparks since v1.72.0.
   [@erikvullings](https://github.com/erikvullings) contributed [the NVFP4 lane](https://github.com/hasso5703/alzeo/pull/107).
-- With two Sparks, [pair them from the command line](docs/pair.md). Load a model on each
-  machine and point your client at either one to reach both models.
+- In v1.75.0, open [Multi-Spark (beta)](docs/multi-spark.md) to see this Spark and its paired machines.
+  With controls enabled and approved on both sides, you can start Qwen on one Spark
+  and Nano on another from the same cockpit. Each model runs on its own GPU.
+  A switch waits for active requests to finish by default.
 - [v1.73.12](https://github.com/hasso5703/alzeo/releases/tag/v1.73.12) guards against starting 27B
   or Flash-Next with the wrong chat template after an interrupted update.
   It also fixes an [Agent tab issue](https://github.com/hasso5703/alzeo/security/advisories/GHSA-p2j5-33x2-j6jj)
@@ -129,7 +131,7 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 | [Reasoning on other lanes](docs/clients.md#which-streams-can-stop) | Testing the optional checks for Qwen4 and Flash-Next. We are also studying loops that change wording and tasks that legitimately repeat text. |
 | [Loading large models](https://github.com/hasso5703/alzeo/pull/134) | Measuring startup time and peak memory with different ways of reading Nemotron 3.5 Super VL and Muse Glimmer weights. |
 | Cockpit suggestions | Testing when to suggest memory safeguards or clock limits, with a choice to review or dismiss each suggestion. |
-| [Multi-Spark beta](https://github.com/hasso5703/alzeo/pull/157) | On a separate branch, try running a different model on each Spark from one cockpit. We are looking for [volunteers with two to eight machines](https://github.com/hasso5703/alzeo/discussions/45). |
+| [Multi-Spark field tests](docs/multi-spark.md#connect-2-4-or-8-sparks) | We tested with one physical GB10 and simulated peers. If you have two to eight Sparks, [tell us how pairing and switching went](https://github.com/hasso5703/alzeo/discussions/45). |
 | Granite Docling V2 | Working on a second engine for the OCR lane to read page layouts, tables, formulas and pictures. |
 
 ## Coming next
@@ -150,7 +152,6 @@ These are plans, with no release dates yet. New lanes need measurements on the r
 |---|---|---|
 | **Better authentication** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | One key for each user, with roles and sessions, managed from the cockpit. |
 | **Update in one click** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Update the box from the cockpit, once its sudo step is safe enough to start from a web page. |
-| [**Multi-Spark pilot**](https://github.com/hasso5703/alzeo/blob/beta/multi-spark/docs/multi-spark.md) | ![Status: beta](https://img.shields.io/badge/status-beta-orange?style=for-the-badge) | Validate startup and switching on physical Sparks. The beta requires approval on both machines. By default a switch waits for active requests to finish. |
 | **One model across Sparks** | ![Status: experimental](https://img.shields.io/badge/status-experimental-orange?style=for-the-badge) | Test a separate prototype that splits one model across two Sparks. Validate on real hardware before trying larger rings or a switch. |
 | [**Several models on one Spark**](https://github.com/hasso5703/alzeo/discussions/109) | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Keep a smaller model available alongside a larger lane when both fit. Account for each model's weights, context and runtime memory. |
 | **Custom recipes** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | In a beta tab, choose a Hugging Face model, engine version and launch settings. Estimate memory needs and flag incompatible choices before downloading. |
@@ -216,7 +217,7 @@ probabilities instead of text ([System One](docs/systemone.md)). Which model to 
   [the Qwen text lanes and their nine targets](docs/qwen38-lanes.md), [the 1M context mode](docs/context-1m.md),
   [the licence of everything a box installs](docs/licenses.md)
 - **Clients**: [Claude Code, VS Code Copilot, Open WebUI, Cursor](docs/clients.md), [opencode integration](docs/opencode.md),
-  [pi and omp](docs/pi.md), [Mistral Vibe](docs/vibe.md), [typed decisions](docs/systemone.md), [two boxes behind one endpoint](docs/pair.md),
+  [pi and omp](docs/pi.md), [Mistral Vibe](docs/vibe.md), [typed decisions](docs/systemone.md), [one endpoint for paired Sparks](docs/pair.md), [Multi-Spark controls](docs/multi-spark.md),
   [what an agent runs and sends](docs/agents-and-network.md)
 - **Cockpit**: [the cockpit, view by view](docs/cockpit.md)
 - **Operations**: [day-to-day commands, four tools worth knowing, upgrades](docs/operations.md),

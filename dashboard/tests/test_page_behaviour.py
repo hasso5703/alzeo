@@ -4486,7 +4486,7 @@ class MultiSparkOverview(unittest.TestCase):
       actions.push(req);
       return __response(200, ack);
     };
-    const tick = async (ms = 2500) => { __advance(ms); await __settle(); };
+    const tick = async (ms = 2500) => { await __advance(ms); await __settle(); };
     const find = (label, root = document) => [...root.querySelectorAll('button')].find(b => b.textContent === label);
     const choose = () => { select.value = target; select.onchange(); $('ms-review').click(); };
     feed({config: CONFIG, units: UNITS, lifecycle: life({}), pair:{boxes:{slow:{}, studio:{}}}});
@@ -4661,6 +4661,78 @@ class MultiSparkOverview(unittest.TestCase):
         self.assertIn("No main lane running", r["names"], r)
         self.assertIn("No paired", r["overview"], r)
         self.assertIn("unavailable", r["links"], r)
+
+    def test_pairing_shortcut_prepares_a_command_without_enabling_controls(self):
+        r = run(self, """
+        const actions = [];
+        __fetch = (url, init) => {
+          if (init?.body && url === '/api/sparks') actions.push('control');
+          return __response(200, {enabled: false});
+        };
+        showView('sparks');
+        feed({config: CONFIG, units: UNITS, lifecycle: life({}), pair: {boxes: {}}});
+        await __settle();
+        $('ms-pair').click();
+        const opened = $('ms-add').open, focus = document.activeElement === $('ms-add-title');
+        const enter = value => {
+          $('ms-ip').value = value;
+          $('ms-ip').dispatchEvent({type:'input'});
+        };
+        enter('192.168.100.2');
+        const prepared = txt('ms-cmd');
+        $('ms-pair').click();
+        const retained = $('ms-ip').value;
+        enter('');
+        await __settle();
+        report({actions, opened, focus, prepared, retained, cleared: $('ms-copy-cmd').hidden,
+                enabled: txt('ms-mode')});
+        """)
+        self.assertTrue(r["opened"] and r["focus"] and r["cleared"], r)
+        self.assertEqual(r["prepared"], "python3 ~/dgx-spark-qwen38/clients/pair.py add 192.168.100.2", r)
+        self.assertEqual(r["retained"], "192.168.100.2", r)
+        self.assertEqual((r["actions"], r["enabled"]), ([], "Beta · Read only"), r)
+
+    def test_from_this_spark_only_to_one_peer_and_back(self):
+        r = run(self, """
+        globalThis.performance = {now: () => Date.now()};
+        const off = {enabled: false};
+        const on = {enabled: true, marker: 'e'.repeat(32), peers: [],
+          local: {lane: null, options: [], job: null, requests: 0, waiting: 0, proxy: 0}};
+        let roster = off;
+        const actions = [];
+        __fetch = (url, init) => {
+          if (url !== '/api/sparks') return __response(404, {});
+          if (init?.body) actions.push(JSON.parse(init.body).request.op);
+          return __response(200, roster);
+        };
+        const tick = async ms => { await __advance(ms); await __settle(); };
+        feed({config: CONFIG, units: UNITS, lifecycle: life({}), pair: {boxes: {}}});
+        showView('sparks'); await tick(1);
+        const initial = [txt('ms-mode'), !isOff('ms-enable')];
+        roster = on; await tick(8000);
+        const single = txt('ms-explain');
+        const newPeer = {name: 'desk', link: 'a'.repeat(32)};
+        roster = {...on, peers: [newPeer]}; await tick(2500);
+        const waiting = !$('ms-missing').hidden;
+        feed({pair: {boxes: {desk: {state: {models: []}}}}});
+        const added = [txt('ms-overview'), txt('ms-explain'), txt('ms-machines'), $('ms-missing').hidden];
+        roster = off; await tick(2500);
+        report({initial, single, waiting, added, actions,
+                stopped: [txt('ms-mode'), txt('ms-machines'), $('ms-missing').hidden]});
+        """)
+        self.assertEqual(r["initial"], ["Beta · Read only", True], r)
+        self.assertIn("this Spark", r["single"], r)
+        self.assertNotIn("Request control", r["single"], r)
+        self.assertTrue(r["waiting"], r)
+        self.assertIn("1 paired", r["added"][0], r)
+        self.assertIn("Request control", r["added"][1], r)
+        self.assertIn("View only", r["added"][2], r)
+        self.assertIn("Request control", r["added"][2], r)
+        self.assertTrue(r["added"][3], r)
+        self.assertEqual(r["stopped"][0], "Beta · Read only", r)
+        self.assertNotIn("Request control", r["stopped"][1], r)
+        self.assertTrue(r["stopped"][2], r)
+        self.assertEqual(r["actions"], [], r)
 
     def test_eight_sparks_are_visible_when_a_peer_drops_and_recovers(self):
         r = run(self, """

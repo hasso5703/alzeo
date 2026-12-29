@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.75.0 (2026-12-29): Manage paired Sparks from one cockpit (beta)
+
+Open **Multi-Spark** in the cockpit to see the model on this Spark and
+each paired machine. The tab is available even with one Spark.
+Remote controls are off by default.
+
+To try the beta, update Alzeo on each Spark. Choose **Pair a Spark** to
+prepare a pairing command, run it in a terminal and approve control in
+both cockpits. You can then run different installed text models on
+different Sparks. A switch waits for requests to finish by default.
+Each model runs on one machine.
+
+We tested with simulated peers and one physical GB10. If you have two
+to eight Sparks, see the [trial guide](docs/multi-spark.md) to try it
+and share a report after reviewing it. No report is sent automatically.
+
 ## v1.74.0 (2026-12-29): Stop a looping Nano request
 
 If Mistral 5 Nano repeats the same reasoning for long enough, the proxy

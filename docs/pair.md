@@ -1,7 +1,8 @@
 # Two boxes behind one endpoint
 
-To run a different model on each of two to eight machines, see the
-[Multi-Spark beta](#multi-spark-beta). The [trial guide](multi-spark.md) covers installation and rollback.
+To choose one text lane per box from a single cockpit, see the
+[Multi-Spark beta](#multi-spark-beta). You can [try it on one Spark](multi-spark.md#try-it-on-one-spark)
+before pairing.
 
 Two boxes that each run Alzeo can answer as one. Clients talk to either box, and each request goes to the
 box that serves the model it names. One box can keep the 27B for your agents while the other loads Flash
@@ -11,26 +12,29 @@ both boxes over the ConnectX-7 link is a later stage.
 
 ## Before you start
 
-- Both boxes run the same version of Alzeo. For Multi-Spark controls, install
-  [the same beta build](multi-spark.md#1-install-the-same-build-on-each-spark) on every box.
-  The normal installer at `https://get.alzeo.ai` installs the stable channel.
-- SSH works from one box to the other without a password, as step 4 of NVIDIA's
-  [connect-two-sparks playbook](https://github.com/NVIDIA/dgx-spark-playbooks/tree/main/nvidia/connect-two-sparks)
-  sets it up: `ssh <the other box> true` must work without a question.
-- The two boxes reach each other on port 30002/tcp, with no firewall in between. Any link both boxes
-  share will do: the ConnectX-7 cable, your LAN, or a tailnet.
+- Both boxes run the same version of Alzeo. The stable channel includes the Multi-Spark
+  beta from v1.75.0. [Install or update Alzeo](multi-spark.md#install-or-update-alzeo)
+  on each box with the cockpit enabled if you want to use the controls.
+- Set up passwordless SSH from the controller to each peer as in step 4 of NVIDIA's
+  [connect-two-sparks playbook](https://github.com/NVIDIA/dgx-spark-playbooks/tree/main/nvidia/connect-two-sparks).
+  Check that `ssh 192.168.100.2 true` runs without a prompt, using your peer's address.
+- Allow TCP port 30002 between the two boxes in both directions. Use a ConnectX-7 cable,
+  a trusted LAN or a tailnet.
 
 ## Pair the boxes
 
-On either box, one command, with the other box's address as this box reaches it:
+In **Multi-Spark**, choose **Pair a Spark** to open **Pair by address**. Enter the
+other box's IPv4 address, choose **Copy command** and run it in a terminal on this
+box. You can also pair directly from the terminal. This example uses `192.168.100.2`.
 
 ```bash
 python3 ~/dgx-spark-qwen38/clients/pair.py add 192.168.100.2
 ```
 
-It pairs both boxes at once, checks that each box reaches the other, and leaves both boxes as they were
-when a check fails (a pair they already had included), with what to fix. Both proxies take the pair within
-a few seconds: nothing restarts. The two boxes' clocks need not agree.
+This pairs both boxes and checks reachability in both directions. Both proxies pick up the pair
+within a few seconds without a restart. The two clocks need not agree. **Pairing enables shared
+routing in both directions.** Changing a peer's model requires [separate approval](#multi-spark-beta).
+If a check fails, follow the recovery instructions and verify the pair on both boxes.
 
 ```bash
 python3 ~/dgx-spark-qwen38/clients/pair.py status          # this box's pair, and what each box serves now
@@ -39,13 +43,15 @@ python3 ~/dgx-spark-qwen38/clients/pair.py name spark1     # the name this box t
 python3 ~/dgx-spark-qwen38/clients/pair.py identity        # this box's certificate and its fingerprint
 ```
 
-A box takes its host name in a pair unless you name it first. When ssh reaches the other box by another
-name or user, give it: `--ssh user@host`. When the other box reaches this one at another address than the
-one its SSH server sees, give that one: `--back 192.168.100.1`.
+If you installed elsewhere, replace `~/dgx-spark-qwen38` with your clone's path.
+In a terminal, `add` also accepts a host name or an IPv6 address. Use `--ssh user@host`
+for a different SSH user or alias. Use `--back 192.168.100.1` if the peer needs that
+return address instead of the one its SSH server sees.
 
-Choose a unique name for each box. Repeating `add` updates an existing entry when the certificate
-matches, even after an address or name change. If a box already has peers, remove them before
-renaming it and pair them again afterwards.
+Choose a unique name for each box. The default is its host name. Repeating `add`
+updates an existing entry when the certificate matches, even after an address or name
+change. If a box already has peers, remove them before renaming it and pair them again
+afterwards.
 
 If the name matches but the certificate changed, stop and check **both** machines. After an
 intentional reinstall, verify the new fingerprint with `pair.py identity` on the intended machine
@@ -54,7 +60,8 @@ entry and repeat `add`. If the change is unexpected, keep the old pin and invest
 
 `remove` clears one local entry. When it has an SSH destination and this box's certificate, it
 also asks the other box to forget the matching fingerprint. A different certificate with the same
-name stays in place on the beta. Check `pair.py status` on both boxes if cleanup was incomplete.
+name stays in place. Check `pair.py status` on both boxes. If a stale entry remains, verify that
+it still identifies the intended machine before removing it there.
 
 ## What a client sees
 
@@ -192,27 +199,31 @@ TLS connection. Its request log, paths and settings stay on it.
 
 ### Multi-Spark beta
 
-Open **Multi-Spark** in the cockpit to see this Spark and the machines already paired with it.
-The view opens read-only. For the [volunteer trial](multi-spark.md), use the same beta build on
-each machine. In **Lanes**, prepare the models you want on each Spark. Follow [Pair the boxes](#pair-the-boxes)
-for the first connection. The cockpit reads the pair configuration without scanning the network.
+Open **Multi-Spark** in the cockpit to see this Spark and its direct peers. Controls start
+off. The cockpit reads the pair configuration without scanning the network. On one Spark,
+choose **Enable controls** to switch locally. Prepare any missing text models in **Lanes** on
+the machine that will run them.
 
-1. Select **Enable controls** in both cockpits. On the machine you want to manage from,
-   select **Request control** on the other Spark's card.
-2. Compare the code in both cockpits. Select **Allow control** on the receiving Spark only
-   if they match and you trust everyone with access to the first cockpit.
-3. Pick one installed text model per card, for example Qwen on this Spark and Nano on the
-   other. Select **Review changes**, check the request counts, then apply. Waiting is the
-   default. Each optional interruption names one Spark and its request count.
-4. Check for **Ready** on each card. Each machine works independently. Use **Revoke control**
-   on the receiving Spark to end access. Commands already accepted may still finish.
+For **2, 4 or 8 Sparks**, choose a controller and [pair](#pair-the-boxes) the other **1, 3 or 7**
+directly with it, one at a time. Each peer needs its own name and certificate. The cockpit
+reads up to eight direct peers in parallel and flags longer lists. A peer's other pairs
+do not appear here.
 
-For **eight Sparks**, choose the machine where you want the overview. Pair the other seven
-directly with it, one at a time. Check each machine's name and connection in **Multi-Spark**.
-The cockpit reads up to eight directly paired peers in parallel and flags longer lists.
-Each peer needs its own name and certificate. A link through another Spark does not add
-a card here. The beta has been tested with simulated peers. Hardware validation on an
-eight-Spark setup is still pending.
+1. Select **Enable controls** in both cockpits. On the controller, select **Request control**
+   on the other Spark's card.
+2. Compare the eight characters in both cockpits. Select **Allow control** on the receiving
+   Spark only if they match and you trust everyone with access to the controller. Repeat
+   for each peer. Approval covers all signed-in operators of the controller, in one direction,
+   for up to four hours or 256 changes. Restarting either cockpit requires fresh approval.
+3. Pick one installed text lane per Spark, for example Qwen here and Mistral 5 Nano on the
+   other box. Select **Review changes**, check the request counts, then apply. Each Spark
+   waits for active requests by default and reports its own result. Check for **Ready**.
+4. Choose **Revoke control** on the receiving Spark or **Release control** on the controller.
+   Commands already accepted may still finish. [Turn off controls](multi-spark.md#turn-off-controls)
+   to return to read-only mode while keeping shared routing.
+
+We still need [trials on physical Sparks](multi-spark.md#share-a-trial-report) to verify
+links, starts, switches and recovery across machines.
 
 If you use the [NVIDIA Sync Cluster Assistant](https://docs.nvidia.com/sync/latest/cluster-assistant.html),
 use a switch and one cable per Spark for five to eight machines. The four-machine ring in
@@ -247,8 +258,8 @@ You decide whether to share it.
   never sends a request to an address that does not present it. This is how the nodes of
   [NVIDIA PAIR](https://github.com/NVIDIA/Personal-AI-Router) trust each other.
 - The certificate is the pair's only credential. No box ever holds the other's API key, which is also the
-  login of its cockpit. A pair supports generations, model lists and cockpit summaries. The beta adds a
-  [control request](../SECURITY.md) on the same pair port. Changing a model needs separate approval.
+  login of its cockpit. A pair supports generations, model lists and cockpit summaries. Multi-Spark
+  sends [control requests](../SECURITY.md) on the same pair port. Changing a model needs separate approval.
   The box that serves a generation admits it to its own engine with its own key.
 - `pair.py` swaps the certificates over SSH, with the host key checked whatever your SSH configuration
   says, and nothing secret on a command line, where `ps` shows it to every user, or on the screen.
@@ -288,7 +299,7 @@ You decide whether to share it.
 ## When `pair.py add` says no
 
 - *cannot run a command over SSH without a password*: set SSH up as step 4 of NVIDIA's playbook does,
-  then `ssh <the other box> true` must work without a question.
+  then check `ssh 192.168.100.2 true` with the peer's address.
 - *does not know the SSH host key*: run `ssh <the other box>` once and answer yes once you have checked
   the key. `pair.py` never takes an unknown host key on its own, even when your SSH configuration would.
 - *cannot reach the pair port*: both boxes must run this version of Alzeo, no firewall may stop port

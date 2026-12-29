@@ -2,12 +2,12 @@
    Polling reads status only. A change always needs a new, explicit review. */
 const sparkControls = (() => {
   const hint = {
-    unsupported: 'Check that both Sparks run this beta and support the selected model.',
+    unsupported: 'Update Alzeo on both Sparks and check that the target supports the selected model.',
     no_approval: 'Control was not approved. Check the other cockpit.',
     unavailable: 'Check that the cockpit and controls are on at the other end.',
     offline: 'No reply. Check the link and the other Spark.',
     unverified: 'Result unknown. Check the other Spark before trying again.',
-    invalid: 'Unexpected reply. Check the beta version on both Sparks.',
+    invalid: 'Unexpected reply. Check the Alzeo version on both Sparks.',
     expired: 'Control expired. Request access again.',
     declined: 'Control was declined.',
     changed: 'The selection or workload changed. Check this Spark again.',
@@ -382,9 +382,13 @@ const sparkControls = (() => {
     toggle.disabled = !roster || submitting || switching.size > 0 || deciding.size > 0;
     setText(toggle, enabled ? 'Turn off controls' : 'Enable controls');
     setText('ms-mode', enabled ? 'Beta · Controls on' : 'Beta · Read only');
-    setText('ms-explain', enabled
-      ? 'Request control on a card, then approve the matching code in the other cockpit. Access ends after 4 hours or when either cockpit restarts.'
-      : 'Enable controls here and on each paired Spark. Each owner approves access separately. Only installed text models can start.');
+    let hint = 'Enable controls here and on each paired Spark. Each owner approves access separately. Only installed text models can start.';
+    if (enabled){
+      hint = roster.peers?.length
+        ? 'Request control on a card, then approve the matching code in the other cockpit. Access ends after 4 hours or when either cockpit restarts.'
+        : 'Choose an installed text model on this Spark. To manage a second machine, select Pair a Spark.';
+    }
+    setText('ms-explain', hint);
     show($('ms-access'), lastError || (roster?.pair_error ? 'Check the local pairing settings.' : ''));
     const all = rows(), keep = new Set(all.map(row => row.id));
     for (const [id,parts] of controls){
@@ -488,6 +492,12 @@ const sparkControls = (() => {
     return 'python3 ~/dgx-spark-qwen38/clients/pair.py add ' + ip;
   }
   function bind(){
+    $('ms-pair').addEventListener('click', () => {
+      $('ms-add').open = true;
+      const title = $('ms-add-title');
+      title.focus({preventScroll: true});
+      title.scrollIntoView?.({block: 'center'});
+    });
     $('ms-enable').addEventListener('click', async () => {
       if (submitting || !roster) return;
       const enabled = roster.enabled;
