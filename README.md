@@ -132,7 +132,7 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 | [Reasoning loops](docs/clients.md#which-streams-can-stop) | Checking how quickly engines free a stopped request and how to distinguish a loop that changes wording from a legitimate repetitive task. |
 | [Loading large models](https://github.com/hasso5703/alzeo/pull/134) | Measuring startup time and peak memory with different ways of reading Nemotron 3.5 Super VL and Muse Glimmer weights. |
 | Cockpit suggestions | Testing when to suggest memory safeguards or clock limits, with a choice to review or dismiss each suggestion. |
-| [Multi-Spark field tests](docs/multi-spark.md#connect-2-4-or-8-sparks) | We tested with one physical GB10 and simulated peers. If you have two to eight Sparks, [tell us how pairing and switching went](https://github.com/hasso5703/alzeo/discussions/45). |
+| [Multi-Spark field tests](docs/multi-spark.md#connect-two-to-eight-sparks) | We tested with one physical GB10 and simulated peers. If you have two to eight Sparks, [tell us how pairing and switching went](https://github.com/hasso5703/alzeo/discussions/45). |
 | Granite Docling V2 | Working on a second engine for the OCR lane to read page layouts, tables, formulas and pictures. |
 
 ## Coming next

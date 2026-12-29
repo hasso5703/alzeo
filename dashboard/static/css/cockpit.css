@@ -1745,8 +1745,10 @@ body.agentmax .view{animation:none}
 .ms-ports{grid-template-columns:repeat(auto-fit,minmax(min(100%,172px),1fr)); gap:var(--s-3)}
 .ms-port .ms-row{margin-top:var(--s-2)}
 .ms-port .ms-row span[data-state="up"]{color:var(--ok-hi)}
-.ms-diagrams{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:var(--s-3);
+.ms-diagrams{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--s-3);
   margin:var(--s-4) 0}
+@container (max-width:880px){ .ms-diagrams{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@container (max-width:452px){ .ms-diagrams{grid-template-columns:minmax(0,1fr)} }
 .ms-diagrams figure{text-align:center; margin:0}
 .ms-diagrams svg{display:block; margin-inline:auto; width:min(100%,170px); height:62px; fill:var(--raised); stroke:var(--brand); stroke-width:2}
 .ms-diagrams path{fill:none; stroke:var(--fg-3)}

@@ -581,20 +581,30 @@
       </div>
 
       <section class="panel ms-examples">
-        <header><h2>Cabling examples</h2></header>
-        <p class="ms-intro">These diagrams show possible layouts from NVIDIA. Pairing routes requests to separate models. This view cannot split one model across machines.</p>
+        <header><h2>Which network can I use?</h2></header>
+        <p class="ms-intro">Alzeo works with or without a switch. For eight Sparks, pair the controller with all seven peers in Alzeo. Each peer and the controller must be able to reach each other. Each model runs on one machine.</p>
         <div class="ms-diagrams">
           <figure>
             <svg viewBox="0 0 170 62" aria-hidden="true" focusable="false">
               <path d="M56 31H114"/><rect x="22" y="13" width="36" height="36" rx="8"/><rect x="112" y="13" width="36" height="36" rx="8"/>
             </svg>
-            <figcaption><strong>Direct</strong>Two Sparks, one cable</figcaption>
+            <figcaption><strong>Direct cable</strong>Two Sparks</figcaption>
           </figure>
           <figure>
             <svg viewBox="0 0 170 62" aria-hidden="true" focusable="false">
               <path d="M41 15H129V47H41Z"/><rect x="28" y="4" width="26" height="22" rx="5"/><rect x="116" y="4" width="26" height="22" rx="5"/><rect x="28" y="36" width="26" height="22" rx="5"/><rect x="116" y="36" width="26" height="22" rx="5"/>
             </svg>
-            <figcaption><strong>Ring</strong>Three or four Sparks</figcaption>
+            <figcaption><strong>Ring</strong>Three or four with Sync</figcaption>
+          </figure>
+          <figure>
+            <svg viewBox="0 0 170 62" aria-hidden="true" focusable="false">
+              <path d="M19 13H151V49H19Z"/>
+              <rect x="10" y="4" width="18" height="18" rx="4"/><rect x="54" y="4" width="18" height="18" rx="4"/>
+              <rect x="98" y="4" width="18" height="18" rx="4"/><rect x="142" y="4" width="18" height="18" rx="4"/>
+              <rect x="10" y="40" width="18" height="18" rx="4"/><rect x="54" y="40" width="18" height="18" rx="4"/>
+              <rect x="98" y="40" width="18" height="18" rx="4"/><rect x="142" y="40" width="18" height="18" rx="4"/>
+            </svg>
+            <figcaption><strong>Manual ring</strong>Eight Sparks, no switch</figcaption>
           </figure>
           <figure>
             <svg viewBox="0 0 170 62" aria-hidden="true" focusable="false">
@@ -608,7 +618,7 @@
             <figcaption><strong>Switch</strong>Two to eight Sparks</figcaption>
           </figure>
         </div>
-        <p>For five to eight Sparks, the <a href="https://docs.nvidia.com/sync/latest/cluster-assistant.html" target="_blank" rel="noopener noreferrer">NVIDIA Sync Cluster Assistant</a> needs a switch and one cable per Spark.</p>
+        <p>For five to eight Sparks, <a href="https://docs.nvidia.com/sync/latest/cluster-assistant.html" target="_blank" rel="noopener noreferrer">NVIDIA Sync</a> needs a switch for automatic QSFP setup. <a href="https://whitepapers.openzeka.com/papers/dgx-spark-8node-switchless-ring-tensor-parallel/" target="_blank" rel="noopener noreferrer">OpenZeka’s eight-Spark ring</a> uses manual setup. The QSFP cables in the ring link each Spark to two neighbors. You can keep that ring and use a trusted LAN or tailnet for Alzeo.</p>
         <a href="https://build.nvidia.com/spark/connect-multiple-sparks/cable-devices" target="_blank" rel="noopener noreferrer">NVIDIA cabling guide</a>
       </section>
     </section>

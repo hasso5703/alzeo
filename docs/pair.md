@@ -204,8 +204,9 @@ off. The cockpit reads the pair configuration without scanning the network. On o
 choose **Enable controls** to switch locally. Prepare any missing text models in **Lanes** on
 the machine that will run them.
 
-For **2, 4 or 8 Sparks**, choose a controller and [pair](#pair-the-boxes) the other **1, 3 or 7**
-directly with it, one at a time. Each peer needs its own name and certificate. The cockpit
+Choose one controller and [pair](#pair-the-boxes) every other Spark with it in Alzeo,
+one at a time. For eight Sparks, pair all seven peers with the controller.
+Each peer needs its own name and certificate. The cockpit
 reads up to eight direct peers in parallel and flags longer lists. A peer's other pairs
 do not appear here.
 
@@ -225,9 +226,12 @@ do not appear here.
 We still need [trials on physical Sparks](multi-spark.md#share-a-trial-report) to verify
 links, starts, switches and recovery across machines.
 
-If you use the [NVIDIA Sync Cluster Assistant](https://docs.nvidia.com/sync/latest/cluster-assistant.html),
-use a switch and one cable per Spark for five to eight machines. The four-machine ring in
-the diagram is a separate cabling option. Network setup and pairing in Alzeo are separate steps.
+Alzeo can pair over a trusted LAN or tailnet with or without a QSFP switch.
+The [NVIDIA Sync Cluster Assistant](https://docs.nvidia.com/sync/latest/cluster-assistant.html)
+needs a switch for automatic setup of five to eight Sparks. If you have a manual
+ring of eight, the ring cables link each Spark to two neighbors. Use addresses
+that let the controller and each peer reach each other in both directions.
+See [pairing eight Sparks](multi-spark.md#do-i-need-a-network-switch).
 
 - **Connected** means the other box returned its model list and cockpit summary.
   **Proxy only** means the model list arrived without a cockpit summary.
@@ -240,8 +244,7 @@ the diagram is a separate cabling option. Network setup and pairing in Alzeo are
   The speed beside a path is its reported link speed. An **Up** link alone cannot identify
   a remote box or measure how fast a model will run.
 
-The diagrams illustrate [NVIDIA cabling options](https://build.nvidia.com/spark/connect-multiple-sparks/cable-devices).
-They do not infer your wiring. Each engine still runs on one box.
+The diagrams are examples. They do not infer your wiring. Each engine still runs on one box.
 
 To share feedback in [discussion #45](https://github.com/hasso5703/alzeo/discussions/45),
 select **Check setup**. Match the numbers in the report to the cards, then review the model counts

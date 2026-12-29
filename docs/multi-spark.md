@@ -54,18 +54,20 @@ You can do this without pairing or setting up SSH.
 
 <a id="2-connect-one-machine-at-a-time"></a>
 
-## Connect 2, 4 or 8 Sparks
+<a id="connect-2-4-or-8-sparks"></a>
 
-Choose one Spark as the controller. Pair **1, 3 or 7 peers** directly with it for
-**2, 4 or 8 Sparks** in total. The cockpit reads up to eight direct peers and never
-follows their other pairs. Existing pairs appear automatically.
+## Connect two to eight Sparks
+
+Choose one Spark as the controller. Pair every other Spark with it in Alzeo.
+For example, eight Sparks need seven pairs. Existing pairs appear automatically.
+The cockpit reads up to eight direct peers and never follows their other pairs.
 
 1. Give each Spark a unique name. Check it with
    `python3 ~/dgx-spark-qwen38/clients/pair.py identity`. Before pairing a new box,
    you can set its name with `python3 ~/dgx-spark-qwen38/clients/pair.py name spark2`.
    [Set up SSH](pair.md#before-you-start) so that you can sign in to each peer from
    the controller without a prompt. Allow TCP port 30002 in both directions on a
-   trusted LAN, tailnet or [direct link](pair.md#multi-spark-beta).
+   trusted LAN, tailnet or [direct link](pair.md#before-you-start).
 2. In **Multi-Spark** on the controller, choose **Pair a Spark**. This opens
    **Pair by address** under **Connect a Spark**. Enter the peer's IPv4 address,
    choose **Copy command** and run it in a terminal on the controller.
@@ -83,6 +85,26 @@ then choose **Retry request** or **Withdraw request**. Approval works in one dir
 for up to four hours or 256 changes. **Any signed-in operator of the controlling cockpit**
 can request a switch, including an interruption. Restarting either cockpit requires
 fresh approval. [End access](#turn-off-controls) whenever you wish.
+
+### Do I need a network switch?
+
+Alzeo can use a trusted LAN, a tailnet or a direct link. For eight machines,
+pair the controller with each of the other seven. Each pair needs connectivity
+in both directions. Pairing only the neighbors in a ring will leave more
+distant machines out of the controller's list.
+
+The high-speed QSFP network can be separate from the network you use to
+pair the machines. The [NVIDIA Sync Cluster Assistant](https://docs.nvidia.com/sync/latest/cluster-assistant.html)
+can configure three or four Sparks in a ring. For five to eight it requires
+a switch. [NVIDIA recommends a switch for eight](https://developer.nvidia.com/blog/running-frontier-class-ai-models-across-8-nvidia-dgx-spark-nodes).
+[OpenZeka also tested a manually configured ring of eight](https://whitepapers.openzeka.com/papers/dgx-spark-8node-switchless-ring-tensor-parallel/).
+Each machine in that ring has direct links to two neighbors.
+
+For example, keep your QSFP ring and use a trusted LAN or tailnet for Alzeo.
+Pair all seven peers by their addresses on that network. Check that the
+controller and each peer can reach each other on TCP port 30002. Alzeo
+also routes model requests over the paired connections. This tab does
+not configure the QSFP interfaces or split a model across machines.
 
 <a id="3-try-a-change"></a>
 
