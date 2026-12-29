@@ -8173,6 +8173,9 @@ class ReasoningLoopGuard:
         self.request_size = 0
         self.request_budget = None
         self.trimmed = False
+        self.repeat_left = None  # None until the first request check, then a character allowance
+        self.repeat_limits = []
+        self.run_chars = 0
         self.word = None
         self.word_pending = False
         self.started = False
@@ -8293,19 +8296,26 @@ class ReasoningLoopGuard:
         if not isinstance(text, str) or self.channel not in (None, channel):
             return None
         self.channel = channel
-        if self.checked_period or self.word:
-            p = self.checked_period or 3
+        if self.checked_period or self.word or self.repeat_left or self.run_chars:
+            p = self.checked_period or self.period
             expected = self.tail[-p:] * (len(text) // p + 1)
             if not expected.startswith(text):
                 self.checked_period = self.clear_body = None
                 self.word = None
                 self.word_pending = False
+                self.run_chars = 0
+                if self.repeat_left is not None:
+                    self.repeat_left = None if self.repeat_limits else 0
+            elif self.repeat_left:
+                self.repeat_left = max(0, self.repeat_left - len(text))
+            elif self.run_chars:
+                self.run_chars += len(text)  # a stale hit has not checked the request yet
         window = self.tail + text
         self.tail = window[-16384:]
         clipped = self.trimmed
         self.trimmed |= len(window) > 16384
         self.pending += len(text)
-        if len(self.tail) < 8192:
+        if len(self.tail) < 8192 or self.repeat_left:
             return False
         # A final word need not include its separator. Do not lose the
         # threshold on a boundary between scheduled 256-character checks.
@@ -8360,6 +8370,15 @@ class ReasoningLoopGuard:
         if sum(c.isalpha() for c in cycle) < 8:
             return None
         self.period = period
+        if not self.flash and self.repeat_left is None and not self.run_chars:
+            # One large or stale event may already reach the requested
+            # count. Only the first hit needs a scan before clipping.
+            start = len(window) - (span // period) * period
+            if start >= period:
+                for step in (cycle * min(64, start // period), cycle):
+                    while start >= len(step) and window.startswith(step, start-len(step)):
+                        start -= len(step)
+            self.run_chars = len(window) - start
         return True
 
     # Only after a Flash hit. Search small case-folded chunks with fixed
@@ -8794,6 +8813,124 @@ class ReasoningLoopGuard:
                 seen_user = True
         return not seen_user
 
+    # A translated refrain can be absent from the prompt. Tie the number
+    # to an output instruction in the same clause, never to an arbitrary
+    # "times", "fois", log line, or number elsewhere in the conversation.
+    _repeat_verb = re.compile(
+        r"\b(?:repeat|recite|output|copy|quote|cite[rz]?|r[ée]p[èée]te[rz]?|r[ée]cite[rz]?|"
+        r"ecris|ecrivez|[ée]crire|imprime[rz]?|repite|repita|ripeti|wiederhole|повтори)\b"
+        r"|重复|重複|繰り返")
+    _count_units = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+                    "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "sept": 7, "huit": 8, "neuf": 9}
+    _repeat_count = re.compile(
+        r"(?<![\w.,])([1-9]\d{0,2}[, \u00a0\u202f]\d{3}|[1-9]\d{0,5}|"
+        r"(?:(?:" + "|".join(_count_units) + r")[ -])?(?:hundred|thousand|cents?|mille))"
+        r"[ \t]{0,8}(?:times|fois|veces|vezes|volte|mal|раз)\b"
+        r"(?![ \t]{0,8}(?:\d|(?:" + "|".join(_count_units) + r")\b[.!?]?(?:$|\n)))"
+        r"|(?<![\d.,])([1-9]\d{0,5})[ \t]{0,8}[回次遍]"
+        r"|(?<!\w)[^\W\d_]{1,24}(?:[ \t]{0,8}×[ \t]{0,8}|[ \t]{1,8}x[ \t]{1,8})([1-9]\d{0,5})\b")
+
+    _source_quote = re.compile(r'["«“「]([^"»”」\n]{1,512})["»”」]')
+    _instruction_lead = re.compile(
+        r"(?:^|,|\b(?:and|then|et|puis)\b|\b(?:instruction|consigne|task)\s*:)"
+        r"\s*(?:(?:please|can you|could you|peux-tu|veuillez)\s+)?$"
+        r"|(?:^|[，：]|然后)\s*[请請]?(?:把[^，。！？\n]{1,32})?$")
+    _non_request = re.compile(r"\s*\b(?:why|how|what|pourquoi|comment|combien|ne|n['’]|do not|don['’]t|never|no)\b")
+
+    @classmethod
+    def _instruction_limits(cls, content):
+        blocks = content if isinstance(content, list) else [content]
+        parts = [b.get("text") if isinstance(b, dict) and b.get("type", "text") == "text" else b for b in blocks]
+        parts = [s for s in parts if isinstance(s, str) and s]
+        if not parts:
+            return []
+        # Bound both the search and any joining of split text blocks.
+        for reverse in (False, True):
+            room, pieces = 4096, []
+            for part in reversed(parts) if reverse else parts:
+                pieces.append(part[-room:] if reverse else part[:room])
+                room -= len(pieces[-1])
+                if not room:
+                    break
+            sample = "".join(reversed(pieces) if reverse else pieces).casefold()
+            # A count in a quoted incident belongs to the source, not the instruction.
+            quotes = cls._source_quote.findall(sample)
+            if quotes:
+                sample = cls._source_quote.sub(" ", sample)
+            # A dense list of counts must not monopolize the worker.
+            count = runs = 0
+            for match in itertools.islice(cls._repeat_count.finditer(sample), 64):
+                prefix = sample[max(0, match.start()-128):match.start()]
+                clause = re.split(r"[.!?;\n。！？；]", prefix)[-1]
+                # Admit a standalone shorthand or an actual directive.
+                # Descriptions, negations and diagnostic questions are common here.
+                if not ((match[3] and not prefix.strip() and sample[match.end():].strip() in ("", "."))
+                        or (match[2] and sample.startswith("繰り返して", match.end()))):
+                    verb = cls._repeat_verb.search(clause) or cls._emit_word.search(clause)
+                    lead = verb and cls._instruction_lead.search(clause[:verb.start()])
+                    tail = sample[match.end():match.end()+96]
+                    if (not lead or cls._non_request.match(clause)
+                            or (lead.start() and "?" in tail and cls._non_request.search(tail))):
+                        continue
+                runs += 1
+                number = match[1] or match[2] or match[3]
+                if number[0].isdigit():
+                    count += int("".join(c for c in number if c.isdigit()))
+                else:
+                    unit, _, scale = number.replace("-", " ").rpartition(" ")
+                    count += cls._count_units.get(unit, 1) * (1000 if scale in ("thousand", "mille") else 100)
+            if count:
+                # A quoted source may itself contain several identical
+                # sentences. The detector counts minimal periods, not quotes.
+                for quoted in quotes:
+                    source = " ".join(quoted.split()) + " "
+                    period = (source * 2).find(source, 1)
+                    if period < len(source):
+                        count *= len(source) // period
+                        break
+                # Runs may arrive joined or in either order. Each may use the
+                # sum, but only as many separate runs as explicitly requested.
+                return [count] * runs
+            if room:
+                break
+        return []
+
+    @staticmethod
+    def _tool_context(block):
+        if not isinstance(block, dict):
+            return False
+        if block.get("type") == "tool_result":
+            return True
+        text = block.get("text")
+        return (block.get("type") == "text" and isinstance(text, str)
+                and text[:128].lstrip().startswith("<system-reminder>"))
+
+    def allow_requested_run(self, messages):
+        """Grant a finite allowance to each uninterrupted run, consuming the request once."""
+        if self.flash or self.repeat_left is not None:
+            return True
+        if not self.repeat_limits:
+            for message in reversed(messages):
+                if not isinstance(message, dict) or (self.request_budget is not None and self.request_budget.expired()):
+                    return False
+                if message.get("role") != "user":
+                    continue
+                content = message.get("content")
+                # A client reminder can accompany a tool result. Any other
+                # user text, even in the same turn, replaces the previous task.
+                if isinstance(content, list) and content:
+                    content = [b for b in content if not self._tool_context(b)]
+                    if not content:
+                        continue
+                self.repeat_limits = self._instruction_limits(content)
+                break
+        self.repeat_left = 0
+        if self.repeat_limits:
+            # An event boundary may be anywhere inside the last period.
+            self.repeat_left = max(0, (self.repeat_limits.pop() + 1) * self.period - self.run_chars)
+        self.run_chars = 0
+        return True
+
     def copies_request(self, request):
         # Called off the relay and only after a sustained verbatim match.
         # Removing whitespace is ONLY a veto. If a cycle was copied once
@@ -8834,7 +8971,7 @@ class ReasoningLoopGuard:
                 if not isinstance(message, dict) or message.get("role") not in ("user", "tool"):
                     continue
                 content = message.get("content")
-                if self._repetitive_task(content):
+                if self._repetitive_task(content, instruction=not self.flash and message["role"] == "user"):
                     return True
                 if message["role"] == "user":
                     # Anthropic carries tool results in a user turn.
@@ -8847,7 +8984,7 @@ class ReasoningLoopGuard:
         return self._request_contains(request, pieces, excerpts, deadline)
 
     def clear_at_every_phase(self, request, size):
-        """Only after a stale, negative copy check. No text leaves this generation."""
+        """Only after a deferred or stale negative check. No text leaves this generation."""
         prior = self.request_budget
         deadline = _CopyBudget(jobs=prior.jobs, primary=prior.primary) if prior else _CopyBudget()
         cycle = self.tail[-self.period:]
@@ -9006,7 +9143,7 @@ class ReasoningLoopGuard:
         return False
 
     @staticmethod
-    def _repetitive_task(content):
+    def _repetitive_task(content, *, instruction=False):
         # Translation of identical lines and run-length decoding can
         # legitimately generate a different repetitive passage.
         blocks = content if isinstance(content, list) else [content]
@@ -9022,6 +9159,10 @@ class ReasoningLoopGuard:
             last = text
             if (len(text) >= 12 and run >= 6) or (run >= 24 and text.strip()):
                 return True
+            # A question about "n x 900" is not run-length encoded data.
+            if (instruction and len(text) <= 512 and "\n" not in text and ("×" in text or "x" in text)
+                    and ReasoningLoopGuard._non_request.match(text.casefold())):
+                continue
             if ReasoningLoopGuard._short_records(text):
                 return True
             if len(text) >= 2048:
@@ -9324,7 +9465,7 @@ class ReasoningLane:
         # excludes all rotations.
         raw = self.raw
         if type(raw) is bytes and self.guard.clear_body is raw and self.guard.checked_period == self.guard.period:
-            if self.active and serial == self.serial and not self.guard.word_pending:
+            if self.active and serial == self.serial and not self.guard.word_pending and not self.guard.repeat_left:
                 self.spool.put("loop", str(serial).encode(), capped=False)
             return
         # Charge decoding and copy checks to the same worker's CPU
@@ -9340,15 +9481,18 @@ class ReasoningLane:
 
     def _verify_body(self, serial, raw, budget):
         args = ReasoningLoopGuard.unambiguous(raw)
-        if (budget.expired() or not isinstance(args, dict) or args.get("stream") is not True
-                or type(args.get("n", 1)) is not int or args.get("n", 1) != 1
-                or (self.guard.expected_id is not None and args.get("model") != self.guard.expected_model)
-                or args.get("best_of")
-                or self.guard.copies_request(args) or budget.expired()):
+        clear = (not budget.expired() and isinstance(args, dict) and args.get("stream") is True
+                 and type(args.get("n", 1)) is int and args.get("n", 1) == 1
+                 and (self.guard.expected_id is None or args.get("model") == self.guard.expected_model)
+                 and not args.get("best_of") and not self.guard.copies_request(args)
+                 and isinstance(args.get("messages"), list) and bool(args["messages"])
+                 and self.guard.allow_requested_run(args["messages"]))
+        if not clear or budget.expired():
             self.guard = None
             if self.observer is None:
                 self.active = False
-        elif self.active and raw is self.raw and serial == self.serial and not self.guard.word_pending:
+        elif (self.active and raw is self.raw and serial == self.serial
+              and not self.guard.word_pending and not self.guard.repeat_left):
             self.spool.put("loop", str(serial).encode(), capped=False)
         elif (self.active and raw is self.raw and type(raw) is bytes
               and self.guard.checked_period is None):

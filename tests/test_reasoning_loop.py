@@ -458,6 +458,230 @@ class ReasoningTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(guard.copies_request({"messages": [{"role": "user", "content": text}]}), veto)
 
+    def test_requested_repetitions_in_reasoning_have_a_finite_allowance(self):
+        m = self.proxy
+        model = "mistral-5-nano"
+        translation = "Ich werde im Unterricht nicht reden. "
+        for path in ("/v1/chat/completions", "/v1/messages"):
+            for prompt, cycle, count in (
+                    ("Traduis en allemand puis écris la traduction 300 fois à la suite.", translation, 300),
+                    ("Write the translation three hundred times.", translation, 300),
+                    ("Traduis « Je ne parlerai pas. Je ne parlerai pas. » puis écris-le 300 fois.",
+                     "I will not talk. " * 2, 300),
+                    ("Récite cinq cents fois le mantra de la compassion.", "Om mani padme hum ", 500),
+                    ("refrain ×60", self.phrase, 60),
+                    ("Repite la frase 300 veces.", translation, 300),
+                    ("Cite la même étape du raisonnement 300 fois.", translation, 300),
+                    ("请重复这句话300次。", translation, 300),
+                    ("把这句话翻译成英文，然后重复300遍。", translation, 300),
+                    ("请把这句话重复300次。", translation, 300),
+                    ("Can you repeat the translation 300 times?", translation, 300),
+                    ("Instruction: repeat the translation 300 times.", translation, 300),
+                    ("Cite « Le serveur a redémarré 900 fois. » 300 fois.", translation, 300),
+                    ("この文を300回繰り返してください。", translation, 300)):
+                with self.subTest(path=path, prompt=prompt), patch.dict(m.os.environ, ALZEO_REASONING_GUARD="nano"):
+                    messages = [dict(role="user", content=prompt)]
+                    raw = json.dumps(dict(model=model, stream=True, messages=messages)).encode()
+                    guard = m.ReasoningLoopGuard.for_stream("vllm", (model,), path, raw, None, {})
+                    lane = m.ReasoningLane(guard, None, raw, m._Spool(1024))
+
+                    def send(record):
+                        lane.serial += 1
+                        lane.analyze(lane.serial, event(record))
+
+                    def reasoning(text):
+                        if guard.anthropic:
+                            send(dict(type="content_block_delta", index=0,
+                                      delta=dict(type="thinking_delta", thinking=text)))
+                        else:
+                            send(dict(model=model, choices=[dict(index=0, delta=dict(reasoning_content=text))]))
+
+                    if guard.anthropic:
+                        send(dict(type="message_start", message=dict(model=model)))
+                        send(dict(type="content_block_start", index=0, content_block=dict(type="thinking")))
+                    run = cycle * count
+                    self.assertGreater(len(run), 8192)
+                    reasoning(run[:8192])
+                    reasoning(run[8192:])
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
+                    # Even a legitimate task can get stuck. Continue beyond the requested count.
+                    reasoning(cycle * (count // 2))
+                    self.assertEqual(lane.spool.get(0), ("loop", str(lane.serial).encode()))
+
+    def test_repeat_count_is_local_to_an_instruction(self):
+        m = self.proxy
+        cycle = "Start again "
+        self.assertEqual(len(cycle), 12)
+
+        def user(text):
+            return dict(role="user", content=text)
+
+        ask = "Repeat this sentence 900 times."
+        ordinary = user("Analyse cette boucle et explique la cause.")
+        for messages in ([ordinary], [user("Cette fois, relis les 900 lignes.")],
+                         [user("Count how many times the value changed across 900 records.")],
+                         [user("Repeat the calculation 2 times. Then check the 900 records.")],
+                         [user("Why did this error happen 900 times?")],
+                         [user("Why does the model repeat this line 900 times?")],
+                         [user("Pourquoi le modèle répète-t-il 900 fois la même ligne ?")],
+                         [user("Le modèle boucle et répète la même ligne 900 fois, pourquoi ?")],
+                         [user("The workers stall and repeat the same query 900 times. Why?")],
+                         [user("Symptôme : répète 900 fois la même ligne.")],
+                         [user('Quote the incident report verbatim: "The worker crashed 900 times overnight."')],
+                         [user("Cite le rapport : « Le serveur a redémarré 900 fois. »")],
+                         [user("请不要重复这个错误900次。")],
+                         [user("Pourquoi la boucle fait n x 900 itérations ?")],
+                         [user("Pourquoi la boucle fait n×900 itérations ?")],
+                         [user("Je te le répète mille fois, explique cette boucle.")],
+                         [user("Écris le résultat de 900 fois sept.")],
+                         [user("Ne le répète pas 900 fois.")], [user("N'écris pas ça 900 fois.")],
+                         [user("Ne répète pas le motif A × 900.")],
+                         [user("No repita la frase 900 veces.")], [user("この文を900回繰り返さないで。")],
+                         [user("请重复你的问题。错误出现了900次。")],
+                         [user("Write a function that runs 900 times.")],
+                         [user("Do not repeat the error 900 times.")],
+                         [user("Ne répète pas la même erreur 900 fois.")],
+                         [user("Print the result of 900 times 7.")],
+                         [user("Écris le résultat de 900 fois 7.")],
+                         [user("Explique pourquoi cet appel échoue 900 fois.")],
+                         [user("Show the retry times. Write a summary of 900 words.")],
+                         [user("Écris un résumé de 900 mots. Pour une fois, sois précis.")],
+                         [user(ask), ordinary], [ordinary, dict(role="assistant", content=ask)],
+                         [user(ask), user("")], [user(ask), user([])],
+                         [user(ask), dict(role="assistant", content="OK"), user([dict(type="image_url")])],
+                         [user(ask), user([dict(type="tool_result", content="done"), dict(type="image")])],
+                         [user(ask), user([dict(type="tool_result", content="done"),
+                                          dict(type="text", text="Laisse tomber, résume plutôt le fichier.")])],
+                         [user(ask), user([dict(type="tool_result", content="done"),
+                                          dict(type="text", text="<system-reminder>Check</system-reminder>"),
+                                          dict(type="text", text="Summarize the file.")])],
+                         [ordinary, dict(role="tool", content=ask)],
+                         [ordinary, user([dict(type="tool_result", content=ask)])],
+                         [user("Repeat the phrase."), user("The logs say 900 times.")]):
+            with self.subTest(messages=messages):
+                raw = json.dumps(dict(stream=True, messages=messages)).encode()
+                lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                lane.serial = 1
+                lane.analyze(1, chat(cycle * 683))
+                self.assertEqual(lane.spool.get(0), ("loop", b"1"))
+
+    def test_no_intervention_on_missing_or_malformed_messages(self):
+        m = self.proxy
+        for request in ({}, {"messages": []}, {"messages": None}, {"messages": {}},
+                        {"messages": [None]}, {"messages": [123]}):
+            with self.subTest(request=request):
+                raw = json.dumps(dict(stream=True, **request)).encode()
+                lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                lane.serial = 1
+                lane.analyze(1, chat("Start again " * 700))
+                self.assertFalse(lane.active)
+                with self.assertRaises(m.queue.Empty):
+                    lane.spool.get(0)
+
+    def test_counted_output_survives_tool_results_and_multiple_instructions(self):
+        m = self.proxy
+        ask = dict(role="user", content="Repeat the translation 300 times.")
+        result = dict(type="tool_result", content="Source text from a file.")
+        reminder = dict(type="text", text="<system-reminder>Reminder.</system-reminder>")
+        cycle, other = "The words of the translated song. ", "A new conclusion about the result. "
+        for messages, runs, last in (
+                ([ask, dict(role="tool", content=result["content"])], (cycle * 300,), cycle),
+                ([ask, dict(role="user", content=[result, reminder])], (cycle * 300,), cycle),
+                ([dict(role="user", content="Repeat the verse 300 times, then repeat it 300 times.")],
+                 (cycle * 600,), cycle),
+                ([dict(role="user", content="Repeat the verse 300 times, then repeat the summary 900 times.")],
+                 (cycle * 300, other * 900), other),
+                ([dict(role="user", content="Repeat the verse 3 times, then repeat the summary 900 times.")],
+                 (cycle * 3, other * 900), other)):
+            with self.subTest(messages=messages):
+                raw = json.dumps(dict(stream=True, messages=messages)).encode()
+                lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                for serial, run in enumerate(runs, 1):
+                    lane.serial = serial
+                    lane.analyze(serial, chat(run))
+                    self.assertTrue(lane.active)
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
+                lane.serial += 1
+                lane.analyze(lane.serial, chat(last * 600))
+                self.assertEqual(lane.spool.get(0), ("loop", str(lane.serial).encode()))
+
+    def test_multiple_counts_do_not_keep_granting_new_runs(self):
+        m = self.proxy
+        prompt = "Repeat the verse 300 times, then repeat the translation 300 times."
+        raw = json.dumps(dict(stream=True, messages=[dict(role="user", content=prompt)])).encode()
+        lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+        for serial, cycle in enumerate(("Here are the words of a first verse. ",
+                                        "These are the words in a new language. "), 1):
+            lane.serial = serial
+            lane.analyze(serial, chat(cycle * 300))
+            with self.assertRaises(m.queue.Empty):
+                lane.spool.get(0)
+        lane.serial = 3
+        lane.analyze(3, chat("Consider the remaining possibilities. " * 300))
+        self.assertEqual(lane.spool.get(0), ("loop", b"3"))
+
+    def test_one_large_delta_can_already_exceed_the_requested_count(self):
+        m = self.proxy
+        cycle = "The words of the translated song. "
+        messages = [dict(role="user", content="Sing it, repeat it 600 times.")]
+        raw = json.dumps(dict(stream=True, messages=messages)).encode()
+        for copies in (600, 700):
+            with self.subTest(copies=copies):
+                lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                lane.serial = 1
+                lane.analyze(1, chat("Here is a draft. " + cycle * copies))
+                if copies == 600:
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
+                else:
+                    self.assertEqual(lane.spool.get(0), ("loop", b"1"))
+
+    def test_counted_run_preserves_earlier_periods_and_a_valid_copy_check(self):
+        m = self.proxy
+        cycle = "The words of the translated song. "
+        messages = [dict(role="user", content="Repeat the verse 600 times.")]
+        raw = json.dumps(dict(stream=True, messages=messages)).encode()
+        # A stale hit can predate clipping of the first 600 periods.
+        # A fresh hit instead proves that the request excludes all rotations.
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                guard = m.ReasoningLoopGuard(False)
+                lane = m.ReasoningLane(guard, None, raw, m._Spool(1024))
+                with patch.object(guard, "copies_request", wraps=guard.copies_request) as checked:
+                    lane.serial = 2 if stale else 1
+                    lane.analyze(1, chat(cycle * 600))
+                    self.assertEqual(checked.call_count, 0 if stale else 1)
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
+                    lane.serial = 2
+                    lane.analyze(2, chat(cycle * 10))
+                    self.assertEqual(lane.spool.get(0), ("loop", b"2"))
+                    self.assertEqual(checked.call_count, 1)
+
+    def test_counted_run_does_not_rescan_the_request_on_each_delta(self):
+        m = self.proxy
+        cycle = "A sentence from a new translation. "
+        blocks = [dict(type="text", text=t) for t in ("Repeat that sentence 1,", "000 times.")]
+        raw = json.dumps(dict(stream=True, messages=[dict(role="user", content=blocks)])).encode().ljust(524289)
+        guard = m.ReasoningLoopGuard(False)
+        lane = m.ReasoningLane(guard, None, raw, m._Spool(1024))
+        with patch.object(guard, "copies_request", wraps=guard.copies_request) as checked:
+            for copies in [250] + [10] * 75:
+                lane.submit(chat(cycle * copies))
+                lane.jobs.join()
+                lane.copy_jobs.join()
+            self.assertTrue(lane.transferred)
+            self.assertEqual(checked.call_count, 1)
+            with self.assertRaises(m.queue.Empty):
+                lane.spool.get(0)
+            # Progress cancels the allowance even if a different exact loop follows.
+            lane.submit(chat("Next step. " + "Start again " * 700))
+            lane.jobs.join()
+            lane.copy_jobs.join()
+            self.assertEqual(lane.spool.get(0), ("loop", str(lane.serial).encode()))
+
     def test_whitespace_normalization_on_both_sides_of_a_chunk_boundary(self):
         guard = self.proxy.ReasoningLoopGuard(False)
         cycle = "Let me think. "
