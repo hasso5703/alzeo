@@ -63,8 +63,9 @@ follows their other pairs. Existing pairs appear automatically.
 1. Give each Spark a unique name. Check it with
    `python3 ~/dgx-spark-qwen38/clients/pair.py identity`. Before pairing a new box,
    you can set its name with `python3 ~/dgx-spark-qwen38/clients/pair.py name spark2`.
-   [Set up SSH](pair.md#before-you-start) from the controller to each peer. Allow TCP
-   port 30002 in both directions on a trusted LAN, tailnet or [direct link](pair.md#multi-spark-beta).
+   [Set up SSH](pair.md#before-you-start) so that you can sign in to each peer from
+   the controller without a prompt. Allow TCP port 30002 in both directions on a
+   trusted LAN, tailnet or [direct link](pair.md#multi-spark-beta).
 2. In **Multi-Spark** on the controller, choose **Pair a Spark**. This opens
    **Pair by address** under **Connect a Spark**. Enter the peer's IPv4 address,
    choose **Copy command** and run it in a terminal on the controller.
@@ -97,7 +98,10 @@ fresh approval. [End access](#turn-off-controls) whenever you wish.
    means the last job completed but the active model no longer matches. For **Unknown**
    or **No model list**, check the peer locally.
 4. Send a short prompt to each model through the controller's proxy (default port 30001).
-   Use distinct IDs from `GET /v1/models` and check **Traffic** on the intended machines.
+   Use distinct IDs and check **Traffic** on the intended machines. You can get the IDs
+   from `GET /v1/models` on the controller when its local engine is ready. If only peers
+   are running, the controller returns HTTP 503 for this list. Get each ID on its own
+   Spark instead. The controller can still forward a request naming a peer's model.
    If no visible machine serves a name, the [local fallback](pair.md#what-a-client-sees)
    can answer with a different model.
 

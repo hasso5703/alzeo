@@ -114,8 +114,9 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 - [Muse Glimmer 1.5 30B](docs/muse-glimmer-lane.md) has been available on 128 GB Sparks since v1.72.0.
   [@erikvullings](https://github.com/erikvullings) contributed [the NVFP4 lane](https://github.com/hasso5703/alzeo/pull/107).
 - In v1.75.0, open [Multi-Spark (beta)](docs/multi-spark.md) to see this Spark and its paired machines.
-  With controls enabled and approved on both sides, you can start Qwen on one Spark
-  and Nano on another from the same cockpit. Each model runs on its own GPU.
+  Enable controls on both Sparks, then request access and approve it on the receiving Spark.
+  You can start Qwen on one Spark and Nano on another from the same cockpit.
+  Each model runs on its own GPU.
   A switch waits for active requests to finish by default.
 - [v1.73.12](https://github.com/hasso5703/alzeo/releases/tag/v1.73.12) guards against starting 27B
   or Flash-Next with the wrong chat template after an interrupted update.

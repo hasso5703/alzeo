@@ -986,6 +986,13 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
                                 upstream=f"http://127.0.0.1:{localports.held(self)}")
         st, out, _ = self.call("/v1/models", port=port, method="GET")
         self.assertEqual(st, 503, "as a box alone: no peer's model stands in for this box's engine")
+        # A controller with no local engine can still serve a known peer ID.
+        model = "qwen3.8-flash-next-fp4"
+        st, out, _ = self.call("/v1/chat/completions", self.chat(model), port=port)
+        self.assertEqual(st, 200, out[:300])
+        self.assertIn(b"from spark2", out)
+        self.assertEqual([entry[1] for entry in self.E2.seen], [model])
+        self.assertEqual(self.E1.seen, [])
 
     def test_no_proxy_of_the_environment_gets_the_peers_key(self):
         dead = f"http://127.0.0.1:{localports.held(self)}"

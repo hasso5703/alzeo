@@ -7,9 +7,10 @@ each paired machine. The tab is available even with one Spark.
 Remote controls are off by default.
 
 To try the beta, update Alzeo on each Spark. Choose **Pair a Spark** to
-prepare a pairing command, run it in a terminal and approve control in
-both cockpits. You can then run different installed text models on
-different Sparks. A switch waits for requests to finish by default.
+prepare a command and run it in a terminal on the controller. Enable
+controls on both Sparks, request control and approve the matching code
+on the receiving Spark. You can then run different installed text models
+on different Sparks. A switch waits for requests to finish by default.
 Each model runs on one machine.
 
 We tested with simulated peers and one physical GB10. If you have two
