@@ -359,6 +359,23 @@ class PatchToolsInProcess(unittest.TestCase):
             self._run_yarn([str(base), "Org/Model", "i" * 40])
         self.assertIn("falling back", buf.getvalue())
 
+    def test_kept_models_do_not_guess_between_revisions_or_repair_the_wrong_one(self):
+        base, cfg = self._cache("Org/Model", "a" * 40)
+        other = cfg.parent.with_name("b" * 40)
+        other.mkdir()
+        second = other / "config.json"
+        before = cfg.read_bytes()
+        second.write_bytes(before)
+        for pin in ("", "main", "c" * 40):
+            with self.assertRaisesRegex(SystemExit, "snapshot"):
+                self._run_yarn([str(base), "Org/Model", pin, "--kept"])
+            self.assertEqual((cfg.read_bytes(), second.read_bytes()), (before, before))
+        second.unlink()
+        with self.assertRaisesRegex(SystemExit, "snapshot"):
+            self._run_yarn([str(base), "Org/Model", "missing", "--kept"])
+        self._run_yarn([str(base), "Org/Model", "", "--kept"])
+        self.assertEqual(json.loads(cfg.read_text())["max_position_embeddings"], 1_010_000)
+
     def test_restore_brings_back_the_exact_original_and_consumes_the_backup(self):
         base, cfg = self._cache("Org/Model", "j" * 40)
         before = cfg.read_bytes()

@@ -117,6 +117,7 @@ class TheInstaller(unittest.TestCase):
         repo, rev = PINS[TARGETS_27B[choice] + "_REPO"], PINS[TARGETS_27B[choice] + "_REV"]
         script = (f'REPO_DIR="{d}"; HF_CACHE=/hf; MODEL_CHOICE={choice}; MODEL_REPO={repo}; MODEL_REV={rev}; '
                   f'LANE=27b; CONTEXT_MODE={mode}; UNITS_ONLY={units_only}; KEEP_MODEL_VERBATIM=0; NO_SERVICE=0; '
+                  'unit_install_context=0; '  # lanes.sh sets this before a paired install starts
                   f'SGL_UNIT_PATH="{d}/none"; DRAFT2_REPO=org/draft; DRAFT2_REV=dddd\n'
                   + self.FUNC + "apply_context_configs\necho REACHED\n")
         return bash(script, lanes)

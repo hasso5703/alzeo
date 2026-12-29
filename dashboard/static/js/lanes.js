@@ -155,7 +155,9 @@ function renderLanes(){
     const stale = !!pendAll && pendAll.length > 0 && String(pendAll[0]).startsWith('stale:');
     const pend = stale ? null : pendAll;
     const incomplete = stale && String(pendAll[0]).startsWith('stale: incomplete');
-    const repair = 'The incomplete update was kept. Run ./install.sh again before loading.';
+    const note = 'stale: incomplete update kept. ';
+    const step = incomplete && String(pendAll[0]).startsWith(note) && String(pendAll[0]).slice(note.length);
+    const repair = 'The incomplete update was kept. ' + (step || 'Run ./install.sh again before loading.');
     // A single-target card has no picker. Keep its repair visible when collapsed.
     c.pickLine.hidden = c.opts.length === 1 && !incomplete;
     c.pickLine.classList.toggle('repair', incomplete);

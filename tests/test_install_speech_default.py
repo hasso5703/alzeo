@@ -321,8 +321,10 @@ class ItsFlags(unittest.TestCase):
     def head(self, *flags):
         cut = TEXT.index('step "1/10 Preflight checks"')
         d = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory(prefix="speech-flags-")))
-        (d / "install.sh").write_text(TEXT[:cut] + 'echo "FLAGS OK want=$WANT_SPEECH"; exit 0\n')
-        (mkfile(d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())
+        units = str(d / "units")
+        (d / "install.sh").write_text(TEXT[:cut].replace("/etc/systemd/system", units) +
+                                      'echo "FLAGS OK want=$WANT_SPEECH"; exit 0\n')
+        mkfile(d / where("lanes.sh")).write_text((REPO / "lanes/lanes.sh").read_text().replace("/etc/systemd/system", units))
         return subprocess.run(["bash", str(d / "install.sh"), *flags], capture_output=True, text=True, timeout=60,
                               cwd=str(REPO), env={"PATH": "/usr/bin:/bin", "HOME": str(d)})
 

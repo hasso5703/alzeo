@@ -40,7 +40,11 @@ def _norm_target(target: str) -> str:
     """opencode's router answers the normalized path; so does this fake upstream, so an oddly spelled
     request really reaches the credentials route (finding 6)."""
     import posixpath
-    p = urllib.parse.unquote(target.split("?", 1)[0])
+    # Keep these router fixtures independent of the relay's classifier.
+    path = target.split("?", 1)[0]
+    routes = {"/api/CONFIG": "/api/config", "/api/%43ONFIG": "/api/config",
+              "/api/config;x": "/api/config", "/api/CREDENTIAL;x": "/api/credential"}
+    p = urllib.parse.unquote(routes.get(path, path))
     p = posixpath.normpath(p) if p.startswith("/") else "/" + posixpath.normpath(p)
     return re.sub(r"/{2,}", "/", p)
 
@@ -848,6 +852,38 @@ class RelayTests(unittest.TestCase):
                   "/api/models", "/global/health", "/"):
             self.assertFalse(ar.is_secret_path(p), p)
 
+    def test_config_aliases_share_the_same_response_policy(self):
+        for path in ("/CONFIG", "/CONFIG/providers", "/config;x", "/api/CONFIG",
+                     "/api/%43ONFIG", "/api/config;x"):
+            with self.subTest(path=path):
+                self.assertTrue(ar.is_secret_path(path))
+                self.assertEqual(ar.secret_keys_for(path), ar.SECRET_KEYS)
+        for path in ("/api/configuration;x", "/api/Models", "/api/session?x=/CONFIG",
+                     "/api/configured", "/provider-list"):
+            self.assertFalse(ar.is_secret_path(path), path)
+
+    def test_secret_prefixes_keep_their_own_keys(self):
+        for prefix in ar.SECRET_PATHS:
+            for path in (prefix.upper() + ";x/item?with=case",
+                         prefix.replace("/api/", "/api;v=1/") + "/item"):
+                with self.subTest(path=path):
+                    self.assertTrue(ar.is_secret_path(path))
+                    self.assertEqual(ar.secret_keys_for(path), ar.secret_keys_for(prefix))
+
+    def test_config_aliases_are_scrubbed_without_rewriting_the_request(self):
+        for path in ("/api/CONFIG", "/api/%43ONFIG", "/api/config;x"):
+            with self.subTest(path=path):
+                target = path + "?name=KeepCase"
+                code, headers, body = self.get(target, {"Accept-Encoding": "gzip"})
+                self.assertEqual(code, 200)
+                self.assertEqual(SEEN[-1]["path"], target)
+                self.assertFalse(any(k.lower() == "accept-encoding" for k in SEEN[-1]["headers"]))
+                self.assertEqual(headers.get("Cache-Control"), "no-store")
+                self.assertEqual(int(headers["Content-Length"]), len(body))
+                self.assertNotIn(b"sk-live", body)
+                self.assertEqual(json.loads(body)["apiKey"], "***")
+                self.assertIn(b"keepme", body)
+
     def test_scrub_secrets_keeps_the_shape(self):
         doc = {"info": {"providers": {"local": {
             "options": {"apiKey": "sk-live", "api_key": "sk-live",
@@ -970,7 +1006,7 @@ class TheScrubCannotBeSpelledAround(unittest.TestCase):
             conn.close()
 
     CREDENTIAL_SPELLINGS = ("/api//credential", "/./api/credential", "/foo/../api/credential",
-                            "/api/%63redential", "//api/credential")
+                            "/api/%63redential", "//api/credential", "/api/CREDENTIAL;x")
 
     def test_secret_keys_for_reads_the_normalized_target(self):
         # review of v1.56.0, finding 1: is_secret_path normalized the path, secret_keys_for did not,

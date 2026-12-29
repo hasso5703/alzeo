@@ -90,7 +90,12 @@ class EveryBranchStopsAtItsBoot(unittest.TestCase):
         self.assertNotIn("opencode-web", text[:stop])
 
 
-FAKE_DOCKER = 'echo "docker $*" >> "$LOG"\nexit 0'
+FAKE_DOCKER = r'''echo "docker $*" >> "$LOG"
+if [ "$1 $2 $3" = "inspect --type container" ]; then
+  [ -e "$ST/active/${!#}.service" ] || exit 1
+  printf "%064d true host\n" 1
+fi
+exit 0'''
 # systemd as files: a unit is enabled while $ST/enabled/<unit> is there, active while $ST/active/<unit> is
 FAKE_SYSTEMCTL = r'''echo "systemctl $*" >> "$LOG"
 [ "$1" = -q ] && shift
@@ -111,7 +116,23 @@ case "$1" in
   is-active) u="$2"; [ "$u" = --quiet ] && u="$3"; [ -e "$ST/active/$u" ] ;;
   is-failed) exit 1 ;;
   list-unit-files) exit 0 ;;
-  show) exit 0 ;;
+  show)
+    unit="${!#}"
+    file="$LANES_UNIT_DIR/$unit"
+    state=inactive
+    [ ! -e "$ST/active/$unit" ] || state=active
+    case "$3" in
+      LoadState,ActiveState)
+        if [ -f "$file" ]; then echo LoadState=loaded; else echo LoadState=not-found; fi
+        echo "ActiveState=$state" ;;
+      ActiveState,SubState,InvocationID)
+        echo "ActiveState=$state"; echo SubState=running; echo "InvocationID=fixture-$unit" ;;
+      ExecStartPre)
+        pre="/bin/bash $HOME/.config/qwen38/engine-preflight.sh $unit"
+        grep -Fqx "ExecStartPre=$pre" "$file" &&
+          echo "{ path=/bin/bash ; argv[]=$pre ; ignore_errors=no ; }" ;;
+      ExecStart) grep -A8 '^ExecStart=' "$file" ;;
+    esac ;;
   *) exit 0 ;;
 esac'''
 FAKE_SUDO = r'''echo "sudo $*" >> "$LOG"
@@ -178,6 +199,9 @@ class SwitchBox(unittest.TestCase):
         for f in ("install.sh", "lanes.sh", "boxmem.py", "ckpt-fetch.py", "conformity.py", "oc-limits.sh", "oc-merge-limits.py",
                   "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
             shutil.copy(REPO / where(f), mkfile(repo / where(f)))
+        for hook in ("lane-head.sh", "engine-preflight.sh"):
+            shutil.copy(REPO / "lanes" / hook, repo / "lanes" / hook)
+            shutil.copy(REPO / "lanes" / hook, self.cfg / hook)
         # the checkpoint's own files are patched by tools tested on their own (test_patch_template.py, patch-yarn's)
         mkfile(repo / where("patch-yarn.py")).write_text("import sys\nsys.exit(0)\n")
         mkfile(repo / where("patch-template.py")).write_text(
@@ -187,13 +211,16 @@ class SwitchBox(unittest.TestCase):
         self.hf = self.t / "hf"
         self.sgl = self.units / "qwen38-sglang.service"
         self.sgl.write_text(
-            "[Service]\nExecStart=/bin/bash -c 'exec docker run --rm --name qwen38-sglang \\\n"
+            f"[Service]\nExecStartPre=/bin/bash {self.cfg}/engine-preflight.sh qwen38-sglang.service\n"
+            "ExecStart=/bin/bash -c 'exec docker run --rm --name qwen38-sglang \\\n"
             f"  -v {self.hf}:/root/.cache/huggingface \\\n"
             "  lmsysorg/sglang@sha256:" + "a" * 64 + " \\\n"
             f"  python3 -m sglang.launch_server --model-path {pins['STOCK_REPO']} --revision {pins['STOCK_REV']} \\\n"
             "  --mem-fraction-static 0.76 \\\n"
             "  --host 127.0.0.1 --port 30000'\n")
-        (self.units / "qwen38-flash.service").write_text("[Service]\n")
+        self.flash_service = (f"[Service]\nExecStartPre=/bin/bash {self.cfg}/engine-preflight.sh qwen38-flash.service\n"
+                              f"ExecStart=/bin/bash {self.cfg}/launch-flash.sh\n")
+        (self.units / "qwen38-flash.service").write_text(self.flash_service)
         for d in ("enabled", "active"):
             (self.st / d / "qwen38-flash.service").touch()
         (self.st / "active" / "opencode-web.service").touch()
@@ -212,6 +239,10 @@ class SwitchBox(unittest.TestCase):
         self.bin.mkdir()
         self.log = self.t / "calls.log"
         for name, body in {"docker": FAKE_DOCKER, "systemctl": FAKE_SYSTEMCTL, "sudo": FAKE_SUDO,
+                           "ss": 'if [ "$*" = "-H -O -ltne sport = :30000" ]; then '
+                                 'printf "LISTEN 0 128 127.0.0.1:30000 *:* cgroup:/docker/%064d\\n" 1; fi',
+                           "curl": 'case "$*" in "-q --noproxy * -fsS -m 2 -o /dev/null -w %{http_code} '
+                                   'http://127.0.0.1:30000/health") echo 200 ;; *) exit 97 ;; esac',
                            "df": "echo Avail; echo 500G"}.items():
             (self.bin / name).write_text("#!/bin/bash\n" + body + "\n")
             (self.bin / name).chmod(0o755)
@@ -242,7 +273,7 @@ class LateSwitchFailures(SwitchBox):
             "  --quantization old --fp4-gemm-backend flashinfer_cutlass \\\n"
             "  --port 30000\n")
         launcher.chmod(0o755)
-        (self.units / "qwen38-flash.service").write_text(f"[Service]\nExecStart=/bin/bash {launcher}\n")
+        (self.units / "qwen38-flash.service").write_text(self.flash_service)
         return launcher
 
     def test_interrupted_wait_survives_fetch_and_blocks_an_explicit_rewrite(self):
@@ -374,7 +405,7 @@ class LateSwitchFailures(SwitchBox):
         flash = self.units / "qwen38-flash.service"
         dest, old = (self.sgl, flash) if target == "stock" else (flash, self.sgl)
         self.sgl.chmod(0o644)
-        flash.write_text(f"[Service]\nExecStart=/bin/bash {self.cfg}/launch-flash.sh\n")
+        flash.write_text(self.flash_service)
         invocation = dest
         if target == "flash":
             for folder in ("active", "enabled"):

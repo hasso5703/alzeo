@@ -282,9 +282,15 @@ text_lane_prepared(){  # $1 flash|27b|qwen4-35b
   else
     draft_in_cache "$f" || return 1
   fi
-  model="$({ grep -m1 -oE -- '--model-path [^ ]+' "$f" 2>/dev/null || true; } | head -1 | cut -d' ' -f2)"
-  rev="$({ grep -m1 -oE -- '--revision [^ ]+' "$f" 2>/dev/null || true; } | head -1 | cut -d' ' -f2)"
-  hf="$(unit_hf_cache "$f")"
+  if [ "$1" = 27b ]; then
+    local checkpoint
+    checkpoint="$(unit_checkpoint_27b "$f")" || return 1
+    IFS='|' read -r model rev hf <<< "$checkpoint"
+  else
+    model="$({ grep -m1 -oE -- '--model-path [^ ]+' "$f" 2>/dev/null || true; } | head -1 | cut -d' ' -f2)"
+    rev="$({ grep -m1 -oE -- '--revision [^ ]+' "$f" 2>/dev/null || true; } | head -1 | cut -d' ' -f2)"
+    hf="$(unit_hf_cache "$f")"
+  fi
   [ -n "$model" ] && ckpt_cached "${hf:-${HF_CACHE:-$HOME/.cache/huggingface}}/hub/models--${model//\//--}" "${rev:-main}"
 }
 
@@ -322,6 +328,10 @@ unit_pending_lock(){
   fi
 }
 unit_install_lock(){
+  unit_pending_lock || return 1
+  if ! unit_start_lock "$1"; then unit_pending_unlock; return 1; fi
+}
+unit_start_lock(){
   # When installing a pair, also exclude a concurrent restart through
   # daemon-reload. After a rename the manager still has the old command.
   local start
@@ -329,19 +339,21 @@ unit_install_lock(){
     qwen38-sglang.service|qwen38-flash.service) start="$CONFIG_DIR/.start-$1" ;;
     *) return 1 ;;
   esac
-  unit_pending_lock || return 1
+  unit_stage_locked && [ -z "$pending_start_fd" ] || return 1
   if ! (umask 077; mkdir -p -- "$start") || [ -L "$start" ] ||
      ! exec {pending_start_fd}<"$start" || ! flock -n "$pending_start_fd"; then
-    unit_pending_unlock
     echo "ERROR: cannot lock $1. If the engine is starting, let it finish or stop it, then retry." >&2
     return 1
   fi
 }
-unit_pending_unlock(){
+unit_start_unlock(){
   if [ -n "$pending_start_fd" ]; then
     exec {pending_start_fd}<&-
     pending_start_fd=""
   fi
+}
+unit_pending_unlock(){
+  unit_start_unlock
   exec {pending_fd}<&-
 }
 # Rendering can outlive a competing update. Record the inputs before the
@@ -436,6 +448,9 @@ unit_put_waits(){  # $1 the rendered unit or launcher, $2 the one in place
   # emptied, and the new unit, whose checkpoint was not there, went in place)
   { [ -z "$old_needs" ] || ! printf '%s\n' "$old_needs" | grep -qv '^unknown '; } && [ -n "$new_needs" ]
 }
+# Static target, revision and cache of the 27B ExecStart. Also read by
+# the cockpit before a deferred install and again when patching its config.
+unit_checkpoint_27b(){ python3 -IB "$(_lanes_dir)/checkpoint_27b.py" "$1"; }
 # The revision an image or video unit says it serves of a repository (X-Checkpoint=, its template says why); nothing for
 # a unit without the line, or one that names another repository.
 unit_checkpoint_rev(){  # $1 a unit, $2 the repository
@@ -574,7 +589,13 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
   [ -r "$1" ] || { echo "unreadable $1"; return 0; }
   # the cache a container mounts, or the one a native lane names in its environment (the image and video lanes: code
   # review of v1.52.0, read in the default cache they were not)
-  hf="$(unit_hf_cache "$1")"
+  local checkpoint=""
+  if [ "${1##*/}" = qwen38-sglang.service ] && grep -qE -- '--model-path|sglang\.launch_server' "$1"; then
+    checkpoint="$(unit_checkpoint_27b "$1")" || { echo "unknown 27B checkpoint"; return 0; }
+    IFS='|' read -r repo rev hf <<< "$checkpoint"
+  else
+    hf="$(unit_hf_cache "$1")"
+  fi
   # read to the end of the line: the cache's path may hold a space (a HOME with one), as the switch reads it
   # (cut -d= -f3-) (fifth review of v1.52.0, 2026-11-19, GLM 5.3: [^ ]+ stopped at the space)
   [ -n "$hf" ] || hf="$({ grep -m1 -oE '^Environment=HF_HOME=.*' "$1" || true; } | cut -d= -f3- | tr -s /)"
@@ -596,16 +617,18 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
     if docker_probe info >/dev/null 2>&1; then echo "image $img"; else echo "unknown image $img (docker did not answer)"; fi
   done
   if [ "$hf_known" = 1 ]; then
-  repo="$({ grep -m1 -oE -- '(--model-path|vllm serve) [^ ]+' "$1" || true; } | head -1 | awk '{print $NF}')"
-  # Kolibri's and the Nemotron lanes' units name their model as the first word of its own line, before its revision
-  [ -n "$repo" ] || repo="$({ grep -m1 -oE '^[[:space:]]*[A-Za-z0-9._-]+/[A-Za-z0-9._-]+ --revision ' "$1" || true; } | awk '{print $1}')"
-  # the CPU embedding lanes' servers name their model --model-id (install-embeddings.sh), with its revision beside it; a
-  # name without a slash is neither a repository nor a path: ds4-dfm-rs's --model-id is the name the DeepSeek lane serves
-  # under, and read as a repository its checkpoint was never there, so every update took the lane for one that lacked it
-  # and skipped the rest of its update, and a new unit of it never waited for its Load (found in review, 2026-12-17)
-  [ -n "$repo" ] || repo="$({ grep -m1 -oE -- '--model-id [^ ]*/[^ ]*' "$1" || true; } | awk '{print $2}')"
-  rev="$({ grep -m1 -oE -- '--revision [^ ]+' "$1" || true; } | head -1 | cut -d' ' -f2)"
-  [ -n "$rev" ] || [ -z "$repo" ] || rev="$(unit_checkpoint_rev "$1" "$repo")"
+  if [ -z "$checkpoint" ]; then
+    repo="$({ grep -m1 -oE -- '(--model-path|vllm serve) [^ ]+' "$1" || true; } | head -1 | awk '{print $NF}')"
+    # Kolibri's and the Nemotron lanes' units name their model as the first word of its own line, before its revision
+    [ -n "$repo" ] || repo="$({ grep -m1 -oE '^[[:space:]]*[A-Za-z0-9._-]+/[A-Za-z0-9._-]+ --revision ' "$1" || true; } | awk '{print $1}')"
+    # the CPU embedding lanes' servers name their model --model-id (install-embeddings.sh), with its revision beside it; a
+    # name without a slash is neither a repository nor a path: ds4-dfm-rs's --model-id is the name the DeepSeek lane serves
+    # under, and read as a repository its checkpoint was never there, so every update took the lane for one that lacked it
+    # and skipped the rest of its update, and a new unit of it never waited for its Load (found in review, 2026-12-17)
+    [ -n "$repo" ] || repo="$({ grep -m1 -oE -- '--model-id [^ ]*/[^ ]*' "$1" || true; } | awk '{print $2}')"
+    rev="$({ grep -m1 -oE -- '--revision [^ ]+' "$1" || true; } | head -1 | cut -d' ' -f2)"
+    [ -n "$rev" ] || [ -z "$repo" ] || rev="$(unit_checkpoint_rev "$1" "$repo")"
+  fi
   # Nano binds eight resolved files. Recognize the earlier repository-only bind as well.
   if grep -qE 'qwen38-mistral-5-nano:[A-Za-z0-9._-]+' "$1"; then
     local nano_unit
@@ -896,12 +919,274 @@ template_restore(){
 # Only put the template when that decision is made, with the lock held.
 # Retain the expected invocation if a signal cuts installation short.
 unit_template_target=""
+unit_pair_target=""
+unit_pair_created=0
+unit_install_context=0
+unit_context_dirty=0
+unit_kept_template=""
+# A custom checkpoint has no upstream template we can regenerate. A retry
+# may keep the existing file only for the same model and the same bytes.
+unit_kept_digest(){
+  local digest sum
+  digest="$(unit_pending_digest "$TEMPLATE")" || return 1
+  sum="$(printf '%s\0%s\0' "$MODEL_REPO" "$digest" | sha256sum)" || return 1
+  [[ "${sum%% *}" =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s\n' "${sum%% *}"
+}
+unit_kept_matches(){
+  local owner="${2:-installer}" entries
+  local hint="$1/$owner/kept-$unit_kept_template"
+  # Only one owner and its empty proof may be moved aside at completion.
+  [ -n "$unit_kept_template" ] && [ ! -L "$1/$owner" ] &&
+    [ -d "$hint" ] && [ ! -L "$hint" ] && [ "$unit_kept_template" = "$(unit_kept_digest)" ] &&
+    entries="$(find "$1" -mindepth 1 -maxdepth 3 -printf .)" && [ "$entries" = .. ]
+}
+unit_kept_committed(){
+  # A cockpit Load can be interrupted after publishing the pair but
+  # before completing the reload or context patch. It leaves its proof
+  # and a wait whose base and candidate both equal the live unit.
+  local src="$CONFIG_DIR/pending/qwen38-sglang.service" model
+  [ -n "$unit_kept_template" ] && [ "$UNIT_NAME" = qwen38-sglang.service ] &&
+    unit_pair_held "$UNIT_NAME" && unit_kept_matches "$1" verified &&
+    [ ! -L "$src" ] && [ ! -L "$src.base" ] && [ ! -L "$SGL_UNIT_PATH" ] &&
+    [ "$(unit_pending_state "$SGL_UNIT_PATH")" = current ] && cmp -s -- "$src" "$SGL_UNIT_PATH" &&
+    model="$(unit_checkpoint_27b "$src")" &&
+    [ -n "${model%%|*}" ] && [ "${model%%|*}" = "$MODEL_REPO" ]
+}
+unit_pair_ready(){
+  local marker="$CONFIG_DIR/.start-$1/applying" lane=27b
+  [ "$1" != qwen38-flash.service ] || lane=flash
+  if [ -e "$marker" ] || [ -L "$marker" ]; then
+    if [ "$lane" = 27b ] && [ -d "$marker/verified" ]; then
+      echo "ERROR: check the command, model and chat template for the interrupted 27B update. If you edited chat-template-sglang.jinja, restore its previous contents before retrying Load. To replace the custom setup, back it up first and reinstall with an explicit MODEL_CHOICE." >&2
+      return 1
+    fi
+    if [ -d "$marker/installer" ]; then
+      echo "ERROR: incomplete installation of $1. Rerun ./install.sh --with-$lane with the intended checkpoint before Load or restart." >&2
+      return 1
+    fi
+    echo "ERROR: incomplete update of $1. If a complete update waits for its Load, retry the Load. Otherwise rerun ./install.sh --with-$lane with the intended checkpoint before restarting." >&2
+    return 1
+  fi
+}
+unit_pair_held(){
+  local start="$CONFIG_DIR/.start-$1"
+  unit_stage_locked && [ -n "$pending_start_fd" ] && [ ! -L "$start" ] &&
+    [[ "$start" -ef "/proc/self/fd/$pending_start_fd" ]] &&
+    [ ! -L "$start/applying" ] && [ ! -L "$start/applying/installer" ]
+}
+# Both engines use host networking. A different program may already be
+# serving /health on that port while docker run is still starting. Match
+# the loopback listener to the running container without entering it.
+unit_pair_listener(){
+  local details id sockets port="$2"
+  details="$(timeout -k 1 3 docker inspect --type container \
+    --format '{{.Id}} {{.State.Running}} {{.HostConfig.NetworkMode}}' "${1%.service}" 2>/dev/null)" || return 1
+  id="${details%% *}"
+  [[ "$id" =~ ^[a-f0-9]{64}$ && "$details" = "$id true host" ]] || return 1
+  sockets="$(timeout -k 1 2 ss -H -O -ltne "sport = :$port" 2>/dev/null)" || return 1
+  awk -v port="$port" -v id="$id" '
+    $1 == "LISTEN" {
+      a=$4
+      if (!sub(":" port "$", "", a)) next
+      sub(/%[^]]*$/, "", a)
+      if (sub(/^\[::ffff:/, "", a)) sub(/\]$/, "", a)
+      if (a!="127.0.0.1" && a!="0.0.0.0" && a!="*") next
+      seen++
+      matched=0
+      # The parent can be a custom or per-user slice. Require the full
+      # container ID as the last component, with either Docker driver.
+      for (i=6; i<=NF; i++)
+        if ($i ~ /^cgroup:\// && ($i ~ ("/docker-" id "[.]scope$") || $i ~ ("/" id "$"))) matched++
+      if (matched!=1) unknown=1
+    }
+    END { exit !(seen && !unknown) }
+  ' <<< "$sockets" || return 1
+  printf '%s\n' "$id"
+}
+
+# Check after posting the block, before touching anything the engine reads.
+# A pending start may already have passed the old preflight. The loaded
+# command, not the file on disk, tells us which guard will run next.
+unit_pair_start_safe(){
+  local unit="$1" file="$LANES_UNIT_DIR/$1" cmd state="" sub="" invocation="" port status snapshot key value pre head
+  case "$unit" in qwen38-sglang.service|qwen38-flash.service) ;; *) return 1 ;; esac
+  if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+    # A removed file can still have a loaded command. Only a fresh
+    # install has no guard to verify.
+    snapshot="$(timeout -k 2 4 systemctl show -p LoadState,ActiveState "$unit")" &&
+      grep -Fxq 'LoadState=not-found' <<< "$snapshot" &&
+      grep -Exq 'ActiveState=(inactive|failed)' <<< "$snapshot"
+    return
+  fi
+  [ -f "$file" ] && [ -r "$file" ] || return 1
+  # A reload during publication must not replace a guarded service with
+  # an unguarded one. Both templates have used this preflight since 1.21.
+  if ! awk -v hook="$CONFIG_DIR/engine-preflight.sh" -v unit="$unit" '
+      !sub(/^[[:space:]]*ExecStartPre[[:space:]]*=[[:space:]]*/, "") { next }
+      NF == 0 { ok=0 }
+      $1 == "/bin/bash" && $2 == hook && $3 == unit && NF == 3 { ok=1 }
+      END { exit !ok }
+    ' "$file"; then
+    echo "ERROR: $unit needs its start check. See docs/cockpit.md (Legacy services) before retrying." >&2
+    return 1
+  fi
+  if [ -L "$CONFIG_DIR/lane-head.sh" ] || ! cmp -s "$REPO_DIR/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"; then
+    echo "ERROR: run ./install.sh first to update lane-head.sh." >&2
+    return 1
+  fi
+  cmd="$(timeout -k 2 4 systemctl show -p ExecStart --value "$unit")" && [ -n "$cmd" ] || return 1
+  # The manager may still hold the previous command. A direct head or
+  # the 27B wrapper that propagates exit 78 can enforce the marker itself.
+  # Otherwise require a mandatory preflight in the *loaded* unit too.
+  head="/bin/bash $CONFIG_DIR/lane-head.sh $unit http://"
+  case "$cmd" in
+    "{ path=/bin/bash ; argv[]=$head"*|"{ path=/bin/bash ; argv[]=/bin/bash -c $head"*'/health; [ $$? = 78 ] && exit 78; '*) ;;
+    *)
+      if [ -L "$CONFIG_DIR/engine-preflight.sh" ] ||
+         ! cmp -s "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" ||
+         ! pre="$(timeout -k 2 4 systemctl show -p ExecStartPre --value "$unit")" ||
+         ! awk -v hook="$CONFIG_DIR/engine-preflight.sh" -v unit="$unit" '
+           index($0, "{ path=/bin/bash ; argv[]=/bin/bash " hook " " unit " ; ignore_errors=no ;") == 1 { ok=1 }
+           END { exit !ok }
+         ' <<< "$pre"; then
+        echo "ERROR: cannot verify the loaded preflight of $unit. Check its overrides, run sudo systemctl daemon-reload and retry ./install.sh." >&2
+        return 1
+      fi ;;
+  esac
+  snapshot="$(timeout -k 2 4 systemctl show -p ActiveState,SubState,InvocationID "$unit")" || return 1
+  while IFS='=' read -r key value; do
+    case "$key" in ActiveState) state=$value ;; SubState) sub=$value ;; InvocationID) invocation=$value ;; esac
+  done <<< "$snapshot"
+  case "$state" in
+    inactive|failed) return 0 ;;
+    activating)
+      # There is no live start between automatic attempts. The next one
+      # runs the new preflight and sees the marker.
+      case "$sub" in auto-restart|auto-restart-queued) return 0 ;; *) return 1 ;; esac ;;
+    active)
+      # Type=simple can be active long before the engine has read the
+      # template. Let an already serving engine stay up during an update.
+      [ "$sub" = running ] && [ -n "$invocation" ] || return 1
+      if [ "$unit" = qwen38-flash.service ]; then
+        cmd="$(cat "$CONFIG_DIR/launch-flash.sh")" || return 1
+      fi
+      local port_arg="--port[[:space:]]+([1-9][0-9]{0,4})([[:space:]']|$)"
+      [[ "$cmd" =~ $port_arg ]] || return 1
+      port="${BASH_REMATCH[1]}"
+      (( port <= 65535 )) || return 1
+      local container after
+      container="$(unit_pair_listener "$unit" "$port")" || return 1
+      status="$(curl -q --noproxy '*' -fsS -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null)" &&
+        [ "$status" = 200 ] &&
+        after="$(unit_pair_listener "$unit" "$port")" && [ "$after" = "$container" ] &&
+        status="$(timeout -k 2 4 systemctl show -p ActiveState,SubState,InvocationID "$unit")" &&
+        [ "$status" = "$snapshot" ] ;;
+    *) return 1 ;;
+  esac
+}
+unit_pair_mark(){
+  local marker="$CONFIG_DIR/.start-$1/applying" hint stage
+  unit_pair_held "$1" || return 1
+  # The cockpit can finish its own pending update. An installer or
+  # switch also owes the context, wrapper, boot selection or reload.
+  if [ ! -d "$marker" ]; then
+    [ ! -e "$marker" ] && [ ! -L "$marker" ] || return 1
+    # A crash while creating the proof must not leave a partial marker.
+    stage="$(mktemp -d -- "$marker.XXXXXXXX")" || return 1
+    mkdir -m 700 -- "$stage/installer" || return 1
+    if [ -n "$unit_kept_template" ]; then
+      mkdir -m 700 -- "$stage/installer/kept-$unit_kept_template" || return 1
+    fi
+    [ ! -e "$marker" ] && [ ! -L "$marker" ] && mv -T -- "$stage" "$marker" || return 1
+    unit_pair_created=1
+  fi
+  # An existing block may belong to a cockpit retry or identify a kept
+  # checkpoint. Do not take it over until the update can actually proceed.
+  if ! unit_pair_start_safe "$1"; then
+    echo "ERROR: could not verify the start of $1. Let it finish and retry. If its listener cannot be verified, stop that lane first." >&2
+    if (( unit_pair_created )); then
+      unit_pair_clear "$1" || return 1
+      unit_pair_created=0
+    fi
+    return 1
+  fi
+  unit_pair_held "$1" || return 1
+  if [ -e "$marker/verified" ] || [ -L "$marker/verified" ]; then
+    [ -d "$marker/verified" ] && [ ! -L "$marker/verified" ] && [ ! -e "$marker/installer" ] || return 1
+    if [ -n "$unit_kept_template" ]; then unit_kept_committed "$marker" || return 1; fi
+    # Hand off a committed cockpit pair before changing anything.
+    mv -T -- "$marker/verified" "$marker/installer" || return 1
+  fi
+  [ -d "$marker/installer" ] || mkdir -m 700 -- "$marker/installer" || return 1
+  if [ -n "$unit_kept_template" ]; then
+    unit_kept_matches "$marker" || return 1
+  else
+    # A full replacement supersedes the custom installation. Invalidate
+    # its retry proof before changing even the first checkpoint config.
+    for hint in "$marker/installer"/kept-*; do
+      [[ "${hint##*/}" =~ ^kept-[0-9a-f]{64}$ ]] || continue
+      [ ! -L "$hint" ] && rmdir -- "$hint" || return 1
+    done
+  fi
+  unit_pair_held "$1"
+}
+unit_pair_clear(){
+  local start="$CONFIG_DIR/.start-$1" marker="$CONFIG_DIR/.start-$1/applying" retired
+  unit_pair_held "$1" || return 1
+  if [ -n "$unit_kept_template" ]; then
+    unit_kept_matches "$marker" || return 1
+    # Never leave a custom install blocked without its proof of identity.
+    retired="$(mktemp -d -- "$start/.finished.XXXXXXXX")" || return 1
+    mv -T -- "$marker" "$retired" || return 1
+    marker="$retired"
+    rmdir -- "$marker/installer/kept-$unit_kept_template" || return 1
+  fi
+  rmdir -- "$marker/installer" && rmdir -- "$marker"
+}
+# The manager can still have the old command even after both files are in
+# place. Only retire the marker under the original locks after daemon-reload.
+unit_pair_finish(){
+  if [ -z "$unit_pair_target" ]; then unit_pair_ready "$1"; return; fi
+  if [ "$unit_template_expected" != "$(unit_stage_digest "$unit_pair_target")" ] ||
+     { [ -n "${TEMPLATE_DIR:-}" ] && [ "$TEMPLATE_NEXT" != "$(template_stamp "$TEMPLATE")" ]; } ||
+     ! unit_pair_clear "$1"; then
+    echo "ERROR: could not verify the installed command and template of $1. Rerun ./install.sh before restarting." >&2
+    return 1
+  fi
+  unit_pair_target=""
+}
 unit_install_template(){
-  [ -n "${TEMPLATE_DIR:-}" ] || return 0
+  local marker="$CONFIG_DIR/.start-$UNIT_NAME/applying"
+  if [ "$1" = check ] && (( unit_install_context )) && [ "${KEEP_MODEL_VERBATIM:-0}" = 1 ] && [ -z "${TEMPLATE_DIR:-}" ]; then
+    unit_kept_template="$(unit_kept_digest)" || return 1
+  fi
+  if [ -e "$marker" ] || [ -L "$marker" ]; then
+    if [ -L "$marker" ] || [ ! -d "$marker" ] || [ "$1" = foreground ] ||
+       { [ -z "${TEMPLATE_DIR:-}" ] && ! unit_kept_matches "$marker" && ! unit_kept_committed "$marker"; }; then
+      unit_pair_ready "$UNIT_NAME"
+      return 1
+    fi
+  fi
   if [ "$1" = publish ]; then
+    if [ -n "$unit_template_target" ]; then
+      unit_pair_mark "$UNIT_NAME" || return 1
+      unit_pair_target="$unit_template_target"
+      # Only a command going live can change the context. A pending
+      # selection must leave both of the previous checkpoint files alone.
+      if (( unit_install_context )); then
+        apply_context_configs || return 1
+      fi
+    fi
+    [ -n "${TEMPLATE_DIR:-}" ] || return 0
     template_put || { echo "ERROR: could not install $TEMPLATE. Retry before starting the model." >&2; return 1; }
     return 0
   fi
+  if [ "$#" = 3 ] && { (( unit_install_context )) || [ -n "${TEMPLATE_DIR:-}" ]; }; then
+    unit_template_expected="$(unit_pending_digest "$2")" || return 1
+    unit_template_target="$3"
+  fi
+  [ -n "${TEMPLATE_DIR:-}" ] || return 0
   unit_stage_locked && unit_render_check "$CONFIG_DIR/switch-generation" &&
     unit_render_check "$TEMPLATE" && [ "$TEMPLATE_NEXT" = "$(template_stamp "$TEMPLATE_DIR/next")" ] || {
       echo "ERROR: chat template changed during installation. Retry before starting the model." >&2
@@ -916,21 +1201,29 @@ unit_install_template(){
       fi
     done
   fi
-  if [ "$#" = 3 ]; then
-    unit_template_expected="$(unit_pending_digest "$2")" || return 1
-    unit_template_target="$3"
-  fi
 }
 unit_template_recover(){
   unit_stage_locked && unit_render_check "$CONFIG_DIR/switch-generation" && template_recoverable || return 1
   # The invocation may have been fully installed before a later step
   # failed. Keep that pair. Only restore for the exact original selection.
-  if [ "$unit_template_expected" = "$(unit_stage_digest "$unit_template_target")" ]; then return 0; fi
-  unit_render_check "$unit_template_target" && template_restore
+  if [ ! -f "$TEMPLATE_DIR/next" ] &&
+     [ "$unit_template_expected" = "$(unit_stage_digest "$unit_template_target")" ]; then return 0; fi
+  unit_render_check "$unit_template_target" && template_restore || return 1
+  # The original command was never replaced. After a verified rollback
+  # remove only a block we created, never one inherited from an earlier run.
+  if (( unit_pair_created )); then
+    # The two cached configs have their own recovery procedure. Rolling
+    # back the command and template cannot vouch for either of them.
+    if (( unit_context_dirty )); then
+      echo "ERROR: check the 27B context. Rerun ./install.sh --with-27b with the intended window before loading the model." >&2
+      return 0
+    fi
+    unit_render_check "$unit_template_target" && unit_pair_clear "$UNIT_NAME" || return 1
+  fi
 }
 forget_install_template(){
   [ -n "${TEMPLATE_DIR:-}" ] && [ ! -L "$TEMPLATE_DIR" ] || return 0
-  if [ -n "$unit_template_target" ] && (( TEMPLATE_PUBLISH )); then
+  if [ -n "$unit_template_target" ] && (( TEMPLATE_PUBLISH || unit_pair_created )); then
     trap '' HUP TERM INT PIPE
     if ! unit_template_recover; then
       echo "ERROR: check $TEMPLATE and $unit_template_target before restarting. Recovery files kept in $TEMPLATE_DIR" >&2
@@ -1146,6 +1439,13 @@ unit_pending_put(){  # rendered file, installed file, optional Flash wrapper (on
   (
     local d="${CONFIG_DIR:-$HOME/.config/qwen38}/pending" n="${2##*/}" tmp sha
     local rendered staged before marker_sha needs_sha replacing=0
+    # A committed custom Load still needs its wait to match the live command
+    # until reload and context repair finish. Only a live install can take it over.
+    local pair_dir="${CONFIG_DIR:-$HOME/.config/qwen38}/.start-$n/applying" hint
+    if [ "$n" = qwen38-sglang.service ] && { [ -e "$pair_dir/verified" ] || [ -L "$pair_dir/verified" ]; }; then
+      echo "ERROR: retry the Load of $n to finish the previous update before staging another one." >&2
+      return 1
+    fi
     rendered="$(unit_pending_digest "$1")" || return 1
     before="$(unit_render_generation "$2")" || return 1
     mkdir -p "$d" || return 1
@@ -1170,6 +1470,17 @@ unit_pending_put(){  # rendered file, installed file, optional Flash wrapper (on
     if [ -n "${3:-}" ]; then staged="$tmp/launch-flash.sh"; fi
     unit_needs "$staged" > "$tmp/needs" || return 1
     if [ -n "${PENDING_RUNTIME:-}" ]; then printf '%s\n' "$PENDING_RUNTIME" >> "$tmp/needs" || return 1; fi
+    # A timed-out custom install or an interrupted Load retry can leave the
+    # proof with the installer. Preserve its wait until a live repair succeeds.
+    # An ordinary installer marker without that proof can still queue a repair.
+    if [ "$n" = qwen38-sglang.service ]; then
+      for hint in "$pair_dir/installer"/kept-*; do
+        [[ "${hint##*/}" =~ ^kept-[0-9a-f]{64}$ ]] || continue
+        echo "ERROR: the interrupted custom 27B update is kept. Fetch any missing files shown below, then rerun ./install.sh --with-27b before Load." >&2
+        cat "$tmp/needs" >&2
+        return 1
+      done
+    fi
     printf '%s\n' "$sha" > "$tmp/base" || return 1
     [ "$rendered" = "$(unit_pending_digest "$staged")" ] || return 1
     cmp -s "$1" "$staged" || return 1
@@ -1231,6 +1542,13 @@ unit_pending_clear(){  # $1 where a unit goes: it is in place, nothing waits for
         "${CONFIG_DIR:-$HOME/.config/qwen38}/pending/$(basename "$1").base"
 }
 
+patch_draft_window(){  # 27B unit, cache, draft repo, draft revision
+  if grep -q -- '--context-length 1010000' "$1"; then
+    python3 "$(_lanes_dir)/patch-yarn.py" "$2" "$3" "$4" || die "YaRN patch failed on the DFlash2 draft"
+  else
+    python3 "$(_lanes_dir)/patch-yarn.py" --restore "$2" "$3" "$4" || die "YaRN restore failed on the DFlash2 draft"
+  fi
+}
 # The switch's steps 2, 2a and 2b after its fetch, as one function the switch and the cockpit's
 # apply_pending both call, so a checkpoint the Load fetched is patched the same way whichever of
 # the two runs them: switch-model.sh calls it with the unit in place, apply_pending
@@ -1245,13 +1563,16 @@ unit_pending_clear(){  # $1 where a unit goes: it is in place, nothing waits for
 #      $5 the checkpoint's repo, $6 its revision.
 patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision, [staged template [mode]]
   # Load renders a private template before the install and patches the
-  # checkpoint config afterwards. The switch still requests both at once.
+  # checkpoint configs afterwards. A switch keeps its current draft and
+  # window. Only apply_pending can put a different draft or window in place.
   # An older checkout silently ignores extra arguments. A Load checks
   # support before rendering a template against a still pending command.
   if [ "$#" = 1 ] && [ "$1" = --modes ]; then echo "template-only config-only"; return; fi
   local lane="$1" choice="$2" unit="$3" hf="$4" repo="$5" rev="$6" out mode="${8-}"
+  local -a yarn_args=("$hf" "$repo" "$rev")
+  if [ "$choice" = custom ]; then yarn_args+=(--kept); fi
   case "$#:$mode" in
-    6:|7:|8:config-only|8:template-only) ;;
+    6:|7:|8:config-only|8:target-config|8:template-only) ;;
     *) die "unknown checkpoint patch mode: $mode" ;;
   esac
   # 2) 1M YaRN patch on the target's cached config.json (27B pair only, and only
@@ -1259,7 +1580,7 @@ patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision,
   if [ "$mode" = template-only ]; then
     [ -n "$7" ] || die "a staged template path is required"
   elif [ "$lane" = "27b" ] && grep -q -- '--context-length 1010000' "$unit"; then
-    python3 "$(_lanes_dir)/patch-yarn.py" "$hf" "$repo" "$rev" || die "YaRN patch failed"
+    python3 "$(_lanes_dir)/patch-yarn.py" "${yarn_args[@]}" || die "YaRN patch failed"
   elif [ "$lane" = "27b" ]; then
     # A native unit crashes at load on a YaRN-patched config, and a target this box served
     # while it was in 1m keeps its patch in the cache after the box went back to native
@@ -1267,7 +1588,7 @@ patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision,
     # is restored here, idempotently; the restore refuses, before the unit is touched, when
     # a patched config lost its backup (found in review, 2026-09-24).
     echo "unit does not use the 1M context flag: restoring the target's native config if it carries YaRN"
-    python3 "$(_lanes_dir)/patch-yarn.py" --restore "$hf" "$repo" "$rev" \
+    python3 "$(_lanes_dir)/patch-yarn.py" --restore "${yarn_args[@]}" \
       || die "the target's config carries the 1M YaRN patch and could not be restored"
   fi
   # 2a) Arete's checkpoint declares no KV cache, and served so it gets a bf16 one and about half
@@ -1279,7 +1600,15 @@ patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision,
     python3 "$(_lanes_dir)/patch-kv.py" "$hf" "$repo" "$rev" \
       || die "the fp8 KV cache declaration failed for $repo"
   fi
-  [ "$mode" != config-only ] || return 0
+  if [ "$mode" = config-only ] && [ "$lane" = 27b ]; then
+    local draft drev
+    draft="$(awk '$1 !~ /^[#;]/ {for (i=1; i<NF; i++) if ($i=="--speculative-draft-model-path") {print $(i+1); exit}}' "$unit")" || die "cannot read the draft model"
+    if [ -n "$draft" ]; then
+      drev="$(awk '$1 !~ /^[#;]/ {for (i=1; i<NF; i++) if ($i=="--speculative-draft-model-revision") {print $(i+1); exit}}' "$unit")" || die "cannot read the draft revision"
+      patch_draft_window "$unit" "$hf" "$draft" "${drev:-main}"
+    fi
+  fi
+  case "$mode" in config-only|target-config) return 0 ;; esac
   # 2b) regenerate the patched chat template FROM the target's own snapshot.
   # The switch renders a private copy until the invocation is ready.
   out="${CONFIG_DIR:-$HOME/.config/qwen38}/chat-template-sglang.jinja"
@@ -1527,7 +1856,9 @@ repo, rev, allow = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3].split()
 UNINDEXED = {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors",
              "models--dealignai--Qwen4-35B-A3B-UNCENSORED-NVFP4": "dflash2/model.safetensors"}
 ref = repo / "refs" / rev
-snap = repo / "snapshots" / (ref.read_text().strip() if ref.is_file() else rev)
+if not re.fullmatch(r"[a-f0-9]{40}", rev) and ref.is_file():
+    rev = ref.read_text().strip()
+snap = repo / "snapshots" / rev
 def covered(p):
     return not allow or any(fnmatch.fnmatchcase(p.relative_to(snap).as_posix(), a) for a in allow)
 def served(name):

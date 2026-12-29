@@ -41,7 +41,11 @@ def helper(text):
 
 
 def stale(text, active="active", started=None, files=()):
-    d = pathlib.Path(tempfile.mkdtemp(prefix="stale-"))
+    with tempfile.TemporaryDirectory(prefix="stale-") as tmp:
+        return run_stale(pathlib.Path(tmp), text, active, started, files)
+
+
+def run_stale(d, text, active, started, files):
     (d / "systemctl").write_text(
         "#!/bin/sh\ncase \"$*\" in *ActiveState*) echo \"$FAKE_ACTIVE\";; "
         "*ExecMainStartTimestamp*) [ -n \"$FAKE_STARTED\" ] && echo \"@$FAKE_STARTED\";; esac\n")
@@ -53,7 +57,8 @@ def stale(text, active="active", started=None, files=()):
         os.utime(f, (time.time() - age, time.time() - age))
         paths.append(str(f))
     script = helper(text) + "if stale_since unit.service " + " ".join(paths) + "; then echo RESTART; else echo KEEP; fi\n"
-    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
+    # The complete library can exceed Linux's single-argument limit.
+    r = subprocess.run(["bash", "-s"], input=script, check=True, capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{d}:/usr/bin:/bin", "FAKE_ACTIVE": active,
                             "FAKE_STARTED": "" if started is None else str(int(started))})
     return r.stdout.strip()

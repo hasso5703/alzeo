@@ -161,9 +161,10 @@ class ABusyEnginePortRecognizesMuse(unittest.TestCase):
 class ContradictoryImageFlags(unittest.TestCase):
     def test_both_image_flags_are_refused_before_anything(self):
         cut = TEXT.index('step "1/10 Preflight checks"')
-        d = pathlib.Path(tempfile.mkdtemp(prefix="img-flags-"))
-        (d / "install.sh").write_text(TEXT[:cut] + 'echo "FLAGS OK"; exit 0\n')
-        (mkfile(d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())   # sourced by the scripts since v1.30
+        d = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory(prefix="img-flags-")))
+        units = str(d / "units")
+        (d / "install.sh").write_text(TEXT[:cut].replace("/etc/systemd/system", units) + 'echo "FLAGS OK"; exit 0\n')
+        mkfile(d / where("lanes.sh")).write_text((REPO / "lanes/lanes.sh").read_text().replace("/etc/systemd/system", units))
         r = subprocess.run(["bash", str(d / "install.sh"), "--with-image", "--no-image"], capture_output=True,
                            text=True, timeout=60, cwd=str(REPO), env={"PATH": "/usr/bin:/bin", "HOME": str(d)})
         self.assertNotEqual(r.returncode, 0)

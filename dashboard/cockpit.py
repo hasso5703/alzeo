@@ -406,7 +406,7 @@ CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
 # in review, 2026-10-17).
 REPO_CODE_FILES = ("lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py",
                    "clients/oc-mistral-5-nano.py", "clients/oc-muse-glimmer.py", "clients/oc-permissions.py", "lanes/conformity.py",
-                   "lanes/boxmem.py", "lanes/lane_registry.py")
+                   "lanes/boxmem.py", "lanes/lane_registry.py", "lanes/checkpoint_27b.py")
 
 
 def code_fingerprint() -> dict:
@@ -510,7 +510,7 @@ class Ran(str):
     rc = None
 
 
-def run(argv: list[str], timeout: float = 5.0, merge_err: bool = False, errors: str = "strict") -> str:
+def run(argv: list[str], timeout: float | None = 5.0, merge_err: bool = False, errors: str = "strict") -> str:
     """Fixed-argv runner: never a shell, never client input.
 
     merge_err folds stderr into the result: docker logs streams the
@@ -4393,17 +4393,18 @@ UNIT_PATHS = {"qwen38-sglang.service": SYSTEMD_DIR / "qwen38-sglang.service",
 UNIT_TARGET_CACHE: dict = {}
 
 
-def _client_module(name, file):
-    spec = importlib.util.spec_from_file_location(name, HERE.parent / "clients" / file)
+def _repo_module(name, file):
+    spec = importlib.util.spec_from_file_location(name, HERE.parent / file)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-_NANO = _client_module("oc_nano_for_cockpit", "oc-mistral-5-nano.py")
+_CHECKPOINT_27B = _repo_module("checkpoint_27b", "lanes/checkpoint_27b.py")
+_NANO = _repo_module("oc_nano_for_cockpit", "clients/oc-mistral-5-nano.py")
 _NANO_OPTIONS = _NANO.window_options()
 # the Muse Glimmer 1.5 30B lane's two choices, its window and its shared cache, the same way
-_MUSE = _client_module("oc_muse_for_cockpit", "oc-muse-glimmer.py")
+_MUSE = _repo_module("oc_muse_for_cockpit", "clients/oc-muse-glimmer.py")
 _MUSE_OPTIONS = _MUSE.window_options()
 
 
@@ -4472,6 +4473,16 @@ def muse_options(params):
             or any(not isinstance(params[k], str) for k in names) or not _MUSE.allowed(params["muse_window"], params["muse_memory"])):
         raise ValueError("invalid Muse Glimmer settings")
     return {k: params[k] for k in sorted(names)}
+
+
+def _unit_model(unit, text):
+    if unit == "qwen38-sglang.service":
+        try:
+            return _CHECKPOINT_27B.read(text).repo
+        except ValueError:
+            return None
+    m = re.search(r"--model-path\s+(\S+)", "\n".join(_real_unit_lines(text)))
+    return m.group(1) if m else None
 
 
 def unit_target(unit: str) -> dict:
@@ -4588,8 +4599,7 @@ def unit_target(unit: str) -> dict:
         text = path.read_text(errors="replace")
     except OSError:
         return {"model": None, "target": None}
-    m = re.search(r"--model-path\s+(\S+)", "\n".join(_real_unit_lines(text)))
-    model = m.group(1) if m else None
+    model = _unit_model(unit, text)
     target = None
     for var, repo in rg.PIN_MODELS.items():
         if repo == model and var in VAR2TARGET:
@@ -5051,7 +5061,7 @@ def checkpoint_bytes(unit: str) -> int | None:
     try:
         text = (UNIT_PATHS.get(unit) or on_demand_unit_path(unit)).read_text(errors="replace")
         model = what.get("model")
-        snap = served_snapshot(text, model)[1] if model and not model.startswith(("/", ".")) else None
+        snap = served_snapshot(text, model, unit=unit)[1] if model and not model.startswith(("/", ".")) else None
         return sum(p.stat().st_size for p in snap.rglob("*.safetensors")) or None if snap else None
     except OSError:
         return None
@@ -5711,7 +5721,7 @@ def draft_in_cache(text: str) -> bool:
     (a ref such as main read through refs/), and its config set for the window the unit serves:
     its config, every weight file its index names or one when it has none, a link counting once
     its blob is there, and the YaRN window in its config when the unit serves 1M, none otherwise
-    (patch-yarn.py, which prepare-lane.sh runs after the fetch). A config with one weight file of
+    (patch-yarn.py, run after the fetch or when a waiting unit is applied). A config with one weight file of
     two, a link to a blob gone, or a fetch whose patch failed read as prepared: the next Load
     skipped the preparation and started the 1M unit on a native draft (found in review,
     2026-10-15). lanes.sh asks less (a config and a weights file): install.sh reads it to update
@@ -5850,8 +5860,28 @@ def lane_prepared(lane: str):
 PENDING_DIR = CONFIG_DIR / "pending"
 
 
+def pair_interrupted(unit: str) -> bool:
+    # Older cockpits can remove the entire wait, including its .base proof.
+    # Keep a separate start interlock in the directory the lane already locks.
+    return unit in PENDING_UNITS and os.path.lexists(CONFIG_DIR / (".start-" + unit) / "applying")
+
+
 def pending_state(unit: str) -> str:
-    """Match lanes.sh's unit_pending_state. Only a complete digest proves a switch."""
+    """As in lanes.sh, except an interrupted pair needs repair before stale cleanup."""
+    # A complete wait covers the command. Do not consume it when only
+    # install.sh can finish the wrapper and the remaining context settings.
+    verified = None
+    if pair_interrupted(unit):
+        marker = CONFIG_DIR / (".start-" + unit) / "applying"
+        try:
+            if marker.is_symlink():
+                return "incomplete"
+            if any(marker.iterdir()):
+                if unit != "qwen38-sglang.service" or not single_directory(marker, "verified"):
+                    return "incomplete"
+                verified = marker / "verified"
+        except OSError:
+            return "incomplete"
     src = PENDING_DIR / unit
     flash = unit == "qwen38-flash.service"
     in_place = CONFIG_DIR / "launch-flash.sh" if flash else UNIT_DIR / unit
@@ -5864,8 +5894,19 @@ def pending_state(unit: str) -> str:
             digest = f.read(66)
         if not re.fullmatch(rb"[0-9a-f]{64}\n?", digest):
             return "incomplete"
-        current = hashlib.sha256(in_place.read_bytes()).hexdigest().encode()
-        return "current" if digest[:64] == current else "stale"
+        command = in_place.read_bytes()
+        current = hashlib.sha256(command).hexdigest().encode()
+        if digest[:64] == current:
+            if verified:
+                # Only a committed cockpit pair may resume here. A full
+                # installer may still owe a wrapper or boot selection.
+                template = pending_template_file(CONFIG_DIR / "chat-template-sglang.jinja")
+                identity = custom_checkpoint(command)
+                if (not identity or not template or not template.data or command != src.read_bytes()
+                        or not single_directory(verified, kept_name(identity[0], template.data), empty=True)):
+                    return "incomplete"
+            return "current"  # retryable even if a committed pair still needs a reload
+        return "incomplete" if pair_interrupted(unit) else "stale"
     except OSError:
         return "incomplete"
 
@@ -5876,7 +5917,8 @@ def pending_stale(unit: str) -> bool:
 
 def pending_present(unit: str) -> bool:
     """The writer publishes the unit last. Keep partial waits visible for repair."""
-    return (any((PENDING_DIR / (unit + suffix)).is_file() for suffix in ("", ".needs", ".base"))
+    return (pair_interrupted(unit)
+            or any((PENDING_DIR / (unit + suffix)).is_file() for suffix in ("", ".needs", ".base"))
             or (unit == "qwen38-flash.service" and (PENDING_DIR / "launch-flash.sh").is_file()))
 
 
@@ -5889,6 +5931,18 @@ def pending_replace(path: Path, data: bytes, mode: int = 0o600, mtime_ns: int | 
         if mtime_ns is not None:
             os.utime(tmp, ns=(mtime_ns, mtime_ns))
         os.replace(tmp, path)
+
+
+def incomplete_update(unit: str) -> str:
+    marker = CONFIG_DIR / (".start-" + unit) / "applying"
+    if unit == "qwen38-sglang.service" and (marker / "installer").is_dir():
+        return ("incomplete update kept. Check the installed model. If you edited chat-template-sglang.jinja, "
+                "save your edits elsewhere and restore the previous contents. Rerun ./install.sh --with-27b before Load.")
+    if unit == "qwen38-sglang.service" and (marker / "verified").is_dir():
+        return ("incomplete update kept. Check the command, model and chat template. If you edited "
+                "chat-template-sglang.jinja, restore its previous contents before retrying Load. "
+                "To replace the custom setup, back it up first and reinstall with an explicit MODEL_CHOICE.")
+    return "incomplete update kept. Run ./install.sh again before loading."
 
 
 def pending_units() -> dict:
@@ -5905,7 +5959,7 @@ def pending_units() -> dict:
             lacks = []
         state = pending_state(unit)
         if state == "incomplete":
-            lacks = ["stale: incomplete update kept. Run ./install.sh again before loading."]
+            lacks = ["stale: " + incomplete_update(unit)]
         elif state == "stale":
             lacks = ["stale: the unit in place changed since this update waited (a switch); "
                      "it is dropped, ./install.sh writes it again"]
@@ -5932,12 +5986,19 @@ def pending_target(unit: str, src: Path | None = None) -> str | None:
         text = src.read_text(errors="replace")
     except OSError:
         return None
-    m = re.search(r"--model-path\s+(\S+)", "\n".join(_real_unit_lines(text)))
-    model = m.group(1) if m else None
+    return _pending_model_target(unit, _unit_model(unit, text))
+
+
+def _pending_model_target(unit, model):
     if not model:
         return None
     for var, repo in rg.PIN_MODELS.items():
         if repo == model and var in VAR2TARGET:
+            # install.sh keeps every other model on the 27B service
+            # verbatim, even when a different lane also knows its repo.
+            if unit == "qwen38-sglang.service" and VAR2TARGET[var] not in (
+                    "stock", "uncensored", "fp8", "uncensored-fp8", "arete", "daisyrose"):
+                return None
             return VAR2TARGET[var]
     return None
 
@@ -5953,34 +6014,43 @@ def pending_patch(unit: str, src: Path, template: Path | None):
     if unit not in PENDING_UNITS:
         return subprocess.CompletedProcess(["bash"], 0, "", "")   # not a unit apply_pending takes: nothing to patch
     lane = "27b" if unit == "qwen38-sglang.service" else "flash"
-    target = pending_target(unit, src) or ("stock" if lane == "27b" else "flash")
     try:
         text = src.read_text(errors="replace")
-    except OSError as exc:
+        command = "\n".join(_real_unit_lines(text))
+        cache = ""
+        if lane == "27b" and ("--model-path" in command or "sglang.launch_server" in command):
+            checkpoint = _CHECKPOINT_27B.read(text)
+            repo, revision, cache = checkpoint.repo, checkpoint.revision, checkpoint.cache
+        else:
+            repo = _unit_model(unit, text)
+            pin = re.search(r"--revision\s+(\S+)", command)
+            revision = pin[1] if pin else ""
+    except (OSError, ValueError) as exc:
         return subprocess.CompletedProcess(["bash"], 1, "", str(exc))
-    command = "\n".join(_real_unit_lines(text))
-    repo = re.search(r"--model-path\s+(\S+)", command)
     if not repo and template:
         return subprocess.CompletedProcess(["bash"], 1, "", "missing checkpoint name")
     if not repo:
         return subprocess.CompletedProcess(["bash"], 0, "", "")   # names no checkpoint: nothing to patch
-    revision = re.search(r"--revision\s+(\S+)", command)
+    target = _pending_model_target(unit, repo) or ("custom" if lane == "27b" else "flash")
+    if not revision and target != "custom":
+        revision = "main"
     return subprocess.run(
         ["bash", "-c",
          'set -u; die(){ printf "ERROR: %s\\n" "$*" >&2; exit 1; }; . "$1/lanes/lanes.sh" || exit 1; src="$2"; '
          '[ "$(patch_served_checkpoint --modes 2>/dev/null)" = "template-only config-only" ] '
          '|| die "Incompatible checkpoint helper. Finish updating before retrying the Load."; '
-         'hf="$(unit_hf_cache "$src")"; hf="${hf:-${HF_CACHE:-$HOME/.cache/huggingface}}"; '
+         'hf="$9"; if [ "$3" = flash ]; then hf="$(unit_hf_cache "$src")"; fi; '
+         'hf="${hf:-${HF_CACHE:-$HOME/.cache/huggingface}}"; '
          'patch_served_checkpoint "$3" "$4" "$src" "$hf" "$5" "$6" "$7" "$8"',
-         "x", str(REPO_DIR), str(src), lane, target, repo[1], revision[1] if revision else "main",
-         str(template or ""), "template-only" if template else "config-only"],
+         "x", str(REPO_DIR), str(src), lane, target, repo, revision,
+         str(template or ""), "template-only" if template else "config-only", cache],
         capture_output=True, text=True, timeout=300,
         env={**os.environ, "CONFIG_DIR": str(CONFIG_DIR)})
 
 
 def patch_waiting_checkpoint(unit: str, src: Path):
     """Only change YaRN and KV after the verified command is installed. The previous
-    command can serve the very same snapshot with a different context window."""
+    command can serve the same target or draft snapshot with a different window."""
     if unit != "qwen38-sglang.service":
         return subprocess.CompletedProcess([], 0, "", "")
     return pending_patch(unit, src, None)
@@ -6020,7 +6090,7 @@ def job_apply_pending(job: Job):
             return False, ["Another switch or installation is in progress. Retry the Load."], {"ok": False}
         unit = job.params["unit"]
         if unit not in PENDING_UNITS or not pending_present(unit):
-            return apply_pending_locked(unit)
+            return apply_pending_locked(unit, (fd,))
         # A start can already have checked the proof and be waiting for
         # its disk. The lane-head watcher shares this lock until health.
         # Use a stable directory, not a file replaced during publication.
@@ -6032,9 +6102,13 @@ def job_apply_pending(job: Job):
                 fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return False, [f"{unit} is starting. Let it finish or stop it, then retry the Load."], {"ok": False}
-            return apply_pending_locked(unit)
+            return apply_pending_locked(unit, (fd, lane))
         finally:
             os.close(lane)
+    except PendingWriterBusy:
+        retry = "./install.sh --with-27b" if unit == "qwen38-sglang.service" else "./install.sh"
+        return False, [f"{unit}: the install is still finishing. Wait for it to exit, then rerun "
+                       f"{retry} before Load. The update stays incomplete."], {"ok": False}
     finally:
         os.close(fd)
 
@@ -6063,11 +6137,77 @@ def pending_service_candidate(data: bytes) -> bool:
     return command and not continued
 
 
-def apply_pending_locked(unit: str):
+def single_directory(parent: Path, name: str, *, empty=False) -> bool:
+    child = parent / name
+    return (list(parent.iterdir()) == [child] and not child.is_symlink() and child.is_dir()
+            and (not empty or not any(child.iterdir())))
+
+
+def kept_name(repo: str, template: bytes) -> str:
+    """Same proof as unit_kept_digest in lanes.sh."""
+    digest = hashlib.sha256(template).hexdigest()
+    return "kept-" + hashlib.sha256(f"{repo}\0{digest}\0".encode()).hexdigest()
+
+
+def custom_checkpoint(command: bytes):
+    """The identity of a verbatim 27B update, never inferred from an unknown target."""
+    try:
+        checkpoint = _CHECKPOINT_27B.read(command.decode())
+    except ValueError:
+        return None
+    if not checkpoint.cache or checkpoint.template != "/out/chat-template-sglang.jinja":
+        return None
+    return checkpoint
+
+
+PENDING_INSTALL_TIMEOUT = 60
+
+
+class PendingWriterBusy(Exception):
+    """The job timed out, but the writer still owns the install locks."""
+
+
+def install_pending_stage(argv, stage, locks):
+    # Killing sudo at the deadline can leave install writing to the unit.
+    # Bound the job's wait instead. The writer owns the staging path and
+    # copies of the same flock descriptions through its actual exit.
+    # If it outlives the job, only the installer can finish the update.
+    result = concurrent.futures.Future()
+    held = contextlib.ExitStack()
+
+    def write():
+        try:
+            with held:
+                out = run(argv, timeout=None, merge_err=True)
+            result.set_result(out)
+        except BaseException as exc:
+            result.set_exception(exc)
+
+    try:
+        for fd in locks:
+            held.callback(os.close, os.dup(fd))
+        held.callback(stage.unlink, missing_ok=True)
+        thread = threading.Thread(target=write, name="pending-install", daemon=True)
+        thread.start()
+    except BaseException:
+        held.close()
+        stage.unlink(missing_ok=True)
+        raise
+    thread.join(PENDING_INSTALL_TIMEOUT)
+    if thread.is_alive():
+        raise PendingWriterBusy
+    return result.result()
+
+
+def apply_pending_locked(unit: str, locks):
     src = PENDING_DIR / unit
     launch = PENDING_DIR / "launch-flash.sh" if unit == "qwen38-flash.service" else None
     if not pending_present(unit):
         return True, [f"no update waits for {unit}"], {"ok": True}
+    marker = CONFIG_DIR / (".start-" + unit) / "applying"
+    interrupted = pair_interrupted(unit)
+    if interrupted and (marker.is_symlink() or not marker.is_dir() or pending_stale(unit)):
+        return False, [f"{unit}: {incomplete_update(unit)}"], {"ok": False}
     if launch is not None and src.is_file() and not launch.is_file():
         # the flash lane's wait is its launcher's: without it there is nothing to pose (src is a copy of the
         # unit in place, not the new launcher), so the incoherent wait is cleared and refused, and unit_needs
@@ -6078,7 +6218,7 @@ def apply_pending_locked(unit: str):
         return False, [f"{unit}: the launch script that waited is gone: ./install.sh writes it again"], {"ok": False}
     state = pending_state(unit)
     if state == "incomplete":
-        return False, [f"{unit}: incomplete update kept. Run ./install.sh again before loading."], {"ok": False}
+        return False, [f"{unit}: {incomplete_update(unit)}"], {"ok": False}
     if state == "stale":
         for f in (src, launch, PENDING_DIR / (unit + ".needs"), PENDING_DIR / (unit + ".base")):
             if f is not None:
@@ -6101,10 +6241,35 @@ def apply_pending_locked(unit: str):
     original = installed.read_bytes()
     mode = installed.stat().st_mode & 0o777
     template = None
-    if unit in PENDING_UNITS and any("--model-path" in line
+    if unit in PENDING_UNITS and any("--model-path" in line or (not launch and "sglang.launch_server" in line)
                                      for line in _real_unit_lines(candidate.decode(errors="replace"))):
         template = CONFIG_DIR / ("chat-template-flashnext.jinja" if launch else "chat-template-sglang.jinja")
+    if interrupted and not template:
+        return False, [f"{unit}: incomplete pair. Run ./install.sh again before loading."], {"ok": False}
+    if template:
+        # A checkout can move ahead of the installed start script. An older
+        # preflight ignores the independent marker after a failed reload.
+        head = CONFIG_DIR / "lane-head.sh"
+        try:
+            ready = (not head.is_symlink() and head.is_file()
+                     and head.read_bytes() == (REPO_DIR / "lanes/lane-head.sh").read_bytes())
+        except OSError:
+            ready = False
+        if not ready:
+            return False, [f"{unit}: finish the update with ./install.sh before loading. "
+                           "The installed lane-head.sh is missing or out of date. The wait is kept."], {"ok": False}
     previous = current = pending_template_file(template) if template else None
+    keep = None
+    if template and unit == "qwen38-sglang.service" and pending_target(unit, payload) is None:
+        # install.sh keeps a custom 27B user's own template. Using the stock
+        # renderer here would quietly overwrite it on a deferred install.
+        identity = custom_checkpoint(candidate)
+        if not identity or custom_checkpoint(original) != identity or not previous or not previous.data:
+            why = f"{unit} could not match the custom model, revision, cache and template."
+            return False, [why, "Check the installed model and rerun ./install.sh --with-27b. The wait is kept."], {"ok": False}
+        keep = kept_name(identity[0], previous.data)
+    if interrupted and (marker / "verified").is_dir() and not keep:
+        return False, [f"{unit} needs ./install.sh --with-27b to replace a kept model."], {"ok": False}
     base = PENDING_DIR / (unit + ".base")
     proof = base.read_bytes()
     r = subprocess.run(["bash", "-c", 'set -u; . "$1/lanes/lanes.sh"; unit_needs "$2"', "x", str(REPO_DIR),
@@ -6123,22 +6288,34 @@ def apply_pending_locked(unit: str):
         return (pending_stale(unit) or base.read_bytes() != proof or payload.read_bytes() != candidate
                 or (template is not None and pending_template_file(template) != current))
 
+    uncertain = False
+
     def put_command(data, mode):
+        nonlocal uncertain
         if launch:
             pending_replace(installed, data, mode)
             return ""
         stage = CONFIG_DIR / f"{unit}.switch-stage"
         pending_replace(stage, data)
-        try:
-            return run(["sudo", "-n", "/usr/bin/install", "-m", "644", str(stage), f"/etc/systemd/system/{unit}"],
-                       timeout=60, merge_err=True)
-        finally:
-            stage.unlink(missing_ok=True)
+        argv = ["sudo", "-n", "/usr/bin/install", "-m", "644", str(stage), f"/etc/systemd/system/{unit}"]
+        earlier = uncertain
+        uncertain = True
+        out = install_pending_stage(argv, stage, locks)
+        uncertain = earlier or (not answered(out) and (getattr(out, "rc", None) or 0) <= 0)
+        return out
 
-    refused = False, [f"{unit}: files changed during the update. Check the installed files and retry."], {"ok": False}
+    def refused():
+        # A concurrent edit can invalidate either half of the pair. Do not
+        # replace someone else's changes or invite a retry that cannot work.
+        repair = (incomplete_update(unit) if keep and pair_interrupted(unit) and pending_stale(unit)
+                  else "Check the installed files and retry.")
+        return False, [f"{unit}: files changed during the update. {repair}"], {"ok": False}
+
     new_proof = hashlib.sha256(candidate).hexdigest().encode() + b"\n"
     with (tempfile.TemporaryDirectory(dir=CONFIG_DIR) if template else contextlib.nullcontext()) as work:
-        if template:
+        if keep:
+            rendered = previous
+        elif template:
             # Render against the pending pin while the old command, template
             # and checkpoint are still intact. Seed the selected effort.
             staged = Path(work) / "next"
@@ -6154,7 +6331,7 @@ def apply_pending_locked(unit: str):
             rendered = rendered._replace(mode=previous.mode if previous else 0o600)
             staged.chmod(rendered.mode)
         if changed() or installed.read_bytes() != original or (installed.stat().st_mode & 0o777) != mode:
-            return refused
+            return refused()
         # A retry after a failed patch must preserve the previous working version.
         backup = CONFIG_DIR / (installed.name + ".prev")
         if original != candidate:
@@ -6175,10 +6352,91 @@ def apply_pending_locked(unit: str):
             except OSError:
                 return None
 
+        armed = False
+        initial = None
+
+        def unchanged(before, now):
+            return (stat.S_ISREG(now.st_mode) and now.st_nlink == 1 and os.path.samestat(before, now)
+                    and now.st_ctime_ns == before.st_ctime_ns)
+
+        def marker_identity(root, owner):
+            folder = root / owner
+            leaf = (folder / keep).lstat()
+            # Renaming the outer directories leaves the proof's ctime intact.
+            return [(s.st_dev, s.st_ino, s.st_mode) for s in (root.lstat(), folder.lstat(), leaf)], leaf.st_ctime_ns
+
+        def finish_marker(owner, retired=None):
+            if not keep:
+                marker.rmdir()
+                return
+            if (not single_directory(marker, owner) or not single_directory(marker / owner, keep, empty=True)
+                    or marker_identity(marker, owner) != ours):
+                raise OSError("Template proof changed before the update finished")
+            # Retire the block and its proof together, never as separate writes.
+            retired = retired or Path(tempfile.mkdtemp(dir=marker.parent, prefix=".finished."))
+            os.replace(marker, retired)
+            (retired / owner / keep).rmdir()
+            (retired / owner).rmdir()
+            retired.rmdir()
+
+        def restore_proof():
+            pending_replace(base, proof)
+            if keep and interrupted and not uncertain:
+                os.replace(marker / "installer", marker / "verified")
+            # Never disarm an earlier interrupted attempt on a failed retry.
+            if armed and not uncertain and on_disk() == original and base.read_bytes() == proof:
+                restored = pending_template_file(template)
+                if ((restored == previous) or (restored and previous and
+                        restored._replace(identity=previous.identity) == previous)):
+                    finish_marker("installer")
+
         try:
+            if keep:
+                before_arm = {path: path.lstat() for path in (installed, payload, template, base)}
+            if keep and interrupted:
+                # Only a committed cockpit proof can re-enter this path.
+                if not single_directory(marker, "verified") or not single_directory(marker / "verified", keep, empty=True):
+                    return refused()
+                ours = marker_identity(marker, "verified")
+                os.replace(marker / "verified", marker / "installer")
+            elif keep:
+                # Stage before changing .base. Recovery belongs to the
+                # installer until both files and the new proof are committed.
+                stage = Path(work) / "applying"
+                stage.mkdir(mode=0o700)
+                (stage / "installer").mkdir(mode=0o700)
+                (stage / "installer" / keep).mkdir(mode=0o700)
+                ours = marker_identity(stage, "installer")
+                if os.path.lexists(marker):
+                    return refused()
+                os.replace(stage, marker)
+                armed = True
+            if keep:
+                initial = before_arm
             pending_replace(base, applying)
+            initial = None
             if not our_wait() or on_disk() != original:
-                return refused
+                return refused()
+            if template and not interrupted and not keep:
+                marker.mkdir(mode=0o700)
+                armed = True
+            if template:
+                # The loaded service can still be older than lane-head.
+                # Ask under the same block as install.sh and switch-model.sh.
+                safe = subprocess.run(
+                    ["bash", "-c", 'set -u; REPO_DIR=$1; CONFIG_DIR=$2; LANES_UNIT_DIR=$3; '
+                     '. "$REPO_DIR/lanes/lanes.sh" && unit_pair_start_safe "$4"',
+                     "x", str(REPO_DIR), str(CONFIG_DIR), str(UNIT_DIR), unit],
+                    capture_output=True, timeout=30)
+                if (not our_wait() or on_disk() != original or payload.read_bytes() != candidate
+                        or pending_template_file(template) != current):
+                    return refused()
+                if safe.returncode:
+                    restore_proof()
+                    return False, [f"{unit}: could not confirm a safe start. Let any startup finish, then retry. "
+                                   "If the listener cannot be verified, stop that lane first. "
+                                   "If the service is out of date, finish ./install.sh. The wait is kept."], {"ok": False}
+            # Keep the start blocked on an uncertain return from sudo.
             out = put_command(candidate, mode | 0o100)
             actual = on_disk()
             if actual != candidate:
@@ -6187,10 +6445,11 @@ def apply_pending_locked(unit: str):
                     return False, [f"{unit}: incomplete install. Run ./install.sh again before restarting."
                                    f"{prior} The wait is kept."], {"ok": False}
                 if our_wait():
-                    pending_replace(base, proof)
+                    restore_proof()
                 if not answered(out):
-                    return False, [f"install failed: {str(out).strip()[:200]}"], {"ok": False}
-                return refused
+                    repair = " Rerun ./install.sh --with-27b before Load." if keep and uncertain else ""
+                    return False, [f"install failed: {str(out).strip()[:200]}{repair}"], {"ok": False}
+                return refused()
             # A timed-out install may have succeeded. Publish the matching
             # template before rebasing the wait or asking systemd to reload.
             if template:
@@ -6205,9 +6464,34 @@ def apply_pending_locked(unit: str):
                     if pending_template_file(template) != current:
                         raise OSError(f"Could not verify {template}")
             if on_disk() != candidate or not our_wait():
-                return refused
+                return refused()
             pending_replace(base, new_proof)
+            if keep:
+                os.replace(marker / "installer", marker / "verified")
+        except PendingWriterBusy:
+            # Never race a still-running writer with a rollback. Keep the
+            # incomplete proof even if the command already looks correct.
+            raise
         except BaseException:
+            if initial:
+                # Even if the initial proof landed, we have not tried to install
+                # the command yet. Never roll back a concurrent edit as our own.
+                if (all(unchanged(initial[p], p.lstat()) for p in (installed, payload, template))
+                        and on_disk() == original and payload.read_bytes() == candidate
+                        and pending_template_file(template) == previous
+                        and marker_identity(marker, "installer") == ours):
+                    info = base.lstat()
+                    if unchanged(initial[base], info) and base.read_bytes() == proof:
+                        # No proof to rewrite or directory to allocate on a full disk.
+                        if armed:
+                            finish_marker("installer", stage)
+                        elif (not os.path.lexists(marker / "verified") and single_directory(marker, "installer")
+                              and single_directory(marker / "installer", keep, empty=True)):
+                            os.replace(marker / "installer", marker / "verified")
+                    elif (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                          and not os.path.samestat(info, initial[base]) and our_wait()):
+                        restore_proof()
+                raise
             # Ordinary errors before the proof commits undo only our own
             # install. The two paths cannot be replaced atomically. SIGKILL
             # between the install and the proof leaves the wait incomplete.
@@ -6222,11 +6506,11 @@ def apply_pending_locked(unit: str):
                     else:
                         template.unlink()
             if on_disk() == original and our_wait():
-                pending_replace(base, proof)
+                restore_proof()
             raise
     proof = new_proof
     if changed():
-        return refused
+        return refused()
     if not launch and not answered(out):
         # install may have completed before a timeout. No reload on this
         # uncertain result, and the next attempt must not discard the wait.
@@ -6238,10 +6522,13 @@ def apply_pending_locked(unit: str):
         out = run(["sudo", "-n", "/usr/bin/systemctl", "daemon-reload"], timeout=60, merge_err=True)
         reloaded = answered(out)
         if changed():
-            return refused
+            return refused()
+        if not reloaded and template:
+            return False, [f"{unit}: systemd did not reload the new command. The wait is kept. "
+                           "Retry the Load before restarting."], {"ok": False}
     pr = patch_waiting_checkpoint(unit, installed)
     if changed():
-        return refused
+        return refused()
     audit({"kind": "pending_applied", "unit": unit})
     lines = []
     if pr.returncode != 0:
@@ -6250,6 +6537,10 @@ def apply_pending_locked(unit: str):
                      f"{(pr.stderr.strip() or pr.stdout.strip())[-300:]}.{previous} "
                      "The update failed and the wait is kept. Its next Load retries the patch.")
     else:
+        if template:
+            # A late error can leave the manager using its old command. Allow
+            # a start only after the pair, reload and patch have all succeeded.
+            finish_marker("verified")
         for path in (launch, src, PENDING_DIR / (unit + ".needs"), base):
             if path is not None:
                 path.unlink(missing_ok=True)
@@ -6282,7 +6573,7 @@ UNIT_OF_LANE = {"image": "qwen38-image.service", "video": "qwen38-video.service"
                 "flash": "qwen38-flash.service", "27b": "qwen38-sglang.service"}
 
 
-def served_snapshot(text: str, model: str, allow=None, rev: str | None = None):
+def served_snapshot(text: str, model: str, allow=None, rev: str | None = None, *, unit=None):
     """(state, snapshot) of the checkpoint a unit or launcher serves: its model at the revision
     it names (--revision, or rev for another checkpoint it names, a drafter), or the one refs/main
     names (HF_HUB_OFFLINE), in the cache it reads (its HF_HOME or its mount,
@@ -6302,16 +6593,27 @@ def served_snapshot(text: str, model: str, allow=None, rev: str | None = None):
                     return "complete", snap
                 state = "incomplete"
         return state, where
-    if rev is None:
+    caches = rg.cache_dirs([text]) or [str(Path.home() / ".cache/huggingface")]
+    if unit == "qwen38-sglang.service":
+        try:
+            checkpoint = _CHECKPOINT_27B.read(text)
+        except ValueError:
+            return "absent", None
+        if checkpoint.repo != model:
+            return "absent", None
+        if checkpoint.cache:
+            caches = [checkpoint.cache]
+        rev = checkpoint.revision or "main"
+    elif rev is None:
         m = re.search(r"--revision\s+([0-9a-f]{40})\b", text)
         rev = m.group(1) if m else None
     state, where = "absent", None
-    for d in rg.cache_dirs([text]) or [str(Path.home() / ".cache/huggingface")]:
+    for d in caches:
         repo_dir = Path(d) / "hub" / ("models--" + model.replace("/", "--"))
         r = rev
-        if not r:
+        if not r or (unit == "qwen38-sglang.service" and not re.fullmatch(r"[a-f0-9]{40}", r)):
             try:
-                r = (repo_dir / "refs" / "main").read_text().strip()
+                r = (repo_dir / "refs" / (r or "main")).read_text().strip()
             except OSError:
                 continue
         snap = repo_dir / "snapshots" / r
@@ -6428,7 +6730,7 @@ def lane_startable(lane: str):
     # a unit that names its checkpoint by its snapshot's path (MiniMax-H3-Image since v1.50.0) serves that revision, which
     # refs/main need not name (review of v1.50)
     at = re.search(r"--model-path\s+\S*/snapshots/([0-9a-f]{40})/?(?=\s|$)", text)
-    state, snap = served_snapshot(text, model, allow, rev=at.group(1) if at else None)
+    state, snap = served_snapshot(text, model, allow, rev=at.group(1) if at else None, unit=unit)
     if state != "complete":
         return False
     # MiniMax-H3-Image loads its text encoder from the folder its unit names (MiniMax-H3's, at the revision

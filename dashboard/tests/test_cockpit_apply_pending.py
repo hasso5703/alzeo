@@ -656,6 +656,7 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("cockpit_apply_patch_under_test", DASH / "cockpit.py")
         cls.cp = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.cp)
+        cls.real_run = staticmethod(cls.cp.run)
         units = cls.tmp / "units"
         units.mkdir()
         for name, value in list(vars(cls.cp).items()):
@@ -673,6 +674,9 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         self.pdir = cp.PENDING_DIR
         shutil.rmtree(self.pdir, ignore_errors=True)
         self.pdir.mkdir(parents=True)
+        for unit in cp.PENDING_UNITS:
+            self.addCleanup(shutil.rmtree, cp.CONFIG_DIR / (".start-" + unit), ignore_errors=True)
+        shutil.copyfile(REPO / "lanes/lane-head.sh", cp.CONFIG_DIR / "lane-head.sh")
         # a fabricated cache holding the waiting revision's snapshot, as if the Load's prepare had
         # just fetched it; the waiting unit is a 1M one mounting that cache
         self.hf = self.tmp / "hf"
@@ -704,7 +708,13 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         def fake_sp(argv, **kw):
             if argv[:2] == ["bash", "-c"] and "unit_needs" in argv[2]:
                 return subprocess.CompletedProcess(argv, 0, "", "")
+            # The placeholder services have no systemd instance. Exercise
+            # the real probe when the test supplies an older manager below.
+            if argv[:2] == ["bash", "-c"] and "unit_pair_start_safe" in argv[2] and not self.use_manager:
+                marker = cp.CONFIG_DIR / (".start-" + argv[-1]) / "applying"
+                return subprocess.CompletedProcess(argv, 0 if marker.is_dir() else 1, "", "")
             return real_sp(argv, **kw)
+        self.use_manager = False
         cp.subprocess.run = fake_sp
         self.addCleanup(setattr, cp.subprocess, "run", real_sp)
 
@@ -747,6 +757,426 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
             command = (self.pdir / UNIT).read_text().rstrip()
         (self.pdir / installed.name).write_text(f"{command} --chat-template /out/{name}\n")
         return unit, installed, template
+
+    def custom_wait(self):
+        """A verbatim checkpoint keeps its user's template, even on an image update."""
+        _, installed, template = self.pair()
+        command = self.pdir / UNIT
+        cmd = command.read_text().replace(self.REPO_MODEL, "fixture/custom")
+        command.write_text(cmd)
+        installed.write_text(cmd.replace(self.IMG, "fixture/image:v1"))
+        base = self.pdir / (UNIT + ".base")
+        base.write_text(hashlib.sha256(installed.read_bytes()).hexdigest() + "\n")
+        self.assertIsNone(self.cp.pending_target(UNIT))
+        self.assertNotEqual(command.read_bytes(), installed.read_bytes())
+        target = self.hf / "hub/models--fixture--custom/snapshots" / self.REV
+        target.parent.mkdir(parents=True)
+        shutil.copytree(self.snap, target)
+        return installed, command, template
+
+    def test_a_kept_27b_uses_the_same_private_template_through_load(self):
+        installed, command, template = self.custom_wait()
+        pending = command.read_bytes()
+        before = self.cp.pending_template_file(template)
+        job = self.act()
+        self.assertEqual(job.status, "done", job.lines)
+        self.assertEqual(self.cp.pending_template_file(template), before)
+        self.assertEqual(installed.read_bytes(), pending)
+        self.assertFalse(self.cp.pending_present(UNIT))
+
+    def test_load_and_patch_agree_on_the_static_27b_revision(self):
+        installed, command, template = self.custom_wait()
+        bank = self.hf / "hub/models--fixture--custom"
+        main = bank / "snapshots" / ("a" * 40)
+        target = bank / "snapshots" / self.REV
+        shutil.copytree(target, main)
+        (bank / "refs").mkdir()
+        (bank / "refs/main").write_text(main.name)
+        # Even a coincidentally named ref must not redirect a full commit.
+        (bank / "refs" / self.REV).write_text(main.name)
+        original = (main / "config.json").read_bytes()
+        before = self.cp.pending_template_file(template)
+        command.write_text(command.read_text().replace("[Service]", "[Service]\nExecStartPre=/bin/true --revision main")
+                           .replace("--revision " + self.REV, '--revision="' + self.REV + '"'))
+        pending = command.read_bytes()
+        job = self.act()
+        self.assertEqual(job.status, "done", job.lines)
+        self.assertEqual(installed.read_bytes(), pending)
+        self.assertEqual(self.cp.pending_template_file(template), before)
+        self.assertEqual(json.loads((target / "config.json").read_text())["text_config"]["max_position_embeddings"],
+                         1010000)
+        self.assertEqual((main / "config.json").read_bytes(), original)
+        self.assertFalse((main / "config.json.pre-yarn").exists())
+
+    def test_the_installed_27b_status_checks_the_served_branch(self):
+        from unittest.mock import patch
+        installed, _, _ = self.custom_wait()
+        repo = self.hf / "hub/models--fixture--custom"
+        (repo / "refs/release").mkdir(parents=True)
+        (repo / "refs/release/v1").write_text(self.REV)
+        (repo / "refs/main").write_text("a" * 40)
+        target = repo / "snapshots" / self.REV
+        (target / "model.safetensors").write_bytes(b"weights")
+        installed.write_text(installed.read_text().replace("--revision " + self.REV, "--revision=release/v1"))
+        with patch.object(self.cp, "lane_prepared", return_value=True):
+            self.assertEqual(self.cp.checkpoint_bytes(UNIT), len(b"weights"))
+            self.assertFalse(self.cp.lane_startable("27b"))
+            (target / "config.json").write_text('{"max_position_embeddings": 1010000}')
+            self.assertTrue(self.cp.lane_startable("27b"))
+
+    def test_a_local_or_dynamic_checkpoint_cannot_publish_a_kept_27b_pair(self):
+        installed, command, template = self.custom_wait()
+        old, next_unit = installed.read_text(), command.read_text()
+        saved = self.cp.pending_template_file(template)
+        for field, value in (("fixture/custom", "/models/local"), (self.REV, "$REV"), (self.REV, "../main"),
+                             ("--model-path fixture/custom", "$MODEL_ARGS"),
+                             ("--rm", "--rm -v /other:/root/.cache/huggingface:ro")):
+            with self.subTest(value=value):
+                installed.write_text(old.replace(field, value))
+                command.write_text(next_unit.replace(field, value))
+                base = self.pdir / (UNIT + ".base")
+                base.write_text(hashlib.sha256(installed.read_bytes()).hexdigest() + "\n")
+                before = [f.read_bytes() for f in (installed, command, base)]
+                job = self.act()
+                self.assertEqual(job.status, "failed", job.lines)
+                self.assertEqual(self.calls, [])
+                self.assertEqual([f.read_bytes() for f in (installed, command, base)], before)
+                self.assertEqual(self.cp.pending_template_file(template), saved)
+                self.assertFalse(self.cp.pair_interrupted(UNIT))
+
+    def test_custom_load_never_patches_a_different_revision(self):
+        installed, command, template = self.custom_wait()
+        bank = self.hf / "hub/models--fixture--custom/snapshots"
+        other = bank / ("a" * 40)
+        target = bank / self.REV
+        target.rename(other)
+        config = other / "config.json"
+        before = config.read_bytes(), self.cp.pending_template_file(template)
+        result = self.act()
+        self.assertEqual(result.status, "failed", result.lines)
+        self.assertEqual((config.read_bytes(), self.cp.pending_template_file(template)), before)
+        self.assertFalse(config.with_name("config.json.pre-yarn").exists())
+        self.assertTrue(self.cp.pair_interrupted(UNIT))
+        self.assertEqual(installed.read_bytes(), command.read_bytes())
+        other.rename(target)
+        self.assertEqual(self.act().status, "done")
+        self.assertEqual(json.loads((target / "config.json").read_text())["text_config"]["max_position_embeddings"],
+                         1010000)
+
+    def test_custom_load_does_not_assume_a_different_lanes_switch_target(self):
+        _, command, _ = self.custom_wait()
+        payload = command.read_text()
+        for key in ("FLASH_REV", "QWEN4_35B_REV", "MUSE_REV"):
+            command.write_text(payload.replace("fixture/custom", self.cp.rg.PIN_MODELS[key]))
+            self.assertIsNone(self.cp.pending_target(UNIT))
+
+    def test_a_kept_27b_does_not_inherit_a_template_across_model_revision_or_cache(self):
+        installed, command, template = self.custom_wait()
+        saved = self.cp.pending_template_file(template)
+        original, candidate = installed.read_text(), command.read_text()
+        for old, new in (("fixture/custom", "fixture/old"), (self.REV, "4" * 40),
+                         (str(self.hf), "/another/cache"), ("--revision", "--no-pin")):
+            with self.subTest(field=old):
+                installed.write_text(original.replace(old, new))
+                self.assertNotEqual(installed.read_text(), original)
+                base = self.pdir / (UNIT + ".base")
+                base.write_text(hashlib.sha256(installed.read_bytes()).hexdigest() + "\n")
+                job = self.act()
+                self.assertEqual(job.status, "failed", job.lines)
+                self.assertIn("--with-27b", "\n".join(job.lines))
+                self.assertEqual(self.calls, [])
+                self.assertEqual(command.read_text(), candidate)
+                self.assertEqual(self.cp.pending_template_file(template), saved)
+                self.assertFalse(self.cp.pair_interrupted(UNIT))
+
+    def test_custom_initial_proof_write_failure_leaves_the_old_pair_retryable(self):
+        import errno
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        installed, command, template = self.custom_wait()
+        base = self.pdir / (UNIT + ".base")
+        marker = self.cp.CONFIG_DIR / (".start-" + UNIT) / "applying"
+        files = installed, command, template, base
+        before = [f.read_bytes() for f in files]
+        replace = os.replace
+
+        for published in (True, False):
+            with self.subTest(published=published):
+                proof = base.stat()
+
+                def interrupt(src, dst, published=published):
+                    if dst == base and Path(src).read_bytes().startswith(b"applying\n"):
+                        self.assertTrue((marker / "installer").is_dir())
+                        if published:
+                            replace(src, dst)
+                        raise OSError(errno.ENOSPC, "no space for proof")
+                    return replace(src, dst)
+
+                with patch.object(os, "replace", interrupt), self.assertRaisesRegex(OSError, "no space for proof"):
+                    self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+                self.assertEqual(self.calls, [])
+                self.assertEqual([f.read_bytes() for f in files], before)
+                if not published:
+                    self.assertTrue(os.path.samestat(proof, base.stat()))
+                self.assertFalse(self.cp.pair_interrupted(UNIT))
+                self.assertEqual(self.cp.pending_state(UNIT), "current")
+
+    def test_custom_initial_proof_failure_does_not_disarm_a_changed_pair_or_foreign_marker(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        installed, command, template = self.custom_wait()
+        base = self.pdir / (UNIT + ".base")
+        marker = self.cp.CONFIG_DIR / (".start-" + UNIT) / "applying"
+        write = self.cp.pending_replace
+        owner = marker / "installer"
+        keep = owner / self.cp.kept_name("fixture/custom", template.read_bytes())
+        for path in (installed, command, template, base, marker, owner, keep):
+            with self.subTest(path=path):
+                saved = marker.parent / (path.name + ".saved")
+
+                def interrupt(target, data, *args, path=path, saved=saved, **kwargs):
+                    if target == base and data.startswith(b"applying\n"):
+                        path.rename(saved)
+                        if saved.is_dir():
+                            shutil.copytree(saved, path)
+                        else:
+                            shutil.copy2(saved, path)
+                        raise OSError("no space for proof")
+                    return write(target, data, *args, **kwargs)
+
+                with patch.object(self.cp, "pending_replace", interrupt), self.assertRaisesRegex(OSError, "no space"):
+                    self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+                self.assertEqual(self.calls, [])
+                self.assertTrue((marker / "installer").is_dir())
+                self.assertEqual(self.cp.pending_state(UNIT), "incomplete")
+                shutil.rmtree(marker)
+                if saved.is_file():
+                    saved.replace(path)
+
+    def test_custom_proof_write_failure_preserves_a_previous_marker_on_retry(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        installed, command, template = self.custom_wait()
+        installed.write_bytes(command.read_bytes())
+        base = self.pdir / (UNIT + ".base")
+        base.write_text(hashlib.sha256(installed.read_bytes()).hexdigest() + "\n")
+        marker = self.cp.CONFIG_DIR / (".start-" + UNIT) / "applying"
+        keep = self.cp.kept_name("fixture/custom", template.read_bytes())
+        (marker / "verified" / keep).mkdir(parents=True)
+        previous = marker.stat()
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+
+        with patch.object(self.cp, "pending_replace", side_effect=OSError("no space")), self.assertRaises(OSError):
+            self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+        self.assertTrue(os.path.samestat(previous, marker.stat()))
+        self.assertTrue(self.cp.pair_interrupted(UNIT))
+        self.assertTrue((marker / "verified" / keep).is_dir())
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+        self.assertEqual(self.calls, [])
+
+    def test_custom_staging_failure_is_retryable_without_an_installer(self):
+        from unittest.mock import patch
+        installed, command, template = self.custom_wait()
+        before = installed.read_bytes(), self.cp.pending_template_file(template)
+        write = self.cp.pending_replace
+
+        def staging(path, *args, **kwargs):
+            if path.name.endswith(".switch-stage"):
+                raise OSError("no space for staging")
+            return write(path, *args, **kwargs)
+
+        with patch.object(self.cp, "pending_replace", staging):
+            job = self.act()
+        self.assertEqual(job.status, "failed")
+        self.assertIn("no space for staging", "\n".join(job.lines))
+        self.assertEqual(self.calls, [])
+        self.assertEqual((installed.read_bytes(), self.cp.pending_template_file(template)), before)
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+        self.assertFalse(self.cp.pair_interrupted(UNIT))
+        self.assertTrue(command.exists())
+        self.assertEqual(self.act().status, "done")
+
+    def test_concurrent_command_edit_keeps_the_block_and_explains_repair(self):
+        from unittest.mock import patch
+
+        installed, command, template = self.custom_wait()
+        before = self.cp.pending_template_file(template)
+        candidate = command.read_bytes()
+        updated = installed.read_bytes() + b"# separate edit\n"
+        base = self.pdir / (UNIT + ".base")
+        replace = self.cp.pending_replace
+
+        def changed(path, data, *args, **kwargs):
+            replace(path, data, *args, **kwargs)
+            if path == base and data.startswith(b"applying\n"):
+                installed.write_bytes(updated)
+
+        with patch.object(self.cp, "pending_replace", side_effect=changed):
+            job = self.act()
+        self.assertEqual(job.status, "failed")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(installed.read_bytes(), updated)
+        self.assertEqual(command.read_bytes(), candidate)
+        self.assertEqual(self.cp.pending_template_file(template), before)
+        self.assertEqual(self.cp.pending_state(UNIT), "incomplete")
+        self.assertTrue(self.cp.pair_interrupted(UNIT))
+        self.assertIn("./install.sh --with-27b", "\n".join(job.lines))
+        self.assertIn("./install.sh --with-27b", self.cp.pending_units()[UNIT][0])
+
+    def test_custom_timeout_keeps_a_private_proof_for_the_installer(self):
+        installed, command, template = self.custom_wait()
+        before = self.cp.pending_template_file(template)
+        self.cp.run = lambda *a, **kw: RanFail("timeout")
+        job = self.act()
+        self.assertEqual(job.status, "failed")
+        self.assertIn("./install.sh --with-27b", "\n".join(job.lines))
+        marker = self.cp.CONFIG_DIR / (".start-" + UNIT) / "applying"
+        proof, = (marker / "installer").iterdir()
+        for directory in (marker, marker / "installer", proof):
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+        matching = ["bash", "-ec",
+                    ('. "$1/lanes/lanes.sh"; MODEL_REPO=fixture/custom; TEMPLATE=$2; '
+                     'unit_kept_template=$(unit_kept_digest); unit_kept_matches "$3"'),
+                    "x", str(REPO), str(template), str(marker)]
+        subprocess.run(matching, check=True, capture_output=True)
+        # A late write cannot consume the proof or let a normal Load through.
+        installed.write_bytes(command.read_bytes())
+        self.assertEqual(self.cp.pending_state(UNIT), "incomplete")
+        self.assertEqual(self.act().status, "failed")
+        self.assertEqual(self.cp.pending_template_file(template), before)
+        subprocess.run(matching, check=True, capture_output=True)
+        # Neither an extra item nor a modified private template is ours to consume.
+        (proof / "unknown").touch()
+        self.assertNotEqual(subprocess.run(matching, check=False, capture_output=True).returncode, 0)
+        (proof / "unknown").unlink()
+        template.write_text("changed")
+        self.assertNotEqual(subprocess.run(matching, check=False, capture_output=True).returncode, 0)
+
+    def test_custom_reload_failure_keeps_the_same_template_on_retry(self):
+        installed, command, template = self.custom_wait()
+        before = self.cp.pending_template_file(template)
+        delegate = self.cp.run
+
+        def busy(argv, **kwargs):
+            return RanFail("busy") if "daemon-reload" in argv else delegate(argv, **kwargs)
+
+        self.cp.run = busy
+        self.assertEqual(self.act().status, "failed")
+        self.assertEqual(installed.read_bytes(), command.read_bytes())
+        self.assertEqual(self.cp.pending_template_file(template), before)
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+        self.assertTrue(self.cp.pair_interrupted(UNIT))
+        self.cp.run = delegate
+        # A retry cannot silently adopt a different template after the
+        # command was committed but the reload failed.
+        template.write_text("unrelated template")
+        self.assertEqual(self.cp.pending_state(UNIT), "incomplete")
+        notice = self.cp.pending_units()[UNIT][0]
+        self.assertTrue(notice.startswith("stale: incomplete update kept."))
+        self.assertIn("chat-template-sglang.jinja", notice)
+        job = self.act()
+        self.assertEqual(job.status, "failed")
+        self.assertIn("restore", "\n".join(job.lines))
+        self.assertEqual(template.read_text(), "unrelated template")
+        template.write_bytes(before.data)
+        os.utime(template, ns=(before.mtime_ns, before.mtime_ns))
+        self.assertEqual(self.act().status, "done")
+        self.assertEqual(self.cp.pending_template_file(template), before)
+        self.assertFalse(self.cp.pair_interrupted(UNIT))
+
+    def test_start_check_timeout_before_any_write_restores_the_original_wait(self):
+        from unittest.mock import patch
+        unit, installed, template = self.pair()
+        marker = self.cp.CONFIG_DIR / (".start-" + unit) / "applying"
+        watched = [installed, template, self.pdir / (unit + ".base"), self.pdir / unit]
+        before = [f.read_bytes() for f in watched]
+        checking = []
+        run = self.cp.subprocess.run
+
+        def timeout(argv, **kwargs):
+            if argv[:2] == ["bash", "-c"] and "unit_pair_start_safe" in argv[2]:
+                checking.append(marker.is_dir())
+                raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+            return run(argv, **kwargs)
+
+        with patch.object(self.cp.subprocess, "run", timeout):
+            job = self.act(unit)
+        self.assertEqual(checking, [True])
+        self.assertEqual(job.status, "failed")
+        self.assertEqual([f.read_bytes() for f in watched], before)
+        self.assertFalse(marker.exists())
+        self.assertFalse(self.calls)
+
+    def test_wait_retained_while_an_older_service_is_already_starting(self):
+        import hashlib
+        import tempfile
+        from unittest.mock import patch
+        unit, installed, template = self.pair()
+        self.use_manager = True
+        cfg = self.cp.CONFIG_DIR
+        marker = cfg / (".start-" + unit) / "applying"
+        shutil.copyfile(REPO / "lanes/engine-preflight.sh", cfg / "engine-preflight.sh")
+        installed.write_text(f"[Service]\nExecStartPre=/bin/bash {cfg}/engine-preflight.sh {unit}\nExecStart=old\n")
+        base = self.pdir / (unit + ".base")
+        base.write_text(hashlib.sha256(installed.read_bytes()).hexdigest() + "\n")
+        watched = [installed, template, base, self.pdir / unit]
+        before = [f.read_bytes() for f in watched]
+        with tempfile.TemporaryDirectory(dir=self.tmp) as tmp:
+            manager = Path(tmp) / "systemctl"
+            manager.write_text("""#!/bin/bash
+test -d "$CHECK_MARKER" || exit 1
+case "$*" in
+  *ActiveState,SubState,InvocationID*) printf '%s\\n' ActiveState=activating SubState=start-pre; touch "$OBSERVED" ;;
+  *ExecStartPre*) echo "{ path=/bin/bash ; argv[]=/bin/bash $COCKPIT_CONFIG_DIR/engine-preflight.sh ${!#} ; ignore_errors=no ; }" ;;
+  *ExecStart*) echo old ;;
+  *ActiveState*) echo activating; touch "$OBSERVED" ;;
+  *SubState*) echo start-pre ;;
+  *) exit 1 ;;
+esac
+""")
+            manager.chmod(0o700)
+            path = Path(tmp) / "observed"
+            with patch.dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"],
+                            CHECK_MARKER=str(marker), OBSERVED=str(path)):
+                job = self.act(unit)
+            self.assertTrue(path.is_file())
+            self.assertEqual(job.status, "failed")
+        self.assertEqual([f.read_bytes() for f in watched], before)
+        self.assertFalse(marker.exists())
+        self.assertFalse(self.calls)
+
+    def pending_draft(self):
+        draft = self.hf / "hub/models--org--draft/snapshots/abc"
+        draft.mkdir(parents=True)
+        command = self.pdir / UNIT
+        args = "--speculative-draft-model-path org/draft --speculative-draft-model-revision abc "
+        command.write_text(command.read_text().replace("--port 30000", args + "--port 30000"))
+        return draft / "config.json"
+
+    def test_pending_window_includes_the_draft_on_success(self):
+        cfg = self.pending_draft()
+        cfg.write_text('{"text_config":{"max_position_embeddings":262144}}')
+        job = self.act()
+        self.assertEqual(job.status, "done", job.lines)
+        self.assertEqual(json.loads(cfg.read_text())["text_config"]["max_position_embeddings"], 1010000)
+        self.assertFalse(self.cp.pair_interrupted(UNIT))
+
+    def test_pending_draft_restore_failure_keeps_the_wait_and_blocks_start(self):
+        cfg = self.pending_draft()
+        command = self.pdir / UNIT
+        command.write_text(command.read_text().replace("--context-length 1010000", "--context-length 262144"))
+        cfg.write_text('{"text_config":{"max_position_embeddings":1010000}}')
+        job = self.act()
+        self.assertEqual(job.status, "failed", job.lines)
+        self.assertTrue(command.exists())
+        self.assertTrue(self.cp.pair_interrupted(UNIT))
+        cfg.with_suffix(".json.pre-yarn").write_text('{"text_config":{"max_position_embeddings":262144}}')
+        self.assertEqual(self.act().status, "done")
+        self.assertEqual(json.loads(cfg.read_text())["text_config"]["max_position_embeddings"], 262144)
+        self.assertFalse(self.cp.pair_interrupted(UNIT))
 
     def test_start_holds_its_pair_through_disk_wait_and_engine_start(self):
         # A real lane-head with a missing disk, then a long-running stand-in
@@ -863,6 +1293,200 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
                 self.assertIn("'max', 'high'", template.read_text())
                 self.assertNotIn(unit, self.cp.pending_units())
 
+    def test_incomplete_cockpit_upgrade_refuses_to_change_the_pair(self):
+        guard = self.cp.CONFIG_DIR / "lane-head.sh"
+        for flash in (True, False):
+            unit, installed, template = self.pair(flash)
+            before = installed.read_bytes(), template.read_bytes()
+            guard.write_text("#!/bin/sh\nexit 0\n")
+            for missing in (False, True):
+                with self.subTest(flash=flash, missing=missing):
+                    if missing:
+                        guard.unlink()
+                    job = self.act(unit)
+                    self.assertEqual(job.status, "failed")
+                    self.assertEqual((installed.read_bytes(), template.read_bytes()), before)
+                    self.assertEqual(self.cp.pending_state(unit), "current")
+                    self.assertFalse(self.calls)
+                    self.assertFalse(self.cp.pair_interrupted(unit))
+
+    def check_late_writer(self, rollback, partial=False, embed=False):
+        # A timeout on sudo can kill the parent while install still has
+        # the file open. A retry must never overtake that writer.
+        import fcntl
+        import threading
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        unit, installed, template = self.pair()
+        if embed:
+            unit = "qwen38-embed.service"
+            installed = self.cp.UNIT_DIR / unit
+            installed.write_text("[Service]\nExecStart=old embed\n")
+            self.addCleanup(installed.unlink, missing_ok=True)
+            (self.pdir / unit).write_text("[Service]\nExecStart=new embed\n")
+            (self.pdir / (unit + ".needs")).write_text("image new\n")
+            (self.pdir / (unit + ".base")).write_text(hashlib.sha256(installed.read_bytes()).hexdigest())
+        job = SimpleNamespace(params={"unit": unit})
+        candidate, old = (self.pdir / unit).read_bytes(), installed.read_bytes()
+        previous = template.read_bytes()
+        stage = self.cp.CONFIG_DIR / f"{unit}.switch-stage"
+        started = threading.Event()
+        writers, answers = [], []
+        release = self.tmp / ("release-rollback" if rollback else "release-install")
+        paths = [self.cp.CONFIG_DIR]
+        if not embed:
+            paths.append(self.cp.CONFIG_DIR / (".start-" + unit))
+        self.addCleanup(release.unlink, missing_ok=True)
+
+        def delayed(argv, **kwargs):
+            self.assertEqual(argv[:3], ["sudo", "-n", "/usr/bin/install"])
+            self.assertIsNone(kwargs["timeout"])
+            if rollback and Path(argv[5]).read_bytes() == candidate:
+                shutil.copyfile(stage, installed)
+                return Ran("")
+            writers.append(threading.current_thread())
+            started.set()
+            # Run a child in the fixture only. It can write after the job returns.
+            program = """import sys, time
+from pathlib import Path
+src, dst, release = map(Path, sys.argv[1:4])
+data = src.read_bytes()
+deadline = time.monotonic() + 8
+while not release.exists():
+    if time.monotonic() > deadline: sys.exit(1)
+    time.sleep(.01)
+if sys.argv[4] == 'partial':
+    dst.write_bytes(data[:2])
+    sys.exit(1)
+dst.write_bytes(data)
+"""
+            command = [sys.executable, "-IBS", "-c", program, str(stage), str(installed), str(release),
+                       "partial" if partial else "complete"]
+            answers.append(self.real_run(command, **kwargs))
+            return answers[-1]
+
+        replace = os.replace
+
+        def fail_template(src, dst):
+            if dst == template:
+                self.cp.PENDING_INSTALL_TIMEOUT = 0
+                raise OSError("failed to publish the template")
+            return replace(src, dst)
+
+        self.cp.run = delayed
+        try:
+            with patch.object(self.cp, "PENDING_INSTALL_TIMEOUT", 60 if rollback else 0), \
+                    patch.object(os, "replace", fail_template):
+                ok, lines, _ = self.cp.job_apply_pending(job)
+            self.assertFalse(ok)
+            self.assertIn("still finishing", lines[0])
+            self.assertTrue(started.wait(5))
+            self.assertEqual(self.cp.pending_state(unit), "incomplete")
+            self.assertEqual(stage.read_bytes(), old if rollback else candidate)
+            self.assertEqual(installed.read_bytes(), candidate if rollback else old)
+            self.assertFalse(self.cp.job_apply_pending(job)[0])
+            for path in paths:
+                fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                finally:
+                    os.close(fd)
+        finally:
+            release.touch()
+            for thread in writers:
+                thread.join(10)
+        self.assertEqual(len(writers), 1)
+        self.assertFalse(writers[0].is_alive())
+        self.assertEqual(answers[0].ok, not partial)
+        for path in paths:
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(fd)
+        self.assertFalse(stage.exists())
+        expected = old if rollback else candidate
+        self.assertEqual(installed.read_bytes(), expected[:2] if partial else expected)
+        self.assertEqual(template.read_bytes(), previous)
+        self.assertEqual(self.cp.pair_interrupted(unit), not embed)
+        self.assertEqual(self.cp.pending_state(unit), "incomplete")
+
+    def test_a_slow_27b_writer_cannot_outlive_the_pair_lock(self):
+        self.check_late_writer(rollback=False)
+
+    def test_a_slow_27b_rollback_cannot_outlive_the_pair_lock(self):
+        self.check_late_writer(rollback=True)
+
+    def test_a_partial_write_after_the_deadline_keeps_the_start_blocked(self):
+        self.check_late_writer(rollback=False, partial=True)
+
+    def test_an_embedding_update_keeps_the_install_lock_until_the_writer_exits(self):
+        self.check_late_writer(rollback=False, embed=True)
+
+    def test_an_install_timeout_before_the_write_does_not_authorize_a_late_start(self):
+        unit, installed, template = self.pair()
+        old = installed.read_bytes(), template.read_bytes()
+        self.cp.run = lambda *a, **kw: RanFail("timeout")
+        self.assertEqual(self.act(unit).status, "failed")
+        self.assertEqual((installed.read_bytes(), template.read_bytes()), old)
+        self.assertEqual(self.cp.pending_state(unit), "current")
+        self.assertTrue(self.cp.pair_interrupted(unit))
+        # A child still running after the timeout now completes its write.
+        installed.write_bytes((self.pdir / unit).read_bytes())
+        self.assertEqual(self.cp.pending_state(unit), "incomplete")
+        self.assertEqual(self.act(unit).status, "failed")
+        self.assertTrue(self.cp.pair_interrupted(unit))
+        self.assertTrue((self.pdir / unit).is_file())
+        self.assertEqual(template.read_bytes(), old[1])
+
+    def test_a_completed_refusal_before_any_write_does_not_lock_out_the_old_pair(self):
+        unit, installed, template = self.pair()
+        before = installed.read_bytes(), template.read_bytes()
+        pose = self.cp.run
+        denied = RanFail("permission denied")
+        denied.rc = 1
+        self.cp.run = lambda *a, **kw: denied
+        self.assertEqual(self.act(unit).status, "failed")
+        self.assertEqual((installed.read_bytes(), template.read_bytes()), before)
+        self.assertFalse(self.cp.pair_interrupted(unit))
+        self.assertEqual(self.cp.pending_state(unit), "current")
+        self.cp.run = pose
+        self.assertEqual(self.act(unit).status, "done")
+
+    def test_interrupted_installer_requires_the_installer_even_with_a_retryable_wait(self):
+        # Only the installer can finish the wrapper and context settings.
+        # A complete launcher staged for a later Load cannot prove either.
+        for flash in (True, False):
+            with self.subTest(flash=flash):
+                unit, installed, template = self.pair(flash)
+                marker = self.cp.CONFIG_DIR / (".start-" + unit) / "applying"
+                (marker / "installer").mkdir(parents=True)
+                payload = self.pdir / installed.name
+                before = [p.read_bytes() for p in (installed, template, payload)]
+                self.assertEqual(self.cp.pending_state(unit), "incomplete")
+                job = self.act(unit)
+                self.assertEqual(job.status, "failed")
+                self.assertIn("./install.sh", " ".join(job.lines))
+                self.assertTrue((marker / "installer").is_dir())
+                self.assertEqual([p.read_bytes() for p in (installed, template, payload)], before)
+                self.assertEqual(self.calls, [])
+
+    def test_retrying_a_flash_patch_needs_no_privileged_wrapper_reload(self):
+        from unittest.mock import patch
+        unit, installed, template = self.pair(True)
+        with patch.object(self.cp, "patch_waiting_checkpoint",
+                          return_value=subprocess.CompletedProcess([], 1, "", "failed")):
+            self.assertEqual(self.act(unit).status, "failed")
+        self.assertTrue(self.cp.pair_interrupted(unit))
+        self.assertEqual(self.cp.pending_state(unit), "current")
+        self.assertEqual(installed.read_bytes(), (self.pdir / installed.name).read_bytes())
+        self.assertIn("'max', 'high'", template.read_text())
+        self.assertEqual(self.act(unit).status, "done")
+        self.assertFalse(self.cp.pair_interrupted(unit))
+        self.assertEqual(self.calls, [])
+
     def test_reload_sees_the_matching_template_and_a_late_install_error_remains_retryable(self):
         unit, installed, template = self.pair()
         pose = self.cp.run
@@ -901,11 +1525,67 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
                 finally:
                     template.unlink()
 
+    def test_interrupted_pair_survives_a_legacy_cockpit_clearing_the_wait(self):
+        from multiprocessing import get_context
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        replace = os.replace
+        for flash in (False, True):
+            with self.subTest(flash=flash):
+                unit, installed, template = self.pair(flash)
+                job = SimpleNamespace(params={"unit": unit})
+                previous = template.read_bytes()
+                payload = self.pdir / installed.name
+                proof = self.pdir / (unit + ".base")
+                files = {self.pdir / unit, payload, proof, self.pdir / (unit + ".needs")}
+                waiting = {p: p.read_bytes() for p in files}
+
+                def interrupt(src, dst, template=template):
+                    if dst == template:
+                        os._exit(77)  # Stop this writer without running its rollback.
+                    return replace(src, dst)
+
+                def publish(job=job):
+                    with patch.object(os, "replace", interrupt):
+                        self.cp.job_apply_pending(job)
+
+                writer = get_context("fork").Process(target=publish)
+                writer.start()
+                writer.join(10)
+                if writer.is_alive():
+                    writer.kill()
+                    writer.join()
+                self.assertEqual(writer.exitcode, 77)
+                interrupted = waiting[payload], previous
+                self.assertEqual((installed.read_bytes(), template.read_bytes()), interrupted)
+                self.assertEqual(self.cp.pending_state(unit), "incomplete")
+
+                # v1.73.3 treats the interrupted proof as stale and removes every public file.
+                # Even a copy of the old wait must not turn this into an ordinary stale drop.
+                for path in files:
+                    path.unlink()
+                for stale in (False, True):
+                    with self.subTest(stale=stale):
+                        if stale:
+                            for path, data in waiting.items():
+                                path.write_bytes(data)
+                        ok, lines, _ = self.cp.job_apply_pending(job)
+                        self.assertFalse(ok, lines)
+                        self.assertIn("incomplete", lines[0])
+                        self.assertIn("incomplete", self.cp.pending_units()[unit][0])
+                        self.assertNotIn(unit, self.cp.collect_pending_targets())
+                        self.assertTrue((self.cp.CONFIG_DIR / (".start-" + unit) / "applying").exists())
+                        self.assertEqual({p: p.read_bytes() for p in files if p.exists()}, waiting if stale else {})
+                        self.assertEqual((installed.read_bytes(), template.read_bytes()), interrupted)
+                        self.assertFalse(self.calls)
+
     def test_interruptions_restore_the_old_pair_until_the_proof_is_committed(self):
         from unittest.mock import patch
         replace = os.replace
         for flash in (True, False):
             unit, installed, template = self.pair(flash)
+            applying = self.cp.CONFIG_DIR / (".start-" + unit) / "applying"
+            call_start = len(self.calls)
             proof = self.pdir / (unit + ".base")
             before = installed.read_bytes(), template.read_bytes(), proof.read_bytes()
             for path, step, after in ((proof, "begin", False), (proof, "begin", True),
@@ -934,10 +1614,14 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
                     else:
                         self.assertEqual((installed.read_bytes(), template.read_bytes(), proof.read_bytes()), before)
                         self.assertEqual(template.stat().st_mtime, 1_700_000_000)
+                        self.assertFalse(applying.exists())
                     self.assertEqual(template.stat().st_mode & 0o777, 0o640)
                     self.assertEqual(self.cp.pending_state(unit), "current")
-                    self.assertFalse(any("daemon-reload" in cmd for cmd in self.calls))
+                    self.assertFalse(any("daemon-reload" in cmd for cmd in self.calls[call_start:]))
             self.assertEqual(self.act(unit).status, "done")
+            self.assertEqual([cmd for cmd in self.calls[call_start:] if "daemon-reload" in cmd],
+                             [] if flash else [["sudo", "-n", "/usr/bin/systemctl", "daemon-reload"]])
+            self.assertFalse(applying.exists())
             self.assertEqual((self.cp.CONFIG_DIR / (installed.name + ".prev")).read_bytes(), before[0])
 
     def test_a_change_to_either_template_during_install_prevents_reload(self):
@@ -970,6 +1654,8 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         before = installed.read_bytes(), template.read_bytes()
         repo = self.tmp / "old"
         (repo / "lanes").mkdir(parents=True)
+        # Keep the preflight current so this exercises the older patcher.
+        shutil.copyfile(REPO / "lanes/lane-head.sh", repo / "lanes/lane-head.sh")
         (repo / "lanes/lanes.sh").write_text(
             'patch_served_checkpoint(){ local lane="$1" choice="$2" unit="$3" hf="$4" repo="$5" rev="$6"; '
             'echo wrong > "$CONFIG_DIR/chat-template-sglang.jinja"; }\n')

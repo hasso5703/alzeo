@@ -100,37 +100,59 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 ## Now building
 
-**Just shipped in v1.72.0: Muse Glimmer 1.5 30B**, Meta Models' model for coding and agents. It reads images and videos, has
-its own draft model and a window of up to 1M tokens. On a 128 GB Spark, update Alzeo, then open **Lanes → Muse Glimmer 1.5
-30B → Load**. Choose the context for each request and the memory of the cache all requests share. Contributed by
-[@erikvullings](https://github.com/erikvullings) ([pull request #107](https://github.com/hasso5703/alzeo/pull/107)).
-[The lane](docs/muse-glimmer-lane.md).
+**Available today**
 
-**Now being built: Muse Glimmer on the Alzeo GB10 Engine**, whose kernels are written for this box. Mistral 5 Nano has run on
-it since v1.70.0: [Load Nano](docs/mistral-5-nano-lane.md) · [How it was built](docs/mistral-5-nano-building.md) · [Stock vs Alzeo, task scores and fidelity checks](docs/mistral-5-nano-evidence.md#stock-and-alzeo-at-a-glance)
+- [Mistral 5 Nano](docs/mistral-5-nano-lane.md) has run on [Alzeo's GB10 Engine](docs/mistral-5-nano-building.md)
+  since v1.70.0. [Codex CLI text sessions](docs/mistral-5-nano-lane.md#text-and-tool-results-on-the-responses-api)
+  have worked through the proxy since v1.73.10. In these sessions the proxy now shortens
+  [long connector names](docs/mistral-5-nano-lane.md#long-connector-names-in-codex-cli)
+  to fit Nano's 64-character limit and restores them in replies (v1.73.11).
+- [Muse Glimmer 1.5 30B](docs/muse-glimmer-lane.md) has been available on 128 GB Sparks since v1.72.0.
+  [@erikvullings](https://github.com/erikvullings) contributed [the NVFP4 lane](https://github.com/hasso5703/alzeo/pull/107).
+- With two Sparks, [pair them from the command line](docs/pair.md). Load a model on each
+  machine and point your client at either one to reach both models.
+- [v1.73.12](https://github.com/hasso5703/alzeo/releases/tag/v1.73.12) guards against starting 27B
+  or Flash-Next with the wrong chat template after an interrupted update.
+  It also fixes an [Agent tab issue](https://github.com/hasso5703/alzeo/security/advisories/GHSA-p2j5-33x2-j6jj)
+  that could return the box's API key to a signed-in session. Back up any custom 27B chat template
+  before [updating Alzeo](docs/operations.md#upgrading-from-an-earlier-version).
+
+**In development and testing**
+
+| Project | What we are checking |
+|---|---|
+| [Nano performance and quality](docs/mistral-5-nano-evidence.md) | Comparing individual kernels and the full engine with Mistral's reference on the same weights. We check speed, numerical differences and task scores separately. |
+| [Reasoning loop guard](https://github.com/hasso5703/alzeo/pull/135) | Testing how to stop just the looping request and help Vibe CLI, Claude Code and OpenCode resume the task. Tests include repeated text that should pass through. |
+| [Loading large models](https://github.com/hasso5703/alzeo/pull/134) | Measuring startup time and peak memory with different ways of reading Nemotron 3.5 Super VL and Muse Glimmer weights. |
+| Cockpit suggestions | Testing when to suggest memory safeguards or clock limits, with a choice to review or dismiss each suggestion. |
+| [Multi-Spark](https://github.com/hasso5703/alzeo/discussions/45) | Building a beta for managing two to eight Sparks from one cockpit. The goal is to choose a model on each machine, see active requests and follow each startup. We need feedback from owners of multiple Sparks. |
+| Granite Docling V2 | Working on a second engine for the OCR lane to read page layouts, tables, formulas and pictures. |
 
 ## Coming next
 
-New models and features being brought to the box. Each model ships as a lane once it is measured on the reference
-box, like every lane below.
-
-**Pull requests are welcome**, for any line below or anything else that makes Alzeo better: [CONTRIBUTING.md](CONTRIBUTING.md) says how.
+These are plans, with no release dates yet. New lanes need measurements on the reference box before release.
+[Contributions](CONTRIBUTING.md) and reports from other Spark owners are welcome.
 
 | Model | Status | What it will bring |
 |---|---|---|
 | [**Nemotron-Labs Cascade 3**](https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B) (NVIDIA, 30B MoE with 3B active) | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | A lane for coding and agents, built for its combination of Mamba, MoE and attention, with tool calling and a 1M-token context, measured on the reference box before it ships. |
 | [**Qwen4 35B-A3B FP4-Local**](https://huggingface.co/nvidia/Qwen4-35B-A3B-FP4-Local) (NVIDIA, 35B MoE with 3B active, text and images in) | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | NVIDIA's own mixed 4-bit and 8-bit build of a model Alzeo already serves, distilled to stay close to the original: 34 GB of weights, and at most 1 point under it on the six benchmarks of its card. Measured against today's Qwen4 35B-A3B lane before it ships. |
-| **Granite Docling V2** (IBM, 2B, documents) | ![Status: in progress](https://img.shields.io/badge/status-in%20progress-orange?style=for-the-badge) | A second engine for the OCR lane: each page read with its layout, tables, formulas and pictures, exported to Markdown, HTML or JSON. |
-| **GLM-5.3-Flash** (Z.ai, 321B with 18B active) | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Tested on one Spark in a 3-bit build, and in NVFP4 split across two Sparks. |
+| **GLM-5.3-Flash** (Z.ai, 321B with 18B active) | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Evaluate a 3-bit build on one Spark and an experimental NVFP4 setup across two. |
 | **LFM3-Audio-2B** (Liquid AI, speech in and out) | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Spoken questions and spoken answers, once an engine serves its speech output on the Spark. |
 
-And on the box itself:
+### Cockpit, deployment and hardware
 
 | Feature | Status | What it will bring |
 |---|---|---|
 | **Better authentication** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | One key for each user, with roles and sessions, managed from the cockpit. |
 | **Update in one click** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Update the box from the cockpit, once its sudo step is safe enough to start from a web page. |
-| **One model across two Sparks** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | One model split across two boxes over their ConnectX-7 link, a beta proven by owners of two Sparks. |
+| **Multi-Spark pilot** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Try the beta on physical Sparks with volunteers. Each Spark will need approval for remote control. Model changes will wait for active requests by default. |
+| **One model across Sparks** | ![Status: experimental](https://img.shields.io/badge/status-experimental-orange?style=for-the-badge) | Test a separate prototype that splits one model across two Sparks. Validate on real hardware before trying larger rings or a switch. |
+| [**Several models on one Spark**](https://github.com/hasso5703/alzeo/discussions/109) | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Keep a smaller model available alongside a larger lane when both fit. Account for each model's weights, context and runtime memory. |
+| **Custom recipes** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | In a beta tab, choose a Hugging Face model, engine version and launch settings. Estimate memory needs and flag incompatible choices before downloading. |
+| **Codex on more lanes** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Check the Responses API and tool calls on other engines with real Codex sessions. |
+| **Muse Glimmer on the GB10 Engine** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Evaluate which kernels can be reused and compare with the current lane. |
+| **Freeing cached memory** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Offer to release selected file data from RAM when it could help a model load, without deleting any files. |
 | **LoRA adapters** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | A supported way to add a LoRA adapter to a lane, which updates keep. |
 | **Talk to the agent** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Speak to the agent in the cockpit and hear its answers, through the speech lane. |
 | **Podman and quadlet** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | The same pinned commands in Podman containers, for boxes without Docker. |

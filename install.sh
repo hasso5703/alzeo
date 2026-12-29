@@ -1675,12 +1675,17 @@ if [ "$INSTALLED_CHOICE" = "flash" ]; then
   fi
 elif [ "$INSTALLED_CHOICE" = "27b" ]; then
   UNIT_PATH="$SGL_UNIT_PATH"
-  CUR_MODEL="$(grep -oE -- '--model-path [^ ]+' "$UNIT_PATH" | head -1 | cut -d' ' -f2 || true)"
-  # The target's --revision (never matches --speculative-draft-model-revision:
-  # that flag has a single dash before "revision")
-  CUR_REV="$(grep -oE -- '--revision [^ ]+' "$UNIT_PATH" | head -1 | cut -d' ' -f2 || true)"
   CUR_PORT="$(grep -oE -- '--port [0-9]+' "$UNIT_PATH" | head -1 | tr -dc '0-9' || true)"
-  CUR_HF="$(unit_hf_cache "$UNIT_PATH")"
+  CUR_MODEL=""; CUR_REV=""
+  if [ -z "$_ENV_MODEL_CHOICE" ] && [ "$RECOMMENDED" -eq 0 ] && grep -qE -- '--model-path|sglang\.launch_server' "$UNIT_PATH"; then
+    # Keep the pin and its cache together. A lost pin would patch main and
+    # then silently remove the revision from the replacement service.
+    CUR_CHECKPOINT="$(unit_checkpoint_27b "$UNIT_PATH")" ||
+      die "Cannot keep this 27B command. Check --model-path and --revision or choose an explicit MODEL_CHOICE to replace it."
+    IFS='|' read -r CUR_MODEL CUR_REV CUR_HF <<< "$CUR_CHECKPOINT"
+  else
+    CUR_HF="$(unit_hf_cache "$UNIT_PATH")"
+  fi
   if [ -z "$_ENV_MODEL_CHOICE" ] && [ "$RECOMMENDED" -eq 0 ] && [ -n "$CUR_MODEL" ] && [ "$CUR_MODEL" != "$MODEL_REPO" ]; then
     case "$CUR_MODEL" in
       "$STOCK_REPO")  MODEL_CHOICE=stock;          MODEL_REPO="$STOCK_REPO";  MODEL_REV="${_ENV_MODEL_REV:-$STOCK_REV}" ;;
@@ -1693,6 +1698,9 @@ elif [ "$INSTALLED_CHOICE" = "27b" ]; then
     esac
     LANE=27b; UNIT_NAME="qwen38-sglang.service"
     if [ "$KEEP_MODEL_VERBATIM" -eq 1 ]; then
+      # We skip this download. Prefer the checkpoint's own mount to the
+      # cache inherited from Flash, unless the operator set HF_CACHE.
+      if [ "${SECONDARY:-}" = 27b ] && [ "${QWEN38_HF_CACHE_INHERITED:-0}" = 1 ]; then _ENV_HF_CACHE=""; fi
       echo "NOTE: keeping the custom --model-path already installed ($CUR_MODEL)."
       echo "      Its download and template steps are skipped (it is already serving from cache)."
       echo "      Pass MODEL_CHOICE=stock, uncensored, fp8, uncensored-fp8, arete or daisyrose to override."
@@ -2770,7 +2778,7 @@ claude_local_launcher(){
 cockpit_runs_older(){   # its files: those step 10 compares (dashboard/install-dashboard.sh), its code and what it loads once
   [ -f /etc/systemd/system/qwen38-dashboard.service ] \
     && grep -qF "$REPO_DIR/dashboard/cockpit.py" /etc/systemd/system/qwen38-dashboard.service \
-    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/clients/oc-mistral-5-nano.py" "$REPO_DIR/clients/oc-muse-glimmer.py" \
+    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/lanes/checkpoint_27b.py" "$REPO_DIR/clients/oc-mistral-5-nano.py" "$REPO_DIR/clients/oc-muse-glimmer.py" \
          "$REPO_DIR/clients/oc-fit-limits.py" "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" \
          "$REPO_DIR/lanes/conformity.py" "$REPO_DIR/lanes/boxmem.py" "$REPO_DIR/lanes/lane_registry.py" "$REPO_DIR/CHANGELOG.md"
 }
@@ -3460,12 +3468,17 @@ apply_context_configs(){
     [ "$LANE" = "27b" ] && echo "the checkpoints' configs for the $CONTEXT_MODE window: set at the lane's first Load"
     return 0
   fi
+  if (( unit_install_context )); then
+    unit_pair_held "$UNIT_NAME" && [ -d "$CONFIG_DIR/.start-$UNIT_NAME/applying/installer" ] || die "context update without start protection"
+    unit_context_dirty=1
+  fi
   if [ "$CONTEXT_MODE" = "1m" ]; then
     # Both configs must carry the YaRN patch (target AND draft, or the draft
     # crashes at load). Idempotent; originals backed up as config.json.pre-yarn.
-    # A kept custom model has no known pin: its newest cached snapshot is patched.
+    # A custom model can have its own revision. Match the retained
+    # --revision and the cockpit's default branch lookup when unpinned.
     if [ "$KEEP_MODEL_VERBATIM" -eq 1 ]; then
-      python3 "$REPO_DIR/lanes/patch-yarn.py" "$HF_CACHE" "$MODEL_REPO" || die "YaRN patch failed on the target model"
+      python3 "$REPO_DIR/lanes/patch-yarn.py" "$HF_CACHE" "$MODEL_REPO" "${CUR_REV:-}" --kept || die "YaRN patch failed on the target model"
     else
       python3 "$REPO_DIR/lanes/patch-yarn.py" "$HF_CACHE" "$MODEL_REPO" "$MODEL_REV" || die "YaRN patch failed on the target model"
     fi
@@ -3499,7 +3512,7 @@ apply_context_configs(){
     fi
     if [ "$LANE" = "27b" ]; then
       if [ "$KEEP_MODEL_VERBATIM" -eq 1 ]; then
-        python3 "$REPO_DIR/lanes/patch-yarn.py" --restore "$HF_CACHE" "$MODEL_REPO" || die "YaRN restore failed on the kept model"
+        python3 "$REPO_DIR/lanes/patch-yarn.py" --restore "$HF_CACHE" "$MODEL_REPO" "${CUR_REV:-}" --kept || die "YaRN restore failed on the kept model"
       else
         python3 "$REPO_DIR/lanes/patch-yarn.py" --restore "$HF_CACHE" "$MODEL_REPO" "$MODEL_REV" || die "YaRN restore failed on the target model"
       fi
@@ -3554,6 +3567,9 @@ if [ -z "$SECONDARY" ] && [ "$NO_SERVICE" -eq 0 ]; then
     fi
     SECOND_ENV=()
     [ "$SECOND_FRESH" -eq 1 ] && SECOND_ENV=(MODEL_CHOICE="$SECOND_TARGET")
+    if [ "$SECOND_LANE" = 27b ] && [ -z "${_ENV_HF_CACHE:-}" ]; then
+      SECOND_ENV+=(QWEN38_HF_CACHE_INHERITED=1)
+    fi
     # The other text lane on demand: its units only, unless it is prepared, asked for by name
     # (--with-flash, --with-27b) or --all-weights; its first Load from the cockpit prepares it.
     SECOND_UNITS=0
@@ -5529,6 +5545,9 @@ if [ "$LANE" = "flash" ]; then
     echo "wrote $CONFIG_DIR/launch-flash.sh"
   fi
   unit_template_target=""
+  # A staged Flash repair still needs its Load. Leave the live wrapper and
+  # context alone while its matching launcher cannot be installed.
+  if [ -z "$unit_pair_target" ]; then unit_pair_ready "$UNIT_NAME" || exit 1; fi
   # The wrapper follows the launcher under the same lock.
   rm -f "$TMP_LAUNCH"
 fi
@@ -5540,9 +5559,13 @@ if [ "$LANE" != flash ]; then
   unit_install_lock "$UNIT_NAME" || exit 1
   unit_render_check "$CONFIG_DIR/switch-generation" || exit 1
   unit_render_check "$SGL_UNIT_PATH" || exit 1
+  # Defer the live 27B configs until unit_put_locked has ruled out a wait.
+  if [ "$UNITS_ONLY" -eq 0 ]; then unit_install_context=1; fi
   unit_install_template check "$TMP_UNIT" "$SGL_UNIT_PATH" || exit 1
 fi
-apply_context_configs              # the configs, then at once the unit that reads them
+if (( ! unit_install_context )); then
+  apply_context_configs
+fi
 # the same rule for the unit: an identical one is left as it is, mtime included, and one changed
 # only in the lines naming the other lanes keeps its date (lanes.sh unit_put)
 unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME" || exit 1
@@ -5550,6 +5573,9 @@ unit_put_locked "$TMP_UNIT" "/etc/systemd/system/$UNIT_NAME" || exit 1
 [ "$UNIT_PUT" != pending ] || echo "its new unit waits for its Load, the one in place kept: it lacks $(unit_pending_says "/etc/systemd/system/$UNIT_NAME")"
 unit_template_target=""
 rm -f "$TMP_UNIT"
+# An interrupted earlier change with only a queued repair must remain
+# blocked. Report it before touching any other lane's boot selection.
+if [ -z "$unit_pair_target" ]; then unit_pair_ready "$UNIT_NAME" || exit 1; fi
 # Cross-engine switch: exactly one serving unit may start at boot. The other
 # engine's unit (if present) is disabled now and stopped at step 9, right
 # before this one starts; its unit file is kept for a fast switch back.
@@ -5723,6 +5749,7 @@ if [ -f "/etc/systemd/system/$UNIT_NAME.d/warmup.conf" ]; then
 fi
 rm -f "$CONFIG_DIR/warmup-claude-code.sh"
 sudo systemctl daemon-reload
+unit_pair_finish "$UNIT_NAME" || exit 1
 if [ -n "$SECONDARY" ]; then
   unit_pending_unlock
   # Installed, not enabled and not started: the serving run proves it once it is new.

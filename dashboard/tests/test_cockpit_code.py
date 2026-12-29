@@ -64,6 +64,16 @@ def load_cockpit(from_dir: Path):
     return module
 
 
+def copy_cockpit(tmp: str) -> Path:
+    """Include the modules the cockpit imports at startup from outside dashboard/."""
+    for folder in ("dashboard", "clients"):
+        shutil.copytree(DASH.parent / folder, Path(tmp) / folder,
+                        ignore=shutil.ignore_patterns("__pycache__", ".ruff_cache", "tests"))
+    (Path(tmp) / "lanes").mkdir()
+    shutil.copyfile(DASH.parent / "lanes/checkpoint_27b.py", Path(tmp) / "lanes/checkpoint_27b.py")
+    return Path(tmp) / "dashboard"
+
+
 class Fingerprint(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -153,11 +163,7 @@ class Fingerprint(unittest.TestCase):
     def test_it_notices_a_changed_file(self):
         # A copy of the tree, so the real one is never touched.
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "dashboard"
-            shutil.copytree(DASH, root, ignore=shutil.ignore_patterns(
-                "__pycache__", ".ruff_cache", "tests"))
-            # the clients folder beside it, as in a clone: the cockpit reads the Nano profiles at import
-            shutil.copytree(DASH.parent / "clients", Path(tmp) / "clients", ignore=shutil.ignore_patterns("__pycache__"))
+            root = copy_cockpit(tmp)
             (root / "tests").mkdir(exist_ok=True)
             ck = load_cockpit(root)
             self.assertEqual(ck.code_is_stale(), [])
@@ -169,13 +175,12 @@ class Fingerprint(unittest.TestCase):
             other = root / "recipes.py"
             other.write_text(other.read_text() + "\n# touched\n")
             self.assertEqual(ck.code_is_stale(), ["recipes.py", "static/js/base.js"])
+            (root.parent / "lanes/checkpoint_27b.py").unlink()
+            self.assertEqual(ck.code_is_stale(), ["lanes/checkpoint_27b.py", "recipes.py", "static/js/base.js"])
 
     def test_a_deleted_file_is_reported_too(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "dashboard"
-            shutil.copytree(DASH, root, ignore=shutil.ignore_patterns(
-                "__pycache__", ".ruff_cache", "tests"))
-            shutil.copytree(DASH.parent / "clients", Path(tmp) / "clients", ignore=shutil.ignore_patterns("__pycache__"))
+            root = copy_cockpit(tmp)
             ck = load_cockpit(root)
             (root / "registry.py").unlink()
             self.assertIn("registry.py", ck.code_is_stale())

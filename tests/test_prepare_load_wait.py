@@ -221,6 +221,33 @@ class ThePrepareLeavesThePatchToThePose(unittest.TestCase):
         self.assertEqual(tc.get("max_position_embeddings"), 262144, out)   # not patched here anymore
         self.assertFalse((b.cfg / "chat-template-sglang.jinja").exists(), out)
 
+    def test_a_wait_must_not_change_the_draft_used_by_the_installed_unit(self):
+        for window, old in (("1m", NATIVE), ("native", YARNED)):
+            with self.subTest(window=window):
+                b = Box("27b", "stock", window=window)
+                draft = b.hf_wait / "hub/models--org--draft/snapshots/abc"
+                draft.mkdir(parents=True)
+                cfg = draft / "config.json"
+                cfg.write_text(json.dumps(old))
+                backup = draft / "config.json.pre-yarn"
+                if window == "native":
+                    backup.write_text(json.dumps(NATIVE))
+                unit = "qwen38-sglang.service"
+                staged = b.cfg / "pending" / unit
+                args = "--speculative-draft-model-path org/draft --speculative-draft-model-revision abc "
+                staged.write_text(staged.read_text().replace("--port 30000", args + "--port 30000"))
+                live = b.units / unit
+                prior = staged.read_text().replace("--context-length 1010000", "--context-length 262144")
+                if window == "native":
+                    prior = prior.replace("--port 30000", "--context-length 1010000 --port 30000")
+                live.write_text(prior)
+                (staged.parent / (unit + ".base")).write_text(hashlib.sha256(live.read_bytes()).hexdigest())
+                rc, out, calls, _ = b.run("27b", "stock")
+                self.assertEqual(rc, 0, out)
+                self.assertTrue(any("org/draft" in line for line in calls))
+                self.assertEqual(cfg.read_text(), json.dumps(old))
+                self.assertEqual(backup.exists(), window == "native")
+
     def test_a_native_wait_leaves_the_yarned_config_untouched(self):
         b = Box("27b", "stock", window="native", quant="yarned")
         rc, out, _, _ = b.run("27b", "stock")

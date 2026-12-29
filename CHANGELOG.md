@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.73.12 (2026-12-29): Agent relay security fix and safer 27B and Flash-Next updates
+
+The Agent tab now masks the box's API key consistently in OpenCode
+configuration responses. Before this fix, some requests from a signed-in
+cockpit session could return the key. [Update Alzeo](docs/operations.md#upgrading-from-an-earlier-version)
+to get the fix. If you suspect the key was exposed, replace it and sign
+out on every browser from the cockpit settings.
+
+If a 27B or Flash-Next update is interrupted, Alzeo now blocks a restart
+that could pair the new launch command with the wrong chat template.
+
+If the cockpit reports an incomplete update, rerun `./install.sh --with-27b`
+or `./install.sh --with-flash` for the affected lane. Back up any custom
+27B chat template before updating.
+
 ## v1.73.11 (2026-12-28): Long Codex connector names on Nano
 
 Codex CLI could get HTTP 400 at startup when a connector and its tool

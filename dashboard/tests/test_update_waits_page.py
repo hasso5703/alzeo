@@ -208,6 +208,13 @@ class AStaleWaitIsSaidBeforeTheLoad(unittest.TestCase):
         for card in r[1]:
             self.assertNotIn("Run ./install.sh again before loading", card)
 
+    def test_incomplete_custom_install_keeps_the_recovery_step_visible(self):
+        wait = "stale: incomplete update kept. If you edited chat-template-sglang.jinja, restore its previous contents."
+        r = self.card([wait])
+        self.assertIn("chat-template-sglang.jinja", r["pick"])
+        self.assertNotIn("Run ./install.sh again", r["pick"])
+        self.assertTrue(r["loadHidden"])
+
     def test_incomplete_wait_is_kept_and_not_offered(self):
         r = self.card(["stale: incomplete update kept. Run ./install.sh again before loading."])
         self.assertIn("incomplete update was kept", r["pick"])
