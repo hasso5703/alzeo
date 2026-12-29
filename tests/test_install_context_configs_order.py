@@ -63,6 +63,7 @@ MODEL_REPO=target; MODEL_REV=mock; DRAFT2_REPO=draft; DRAFT2_REV=mock; HF_CACHE=
 render_tpl(){ echo changed; }
 die(){ exit 88; }
 check_lock(){ if ( unit_pending_lock ) 2>/dev/null; then exit 90; fi; }
+unit_pair_start_safe(){ check_lock; unit_pair_held "$1" && [ -d "$CONFIG_DIR/.start-$1/applying" ]; }
 python3(){ echo "$*" >> calls; check_lock; }
 sudo(){ check_lock; case $1 in install|cmp|cat|mktemp|mv|rm|touch) "$@";; *) exit 85;; esac; }
 echo original > "$SGL_UNIT_PATH"

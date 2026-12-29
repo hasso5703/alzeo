@@ -191,7 +191,7 @@ class TheUpdateTierCarriesIt(unittest.TestCase):
 
 def loads(text):
     """The repository's own modules a source loads, by its path (names with a dash) or by import."""
-    out = set(re.findall(r'(?:spec_from_file_location|_client_module)\(\s*"[^"]+",[^"\n]*(?:\n[^"\n]*)?"([A-Za-z0-9_/-]+\.py)"', text))
+    out = set(re.findall(r'(?:spec_from_file_location|_repo_module)\(\s*"[^"]+",[^"\n]*(?:\n[^"\n]*)?"([A-Za-z0-9_/-]+\.py)"', text))
     out |= {m + ".py" for m in re.findall(r"^\s*(?:import|from) ([a-z_]+)\b", text, re.M)}
     return {where(n) for n in out if (REPO / where(n)).is_file()}       # by its path from the root (v1.64.2)
 
@@ -209,7 +209,8 @@ class EveryModuleItLoadsIsWatched(unittest.TestCase):
                 loaded.add(name)
                 todo.append((REPO / where(name)).read_text())
         self.assertGreaterEqual(loaded, {"lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py",
-                                         "lanes/conformity.py", "clients/oc-permissions.py"})
+                                         "lanes/conformity.py", "clients/oc-permissions.py",
+                                         "clients/oc-muse-glimmer.py", "lanes/checkpoint_27b.py"})
         files = re.search(r"^REPO_CODE_FILES = \(([^)]*)\)", text, re.M).group(1)
         self.assertEqual(loaded, set(re.findall(r'"([^"]+)"', files)), "what the stale-code banner watches")
         restart = next(ln for ln in (DASH / "install-dashboard.sh").read_text().splitlines()

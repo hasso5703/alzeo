@@ -28,6 +28,9 @@ SGL_UNIT_PATH="$PWD/qwen38-sglang.service"
 . "$REPO_DIR/lanes/lanes.sh"
 die(){ echo "$*" >&2; exit 90; }
 systemctl(){ die "unexpected systemctl"; }
+# The crash fixtures use /bin/true in place of the installed service.
+# OlderUnit below exercises the real manager check against both commands.
+unit_pair_start_safe(){ unit_pair_held "$1" && [ -d "$CONFIG_DIR/.start-$1/applying" ]; }
 docker(){ die "unexpected container command"; }
 sudo(){
   [[ "${!#}" == "$PWD/"* ]] || die "unexpected destination"
@@ -121,6 +124,21 @@ class OlderUnit(unittest.TestCase):
         self.stub("systemctl", r'''
 case "$*" in
   *NRestarts*) echo 0 ;;
+  *LoadState,ActiveState*)
+    echo "LoadState=${LOAD:-loaded}"
+    echo "ActiveState=$LIVE" ;;
+  *ExecStartPre*)
+    hook="$CONFIG_DIR/engine-preflight.sh ${!#}"; ignore=no
+    case "${PRE:-}" in
+      error) exit 1 ;;
+      ignored) ignore=yes ;;
+      omitted) exit 0 ;;
+      other) hook="$CONFIG_DIR/engine-preflight.sh other.service" ;;
+      extra) hook="$hook beside" ;;
+      echo) hook="-c echo $hook" ;;
+    esac
+    echo "{ path=/usr/bin/docker ; argv[]=/usr/bin/docker rm -f old ; ignore_errors=yes ; }"
+    echo "{ path=/bin/bash ; argv[]=/bin/bash $hook ; ignore_errors=$ignore ; start_time=[n/a] ; }" ;;
   *ActiveState,SubState,InvocationID*)
     state=$LIVE
     sub=start-pre
@@ -132,9 +150,9 @@ case "$*" in
     if [[ -e "$HOME/drained" ]]; then state=deactivating; sub=stop; fi
     printf 'SubState=%s\nActiveState=%s\nInvocationID=%s\n' "$sub" "$state" "$invocation" ;;
   *ExecStart*) case "$LIVE" in
-       modern) echo "{ argv[]=/bin/bash $CONFIG_DIR/lane-head.sh ${!#} http://127.0.0.1:30000/health ; }" ;;
+       modern) echo "{ path=/bin/bash ; argv[]=/bin/bash $CONFIG_DIR/lane-head.sh ${!#} http://127.0.0.1:30000/health ; ignore_errors=no ; }" ;;
        unknown) exit 1 ;;
-       *) echo "{ argv[]=/bin/bash -c ${HEAD_CMD:-} exec docker run --port 30000 ; }" ;;
+       *) echo "{ path=/bin/bash ; argv[]=/bin/bash -c ${HEAD_CMD:-} exec docker run --port 30000 ; ignore_errors=no ; }" ;;
      esac ;;
   *ActiveState*) echo "$LIVE" ;;
   *InvocationID*) if [[ -e "$HOME/restarted" ]]; then echo 2222; else echo 1111; fi ;;
@@ -274,6 +292,60 @@ unit_pair_clear "$1"
                 hook.write_text("exit 0\n")
                 self.assertNotEqual(self.mark(SGL, "inactive", "").returncode, 0)
                 hook.write_bytes((ROOT / "lanes" / script).read_bytes())
+
+    def test_a_disk_hook_is_not_proof_of_a_loaded_preflight(self):
+        for unit in (SGL, FLASH):
+            for pre in ("omitted", "ignored", "other", "extra", "echo", "error"):
+                with self.subTest(unit=unit, pre=pre):
+                    self.env["PRE"] = pre
+                    p = self.mark(unit, "inactive", "")
+                    self.assertNotEqual(p.returncode, 0)
+                    self.assertFalse((self.cfg / (".start-" + unit) / "applying").exists())
+            self.env["PRE"] = ""
+            self.assertEqual(self.mark(unit, "inactive", "").returncode, 0)
+
+    def test_a_legacy_service_needs_a_guard_on_disk_and_in_systemd(self):
+        for unit in (SGL, FLASH):
+            service = self.home / unit
+            service.write_text("[Service]\nExecStart=/usr/bin/docker run old\n")
+            for live in ("active", "activating", "inactive", "failed", "auto-restart"):
+                with self.subTest(unit=unit, live=live):
+                    self.assertNotEqual(self.mark(unit, live, "200").returncode, 0)
+            # A preflight can be restored without changing the existing command.
+            service.write_text(service.read_text() + f"ExecStartPre=/bin/bash {self.cfg}/engine-preflight.sh {unit}\n")
+            self.assertEqual(self.mark(unit, "inactive", "").returncode, 0)
+            service.write_text(service.read_text() + "ExecStartPre=\n")
+            self.assertNotEqual(self.mark(unit, "inactive", "").returncode, 0)
+
+    def test_missing_unit_is_a_fresh_install_only_if_systemd_agrees(self):
+        (self.home / SGL).unlink()
+        self.assertNotEqual(self.mark(SGL, "inactive", "").returncode, 0)
+        self.env["LOAD"] = "not-found"
+        self.assertNotEqual(self.mark(SGL, "active", "200").returncode, 0)
+        self.assertNotEqual(self.mark(SGL, "activating", "").returncode, 0)
+        self.assertEqual(self.mark(SGL, "failed", "").returncode, 0)
+        self.assertEqual(self.mark(SGL, "inactive", "").returncode, 0)
+
+    def test_mentioning_head_in_a_shell_command_is_not_a_guard(self):
+        self.env["PRE"] = "omitted"
+        self.env["HEAD_CMD"] = f"echo {self.cfg}/lane-head.sh {SGL} http://127.0.0.1:30000/health;"
+        self.assertNotEqual(self.mark(SGL, "inactive", "").returncode, 0)
+        self.env["HEAD_CMD"] = f"/bin/bash {self.cfg}/lane-head.sh {SGL} http://127.0.0.1:30000/health;"
+        self.assertNotEqual(self.mark(SGL, "inactive", "").returncode, 0)
+        marker = self.cfg / (".start-" + SGL) / "applying"
+        marker.mkdir()
+        self.assertEqual(self.run_guard(SGL, "inactive").returncode, 78)
+        self.env["HEAD_CMD"] += " [ $$? = 78 ] && exit 78;"
+        self.assertEqual(self.run_guard(SGL, "inactive").returncode, 0)
+        marker.rmdir()
+        self.assertEqual(self.mark(SGL, "inactive", "").returncode, 0)
+
+    def test_a_malformed_marker_does_not_leave_staging_folders(self):
+        start = self.cfg / (".start-" + SGL)
+        start.mkdir()
+        (start / "applying").write_text("operator file")
+        self.assertNotEqual(self.mark(SGL, "inactive", "").returncode, 0)
+        self.assertEqual(list(start.iterdir()), [start / "applying"])
 
     def test_refusing_a_busy_replacement_leaves_the_original_retry_intact(self):
         for unit in (SGL, FLASH):
@@ -777,3 +849,7 @@ unit_pair_finish "$UNIT_NAME"
         self.assertEqual(json.loads(configs[0].read_text())["max_position_embeddings"], 262144)
         self.preflight(SGL, 78)
         self.preflight(FLASH, 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

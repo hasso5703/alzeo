@@ -369,12 +369,29 @@ themes.
   `./install.sh --with-flash` for the affected lane with its intended checkpoint. Leave
   the marker in place and keep the `.prev` copy of the previous command in
   `~/.config/qwen38/` until you have checked the installation.
-  For a custom 27B, back up your template before updating. The marker stores a checksum,
-  so it can detect a change but cannot restore the file. Keep the same model and the exact contents of
+  For a custom 27B, back up your template before updating. If Flash uses a different cache,
+  leave `HF_CACHE` unset so the repair uses the cache mounted by the 27B service.
+  The marker stores a checksum, so it can detect a change but cannot restore the file.
+  Keep the same model and the exact contents of
   `~/.config/qwen38/chat-template-sglang.jinja` while finishing the update. If you edited that
   file after an interruption, save your edit elsewhere and restore the previous contents before
   retrying. Fetch any missing image or model files the installer lists. To replace the custom setup,
   back it up first and choose an explicit target such as `MODEL_CHOICE=stock ./install.sh --with-27b`.
+
+  **Legacy services.** Alzeo checks the service file and the start command systemd has loaded.
+  If they differ, check any local overrides with `systemctl cat UNIT`, run `sudo systemctl daemon-reload`
+  and retry the installation. For a service from before v1.21 or a hand-edited unit missing its
+  preflight, back up the unit first. After the installer has put `engine-preflight.sh` in
+  `~/.config/qwen38/`, use `sudo systemctl edit --full UNIT` to restore the following line in
+  `[Service]` under the account that owns Alzeo. Use that account's absolute home path in place
+  of `/home/USER` and replace `UNIT` with `qwen38-sglang.service` or `qwen38-flash.service`.
+
+  ```ini
+  ExecStartPre=/bin/bash /home/USER/.config/qwen38/engine-preflight.sh UNIT
+  ```
+
+  Check that systemd shows this command in `systemctl show -p ExecStartPre UNIT` before retrying
+  the installer. Keep the existing launch command and chat template together during the repair.
 
   **What another project of the box keeps.** `~/.config/qwen38/library-keep` names, one per line, a repository
   (`owner/name`) or an image (one of its names, a digest reference by 12 characters of its digest or more, or its id),

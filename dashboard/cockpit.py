@@ -406,7 +406,7 @@ CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
 # in review, 2026-10-17).
 REPO_CODE_FILES = ("lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py",
                    "clients/oc-mistral-5-nano.py", "clients/oc-muse-glimmer.py", "clients/oc-permissions.py", "lanes/conformity.py",
-                   "lanes/boxmem.py", "lanes/lane_registry.py")
+                   "lanes/boxmem.py", "lanes/lane_registry.py", "lanes/checkpoint_27b.py")
 
 
 def code_fingerprint() -> dict:
@@ -6316,15 +6316,27 @@ def apply_pending_locked(unit: str):
                 return None
 
         armed = False
+        initial = None
 
-        def finish_marker(owner):
+        def unchanged(before, now):
+            return (stat.S_ISREG(now.st_mode) and now.st_nlink == 1 and os.path.samestat(before, now)
+                    and now.st_ctime_ns == before.st_ctime_ns)
+
+        def marker_identity(root, owner):
+            folder = root / owner
+            leaf = (folder / keep).lstat()
+            # Renaming the outer directories leaves the proof's ctime intact.
+            return [(s.st_dev, s.st_ino, s.st_mode) for s in (root.lstat(), folder.lstat(), leaf)], leaf.st_ctime_ns
+
+        def finish_marker(owner, retired=None):
             if not keep:
                 marker.rmdir()
                 return
-            if not single_directory(marker, owner) or not single_directory(marker / owner, keep, empty=True):
+            if (not single_directory(marker, owner) or not single_directory(marker / owner, keep, empty=True)
+                    or marker_identity(marker, owner) != ours):
                 raise OSError("Template proof changed before the update finished")
             # Retire the block and its proof together, never as separate writes.
-            retired = Path(tempfile.mkdtemp(dir=marker.parent, prefix=".finished."))
+            retired = retired or Path(tempfile.mkdtemp(dir=marker.parent, prefix=".finished."))
             os.replace(marker, retired)
             (retired / owner / keep).rmdir()
             (retired / owner).rmdir()
@@ -6342,10 +6354,13 @@ def apply_pending_locked(unit: str):
                     finish_marker("installer")
 
         try:
+            if keep:
+                before_arm = {path: path.lstat() for path in (installed, payload, template, base)}
             if keep and interrupted:
                 # Only a committed cockpit proof can re-enter this path.
                 if not single_directory(marker, "verified") or not single_directory(marker / "verified", keep, empty=True):
                     return refused()
+                ours = marker_identity(marker, "verified")
                 os.replace(marker / "verified", marker / "installer")
             elif keep:
                 # Stage before changing .base. Recovery belongs to the
@@ -6354,9 +6369,15 @@ def apply_pending_locked(unit: str):
                 stage.mkdir(mode=0o700)
                 (stage / "installer").mkdir(mode=0o700)
                 (stage / "installer" / keep).mkdir(mode=0o700)
+                ours = marker_identity(stage, "installer")
+                if os.path.lexists(marker):
+                    return refused()
                 os.replace(stage, marker)
                 armed = True
+            if keep:
+                initial = before_arm
             pending_replace(base, applying)
+            initial = None
             if not our_wait() or on_disk() != original:
                 return refused()
             if template and not interrupted and not keep:
@@ -6412,6 +6433,25 @@ def apply_pending_locked(unit: str):
             if keep:
                 os.replace(marker / "installer", marker / "verified")
         except BaseException:
+            if initial:
+                # Even if the initial proof landed, we have not tried to install
+                # the command yet. Never roll back a concurrent edit as our own.
+                if (all(unchanged(initial[p], p.lstat()) for p in (installed, payload, template))
+                        and on_disk() == original and payload.read_bytes() == candidate
+                        and pending_template_file(template) == previous
+                        and marker_identity(marker, "installer") == ours):
+                    info = base.lstat()
+                    if unchanged(initial[base], info) and base.read_bytes() == proof:
+                        # No proof to rewrite or directory to allocate on a full disk.
+                        if armed:
+                            finish_marker("installer", stage)
+                        elif (not os.path.lexists(marker / "verified") and single_directory(marker, "installer")
+                              and single_directory(marker / "installer", keep, empty=True)):
+                            os.replace(marker / "installer", marker / "verified")
+                    elif (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                          and not os.path.samestat(info, initial[base]) and our_wait()):
+                        restore_proof()
+                raise
             # Ordinary errors before the proof commits undo only our own
             # install. The two paths cannot be replaced atomically. SIGKILL
             # between the install and the proof leaves the wait incomplete.

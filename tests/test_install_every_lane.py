@@ -1060,6 +1060,54 @@ class TheParentStartsIt(unittest.TestCase):
         self.assertIn("UNITS_ONLY=unset", out)
         self.assertIn("AFTER FRESH=0 STATE=installed", out)
 
+    def test_the_custom_27b_beside_flash_keeps_its_cache_unless_explicitly_moved(self):
+        # Run both installers through their path checks. Jump straight from the
+        # parent's checks to its real --with-27b handoff and stop the child there.
+        flash = ATextLaneBeforeBothSideLanes
+        custom = SGL_UNIT.replace(UNC, "org/custom")
+        spaced = custom.replace(SHARED["HF_CACHE"], '"/disk with space/hf"')
+        no_mount = custom.replace(f'-v {SHARED["HF_CACHE"]}:/root/.cache/huggingface ', "")
+        for unit, override, recommended, expect in (
+                (custom, "", False, "custom /disk/27b"),
+                (custom, "/disk/moved", False, "custom /disk/moved"),
+                (custom, "/disk/flash", False, "custom /disk/flash"),
+                (no_mount, "", False, "custom /disk/flash"),
+                (spaced, "/disk/moved", False, "custom /disk/moved"),
+                (SGL_UNIT, "", False, "uncensored /disk/flash"),
+                (custom, "", True, "stock /disk/flash"),
+                ("", "", False, "stock /disk/flash"),
+                (spaced, "", False, None)):
+            with self.subTest(expect=expect, recommended=recommended, override=override, unit=unit):
+                units = wall.units_dir({"qwen38-flash.service": flash.FLASH_UNIT})
+                if unit:
+                    mounted = unit.replace(SHARED["HF_CACHE"], "/disk/27b")
+                    (pathlib.Path(units) / "qwen38-sglang.service").write_text(mounted)
+                env, record = wall.fenced_env(enabled=("qwen38-flash.service",))
+                if override:
+                    env["HF_CACHE"] = override
+                if recommended:
+                    env["MODEL_CHOICE"] = "flash"
+                cfg = pathlib.Path(env["HOME"]) / ".config/qwen38"
+                cfg.mkdir(parents=True)
+                (cfg / "launch-flash.sh").write_text(flash.LAUNCHER.replace(SHARED["HF_CACHE"], "/disk/flash"))
+                copy = pathlib.Path(wall.walled(units=units, at='for _p in "$HF_CACHE" "$PLE_DIR"; do\n'))
+                probe = ('if [ -n "$SECONDARY" ]; then echo "RESOLVED $MODEL_CHOICE $HF_CACHE"; exit 0; fi\n'
+                         'text_lane_prepared(){ return 1; }\n'
+                         + self.BLOCK.replace(wall.UNITS, f"{units}/") + '\necho "STATE=$SECOND_STATE"; exit 0\n')
+                copy.write_text(copy.read_text().replace(wall.BEFORE_STEP_1, 'uname(){ echo aarch64; }\n')
+                                .replace(f'echo "{wall.WALL}"; exit 97\n', probe))
+                args = ["--recommended"] if recommended else []
+                r = subprocess.run([copy, "--with-27b", *args], capture_output=True, text=True, timeout=30, env=env)
+                out = r.stdout + r.stderr
+                self.assertEqual(r.returncode, 0, out)
+                if expect is None:
+                    self.assertIn("HF_CACHE=/disk with space/hf: the units this installs cannot carry that path", out)
+                    self.assertIn("STATE=failed", out)
+                else:
+                    self.assertIn("RESOLVED " + expect, out)
+                    self.assertIn("STATE=installed", out)
+                self.assertEqual(wall.reached(record), [])
+
     def test_a_27b_beside_flash_not_prepared_is_on_demand_too(self):
         # a new one, one whose image is not here, one whose draft is not in the cache
         for kw in ({"unit_there": False}, {"unit_there": True}, {"unit_there": True, "image_27b": True}):

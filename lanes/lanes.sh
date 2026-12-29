@@ -1009,36 +1009,51 @@ unit_pair_listener(){
 # A pending start may already have passed the old preflight. The loaded
 # command, not the file on disk, tells us which guard will run next.
 unit_pair_start_safe(){
-  local unit="$1" file="$LANES_UNIT_DIR/$1" cmd state="" sub="" invocation="" port status snapshot key value
+  local unit="$1" file="$LANES_UNIT_DIR/$1" cmd state="" sub="" invocation="" port status snapshot key value pre head
   case "$unit" in qwen38-sglang.service|qwen38-flash.service) ;; *) return 1 ;; esac
-  [ -e "$file" ] || [ -L "$file" ] || return 0
+  if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+    # A removed file can still have a loaded command. Only a fresh
+    # install has no guard to verify.
+    snapshot="$(timeout -k 2 4 systemctl show -p LoadState,ActiveState "$unit")" &&
+      grep -Fxq 'LoadState=not-found' <<< "$snapshot" &&
+      grep -Exq 'ActiveState=(inactive|failed)' <<< "$snapshot"
+    return
+  fi
   [ -f "$file" ] && [ -r "$file" ] || return 1
-  # A nonstandard spelling of the managed hook must not look like a unit
-  # with no hook at all. Never assume a read error meant no match.
-  if grep -Eq '^[[:space:]]*ExecStart(Pre)?[[:space:]]*=.*(engine-preflight|lane-head)\.sh' "$file"; then
-    :
-  else
-    [ "$?" = 1 ] || return 1
-    return 0
+  # A reload during publication must not replace a guarded service with
+  # an unguarded one. Both templates have used this preflight since 1.21.
+  if ! awk -v hook="$CONFIG_DIR/engine-preflight.sh" -v unit="$unit" '
+      !sub(/^[[:space:]]*ExecStartPre[[:space:]]*=[[:space:]]*/, "") { next }
+      NF == 0 { ok=0 }
+      $1 == "/bin/bash" && $2 == hook && $3 == unit && NF == 3 { ok=1 }
+      END { exit !ok }
+    ' "$file"; then
+    echo "ERROR: $unit needs its start check. See docs/cockpit.md (Legacy services) before retrying." >&2
+    return 1
   fi
   if [ -L "$CONFIG_DIR/lane-head.sh" ] || ! cmp -s "$REPO_DIR/lanes/lane-head.sh" "$CONFIG_DIR/lane-head.sh"; then
     echo "ERROR: run ./install.sh first to update lane-head.sh." >&2
     return 1
   fi
   cmd="$(timeout -k 2 4 systemctl show -p ExecStart --value "$unit")" && [ -n "$cmd" ] || return 1
-  # A current head will see the marker on its next start. Older versions
-  # of the same script did not take a lock. Check the current start too.
-  if [[ "$cmd" != *"$CONFIG_DIR/lane-head.sh $unit "* ]] && {
-     [ -L "$CONFIG_DIR/engine-preflight.sh" ] ||
-     ! cmp -s "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" ||
-     ! awk -v hook="$CONFIG_DIR/engine-preflight.sh" -v unit="$unit" '
-       !sub(/^[[:space:]]*ExecStartPre[[:space:]]*=[[:space:]]*/, "") { next }
-       $1 == "/bin/bash" && $2 == hook && $3 == unit && NF == 3 { ok=1 }
-       END { exit !ok }
-     ' "$file"; }; then
-    echo "ERROR: run ./install.sh first to update engine-preflight.sh and the service." >&2
-    return 1
-  fi
+  # The manager may still hold the previous command. A direct head or
+  # the 27B wrapper that propagates exit 78 can enforce the marker itself.
+  # Otherwise require a mandatory preflight in the *loaded* unit too.
+  head="/bin/bash $CONFIG_DIR/lane-head.sh $unit http://"
+  case "$cmd" in
+    "{ path=/bin/bash ; argv[]=$head"*|"{ path=/bin/bash ; argv[]=/bin/bash -c $head"*'/health; [ $$? = 78 ] && exit 78; '*) ;;
+    *)
+      if [ -L "$CONFIG_DIR/engine-preflight.sh" ] ||
+         ! cmp -s "$REPO_DIR/lanes/engine-preflight.sh" "$CONFIG_DIR/engine-preflight.sh" ||
+         ! pre="$(timeout -k 2 4 systemctl show -p ExecStartPre --value "$unit")" ||
+         ! awk -v hook="$CONFIG_DIR/engine-preflight.sh" -v unit="$unit" '
+           index($0, "{ path=/bin/bash ; argv[]=/bin/bash " hook " " unit " ; ignore_errors=no ;") == 1 { ok=1 }
+           END { exit !ok }
+         ' <<< "$pre"; then
+        echo "ERROR: cannot verify the loaded preflight of $unit. Check its overrides, run sudo systemctl daemon-reload and retry ./install.sh." >&2
+        return 1
+      fi ;;
+  esac
   snapshot="$(timeout -k 2 4 systemctl show -p ActiveState,SubState,InvocationID "$unit")" || return 1
   while IFS='=' read -r key value; do
     case "$key" in ActiveState) state=$value ;; SubState) sub=$value ;; InvocationID) invocation=$value ;; esac
@@ -1076,6 +1091,7 @@ unit_pair_mark(){
   # The cockpit can finish its own pending update. An installer or
   # switch also owes the context, wrapper, boot selection or reload.
   if [ ! -d "$marker" ]; then
+    [ ! -e "$marker" ] && [ ! -L "$marker" ] || return 1
     # A crash while creating the proof must not leave a partial marker.
     stage="$(mktemp -d -- "$marker.XXXXXXXX")" || return 1
     mkdir -m 700 -- "$stage/installer" || return 1

@@ -39,6 +39,8 @@ die(){ echo "DIE: $*" >&2; exit 1; }
 forget_run_mark(){ :; }
 forget_sudo_keeper(){ :; }
 check_lock(){ if flock -n "$CONFIG_DIR" true; then echo lost-lock >&2; exit 88; fi; }
+# These are mock units. Still require the start block before publication.
+unit_pair_start_safe(){ check_lock; unit_pair_held "$1" && [ -d "$CONFIG_DIR/.start-$1/applying" ]; }
 write_command(){
   check_lock
   if [ "$CASE" = reload ]; then check_start_blocked; fi

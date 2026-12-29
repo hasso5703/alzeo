@@ -464,7 +464,7 @@ give_up() {  # $1 the reason; returns only when this start is not given up
 # Refuse it before the GPU wait and check again after a successful wait.
 # Newer commands refuse in ExecStart, where exit 78 also stops retries.
 check_pair(){
-  local pair_dir block proof first cmd
+  local pair_dir block proof first cmd head
   # -- main lanes only: side lanes cannot read the config directory --
   if [[ -z $MODE && ( "$LANE" == qwen38-sglang.service || "$LANE" == qwen38-flash.service ) ]]; then
     pair_dir="$(dirname -- "$0")" || exit 78
@@ -472,12 +472,17 @@ check_pair(){
     proof="$pair_dir/pending/$LANE.base"
     if [ -e "$block" ] || [ -L "$block" ] ||
        { [ -f "$proof" ] && [ ! -L "$proof" ] && IFS= read -r -n 9 first < "$proof" && [ "$first" = applying ]; }; then
-      if [ ! -f "$pair_dir/lane-head.sh" ] ||
-         ! cmd="$(timeout -k 2 4 "$SYSTEMCTL" show -p ExecStart --value "$LANE" 2>/dev/null)" ||
-         [[ "$cmd" != *"$pair_dir/lane-head.sh $LANE "* ]]; then
-        echo "preflight: $LANE update in progress or interrupted. Finish ./install.sh before restarting." >&2
-        exit 78
+      # Only defer to a head that controls the start. A shell command
+      # can mention the script without acting on its refusal.
+      if [ -f "$pair_dir/lane-head.sh" ] &&
+         cmd="$(timeout -k 2 4 "$SYSTEMCTL" show -p ExecStart --value "$LANE" 2>/dev/null)"; then
+        head="/bin/bash $pair_dir/lane-head.sh $LANE http://"
+        case "$cmd" in
+          "{ path=/bin/bash ; argv[]=$head"*|"{ path=/bin/bash ; argv[]=/bin/bash -c $head"*'/health; [ $$? = 78 ] && exit 78; '*) return 0 ;;
+        esac
       fi
+      echo "preflight: $LANE update in progress or interrupted. Finish ./install.sh before restarting." >&2
+      exit 78
     fi
   fi
   # -- end of main lanes only --

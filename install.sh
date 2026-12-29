@@ -1698,6 +1698,9 @@ elif [ "$INSTALLED_CHOICE" = "27b" ]; then
     esac
     LANE=27b; UNIT_NAME="qwen38-sglang.service"
     if [ "$KEEP_MODEL_VERBATIM" -eq 1 ]; then
+      # We skip this download. Prefer the checkpoint's own mount to the
+      # cache inherited from Flash, unless the operator set HF_CACHE.
+      if [ "${SECONDARY:-}" = 27b ] && [ "${QWEN38_HF_CACHE_INHERITED:-0}" = 1 ]; then _ENV_HF_CACHE=""; fi
       echo "NOTE: keeping the custom --model-path already installed ($CUR_MODEL)."
       echo "      Its download and template steps are skipped (it is already serving from cache)."
       echo "      Pass MODEL_CHOICE=stock, uncensored, fp8, uncensored-fp8, arete or daisyrose to override."
@@ -3564,6 +3567,9 @@ if [ -z "$SECONDARY" ] && [ "$NO_SERVICE" -eq 0 ]; then
     fi
     SECOND_ENV=()
     [ "$SECOND_FRESH" -eq 1 ] && SECOND_ENV=(MODEL_CHOICE="$SECOND_TARGET")
+    if [ "$SECOND_LANE" = 27b ] && [ -z "${_ENV_HF_CACHE:-}" ]; then
+      SECOND_ENV+=(QWEN38_HF_CACHE_INHERITED=1)
+    fi
     # The other text lane on demand: its units only, unless it is prepared, asked for by name
     # (--with-flash, --with-27b) or --all-weights; its first Load from the cockpit prepares it.
     SECOND_UNITS=0

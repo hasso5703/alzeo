@@ -707,7 +707,13 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         def fake_sp(argv, **kw):
             if argv[:2] == ["bash", "-c"] and "unit_needs" in argv[2]:
                 return subprocess.CompletedProcess(argv, 0, "", "")
+            # The placeholder services have no systemd instance. Exercise
+            # the real probe when the test supplies an older manager below.
+            if argv[:2] == ["bash", "-c"] and "unit_pair_start_safe" in argv[2] and not self.use_manager:
+                marker = cp.CONFIG_DIR / (".start-" + argv[-1]) / "applying"
+                return subprocess.CompletedProcess(argv, 0 if marker.is_dir() else 1, "", "")
             return real_sp(argv, **kw)
+        self.use_manager = False
         cp.subprocess.run = fake_sp
         self.addCleanup(setattr, cp.subprocess, "run", real_sp)
 
@@ -882,6 +888,94 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
                 self.assertEqual(self.cp.pending_template_file(template), saved)
                 self.assertFalse(self.cp.pair_interrupted(UNIT))
 
+    def test_custom_initial_proof_write_failure_leaves_the_old_pair_retryable(self):
+        import errno
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        installed, command, template = self.custom_wait()
+        base = self.pdir / (UNIT + ".base")
+        marker = self.cp.CONFIG_DIR / (".start-" + UNIT) / "applying"
+        files = installed, command, template, base
+        before = [f.read_bytes() for f in files]
+        replace = os.replace
+
+        for published in (True, False):
+            with self.subTest(published=published):
+                proof = base.stat()
+
+                def interrupt(src, dst, published=published):
+                    if dst == base and Path(src).read_bytes().startswith(b"applying\n"):
+                        self.assertTrue((marker / "installer").is_dir())
+                        if published:
+                            replace(src, dst)
+                        raise OSError(errno.ENOSPC, "no space for proof")
+                    return replace(src, dst)
+
+                with patch.object(os, "replace", interrupt), self.assertRaisesRegex(OSError, "no space for proof"):
+                    self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+                self.assertEqual(self.calls, [])
+                self.assertEqual([f.read_bytes() for f in files], before)
+                if not published:
+                    self.assertTrue(os.path.samestat(proof, base.stat()))
+                self.assertFalse(self.cp.pair_interrupted(UNIT))
+                self.assertEqual(self.cp.pending_state(UNIT), "current")
+
+    def test_custom_initial_proof_failure_does_not_disarm_a_changed_pair_or_foreign_marker(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        installed, command, template = self.custom_wait()
+        base = self.pdir / (UNIT + ".base")
+        marker = self.cp.CONFIG_DIR / (".start-" + UNIT) / "applying"
+        write = self.cp.pending_replace
+        owner = marker / "installer"
+        keep = owner / self.cp.kept_name("fixture/custom", template.read_bytes())
+        for path in (installed, command, template, base, marker, owner, keep):
+            with self.subTest(path=path):
+                saved = marker.parent / (path.name + ".saved")
+
+                def interrupt(target, data, *args, path=path, saved=saved, **kwargs):
+                    if target == base and data.startswith(b"applying\n"):
+                        path.rename(saved)
+                        if saved.is_dir():
+                            shutil.copytree(saved, path)
+                        else:
+                            shutil.copy2(saved, path)
+                        raise OSError("no space for proof")
+                    return write(target, data, *args, **kwargs)
+
+                with patch.object(self.cp, "pending_replace", interrupt), self.assertRaisesRegex(OSError, "no space"):
+                    self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+                self.assertEqual(self.calls, [])
+                self.assertTrue((marker / "installer").is_dir())
+                self.assertEqual(self.cp.pending_state(UNIT), "incomplete")
+                shutil.rmtree(marker)
+                if saved.is_file():
+                    saved.replace(path)
+
+    def test_custom_proof_write_failure_preserves_a_previous_marker_on_retry(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        installed, command, template = self.custom_wait()
+        installed.write_bytes(command.read_bytes())
+        base = self.pdir / (UNIT + ".base")
+        base.write_text(hashlib.sha256(installed.read_bytes()).hexdigest() + "\n")
+        marker = self.cp.CONFIG_DIR / (".start-" + UNIT) / "applying"
+        keep = self.cp.kept_name("fixture/custom", template.read_bytes())
+        (marker / "verified" / keep).mkdir(parents=True)
+        previous = marker.stat()
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+
+        with patch.object(self.cp, "pending_replace", side_effect=OSError("no space")), self.assertRaises(OSError):
+            self.cp.job_apply_pending(SimpleNamespace(params={"unit": UNIT}))
+        self.assertTrue(os.path.samestat(previous, marker.stat()))
+        self.assertTrue(self.cp.pair_interrupted(UNIT))
+        self.assertTrue((marker / "verified" / keep).is_dir())
+        self.assertEqual(self.cp.pending_state(UNIT), "current")
+        self.assertEqual(self.calls, [])
+
     def test_custom_staging_failure_is_retryable_without_an_installer(self):
         from unittest.mock import patch
         installed, command, template = self.custom_wait()
@@ -1020,6 +1114,7 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
         import tempfile
         from unittest.mock import patch
         unit, installed, template = self.pair()
+        self.use_manager = True
         cfg = self.cp.CONFIG_DIR
         marker = cfg / (".start-" + unit) / "applying"
         shutil.copyfile(REPO / "lanes/engine-preflight.sh", cfg / "engine-preflight.sh")
@@ -1034,6 +1129,7 @@ class TheApplyPendingPatchesTheWaitingCheckpointAfterThePose(unittest.TestCase):
 test -d "$CHECK_MARKER" || exit 1
 case "$*" in
   *ActiveState,SubState,InvocationID*) printf '%s\\n' ActiveState=activating SubState=start-pre; touch "$OBSERVED" ;;
+  *ExecStartPre*) echo "{ path=/bin/bash ; argv[]=/bin/bash $COCKPIT_CONFIG_DIR/engine-preflight.sh ${!#} ; ignore_errors=no ; }" ;;
   *ExecStart*) echo old ;;
   *ActiveState*) echo activating; touch "$OBSERVED" ;;
   *SubState*) echo start-pre ;;
@@ -1328,12 +1424,12 @@ esac
                 files = {self.pdir / unit, payload, proof, self.pdir / (unit + ".needs")}
                 waiting = {p: p.read_bytes() for p in files}
 
-                def interrupt(src, dst):
+                def interrupt(src, dst, template=template):
                     if dst == template:
                         os._exit(77)  # Stop this writer without running its rollback.
                     return replace(src, dst)
 
-                def publish():
+                def publish(job=job):
                     with patch.object(os, "replace", interrupt):
                         self.cp.job_apply_pending(job)
 
