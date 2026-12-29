@@ -320,7 +320,11 @@ If a second attempt loops, inspect the task and context before continuing.
   explicit reasoning channel. At least 8,192 characters and six repeats
   must match, including numbers, punctuation and whitespace. It checks for
   copied text and repetitive tasks, including repeated translation rows and
-  run-length instructions, before stopping. A copied trace can span several
+  run-length instructions, before stopping. For some explicit repetition
+  requests the guard waits for the requested number of copies. That allowance
+  can survive a progress note in the same run. It does not cover every way
+  to phrase a request or detect a change of task.
+  A copied trace can span several
   user messages or tool results, even if the agent requested the fragments
   in separate turns. Visible answers, tool calls,
   mixed channels and ambiguous events end monitoring for that stream.

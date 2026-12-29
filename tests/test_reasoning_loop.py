@@ -207,6 +207,42 @@ class ReasoningTest(unittest.TestCase):
             "type": "content_block_delta", "index": 0,
             "delta": {"type": "text_delta", "text": self.phrase * 70}})))
 
+    def test_mixed_or_malformed_reasoning_records_cannot_authorize_a_stop(self):
+        guard = self.proxy.ReasoningLoopGuard
+        text = self.phrase * 73
+        thinking = dict(type="thinking_delta", thinking=text)
+        delta = dict(type="content_block_delta", index=0, delta=thinking)
+        block = dict(type="content_block_start", index=0)
+        for record in (dict(delta, delta=dict(thinking, text="Here is the answer.")),
+                       dict(delta, delta=dict(thinking, partial_json="{}")),
+                       dict(delta, delta=dict(thinking, signature="signed")),
+                       dict(delta, delta="unexpected"),
+                       dict(delta, text="answer"), dict(delta, tool_calls=[{}]),
+                       dict(delta, message=dict(content=["shown"])),
+                       dict(delta, content_block=dict(type="text")),
+                       dict(delta, choices=[dict(delta=dict(content="answer"))]),
+                       dict(block, content_block=None),
+                       dict(block, content_block=dict(type="thinking", text="answer")),
+                       dict(type="message_start", message=dict(tool_calls=[{}])),
+                       dict(type="ping", delta=dict(text="shown"))):
+            with self.subTest(keys=list(record), delta_type=type(record.get("delta")).__name__):
+                self.assertIsNone(guard(True).feed(event(record)))
+        self.assertTrue(guard(True).feed(event(delta)))
+        # A serializer may keep nullable fields from the other event types.
+        nullable = guard(True)
+        self.assertIs(nullable.feed(event(dict(type="message_start", error=None,
+                                               message=dict(role="assistant", content=[], text=None),
+                                               delta=None))), False)
+        self.assertTrue(nullable.feed(event(dict(delta, message=None, content_block=None, error=None))))
+        choice = dict(index=0, delta=dict(reasoning_content=text))
+        for visible in (dict(content="answer"), dict(tool_calls=[{}]), dict(error="reset"),
+                        dict(refusal="declined"), dict(text="answer"), dict(thinking="other")):
+            with self.subTest(keys=list(visible)):
+                self.assertIsNone(guard(False).feed(event(dict(choices=[choice], **visible))))
+                self.assertIsNone(guard(False).feed(event(dict(choices=[dict(choice, **visible)]))))
+        self.assertTrue(guard(False).feed(event(dict(choices=[choice]))))
+        self.assertTrue(guard(False).feed(event(dict(choices=[dict(choice, content=None)], error=None))))
+
     def test_utf8_bom_must_not_hide_the_first_visible_event(self):
         # A client may strip a leading byte order mark before decoding SSE.
         # No later repetition can then be treated as reasoning only.
@@ -402,7 +438,7 @@ class ReasoningTest(unittest.TestCase):
             return guard.copies_request({"messages": [{"role": "user", "content": content}]})
 
         for sep in (",", ";", "\t"):
-            for fmt in ("{:019d}", '"{:032d}"', '"{}"', "ORD-{:06d}", '"INV_{:06d}"'):
+            for fmt in ("{:019d}", '"{:032d}"', '"{}"', "ORD-{:06d}", '"INV_{:06d}"', "AA{:04d}", '"ord{:05d}"'):
                 rows = [fmt.format(i) + sep + '"Hold, please."' for i in range(24)]
                 self.assertTrue(veto("\r\n".join(rows)))
                 self.assertTrue(veto([{"type": "text", "text": r} for r in rows]))
@@ -410,6 +446,12 @@ class ReasoningTest(unittest.TestCase):
                 self.assertFalse(veto("\n".join(r + str(i) for i, r in enumerate(rows))))
                 self.assertFalse(veto([{"text": r} for r in rows[:12]] + [None] + rows[12:]))
         self.assertFalse(veto("\n".join(f'"{i:019d}",   ' for i in range(24))))
+        self.assertFalse(veto("\n".join(f"{chr(65+i)}{i:03d},1" for i in range(24))))
+        self.assertTrue(veto("Pour chaque ligne, indiquer en anglais si la place est réservée.\n"
+                             + "\n".join(f"AA{i:04d},1" for i in range(329))))
+        blocks = [{"type": "text", "text": f"ORD-{i:06d},Hold"} for i in range(2049)]
+        self.assertTrue(veto(blocks[:2048]))
+        self.assertTrue(veto(blocks))
         pre = "".join(f"Left {i:04d}\n" for i in range(600))
         post = "".join(f"Right {i:04d}\n" for i in range(1700))
         self.assertTrue(veto(pre + "\n".join(rows) + "\n" + post))
@@ -465,6 +507,22 @@ class ReasoningTest(unittest.TestCase):
         for path in ("/v1/chat/completions", "/v1/messages"):
             for prompt, cycle, count in (
                     ("Traduis en allemand puis écris la traduction 300 fois à la suite.", translation, 300),
+                    ("Create 341 identical lines saying that the item is ready to collect.",
+                     "Your item is ready for collection. ", 341),
+                    ("Generate 300 identical paragraphs about the collection.", translation, 300),
+                    ("Génère 400 lignes identiques avec la traduction.", translation.rstrip() + "\n", 400),
+                    ("Je voudrais que tu traduises ce texte en anglais et que tu l'écrives 300 fois.",
+                     "The nightly backups are complete. ", 300),
+                    ("I'd like you to write it 300 times.", translation, 300),
+                    ("Now repeat it 300 times.", translation, 300),
+                    ("Translate the output, then repeat it 300 times.", translation, 300),
+                    ("Donne-moi 300 lignes identiques.", translation, 300),
+                    ("Je voudrais que tu l'imprimes 300 fois.", translation, 300),
+                    ("Could you please repeat it 300 times?", translation, 300),
+                    ("Peux-tu le répéter 300 fois ?", translation, 300),
+                    ("J'aimerais que tu me l'écrives 300 fois.", translation, 300),
+                    ("I would like you to repeat it 300 times.", translation, 300),
+                    ("1. Traduis en allemand\n2. Répète-la 300 fois", translation, 300),
                     ("Traduis en allemand. Recopie la traduction 300 fois, une par ligne.",
                      translation.rstrip() + "\n", 300),
                     ("Translate «Je ne parlerai pas en classe» into German. Print the translation on 300 separate lines.",
@@ -671,6 +729,56 @@ class ReasoningTest(unittest.TestCase):
                 lane.analyze(lane.serial, chat(last * 600))
                 self.assertEqual(lane.spool.get(0), ("loop", str(lane.serial).encode()))
 
+    def test_clarifying_the_layout_does_not_forget_a_count_or_revive_old_tasks(self):
+        m = self.proxy
+        ask = dict(role="user", content="Traduis et répète la phrase 250 fois.")
+        question = dict(role="assistant", content="Une par ligne ou à la suite ?")
+        answer = dict(role="user", content="À la suite, sans numéros.")
+        text = "Please verify your address before continuing. "
+        for history, allow in (
+                ([ask, question, answer], True),
+                ([ask, dict(role="assistant", content="One per line or in a row?"),
+                  dict(role="user", content="One per line, please.")], True),
+                ([ask, question, dict(role="user", content="Résumé, sans numéros.")], False),
+                ([ask, question, dict(role="user", content="À la suite, résume les anomalies.")], False),
+                ([ask, dict(role="assistant", content="Terminé."), answer], False),
+                ([ask, answer], False),
+                ([ask, dict(role="assistant", content="Did the file change?"), answer], False),
+                ([ask, dict(role="user", content="Autre chose."), question, answer], False)):
+            with self.subTest(history=history):
+                raw = json.dumps(dict(stream=True, messages=history)).encode()
+                lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                lane.serial = 1
+                lane.analyze(1, chat(text * 250))
+                if allow:
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
+                    lane.serial = 2
+                    lane.analyze(2, chat(text * 60))
+                self.assertEqual(lane.spool.get(0), ("loop", str(lane.serial).encode()))
+
+    def test_count_is_finite_across_an_intermediate_progress_check(self):
+        m = self.proxy
+        prompt = "Repeat this translation 400 times."
+        raw = json.dumps(dict(stream=True, messages=[dict(role="user", content=prompt)])).encode()
+        phrase = "Please verify your address before continuing. "
+        for end in (phrase, "I may have made a mistake in the total amount. "):
+            # The first block must have nominated a candidate before the
+            # progress update. A single event can cross the boundary.
+            for width in (251, 4111, 8420, 9000):
+                text = phrase * 200 + "(200/400) " + end * 200
+                with self.subTest(end=end, width=width):
+                    lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                    for pos in range(0, len(text), width):
+                        lane.serial += 1
+                        lane.analyze(lane.serial, chat(text[pos:pos+width]))
+                    if end == phrase:
+                        with self.assertRaises(m.queue.Empty):
+                            lane.spool.get(0)
+                        lane.serial += 1
+                        lane.analyze(lane.serial, chat(end * 80))
+                    self.assertEqual(lane.spool.get(0)[0], "loop")
+
     def test_multiple_counts_do_not_keep_granting_new_runs(self):
         m = self.proxy
         prompt = "Repeat the verse 300 times, then repeat the translation 300 times."
@@ -829,6 +937,13 @@ class ReasoningTest(unittest.TestCase):
         m = self.proxy
         line = "I should check the existing event handler before adding a new one."
         for prompt in ("The file contains 900 identical lines. Find the cause.",
+                       "The updates create 900 identical lines. Find the cause.",
+                       "Steps to reproduce: open the file, then generate 900 identical lines.",
+                       "Étapes : ouvrir le fichier puis générer 900 lignes identiques.",
+                       "Why does it generate 900 identical paragraphs?",
+                       "Do not create 900 identical lines.", "Ne génère pas 900 lignes identiques.",
+                       "The output says 'Now repeat it 900 times.' Why?",
+                       "Do not assume I want you to repeat it 900 times.",
                        "Check 900 separate lines in this file.", "Print the first 900 lines.",
                        "Write a summary of 900 lines.", "Donne le total de ces 900 lignes.",
                        "Do not print the translation on 900 separate lines.",

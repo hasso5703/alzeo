@@ -8606,6 +8606,7 @@ class ReasoningLoopGuard:
         self.trimmed = False
         self.repeat_left = None  # None until the first request check, then a character allowance
         self.repeat_limits = []
+        self.repeat_resume = None
         self.run_chars = 0
         self.word = None
         self.word_pending = False
@@ -8618,7 +8619,19 @@ class ReasoningLoopGuard:
 
     _siblings = frozenset(("error", "retract", "rollback", "reset", "replace",
                            "message", "text", "content", "tool_calls", "function_call",
-                           "reasoning", "reasoning_content", "refusal"))
+                           "reasoning", "reasoning_content", "refusal", "thinking", "partial_json",
+                           "signature", "tool_use", "tool_result", "content_block"))
+    # One Messages record can start a message, start a block or carry a
+    # delta. Mixing channels in the envelope or in the payload is ambiguous.
+    _envelope = (_siblings - {"message", "content_block"}) | {"choices"}
+    _message_fields = (_siblings - {"content"}) | {"delta", "choices"}
+
+    @staticmethod
+    def _mixed(obj, keys):
+        # Ignore serializer placeholders, but always respect a reset.
+        return not keys.isdisjoint(obj) and any(
+            key in keys and (v is not None or key in ("retract", "rollback", "reset", "replace"))
+            for key, v in obj.items())
 
     def confirmed_abort(self, record):
         """A terminal SGLang chat chunk for the exact generation we asked to stop."""
@@ -8665,9 +8678,15 @@ class ReasoningLoopGuard:
             kind = event.get("type")
             if self.expected_model is not None and event.get("model", self.expected_model) != self.expected_model:
                 return None
+            if (self._mixed(event, self._envelope)
+                    or (event.get("message") is not None and kind != "message_start")
+                    or (event.get("content_block") is not None and kind != "content_block_start")
+                    or (event.get("delta") is not None and kind != "content_block_delta")):
+                return None
             if kind == "message_start":
-                message = event.get("message", {})
-                if (self.started or not isinstance(message, dict) or message.get("content")
+                message = event.get("message")
+                if (self.started or not isinstance(message, dict) or self._mixed(message, self._message_fields)
+                        or message.get("content") not in (None, [])
                         or message.get("role", "assistant") != "assistant" or message.get("stop_reason")
                         or (self.expected_model is not None and message.get("model") != self.expected_model)):
                     return None
@@ -8682,10 +8701,15 @@ class ReasoningLoopGuard:
                 index = event.get("index")
                 if type(index) is not int or index != 0:
                     return None
-                block = event.get("content_block", {})
-                return False if block.get("type") == "thinking" and not block.get("thinking") else None
-            delta = event.get("delta", {})
-            if kind != "content_block_delta" or delta.get("type") != "thinking_delta":
+                block = event.get("content_block")
+                if (not isinstance(block, dict) or block.get("type") != "thinking"
+                        or any(v not in (None, "") for k, v in block.items() if k != "type")):
+                    return None
+                return False
+            delta = event.get("delta")
+            if (kind != "content_block_delta" or not isinstance(delta, dict)
+                    or delta.get("type") != "thinking_delta"
+                    or any(v not in (None, "") for k, v in delta.items() if k not in ("type", "thinking"))):
                 return None
             channel, text = event.get("index"), delta.get("thinking")
             if type(channel) is not int or channel != 0:
@@ -8693,18 +8717,18 @@ class ReasoningLoopGuard:
         else:
             if self.expected_model is not None and event.get("model") != self.expected_model:
                 return None
-            if self.expected_id is not None and (event.get("id") != self.expected_id or not self._siblings.isdisjoint(event)
-                                                 or "delta" in event or event.get("object") != "chat.completion.chunk"):
+            if event.get("delta") is not None or self._mixed(event, self._siblings):
                 return None
-            if any(k in event for k in ("retract", "rollback", "reset", "replace")):
+            if self.expected_id is not None and (event.get("id") != self.expected_id
+                                                 or event.get("object") != "chat.completion.chunk"):
                 return None
             choices = event.get("choices")
             if not isinstance(choices, list) or len(choices) != 1:
                 return None
             item = choices[0]
-            if not isinstance(item, dict) or "message" in item:
+            if not isinstance(item, dict) or self._mixed(item, self._siblings):
                 return None
-            if self.expected_id is not None and ("index" not in item or not self._siblings.isdisjoint(item)):
+            if self.expected_id is not None and "index" not in item:
                 return None
             index = item.get("index", 0)
             if type(index) is not int or index != 0 or item.get("finish_reason") is not None:
@@ -8736,7 +8760,20 @@ class ReasoningLoopGuard:
                 self.word_pending = False
                 self.run_chars = 0
                 if self.repeat_left is not None:
-                    self.repeat_left = None if self.repeat_limits else 0
+                    if self.repeat_left and not self.repeat_limits:
+                        # A single record can finish part of a requested
+                        # run before a progress note. Charge the matching
+                        # prefix and retain credit only for that same cycle.
+                        lo, hi = 0, min(len(text), self.repeat_left)
+                        while lo < hi:
+                            mid = (lo + hi + 1) // 2
+                            if expected.startswith(text[:mid]):
+                                lo = mid
+                            else:
+                                hi = mid - 1
+                        if lo < self.repeat_left:
+                            self.repeat_resume = (self.tail[-p:], self.repeat_left - lo)
+                    self.repeat_left = None if self.repeat_limits or self.repeat_resume else 0
             elif self.repeat_left:
                 self.repeat_left = max(0, self.repeat_left - len(text))
             elif self.run_chars:
@@ -9352,7 +9389,7 @@ class ReasoningLoopGuard:
     # "times", "fois", log line, or number elsewhere in the conversation.
     _repeat_verb = re.compile(
         r"\b(?:repeat|recite|output|copy|quote|cite[rz]?|recopie[rz]?|r[ée]p[èée]te[rz]?|r[ée]cite[rz]?|"
-        r"ecris|ecrivez|[ée]crire|imprime[rz]?|repite|repita|ripeti|wiederhole|повтори)\b"
+        r"ecris|ecrivez|[ée]crire|[ée]crives|recopies|copies?|cites|r[ée]p[èée]tes|imprime[rsz]?|repite|repita|ripeti|wiederhole|повтори)\b"
         r"|重复|重複|繰り返")
     _count_units = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
                     "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "sept": 7, "huit": 8, "neuf": 9}
@@ -9373,18 +9410,20 @@ class ReasoningLoopGuard:
         r"(?:on|in) ([1-9]\d{0,5}) (?:(?:separate|identical) )?(?:lines|paragraphs)\b(?! of\b)"
         r"|\b(?:[ée]cris|[ée]crivez|recopie[rz]?|imprime[rz]?)(?:-l(?:a|es?)| la traduction| le résultat) "
         r"(?:sur|en) ([1-9]\d{0,5}) (?:lignes|paragraphes)\b(?! de\b)"
-        r"|\b(?:give me|print|write|output) ([1-9]\d{0,5}) identical (?:lines|paragraphs)\b"
-        r"|\b(?:donne[rz]?|écris|écrivez|imprime[rz]?) ([1-9]\d{0,5}) (?:lignes|paragraphes) identiques\b")
+        r"|\b(?:give me|print|write|output|create|generate|produce) ([1-9]\d{0,5}) identical (?:lines|paragraphs)\b"
+        r"|\b(?:donne[rz]?(?:-moi)?|[ée]cris|[ée]crivez|imprime[rz]?|cr[ée]e[rz]?|g[ée]n[èée]re[rz]?|produis(?:ez)?) ([1-9]\d{0,5}) (?:lignes|paragraphes) identiques\b")
     _instruction_lead = re.compile(
         r"(?:^|,|\b(?:and|then|et|puis)\b|\b(?:instruction|consigne|task)\s*:)"
-        r"\s*(?:(?:please|can you|could you|peux-tu|veuillez)\s+)?$"
+        r"\s*(?:(?:please|(?:can|could) you(?: please)?|now|i(?:['’]d like| would like| want) you to)\s+"
+        r"|(?:peux-tu |veuillez |maintenant |(?:je (?:voudrais|veux) |j['’]aimerais )?que tu )"
+        r"(?:me )?(?:l['’]|la |le |les )?)?$"
         r"|^\s*(?:traduce|traduci|übersetze)\b.*\b(?:y|e|und)\s*$"
         r"|(?:^|[，：]|然[后後])\s*[请請]?(?:把[^，。！？\n]{1,32})?$")
     _non_request = re.compile(
         r"\s*\b(?:why|how|what|pourquoi|comment|combien|(?P<negative>ne|n['’]|do not|don['’]t|never|no))\b")
 
     @classmethod
-    def _instruction_limits(cls, content, *, paragraphs=False):
+    def _instruction_limits(cls, content):
         blocks = content if isinstance(content, list) else [content]
         parts = [b.get("text") if isinstance(b, dict) and b.get("type", "text") == "text" else b for b in blocks]
         parts = [s for s in parts if isinstance(s, str) and s]
@@ -9410,13 +9449,11 @@ class ReasoningLoopGuard:
                 sample = re.sub(r"(?<![十百千])([一二三四五六七八九])([百千])(?=[回次遍])",
                                 lambda m: str("一二三四五六七八九".index(m[1])+1)
                                 + ("00" if m[2] == "百" else "000"), sample)
-            if paragraphs:
-                # Use the same clause, negation, and finite run checks as
-                # an ordinary "repeat N times" request. Permit emphasis
-                # and a wrapped number, but keep blank lines and lists.
-                sample = re.sub(r"(?<!\w)(\*\*|__)([^*_\n]{1,72})\1(?!\w)", r"\2", sample)
-                sample = re.sub(r"(?<=\w)[ \t]{0,8}\r?\n[ \t]{0,8}(?=[1-9]\d{0,5}\b)", " ", sample)
-                sample = cls._paragraph_count.sub(lambda m: "repeat " + m[m.lastindex] + " times", sample, 64)
+            # A reasoning draft may separate the requested lines with
+            # spaces. Bound the allowance by the instruction either way.
+            sample = re.sub(r"(?<!\w)(\*\*|__)([^*_\n]{1,72})\1(?!\w)", r"\2", sample)
+            sample = re.sub(r"(?<=\w)[ \t]{0,8}\r?\n[ \t]{0,8}(?=[1-9]\d{0,5}\b)", " ", sample)
+            sample = cls._paragraph_count.sub(lambda m: "repeat " + m[m.lastindex] + " times", sample, 64)
             # A dense list of counts must not monopolize the worker.
             count = runs = 0
             for match in itertools.islice(cls._repeat_count.finditer(sample), 64):
@@ -9426,8 +9463,15 @@ class ReasoningLoopGuard:
                 # Descriptions, negations and diagnostic questions are common here.
                 if not ((match[3] and not prefix.strip() and sample[match.end():].strip() in ("", "."))
                         or (match[2] and sample.startswith("繰り返して", match.end()))):
-                    verb = cls._repeat_verb.search(clause) or cls._emit_word.search(clause)
-                    lead = verb and cls._instruction_lead.search(clause[:verb.start()])
+                    # A noun such as "the output" can precede a real
+                    # instruction. Only a verb at a directive boundary counts.
+                    if re.match(r"\s*(?:steps to reproduce|[ée]tapes|sympt[oô]mes?|incident report)\s*:", clause):
+                        continue
+                    lead = None
+                    for verb in itertools.chain(cls._repeat_verb.finditer(clause), cls._emit_word.finditer(clause)):
+                        lead = cls._instruction_lead.search(clause[:verb.start()])
+                        if lead:
+                            break
                     tail = sample[match.end():match.end()+96]
                     # A negative preface can end before a new imperative
                     # ("No, write ..."). Never drop a diagnostic question.
@@ -9472,12 +9516,43 @@ class ReasoningLoopGuard:
         return (block.get("type") == "text" and isinstance(text, str)
                 and text[:128].lstrip().startswith("<system-reminder>"))
 
+    _layout_answer = re.compile(
+        r"(?:[àa] la suite|une? par ligne|one per line|in a row|on separate lines)"
+        r"(?:,? (?:sans num[ée]ros?|without numbering|please|merci))?[.!]?")
+
+    @classmethod
+    def _clarified_task(cls, messages, index, reply):
+        # Only an adjacent, explicit question about layout can carry
+        # forward a count. Never revive a task on a generic short reply.
+        if index < 2 or not isinstance(reply, str) or len(reply) > 80:
+            return None
+        if not cls._layout_answer.fullmatch(reply.strip().casefold()):
+            return None
+        ask, clarification = messages[index-2:index]
+        if (not isinstance(ask, dict) or ask.get("role") != "user"
+                or not isinstance(clarification, dict) or clarification.get("role") != "assistant"
+                or clarification.get("tool_calls") or clarification.get("function_call")):
+            return None
+        question = clarification.get("content")
+        if (isinstance(question, str) and len(question) <= 256 and question.rstrip().endswith("?")
+                and re.search(r"\b(?:par ligne|à la suite|per line|in a row|separate lines)\b", question.casefold())):
+            return ask.get("content")
+        return None
+
     def allow_requested_run(self, messages):
-        """Grant a finite allowance to each uninterrupted run, consuming the request once."""
+        """Grant a finite allowance, consuming the request once."""
         if self.flash or self.repeat_left is not None:
             return True
+        if self.repeat_resume:
+            cycle, left = self.repeat_resume
+            self.repeat_resume = None
+            same = len(cycle) == self.period and self.tail[-self.period:] in cycle + cycle
+            self.repeat_left = max(0, left - self.run_chars) if same else 0
+            self.run_chars = 0
+            return True
         if not self.repeat_limits:
-            for message in reversed(messages):
+            for index in reversed(range(len(messages))):
+                message = messages[index]
                 if not isinstance(message, dict) or (self.request_budget is not None and self.request_budget.expired()):
                     return False
                 if message.get("role") != "user":
@@ -9489,7 +9564,8 @@ class ReasoningLoopGuard:
                     content = [b for b in content if not self._tool_context(b)]
                     if not content:
                         continue
-                self.repeat_limits = self._instruction_limits(content, paragraphs="\n" in self.tail[-self.period:])
+                previous = self._clarified_task(messages, index, content)
+                self.repeat_limits = self._instruction_limits(content if previous is None else previous)
                 break
         self.repeat_left = 0
         if self.repeat_limits:
@@ -9686,7 +9762,7 @@ class ReasoningLoopGuard:
             value = None
             if isinstance(line, str) and 3 <= len(line) <= 224:
                 line = (line[:-1] if line.endswith("\n") else line).strip(" \t\r")
-                match = re.fullmatch(r'("?)((?:[A-Za-z]{1,12}[-_])?)[0-9]{1,32}\1'
+                match = re.fullmatch(r'("?)((?:[A-Za-z]{1,12}[-_]?)?)[0-9]{1,32}\1'
                                      r' {0,8}([,;\t])[ \t]{0,8}(.{1,160})', line)
                 if match and match[4].strip():
                     value = match[2], match[3], match[4].strip()
@@ -9736,8 +9812,12 @@ class ReasoningLoopGuard:
         # Translation of identical lines and run-length decoding can
         # legitimately generate a different repetitive passage.
         blocks = content if isinstance(content, list) else [content]
-        if 24 <= len(blocks) <= 2048 and ReasoningLoopGuard._table_run(blocks):
-            return True
+        if len(blocks) >= 24:
+            # Keep rows on both sides of a sample boundary together.
+            # Ignore a gap instead of joining unrelated rows across it.
+            for start in ({0, len(blocks)//2 - 1024, len(blocks)-2048} if len(blocks) > 2048 else (0,)):
+                if ReasoningLoopGuard._table_run(itertools.islice(blocks, start, start + 2048)):
+                    return True
         last, run = None, 0
         for block in blocks:
             text = block.get("text") if isinstance(block, dict) else block
