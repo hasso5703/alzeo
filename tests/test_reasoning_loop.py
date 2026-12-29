@@ -2311,6 +2311,48 @@ class ReasoningTest(unittest.TestCase):
                     if cut > 40:
                         self.assertFalse(guard.copies_request(dict(messages=turns)))
 
+    def test_long_excerpt_split_across_reads_with_a_reminder(self):
+        def read(content):
+            return dict(type="tool_result", content=content)
+
+        def label(value):
+            return dict(type="text", text=value)
+
+        for period, start, end in ((120, 35, 85), (480, 29, 86)):
+            cycle = "".join(chr(0x4e00 + i) for i in range(period))
+            guard = self.proxy.ReasoningLoopGuard(False)
+            self.assertTrue(guard.feed(chat(cycle * (15360 // period))))
+            for cut in (53, 65, 75):
+                first, rest = cycle[start:cut], cycle[cut:end]
+                for mode in ("plain", "blocks", "escaped"):
+                    a = ascii(first)[1:-1] if mode == "escaped" else first
+                    b = [label(rest[:3]), label(rest[3:])] if mode == "blocks" else rest
+                    left, right = read(a), read(b)
+                    note = label("Checking the next page now.")
+                    for split in (False, True):
+                        parts = ([left, note], [right]) if split else ([left, note, right],)
+                        history = [dict(role="user", content=p) for p in parts]
+                        with self.subTest(period=period, cut=cut, mode=mode, split=split):
+                            self.assertTrue(guard.copies_request(dict(messages=history)))
+                            right["content"] = "Different page."
+                            self.assertFalse(guard.copies_request(dict(messages=history)))
+                            right["content"] = b
+
+    def test_decoded_read_excerpt_ends_at_a_new_instruction(self):
+        cycle = "".join(chr(0x4e00 + i) for i in range(120))
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 120)))
+        reminder = dict(type="text", text="Use page numbers.")
+        first, middle, last = cycle[35:55], cycle[55:65], cycle[65:85]
+
+        for encoder in (str, lambda s: ascii(s)[1:-1], lambda s: json.dumps({"stdout": s})):
+            pages = [dict(type="tool_result", content=f) for f in (first, encoder(middle), last)]
+            turns = [dict(role="user", content=[page, reminder]) for page in pages]
+            self.assertTrue(guard.copies_request(dict(messages=turns)))
+            for text in ("New document.", [dict(type="text", text="Next document.")]):
+                separate = [*turns[:2], dict(role="user", content=text), turns[-1]]
+                self.assertFalse(guard.copies_request(dict(messages=separate)))
+
     def test_final_text_blocks_get_the_same_finite_allowance_as_strings(self):
         m = self.proxy
         cycle = "我需要仔细检查这个问题。 "

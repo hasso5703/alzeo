@@ -9161,6 +9161,7 @@ class ReasoningLoopGuard:
         literal_left = 524288
         fragments = []
         result_slots = set()
+        result_groups = [[]]
         result_changed = False
         envelope_left = 131072
 
@@ -9239,6 +9240,7 @@ class ReasoningLoopGuard:
                     if isinstance(item, str):
                         values.append(item)
             result_changed |= len(values) != start
+            result_groups[-1].append(len(fragments))
             result_slots.add(len(fragments))
             fragments.append(values[start:] or words)
             return True
@@ -9289,6 +9291,9 @@ class ReasoningLoopGuard:
             if remaining < 0:
                 return None
             user_parts = role == "user" and isinstance(content, list)
+            if role == "user" and result_groups[-1] and not any(
+                    isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
+                result_groups.append([])  # a new instruction ends the previous reads
             if role == "tool":
                 if not result_text(blocks):
                     return None
@@ -9435,13 +9440,16 @@ class ReasoningLoopGuard:
             if blocks:
                 extra.append({"role": "assistant", "content": blocks})
 
-        def ordered(spellings, results=False):
+        def ordered(spellings, results=False, indices=None):
             # Put decoded fragments back between the same plain turns.
             # Pack small adjacent fragments so one escaped word in a long
             # chat doesn't spend the field budget on thousands of copies.
             # Large documents stay by reference.
             small = []
-            for index, part in enumerate(fragments):
+            if indices is None:
+                indices = range(len(fragments))
+            for index in indices:
+                part = fragments[index]
                 if index in result_slots:
                     if not results:
                         continue
@@ -9468,9 +9476,15 @@ class ReasoningLoopGuard:
                 if user_slots:
                     add_view(ordered(spelling))
         if result_slots and (result_changed or user_slots):
-            add_view(ordered(decoded, results=True))
-            if alternate:
-                add_view(ordered(alternate, results=True))
+            spellings = (decoded, alternate) if alternate else (decoded,)
+            for spelling in spellings:
+                add_view(ordered(spelling, results=True))
+                # Match the raw result-only join for decoded pages too.
+                # Only a gap within a group needs another view.
+                if result_changed:
+                    for group in result_groups:
+                        if group and group[-1] - group[0] + 1 > len(group):
+                            add_view(ordered(spelling, results=True, indices=group))
         if edits:
             add_view(edits.get(i, v) for i, v in enumerate(values))
         # A finite repetition instruction is recognized only in the actual
@@ -9931,7 +9945,7 @@ class ReasoningLoopGuard:
                 # A trace may arrive in adjacent messages or tool results,
                 # each with its own text blocks. Carry only the compact
                 # suffix across their boundaries, never the whole trace.
-                carry = result_tail = excerpt_tail = ""
+                carry = result_tail = excerpt_tail = result_excerpt = ""
                 edge = max(map(len, excerpts), default=1) - 1
                 groups = [(iter(value), False)]
                 while groups:
@@ -9952,7 +9966,7 @@ class ReasoningLoopGuard:
                         # separately. Neither interrupts a quoted passage.
                         if not isinstance(block, dict) or (
                                 block.get("role") != "assistant" and block.get("type") not in IMAGE_BLOCKS):
-                            carry = result_tail = excerpt_tail = ""
+                            carry = result_tail = excerpt_tail = result_excerpt = ""
                         stack.append(block)
                         continue
                     if remaining is not None:
@@ -9963,9 +9977,9 @@ class ReasoningLoopGuard:
                         return True
                     stack.extend(v for k, v in block.items() if k != key)
                     in_result = in_result or block.get("type") == "tool_result"
-                    if result_tail and block.get("role") == "user":
+                    if (result_tail or result_excerpt) and block.get("role") == "user":
                         if not nested or not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in text):
-                            result_tail = ""  # a separate user instruction
+                            result_tail = result_excerpt = ""  # a separate user instruction
                     if nested:
                         groups.append((iter(text), in_result))
                         continue
@@ -9975,10 +9989,19 @@ class ReasoningLoopGuard:
                     # Like compact fragments, a raw excerpt may straddle
                     # two text blocks. Only the join needs another scan.
                     if edge:
+                        prefix = text[:edge]
                         if excerpt_tail:
-                            join = excerpt_tail + text[:edge]
+                            join = excerpt_tail + prefix
                             if any(s in join for s in excerpts):
                                 return True
+                        if in_result:
+                            # A reminder can interrupt the quoted excerpt
+                            # without being part of either page of a file.
+                            if result_excerpt and result_excerpt != excerpt_tail:
+                                join = result_excerpt + prefix
+                                if any(s in join for s in excerpts):
+                                    return True
+                            result_excerpt = (result_excerpt + text[-edge:])[-edge:]
                         excerpt_tail = (excerpt_tail + text[-edge:])[-edge:]
                     # Preserve the ordinary text order as well as a suffix
                     # of just the results. A client can insert a reminder
