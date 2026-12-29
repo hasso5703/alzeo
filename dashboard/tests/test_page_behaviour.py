@@ -4599,10 +4599,90 @@ class MultiSparkOverview(unittest.TestCase):
         const retry = !!find('Retry request', card) && withdraw.isConnected && document.activeElement === withdraw;
         pollReply = {status:'pending'}; await tick();
         const pending = !find('Retry request', card) && withdraw.isConnected && document.activeElement === withdraw;
-        report({offline, replaced, changed, retry, pending, calls:actions.length});
+        pollReply = {status:'connected', data}; await tick();
+        const approved = !find('Retry request', card) && withdraw.isConnected && document.activeElement === withdraw;
+        report({offline, replaced, changed, retry, pending, approved, calls:actions.length});
         """)
         self.assertEqual(r, {"offline": True, "replaced": True, "changed": True,
-                             "retry": True, "pending": True, "calls": 0})
+                             "retry": True, "pending": True, "approved": True, "calls": 0})
+
+    def test_release_and_disable_warn_when_the_remote_job_is_unknown(self):
+        r = run(self, self.PILOT + """
+        roster.peers.shift();  // only studio can trigger the warning
+        data.job = {id:'b'.repeat(32), target, state:'stopping', own:true, elapsed:2};
+        await tick();
+        const warnings = [], release = find('Release control', select.closest('.ms-controls'));
+        window.confirm = text => { warnings.push(text); return false; };
+        pollReply = {error:'offline'}; await tick();
+        release.click(); await __settle();
+        $('ms-enable').click(); await __settle();
+        const offline = [warnings.length, actions.length];
+        data.job = null; pollReply = null; await tick();
+        choose(); $('ms-submit').click(); await __settle(); await tick();
+        const uncertain = !!find('I checked this Spark');
+        release.click(); await __settle();
+        report({offline, uncertain, warnings, calls:actions.map(r => r.body?.op || r.op)});
+        """)
+        self.assertEqual(r["offline"], [2, 0], r)
+        self.assertTrue(r["uncertain"], r)
+        self.assertEqual((len(r["warnings"]), r["calls"]), (3, ["run"]), r)
+        self.assertTrue(all("without a running model" in w for w in r["warnings"]), r)
+
+    def test_revoke_keeps_focus_and_updates_the_warning_as_a_change_starts_and_ends(self):
+        r = run(self, self.PILOT + """
+        const peer = roster.peers[1];
+        peer.incoming = {marker:'a'.repeat(32), state:'connected', changing:false};
+        await tick();
+        const revoke = find('Revoke control');
+        revoke.focus();
+        let warnings = 0;
+        window.confirm = () => { warnings++; return false; };
+        const steps = [];
+        for (const changing of [true, false]){
+          peer.incoming = {...peer.incoming, changing};
+          await tick();
+          const current = find('Revoke control');
+          steps.push([revoke.isConnected && document.activeElement === revoke,
+                      current.parentNode.textContent.includes('without a running model')]);
+          current.click(); await __settle();
+          steps.at(-1).push(warnings, actions.length);
+        }
+        report({steps, calls:actions.map(r => r.op)});
+        """)
+        self.assertEqual(r, {"steps": [[True, True, 1, 0], [True, False, 1, 1]], "calls": ["deny"]})
+
+    def test_apply_cannot_race_a_release_under_review(self):
+        r = run(self, self.PILOT + """
+        const fetchBefore = __fetch;
+        let finish;
+        __fetch = (url, init) => {
+          if (url === '/api/sparks' && init.body && JSON.parse(init.body).request.body?.op === 'release')
+            return new Promise(resolve => { finish = () => resolve(__response(200, {status:'released'})); });
+          return fetchBefore(url, init);
+        };
+        choose();
+        find('Release control', select.closest('.ms-controls')).click(); await __settle();
+        const locked = isOff('ms-submit');
+        $('ms-submit').click(); await __settle();
+        const stayed = !$('ms-plan').hidden;
+        finish(); await __settle();
+        report({locked, stayed, after:isOff('ms-submit'), calls:actions.length, sent:txt('ms-sent')});
+        """)
+        self.assertEqual(r, {"locked": True, "stayed": True, "after": True, "calls": 0, "sent": ""})
+
+    def test_disabling_discards_the_choice_even_if_the_next_read_fails(self):
+        r = run(self, self.PILOT + """
+        roster.peers.shift(); await tick();
+        select.value = target; select.onchange();
+        const fetchBefore = __fetch;
+        __fetch = (url, init) => url === '/api/sparks' && !init.body ? __response(503, {}) : fetchBefore(url, init);
+        ack = {status:'disabled'};
+        $('ms-enable').click(); await __settle(); await tick(1);
+        report({calls:actions.map(r => r.op), sent:txt('ms-sent'), closed:$('ms-plan').hidden && isOff('ms-review')});
+        """)
+        self.assertEqual(r["calls"], ["disable"], r)
+        self.assertTrue(r["closed"], r)
+        self.assertIn("Controls off", r["sent"], r)
 
     def test_consent_focus_does_not_transfer_to_a_new_request_or_peer(self):
         r = run(self, self.PILOT + """

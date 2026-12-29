@@ -49,7 +49,7 @@ const sparkControls = (() => {
   const announce = msg => show($('ms-sent'), msg);
   const action = (label, run, primary = false) => {
     const b = el('button', primary ? 'btn primary' : 'btn', label);
-    b.type = 'button'; b.addEventListener('click', run);
+    b.type = 'button'; b.addEventListener('click', event => { if (b.isConnected) run(event); });
     return b;
   };
   function rowFor(item){
@@ -115,10 +115,14 @@ const sparkControls = (() => {
     return roster?.enabled && (uncertain.size || progress(roster.local?.job) ||
       roster.peers?.some(p => progress(live.get(p.link)?.data?.job)));
   }
+  function resetControls(){
+    selected.clear(); live.clear(); alerts.clear(); uncertain.clear(); plan = null;
+  }
   async function refresh(){
     if (!needed()) return;
     if (update){ schedule(300); return; }
     update = true;
+    const previous = roster;
     const limit = new AbortController();
     const timeout = setTimeout(() => limit.abort(), 6500);
     try {
@@ -126,10 +130,9 @@ const sparkControls = (() => {
       if (response.status === 401){ login(); return; }
       if (!response.ok) throw new Error();
       const next = await response.json();
+      if (roster !== previous) return;  // A disable was confirmed during this read.
       if (typeof next?.enabled !== 'boolean') throw new Error();
-      if (roster?.marker && roster.marker !== next.marker){
-        selected.clear(); live.clear(); alerts.clear(); uncertain.clear(); plan = null;
-      }
+      if (roster?.marker && roster.marker !== next.marker) resetControls();
       roster = next; rosterAt = performance.now(); lastError = '';
       const keep = new Set([next.marker, ...(next.peers || []).map(p => p.link)]);
       for (const map of [live, alerts, uncertain]) for (const id of map.keys()) if (!keep.has(id)) map.delete(id);
@@ -160,11 +163,11 @@ const sparkControls = (() => {
       if (reading) await reading;
       const result = await send(req);
       if (req.body?.op === 'run' && !refused(result)) uncertain.set(row.link, req.body);
+      if (req.body?.op === 'release') live.delete(row.link);
       if (result.error) {
         alerts.set(row.link, errorText(result.error));
       } else {
         if (result.data && row.peer) remember(row.peer, result);
-        if (req.body?.op === 'release') live.delete(row.link);
         if (['denied','expired'].includes(result.status) && req.op === 'remote')
           alerts.set(row.link, result.status === 'expired' ? hint.expired : hint.declined);
       }
@@ -189,12 +192,16 @@ const sparkControls = (() => {
     box.append(consent, load, select, help, here, line, commands, error); host.append(box);
     return {box, consent, load, line, select, help, here, commands, commandButtons: new Map(), error};
   }
-  function interruptWarning(){
-    return 'A change is in progress. A Spark may be left without a running model. Continue?';
+  function unknownChange(row){
+    return uncertain.has(row.link) || (!row.data && (row.local || ['connected','releasing'].includes(row.out?.state)));
+  }
+  function interruptWarning(unknown = false){
+    return (unknown ? 'A change may still be in progress.' : 'A change is in progress.') +
+      ' A Spark may be left without a running model. Continue?';
   }
   function makeCommand(label, name){
     const entry = {};
-    entry.button = action(label, () => { if (entry.button.isConnected) entry.run(); });
+    entry.button = action(label, () => entry.run());
     entry.button.setAttribute('aria-label', label + ' · ' + name);
     return entry;
   }
@@ -202,26 +209,30 @@ const sparkControls = (() => {
     const p = row.peer, incoming = p?.incoming;
     const area = parts.consent, buttons = parts.commands;
     // Keep focused consent buttons mounted while polling the other direction.
-    const consentKey = JSON.stringify([row.link, row.name, incoming]);
+    const consentKey = JSON.stringify([row.link, row.name, incoming?.marker, incoming?.state, incoming?.code]);
+    parts.changing = !!incoming?.changing;
     if (consentKey !== parts.consentKey){
       parts.consentKey = consentKey;
       area.replaceChildren();
       if (incoming && ['pending','connected'].includes(incoming.state)){
         const decide = op => issue(row, {op, name: p.name, link: p.link, marker: incoming.marker, body: null});
-        const text = incoming.state === 'pending'
-          ? 'Match ' + incoming.code + ' on ' + p.name + '. Allow it to change installed text models here for up to 4 hours?'
-          : incoming.changing ? p.name + ' requested the change in progress here. Revoking control can leave this Spark without a running model.'
-          : p.name + ' can change models here. You can revoke control at any time.';
-        area.append(el('p', null, text));
+        area.append(el('p'));
         if (incoming.state === 'pending'){
+          setText(area.firstChild, 'Match ' + incoming.code + ' on ' + p.name +
+            '. Allow it to change installed text models here for up to 4 hours?');
           area.append(action('Allow control', () => decide('approve'), true),
                       action('Decline', () => decide('deny')));
         } else area.append(action('Revoke control', () => {
-          if (!incoming.changing || window.confirm(interruptWarning())) decide('deny');
+          if (!parts.changing || window.confirm(interruptWarning())) decide('deny');
         }));
       }
       for (const b of area.querySelectorAll('button')) b.setAttribute('aria-label', b.textContent + ' · ' + row.name);
       area.hidden = !area.childElementCount;
+    }
+    if (incoming?.state === 'connected'){
+      setText(area.firstChild, parts.changing
+        ? p.name + ' requested the change in progress here. Revoking control can leave this Spark without a running model.'
+        : p.name + ' can change models here. You can revoke control at any time.');
     }
     // Keep each command mounted when a sibling appears or disappears. The
     // same button must still check the latest job before releasing control.
@@ -240,15 +251,16 @@ const sparkControls = (() => {
     if (p){
       const ask = () => issue(row, remote(p, {op:'offer'}));
       const end = () => {
-        if (!active || !job.own || window.confirm(interruptWarning()))
-          issue(row, remote(p, {op:'release'}));
+        const unknown = unknownChange(rowFor(row));
+        if ((unknown || (active && job.own)) && !window.confirm(interruptWarning(unknown))) return;
+        issue(row, remote(p, {op:'release'}));
       };
       if (!row.out || ['expired','denied'].includes(row.out.state)){
         add('Request control', ask);
       } else if (row.out.state === 'releasing'){
         add('Retry release', end);
       } else {
-        if (row.out.state === 'pending' && row.status !== 'pending') add('Retry request', ask);
+        if (row.out.state === 'pending' && !['pending','connected'].includes(row.status)) add('Retry request', ask);
         add(row.out.state === 'pending' ? 'Withdraw request' : 'Release control', end);
       }
     }
@@ -393,7 +405,7 @@ const sparkControls = (() => {
     if (!plan) return false;
     return plan.every(v => {
       const row = all.find(x => x.id === v.id);
-      return current(row, v) && (!v.box?.checked || v.total === interruptible(row));
+      return !switching.has(v.link) && current(row, v) && (!v.box?.checked || v.total === interruptible(row));
     });
   }
   function draw(){
@@ -417,7 +429,7 @@ const sparkControls = (() => {
     for (const [id,item] of selected){
       if (!current(all.find(o => o.id === id), item) && !plan){
         selected.delete(id);
-        if (!submitting) announce('Selection changed on ' + item.name + '. Review that Spark again.');
+        if (!submitting) announce('Selection cleared on ' + item.name + '. Review that Spark again.');
       }
     }
     if (enabled) for (const row of all) machine(row);
@@ -521,12 +533,19 @@ const sparkControls = (() => {
     $('ms-enable').addEventListener('click', async () => {
       if (submitting || !roster) return;
       const enabled = roster.enabled;
-      if (enabled && (uncertain.size || rows().some(r => progress(r.data?.job))) &&
-          !window.confirm(interruptWarning())) return;
+      if (enabled){
+        const all = rows(), unknown = uncertain.size > 0 || all.some(unknownChange);
+        if ((unknown || all.some(r => progress(r.data?.job))) && !window.confirm(interruptWarning(unknown))) return;
+      }
       submitting = true; draw();
       const result = await send({op: enabled ? 'disable' : 'enable'});
       if (result.error) announce(errorText(result.error));
-      else announce(enabled ? 'Controls off. Check any change already sent on its Spark.' : '');
+      else if (result.status === 'disabled'){
+        resetControls();
+        roster = {enabled:false};
+        announce('Controls off. Check any change already sent on its Spark.');
+        draw();
+      } else announce('');
       submitting = false;
       schedule();
     });
