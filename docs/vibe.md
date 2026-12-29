@@ -64,6 +64,12 @@ reasoning_field_name = "reasoning"
 
 When you see `reasoning_loop`, check the last completed action. Ask Vibe to resume from that point using a different approach and to leave finished work alone. Check pending tool effects before approving another action.
 
+If you already use Vibe, an Alzeo update normally refreshes its managed
+profile. If you use a separate `VIBE_HOME`, run `./clients/vibe-gen.py`
+from the updated checkout in the same shell you use for Vibe.
+Start a new Vibe session to pick up the change. The profile needs the
+`X-Alzeo-Vibe-Retry` header described above to recognize an immediate retry.
+
 Vibe CLI 3.2.9 can automatically repeat a request after a stream error.
 With the generated profile and the loopback proxy, an identical retry after
 a reported loop gets HTTP 400 with `reasoning_loop` before it reaches the
