@@ -125,7 +125,9 @@ Served model names: `qwen3.8-27b` (27B lane, both context modes),
 `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214 lane, beta). Send the name, not the checkpoint path. A client set up for one lane
 keeps working on another: SGLang answers any name, and on the vLLM lanes, whose vLLM
 refuses a model it does not serve, the proxy gives such a request the served name
-(proxy v6.37).
+(proxy v6.37). Routing a request and checking for a loop use different rules.
+For an opt-in [SGLang reasoning check](#what-the-guard-checks), send the exact
+served model name. An alias can still get an answer without that check.
 
 The Kolibri lane (vLLM, [docs/kolibri-lane.md](kolibri-lane.md)) differs from the
 Qwen lanes in three things a client sees: its reasoning comes in the `reasoning` field
@@ -285,6 +287,123 @@ chunked`, as .NET's `PostAsJsonAsync` and streaming gateways send it) is read
 since v6.63, under the same ceilings. A gateway that relays many users from
 one machine may need a higher `PROXY_MAX_CONN_PER_ADDRESS`, set in a drop-in as
 below (`0` turns a ceiling off).
+
+## When a client reports a reasoning loop
+
+A `reasoning_loop` error means Alzeo stopped the affected generation and left the
+engine running. The error includes an instruction to resume. Some clients show
+only a generic connection error, which can have other causes. Check which actions already finished, especially
+if a tool might have written a file or sent a request. Then send one new message
+in the same session, for example
+
+> Resume from the last verified result. You were repeating your reasoning.
+> Use a different approach. Check the effects of completed actions and do
+> not repeat them.
+
+The guard never resubmits the request or runs tools. The client controls any
+retry. When you select Nano, the local Claude launcher disables the fallback to a non-streaming request,
+including on ordinary stream failures. For Vibe CLI, see
+[how the generated profile handles an immediate retry](vibe.md#if-vibe-reports-a-reasoning-loop).
+If a second attempt loops, inspect the task and context before continuing.
+
+### What the guard checks
+
+- The default applies to Mistral 5 Nano on vLLM, on `/v1/chat/completions` and
+  `/v1/messages`. The engine must advertise only `mistral-5-nano` and confirm
+  that name in each OpenAI chunk or in the Anthropic message start. Ambiguous
+  model lists, missing identity and lane changes that yield another name
+  disable intervention. A client alias alone cannot enable the guard.
+  The request to the engine must explicitly stream a single choice and
+  fit in 4 MiB. The guard does not inspect
+  non-streaming replies or the Responses API.
+- It looks for a continuous exact cycle of 12 to 2,048 characters in the
+  explicit reasoning channel. At least 8,192 characters and six repeats
+  must match, including numbers, punctuation and whitespace. It checks for
+  copied text and repetitive tasks, including repeated translation rows and
+  run-length instructions, before stopping. For some explicit repetition
+  requests the guard waits for the requested number of copies. A short
+  instruction like `Repeat 750 times: <phrase>` can span plain text blocks
+  in the last user turn. That allowance can survive a progress note in the
+  same run. It does not cover every way to phrase a request or detect a
+  change of task.
+  A copied trace can span several user messages or tool results, even if
+  the agent requested the fragments in separate turns. The guard checks
+  quoted Unicode text such as `\u4e2d` as well. The guard lets the stream
+  continue if a message containing such an escape exceeds 65,536 characters
+  or if those messages together exceed 524,288 characters. Tool results
+  have separate limits. The copy check also limits CPU time and the
+  number of escapes and content blocks it can examine.
+  Visible answers, tool calls,
+  mixed channels and ambiguous events end monitoring for that stream.
+- A background worker checks reasoning as the proxy forwards the stream.
+  After a match on a request larger than 512 KiB, a second worker checks
+  for copies and processes subsequent events for that stream in order.
+  Both workers use bounded queues. If a worker cannot start, drops an
+  event or runs out of time to check the request, the stream continues
+  without the guard. Once a newer event reaches the relay, an old match
+  cannot stop the stream.
+  The guard keeps a short reasoning window in memory. It never writes the
+  passage or the prompt to the journal.
+- This can miss paraphrases or shorter cycles. A legitimate highly repetitive
+  task can still look like a loop. To disable the stop, set
+  `ALZEO_REASONING_GUARD=off` in the proxy service environment. The separate
+  `ALZEO_OBSERVE_REASONING_LOOPS=1` option logs potential repeated word
+  patterns without their text. It never triggers a stop on its own.
+
+On Flash-Next with SGLang, the three NVFP4 variants share the served name
+`qwen3.8-flash-next`. To observe a suspected loop, set
+`ALZEO_OBSERVE_REASONING_LOOPS=1` in the proxy service environment and
+restart the proxy. The observer also recognizes a single two-letter word
+in uppercase ASCII repeated with one space between copies. It requires
+at least 8,192 matching characters from the start of one chat reasoning
+channel (`reasoning_content` or `reasoning`). The journal reports a period
+of one word once per stream. An intentional repetition or a copied trace
+can produce the same signal. The observer never cancels a request.
+
+To try stopping loops on these three variants, set
+`ALZEO_FLASH_REASONING_GUARD=1` in the proxy service environment.
+This opt-in experiment covers streaming chat completions. It also checks
+for one two-letter uppercase word repeated at least 3,072 times with a
+single space between words. The run must start the reasoning or follow
+an earlier burst of the same word. Once it detects that pattern, the
+guard waits for another eight copies in subsequent reasoning events
+before requesting a stop. A single block followed by an answer can
+therefore pass through. The guard checks for copied input,
+repetition instructions and structured output. If the context is
+ambiguous or the check runs out of time, the stream continues. A large
+chunk that already shows new progress can also prevent a stop. The
+two-letter rule does not apply to Nano.
+
+### Which streams can stop
+
+Chat means `/v1/chat/completions`. Messages means `/v1/messages`.
+All rows require streaming, one advertised model and a matching response.
+The experimental settings enable checks on the listed routes. Each engine
+and client can still differ in what reasoning it sends.
+
+| Engine and model | Routes | Proxy service setting |
+| --- | --- | --- |
+| vLLM, Mistral 5 Nano | Chat and Messages | On by default |
+| Other vLLM text models | Chat and Messages | `ALZEO_REASONING_GUARD=on` |
+| TensorFold, Qwen4 FP8 and Cyber-Frost | Chat and Messages | `ALZEO_QWEN4_REASONING_GUARD=1` |
+| SGLang, Qwen4 35B | Chat only | `ALZEO_QWEN4_REASONING_GUARD=1` |
+| SGLang, Flash-Next NVFP4 | Chat only | `ALZEO_FLASH_REASONING_GUARD=1` |
+
+These settings apply when the proxy next starts. Other engines and routes
+continue without intervention. `ALZEO_REASONING_GUARD=off` disables all stops
+by this guard.
+
+For SGLang, use the exact served name in `model` and omit `x-override-rid`.
+The guard checks the model and the full proxy-issued request ID throughout
+the stream. An HTTP 200 from the abort endpoint only acknowledges the
+request. The proxy reports a loop only if the matching stream confirms the
+abort within `ABORT_TIMEOUT_S` (five seconds by default). A normal finish
+still reaches the client. A late or ambiguous abort can end the stream
+without a `reasoning_loop` error.
+
+For other models using Claude local, set
+`CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` in the launch environment
+to avoid an automatic non-streaming retry.
 
 ## Measured on the reference box
 

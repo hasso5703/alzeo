@@ -10,7 +10,9 @@ On a box that has both the lane and the `vibe` command, the installer, an update
 vibe --model mistral-5-nano-local
 ```
 
-The lane has to be the one that serves. While another one is loaded, that one answers under this name.
+Load Nano first. If another lane is active, it can answer under the Nano name.
+An SGLang lane can accept this alias without checking for a reasoning loop.
+See [which streams can stop](clients.md#which-streams-can-stop).
 
 Without a Mistral account, make it your default first: Vibe checks the key of the default model before it reads `--model`. Put this line in `~/.vibe/config.toml`, above any `[section]`:
 
@@ -29,6 +31,7 @@ One file, `~/.vibe/config.d/alzeo.toml`. Vibe reads that folder beneath your `co
 |---|---|---|
 | `api_base` | the box's proxy, `http://127.0.0.1:30001/v1` unless you moved it | the address the other clients use |
 | `credential_command` | reads `~/.config/qwen38/api-key` | no copy of the key, and a new key is picked up |
+| `extra_headers` | `X-Alzeo-Vibe-Retry` set to `terminal-v1` | lets the local proxy identify a retry of an interrupted reasoning loop |
 | `reasoning_field_name` | `reasoning` | vLLM's name for the model's thoughts. Vibe shows them and sends them back with each tool round |
 | `thinking`, `thinking_levels` | `max`, out of `low`, `high` and `max` | the effort of the [published result of Vibe with this model](https://artificialanalysis.ai/agents/coding-agents/mistral-vibe) (preview build `3.2.7-w5rc1-nano-max`). pi starts at `high` |
 | `max_context_length` | the window the installed unit serves | follows a change of window |
@@ -56,6 +59,29 @@ reasoning_field_name = "reasoning"
 ```
 
 `python3 clients/vibe-gen.py --dry-run` says what a run would change. `--remove` takes the file away, as removing the lane does.
+
+## If Vibe reports a reasoning loop
+
+When you see `reasoning_loop`, check the last completed action. Ask Vibe to resume from that point using a different approach and to leave finished work alone. Check pending tool effects before approving another action.
+
+If you already use Vibe, an Alzeo update normally refreshes its managed
+profile. If you use a separate `VIBE_HOME`, run `./clients/vibe-gen.py`
+from the updated checkout in the same shell you use for Vibe.
+Start a new Vibe session to pick up the change. The profile needs the
+`X-Alzeo-Vibe-Retry` header described above to recognize an immediate retry.
+
+Vibe CLI 3.2.9 can automatically repeat a request after a stream error.
+With the generated profile and the loopback proxy, an identical retry after
+a reported loop gets HTTP 400 with `reasoning_loop` before it reaches the
+engine again. A manual resend can also match. Change the instruction to resume.
+
+This applies to a local `POST /v1/chat/completions` without query parameters,
+with the profile's retry marker, one authorization header, the same credential,
+the same Vibe session ID and an identical request body of at most 4 MiB.
+
+The proxy keeps one keyed fingerprint per stopped generation in memory. Each can match once within ten seconds. Expired entries are cleared on a later check. The proxy checks only receipts already issued when it starts parsing the request line, before reading headers and body. This boundary is per request, including on a reused connection. It cannot establish when the client sent the request. If two identical requests overlap and both stop, each gets its own retry check. The proxy keeps at most 256 fingerprints and strips the marker before forwarding. A provider you define yourself, a remote connection or a changed request can take a different retry path.
+
+If another box serves the request, the local proxy can recognize a complete loop error from a peer running the same guard. It performs the same one-time retry check locally. A truncated event or a different error format may leave Vibe to handle its own retry.
 
 ## What still leaves the box
 

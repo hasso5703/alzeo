@@ -4914,6 +4914,15 @@ WATCHED_FROM_S = 15.0          # a start seen this soon after it began was watch
 _SECRETS = re.compile(r"""((?:api[-_]?key|token|secret|password)["']?\s*[=:]\s*["']?)[^\s"',)}]+|\bhf_[A-Za-z0-9]{20,}""", re.I)
 
 
+# Terminal CSI sequences include colours and other display attributes. A
+# single value can span colour runs. Work on plain text before masking it.
+_TERMINAL_CSI = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]")
+
+
+def plain_log_text(text: str) -> str:
+    return _TERMINAL_CSI.sub("", text)
+
+
 def masked_line(line: str) -> str:
     key = api_key()
     if key:
@@ -9755,9 +9764,49 @@ def job_smoke(job: Job):
         {"ok": ok, "reply": txt[:80], "seconds": round(time.time() - t0, 1)}
 
 
+def _diagnostic_text(text: str, key: str, *, structured: bool) -> str:
+    def clean(value):
+        if isinstance(value, str):
+            return plain_log_text(value).replace(key, "<masked>")
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        if isinstance(value, dict):
+            # Keep every entry, including an existing unstyled label
+            # that matches one we have just normalised.
+            result = {}
+            suffix = {}
+            for name, item in value.items():
+                label = clean(name)
+                dest = label
+                while dest in result or (dest != name and dest in value):
+                    suffix[label] = suffix.get(label, 1) + 1
+                    dest = f"{label} ({suffix[label]})"
+                result[dest] = clean(item)
+            return result
+        return value
+
+    # JSON escapes control characters. Clean the strings themselves, so
+    # a consumer of the JSON sees the same text as a reader of the logs.
+    if structured:
+        return json.dumps(clean(json.loads(text)), indent=1)
+    return clean(text)
+
+
 def job_diag_bundle(job: Job):
     import tarfile
     import tempfile
+
+    def current_key():
+        try:
+            return api_key()
+        except UnicodeError:
+            return ""
+
+    cannot_mask = (False, ["Could not verify the current API key. No diagnostics bundle written."],
+                   {"ok": False})
+    key = current_key()
+    if not key:
+        return cannot_mask
     ts = time.strftime("%Y%m%d-%H%M%S")
     out = Path.home() / f"qwen38-diag-{ts}.tar.gz"
     with tempfile.TemporaryDirectory() as td:
@@ -9814,24 +9863,29 @@ def job_diag_bundle(job: Job):
                 info.pop(f, None)
             (tdp / "server-info.json").write_text(json.dumps(info, default=str, indent=1))
         except Exception as e:  # noqa: BLE001
-            (tdp / "server-info.json").write_text(json.dumps({"error": str(e)[:200]}))
+            # Shorten the message only after masking the whole field.
+            error = _diagnostic_text(str(e), key, structured=False)
+            (tdp / "server-info.json").write_text(json.dumps({"error": error[:200]}))
         launch = CONFIG_DIR / "launch-flash.sh"
         if launch.exists():
             txt = re.sub(r'--api-key "\$\(cat [^)]*\)"', '--api-key <masked>', launch.read_text())
             (tdp / "launch-flash.sh").write_text(txt)
-        # scrub the key VALUE everywhere: SGLang prints api_key=... in its
-        # ServerArgs banner, which lands in docker logs and the journal
-        key = api_key()
+        # Always normalise first, including unlabelled text in a container
+        # log. Finish every member before opening the archive for writing.
         for f in tdp.iterdir():
             txt = f.read_text(errors="replace")
-            if key and key in txt:
-                f.write_text(txt.replace(key, "<masked>"))
+            masked = _diagnostic_text(txt, key, structured=f.suffix == ".json")
+            if masked != txt:
+                f.write_text(masked)
+        if current_key() != key:
+            return cannot_mask
         with tarfile.open(out, "w:gz") as tar:
             for f in sorted(tdp.iterdir()):
                 tar.add(f, arcname=f"qwen38-diag-{ts}/{f.name}")
     size = out.stat().st_size
     add_event("action", f"diagnostics bundle written: {out.name}")
-    return True, [f"bundle written: {out} ({size / 1024:.0f} KB, API key masked)"], \
+    return True, [f"bundle written: {out} ({size / 1024:.0f} KB, current API key masked)",
+                  "Review the contents before sharing. Send only the relevant excerpt."], \
         {"ok": True, "path": str(out), "bytes": size}
 
 
@@ -12042,7 +12096,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # and the key is masked last, on the whole text, as before.
             lines, local = [], 0
             for at, ln in entries:
-                ln, rewritten = local_log_stamp(re.sub(r"\x1b\[[0-?;]*[@-~]", "", ln), at)
+                ln, rewritten = local_log_stamp(plain_log_text(ln), at)
                 lines.append(ln)
                 local += rewritten
             txt = "\n".join(lines)

@@ -67,6 +67,7 @@ class Generator(VibeBox):
         # vLLM names the field reasoning: under Vibe's default, reasoning_content, the thoughts were lost both ways
         self.assertEqual(provider, {"name": "alzeo-nano", "api_base": "http://127.0.0.1:30001/v1",
                                     "credential_command": ["head", "-n", "1", str(self.key)],
+                                    "extra_headers": {"X-Alzeo-Vibe-Retry": "terminal-v1"},
                                     "reasoning_field_name": "reasoning"})
         self.assertEqual((model["name"], model["provider"], model["alias"]), (NAME, "alzeo-nano", ALIAS))
         self.assertEqual((model["thinking"], model["thinking_levels"]), ("max", ["low", "high", "max"]))
@@ -129,6 +130,20 @@ class Generator(VibeBox):
         self.assertEqual((self.file.read_bytes(), self.file.stat().st_mtime_ns), (before, when))
         self.assertEqual({p: p.read_text() for p in mine}, mine)
         self.assertEqual({p for p in self.vibe.rglob("*") if p.is_file()}, {*mine, self.file})
+
+    def test_an_existing_managed_profile_picks_up_the_retry_marker(self):
+        self.gen()
+        current = self.file.read_text(encoding="utf-8")
+        old = "".join(line for line in current.splitlines(keepends=True)
+                      if not line.startswith("extra_headers"))
+        self.file.write_text(old, encoding="utf-8")
+        self.assertNotIn("extra_headers", self.read()["providers"][0])
+        (self.bindir / "vibe").unlink()  # A cockpit update need not have Vibe on its PATH.
+        self.gen("--dry-run")
+        self.assertEqual(self.file.read_text(encoding="utf-8"), old)
+        self.gen()
+        self.assertEqual(self.read()["providers"][0]["extra_headers"], {"X-Alzeo-Vibe-Retry": "terminal-v1"})
+        self.assertEqual(self.file.read_text(encoding="utf-8"), current)
 
     def test_a_file_of_that_name_it_did_not_write_is_the_users(self):
         self.file.parent.mkdir(parents=True)

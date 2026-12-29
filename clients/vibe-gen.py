@@ -65,6 +65,7 @@ def render(units, unit):
 [[providers]]
 name = {q(PROVIDER)}
 api_base = "http://127.0.0.1:{port}/v1"
+extra_headers = {{ "X-Alzeo-Vibe-Retry" = "terminal-v1" }}
 # the box's key, read when Vibe needs it: no copy here, and a new key is picked up
 credential_command = {q(["head", "-n", "1", str(key)])}
 # vLLM's name for the thoughts, which Vibe reads and sends back under it

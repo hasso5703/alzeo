@@ -280,10 +280,13 @@ themes.
   model, launcher) with the one action that writes there, fitting those limits
   to the pool the engine actually booted with, and the repo itself (version,
   branch, head, a dirty working tree, whether a newer release is out, by its title, and the links to its notes and to
-  those of the release that runs). There
-  is no panel for the API key, which is what you log in with (or a sign-in code; Settings has "Sign out on every
-  browser"); the diagnostics
-  bundle masks it.
+  those of the release that runs). The API key is used for login and has no display panel. You can also use a sign-in code and choose
+  **Sign out on every browser** in Settings.
+- **Diagnostics.** Tools saves a local archive with logs, system details and cockpit state. Alzeo removes
+  terminal colours before masking the current API key. If it cannot confirm the key, it cancels the export.
+  The archive can still contain private data such as paths and prompts. Keep it local, review the relevant
+  lines and share only a short excerpt with private values removed. After upgrading, generate a fresh
+  archive if you need one. Older files are unchanged.
 - **Checkpoints.** Library lists every lane's checkpoints, the text lanes', the image
   and video lanes', Kolibri's, the two Nemotron lanes' (their drafters too), Qwen3.8 Flash-Next FP4-Local's, Ornith's, the Qwen3.8 Flash-Next Unsloth GGUF lane's (its draft too), the NVIDIA Nemotron Transcribe lane's, the two Liquid AI lanes' (LFM2.5's draft too), the Inkling 2 Mini lane's, the Muse Glimmer 1.5 30B lane's (its assistant too), the Qwen4 35B-A3B lane's and Mistral 5 Nano's, in the caches the lanes read (each lane's unit says
   which), each revision pinned or stray, with what it holds on disk. A stray revision

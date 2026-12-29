@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.74.0 (2026-12-29): Stop a looping Nano request
+
+If Mistral 5 Nano repeats the same reasoning for long enough, the proxy
+can now stop that request and leave the model and other requests running.
+This is on by default for single-choice streams on Chat Completions and
+Messages with a separate reasoning channel. It does not cover the
+Responses API, non-streaming requests or repetitions in the visible answer.
+
+If you see `reasoning_loop`, check the last completed action before you
+[ask the client to continue](docs/clients.md#when-a-client-reports-a-reasoning-loop).
+The proxy never replays a tool call. The generated Vibe profile helps block
+an immediate identical retry. With Nano selected, the local Claude launcher
+also disables non-streaming fallback after ordinary stream failures.
+
+Short loops and paraphrases can slip through. For repetitive tasks, see
+[limits, the off switch and opt-in trials for other engines](docs/clients.md#what-the-guard-checks).
+
+The cockpit now masks the current API key in diagnostics even when a
+log uses terminal colours inside the value. It cancels the export if it
+cannot verify the key. Keep existing archives private and generate a
+fresh one after upgrading. Share only the lines you have reviewed.
+
 ## v1.73.12 (2026-12-29): Agent relay security fix and safer 27B and Flash-Next updates
 
 The Agent tab now masks the box's API key consistently in OpenCode

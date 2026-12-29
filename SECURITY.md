@@ -165,9 +165,15 @@ no wildcards (a glob on `sed` arguments is root without any file to write), and
 two CI steps hold it: no wildcard or regular expression (`*`, `?`, `[`, `^`) on any allowlist line, and every privileged call in
 `switch-model.sh` cross-checked against the template. The cockpit process
 runs unprivileged; login is the serving API key; a per-session HMAC cookie
-gates everything else; the diagnostic bundle masks the API key in every
-member, and a test builds a real tarball and greps it rather than trusting
-the masking code.
+gates everything else.
+
+**Diagnostics.** The cockpit writes a local archive. It removes terminal
+colours before masking the current API key in text and JSON. It cancels
+the export if it cannot read the key or if the value differs between its
+two checks. Logs can still contain private details and older credentials.
+Keep the archive private. Review and redact any excerpts before sharing
+them. If a key may have been disclosed, replace it and use **Sign out on
+every browser** in the cockpit settings.
 
 **The agent relay (`dashboard/agent_relay.py`, :30091 by default)** is the
 only thing that reaches `opencode serve`: it requires a valid cockpit session

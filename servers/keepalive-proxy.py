@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.80). No content logging. The proxy adapts
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.81). No content logging. The proxy adapts
 requests an engine would reject or misread (role 4 and the translations below). Two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
-Ten roles, nothing else:
+Eleven roles:
 1. fill the silences of the SSE stream (SGLang's tool-call parser buffers the
    arguments: 127 s of measured silence for a 400-line file write) by injecting
    the OFFICIAL Anthropic "ping" event every KEEPALIVE_S seconds on the
@@ -62,8 +62,16 @@ Ten roles, nothing else:
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
 
+11. stop a sustained verbatim reasoning cycle on eligible streams, report it as an error
+    and let the client decide how to resume (v6.81, docs/clients.md).
+
+v6.81: ReasoningLoopGuard checks explicit reasoning on Nano in a bounded worker. Other vLLM lanes and Qwen4 are
+opt-in. A full queue or an ambiguous event ends the check for that stream. The relay owns cancellation and only acts
+on a fresh match. The proxy does not replay a request or call a tool.
+
 v6.80: on Nano's Responses route, join text-only parts within one item, including function results and multipart assistant
 history. Keep developer instructions after complete tool groups in place with a separate empty user turn (nano_responses).
+
 v6.79: distinguish failed and incomplete Responses streams in the traffic log on this box and its peer.
 Relay LF and CRLF events as soon as the event boundary arrives, including across reads.
 
@@ -708,6 +716,7 @@ before relaying them at once: measured 2026-08-23, median inter-event gap 0 ms
 / max 1307 ms through the proxy vs a steady 118 ms direct. read1() returns as
 soon as bytes are available, so the stream stays token by token.
 """
+import weakref
 import base64, collections, concurrent.futures, errno, hashlib, hmac, http.client, io, ipaddress, itertools, json, math, os, queue, re, select, socket, ssl, string, subprocess, sys, threading, time, urllib.parse, urllib.request, urllib.error, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -4532,13 +4541,7 @@ def _vllm_facts(key, timeout):
     text = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "replace")
     req = urllib.request.Request(UPSTREAM + "/v1/models", headers={"Authorization": f"Bearer {key}"})
     models = json.loads(urllib.request.urlopen(req, timeout=timeout).read().decode()).get("data")
-    rows = [m for m in (models or []) if isinstance(m, dict) and m.get("id")]
-    if rows:
-        owner = rows[0].get("owned_by")
-        owner = owner if isinstance(owner, str) else ""
-        names = tuple(m["id"] for m in rows)
-        note_engine(names, owner)
-        _SERVED.update(names=names, engine=owner, window=served_window(rows), ts=time.time())
+    rows, owner = remember_models(models)
     if rows and owner == "llamacpp":
         # v6.55: llama.cpp publishes no KV cache gauge. Its window is one request's, the context of a slot, which
         # /v1/models says (meta.n_ctx) and past which the engine refuses a prompt itself ("exceeds the available
@@ -5493,6 +5496,21 @@ def systemone_answer(question, probabilities):
 _SERVED = {"names": (), "engine": "", "ts": 0.0, "window": 0}
 
 
+def remember_models(rows):
+    """A successful but empty or malformed discovery must not retain an old
+    identity. Don't silently promote an alias if the first row is unusable."""
+    if not isinstance(rows, list) or not rows or not all(
+            isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"].strip() for m in rows):
+        _SERVED.update(names=(), engine="", window=0, ts=0.0)
+        return [], ""
+    names = tuple(m["id"] for m in rows)
+    owner = rows[0].get("owned_by")
+    owner = owner if isinstance(owner, str) else ""
+    note_engine(names, owner)
+    _SERVED.update(names=names, engine=owner, window=served_window(rows), ts=time.time())
+    return rows, owner
+
+
 def served_models():
     """Every id the engine lists on /v1/models, cached like the pool and dropped with
     it: a switch changes the answer and a stale name would be sent to the new lane.
@@ -5505,15 +5523,7 @@ def served_models():
         key = _api_key()
         req = urllib.request.Request(UPSTREAM + "/v1/models", headers={"Authorization": f"Bearer {key}"})
         data = json.loads(urllib.request.urlopen(req, timeout=4).read().decode())
-        rows = [m for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")]
-        ids = [m["id"] for m in rows]
-        if ids:
-            # v6.37: which engine serves, as it says itself: "owned_by" is "vllm" on vLLM
-            # (the Kolibri lane) and "sglang" on SGLang (the Qwen lanes).
-            owner = rows[0].get("owned_by")
-            owner = owner if isinstance(owner, str) else ""
-            note_engine(tuple(ids), owner)
-            _SERVED.update(names=tuple(ids), engine=owner, window=served_window(rows), ts=time.time())
+        remember_models(data.get("data"))
     except urllib.error.HTTPError:
         _SERVED.update(names=(), engine="", window=0, ts=0.0)   # it answered, just not with a list of names
     except (urllib.error.URLError, OSError) as e:
@@ -7593,7 +7603,8 @@ class _PeerHTTPS(urllib.request.HTTPSHandler):
 # 2026-11-04). Set by the entry alone: a client's is dropped with its credentials.
 PAIR_CKPT = "X-Alzeo-Pair-Checkpoint"
 PAIR_WINDOW = "X-Alzeo-Pair-Window"
-PAIR_DROP_OUT = frozenset({"authorization", "x-api-key", "proxy-authorization", "cookie", PAIR_HOP.lower(),
+VIBE_RETRY = "x-alzeo-vibe-retry"
+PAIR_DROP_OUT = frozenset({VIBE_RETRY, "authorization", "x-api-key", "proxy-authorization", "cookie", PAIR_HOP.lower(),
                            PAIR_CKPT.lower(), PAIR_WINDOW.lower()})
 PAIR_DROP_IN = frozenset({"x-accel-buffering", "set-cookie", "x-alzeo-pair-ended"})
 
@@ -8098,6 +8109,10 @@ class _Spool:
             self._d.append(("s", b""))
             self._cond.notify()
 
+    def caught_up(self):
+        with self._cond:
+            return not self._d and not self.over and not self.stopped
+
     def get(self, timeout):
         """The next event, or queue.Empty after timeout seconds with none."""
         with self._cond:
@@ -8156,14 +8171,18 @@ class _SSEDeath(_ResponsesEnd):
     LIMIT = 256 * 1024
     core = closed = validation = False
 
-    def __init__(self, track_responses=False):
+    def __init__(self, track_responses=False, guard_event=None):
         super().__init__()
         self.track_responses = track_responses
+        self.guard_event = guard_event
+        self.refused = False
 
     def _end(self):
         if self.track_responses:
             super()._end()
         if not self.overflow and self.data:
+            if self.guard_event and (self.event, self.data) == self.guard_event:
+                self.refused = True
             kind = _engine_error_kind(self.data, self.event)
             self.core |= kind == "core"
             self.closed |= kind == "closed"
@@ -8174,6 +8193,7 @@ class _SSEDeath(_ResponsesEnd):
         # A complete JSON error on the last line may lack its SSE delimiter.
         # This is not a dispatched Responses event.
         self.track_responses = False
+        self.guard_event = None
         return self.feed(b"\n\n")
 
 
@@ -8559,6 +8579,2196 @@ def tool_targets(calls):
     return hits
 
 
+class _CopyBudget:
+    """CPU limit for checking a possible copy, after a repeated passage."""
+    def __init__(self, size=0, jobs=None, primary=None):
+        now = time.thread_time_ns()
+        slices = min(8, max(1, (size + 524287) // 524288))
+        self.end = now + slices * 25_000_000
+        self.check_at = now + 2_000_000
+        self.jobs = jobs
+        self.primary = primary
+
+    def expired(self):
+        now = time.thread_time_ns()
+        if now >= self.end:
+            return True
+        if self.jobs is not None and now >= self.check_at:
+            # Never keep scanning a large request at the expense of an
+            # accumulating queue of unexamined events from other streams.
+            # The copy queue holds one entry per pending stream. Leave
+            # room for 16 more. Always protect the primary queue as well.
+            main = self.primary if self.primary is not None else self.jobs
+            if (main.qsize() >= main.maxsize // 4 or
+                    (self.primary is not None and self.jobs.qsize() >= 3 * self.jobs.maxsize // 4)):
+                return True
+            self.check_at = now + 2_000_000
+            # With a zero timeout this worker can repeatedly reacquire
+            # the interpreter before a waking relay gets a turn.
+            time.sleep(0.0001)
+        return False
+
+
+class ReasoningLoopGuard:
+    """Only stop sustained verbatim cycles in a single explicit thinking channel.
+
+    Unlike the approximate observer this keeps a small, transient text window.
+    Never log it. Abstain permanently on visible output, tool use or ambiguity.
+    """
+    @staticmethod
+    def _unique(pairs):
+        fields = dict(pairs)
+        if len(pairs) != len(fields):
+            raise ValueError("ambiguous reasoning input")
+        return fields
+
+    _decoder = json.JSONDecoder(object_pairs_hook=_unique.__func__)
+
+    @classmethod
+    def unambiguous(cls, raw):
+        # A later key must never hide an earlier visible delta or tool use.
+        try:
+            data = cls._decoder.decode(raw.decode("utf-8"))
+        except (ValueError, RecursionError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    @classmethod
+    def for_stream(cls, engine, names, path, raw, request_id, headers):
+        """Choose the stop protocol once. The worker verifies the model in the stream."""
+        mode = os.environ.get("ALZEO_REASONING_GUARD", "nano")
+        route = path.partition("?")[0]
+        if (mode not in ("nano", "on") or route not in ("/v1/messages", "/v1/chat/completions")
+                or not isinstance(raw, bytes) or len(raw) > 4 * 1024 * 1024
+                or not isinstance(names, tuple) or len(names) != 1
+                or not isinstance(names[0], str) or not names[0]):
+            return None
+        # A cached name may outlive a lane switch, even with an explicit
+        # opt-in. Never let a client alias or stale cache identify the stream.
+        model = names[0]
+        messages = route == "/v1/messages"
+        if engine == "vllm":
+            return cls(messages, model) if mode == "on" or model == "mistral-5-nano" else None
+        qwen = qwen4_lane(names) and os.environ.get("ALZEO_QWEN4_REASONING_GUARD") == "1"
+        if engine == "tensorfold" and qwen:
+            return cls(messages, model)
+        if engine == "sglang" and not messages:
+            flash = model == "qwen3.8-flash-next" and os.environ.get("ALZEO_FLASH_REASONING_GUARD") == "1"
+            if ((flash or qwen) and headers is not None and isinstance(request_id, str)
+                    and re.fullmatch("[0-9a-f]{32}", request_id) and "x-override-rid" not in headers):
+                return cls(False, model, request_id)
+        return None
+
+    def __init__(self, anthropic, expected_model=None, expected_id=None):
+        self.anthropic = anthropic
+        self.expected_model = expected_model
+        self.expected_id = expected_id
+        self.flash = bool(expected_id and expected_model == "qwen3.8-flash-next")
+        self.request_size = 0
+        self.request_budget = None
+        self.trimmed = False
+        self.repeat_left = None  # None until the first request check, then a character allowance
+        self.repeat_limits = []
+        self.repeat_resume = None
+        self.run_chars = 0
+        self.word = None
+        self.word_pending = False
+        self.started = False
+        self.tail = ""
+        self.channel = None
+        self.pending = 0
+        self.checked_period = None
+        self.clear_body = None
+
+    _siblings = frozenset(("error", "retract", "rollback", "reset", "replace",
+                           "message", "text", "content", "tool_calls", "function_call",
+                           "reasoning", "reasoning_content", "refusal", "thinking", "partial_json",
+                           "signature", "tool_use", "tool_result", "content_block"))
+    # One Messages record can start a message, start a block or carry a
+    # delta. Mixing channels in the envelope or in the payload is ambiguous.
+    _envelope = (_siblings - {"message", "content_block"}) | {"choices"}
+    _message_fields = (_siblings - {"content"}) | {"delta", "choices"}
+
+    @staticmethod
+    def _mixed(obj, keys):
+        # Ignore serializer placeholders, but always respect a reset.
+        return not keys.isdisjoint(obj) and any(
+            key in keys and (v is not None or key in ("retract", "rollback", "reset", "replace"))
+            for key, v in obj.items())
+
+    def confirmed_abort(self, record):
+        """A terminal SGLang chat chunk for the exact generation we asked to stop."""
+        if not self.expected_id or len(record) > 65536:
+            return False
+        lines = record.rstrip(b"\r\n").splitlines()
+        if len(lines) != 1 or not lines[0].startswith(b"data:"):
+            return False
+        event = self.unambiguous(lines[0][5:])
+        if (not event or event.get("id") != self.expected_id or event.get("model") != self.expected_model
+                or event.get("object") != "chat.completion.chunk"
+                or event.get("delta") is not None or self._mixed(event, self._siblings)):
+            return False
+        choices = event.get("choices")
+        if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+            return False
+        item = choices[0]
+        delta = item.get("delta")
+        return (type(item.get("index")) is int and item["index"] == 0 and item.get("finish_reason") == "abort"
+                and not self._mixed(item, self._siblings) and isinstance(delta, dict)
+                and all((k in ("content", "reasoning_content", "role") and v in (None, ""))
+                        or (k == "tool_calls" and v is None) for k, v in delta.items()))
+
+    def feed(self, record):
+        # A client may strip a UTF-8 BOM, exposing a data field we would
+        # overlook. Leave that stream entirely to the client.
+        if len(record) > 65536 or record.startswith(b"\xef\xbb\xbf"):
+            return None
+        fields = record.splitlines()
+        lines = [line[5:] for line in fields if line.startswith(b"data:")]
+        if not lines:
+            return None if any(line.startswith(b"event:") for line in fields) else False
+        if len(lines) != 1:
+            return None
+        event = self.unambiguous(lines[0])
+        if event is None:
+            return None
+        if b"event:" in record:
+            names = [line[6:].strip() for line in fields if line.startswith(b"event:")]
+            expected = event.get("type") if self.anthropic else "message"
+            if names and (not isinstance(expected, str) or names != [expected.encode()]):
+                return None
+        if self.anthropic:
+            kind = event.get("type")
+            if self.expected_model is not None and event.get("model", self.expected_model) != self.expected_model:
+                return None
+            if (self._mixed(event, self._envelope)
+                    or (event.get("message") is not None and kind != "message_start")
+                    or (event.get("content_block") is not None and kind != "content_block_start")
+                    or (event.get("delta") is not None and kind != "content_block_delta")):
+                return None
+            if kind == "message_start":
+                message = event.get("message")
+                if (self.started or not isinstance(message, dict) or self._mixed(message, self._message_fields)
+                        or message.get("content") not in (None, [])
+                        or message.get("role", "assistant") != "assistant" or message.get("stop_reason")
+                        or (self.expected_model is not None and message.get("model") != self.expected_model)):
+                    return None
+                self.started = True
+            elif kind != "ping" and self.expected_model is not None and not self.started:
+                return None
+            if self.channel is not None and kind in ("message_start", "content_block_start"):
+                return None
+            if kind in ("ping", "message_start"):
+                return False
+            if kind == "content_block_start":
+                index = event.get("index")
+                if type(index) is not int or index != 0:
+                    return None
+                block = event.get("content_block")
+                if (not isinstance(block, dict) or block.get("type") != "thinking"
+                        or any(v not in (None, "") for k, v in block.items() if k != "type")):
+                    return None
+                return False
+            delta = event.get("delta")
+            if (kind != "content_block_delta" or not isinstance(delta, dict)
+                    or delta.get("type") != "thinking_delta"
+                    or any(v not in (None, "") for k, v in delta.items() if k not in ("type", "thinking"))):
+                return None
+            channel, text = event.get("index"), delta.get("thinking")
+            if type(channel) is not int or channel != 0:
+                return None
+        else:
+            if self.expected_model is not None and event.get("model") != self.expected_model:
+                return None
+            if event.get("delta") is not None or self._mixed(event, self._siblings):
+                return None
+            if self.expected_id is not None and (event.get("id") != self.expected_id
+                                                 or event.get("object") != "chat.completion.chunk"):
+                return None
+            choices = event.get("choices")
+            if not isinstance(choices, list) or len(choices) != 1:
+                return None
+            item = choices[0]
+            if not isinstance(item, dict) or self._mixed(item, self._siblings):
+                return None
+            if self.expected_id is not None and "index" not in item:
+                return None
+            index = item.get("index", 0)
+            if type(index) is not int or index != 0 or item.get("finish_reason") is not None:
+                return None
+            delta = item.get("delta", {})
+            if not isinstance(delta, dict):
+                return None
+            role = delta.get("role")
+            if role is not None and (role != "assistant" or self.channel is not None):
+                return None
+            if any(value and key not in ("reasoning", "reasoning_content", "role")
+                   for key, value in delta.items()):
+                return None
+            fields = [k for k in ("reasoning", "reasoning_content") if delta.get(k)]
+            if not fields:
+                return False
+            if len(fields) != 1:
+                return None
+            channel, text = fields[0], delta[fields[0]]
+        if not isinstance(text, str) or self.channel not in (None, channel):
+            return None
+        self.channel = channel
+        if self.checked_period or self.word or self.repeat_left or self.run_chars:
+            p = self.checked_period or self.period
+            expected = self.tail[-p:] * (len(text) // p + 1)
+            if not expected.startswith(text):
+                self.checked_period = self.clear_body = None
+                self.word = None
+                self.word_pending = False
+                self.run_chars = 0
+                if self.repeat_left is not None:
+                    if self.repeat_left and not self.repeat_limits:
+                        # A single record can finish part of a requested
+                        # run before a progress note. Charge the matching
+                        # prefix and retain credit only for that same cycle.
+                        lo, hi = 0, min(len(text), self.repeat_left)
+                        while lo < hi:
+                            mid = (lo + hi + 1) // 2
+                            if expected.startswith(text[:mid]):
+                                lo = mid
+                            else:
+                                hi = mid - 1
+                        if lo < self.repeat_left:
+                            self.repeat_resume = (self.tail[-p:], self.repeat_left - lo)
+                    self.repeat_left = None if self.repeat_limits or self.repeat_resume else 0
+            elif self.repeat_left:
+                self.repeat_left = max(0, self.repeat_left - len(text))
+            elif self.run_chars:
+                self.run_chars += len(text)  # a stale hit has not checked the request yet
+        window = self.tail + text
+        self.tail = window[-16384:]
+        clipped = self.trimmed
+        self.trimmed |= len(window) > 16384
+        self.pending += len(text)
+        if len(self.tail) < 8192 or self.repeat_left:
+            return False
+        # A final word need not include its separator. Do not lose the
+        # threshold on a boundary between scheduled 256-character checks.
+        if self.pending < (24 if self.word_pending else 256) and not (
+                self.flash and not self.word and len(window) >= 9215
+                and " " in window[-3:] and window[-27:-3] == window[-24:]):
+            return False
+        self.pending = 0
+        # A match on a short suffix only nominates the period. Compare the
+        # entire suffix including numbers, punctuation, case and whitespace.
+        s = self.tail
+        previous = s.rfind(s[-96:], max(0, len(s)-96-2048), len(s)-1)
+        if previous < 0:
+            return False
+        period = len(s)-96-previous
+        if period == 3 and self.flash:
+            word = self.word or self._stuck_word(window, clipped)
+            if not word:
+                return False
+            # A large single event may be a finished excerpt. It can
+            # nominate a candidate and start the copy check. Require
+            # another eight full periods in later reasoning deltas
+            # before asking the relay to cancel this generation.
+            self.word_pending = self.word is None
+            self.period, self.word = period, word
+            return True
+        span = max(8192, 6 * period)
+        if period < 12 or len(s) < span or s[-span:-period] != s[-span+period:]:
+            return False
+        cycle = s[-period:]
+        if any(c in cycle for c in '<>{}[]|\r«»“”‘「」『』\x60'):
+            return None
+        ring = cycle + cycle
+        if any(marker in ring for marker in ("\t", "#", "//", "/*", "*/")):
+            return None
+        if "\n" in cycle:
+            breaks = cycle.count("\n")
+            if "\n\n\n" in ring or breaks > 6:
+                return None
+            if '"' in cycle:
+                if breaks > 2 or (breaks == 2 and "\n\n" not in ring):
+                    return None
+            else:
+                # Align to a line break without assuming an SSE boundary.
+                # Every nonempty line must be prose, including the last
+                # one when the event ends between two blank lines.
+                first = cycle.index("\n") + 1
+                lines = [p for p in ring[first:first+period].split("\n") if p]
+                if not 1 <= len(lines) <= 3:
+                    return None
+                for line in lines:
+                    if not line[0].isalpha() or line[-1] not in ".!?" or any(c in line for c in ";=\\"):
+                        return None
+                    check = line.casefold().startswith(("let me ", "hmm, let me ", "je dois ", "i should "))
+                    if ":" in line and (not check or line.count(":") != 1 or ": " not in line):
+                        return None
+                    if len(line.split()) < (5 if check else 6) or sum(c.isalpha() for c in line) < (20 if check else 24):
+                        return None
+        if '"' in cycle:
+            # One short string literal in prose can be a code reference.
+            # Work on a circular period: the SSE boundary can split either
+            # the literal or a single blank line between paragraphs.
+            words = len(cycle.split()) - int(not cycle[0].isspace() and not cycle[-1].isspace())
+            if len(cycle) < 384 or cycle.count('"') != 2 or words < 50:
+                return None
+            if len(re.findall(r"[.!?](?=\s)", cycle + cycle[:1])) < 3:
+                return None
+            if not re.search(r'\w {0,8}= {0,8}"[^"\n]{1,48}"', ring):
+                return None
+        if re.search(r"\b(?:INFO|DEBUG|ERROR|WARN|WARNING|TRACE|FATAL)\b", ring):
+            return None
+        if sum(c.isalpha() for c in cycle) < 8:
+            return None
+        self.period = period
+        if not self.flash and self.repeat_left is None and not self.run_chars:
+            # One large or stale event may already reach the requested
+            # count. Only the first hit needs a scan before clipping.
+            start = len(window) - (span // period) * period
+            if start >= period:
+                for step in (cycle * min(64, start // period), cycle):
+                    while start >= len(step) and window.startswith(step, start-len(step)):
+                        start -= len(step)
+            self.run_chars = len(window) - start
+        return True
+
+    # Only after a Flash hit. Search small case-folded chunks with fixed
+    # strings. A single case-insensitive regular expression over a long
+    # request can monopolize the interpreter, including the relay threads.
+    _task_cues = (
+        "boucle", "copie", "verbatim", "long excerpt", "uppercase", "majuscule", "capitaliz",
+        "wiederhol", "schleife",
+        "ripet", "повтор", "цикл", "重复", "重複", "繰り返", "반복", "تكرار",
+    )
+    # Share a necessary substring before looking for a family of phrases
+    # in a large prompt. A stem alone must never veto a detection.
+    _cue_groups = (
+        ("rep", ("repeat", "repet", "reproduc", "repite")),
+        ("rép", ("répét", "répèt")),
+        ("quot", ("quote", "quoting", "quotation")),
+        ("cit", ("citation", "cite le passage", "cite ce passage")),
+        ("run", ("run length", "run-length")),
+        ("initial", ("initials", "initiales")),
+        ("lett", ("first letter", "première lettre")),
+        ("ascii", ("ascii code", "code ascii")),
+        ("reasoning", ("reasoning transcript", "inspect the reasoning")),
+        ("raisonnement", ("extrait du raisonnement", "analyse le raisonnement")),
+        ("tra", ("translat", "tradui")),
+    )
+    _command = re.compile(r"\b(?:trace|traces|tracé|rle|acronyme?s?|sigles?)\b")
+    _operation = re.compile(r"loop(?!back)|copy(?!right)")
+    _field_label = re.compile(r"[\w .-]{1,40}[:=]|\w{1,32}\s{1,8}\d")
+    _embedded_json = re.compile(r'[\[{]\s{0,32}"')
+    _json_escape = re.compile(r'\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})')
+    # Only exempt a complete, unambiguous layout question. A verb such
+    # as "fix" can equally introduce a request to transform every row.
+    _layout_question = re.compile(
+        r"(?:(?:please )?(?:fix|check|explain|debug|change|correct|inspect) "
+        r"(?:(?:the )?(?:indentation|alignment|layout|spacing) (?:of|on|for) "
+        r"(?:each|every) (?:row|line)(?: in (?:this|the) (?:file|grid|table))?"
+        r"|(?:the )?parser (?:of|for) (?:iso )?country codes"
+        r"|(?:how|the way) (?:this |the )?(?:grid|table|ui|editor) (?:aligns|shuffles|indents|wraps) "
+        r"(?:(?:each|every) (?:row|line)|(?:a |the )?status column(?: header)?))"
+        r"|(?:vérifie|corrige|explique|modifie) (?:le décalage|l['’]affichage|l['’]alignement) "
+        r"(?:sur|de|pour) chaque ligne)[.!?]?")
+    _neutral_setup = re.compile(
+        r"you are (?:a|an) (?:helpful )?(?:(?:programming|coding|ai) )?(?:assistant|agent)[.!]?")
+    _batch_count = re.compile(
+        r"\b[1-9]\d{0,2}(?:[, \u00a0\u202f]?\d{3}){1,2}[ \u00a0\u202f](?:entries|records|items|demandes|entrées)\b")
+    _emit_terms = ("give", "emit", "write", "print", "generate", "return",
+                   "donne", "écris", "génère", "donnez", "écrivez", "générez")
+    # "Write a function" asks for code. A second verb can still direct
+    # the model to print the values themselves.
+    _emit_word = re.compile(
+        r"\b(?:" + "|".join(_emit_terms) + r")\b"
+        r"(?!\s{1,4}(?:(?:an?|the|une?|la|le)\s{1,4})?(?:function|script|tests?|validator|regex|fonction)\b)")
+    # x64 and x86 directly below a Windows drive are common directories.
+    # Require the following separator and a child name. A truncated path
+    # or any other escape in the same input still vetoes intervention.
+    _literal_escape = re.compile(
+        r"\\(?!(?<=[a-zA-Z]:\\)x(?:64|86)\\[a-zA-Z0-9_.-])"
+        r"(?:x[0-9a-fA-F]{2}|[uU][0-9a-fA-F]{8}|[0-7]{1,3}|N\{)")
+    _unicode_escape = re.compile(r"\\{1,8}u([0-9a-fA-F]{4})")
+    _times_x = re.compile(r"x\b")
+    _multiplier = re.compile(r"\d\s{0,8}(?:fois|times|mal\b|veces|volte|回|次|раз|x\b|×)")
+
+    @classmethod
+    def _task_cue(cls, lower, following=""):
+        return (any(cue in lower for cue in cls._task_cues)
+                or any(stem in lower and any(cue in lower for cue in cues) for stem, cues in cls._cue_groups)
+                or (("loop" in lower or "copy" in lower) and any(
+                    m.end() <= len(lower) for m in cls._operation.finditer(lower + following)))
+                or (("trac" in lower or "rle" in lower or "acronym" in lower or "sigle" in lower) and any(
+                    m.end() <= len(lower) for m in cls._command.finditer(lower + following)))
+                or ((cls._times_x.search(lower) or any(c in lower for c in
+                     ("fois", "times", "mal", "veces", "volte", "回", "次", "раз", "×")))
+                    and cls._multiplier.search(lower)))
+
+    @classmethod
+    def _column_task(cls, text, diagnostic=None):
+        if not ("status column" in text or "deux lettres" in text
+                or (" line" in text and any(c in text for c in ("each line", "every line", "per line")))
+                or (" row" in text and any(c in text for c in ("each row", "every row", "per row")))
+                or ("code" in text and any(c in text for c in ("country codes", "codes pays", "colonne de codes")))
+                or ("ligne" in text and ("chaque ligne" in text or "chacune des lignes" in text))):
+            return False
+        return not (diagnostic and cls._layout_question.fullmatch(diagnostic.strip()))
+
+    @classmethod
+    def _stuck_word(cls, tail, clipped):
+        # The retained history is bounded even when a whole run arrives
+        # at once. Check the current event before truncating its prefix.
+        phase = tail[-3:]
+        split = phase.find(" ")
+        if split < 0:
+            return None
+        word = (phase * 2)[split+1:split+3]
+        if not re.fullmatch("[A-Z]{2}", word):
+            return None
+        cycle = word + " "
+        end = len(tail) - ((3 - split) % 3)
+        if end < 9215 or tail[end-9215:end] != cycle * 3071 + word:
+            return None
+        end -= 9215
+        for step in (cycle * 128, cycle):
+            while end >= len(step) and tail.startswith(step, end-len(step)):
+                end -= len(step)
+        if not clipped and not tail[:end].strip(" \n"):
+            return word
+        if not end or tail[end-1] != " " or (clipped and end <= 512):
+            return None
+        before = tail[max(0, end-512):end]
+        lower = before.casefold()
+        if (any(c in before for c in "\"'<>[]{}|«»“”‘’#\x60") or any(c.isdigit() for c in before)
+                or cls._task_cue(lower)):
+            return None
+        # A heading just before the run can introduce data. A colon
+        # earlier in the reasoning needs a longer independent first run.
+        minimum = 16
+        if ":" in before:
+            if (len(before.rpartition(":")[2].split()) < 4
+                    or re.search(r"\b(?:examples?|samples?|rows?|entries|output|data|labels?|lists?|text|logs?|"
+                                 r"exemples?|texte|liste|sortie|données)\s*:", lower)):
+                return None
+            minimum = 32
+        # Word boundaries on both sides. A clipped first or last word
+        # must not provide the sixteenth occurrence.
+        burst = re.compile(r"(?<!\w)" + cycle * (minimum - 1) + word + r"(?!\w)")
+        return word if burst.search(tail, max(0, end-512), end) else None
+
+    @classmethod
+    def _final_instruction(cls, messages):
+        """Recognize the same short instruction in a string or plain text blocks."""
+        if not messages or not isinstance(messages[-1], dict) or messages[-1].get("role") != "user":
+            return None
+        blocks = messages[-1].get("content")
+        if not isinstance(blocks, list) or not 0 < len(blocks) <= 128:
+            return None
+        # Any media, tool results or extra metadata keep the original veto.
+        if not all(isinstance(b, dict) and b.keys() <= {"type", "text"}
+                   and b.get("type", "text") == "text" and isinstance(b.get("text"), str) for b in blocks):
+            return None
+        if sum(len(b["text"]) for b in blocks) > 1024:
+            return None
+        text = "".join(b["text"] for b in blocks)
+        return text if ":" in text and cls._instruction_limits(text) else None
+
+    def _tool_sources(self, request, deadline):
+        """Decode quoted sources for the local copy check, never for the wire request."""
+        messages = request.get("messages")
+        if not isinstance(messages, list):
+            return request
+        if len(messages) > 4096:
+            return None
+        # Normalize the copy-check view only. Both the raw and decoded
+        # spelling must see the same boundaries, including a split escape.
+        if not self.flash and (self.repeat_left is None or self.checked_period):
+            instruction = self._final_instruction(messages)
+            if instruction is not None:
+                messages = [*messages[:-1], dict(messages[-1], content=instruction)]
+                request = dict(request, messages=messages)
+        values, keys, literals = [], [], []
+        argument_values = set()
+        remaining = 4096
+        parse_left = 131072
+        # A long file edit is a normal assistant action. Give only the
+        # outer tool arguments a separate, bounded decoding allowance.
+        args_left = max(parse_left, min(self.request_size, 524288))
+
+        def bounded_object(text):
+            if not text.startswith("{") or not text.endswith("}"):
+                return False
+            if text.count(",") <= remaining and text.count("[") + text.count("{") <= remaining + 1:
+                return True
+            # A CSV can contain far more commas than the JSON structure.
+            # Remove escaped pairs first so only opening/closing quotes
+            # remain. Each field can have at most a key and a string value.
+            markers = text.replace("\\\\", "").replace('\\"', "")
+            if markers.count('"') > 4 * remaining:
+                return False
+            outside = markers.split('"')[::2]
+            # Apart from the root, each container also consumes a slot.
+            return (sum(s.count(",") for s in outside) <= remaining
+                    and sum(s.count("[") + s.count("{") for s in outside) <= remaining + 1)
+
+        def collect(value, arguments=False):
+            nonlocal remaining, parse_left, args_left
+            native = arguments and isinstance(value, dict)
+            edit_left = 262144
+            if isinstance(value, str):
+                if arguments:
+                    args_left -= len(value)
+                    if args_left < 0 or len(value) > 262144:
+                        return False
+                    if len(value) > 65536:
+                        if not bounded_object(value) or (deadline is not None and deadline.expired()):
+                            return False
+                else:
+                    parse_left -= len(value)
+                    if len(value) > 65536 or parse_left < 0:
+                        return False
+                try:
+                    value = self._decoder.decode(value)
+                except (ValueError, RecursionError):
+                    return False
+            if arguments and not isinstance(value, dict):
+                return False
+            stack = [value]
+            while stack:
+                item = stack.pop()
+                if isinstance(item, (dict, list)):
+                    remaining -= len(item)
+                    if remaining < 0 or (deadline is not None and deadline.expired()):
+                        return False
+                    if isinstance(item, dict):
+                        keys.extend(item)
+                        stack.extend(reversed(item.values()))
+                    else:
+                        stack.extend(reversed(item))
+                elif isinstance(item, str):
+                    # Native tool inputs have no outer JSON string charged
+                    # above. Bound their extra source scan just as strictly.
+                    if arguments and "\\" in item:
+                        argument_values.add(len(values))
+                        if native:
+                            edit_left -= len(item)
+                            args_left -= len(item)
+                            if edit_left < 0 or args_left < 0:
+                                return False
+                    values.append(item)
+            return True
+
+        def quoted_escape(text, quoted=False):
+            # A JSON string cannot cross a literal LF. A quoted label
+            # in an earlier log line says nothing about a path here.
+            if "\\" not in text or (not quoted and '"' not in text):
+                return False
+            for line in text.split("\n"):
+                begin = 0 if quoted else line.find('"')
+                if begin >= 0 and self._json_escape.search(line, begin):
+                    return True
+                quoted = False
+            return False
+
+        def embedded(text, start, nested=False):
+            # A tool may print a quoted JSON string, then a separate
+            # metadata object. Do not lose escapes before that object.
+            prefix = text[:start.start()] if start else text
+            if "\\" in prefix:
+                quote = prefix.find('"')
+                if quote >= 0 and quoted_escape(prefix):
+                    if not collect(prefix[quote:]):
+                        return False
+                    prefix = prefix[:quote]
+                if not nested and "\\u" in prefix:
+                    values.append(prefix)
+            return start is None or collect(text[start.start():])
+
+        def plain_text(words, edit=False):
+            # Neither a nested document nor an ambiguous second layer
+            # of escapes is safe to decode outside the nested JSON budget.
+            prefix = tail = ""
+            quoted = False
+            for word in words:
+                for pos in range(0, len(word), 16384):
+                    if deadline is not None and deadline.expired():
+                        return False
+                    piece = word[pos:pos+16384]
+                    if not prefix:
+                        prefix = piece.lstrip()[:1]
+                        if prefix in ("{", "[", '"'):
+                            return False
+                    part = tail + piece
+                    if edit:
+                        # Only ordinary escaped whitespace is covered by
+                        # the literal replacements below.
+                        if "\\\\" in part or '\\"' in part or re.search(r"\\[^\S \t\f\v\r\n]", part):
+                            return False
+                    elif quoted_escape(part, quoted):
+                        return False
+                    if self._embedded_json.search(part) or ("\\u" in part and self._unicode_escape.search(part)):
+                        return False
+                    # Keep quote state at the beginning of the overlap.
+                    head, tail = part[:-33], part[-33:]
+                    if "\n" in head:
+                        quoted = '"' in head.rpartition("\n")[2]
+                    else:
+                        quoted |= '"' in head
+            return True
+
+        literal_tail = ""
+
+        # A long chat may have only a few escaped characters per turn.
+        # Bound those turns separately from the tool parser, before
+        # retaining any joined blocks for decoding.
+        literal_left = 524288
+        fragments = []
+        result_slots = set()
+        result_groups = [[]]
+        result_changed = False
+        envelope_left = 131072
+
+        def literal_text(parts, final_user=False, user=False):
+            nonlocal literal_tail, literal_left
+            # An instruction may itself quote ascii(text) or a JSON string.
+            # Decode four-digit escapes only for the copy check. An unrelated
+            # escaped city name must not suppress a genuine loop.
+            words = [p.get("text") if isinstance(p, dict) else p for p in parts]
+            words = [w for w in words if isinstance(w, str)]
+            # Keep plain fragments by reference. A quotation can alternate
+            # between plain and escaped turns, even across assistant replies.
+            slot = len(fragments) if user else None
+            if user:
+                if final_user and not self.flash and (self.repeat_left is None or self.checked_period):
+                    fragments.append([self._literal_source(words[0])])
+                else:
+                    fragments.append(words)
+            if not literal_tail and not any("\\u" in w or w.endswith("\\") for w in words):
+                return True
+            if sum(map(len, words)) > 65536:
+                # The literal may cross a block boundary. Do not join or
+                # decode a large document, or mistake C:\users for an escape.
+                tail = literal_tail
+                for word in words:
+                    for start in range(0, len(word), 16384):
+                        if deadline is not None and deadline.expired():
+                            return False
+                        chunk = tail + word[start:start+16384]
+                        if "\\u" in chunk and self._unicode_escape.search(chunk):
+                            return False
+                        tail = chunk[-5:]
+                literal_tail = tail if "\\" in tail else ""
+                return True
+            text = "".join(words)
+            # Five characters on each side can only match a six-character
+            # escape if it straddles the boundary between two messages.
+            if literal_tail and self._unicode_escape.search(literal_tail + text[:5]):
+                return False
+            tail = (literal_tail + text[-5:])[-5:]
+            literal_tail = tail if "\\" in tail else ""
+            if self._unicode_escape.search(text):
+                literal_left -= len(text)
+                if literal_left < 0:
+                    return False
+                literals.append((text, final_user, slot))
+            return True
+
+        def result_text(parts):
+            # Keep each result in the same position as in the wire history.
+            # Its decoded text can finish a quote begun in a user message,
+            # or supply the beginning of a later quoted fragment.
+            nonlocal result_changed, envelope_left
+            words = [p.get("text") if isinstance(p, dict) else p for p in parts]
+            words = [w for w in words if isinstance(w, str)]
+            start = len(values)
+            size = sum(map(len, words))
+            if any("\\" in w for w in words):
+                if not read_escaped_result(words, size > 65536):
+                    return False
+            elif 0 < size <= min(envelope_left, 65536):
+                # A plain JSON string or a single-field envelope has no
+                # escapes to trigger the parser below. Inspect only small
+                # envelopes and leave ordinary unstructured output alone.
+                envelope_left -= size
+                text = "".join(words).strip()
+                if text.startswith(("{", "[", '"')):
+                    try:
+                        item = self._decoder.decode(text)
+                    except (ValueError, RecursionError):
+                        item = None
+                    if isinstance(item, dict) and len(item) == 1:
+                        item = next(iter(item.values()))
+                    elif isinstance(item, list) and len(item) == 1:
+                        item = item[0]
+                    if isinstance(item, str):
+                        values.append(item)
+            result_changed |= len(values) != start
+            result_groups[-1].append(len(fragments))
+            result_slots.add(len(fragments))
+            fragments.append(values[start:] or words)
+            return True
+
+        def read_escaped_result(words, large):
+            # A file read may split one JSON document across text blocks.
+            if not large:
+                text = "".join(words)
+                if text.lstrip().startswith(("{", "[", '"')):
+                    return collect(text)
+                # File names and line headings can precede a JSON record,
+                # in the same block or across a split in the document.
+                start = self._embedded_json.search(text)
+                if start:
+                    return embedded(text, start)
+            # A later block may be a separate JSON string or array.
+            for word in words[1:]:
+                if "\\" in word and word[:65536].lstrip().startswith(("{", "[", '"')) and not collect(word):
+                    return False
+            if large:
+                return plain_text(words)
+            return embedded(text, None)
+
+        for message in messages:
+            if not isinstance(message, dict) or (deadline is not None and deadline.expired()):
+                return None
+            role = message.get("role")
+            if role == "assistant":
+                calls = message.get("tool_calls") or []
+                if message.get("function_call"):
+                    if calls:
+                        return None
+                    calls = [{"function": message["function_call"]}]
+                if not isinstance(calls, list) or len(calls) > 128:
+                    return None
+                remaining -= len(calls)
+                if remaining < 0:
+                    return None
+                for call in calls:
+                    fn = call.get("function") if isinstance(call, dict) else None
+                    if not isinstance(fn, dict) or not collect(fn.get("arguments"), arguments=True):
+                        return None
+            if role not in ("tool", "user", "assistant", "system", "developer"):
+                continue
+            content = message.get("content")
+            blocks = content if isinstance(content, list) else [content]
+            remaining -= len(blocks)
+            if remaining < 0:
+                return None
+            user_parts = role == "user" and isinstance(content, list)
+            if role == "user" and result_groups[-1] and not any(
+                    isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
+                result_groups.append([])  # a new instruction ends the previous reads
+            if role == "tool":
+                if not result_text(blocks):
+                    return None
+            elif not user_parts:
+                # A reminder or an assistant reply does not interrupt a
+                # quotation the user supplied over two or more turns.
+                prior = literal_tail
+                if role != "user":
+                    literal_tail = ""
+                final_user = role == "user" and message is messages[-1] and isinstance(content, str)
+                if not literal_text(blocks, final_user, role == "user"):
+                    return None
+                if role != "user":
+                    literal_tail = prior
+            # Anthropic can interleave results and ordinary text in one
+            # user message. Check the text on each side in its own place.
+            start = 0
+            for index, block in enumerate(blocks):
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    if not collect(block.get("input"), arguments=True):
+                        return None
+                if not isinstance(block, dict) or block.get("type") != "tool_result":
+                    continue
+                if user_parts and start < index and not literal_text(blocks[start:index], user=True):
+                    return None
+                start = index + 1
+                body = block.get("content")
+                parts = body if isinstance(body, list) else [body]
+                remaining -= len(parts)
+                if remaining < 0 or not result_text(parts):
+                    return None
+            if user_parts and start < len(blocks) and not literal_text(blocks[start:], user=True):
+                return None
+        system = request.get("system")
+        if system:
+            blocks = system if isinstance(system, list) else [system]
+            remaining -= len(blocks)
+            literal_tail = ""
+            if remaining < 0 or not literal_text(blocks):
+                return None
+        if not values and not keys and not literals:
+            return request
+        # A stdout field may itself hold a serialized file. Each new
+        # parse spends the same character and field budgets. Walk the growing
+        # list iteratively so nested strings cannot exhaust the stack.
+        index = 0
+        edits = {}
+        while index < len(values):
+            value = values[index]
+            index += 1
+            if "\\" not in value:
+                continue
+            if deadline is not None and deadline.expired():
+                return None
+            argument = (index - 1) in argument_values
+            if len(value) <= 65536:
+                # A nested document or a quoted payload after a label must
+                # still be decoded, including keys and adjacent fields.
+                start = self._embedded_json.search(value)
+                if (not argument or start or value.lstrip().startswith(("{", "[", '"'))
+                        or (value.rstrip().endswith('"') and quoted_escape(value))):
+                    # An escaped space in a prefix or an encoded backslash
+                    # can hide another layer of escapes after decoding.
+                    if argument and re.search(r"\\(?:\s|\\|u005[cC])", value):
+                        return None
+                    if not embedded(value, start, nested=True):
+                        return None
+                    continue
+            # A quoted "\n" inside source code is routine at any file size.
+            # Only outer arguments have paid for the extra spelling below.
+            if (not argument or re.search(r"\\(?:u[0-9a-fA-F]{0,3})?\Z", value[-5:])
+                    or not plain_text((value,), edit=True)):
+                return None
+            plain = value
+            for escape, replacement in (("\r\n", ""), ("\n", ""), ("\r", ""), ("/", "/"), ("'", "'"),
+                                        (" ", " "), ("\t", "\t"), ("\f", "\f"), ("\v", "\v"),
+                                        ("b", " "), ("f", "\f"), ("n", "\n"), ("r", "\r"),
+                                        ("t", "\t"), ("v", "\v")):
+                if deadline is not None and deadline.expired():
+                    return None
+                plain = plain.replace("\\" + escape, replacement)
+            if plain != value:
+                # Removing a line continuation can expose an escape.
+                if "\\u" in plain and self._unicode_escape.search(plain):
+                    return None
+                edits[index-1] = plain
+        # Reveal Unicode escapes for the veto only. Large edits have
+        # already been checked for those escapes by plain_text.
+        decoded = []
+        tool_text = itertools.chain((v for v in values if len(v) <= 65536), keys)
+        tool_literals = []
+        for value in tool_text:
+            if "\\u" not in value:
+                continue
+            parse_left -= len(value)
+            if parse_left < 0 or (deadline is not None and deadline.expired()):
+                return None
+            tool_literals.append((value, False, None))
+        user_slots = set()
+        spelling_index = {}
+        for value, final_user, slot in itertools.chain(tool_literals, literals):
+            remaining -= value.count("\\u")
+            if remaining < 0 or (deadline is not None and deadline.expired()):
+                return None
+            plain = self._unicode_escape.sub(lambda m: chr(int(m[1], 16)), value)
+            if self._unicode_escape.search(plain):
+                return None
+            if plain != value:
+                # A JSON literal may spell one character as two UTF-16
+                # escapes. Join a valid pair, abstain on a lone surrogate.
+                if "\\ud" in value or "\\uD" in value:
+                    try:
+                        plain = plain.encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+                    except UnicodeDecodeError:
+                        return None
+                # Match the raw-text allowance only for the same final
+                # instruction. A second source still vetoes a stop.
+                if (final_user and not self.flash and (self.repeat_left is None or self.checked_period)
+                        and len(plain) <= 1024 and plain.partition(":")[0] == value.partition(":")[0]
+                        and self._instruction_limits(value) == self._instruction_limits(plain)):
+                    plain = self._literal_source(plain)
+                if slot is not None:
+                    user_slots.add(len(decoded))
+                    fragments[slot] = len(decoded)
+                else:
+                    spelling_index[value] = len(decoded)
+                decoded.append(plain)
+        # Printed literals can mix escaped whitespace with escaped letters.
+        # Check both spellings, keeping adjacent source fields together.
+        alternate = []
+        if any("\\" in text for text in decoded):
+            for text in decoded:
+                if deadline is not None and deadline.expired():
+                    return None
+                for escape in ("\\n", "\\t", "\\r", "\\f", "\\v"):
+                    text = text.replace(escape, " ")
+                alternate.append(text)
+        # Scan each spelling as a separate source. A suffix from the
+        # end of one view must never meet the start of the next one.
+        extra = []
+
+        def add_view(texts):
+            blocks = [{"text": v} for v in texts]
+            if blocks:
+                extra.append({"role": "assistant", "content": blocks})
+
+        def ordered(spellings, results=False, indices=None):
+            # Put decoded fragments back between the same plain turns.
+            # Pack small adjacent fragments so one escaped word in a long
+            # chat doesn't spend the field budget on thousands of copies.
+            # Large documents stay by reference.
+            small = []
+            if indices is None:
+                indices = range(len(fragments))
+            for index in indices:
+                part = fragments[index]
+                if index in result_slots:
+                    if not results:
+                        continue
+                    part = (spellings[spelling_index[t]] if len(t) <= 65536 and t in spelling_index
+                            else t for t in part)
+                elif isinstance(part, int):
+                    part = (spellings[part],)
+                for text in part:
+                    if small and (len(small) == 64 or len(text) > 64):
+                        yield "".join(small)
+                        small.clear()
+                    if len(text) > 64:
+                        yield text
+                    else:
+                        small.append(text)
+            if small:
+                yield "".join(small)
+
+        add_view(values)
+        add_view(keys)
+        for spelling in (decoded, alternate):
+            if spelling:
+                add_view(s for i, s in enumerate(spelling) if i not in user_slots)
+                if user_slots:
+                    add_view(ordered(spelling))
+        if result_slots and (result_changed or user_slots):
+            spellings = (decoded, alternate) if alternate else (decoded,)
+            for spelling in spellings:
+                add_view(ordered(spelling, results=True))
+                # Match the raw result-only join for decoded pages too.
+                # Only a gap within a group needs another view.
+                if result_changed:
+                    for group in result_groups:
+                        if group and group[-1] - group[0] + 1 > len(group):
+                            add_view(ordered(spelling, results=True, indices=group))
+        if edits:
+            add_view(edits.get(i, v) for i, v in enumerate(values))
+        # A finite repetition instruction is recognized only in the actual
+        # final turn. A decoded source must not take its place.
+        return dict(request, messages=[*extra, *messages])
+
+    def _word_task(self, messages, deadline):
+        if not isinstance(messages, list) or not messages or len(messages) > 4096:
+            return True
+        seen_user = False
+        neutral = True
+        term = self.word.casefold() if self.word else ""
+        # A literal prefix keeps the scan fast. Look ahead for the second
+        # letter so adjacent candidates in "AZ Z Z" can overlap.
+        pair = re.compile(term[0] + r"(?=\s*(" + term[1] + r")\b)") if term else None
+        pending = tool_pending = False
+        carry = ""
+        for message in messages:
+            if not isinstance(message, dict) or deadline.expired():
+                return True
+            role = message.get("role")
+            if role not in ("system", "developer", "user", "tool", "assistant"):
+                return True
+            content = message.get("content")
+            blocks = content if isinstance(content, list) else [content]
+            if role == "assistant" and not content:
+                continue
+            previous = carry, pending
+            if not blocks or len(blocks) > 4096:
+                return True
+            nonempty = False
+            emit = value = batch = False
+            message_chars = 0
+            texts = [b.get("text") if isinstance(b, dict) else b for b in blocks]
+            if not all(isinstance(t, str) for t in texts):
+                return True
+            texts = [t for t in texts if t]
+            if term and role != "user":
+                # The short carry below is not a record of prior instructions.
+                neutral = (neutral and role in ("system", "developer") and len(texts) == 1
+                           and len(texts[0]) <= 128 and bool(self._neutral_setup.fullmatch(texts[0].strip().casefold())))
+            join_words = role != "assistant" or any(
+                isinstance(b, dict) and b.get("type") == "text" for b in blocks)
+            for idx, text in enumerate(texts):
+                for pos in range(0, len(text), 4096):
+                    if deadline.expired():
+                        return True
+                    chunk = text[pos:pos+4096].casefold()
+                    # A split in a word such as copy|right or ZX|ing
+                    # is not an instruction or a standalone two-letter
+                    # code. Inspect the next few characters, never the
+                    # next message or a separate JSON field.
+                    following = text[pos+4096:pos+4104]
+                    if join_words and len(following) < 8 and idx + 1 < len(texts):
+                        # A label such as "count 4035" can itself span blocks.
+                        ahead = "".join(piece[:48] for piece in texts[idx+1:idx+9])[:48]
+                        if following or (ahead[0].islower() and not self._field_label.match(ahead)):
+                            following += ahead[:8]
+                    following = following.casefold()
+                    stripped = chunk.strip()
+                    nonempty |= bool(stripped)
+                    # Carry a partial instruction or word across adjacent
+                    # blocks and tool results, even with an assistant turn.
+                    sample = carry + chunk
+                    if self._task_cue(sample, following):
+                        return True
+                    # The repeated code may be implicit (e.g. the code for
+                    # France). Require all three cues in one instruction,
+                    # never joined from unrelated turns or tool output.
+                    if term and role in ("system", "developer", "user"):
+                        message_chars += len(chunk)
+                        local = sample[-message_chars:]
+                        if not value and ("code" in local or "phrase" in local):
+                            value = any(c in local for c in ("country code", "two-letter code", "code pays",
+                                                             "reason phrase"))
+                        if not batch and ("space" in local or "entr" in local):
+                            batch = any(c in local for c in ("separated by spaces", "space-separated",
+                                                             "avec des espaces", "per entry", "each entry",
+                                                             "every entry", "par entrée"))
+                        if not batch and any(c in local for c in ("entries", "records", "items", "demandes", "entrées")):
+                            batch = bool(self._batch_count.search(local))
+                        if not emit and any(c in local for c in self._emit_terms):
+                            # Leave enough lookahead for the bounded noun
+                            # above, including a split across text parts.
+                            suffix = text[pos+4096:pos+4128]
+                            if len(suffix) < 32 and idx + 1 < len(texts):
+                                suffix += "".join(t[:32] for t in texts[idx+1:idx+33])[:32]
+                            emit = any(len(local) - len(chunk) < m.end() <= len(local)
+                                       for m in self._emit_word.finditer(local + suffix.casefold()))
+                        if emit and value and batch:
+                            return True
+                    if term and stripped:
+                        # The exception must cover the whole task. A later
+                        # instruction can require transforming this column
+                        # even if the cue has since left the short carry.
+                        single = (neutral and role == "user" and not seen_user and message is messages[-1]
+                                  and len(blocks) == 1 and len(text) <= 256)
+                        diagnostic = chunk if single else None
+                        if self._column_task(sample, diagnostic):
+                            return True
+                        continues = following[:1].isalnum() or following.startswith("_")
+                        if term[0] in chunk and term[1] in chunk:
+                            for match in pair.finditer(chunk):
+                                if match.end(1) == len(chunk) and continues:
+                                    continue
+                                if not match.start() or not re.match(r"\w", chunk[match.start()-1]):
+                                    return True
+                        # A block boundary can separate the two letters.
+                        # A previous user's last word must not be joined to
+                        # the start of the first tool result.
+                        if ((pending or (role == "tool" and tool_pending)) and stripped[0] == term[1]
+                                and (len(stripped) == 1 and (chunk[-1].isspace() or not continues)
+                                     or len(stripped) > 1 and not re.match(r"\w", stripped[1]))):
+                            return True
+                        pending = stripped[-1] == term[0] and (
+                            len(stripped) == 1 or not re.match(r"\w", stripped[-2]))
+                        if role == "tool":
+                            tool_pending = pending
+                    carry = sample[-64:]
+            if role == "assistant":
+                carry, pending = previous  # an interposed turn never splits a copied tool result
+            if role == "user":
+                if not nonempty:
+                    return True
+                seen_user = True
+        return not seen_user
+
+    # A translated refrain can be absent from the prompt. Tie the number
+    # to an output instruction in the same clause, never to an arbitrary
+    # "times", "fois", log line, or number elsewhere in the conversation.
+    _repeat_verb = re.compile(
+        r"\b(?:repeat|recite|output|copy|quote|cite[rz]?|recopie[rz]?|r[ée]p[èée]te[rz]?|r[ée]cite[rz]?|"
+        r"ecris|ecrivez|[ée]crire|[ée]crives|recopies|copies?|cites|r[ée]p[èée]tes|imprime[rsz]?|repite|repita|ripeti|wiederhole|повтори)\b"
+        r"|重复|重複|繰り返")
+    _count_units = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+                    "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "sept": 7, "huit": 8, "neuf": 9}
+    _repeat_count = re.compile(
+        r"(?<![\w.,])([1-9]\d{0,2}[., \u00a0\u202f]\d{3}|[1-9]\d{0,5}|"
+        r"(?:(?:" + "|".join(_count_units) + r")[ -])?(?:hundred|thousand|cents?|mille))"
+        r"[ \t]{0,8}(?:times|fois|veces|vezes|volte|mal|раз)\b"
+        r"(?![ \t]{0,8}(?:\d|(?:" + "|".join(_count_units) + r")\b[.!?]?(?:$|\n)))"
+        r"|(?<![\d.,])([1-9]\d{0,5})[ \t]{0,8}[回次遍]"
+        r"|(?<!\w)[^\W\d_]{1,24}(?:[ \t]{0,8}×[ \t]{0,8}|[ \t]{1,8}x[ \t]{1,8})([1-9]\d{0,5})\b")
+
+    _source_quote = re.compile(r'["«“「『‘\x60]([^"»”」』’\x60\n]{1,512})["»”」』’\x60]')
+    _full_width = str.maketrans("０１２３４５６７８９", "0123456789")
+    # A translated line need not occur in the request. Normalize only
+    # explicit output directives, never an arbitrary number of lines.
+    _paragraph_count = re.compile(
+        r"\b(?:print|write|repeat|output|copy) (?:the translation|the result|it|them|this sentence) "
+        r"(?:on|in) ([1-9]\d{0,5}) (?:(?:separate|identical) )?(?:lines|paragraphs)\b(?! of\b)"
+        r"|\b(?:[ée]cris|[ée]crivez|recopie[rz]?|imprime[rz]?)(?:-l(?:a|es?)| la traduction| le résultat) "
+        r"(?:sur|en) ([1-9]\d{0,5}) (?:lignes|paragraphes)\b(?! de\b)"
+        r"|\b(?:give me|print|write|output|create|generate|produce) ([1-9]\d{0,5}) identical (?:lines|paragraphs)\b"
+        r"|\b(?:donne[rz]?(?:-moi)?|[ée]cris|[ée]crivez|imprime[rz]?|cr[ée]e[rz]?|g[ée]n[èée]re[rz]?|produis(?:ez)?) ([1-9]\d{0,5}) (?:lignes|paragraphes) identiques\b")
+    _instruction_lead = re.compile(
+        r"(?:^|,|\b(?:and|then|et|puis)\b|\b(?:instruction|consigne|task)\s*:)"
+        r"\s*(?:(?:please|(?:can|could) you(?: please)?|now|i(?:['’]d like| would like| want) you to)\s+"
+        r"|(?:peux-tu |veuillez |maintenant |(?:je (?:voudrais|veux) |j['’]aimerais )?que tu )"
+        r"(?:me )?(?:l['’]|la |le |les )?)?$"
+        r"|^\s*(?:traduce|traduci|übersetze)\b.*\b(?:y|e|und)\s*$"
+        r"|(?:^|[，：]|然[后後])\s*[请請]?(?:把[^，。！？\n]{1,32})?$")
+    _non_request = re.compile(
+        r"\s*\b(?:why|how|what|pourquoi|comment|combien|(?P<negative>ne|n['’]|do not|don['’]t|never|no))\b")
+
+    @classmethod
+    def _instruction_limits(cls, content):
+        blocks = content if isinstance(content, list) else [content]
+        parts = [b.get("text") if isinstance(b, dict) and b.get("type", "text") == "text" else b for b in blocks]
+        parts = [s for s in parts if isinstance(s, str) and s]
+        if not parts:
+            return []
+        # Bound both the search and any joining of split text blocks.
+        for reverse in (False, True):
+            room, pieces = 4096, []
+            for part in reversed(parts) if reverse else parts:
+                pieces.append(part[-room:] if reverse else part[:room])
+                room -= len(pieces[-1])
+                if not room:
+                    break
+            sample = "".join(reversed(pieces) if reverse else pieces).casefold().replace("\r\n", "\n")
+            # A count in a quoted incident belongs to the source, not the instruction.
+            sample = re.sub(r"(?s)(\x60\x60\x60|~~~).*?(?:\1|$)", " ", sample)
+            quotes = cls._source_quote.findall(sample)
+            if quotes:
+                sample = cls._source_quote.sub(" ", sample)
+            if not sample.isascii():
+                # Normalize counts alone. Punctuation marks the clause.
+                sample = sample.translate(cls._full_width)
+                sample = re.sub(r"(?<![十百千])([一二三四五六七八九])([百千])(?=[回次遍])",
+                                lambda m: str("一二三四五六七八九".index(m[1])+1)
+                                + ("00" if m[2] == "百" else "000"), sample)
+            # A reasoning draft may separate the requested lines with
+            # spaces. Bound the allowance by the instruction either way.
+            sample = re.sub(r"(?<!\w)(\*\*|__)([^*_\n]{1,72})\1(?!\w)", r"\2", sample)
+            # Keep list boundaries. In particular "300 times" followed
+            # by "2. Explain" must not become a multiplication.
+            sample = re.sub(r"[ \t\u00a0\u202f]+", " ", sample)
+            sample = re.sub(r"(?<=\w) ?\n ?(?=[1-9]\d{0,5} (?:(?:separate|identical) )?"
+                            r"(?:lines|lignes|paragraphs|paragraphes|times|fois)\b)", " ", sample)
+            sample = cls._paragraph_count.sub(lambda m: "repeat " + m[m.lastindex] + " times", sample, 64)
+            # A reproduction recipe is quoted context, including its
+            # numbered lines. A new task can follow the same report.
+            sample = re.sub(
+                r"(?ms)^[ \t]*(?:steps to reproduce|[ée]tapes (?:pour reproduire|de reproduction)|"
+                r"sympt[oô]mes?|incident report)[ \t]*:.*?"
+                r"(?=^[ \t]*(?:instruction|consigne|task)[ \t]*:|\n[ \t]*\n|\Z)", "\n", sample)
+            # A dense list of counts must not monopolize the worker.
+            count = runs = 0
+            for match in itertools.islice(cls._repeat_count.finditer(sample), 64):
+                prefix = sample[max(0, match.start()-128):match.start()]
+                clause = re.split(r"[.!?;\n。！？；]", prefix)[-1]
+                # Admit a standalone shorthand or an actual directive.
+                # Descriptions, negations and diagnostic questions are common here.
+                if not ((match[3] and not prefix.strip() and sample[match.end():].strip() in ("", "."))
+                        or (match[2] and sample.startswith("繰り返して", match.end()))):
+                    # A noun such as "the output" can precede a real
+                    # instruction. Only a verb at a directive boundary counts.
+                    if re.match(r"\s*(?:(?:the|my|our) (?:model|agent|assistant|script|tool)"
+                                r"|(?:le|mon|notre) (?:modèle|script)|l['’](?:agent|assistant|outil))\b", clause):
+                        continue
+                    lead = None
+                    for verb in itertools.chain(cls._repeat_verb.finditer(clause), cls._emit_word.finditer(clause)):
+                        lead = cls._instruction_lead.search(clause[:verb.start()])
+                        if lead:
+                            break
+                    tail = sample[match.end():match.end()+96]
+                    # A negative preface can end before a new imperative
+                    # ("No, write ..."). Never drop a diagnostic question.
+                    if not lead:
+                        continue
+                    blocked = cls._non_request.match(clause)
+                    if (blocked and blocked["negative"] and lead[0].startswith(",") and "?" not in tail
+                            and not cls._emit_word.search(clause[:lead.start()])):
+                        blocked = None
+                    if blocked or (lead.start() and "?" in tail and cls._non_request.search(tail)):
+                        continue
+                runs += 1
+                number = match[1] or match[2] or match[3]
+                if number[0].isdigit():
+                    count += int("".join(c for c in number if c.isdigit()))
+                else:
+                    unit, _, scale = number.replace("-", " ").rpartition(" ")
+                    count += cls._count_units.get(unit, 1) * (1000 if scale in ("thousand", "mille") else 100)
+            if count:
+                # A quoted source may itself contain several identical
+                # sentences. The detector counts minimal periods, not quotes.
+                for quoted in quotes:
+                    source = " ".join(quoted.split()) + " "
+                    period = (source * 2).find(source, 1)
+                    if period < len(source):
+                        count *= len(source) // period
+                        break
+                # Runs may arrive joined or in either order. Each may use the
+                # sum, but only as many separate runs as explicitly requested.
+                return [count] * runs
+            if room:
+                break
+        return []
+
+    @staticmethod
+    def _tool_context(block):
+        if not isinstance(block, dict):
+            return False
+        if block.get("type") == "tool_result":
+            return True
+        text = block.get("text")
+        return (block.get("type") == "text" and isinstance(text, str)
+                and text[:128].lstrip().startswith("<system-reminder>"))
+
+    _layout_answer = re.compile(
+        r"(?:[àa] la suite|une? par ligne|one per line|in a row|on separate lines)"
+        r"(?:,? (?:sans num[ée]ros?|without numbering|please|merci))?[.!]?")
+
+    @staticmethod
+    def _turn_text(value):
+        if isinstance(value, list) and len(value) == 1:
+            block = value[0]
+            if isinstance(block, dict) and block.get("type") == "text":
+                return block.get("text")
+        return value
+
+    @classmethod
+    def _clarified_task(cls, messages, index, reply):
+        # Only an adjacent, explicit question about layout can carry
+        # forward a count. Never revive a task on a generic short reply.
+        reply = cls._turn_text(reply)
+        if index < 2 or not isinstance(reply, str) or len(reply) > 80:
+            return None
+        if not cls._layout_answer.fullmatch(reply.strip().casefold()):
+            return None
+        ask, clarification = messages[index-2:index]
+        if (not isinstance(ask, dict) or ask.get("role") != "user"
+                or not isinstance(clarification, dict) or clarification.get("role") != "assistant"
+                or clarification.get("tool_calls") or clarification.get("function_call")):
+            return None
+        question = cls._turn_text(clarification.get("content"))
+        if (isinstance(question, str) and len(question) <= 256 and question.rstrip().endswith("?")
+                and re.search(r"\b(?:par ligne|à la suite|per line|in a row|separate lines)\b", question.casefold())):
+            return ask.get("content")
+        return None
+
+    def allow_requested_run(self, messages):
+        """Grant a finite allowance, consuming the request once."""
+        if self.flash or self.repeat_left is not None:
+            return True
+        if self.repeat_resume:
+            cycle, left = self.repeat_resume
+            self.repeat_resume = None
+            same = len(cycle) == self.period and self.tail[-self.period:] in cycle + cycle
+            self.repeat_left = max(0, left - self.run_chars) if same else 0
+            self.run_chars = 0
+            return True
+        if not self.repeat_limits:
+            for index in reversed(range(len(messages))):
+                message = messages[index]
+                if not isinstance(message, dict) or (self.request_budget is not None and self.request_budget.expired()):
+                    return False
+                if message.get("role") != "user":
+                    continue
+                content = message.get("content")
+                # A client reminder can accompany a tool result. Any other
+                # user text, even in the same turn, replaces the previous task.
+                if isinstance(content, list) and content:
+                    content = [b for b in content if not self._tool_context(b)]
+                    if not content:
+                        continue
+                previous = self._clarified_task(messages, index, content)
+                self.repeat_limits = self._instruction_limits(content if previous is None else previous)
+                break
+        self.repeat_left = 0
+        if self.repeat_limits:
+            # An event boundary may be anywhere inside the last period.
+            self.repeat_left = max(0, (self.repeat_limits.pop() + 1) * self.period - self.run_chars)
+        self.run_chars = 0
+        return True
+
+    def copies_request(self, request):
+        # Called off the relay and only after a sustained verbatim match.
+        # Removing whitespace is ONLY a veto. If a cycle was copied once
+        # and the stream ends mid-cycle, at least one half remains intact.
+        cycle = self.tail[-self.period:]
+        compact = "".join(cycle.split())
+        size = min(48, len(compact) // 2)
+        pieces = (compact[:size], compact[-size:])
+        if len(compact) < 24:
+            # One ordinary word can make up half a short cycle. A near-full
+            # copy at any rotation still vetoes a stop, even without the period.
+            ring = compact * 2
+            pieces = tuple(ring[i:i+len(compact)-1] for i in range(len(compact)))
+        # An excerpt alone can also be enough to explain a long cycle.
+        excerpts = ()
+        if self.period >= 384:
+            excerpts = tuple(cycle[i:i+48] for i in range(0, 193, 16))
+        elif self.period >= 96:
+            n = self.period // 3
+            excerpts = (cycle[:n], cycle[n:2*n], cycle[2*n:])
+        messages = request.get("messages")
+        deadline = self.request_budget or _CopyBudget(self.request_size)
+        if self.flash:
+            if any(k in request for k in ("response_format", "json_schema", "grammar", "regex", "ebnf",
+                                           "structured_outputs", "guided_json", "guided_regex", "guided_grammar")):
+                return True
+        request = self._tool_sources(request, deadline)
+        if request is None or (self.flash and self._word_task(request.get("messages"), deadline)):
+            return True
+        if self.period == 3:
+            # A single standalone term has already vetoed the hit. Look
+            # for adjacent copies in all cases and across split results.
+            pieces = (self.word.lower() * 2,)
+        if isinstance(messages, list):
+            for message in reversed(messages):
+                if deadline is not None and deadline.expired():
+                    return True
+                if not isinstance(message, dict) or message.get("role") not in ("user", "tool"):
+                    continue
+                content = message.get("content")
+                if self._repetitive_task(content, instruction=not self.flash and message["role"] == "user"):
+                    return True
+                if message["role"] == "user":
+                    # Anthropic carries tool results in a user turn.
+                    results = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"] \
+                        if isinstance(content, list) else []
+                    if any(self._repetitive_task(b.get("content")) for b in results):
+                        return True
+                    if not results or len(results) != len(content):
+                        break
+        return self._request_contains(request, messages, pieces, excerpts, deadline)
+
+    def clear_at_every_phase(self, request, size):
+        """Only after a deferred or stale negative check. No text leaves this generation."""
+        prior = self.request_budget
+        deadline = _CopyBudget(jobs=prior.jobs, primary=prior.primary) if prior else _CopyBudget()
+        cycle = self.tail[-self.period:]
+        compact = "".join(cycle.split())
+        if len(compact) < 24 and self.period < 96:
+            return True  # the initial test already covered every rotation
+        span = min(48, len(compact) // 2)
+        if self.period >= 96:
+            # A matching raw excerpt must also match after stripping spaces.
+            # Lower-bound its non-space count at every possible starting point.
+            width = 48 if self.period >= 384 else self.period // 3
+            ring = cycle + cycle
+            present = sum(not c.isspace() for c in ring[:width])
+            for i in range(self.period):
+                span = min(span, present)
+                present += ring[i].isspace() - ring[i+width].isspace()
+        if span < 8:
+            return False
+        # Every circular substring of length span contains at least one
+        # complete anchor. An ambiguous hit only prevents reusing the check.
+        step = (span + 1) // 2
+        ring = compact * 2
+        anchors = tuple(ring[i:i+step] for i in range(0, len(compact), step))
+        if size * len(anchors) > 96 * 1024 * 1024:
+            return False
+        sources = self._tool_sources(request, deadline)
+        return sources is not None and not self._request_contains(
+            sources, request.get("messages"), anchors, (), deadline, extra=True)
+
+    def _literal_source(self, text):
+        # Only "Repeat N times: <one exact period>" has a known end.
+        # Leave excerpts, compound prompts and repeated sources intact.
+        if len(text) > 1024 or "\n" in text or "\\" in text:
+            return text
+        head, colon, source = text.partition(":")
+        if not colon or len(head) > 128:
+            return text
+        source = source.strip() + " "
+        if len(source) != self.period or source not in self.tail[-self.period:] * 2:
+            return text
+        parts = head.strip().casefold().split(maxsplit=1)
+        if (len(parts) == 2 and (self._repeat_verb.fullmatch(parts[0]) or self._emit_word.fullmatch(parts[0]))
+                and self._repeat_count.fullmatch(parts[1]) and len(self._instruction_limits(text)) == 1):
+            return head + colon
+        return text
+
+    @staticmethod
+    def _only_reminder(block):
+        """A complete client annotation, never a partial tag or a new instruction."""
+        if isinstance(block, dict):
+            if block.get("type", "text") != "text":
+                return False
+            block = block.get("text")
+        if not isinstance(block, str) or not block[:128].lstrip().startswith("<system-reminder>"):
+            return False
+        end = "</system-reminder>"
+        # The first closing tag must finish the block. A user can append
+        # a new task after a reminder, even between two such reminders.
+        suffix = block[-128:]
+        trimmed = suffix.rstrip()
+        return trimmed.endswith(end) and block.find(end) == len(block) - len(suffix) + len(trimmed) - len(end)
+
+    def _without_reminders(self, messages, deadline):
+        """A second copy-check view of tool reads with standalone reminders removed."""
+        if not isinstance(messages, list):
+            return []
+
+        def parts(items):
+            kept = []
+            for block in items:
+                if self._only_reminder(block):
+                    continue
+                if isinstance(block, dict) and block.get("type") == "tool_result":
+                    content = block.get("content")
+                    if isinstance(content, list):
+                        body = [b for b in content if not self._only_reminder(b)]
+                        if len(body) != len(content):
+                            block = dict(block, content=body)
+                kept.append(block)
+            if len(kept) == len(items) and all(a is b for a, b in zip(items, kept)):
+                return items
+            return kept
+
+        changed = False
+        view = []
+        for message in messages:
+            if deadline.expired():
+                return None
+            if message.get("role") not in ("user", "tool"):
+                # Keep the original boundaries. A reminder on another turn
+                # must not join reads across a system or developer instruction.
+                view.append(message)
+                continue
+            content = message.get("content")
+            if isinstance(content, list):
+                clean = parts(content)
+                if clean is not content:
+                    changed = True
+                    if not clean:
+                        continue
+                    message = dict(message, content=clean)
+            elif self._only_reminder(content):
+                changed = True
+                continue
+            view.append(message)
+        return view if changed else []
+
+    def _request_contains(self, request, messages, pieces, excerpts, deadline, *, extra=False):
+        # Always scan the request in its original order, including a quote
+        # in a reminder itself. Removing a tag can only veto an interruption.
+        if self._view_contains(request, pieces, excerpts, deadline, extra=extra):
+            return True
+        view = self._without_reminders(messages, deadline)
+        if view is None or deadline.expired():
+            return True
+        if not view:
+            return False
+        # Reuse the same decoding, excerpt joins and CPU budget for this view.
+        filtered = self._tool_sources({"messages": view}, deadline)
+        return filtered is None or self._view_contains(filtered, pieces, excerpts, deadline, extra=extra)
+
+    def _view_contains(self, request, pieces, excerpts, deadline, *, extra=False):
+        stack = [request]
+        messages = request.get("messages")
+        last = messages[-1] if isinstance(messages, list) and messages else None
+        # Isolated metadata cannot match a longer sample. Text blocks
+        # still carry partial words across boundaries regardless of size.
+        shortest = min(map(len, pieces + excerpts))
+        # The extra proof is optional. Limit both the number of fields and
+        # the comparisons on many small text blocks, including their metadata.
+        remaining = min(8192, 131072 // len(pieces)) if self.flash or extra else None
+        while stack:
+            value = stack.pop()
+            if deadline.expired():
+                return True
+            if remaining is not None and isinstance(value, (dict, list)):
+                remaining -= len(value)
+                if remaining < 0:
+                    return True
+            if isinstance(value, dict):
+                stack.extend(value.values())
+            elif isinstance(value, list):
+                # A trace may arrive in adjacent messages or tool results,
+                # each with its own text blocks. Carry only the compact
+                # suffix across their boundaries, never the whole trace.
+                carry = result_tail = excerpt_tail = result_excerpt = ""
+                edge = max(map(len, excerpts), default=1) - 1
+                groups = [(iter(value), False)]
+                while groups:
+                    blocks, in_result = groups[-1]
+                    try:
+                        block = next(blocks)
+                    except StopIteration:
+                        groups.pop()
+                        continue
+                    key = "text"
+                    if (isinstance(block, dict) and "text" not in block
+                            and (block.get("role") in ("user", "tool") or block.get("type") == "tool_result")):
+                        key = "content"
+                    text = block.get(key) if isinstance(block, dict) else None
+                    nested = key == "content" and isinstance(text, list)
+                    if not nested and not isinstance(text, str):
+                        # Scan intervening assistant turns and images
+                        # separately. Neither interrupts a quoted passage.
+                        if not isinstance(block, dict) or (
+                                block.get("role") != "assistant" and block.get("type") not in IMAGE_BLOCKS):
+                            carry = result_tail = excerpt_tail = result_excerpt = ""
+                        stack.append(block)
+                        continue
+                    if remaining is not None:
+                        remaining -= len(block) + (len(text) if nested else 0)
+                        if remaining < 0:
+                            return True
+                    if nested and deadline.expired():
+                        return True
+                    stack.extend(v for k, v in block.items() if k != key)
+                    in_result = in_result or block.get("type") == "tool_result" or block.get("role") == "tool"
+                    if (result_tail or result_excerpt) and block.get("role") == "user":
+                        if not nested or not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in text):
+                            result_tail = result_excerpt = ""  # a separate user instruction
+                    if nested:
+                        groups.append((iter(text), in_result))
+                        continue
+                    if (block is last and key == "content" and block.get("role") == "user" and not self.flash
+                            and (self.repeat_left is None or self.checked_period)):
+                        text = self._literal_source(text)
+                    # Like compact fragments, a raw excerpt may straddle
+                    # two text blocks. Only the join needs another scan.
+                    if edge:
+                        prefix = text[:edge]
+                        if excerpt_tail:
+                            join = excerpt_tail + prefix
+                            if any(s in join for s in excerpts):
+                                return True
+                        if in_result:
+                            # A reminder can interrupt the quoted excerpt
+                            # without being part of either page of a file.
+                            if result_excerpt and result_excerpt != excerpt_tail:
+                                join = result_excerpt + prefix
+                                if any(s in join for s in excerpts):
+                                    return True
+                            result_excerpt = (result_excerpt + text[-edge:])[-edge:]
+                        excerpt_tail = (excerpt_tail + text[-edge:])[-edge:]
+                    # Preserve the ordinary text order as well as a suffix
+                    # of just the results. A client can insert a reminder
+                    # beside a result between two reads of the same file.
+                    found, carry, tail = self._copied(text, carry, pieces, excerpts, deadline,
+                                                      result_tail if in_result else None)
+                    if found:
+                        return True
+                    if in_result:
+                        result_tail = tail
+            elif (isinstance(value, str) and len(value) >= shortest
+                  and self._copied(value, "", pieces, excerpts, deadline)[0]):
+                return True
+        return deadline.expired()
+
+    @staticmethod
+    def _table_run(lines):
+        # A veto only. No CSV decoding, no joining unrelated text blocks.
+        # Require the same delimiter and the same nonempty row after the ID.
+        prior, count = None, 0
+        for line in lines:
+            if isinstance(line, dict):
+                line = line.get("text")
+            value = None
+            if isinstance(line, str) and 3 <= len(line) <= 224:
+                line = (line[:-1] if line.endswith("\n") else line).strip(" \t\r")
+                match = re.fullmatch(r'("?)((?:[A-Za-z]{1,12}[-_]?)?)[0-9]{1,32}\1'
+                                     r' {0,8}([,;\t])[ \t]{0,8}(.{1,160})', line)
+                if match and match[4].strip():
+                    value = match[2], match[3], match[4].strip()
+            count = count + 1 if value == prior else 1
+            if count >= 24 and value:
+                return True
+            prior = value
+        return False
+
+    @staticmethod
+    def _short_records(text):
+        # Only after a candidate hit. Bound scans of large logs. The data
+        # might be run-length encoded or rows translated one at a time.
+        if len(text) < 4:
+            return False
+        starts = (0,) if len(text) <= 4096 else (0, len(text)//2 - 2048, len(text) - 4096)
+        # Small tables can span the gaps between samples. Bound the extra
+        # scan and the temporary list, even for newline-heavy pasted logs.
+        breaks = text.count("\n") if len(text) <= 65536 else None
+        whole = breaks is not None and breaks < 3072
+        if whole and breaks >= 23 and ReasoningLoopGuard._table_run(text.split("\n")):
+            return True
+        for start in starts:
+            sample = text[start:start+4096]
+            # Either order. A one- or two-letter symbol distinguishes the
+            # compact form from image dimensions with two numeric sides.
+            if ("×" in sample or "x" in sample) and re.search(
+                    r"(?<![\w.])(?:[1-9]\d{2,7}[ \t]{0,8}[×x][ \t]{0,8}[^\W\d_]{1,2}"
+                    r"|[^\W\d_]{1,2}[×x][1-9]\d{2,7})\b", sample):
+                return True
+            if sample.count("\n") < 23:
+                continue
+            if not whole and ReasoningLoopGuard._table_run(sample.split("\n")):
+                return True
+            prior, count = None, 0
+            for line in sample.splitlines():
+                match = re.fullmatch(r"[ \t]*(?:[0-9]{1,8}(?:[.)][ \t]+|[,;\t][ \t]*))?(.{1,144})", line)
+                value = match[1].strip() if match else ""
+                count = count + 1 if value == prior else 1
+                if count >= 24 and value:
+                    return True
+                prior = value
+        return False
+
+    @staticmethod
+    def _repetitive_task(content, *, instruction=False):
+        # Translation of identical lines and run-length decoding can
+        # legitimately generate a different repetitive passage.
+        blocks = content if isinstance(content, list) else [content]
+        if len(blocks) >= 24:
+            # Keep rows on both sides of a sample boundary together.
+            # Ignore a gap instead of joining unrelated rows across it.
+            for start in ({0, len(blocks)//2 - 1024, len(blocks)-2048} if len(blocks) > 2048 else (0,)):
+                if ReasoningLoopGuard._table_run(itertools.islice(blocks, start, start + 2048)):
+                    return True
+        last, run = None, 0
+        for block in blocks:
+            text = block.get("text") if isinstance(block, dict) else block
+            if not isinstance(text, str):
+                last, run = None, 0
+                continue
+            run = run + 1 if text == last else 1
+            last = text
+            if (len(text) >= 12 and run >= 6) or (run >= 24 and text.strip()):
+                return True
+            # A question about "n x 900" is not run-length encoded data.
+            if (instruction and len(text) <= 512 and "\n" not in text and ("×" in text or "x" in text)
+                    and ReasoningLoopGuard._non_request.match(text.casefold())):
+                continue
+            if ReasoningLoopGuard._short_records(text):
+                return True
+            if len(text) >= 2048:
+                mid = len(text) // 2
+                if text.count(text[mid:mid+96]) >= 6:
+                    return True
+                # The row number can change even when the data does not.
+                start = text.rfind("\n", 0, mid) + 1
+                row = text[start:start+160].partition("\n")[0]
+                match = re.fullmatch(r"[ \t]*[0-9]{1,8}(?:[.)][ \t]+|[,;\t][ \t]*)(.{24,})", row)
+                if match and text.count(match[1]) >= 6:
+                    return True
+            # Start at the multiplier. Scanning every word in a multi-MiB
+            # tool result for a possible prefix can hold up the worker.
+            if "×" in text or " x " in text or "\tx" in text or "x\t" in text:
+                for i, marker in enumerate(re.finditer(r"[×x][ \t]{0,8}[1-9]\d{2,}\b", text)):
+                    if i >= 64:
+                        return True  # a large table of quantities is itself ambiguous
+                    p = marker.start()
+                    if text[p] == "x" and (not p or text[p-1] not in " \t" or text[p+1] not in " \t"):
+                        continue
+                    # Run lengths such as R x 299, not two numeric dimensions.
+                    if re.search(r"(?<!\w)[^\W\d_]{1,24}[ \t]{0,8}$", text[max(0, p-33):p]):
+                        return True
+        return False
+
+    _space = str.maketrans("", "", " \r\n\t\f\v\x1c\x1d\x1e\x1f")
+
+    @classmethod
+    def _new_escape(cls, text, offset, join_only=False):
+        # A previously checked suffix may no longer include the drive
+        # letter. Still check any escape straddling this boundary.
+        # A clipped join need only check escapes crossing it, plus those
+        # whose drive prefix can change there. A path further into the
+        # second result was already checked with its full lookahead.
+        return "\\" in text and any(m.end() > offset and (not join_only or m.start() < offset + 2)
+                                    for m in cls._literal_escape.finditer(text))
+
+    def _copy_hit(self, part, pieces, offset, join_only=False):
+        # Preserve case across chunks and results so a named Unicode
+        # escape (\N{...}) stays distinct from a newline before a brace (\n{).
+        if self._new_escape(part, offset, join_only):
+            return True
+        if self.word and (self.word[0] in part or self.word[1] in part):
+            part = part.lower()
+        return any(piece in part for piece in pieces)
+
+    def _copied(self, text, carry, pieces, excerpts, deadline=None, result_tail=None):
+        if any(sample in text for sample in excerpts):
+            return True, "", None
+        # A Python repr or byte escape can split across text blocks and
+        # tool results. Abstain on ambiguous encodings without evaluating them.
+        width = max(10, len(pieces[0]))
+        # Bound temporary storage even for multi-megabyte tool results.
+        for start in range(0, len(text), 16384):
+            if deadline is not None and deadline.expired():
+                return True, "", None
+            chunk = text[start:start+16384]
+            # Split short fragments directly. For long ASCII text, avoid
+            # building a temporary list of words.
+            compact = (chunk.translate(ReasoningLoopGuard._space)
+                       if len(chunk) >= 256 and chunk.isascii() else "".join(chunk.split()))
+            part = carry + compact
+            if self._copy_hit(part, pieces, len(carry)):
+                return True, "", None
+            if result_tail is not None:
+                # Only the join can differ. Never rescan a whole result.
+                if result_tail and result_tail != carry:
+                    edge = result_tail + compact[:width]
+                    if self._copy_hit(edge, pieces, len(result_tail), join_only=True):
+                        return True, "", None
+                result_tail = compact[-width:] if len(compact) >= width else (result_tail + compact)[-width:]
+            carry = part[-width:]
+        return False, carry, result_tail
+
+
+LOOP_MESSAGE = ("reasoning_loop: Repeated reasoning detected. Only this generation was stopped. "
+                "Retry once with the original goal and this instruction: "
+                "Resume from verified progress using a different approach. "
+                "Do not repeat completed actions or replay the interrupted reasoning.")
+
+
+class VibeLoopRetries:
+    """Return a terminal error once when Vibe retries a loop as a transport failure."""
+    def __init__(self):
+        self.secret = os.urandom(32)
+        self.lock = threading.Lock()
+        self.pending = collections.OrderedDict()
+        self.sequence = 0
+
+    def candidate(self, handler, body):
+        if (handler.path != "/v1/chat/completions" or handler.command != "POST"
+                or not body or len(body) > 4 * 1024 * 1024
+                or VIBE_RETRY not in handler.headers or handler.headers.get_all(VIBE_RETRY) != ["terminal-v1"]
+                or getattr(handler.server, "from_network", False)
+                or handler.client_address[0] not in STOP_PEERS or getattr(handler, "_pair_box", None)):
+            return None
+        headers = handler.headers
+        ids = headers.get_all("x-vibe-session-id") or []
+        if (len(ids) != 1 or not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", ids[0])
+                or len(headers.get_all("Authorization") or []) != 1 or headers.get_all("x-api-key")):
+            return None
+        auth = presented_key(headers)
+        if not auth or not auth.strip():
+            return None
+        # The request owns its bytes. Keep only a keyed digest in the shared table.
+        h = hashlib.blake2b(key=self.secret, digest_size=32)
+        h.update(ids[0].encode("ascii"))
+        h.update(auth.encode())
+        return h.digest(), body
+
+    def cutoff(self):
+        with self.lock:
+            return self.sequence
+
+    def check(self, candidate, remember=False, *, through=None):
+        if candidate is None:
+            return False
+        key, body = candidate
+        if not remember:
+            with self.lock:
+                if not self.pending:
+                    return False
+                # Inserted in time order. Expiration can make the table
+                # empty without reading the next (possibly large) body.
+                if next(reversed(self.pending.values())) <= time.monotonic():
+                    self.pending.clear()
+                    return False
+                cutoff = self.sequence if through is None else min(through, self.sequence)
+                if next(iter(self.pending))[1] > cutoff:
+                    return False
+        # A normal request never hashes its body when the table is empty.
+        fp = hashlib.blake2b(body, key=key, digest_size=32).digest()
+        with self.lock:
+            now = time.monotonic()
+            while self.pending and next(iter(self.pending.values())) <= now:
+                self.pending.popitem(last=False)
+            if remember:
+                # One expiring receipt per stopped generation. Identical
+                # requests can overlap within the same local Vibe session.
+                self.sequence += 1
+                self.pending[fp, self.sequence] = now + 10
+                if len(self.pending) > 256:
+                    self.pending.popitem(last=False)
+                return True
+            # A request already being checked when a generation stopped
+            # cannot be its retry. Consume the oldest eligible receipt.
+            hit = next((entry for entry in self.pending if entry[0] == fp and entry[1] <= cutoff), None)
+            if hit is None:
+                return False
+            del self.pending[hit]
+            return True
+
+
+VIBE_LOOPS = VibeLoopRetries()
+
+
+class ReasoningLane:
+    """Bounded, best-effort analysis. Only the relay owns cancellation."""
+    jobs = queue.Queue(maxsize=256)
+    copy_jobs = queue.Queue(maxsize=64)
+    # A busy copy worker can need more than 64 token intervals to reach
+    # the last of 32 large requests. Keep the 64 KiB per-stream payload
+    # cap and rotate after 64 entries, regardless of record count.
+    deferred_limit = 128
+    launch = threading.Lock()
+    worker = copy_worker = None
+
+    @classmethod
+    def _run(cls, copying=False):
+        source = cls.copy_jobs if copying else cls.jobs
+        while True:
+            ref, serial, record = source.get()
+            lane = ref()
+            try:
+                if lane is not None and lane.active:
+                    if copying:
+                        lane._drain_deferred()
+                    elif lane.transferred:
+                        lane._defer(serial, record)
+                    else:
+                        lane.analyze(serial, record)
+            except Exception:
+                if lane is not None:
+                    lane.active = False
+            finally:
+                # This also runs when the relay has already abandoned a
+                # queued stream or the check raised. Never lock the relay.
+                if lane is not None and not lane.active and lane.transferred:
+                    with lane._defer_lock:
+                        lane._deferred.clear()
+                        lane._deferred_bytes = 0
+                        lane._scheduled = False
+                source.task_done()
+                del lane, record, ref
+
+    def __init__(self, guard, observer, raw, spool):
+        self.guard, self.observer = guard, observer
+        self.raw, self.spool = raw, spool
+        self.serial = 0
+        self.active = True
+        self.transferred = False
+        self.ref = weakref.ref(self)
+        cls = type(self)
+        if cls.worker is None:
+            with cls.launch:
+                if cls.worker is None:
+                    thread = threading.Thread(target=cls._run, daemon=True, name="reasoning-watch")
+                    thread.start()
+                    cls.worker = thread
+
+    def submit(self, record):
+        if not self.active:
+            return
+        try:
+            self.serial += 1
+            if len(record) > 65536:
+                self.active = False
+                return
+            self.jobs.put_nowait((self.ref, self.serial, record))
+        except (queue.Full, MemoryError):
+            # A missing delta can hide a tool or change the apparent period.
+            # Abstain for the rest of this stream, never wait on the analyzer.
+            self.active = False
+
+    def _defer(self, serial, record):
+        # Only the primary analyzer calls this. The relay never takes
+        # this lock. Allow one entry per stream in the secondary queue,
+        # not one per token received while a long copy check is running.
+        with self._defer_lock:
+            if not self.active:
+                return
+            size = len(record) if record is not None else 0
+            if len(self._deferred) >= self.deferred_limit or self._deferred_bytes + size > 65536:
+                self.active = False
+                self._deferred.clear()
+                self._deferred_bytes = 0
+                return
+            self._deferred.append((serial, record))
+            self._deferred_bytes += size
+            if not self._scheduled:
+                self.copy_jobs.put_nowait((self.ref, None, None))
+                self._scheduled = True
+
+    def _drain_deferred(self):
+        # The copy worker alone owns this guard after the transfer. Bound
+        # the turn even if the primary worker keeps appending new events.
+        for _ in range(64):
+            with self._defer_lock:
+                if not self.active or not self._deferred:
+                    self._scheduled = False
+                    return
+                serial, record = self._deferred.popleft()
+                if record is not None:
+                    self._deferred_bytes -= len(record)
+            if record is None:
+                self._check_request(serial)
+            else:
+                self.analyze(serial, record)
+        with self._defer_lock:
+            if self.active and self._deferred:
+                self.copy_jobs.put_nowait((self.ref, None, None))
+            else:
+                self._scheduled = False
+
+    def analyze(self, serial, record):
+        if self.observer is not None:
+            period = self.observer.feed(record)
+            if period:
+                unit = "word" if period == 1 else "words"
+                log(f"reasoning repetition candidate, period {period} {unit}, observation only")
+                self.observer = None
+        if self.guard is not None:
+            hit = self.guard.feed(record)
+            if hit is None:
+                self.guard = None
+            elif hit and self.active and serial == self.serial:
+                if not self.transferred and len(self.raw) > 524288:
+                    # Hand off ALL subsequent records in order, never just
+                    # the slow check. Only one worker owns the guard at once.
+                    # A dropped record invalidates this stream in _run.
+                    cls = type(self)
+                    if cls.copy_worker is None:
+                        with cls.launch:
+                            if cls.copy_worker is None:
+                                thread = threading.Thread(target=cls._run, args=(True,), daemon=True,
+                                                          name="reasoning-copy")
+                                thread.start()
+                                cls.copy_worker = thread
+                    self._defer_lock = threading.Lock()
+                    self._deferred = collections.deque()
+                    self._deferred_bytes = 0
+                    self._scheduled = False
+                    self.transferred = True
+                    self._defer(serial, None)
+                    return
+                self._check_request(serial)
+        if self.guard is None and self.observer is None:
+            self.active = False
+
+    def _check_request(self, serial):
+        # A provisional or stale negative check can only help a new
+        # match if the exact cycle continued and the immutable request
+        # excludes all rotations.
+        raw = self.raw
+        if type(raw) is bytes and self.guard.clear_body is raw and self.guard.checked_period == self.guard.period:
+            if self.active and serial == self.serial and not self.guard.word_pending and not self.guard.repeat_left:
+                self.spool.put("loop", str(serial).encode(), capped=False)
+            return
+        # Charge decoding and copy checks to the same worker's CPU
+        # budget, including on Nano. No producer waits on this queue.
+        guard = self.guard
+        guard.request_size = len(raw)
+        budget = guard.request_budget = (_CopyBudget(len(raw), self.copy_jobs, self.jobs)
+                                         if self.transferred else _CopyBudget(len(raw), self.jobs))
+        try:
+            self._verify_body(serial, raw, budget)
+        finally:
+            guard.request_budget = None
+
+    def _verify_body(self, serial, raw, budget):
+        args = ReasoningLoopGuard.unambiguous(raw)
+        clear = (not budget.expired() and isinstance(args, dict) and args.get("stream") is True
+                 and type(args.get("n", 1)) is int and args.get("n", 1) == 1
+                 and (self.guard.expected_id is None or args.get("model") == self.guard.expected_model)
+                 and not args.get("best_of") and not self.guard.copies_request(args)
+                 and isinstance(args.get("messages"), list) and bool(args["messages"])
+                 and self.guard.allow_requested_run(args["messages"]))
+        if not clear or budget.expired():
+            self.guard = None
+            if self.observer is None:
+                self.active = False
+        elif (self.active and raw is self.raw and serial == self.serial
+              and not self.guard.word_pending and not self.guard.repeat_left):
+            self.spool.put("loop", str(serial).encode(), capped=False)
+        elif (self.active and raw is self.raw and type(raw) is bytes
+              and self.guard.checked_period is None):
+            self.guard.checked_period = self.guard.period
+            if self.guard.clear_at_every_phase(args, len(raw)):
+                self.guard.clear_body = raw
+
+
+class _RepeatedReasoningWord:
+    """Observe a single word from the start of one chat reasoning channel.
+
+    The ordinary observer folds case and discards separators. Check the raw
+    fragments first, retaining only two letters of the text and a count.
+    None retires this check permanently, including on a change of channel.
+    """
+    def __init__(self):
+        self.origin = None
+        self.channel = None
+        self.word = ""
+        self.count = 0
+
+    def feed(self, event):
+        choices = event.get("choices")
+        if (not isinstance(choices, list) or len(choices) != 1
+                or any(k in event for k in ("retract", "rollback", "reset", "replace", "delta", "error"))):
+            return None
+        # Do not keep IDs or join deltas across a change of identity.
+        identity = event.get("model", ""), event.get("id", "")
+        if not all(isinstance(s, str) for s in identity):
+            return None
+        origin = hash(identity)
+        if self.origin not in (None, origin):
+            return None
+        self.origin = origin
+        item = choices[0]
+        if (not isinstance(item, dict) or type(item.get("index")) is not int or item["index"] != 0
+                or item.get("finish_reason") is not None):
+            return None
+        delta = item.get("delta")
+        if not isinstance(delta, dict) or any(
+                v and k not in ("reasoning", "reasoning_content", "role") for k, v in delta.items()):
+            return None
+        role = delta.get("role")
+        if role is not None and (role != "assistant" or self.count):
+            return None
+        fields = [k for k in ("reasoning", "reasoning_content") if delta.get(k)]
+        if not fields:
+            return False
+        if len(fields) != 1 or self.channel not in (None, fields[0]):
+            return None
+        self.channel = fields[0]
+        text = delta[self.channel]
+        if not isinstance(text, str):
+            return None
+        if self.count < 2:
+            self.word += text[:2-self.count]
+            if not all("A" <= c <= "Z" for c in self.word):
+                return None
+        phase = self.count % 3
+        # A partial first word can only be one letter. All later fragments
+        # must align exactly, including each single ASCII space.
+        if len(self.word) == 2 and not ((self.word + " ") * (len(text)//3 + 2)).startswith(text, phase):
+            return None
+        self.count += len(text)
+        return self.count >= 8192
+
+
+class ReasoningWatch:
+    """Observe one SSE stream without changing or retaining its answer.
+
+    The caller supplies complete events. Only explicit reasoning deltas count.
+    A match reports the period in words once, never the text or a request ID.
+    """
+
+    def __init__(self):
+        self.channels = {}
+        self.reported = False
+        self.single = _RepeatedReasoningWord()
+
+    @staticmethod
+    def _period(words):
+        # Four adjacent passages, allowing a few substitutions. An equal
+        # three-word suffix nominates a period cheaply before counting grams.
+        # Short loops need an exact suffix spanning at least 160 words
+        # and at least eight repetitions.
+        if len(words) >= 160:
+            for size in range(3, 24):
+                span = max(160, 8 * size)
+                if (len(words) >= span and words[-3:] == words[-size-3:-size]
+                        and len(set(words[-size:])) >= 3
+                        and words[-span:-size] == words[-span+size:]):
+                    return size
+        if len(set(words[-480:])) < 10:
+            return 0
+        tail = words[-3:]
+        candidates = 0
+        for size in range(24, min(len(words) // 4, 480) + 1):
+            if words[-size-3:-size] != tail or words[-2*size-3:-2*size] != tail:
+                continue
+            candidates += 1
+            if candidates > 6:
+                break
+            blocks = [words[i:i+size] for i in range(len(words)-4*size, len(words), size)]
+            if len(set(blocks[-1])) < 10:
+                continue
+            numbers = {tuple(n for _, n in block if n) for block in blocks}
+            if len(numbers) >= 3:
+                continue
+
+            def grams(block):
+                return collections.Counter(zip(block, block[1:], block[2:]))
+
+            base = grams(blocks[-1])
+            if all((base & grams(b)).total() >= .82 * (size - 2) for b in blocks[:-1]):
+                # A different entity in each otherwise matching passage
+                # can be a checklist. Wait until a full passage recurs.
+                if any(len(set(column)) == 4 for column in zip(*blocks)):
+                    if not any(words[end-size:end] == blocks[-1]
+                               for end in range(len(words)-4*size, size-1, -size)):
+                        continue
+                return size
+        return 0
+
+    def _add(self, channel, text):
+        if not isinstance(text, str) or not text:
+            return 0
+        if channel not in self.channels:
+            if len(self.channels) >= 4:
+                return 0
+            self.channels[channel] = [collections.deque(maxlen=1920), "", 0]
+        state = self.channels[channel]
+        words = state[0]
+        # Hold a partial word across SSE events, including multi-byte text.
+        for part in re.finditer(r"[^\W_]+|[\W_]+", text):
+            if part[0][0].isalnum():
+                state[1] = (state[1] + part[0])[:96]
+            elif state[1]:
+                token = state[1].casefold()
+                state[1] = ""
+                words.append((hash(token), hash(token) if any(c.isdigit() for c in token) else None))
+                state[2] += 1
+                if state[2] >= 96 and state[2] % 16 == 0:
+                    period = self._period(list(words))
+                    if period:
+                        return period
+        return 0
+
+    def feed(self, rec):
+        if self.reported or len(rec) > 65536:
+            self.single = None
+            return 0
+        lines = rec.splitlines()
+        if self.single and (sum(line.startswith(b"data:") for line in lines) > 1
+                            or any(line and not line.startswith((b"data:", b":")) for line in lines)):
+            self.single = None
+        for line in lines:
+            if not line.startswith(b"data:"):
+                continue
+            try:
+                j = ReasoningLoopGuard.unambiguous(line[5:]) if self.single else json.loads(line[5:])
+                if not isinstance(j, dict):
+                    self.single = None
+                    continue
+                if self.single:
+                    hit = self.single.feed(j)
+                    if hit is None:
+                        self.single = None
+                    elif hit:
+                        self.single = None
+                        self.reported = True
+                        self.channels.clear()
+                        return 1
+                choices = j.get("choices")
+                if isinstance(choices, list):
+                    for ch in choices[:4]:
+                        if not isinstance(ch, dict) or type(ch.get("index", 0)) is not int:
+                            continue
+                        delta = ch.get("delta")
+                        if isinstance(delta, dict):
+                            period = self._add(("chat", ch.get("index", 0)),
+                                               delta.get("reasoning") or delta.get("reasoning_content"))
+                            if period:
+                                self.reported = True
+                                self.channels.clear()
+                                return period
+                d = j.get("delta")
+                if (isinstance(d, dict) and d.get("type") == "thinking_delta"
+                        and type(j.get("index", 0)) is int):
+                    period = self._add(("messages", j.get("index", 0)), d.get("thinking"))
+                    if period:
+                        self.reported = True
+                        self.channels.clear()
+                        return period
+            except (ValueError, RecursionError):
+                continue
+        return 0
+
+
 def delta_text(j):
     """The visible text of one SSE event, in either dialect. Never the arguments of a
     tool call: a JSON blob of exclamation marks is not what this guard is about."""
@@ -8591,7 +10801,12 @@ def marker_run(text, run):
 
 
 def sse_error_openai(msg, kind="corrupted_output", code=None):
-    data = json.dumps({"error": {"type": kind, "code": code or kind, "message": f"keepalive-proxy: {msg}"}})
+    error = {"type": kind, "code": code or kind, "message": f"keepalive-proxy: {msg}"}
+    if code == "reasoning_loop":
+        # Mistral Vibe's native backend uses this field to distinguish
+        # terminal errors from transient failures inside an open stream.
+        error["raw_status_code"] = 422
+    data = json.dumps({"error": error})
     return b"data: " + data.encode() + b"\n\n"
 
 
@@ -8673,10 +10888,21 @@ def ended_by_order_in(seen):
             or (b"\n" + HOP_ENDED_NDJSON) in (b"\n" + seen))
 
 
-def sse_error(msg):
+def sse_error(msg, kind="api_error"):
     data = json.dumps({"type": "error",
-                       "error": {"type": "api_error", "message": f"keepalive-proxy: {msg}"}})
+                       "error": {"type": kind, "message": f"keepalive-proxy: {msg}"}})
     return b"event: error\ndata: " + data.encode() + b"\n\n"
+
+
+# A peer's refusal must reach the client unchanged. Match only a complete
+# error emitted by this guard, on the corresponding route. The SSE field
+# reader keeps one newline after the data, before the event boundary.
+LOOP_CHAT = sse_error_openai(LOOP_MESSAGE, "invalid_request_error", "reasoning_loop")
+LOOP_MESSAGES = sse_error(LOOP_MESSAGE, "invalid_request_error")
+PAIR_GUARD_EVENTS = {
+    "/v1/chat/completions": (b"", LOOP_CHAT.removeprefix(b"data: ")[:-1]),
+    "/v1/messages": (b"error", LOOP_MESSAGES.removeprefix(b"event: error\ndata: ")[:-1]),
+}
 
 # The network's share of this port (2026-10-16). Every connection holds a thread and a
 # descriptor, up to CLIENT_IO_S before its request line is even read, so any peer that reached
@@ -9072,6 +11298,9 @@ class H(BaseHTTPRequestHandler):
             pass
 
     def parse_request(self):
+        # The request line was read. Snapshot per request, before waiting for
+        # headers or body. An idle persistent connection may carry a real retry.
+        self._vibe_cutoff = VIBE_LOOPS.cutoff()
         try:
             return BaseHTTPRequestHandler.parse_request(self)
         finally:
@@ -9169,7 +11398,7 @@ class H(BaseHTTPRequestHandler):
         # b12291), so a client that left, and the memory floor's stop, left it generating to its end. Nothing here
         # reads it, and SGLang and vLLM ignore it.
         h = {k: v for k, v in self.headers.items() if k.lower() not in HOP and k.lower() != PAIR_HOP.lower()
-             and k.lower() not in ("x-conversation-id", "x-api-key", PAIR_WINDOW.lower())   # its key goes on as Authorization (presented_key)
+             and k.lower() not in ("x-conversation-id", "x-api-key", PAIR_WINDOW.lower(), VIBE_RETRY)   # its key goes on as Authorization (presented_key)
              and not (k.lower().startswith("x-override-") and (k.lower() != "x-override-rid" or not_its_own))
              and not (not_its_own and k.lower() == "x-request-id")}
         auth = _upstream_auth(self)
@@ -9199,7 +11428,9 @@ class H(BaseHTTPRequestHandler):
                 served_models()
             except EngineUnreachable:
                 pass
-        self._upstream_engine = _SERVED["engine"]
+        served = _SERVED.copy()  # a single discovery, even during concurrent lane changes
+        self._upstream_engine = served["engine"]
+        self._upstream_names = served["names"]
         # GETs are metadata and always fast; a generation may legitimately take
         # tens of minutes before its first byte (cold giant prefill).
         timeout = UPSTREAM_GET_TIMEOUT_S if method == "GET" else None
@@ -9665,6 +11896,15 @@ class H(BaseHTTPRequestHandler):
         self._crun = run
         return False
 
+    def _loop_rid_verified(self):
+        # SGLang accepts a prefix for cancellation. Only use a full ID
+        # minted by this relay and echoed by this particular response.
+        if self.path.split("?")[0] != "/v1/chat/completions" or "x-override-rid" in self.headers:
+            return False
+        rid = getattr(self, "_frid", None)
+        return bool(isinstance(rid, str) and re.fullmatch("[0-9a-f]{32}", rid)
+                    and rid == getattr(self, "_rid", None) == self._abortable_rid())
+
     def _abort_upstream(self, why: str) -> bool:
         """Tell SGLang to stop generating for a client that is gone, and say whether it
         was told. SYNCHRONOUS by contract: the engine drops the request state the moment
@@ -9691,6 +11931,13 @@ class H(BaseHTTPRequestHandler):
         rid = self._abortable_rid()
         if not rid:
             return False
+        if not self._post_abort(rid, why):
+            return False
+        self._aborted = True
+        return True
+
+    def _post_abort(self, rid, why):
+        """POST without setting _aborted: the pump still owns a racing stream end."""
         try:
             hdrs = {"Content-Type": "application/json"}
             auth = _upstream_auth(self)
@@ -9698,11 +11945,16 @@ class H(BaseHTTPRequestHandler):
             req = urllib.request.Request(UPSTREAM + "/abort_request",
                                          json.dumps({"rid": rid}).encode(), hdrs)
             urllib.request.urlopen(req, timeout=ABORT_TIMEOUT_S).read()
-            self._aborted = True
-            log(f"aborted upstream rid={rid} ({why})")
+            if why == "reasoning loop":
+                log("reasoning loop abort accepted upstream, awaiting confirmation")
+            else:
+                log(f"aborted upstream rid={rid} ({why})")
             return True
         except Exception as e:
-            log(f"abort_request failed for rid={rid}: {e}")
+            if why == "reasoning loop":
+                log(f"abort_request failed for rid=redacted (reasoning loop, {type(e).__name__})")
+            else:
+                log(f"abort_request failed for rid={rid}: {e}")
             return False
 
     def _shut_upstream(self):
@@ -10546,6 +12798,33 @@ class H(BaseHTTPRequestHandler):
             self._done("CLIENT TOO SLOW")
 
         anthropic = self.path.startswith("/v1/messages")
+        guard = observer = lane = None
+        engine = getattr(self, "_upstream_engine", "")
+        raw = getattr(getattr(self, "_upstream_req", None), "data", None)
+        try:
+            guard = ReasoningLoopGuard.for_stream(engine, getattr(self, "_upstream_names", ()),
+                                                  self.path, raw, getattr(self, "_frid", None),
+                                                  getattr(self, "headers", None))
+            observer = ReasoningWatch() if os.environ.get("ALZEO_OBSERVE_REASONING_LOOPS") == "1" else None
+            if guard or observer:
+                lane = ReasoningLane(guard, observer, raw, spool)
+        except (RuntimeError, OSError, MemoryError):
+            pass  # Optional observation must not break the existing relay.
+        del guard, observer, raw
+
+        def report_loop():
+            # Only a confirmed stop can suppress a Vibe retry. An SGLang
+            # abort acknowledgement alone never reaches this point.
+            VIBE_LOOPS.check(getattr(self, "_vibe_retry", None), remember=True)
+            drop_upstream("reasoning loop")
+            try:
+                self._chunk(LOOP_MESSAGES if anthropic else LOOP_CHAT + b"data: [DONE]\n\n")
+            except OSError:
+                pass
+            self._finish()
+            self._done("REFUSED reasoning loop")
+
+        waiting_abort = None
         silence = 0.0
         held = bytearray() if batch else None
         next_ping = 0.0
@@ -10559,6 +12838,26 @@ class H(BaseHTTPRequestHandler):
                 cut_too_slow(); return
             try:
                 kind, val = spool.get(KEEPALIVE_S)
+                if kind == "loop":
+                    # Ignore stale detections, including queued or completed
+                    # answers and a concurrent stop from the memory floor.
+                    with _GEN_LOCK:
+                        if (not lane or lane.guard is None or not lane.active or lane.serial != int(val)
+                                or self not in _GENERATIONS or self._stop_why or not spool.caught_up()):
+                            continue
+                        if engine != "sglang":
+                            _GENERATIONS.discard(self)
+                            stop.set()
+                    if engine == "sglang":
+                        # HTTP 200 only acknowledges the POST, even when the
+                        # request has gone away. Keep reading the stream.
+                        lane.active = False
+                        if self._loop_rid_verified() and self._post_abort(self._frid, "reasoning loop"):
+                            waiting_abort = lane.guard
+                            confirm_by = time.monotonic() + ABORT_TIMEOUT_S
+                        continue
+                    report_loop()
+                    return
                 if kind == "s":
                     continue                # a stop: read at the top of the loop
                 silence = 0.0
@@ -10609,6 +12908,32 @@ class H(BaseHTTPRequestHandler):
             if kind == "x":
                 died = True                 # vLLM's engine died during this answer, bound as the pump read it
             self._note_rid(val)
+            if waiting_abort is not None:
+                # Only this exceptional path does extra work on the relay.
+                # A normal finish, tool or visible text wins the race.
+                if time.monotonic() > confirm_by or kind != "d":
+                    waiting_abort = None
+                elif waiting_abort.confirmed_abort(val) and self._loop_rid_verified():
+                    with _GEN_LOCK:
+                        if self._stop_why or spool.over:
+                            continue
+                        confirmed = not self._pump_death and self not in _FINISHING
+                        if confirmed:
+                            self._aborted = True
+                            _GENERATIONS.discard(self)
+                            stop.set()
+                    if confirmed:
+                        log("aborted upstream rid=redacted (reasoning loop)")
+                        self._shut_upstream()
+                        report_loop()
+                        return
+                    waiting_abort = None
+                else:
+                    try:
+                        if waiting_abort.feed(val) is None:
+                            waiting_abort = None
+                    except Exception:
+                        waiting_abort = None
             if not anthropic and engine_aborted(val):
                 # v6.47: the engine ended this generation as aborted (finish_reason "abort", which
                 # LiteLLM reads as "stop", opencode as a reason to go on, pi as an error): the
@@ -10637,6 +12962,8 @@ class H(BaseHTTPRequestHandler):
                     self._chunk(sse_error(why) if anthropic else sse_error_openai(why) + b"data: [DONE]\n\n")
                 except Exception: pass
                 self._finish(); self._done("REFUSED corrupted output"); return
+            if lane is not None and kind == "d":
+                lane.submit(val)
             self._watch_tools(val, anthropic)
             try:
                 if kind == "r":
@@ -10802,6 +13129,7 @@ class H(BaseHTTPRequestHandler):
                                               "keepalive-proxy: send the request body as UTF-8 JSON (RFC 8259): this "
                                               "proxy reads every body to guard the engine"}}).encode())
             self._done("415 body not in UTF-8"); return
+        self._vibe_retry = VIBE_LOOPS.candidate(self, body)
         if body and self._rid_not_its_own():
             # the engine's request id is this box's to give, never the other box's nor a listed key's: SGLang aborts
             # by prefix, and their ids "0" to "f" ended every generation (found in reviews, 2026-11-03). Once, here,
@@ -10817,6 +13145,12 @@ class H(BaseHTTPRequestHandler):
             if dropped:
                 _say_once_a_minute("hop rid", f"{self._peer} an id for the engine's request in the body of a request "
                                               f"of the other box or of a listed key is dropped: this box names them")
+        if VIBE_LOOPS.check(self._vibe_retry, through=self._vibe_cutoff):
+            self._plain(400, {"Content-Type": "application/json"},
+                        json.dumps({"error": {"type": "invalid_request_error", "code": "reasoning_loop",
+                                              "message": LOOP_MESSAGE}}).encode())
+            self._done("400 reasoning loop")
+            return
         self._t_pair = time.monotonic()
         if self._pair_box is not None and _spark_switching():
             raise _SparkSwitch()            # a hop can only run here, even if this engine is down
@@ -12061,7 +14395,9 @@ class H(BaseHTTPRequestHandler):
                 sse, tail, anthropic = "text/event-stream" in ctype, b"", self.path.startswith("/v1/messages")
                 # Decode the peer's SSE fields only once. Outcome reporting
                 # and engine errors use distinct limits on unnamed events.
-                deaths = _SSEDeath(_ResponsesEnd.matches(self.path)) if sse else None
+                guard_event = PAIR_GUARD_EVENTS.get(self.path.partition("?")[0]) if sse and resp.status == 200 else None
+                deaths = _SSEDeath(_ResponsesEnd.matches(self.path), guard_event) if sse else None
+                refused = False
                 responses = deaths if sse and deaths.track_responses else None
                 died = False                # its engine closed on it or died during it: no "ok pair" (review, 2026-11-04)
                 ordered = False             # it said it ends the request by order: nothing is bound
@@ -12151,6 +14487,12 @@ class H(BaseHTTPRequestHandler):
                             # other box says after the death undoes it (said_order, gone)
                             self._bind_killer(peer["name"])
                         died = True         # its engine closed on it after its hold opened the stream, or vLLM's died
+                    if sse and deaths.refused and not (died or ordered or refused):
+                        refused = True
+                        # The peer never sees the local authorization or
+                        # retry marker. Record the one receipt here before
+                        # the client can see the error and immediately retry.
+                        VIBE_LOOPS.check(getattr(self, "_vibe_retry", None), remember=True)
                     if sse:                         # role 8, line by line: a read may end in the middle of one
                         lines = tail + b
                         cut = lines.rfind(b"\n")
@@ -12179,6 +14521,7 @@ class H(BaseHTTPRequestHandler):
                     self._bind_killer(peer["name"])
                 self._finish()
                 self._done("502 pair upstream" if died else
+                           "REFUSED reasoning loop pair" if refused else
                            "RESPONSE FAILED pair" if responses and responses.outcome == "failed" else
                            "RESPONSE INCOMPLETE pair" if responses and responses.outcome else "ok pair")
                 return None
@@ -13158,6 +15501,7 @@ class H(BaseHTTPRequestHandler):
             self._answer(503, {"Content-Type": "application/json", "Retry-After": "2"}, json.dumps(err).encode())
             self._done("503 lane switch")
         finally:
+            self._vibe_retry = None
             self._release_body()
             if not getattr(self, "_ended", False):
                 self._t0 = getattr(self, "_t0", time.monotonic())
@@ -13370,7 +15714,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.80 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.81 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()

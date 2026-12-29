@@ -35,11 +35,13 @@ class Outcomes(unittest.TestCase):
         with patch.dict(os.environ, {"UPSTREAM": "http://127.0.0.1:9"}, clear=True), patch.object(sys, "argv", [source.name]):
             spec.loader.exec_module(cls.m)
 
-    def relay(self, body, outcome, peer=False, stride=1, cut=False, path="/v1/responses?stream=yes", transitions=None):
+    def relay(self, body, outcome, peer=False, stride=1, cut=False, path="/v1/responses?stream=yes", transitions=None,
+              retry=None):
         m = self.m
         chunks, logs, counts, finishing, bindings = [], [], [], [], []
         h = object.__new__(m.H)
         h.path, h.command, h.headers = path, "POST", {}
+        h._vibe_retry = retry
         h._peer = "test"
         h._first, h._bytes, h._t0 = None, 0, time.monotonic()
         h._begin = lambda *_: None
@@ -81,6 +83,32 @@ class Outcomes(unittest.TestCase):
             elif not cut:
                 self.assertEqual(set(finishing), {outcome == "ok"})
         return chunks
+
+    def test_pair_displays_a_guard_refusal_and_remembers_one_local_vibe_retry(self):
+        m = self.m
+        err = m.sse_error_openai(m.LOOP_MESSAGE, "invalid_request_error", "reasoning_loop")
+        for data, stride in ((err, 1), (err.replace(b"\n", b"\r\n"), 17), (err + err, 65536)):
+            with self.subTest(stride=stride), patch.object(m, "VIBE_LOOPS", m.VibeLoopRetries()) as table:
+                token = b"q" * 32, b'{"stream":true}'
+                self.relay(data + b"data: [DONE]\n\n", "REFUSED reasoning loop pair", peer=True,
+                           stride=stride, path="/v1/chat/completions", retry=token)
+                self.assertFalse(table.check((token[0], b"other")))
+                self.assertTrue(table.check(token))
+                self.assertFalse(table.check(token))
+
+    def test_pair_never_interprets_a_quote_or_an_unfinished_guard_record_as_a_refusal(self):
+        m = self.m
+        chat = "/v1/chat/completions"
+        err = m.sse_error_openai(m.LOOP_MESSAGE, "invalid_request_error", "reasoning_loop")
+        msg = m.sse_error(m.LOOP_MESSAGE, "invalid_request_error")
+        for data, path in ((b'event: delta\n' + err, chat), (err[:-1], chat), (msg, chat),
+                           (err.replace(b"422", b"500"), chat), (err, "/v1/messages"),
+                           (b'data: {"choices":[' + err[6:-2] + b']}\n\n', chat),
+                           (err, "/v1/completions")):
+            with self.subTest(path=path, prefix=data[:20]), patch.object(m, "VIBE_LOOPS", m.VibeLoopRetries()) as table:
+                self.relay(data, "ok pair", peer=True, path=path, retry=(b"q" * 32, b"body"))
+                self.assertFalse(table.pending)
+        self.relay(msg, "REFUSED reasoning loop pair", peer=True, path="/v1/messages?beta=true")
 
     def test_data_only(self):
         for peer in (False, True):

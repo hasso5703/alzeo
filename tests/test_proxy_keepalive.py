@@ -127,6 +127,49 @@ class Engine(http.server.BaseHTTPRequestHandler):
             if "cut" in body:
                 self._event("one")
                 return                      # close mid-stream, no [DONE]
+            if body == "mixed-lines":
+                # Both delimiters in a single socket write. Preserve bytes.
+                self.wfile.write(b'data: {"first":1}\r\n\r\ndata: {"second":2}\n\n'
+                                 b'data: {"third":3}\n\r\nevent: message_stop\r\ndata: {}\r\n\r\n')
+                self.wfile.flush()
+                return
+            if body in ("repeat", "repeat\n", "progress", "crlf-repeat"):
+                text = "I need to check my previous assumption before continuing. " * 180
+                model = self.headers.get("X-Test-Stream-Model", "mistral-5-nano")
+                end = b"\r\n\r\n" if body == "crlf-repeat" else b"\n\n"
+                if body == "progress":
+                    text = "".join(f"Item {i}: {text[:57]}" for i in range(180))
+                if self.path.startswith("/v1/messages"):
+                    start = {"type": "message_start", "message": {"model": model}}
+                    self.wfile.write(b"data: " + json.dumps(start).encode() + end)
+                    data = {"type": "content_block_delta", "index": 0,
+                            "delta": {"type": "thinking_delta", "thinking": text}}
+                else:
+                    data = {"model": model, "object": "chat.completion.chunk",
+                            "choices": [{"index": 0, "delta": {"reasoning": text}}]}
+                    if self.headers.get("x-override-rid"):
+                        data["id"] = self.headers["x-override-rid"]
+                self.wfile.write(b"data: " + json.dumps(data).encode() + end)
+                self.wfile.flush()
+                time.sleep(.1)
+            if body in ("observe", "observe-word", "observe-word\n"):
+                if body.startswith("observe-word"):
+                    model = json.loads(raw)["model"]
+                    key = "reasoning" if model == "mistral-5-nano" else "reasoning_content"
+                    data = {"model": model, "id": "synthetic",
+                            "choices": [{"index": 0, "delta": {key: ("ZX " * 4035).rstrip()}}]}
+                else:
+                    phrase = " ".join("term" + str(i) for i in range(32)) + " "
+                    data = {"choices": [{"delta": {"reasoning": phrase * 7}}]}
+                record = b"data: " + json.dumps(data).encode() + b"\n\n"
+                self.wfile.write(record[:100])
+                self.wfile.flush()
+                self.wfile.write(record[100:])
+                self.wfile.flush()
+                if getattr(self.server, "observed", None) is not None:
+                    # Wait for the worker to process the reasoning event
+                    # before sending EOF, even on a busy single CPU.
+                    self.server.observed.wait(3)
             self._event("hello")
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
@@ -205,6 +248,527 @@ class Base(unittest.TestCase):
 
 
 class KeepaliveInjection(Base):
+    vibe = ("X-Alzeo-Vibe-Retry: terminal-v1\r\n"
+            "X-Vibe-Session-Id: 11111111-2222-4333-8444-555555555555\r\n"
+            "Authorization: Bearer test-client\r\n")
+
+    def test_sglang_loop_requires_a_verified_full_request_id(self):
+        from unittest.mock import patch
+
+        original = self.mod.H._open
+        calls = []
+        handle = Engine.do_POST
+
+        def serve(engine):
+            if engine.path == "/abort_request":
+                raw = engine.rfile.read(int(engine.headers["Content-Length"]))
+                calls.append(json.loads(raw))
+                engine.send_response(200)
+                engine.send_header("Content-Length", "0")
+                engine.end_headers()
+                return
+            return handle(engine)
+
+        def open_sglang(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "sglang"
+            handler._upstream_names = ("qwen4-35b-a3b",)
+            return response
+
+        def repeat(path="/v1/chat/completions", headers="", model="qwen4-35b-a3b"):
+            return self.ask("repeat", path, stream=True, model=model,
+                            headers=headers + "X-Test-Stream-Model: qwen4-35b-a3b\r\n")
+
+        with (patch.object(Engine, "do_POST", serve), patch.object(self.mod.H, "_open", open_sglang),
+              patch.dict(self.mod._SERVED, names=("qwen4-35b-a3b",), engine="sglang", ts=time.time()),
+              patch.object(self.mod, "_rid_override_honoured", True),
+              patch.dict(os.environ, ALZEO_QWEN4_REASONING_GUARD="1")):
+            for header in ("x-override-rid: a", "x-override-rid: " + "b" * 32):
+                self.assertIn(b"hello", repeat(headers=header + "\r\n"))
+            self.assertIn(b"hello", repeat("/v1/messages"))
+            self.assertIn(b"hello", repeat(model="other"))
+            for observed in (None, "not-the-forced-id"):
+                with patch.object(self.mod.H, "_note_rid", lambda h, _: setattr(h, "_rid", observed)):
+                    self.assertIn(b"hello", repeat())
+            self.assertEqual(calls, [])
+            # A POST returning 200 with no effect is not an abort.
+            result = repeat()
+            self.assertNotIn(b"reasoning_loop", result)
+            self.assertIn(b"hello", result)
+            self.assertEqual(len(calls), 1)
+            self.assertRegex(calls[0]["rid"], r"^[0-9a-f]{32}$")
+            with patch.object(self.mod.H, "_post_abort", return_value=False):
+                self.assertIn(b"hello", repeat())
+
+    def test_tensorfold_loops_are_opt_in_and_close_only_the_stream(self):
+        from unittest.mock import patch
+
+        original = self.mod.H._open
+
+        def open_tensorfold(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "tensorfold"
+            handler._upstream_names = ("qwen4-35b-a3b-fp8",)
+            return response
+
+        with (patch.object(self.mod.H, "_open", open_tensorfold),
+              patch.object(self.mod.H, "_post_abort") as post,
+              patch.object(self.mod, "VIBE_LOOPS", self.mod.VibeLoopRetries()) as retries,
+              patch.dict(os.environ)):
+            os.environ.pop("ALZEO_QWEN4_REASONING_GUARD", None)
+            self.assertIn(b"hello", self.ask("repeat", stream=True))
+            os.environ["ALZEO_QWEN4_REASONING_GUARD"] = "1"
+            for path in ("/v1/chat/completions", "/v1/messages"):
+                self.assertIn(b"hello", self.ask("repeat", path, stream=True))
+                headers = "X-Test-Stream-Model: qwen4-35b-a3b-fp8\r\n"
+                self.assertIn(b"reasoning_loop", self.ask("repeat", path, stream=True, headers=headers))
+                self.assertIn(b"hello", self.ask("progress", path, stream=True, headers=headers))
+            self.assertFalse(retries.pending)
+            headers += self.vibe
+            self.assertIn(b"reasoning_loop", self.ask("repeat", stream=True, headers=headers))
+            retry = self.ask("repeat", stream=True, headers=headers)
+            self.assertIn(b" 400 ", retry.splitlines()[0])
+            self.assertIn(b"reasoning_loop", retry)
+            self.assertFalse(retries.pending)
+            post.assert_not_called()
+
+    def test_sglang_loop_abort_races(self):
+        from unittest.mock import patch
+
+        mod = self.mod
+        original = mod.H._open
+        finish = mod.H._generates_no_more
+
+        def open_sglang(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "sglang"
+            handler._upstream_names = ("qwen4-35b-a3b",)
+            return response
+
+        def track_end(handler, finishing=False):
+            result = finish(handler, finishing)
+            if finishing:
+                finished.set()
+            return result
+
+        def serve(engine):
+            raw = engine.rfile.read(int(engine.headers["Content-Length"]))
+            if engine.path == "/abort_request":
+                rid = json.loads(raw)["rid"]
+                with mod._GEN_LOCK:
+                    target = next(h for h in mod._GENERATIONS if h._frid == rid)
+                    if case == "stop":
+                        target._mark_stopped("emergency")
+                        release.set()
+                abort.set()
+                if case == "finished" and not finished.wait(3):
+                    engine.send_error(500)
+                    return
+                engine.send_response(200)
+                engine.send_header("Content-Length", "0")
+                engine.end_headers()
+                return
+            engine._sse_head()
+            text = "I need to check my previous assumption before continuing. " * 180
+            data = {"id": engine.headers["x-override-rid"], "model": "qwen4-35b-a3b", "object": "chat.completion.chunk",
+                    "choices": [{"index": 0, "delta": {"reasoning_content": text}}]}
+            engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+            engine.wfile.flush()
+            if case == "finished":
+                if abort.wait(3):
+                    engine._event("hello")
+                    engine.wfile.write(b"data: [DONE]\n\n")
+            elif case in ("silent", "stop"):
+                release.wait(3)  # a successful POST need not wake a blocked pump
+            elif abort.wait(2):
+                if case == "visible":
+                    engine._event("hello")
+                if case == "tool":
+                    data["choices"][0]["delta"] = {"tool_calls": [{"index": 0}]}
+                    engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+                if case == "extra":
+                    engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+                if case == "wrong-id":
+                    data["id"] = "0" * 32
+                if case == "wrong-model":
+                    data["model"] = "other"
+                choice = {"index": 0, "finish_reason": "abort", "matched_stop": None,
+                          "logprobs": None, "delta": {"reasoning_content": None}}
+                if case == "extra":
+                    choice["delta"].update(role=None, content=None, tool_calls=None)
+                if case == "terminal-tool":
+                    choice["delta"]["tool_calls"] = [{"index": 0}]
+                if case == "mixed":
+                    choice["delta"]["content"] = "text"
+                if case == "wrong-index":
+                    choice["index"] = 1
+                data["choices"] = [choice, choice] if case == "two" else [choice]
+                engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\ndata: [DONE]\n\n")
+                engine.wfile.flush()
+
+        with (patch.object(Engine, "do_POST", serve), patch.object(mod.H, "_open", open_sglang),
+              patch.object(mod.H, "_generates_no_more", track_end),
+              patch.dict(mod._SERVED, names=("qwen4-35b-a3b",), engine="sglang", ts=time.time()),
+              patch.dict(os.environ, ALZEO_QWEN4_REASONING_GUARD="1")):
+            for case in ("finished", "stop", "silent", "confirmed", "extra", "visible", "tool", "wrong-id",
+                         "wrong-model", "mixed", "wrong-index", "two", "terminal-tool"):
+                with (self.subTest(case=case),
+                      patch.object(mod, "VIBE_LOOPS", mod.VibeLoopRetries()) as retries):
+                    abort, finished, release = threading.Event(), threading.Event(), threading.Event()
+                    try:
+                        args = dict(stream=True, model="qwen4-35b-a3b", read_for=.8, headers=self.vibe)
+                        result = self.ask("repeat", **args)
+                        self.assertTrue(abort.is_set())
+                        if case == "finished":
+                            self.assertTrue(finished.is_set())
+                            self.assertIn(b"hello", result)
+                            self.assertIn(b"[DONE]", result)
+                            self.assertNotIn(b"reasoning_loop", result)
+                        elif case == "stop":
+                            self.assertNotIn(b"reasoning_loop", result)
+                            self.assertNotIn(b"[DONE]", result)
+                        elif case in ("confirmed", "extra"):
+                            self.assertIn(b"reasoning_loop", result)
+                            self.assertIn(b"[DONE]", result)
+                        else:
+                            self.assertNotIn(b"reasoning_loop", result)
+                            if case == "visible":
+                                self.assertIn(b"hello", result)
+                        if case in ("confirmed", "extra"):
+                            self.assertEqual(len(retries.pending), 1)
+                            retry = self.ask("repeat", **args)
+                            self.assertIn(b" 400 ", retry.splitlines()[0])
+                            self.assertIn(b"reasoning_loop", retry)
+                        self.assertFalse(retries.pending)
+                    finally:
+                        release.set()
+
+    def test_sglang_confirmed_abort_is_scoped_to_one_concurrent_stream(self):
+        self.check_concurrent_abort("qwen4-35b-a3b", "ALZEO_QWEN4_REASONING_GUARD",
+                                    "Start over and reconsider the first assumption. " * 205)
+
+    def test_flash_short_abort_is_scoped_to_one_concurrent_stream(self):
+        self.check_concurrent_abort("qwen3.8-flash-next", "ALZEO_FLASH_REASONING_GUARD",
+                                    "Check the result. " + "ZX " * 64 + "Check the arithmetic. " + "ZX " * 4035)
+
+    def test_flash_single_reasoning_block_can_finish_with_an_answer(self):
+        from unittest.mock import patch
+        mod = self.mod
+        model = "qwen3.8-flash-next"
+        original, check = mod.H._open, mod.ReasoningLane._check_request
+        checked = threading.Event()
+
+        def opened(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "sglang"
+            handler._upstream_names = (model,)
+            return response
+
+        def completed(lane, serial):
+            check(lane, serial)
+            checked.set()
+
+        def serve(engine):
+            engine.rfile.read(int(engine.headers["Content-Length"]))
+            engine._sse_head()
+            for delta in ({"reasoning_content": "ZX " * 4035}, {"content": "The answer is ready."}):
+                data = {"id": engine.headers["x-override-rid"], "model": model, "object": "chat.completion.chunk",
+                        "choices": [{"index": 0, "delta": delta}]}
+                engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+                engine.wfile.flush()
+                if "reasoning_content" in delta and not checked.wait(3):
+                    return
+            engine.wfile.write(b"data: [DONE]\n\n")
+
+        with (patch.object(Engine, "do_POST", serve), patch.object(mod.H, "_open", opened),
+              patch.object(mod.ReasoningLane, "_check_request", completed), patch.object(mod.H, "_post_abort") as abort,
+              patch.dict(mod._SERVED, names=(model,), engine="sglang", ts=time.time()),
+              patch.dict(os.environ, {"ALZEO_FLASH_REASONING_GUARD": "1"})):
+            body = self.ask("calculate", stream=True, model=model)
+            self.assertTrue(checked.is_set())
+            self.assertIn(b"The answer is ready.", body)
+            self.assertIn(b"[DONE]", body)
+            self.assertNotIn(b"reasoning_loop", body)
+            abort.assert_not_called()
+
+    def check_concurrent_abort(self, model, flag, repeated):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import patch
+
+        mod = self.mod
+        original = mod.H._open
+        active = threading.Event()
+        aborted = threading.Event()
+        ids = {}
+        posted = []
+
+        def open_sglang(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "sglang"
+            handler._upstream_names = (model,)
+            return response
+
+        def serve(engine):
+            body = json.loads(engine.rfile.read(int(engine.headers["Content-Length"])))
+            if engine.path == "/abort_request":
+                posted.append(body)
+                engine.send_response(200)
+                engine.send_header("Content-Length", "0")
+                engine.end_headers()
+                aborted.set()
+                return
+            prompt = body["messages"][0]["content"]
+            ids[prompt] = engine.headers["x-override-rid"]
+            engine._sse_head()
+
+            def send(delta, finish=None):
+                data = {"id": ids[prompt], "model": model, "object": "chat.completion.chunk",
+                        "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+                engine.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+                engine.wfile.flush()
+
+            send({"role": "assistant", "content": "", "reasoning_content": None})
+            if prompt == "other":
+                active.set()
+                if aborted.wait(4):
+                    send({"content": "other answer"})
+                    send({}, "stop")
+            else:
+                send({"reasoning_content": repeated})
+                if model == "qwen3.8-flash-next":
+                    send({"reasoning_content": "ZX " * 8})
+                if aborted.wait(4):
+                    send({"reasoning_content": None}, "abort")
+            engine.wfile.write(b"data: [DONE]\n\n")
+
+        with (patch.object(Engine, "do_POST", serve), patch.object(mod.H, "_open", open_sglang),
+              patch.dict(mod._SERVED, names=(model,), engine="sglang", ts=time.time()),
+              patch.dict(os.environ, {flag: "1"}), ThreadPoolExecutor(1) as pool):
+            second = pool.submit(self.ask, "other", stream=True, model=model)
+            self.assertTrue(active.wait(3))
+            first = self.ask("calculate", stream=True, model=model)
+            other = second.result(timeout=6)
+            self.assertNotEqual(ids["calculate"], ids["other"])
+            self.assertEqual(posted, [{"rid": ids["calculate"]}])
+            self.assertIn(b"reasoning_loop", first)
+            self.assertIn(b"[DONE]", first)
+            self.assertNotIn(b"reasoning_loop", other)
+            self.assertIn(b"other answer", other)
+            self.assertIn(b"[DONE]", other)
+
+    def test_vibe_exact_retry_gets_the_message_before_a_second_generation(self):
+        from unittest.mock import patch
+        original = self.mod.H._open
+        calls = []
+
+        def open_vllm(handler, body):
+            response = original(handler, body)
+            calls.append(handler._upstream_req.get_header("X-alzeo-vibe-retry"))
+            handler._upstream_engine = "vllm"
+            handler._upstream_names = ("mistral-5-nano",)
+            return response
+
+        headers = self.vibe
+        with patch.object(self.mod.H, "_open", open_vllm):
+            self.assertIn(b"reasoning_loop", self.ask("repeat", headers=headers, stream=True))
+            self.assertIn(b"hello", self.ask("progress", headers=headers, stream=True))
+            retry = self.ask("repeat", headers=headers, stream=True)
+            self.assertIn(b" 400 ", retry.splitlines()[0])
+            self.assertIn(b"reasoning_loop", retry)
+            self.assertEqual(calls, [None, None])
+            self.assertIn(b" 200 ", self.ask("repeat", headers=headers, stream=True).splitlines()[0])
+            self.assertEqual(calls, [None, None, None])
+
+    def test_mixed_sse_boundaries_preserve_the_record_bytes(self):
+        from unittest.mock import patch
+
+        original = self.mod.H._open
+
+        def open_split(handler, body):
+            response, http_error, connection_error = original(handler, body)
+            read = response.read1
+            response.read1 = lambda size: read(1)
+            return response, http_error, connection_error
+
+        expected = [b'data: {"first":1}\r\n\r\n', b'data: {"second":2}\n\n',
+                    b'data: {"third":3}\n\r\n', b'event: message_stop\r\ndata: {}\r\n\r\n']
+        self.assertEqual(self.sse_records(self.ask("mixed-lines", stream=True)), expected)
+        with patch.object(self.mod.H, "_open", open_split):
+            self.assertEqual(self.sse_records(self.ask("mixed-lines", stream=True)), expected)
+
+    def test_guard_sees_crlf_events_while_they_are_live(self):
+        from unittest.mock import patch
+
+        original = self.mod.H._open
+
+        def open_vllm(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "vllm"
+            handler._upstream_names = ("mistral-5-nano",)
+            return response
+
+        with patch.object(self.mod.H, "_open", open_vllm):
+            for path in ("/v1/chat/completions", "/v1/messages"):
+                chunks = self.sse_records(self.ask("crlf-repeat", path, stream=True))
+                self.assertIn(b"reasoning_loop", b"".join(chunks))
+                self.assertNotIn(b"hello", b"".join(chunks))
+
+    def test_other_vllm_lanes_and_unknown_models_require_opt_in(self):
+        from unittest.mock import patch
+        original = self.mod.H._open
+
+        def open_vllm(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "vllm"
+            handler._upstream_names = names
+            return response
+
+        with patch.object(self.mod.H, "_open", open_vllm), patch.dict(os.environ):
+            os.environ.pop("ALZEO_REASONING_GUARD", None)
+            for path in ("/v1/chat/completions", "/v1/messages"):
+                for names, actual in (((), "mistral-5-nano"), (("another-lane",), "mistral-5-nano"),
+                                      (("another-lane", "mistral-5-nano"), "mistral-5-nano"),
+                                      (("mistral-5-nano", "another-lane"), "mistral-5-nano"),
+                                      (("mistral-5-nano",), "new-lane")):
+                    with self.subTest(path=path, names=names, actual=actual):
+                        answer = self.ask("repeat", path, stream=True, model="mistral-5-nano",
+                                          headers=f"X-Test-Stream-Model: {actual}\r\n")
+                        self.assertIn(b"I need to check my previous assumption", answer)
+                        self.assertIn(b"hello", answer)
+                        self.assertNotIn(b"reasoning_loop", answer)
+            os.environ["ALZEO_REASONING_GUARD"] = "on"
+            for names in ((), ("another-lane", "mistral-5-nano"), ("another-lane",)):
+                for path in ("/v1/chat/completions", "/v1/messages"):
+                    with self.subTest(path=path, names=names):
+                        result = self.ask("repeat", path, stream=True)
+                        self.assertIn(b"hello", result)
+                        self.assertNotIn(b"reasoning_loop", result)
+            names = ("another-lane",)
+            for path in ("/v1/chat/completions", "/v1/messages"):
+                result = self.ask("repeat", path, stream=True, headers="X-Test-Stream-Model: another-lane\r\n")
+                self.assertIn(b"reasoning_loop", result)
+
+    def test_unavailable_guard_resources_leave_the_stream_intact(self):
+        import queue
+        from unittest.mock import patch
+        original = self.mod.H._open
+        start = threading.Thread.start
+
+        def open_vllm(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "vllm"
+            handler._upstream_names = ("mistral-5-nano",)
+            return response
+
+        def start_thread(thread):
+            if thread.name == "reasoning-watch":
+                seen.append("start")
+                raise error
+            return start(thread)
+
+        class NoRoom:
+            def put_nowait(self, job):
+                seen.append("queue")
+                raise error
+
+        class LimitedLane(self.mod.ReasoningLane):
+            jobs = NoRoom()
+
+        with patch.object(self.mod.H, "_open", open_vllm), patch.object(threading.Thread, "start", start_thread), \
+                patch.object(self.mod, "ReasoningLane", LimitedLane):
+            for operation, errors in (("start", (RuntimeError, OSError, MemoryError)), ("queue", (queue.Full, MemoryError))):
+                for error in errors:
+                    with self.subTest(operation=operation, error=error):
+                        seen = []
+                        LimitedLane.worker = None if operation == "start" else object()
+                        answer = self.ask("repeat", stream=True)
+                        self.assertEqual(seen, [operation])
+                        self.assertIn(b"I need to check my previous assumption", answer)
+                        self.assertIn(b"hello", answer)
+                        self.assertNotIn(b"reasoning_loop", answer)
+
+    def test_loop_ends_only_its_request_with_client_error(self):
+        from unittest.mock import patch
+
+        original = self.mod.H._open
+
+        def open_vllm(handler, body):
+            response = original(handler, body)
+            handler._upstream_engine = "vllm"
+            handler._upstream_names = ("mistral-5-nano",)
+            return response
+
+        with patch.object(self.mod.H, "_open", open_vllm):
+            for path in ("/v1/chat/completions", "/v1/messages"):
+                records = self.sse_records(self.ask("repeat", path, stream=True))
+                result = b"".join(records)
+                self.assertIn(b"reasoning_loop", result)
+                self.assertNotIn(b"hello", result)
+                if path == "/v1/messages":
+                    self.assertIn(b"event: error", result)
+                    self.assertNotIn(b"[DONE]", result)
+                else:
+                    self.assertIn(b'"code": "reasoning_loop"', result)
+                    self.assertIn(b'"raw_status_code": 422', result)
+                self.assertIn(b'"type": "invalid_request_error"', result)
+                self.assertIn(b"hello", self.ask("progress", path, stream=True))
+            detect = self.mod.ReasoningLoopGuard.feed
+
+            def delayed_check(guard, record):
+                hit = detect(guard, record)
+                if hit:
+                    time.sleep(.35)  # let the pump queue the final answer
+                return hit
+
+            with patch.object(self.mod.ReasoningLoopGuard, "feed", delayed_check):
+                completed = self.ask("repeat", stream=True)
+                self.assertIn(b"hello", completed)
+                self.assertNotIn(b"reasoning_loop", completed)
+            self.assertIn(b"hello", self.ask("repeat", n=2, stream=True))
+            with patch.dict(os.environ, ALZEO_REASONING_GUARD="off"):
+                self.assertIn(b"hello", self.ask("repeat", stream=True))
+
+    def test_observer_preserves_the_stream(self):
+        from unittest.mock import patch
+
+        def observe(mode, prompt="observe", **fields):
+            with patch.dict(os.environ, {"ALZEO_OBSERVE_REASONING_LOOPS": mode}), patch.object(self.mod, "log") as log:
+                observed = threading.Event()
+                def signal(message):
+                    if "reasoning repetition candidate" in message:
+                        observed.set()
+                log.side_effect = signal
+                with patch.object(self.engine, "observed", observed if mode == "1" else None, create=True):
+                    records = self.sse_records(self.ask(prompt, **fields))
+                hits = [str(x) for x in log.call_args_list if "reasoning repetition candidate" in str(x)]
+                return records, hits
+
+        original, off = observe("0")
+        observed, on = observe("1")
+        self.assertEqual(observed, original)
+        self.assertIn(b"hello", b"".join(observed))
+        self.assertIn(b"term0", b"".join(observed))
+        self.assertEqual(off, [])
+        self.assertEqual(len(on), 1)
+        self.assertNotIn("term", on[0])
+
+        for engine, model in (("sglang", "qwen3.8-flash-next"), ("vllm", "mistral-5-nano")):
+            with (self.subTest(engine=engine),
+                  patch.dict(self.mod._SERVED, names=(model,), engine=engine, ts=time.time()),
+                  patch.object(self.mod.H, "_post_abort") as abort):
+                original, off = observe("0", "observe-word", model=model, stream=True)
+                observed, on = observe("1", "observe-word", model=model, stream=True)
+                self.assertEqual(observed, original)
+                self.assertEqual(b"".join(observed).count(b"ZX"), 4035)
+                self.assertIn(b"hello", b"".join(observed))
+                self.assertIn(b"[DONE]", b"".join(observed))
+                self.assertEqual(off, [])
+                self.assertEqual(len(on), 1)
+                self.assertIn("period 1 word", on[0])
+                self.assertNotIn("ZX", on[0])
+                self.assertNotIn("synthetic", on[0])
+                abort.assert_not_called()
+
     def test_chat_usage_request_and_final_empty_choice_event_survive_the_relay(self):
         requests = []
         usage = {"prompt_tokens": 12, "completion_tokens": 7, "total_tokens": 19,

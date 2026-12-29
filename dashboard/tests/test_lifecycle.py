@@ -1041,6 +1041,9 @@ class FeedOutcomes(unittest.TestCase):
         "UPSTREAM CUT": "fail",
         "UPSTREAM CUT non-sse": "fail",    # v6.25: the engine ended a non-streamed body early
         "REFUSED corrupted output": "fail",
+        "REFUSED reasoning loop": "fail",
+        "REFUSED reasoning loop pair": "fail",
+        "400 reasoning loop": "fail",
         # Nano Responses rejects an ambiguous request or an unsafe JSON or streamed tool reply.
         "400 ambiguous tool names": "fail",
         "502 Nano tool names": "fail",

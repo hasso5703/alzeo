@@ -1,16 +1,11 @@
 """The job layer, and above all the secret the diagnostics bundle must not leak.
 
-`job_diag_bundle` collects journals, container logs, the launch script and the
-engine's own server info into a tarball a user is meant to attach to an issue.
-Everything it gathers has the serving API key in it: SGLang prints `api_key=...`
-in its ServerArgs banner, which lands in docker logs and the journal, and the
-launcher passes it on its command line. The bundle masks it. That masking had a
-leak once, committed as "key masked, verified", so this file does not trust the
-word: it plants the key in every source the bundle reads, builds a real tarball,
-and greps every member for the key.
+`job_diag_bundle` collects journals, container logs, the launch script and
+server info into a local archive. Operators review the relevant lines before
+sharing an excerpt. We use synthetic data, build an actual archive, and check
+the expected masked text and JSON as well as the surrounding diagnostics.
 
-Also here: the bounded job registry, the log tail that cannot grow without
-bound, and the job snapshot every browser tab shares.
+Also covers the bounded job registry, log tail and shared browser snapshot.
 """
 import importlib.util
 import io
@@ -139,6 +134,93 @@ class DiagBundleMasksTheKey(Base):
                     found.append(m.name)
         self.assertEqual(found, [], f"the API key leaked into {found}")
         self.assertGreater(len(members), 5, members)
+
+    def test_coloured_fields_and_plain_fields_have_the_same_safe_export(self):
+        # The existing synthetic record, formatted as a terminal would show it.
+        # Assert the complete safe value and nearby diagnostic text in the real archive.
+        from unittest.mock import patch
+
+        decorated = "\x1b[1m".join((KEY[:5], KEY[5:])) + "\x1b[0m"
+        entry = f"réponse {decorated} (ok) {KEY}\n"
+        safe = "réponse <masked> (ok) <masked>\n"
+        cp = self.cp
+        with (patch.object(cp, "run", return_value=entry),
+              patch.object(cp, "http_json", return_value={"model_path": "x", "items": [entry]}),
+              patch.object(cp, "STATE", {"status": {"text": entry, "ready": True}})):
+            path, _ = self._build()
+        with tarfile.open(path, "r:gz") as tar:
+            rows = {Path(m.name).name: tar.extractfile(m).read().decode() for m in tar if m.isfile()}
+        for prefix in ("docker-", "journal-"):
+            group = [s for filename, s in rows.items() if filename.startswith(prefix)]
+            self.assertTrue(group)
+            self.assertTrue(all(s == safe for s in group))
+        self.assertEqual(rows["nvidia-smi.txt"], safe)
+        self.assertEqual(json.loads(rows["server-info.json"])["items"], [safe])
+        self.assertEqual(json.loads(rows["cockpit-state.json"])["status"], {"text": safe, "ready": True})
+
+    def test_formatting_does_not_depend_on_a_plain_copy_in_the_same_file(self):
+        from unittest.mock import patch
+
+        cp = self.cp
+        value = "\x1b[34m".join((KEY[:8], KEY[8:]))
+        line = f"\x1b[1mready\x1b[0m {value}\x1b[0m\n"
+        with patch.object(cp, "run", return_value=line):
+            path, _ = self._build()
+        with tarfile.open(path, "r:gz") as tar:
+            logs = [m for m in tar if m.isfile() and Path(m.name).name.startswith("docker-")]
+            self.assertTrue(logs)
+            self.assertTrue(all(tar.extractfile(m).read() == b"ready <masked>\n" for m in logs))
+
+    def test_diagnostic_labels_stay_distinct_after_formatting_is_removed(self):
+        labels = {"card": 1, "\x1b[32mcard\x1b[0m": 2, "card (2)": 3}
+        text = self.cp._diagnostic_text(json.dumps(labels), KEY, structured=True)
+        self.assertEqual(json.loads(text), {"card": 1, "card (2)": 3, "card (3)": 2})
+
+    def test_unreadable_key_stops_before_collecting_anything(self):
+        from unittest.mock import patch
+
+        cp = self.cp
+        with (patch.object(cp, "api_key", side_effect=UnicodeError),
+              patch.object(cp, "run") as collect):
+            ok, lines, result = cp.job_diag_bundle(cp.Job("diag_bundle", None, 60, fn=cp.job_diag_bundle))
+        self.assertFalse(ok)
+        self.assertEqual(result, {"ok": False})
+        self.assertIn("No diagnostics bundle written", lines[0])
+        collect.assert_not_called()
+
+    def test_diagnostic_error_is_masked_before_shortening(self):
+        from unittest.mock import patch
+
+        cp = self.cp
+        lead = "connection refused ".ljust(191, ".")
+        with patch.object(cp, "engine_server_info", side_effect=OSError(lead + KEY)):
+            path, _ = self._build()
+        with tarfile.open(path, "r:gz") as tar:
+            info = next(m for m in tar if m.name.endswith("server-info.json"))
+            self.assertTrue(json.loads(tar.extractfile(info).read()) == {"error": lead + "<masked>"})
+
+    def test_no_archive_if_the_key_cannot_be_confirmed(self):
+        from unittest.mock import patch
+
+        cp = self.cp
+        for first, later in [("", ""), (KEY, ""), (KEY, "different")]:
+            with self.subTest(present=bool(first), changed=first != later):
+                current = first
+
+                def during_collection(*args, **kwargs):
+                    nonlocal current
+                    current = later
+                    return "test line\n"
+
+                before = set(self.home.glob("qwen38-diag-*.tar.gz"))
+                with (patch.object(cp, "api_key", side_effect=lambda: current),
+                      patch.object(cp, "run", side_effect=during_collection)):
+                    ok, lines, result = cp.job_diag_bundle(cp.Job("diag_bundle", None, 60, fn=cp.job_diag_bundle))
+                self.assertFalse(ok)
+                self.assertFalse(result["ok"])
+                self.assertNotIn("path", result)
+                self.assertNotIn(KEY, str(lines))
+                self.assertEqual(set(self.home.glob("qwen38-diag-*.tar.gz")), before)
 
     def test_the_masking_actually_ran_rather_than_the_key_being_absent(self):
         """A test that only greps for the key passes when the bundle collected
