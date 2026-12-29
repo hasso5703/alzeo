@@ -1,6 +1,12 @@
 # Changelog
 
-## v1.73.12 (2026-12-29): Safer updates for 27B and Flash-Next
+## v1.73.12 (2026-12-29): Agent relay security fix and safer 27B and Flash-Next updates
+
+The Agent tab now masks the box's API key consistently in OpenCode
+configuration responses. Before this fix, some requests from a signed-in
+cockpit session could return the key. [Update Alzeo](docs/operations.md#upgrading-from-an-earlier-version)
+to get the fix. If you suspect the key was exposed, replace it and sign
+out on every browser from the cockpit settings.
 
 If a 27B or Flash-Next update is interrupted, Alzeo now blocks a restart
 that could pair the new launch command with the wrong chat template.

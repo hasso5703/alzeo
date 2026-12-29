@@ -305,6 +305,25 @@ ok('relay: 200 and opencode healthy through it', h.status === 200 && hJson && hJ
    `${h.status} ${(h.headers.get('content-type') || '').split(';')[0]} ${hBody.slice(0, 60).replace(/\s+/g, ' ')}`);
 ok('relay: frame-ancestors names the cockpit', (h.headers.get('content-security-policy') || '').includes(`frame-ancestors 'self' ${BASE}`),
    h.headers.get('content-security-policy'));
+// Verify the policy against the real router and the disposable provider above.
+// Check the JSON shape as well as redaction. Never log the body on failure.
+const configRoutes = IS_V2 ? ['/api/config', '/api/CONFIG', '/api/%43ONFIG', '/api/config;x']
+  : ['/config', '/config/providers', '/CONFIG', '/CONFIG/providers', '/config;x'];
+function maskedProvider(value){
+  if (!value || typeof value !== 'object') return false;
+  const settings = IS_V2 ? value.settings : value.options;
+  if (value.models?.['bench-model'] && settings?.apiKey === '***') return true;
+  return Object.values(value).some(maskedProvider);
+}
+for (const path of configRoutes){
+  const res = await fetch(RELAY + path, { headers: { cookie: `cockpit=${cookie}`, accept: 'application/json' },
+    redirect: 'manual', signal: AbortSignal.timeout(15000) });
+  const raw = await res.text();
+  let doc;
+  try { doc = JSON.parse(raw); } catch { /* an HTML fallback is a failure */ }
+  ok(`relay: protected provider settings on ${path}`, res.status === 200 && res.headers.get('cache-control') === 'no-store'
+     && !raw.includes('not-a-key') && maskedProvider(doc), `status ${res.status}`);
+}
 // asked the way a browser loads the frame (Sec-Fetch-Dest, and the compression a browser accepts): a
 // release that compresses its page passes the relay untouched, without the layer (OpenCode 2.1.3 does)
 const page = await fetch(`${RELAY}/`, { headers: { cookie: `cockpit=${cookie}`, 'accept-encoding': 'gzip, deflate, br',

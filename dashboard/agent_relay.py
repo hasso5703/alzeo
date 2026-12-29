@@ -243,11 +243,13 @@ def split_upstream(url: str) -> tuple[str, int]:
 
 
 def normalized_target(path: str) -> str:
-    """The path opencode's router answers: /./api/config, /api//config, /foo/../api/config and
-    /api/%63onfig all reach /api/config. Both the secret test and the keys to scrub read THIS path,
-    never the raw one (review of v1.56.0, finding 1: the keys read the raw path, so an odd spelling
-    of /api/credential was scrubbed without "value", the credential itself)."""
+    """Classify a route for scrubbing. Forward the original request unchanged.
+
+    Both the decision to scrub and the route-specific fields must follow
+    OpenCode's case-insensitive routing and ignore per-segment parameters.
+    """
     p = urllib.parse.unquote(path.split("?", 1)[0])
+    p = re.sub(r";[^/]*", "", p).lower()
     if not p.startswith("/"):
         p = "/" + p
     p = posixpath.normpath(p)
