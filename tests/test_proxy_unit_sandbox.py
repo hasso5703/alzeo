@@ -87,11 +87,22 @@ class TheUnitHoldsTheProxyToWhatItUses(unittest.TestCase):
                 runs.append(node.lineno)
         self.assertTrue(runs, "no systemctl call found: the walk looks in the wrong place")
 
-    def test_the_proxy_writes_nothing_on_disk(self):
-        for node in ast.walk(PROXY):
+    def assert_no_disk_writes(self, tree):
+        # The cockpit creates the lock. The proxy must only inspect the
+        # existing file. Match the complete read-only expression in its
+        # single helper, rejecting computed flags and any extra arguments.
+        read_lock = ast.parse(
+            "os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)", mode="eval").body
+        reads = {node for fn in tree.body if isinstance(fn, ast.FunctionDef) and fn.name == "_spark_stop_lock"
+                 for node in ast.walk(fn) if isinstance(node, ast.Call) and called(node) == "os.open"}
+        self.assertLessEqual(len(reads), 1)
+        for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             name = called(node)
+            if node in reads:
+                self.assertEqual(ast.dump(node), ast.dump(read_lock), f"line {node.lineno}")
+                continue
             self.assertNotIn(name, OS_WRITERS, f"line {node.lineno}")
             self.assertFalse(name.startswith(("shutil.", "tempfile.")), f"line {node.lineno}: {name}")
             if not name.startswith("os."):
@@ -102,6 +113,21 @@ class TheUnitHoldsTheProxyToWhatItUses(unittest.TestCase):
                 text = getattr(mode, "value", "r")
                 self.assertIsInstance(text, str, f"line {node.lineno}: a mode this test cannot read")
                 self.assertFalse(set(text) & set("wax+"), f"line {node.lineno}: open(..., {text!r})")
+
+    def test_the_proxy_writes_nothing_on_disk(self):
+        self.assert_no_disk_writes(PROXY)
+
+    def test_only_the_stop_lock_reader_may_open_a_descriptor(self):
+        flags = "os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK"
+        call = f"os.open(path, {flags})"
+        helper = "def _spark_stop_lock():\n    "
+        self.assert_no_disk_writes(ast.parse(helper + call))
+        for other in (call, helper + call + "\n    " + call, helper + "os.open(path, flags)",
+                      helper + f"os.open(path, {flags}, mode=0o600)",
+                      *(helper + f"os.open(path, {flags} | os.{flag})" for flag in
+                        ("O_WRONLY", "O_RDWR", "O_CREAT", "O_APPEND", "O_TRUNC"))):
+            with self.subTest(other=other), self.assertRaises(AssertionError):
+                self.assert_no_disk_writes(ast.parse(other))
 
     def test_the_readers_see_the_shapes(self):
         # so a walk that stopped seeing them would not leave the two above green and blind
