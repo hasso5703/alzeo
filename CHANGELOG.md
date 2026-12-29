@@ -17,6 +17,11 @@ also disables non-streaming fallback after ordinary stream failures.
 Short loops and paraphrases can slip through. For repetitive tasks, see
 [limits, the off switch and opt-in trials for other engines](docs/clients.md#what-the-guard-checks).
 
+The cockpit now masks the current API key in diagnostics even when a
+log uses terminal colours inside the value. It cancels the export if it
+cannot verify the key. Keep existing archives private and generate a
+fresh one after upgrading. Share only the lines you have reviewed.
+
 ## v1.73.12 (2026-12-29): Agent relay security fix and safer 27B and Flash-Next updates
 
 The Agent tab now masks the box's API key consistently in OpenCode

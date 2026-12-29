@@ -317,21 +317,17 @@ checking `git diff`.
 
 ## The secret the diagnostics bundle must not leak
 
-`job_diag_bundle` collects journals, container logs, the launch script and the
-engine's own `server_info` into a tarball a user is meant to attach to an issue.
-Every one of those sources has the serving API key in it: SGLang prints
-`api_key=...` in its ServerArgs banner, which lands in the docker log and the
-journal, and the launcher passes it on its command line. The bundle masks it, and
-that masking has been wrong before, committed as "key masked, verified".
+`job_diag_bundle` collects journals, container logs, server information,
+the launcher and cockpit state in a local archive. Keep it private.
+Some sources can contain the serving API key.
 
-`test_cockpit_jobs.py` does not trust the word. It plants a known key in every
-source the bundle reads (a stubbed `run()` for the journals and logs, a stubbed
-`http_json` for the server info, a real launch script on disk), builds a **real
-tarball**, and greps every member for the key. Two more tests close the obvious
-holes in that check: one requires the `<masked>` marker in at least three members,
-because a grep for the key also passes when the bundle collected nothing; another
-requires the launcher to still contain `--port 30000`, because a bundle that
-gutted the file instead of masking it would also pass.
+`test_cockpit_jobs.py` builds an archive under a temporary home using a
+synthetic key and simulated data sources. It checks every regular member
+for the original value and requires the masking marker in collected text.
+The tests also check the expected plain text after terminal formatting is
+removed, parse the exported JSON and verify that other diagnostic data
+survives. If the key is unavailable or changes between the two checks,
+the job must leave no new archive.
 
 ## The keepalive, which is why the proxy exists
 

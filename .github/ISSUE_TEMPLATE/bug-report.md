@@ -7,14 +7,11 @@ labels: ["bug"]
 <!--
 Anything that breaks a security boundary or leaks the key goes to the
 private channel in SECURITY.md first, not here.
-For everything else: a report this repo can act on names the version,
-reproduces, and shows the bytes. "It stopped working" is not a repro; the
-unit's journal usually is, pasted in full with the key masked (SGLang
-prints its server_args, api_key included, at every engine start):
-  journalctl -u <unit> --since ... --until ... | sed -E "s/(api_key(': |=)')[^']*/\1<masked>/g"
-For a CUDA error, the kernel's lines from the same minutes too: an Xid is
-logged there, not in the unit's journal.
-  sudo journalctl -k --since ... --until ...
+Include the version, a minimal reproduction and just the relevant lines
+from the failing service. Keep diagnostics archives private. Check the
+excerpt yourself and remove credentials, private prompts and personal
+data before posting. For a CUDA error, include the related kernel
+messages from the same time if available.
 -->
 
 ## Version
@@ -25,16 +22,14 @@ the journal banner, the cockpit shows its drift fingerprint. -->
 
 ## Reproduction
 ```
-<!-- smallest command that reproduces; for proxy behavior the raw curl with
-the body shape matters more than the client's UI message. -->
+<!-- Smallest steps or command that reproduce the problem. Use placeholders
+for credentials and a synthetic request for proxy issues. -->
 ```
 
 ## Evidence
 ```
-<!-- journalctl / docker logs excerpt with the key masked as above (the
-same sed masks docker logs), the kernel's lines for a CUDA error,
-/tmp/pins.txt for pin failures, the cockpit diagnostic bundle for lane
-mysteries (it masks the key). -->
+<!-- A short, reviewed excerpt from the relevant logs. Do not attach
+the full diagnostics archive. -->
 ```
 
 ## Your configuration

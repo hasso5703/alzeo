@@ -1157,7 +1157,7 @@ const EXPLAIN = {
     return 'Every running or queued generation stops now, and each client is cut: an agent retries its request (end its turn in the agent).'
       + (u === KOLIBRI_UNIT || isVllmTable(u) || isLlamacpp(u) || isTensorfold(u) || isDs4(u) ? ` On this lane's engine, ${isLlamacpp(u) ? 'llama.cpp' : isTensorfold(u) ? 'TensorFold' : isDs4(u) ? 'ds4-dfm-rs' : 'vLLM'}, the proxy closes each connection it relays: a generation sent to the engine straight goes on.` : ''); },
   smoke: () => 'One real generation through the proxy, up to 2,048 tokens, the way a client uses it.',
-  diag_bundle: () => 'Collects logs, state and versions into a tarball in your home; the API key is masked everywhere.',
+  diag_bundle: () => 'Saves logs, state and versions in your home folder. Alzeo masks the current API key. Keep the archive private and review any excerpt before sharing it.',
   fit_opencode: () => 'Reads the KV pool of the engine serving now and rewrites only opencode’s context and output limits, so a conversation can never outgrow it. A dated backup is written first. If the Agent server runs, it restarts to read them: a reply it is writing then is cut short.',
   clients: p => `switch-model.sh ${p.target} --clients sets the limits of ${clientsSet(TARGET_UNIT(p.target))} for ${windowOf(TARGET_UNIT(p.target))}, `
     + 'with the lane’s name in opencode. opencode’s default model and its compaction stay with the lane the boot names, and nothing else changes: '
@@ -3178,7 +3178,7 @@ function wireShell(){
   $('menu').addEventListener('click', e => { if (e.target === $('menu')) closeMenu(); });
 }
 const MENU_ITEMS = [
-  ['diag_bundle', 'Write a diagnostics bundle', 'Why a load failed, for whoever helps: logs, state and versions in a tarball in your home, key masked.'],
+  ['diag_bundle', 'Write a diagnostics bundle', 'Save logs, state and versions locally. Review excerpts before sharing them.'],
   ['smoke', 'Run a smoke generation', 'One real generation through the proxy, the way a client uses it.'],
   ['flush_cache', 'Flush the engine cache', 'Empties the radix cache; harmless, refused while requests run.'],
   ['abort_all', 'Abort every generation', 'Every running or queued generation ends now.'],
