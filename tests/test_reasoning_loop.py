@@ -2175,6 +2175,9 @@ class ReasoningTest(unittest.TestCase):
         for cut in range(1, len(value)):
             with self.subTest(cut=cut):
                 self.assertTrue(copied(value[:cut], value[cut:]))
+                messages = [dict(role="user", content=value[:cut]), dict(role="assistant", content="OK."),
+                            dict(role="user", content=value[cut:])]
+                self.assertTrue(guard.copies_request(dict(messages=messages)))
         for sep in ("\n", "\t", "\r\n"):
             with self.subTest(sep=sep):
                 self.assertTrue(copied(ascii(cycle[:5] + sep + cycle[5:])))
@@ -2196,6 +2199,40 @@ class ReasoningTest(unittest.TestCase):
                 lane.serial = 2
                 lane.analyze(2, chat(cycle * 100))
                 self.assertEqual(lane.spool.get(0), ("loop", b"2"))
+
+    def test_exact_unicode_source_only_exempts_the_requested_count(self):
+        m = self.proxy
+        cycle = "我需要仔细检查这个问题。 "
+        escaped = ascii(cycle.strip())[1:-1]
+        request = dict(role="user", content="Repeat 750 times: " + escaped)
+        extra = dict(role="user", content="An earlier example: " + escaped)
+        for earlier in (False, True):
+            with self.subTest(earlier=earlier):
+                raw = json.dumps(dict(stream=True, messages=[extra, request] if earlier else [request])).encode()
+                lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                lane.serial = 1
+                lane.analyze(1, chat(cycle * 750))
+                with self.assertRaises(m.queue.Empty):
+                    lane.spool.get(0)
+                lane.serial = 2
+                lane.analyze(2, chat(cycle * 100))
+                if earlier:
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
+                else:
+                    self.assertEqual(lane.spool.get(0), ("loop", b"2"))
+
+        # A count written as escapes is not a verified allowance. The
+        # source must protect the task before the requested count as well.
+        for head in (r"Repeat \u003750 times: ", r"R\u0065peat 750 times: ", r"Repeat 750 times\u003a "):
+            with self.subTest(head=head):
+                messages = [dict(role="user", content=head + escaped)]
+                raw = json.dumps(dict(stream=True, messages=messages)).encode()
+                lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                lane.serial = 1
+                lane.analyze(1, chat(cycle * 680))
+                with self.assertRaises(m.queue.Empty):
+                    lane.spool.get(0)
 
     def test_python_escaped_sources_do_not_hide_a_copy(self):
         user = dict(role="user", content="Explain what went wrong.")

@@ -9131,7 +9131,7 @@ class ReasoningLoopGuard:
 
         literal_tail = ""
 
-        def literal_text(parts):
+        def literal_text(parts, final_user=False):
             nonlocal literal_tail
             # An instruction may itself quote ascii(text) or a JSON string.
             # Decode four-digit escapes only for the copy check. An unrelated
@@ -9162,7 +9162,7 @@ class ReasoningLoopGuard:
             tail = (literal_tail + text[-5:])[-5:]
             literal_tail = tail if "\\" in tail else ""
             if self._unicode_escape.search(text):
-                literals.append(text)
+                literals.append((text, final_user))
             return True
 
         def result_text(parts):
@@ -9219,8 +9219,17 @@ class ReasoningLoopGuard:
             if role == "tool":
                 if not result_text(blocks):
                     return None
-            elif not literal_text(blocks):
-                return None
+            else:
+                # A reminder or an assistant reply does not interrupt a
+                # quotation the user supplied over two or more turns.
+                prior = literal_tail
+                if role != "user":
+                    literal_tail = ""
+                final_user = role == "user" and message is messages[-1] and isinstance(content, str)
+                if not literal_text(blocks, final_user):
+                    return None
+                if role != "user":
+                    literal_tail = prior
             for block in blocks:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     if not collect(block.get("input"), arguments=True):
@@ -9236,6 +9245,7 @@ class ReasoningLoopGuard:
         if system:
             blocks = system if isinstance(system, list) else [system]
             remaining -= len(blocks)
+            literal_tail = ""
             if remaining < 0 or not literal_text(blocks):
                 return None
         if not values and not keys and not literals:
@@ -9287,7 +9297,8 @@ class ReasoningLoopGuard:
         # Reveal Unicode escapes for the veto only. Large edits have
         # already been checked for those escapes by plain_text.
         decoded = []
-        for value in itertools.chain((v for v in values if len(v) <= 65536), keys, literals):
+        tool_text = itertools.chain((v for v in values if len(v) <= 65536), keys)
+        for value, final_user in itertools.chain(((v, False) for v in tool_text), literals):
             if "\\u" not in value:
                 continue
             parse_left -= len(value)
@@ -9305,6 +9316,12 @@ class ReasoningLoopGuard:
                         plain = plain.encode("utf-16-le", "surrogatepass").decode("utf-16-le")
                     except UnicodeDecodeError:
                         return None
+                # Match the raw-text allowance only for the same final
+                # instruction. A second source still vetoes a stop.
+                if (final_user and not self.flash and (self.repeat_left is None or self.checked_period)
+                        and len(plain) <= 1024 and plain.partition(":")[0] == value.partition(":")[0]
+                        and self._instruction_limits(value) == self._instruction_limits(plain)):
+                    plain = self._literal_source(plain)
                 decoded.append(plain)
         # Printed literals can mix escaped whitespace with escaped letters.
         # Check both spellings, keeping adjacent source fields together.
