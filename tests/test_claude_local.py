@@ -156,7 +156,8 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(saw["argv"][1:4], ["--permission-mode", "default", "--settings"])
         self.assertEqual(saw["argv"][5:], ["-p", "hello"])
         self.assertEqual(json.loads(saw["argv"][4]), {"skipWebFetchPreflight": True,
-                                                      "env": {**cl.NO_ANTHROPIC_ENV, "ANTHROPIC_BASE_URL": self.base}})
+                                                      "env": {**cl.NO_ANTHROPIC_ENV, "ANTHROPIC_BASE_URL": self.base,
+                                                              "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"}})
         env = saw["env"]
         self.assertEqual(env["ANTHROPIC_BASE_URL"], self.base)
         self.assertEqual(env["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"], "1")
@@ -273,6 +274,8 @@ class EndToEnd(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 value = saw["env"].get("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK")
                 self.assertEqual(value, "1" if name in expected else None)
+                settings = json.loads(saw["argv"][4])["env"]
+                self.assertEqual(settings.get("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"), value)
         self.assertEqual(cl.GUARDED_MESSAGES_MODELS, expected)
 
     def test_guarded_peer_selected_with_a_local_sglang_model(self):
@@ -311,7 +314,20 @@ class EndToEnd(unittest.TestCase):
                 r, saw = self.launch(*args, env={"QWEN38_PROXY_URL": self.base})
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(saw["env"].get("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"), disabled)
+                settings = json.loads(saw["argv"][4])["env"]
+                self.assertEqual(settings.get("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"), disabled)
                 self.assertEqual(saw["argv"][5:], args)
+
+    def test_explicit_alias_targets_are_checked_without_changing_the_default(self):
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        Fake.models = {"data": [{"id": "qwen3.8-27b"}]}
+        for key in ("ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                    "ANTHROPIC_DEFAULT_SONNET_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"):
+            with self.subTest(key=key):
+                r, saw = self.launch(env={"QWEN38_PROXY_URL": self.base, key: "mistral-5-nano"})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(saw["env"]["ANTHROPIC_MODEL"], "qwen3.8-27b")
+                self.assertEqual(json.loads(saw["argv"][4])["env"]["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"], "1")
 
     def test_nano_does_not_read_stale_opencode_limits_after_opt_out(self):
         self.addCleanup(setattr, Fake, "models", Fake.models)

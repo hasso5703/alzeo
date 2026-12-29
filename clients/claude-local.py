@@ -292,7 +292,7 @@ CLAUDE_COMMANDS = frozenset({"attach", "auth", "auto-mode", "doctor", "gateway",
                              "remote", "sync", "bridge", "self-hosted-runner"})
 
 
-def session_flags(argv: list[str], base: str | None = None) -> list[str]:
+def session_flags(argv: list[str], base: str | None = None, *, guarded: bool = False) -> list[str]:
     """The flags a session gets ahead of yours: none for one of Claude Code's own commands. Its settings
     carry the environment that keeps the session on the box, the endpoint with it and never the key:
     Claude Code applies each settings file's env over its own, so a user's or a project's set the
@@ -303,6 +303,8 @@ def session_flags(argv: list[str], base: str | None = None) -> list[str]:
     flags = [] if given & set(PERMISSION_FLAGS) else ["--permission-mode", "default"]
     if "--settings" not in given:
         env = {**NO_ANTHROPIC_ENV, **({"ANTHROPIC_BASE_URL": base} if base else {})}
+        if guarded:
+            env["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"] = "1"
         flags += ["--settings", json.dumps({**NO_ANTHROPIC_SETTINGS, "env": env})]
     return flags
 
@@ -338,7 +340,10 @@ def main(argv: list[str]) -> int:
     })
     # A non-streaming fallback could replay a stopped request with no
     # observable reasoning. A session can switch to a listed peer with /model.
-    if guarded or env["ANTHROPIC_MODEL"] in GUARDED_MESSAGES_MODELS or guarded_model_flag(argv):
+    selection = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                 "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL")
+    guarded = guarded or guarded_model_flag(argv) or any(env.get(k) in GUARDED_MESSAGES_MODELS for k in selection)
+    if guarded:
         env["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"] = "1"
     # the box itself, never through a proxy the shell names (Claude Code reads HTTPS_PROXY too)
     host = urllib.parse.urlsplit(base).hostname or ""
@@ -365,7 +370,7 @@ def main(argv: list[str]) -> int:
         shown = str(answer) if type(answer) is int else "custom"
         say(f"{env['ANTHROPIC_MODEL']} through {base}, context {env['CLAUDE_CODE_MAX_CONTEXT_TOKENS']}, "
             f"max_tokens {shown} ({'yours, kept' if mine else why})")
-    os.execve(claude, [claude, *session_flags(argv, base), *argv], env)
+    os.execve(claude, [claude, *session_flags(argv, base, guarded=guarded), *argv], env)
     return 0  # not reached
 
 
