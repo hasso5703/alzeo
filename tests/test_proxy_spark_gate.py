@@ -99,7 +99,18 @@ class SparkGate(unittest.TestCase):
             h._done("ok")
 
         m.H._open, m.H._relay = upstream, relay
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), m.H)
+        # A client can finish reading the response before _done releases
+        # the generation. Wait for the handler, never for a particular count.
+        finished = self.finished = threading.Event()
+
+        class Handler(m.H):
+            def do_POST(self):
+                super().do_POST()
+                # A nested gate call must not signal its caller's completion.
+                if self.path.split("?")[0] != m.SPARK_GATE_PATH:
+                    finished.set()
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True)
         thread.start()
         self.addCleanup(self.server.server_close)
@@ -110,14 +121,18 @@ class SparkGate(unittest.TestCase):
         self.gate = Gate(self.cp)
 
     def request(self, path=CHAT, data=None, method="POST", key=KEY):
+        self.finished.clear()
         conn = http.client.HTTPConnection(*self.server.server_address, timeout=3)
         try:
             body = json.dumps(data if data is not None else {"model": MODEL}).encode() if method == "POST" else None
             conn.request(method, path, body, {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
             with conn.getresponse() as r:
-                return r.status, r.getheader("Retry-After"), r.read()
+                result = r.status, r.getheader("Retry-After"), r.read()
         finally:
             conn.close()
+        if method == "POST" and path.split("?")[0] != self.m.SPARK_GATE_PATH:
+            self.assertTrue(self.finished.wait(3), path)
+        return result
 
     def test_idle_without_an_engine_and_release(self):
         self.assertEqual(self.request()[0], 200)
