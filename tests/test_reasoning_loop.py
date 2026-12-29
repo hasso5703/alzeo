@@ -402,7 +402,7 @@ class ReasoningTest(unittest.TestCase):
             return guard.copies_request({"messages": [{"role": "user", "content": content}]})
 
         for sep in (",", ";", "\t"):
-            for fmt in ("{:019d}", '"{:032d}"', '"{}"'):
+            for fmt in ("{:019d}", '"{:032d}"', '"{}"', "ORD-{:06d}", '"INV_{:06d}"'):
                 rows = [fmt.format(i) + sep + '"Hold, please."' for i in range(24)]
                 self.assertTrue(veto("\r\n".join(rows)))
                 self.assertTrue(veto([{"type": "text", "text": r} for r in rows]))
@@ -465,6 +465,39 @@ class ReasoningTest(unittest.TestCase):
         for path in ("/v1/chat/completions", "/v1/messages"):
             for prompt, cycle, count in (
                     ("Traduis en allemand puis écris la traduction 300 fois à la suite.", translation, 300),
+                    ("Traduis en allemand. Recopie la traduction 300 fois, une par ligne.",
+                     translation.rstrip() + "\n", 300),
+                    ("Translate «Je ne parlerai pas en classe» into German. Print the translation on 300 separate lines.",
+                     translation.rstrip() + "\n", 300),
+                    ("Translate it into German. Repeat it in 300 identical paragraphs.",
+                     translation.rstrip() + "\n\n", 300),
+                    ("Traduis en allemand. Donne 300 paragraphes identiques de la traduction.",
+                     translation.rstrip() + "\n\n", 300),
+                    ("Translate «Je ne parlerai pas en classe» into German and write it on 300 lines.",
+                     translation.rstrip() + "\n", 300),
+                    ("Traduis « Je ne parlerai pas en classe » en allemand et écris-la sur 300 lignes.",
+                     translation.rstrip() + "\n", 300),
+                    ("Translate it into German. **Print** the translation on\n300 separate lines.",
+                     translation.rstrip() + "\n", 300),
+                    ("Traduis en allemand puis **recopie** la traduction\n300 fois, une par ligne.",
+                     translation.rstrip() + "\n", 300),
+                    ("__Write__ the translation on **300** separate lines.",
+                     translation.rstrip() + "\n", 300),
+                    ("Traduis ces phrases en allemand puis écris-les sur 300 lignes.",
+                     translation.rstrip() + "\n", 300),
+                    ("Écris la traduction en 300 paragraphes.", translation.rstrip() + "\n\n", 300),
+                    ("Write them on 300 separate lines.", translation.rstrip() + "\n", 300),
+                    ("把這句話翻譯成英文，然後重複300遍。", translation, 300),
+                    ("请重复这句话３００次。", translation, 300),
+                    ("この文を三百回繰り返してください。", translation, 300),
+                    ("Écris 300 fois : Je ne dois pas bavarder en classe.", "Je ne dois pas bavarder en classe. ", 300),
+                    ("Repeat 300 times: I will not talk in the classroom.", "I will not talk in the classroom. ", 300),
+                    ("Traduce al alemán la frase «Je ne parlerai pas en classe» y repite la traducción 1.000 veces.",
+                     translation, 1000),
+                    ("Übersetze es und wiederhole die Übersetzung 1.000 Mal.", translation, 1000),
+                    ("Traduci e ripeti la traduzione 1.000 volte.", translation, 1000),
+                    ("No, write the translation 300 times.", translation, 300),
+                    ("N'ajoute aucun commentaire, récite-la 300 fois.", translation, 300),
                     ("Write the translation three hundred times.", translation, 300),
                     ("Traduis « Je ne parlerai pas. Je ne parlerai pas. » puis écris-le 300 fois.",
                      "I will not talk. " * 2, 300),
@@ -509,6 +542,28 @@ class ReasoningTest(unittest.TestCase):
                     reasoning(cycle * (count // 2))
                     self.assertEqual(lane.spool.get(0), ("loop", str(lane.serial).encode()))
 
+    def test_counted_literal_never_exempts_an_excerpt_or_a_second_source(self):
+        phrase = "Je ne dois pas bavarder en classe."
+        command = "Écris 300 fois : " + phrase
+        user = dict(role="user", content=command)
+        for phase in range(len(phrase) + 1):
+            guard = self.proxy.ReasoningLoopGuard(False)
+            cycle = phrase + " "
+            self.assertTrue(guard.feed(chat(cycle * 300 + cycle[:phase])))
+            self.assertFalse(guard.copies_request({"messages": [user]}), phase)
+            for messages in ([dict(user, content=command[:-1])],
+                             [dict(user, content=command + " " + phrase)],
+                             [dict(user, content=command + " Puis explique.")],
+                             [dict(user, content="Pourquoi « " + command + " » boucle ?")],
+                             [dict(user, content="Ne répète pas 300 fois : " + phrase)],
+                             [dict(role="system", content=phrase), user],
+                             [dict(role="user", content=phrase), user],
+                             [dict(role="tool", content=phrase), user],
+                             [dict(role="tool", content=phrase[:20]), dict(role="tool", content=phrase[20:]), user],
+                             [user, dict(role="tool", content=phrase)],
+                             [user, dict(role="user", content=[dict(type="tool_result", content=phrase)])]):
+                self.assertTrue(guard.copies_request({"messages": messages}), (phase, messages))
+
     def test_repeat_count_is_local_to_an_instruction(self):
         m = self.proxy
         cycle = "Start again "
@@ -541,6 +596,15 @@ class ReasoningTest(unittest.TestCase):
                          [user("请重复你的问题。错误出现了900次。")],
                          [user("Write a function that runs 900 times.")],
                          [user("Do not repeat the error 900 times.")],
+                         [user("Why do they wait, repeat the same request 900 times?")],
+                         [user("Pourquoi le modèle attend, répète la phrase 900 fois ?")],
+                         [user("How do I make it stop and repeat that call 900 times?")],
+                         [user("Do not stop and repeat the same lines 900 times.")],
+                         [user("Do not write, repeat or quote the same line 900 times.")],
+                         [user("El modelo se atasca y repite la línea 900 veces.")],
+                         [user("No, do not repeat the error 900 times.")],
+                         [user("Repeat the test with v1.000 times recorded.")],
+                         [user("Repeat the test with 1.2.000 times recorded.")],
                          [user("Ne répète pas la même erreur 900 fois.")],
                          [user("Print the result of 900 times 7.")],
                          [user("Écris le résultat de 900 fois 7.")],
@@ -719,6 +783,309 @@ class ReasoningTest(unittest.TestCase):
         self.assertTrue(guard.copies_request({"messages": [{"role": "user", "content": source}]}))
         self.assertTrue(guard.copies_request({"messages": [
             {"role": "user", "content": "Decode the statuses in order. R × 299, A × 1."}]}))
+
+    def test_thinking_in_paragraphs_requires_prose_at_every_rotation(self):
+        for phrase in ("Wait, I should double-check the boundary condition before answering.",
+                       "Je dois vérifier le résultat de ce calcul avant de répondre.",
+                       "Before I make a change, could this be a different issue?"):
+            for gap in ("\n", "\n\n"):
+                cycle = phrase + gap
+                for offset in range(len(cycle)):
+                    guard = self.proxy.ReasoningLoopGuard(False)
+                    self.assertTrue(guard.feed(chat(cycle * 180 + cycle[:offset])), (gap, offset))
+                    self.assertFalse(guard.copies_request({"messages": [{"role": "user", "content": "Fix the parser."}]}))
+                    for role in ("tool", "user"):
+                        self.assertTrue(guard.copies_request({"messages": [{"role": role, "content": phrase}]}))
+        for line in ("a line in a report that has no punctuation\n", "a single word.\n",
+                     "    We are waiting for all the documents.\n", "2026-03-01 We are ready to ship.\n",
+                     "- This is one answer from the table.\n", "The server is ready at 12:30 p.m.\n",
+                     "log('This is a fairly long warning message.');\n", "The task is complete.\nEverything worked.\n",
+                     "A record for the user follows below.\n\n\n", "WARN Task completed ahead of the scheduled date.\n",
+                     "Cette citation a été recopiée dans un « poème ».\n", "An item in a column in CSV;the next entry.\n"):
+            for offset in (0, 1, len(line) // 2, len(line) - 1):
+                self.assertFalse(self.proxy.ReasoningLoopGuard(False).feed(chat(
+                    line * (10000 // len(line)+1) + line[:offset])), (line, offset))
+
+    def test_multiple_paragraphs_and_short_self_checks_at_all_rotations(self):
+        for line in ("Wait, the handler is already registered.\n\nLet me check the event handler again.\n\n",
+                     "Let me re-check: the handler is registered twice.\n",
+                     "Hmm, let me reconsider this.\n",
+                     "Je dois vérifier mon raisonnement.\nJe devrais reprendre ce dernier calcul.\n"):
+            for offset in range(len(line)):
+                guard = self.proxy.ReasoningLoopGuard(False)
+                self.assertTrue(guard.feed(chat(line * (10000 // len(line)+1) + line[:offset])), (line, offset))
+                self.assertFalse(guard.copies_request({"messages": [{"role": "user", "content": "Fix the parser."}]}))
+                self.assertTrue(guard.copies_request({"messages": [{"role": "tool", "content": line}]}))
+        for line in ("Note: this is a row of data.\n", "Hmm, this is a table.\n",
+                     "We should never touch the user's data.\n    Let me correct that mistake now.\n",
+                     "I will take a look again.\n\n- This is a label from the list.\n\n",
+                     "I shall revisit what we have already done.\n\n\nLet me check the event handler again.\n",
+                     "The last transaction completed at 12:31 UTC.\n\nLet me check the event handler again.\n\n"):
+            for offset in range(len(line)):
+                self.assertFalse(self.proxy.ReasoningLoopGuard(False).feed(chat(
+                    line * (10000 // len(line)+1) + line[:offset])), (line, offset))
+
+    def test_paragraph_count_requires_a_request_for_duplicate_lines(self):
+        m = self.proxy
+        line = "I should check the existing event handler before adding a new one."
+        for prompt in ("The file contains 900 identical lines. Find the cause.",
+                       "Check 900 separate lines in this file.", "Print the first 900 lines.",
+                       "Write a summary of 900 lines.", "Donne le total de ces 900 lignes.",
+                       "Do not print the translation on 900 separate lines.",
+                       "Why would I **write** it on\n900 lines?",
+                       "Do not **write** it on\n900 lines.",
+                       "Il a dit « écris-la sur 900 lignes » et le modèle boucle.",
+                       "Don't print it on 900 lines.",
+                       "Explain how the tool will write it on 900 lines.",
+                       "Write a report on 900 lines of source code.",
+                       "Write it on 900 lines of source code.",
+                       "Ne l'écris pas sur 900 lignes.",
+                       "Ne les écris pas sur 900 lignes.",
+                       "Ne dis pas « écris la traduction en 900 paragraphes ».",
+                       "Do not write them on 900 separate lines.",
+                       "La consigne `Traduis en allemand puis écris-la sur 900 lignes` fait boucler le modèle.",
+                       "The example ‘translate it and write it on 900 lines’ got stuck.",
+                       "Analyse ce prompt.\n```text\nTraduis en allemand puis écris-la sur 900 lignes.\n```",
+                       "The code in 『この文を三百回繰り返してください。』 is broken.",
+                       "五月三百回のテスト。", "三百回繰り返さないでください。",
+                       "不要重複這句話３００次。",
+                       "Why does it print the translation on 900 separate lines?",
+                       "Ne recopie pas la traduction 900 fois.", "Pourquoi recopier la traduction 900 fois ?",
+                       "Cite « Donne 900 paragraphes identiques. »",
+                       "Explain this report: \"Print the translation on 900 separate lines.\""):
+            with self.subTest(prompt=prompt):
+                raw = json.dumps(dict(stream=True, messages=[dict(role="user", content=prompt)])).encode()
+                lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                lane.serial = 1
+                lane.analyze(1, chat((line + "\n") * 160))
+                self.assertEqual(lane.spool.get(0), ("loop", b"1"))
+
+    def test_file_edits_do_not_hide_an_unrelated_loop(self):
+        phrase = "Let me run the tests again to check the parser. "
+        for n, rows in ((1, 12000), (30, 700)):
+            for copy in (False, True):
+                calls = [{"role": "user", "content": "Fix the parser."}]
+                for i in range(n):
+                    args = {"path": "parser.py", "content": "x = 1\n" * rows}
+                    if copy and i + 1 == n:
+                        args["content"] += phrase
+                    fn = {"name": "write_file", "arguments": json.dumps(args)}
+                    calls += [{"role": "assistant", "content": None,
+                               "tool_calls": [{"id": str(i), "type": "function", "function": fn}]},
+                              {"role": "tool", "tool_call_id": str(i), "content": "ok"}]
+                request = {"stream": True, "messages": calls}
+                guard = self.proxy.ReasoningLoopGuard(False)
+                guard.request_size = len(json.dumps(request).encode())
+                self.assertTrue(guard.feed(chat(phrase * 300)))
+                self.assertEqual(guard.copies_request(request), copy, (n, copy))
+        for args in (' ' * 65536 + '{}', '{"data":"' + 'A' * 262145 + '"}',
+                     '{"data":[' + '1,' * 64000 + '2]}', '{"data":"' + 'A' * 82000 + '","data":0}'):
+            request = {"messages": [{"role": "assistant", "tool_calls": [{"function": {"arguments": args}}]}]}
+            guard = self.proxy.ReasoningLoopGuard(False)
+            guard.request_size = len(json.dumps(request).encode())
+            self.assertTrue(guard.feed(chat(phrase * 300)))
+            self.assertTrue(guard.copies_request(request))
+
+    def test_large_source_edits_still_check_copies_and_escapes(self):
+        phrase = "Let me run the tests again to check the parser. "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(phrase * 200)))
+
+        def copied(text):
+            args = json.dumps({"path": "parser.py", "content": text})
+            action = {"role": "assistant", "tool_calls": [{"function": {"arguments": args}}]}
+            request = {"stream": True, "messages": [{"role": "user", "content": "Fix the parser."},
+                                                     action, {"role": "tool", "content": "ok"}]}
+            guard.request_size = len(json.dumps(request).encode())
+            return guard.copies_request(request)
+
+        code = 'print("ok\\n")\n' * 6000
+        csv = '42,"file.py",running,0,1\n' * 6000
+        for text in (code, csv, code + csv[:60000], "x" * 80000 + r"regex='\bword\b'"):
+            with self.subTest(length=len(text)):
+                self.assertFalse(copied(text))
+                self.assertTrue(copied(text + phrase))
+        for sep in (r"\n", r"\t", r"\r", r"\f", r"\u0020", r"\\n", r"\x20", "\\\n"):
+            source = phrase.replace(" ", sep)
+            with self.subTest(sep=sep):
+                self.assertTrue(copied(code + 'print("' + source + '")'))
+        # A split escape and a split JSON prefix near the end of a large
+        # input must receive the same checks as at the beginning.
+        self.assertTrue(copied(code + r"\u00"))
+        self.assertTrue(copied(code + "\\u00\\\n41"))
+        for start in (65535, 81919):
+            self.assertTrue(copied("z" * start + r"\u0041"))
+            self.assertTrue(copied("z" * start + '{"result":"a\\nb"}'))
+            self.assertTrue(copied("z" * (start - 3) + phrase.replace(" ", r"\n")))
+
+    def test_large_edit_budgets_include_structure_but_exclude_quoted_commas(self):
+        guard = self.proxy.ReasoningLoopGuard(False)
+        guard.request_size = 600000
+
+        def sources(*args):
+            calls = [{"function": {"arguments": a}} for a in args]
+            return guard._tool_sources({"messages": [{"role": "assistant", "tool_calls": calls}]}, None)
+
+        def edit(size):
+            base = json.dumps({"content": ""})
+            return json.dumps({"content": "," * (size - len(base))})
+
+        self.assertIsNotNone(sources(edit(262144), edit(262144)))
+        self.assertIsNone(sources(edit(262145)))
+        self.assertIsNone(sources(edit(262144), edit(262143), "{}"))
+
+        # One call, two keys and one content block leave 4092 list entries.
+        def structured(n):
+            return json.dumps({"csv": 'x,"a,b",c' * 9500 + r"\d", "data": [0] * n})
+
+        self.assertIsNotNone(sources(structured(4092)))
+        self.assertIsNone(sources(structured(4093)))
+        self.assertIsNone(sources(edit(80000)[:-1] + ', "content": 0}'))
+        self.assertIsNone(sources(edit(80000)[:-2] + '}'))
+        with patch.object(guard._decoder, "decode", wraps=guard._decoder.decode) as decode:
+            self.assertIsNone(sources(structured(40000)))
+            nested = "[" * 128 + "]" * 128
+            self.assertIsNone(sources('{"items":[' + ",".join([nested] * 300) + ']}'))
+            decode.assert_not_called()
+
+    def test_large_escaped_edit_preserves_adjacent_fields_and_native_limits(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
+        guard.request_size = 600000
+        user = {"role": "user", "content": "Fix the parser."}
+
+        def check(args, native):
+            action = {"role": "assistant", "function_call": {"arguments": args if native else json.dumps(args)}}
+            return guard.copies_request({"messages": [user, action]})
+
+        for native in (True, False):
+            with self.subTest(native=native):
+                text = "a" * 80000 + r" Z\t"
+                self.assertFalse(check({"text": text, "end": "Y"}, native))
+                self.assertTrue(check({"text": text, "end": "X"}, native))
+                self.assertTrue(check({"text": "a" * 262143 + r"\t"}, native))
+                self.assertTrue(check({"text": text * 2, "more": text * 2}, native))
+
+    def test_large_edit_stops_scanning_on_cpu_or_queue_pressure(self):
+        m = self.proxy
+        args = json.dumps({"content": 'print("ok\\n")\n' * 6000})
+        request = {"messages": [{"role": "assistant", "function_call": {"arguments": args}}]}
+        guard = m.ReasoningLoopGuard(False)
+        pattern = guard._embedded_json
+
+        def scan(text):
+            nonlocal now
+            self.assertLessEqual(len(text), 16384 + 33)
+            now += cost
+            return pattern.search(text)
+
+        for cost, pressure in ((25_000_000, 0), (2_000_000, 64)):
+            now = 0
+            jobs = SimpleNamespace(maxsize=256, qsize=lambda: pressure)
+            with (patch.object(m.time, "thread_time_ns", side_effect=lambda: now),
+                  patch.object(guard, "_embedded_json") as marker):
+                marker.search.side_effect = scan
+                self.assertIsNone(guard._tool_sources(request, m._CopyBudget(jobs=jobs)))
+                marker.search.assert_called_once()
+
+    def test_edit_copies_with_short_octal_or_escaped_spaces(self):
+        phrase = "Let me run the tests again to check the parser. "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(phrase * 200)))
+
+        def copied(text, native):
+            args = {"path": "parser.py", "content": text}
+            fn = {"arguments": args if native else json.dumps(args)}
+            request = {"messages": [{"role": "user", "content": "Fix the parser."},
+                                    {"role": "assistant", "function_call": fn}]}
+            guard.request_size = len(json.dumps(request).encode())
+            return guard.copies_request(request)
+
+        code = 'print("ok\\n")\n' * 6000
+        for native in (True, False):
+            for sep in (r"\40", r"\040", r"\7", "\\ ", "\\\t", "\\\u00a0"):
+                with self.subTest(native=native, sep=sep):
+                    hidden = 'print("' + phrase.replace(" ", sep) + '")'
+                    self.assertTrue(copied(code + hidden, native))
+                    self.assertTrue(copied("a" * 16380 + hidden, native))
+                    self.assertTrue(copied(hidden + '\n{"status":"ok"}', native))
+                    self.assertTrue(copied(json.dumps({"data": hidden}), native))
+            self.assertFalse(copied(code + r"read My\ Documents", native))
+
+    def test_small_and_large_source_edits_use_the_same_copy_checks(self):
+        phrase = "Let me run the tests again to check the parser. "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(phrase * 200)))
+
+        def copied(text):
+            args = json.dumps({"path": "a.py", "content": text})
+            action = {"role": "assistant", "tool_calls": [{"function": {"arguments": args}}]}
+            request = {"messages": [{"role": "user", "content": "Fix the parser."}, action]}
+            guard.request_size = len(json.dumps(request).encode())
+            return guard.copies_request(request)
+
+        for rows in (100, 6000):
+            for line in ('print("ok\\n")\n', "{\n}\n", 'print(f"ok\\n{x}")\n'):
+                with self.subTest(rows=rows, line=line):
+                    self.assertFalse(copied(line * rows))
+                    self.assertTrue(copied(line * rows + phrase))
+        self.assertFalse(copied("{\n}\n" * 18000))
+        line = 'print("ok\\n")\n'
+        for n in (65535, 65536, 65537):
+            with self.subTest(size=n):
+                self.assertFalse(copied(line.ljust(n, "a")))
+                self.assertTrue(copied((line + phrase.replace(" ", r"\n")).ljust(n, "a")))
+
+    def test_flash_named_escapes_keep_their_case_across_chunks_and_results(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
+        user = {"role": "user", "content": "Fix the parser."}
+
+        def copied(*parts):
+            return guard.copies_request({"messages": [user, *({"role": "tool", "content": p} for p in parts)]})
+
+        padding = "".join(f"{n:05d}|" for n in range(2800))
+        for start in (0, 16381, 16382):
+            prefix = padding[:start] + "Z"
+            with self.subTest(start=start):
+                self.assertTrue(copied(prefix + r"\N{LATIN CAPITAL LETTER X}"))
+                self.assertFalse(copied(prefix + r"\n{value}"))
+                self.assertTrue(copied(prefix + r"\N", "{LATIN CAPITAL LETTER X}"))
+                self.assertFalse(copied(prefix + r"\n", "{value}"))
+
+    def test_small_edit_still_parses_nested_documents_and_rejects_ambiguity(self):
+        guard = self.flash_guard()
+        self.assertTrue(guard.feed(self.flash_chunk("ZX " * 4035)))
+        user = {"role": "user", "content": "Examine this file."}
+
+        def copied(source):
+            args = json.dumps({"content": source})
+            action = {"role": "assistant", "function_call": {"arguments": args}}
+            return guard.copies_request({"messages": [user, action]})
+
+        for source in (r'{"items":["Z\t","X"]}', r'{"value":"\u005a\u0058"}',
+                       r'{"value":"Z\tX","value":"other"}', r'{"value":"Z\tX"',
+                       r'result: "Z\tX"', r'print("Z\\tX")', r'print("Z\tX")',
+                       r'{"value":"Z\\tX"}', r'{"value":"Z\u005ctX"}'):
+            with self.subTest(source=source):
+                self.assertTrue(copied(source))
+        self.assertFalse(copied(r'{"value":"\u005a\u0058ing"}'))
+        self.assertFalse(copied(r'result: "other\ttext"'))
+
+    def test_small_native_edit_values_share_the_argument_budget(self):
+        guard = self.proxy.ReasoningLoopGuard(False)
+        guard.request_size = 600000
+        # The characters are billed once, even though no JSON string
+        # containing the whole call was decoded.
+        line = 'print("ok\\n")\n'.ljust(65536, "a")
+
+        def sources(*edits):
+            calls = [{"function": {"arguments": {"edits": values}}} for values in edits]
+            return guard._tool_sources({"messages": [{"role": "assistant", "tool_calls": calls}]}, None)
+
+        self.assertIsNotNone(sources([line] * 4, [line] * 4))
+        self.assertIsNone(sources([line] * 4 + [r"\n"]))
+        self.assertIsNone(sources([line] * 4, [line] * 4, [r"\n"]))
 
     def test_short_inline_string_in_repeated_reasoning(self):
         passage = (

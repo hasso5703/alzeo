@@ -8782,7 +8782,30 @@ class ReasoningLoopGuard:
         ring = cycle + cycle
         if any(marker in ring for marker in ("\t", "#", "//", "/*", "*/")):
             return None
-        if '"' in cycle or "\n" in cycle:
+        if "\n" in cycle:
+            breaks = cycle.count("\n")
+            if "\n\n\n" in ring or breaks > 6:
+                return None
+            if '"' in cycle:
+                if breaks > 2 or (breaks == 2 and "\n\n" not in ring):
+                    return None
+            else:
+                # Align to a line break without assuming an SSE boundary.
+                # Every nonempty line must be prose, including the last
+                # one when the event ends between two blank lines.
+                first = cycle.index("\n") + 1
+                lines = [p for p in ring[first:first+period].split("\n") if p]
+                if not 1 <= len(lines) <= 3:
+                    return None
+                for line in lines:
+                    if not line[0].isalpha() or line[-1] not in ".!?" or any(c in line for c in ";=\\"):
+                        return None
+                    check = line.casefold().startswith(("let me ", "hmm, let me ", "je dois ", "i should "))
+                    if ":" in line and (not check or line.count(":") != 1 or ": " not in line):
+                        return None
+                    if len(line.split()) < (5 if check else 6) or sum(c.isalpha() for c in line) < (20 if check else 24):
+                        return None
+        if '"' in cycle:
             # One short string literal in prose can be a code reference.
             # Work on a circular period: the SSE boundary can split either
             # the literal or a single blank line between paragraphs.
@@ -8792,9 +8815,6 @@ class ReasoningLoopGuard:
             if len(re.findall(r"[.!?](?=\s)", cycle + cycle[:1])) < 3:
                 return None
             if not re.search(r'\w {0,8}= {0,8}"[^"\n]{1,48}"', ring):
-                return None
-            breaks = cycle.count("\n")
-            if breaks > 2 or (breaks == 2 and "\n\n" not in ring):
                 return None
         if re.search(r"\b(?:INFO|DEBUG|ERROR|WARN|WARNING|TRACE|FATAL)\b", ring):
             return None
@@ -8867,7 +8887,7 @@ class ReasoningLoopGuard:
     # or any other escape in the same input still vetoes intervention.
     _literal_escape = re.compile(
         r"\\(?!(?<=[a-zA-Z]:\\)x(?:64|86)\\[a-zA-Z0-9_.-])"
-        r"(?:x[0-9a-fA-F]{2}|[uU][0-9a-fA-F]{8}|[0-7]{3}|[Nn]\{)")
+        r"(?:x[0-9a-fA-F]{2}|[uU][0-9a-fA-F]{8}|[0-7]{1,3}|N\{)")
     _unicode_escape = re.compile(r"\\{1,8}u([0-9a-fA-F]{4})")
     _times_x = re.compile(r"x\b")
     _multiplier = re.compile(r"\d\s{0,8}(?:fois|times|mal\b|veces|volte|回|次|раз|x\b|×)")
@@ -8944,15 +8964,45 @@ class ReasoningLoopGuard:
         if len(messages) > 4096:
             return None
         values, keys = [], []
+        argument_values = set()
         remaining = 4096
         parse_left = 131072
+        # A long file edit is a normal assistant action. Give only the
+        # outer tool arguments a separate, bounded decoding allowance.
+        args_left = max(parse_left, min(self.request_size, 524288))
+
+        def bounded_object(text):
+            if not text.startswith("{") or not text.endswith("}"):
+                return False
+            if text.count(",") <= remaining and text.count("[") + text.count("{") <= remaining + 1:
+                return True
+            # A CSV can contain far more commas than the JSON structure.
+            # Remove escaped pairs first so only opening/closing quotes
+            # remain. Each field can have at most a key and a string value.
+            markers = text.replace("\\\\", "").replace('\\"', "")
+            if markers.count('"') > 4 * remaining:
+                return False
+            outside = markers.split('"')[::2]
+            # Apart from the root, each container also consumes a slot.
+            return (sum(s.count(",") for s in outside) <= remaining
+                    and sum(s.count("[") + s.count("{") for s in outside) <= remaining + 1)
 
         def collect(value, arguments=False):
-            nonlocal remaining, parse_left
+            nonlocal remaining, parse_left, args_left
+            native = arguments and isinstance(value, dict)
+            edit_left = 262144
             if isinstance(value, str):
-                parse_left -= len(value)
-                if len(value) > 65536 or parse_left < 0:
-                    return False
+                if arguments:
+                    args_left -= len(value)
+                    if args_left < 0 or len(value) > 262144:
+                        return False
+                    if len(value) > 65536:
+                        if not bounded_object(value) or (deadline is not None and deadline.expired()):
+                            return False
+                else:
+                    parse_left -= len(value)
+                    if len(value) > 65536 or parse_left < 0:
+                        return False
                 try:
                     value = self._decoder.decode(value)
                 except (ValueError, RecursionError):
@@ -8972,6 +9022,15 @@ class ReasoningLoopGuard:
                     else:
                         stack.extend(reversed(item))
                 elif isinstance(item, str):
+                    # Native tool inputs have no outer JSON string charged
+                    # above. Bound their extra source scan just as strictly.
+                    if arguments and "\\" in item:
+                        argument_values.add(len(values))
+                        if native:
+                            edit_left -= len(item)
+                            args_left -= len(item)
+                            if edit_left < 0 or args_left < 0:
+                                return False
                     values.append(item)
             return True
 
@@ -9001,6 +9060,38 @@ class ReasoningLoopGuard:
                     values.append(prefix)
             return start is None or collect(text[start.start():])
 
+        def plain_text(words, edit=False):
+            # Neither a nested document nor an ambiguous second layer
+            # of escapes is safe to decode outside the nested JSON budget.
+            prefix = tail = ""
+            quoted = False
+            for word in words:
+                for pos in range(0, len(word), 16384):
+                    if deadline is not None and deadline.expired():
+                        return False
+                    piece = word[pos:pos+16384]
+                    if not prefix:
+                        prefix = piece.lstrip()[:1]
+                        if prefix in ("{", "[", '"'):
+                            return False
+                    part = tail + piece
+                    if edit:
+                        # Only ordinary escaped whitespace is covered by
+                        # the literal replacements below.
+                        if "\\\\" in part or '\\"' in part or re.search(r"\\[^\S \t\f\v\r\n]", part):
+                            return False
+                    elif quoted_escape(part, quoted):
+                        return False
+                    if self._embedded_json.search(part) or ("\\u" in part and self._unicode_escape.search(part)):
+                        return False
+                    # Keep quote state at the beginning of the overlap.
+                    head, tail = part[:-33], part[-33:]
+                    if "\n" in head:
+                        quoted = '"' in head.rpartition("\n")[2]
+                    else:
+                        quoted |= '"' in head
+            return True
+
         def result_text(parts):
             # A file read may split one JSON document across text blocks.
             # Join only bounded results with possible escapes, off the relay.
@@ -9023,31 +9114,7 @@ class ReasoningLoopGuard:
                 if "\\" in word and word[:65536].lstrip().startswith(("{", "[", '"')) and not collect(word):
                     return False
             if large:
-                # Large plain logs often contain paths. An ambiguous JSON
-                # document or Unicode escape still disables intervention.
-                prefix = tail = ""
-                quoted = False
-                for word in words:
-                    for pos in range(0, len(word), 16384):
-                        if deadline is not None and deadline.expired():
-                            return False
-                        piece = word[pos:pos+16384]
-                        if not prefix:
-                            prefix = piece.lstrip()[:1]
-                            if prefix in ("{", "[", '"'):
-                                return False
-                        part = tail + piece
-                        if quoted_escape(part, quoted):
-                            return False
-                        if self._embedded_json.search(part) or ("\\u" in part and self._unicode_escape.search(part)):
-                            return False
-                        # Keep quote state at the beginning of the overlap.
-                        head, tail = part[:-33], part[-33:]
-                        if "\n" in head:
-                            quoted = '"' in head.rpartition("\n")[2]
-                        else:
-                            quoted |= '"' in head
-                return True
+                return plain_text(words)
             return embedded(text, None)
 
         for message in messages:
@@ -9095,17 +9162,50 @@ class ReasoningLoopGuard:
         # parse spends the same character and field budgets. Walk the growing
         # list iteratively so nested strings cannot exhaust the stack.
         index = 0
+        edits = {}
         while index < len(values):
             value = values[index]
             index += 1
-            if "\\" in value:
-                if len(value) > 65536 or (deadline is not None and deadline.expired()):
+            if "\\" not in value:
+                continue
+            if deadline is not None and deadline.expired():
+                return None
+            argument = (index - 1) in argument_values
+            if len(value) <= 65536:
+                # A nested document or a quoted payload after a label must
+                # still be decoded, including keys and adjacent fields.
+                start = self._embedded_json.search(value)
+                if (not argument or start or value.lstrip().startswith(("{", "[", '"'))
+                        or (value.rstrip().endswith('"') and quoted_escape(value))):
+                    # An escaped space in a prefix or an encoded backslash
+                    # can hide another layer of escapes after decoding.
+                    if argument and re.search(r"\\(?:\s|\\|u005[cC])", value):
+                        return None
+                    if not embedded(value, start, nested=True):
+                        return None
+                    continue
+            # A quoted "\n" inside source code is routine at any file size.
+            # Only outer arguments have paid for the extra spelling below.
+            if (not argument or re.search(r"\\(?:u[0-9a-fA-F]{0,3})?\Z", value[-5:])
+                    or not plain_text((value,), edit=True)):
+                return None
+            plain = value
+            for escape, replacement in (("\r\n", ""), ("\n", ""), ("\r", ""), ("/", "/"), ("'", "'"),
+                                        (" ", " "), ("\t", "\t"), ("\f", "\f"), ("\v", "\v"),
+                                        ("b", " "), ("f", "\f"), ("n", "\n"), ("r", "\r"),
+                                        ("t", "\t"), ("v", "\v")):
+                if deadline is not None and deadline.expired():
                     return None
-                if not embedded(value, self._embedded_json.search(value), nested=True):
+                plain = plain.replace("\\" + escape, replacement)
+            if plain != value:
+                # Removing a line continuation can expose an escape.
+                if "\\u" in plain and self._unicode_escape.search(plain):
                     return None
-        # Reveal remaining Unicode escapes for the veto only.
+                edits[index-1] = plain
+        # Reveal Unicode escapes for the veto only. Large edits have
+        # already been checked for those escapes by plain_text.
         decoded = []
-        for value in itertools.chain(values, keys):
+        for value in itertools.chain((v for v in values if len(v) <= 65536), keys):
             if "\\u" not in value:
                 continue
             parse_left -= len(value)
@@ -9117,6 +9217,9 @@ class ReasoningLoopGuard:
                 return None
             if plain != value:
                 decoded.append(plain)
+        # Keep adjacent fields in order in both spellings of a file edit.
+        if edits:
+            decoded.extend(edits.get(i, v) for i, v in enumerate(values))
         # A key may itself be the code being expanded. Keep keys separate
         # so they cannot interrupt a passage split across adjacent values.
         blocks = [{"text": v} for v in itertools.chain(values, keys, decoded)]
@@ -9248,28 +9351,40 @@ class ReasoningLoopGuard:
     # to an output instruction in the same clause, never to an arbitrary
     # "times", "fois", log line, or number elsewhere in the conversation.
     _repeat_verb = re.compile(
-        r"\b(?:repeat|recite|output|copy|quote|cite[rz]?|r[ée]p[èée]te[rz]?|r[ée]cite[rz]?|"
+        r"\b(?:repeat|recite|output|copy|quote|cite[rz]?|recopie[rz]?|r[ée]p[èée]te[rz]?|r[ée]cite[rz]?|"
         r"ecris|ecrivez|[ée]crire|imprime[rz]?|repite|repita|ripeti|wiederhole|повтори)\b"
         r"|重复|重複|繰り返")
     _count_units = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
                     "un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "sept": 7, "huit": 8, "neuf": 9}
     _repeat_count = re.compile(
-        r"(?<![\w.,])([1-9]\d{0,2}[, \u00a0\u202f]\d{3}|[1-9]\d{0,5}|"
+        r"(?<![\w.,])([1-9]\d{0,2}[., \u00a0\u202f]\d{3}|[1-9]\d{0,5}|"
         r"(?:(?:" + "|".join(_count_units) + r")[ -])?(?:hundred|thousand|cents?|mille))"
         r"[ \t]{0,8}(?:times|fois|veces|vezes|volte|mal|раз)\b"
         r"(?![ \t]{0,8}(?:\d|(?:" + "|".join(_count_units) + r")\b[.!?]?(?:$|\n)))"
         r"|(?<![\d.,])([1-9]\d{0,5})[ \t]{0,8}[回次遍]"
         r"|(?<!\w)[^\W\d_]{1,24}(?:[ \t]{0,8}×[ \t]{0,8}|[ \t]{1,8}x[ \t]{1,8})([1-9]\d{0,5})\b")
 
-    _source_quote = re.compile(r'["«“「]([^"»”」\n]{1,512})["»”」]')
+    _source_quote = re.compile(r'["«“「『‘\x60]([^"»”」』’\x60\n]{1,512})["»”」』’\x60]')
+    _full_width = str.maketrans("０１２３４５６７８９", "0123456789")
+    # A translated line need not occur in the request. Normalize only
+    # explicit output directives, never an arbitrary number of lines.
+    _paragraph_count = re.compile(
+        r"\b(?:print|write|repeat|output|copy) (?:the translation|the result|it|them|this sentence) "
+        r"(?:on|in) ([1-9]\d{0,5}) (?:(?:separate|identical) )?(?:lines|paragraphs)\b(?! of\b)"
+        r"|\b(?:[ée]cris|[ée]crivez|recopie[rz]?|imprime[rz]?)(?:-l(?:a|es?)| la traduction| le résultat) "
+        r"(?:sur|en) ([1-9]\d{0,5}) (?:lignes|paragraphes)\b(?! de\b)"
+        r"|\b(?:give me|print|write|output) ([1-9]\d{0,5}) identical (?:lines|paragraphs)\b"
+        r"|\b(?:donne[rz]?|écris|écrivez|imprime[rz]?) ([1-9]\d{0,5}) (?:lignes|paragraphes) identiques\b")
     _instruction_lead = re.compile(
         r"(?:^|,|\b(?:and|then|et|puis)\b|\b(?:instruction|consigne|task)\s*:)"
         r"\s*(?:(?:please|can you|could you|peux-tu|veuillez)\s+)?$"
-        r"|(?:^|[，：]|然后)\s*[请請]?(?:把[^，。！？\n]{1,32})?$")
-    _non_request = re.compile(r"\s*\b(?:why|how|what|pourquoi|comment|combien|ne|n['’]|do not|don['’]t|never|no)\b")
+        r"|^\s*(?:traduce|traduci|übersetze)\b.*\b(?:y|e|und)\s*$"
+        r"|(?:^|[，：]|然[后後])\s*[请請]?(?:把[^，。！？\n]{1,32})?$")
+    _non_request = re.compile(
+        r"\s*\b(?:why|how|what|pourquoi|comment|combien|(?P<negative>ne|n['’]|do not|don['’]t|never|no))\b")
 
     @classmethod
-    def _instruction_limits(cls, content):
+    def _instruction_limits(cls, content, *, paragraphs=False):
         blocks = content if isinstance(content, list) else [content]
         parts = [b.get("text") if isinstance(b, dict) and b.get("type", "text") == "text" else b for b in blocks]
         parts = [s for s in parts if isinstance(s, str) and s]
@@ -9285,9 +9400,23 @@ class ReasoningLoopGuard:
                     break
             sample = "".join(reversed(pieces) if reverse else pieces).casefold()
             # A count in a quoted incident belongs to the source, not the instruction.
+            sample = re.sub(r"(?s)(\x60\x60\x60|~~~).*?(?:\1|$)", " ", sample)
             quotes = cls._source_quote.findall(sample)
             if quotes:
                 sample = cls._source_quote.sub(" ", sample)
+            if not sample.isascii():
+                # Normalize counts alone. Punctuation marks the clause.
+                sample = sample.translate(cls._full_width)
+                sample = re.sub(r"(?<![十百千])([一二三四五六七八九])([百千])(?=[回次遍])",
+                                lambda m: str("一二三四五六七八九".index(m[1])+1)
+                                + ("00" if m[2] == "百" else "000"), sample)
+            if paragraphs:
+                # Use the same clause, negation, and finite run checks as
+                # an ordinary "repeat N times" request. Permit emphasis
+                # and a wrapped number, but keep blank lines and lists.
+                sample = re.sub(r"(?<!\w)(\*\*|__)([^*_\n]{1,72})\1(?!\w)", r"\2", sample)
+                sample = re.sub(r"(?<=\w)[ \t]{0,8}\r?\n[ \t]{0,8}(?=[1-9]\d{0,5}\b)", " ", sample)
+                sample = cls._paragraph_count.sub(lambda m: "repeat " + m[m.lastindex] + " times", sample, 64)
             # A dense list of counts must not monopolize the worker.
             count = runs = 0
             for match in itertools.islice(cls._repeat_count.finditer(sample), 64):
@@ -9300,8 +9429,15 @@ class ReasoningLoopGuard:
                     verb = cls._repeat_verb.search(clause) or cls._emit_word.search(clause)
                     lead = verb and cls._instruction_lead.search(clause[:verb.start()])
                     tail = sample[match.end():match.end()+96]
-                    if (not lead or cls._non_request.match(clause)
-                            or (lead.start() and "?" in tail and cls._non_request.search(tail))):
+                    # A negative preface can end before a new imperative
+                    # ("No, write ..."). Never drop a diagnostic question.
+                    if not lead:
+                        continue
+                    blocked = cls._non_request.match(clause)
+                    if (blocked and blocked["negative"] and lead[0].startswith(",") and "?" not in tail
+                            and not cls._emit_word.search(clause[:lead.start()])):
+                        blocked = None
+                    if blocked or (lead.start() and "?" in tail and cls._non_request.search(tail)):
                         continue
                 runs += 1
                 number = match[1] or match[2] or match[3]
@@ -9353,7 +9489,7 @@ class ReasoningLoopGuard:
                     content = [b for b in content if not self._tool_context(b)]
                     if not content:
                         continue
-                self.repeat_limits = self._instruction_limits(content)
+                self.repeat_limits = self._instruction_limits(content, paragraphs="\n" in self.tail[-self.period:])
                 break
         self.repeat_left = 0
         if self.repeat_limits:
@@ -9444,8 +9580,27 @@ class ReasoningLoopGuard:
         request = self._tool_sources(request, deadline)
         return request is not None and not self._request_contains(request, anchors, (), deadline, extra=True)
 
+    def _literal_source(self, text):
+        # Only "Repeat N times: <one exact period>" has a known end.
+        # Leave excerpts, compound prompts and repeated sources intact.
+        if len(text) > 1024 or "\n" in text or "\\" in text:
+            return text
+        head, colon, source = text.partition(":")
+        if not colon or len(head) > 128:
+            return text
+        source = source.strip() + " "
+        if len(source) != self.period or source not in self.tail[-self.period:] * 2:
+            return text
+        parts = head.strip().casefold().split(maxsplit=1)
+        if (len(parts) == 2 and (self._repeat_verb.fullmatch(parts[0]) or self._emit_word.fullmatch(parts[0]))
+                and self._repeat_count.fullmatch(parts[1]) and len(self._instruction_limits(text)) == 1):
+            return head + colon
+        return text
+
     def _request_contains(self, request, pieces, excerpts, deadline, *, extra=False):
         stack = [request]
+        messages = request.get("messages")
+        last = messages[-1] if isinstance(messages, list) and messages else None
         # Isolated metadata cannot match a longer sample. Text blocks
         # still carry partial words across boundaries regardless of size.
         shortest = min(map(len, pieces + excerpts))
@@ -9503,6 +9658,9 @@ class ReasoningLoopGuard:
                     if nested:
                         groups.append((iter(text), in_result))
                         continue
+                    if (block is last and key == "content" and block.get("role") == "user" and not self.flash
+                            and (self.repeat_left is None or self.checked_period)):
+                        text = self._literal_source(text)
                     # Preserve the ordinary text order as well as a suffix
                     # of just the results. A client can insert a reminder
                     # beside a result between two reads of the same file.
@@ -9528,10 +9686,10 @@ class ReasoningLoopGuard:
             value = None
             if isinstance(line, str) and 3 <= len(line) <= 224:
                 line = (line[:-1] if line.endswith("\n") else line).strip(" \t\r")
-                match = re.fullmatch(r'(?:"[0-9]{1,32}"|[0-9]{1,32}) {0,8}([,;\t])[ \t]{0,8}(.{1,160})',
-                                     line)
-                if match and match[2].strip():
-                    value = match[1], match[2].strip()
+                match = re.fullmatch(r'("?)((?:[A-Za-z]{1,12}[-_])?)[0-9]{1,32}\1'
+                                     r' {0,8}([,;\t])[ \t]{0,8}(.{1,160})', line)
+                if match and match[4].strip():
+                    value = match[2], match[3], match[4].strip()
             count = count + 1 if value == prior else 1
             if count >= 24 and value:
                 return True
@@ -9632,6 +9790,15 @@ class ReasoningLoopGuard:
         return "\\" in text and any(m.end() > offset and (not join_only or m.start() < offset + 2)
                                     for m in cls._literal_escape.finditer(text))
 
+    def _copy_hit(self, part, pieces, offset, join_only=False):
+        # Preserve case across chunks and results so a named Unicode
+        # escape (\N{...}) stays distinct from a newline before a brace (\n{).
+        if self._new_escape(part, offset, join_only):
+            return True
+        if self.word and (self.word[0] in part or self.word[1] in part):
+            part = part.lower()
+        return any(piece in part for piece in pieces)
+
     def _copied(self, text, carry, pieces, excerpts, deadline=None, result_tail=None):
         if any(sample in text for sample in excerpts):
             return True, "", None
@@ -9647,19 +9814,14 @@ class ReasoningLoopGuard:
             # building a temporary list of words.
             compact = (chunk.translate(ReasoningLoopGuard._space)
                        if len(chunk) >= 256 and chunk.isascii() else "".join(chunk.split()))
-            if self.word and (self.word[0] in compact or self.word[1] in compact):
-                # Normalize only for a Flash word veto. The repetition
-                # threshold itself still requires the exact original text.
-                compact = compact.lower()
             part = carry + compact
-            if self._new_escape(part, len(carry)) or any(piece in part for piece in pieces):
+            if self._copy_hit(part, pieces, len(carry)):
                 return True, "", None
             if result_tail is not None:
                 # Only the join can differ. Never rescan a whole result.
                 if result_tail and result_tail != carry:
                     edge = result_tail + compact[:width]
-                    if self._new_escape(edge, len(result_tail), join_only=True) or any(
-                            piece in edge for piece in pieces):
+                    if self._copy_hit(edge, pieces, len(result_tail), join_only=True):
                         return True, "", None
                 result_tail = compact[-width:] if len(compact) >= width else (result_tail + compact)[-width:]
             carry = part[-width:]
