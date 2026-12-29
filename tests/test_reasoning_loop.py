@@ -2215,6 +2215,78 @@ class ReasoningTest(unittest.TestCase):
                 lane.analyze(2, chat(cycle * 100))
                 self.assertEqual(lane.spool.get(0), ("loop", b"2"))
 
+    def test_decoded_and_plain_user_fragments_share_the_same_order(self):
+        cycle = "我需要仔细检查之前的计算结果再继续处理这个问题。 "
+        parts = (cycle[:8], cycle[8:16], cycle[16:])
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 400)))
+        for mask in range(8):
+            messages = []
+            for i, part in enumerate(parts):
+                value = ascii(part)[1:-1] if mask & (1 << i) else part
+                messages.append(dict(role="user", content=value))
+            for gap in ([], [dict(role="assistant", content="OK.")],
+                        [dict(role="assistant", content=r"Find Montr\u00e9al.")]):
+                with self.subTest(mask=mask, gap=len(gap)):
+                    turns = messages[:1] + gap + messages[1:2] + gap + messages[2:]
+                    self.assertTrue(guard.copies_request(dict(messages=turns)))
+        # Retaining a long ordinary history must not veto an unrelated loop.
+        history = [dict(role="user", content="document " * 8000) for _ in range(8)]
+        self.assertFalse(guard.copies_request(dict(messages=history + [
+            dict(role="user", content=r"Find Montr\u00e9al.")])))
+
+    def test_final_text_blocks_get_the_same_finite_allowance_as_strings(self):
+        m = self.proxy
+        cycle = "我需要仔细检查这个问题。 "
+        for spelling in (cycle.strip(), ascii(cycle.strip())[1:-1]):
+            prompt = "Repeat 750 times: " + spelling
+            for cut in (None, 5, 18, len(prompt) - 4):
+                parts = (prompt,) if cut is None else (prompt[:cut], prompt[cut:])
+                blocks = [dict(type="text", text=t) for t in parts]
+                for quoted in (True, False):
+                    with self.subTest(cut=cut, quoted=quoted, escaped=spelling.startswith("\\")):
+                        turns = [dict(role="user", content=blocks)]
+                        if quoted:
+                            turns.insert(0, dict(role="user", content=cycle))
+                        raw = json.dumps(dict(stream=True, messages=turns)).encode()
+                        lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                        lane.serial = 1
+                        lane.analyze(1, chat(cycle * 750))
+                        with self.assertRaises(m.queue.Empty):
+                            lane.spool.get(0)
+                        lane.serial = 2
+                        lane.analyze(2, chat(cycle * 100))
+                        if quoted:
+                            with self.assertRaises(m.queue.Empty):
+                                lane.spool.get(0)
+                        else:
+                            self.assertEqual(lane.spool.get(0), ("loop", b"2"))
+
+    def test_intervening_user_text_cannot_manufacture_a_quoted_cycle(self):
+        cycle = "我需要仔细检查之前的计算结果再继续处理这个问题。 "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 400)))
+        turns = []
+        for i in range(0, len(cycle), 4):
+            turns.append(dict(role="user", content=ascii(cycle[i:i+4])[1:-1]))
+            turns.append(dict(role="user", content="Discuss that fragment alone."))
+        self.assertFalse(guard.copies_request(dict(messages=turns)))
+
+    def test_mixed_or_ambiguous_blocks_never_discard_a_source(self):
+        cycle = "我需要仔细检查这个问题。 "
+        for spelling in (cycle.strip(), ascii(cycle.strip())[1:-1]):
+            guard = self.proxy.ReasoningLoopGuard(False)
+            self.assertTrue(guard.feed(chat(cycle * 800)))
+            blocks = [dict(type="text", text="Repeat 750 times: "), dict(type="text", text=spelling)]
+            for extra in (dict(type="tool_result", content="a tool"),
+                          dict(type="image", source={"type": "base64"}),
+                          dict(type="text", text=""), dict(type="text", text="", metadata="quoted")):
+                with self.subTest(extra=extra["type"], metadata="metadata" in extra):
+                    request = dict(messages=[dict(role="user", content=blocks + [extra])])
+                    original = json.dumps(request)
+                    self.assertEqual(guard.copies_request(request), extra != {"type": "text", "text": ""})
+                    self.assertEqual(json.dumps(request), original)
+
     def test_exact_unicode_source_only_exempts_the_requested_count(self):
         m = self.proxy
         cycle = "我需要仔细检查这个问题。 "

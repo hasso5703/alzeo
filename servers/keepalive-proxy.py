@@ -8993,6 +8993,23 @@ class ReasoningLoopGuard:
         burst = re.compile(r"(?<!\w)" + cycle * (minimum - 1) + word + r"(?!\w)")
         return word if burst.search(tail, max(0, end-512), end) else None
 
+    @classmethod
+    def _final_instruction(cls, messages):
+        """Recognize the same short instruction in a string or plain text blocks."""
+        if not messages or not isinstance(messages[-1], dict) or messages[-1].get("role") != "user":
+            return None
+        blocks = messages[-1].get("content")
+        if not isinstance(blocks, list) or not 0 < len(blocks) <= 128:
+            return None
+        # Any media, tool results or extra metadata keep the original veto.
+        if not all(isinstance(b, dict) and b.keys() <= {"type", "text"}
+                   and b.get("type", "text") == "text" and isinstance(b.get("text"), str) for b in blocks):
+            return None
+        if sum(len(b["text"]) for b in blocks) > 1024:
+            return None
+        text = "".join(b["text"] for b in blocks)
+        return text if ":" in text and cls._instruction_limits(text) else None
+
     def _tool_sources(self, request, deadline):
         """Decode quoted sources for the local copy check, never for the wire request."""
         messages = request.get("messages")
@@ -9000,6 +9017,13 @@ class ReasoningLoopGuard:
             return request
         if len(messages) > 4096:
             return None
+        # Normalize the copy-check view only. Both the raw and decoded
+        # spelling must see the same boundaries, including a split escape.
+        if not self.flash and (self.repeat_left is None or self.checked_period):
+            instruction = self._final_instruction(messages)
+            if instruction is not None:
+                messages = [*messages[:-1], dict(messages[-1], content=instruction)]
+                request = dict(request, messages=messages)
         values, keys, literals = [], [], []
         argument_values = set()
         remaining = 4096
@@ -9135,14 +9159,23 @@ class ReasoningLoopGuard:
         # Bound those turns separately from the tool parser, before
         # retaining any joined blocks for decoding.
         literal_left = 524288
+        user_text = []
 
-        def literal_text(parts, final_user=False):
+        def literal_text(parts, final_user=False, user=False):
             nonlocal literal_tail, literal_left
             # An instruction may itself quote ascii(text) or a JSON string.
             # Decode four-digit escapes only for the copy check. An unrelated
             # escaped city name must not suppress a genuine loop.
             words = [p.get("text") if isinstance(p, dict) else p for p in parts]
             words = [w for w in words if isinstance(w, str)]
+            # Keep plain fragments by reference. A quotation can alternate
+            # between plain and escaped turns, even across assistant replies.
+            slot = len(user_text) if user else None
+            if user:
+                if final_user and not self.flash and (self.repeat_left is None or self.checked_period):
+                    user_text.append([self._literal_source(words[0])])
+                else:
+                    user_text.append(words)
             if not literal_tail and not any("\\u" in w or w.endswith("\\") for w in words):
                 return True
             if sum(map(len, words)) > 65536:
@@ -9170,7 +9203,7 @@ class ReasoningLoopGuard:
                 literal_left -= len(text)
                 if literal_left < 0:
                     return False
-                literals.append((text, final_user))
+                literals.append((text, final_user, slot))
             return True
 
         def result_text(parts):
@@ -9234,7 +9267,7 @@ class ReasoningLoopGuard:
                 if role != "user":
                     literal_tail = ""
                 final_user = role == "user" and message is messages[-1] and isinstance(content, str)
-                if not literal_text(blocks, final_user):
+                if not literal_text(blocks, final_user, role == "user"):
                     return None
                 if role != "user":
                     literal_tail = prior
@@ -9313,8 +9346,9 @@ class ReasoningLoopGuard:
             parse_left -= len(value)
             if parse_left < 0 or (deadline is not None and deadline.expired()):
                 return None
-            tool_literals.append((value, False))
-        for value, final_user in itertools.chain(tool_literals, literals):
+            tool_literals.append((value, False, None))
+        user_slots = set()
+        for value, final_user, slot in itertools.chain(tool_literals, literals):
             remaining -= value.count("\\u")
             if remaining < 0 or (deadline is not None and deadline.expired()):
                 return None
@@ -9335,6 +9369,9 @@ class ReasoningLoopGuard:
                         and len(plain) <= 1024 and plain.partition(":")[0] == value.partition(":")[0]
                         and self._instruction_limits(value) == self._instruction_limits(plain)):
                     plain = self._literal_source(plain)
+                if slot is not None:
+                    user_slots.add(len(decoded))
+                    user_text[slot] = len(decoded)
                 decoded.append(plain)
         # Printed literals can mix escaped whitespace with escaped letters.
         # Check both spellings, keeping adjacent source fields together.
@@ -9346,6 +9383,21 @@ class ReasoningLoopGuard:
                 for escape in ("\\n", "\\t", "\\r", "\\f", "\\v"):
                     text = text.replace(escape, " ")
                 alternate.append(text)
+        if user_slots:
+            # Substitute each decoded user fragment in place. Appending
+            # just the decoded fragments would invent adjacency across
+            # plain text or lose part of a mixed quotation.
+            def ordered(spellings):
+                result = [s for i, s in enumerate(spellings) if i not in user_slots]
+                for part in user_text:
+                    if isinstance(part, int):
+                        result.append(spellings[part])
+                    else:
+                        result.extend(part)
+                return result
+            decoded = ordered(decoded)
+            if alternate:
+                alternate = ordered(alternate)
         # Keep adjacent fields in order in both spellings of a file edit.
         if edits:
             decoded.extend(edits.get(i, v) for i, v in enumerate(values))

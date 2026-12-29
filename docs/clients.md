@@ -321,9 +321,11 @@ If a second attempt loops, inspect the task and context before continuing.
   must match, including numbers, punctuation and whitespace. It checks for
   copied text and repetitive tasks, including repeated translation rows and
   run-length instructions, before stopping. For some explicit repetition
-  requests the guard waits for the requested number of copies. That allowance
-  can survive a progress note in the same run. It does not cover every way
-  to phrase a request or detect a change of task.
+  requests the guard waits for the requested number of copies. A short
+  instruction like `Repeat 750 times: <phrase>` can span plain text blocks
+  in the last user turn. That allowance can survive a progress note in the
+  same run. It does not cover every way to phrase a request or detect a
+  change of task.
   A copied trace can span several user messages or tool results, even if
   the agent requested the fragments in separate turns. The guard checks
   quoted Unicode text such as `\u4e2d` as well. The guard lets the stream
