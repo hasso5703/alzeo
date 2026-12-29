@@ -2353,6 +2353,75 @@ class ReasoningTest(unittest.TestCase):
                 separate = [*turns[:2], dict(role="user", content=text), turns[-1]]
                 self.assertFalse(guard.copies_request(dict(messages=separate)))
 
+    def test_explicit_reminders_cannot_split_quotations_in_tool_output(self):
+        def part(text):
+            return dict(type="text", text=text)
+
+        def tool(content):
+            return dict(role="tool", content=content)
+
+        def result(content):
+            return dict(type="tool_result", content=content)
+
+        def user(content):
+            return dict(role="user", content=content)
+
+        note = "  <system-reminder>Check the page first.</system-reminder>\n"
+        for period in (44, 120, 480):
+            cycle = "".join(chr(0x4e00 + i) for i in range(period))
+            pieces = (cycle[:11], cycle[11:33], cycle[33:]) if period == 44 else (cycle[29:48], cycle[48:63], cycle[63:86])
+            guard = self.proxy.ReasoningLoopGuard(False)
+            self.assertTrue(guard.feed(chat(cycle * (15360 // period))))
+            for escaped in (False, True):
+                for copied in (True, False):
+                    a, b, c = pieces
+                    if not copied:
+                        # Both compact samples in the short cycle cross this span.
+                        b = "another source"
+                    if escaped:
+                        b = ascii(b)[1:-1]
+                    blocks = list(map(part, (a, note, b, note, c)))
+                    histories = [
+                        [tool(blocks)],
+                        [user([result(blocks)])],
+                        [tool(a), user(note), tool(b), user([part(note)]), tool(c)],
+                        [user([result(a)]), user([part(note)]), user([result(b)]), user(note), user([result(c)])],
+                        [user([result(a)]), user([result(b), part(note), result(c)])],
+                    ]
+                    for index, messages in enumerate(histories):
+                        request = dict(messages=messages)
+                        before = json.dumps(request)
+                        with self.subTest(period=period, escaped=escaped, copied=copied, shape=index):
+                            self.assertIs(guard.copies_request(request), copied)
+                            self.assertEqual(json.dumps(request), before)
+
+    def test_standalone_reminders_keep_their_own_text_and_respect_new_instructions(self):
+        def tool(s):
+            return dict(role="tool", content=s)
+
+        cycle = "The river moves through the valley slowly. "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 300)))
+        note = "<system-reminder>Check the page.</system-reminder>"
+        for s in ("New document.", note + " Start again.", "First " + note, note + " Next file. " + note):
+            for value in (s, [dict(type="text", text=s)]):
+                src = [tool(cycle[:10]), dict(role="user", content=value), tool(cycle[10:30]),
+                       dict(role="user", content=value), tool(cycle[30:])]
+                self.assertFalse(guard.copies_request(dict(messages=src)))
+        quote = "<system-reminder>" + cycle + "</system-reminder>"
+        self.assertTrue(guard.copies_request(dict(messages=[tool("A"), dict(role="user", content=quote)])))
+
+    def test_reminder_free_view_is_checked_before_reusing_a_negative(self):
+        cycle = "".join(chr(0x4e00 + i) for i in range(40))
+        note = dict(role="user", content="<system-reminder>Check</system-reminder>")
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 300)))
+        for text, expected in ((cycle, False), ("x" * 40, True)):
+            a, b, c = [dict(role="tool", content=s) for s in (text[5:12], text[12:19], text[19:25])]
+            request = dict(messages=[a, note, b, note, c])
+            self.assertFalse(guard.copies_request(request))
+            self.assertIs(guard.clear_at_every_phase(request, len(json.dumps(request))), expected)
+
     def test_final_text_blocks_get_the_same_finite_allowance_as_strings(self):
         m = self.proxy
         cycle = "我需要仔细检查这个问题。 "

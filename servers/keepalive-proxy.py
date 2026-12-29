@@ -9872,7 +9872,7 @@ class ReasoningLoopGuard:
                         return True
                     if not results or len(results) != len(content):
                         break
-        return self._request_contains(request, pieces, excerpts, deadline)
+        return self._request_contains(request, messages, pieces, excerpts, deadline)
 
     def clear_at_every_phase(self, request, size):
         """Only after a deferred or stale negative check. No text leaves this generation."""
@@ -9901,8 +9901,9 @@ class ReasoningLoopGuard:
         anchors = tuple(ring[i:i+step] for i in range(0, len(compact), step))
         if size * len(anchors) > 96 * 1024 * 1024:
             return False
-        request = self._tool_sources(request, deadline)
-        return request is not None and not self._request_contains(request, anchors, (), deadline, extra=True)
+        sources = self._tool_sources(request, deadline)
+        return sources is not None and not self._request_contains(
+            sources, request.get("messages"), anchors, (), deadline, extra=True)
 
     def _literal_source(self, text):
         # Only "Repeat N times: <one exact period>" has a known end.
@@ -9921,7 +9922,79 @@ class ReasoningLoopGuard:
             return head + colon
         return text
 
-    def _request_contains(self, request, pieces, excerpts, deadline, *, extra=False):
+    @staticmethod
+    def _only_reminder(block):
+        """A complete client annotation, never a partial tag or a new instruction."""
+        if isinstance(block, dict):
+            if block.get("type", "text") != "text":
+                return False
+            block = block.get("text")
+        if not isinstance(block, str) or not block[:128].lstrip().startswith("<system-reminder>"):
+            return False
+        end = "</system-reminder>"
+        # The first closing tag must finish the block. A user can append
+        # a new task after a reminder, even between two such reminders.
+        suffix = block[-128:]
+        trimmed = suffix.rstrip()
+        return trimmed.endswith(end) and block.find(end) == len(block) - len(suffix) + len(trimmed) - len(end)
+
+    def _without_reminders(self, messages, deadline):
+        """A second copy-check view of tool reads with standalone reminders removed."""
+        if not isinstance(messages, list):
+            return []
+
+        def parts(items):
+            kept = []
+            for block in items:
+                if self._only_reminder(block):
+                    continue
+                if isinstance(block, dict) and block.get("type") == "tool_result":
+                    content = block.get("content")
+                    if isinstance(content, list):
+                        body = [b for b in content if not self._only_reminder(b)]
+                        if len(body) != len(content):
+                            block = dict(block, content=body)
+                kept.append(block)
+            if len(kept) == len(items) and all(a is b for a, b in zip(items, kept)):
+                return items
+            return kept
+
+        changed = False
+        view = []
+        for message in messages:
+            if deadline.expired():
+                return None
+            if message.get("role") not in ("user", "tool"):
+                continue
+            content = message.get("content")
+            if isinstance(content, list):
+                clean = parts(content)
+                if clean is not content:
+                    changed = True
+                    if not clean:
+                        continue
+                    message = dict(message, content=clean)
+            elif self._only_reminder(content):
+                changed = True
+                continue
+            view.append(message)
+        return view if changed else []
+
+    def _request_contains(self, request, messages, pieces, excerpts, deadline, *, extra=False):
+        # Always scan the request in its original order, including a quote
+        # in a reminder itself. Removing a tag can only veto an interruption.
+        if self._view_contains(request, pieces, excerpts, deadline, extra=extra):
+            return True
+        view = self._without_reminders(messages, deadline)
+        if view is None or deadline.expired():
+            return True
+        if not view:
+            return False
+        # Reuse the same decoding, excerpt joins and CPU budget for this view.
+        filtered = self._tool_sources({"messages": view}, deadline)
+        return filtered is None or self._view_contains(filtered, pieces, excerpts, deadline, extra=extra)
+
+    def _view_contains(self, request, pieces, excerpts, deadline, *, extra=False):
         stack = [request]
         messages = request.get("messages")
         last = messages[-1] if isinstance(messages, list) and messages else None
@@ -9976,7 +10049,7 @@ class ReasoningLoopGuard:
                     if nested and deadline.expired():
                         return True
                     stack.extend(v for k, v in block.items() if k != key)
-                    in_result = in_result or block.get("type") == "tool_result"
+                    in_result = in_result or block.get("type") == "tool_result" or block.get("role") == "tool"
                     if (result_tail or result_excerpt) and block.get("role") == "user":
                         if not nested or not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in text):
                             result_tail = result_excerpt = ""  # a separate user instruction
