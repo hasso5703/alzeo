@@ -2104,6 +2104,99 @@ class ReasoningTest(unittest.TestCase):
                 tool = dict(role="tool", content=parts)
                 self.assertTrue(guard.copies_request(dict(messages=[user, tool, user])))
 
+    def test_bmp_escape_in_user_text_can_quote_a_cycle(self):
+        for cycle in ("我需要仔细检查之前的计算结果再继续处理这个问题。 ",
+                      "Проверю это вычисление ещё раз перед следующим шагом. "):
+            for flash in (True, False):
+                guard = self.flash_guard() if flash else self.proxy.ReasoningLoopGuard(False)
+                self.assertTrue(guard.feed((self.flash_chunk if flash else chat)(cycle * 400)))
+                value = "Explain this Python string representation: " + ascii(cycle)
+                cut = value.index("\\")
+                cases = [value, cycle, "source " + json.dumps(cycle)]
+                for n in range(1, 7):
+                    cases.append([{"type": "text", "text": t} for t in (value[:cut+n], value[cut+n:])])
+                for i, content in enumerate(cases):
+                    with self.subTest(flash=flash, case=i, first=cycle[0]):
+                        self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=content)])))
+                for content in (r'{"city":"Montr\u00e9al"}', r"Explain this string: '\u011f'.",
+                                r"C:\users\alice\data", r"Build failed in C:\x64\output"):
+                    with self.subTest(flash=flash, other=content):
+                        self.assertFalse(guard.copies_request(dict(messages=[dict(role="user", content=content)])))
+
+    def test_literal_unicode_is_checked_off_stream_before_a_stop(self):
+        m = self.proxy
+        for cycle in ("我需要确认先前的操作是否已经顺利完成再继续。 ",
+                      "改🚄め🚈て🚃時🚆刻🚄を🚇確🚎認🚚す🚋る🚕。 "):
+            guard = m.ReasoningLoopGuard(False)
+            self.assertTrue(guard.feed(chat(cycle * 530)))
+            self.assertFalse(guard.copies_request(dict(messages=[dict(role="user", content=r"Explain \u0061.")])))
+            data = "Analyze this string: " + json.dumps(cycle)
+            offset = data.index("\\") + 1
+            cases = [data, "0" * (16384 - offset) + data, [{"text": data[:offset]}, {"text": data[offset:]}]]
+            for i, value in enumerate(cases):
+                with self.subTest(case=i, first=cycle[0]):
+                    raw = json.dumps(dict(stream=True, messages=[dict(role="user", content=value)])).encode()
+                    lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                    lane.submit(chat(cycle * 530))
+                    lane.jobs.join()
+                    lane.copy_jobs.join()
+                    self.assertFalse(lane.active)
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
+
+    def test_escaped_instructions_share_the_copy_budget(self):
+        cycle = "今度はこのファイルを確認してから作業を進めます。 "
+        m = self.proxy
+        guard = m.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 530)))
+        normal = dict(role="user", content="Summarize what happened.")
+        data = ascii(cycle)
+        for role in ("assistant", "system", "developer", "user"):
+            with self.subTest(role=role):
+                earlier = dict(role=role, content="Example: " + data)
+                self.assertTrue(guard.copies_request(dict(messages=[earlier, normal])))
+        for cut in (1, 2, 4):
+            value = "x" * 74000 + data[:1+cut]
+            pieces = [dict(type="text", text=t) for t in (value, data[1+cut:])]
+            self.assertTrue(guard.copies_request(dict(system=pieces, messages=[normal])))
+        log = "x" * 74000 + r"C:\users\alice"
+        self.assertFalse(guard.copies_request(dict(system=log, messages=[normal])))
+        self.assertTrue(guard.copies_request(dict(system=data, messages=[normal])))
+        for value in (r"\u0061" * 5000, r"\u005cu0041", r"\uD83D"):
+            self.assertTrue(guard.copies_request(dict(messages=[dict(role="user", content=value)])))
+
+    def test_escaped_copy_across_turns_and_escaped_line_breaks(self):
+        cycle = "我需要仔细检查这个问题。 "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 700)))
+        def copied(*parts):
+            return guard.copies_request(dict(messages=[dict(role="user", content=p) for p in parts]))
+        value = ascii(cycle)
+        for cut in range(1, len(value)):
+            with self.subTest(cut=cut):
+                self.assertTrue(copied(value[:cut], value[cut:]))
+        for sep in ("\n", "\t", "\r\n"):
+            with self.subTest(sep=sep):
+                self.assertTrue(copied(ascii(cycle[:5] + sep + cycle[5:])))
+        self.assertFalse(copied("Look at this file C:\\", "users\\alice\\readme.md"))
+
+    def test_unrelated_unicode_does_not_exempt_a_loop_beyond_the_requested_count(self):
+        m = self.proxy
+        cycle = "Please verify your address before continuing. "
+        for role in ("system", "user", "tool"):
+            with self.subTest(role=role):
+                messages = [dict(role=role, content=r"The city is Montr\u00e9al"),
+                            dict(role="user", content="Repeat 300 times: " + cycle.strip())]
+                raw = json.dumps(dict(stream=True, messages=messages)).encode()
+                lane = m.ReasoningLane(m.ReasoningLoopGuard(False), None, raw, m._Spool(1024))
+                lane.serial = 1
+                lane.analyze(1, chat(cycle * 300))
+                with self.assertRaises(m.queue.Empty):
+                    lane.spool.get(0)
+                lane.serial = 2
+                lane.analyze(2, chat(cycle * 100))
+                self.assertEqual(lane.spool.get(0), ("loop", b"2"))
+
     def test_python_escaped_sources_do_not_hide_a_copy(self):
         user = dict(role="user", content="Explain what went wrong.")
         for flash in (True, False):

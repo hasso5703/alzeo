@@ -324,9 +324,12 @@ If a second attempt loops, inspect the task and context before continuing.
   requests the guard waits for the requested number of copies. That allowance
   can survive a progress note in the same run. It does not cover every way
   to phrase a request or detect a change of task.
-  A copied trace can span several
-  user messages or tool results, even if the agent requested the fragments
-  in separate turns. Visible answers, tool calls,
+  A copied trace can span several user messages or tool results, even if
+  the agent requested the fragments in separate turns. The guard checks
+  quoted Unicode text such as `\u4e2d` as well. If a single instruction
+  exceeds 65,536 characters and contains such an escape, the guard lets
+  the stream continue to keep the copy check bounded.
+  Visible answers, tool calls,
   mixed channels and ambiguous events end monitoring for that stream.
 - A background worker checks reasoning as the proxy forwards the stream.
   After a match on a request larger than 512 KiB, a second worker checks

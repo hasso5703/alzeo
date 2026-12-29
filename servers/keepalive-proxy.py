@@ -8994,13 +8994,13 @@ class ReasoningLoopGuard:
         return word if burst.search(tail, max(0, end-512), end) else None
 
     def _tool_sources(self, request, deadline):
-        """Add decoded tool text to the local copy check, never to the wire request."""
+        """Decode quoted sources for the local copy check, never for the wire request."""
         messages = request.get("messages")
         if not isinstance(messages, list):
             return request
         if len(messages) > 4096:
             return None
-        values, keys = [], []
+        values, keys, literals = [], [], []
         argument_values = set()
         remaining = 4096
         parse_left = 131072
@@ -9129,6 +9129,42 @@ class ReasoningLoopGuard:
                         quoted |= '"' in head
             return True
 
+        literal_tail = ""
+
+        def literal_text(parts):
+            nonlocal literal_tail
+            # An instruction may itself quote ascii(text) or a JSON string.
+            # Decode four-digit escapes only for the copy check. An unrelated
+            # escaped city name must not suppress a genuine loop.
+            words = [p.get("text") if isinstance(p, dict) else p for p in parts]
+            words = [w for w in words if isinstance(w, str)]
+            if not literal_tail and not any("\\u" in w or w.endswith("\\") for w in words):
+                return True
+            if sum(map(len, words)) > 65536:
+                # The literal may cross a block boundary. Do not join or
+                # decode a large document, or mistake C:\users for an escape.
+                tail = literal_tail
+                for word in words:
+                    for start in range(0, len(word), 16384):
+                        if deadline is not None and deadline.expired():
+                            return False
+                        chunk = tail + word[start:start+16384]
+                        if "\\u" in chunk and self._unicode_escape.search(chunk):
+                            return False
+                        tail = chunk[-5:]
+                literal_tail = tail if "\\" in tail else ""
+                return True
+            text = "".join(words)
+            # Five characters on each side can only match a six-character
+            # escape if it straddles the boundary between two messages.
+            if literal_tail and self._unicode_escape.search(literal_tail + text[:5]):
+                return False
+            tail = (literal_tail + text[-5:])[-5:]
+            literal_tail = tail if "\\" in tail else ""
+            if self._unicode_escape.search(text):
+                literals.append(text)
+            return True
+
         def result_text(parts):
             # A file read may split one JSON document across text blocks.
             # Join only bounded results with possible escapes, off the relay.
@@ -9173,14 +9209,17 @@ class ReasoningLoopGuard:
                     fn = call.get("function") if isinstance(call, dict) else None
                     if not isinstance(fn, dict) or not collect(fn.get("arguments"), arguments=True):
                         return None
-            if role not in ("tool", "user", "assistant"):
+            if role not in ("tool", "user", "assistant", "system", "developer"):
                 continue
             content = message.get("content")
             blocks = content if isinstance(content, list) else [content]
             remaining -= len(blocks)
             if remaining < 0:
                 return None
-            if role == "tool" and not result_text(blocks):
+            if role == "tool":
+                if not result_text(blocks):
+                    return None
+            elif not literal_text(blocks):
                 return None
             for block in blocks:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
@@ -9193,7 +9232,13 @@ class ReasoningLoopGuard:
                 remaining -= len(parts)
                 if remaining < 0 or not result_text(parts):
                     return None
-        if not values and not keys:
+        system = request.get("system")
+        if system:
+            blocks = system if isinstance(system, list) else [system]
+            remaining -= len(blocks)
+            if remaining < 0 or not literal_text(blocks):
+                return None
+        if not values and not keys and not literals:
             return request
         # A stdout field may itself hold a serialized file. Each new
         # parse spends the same character and field budgets. Walk the growing
@@ -9242,7 +9287,7 @@ class ReasoningLoopGuard:
         # Reveal Unicode escapes for the veto only. Large edits have
         # already been checked for those escapes by plain_text.
         decoded = []
-        for value in itertools.chain((v for v in values if len(v) <= 65536), keys):
+        for value in itertools.chain((v for v in values if len(v) <= 65536), keys, literals):
             if "\\u" not in value:
                 continue
             parse_left -= len(value)
@@ -9253,15 +9298,34 @@ class ReasoningLoopGuard:
             if self._unicode_escape.search(plain):
                 return None
             if plain != value:
+                # A JSON literal may spell one character as two UTF-16
+                # escapes. Join a valid pair, abstain on a lone surrogate.
+                if "\\ud" in value or "\\uD" in value:
+                    try:
+                        plain = plain.encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+                    except UnicodeDecodeError:
+                        return None
                 decoded.append(plain)
+        # Printed literals can mix escaped whitespace with escaped letters.
+        # Check both spellings, keeping adjacent source fields together.
+        alternate = []
+        if any("\\" in text for text in decoded):
+            for text in decoded:
+                if deadline is not None and deadline.expired():
+                    return None
+                for escape in ("\\n", "\\t", "\\r", "\\f", "\\v"):
+                    text = text.replace(escape, " ")
+                alternate.append(text)
         # Keep adjacent fields in order in both spellings of a file edit.
         if edits:
             decoded.extend(edits.get(i, v) for i, v in enumerate(values))
         # A key may itself be the code being expanded. Keep keys separate
         # so they cannot interrupt a passage split across adjacent values.
-        blocks = [{"text": v} for v in itertools.chain(values, keys, decoded)]
+        blocks = [{"text": v} for v in itertools.chain(values, keys, decoded, alternate)]
         extra = {"role": "assistant", "content": blocks}
-        return dict(request, messages=[*messages, extra])
+        # A finite repetition instruction is recognized only in the actual
+        # final turn. A decoded source must not take its place.
+        return dict(request, messages=[extra, *messages])
 
     def _word_task(self, messages, deadline):
         if not isinstance(messages, list) or not messages or len(messages) > 4096:
