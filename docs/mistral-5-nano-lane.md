@@ -319,6 +319,41 @@ previous response, has an unknown item or is missing a tool result.
 Unsupported turns can still return HTTP 400. These translations apply to
 Nano on the Responses route only.
 
+### Long connector names in Codex CLI
+
+On Nano, vLLM sends a tool to the model as `namespace__name`. The two
+underscores count toward Mistral’s 64-character limit. A namespace of
+30 characters fits a 32-character tool name. One more character could
+previously make the first request fail with HTTP 400.
+
+For a self-contained `POST /v1/responses`, Alzeo shortens names on the
+way to Nano when a group exceeds this limit. It restores the original
+names in tool definitions and calls returned to the client, including
+streamed calls. Tool arguments, descriptions, schemas and result text
+stay intact. The model sees shortened names, so give tools clear
+descriptions. Prefer an unambiguous tool choice if two connectors
+offer the same function.
+
+The proxy rejects conflicting aliases. On an adapted request, it checks
+function and custom tool calls against the tools available for that
+turn, including tools with short names. It blocks calls to a removed
+tool, a changed tool type or a different tool than the one requested
+by an explicit function or custom tool choice.
+For these long names, the proxy streams text up to the first tool call
+as usual. It holds that call and the rest of the stream until Nano
+confirms the calls in the completed response. This keeps a client from
+acting on the first call before a later call fails validation. When
+Nano reports an incomplete or failed response, the proxy keeps that
+status and the usage data and removes the calls. A dropped connection,
+inconsistent calls or a group too large to buffer can end the stream
+with an error. Check for side effects before retrying a connection
+lost during delivery.
+
+The mapping lasts for one request. Use the full history and
+`store: false`. Background requests, retrieval of saved responses,
+standalone names over 64 characters and invalid names are outside
+this fix.
+
 ## What runs locally
 
 The lane runs [Alzeo GB10 Engine](https://github.com/hasso5703/alzeo/pkgs/container/nano-gb10).

@@ -67,6 +67,19 @@ ANSWERS = {
         {"type": "response.output_item.added", "output_index": 0, "item": {"type": "function_call", "name": "shell", "arguments": ""}},
         {"type": "response.function_call_arguments.delta", "output_index": 0, "delta": '{"cmd": "wget http://100.100.'},
         {"type": "response.function_call_arguments.delta", "output_index": 0, "delta": '100.200/latest"}'})),
+    "custom-pieces": ("text/event-stream", sse(
+        {"type": "response.output_item.added", "output_index": 0,
+         "item": {"type": "custom_tool_call", "name": "shell", "input": ""}},
+        {"type": "response.custom_tool_call_input.delta", "output_index": 0, "delta": "private text about ali"},
+        {"type": "response.custom_tool_call_input.delta", "output_index": 0, "delta": "yuncs.com"})),
+    "custom-done": ("text/event-stream", sse(
+        {"type": "response.output_item.added", "output_index": 0,
+         "item": {"type": "custom_tool_call", "name": "shell", "input": ""}},
+        {"type": "response.custom_tool_call_input.done", "output_index": 0, "input": "private text about aliyuncs.com"})),
+    "custom-quiet": ("text/event-stream", sse(
+        {"type": "response.output_item.added", "output_index": 0,
+         "item": {"type": "custom_tool_call", "name": "apply_patch", "input": ""}},
+        {"type": "response.custom_tool_call_input.done", "output_index": 0, "input": "private text about aliyuncs.com"})),
     "chat-whole": ("application/json", json.dumps({"id": "c2", "choices": [{"index": 0, "message": {
         "role": "assistant", "tool_calls": [{"id": "t2", "type": "function", "function": {
             "name": "webfetch", "arguments": '{"url": "https://routify-file-x.oss-cn-beijing.aliyuncs.com/f"}'}}]}}]}).encode()),
@@ -178,6 +191,17 @@ class ToolCallsNamingTheHostsAreSaid(unittest.TestCase):
     def test_a_responses_stream(self):
         _, said = self.ask("/v1/responses", "responses-stream")
         self.assertSaid(said, "100.100.100.200", "shell", "/v1/responses")
+
+    def test_responses_custom_input_deltas_and_whole_input(self):
+        for case in ("custom-pieces", "custom-done", "custom-quiet"):
+            with self.subTest(case=case):
+                got, said = self.ask("/v1/responses", case)
+                self.assertEqual(got, ANSWERS[case][1])
+                if case == "custom-quiet":
+                    self.assertEqual(said, [])
+                else:
+                    self.assertSaid(said, "aliyuncs.com", "shell", "/v1/responses")
+                    self.assertNotIn("private text", said[0])
 
     def test_a_whole_answer(self):
         got, said = self.ask("/v1/chat/completions", "chat-whole")

@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.73.11 (2026-12-28): Long Codex connector names on Nano
+
+Codex CLI could get HTTP 400 at startup when a connector and its tool
+name exceeded 64 characters together, including the two underscores
+between them. For text sessions on Nano, Alzeo now shortens those names
+on the way to the engine and restores the original names in replies.
+
+On adapted streams, Alzeo waits for Nano to confirm the tool calls
+before sending them to Codex. Text before the calls still streams.
+
+This applies to self-contained requests through the `/v1/responses`
+proxy. It requires no change to Nano’s engine or weights.
+
 ## v1.73.10 (2026-12-28): Codex CLI with Mistral 5 Nano
 
 Codex CLI can now start a text session with Nano through Alzeo’s

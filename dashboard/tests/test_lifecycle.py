@@ -1044,6 +1044,10 @@ class FeedOutcomes(unittest.TestCase):
         "REFUSED reasoning loop": "fail",
         "REFUSED reasoning loop pair": "fail",
         "400 reasoning loop": "fail",
+        # Nano Responses rejects an ambiguous request or an unsafe JSON or streamed tool reply.
+        "400 ambiguous tool names": "fail",
+        "502 Nano tool names": "fail",
+        "REFUSED Nano tool event": "fail",
         "400 oversize refused": "fail",
         "400 bad Content-Length": "fail",
         "400 bad body framing": "fail",      # v6.63: chunks and a Content-Length, chunks on HTTP/1.0, or chunks cut wrong

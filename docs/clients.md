@@ -526,6 +526,11 @@ the claims below about the engine side are the ones this repo has verified:
 
 - **Open WebUI**: `OPENAI_API_BASE_URL=http://<host>:30001/v1`, key as
   above; model discovery via `GET /v1/models` answers through the proxy.
+  For streamed chat, the [Usage capability](https://docs.openwebui.com/features/models/)
+  asks the provider for token counts. Alzeo passes the request through.
+  A client reading [Chat Completions](https://developers.openai.com/api/reference/resources/chat)
+  should read through `[DONE]`. The final `usage` event can have an empty
+  `choices` array after the answer has finished.
 - **Cursor / Continue / Zed assistant**: OpenAI provider, same base and
   key. Vision requests pass the proxy's media pricing (each image is priced
   from its own header with the vision tower's geometry, measured at twelve sizes: CHANGELOG
@@ -535,9 +540,21 @@ the claims below about the engine side are the ones this repo has verified:
 [Mistral 5 Nano lane](mistral-5-nano-lane.md) is added to its models, with the window it
 serves. What is written, and what Vibe still sends to Mistral: [vibe.md](vibe.md).
 
-If you run one of these in anger and it disagrees with something here, a
-box-report issue with the client's exact request body is the contribution
-that moves this section.
+To compare speeds on Nano with the Alzeo GB10 Engine, warm up the
+model and wait for five quiet minutes. In a fresh chat, ask for a
+few paragraphs. Under **Traffic → Last 5 minutes**, check **Requests
+finished**, **First token after** and **Decode speed**. Use a window
+with one completed request and no warning or **approximate** label.
+
+A client may count only visible text and include the wait for the
+first token. Nano can also generate
+reasoning tokens. If the engine reports them as part of
+`completion_tokens`, adding them again would count them twice.
+
+For help interpreting a discrepancy, share the client and any token
+counter extension (names and versions), those timings and an invented
+example in [Discussions](https://github.com/hasso5703/alzeo/discussions).
+Omit keys, private messages, configuration files and raw logs.
 
 ## Optional TLS (v6.16)
 
