@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.76.0 (2026-12-29): Stop repeated reasoning across text lanes
+## v1.76.0 (2026-12-30): Stop repeated reasoning across text lanes
 
 If a model keeps repeating its reasoning, Alzeo can stop that request
 while the model and other requests keep running. The check is on by default
@@ -20,6 +20,10 @@ may also look like a loop. To disable stops, set
 `ALZEO_REASONING_GUARD=off` in the proxy service and restart it when idle.
 See [eligible streams and settings](docs/clients.md#which-streams-can-stop)
 for instructions and the effect of existing overrides.
+
+Multi-Spark shows how to pair eight Sparks with or without a switch.
+The new diagram shows an eight-Spark ring set up by hand. NVIDIA Sync
+requires a switch to configure five to eight Sparks automatically.
 
 ## v1.75.0 (2026-12-29): Manage paired Sparks from one cockpit (beta)
 

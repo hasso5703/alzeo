@@ -305,7 +305,9 @@ The guard never resubmits the request or runs tools. The client controls any
 retry. If the primary model or the selected `ANTHROPIC_MODEL` is one of the
 [11 lanes eligible for Messages stops](#which-streams-can-stop), the
 Claude local launcher disables non-streaming fallback,
-including on ordinary stream failures. This launcher setting also applies
+including on ordinary stream failures. It checks exact model names at
+startup. If neither name matches, an alias or a later model switch does
+not change this launcher setting. It also applies
 if the proxy runs with the guard disabled. For Vibe CLI, see
 [how the generated profile handles an immediate retry](vibe.md#if-vibe-reports-a-reasoning-loop).
 If a second attempt loops, inspect the task and context before continuing.
@@ -323,7 +325,9 @@ If a second attempt loops, inspect the task and context before continuing.
   non-streaming replies or the Responses API.
 - It looks for a continuous exact cycle of 12 to 2,048 characters in the
   explicit reasoning channel. At least 8,192 characters and six repeats
-  must match, including numbers, punctuation and whitespace. It checks for
+  must match, including numbers, punctuation and whitespace. To avoid
+  stopping structured work, the check skips cycles containing markers
+  such as braces, backticks or tabs. It checks for
   copied text and repetitive tasks, including repeated translation rows and
   run-length instructions, before stopping. For some explicit repetition
   requests the guard waits for the requested number of copies. A short
@@ -377,11 +381,13 @@ therefore pass through. The guard checks for copied input,
 repetition instructions and structured output. If the context is
 ambiguous or the check runs out of time, the stream continues. A large
 chunk that already shows new progress can also prevent a stop. The
-two-letter rule does not apply to Nano.
+two-letter rule for stopping requests applies only to these SGLang variants.
 
 ### Which streams can stop
 
-The table lists the routes the proxy checks by default. **Chat** means
+The table counts each registered engine and served model name once.
+For example, the three SGLang Flash-Next variants count as one lane.
+It lists the routes the proxy checks by default. **Chat** means
 streamed `/v1/chat/completions`. **Messages** means streamed `/v1/messages`.
 The guard only reads separate reasoning events. It leaves ordinary answers,
 tool calls, non-streaming requests and the Responses API alone.
@@ -394,8 +400,8 @@ tool calls, non-streaming requests and the Responses API alone.
 | ds4-dfm-rs | 1 | Chat and Messages |
 | SGLang | 6 | Chat only |
 
-Selection requires an exact match between the engine and its served model
-name. SGLang Messages lacks confirmation of the individual engine request ID.
+By default, the engine and its served model name must match a registered
+pair. SGLang Messages lacks confirmation of the individual engine request ID.
 If no separate reasoning arrives, there is nothing for the guard to check.
 
 To turn the guard off, run `sudo systemctl edit qwen38-keepalive` on the Spark
@@ -412,10 +418,14 @@ On paired machines, each proxy has its own setting.
 
 - Unset or `all` selects the routes above. Leave the two older family settings
   unset or use `1` to enable their routes. `ALZEO_FLASH_REASONING_GUARD=0`
-  excludes the SGLang Flash-Next lane. `ALZEO_QWEN4_REASONING_GUARD=0`
+  excludes the SGLang Flash-Next lane. It leaves FP4-Local and Unsloth
+  unchanged. `ALZEO_QWEN4_REASONING_GUARD=0`
   excludes Qwen4 and Cyber-Frost.
 - Existing explicit `nano` and `on` settings retain their previous scope.
-  `nano` selects Nano on vLLM. `on` also selects other vLLM models.
+  `nano` selects Nano on vLLM. `on` selects any served vLLM model.
+  Neither mode includes llama.cpp, ds4-dfm-rs or the other SGLang lanes
+  outside the two opt-ins below. To use the full table, remove the global
+  setting and any family overrides, then restart the proxy when idle.
   In both modes, set the relevant family setting to `1` to opt in to Qwen4,
   Cyber-Frost or SGLang Flash-Next. `off` always disables the stop.
 - Values are case-sensitive. An unrecognized or empty global value disables
