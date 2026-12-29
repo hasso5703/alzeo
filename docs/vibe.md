@@ -10,7 +10,9 @@ On a box that has both the lane and the `vibe` command, the installer, an update
 vibe --model mistral-5-nano-local
 ```
 
-The lane has to be the one that serves. While another one is loaded, that one answers under this name.
+Load Nano first. If another lane is active, it can answer under the Nano name.
+An SGLang lane can accept this alias without checking for a reasoning loop.
+See [which streams can stop](clients.md#which-streams-can-stop).
 
 Without a Mistral account, make it your default first: Vibe checks the key of the default model before it reads `--model`. Put this line in `~/.vibe/config.toml`, above any `[section]`:
 
@@ -62,9 +64,16 @@ reasoning_field_name = "reasoning"
 
 When you see `reasoning_loop`, check the last completed action. Ask Vibe to resume from that point using a different approach and to leave finished work alone. Check pending tool effects before approving another action.
 
-Vibe CLI 3.2.9 can automatically repeat the request after a stream error. With the generated profile and the loopback proxy, the proxy can return the instruction on that retry before the engine starts again. The match requires the same credential, session ID and exact request bytes. A manual resend of the same request also matches. Change the instruction to resume.
+Vibe CLI 3.2.9 can automatically repeat a request after a stream error.
+With the generated profile and the loopback proxy, an identical retry after
+a reported loop gets HTTP 400 with `reasoning_loop` before it reaches the
+engine again. A manual resend can also match. Change the instruction to resume.
 
-The proxy keeps one keyed fingerprint per stopped generation in memory for up to ten seconds. Each can match once. The proxy checks only receipts already issued when it starts parsing the request line, before reading headers and body. This boundary is per request, including on a reused connection. It cannot establish when the client sent the request. If two identical requests overlap and both stop, each gets its own retry check. The proxy keeps at most 256 fingerprints and strips the marker before forwarding. This check covers local chat requests up to 4 MiB. A provider you define yourself, a remote connection or a changed request can take a different retry path.
+This applies to a local `POST /v1/chat/completions` without query parameters,
+with the profile's retry marker, one authorization header, the same credential,
+the same Vibe session ID and an identical request body of at most 4 MiB.
+
+The proxy keeps one keyed fingerprint per stopped generation in memory for up to ten seconds. Each can match once. The proxy checks only receipts already issued when it starts parsing the request line, before reading headers and body. This boundary is per request, including on a reused connection. It cannot establish when the client sent the request. If two identical requests overlap and both stop, each gets its own retry check. The proxy keeps at most 256 fingerprints and strips the marker before forwarding. A provider you define yourself, a remote connection or a changed request can take a different retry path.
 
 If another box serves the request, the local proxy can recognize a complete loop error from a peer running the same guard. It performs the same one-time retry check locally. A truncated event or a different error format may leave Vibe to handle its own retry.
 

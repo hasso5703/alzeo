@@ -248,6 +248,10 @@ class Base(unittest.TestCase):
 
 
 class KeepaliveInjection(Base):
+    vibe = ("X-Alzeo-Vibe-Retry: terminal-v1\r\n"
+            "X-Vibe-Session-Id: 11111111-2222-4333-8444-555555555555\r\n"
+            "Authorization: Bearer test-client\r\n")
+
     def test_sglang_loop_requires_a_verified_full_request_id(self):
         from unittest.mock import patch
 
@@ -309,6 +313,7 @@ class KeepaliveInjection(Base):
 
         with (patch.object(self.mod.H, "_open", open_tensorfold),
               patch.object(self.mod.H, "_post_abort") as post,
+              patch.object(self.mod, "VIBE_LOOPS", self.mod.VibeLoopRetries()) as retries,
               patch.dict(os.environ)):
             os.environ.pop("ALZEO_QWEN4_REASONING_GUARD", None)
             self.assertIn(b"hello", self.ask("repeat", stream=True))
@@ -318,6 +323,13 @@ class KeepaliveInjection(Base):
                 headers = "X-Test-Stream-Model: qwen4-35b-a3b-fp8\r\n"
                 self.assertIn(b"reasoning_loop", self.ask("repeat", path, stream=True, headers=headers))
                 self.assertIn(b"hello", self.ask("progress", path, stream=True, headers=headers))
+            self.assertFalse(retries.pending)
+            headers += self.vibe
+            self.assertIn(b"reasoning_loop", self.ask("repeat", stream=True, headers=headers))
+            retry = self.ask("repeat", stream=True, headers=headers)
+            self.assertIn(b" 400 ", retry.splitlines()[0])
+            self.assertIn(b"reasoning_loop", retry)
+            self.assertFalse(retries.pending)
             post.assert_not_called()
 
     def test_sglang_loop_abort_races(self):
@@ -400,10 +412,12 @@ class KeepaliveInjection(Base):
               patch.dict(os.environ, ALZEO_QWEN4_REASONING_GUARD="1")):
             for case in ("finished", "stop", "silent", "confirmed", "extra", "visible", "tool", "wrong-id",
                          "wrong-model", "mixed", "wrong-index", "two", "terminal-tool"):
-                with self.subTest(case=case):
+                with (self.subTest(case=case),
+                      patch.object(mod, "VIBE_LOOPS", mod.VibeLoopRetries()) as retries):
                     abort, finished, release = threading.Event(), threading.Event(), threading.Event()
                     try:
-                        result = self.ask("repeat", stream=True, model="qwen4-35b-a3b", read_for=.8)
+                        args = dict(stream=True, model="qwen4-35b-a3b", read_for=.8, headers=self.vibe)
+                        result = self.ask("repeat", **args)
                         self.assertTrue(abort.is_set())
                         if case == "finished":
                             self.assertTrue(finished.is_set())
@@ -420,6 +434,12 @@ class KeepaliveInjection(Base):
                             self.assertNotIn(b"reasoning_loop", result)
                             if case == "visible":
                                 self.assertIn(b"hello", result)
+                        if case in ("confirmed", "extra"):
+                            self.assertEqual(len(retries.pending), 1)
+                            retry = self.ask("repeat", **args)
+                            self.assertIn(b" 400 ", retry.splitlines()[0])
+                            self.assertIn(b"reasoning_loop", retry)
+                        self.assertFalse(retries.pending)
                     finally:
                         release.set()
 
@@ -548,9 +568,7 @@ class KeepaliveInjection(Base):
             handler._upstream_names = ("mistral-5-nano",)
             return response
 
-        headers = ("X-Alzeo-Vibe-Retry: terminal-v1\r\n"
-                   "X-Vibe-Session-Id: 11111111-2222-4333-8444-555555555555\r\n"
-                   "Authorization: Bearer test-client\r\n")
+        headers = self.vibe
         with patch.object(self.mod.H, "_open", open_vllm):
             self.assertIn(b"reasoning_loop", self.ask("repeat", headers=headers, stream=True))
             self.assertIn(b"hello", self.ask("progress", headers=headers, stream=True))

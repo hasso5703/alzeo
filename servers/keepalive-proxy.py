@@ -12306,6 +12306,9 @@ class H(BaseHTTPRequestHandler):
         del guard, observer, raw
 
         def report_loop():
+            # Only a confirmed stop can suppress a Vibe retry. An SGLang
+            # abort acknowledgement alone never reaches this point.
+            VIBE_LOOPS.check(getattr(self, "_vibe_retry", None), remember=True)
             drop_upstream("reasoning loop")
             try:
                 self._chunk(LOOP_MESSAGES if anthropic else LOOP_CHAT + b"data: [DONE]\n\n")
@@ -12346,8 +12349,6 @@ class H(BaseHTTPRequestHandler):
                             waiting_abort = lane.guard
                             confirm_by = time.monotonic() + ABORT_TIMEOUT_S
                         continue
-                    if engine == "vllm":
-                        VIBE_LOOPS.check(getattr(self, "_vibe_retry", None), remember=True)
                     report_loop()
                     return
                 if kind == "s":

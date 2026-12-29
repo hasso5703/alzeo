@@ -125,7 +125,9 @@ Served model names: `qwen3.8-27b` (27B lane, both context modes),
 `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214 lane, beta). Send the name, not the checkpoint path. A client set up for one lane
 keeps working on another: SGLang answers any name, and on the vLLM lanes, whose vLLM
 refuses a model it does not serve, the proxy gives such a request the served name
-(proxy v6.37).
+(proxy v6.37). Routing a request and checking for a loop use different rules.
+For an opt-in [SGLang reasoning check](#what-the-guard-checks), send the exact
+served model name. An alias can still get an answer without that check.
 
 The Kolibri lane (vLLM, [docs/kolibri-lane.md](kolibri-lane.md)) differs from the
 Qwen lanes in three things a client sees: its reasoning comes in the `reasoning` field
@@ -288,9 +290,9 @@ below (`0` turns a ceiling off).
 
 ## When a client reports a reasoning loop
 
-The proxy stops the affected generation and leaves the engine running. A stream
-error contains `reasoning_loop` and an instruction to resume. Some clients show
-only a generic connection error. Check which actions already finished, especially
+A `reasoning_loop` error means Alzeo stopped the affected generation and left the
+engine running. The error includes an instruction to resume. Some clients show
+only a generic connection error, which can have other causes. Check which actions already finished, especially
 if a tool might have written a file or sent a request. Then send one new message
 in the same session, for example
 
@@ -298,8 +300,8 @@ in the same session, for example
 > Use a different approach. Check the effects of completed actions and do
 > not repeat them.
 
-The proxy never resubmits the request or runs tools. The client controls any
-retry. On Nano the local Claude launcher disables the fallback to a non-streaming request,
+The guard never resubmits the request or runs tools. The client controls any
+retry. When you select Nano, the local Claude launcher disables the fallback to a non-streaming request,
 including on ordinary stream failures. For Vibe CLI, see
 [how the generated profile handles an immediate retry](vibe.md#if-vibe-reports-a-reasoning-loop).
 If a second attempt loops, inspect the task and context before continuing.
@@ -361,19 +363,36 @@ ambiguous or the check runs out of time, the stream continues. A large
 chunk that already shows new progress can also prevent a stop. The
 two-letter rule does not apply to Nano.
 
-To try it on other vLLM lanes, set `ALZEO_REASONING_GUARD=on`.
-All opt-in modes also require one advertised model and confirmation of
-its name in the response stream. A missing or mismatched name leaves
-the request running.
-On Qwen4, `ALZEO_QWEN4_REASONING_GUARD=1` also enables the guard for
-TensorFold and for SGLang chat completions. For SGLang the guard checks
-the model and the full proxy-issued request ID throughout the stream.
-The abort endpoint can return HTTP 200 without stopping anything. The
-proxy keeps reading and reports a loop only after the matching stream
-confirms the abort. A normal finish still reaches the client. These controls
-are server settings applied when the proxy next starts. For other models using Claude local,
-also set `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` in the launch
-environment to avoid a blind non-streaming retry.
+### Which streams can stop
+
+Chat means `/v1/chat/completions`. Messages means `/v1/messages`.
+All rows require streaming, one advertised model and a matching response.
+The experimental settings enable checks on the listed routes. Each engine
+and client can still differ in what reasoning it sends.
+
+| Engine and model | Routes | Proxy service setting |
+| --- | --- | --- |
+| vLLM, Mistral 5 Nano | Chat and Messages | On by default |
+| Other vLLM text models | Chat and Messages | `ALZEO_REASONING_GUARD=on` |
+| TensorFold, Qwen4 FP8 and Cyber-Frost | Chat and Messages | `ALZEO_QWEN4_REASONING_GUARD=1` |
+| SGLang, Qwen4 35B | Chat only | `ALZEO_QWEN4_REASONING_GUARD=1` |
+| SGLang, Flash-Next NVFP4 | Chat only | `ALZEO_FLASH_REASONING_GUARD=1` |
+
+These settings apply when the proxy next starts. Other engines and routes
+continue without intervention. `ALZEO_REASONING_GUARD=off` disables all stops
+by this guard.
+
+For SGLang, use the exact served name in `model` and omit `x-override-rid`.
+The guard checks the model and the full proxy-issued request ID throughout
+the stream. An HTTP 200 from the abort endpoint only acknowledges the
+request. The proxy reports a loop only if the matching stream confirms the
+abort within `ABORT_TIMEOUT_S` (five seconds by default). A normal finish
+still reaches the client. A late or ambiguous abort can end the stream
+without a `reasoning_loop` error.
+
+For other models using Claude local, set
+`CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` in the launch environment
+to avoid an automatic non-streaming retry.
 
 ## Measured on the reference box
 
