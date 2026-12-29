@@ -2778,7 +2778,8 @@ claude_local_launcher(){
 cockpit_runs_older(){   # its files: those step 10 compares (dashboard/install-dashboard.sh), its code and what it loads once
   [ -f /etc/systemd/system/qwen38-dashboard.service ] \
     && grep -qF "$REPO_DIR/dashboard/cockpit.py" /etc/systemd/system/qwen38-dashboard.service \
-    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/lanes/checkpoint_27b.py" "$REPO_DIR/clients/oc-mistral-5-nano.py" "$REPO_DIR/clients/oc-muse-glimmer.py" \
+    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/servers/keepalive-proxy.py" \
+         "$REPO_DIR/lanes/checkpoint_27b.py" "$REPO_DIR/clients/oc-mistral-5-nano.py" "$REPO_DIR/clients/oc-muse-glimmer.py" \
          "$REPO_DIR/clients/oc-fit-limits.py" "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" \
          "$REPO_DIR/lanes/conformity.py" "$REPO_DIR/lanes/boxmem.py" "$REPO_DIR/lanes/lane_registry.py" "$REPO_DIR/CHANGELOG.md"
 }
