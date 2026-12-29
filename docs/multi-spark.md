@@ -146,7 +146,8 @@ public comments.
 
 Stop new client traffic on all boxes and wait for jobs and requests to finish.
 Save your report first. On the controller choose **Release control** for each peer.
-If needed, choose **Retry release** or **Revoke control** on the receiving end.
+If the release is unconfirmed, choose **Retry release** on the controller
+or **Revoke control** on the receiving Spark.
 Choose **Turn off controls** on each enabled cockpit. To undo shared routing too,
 use `python3 ~/dgx-spark-qwen38/clients/pair.py remove spark2` on the **controller**
 for each new pair, replacing `spark2` with that peer's name. Check both ends with
