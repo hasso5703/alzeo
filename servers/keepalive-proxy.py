@@ -8643,7 +8643,7 @@ class ReasoningLoopGuard:
         event = self.unambiguous(lines[0][5:])
         if (not event or event.get("id") != self.expected_id or event.get("model") != self.expected_model
                 or event.get("object") != "chat.completion.chunk"
-                or "delta" in event or not self._siblings.isdisjoint(event)):
+                or event.get("delta") is not None or self._mixed(event, self._siblings)):
             return False
         choices = event.get("choices")
         if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
@@ -8651,7 +8651,7 @@ class ReasoningLoopGuard:
         item = choices[0]
         delta = item.get("delta")
         return (type(item.get("index")) is int and item["index"] == 0 and item.get("finish_reason") == "abort"
-                and self._siblings.isdisjoint(item) and isinstance(delta, dict)
+                and not self._mixed(item, self._siblings) and isinstance(delta, dict)
                 and all((k in ("content", "reasoning_content", "role") and v in (None, ""))
                         or (k == "tool_calls" and v is None) for k, v in delta.items()))
 
@@ -9452,8 +9452,18 @@ class ReasoningLoopGuard:
             # A reasoning draft may separate the requested lines with
             # spaces. Bound the allowance by the instruction either way.
             sample = re.sub(r"(?<!\w)(\*\*|__)([^*_\n]{1,72})\1(?!\w)", r"\2", sample)
-            sample = re.sub(r"(?<=\w)[ \t]{0,8}\r?\n[ \t]{0,8}(?=[1-9]\d{0,5}\b)", " ", sample)
+            # Keep list boundaries. In particular "300 times" followed
+            # by "2. Explain" must not become a multiplication.
+            sample = re.sub(r"[ \t\u00a0\u202f]+", " ", sample)
+            sample = re.sub(r"(?<=\w) ?\r?\n ?(?=[1-9]\d{0,5} (?:(?:separate|identical) )?"
+                            r"(?:lines|lignes|paragraphs|paragraphes|times|fois)\b)", " ", sample)
             sample = cls._paragraph_count.sub(lambda m: "repeat " + m[m.lastindex] + " times", sample, 64)
+            # A reproduction recipe is quoted context, including its
+            # numbered lines. A new task can follow the same report.
+            sample = re.sub(
+                r"(?ms)^[ \t]*(?:steps to reproduce|[ée]tapes (?:pour reproduire|de reproduction)|"
+                r"sympt[oô]mes?|incident report)[ \t]*:.*?"
+                r"(?=^[ \t]*(?:instruction|consigne|task)[ \t]*:|\n[ \t]*\n|\Z)", "\n", sample)
             # A dense list of counts must not monopolize the worker.
             count = runs = 0
             for match in itertools.islice(cls._repeat_count.finditer(sample), 64):
@@ -9465,7 +9475,8 @@ class ReasoningLoopGuard:
                         or (match[2] and sample.startswith("繰り返して", match.end()))):
                     # A noun such as "the output" can precede a real
                     # instruction. Only a verb at a directive boundary counts.
-                    if re.match(r"\s*(?:steps to reproduce|[ée]tapes|sympt[oô]mes?|incident report)\s*:", clause):
+                    if re.match(r"\s*(?:(?:the|my|our) (?:model|agent|assistant|script|tool)"
+                                r"|(?:le|mon|notre) (?:modèle|script)|l['’](?:agent|assistant|outil))\b", clause):
                         continue
                     lead = None
                     for verb in itertools.chain(cls._repeat_verb.finditer(clause), cls._emit_word.finditer(clause)):
@@ -9520,10 +9531,19 @@ class ReasoningLoopGuard:
         r"(?:[àa] la suite|une? par ligne|one per line|in a row|on separate lines)"
         r"(?:,? (?:sans num[ée]ros?|without numbering|please|merci))?[.!]?")
 
+    @staticmethod
+    def _turn_text(value):
+        if isinstance(value, list) and len(value) == 1:
+            block = value[0]
+            if isinstance(block, dict) and block.get("type") == "text":
+                return block.get("text")
+        return value
+
     @classmethod
     def _clarified_task(cls, messages, index, reply):
         # Only an adjacent, explicit question about layout can carry
         # forward a count. Never revive a task on a generic short reply.
+        reply = cls._turn_text(reply)
         if index < 2 or not isinstance(reply, str) or len(reply) > 80:
             return None
         if not cls._layout_answer.fullmatch(reply.strip().casefold()):
@@ -9533,7 +9553,7 @@ class ReasoningLoopGuard:
                 or not isinstance(clarification, dict) or clarification.get("role") != "assistant"
                 or clarification.get("tool_calls") or clarification.get("function_call")):
             return None
-        question = clarification.get("content")
+        question = cls._turn_text(clarification.get("content"))
         if (isinstance(question, str) and len(question) <= 256 and question.rstrip().endswith("?")
                 and re.search(r"\b(?:par ligne|à la suite|per line|in a row|separate lines)\b", question.casefold())):
             return ask.get("content")

@@ -102,9 +102,14 @@ class ReasoningTest(unittest.TestCase):
         # retains a null tool_calls field must not be mistaken for a call.
         empty = dict(terminal, delta={"content": None, "reasoning_content": None, "tool_calls": None, "role": None})
         self.assertTrue(guard.confirmed_abort(event(dict(head, choices=[empty]))))
+        for nulls in ({"error": None}, {"signature": None}, {"text": None}):
+            candidate = dict(part, delta=dict(reasoning_content=self.phrase * 75), **nulls)
+            self.assertTrue(guard.feed(event(dict(head, choices=[candidate], **nulls))))
+            self.assertTrue(guard.confirmed_abort(event(dict(head, choices=[dict(empty, **nulls)], **nulls))))
         for bad in (b"event: error\n" + record, record + record, record.replace(b'"id":', b'"id":"mixed","id":'),
                     event(dict(head, choices=[terminal], error="timeout")), event(dict(head, choices=[])),
                     event(dict(head, choices=[terminal], rollback=True)),
+                    event(dict(head, choices=[terminal], rollback=None)),
                     event(dict(head, choices=[dict(terminal, finish_reason="stop")])),
                     event(dict(head, choices=[dict(terminal, message={})])),
                     event(dict(head, choices=[dict(terminal, delta={"tool_calls": [{"index": 0}]})])),
@@ -516,10 +521,20 @@ class ReasoningTest(unittest.TestCase):
                     ("I'd like you to write it 300 times.", translation, 300),
                     ("Now repeat it 300 times.", translation, 300),
                     ("Translate the output, then repeat it 300 times.", translation, 300),
+                    ("Translate the model output and generate 300 identical lines.", translation, 300),
+                    ("Traduis le rapport et génère 300 lignes identiques.", translation, 300),
+                    ("Étapes : traduis la phrase en anglais puis répète-la 300 fois.", translation, 300),
+                    ("Étapes : traduis ce texte puis écris la traduction 300 fois.", translation, 300),
+                    ("Étapes : ouvrir le fichier puis générer 300 lignes identiques.", translation, 300),
+                    ("Steps to reproduce:\n1. Open a file.\n\nTask: generate 300 identical lines.", translation, 300),
                     ("Donne-moi 300 lignes identiques.", translation, 300),
                     ("Je voudrais que tu l'imprimes 300 fois.", translation, 300),
                     ("Could you please repeat it 300 times?", translation, 300),
                     ("Peux-tu le répéter 300 fois ?", translation, 300),
+                    ("Peux-tu  répéter la phrase 300 fois ?", translation, 300),
+                    ("Peux-tu\u00a0répéter la phrase 300 fois ?", translation, 300),
+                    ("1. Repeat the translation 300 times\n2. Explain its meaning.", translation, 300),
+                    ("1. Traduis et répète la phrase 300 fois\r\n2) Justifie ton choix.", translation, 300),
                     ("J'aimerais que tu me l'écrives 300 fois.", translation, 300),
                     ("I would like you to repeat it 300 times.", translation, 300),
                     ("1. Traduis en allemand\n2. Répète-la 300 fois", translation, 300),
@@ -734,9 +749,17 @@ class ReasoningTest(unittest.TestCase):
         ask = dict(role="user", content="Traduis et répète la phrase 250 fois.")
         question = dict(role="assistant", content="Une par ligne ou à la suite ?")
         answer = dict(role="user", content="À la suite, sans numéros.")
+
+        def blocks(turn):
+            return dict(turn, content=[dict(type="text", text=turn["content"])])
         text = "Please verify your address before continuing. "
         for history, allow in (
                 ([ask, question, answer], True),
+                ([ask, question, blocks(answer)], True),
+                ([ask, blocks(question), answer], True),
+                ([blocks(ask), blocks(question), blocks(answer)], True),
+                ([ask, blocks(question), dict(blocks(answer), content=blocks(answer)["content"] +
+                    [dict(type="text", text=" Instead, summarize the incident.")])], False),
                 ([ask, dict(role="assistant", content="One per line or in a row?"),
                   dict(role="user", content="One per line, please.")], True),
                 ([ask, question, dict(role="user", content="Résumé, sans numéros.")], False),
@@ -938,8 +961,13 @@ class ReasoningTest(unittest.TestCase):
         line = "I should check the existing event handler before adding a new one."
         for prompt in ("The file contains 900 identical lines. Find the cause.",
                        "The updates create 900 identical lines. Find the cause.",
+                       "The model can hang and generate 900 identical lines. Explain.",
+                       "Steps to reproduce:\n1. Open a file.\n2. Generate 900 identical lines.\n3. Click Save.\n"
+                       "Why does it crash?",
+                       "Le modèle semble bloqué et génère 900 lignes identiques. Analyse.",
+                       "Étapes pour reproduire :\nPréparer la saisie.\nDonne 900 lignes identiques.\n"
+                       "Pourquoi est-ce si lent ?",
                        "Steps to reproduce: open the file, then generate 900 identical lines.",
-                       "Étapes : ouvrir le fichier puis générer 900 lignes identiques.",
                        "Why does it generate 900 identical paragraphs?",
                        "Do not create 900 identical lines.", "Ne génère pas 900 lignes identiques.",
                        "The output says 'Now repeat it 900 times.' Why?",
