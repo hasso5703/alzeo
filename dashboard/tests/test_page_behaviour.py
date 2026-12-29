@@ -4577,6 +4577,41 @@ class MultiSparkOverview(unittest.TestCase):
                                    "name": "studio", "body": None})
         self.assertEqual((cancel["name"], cancel["body"]), ("studio", {"op": "cancel", "id": "b" * 32}))
 
+    def test_trial_waits_for_a_reading_before_counting_a_connected_peer(self):
+        r = run(self, self.PILOT + """
+        const {summary,events} = JSON.parse(sparkReport.preview());
+        const connected = events.filter(e => !e.local && e.status === 'connected');
+        report({peers:summary.connectedPeers, empty:connected.some(e => !e.lane), seen:connected.length});
+        """)
+        self.assertEqual(r, {"peers": 1, "empty": False, "seen": 1})
+
+    def test_new_timeline_does_not_count_completed_changes_again(self):
+        r = run(self, self.PILOT + """
+        const read = () => JSON.parse(sparkReport.preview());
+        const clear = () => $('ms-trial-clear').click();
+        data.job = {id:'a'.repeat(32), target:lane, state:'ready', elapsed:20};
+        roster.local.job = {...data.job, state:'failed', reason:'start_failed'};
+        await tick();
+        const first = read().summary;
+        clear(); await tick();
+        const reset = read();
+        data.job = {...data.job, id:'b'.repeat(32), state:'failed', reason:'start_failed'};
+        await tick();
+        const next = read().summary;
+        data.job = {...data.job, id:'c'.repeat(32), state:'waiting', reason:'busy'};
+        await tick(); clear(); await tick();
+        const active = read().summary;
+        data.job = {...data.job, state:'ready', reason:null};
+        await tick();
+        report({first, reset:reset.summary, old:reset.events.some(e => e.job),
+                next, active, end:read().summary});
+        """)
+        self.assertEqual((r["first"]["attempts"], r["first"]["byOutcome"]["matchedReady"]), (2, 1))
+        self.assertEqual((r["reset"]["attempts"], r["old"]), (0, False))
+        self.assertEqual((r["next"]["attempts"], r["next"]["byOutcome"]["failed"]), (1, 1))
+        self.assertEqual((r["active"]["attempts"], r["active"]["byOutcome"]["unresolved"]), (1, 1))
+        self.assertEqual((r["end"]["attempts"], r["end"]["byOutcome"]["matchedReady"]), (1, 1))
+
     def test_trial_report_privacy_and_outcomes(self):
         suite = pathlib.Path(__file__).with_name("sparks-report.test.cjs")
         result = subprocess.run([pagejs.node_binary(self), "--test", str(suite)],

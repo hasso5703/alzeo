@@ -129,8 +129,10 @@ and model-list problems, use **Check setup** and **Download TXT**. Preview again
 a new reading arrives. There is no automatic upload.
 
 The timeline assigns numbers to machines, lanes and attempts. It includes versions,
-relative times, counts and job states. A ready match means the latest observed job state
-and active lane agree. A later model change can make that match inconclusive. The
+relative times, counts and job states. On its first reading of each Spark, the timeline
+counts a change still in progress and skips one that already finished. Until a paired
+Spark replies, its live state is unknown. A ready match means the latest observed job
+state and active lane agree. A later model change can make that match inconclusive. The
 interruption count is the number authorized at dispatch. The report retains the last
 512 changes and flags dropped readings or a stopped recording. Reloading clears it.
 Neither report includes prompts, model names, addresses, machine names, keys or raw logs.

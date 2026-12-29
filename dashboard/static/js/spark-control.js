@@ -415,10 +415,7 @@ const sparkControls = (() => {
         setText(p.load, row ? loadLabel(row) : 'No reply');
       }
     }
-    if (enabled && all.length && sparkReport.observe(all.map(r => ({
-      id:r.id, local:r.local, status:r.status, version:r.data?.version, lane:r.data?.lane,
-      requests:r.data?.requests, waiting:r.data?.waiting, proxy:r.data?.proxy, job:r.data?.job
-    })))) verifyPreview();
+    if (enabled && all.length && sparkReport.observeCards(all)) verifyPreview();
   }
   function review(event){
     if (plan || submitting || !selected.size) return;

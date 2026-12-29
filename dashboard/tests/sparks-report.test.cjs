@@ -236,3 +236,33 @@ test('proxy work and a partial stop remain distinct from an interruption and a s
   assert.ok(events.every(e => !e.job.matched && e.job.interrupted === null && e.job.reason === 'side_busy'));
   assert.doesNotMatch(r.preview(), /private/);
 });
+
+test('a late first reading sets the baseline once for each Spark, even across a gap', () => {
+  for (const state of ['ready', 'failed', 'blocked', 'expired', 'cancelled']){
+    const r = fixture();
+    const card = (n, data) => ({id: 'peer-' + n, local: false, status: 'connected', data});
+    const old = peer(2, {lane:'unit-b.service', job:job(state)});
+    const busy = peer(3, {job:job('starting')});
+    r.observeCards([card(2), card(3, busy)]);
+    const before = r.read();
+    assert.equal(before.current[0].status, 'unknown');
+    assert.equal(before.summary.connectedPeers, 1);
+    assert.equal(before.summary.attempts, 1);
+    r.observeCards([card(2, old), card(3, old)]);
+    const after = r.read();
+    assert.equal(after.summary.connectedPeers, 2);
+    assert.equal(after.current[0].job, null);
+    assert.equal(after.current[1].job.state, state);
+    assert.equal(after.summary.attempts, 1);
+    r.observeCards([card(3, old)]);
+    r.observeCards([card(2, old), card(3, old)]);
+    assert.equal(r.read().summary.attempts, 1);
+    r.observeCards([card(2, {...old, job:job('failed', {id:'new-job'})}), card(3, old)]);
+    assert.equal(r.read().summary.attempts, 2);
+    assert.equal(r.read().current[0].job.state, 'failed');
+    r.clear();
+    r.observeCards([card(2, old), card(3, old)]);
+    assert.equal(r.read().summary.attempts, 0);
+    assert.doesNotMatch(r.preview(), /peer-|secret|job-|previous|sampled|service/);
+  }
+});

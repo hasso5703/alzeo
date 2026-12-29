@@ -1,12 +1,12 @@
 /* Multi-Spark observations for a volunteer to review. Only this tab holds the
    lookup tables. Build each event from a fixed set of fields before comparing
-   or exporting it. See sparks-report.md for the version 1 format. */
+   or exporting it. See docs/multi-spark.md for the trial and reporting steps. */
 const sparkReport = (() => {
   const maxEvents = 512, maxSparks = 64, maxLanes = 64, maxAttempts = 512;
   const statuses = new Set(['local', 'offline', 'unsupported', 'unpaired', 'unavailable',
                             'pending', 'denied', 'enabled', 'connected', 'expired']);
-  const states = new Set(['waiting', 'checking', 'stopping', 'starting', 'verifying',
-                          'ready', 'failed', 'cancelled', 'expired', 'blocked']);
+  const finished = new Set(['ready', 'failed', 'cancelled', 'expired', 'blocked']);
+  const states = new Set(['waiting', 'checking', 'stopping', 'starting', 'verifying', ...finished]);
   const reasons = new Set(['busy', 'stale', 'unsupported', 'not_installed', 'not_ready',
     'no_metrics', 'no_approval', 'expired', 'declined', 'offline', 'timeout', 'invalid',
     'changed', 'start_failed', 'stop_failed', 'cancelled', 'conflict', 'unavailable',
@@ -60,6 +60,22 @@ const sparkReport = (() => {
     events.push(node.last);
     if (events.length > maxEvents) events.shift();
   }
+  function observeCards(cards){
+    // A grant can predate the first poll. Until its reply arrives we have
+    // neither the remote lane nor evidence of an idle Spark.
+    return observe(cards.map(({id, local, status, data}) => {
+      if (!data) return {id, local, status: status === 'connected' ? 'unknown' : status};
+      // A cockpit keeps its latest job even after it finishes. Ignore an
+      // already finished job at this Spark's first reading in a new timeline.
+      // Keep a change already in progress, and later changes even if the
+      // first reading of the new ID is its outcome.
+      const node = nodes.get(id), {version, lane, requests, waiting, proxy, job} = data;
+      const previous = node?.sampled ? node.previous
+        : finished.has(job?.state) && key(job.id) ? job.id : null;
+      return {id, local, status, version, lane, requests, waiting, proxy,
+              sampled:true, previous, job: previous === job?.id ? null : job};
+    }));
+  }
   function observe(rows){
     if (stopped || !Array.isArray(rows) || !rows.length || rows.length > 9) return false;
     // Validate the full frame before marking any previously listed card absent.
@@ -92,6 +108,10 @@ const sparkReport = (() => {
         nodes.set(row.id, {spark: 'Spark ' + (nodes.size + 1), local: row.local, jobs: new Map()});
       }
       const node = nodes.get(row.id);
+      if (row.sampled && !node.sampled){
+        node.sampled = true;
+        node.previous = row.previous;
+      }
       record(node, reading(node, row), at);
     }
     for (const [id, node] of nodes){
@@ -110,5 +130,5 @@ const sparkReport = (() => {
                      attempts, byOutcome, droppedEvents: sequence - events.length, recordingStopped: stopped};
     return JSON.stringify({format: 'alzeo-multi-spark', version: 1, summary, current, events}, null, 2);
   }
-  return Object.freeze({observe, preview, clear});
+  return Object.freeze({observeCards, observe, preview, clear});
 })();
