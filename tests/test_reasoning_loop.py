@@ -2395,6 +2395,24 @@ class ReasoningTest(unittest.TestCase):
                             self.assertIs(guard.copies_request(request), copied)
                             self.assertEqual(json.dumps(request), before)
 
+    def test_removing_a_reminder_does_not_remove_other_turn_boundaries(self):
+        def tool(s):
+            return dict(role="tool", content=s)
+
+        cycle = "The river moves through the valley slowly. "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 300)))
+        note = dict(role="user", content="<system-reminder>Check the page.</system-reminder>")
+        for role in ("system", "developer", "user", "assistant"):
+            for content in ("New document.", [dict(type="text", text="New document.")]):
+                boundary = dict(role=role, content=content)
+                for pos in (0, 3):
+                    pages = [tool(cycle[:10]), boundary, tool(cycle[10:30])]
+                    with self.subTest(role=role, blocks=isinstance(content, list), pos=pos):
+                        self.assertIs(guard.copies_request(dict(messages=pages)), role == "assistant")
+                        pages.insert(pos, note)
+                        self.assertIs(guard.copies_request(dict(messages=pages)), role == "assistant")
+
     def test_standalone_reminders_keep_their_own_text_and_respect_new_instructions(self):
         def tool(s):
             return dict(role="tool", content=s)

@@ -9965,6 +9965,9 @@ class ReasoningLoopGuard:
             if deadline.expired():
                 return None
             if message.get("role") not in ("user", "tool"):
+                # Keep the original boundaries. A reminder on another turn
+                # must not join reads across a system or developer instruction.
+                view.append(message)
                 continue
             content = message.get("content")
             if isinstance(content, list):
