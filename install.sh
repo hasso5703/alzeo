@@ -1675,12 +1675,17 @@ if [ "$INSTALLED_CHOICE" = "flash" ]; then
   fi
 elif [ "$INSTALLED_CHOICE" = "27b" ]; then
   UNIT_PATH="$SGL_UNIT_PATH"
-  CUR_MODEL="$(grep -oE -- '--model-path [^ ]+' "$UNIT_PATH" | head -1 | cut -d' ' -f2 || true)"
-  # The target's --revision (never matches --speculative-draft-model-revision:
-  # that flag has a single dash before "revision")
-  CUR_REV="$(grep -oE -- '--revision [^ ]+' "$UNIT_PATH" | head -1 | cut -d' ' -f2 || true)"
   CUR_PORT="$(grep -oE -- '--port [0-9]+' "$UNIT_PATH" | head -1 | tr -dc '0-9' || true)"
-  CUR_HF="$(unit_hf_cache "$UNIT_PATH")"
+  CUR_MODEL=""; CUR_REV=""
+  if [ -z "$_ENV_MODEL_CHOICE" ] && [ "$RECOMMENDED" -eq 0 ] && grep -qE -- '--model-path|sglang\.launch_server' "$UNIT_PATH"; then
+    # Keep the pin and its cache together. A lost pin would patch main and
+    # then silently remove the revision from the replacement service.
+    CUR_CHECKPOINT="$(unit_checkpoint_27b "$UNIT_PATH")" ||
+      die "Cannot keep this 27B command. Check --model-path and --revision or choose an explicit MODEL_CHOICE to replace it."
+    IFS='|' read -r CUR_MODEL CUR_REV CUR_HF <<< "$CUR_CHECKPOINT"
+  else
+    CUR_HF="$(unit_hf_cache "$UNIT_PATH")"
+  fi
   if [ -z "$_ENV_MODEL_CHOICE" ] && [ "$RECOMMENDED" -eq 0 ] && [ -n "$CUR_MODEL" ] && [ "$CUR_MODEL" != "$MODEL_REPO" ]; then
     case "$CUR_MODEL" in
       "$STOCK_REPO")  MODEL_CHOICE=stock;          MODEL_REPO="$STOCK_REPO";  MODEL_REV="${_ENV_MODEL_REV:-$STOCK_REV}" ;;
@@ -2770,7 +2775,7 @@ claude_local_launcher(){
 cockpit_runs_older(){   # its files: those step 10 compares (dashboard/install-dashboard.sh), its code and what it loads once
   [ -f /etc/systemd/system/qwen38-dashboard.service ] \
     && grep -qF "$REPO_DIR/dashboard/cockpit.py" /etc/systemd/system/qwen38-dashboard.service \
-    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/clients/oc-mistral-5-nano.py" "$REPO_DIR/clients/oc-muse-glimmer.py" \
+    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/lanes/checkpoint_27b.py" "$REPO_DIR/clients/oc-mistral-5-nano.py" "$REPO_DIR/clients/oc-muse-glimmer.py" \
          "$REPO_DIR/clients/oc-fit-limits.py" "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" \
          "$REPO_DIR/lanes/conformity.py" "$REPO_DIR/lanes/boxmem.py" "$REPO_DIR/lanes/lane_registry.py" "$REPO_DIR/CHANGELOG.md"
 }
@@ -3467,9 +3472,10 @@ apply_context_configs(){
   if [ "$CONTEXT_MODE" = "1m" ]; then
     # Both configs must carry the YaRN patch (target AND draft, or the draft
     # crashes at load). Idempotent; originals backed up as config.json.pre-yarn.
-    # A kept custom model has no known pin: its newest cached snapshot is patched.
+    # A custom model can have its own revision. Match the retained
+    # --revision and the cockpit's default branch lookup when unpinned.
     if [ "$KEEP_MODEL_VERBATIM" -eq 1 ]; then
-      python3 "$REPO_DIR/lanes/patch-yarn.py" "$HF_CACHE" "$MODEL_REPO" || die "YaRN patch failed on the target model"
+      python3 "$REPO_DIR/lanes/patch-yarn.py" "$HF_CACHE" "$MODEL_REPO" "${CUR_REV:-}" --kept || die "YaRN patch failed on the target model"
     else
       python3 "$REPO_DIR/lanes/patch-yarn.py" "$HF_CACHE" "$MODEL_REPO" "$MODEL_REV" || die "YaRN patch failed on the target model"
     fi
@@ -3503,7 +3509,7 @@ apply_context_configs(){
     fi
     if [ "$LANE" = "27b" ]; then
       if [ "$KEEP_MODEL_VERBATIM" -eq 1 ]; then
-        python3 "$REPO_DIR/lanes/patch-yarn.py" --restore "$HF_CACHE" "$MODEL_REPO" || die "YaRN restore failed on the kept model"
+        python3 "$REPO_DIR/lanes/patch-yarn.py" --restore "$HF_CACHE" "$MODEL_REPO" "${CUR_REV:-}" --kept || die "YaRN restore failed on the kept model"
       else
         python3 "$REPO_DIR/lanes/patch-yarn.py" --restore "$HF_CACHE" "$MODEL_REPO" "$MODEL_REV" || die "YaRN restore failed on the target model"
       fi

@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import unittest
 __import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
-from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
+from layout import mkfile, place, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TEXT = (REPO / "install.sh").read_text()
@@ -39,6 +39,7 @@ def box(context_length):
     text = text.replace(STEP1, 'echo "PAST THE REFUSALS"; exit 0\n' + STEP1, 1)
     (d / "install.sh").write_text(text)
     (mkfile(d / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text())   # sourced by the scripts since v1.30
+    place(d, "checkpoint_27b.py")
     (d / "install.sh").chmod(0o755)
     (d / "bin").mkdir()
     (d / "bin/systemctl").write_text(

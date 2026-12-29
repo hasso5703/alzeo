@@ -19,7 +19,7 @@ import tempfile
 import time
 import unittest
 __import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
-from layout import mkfile, where  # noqa: E402  (v1.64.2: each file in its role's folder)
+from layout import mkfile, place, where  # noqa: E402  (v1.64.2: each file in its role's folder)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import installer_wall as wall  # noqa: E402
@@ -156,6 +156,7 @@ def converge(units, enabled, env, home=None):
     copy.chmod(0o755)
     # the library install.sh sources from its own directory (since v1.30), units redirected too
     (mkfile(copy.parent / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text().replace("/etc/systemd/system", str(unit_dir)))
+    place(copy.parent, "checkpoint_27b.py")
     home = home or tmp("lane-home-")
     fenv, record = wall.fenced_env(home=home, enabled=enabled, **env)
     r = subprocess.run([str(copy)], capture_output=True, text=True, env=fenv, cwd=wall.cwd(), timeout=60)
@@ -359,6 +360,7 @@ class TheEmbeddingsLaneIsNoBootLane(unittest.TestCase):
         copy.write_text(TEXT.replace(at, probe + at, 1).replace(wall.UNITS, f"{unit_dir}/"))
         copy.chmod(0o755)
         (mkfile(copy.parent / where("lanes.sh"))).write_text((REPO / "lanes/lanes.sh").read_text().replace("/etc/systemd/system", str(unit_dir)))
+        place(copy.parent, "checkpoint_27b.py")
         fenv, _record = wall.fenced_env(home=tmp("lane-home-"), enabled=enabled, **SHARED)
         r = subprocess.run([str(copy)], capture_output=True, text=True, env=fenv, cwd=wall.cwd(), timeout=60)
         out = r.stdout + r.stderr
@@ -839,6 +841,8 @@ class TheOtherTextLaneOnDemand(unittest.TestCase):
             with self.subTest(units_only=units_only, choice=choice):
                 (t / "calls").unlink(missing_ok=True)
                 script = (f"set -euo pipefail\nRECOMMENDED=0\ndie(){{ echo DIE; exit 1; }}\nUNITS_ONLY={units_only}; LANE=27b; CONTEXT_MODE=1m; KEEP_MODEL_VERBATIM=0\n"
+                          # The extracted function normally gets this initial value from lanes.sh.
+                          'unit_install_context=0\n'
                           f'MODEL_CHOICE={choice}; REPO_DIR=/r; HF_CACHE=/hf; MODEL_REPO=m; MODEL_REV=1; DRAFT2_REPO=d; DRAFT2_REV=2\n{fn}apply_context_configs\n')
                 r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30, env={"PATH": f"{t}:/usr/bin:/bin"})
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -946,7 +950,7 @@ class TheParentStartsIt(unittest.TestCase):
                 f"[Service]\nExecStart=/usr/bin/docker run --rm \\\n  -v {hf}:/root/.cache/huggingface \\\n  {self.IMG_27B} \\\n"
                 "  python3 -m sglang.launch_server \\\n    --model-path org/27b --tp-size 1 \\\n"
                 "    --speculative-algorithm DFLASH --speculative-draft-model-path org/draft \\\n"
-                "    --speculative-draft-model-revision " + "d" * 40 + " \\\n")
+                "    --speculative-draft-model-revision " + "d" * 40 + " --port 30000\n")
         if ready_27b or image_27b:
             present.append(self.IMG_27B)
         if ready_27b:

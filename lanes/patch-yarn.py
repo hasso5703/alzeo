@@ -15,10 +15,11 @@ would otherwise crash at load on the patched config: the target claims
 config.json and consumes it; with no backup and an unpatched config it is a
 no-op. --check reports without touching anything.
 
-Usage: patch-yarn.py [--restore | --check] <hf_cache_dir> <repo_id> [revision]
-When a revision is given (sha or ref name), that exact cached snapshot is
-used; otherwise the newest one is (same selection rules as
-patch-template.py). Exit codes: 0 clean (patched, restored, or not patched),
+Usage: patch-yarn.py [--restore | --check] <hf_cache_dir> <repo_id> [revision [--kept]]
+Prefer the requested SHA or ref. Normally a missing revision falls back to
+the newest snapshot. For a kept custom checkpoint require a matching pin.
+An empty pin in that mode selects main, or the only cached config if
+there is no main ref. Exit codes: 0 clean (patched, restored, or not patched),
 2 patched with a backup waiting (--check only), 3 patched with no backup
 (the cache was hand-patched: re-download that checkpoint's config.json).
 Field-tested on the reference box since 2026-08-22: a
@@ -27,6 +28,7 @@ Field-tested on the reference box since 2026-08-22: a
 import glob
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -34,18 +36,27 @@ YARN_WINDOW = 1010000
 NATIVE_WINDOW = 262144
 
 
-def resolve_snapshot(hf_cache: str, repo: str, revision: str | None) -> str:
+def resolve_snapshot(hf_cache: str, repo: str, revision: str | None, kept=False) -> str:
     repo_dir = f"{hf_cache}/hub/models--{repo.replace('/', '--')}"
+    if kept and not revision and os.path.lexists(f"{repo_dir}/refs/main"):
+        revision = "main"
     if revision:
         ref_file = f"{repo_dir}/refs/{revision}"
-        if os.path.isfile(ref_file):  # ref name (e.g. 'main') -> resolve to the sha
-            revision = open(ref_file, encoding="utf-8").read().strip()
+        # A full Hub commit already identifies the snapshot. Only names
+        # (for example main or release/v1) go through refs/.
+        if not re.fullmatch(r"[a-f0-9]{40}", revision) and os.path.isfile(ref_file):
+            with open(ref_file, encoding="utf-8") as ref:
+                revision = ref.read().strip()
         cand = f"{repo_dir}/snapshots/{revision}/config.json"
         if os.path.isfile(cand):
             return cand
+        if kept:
+            sys.exit(f"missing config.json for the kept snapshot of {repo}. Cache that revision before retrying")
         print(f"note: pinned revision {revision[:12]} has no config.json snapshot, "
               "falling back to the newest one")
-    hits = glob.glob(f"{repo_dir}/snapshots/*/config.json")
+    hits = glob.glob(f"{glob.escape(repo_dir)}/snapshots/*/config.json")
+    if kept and len(hits) > 1:
+        sys.exit(f"ambiguous cached snapshots for {repo}. Restore the main ref or pin the intended revision")
     if not hits:
         sys.exit(f"cached config.json not found for {repo} under {hf_cache}. Run the checkpoint download first")
     return max(hits, key=os.path.getmtime)
@@ -61,11 +72,14 @@ def main() -> None:
     mode = "patch"
     if args and args[0] in ("--restore", "--check"):
         mode = args.pop(0)[2:]
+    kept = len(args) == 4 and args[-1] == "--kept"
+    if kept:
+        args.pop()
     if len(args) not in (2, 3):
         sys.exit(__doc__)
     hf_cache, repo = args[0], args[1]
     revision = args[2] if len(args) == 3 else None
-    path = resolve_snapshot(hf_cache, repo, revision)
+    path = resolve_snapshot(hf_cache, repo, revision, kept)
     with open(path, encoding="utf-8") as f:
         config = json.load(f)
     backup = path + ".pre-yarn"

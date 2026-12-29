@@ -94,6 +94,7 @@ def walled(script="install.sh", at=None, after=False, units=None):
     if units != REAL_UNITS:
         lanes = lanes.replace("/etc/systemd/system", str(units))
     put("lanes.sh", lanes)
+    put("checkpoint_27b.py", (REPO / "lanes/checkpoint_27b.py").read_text())
     # and the fetch they run (since v1.31), which they check is there before mounting it
     put("ckpt-fetch.py", (REPO / "lanes/ckpt-fetch.py").read_text())
     # and conformity.py (since v1.36.0), which the convergence asks whether an installed value

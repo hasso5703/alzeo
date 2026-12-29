@@ -1,5 +1,7 @@
 """Kill the publishing shell, then ask a fresh lane-head whether the engine may start."""
+import hashlib
 import json
+import os
 import signal
 import subprocess
 import tempfile
@@ -67,11 +69,12 @@ LANE=27b; UNIT_NAME=qwen38-sglang.service; UNIT_TPL=stub; RENDERED=()
 KEEP_MODEL_VERBATIM=0; UNITS_ONLY=0; NO_SERVICE=0; CONTEXT_MODE=native
 MODEL_CHOICE=stock; MODEL_REPO=org/old; MODEL_REV=abc; DRAFT2_REPO=org/draft; DRAFT2_REV=abc
 unit_render_begin "$SGL_UNIT_PATH"
-render_tpl(){ sed 's/1010000/262144/' "$SGL_UNIT_PATH"; }
+render_tpl(){ sed 's/1010000/262144/; s/engine:old/engine:new/' "$SGL_UNIT_PATH"; }
 forget_run_mark(){ :; }
 forget_sudo_keeper(){ :; }
 python3(){
   case "$1" in
+    -IB) [[ "$2" == */checkpoint_27b.py ]] || die "unexpected reader"; command python3 "$@" ;;
     */patch-template.py) return 0 ;;  # template_prepare seeded the unchanged template
     */patch-yarn.py)
       command python3 -IB "$@" || exit 91
@@ -81,6 +84,19 @@ python3(){
 }
 ''' + section(INSTALL, "# One patched template per engine file name:", "# ── The other text lane") + section(
     INSTALL, 'TMP_UNIT="$(mktemp)"; RENDERED+=', "# Cross-engine switch:")
+
+
+# Read the installed target exactly as install.sh does, including the argument
+# later rendered in ExecStart. Do not seed CUR_REV in these tests.
+SELECT_27B = r'''
+PORT=30000; _ENV_PORT=""; _ENV_HF_CACHE=""; _ENV_MODEL_CHOICE="$1"; RECOMMENDED="$2"; INSTALLED_CHOICE=27b
+STOCK_REPO=org/stock; UNC_REPO=org/unc; FP8_REPO=org/fp8; UNCFP8_REPO=org/uncfp8
+ARETE_REPO=org/arete; DAISYROSE_REPO=org/daisy; MODEL_REPO="$STOCK_REPO"; MODEL_REV=stock
+if false; then :
+''' + section(INSTALL, 'elif [ "$INSTALLED_CHOICE" = "27b" ]; then\n  UNIT_PATH=', '  # Same promise for the drafter:'
+) + '\nfi\n' + section(INSTALL, 'if [ -n "$INSTALLED_CHOICE" ]; then\n  if [ -z "$_ENV_PORT" ]',
+                       '  # The same promise the context mode gets') + '\nfi\n' + section(
+    INSTALL, 'if [ "$KEEP_MODEL_VERBATIM" -eq 1 ]; then\n  MODEL_REV_ARGS=', '# The 27B lane serves')
 
 
 class OlderUnit(unittest.TestCase):
@@ -373,12 +389,16 @@ class PairCrashRecovery(unittest.TestCase):
         self.preflight(FLASH, 0)
         self.preflight(SGL, 78)
 
-    def context_run(self, before="", end="", expect=0):
+    def context_run(self, before="", end="", expect=0, expand=False):
         script = CONTEXT_CRASH.replace('kill -KILL "$BASHPID"', ":") + end
+        if expand:
+            script = script.replace("CONTEXT_MODE=native", "CONTEXT_MODE=1m").replace(
+                "s/1010000/262144/", "s/262144/1010000/")
         script = script.replace("unit_render_begin \"$SGL_UNIT_PATH\"", before + 'unit_render_begin "$SGL_UNIT_PATH"')
         result = subprocess.run(["bash", "-c", script], cwd=self.home, env=self.env,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, expect, result.stdout + result.stderr)
+        return result
 
     def test_pending_context_change_leaves_both_configs_and_service_alone(self):
         unit, configs = self.context_fixture()
@@ -413,6 +433,253 @@ class PairCrashRecovery(unittest.TestCase):
         self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in configs], [262144, 262144])
         self.assertEqual(template.read_text(), "custom template\n")
         self.assertEqual((template.stat().st_ino, template.stat().st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+
+    def custom_snapshots(self):
+        unit, (target, draft) = self.context_fixture()
+        newer = target.parent.with_name("another")
+        newer.mkdir()
+        foreign = newer / "config.json"
+        foreign.write_bytes(target.read_bytes())
+        (newer / "config.json.pre-yarn").write_bytes((target.parent / "config.json.pre-yarn").read_bytes())
+        os.utime(target, (100, 100))
+        return unit, target, draft, foreign
+
+    def select_27b(self, unit, args, model="org/old", choice="", recommended="0", expect=0):
+        unit.write_text(
+            "# Example --model-path org/other --revision another\n[Service]\n"
+            "Environment=EXAMPLE='--revision main'\n"
+            "ExecStartPre=/bin/true --revision another\n"
+            f"ExecStart=/bin/bash -c 'exec python3 -m sglang.launch_server \\\n"
+            "  ; Example --revision another\n"
+            f"  --model-path {model} {args} --speculative-draft-model-revision another'\n")
+        script = COMMON + 'KEEP_MODEL_VERBATIM=0\n' + SELECT_27B + '\necho "$MODEL_REPO|$MODEL_REV_ARGS"\n'
+        r = subprocess.run(["bash", "-c", script, "x", choice, recommended], cwd=self.home, env=self.env,
+                           capture_output=True, text=True, timeout=5, check=False)
+        self.assertEqual(r.returncode, expect, r.stdout + r.stderr)
+        return r.stdout.splitlines()[-1] if r.stdout else ""
+
+    def test_install_retains_the_real_27b_revision(self):
+        for arg, rev in (("--revision abc", "abc"), ("--revision  abc", "abc"), ("--revision\tabc", "abc"),
+                         ("--revision=abc", "abc"), ('--revision "release/v1.0"', "release/v1.0"), ("", "")):
+            with self.subTest(arg=arg):
+                self.assertEqual(self.select_27b(self.home / SGL, arg), "org/old|" + (f"--revision {rev}" if rev else ""))
+
+    def test_unreproducible_27b_checkpoint_needs_an_explicit_replacement(self):
+        unit = self.home / SGL
+        for arg in ("--revision", "--revision=", "--revision $REV", "--revision ../other", "--revision a --revision b"):
+            with self.subTest(arg=arg):
+                self.select_27b(unit, arg, expect=90)
+        self.select_27b(unit, "", model="/models/local", expect=90)
+        self.assertEqual(self.select_27b(unit, "", model="/models/local", choice="stock"), "org/stock|--revision stock")
+        self.assertEqual(self.select_27b(unit, "--revision $REV", recommended="1"), "org/stock|--revision stock")
+
+    def test_pending_probe_reads_the_generated_27b_command(self):
+        unit = self.home / SGL
+        config = self.home / ".config/qwen38"
+        config.mkdir(parents=True)
+        for file in ("sglang-start.py", "sglang-start.sh"):
+            (config / file).touch()
+        for variant in ("", "-1m", "-64"):
+            with self.subTest(template=variant or "native"):
+                service = (ROOT / f"systemd/qwen38-sglang{variant}.service.template").read_text()
+                cache = self.home / "mounted"
+                service = (service.replace("__HOME__", str(self.home)).replace("__HF_CACHE__", str(cache))
+                           .replace("__MODEL__", "org/old")
+                           .replace("__MODEL_REV_ARGS__", "--revision=release/v1"))
+                unit.write_text("# -v /other:/root/.cache/huggingface --revision main\n" + service)
+                script = COMMON + """
+docker_probe(){ die "unexpected probe"; }
+engine_image(){ :; }
+draft_in_cache(){ return 0; }
+ckpt_cached(){ echo "$1|$2"; }
+unit_needs "$SGL_UNIT_PATH"
+engine_image(){ echo fixture; }
+docker(){ [[ "$*" == "image inspect fixture" ]]; }
+text_lane_prepared 27b
+"""
+                result = subprocess.run(["bash", "-c", script], cwd=self.home, env=self.env, capture_output=True,
+                                        text=True, timeout=5, check=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [f"{cache}/hub/models--org--old|release/v1"] * 2)
+
+    def test_real_27b_selection_restores_the_pin_when_main_is_another_snapshot(self):
+        unit, target, draft, foreign = self.custom_snapshots()
+        unit.write_text("# Example --revision another\n" + unit.read_text().replace("--revision abc", "--revision=abc"))
+        refs = target.parents[2] / "refs"
+        refs.mkdir()
+        (refs / "main").write_text("another")
+        self.context_run('set -- "" 0\n' + SELECT_27B, end='unit_pair_finish "$UNIT_NAME"\n')
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in (target, draft, foreign)],
+                         [262144, 262144, 1010000])
+
+    def test_custom_restore_uses_the_installed_pin_over_a_newer_snapshot(self):
+        _, target, draft, foreign = self.custom_snapshots()
+        self.context_run("KEEP_MODEL_VERBATIM=1; CUR_REV=abc\n", end='unit_pair_finish "$UNIT_NAME"\n')
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in (target, draft, foreign)],
+                         [262144, 262144, 1010000])
+
+    def test_a_missing_kept_revision_never_patches_a_different_model_snapshot(self):
+        unit, target, draft, foreign = self.custom_snapshots()
+        unit.write_text(unit.read_text().replace("--revision abc", "--revision gone"))
+        files = [unit, target, draft, foreign]
+        before = [f.read_bytes() for f in files]
+        self.context_run("KEEP_MODEL_VERBATIM=1; CUR_REV=gone\n", expect=91)
+        self.assertEqual([f.read_bytes() for f in files], before)
+        self.preflight(SGL, 78)
+
+    def test_expanding_a_custom_model_only_patches_its_served_snapshot_and_draft(self):
+        unit, target, draft, foreign = self.custom_snapshots()
+        unit.write_text(unit.read_text().replace("1010000", "262144"))
+        for config in (target, draft, foreign):
+            config.with_name("config.json.pre-yarn").replace(config)
+        os.utime(target, (100, 100))
+        untouched = foreign.read_bytes()
+        self.context_run("KEEP_MODEL_VERBATIM=1; CUR_REV=abc\n", end='unit_pair_finish "$UNIT_NAME"\n', expand=True)
+        self.assertIn("--context-length 1010000", unit.read_text())
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in (target, draft)],
+                         [1010000, 1010000])
+        self.assertEqual(foreign.read_bytes(), untouched)
+        self.assertFalse(foreign.with_name("config.json.pre-yarn").exists())
+
+    def test_custom_restore_without_a_pin_checks_the_main_ref_before_falling_back(self):
+        unit, target, draft, foreign = self.custom_snapshots()
+        unit.write_text(unit.read_text().replace(" --revision abc", ""))
+        refs = target.parents[2] / "refs"
+        refs.mkdir()
+        (refs / "main").write_text("abc")
+        self.context_run("KEEP_MODEL_VERBATIM=1; CUR_REV=''\n", end='unit_pair_finish "$UNIT_NAME"\n')
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in (target, draft, foreign)],
+                         [262144, 262144, 1010000])
+
+    def test_custom_installer_can_resume_a_committed_cockpit_wait(self):
+        unit, configs = self.context_fixture()
+        template = self.cfg / "chat-template-sglang.jinja"
+        before = template.stat()
+        marker = self.cfg / (".start-" + SGL) / "applying"
+        marker.mkdir(parents=True)
+        candidate = self.cfg / "pending" / SGL
+        candidate.parent.mkdir(exist_ok=True)
+        base = candidate.with_name(SGL + ".base")
+        proof = hashlib.sha256(unit.read_bytes()).hexdigest() + "\n"
+        keep = "KEEP_MODEL_VERBATIM=1\n"
+
+        candidate.write_bytes(unit.read_bytes())
+        base.write_text(proof)
+        # The command alone does not establish which template was committed.
+        self.context_run(keep, expect=1)
+        before_bytes = template.read_bytes()
+        digest = hashlib.sha256(before_bytes).hexdigest()
+        verified = marker / "verified" / ("kept-" + hashlib.sha256(f"org/old\0{digest}\0".encode()).hexdigest())
+        verified.mkdir(parents=True)
+        template.write_text("unexpected template\n")
+        refused = self.context_run(keep, expect=1)
+        self.assertIn("chat-template-sglang.jinja", refused.stderr)
+        self.assertIn("restore", refused.stderr)
+        self.assertEqual(template.read_text(), "unexpected template\n")
+        template.write_bytes(before_bytes)
+        os.utime(template, ns=(before.st_mtime_ns, before.st_mtime_ns))
+
+        # A partial or different update is not a committed cockpit pair.
+        for data, digest in ((unit.read_bytes(), "applying\n" + proof),
+                             (b"[Service]\nExecStart=/bin/false\n", proof),
+                             (unit.read_bytes(), "0" * 64 + "\n")):
+            candidate.write_bytes(data)
+            base.write_text(digest)
+            self.context_run(keep, expect=1)
+            self.assertTrue(verified.is_dir())
+        base.write_text(proof)
+        for extra in ("UNITS_ONLY=1", "MODEL_REPO=org/another"):
+            self.context_run(keep + extra + "\n", expect=1)
+        (marker / "unknown").touch()
+        self.context_run(keep, expect=1)
+        (marker / "unknown").unlink()
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in configs], [1010000, 1010000])
+        self.preflight(SGL, 78)
+
+        self.context_run(keep, end='unit_pair_finish "$UNIT_NAME"\n')
+        self.preflight(SGL, 0)
+        self.assertFalse(marker.exists() or candidate.exists() or base.exists())
+        self.assertEqual((template.stat().st_ino, template.stat().st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+        self.assertEqual([json.loads(p.read_text())["max_position_embeddings"] for p in configs], [262144, 262144])
+
+    def check_custom_wait_with_missing_image(self, interruption):
+        unit, configs = self.context_fixture()
+        # Include the cache and the private template that the cockpit uses to
+        # recognize this command as a custom checkpoint.
+        unit.write_text(unit.read_text().replace("/bin/true", f"/bin/true -v {self.home}/hf:/root/.cache/huggingface "
+                                                 "engine:old --chat-template /out/chat-template-sglang.jinja"))
+        template = self.cfg / "chat-template-sglang.jinja"
+        digest = hashlib.sha256(template.read_bytes()).hexdigest()
+        marker = self.cfg / (".start-" + SGL) / "applying"
+        key = "kept-" + hashlib.sha256(f"org/old\0{digest}\0".encode()).hexdigest()
+        owner = "installer" if interruption == "timeout" else "verified"
+        (marker / owner / key).mkdir(parents=True)
+        if interruption == "retry":
+            # A committed Load was killed immediately after handing back its proof.
+            (marker / "verified").rename(marker / "installer")
+            owner = "installer"
+        candidate = self.cfg / "pending" / SGL
+        candidate.parent.mkdir()
+        base = candidate.with_name(SGL + ".base")
+        needs = candidate.with_name(SGL + ".needs")
+        files = [unit, template, candidate, base, needs, *configs]
+
+        # A new command lacks its image. Let unit_put_waits and unit_pending_put
+        # run for real, both with and without a change to the files beside the unit.
+        keep = "KEEP_MODEL_VERBATIM=1\nPENDING_PUT=1\n"
+        missing = 'unit_needs(){ if grep -q engine:new "$1"; then echo "image engine:new"; fi; }\n'
+        for previous in ("new", "old"):
+            with self.subTest(previous=previous):
+                # A timed-out install may still write its distinct candidate later.
+                command = unit.read_bytes()
+                if interruption == "timeout":
+                    command = command.replace(b"engine:old", b"engine:pending")
+                candidate.write_bytes(command)
+                base.write_text(hashlib.sha256(unit.read_bytes()).hexdigest() + "\n")
+                needs.write_text(f"image engine:{previous}\n")
+                before = [f.read_bytes() for f in files]
+                result = self.context_run(keep + missing, expect=1)
+                self.assertEqual([f.read_bytes() for f in files], before)
+                self.assertTrue((marker / owner / key).is_dir())
+                if owner == "verified":
+                    self.assertIn("retry the Load", result.stderr)
+                else:
+                    self.assertIn("image engine:new", result.stderr)
+                    self.assertIn("./install.sh --with-27b", result.stderr)
+                self.preflight(SGL, 78)
+
+        # Once the command can go live, the installer may still finish the repair.
+        self.context_run(keep + 'unit_needs(){ :; }\n', end='unit_pair_finish "$UNIT_NAME"\n')
+        self.assertIn("engine:new", unit.read_text())
+        self.assertIn("--context-length 262144", unit.read_text())
+        self.assertFalse(any(f.exists() for f in (marker, candidate, base, needs)))
+        self.preflight(SGL, 0)
+
+    def test_missing_image_cannot_replace_a_verified_cockpit_wait(self):
+        self.check_custom_wait_with_missing_image("reload")
+
+    def test_missing_image_preserves_a_timed_out_custom_install(self):
+        self.check_custom_wait_with_missing_image("timeout")
+
+    def test_missing_image_preserves_an_interrupted_custom_load_retry(self):
+        self.check_custom_wait_with_missing_image("retry")
+
+    def test_stock_repair_can_still_stage_an_update_with_a_missing_image(self):
+        unit, configs = self.context_fixture()
+        installer = self.cfg / (".start-" + SGL) / "applying" / "installer"
+        installer.mkdir(parents=True)
+        files = [unit, self.cfg / "chat-template-sglang.jinja", *configs]
+        before = [f.read_bytes() for f in files]
+        self.context_run('PENDING_PUT=1\nunit_needs(){ if grep -q 262144 "$1"; then echo "image new"; fi; }\n',
+                         expect=1)
+        candidate = self.cfg / "pending" / SGL
+        self.assertIn("--context-length 262144", candidate.read_text())
+        self.assertEqual([f.read_bytes() for f in files], before)
+        self.assertTrue(installer.is_dir())
+        self.preflight(SGL, 78)
+        self.context_run('PENDING_PUT=1\nunit_needs(){ :; }\n', end='unit_pair_finish "$UNIT_NAME"\n')
+        self.assertFalse(installer.exists() or candidate.exists())
+        self.preflight(SGL, 0)
 
     def test_units_only_cannot_clear_a_context_interruption(self):
         unit, configs = self.context_fixture()

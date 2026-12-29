@@ -491,7 +491,7 @@ class Prepare(unittest.TestCase):
             f"[Service]\nExecStart=/usr/bin/docker run --rm \\\n  -v {hf}:/root/.cache/huggingface \\\n  -v {cfg}:/out \\\n"
             f"  {img} \\\n  python3 -m sglang.launch_server \\\n"
             f"    --trust-remote-code --context-length 1010000 --model-path {model27} --revision {rev27} \\\n"
-            "    --chat-template /out/chat-template-sglang.jinja \\\n")
+            "    --chat-template /out/chat-template-sglang.jinja --port 30000\n")
         (cfg / "chat-template-sglang.jinja").write_text("{{ x }}")
         snap27 = hf / "hub" / ("models--" + model27.replace("/", "--")) / "snapshots" / rev27
         snap27.mkdir(parents=True)
