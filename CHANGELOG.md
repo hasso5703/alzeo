@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.73.12 (2026-12-29): Safer updates for 27B and Flash-Next
+
+If a 27B or Flash-Next update is interrupted, Alzeo now blocks a restart
+that could pair the new launch command with the wrong chat template.
+
+If the cockpit reports an incomplete update, rerun `./install.sh --with-27b`
+or `./install.sh --with-flash` for the affected lane. Back up any custom
+27B chat template before updating.
+
 ## v1.73.11 (2026-12-28): Long Codex connector names on Nano
 
 Codex CLI could get HTTP 400 at startup when a connector and its tool
