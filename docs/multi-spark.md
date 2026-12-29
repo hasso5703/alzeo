@@ -114,7 +114,11 @@ Only test interruption with disposable traffic. When both counts agree and are p
 you can explicitly interrupt that many requests on that Spark. Review again if a count
 changes. Counts cannot identify the requests. The local proxy temporarily refuses
 new text requests while the old model stops, even if the stop takes more than
-30 seconds. Clients that connect directly to an engine bypass this protection.
+30 seconds. If the stop command fails or times out, Alzeo won't start the next
+model. The proxy keeps refusing new text requests until the stop finishes or
+systemd confirms a stable service with no pending job. If Alzeo can't read
+that state, check the service on the affected Spark. Clients that connect
+directly to an engine bypass this protection.
 
 Keep the cockpit services running. After waiting, a remote switch needs fresh contact
 with the controller before stopping the old model. Clients can see errors during a

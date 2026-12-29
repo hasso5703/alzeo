@@ -366,10 +366,76 @@ class PilotTest(unittest.TestCase):
         self.assertEqual(self.cp.calls, [(Q, "stop")])
         self.assertFalse(self.cp.held)
 
+    def test_failed_client_stays_fenced_until_the_stop_has_no_job(self):
+        # The sampler still reports an active service when systemctl times out.
+        # Only a fresh read of systemd can show its queued or ongoing stop.
+        self.cp.fail = "stop"
+        class Partial(str):
+            ok = False
+
+        readings = iter(["ActiveState=active\nJob=32", "Job=\nActiveState=deactivating",
+                         "", "ActiveState=inactive", "ActiveState=failed\nJob=40",
+                         Partial("ActiveState=inactive\nJob="), "ActiveState=inactive\nJob="])
+        observed = []
+
+        def read(argv, timeout):
+            observed.append((argv, self.cp.held, self.worker.jobs.latest.state))
+            return next(readings)
+
+        cmd = request(self.authorize(), "mistral-5-nano")
+        with patch.object(self.cp, "run", read, create=True), patch.object(self.worker.jobs, "sleep", lambda _: None):
+            self.send(cmd)
+            result = self.worker.done()
+        self.assertEqual((result["state"], result["reason"], result["stop"]), ("failed", "stop_failed", "accepted"))
+        self.assertEqual(observed, [(["systemctl", "show", Q, "--all", "-p", "ActiveState,Job"], True, "failed")] * 7)
+        self.assertEqual(self.cp.calls, [(Q, "stop")])
+        self.assertFalse(self.cp.held)
+
+    def test_missing_receipt_cannot_bypass_an_outstanding_systemd_job(self):
+        cmd = request(self.authorize(), "mistral-5-nano")
+        readings = iter(("ActiveState=deactivating\nJob=8", "ActiveState=inactive\nJob="))
+        observed = []
+
+        def read(argv, timeout):
+            observed.append(self.cp.held)
+            return next(readings)
+
+        self.cp.after = lambda *_: self.cp.JOBS.clear()
+        with patch.object(self.cp, "run", read, create=True), patch.object(self.worker.jobs, "sleep", lambda _: None):
+            self.send(cmd)
+            result = self.worker.done()
+        self.assertEqual((result["state"], result["reason"]), ("failed", "stop_failed"))
+        self.assertEqual(observed, [True, True])
+        self.assertEqual(self.cp.calls, [(Q, "stop")])
+        self.assertFalse(self.cp.held)
+
+    def test_timeout_keeps_the_pin_after_a_worker_failure_and_a_lost_status(self):
+        self.cp.fail = "stop"
+        observed = []
+        cmd = request(self.authorize(), "mistral-5-nano")
+
+        def read(argv, timeout):
+            observed.append(self.cp.held)
+            if len(observed) == 1:
+                raise OSError()
+            if len(observed) == 2:
+                return "ActiveState=deactivating\nJob=60"
+            return "ActiveState=failed\nJob="
+
+        with patch.object(self.cp, "run", read, create=True), patch("spark_jobs.MAX_STOP", 0), \
+                patch.object(self.worker.jobs, "sleep", lambda _: None):
+            self.send(cmd)
+            result = self.worker.done()
+        self.assertEqual((result["state"], result["reason"]), ("failed", "timeout"))
+        self.assertEqual(observed, [True, True, True])
+        self.assertEqual(self.cp.calls, [(Q, "stop")])
+        self.assertFalse(self.cp.held)
+
     def test_stop_failure_keeps_next_start_out_and_releases_gate(self):
         self.cp.fail = "stop"
-        self.send(request(self.authorize(), "mistral-5-nano"))
-        result = self.worker.done()
+        with patch.object(self.cp, "run", return_value="ActiveState=active\nJob=", create=True):
+            self.send(request(self.authorize(), "mistral-5-nano"))
+            result = self.worker.done()
         self.assertEqual((result["state"], result["reason"]), ("failed", "stop_failed"))
         self.assertEqual(self.cp.calls, [(Q, "stop")])
         self.assertFalse(self.cp.held)

@@ -227,6 +227,24 @@ class Jobs:
             raise Halt(row["reason"] or "changed")
         return serving
 
+    def _wait_for_stop_result(self, unit):
+        # A failed systemctl client can leave a stop queued or running in
+        # systemd. The sampler may still predate the attempt. Read both
+        # properties together, including the empty Job, before unpinning.
+        # This worker holds no cockpit locks and will never start a successor.
+        delay = .5
+        while True:
+            try:
+                raw = self.cp.run(["systemctl", "show", unit, "--all", "-p", "ActiveState,Job"], timeout=3)
+                props = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+                if (getattr(raw, "ok", True) and props.get("Job") == ""
+                        and props.get("ActiveState") in ("inactive", "failed", "active")):
+                    return
+            except (OSError, UnicodeError):
+                pass
+            self.sleep(delay)
+            delay = min(5, delay * 2)
+
     def _action(self, change, spec, *, stopping=False):
         # Linearize against revoke, disable and disconnect after all gate I/O.
         # Release the pilot lock as soon as the local scheduler accepts or refuses.
@@ -248,7 +266,13 @@ class Jobs:
             with self.cp.JOBS_MUTEX:
                 current = self.cp.JOBS.get(result["job"])
                 state = current.status if current else None
-            if timed_out or self.clock() >= deadline:
+            expired = timed_out or self.clock() >= deadline
+            if stopping and state not in ("running", "done"):
+                reason = "timeout" if expired else why
+                self._record(change, "failed", reason)
+                self._wait_for_stop_result(spec["params"]["unit"])
+                raise Halt(reason, "failed")
+            if expired:
                 # A waiter timing out cannot cancel a queued unit.stop. Keep the
                 # admission pin until the worker ends, but never start its successor.
                 if not stopping or state != "running":

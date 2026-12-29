@@ -4777,6 +4777,26 @@ class MultiSparkOverview(unittest.TestCase):
         self.assertEqual(r["calls"], 4, r)
         self.assertEqual(r["results"], [[False, False, True]] * 4, r)
 
+    def test_an_unconfirmed_stop_warns_about_paused_traffic(self):
+        r = run(self, self.PILOT + """
+        const card = select.closest('.ms-controls'), notes = [];
+        for (const reason of ['stop_failed', 'timeout']){
+          data.job = {id:'b'.repeat(32), target, state:'failed', reason, stop:'accepted', elapsed:93, own:true};
+          await tick();
+          notes.push(card.querySelector('.ms-progress').textContent);
+        }
+        data.job = {...data.job, stop:'done', reason:'start_failed'};
+        await tick();
+        report({notes, final:card.querySelector('.ms-progress').textContent, calls:actions.length});
+        """)
+        for text in r["notes"]:
+            self.assertIn("New text requests may be paused.", text)
+            self.assertIn("Check Lanes", text)
+        self.assertIn("timed out", r["notes"][1])
+        self.assertIn("previous model was stopped", r["final"])
+        self.assertNotIn("paused", r["final"])
+        self.assertEqual(r["calls"], 0)
+
     def test_consent_is_separate_and_only_the_owner_can_cancel(self):
         r = run(self, self.PILOT + """
         const peer = roster.peers[1];

@@ -307,7 +307,10 @@ const sparkControls = (() => {
     const extra = job.reason && job.state !== job.reason ? ' · ' + errorText(job.reason) : '';
     if (progress(job)) return msg + extra;
     if (job.stop === 'done') return msg + extra + ' The previous model was stopped. Check this Spark.';
-    if (job.stop === 'accepted') return msg + extra + ' A stop was requested. Check this Spark.';
+    if (job.stop === 'accepted'){
+      const status = job.reason === 'timeout' ? 'Stop timed out.' : 'Stop unconfirmed.';
+      return msg + ' · ' + status + ' New text requests may be paused. Check Lanes on this Spark.';
+    }
     return msg + extra;
   }
   function options(row, parts){
