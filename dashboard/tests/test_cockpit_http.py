@@ -429,6 +429,33 @@ class Cookies(Base):
             self.assertEqual(st, 401, f"{raw[:40]!r} authenticated")
 
 
+class SparkPilotEndpoint(Base):
+    def test_sparks_use_the_cockpit_session_and_explicit_opt_in(self):
+        path = "/api/sparks"
+        self.assertEqual(self.req("GET", path)[0], 401)
+        self.assertEqual(self.req("POST", path, {})[0], 401)
+        cookie = self.login()
+        self.assertEqual(json.loads(self.req("GET", path, cookie=cookie)[2]), {"enabled": False})
+        self.assertIsNone(self.cp._SPARK_PILOT)
+        body = {"request": {"op": "enable"}}
+        self.assertEqual(self.req("POST", path, body, cookie=cookie)[0], 403)
+        self.assertIsNone(self.cp._SPARK_PILOT)
+        body["csrf"] = self.csrf(cookie)
+        with mock.patch.dict(sys.modules, {self.cp.__name__: self.cp}):
+            status, _, reply = self.req("POST", path, {**body, "extra": 0}, cookie=cookie)
+            self.assertEqual(status, 400)
+            status, _, reply = self.req("POST", path, body, cookie=cookie)
+            self.assertEqual((status, json.loads(reply)), (409, {"error": "unsupported"}))  # dry run
+            self.assertIsNone(self.cp._SPARK_PILOT.server)
+
+    def test_control_is_disabled_at_global_sign_out(self):
+        cookie = self.login()
+        with mock.patch.object(self.cp, "_SPARK_PILOT") as pilot:
+            status, _, _ = self.req("POST", "/api/logout-all", {"csrf": self.csrf(cookie)}, cookie=cookie)
+            self.assertEqual(status, 200)
+            pilot.close.assert_called_once_with()
+
+
 class Csrf(Base):
     def test_an_action_without_a_token_is_refused(self):
         cookie = self.login()

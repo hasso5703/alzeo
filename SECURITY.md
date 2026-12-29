@@ -203,14 +203,30 @@ certificate pinned in `pair.json`, and the certificate itself must have a pinned
 SHA-256, or the connection ends right after its handshake, before a byte of a
 request is read. The certificate is the pair's only credential: no box holds the
 other's API key, which is also its cockpit's login (root on a box, as above), and
-the pair port takes the generation routes and `GET /v1/models` only (403 for any
-other), admitted to the engine with this box's own key, and `GET /pair/cockpit/state`:
+this box admits generation requests and `GET /v1/models` to its engine with its own
+key. The two cockpit routes stay out of the engine. `GET /pair/cockpit/state` returns
 a summary of this box (its name in the pair, what serves, its lanes' units, memory, CPU,
 GPU, the job under way, the version, why its cockpit does not answer when it does not,
 the time), which the proxy reads from its own cockpit with its own key, never relayed
 whole, and keeps 2 s, so the other box's reads cost this one a cockpit read every 2 s
-at most. What a box takes from the other (its list of models, its summary) is rebuilt
-field by field, each of its type: nothing nested, no NaN, comes through. A request the
+at most. The receiving proxy rebuilds each model list and summary field by field.
+
+The Multi-Spark beta uses `POST /pair/cockpit/lanes/v1` on the same pair port.
+The proxy supplies the authenticated peer identity to a same-user Linux socket.
+Controls start off. To change text models, both cockpits must enable controls
+and the owner of the receiving Spark must approve the request from that peer.
+Approval applies to the whole controlling cockpit, in one direction, for at most
+four hours. Any signed-in operator there can request a change, including an
+interruption of a confirmed number of requests. Only grant it to a machine
+whose operators you trust. Revocation prevents further dispatch. It cannot
+recall a unit command already accepted. A pending change requires contact with
+the controlling cockpit. Each machine checks its own installed text units,
+capacity, availability and load. A peer can neither submit an arbitrary
+command nor install or edit a model through this route. The short-lived
+`/proxy/spark-gate` reservation is local to the serving machine. Direct
+engine clients are outside that proxy reservation.
+
+A request the
 other box sends on never names the engine's request id, nor does a client of a listed
 key (below), in a header (`x-override-rid`, vLLM's `X-Request-Id`) or in any form an
 engine reads one from a body: "rid" (written with escapes too), "request_id", the

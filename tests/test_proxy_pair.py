@@ -262,7 +262,8 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
             with self.subTest(route=f"{method} {path}"):
                 st, out, _ = self.tls_call(self.pport1, path, {} if method != "GET" else None, method=method)
                 self.assertEqual(st, 403, out[:300])
-                self.assertIn("takes the generation routes and GET /v1/models only", json.loads(out)["error"]["message"])
+                self.assertIn("generation requests, GET /v1/models and the paired cockpit routes only",
+                              json.loads(out)["error"]["message"])
         self.assertEqual(self.E1.seen, [], "none reached the engine")
         st, out, _ = self.tls_call(self.pport1, "/v1/messages/count_tokens", self.chat("qwen3.8-27b"))
         self.assertEqual(st, 200, out[:300])
@@ -1095,8 +1096,89 @@ class TwoBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         self.assertEqual(Ornith.seen, [], "Ornith is never asked a request for Flash")
 
 
+class PairedCockpitPilot(PairFixture, unittest.TestCase):
+    """A test receiver over the real pair transport. No model or service action."""
+    INPROC = True
+
+    def test_connections_require_a_separate_receiver_and_report_the_direct_peer(self):
+        sys.path.insert(0, str(REPO / "dashboard"))
+        try:
+            import spark_transport as pilot
+        finally:
+            sys.path.pop(0)
+        path = self.home1 / ".config/qwen38/pair.json"
+        other = self.home2 / ".config/qwen38/pair.json"
+        writer = pilot.Links(REPO / "servers/keepalive-proxy.py", other)
+        pin = ident("spark1")[1]
+        self.assertEqual(writer.peers(), {"spark1": pin})
+        with self.assertRaises(pilot.Unavailable) as cm:
+            writer.call("spark1", pin, {"op": "status"})
+        self.assertEqual(cm.exception.reason, "unavailable")
+
+        seen = []
+
+        def handle(peer, fingerprint, msg):
+            seen.append((peer, fingerprint, msg))
+            return {"status": "pending", "version": 1}
+
+        receiver = pilot.Receiver(path, handle)
+        try:
+            body = {"op": "status"}
+            self.assertEqual(writer.call("spark1", pin, body), {"status": "pending", "version": 1})
+            self.assertEqual(seen, [("spark2", ident("spark2")[1], body)])
+            self.assertFalse(self.E1.seen or self.E2.seen)
+        finally:
+            receiver.close()
+
+
 class EightBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
     """Seven direct peers, one entry. Eight real proxies, each serving a different fake engine."""
+
+    MODELS = (("qwen3.8-27b",), ("mistral-5-nano",))
+
+    def pilot_starts(self, homes, handlers, models):
+        """Real pair connections and pilot code, simulated systemd and GPU."""
+        from concurrent.futures import ThreadPoolExecutor
+        sys.path.insert(0, str(REPO / "dashboard/tests"))
+        try:
+            from spark_fixture import Box, machine, mock_counts, request
+            from spark_transport import Links, Receiver
+            from test_spark_lanes import LANES, TEXT
+        finally:
+            sys.path.remove(str(REPO / "dashboard/tests"))
+        network = {}
+        lanes = ["27b", "mistral-5-nano", "ornith-122b", "nemotron",
+                 "kolibri", "lfm3", "inkling", "qwen4-35b"]
+        for i, (home, handler) in enumerate(zip(homes, handlers, strict=True), 1):
+            links = Links(REPO / "servers/keepalive-proxy.py", home / ".config/qwen38/pair.json")
+            cp = machine(*TEXT)
+            handler.served.clear()
+
+            def publish(unit, verb, engine=handler):
+                self.assertEqual(verb, "start")
+                found = next(lane for lane, u in TEXT.items() if u == unit)
+                engine.served[:] = [LANES[found]["served"]]
+
+            cp.after = publish
+            box = Box(f"spark{i}", network, cp, links, Receiver)
+            self.addCleanup(box.close)
+            box.enable()
+        first, *peers = network.values()
+        self.assertEqual(len(peers), 7)
+        with mock_counts(), ThreadPoolExecutor(max_workers=8) as pool:
+            facts = [first.pilot.status()["local"], *pool.map(first.accept, peers)]
+            starts = [pool.submit(first.local, "run", **request(facts[0], lanes[0]))]
+            for i, peer in enumerate(peers, 1):
+                starts.append(pool.submit(first.send, peer.name, "run", **request(facts[i], lanes[i])))
+            for start in starts:
+                self.assertNotIn("error", start.result())
+            for box, lane in zip(network.values(), lanes, strict=True):
+                self.assertEqual(box.done()["state"], "ready")
+                self.assertEqual(box.cp.calls, [(TEXT[lane], "start")])
+            for lane, msg in zip(lanes[1:], pool.map(first.send, list(network)[1:]), strict=True):
+                self.assertEqual(msg["data"]["lane"], TEXT[lane])
+        self.assertEqual([e.served for e in handlers], [[m] for m in models])
+        return first
 
     def test_eighth_box_is_reachable_even_if_an_earlier_peer_goes_offline(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -1104,6 +1186,7 @@ class EightBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
         models = [self.MODELS[0][0], self.MODELS[1][0], "ornith-1.5-122b", "nemotron-3.5-bolt",
                   "kolibri-1", "lfm3-1.7b", "inkling-2-mini", "qwen4-35b-a3b"]
         handlers = [self.E1, self.E2]
+        homes = [self.home1, self.home2]
         entry = self.home1 / ".config/qwen38"
         peers = json.loads((entry / "pair.json").read_text())["peers"]
         for i, model in enumerate(models[2:], 3):
@@ -1114,6 +1197,7 @@ class EightBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
             threading.Thread(target=engine.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
             self.engines.append(engine)
             home = self.home(self.tmp / name, f"test-box-{i}", None, who=name)
+            homes.append(home)
             back = peer_entry(home / ".config/qwen38", "spark1", self.pport1)
             self.start_proxy(home, engine, name)
             if i == 3:
@@ -1133,6 +1217,7 @@ class EightBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
             self.assertEqual(status, 200, answer[:300])
             self.assertIn(f"from spark{models.index(model) + 1}".encode(), answer)
 
+        first = self.pilot_starts(homes, handlers, models)
         expected = [(f"spark{i}", model) for i, model in enumerate(models, 1)]
         self.assertTrue(_until(lambda: listing() == expected, 15), listing())
         with ThreadPoolExecutor(max_workers=8) as workers:
@@ -1142,6 +1227,8 @@ class EightBoxesBehindOneEndpoint(PairFixture, unittest.TestCase):
 
         third.terminate()
         third.wait(timeout=10)
+        self.assertEqual(first.send("spark3"), {"error": "offline"})
+        self.assertEqual(first.send("spark8")["status"], "connected")
         remaining = expected[:2] + expected[3:]
         self.assertTrue(_until(lambda: listing() == remaining, 15), listing())
         ask(models[-1])

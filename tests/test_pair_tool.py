@@ -517,7 +517,7 @@ class PairTool(unittest.TestCase):
         first = self.b1.pair()["peers"][0]
         rc, out = self.add()
         self.assertEqual(rc, 0, out)
-        self.assertIn("box2 had a pair with box1 under that name or certificate: replaced", out)
+        self.assertIn("box2 updated its entry for box1 with the same certificate", out)
         again = self.b1.pair()["peers"]
         self.assertEqual(len(again), 1)
         self.assertNotEqual(again[0]["cert_file"], first["cert_file"])

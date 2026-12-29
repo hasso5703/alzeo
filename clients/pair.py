@@ -3,7 +3,7 @@
 
     python3 ~/dgx-spark-qwen38/clients/pair.py add 192.168.100.2   # pair this box with the box at that address
     python3 ~/dgx-spark-qwen38/clients/pair.py status              # this box's pair, and what each box serves now
-    python3 ~/dgx-spark-qwen38/clients/pair.py remove spark2       # unpair: both boxes alone again
+    python3 ~/dgx-spark-qwen38/clients/pair.py remove spark2       # unpair from spark2 and keep other peers
     python3 ~/dgx-spark-qwen38/clients/pair.py name spark1         # the name this box takes in a pair, before pairing
     python3 ~/dgx-spark-qwen38/clients/pair.py identity            # this box's certificate and its fingerprint
 
@@ -12,7 +12,8 @@ between two Sparks, and one command pairs both boxes: each box makes a certifica
 its own once, the two boxes swap their certificates over SSH, each pins the other's in its pair.json, and
 from then on the two proxies talk over TLS both ways on port 30002. The certificate is the pair's only
 credential: no box ever holds the other's API key, which is also its cockpit's login, and
-the pair port takes the generation routes, the model list and the summary of the tile only. Either box is then an entry: a request
+the pair port carries generation, model lists and cockpit summaries. Changing text models through Multi-Spark
+requires both cockpits to opt in and the receiving owner to approve control. Either box is an entry: a request
 that names a model of one of this repo's lanes goes to the box that serves it. Both proxies read pair.json
 again within seconds: nothing restarts. `add` then checks both ways, and leaves both boxes as they were when
 one way fails (--no-check keeps the pair anyway). Nothing secret is ever on a command line, where ps shows
@@ -230,7 +231,7 @@ def cancelled(token):
         return False
 
 
-def save_undo(token, name, gone):
+def save_undo(token, name, gone, matching_pem=None):
     """What a run of add is about to replace on this box (the entries, each with its certificate), kept under
     the run's token, so that the run puts it back if it fails further on: run again on a pair
     that worked, a failure left it one way, this box's entry forgotten there and the other kept here (found in
@@ -244,7 +245,8 @@ def save_undo(token, name, gone):
             pem = (CONFIG / os.path.expanduser(rel)).read_text() if isinstance(rel, str) and rel else None
         except OSError:
             pem = None
-        saved.append({"entry": q, "pem": pem})
+        # Only a matching pin can be replaced. If its file was lost, keep the matching copy for undo.
+        saved.append({"entry": q, "pem": pem or matching_pem})
     write_atomic(undo_file(token), json.dumps({"name": name, "replaced": saved}), 0o600)
     for f in PAIR_DIR.glob("undo-*.json"):
         try:
@@ -314,31 +316,61 @@ def url_host(addr):
     return f"[{addr}]" if ":" in addr and not addr.startswith("[") else addr
 
 
-def with_peer(mod, conf, name, proxy, pem, ssh=None):
-    """conf with `name` as a peer (in place of any entry of that name or of that certificate), its
-    certificate written, the entries it replaces returned for drop_files() once the new pair.json is in
-    place."""
+def peer_pin(peer):
+    """Compare pins as stored, regardless of how this box's proxy formats them after parsing."""
+    pin = peer.get("sha256")
+    return pin.replace(":", "").lower() if isinstance(pin, str) else ""
+
+
+def check_peer_name(mod, conf, name, fp):
+    """Only matching pins may be replaced. Check the peers that will stay with this box's proxy."""
     if not isinstance(name, str) or not mod.PAIR_NAME.fullmatch(name):
         raise SystemExit(f"pair.py: a box's name is 1 to 40 letters, digits, dots, dashes or underscores, "
                          f"not {SAFE_TEXT.sub('?', repr(name))[:60]}")
-    fp = fingerprint(mod, pem if isinstance(pem, str) else "", f"the certificate of {name}")
-    gone = [q for q in conf["peers"] if not isinstance(q, dict) or q.get("name") == name
-            or str(q.get("sha256", "")).replace(":", "").lower() == fp]
+    me = my_name(mod, conf)
+    if name == me:
+        raise SystemExit(f"both boxes are named {name}: give an unpaired box a unique name first "
+                         "(python3 ~/dgx-spark-qwen38/clients/pair.py name NEW_NAME)")
+    kept, gone = [], []
+    for peer in conf["peers"]:
+        if isinstance(peer, dict) and fp and peer_pin(peer) == fp:
+            gone.append(peer)
+            continue
+        if isinstance(peer, dict) and peer.get("name") == name:
+            if not re.fullmatch(r"[0-9a-f]{64}", peer_pin(peer)):
+                raise SystemExit(f"pair.py: {PAIR_FILE} has no valid sha256 for {name}. "
+                                 f"Verify its identity and fix that entry on {me} before retrying add.")
+            raise SystemExit(f"pair.py: {me} already has a peer named {name} with a different certificate. "
+                             "Check pair.py status on both boxes. "
+                             f"If {name} was reinstalled or its identity was deliberately changed, verify "
+                             "its new pair.py identity independently, then run "
+                             f"python3 ~/dgx-spark-qwen38/clients/pair.py remove {name} on {me} and retry add. "
+                             f"For distinct boxes named {name}, give one a unique name with pair.py name NEW_NAME. "
+                             "If already paired, first remove its peers and add them again after renaming.")
+        kept.append(peer)
+    # A missing cert_file on the matching entry can be repaired by add. Other entries still have to parse.
+    try:
+        mod._pair_parse(json.dumps(dict(conf, peers=kept)))
+    except ValueError as e:
+        raise SystemExit(f"pair.py: {PAIR_FILE}: {e}")
+    return kept, gone
+
+
+def with_peer(mod, conf, name, proxy, pem, ssh=None):
+    """Only a matching certificate can replace an entry, including one under an earlier name."""
+    fp = fingerprint(mod, pem if isinstance(pem, str) else "", "the peer's certificate")
+    kept, gone = check_peer_name(mod, conf, name, fp)
     crt_rel = write_peer_cert(name, pem)
     entry = {"name": name, "proxy": proxy, "cert_file": crt_rel, "sha256": colons(fp)}
     if ssh:
         entry["ssh"] = ssh
-    new = dict(conf, peers=[q for q in conf["peers"] if q not in gone] + [entry])
-    return new, gone, entry
+    return dict(conf, peers=kept + [entry]), gone, entry
 
 
 def without_peer(conf, name, sha=None):
-    """conf without the peer of that name, or of that certificate: a box renamed since the pair was made is
-    known on the other box by its certificate alone (found in review, 2026-11-03)."""
-    def norm(v):
-        return str(v or "").replace(":", "").lower()
-    gone = [q for q in conf["peers"] if isinstance(q, dict) and (q.get("name") == name
-                                                                 or (sha and norm(q.get("sha256")) == sha))]
+    """Remove by local name or, on the other box, by certificate even if the name was reused."""
+    gone = [q for q in conf["peers"] if isinstance(q, dict)
+            and (peer_pin(q) == sha if sha else q.get("name") == name)]
     return dict(conf, peers=[q for q in conf["peers"] if q not in gone]), gone
 
 
@@ -391,23 +423,36 @@ def ssh_client_address():
     return addr
 
 
+def identity_summary(mod, conf, expected=None):
+    here = {"name": my_name(mod, conf), "sha256": my_sha(mod)}
+    if expected is not None and here != expected:
+        raise SystemExit("pair.py: this box's name or certificate changed during pairing. Check status and retry.")
+    return here
+
+
+def do_preview(req):
+    """Check the incoming name and return this box's identity without creating it."""
+    mod = proxy_module()
+    with pair_lock():
+        conf = read_conf()
+        check_peer_name(mod, conf, req["name"], req["sha256"])
+        return identity_summary(mod, conf)
+
+
 def do_accept(req):
     """The other box names itself and asks to pair: its peer entry written here, and this box's name,
     certificate and pair port in return."""
     mod = proxy_module()
     with pair_lock():
         conf = read_conf()
-        me = my_name(mod, conf)
-        if req["name"] == me:
-            raise SystemExit(f"both boxes are named {me}: name one of them otherwise first "
-                             f"(python3 ~/dgx-spark-qwen38/clients/pair.py name <another name>)")
-        back = address(req["back"], "--back") if req.get("back") else ssh_client_address()
-        pem = ensure_identity(me)
         if cancelled(token_of(req)):
             raise SystemExit("pair.py: this run of add was already undone here: nothing written")
+        me = identity_summary(mod, conf, req["expected"])["name"]
+        back = address(req["back"], "--back") if req.get("back") else ssh_client_address()
+        pem = ensure_identity(me)
         new, gone, _ = with_peer(mod, conf, req["name"], f"https://{url_host(back)}:{int(req['port'])}",
                                  req["cert"], ssh=back)
-        save_undo(token_of(req), req["name"], gone)
+        save_undo(token_of(req), req["name"], gone, req["cert"])
         try:
             write_pair(mod, new)
         except BaseException:
@@ -445,14 +490,19 @@ def do_check(req):
 def do_forget(req):
     mod = proxy_module()
     sha = str(req.get("sha256") or "").replace(":", "").lower() or None
+    if not sha:
+        raise SystemExit("cannot identify this box's peer without its certificate fingerprint")
     gone = unpair_here(mod, req["name"], sha)
-    return {"forgot": bool(gone), "alone": not read_conf()["peers"]}
+    peers = read_conf()["peers"]
+    if not gone and any(isinstance(p, dict) and p.get("name") == req["name"] for p in peers):
+        return {"forgot": False, "alone": False, "conflict": True}
+    return {"forgot": bool(gone), "alone": not peers}
 
 
 def remote(req):
     """The other box's half (run there over SSH by ssh_call): one JSON line on standard output."""
     try:
-        out = {"accept": do_accept, "check": do_check, "forget": do_forget, "undo": do_undo,
+        out = {"preview": do_preview, "accept": do_accept, "check": do_check, "forget": do_forget, "undo": do_undo,
                "done": do_done}[req["do"]](req)
     except SystemExit as e:
         out = {"error": str(e.code if e.code is not None else "").removeprefix("pair.py: ")[:800]}
@@ -505,7 +555,7 @@ def ssh_call(dest, do, req, timeout=120):
 
 
 def forget_there(dest, me, sha=None, answer=None):
-    """The other box forgets this one (by its name or its certificate), or the reason it could not be told;
+    """The other box forgets this one by its certificate, or the reason it could not be told;
     never raises. Its answer goes into `answer` when one is given."""
     try:
         r = ssh_call(dest, "forget", {"name": me, "sha256": sha}, timeout=60)
@@ -547,16 +597,24 @@ def cmd_add(args, mod):
     if not dest or dest.startswith("-") or any(c.isspace() for c in dest):
         raise SystemExit("pair.py: --ssh is how ssh reaches the other box: host, user@host or a name of ~/.ssh/config")
     with pair_lock():
-        conf = read_conf()
-        me = my_name(mod, conf)
-        pem = ensure_identity(me)
-    token = secrets.token_hex(16)
+        here = identity_summary(mod, read_conf())
+    me = here["name"]
     print(f"pairing {me} (this box) with the box at {host}, over SSH ({dest})...")
+    # Neither box has written a peer yet. Recheck under each lock when committing below.
+    expected = ssh_call(dest, "preview", here)
+    with pair_lock():
+        conf = read_conf()
+        identity_summary(mod, conf, here)
+        check_peer_name(mod, conf, expected.get("name"), expected.get("sha256"))
+        pem = ensure_identity(me)
+        here["sha256"] = fingerprint(mod, pem, "this certificate")
+    token = secrets.token_hex(16)
     # 1. the other box writes its side and says who it is: its name, certificate and pair port. A failure
     # once it may have written (an error after its write, SSH cut, a timeout, Ctrl-C) is undone there: what
     # this run wrote taken out, what it replaced put back, nothing at all where it wrote nothing
     try:
-        r = ssh_call(dest, "accept", {"name": me, "port": mod.PAIR_PORT, "back": back, "cert": pem, "undo": token})
+        r = ssh_call(dest, "accept", {"name": me, "port": mod.PAIR_PORT, "back": back, "cert": pem,
+                                      "undo": token, "expected": expected})
     except BaseException:
         why = undo_there(dest, token)
         if why is not None:
@@ -584,8 +642,9 @@ def cmd_add(args, mod):
     try:
         with pair_lock():
             conf = read_conf()
+            identity_summary(mod, conf, here)
             new, gone, entry = with_peer(mod, conf, name, f"https://{url_host(host)}:{port}", their_pem, ssh=dest)
-            save_undo(token, name, gone)
+            save_undo(token, name, gone, their_pem)
             try:
                 write_pair(mod, new)
             except BaseException:
@@ -640,7 +699,7 @@ def cmd_add(args, mod):
           f"{name} {colons(fingerprint(mod, their_pem, 'its certificate'))[:23]}... (pair.py identity on each box shows its own)")
     print("  neither box holds the other's API key: the certificates are the pair's only credential")
     if replaced:
-        print(f"  {name} had a pair with {', '.join(replaced)} under that name or certificate: replaced")
+        print(f"  {name} updated its entry for {', '.join(replaced)} with the same certificate")
 
 
 def cmd_remove(args, mod):
@@ -650,21 +709,22 @@ def cmd_remove(args, mod):
     if not gone:
         raise SystemExit(f"pair.py: no peer named {args.name} in {PAIR_FILE}")
     print(f"{args.name} removed from this box's pair" + ("" if read_conf()["peers"] else ": this box is alone again"))
-    dest = gone[0].get("ssh")
-    if not dest:
-        print(f"  on {args.name}, run: python3 ~/dgx-spark-qwen38/clients/pair.py remove {me}{THERE}")
+    dest, sha = gone[0].get("ssh"), my_sha(mod)
+    manual = (f"On {args.name}, check pair.py status. Only if {me} still identifies this box, "
+              f"run python3 ~/dgx-spark-qwen38/clients/pair.py remove {me}{THERE}")
+    if not dest or not sha:
+        print(f"  {manual}")
         return
     said = []
-    why = forget_there(dest, me, my_sha(mod), said)
-    if why is None and said and said[0].get("forgot"):
+    why = forget_there(dest, me, sha, said)
+    if why is not None:
+        print(f"  {args.name} could not be told ({why}). This box refuses its requests now. {manual}")
+    elif said and said[0].get("forgot"):
         print(f"  {args.name} forgot this box too")
-    elif why is None:
-        # its answer was read: a remove there said nothing to forget when it knew this box under another name
-        # (found in review, 2026-11-03)
-        print(f"  {args.name} had no pair with this box: nothing to forget there")
+    elif said and said[0].get("conflict"):
+        print(f"  {args.name} kept its entry for {me} with a different certificate. {manual}")
     else:
-        print(f"  {args.name} could not be told ({why}); this box refuses its requests now. On {args.name}, run: "
-              f"python3 ~/dgx-spark-qwen38/clients/pair.py remove {me}{THERE}")
+        print(f"  {args.name} had no pair with this box: nothing to forget there")
 
 
 def cmd_name(args, mod):
@@ -710,15 +770,15 @@ def cmd_status(args, mod):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="pair.py", description="Two boxes behind one endpoint (proxy role 10).")
+    ap = argparse.ArgumentParser(prog="pair.py", description="Pair boxes one at a time (proxy role 10).")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    a = sub.add_parser("add", help="pair this box with the box at HOST, both boxes in one command (SSH)")
+    a = sub.add_parser("add", help="pair with HOST over SSH. Each new peer needs a unique name.")
     a.add_argument("host", help="the other box's address as this box reaches it: 192.168.100.2, spark2")
     a.add_argument("--ssh", help="how ssh reaches it when not as HOST: user@host, or a name of ~/.ssh/config")
     a.add_argument("--back", help="this box's address as the other box reaches it (by default, the one its "
                                   "SSH server sees this box come from)")
     a.add_argument("--no-check", action="store_true", help="keep the pair even if the boxes cannot reach each other now")
-    r = sub.add_parser("remove", help="unpair: both boxes alone again")
+    r = sub.add_parser("remove", help="unpair from NAME and keep other peers")
     r.add_argument("name")
     n = sub.add_parser("name", help="the name this box takes in a pair (before pairing)")
     n.add_argument("name")

@@ -1,5 +1,8 @@
 # Two boxes behind one endpoint
 
+To run a different model on each of two to eight machines, see the
+[Multi-Spark beta](#multi-spark-beta). The [trial guide](multi-spark.md) covers installation and rollback.
+
 Two boxes that each run Alzeo can answer as one. Clients talk to either box, and each request goes to the
 box that serves the model it names. One box can keep the 27B for your agents while the other loads Flash
 or another lane, and the clients of either box see both models behind one address. This is the first
@@ -29,7 +32,7 @@ a few seconds: nothing restarts. The two boxes' clocks need not agree.
 
 ```bash
 python3 ~/dgx-spark-qwen38/clients/pair.py status          # this box's pair, and what each box serves now
-python3 ~/dgx-spark-qwen38/clients/pair.py remove spark2   # unpair: both boxes alone again
+python3 ~/dgx-spark-qwen38/clients/pair.py remove spark2   # remove spark2 and keep the other peers
 python3 ~/dgx-spark-qwen38/clients/pair.py name spark1     # the name this box takes in a pair, before pairing
 python3 ~/dgx-spark-qwen38/clients/pair.py identity        # this box's certificate and its fingerprint
 ```
@@ -37,6 +40,19 @@ python3 ~/dgx-spark-qwen38/clients/pair.py identity        # this box's certific
 A box takes its host name in a pair unless you name it first. When ssh reaches the other box by another
 name or user, give it: `--ssh user@host`. When the other box reaches this one at another address than the
 one its SSH server sees, give that one: `--back 192.168.100.1`.
+
+Choose a unique name for each box. Repeating `add` updates an existing entry when the certificate
+matches, even after an address or name change. If a box already has peers, remove them before
+renaming it and pair them again afterwards.
+
+If the name matches but the certificate changed, stop and check **both** machines. After an
+intentional reinstall, verify the new fingerprint with `pair.py identity` on the intended machine
+through a trusted channel. On the machine with the stale pin, run `pair.py remove NAME` for that
+entry and repeat `add`. If the change is unexpected, keep the old pin and investigate.
+
+`remove` clears one local entry. When it has an SSH destination and this box's certificate, it
+also asks the other box to forget the matching fingerprint. A different certificate with the same
+name stays in place on the beta. Check `pair.py status` on both boxes if cleanup was incomplete.
 
 ## What a client sees
 
@@ -170,15 +186,24 @@ before generation in case a reload changed it.
 The Now view of each box's cockpit shows the other box of its pair: the models it serves, its memory in
 use, its GPU's temperature and power, the job under way there, its version, or why it does not answer.
 The other box's proxy reads its own cockpit with its own key and sends only that summary, over the pair's
-TLS: its request log, its paths and its settings stay on it. To switch the other box's lane, use its own
-cockpit for now.
+TLS connection. Its request log, paths and settings stay on it.
 
 ### Multi-Spark beta
 
 Open **Multi-Spark** in the cockpit to see this Spark and the machines already paired with it.
-This view is read-only. To run a different model, open **Lanes** on the machine that will serve it.
-To pair two machines for the first time, follow [Pair the boxes](#pair-the-boxes).
-The cockpit reads the pair configuration without scanning the network.
+The view opens read-only. For the [volunteer trial](multi-spark.md), use the same beta build on
+each machine. In **Lanes**, prepare the models you want on each Spark. Follow [Pair the boxes](#pair-the-boxes)
+for the first connection. The cockpit reads the pair configuration without scanning the network.
+
+1. Select **Enable controls** in both cockpits. On the machine you want to manage from,
+   select **Request control** on the other Spark's card.
+2. Compare the code in both cockpits. Select **Allow control** on the receiving Spark only
+   if they match and you trust everyone with access to the first cockpit.
+3. Pick one installed text model per card, for example Qwen on this Spark and Nano on the
+   other. Select **Review changes**, check the request counts, then apply. Waiting is the
+   default. Each optional interruption names one Spark and its request count.
+4. Check for **Ready** on each card. Each machine works independently. Use **Revoke control**
+   on the receiving Spark to end access. Commands already accepted may still finish.
 
 For **eight Sparks**, choose the machine where you want the overview. Pair the other seven
 directly with it, one at a time. Check each machine's name and connection in **Multi-Spark**.
@@ -220,9 +245,9 @@ You decide whether to share it.
   never sends a request to an address that does not present it. This is how the nodes of
   [NVIDIA PAIR](https://github.com/NVIDIA/Personal-AI-Router) trust each other.
 - The certificate is the pair's only credential. No box ever holds the other's API key, which is also the
-  login of its cockpit: a box of a pair can only send the other generations, read its list of models and
-  read the summary its tile shows. Port 30002 refuses every other route, and the box that serves a request
-  admits it to its own engine with its own key.
+  login of its cockpit. A pair supports generations, model lists and cockpit summaries. The beta adds a
+  [control request](../SECURITY.md) on the same pair port. Changing a model needs separate approval.
+  The box that serves a generation admits it to its own engine with its own key.
 - `pair.py` swaps the certificates over SSH, with the host key checked whatever your SSH configuration
   says, and nothing secret on a command line, where `ps` shows it to every user, or on the screen.
 - Port 30002 is open only while the box is paired, and only the paired box gets past it. Once you
@@ -255,7 +280,8 @@ You decide whether to share it.
 - Abort all, in a box's cockpit, stops the generations of that box's engine. The requests it sent the other
   box run there: they end when their client leaves, or from that box's cockpit.
 - `GET /v1/models/<id>` answers for the box's own models only.
-- To switch the other box's lane, use its own cockpit for now: the tile only shows it.
+- The **Now** tile is read-only. Use **Lanes** on that machine or the [Multi-Spark beta](#multi-spark-beta)
+  with its owner's approval to change text models.
 
 ## When `pair.py add` says no
 

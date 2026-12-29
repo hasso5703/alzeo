@@ -4461,6 +4461,12 @@ class AnEmptyTimelineReadsAsOneLine(unittest.TestCase):
 
 
 class MultiSparkOverview(unittest.TestCase):
+    def test_trial_report_privacy_and_outcomes(self):
+        suite = pathlib.Path(__file__).with_name("sparks-report.test.cjs")
+        result = subprocess.run([pagejs.node_binary(self), "--test", str(suite)],
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_waiting_for_a_frame_ages_the_cards_and_the_copy_together(self):
         r = run(self, """
         const boxes = {unit1: {state: {models: ['paired-model']}}};

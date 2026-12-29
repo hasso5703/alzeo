@@ -394,6 +394,7 @@ def job_phrase(action: str, params: dict) -> str:
 # this file imports is in it: engine_metrics.py was not, and a change to it alone left the old code
 # running unsaid (found adding engines.py, 2026-11-08).
 CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
+              "spark_pilot.py", "spark_gate.py", "spark_transport.py", "spark_jobs.py", "spark_lanes.py",
               "agent_relay.py", "engine_metrics.py", "engines.py", "ocr_view.py", "box-setting.py", "static/index.html") + tuple(
     "static/js/" + p.name for p in sorted((HERE / "static" / "js").glob("*.js")))
 
@@ -404,7 +405,7 @@ CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
 # lane_registry.py (which lanes are installed on demand, the cockpit's guard of their cards).
 # A change to one of them alone left the cockpit running the old code, and nothing said so (found
 # in review, 2026-10-17).
-REPO_CODE_FILES = ("lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py",
+REPO_CODE_FILES = ("servers/keepalive-proxy.py", "lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py",
                    "clients/oc-mistral-5-nano.py", "clients/oc-muse-glimmer.py", "clients/oc-permissions.py", "lanes/conformity.py",
                    "lanes/boxmem.py", "lanes/lane_registry.py", "lanes/checkpoint_27b.py")
 
@@ -11743,6 +11744,22 @@ def local_log_stamp(line, at):
     return local + line[m.end():], local != m.group(0)
 
 # ── HTTP layer ───────────────────────────────────────────────────────────────
+# Keep pilot code, including its paired TLS client, out of the normal
+# service path. Only an authenticated POST can start the local receiver.
+_SPARK_PILOT = None
+_SPARK_LOCK = threading.Lock()
+
+
+def spark_pilot():
+    global _SPARK_PILOT
+    with _SPARK_LOCK:
+        if _SPARK_PILOT is None:
+            import sys
+            from spark_pilot import Pilot
+            _SPARK_PILOT = Pilot(sys.modules[__name__])
+        return _SPARK_PILOT
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "AlzeoCockpit/" + VERSION
     protocol_version = "HTTP/1.1"
@@ -11911,6 +11928,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # minutes with tcp_retries2=15) held them all that long (found in review,
             # 2026-09-24).
             return self.send_json_text(self.state_text())
+        if path == "/api/sparks":
+            try:
+                return self.send_json(spark_pilot().status() if _SPARK_PILOT else {"enabled": False})
+            except Exception:
+                return self.send_json({"error": "unavailable"}, 503)
         if path == "/api/actions":
             return self.send_json({n: {"danger": s["danger"],
                                        "params": s["params"]}
@@ -12217,6 +12239,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({"error": "the new secret could not be written in the config folder: every session "
                                                 "is still open" + (" (the codes not used yet are dropped)" if dropped else "")},
                                       500)
+            if _SPARK_PILOT:
+                _SPARK_PILOT.close()
             warning = None if dropped else ("Every browser is signed out, but the sign-in codes not used yet could not be "
                                             "dropped: they end within their 10 minutes.")
             audit({"kind": "logout_all", "ip": self.client_address[0], **({} if dropped else {"codes": "not dropped"})})
@@ -12228,6 +12252,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if path == "/api/sparks":
+            if set(payload) != {"csrf", "request"} or length > 4096:
+                return self.send_json({"error": "invalid"}, 400)
+            try:
+                result = spark_pilot().handle(payload["request"])
+            except Exception:
+                return self.send_json({"error": "unavailable"}, 503)
+            return self.send_json(result, 409 if "error" in result else 200)
         if path == "/api/action":
             code, out = start_action(str(payload.get("name", "")),
                                      payload.get("params") or {})

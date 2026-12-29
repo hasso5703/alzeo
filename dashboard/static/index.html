@@ -488,17 +488,54 @@
     <section class="view" id="view-sparks" aria-labelledby="h-sparks">
       <div class="vhead">
         <div class="vhead-title"><h1 id="h-sparks">Multi-Spark</h1><p>See which models run on this Spark and the machines paired with it.</p></div>
-        <span class="ms-beta">Beta · Read only</span>
+        <span class="ms-beta" id="ms-mode">Beta · Read only</span>
       </div>
       <section class="panel ms-overview" data-src="lifecycle,machine,gpu,pair">
         <header><h2>Machines</h2><span class="aside age"></span></header>
         <p id="ms-overview">Reading this Spark and its pair settings…</p>
+        <div class="ms-tools">
+          <div>
+            <strong>Run a different model on each Spark</strong>
+            <p class="ms-intro" id="ms-explain">Enable controls here and on each paired Spark. Each owner approves access separately. Only installed text models can start.</p>
+          </div>
+          <button type="button" class="btn" id="ms-enable" aria-describedby="ms-explain" disabled>Enable controls</button>
+        </div>
+        <p class="ms-intro" id="ms-access" role="status" hidden></p>
         <div class="ms-grid" id="ms-machines"></div>
-        <p class="ms-foot">Each card shows one machine. Change models on the Spark that runs them.</p>
+        <div class="ms-grid" id="ms-missing" hidden></div>
+        <p class="ms-foot" id="ms-scope">Use one machine to manage its direct peers. Each model stays on its own Spark.</p>
+        <div class="ms-actions" id="ms-actions" hidden>
+          <button type="button" class="btn primary" id="ms-review" aria-controls="ms-plan" disabled>Review changes</button>
+          <button type="button" class="btn" id="ms-reset" aria-label="Clear selection">Clear</button>
+        </div>
+        <section id="ms-plan" class="ms-plan" aria-labelledby="ms-plan-title" hidden>
+          <h3 id="ms-plan-title" tabindex="-1">Review changes</h3>
+          <p class="ms-intro">Each Spark checks its own resources and waits for active requests. One change can fail while the others finish. Starting a model can take several minutes.</p>
+          <div id="ms-changes"></div>
+          <p id="ms-change-warning" class="ms-foot" role="status"></p>
+          <div class="btn-row">
+            <button type="button" class="btn primary" id="ms-submit">Start selected models</button>
+            <button type="button" class="btn" id="ms-back">Go back</button>
+          </div>
+        </section>
+        <p class="ms-foot" role="status" id="ms-sent" hidden></p>
       </section>
 
       <section class="panel ms-feedback">
         <header><h2>Help test Multi-Spark</h2></header>
+        <div id="ms-trial">
+          <p class="ms-intro">Save a timeline of what this tab observed. It includes versions, request counts and switch outcomes. It replaces machines and lanes with numbers. It excludes prompts, addresses and logs.</p>
+          <div class="btn-row">
+            <button type="button" class="btn" id="ms-trial-show" aria-controls="ms-trial-report">Preview trial report</button>
+            <button type="button" class="btn" id="ms-trial-clear">Start new timeline</button>
+          </div>
+          <p id="ms-trial-note" class="ms-foot" role="status">Review the file before sharing it. Nothing is uploaded.</p>
+          <pre id="ms-trial-report" role="region" tabindex="0" aria-label="Trial report preview" hidden></pre>
+          <div class="btn-row">
+            <button type="button" class="btn" id="ms-trial-save" hidden>Download JSON</button>
+            <button type="button" class="btn" id="ms-trial-copy" hidden>Copy report</button>
+          </div>
+        </div>
         <p class="ms-intro" id="ms-check-note">Check each card and the local links using the latest readings. No new requests are made. The report excludes names, addresses, model IDs and prompts.</p>
         <div class="btn-row">
           <button type="button" class="btn primary" id="ms-preview" aria-controls="ms-report" aria-describedby="ms-check-note">Check setup</button>
@@ -524,7 +561,17 @@
         <section class="panel ms-guide">
           <header><h2>Connect a Spark</h2></header>
           <p class="ms-intro">Install Alzeo on each machine, then follow the pairing guide. An existing pair appears here automatically.</p>
-          <p class="ms-foot">A pair can use your LAN, a tailnet or a direct link. This view never scans your network.</p>
+          <p class="ms-foot">Use your LAN, tailnet or direct link. This view never scans your network.</p>
+          <details class="ms-add">
+            <summary>Pair by address</summary>
+            <p class="ms-intro">On the other Spark, install this beta. Confirm it has a unique name. From this Spark, check that you can open a normal SSH connection to it.</p>
+            <label for="ms-ip">Other Spark’s IPv4 address</label>
+            <input id="ms-ip" type="text" inputmode="decimal" maxlength="15" autocomplete="off" placeholder="192.168.100.2">
+            <p id="ms-ip-note" class="ms-foot" role="status">Enter an address to prepare a command. Run it yourself on this Spark.</p>
+            <pre id="ms-cmd" hidden></pre>
+            <button id="ms-copy-cmd" type="button" class="btn" hidden>Copy command</button>
+            <p class="ms-foot">Pairing enables model routing in both directions. Lane controls require a separate approval. Use the guide for SSH aliases, IPv6 or a custom installation.</p>
+          </details>
           <a class="btn" href="https://github.com/hasso5703/alzeo/blob/main/docs/pair.md" target="_blank" rel="noopener noreferrer">Pairing guide</a>
         </section>
       </div>
@@ -1197,6 +1244,8 @@
 <script src="/static/js/backdrop.js" defer></script>
 <script src="/static/js/base.js" defer></script>
 <script src="/static/js/now.js" defer></script>
+<script src="/static/js/sparks-report.js" defer></script>
+<script src="/static/js/spark-control.js" defer></script>
 <script src="/static/js/sparks.js" defer></script>
 <script src="/static/js/lanes.js" defer></script>
 <script src="/static/js/ops.js" defer></script>

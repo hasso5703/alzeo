@@ -813,14 +813,14 @@ function startTransport(){
     if (was !== offline) applyBusy();
   }, 1000);
 }
-async function csrf(){
-  const t = await fetch('/api/csrf', {method: 'POST'});
+async function csrf(signal){
+  const t = await fetch('/api/csrf', {method: 'POST', signal});
   if (t.status === 401){ login(); throw new Error('signed out'); }
   return (await t.json()).token;
 }
-async function postJSON(path, body){
-  const tok = await csrf();
-  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...body, csrf: tok})});
+async function postJSON(path, body, signal){
+  const tok = await csrf(signal);
+  const r = await fetch(path, {method: 'POST', signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...body, csrf: tok})});
   if (r.status === 401){ login(); throw new Error('signed out'); }
   let out = {};
   try { out = await r.json(); } catch { /* an empty answer */ }

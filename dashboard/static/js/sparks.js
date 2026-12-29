@@ -164,6 +164,7 @@
       const card = draw(pane, item);
       if (pane.children[i] !== card) pane.insertBefore(card, pane.children[i]);
     });
+    if (typeof sparkControls !== 'undefined') sparkControls.mount(nodes, cards);
     renderLinks();
     freshnessKey = freshnessOfCards();
     checkPreview();

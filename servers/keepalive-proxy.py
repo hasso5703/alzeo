@@ -320,8 +320,9 @@ pair.json, and a box of a pair listens on PAIR_PORT (30002) for its peers only, 
 without a pinned certificate refused right after its handshake. A request that comes in there is a
 hop from the box of its certificate: served where it lands or refused (409), never sent on again.
 The certificate is the pair's only credential: no box holds the other's API key, which is also its
-cockpit's login, and the pair port takes the generation routes and GET /v1/models only, admitted
-to this box's engine with this box's own key, and the summary of this box its tile shows. The port is opened within seconds of pair.json
+cockpit's login. The pair port takes generation routes and GET /v1/models, admitted to this box's
+engine with its own key, and a summary for the cockpit. The Multi-Spark beta also uses a dedicated
+cockpit channel with separate approval for lane changes. The port is opened within seconds of pair.json
 naming a peer and closed once it names none: nothing restarts. Nothing changes on a box without
 pair.json.
 
@@ -2633,7 +2634,7 @@ class _NanoNames:
         return discard
 
     def answer(self, data):
-        doc = _json_finite(data, object_pairs_hook=_nano_unique)
+        doc = _json_finite(data, object_pairs_hook=_json_unique)
         self._response(doc)
         _NanoToolBatch.check_answer(doc)
         return rewritten(doc)
@@ -2666,7 +2667,7 @@ class _NanoNames:
         data = b"\n".join(lines[i][5:].rstrip(b"\r\n") for i in indexes)
         if data.strip() in (b"", b"[DONE]"):
             return record
-        obj = _json_finite(data, object_pairs_hook=_nano_unique)
+        obj = _json_finite(data, object_pairs_hook=_json_unique)
         kind = obj.get("type")
         if kind in ("response.output_item.added", "response.output_item.done", "response.function_call_arguments.done"):
             try:
@@ -2712,7 +2713,7 @@ class _NanoNames:
         return b"".join(lines)
 
 
-def _nano_unique(pairs):
+def _json_unique(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
         raise ValueError("duplicate key")
@@ -2726,7 +2727,7 @@ def nano_namespace_names(body, path):
             or (b'"namespace"' not in body and b"\\u" not in body)):
         return body, None
     try:
-        doc = _json_finite(body, object_pairs_hook=_nano_unique)
+        doc = _json_finite(body, object_pairs_hook=_json_unique)
         if (doc.get("model") != "mistral-5-nano" or doc.get("background")
                 or doc.get("previous_response_id")):
             return body, None  # request-local names cannot be recovered by a later GET
@@ -2802,7 +2803,7 @@ def nano_responses(body, path):
         return body
 
     try:
-        doc = _json_finite(body, object_pairs_hook=_nano_unique)
+        doc = _json_finite(body, object_pairs_hook=_json_unique)
         if not isinstance(doc, dict) or doc.get("model") != "mistral-5-nano":
             return body
         items = doc.get("input")
@@ -6363,6 +6364,7 @@ _PAIR_SAFE_ID = re.compile(r"[\x21-\x7e]{1,200}")
 # proxy (PAIR_COCKPIT_STATE, on its pair port), asked by this box's cockpit through this proxy
 # (PAIR_PEER_STATE, from this machine only, with the key the engine checks, as /proxy/stop).
 PAIR_COCKPIT_STATE = "/pair/cockpit/state"
+PAIR_COCKPIT_LANES = "/pair/cockpit/lanes/v1"
 PAIR_PEER_STATE = re.compile(r"/proxy/pair/([A-Za-z0-9][A-Za-z0-9._-]{0,39})/state")
 COCKPIT_UNIT_FILE = "/etc/systemd/system/qwen38-dashboard.service"
 # every generation route whose body names a model: Ollama's and SageMaker's stayed on the entry box, whose model
@@ -7260,8 +7262,7 @@ def systemone_guard(plan):
 
 # The set of rids in flight is written by the fan-out threads and read by the watcher
 # thread of the same call; iterating it while another thread adds to it is a RuntimeError,
-# so both sides take this lock. One lock for every call: it is held for a set operation.
-_systemone_live_lock = threading.Lock()
+# so both sides take _GEN_LOCK. The same lock protects this count and switch admission.
 _SYSTEMONE_SENT = [0]       # System One's branches at the engine now, generations too for the pair's load (v6.52)
 
 
@@ -7302,6 +7303,8 @@ def systemone_call(auth, body_bytes, rid=None, cancel=None):
         # 2026-09-21). Checked once more on the way through.
         if cancel is not None and cancel.is_set():
             raise SystemOneGone()
+        if _spark_switching():       # a switch could start while this branch waited for a slot
+            raise _SparkSwitch()
         try:
             raw = urllib.request.urlopen(req, timeout=SYSTEMONE_TIMEOUT_S).read()
         except urllib.error.HTTPError:
@@ -7344,13 +7347,14 @@ def systemone_run(auth, model, plan, cancel=None, live=None):
         if cancel is not None and cancel.is_set():
             raise SystemOneGone()
         rid = uuid.uuid4().hex
-        with _systemone_live_lock:
+        with _GEN_LOCK:
+            _admit_locked()             # each branch and retry enters the count under the gate's lock
             live.add(rid)
             _SYSTEMONE_SENT[0] += 1
         try:
             return systemone_call(auth, body_bytes, rid, cancel)
         finally:
-            with _systemone_live_lock:
+            with _GEN_LOCK:
                 live.discard(rid)
                 _SYSTEMONE_SENT[0] -= 1
 
@@ -7672,6 +7676,65 @@ FLOOR_EPISODE_S = float(os.environ.get("PROXY_FLOOR_EPISODE_S", "300") or 0)
 _FLOOR = {"at": None, "until": None, "why": "", "floor_gib": MEM_FLOOR_GIB, "episode": False}
 _GENERATIONS = set()                # the handlers a stop reaches: from their request going out to their _done
 _GEN_LOCK = threading.Lock()
+
+# The local cockpit may reserve admission for the stop step of an opted-in Spark switch.
+# This is the pair's exact load (_busy_locked), including holds and System One branches.
+# Existing work is left alone. There is no timer thread or persistent state on a restart.
+SPARK_GATE_PATH = "/proxy/spark-gate"
+_SPARK_LEASE = None                # (one operation's owner, monotonic expiry), under _GEN_LOCK
+
+
+class _SparkSwitch(Exception):
+    """This attempt needs to retry once this Spark has switched lanes."""
+
+
+def _gate_owner_locked():
+    global _SPARK_LEASE
+    if _SPARK_LEASE is not None:
+        owner, until = _SPARK_LEASE
+        if time.monotonic() < until:
+            return owner
+        _SPARK_LEASE = None
+    return None
+
+
+def _admit_locked():
+    if _SPARK_LEASE is not None and _gate_owner_locked() is not None:
+        raise _SparkSwitch()
+
+
+def _spark_switching():
+    if _SPARK_LEASE is None:
+        return False
+    with _GEN_LOCK:
+        return _gate_owner_locked() is not None
+
+
+def _spark_gate(args):
+    """Check and reserve atomically. No poll extends the fixed 30 s stop window."""
+    global _SPARK_LEASE
+    if not isinstance(args, dict):
+        return None
+    op, owner, expected = args.get("op"), args.get("owner"), args.get("expected")
+    if op != "count" and (not isinstance(owner, str) or not re.fullmatch(r"[a-f0-9]{32}", owner)):
+        return None
+    if op == "acquire" and (type(expected) is not int or expected < 0):
+        return None
+    with _GEN_LOCK:
+        current, busy = _gate_owner_locked(), _busy_locked()
+        if op == "count":
+            ok = True
+        elif op == "acquire":
+            ok = current is None and busy == expected
+            if ok:
+                _SPARK_LEASE = (owner, time.monotonic() + 30)
+        elif op in ("valid", "release"):
+            ok = owner == current
+            if ok and op == "release":
+                _SPARK_LEASE = None
+        else:
+            return None
+    return {"spark_gate_v1": op, "ok": ok, "busy": busy}
 
 
 def mem_available_gib(path="/proc/meminfo"):
@@ -9765,21 +9828,43 @@ class H(BaseHTTPRequestHandler):
         self._done("529 memory floor" if status == 529 else "503 memory floor")
         return True
 
+    def _operator_refusal(self):
+        """Both local operator actions use the engine's key, including on an idle box."""
+        if self.command != "POST":
+            return 405, "takes POST"
+        if getattr(self.server, "from_network", False) or str(self.client_address[0]) not in STOP_PEERS:
+            return 403, "is reached from this machine only"
+        key = _door_key()
+        if not key or not engine_admits(self.headers.get("Authorization"), key):
+            return 401, "needs the key the engine checks"
+        return None
+
+    def _gate_route(self):
+        refused = self._operator_refusal()
+        status, reply = (refused[0] if refused else 400), None
+        n = parse_body_length(self.headers.get("Content-Length"))
+        if (not refused and not self.headers.get_all("Transfer-Encoding")
+                and len(self.headers.get_all("Content-Length", [])) == 1 and n and n <= 512):
+            data = self.rfile.read(n)
+            self._body_read = True
+            if len(data) == n:
+                try:
+                    reply = _spark_gate(_json_finite(data))
+                except (ValueError, RecursionError):
+                    pass
+                if reply is not None:
+                    status = 200
+        self._plain(status, {"Content-Type": "application/json", "Cache-Control": "no-store"},
+                    json.dumps(reply or {"error": "spark gate refused"}).encode())
+        self._done(f"{status} spark gate", quiet=status == 200)
+
     def _stop_route(self, with_body):
         """POST STOP_PATH (v6.47): the cockpit stops every generation through this proxy, for its
         memory floor or its operator's Abort all. Its operator's only: from this machine, with the key
         the engine checks, never a client key. Body (optional): {"why", "kind": "floor" (the default)
         or "operator", "floor_gib", "hold_s"}; answer {"stopped", "abort_all", "finishing"}: the generations it
         stopped, whether SGLang's abort_all went, and the answers relayed whole it left to go out (no stop target)."""
-        refuse = None
-        if self.command != "POST":
-            refuse = (405, "takes POST")
-        elif getattr(self.server, "from_network", False) or str(self.client_address[0]) not in STOP_PEERS:
-            refuse = (403, "is reached from this machine only")      # never from the other box of a pair
-        else:
-            key = _door_key()
-            if not key or not engine_admits(self.headers.get("Authorization"), key):
-                refuse = (401, "needs the key the engine checks")
+        refuse = self._operator_refusal()
         n = parse_body_length(self.headers.get("Content-Length"))
         if refuse is None and self.headers.get("Transfer-Encoding"):
             # a chunked body has no Content-Length, so it was never read and an operator's stop
@@ -10596,6 +10681,9 @@ class H(BaseHTTPRequestHandler):
         self._pair_here_count = None                                                   # role 10, the tile
         self._answer_hit = False; self._answer_tail = b""; self._tool_last = {}; self._tool_seq = 0
         n0 = self.headers.get("Content-Length") or "0"
+        if self.command == "POST" and self.path == PAIR_COCKPIT_LANES:
+            self._pair_pilot()
+            return
         self.path, suspect = canonical_path(self.path)
         if suspect:
             log(f"{self._peer} REFUSED a path it cannot relay as it is (an escape that changes its meaning, or a byte outside printable ASCII)")
@@ -10605,6 +10693,8 @@ class H(BaseHTTPRequestHandler):
                                               "fragment, an escape left after one decode, or a byte "
                                               "outside printable ASCII, and is refused"}}).encode())
             self._done("400 suspect path"); return
+        if self._pair_box is None and self.path.split("?")[0] == SPARK_GATE_PATH:
+            self._gate_route(); return     # a local status read leaves no open Traffic entry
         self._label_peer()
         self._arrow = f"{self._peer} -> {self.command} {self.path.split('?')[0]} body="
         if not with_body or self.headers.get("Transfer-Encoding") is None:
@@ -10728,6 +10818,8 @@ class H(BaseHTTPRequestHandler):
                 _say_once_a_minute("hop rid", f"{self._peer} an id for the engine's request in the body of a request "
                                               f"of the other box or of a listed key is dropped: this box names them")
         self._t_pair = time.monotonic()
+        if self._pair_box is not None and _spark_switching():
+            raise _SparkSwitch()            # a hop can only run here, even if this engine is down
         if self._pair_routed(body, route):     # role 10: another box, or a refusal of the pair
             return
         # v6.64: the embeddings route goes to the embeddings lane's engine while it serves, and
@@ -10786,6 +10878,8 @@ class H(BaseHTTPRequestHandler):
                                                   f"the cockpit's Lanes view, or sudo systemctl start {OCR_UNIT}"}}).encode())
                 self._done("404 ocr lane not running")
             return
+        if _spark_switching():           # only the local text leg, even with no engine loaded
+            raise _SparkSwitch()
         self._prompt_fp = prompt_fingerprint(body, route)       # role 9
         if self._prompt_fp:
             self._say_resent()
@@ -10871,6 +10965,7 @@ class H(BaseHTTPRequestHandler):
                 self._pair_refuse(502, "upstream_closed", HOP_CLOSED, {})
                 self._done("502 engine closed a hop"); return
             with _GEN_LOCK:
+                _admit_locked()
                 _HELD.add(self)             # held, it is still this box's work for the pair's load
             try:
                 came = self._hold(why, streamed)
@@ -10922,6 +11017,89 @@ class H(BaseHTTPRequestHandler):
         try: self._answer(status, headers, json.dumps(err).encode())
         except Exception: pass
 
+    def _pair_pilot(self):
+        """One paired Spark asking the local cockpit about its pilot.
+
+        This exact route is never sent to an engine, never relayed to another
+        Spark and never uses cockpit login credentials. Pairing alone grants
+        no control. The local cockpit has to be listening and approve the
+        caller separately. Its socket carries a small typed message only.
+        """
+        import struct
+
+        def finish(status, data):
+            self._plain(status, {"Content-Type": "application/json", "Cache-Control": "no-store"}, data)
+            self._done("ok pair cockpit" if status == 200 else "pair pilot unavailable", quiet=True)
+
+        # A pilot message has a dedicated connection. Do not retain a short
+        # timeout for a later inference call or unread bytes on a rejection.
+        self.close_connection = True
+        if self._pair_box is None:
+            finish(403, b'{"error":"unsupported"}')
+            return
+        deadline = time.monotonic() + 3.5
+
+        def remaining():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError()
+            return left
+
+        def integers_only(_):
+            raise ValueError()
+
+        sizes = self.headers.get_all("Content-Length") or []
+        size = parse_body_length(sizes[0]) if len(sizes) == 1 else None
+        if (not size or not 1 <= size <= 2048 or self.headers.get("Transfer-Encoding") is not None
+                or self.headers.get("Content-Encoding") is not None
+                or self.headers.get_content_type() != "application/json"):
+            finish(400, b'{"error":"invalid"}')
+            return
+        try:
+            self.connection.settimeout(remaining())
+            raw = self.rfile.read(size)
+            self._body_read = True
+            if len(raw) != size:
+                raise ValueError()
+            request = json.loads(raw.decode("utf-8"), object_pairs_hook=_json_unique,
+                                 parse_float=integers_only, parse_constant=integers_only)
+            if not isinstance(request, dict):
+                raise ValueError()
+            packet = json.dumps({"peer": self._pair_box, "pin": self._pair_pin, "request": request},
+                                separators=(",", ":"), allow_nan=False).encode("ascii")
+            if len(packet) > 4096:
+                raise ValueError()
+        except (OSError, ValueError, RecursionError):
+            finish(400, b'{"error":"invalid"}')
+            return
+        if _pair_box_of(self._pair_pin) != self._pair_box:
+            finish(409, b'{"error":"changed"}')
+            return
+        try:
+            tag = hashlib.sha256(os.fsencode(os.path.realpath(PAIR_FILE))).hexdigest()[:32]
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as local:
+                local.settimeout(remaining())
+                local.connect(f"\0alzeo-pilot-1-{os.getuid()}-{tag}")
+                _, uid, _ = struct.unpack("3i", local.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                if uid != os.getuid():
+                    raise ValueError()
+                local.settimeout(remaining())
+                local.sendall(packet)
+                local.shutdown(socket.SHUT_WR)
+                reply = bytearray()
+                while len(reply) <= 32768:
+                    local.settimeout(remaining())
+                    part = local.recv(32769 - len(reply))
+                    if not part:
+                        break
+                    reply.extend(part)
+            if len(reply) > 32768 or not isinstance(_json_finite(reply), dict):
+                raise ValueError()
+        except (OSError, ValueError, RecursionError):
+            finish(503, b'{"error":"unavailable"}')
+            return
+        finish(200, bytes(reply))
+
     def _pair_port_refused(self):
         """On the pair port, the other box of the pair has the pair's routes and nothing else: a generation
         (PAIR_ROUTES) or GET /v1/models. Its certificate admits it, never a key: this box's own admits it to
@@ -10936,8 +11114,8 @@ class H(BaseHTTPRequestHandler):
         log(f"{self._peer} REFUSED {self.command} {route} from {self._pair_box}: the pair port takes the pair's routes only")
         self._plain(403, {"Content-Type": "application/json"},
                     json.dumps({"error": {"type": "forbidden", "message": "keepalive-proxy: the pair port takes "
-                                          "the generation routes and GET /v1/models only (and the summary of "
-                                          "this box's cockpit)"}}).encode())
+                                          "generation requests, GET /v1/models and the paired cockpit "
+                                          "routes only"}}).encode())
         self._done("403 pair route refused")
         return True
 
@@ -11248,7 +11426,7 @@ class H(BaseHTTPRequestHandler):
             return False
         # a box that refuses new generations for memory (its cockpit's floor, v6.47) takes none it could send on: it
         # said 529 while the other box idled (found in review, 2026-11-03)
-        held = floor_refusal() is not None
+        held = _spark_switching() or floor_refusal() is not None
         boxes = ([] if held else [me]) + [p["name"] for p in peers]
         match = {b: affinity_of(b, blocks, now) for b in boxes}
         best = max(match.values())
@@ -11268,6 +11446,7 @@ class H(BaseHTTPRequestHandler):
                 why = "rescued"             # sent there because this box cannot serve it now, not to even the load
             if pick == me:
                 with _GEN_LOCK:
+                    _admit_locked()
                     _PAIR_HERE.add(self)
             else:
                 pair_sent(pick, 1)
@@ -11300,6 +11479,7 @@ class H(BaseHTTPRequestHandler):
             # in review of v1.43.0, 2026-11-03)
             self._pair_here_count = (pick, "failover" if res == "fallback" else "too_long")
         with _GEN_LOCK:
+            _admit_locked()
             _PAIR_HERE.add(self)
         affinity_note(me, blocks, time.monotonic())
         return False
@@ -11374,6 +11554,7 @@ class H(BaseHTTPRequestHandler):
         (a 503 held, then sent again) kept the generation sent again out of every stop's reach, and on SGLang a stopped
         Anthropic stream ended in end_turn as if whole (the 8th and 9th reviews of v1.43.0, 2026-11-05)."""
         with _GEN_LOCK:
+            _admit_locked()
             _GENERATIONS.add(self)
             self._relaying_whole = False
 
@@ -11561,6 +11742,7 @@ class H(BaseHTTPRequestHandler):
                 return True
             self._pair_refused(peer["name"], name, res, "this box keeps it")
         with _GEN_LOCK:                     # no box took it: this box's again, for a stop and for its count
+            _admit_locked()
             if was[0]:
                 _GENERATIONS.add(self)
             if was[1]:
@@ -12587,6 +12769,8 @@ class H(BaseHTTPRequestHandler):
             self._marked_if_a_stop_is_under_way()
         if self._stopped_now():
             return None             # stopped before it went out: not sent, and refused as a new one is
+        if _spark_switching():           # a switch during a guard, or on a non-generating retry
+            raise _SparkSwitch()
         done = threading.Event()
         self._wlock = threading.Lock()      # the keeper writes into the stream until _open returns
         whole = bool(body) and not held_as_stream(self.path, body)
@@ -12705,7 +12889,7 @@ class H(BaseHTTPRequestHandler):
             if cancel.is_set():
                 return              # the answer was already on its way out: an ordinary close
             cancel.set()
-            with _systemone_live_lock:
+            with _GEN_LOCK:
                 rids = list(live)
             log(f"{self._peer} systemone: the caller is gone, dropping {len(rids)} branch(es) in flight")
             if rids:
@@ -12735,6 +12919,8 @@ class H(BaseHTTPRequestHandler):
             finally:
                 cancel.set()             # the watcher's other exit: the work is done
             status, headers, out, mass = systemone_response(req, plan, reads, model)
+        except _SparkSwitch:
+            raise                       # _handle answers in this route's dialect
         except SystemOneInvalid as e:
             log(f"{self._peer} systemone INVALID: {_so_logsafe(e.entries[0]['loc'])} {_so_logsafe(e)}")
             self._plain(422, json_hdr, json.dumps({"detail": e.entries}).encode())
@@ -12961,6 +13147,16 @@ class H(BaseHTTPRequestHandler):
         (30/08: one such request showed as 'in flight' forever in the cockpit)."""
         try:
             self._handle_inner(with_body)
+        except _SparkSwitch:
+            msg = "keepalive-proxy: this Spark is switching lanes. Retry in 2 seconds."
+            if self.path.split("?")[0] == SYSTEMONE_PATH:
+                err = {"detail": {"error_type": "engine_unavailable", "message": msg}}
+            elif self.path.startswith("/v1/messages"):
+                err = {"type": "error", "error": {"type": "overloaded_error", "message": msg}}
+            else:
+                err = {"error": {"type": "engine_unavailable", "code": "lane_switch", "message": msg}}
+            self._answer(503, {"Content-Type": "application/json", "Retry-After": "2"}, json.dumps(err).encode())
+            self._done("503 lane switch")
         finally:
             self._release_body()
             if not getattr(self, "_ended", False):
@@ -13028,6 +13224,8 @@ class H(BaseHTTPRequestHandler):
             self._done("400 suspect path"); return
         if self._pair_port_refused():
             return
+        if self.path.split("?")[0] == SPARK_GATE_PATH:
+            self._gate_route(); return
         if self.path.split("?")[0] == STOP_PATH:
             self._stop_route(False); return     # v6.47: the proxy's own route, never the engine's
         tile = PAIR_PEER_STATE.fullmatch(self.path.split("?")[0])
