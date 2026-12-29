@@ -9159,7 +9159,10 @@ class ReasoningLoopGuard:
         # Bound those turns separately from the tool parser, before
         # retaining any joined blocks for decoding.
         literal_left = 524288
-        user_text = []
+        fragments = []
+        result_slots = set()
+        result_changed = False
+        envelope_left = 131072
 
         def literal_text(parts, final_user=False, user=False):
             nonlocal literal_tail, literal_left
@@ -9170,12 +9173,12 @@ class ReasoningLoopGuard:
             words = [w for w in words if isinstance(w, str)]
             # Keep plain fragments by reference. A quotation can alternate
             # between plain and escaped turns, even across assistant replies.
-            slot = len(user_text) if user else None
+            slot = len(fragments) if user else None
             if user:
                 if final_user and not self.flash and (self.repeat_left is None or self.checked_period):
-                    user_text.append([self._literal_source(words[0])])
+                    fragments.append([self._literal_source(words[0])])
                 else:
-                    user_text.append(words)
+                    fragments.append(words)
             if not literal_tail and not any("\\u" in w or w.endswith("\\") for w in words):
                 return True
             if sum(map(len, words)) > 65536:
@@ -9207,13 +9210,41 @@ class ReasoningLoopGuard:
             return True
 
         def result_text(parts):
-            # A file read may split one JSON document across text blocks.
-            # Join only bounded results with possible escapes, off the relay.
+            # Keep each result in the same position as in the wire history.
+            # Its decoded text can finish a quote begun in a user message,
+            # or supply the beginning of a later quoted fragment.
+            nonlocal result_changed, envelope_left
             words = [p.get("text") if isinstance(p, dict) else p for p in parts]
             words = [w for w in words if isinstance(w, str)]
-            if not any("\\" in w for w in words):
-                return True
-            large = sum(map(len, words)) > 65536
+            start = len(values)
+            size = sum(map(len, words))
+            if any("\\" in w for w in words):
+                if not read_escaped_result(words, size > 65536):
+                    return False
+            elif 0 < size <= min(envelope_left, 65536):
+                # A plain JSON string or a single-field envelope has no
+                # escapes to trigger the parser below. Inspect only small
+                # envelopes and leave ordinary unstructured output alone.
+                envelope_left -= size
+                text = "".join(words).strip()
+                if text.startswith(("{", "[", '"')):
+                    try:
+                        item = self._decoder.decode(text)
+                    except (ValueError, RecursionError):
+                        item = None
+                    if isinstance(item, dict) and len(item) == 1:
+                        item = next(iter(item.values()))
+                    elif isinstance(item, list) and len(item) == 1:
+                        item = item[0]
+                    if isinstance(item, str):
+                        values.append(item)
+            result_changed |= len(values) != start
+            result_slots.add(len(fragments))
+            fragments.append(values[start:] or words)
+            return True
+
+        def read_escaped_result(words, large):
+            # A file read may split one JSON document across text blocks.
             if not large:
                 text = "".join(words)
                 if text.lstrip().startswith(("{", "[", '"')):
@@ -9257,10 +9288,11 @@ class ReasoningLoopGuard:
             remaining -= len(blocks)
             if remaining < 0:
                 return None
+            user_parts = role == "user" and isinstance(content, list)
             if role == "tool":
                 if not result_text(blocks):
                     return None
-            else:
+            elif not user_parts:
                 # A reminder or an assistant reply does not interrupt a
                 # quotation the user supplied over two or more turns.
                 prior = literal_tail
@@ -9271,17 +9303,25 @@ class ReasoningLoopGuard:
                     return None
                 if role != "user":
                     literal_tail = prior
-            for block in blocks:
+            # Anthropic can interleave results and ordinary text in one
+            # user message. Check the text on each side in its own place.
+            start = 0
+            for index, block in enumerate(blocks):
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     if not collect(block.get("input"), arguments=True):
                         return None
                 if not isinstance(block, dict) or block.get("type") != "tool_result":
                     continue
+                if user_parts and start < index and not literal_text(blocks[start:index], user=True):
+                    return None
+                start = index + 1
                 body = block.get("content")
                 parts = body if isinstance(body, list) else [body]
                 remaining -= len(parts)
                 if remaining < 0 or not result_text(parts):
                     return None
+            if user_parts and start < len(blocks) and not literal_text(blocks[start:], user=True):
+                return None
         system = request.get("system")
         if system:
             blocks = system if isinstance(system, list) else [system]
@@ -9348,6 +9388,7 @@ class ReasoningLoopGuard:
                 return None
             tool_literals.append((value, False, None))
         user_slots = set()
+        spelling_index = {}
         for value, final_user, slot in itertools.chain(tool_literals, literals):
             remaining -= value.count("\\u")
             if remaining < 0 or (deadline is not None and deadline.expired()):
@@ -9371,7 +9412,9 @@ class ReasoningLoopGuard:
                     plain = self._literal_source(plain)
                 if slot is not None:
                     user_slots.add(len(decoded))
-                    user_text[slot] = len(decoded)
+                    fragments[slot] = len(decoded)
+                else:
+                    spelling_index[value] = len(decoded)
                 decoded.append(plain)
         # Printed literals can mix escaped whitespace with escaped letters.
         # Check both spellings, keeping adjacent source fields together.
@@ -9392,23 +9435,28 @@ class ReasoningLoopGuard:
             if blocks:
                 extra.append({"role": "assistant", "content": blocks})
 
-        def ordered(spellings):
+        def ordered(spellings, results=False):
             # Put decoded fragments back between the same plain turns.
             # Pack small adjacent fragments so one escaped word in a long
             # chat doesn't spend the field budget on thousands of copies.
             # Large documents stay by reference.
             small = []
-            for part in user_text:
-                for text in ([spellings[part]] if isinstance(part, int) else part):
-                    if len(text) <= 64:
-                        small.append(text)
-                        if len(small) < 64:
-                            continue
-                    if small:
+            for index, part in enumerate(fragments):
+                if index in result_slots:
+                    if not results:
+                        continue
+                    part = (spellings[spelling_index[t]] if len(t) <= 65536 and t in spelling_index
+                            else t for t in part)
+                elif isinstance(part, int):
+                    part = (spellings[part],)
+                for text in part:
+                    if small and (len(small) == 64 or len(text) > 64):
                         yield "".join(small)
                         small.clear()
                     if len(text) > 64:
                         yield text
+                    else:
+                        small.append(text)
             if small:
                 yield "".join(small)
 
@@ -9419,6 +9467,10 @@ class ReasoningLoopGuard:
                 add_view(s for i, s in enumerate(spelling) if i not in user_slots)
                 if user_slots:
                     add_view(ordered(spelling))
+        if result_slots and (result_changed or user_slots):
+            add_view(ordered(decoded, results=True))
+            if alternate:
+                add_view(ordered(alternate, results=True))
         if edits:
             add_view(edits.get(i, v) for i, v in enumerate(values))
         # A finite repetition instruction is recognized only in the actual
@@ -9879,7 +9931,8 @@ class ReasoningLoopGuard:
                 # A trace may arrive in adjacent messages or tool results,
                 # each with its own text blocks. Carry only the compact
                 # suffix across their boundaries, never the whole trace.
-                carry = result_tail = ""
+                carry = result_tail = excerpt_tail = ""
+                edge = max(map(len, excerpts), default=1) - 1
                 groups = [(iter(value), False)]
                 while groups:
                     blocks, in_result = groups[-1]
@@ -9899,7 +9952,7 @@ class ReasoningLoopGuard:
                         # separately. Neither interrupts a quoted passage.
                         if not isinstance(block, dict) or (
                                 block.get("role") != "assistant" and block.get("type") not in IMAGE_BLOCKS):
-                            carry = result_tail = ""
+                            carry = result_tail = excerpt_tail = ""
                         stack.append(block)
                         continue
                     if remaining is not None:
@@ -9919,6 +9972,14 @@ class ReasoningLoopGuard:
                     if (block is last and key == "content" and block.get("role") == "user" and not self.flash
                             and (self.repeat_left is None or self.checked_period)):
                         text = self._literal_source(text)
+                    # Like compact fragments, a raw excerpt may straddle
+                    # two text blocks. Only the join needs another scan.
+                    if edge:
+                        if excerpt_tail:
+                            join = excerpt_tail + text[:edge]
+                            if any(s in join for s in excerpts):
+                                return True
+                        excerpt_tail = (excerpt_tail + text[-edge:])[-edge:]
                     # Preserve the ordinary text order as well as a suffix
                     # of just the results. A client can insert a reminder
                     # beside a result between two reads of the same file.

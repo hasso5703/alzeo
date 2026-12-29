@@ -2268,6 +2268,49 @@ class ReasoningTest(unittest.TestCase):
                 self.assertFalse(guard.copies_request(request))
                 self.assertTrue(guard.clear_at_every_phase(request, len(json.dumps(request))))
 
+    def test_decoded_tool_and_user_fragments_share_a_copy_boundary(self):
+        cycle = "我需要仔细检查这个问题。 "
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 800)))
+        def escaped(fragment):
+            return ascii(fragment)[1:-1]
+
+        for first in (False, True):
+            left, right = cycle[:6], cycle[6:]
+            if not first:
+                left, right = right, left
+            for data in (left, escaped(left), json.dumps({"stdout": left}),
+                         json.dumps({"stdout": left}, ensure_ascii=False)):
+                for text in (right, escaped(right)):
+                    result = dict(type="tool_result", content=data)
+                    block = dict(type="text", text=text)
+                    user = dict(role="user", content=text)
+                    for style in ("tool", "result", "blocks"):
+                        src = (dict(role="tool", content=data) if style == "tool"
+                               else dict(role="user", content=[result]))
+                        turns = [src, user] if first else [user, src]
+                        if style == "blocks":
+                            turns = [dict(role="user", content=[result, block] if first else [block, result])]
+                        with self.subTest(first=first, data=data, text=text, style=style):
+                            self.assertTrue(guard.copies_request(dict(messages=turns)))
+                # Reading just a fragment is insufficient.
+                self.assertFalse(guard.copies_request(dict(messages=[
+                    dict(role="tool", content=data), dict(role="user", content=r"Find Montr\u00e9al.")])))
+
+    def test_split_excerpt_does_not_depend_on_an_unrelated_escaped_word(self):
+        cycle = "".join(chr(0x4e00 + i) for i in range(120))
+        guard = self.proxy.ReasoningLoopGuard(False)
+        self.assertTrue(guard.feed(chat(cycle * 150)))
+        for city in ("Montréal", r"Montr\u00e9al"):
+            for cut in (40, 60, 79):
+                text = (cycle[30:cut], cycle[cut:90], city)
+                with self.subTest(city=city, cut=cut):
+                    turns = [dict(role="user", content=s) for s in text]
+                    self.assertTrue(guard.copies_request(dict(messages=turns)))
+                    turns.insert(1, dict(role="user", content="Discuss only the fragment above."))
+                    if cut > 40:
+                        self.assertFalse(guard.copies_request(dict(messages=turns)))
+
     def test_final_text_blocks_get_the_same_finite_allowance_as_strings(self):
         m = self.proxy
         cycle = "我需要仔细检查这个问题。 "
