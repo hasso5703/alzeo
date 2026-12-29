@@ -70,6 +70,33 @@ class ReasoningTest(unittest.TestCase):
                                 self.assertEqual(guard.expected_id, rid if engine == "sglang" else None)
                                 self.assertEqual(guard.flash, lane == "flash")
 
+    def test_explicit_legacy_modes_preserve_independent_family_opt_ins(self):
+        import os
+        chat, messages = "/v1/chat/completions", "/v1/messages"
+        rid = "e" * 32
+        for mode in ("nano", "on"):
+            for qwen, flash in ((False, False), (True, False), (False, True), (True, True)):
+                env = {"ALZEO_REASONING_GUARD": mode}
+                if qwen:
+                    env["ALZEO_QWEN4_REASONING_GUARD"] = "1"
+                if flash:
+                    env["ALZEO_FLASH_REASONING_GUARD"] = "1"
+                with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                    for engine, name, route, enabled in (
+                        ("vllm", "mistral-5-nano", chat, True),
+                        ("vllm", "kolibri-1", chat, mode == "on"),
+                        ("tensorfold", "qwen4-35b-a3b-fp8", messages, qwen),
+                        ("sglang", "qwen4-35b-a3b", chat, qwen),
+                        ("sglang", "qwen4-35b-a3b", messages, False),
+                        ("sglang", "qwen3.8-flash-next", chat, flash),
+                        ("sglang", "qwen3.8-flash-next", messages, False),
+                    ):
+                        select = self.proxy.ReasoningLoopGuard.for_stream
+                        guard = select(engine, (name,), route, b"{}", rid, {})
+                        self.assertEqual(guard is not None, enabled, (engine, name, route))
+                        if guard and engine == "sglang":
+                            self.assertEqual(guard.expected_id, rid)
+
     def test_default_and_all_keep_lane_specific_disables(self):
         import os
         chat = "/v1/chat/completions"
@@ -312,29 +339,33 @@ class ReasoningTest(unittest.TestCase):
         m = self.proxy
         loop = (self.phrase * 75)[:8193]
         raw = json.dumps(dict(stream=True, messages=[dict(role="user", content="Explain tides.")])).encode()
-        for last, stop in ((chat(loop[-1]), True), (chat("!"), False),
-                           (chat(loop[-1], "content"), False), (chat(loop[-1], "tool_calls"), False)):
-            with self.subTest(last=last):
-                guard = m.ReasoningLoopGuard(False)
-                lane = m.ReasoningLane(guard, None, raw, m._Spool(1024))
-                lane.serial = 1
-                check = guard.copies_request
+        for size in (0, 524289):
+            for last, stop in ((chat(loop[-1]), True), (chat("!"), False),
+                               (chat(loop[-1], "content"), False), (chat(loop[-1], "tool_calls"), False)):
+                with self.subTest(last=last, size=size):
+                    guard = m.ReasoningLoopGuard(False)
+                    lane = m.ReasoningLane(guard, None, raw.ljust(size), m._Spool(1024))
+                    check = guard.copies_request
 
-                def during_check(request):
-                    lane.serial = 2
-                    return check(request)
+                    def during_check(request):
+                        # Queue one more event while the worker is verifying the match.
+                        lane.submit(last)
+                        return check(request)
 
-                with patch.object(guard, "copies_request", side_effect=during_check) as verified:
-                    lane.analyze(1, chat(loop[:8192]))
-                    with self.assertRaises(m.queue.Empty):
-                        lane.spool.get(0)
-                    lane.analyze(2, last)
-                    if stop:
-                        self.assertEqual(lane.spool.get(0), ("loop", b"2"))
-                    else:
+                    with patch.object(guard, "copies_request", side_effect=during_check) as verified:
+                        lane.submit(chat(loop[:8192]))
+                        lane.jobs.join()
+                        lane.copy_jobs.join()
+                        # A large body queues its continuation from the copy worker.
+                        lane.jobs.join()
+                        lane.copy_jobs.join()
+                        self.assertEqual(lane.transferred, bool(size))
+                        self.assertEqual(lane.serial, 2)
+                        self.assertEqual(verified.call_count, 1)
+                        if stop:
+                            self.assertEqual(lane.spool.get(0), ("loop", b"2"))
                         with self.assertRaises(m.queue.Empty):
                             lane.spool.get(0)
-                    self.assertEqual(verified.call_count, 1)
 
     def test_progress_invalidates_a_stale_request_check(self):
         m = self.proxy
@@ -390,6 +421,75 @@ class ReasoningTest(unittest.TestCase):
                 else:
                     with self.assertRaises(m.queue.Empty):
                         lane.spool.get(0)
+
+    def test_queued_match_does_not_cross_a_model_or_message_boundary(self):
+        import os
+        m = self.proxy
+        head = (self.phrase * 75)[:8192]
+        tail = self.phrase[len(head) % len(self.phrase):]
+        for engine, name, messages in (("vllm", "mistral-5-nano", False), ("vllm", "mistral-5-nano", True),
+                                       ("sglang", "qwen3.8-27b", False)):
+            route = "/v1/messages" if messages else "/v1/chat/completions"
+            raw = json.dumps(dict(model=name, stream=True, messages=[dict(role="user", content="Explain tides.")])).encode()
+            start = event(dict(type="message_start", message=dict(model=name, role="assistant", content=[])))
+            block = event(dict(type="content_block_start", index=0, content_block=dict(type="thinking", thinking="")))
+
+            def pending(letter):
+                rid = letter * 32 if engine == "sglang" else None
+                with patch.dict(os.environ, {"ALZEO_REASONING_GUARD": "all"}, clear=True):
+                    guard = m.ReasoningLoopGuard.for_stream(engine, (name,), route, raw, rid, {})
+                self.assertIsNotNone(guard)
+
+                def delta(text, *, changed=False, restart=False):
+                    if messages:
+                        return start if restart else event(dict(
+                            type="content_block_delta", index=0, delta=dict(type="thinking_delta", thinking=text),
+                            **({"model": "other"} if changed else {})))
+                    part = dict(reasoning_content=text)
+                    if restart:
+                        part["role"] = "assistant"
+                    frame = dict(model="other" if changed else name, choices=[dict(index=0, delta=part)])
+                    if rid:
+                        frame.update(id=rid, object="chat.completion.chunk")
+                    return event(frame)
+
+                lane = m.ReasoningLane(guard, None, raw, m._Spool(1024))
+                # One more event has already reached the relay when the worker finds a match.
+                records = ([start, block] if messages else []) + [delta(head)]
+                lane.serial = len(records) + 1
+                for serial, record in enumerate(records, 1):
+                    lane.analyze(serial, record)
+                self.assertTrue(lane.recheck)
+                with self.assertRaises(m.queue.Empty):
+                    lane.spool.get(0)
+                return lane, delta
+
+            for change in ("changed", "restart"):
+                with self.subTest(engine=engine, route=route, change=change):
+                    first, delta = pending("c")
+                    other, continuation = pending("d")
+                    first.analyze(first.serial, delta(tail, **{change: True}))
+                    self.assertFalse(first.active)
+                    self.assertIsNone(first.guard)
+                    with self.assertRaises(m.queue.Empty):
+                        first.spool.get(0)
+                    other.analyze(other.serial, continuation(tail))
+                    self.assertEqual(other.spool.get(0), ("loop", str(other.serial).encode()))
+                    with self.assertRaises(m.queue.Empty):
+                        other.spool.get(0)
+
+            if messages:
+                for kind, value in (("text", dict(text="")), ("tool_use", dict(id="test", name="read", input={}))):
+                    with self.subTest(block=kind):
+                        lane, _ = pending("e")
+                        lane.analyze(lane.serial, event(dict(type="content_block_stop", index=0)))
+                        lane.serial += 1
+                        lane.analyze(lane.serial, event(dict(type="content_block_start", index=1,
+                                                            content_block=dict(type=kind, **value))))
+                        self.assertFalse(lane.active)
+                        self.assertIsNone(lane.guard)
+                        with self.assertRaises(m.queue.Empty):
+                            lane.spool.get(0)
 
     def test_stop_abstains_on_visible_or_ambiguous_events(self):
         for key in ("content", "tool_calls", "function_call"):
@@ -3040,6 +3140,38 @@ class ReasoningTest(unittest.TestCase):
             backlog = 64
             clock.return_value = 25_000_000
             self.assertTrue(check.expired())
+
+    def test_stale_flash_candidate_still_needs_confirmation_on_the_same_channel(self):
+        m = self.proxy
+        pattern = "ZX " * 3100
+        raw = json.dumps(dict(model="qwen3.8-flash-next", stream=True,
+                              messages=[dict(role="user", content="Check the result.")])).encode()
+        tail = pattern[9215:9238]
+        for kind in ("continue", "answer", "tool", "model"):
+            with self.subTest(kind=kind):
+                lane = m.ReasoningLane(self.flash_guard(), None, raw, m._Spool(1024))
+                lane.serial = 2
+                lane.analyze(1, self.flash_chunk(pattern[:9215]))
+                self.assertTrue(lane.recheck)
+                with self.assertRaises(m.queue.Empty):
+                    lane.spool.get(0)
+                if kind == "continue":
+                    lane.analyze(2, self.flash_chunk(tail))
+                    self.assertTrue(lane.guard.word_pending)
+                    with self.assertRaises(m.queue.Empty):
+                        lane.spool.get(0)
+                    lane.serial = 3
+                    lane.analyze(3, self.flash_chunk(pattern[9238:9239]))
+                    self.assertEqual(lane.spool.get(0), ("loop", b"3"))
+                else:
+                    if kind == "model":
+                        record = self.flash_chunk(tail, model="other")
+                    else:
+                        record = self.flash_chunk(tail, "content" if kind == "answer" else "tool_calls")
+                    lane.analyze(2, record)
+                    self.assertIsNone(lane.guard)
+                with self.assertRaises(m.queue.Empty):
+                    lane.spool.get(0)
 
     def test_flash_waits_for_more_of_the_same_word_after_a_candidate(self):
         m = self.proxy

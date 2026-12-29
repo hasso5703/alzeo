@@ -126,8 +126,9 @@ Served model names: `qwen3.8-27b` (27B lane, both context modes),
 keeps working on another: SGLang answers any name, and on the vLLM lanes, whose vLLM
 refuses a model it does not serve, the proxy gives such a request the served name
 (proxy v6.37). Routing a request and checking for a loop use different rules.
-For an opt-in [SGLang reasoning check](#what-the-guard-checks), send the exact
-served model name. An alias can still get an answer without that check.
+For the [SGLang Chat guard](#which-streams-can-stop), send the exact served
+model name. The guard is on by default. An alias can still get an answer
+without that check. SGLang Messages streams are outside its scope.
 
 The Kolibri lane (vLLM, [docs/kolibri-lane.md](kolibri-lane.md)) differs from the
 Qwen lanes in three things a client sees: its reasoning comes in the `reasoning` field
@@ -301,8 +302,9 @@ in the same session, for example
 > not repeat them.
 
 The guard never resubmits the request or runs tools. The client controls any
-retry. When the primary or selected model is on the launcher's list of
-Messages lanes, Claude local disables non-streaming fallback,
+retry. If the primary model or the selected `ANTHROPIC_MODEL` is one of the
+[11 lanes eligible for Messages stops](#which-streams-can-stop), the
+Claude local launcher disables non-streaming fallback,
 including on ordinary stream failures. This launcher setting also applies
 if the proxy runs with the guard disabled. For Vibe CLI, see
 [how the generated profile handles an immediate retry](vibe.md#if-vibe-reports-a-reasoning-loop).
@@ -310,8 +312,9 @@ If a second attempt loops, inspect the task and context before continuing.
 
 ### What the guard checks
 
-- By default the proxy checks every registered text lane on
-  [eligible streams](#which-streams-can-stop). The serving engine must
+- The proxy can check streamed Chat on all 17 registered text lanes and
+  streamed Messages on 11 of them. These [checks](#which-streams-can-stop)
+  are on by default. The serving engine must
   advertise one model and confirm its name in each OpenAI chunk or in
   the Anthropic message start. Ambiguous identities and lane changes to
   another name disable intervention. A client alias alone cannot enable it.
@@ -340,15 +343,17 @@ If a second attempt loops, inspect the task and context before continuing.
 - A background worker checks reasoning as the proxy forwards the stream.
   After a match on a request larger than 512 KiB, a second worker checks
   for copies and processes subsequent events for that stream in order.
-  Both workers use bounded queues. If a worker cannot start, drops an
-  event or runs out of time to check the request, the stream continues
-  without the guard. Once a newer event reaches the relay, an old match
-  cannot stop the stream.
+  Both workers use bounded queues. If a reasoning event exceeds 65,536
+  bytes, a worker cannot start or an event is dropped, the stream continues
+  without the guard. The copy check can also give up if its CPU budget runs
+  out or too many events are waiting. Once a newer event reaches the relay,
+  an old match cannot stop the stream.
   The guard keeps a short reasoning window in memory. It never writes the
   passage or the prompt to the journal.
 - This can miss paraphrases or shorter cycles. A legitimate highly repetitive
   task can still look like a loop. To disable the stop, set
-  `ALZEO_REASONING_GUARD=off` in the proxy service environment. The separate
+  `ALZEO_REASONING_GUARD=off` in the proxy service environment and restart
+  the proxy when idle. The separate
   `ALZEO_OBSERVE_REASONING_LOOPS=1` option logs potential repeated word
   patterns without their text. It never triggers a stop on its own.
 
@@ -376,7 +381,7 @@ two-letter rule does not apply to Nano.
 
 ### Which streams can stop
 
-The proxy checks all 17 registered text lanes by default. **Chat** means
+The table lists the routes the proxy checks by default. **Chat** means
 streamed `/v1/chat/completions`. **Messages** means streamed `/v1/messages`.
 The guard only reads separate reasoning events. It leaves ordinary answers,
 tool calls, non-streaming requests and the Responses API alone.
@@ -432,9 +437,10 @@ abort within `ABORT_TIMEOUT_S` (five seconds by default). A normal finish
 still reaches the client. A late or ambiguous abort can end the stream
 without a `reasoning_loop` error.
 
-For other models using Claude local, set
-`CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` in the launch environment
-to avoid an automatic non-streaming retry.
+When neither the primary model nor the selected one is on the launcher's
+Messages list, you can still set `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1`
+in the Claude local launch environment to avoid a non-streaming retry.
+This setting cannot enable loop detection on an unsupported route.
 
 ## Measured on the reference box
 

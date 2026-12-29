@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.76.0 (2026-12-29): Stop repeated reasoning across text lanes
+
+If a model keeps repeating its reasoning, Alzeo can stop that request
+while the model and other requests keep running. The check is on by default
+for streamed Chat on all 17 registered text lanes and streamed Messages
+on the 11 lanes outside SGLang. The model must send reasoning separately.
+Visible answers, tool calls, non-streaming replies and the Responses API
+are outside this check.
+
+After a `reasoning_loop` error, check the last completed action before
+[asking the client to resume](docs/clients.md#when-a-client-reports-a-reasoning-loop).
+The proxy does not replay the request. Claude local disables non-streaming
+fallback when either the primary or selected model is on the launcher's
+Messages list. This includes ordinary stream failures.
+
+The guard can miss a loop that changes wording. A deliberate repetition
+may also look like a loop. To disable stops, set
+`ALZEO_REASONING_GUARD=off` in the proxy service and restart it when idle.
+See [eligible streams and settings](docs/clients.md#which-streams-can-stop)
+for instructions and the effect of existing overrides.
+
 ## v1.75.0 (2026-12-29): Manage paired Sparks from one cockpit (beta)
 
 Open **Multi-Spark** in the cockpit to see the model on this Spark and
