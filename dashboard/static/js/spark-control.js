@@ -64,7 +64,7 @@ const sparkControls = (() => {
       status = data ? 'local' : 'unavailable';
     } else if (!valid){
       status = 'unavailable';
-    } else if (out && out.state !== 'releasing' && cache?.marker === out.marker && age(cache.at) < 12000){
+    } else if (['pending','connected'].includes(out?.state) && cache?.marker === out.marker && age(cache.at) < 12000){
       status = cache.status;
       if (status === 'connected' && out.state === 'connected') data = cache.data;
     } else {
@@ -163,13 +163,14 @@ const sparkControls = (() => {
       if (reading) await reading;
       const result = await send(req);
       if (req.body?.op === 'run' && !refused(result)) uncertain.set(row.link, req.body);
-      if (req.body?.op === 'release') live.delete(row.link);
+      const release = req.body?.op === 'release';
+      if (release) live.delete(row.link);
       if (result.error) {
-        alerts.set(row.link, errorText(result.error));
+        alerts.set(row.link, {text: errorText(result.error), releaseMarker: release ? req.marker : null});
       } else {
         if (result.data && row.peer) remember(row.peer, result);
         if (['denied','expired'].includes(result.status) && req.op === 'remote')
-          alerts.set(row.link, result.status === 'expired' ? hint.expired : hint.declined);
+          alerts.set(row.link, {text: result.status === 'expired' ? hint.expired : hint.declined});
       }
       return result;
     } finally {
@@ -362,13 +363,17 @@ const sparkControls = (() => {
     if (d?.job && d.job.id === uncertain.get(row.link)?.id){
       uncertain.delete(row.link); alerts.delete(row.link);
     }
+    // A release can finish after the browser timed out. An unanswered offer
+    // can also have no outgoing access, so retire only the old release alert.
+    const released = alerts.get(row.link)?.releaseMarker;
+    if (released && row.peer && row.out?.marker !== released) alerts.delete(row.link);
     agreement(row, parts);
     show(parts.load, loadLabel(row));
     options(row, parts);
     show(parts.line, describe(d?.job, d));
     parts.line.classList.toggle('ms-warn', ['failed','expired','blocked'].includes(d?.job?.state));
     const message = uncertain.has(row.link) ? 'Waiting for confirmation. Check this Spark before sending another change.'
-      : (alerts.get(row.link) || '');
+      : (alerts.get(row.link)?.text || '');
     show(parts.error, message);
   }
   function rows(){

@@ -4606,6 +4606,40 @@ class MultiSparkOverview(unittest.TestCase):
         self.assertEqual(r, {"offline": True, "replaced": True, "changed": True,
                              "retry": True, "pending": True, "approved": True, "calls": 0})
 
+    def test_only_a_resolved_release_loses_its_no_reply_warning(self):
+        r = run(self, self.PILOT + """
+        const peer = roster.peers[1], card = select.closest('.ms-controls');
+        const warning = () => card.querySelector('.ms-error').textContent;
+        ack = {error:'offline'};
+        find('Release control', card).click(); await __settle();
+        peer.outgoing = {...peer.outgoing, state:'releasing'}; await tick();
+        const pending = warning();
+        peer.outgoing = null; await tick();
+        const cleared = warning();
+        find('Request control', card).click(); await __settle(); await tick();
+        report({pending, cleared, offer:warning(), calls:actions.map(r => r.body.op)});
+        """)
+        self.assertIn("No reply", r["pending"], r)
+        self.assertEqual(r["cleared"], "", r)
+        self.assertEqual(r["offer"], r["pending"], r)
+        self.assertEqual(r["calls"], ["release", "offer"], r)
+
+    def test_denial_and_expiry_take_precedence_over_a_recent_connected_poll(self):
+        r = run(self, self.PILOT + """
+        const peer = roster.peers[1], card = select.closest('.ms-controls'), states = [];
+        for (const state of ['denied', 'expired']){
+          peer.outgoing = {state:'connected', marker:state[0].repeat(32)};
+          await tick();
+          ack = {status:state};
+          choose(); $('ms-submit').click(); await __settle();
+          peer.outgoing = {...peer.outgoing, state}; await tick(1);
+          states.push([card.querySelector('.ms-load').textContent, !!find('Request control', card), select.hidden]);
+        }
+        report({states, calls:actions.map(r => r.body.op)});
+        """)
+        self.assertEqual(r["states"], [["Control declined", True, True], ["Control expired", True, True]], r)
+        self.assertEqual(r["calls"], ["run", "run"], r)
+
     def test_release_and_disable_warn_when_the_remote_job_is_unknown(self):
         r = run(self, self.PILOT + """
         roster.peers.shift();  // only studio can trigger the warning
