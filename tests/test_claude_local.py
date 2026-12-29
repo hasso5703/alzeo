@@ -282,6 +282,37 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(saw["env"]["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"], "1")
 
+    def test_guarded_peer_can_be_selected_after_startup(self):
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        # Keep the primary for the default name and sizing, even when an
+        # eligible peer is selected explicitly or later with /model.
+        Fake.models = {"data": [{"id": "qwen3.8-27b"}, None, {"id": []},
+                                {"id": "mistral-5-nano", "max_model_len": 1048576}]}
+        for args in ([], ["--model", "mistral-5-nano"]):
+            with self.subTest(args=args):
+                r, saw = self.launch(*args, env={"QWEN38_PROXY_URL": self.base})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(saw["env"]["ANTHROPIC_MODEL"], "qwen3.8-27b")
+                self.assertEqual(saw["env"]["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"], "1")
+                self.assertEqual(saw["argv"][5:], args)
+
+    def test_model_flag_before_a_peer_appears_in_the_list(self):
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        Fake.models = {"data": [{"id": "qwen3.8-27b"}, {"id": "qwen3.8-flash-next"}]}
+        for args, disabled in (
+                (["--model", "mistral-5-nano"], "1"),
+                (["--model=mistral-5-nano"], "1"),
+                (["--fallback-model", "mistral-5-nano"], "1"),
+                (["--", "--model", "mistral-5-nano"], None),
+                (["--model", "mistral-5-nano-test"], None),
+                (["--model", "qwen3.8-27b"], None),
+                (["--model"], None)):
+            with self.subTest(args=args):
+                r, saw = self.launch(*args, env={"QWEN38_PROXY_URL": self.base})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(saw["env"].get("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"), disabled)
+                self.assertEqual(saw["argv"][5:], args)
+
     def test_nano_does_not_read_stale_opencode_limits_after_opt_out(self):
         self.addCleanup(setattr, Fake, "models", Fake.models)
         name = "mistral-5-nano"

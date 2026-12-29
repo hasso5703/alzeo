@@ -12,8 +12,9 @@ are outside this check.
 After a `reasoning_loop` error, check the last completed action before
 [asking the client to resume](docs/clients.md#when-a-client-reports-a-reasoning-loop).
 The proxy does not replay the request. Claude local disables non-streaming
-fallback when either the primary or selected model is on the launcher's
-Messages list. This includes ordinary stream failures.
+fallback for the session if any listed or explicitly selected model is on
+the launcher's Messages list at startup. This includes paired models and
+ordinary stream failures.
 
 The guard can miss a loop that changes wording. A deliberate repetition
 may also look like a loop. To disable stops, set

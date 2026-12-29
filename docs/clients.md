@@ -302,13 +302,14 @@ in the same session, for example
 > not repeat them.
 
 The guard never resubmits the request or runs tools. The client controls any
-retry. If the primary model or the selected `ANTHROPIC_MODEL` is one of the
-[11 lanes eligible for Messages stops](#which-streams-can-stop), the
-Claude local launcher disables non-streaming fallback,
-including on ordinary stream failures. It checks exact model names at
-startup. If neither name matches, an alias or a later model switch does
-not change this launcher setting. It also applies
-if the proxy runs with the guard disabled. For Vibe CLI, see
+retry. At startup, Claude local checks for an exact match to one of the
+[11 lanes eligible for Messages stops](#which-streams-can-stop) in the
+proxy’s model list (including peers), `ANTHROPIC_MODEL`, `--model` or
+`--fallback-model`. A match disables non-streaming fallback for the
+session, including ordinary stream failures, even if the guard is off
+or you use another model. This covers switching to a listed peer with
+`/model`. An alias or a model that appears later does not change this
+startup decision. For Vibe CLI, see
 [how the generated profile handles an immediate retry](vibe.md#if-vibe-reports-a-reasoning-loop).
 If a second attempt loops, inspect the task and context before continuing.
 
@@ -447,8 +448,7 @@ abort within `ABORT_TIMEOUT_S` (five seconds by default). A normal finish
 still reaches the client. A late or ambiguous abort can end the stream
 without a `reasoning_loop` error.
 
-When neither the primary model nor the selected one is on the launcher's
-Messages list, you can still set `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1`
+If no name matches at startup, you can still set `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1`
 in the Claude local launch environment to avoid a non-streaming retry.
 This setting cannot enable loop detection on an unsupported route.
 

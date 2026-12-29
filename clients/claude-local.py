@@ -141,8 +141,8 @@ def proxy_words(error: urllib.error.HTTPError) -> str:
     return message.removeprefix("keepalive-proxy: ") if isinstance(message, str) else ""
 
 
-def served_model(base: str, key: str) -> tuple[str, int]:
-    """The model the proxy serves, and its window when the engine says it (vLLM does)."""
+def served_model(base: str, key: str) -> tuple[str, int, bool]:
+    """Primary name and window, and whether any listed model can stop Messages."""
     req = urllib.request.Request(base + "/v1/models", headers={"Authorization": f"Bearer {key}"})
     try:
         with DIRECT.open(req, timeout=10) as r:
@@ -166,7 +166,23 @@ def served_model(base: str, key: str) -> tuple[str, int]:
         say(f"{base}/v1/models lists no model: load a lane from the cockpit first")
         raise SystemExit(1)
     window = first.get("max_model_len")
-    return first["id"], window if isinstance(window, int) and window > 0 else 0
+    guarded = any(isinstance(row, dict) and isinstance(row.get("id"), str)
+                  and row["id"] in GUARDED_MESSAGES_MODELS for row in data)
+    return first["id"], window if isinstance(window, int) and window > 0 else 0, guarded
+
+
+def guarded_model_flag(argv: list[str]) -> bool:
+    """An explicit selection can precede the proxy's next peer-list refresh."""
+    for i, arg in enumerate(argv):
+        if arg == "--":
+            break
+        flag, eq, value = arg.partition("=")
+        if flag in ("--model", "--fallback-model"):
+            if not eq and i + 1 < len(argv):
+                value = argv[i + 1]
+            if value in GUARDED_MESSAGES_MODELS:
+                return True
+    return False
 
 
 # On a box that serves OpenCode 2 the Qwen4 35B-A3B lane's limit.context is the engine's window and its limit.input the
@@ -300,7 +316,7 @@ def main(argv: list[str]) -> int:
     key = read_key()
     cfg = opencode_config()
     base = proxy_base(cfg)
-    model, window = served_model(base, key)
+    model, window, guarded = served_model(base, key)
     try:
         cc_output = int(os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") or CC_OUTPUT_DEFAULT)
     except ValueError:
@@ -321,8 +337,8 @@ def main(argv: list[str]) -> int:
         **NO_ANTHROPIC_ENV,
     })
     # A non-streaming fallback could replay a stopped request with no
-    # observable reasoning. The selected model can belong to a paired Spark.
-    if model in GUARDED_MESSAGES_MODELS or env["ANTHROPIC_MODEL"] in GUARDED_MESSAGES_MODELS:
+    # observable reasoning. A session can switch to a listed peer with /model.
+    if guarded or env["ANTHROPIC_MODEL"] in GUARDED_MESSAGES_MODELS or guarded_model_flag(argv):
         env["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"] = "1"
     # the box itself, never through a proxy the shell names (Claude Code reads HTTPS_PROXY too)
     host = urllib.parse.urlsplit(base).hostname or ""
