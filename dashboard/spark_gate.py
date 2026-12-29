@@ -1,10 +1,13 @@
 """One cockpit job's short reservation at its own keepalive proxy."""
 from __future__ import annotations
 
+import fcntl
 import http.client
 import json
+import os
 import re
 import secrets
+import stat
 import time
 
 
@@ -15,6 +18,7 @@ class Gate:
         self._cp = cp
         self._owner = None
         self._until = 0.0
+        self._fd = None
 
     def _post(self, op, **args) -> int | None:
         # Direct loopback only. No environment proxy, redirection or cached operator key.
@@ -68,7 +72,32 @@ class Gate:
         return (self._owner is not None and time.monotonic() < self._until
                 and self._post("valid", owner=self._owner) is not None and time.monotonic() < self._until)
 
+    def pin(self, expected: int) -> bool:
+        """Turn this short reservation into a fence held through the local stop.
+
+        The proxy must see the same locked file, the same owner and the expected
+        count in one admission decision. An older or differently configured proxy
+        cannot confirm the hand-off. Never unlink the inode while a peer uses it.
+        """
+        if self._owner is None or self._fd is not None or time.monotonic() >= self._until:
+            return False
+        try:
+            path = self._cp.CONFIG_DIR / ".spark-stop.lock"
+            flags = os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+            self._fd = os.open(path, flags, 0o600)
+            st = os.fstat(self._fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1:
+                return False
+            fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return self._post("pin", owner=self._owner, expected=expected,
+                              file=[st.st_dev, st.st_ino]) == expected
+        except OSError:
+            return False
+
     def release(self) -> None:
         owner, self._owner = self._owner, None
+        if self._fd is not None:
+            fd, self._fd = self._fd, None
+            os.close(fd)
         if owner is not None:
             self._post("release", owner=owner)

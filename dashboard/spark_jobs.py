@@ -102,6 +102,8 @@ class Jobs:
     def __init__(self, cp, gate_factory, *, clock=time.monotonic, sleep=time.sleep):
         self.cp, self.gate_factory = cp, gate_factory
         self.clock, self.sleep = clock, sleep
+        # Shared with the pilot. Order is approval -> lock, never the reverse.
+        self.approval = threading.RLock()
         self.lock = threading.Lock()
         self.io = threading.Lock()
         self.latest = None
@@ -226,7 +228,11 @@ class Jobs:
         return serving
 
     def _action(self, change, spec, *, stopping=False):
-        code, result = self.cp.start_action(**spec, origin="multi-spark")
+        # Linearize against revoke, disable and disconnect after all gate I/O.
+        # Release the pilot lock as soon as the local scheduler accepts or refuses.
+        with self.approval:
+            self._commit(change, "stopping" if stopping else "starting")
+            code, result = self.cp.start_action(**spec, origin="multi-spark")
         why = "stop_failed" if stopping else "start_failed"
         if code != 202:
             raise Halt("busy" if result.get("error") == "busy" else "blocked")
@@ -237,16 +243,24 @@ class Jobs:
                 change.stop = "accepted"
                 change.interrupted = change.interrupt
         deadline = self.clock() + (MAX_STOP if stopping else MAX_BOOT)
-        while self.clock() < deadline:
+        timed_out = False
+        while True:
             with self.cp.JOBS_MUTEX:
                 current = self.cp.JOBS.get(result["job"])
                 state = current.status if current else None
+            if timed_out or self.clock() >= deadline:
+                # A waiter timing out cannot cancel a queued unit.stop. Keep the
+                # admission pin until the worker ends, but never start its successor.
+                if not stopping or state != "running":
+                    raise Halt("timeout", "failed")
+                if not timed_out:
+                    self._record(change, "failed", "timeout")
+                    timed_out = True
             if state == "done":
                 return
             if state != "running":
                 raise Halt(why, "failed")
             self.sleep(.5)
-        raise Halt("timeout", "failed")
 
     def _wait_for_room(self, change, old, target_config):
         deadline = self.clock() + MAX_DRAIN
@@ -325,8 +339,7 @@ class Jobs:
                 self._record(change, "waiting", reason)
             else:
                 # A refusal at or after dispatch must never repeat the stop.
-                self._commit(change, "stopping")
-                if gate.count() != expected or not gate.valid() or self.clock() >= deadline:
+                if not gate.pin(expected) or self.clock() >= deadline:
                     raise Halt("changed")
                 self._action(change, stop, stopping=True)
                 with self.lock:
@@ -387,7 +400,6 @@ class Jobs:
                 raise Halt("changed")
             if not old and self._plan(change) is not None:
                 raise Halt("changed")
-            self._commit(change, "starting")
             self._action(change, start)
             self._record(change, "verifying")
             self._verify(change, config)

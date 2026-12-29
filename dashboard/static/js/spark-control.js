@@ -187,19 +187,25 @@ const sparkControls = (() => {
     here.classList.add('ms-review-here');
     here.setAttribute('aria-controls', 'ms-plan');
     box.append(consent, load, select, help, here, line, commands, error); host.append(box);
-    return {box, consent, load, line, select, help, here, commands, error};
+    return {box, consent, load, line, select, help, here, commands, commandButtons: new Map(), error};
   }
   function interruptWarning(){
     return 'A change is in progress. A Spark may be left without a running model. Continue?';
   }
+  function makeCommand(label, name){
+    const entry = {};
+    entry.button = action(label, () => { if (entry.button.isConnected) entry.run(); });
+    entry.button.setAttribute('aria-label', label + ' · ' + name);
+    return entry;
+  }
   function agreement(row, parts){
     const p = row.peer, incoming = p?.incoming;
-    const key = JSON.stringify([row.link, row.name, incoming, row.out, row.data?.job?.id, row.data?.job?.state, row.data?.job?.own,
-      uncertain.get(row.link)?.id, row.status, row.local]);
-    if (key !== parts.key){
-      parts.key = key;
-      const area = parts.consent, buttons = parts.commands;
-      area.replaceChildren(); buttons.replaceChildren();
+    const area = parts.consent, buttons = parts.commands;
+    // Keep focused consent buttons mounted while polling the other direction.
+    const consentKey = JSON.stringify([row.link, row.name, incoming]);
+    if (consentKey !== parts.consentKey){
+      parts.consentKey = consentKey;
+      area.replaceChildren();
       if (incoming && ['pending','connected'].includes(incoming.state)){
         const decide = op => issue(row, {op, name: p.name, link: p.link, marker: incoming.marker, body: null});
         const text = incoming.state === 'pending'
@@ -214,40 +220,54 @@ const sparkControls = (() => {
           if (!incoming.changing || window.confirm(interruptWarning())) decide('deny');
         }));
       }
-      const job = row.data?.job;
-      if (job?.own && ['checking','waiting'].includes(job.state)){
-        buttons.append(action('Cancel change', () => issue(row, forBox(row, {op: 'cancel', id: job.id}))));
-      }
-      if (p){
-        const ask = () => issue(row, remote(p, {op:'offer'}));
-        const end = () => {
-          if (!progress(job) || !job.own || window.confirm(interruptWarning()))
-            issue(row, remote(p, {op:'release'}));
-        };
-        if (!row.out || ['expired','denied'].includes(row.out.state)){
-          buttons.append(action('Request control', ask));
-        } else if (row.out.state === 'releasing'){
-          buttons.append(action('Retry release', end));
-        } else {
-          if (row.out.state === 'pending' && row.status !== 'pending') buttons.append(action('Retry request', ask));
-          buttons.append(action(row.out.state === 'pending' ? 'Withdraw request' : 'Release control', end));
-        }
-      }
-      if (uncertain.has(row.link) && !progress(job)){
-        buttons.append(action('I checked this Spark', () => {
-          uncertain.delete(row.link); alerts.delete(row.link); draw();
-        }));
-      }
-      for (const b of parts.box.querySelectorAll('button')) b.setAttribute('aria-label', b.textContent + ' · ' + row.name);
+      for (const b of area.querySelectorAll('button')) b.setAttribute('aria-label', b.textContent + ' · ' + row.name);
       area.hidden = !area.childElementCount;
-      buttons.hidden = !buttons.childElementCount;
     }
+    // Keep each command mounted when a sibling appears or disappears. The
+    // same button must still check the latest job before releasing control.
+    const visible = [], commands = parts.commandButtons;
+    const add = (label, run, jobId) => {
+      const key = JSON.stringify([row.link, row.name, row.marker, label, jobId]);
+      const entry = commands.get(key) || makeCommand(label, row.name);
+      entry.run = run;
+      commands.set(key, entry);
+      visible.push(entry.button);
+    };
+    const job = row.data?.job, active = progress(job);
+    if (job?.own && ['checking','waiting'].includes(job.state)){
+      add('Cancel change', () => issue(row, forBox(row, {op:'cancel', id:job.id})), job.id);
+    }
+    if (p){
+      const ask = () => issue(row, remote(p, {op:'offer'}));
+      const end = () => {
+        if (!active || !job.own || window.confirm(interruptWarning()))
+          issue(row, remote(p, {op:'release'}));
+      };
+      if (!row.out || ['expired','denied'].includes(row.out.state)){
+        add('Request control', ask);
+      } else if (row.out.state === 'releasing'){
+        add('Retry release', end);
+      } else {
+        if (row.out.state === 'pending' && row.status !== 'pending') add('Retry request', ask);
+        add(row.out.state === 'pending' ? 'Withdraw request' : 'Release control', end);
+      }
+    }
+    if (uncertain.has(row.link) && !active){
+      add('I checked this Spark', () => {
+        uncertain.delete(row.link); alerts.delete(row.link); draw();
+      }, uncertain.get(row.link).id);
+    }
+    for (const [key, {button}] of commands){
+      if (!visible.includes(button)){ button.remove(); commands.delete(key); }
+    }
+    visible.forEach((button, i) => {
+      if (!button.parentNode) buttons.insertBefore(button, buttons.children[i] || null);
+      button.disabled = switching.has(row.link) || submitting || !!lastError;
+    });
+    buttons.hidden = !visible.length;
     // A separate local consent decision, notably revocation, never needs
     // to wait for an outgoing command or a slow peer.
     for (const b of parts.consent.querySelectorAll('button')) b.disabled = deciding.has(row.link);
-    for (const b of parts.commands.querySelectorAll('button')){
-      b.disabled = switching.has(row.link) || submitting || !!lastError;
-    }
   }
   function loadLabel(row){
     const d = row.data;

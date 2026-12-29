@@ -112,8 +112,9 @@ request, apply a switch with interruption unchecked and cancel while it waits.
 
 Only test interruption with disposable traffic. When both counts agree and are positive,
 you can explicitly interrupt that many requests on that Spark. Review again if a count
-changes. Counts cannot identify the requests. Direct engine clients bypass the proxy's
-brief reservation during a stop.
+changes. Counts cannot identify the requests. The local proxy temporarily refuses
+new text requests while the old model stops, even if the stop takes more than
+30 seconds. Clients that connect directly to an engine bypass this protection.
 
 Keep the cockpit services running. After waiting, a remote switch needs fresh contact
 with the controller before stopping the old model. Clients can see errors during a

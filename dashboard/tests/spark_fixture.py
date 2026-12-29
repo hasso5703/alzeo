@@ -50,6 +50,9 @@ class Gate:
     def valid(self):
         return self.cp.held and self.cp.valid
 
+    def pin(self, expected):
+        return self.count() == expected and self.valid()
+
     def release(self):
         assert self.cp.held
         self.cp.held = False

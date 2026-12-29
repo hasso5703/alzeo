@@ -3,12 +3,13 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
+import threading
 import time
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from spark_fixture import Box, machine, mock_counts, pin, request, wait_until
+from spark_fixture import Box, Gate, machine, mock_counts, pin, request, wait_until
 from test_spark_lanes import put, Q, N, UNITS, TEXT
 from spark_pilot import APPROVAL_LIFE, OFFER_LIFE, CONTACT_LIFE
 
@@ -215,6 +216,90 @@ class PilotTest(unittest.TestCase):
         self.worker.local("cancel", id=command["id"])
         self.assertEqual(self.worker.done()["state"], "cancelled")
         self.assertFalse(self.cp.calls)
+
+    def test_full_receipts_do_not_expire_an_accepted_switch(self):
+        data = self.authorize()
+        first = request(data, "mistral-5-nano", "1" * 32)
+        second = request(data, "mistral-5-nano", "2" * 32)
+        checking, resume = threading.Event(), threading.Event()
+
+        def wait_for_second(gate):
+            checking.set()
+            return resume.wait(3)
+
+        with patch("spark_pilot.MAX_REQUESTS", 1), patch.object(Gate, "valid", wait_for_second):
+            self.send(first)
+            try:
+                self.assertTrue(checking.wait(2))
+                self.assertEqual(self.send(first)["status"], "connected")
+                self.assertEqual(self.send(second), {"error": "busy"})
+            finally:
+                resume.set()
+            self.assertEqual(self.worker.done()["state"], "ready")
+        self.assertEqual(self.cp.calls, [(Q, "stop"), (N, "start")])
+
+    def test_revoke_during_final_gate_check_prevents_stop(self):
+        def revoke(gate):
+            self.worker.decide("left", "deny")
+            return True
+
+        cmd = request(self.authorize(), "mistral-5-nano")
+        with patch.object(Gate, "valid", revoke):
+            self.send(cmd)
+            result = self.worker.done()
+        self.assertEqual((result["state"], result["reason"]), ("expired", "no_approval"))
+        self.assertFalse(self.cp.held or self.cp.calls)
+
+    def test_approval_is_serialized_through_acceptance_but_not_job_wait(self):
+        # A different thread must be able to revoke at the very first wait.
+        pilot, jobs = self.worker.pilot, self.worker.jobs
+        accepted = self.cp.start_action
+        order = []
+
+        def available():
+            if not pilot.lock.acquire(blocking=False):
+                return False
+            pilot.lock.release()
+            return True
+
+        def submit(**kwargs):
+            order.append(("submit", pool.submit(available).result(2)))
+            code, reply = accepted(**kwargs)
+            self.cp.JOBS[reply["job"]].status = "running"
+            return code, reply
+
+        def waiting(_):
+            order.append(("wait", pool.submit(available).result(2)))
+            self.cp.JOBS[str(len(self.cp.calls))].status = "done"
+
+        cmd = request(self.authorize(), "mistral-5-nano")
+        with ThreadPoolExecutor(max_workers=1) as pool, patch.object(self.cp, "start_action", submit), \
+                patch.object(jobs, "sleep", waiting):
+            self.send(cmd)
+            self.assertEqual(self.worker.done()["state"], "ready")
+        self.assertEqual(order, [("submit", False), ("wait", True)] * 2)
+
+    def test_stop_with_delayed_worker_keeps_gate_even_on_timeout(self):
+        jobs = self.worker.jobs
+        observed = []
+
+        def delayed(*_):
+            self.cp.JOBS["1"].status = "running"
+
+        def advance(_):
+            observed.append(self.cp.held)
+            if len(observed) == 2:
+                self.cp.JOBS["1"].status = "done"
+
+        cmd = request(self.authorize(), "mistral-5-nano")
+        with patch.object(self.cp, "after", delayed), patch.object(jobs, "sleep", advance), \
+                patch("spark_jobs.MAX_STOP", 0):
+            self.send(cmd)
+            result = self.worker.done()
+        self.assertEqual((result["state"], result["reason"]), ("failed", "timeout"))
+        self.assertEqual(observed, [True, True])
+        self.assertEqual(self.cp.calls, [(Q, "stop")])
+        self.assertFalse(self.cp.held)
 
     def test_decline_and_disconnect_stop_a_pending_action(self):
         self.cp.count = 2

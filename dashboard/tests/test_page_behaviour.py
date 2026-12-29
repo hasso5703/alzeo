@@ -4473,7 +4473,7 @@ class MultiSparkOverview(unittest.TestCase):
       ['slow','studio'].map((name,i) => ({name, link:String(i).repeat(32),
         outgoing:{state:'connected', marker:String(i+3).repeat(32)}}))};
     const actions = [];
-    let ack = {error:'unverified'};
+    let ack = {error:'unverified'}, pollReply;
     __fetch = (url, init) => {
       if (url === '/api/csrf') return __response(200, {token:'dummy'});
       if (url !== '/api/sparks') return new Promise(() => {});
@@ -4481,7 +4481,7 @@ class MultiSparkOverview(unittest.TestCase):
       const req = JSON.parse(init.body).request;
       if (req.body?.op === 'poll') {
         if (req.name === 'slow') return new Promise(() => {});
-        return __response(200, {status:'connected', data: JSON.parse(JSON.stringify(data))});
+        return __response(200, pollReply || {status:'connected', data: JSON.parse(JSON.stringify(data))});
       }
       actions.push(req);
       return __response(200, ack);
@@ -4523,6 +4523,114 @@ class MultiSparkOverview(unittest.TestCase):
         self.assertEqual((r["req"]["op"], r["req"]["name"]), ("remote", "studio"), r)
         self.assertEqual(r["req"]["body"], {"op": "run", "id": "07" * 16,
                          "target": "qwen38-mistral-5-nano.service", "revision": "d" * 32, "interrupt": None}, r)
+
+    def test_peer_job_updates_keep_focus_on_the_same_consent_action(self):
+        r = run(self, self.PILOT + """
+        const peer = roster.peers[1], card = select.closest('.ms-controls');
+        const kept = [];
+        for (const label of ['Allow control', 'Decline', 'Revoke control', 'Release control', 'Cancel change']){
+          peer.incoming = {marker:'a'.repeat(32), code:'eb017bed',
+                           state:label === 'Revoke control' ? 'connected' : 'pending'};
+          data.job = {id:'b'.repeat(32), target, state:'waiting', own:true, elapsed:2};
+          await tick();
+          const button = find(label, card);
+          button.focus();
+          data.job.state = 'checking';
+          await tick();
+          if (button.isConnected && document.activeElement === button) kept.push(label);
+        }
+        const decline = find('Decline', card);
+        decline.focus();
+        data.job.state = 'stopping';
+        await tick();
+        report({kept, cancel:!!find('Cancel change', card), calls:actions.length,
+                focused:decline.isConnected && document.activeElement === decline});
+        """)
+        self.assertEqual(r["kept"], ["Allow control", "Decline", "Revoke control", "Release control", "Cancel change"])
+        self.assertTrue(r["focused"], r)
+        self.assertFalse(r["cancel"] or r["calls"], r)
+
+    def test_release_keeps_focus_and_uses_the_current_interrupt_warning(self):
+        r = run(self, self.PILOT + """
+        const card = select.closest('.ms-controls');
+        const focused = button => button.isConnected && document.activeElement === button;
+        const initial = find('Release control', card);
+        initial.focus();
+        data.job = {id:'b'.repeat(32), target, state:'waiting', own:true, elapsed:2};
+        await tick();
+        const waiting = focused(initial) && !!find('Cancel change', card);
+        const release = find('Release control', card);
+        release.focus();
+        data.job.state = 'stopping';
+        await tick();
+        const stopping = focused(release) && !find('Cancel change', card);
+        let warnings = 0;
+        window.confirm = () => { warnings++; return false; };
+        find('Release control', card).click(); await __settle();
+        const blocked = warnings === 1 && !actions.length;
+        data.job.state = 'ready';
+        await tick();
+        const ready = focused(release);
+        find('Release control', card).click(); await __settle();
+        report({waiting, stopping, ready, blocked, warnings, calls:actions.map(r => r.body.op)});
+        """)
+        self.assertEqual(r, {"waiting": True, "stopping": True, "ready": True, "blocked": True,
+                             "warnings": 1, "calls": ["release"]})
+
+    def test_poll_errors_keep_release_and_withdraw_focused_only_for_the_same_request(self):
+        r = run(self, self.PILOT + """
+        const card = select.closest('.ms-controls'), peer = roster.peers[1];
+        pollReply = {error:'offline'}; await tick();
+        const release = find('Release control', card);
+        release.focus();
+        pollReply = {error:'unverified'}; await tick();
+        const offline = release.isConnected && document.activeElement === release;
+        peer.outgoing = {...peer.outgoing, marker:'c'.repeat(32)};
+        await tick();
+        const next = find('Release control', card);
+        const replaced = !release.isConnected && document.activeElement !== next;
+        next.focus();
+        peer.outgoing.state = 'pending';
+        pollReply = {status:'pending'}; await tick();
+        const withdraw = find('Withdraw request', card);
+        const changed = !next.isConnected && document.activeElement !== withdraw;
+        withdraw.focus();
+        pollReply = {error:'offline'}; await tick();
+        const retry = !!find('Retry request', card) && withdraw.isConnected && document.activeElement === withdraw;
+        pollReply = {status:'pending'}; await tick();
+        const pending = !find('Retry request', card) && withdraw.isConnected && document.activeElement === withdraw;
+        report({offline, replaced, changed, retry, pending, calls:actions.length});
+        """)
+        self.assertEqual(r, {"offline": True, "replaced": True, "changed": True,
+                             "retry": True, "pending": True, "calls": 0})
+
+    def test_consent_focus_does_not_transfer_to_a_new_request_or_peer(self):
+        r = run(self, self.PILOT + """
+        const peer = roster.peers[1];
+        peer.incoming = {marker:'a'.repeat(32), code:'eb017bed', state:'pending'};
+        await tick();
+        const old = find('Allow control');
+        old.focus();
+        peer.incoming = {...peer.incoming, marker:'c'.repeat(32)};
+        await tick();
+        const next = find('Allow control');
+        const replaced = !old.isConnected && document.activeElement !== next;
+        next.focus();
+        peer.incoming.state = 'connected';
+        await tick();
+        const revoke = find('Revoke control');
+        const changed = !next.isConnected && document.activeElement !== revoke;
+        revoke.focus();
+        peer.link = 'd'.repeat(32);
+        await tick();
+        const other = find('Revoke control');
+        const relinked = !revoke.isConnected && document.activeElement !== other;
+        other.focus();
+        roster.peers.pop();
+        await tick();
+        report({replaced, changed, relinked, removed:!other.isConnected && !find('Revoke control'), calls:actions.length});
+        """)
+        self.assertEqual(r, {"replaced": True, "changed": True, "relinked": True, "removed": True, "calls": 0})
 
     def test_revoking_the_source_of_an_active_switch_warns_about_the_stopped_model(self):
         r = run(self, self.PILOT + """

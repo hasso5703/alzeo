@@ -146,7 +146,7 @@ class Pilot:
         self.jobs = jobs or Jobs(cp, Gate)
         self.receiver = receiver
         self.clock = clock
-        self.lock = threading.RLock()
+        self.lock = self.jobs.approval
         self.server = None
         self.local = None
         self.peers = {}
@@ -206,6 +206,8 @@ class Pilot:
                 require(prior == command, "conflict")
                 return
             if len(access.commands) >= MAX_REQUESTS:
+                # A second tab cannot expire the last accepted change mid-switch.
+                require(self.jobs.active_owner() != access.marker, "busy")
                 if peer:
                     access.state = "expired"
                 else:

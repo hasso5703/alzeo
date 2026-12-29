@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -28,6 +29,48 @@ def load(path):
 
 
 Gate = load("dashboard/spark_gate.py").Gate
+
+
+class PairPilotBody(unittest.TestCase):
+    def test_fragmented_body_shares_one_deadline(self):
+        with mock.patch.dict(os.environ, {"UPSTREAM": "fixture://engine", "HOME": str(ROOT / "unused")}, clear=True):
+            m = load("servers/keepalive-proxy.py")
+        # Stop just after a successful decode, before any cockpit I/O.
+        m._pair_box_of = lambda pin: None
+        m.time = SimpleNamespace(monotonic=lambda: now)
+
+        class Body(io.BytesIO):
+            def readinto(self, buf):
+                nonlocal now
+                timeout = h.connection.settimeout.call_args.args[0]
+                waits.append(timeout)
+                now += min(delay, timeout)
+                if delay > timeout:
+                    raise TimeoutError()
+                return super().readinto(memoryview(buf)[:chunk])
+
+        for case, data, size, chunk, delay, status, expected in (
+                ("complete", b"{}".ljust(2048) + b"x", 2048, 1536, 1, 409, [3.5, 2.5]),
+                ("short", b"{}", 3, 2, 1, 400, [3.5, 2.5]),
+                ("timeout", b"{  }", 4, 1, 1, 400, [3.5, 2.5, 1.5, 0.5]),
+                ("expired", b"{}", 2, 1, 1.75, 400, [3.5, 1.75]),
+                ("oversize", b"{}", 2049, 1, 1, 400, [])):
+            with self.subTest(case=case):
+                now, waits = 10, []
+                h = m.H.__new__(m.H)
+                h._pair_box, h._pair_pin = "peer", "fixture"
+                h.headers = http.client.HTTPMessage()
+                h.headers["Content-Type"] = "application/json"
+                h.headers["Content-Length"] = str(size)
+                h.connection, h._plain, h._done = mock.Mock(), mock.Mock(), mock.Mock()
+                h.connection.gettimeout.return_value = 30
+                with io.BufferedReader(Body(data)) as h.rfile:
+                    h._pair_pilot()
+                self.assertEqual(h._plain.call_args.args[0], status)
+                self.assertEqual(waits, expected)
+                if expected:
+                    h.connection.settimeout.assert_called_with(30)
+                    self.assertTrue(h._body_read)  # _plain must not start a second read via _linger
 
 
 class SparkGate(unittest.TestCase):
@@ -112,6 +155,63 @@ class SparkGate(unittest.TestCase):
         self.assertTrue(g.acquire(4))
         self.assertEqual(g.count(), 4)
         self.assertTrue(g.valid())
+
+    def stop_directory(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cp.CONFIG_DIR = Path(tmp.name)
+        self.m.PAIR_FILE = str(self.cp.CONFIG_DIR / "pair.json")
+        self.addCleanup(self.gate.release)
+
+    def test_unusable_stop_file_cannot_block_an_unrelated_chat(self):
+        self.stop_directory()
+        path = self.cp.CONFIG_DIR / ".spark-stop.lock"
+        path.symlink_to("not-a-lock")
+        self.assertEqual(self.request()[0], 200)
+        self.assertTrue(self.gate.acquire(0))
+        self.assertFalse(self.gate.pin(0))
+        self.gate.release()
+        self.assertEqual(self.request()[0], 200)
+
+    def test_stop_pin_outlives_reservation_until_real_release(self):
+        self.stop_directory()
+        m, gate = self.m, self.gate
+        m.time = mock.Mock(wraps=time)
+        m.time.monotonic.return_value = 10
+        self.assertTrue(gate.acquire(0))
+        self.assertTrue(gate.pin(0))
+        m.time.monotonic.return_value = 500
+        self.assertEqual(self.request()[0], 503)
+        self.assertFalse(Gate(self.cp).acquire(0))
+        # Losing the local state or the reply to a release must not strand the proxy.
+        with mock.patch.dict(os.environ, {"UPSTREAM": "fixture://engine", "QWEN38_PAIR_FILE": m.PAIR_FILE},
+                             clear=True):
+            restarted = load("servers/keepalive-proxy.py")
+        self.assertTrue(restarted._spark_switching())
+        with mock.patch.object(gate, "_post", return_value=None):
+            gate.release()
+        self.assertFalse(restarted._spark_switching())
+        self.assertEqual(self.request()[0], 200)
+        self.assertTrue(gate.acquire(0))
+        self.assertTrue(gate.pin(0))
+
+    def test_stop_pin_needs_current_owner_count_and_same_directory(self):
+        self.stop_directory()
+        m, gate = self.m, self.gate
+        self.assertFalse(gate.pin(0))
+        self.assertTrue(gate.acquire(0))
+        self.assertFalse(gate.pin(1))
+        gate.release()
+        self.assertTrue(gate.acquire(0))
+        with tempfile.TemporaryDirectory() as other, mock.patch.object(self.cp, "CONFIG_DIR", Path(other)):
+            self.assertFalse(gate.pin(0))
+        gate.release()
+        m.time = mock.Mock(wraps=time)
+        m.time.monotonic.return_value = 10
+        self.assertTrue(gate.acquire(0))
+        m.time.monotonic.return_value = 41
+        self.assertFalse(gate.pin(0))
+        self.assertEqual(self.request()[0], 200)
 
     def test_one_owner_expires_in_30_seconds_without_poll_extension(self):
         m, old, new = self.m, self.gate, Gate(self.cp)

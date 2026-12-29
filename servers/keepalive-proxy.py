@@ -717,7 +717,7 @@ before relaying them at once: measured 2026-08-23, median inter-event gap 0 ms
 soon as bytes are available, so the stream stays token by token.
 """
 import weakref
-import base64, collections, concurrent.futures, errno, hashlib, hmac, http.client, io, ipaddress, itertools, json, math, os, queue, re, select, socket, ssl, string, subprocess, sys, threading, time, urllib.parse, urllib.request, urllib.error, uuid
+import base64, collections, concurrent.futures, errno, fcntl, hashlib, hmac, http.client, io, ipaddress, itertools, json, math, os, queue, re, select, socket, ssl, string, subprocess, sys, threading, time, urllib.parse, urllib.request, urllib.error, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -7690,20 +7690,48 @@ _GEN_LOCK = threading.Lock()
 
 # The local cockpit may reserve admission for the stop step of an opted-in Spark switch.
 # This is the pair's exact load (_busy_locked), including holds and System One branches.
-# Existing work is left alone. There is no timer thread or persistent state on a restart.
+# Existing work is left alone. Check once at startup for a stop spanning our restart.
+# Under _GEN_LOCK: None (fast path), (owner, expiry) or (owner, None) for a file lock.
 SPARK_GATE_PATH = "/proxy/spark-gate"
-_SPARK_LEASE = None                # (one operation's owner, monotonic expiry), under _GEN_LOCK
+_SPARK_LEASE = ("", None)
 
 
 class _SparkSwitch(Exception):
     """This attempt needs to retry once this Spark has switched lanes."""
 
 
+def _spark_stop_lock():
+    """Identity of a live pin. None is free, False means a transient read error."""
+    path = os.path.join(os.path.dirname(PAIR_FILE), ".spark-stop.lock")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except OSError as exc:
+        # A wrong path or permissions cannot establish a pin. Do not block
+        # normal inference on an unconfigured Spark at proxy startup.
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EACCES, errno.EPERM):
+            return None
+        return False
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            st = os.fstat(fd)
+            return [st.st_dev, st.st_ino]
+        return None
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
 def _gate_owner_locked():
     global _SPARK_LEASE
     if _SPARK_LEASE is not None:
         owner, until = _SPARK_LEASE
-        if time.monotonic() < until:
+        if until is None:
+            if _spark_stop_lock() is not None:
+                return owner
+        elif time.monotonic() < until:
             return owner
         _SPARK_LEASE = None
     return None
@@ -7722,14 +7750,14 @@ def _spark_switching():
 
 
 def _spark_gate(args):
-    """Check and reserve atomically. No poll extends the fixed 30 s stop window."""
+    """Reserve for at most 30 s. Only a pinned stop can outlive that window."""
     global _SPARK_LEASE
     if not isinstance(args, dict):
         return None
     op, owner, expected = args.get("op"), args.get("owner"), args.get("expected")
     if op != "count" and (not isinstance(owner, str) or not re.fullmatch(r"[a-f0-9]{32}", owner)):
         return None
-    if op == "acquire" and (type(expected) is not int or expected < 0):
+    if op in ("acquire", "pin") and (type(expected) is not int or expected < 0):
         return None
     with _GEN_LOCK:
         current, busy = _gate_owner_locked(), _busy_locked()
@@ -7739,10 +7767,20 @@ def _spark_gate(args):
             ok = current is None and busy == expected
             if ok:
                 _SPARK_LEASE = (owner, time.monotonic() + 30)
+        elif op == "pin":
+            # Never transfer an expired reservation. A pinned stop stays fenced
+            # even if the worker starts late or its release message is lost.
+            token = args.get("file")
+            ok = (owner == current and busy == expected and isinstance(token, list)
+                  and _spark_stop_lock() == token)
+            if ok:
+                _SPARK_LEASE = (owner, None)
         elif op in ("valid", "release"):
             ok = owner == current
             if ok and op == "release":
-                _SPARK_LEASE = None
+                ok = _SPARK_LEASE[1] is not None
+                if ok:
+                    _SPARK_LEASE = None
         else:
             return None
     return {"spark_gate_v1": op, "ok": ok, "busy": busy}
@@ -13390,11 +13428,20 @@ class H(BaseHTTPRequestHandler):
             finish(400, b'{"error":"invalid"}')
             return
         try:
-            self.connection.settimeout(remaining())
-            raw = self.rfile.read(size)
-            self._body_read = True
-            if len(raw) != size:
-                raise ValueError()
+            raw = bytearray()
+            previous_timeout = self.connection.gettimeout()
+            try:
+                # read1 makes at most one underlying read per timeout.
+                while len(raw) < size:
+                    self.connection.settimeout(remaining())
+                    part = self.rfile.read1(size - len(raw))
+                    if not part:
+                        raise ValueError()
+                    raw.extend(part)
+                remaining()  # the final read must also finish in time
+            finally:
+                self._body_read = True  # no extra _linger reads after a timeout
+                self.connection.settimeout(previous_timeout)
             request = json.loads(raw.decode("utf-8"), object_pairs_hook=_json_unique,
                                  parse_float=integers_only, parse_constant=integers_only)
             if not isinstance(request, dict):
