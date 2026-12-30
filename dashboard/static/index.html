@@ -87,6 +87,7 @@
       <h2>Maintain</h2>
       <button class="nav" data-view="notifications" aria-label="Notifications" aria-describedby="bdg-notifications"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg><span class="lab">Notifications</span><span class="bdg" id="bdg-notifications"></span></button>
       <button class="nav" data-view="library" aria-label="Library" aria-describedby="bdg-library"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17l9 5 9-5"/></svg><span class="lab">Library</span><span class="bdg" id="bdg-library"></span></button>
+      <button class="nav" data-view="recipes" aria-label="Recipes" aria-describedby="bdg-recipes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3h6M10 3v6l-5.5 9.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7.5 15h9"/></svg><span class="lab">Recipes</span><span class="bdg" id="bdg-recipes">Beta</span></button>
       <button class="nav" data-view="updates" aria-label="Updates" aria-describedby="bdg-updates"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11"/><path d="M7 9l5-5 5 5"/><path d="M4 15v5h16v-5"/></svg><span class="lab">Updates</span><span class="bdg" id="bdg-updates"></span></button>
       <button class="nav" data-view="logs" aria-label="Logs" aria-describedby="bdg-logs"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span class="lab">Logs</span><span class="bdg" id="bdg-logs"></span></button>
       <button class="nav" data-view="settings" aria-label="Settings" aria-describedby="bdg-settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/></svg><span class="lab">Settings</span><span class="bdg" id="bdg-settings"></span></button>
@@ -1066,6 +1067,59 @@
       </div>
     </section>
 
+    <!-- ══ RECIPES ══════════════════════════════════════════════════════════ -->
+    <section class="view" id="view-recipes" aria-labelledby="h-recipes">
+      <div class="vhead">
+        <div class="vhead-title"><h1 id="h-recipes">Recipes</h1><p>Choose a serving profile and see what this Spark already has. Nothing starts or downloads.</p></div>
+        <span class="ms-beta">Beta · Preview only</span>
+      </div>
+      <div class="stack">
+        <section class="panel rv-panel" aria-labelledby="rv-top">
+          <header><h2 id="rv-top">Build a preview</h2><button class="btn sm" id="rv-refresh" type="button">Refresh inventory</button></header>
+          <p id="rv-status" class="muted" role="status">Open Recipes to see the profiles in this version of Alzeo.</p>
+          <div class="rv-pick" id="rv-pick" hidden>
+            <label>Target Spark<select class="input" id="rv-size"></select></label>
+            <label>Lane<select class="input" id="rv-lane"></select></label>
+            <label>Model<select class="input" id="rv-model"></select></label>
+            <label>Serving profile<select class="input" id="rv-mode"></select></label>
+          </div>
+          <p id="rv-note" class="muted"></p>
+          <div id="rv-output" hidden>
+            <div class="rv-summary">
+              <div><span class="muted">Context per request</span><strong id="rv-window"></strong></div>
+              <div><span class="muted">Max running requests</span><strong id="rv-capacity"></strong></div>
+              <div><span class="muted">Speculative decoding</span><strong id="rv-draft"></strong></div>
+            </div>
+            <div class="rv-pair">
+              <section aria-labelledby="rv-h-settings">
+                <h3 id="rv-h-settings">Profile details</h3>
+                <dl class="rv-list" id="rv-settings"></dl>
+              </section>
+              <section aria-labelledby="rv-h-local">
+                <h3 id="rv-h-local">On this Spark</h3>
+                <dl class="rv-list" id="rv-local"></dl>
+                <p class="muted" id="rv-age"></p>
+              </section>
+            </div>
+            <p class="muted">The inventory checks local files and image names. It cannot confirm that a model will start or that its memory will fit.</p>
+          </div>
+        </section>
+        <section class="panel rv-panel" aria-labelledby="rv-h-save" id="rv-share" hidden>
+          <header><h2 id="rv-h-save">Reuse a selection</h2><button class="btn sm" id="rv-copy" type="button">Copy selection</button></header>
+          <p id="rv-format" class="muted">This JSON identifies the built-in profile. It leaves out the inventory and local settings.</p>
+          <pre id="rv-json" tabindex="0" role="region" aria-label="Profile selection JSON"></pre>
+          <details id="rv-reopen">
+            <summary>Open a copied selection</summary>
+            <label for="rv-paste">Paste selection JSON</label>
+            <textarea class="input" id="rv-paste" rows="3" maxlength="1025" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+            <button type="button" class="btn sm" id="rv-open">Preview selection</button>
+            <p class="muted" role="status" id="rv-message"></p>
+          </details>
+        </section>
+        <p class="muted">This beta covers the 27B and Flash-Next service templates. Find your local JSON recipes in <a href="#library">Library</a>. Other models and engine choices are still in development.</p>
+      </div>
+    </section>
+
     <!-- ══ UPDATES ══════════════════════════════════════════════════════════ -->
     <section class="view" id="view-updates" aria-labelledby="h-updates">
       <div class="vhead">
@@ -1301,6 +1355,7 @@
 <script src="/static/js/sparks.js" defer></script>
 <script src="/static/js/lanes.js" defer></script>
 <script src="/static/js/ops.js" defer></script>
+<script src="/static/js/recipes.js" defer></script>
 <script src="/static/js/advice.js" defer></script>
 <script src="/static/js/agent.js" defer></script>
 <script src="/static/js/decide.js" defer></script>

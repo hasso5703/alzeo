@@ -641,6 +641,13 @@ CPU = CpuTracker()
 _BOX: dict = {}
 
 
+def _boxmem():
+    spec = importlib.util.spec_from_file_location("boxmem_for_cockpit", REPO_DIR / "lanes/boxmem.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def box_info():
     """{cls, name, fits, targets}: the box's memory class (128, 64 or None) and the name its maker
     sells it under, as lanes/boxmem.py of the repo reads them (loaded the way conformity.py
@@ -649,9 +656,7 @@ def box_info():
     changes while the cockpit runs."""
     if "info" not in _BOX:
         try:
-            spec = importlib.util.spec_from_file_location("boxmem_for_cockpit", REPO_DIR / "lanes/boxmem.py")
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+            mod = _boxmem()
             cls = mod.mem_class()
             _BOX["info"] = {"cls": cls, "name": mod.machine()["name"],
                             "fits": sorted(u for lane, u in UNIT_OF_LANE.items() if mod.fits(lane, cls)),
@@ -11574,6 +11579,45 @@ INSTALLED_INVOCATION = {"27b": SYSTEMD_DIR / "qwen38-sglang.service",
                         "flash": CONFIG_DIR / "launch-flash.sh"}
 
 
+def recipe_plans(fresh=False):
+    """Read the repository first. A problem reading the machine should
+    not block inspecting its reference recipes."""
+    policy = _boxmem()
+    targets = {size: [rid for rid in rp.BUILTIN_IDS if rid in policy.TARGETS
+                      and policy.target_fits(rid, size)]
+               for size in ("64", "128")}
+    assigns = rp.parse_assignments((REPO_DIR / "install.sh").read_text())
+    templates = {}
+    for name in rp.LANE_TEMPLATE.values():
+        try:
+            templates[name] = (REPO_DIR / "systemd" / name).read_text()
+        except (OSError, UnicodeError):
+            continue
+    installed = {}
+    for lane, path in INSTALLED_INVOCATION.items():
+        try:
+            installed[lane] = rp.profile_from_text(path.read_text())
+        except (OSError, ValueError):
+            continue
+    try:
+        registry = registry_snapshot(max_age=0.0 if fresh else 60.0)
+    except Exception:  # noqa: BLE001 (inventory only, never guess about missing assets)
+        registry = None
+    size = box_info().get("cls")
+    ts = registry.get("ts") if isinstance(registry, dict) else None
+    if (type(ts) not in (int, float) or not 0 < ts <= time.time()
+            or registry.get("partial") or registry.get("pins_lost")):
+        ts = registry = None
+    if fresh and registry is not None:
+        # The registry lock was released before taking the Library lock.
+        # Its next read should see the inventory the user just refreshed.
+        with RECIPES_LOCK:
+            RECIPES_CACHE.update(ts=0.0, data=None)
+    return {"memory_gb": int(size) if size in ("64", "128") else None,
+            "inventory_at": ts,
+            "profiles": rp.plans(assigns, templates, targets, installed, registry)}
+
+
 def recipes_snapshot(max_age: float = 60.0) -> dict:
     """Built-in recipes (from the repo's own pins and templates), custom ones
     (JSON files), and for each: what is on the box and where the installed
@@ -12231,8 +12275,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.security_headers()
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A tab can abort an in-flight read when the user changes views.
+            # Do not try another JSON response on a closed connection.
+            self.close_connection = True
 
     def authed(self) -> bool:
         ok = cookie_authed(self.headers.get("Cookie"))
@@ -12393,6 +12442,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 (isolated endpoint)
                 return self.send_json({"error": str(e)[:200]}, 500)
             return self.send_json(plan, 200 if "refused" not in plan else 409)
+        if path == "/api/recipes/plans":
+            try:
+                plans = recipe_plans(fresh)
+            except Exception:  # noqa: BLE001 (an incomplete checkout does not break other views)
+                return self.send_json({"error": "Recipe profiles unavailable"}, 503)
+            return self.send_json(plans)
         if path == "/api/recipes":
             try:
                 if fresh:

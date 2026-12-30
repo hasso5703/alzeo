@@ -7,6 +7,7 @@
 //
 //   node dashboard/tests/touch-check.mjs
 //   node dashboard/tests/touch-check.mjs --advice-only   # just the Machine suggestions
+//   node dashboard/tests/touch-check.mjs --recipes-only  # just the Recipes beta
 //
 // It OWNS its cockpit, like resilience-check.mjs: a dry-run instance on loopback with a key
 // of its own, its engine, proxy and image lane on a closed port, and a PATH whose box
@@ -34,6 +35,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { portOf } from './localports.mjs';
 import { checkAdvice } from './advice-browser.mjs';
+import { checkRecipes } from './recipes-browser.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const COCKPIT = join(HERE, '..', 'cockpit.py');
@@ -43,7 +45,7 @@ const checks = [];
 const ok = (name, cond, detail = '') => { checks.push({ name, ok: !!cond, detail: String(detail).slice(0, 400) }); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'sparks', 'agent', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'updates', 'logs', 'settings'];
+const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'sparks', 'agent', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'recipes', 'updates', 'logs', 'settings'];
 const PHONES = [
   { name: 'iPhone SE', w: 375, h: 667, dpr: 2 },
   { name: 'iPhone 15', w: 393, h: 852, dpr: 3 },
@@ -231,7 +233,10 @@ async function run() {
   };
 
   const advice = () => checkAdvice({ BASE, DESKTOP, ok, events, send, cdp, evalJs, waitFor, device, aimStill, tapXY, clickXY, key_ });
+  const recipes = () => checkRecipes({ BASE, DESKTOP, phone: PHONES[0], ok, events, cdp, evalJs,
+                                      waitFor, device, aimStill, tapXY, key_ });
   if (process.argv.includes('--advice-only')) return advice();
+  if (process.argv.includes('--recipes-only')) return recipes();
 
   await device(PHONES[0], true);
   await cdp('Page.navigate', { url: BASE + '/#now' });
@@ -423,6 +428,7 @@ async function run() {
     await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 0, right: 0, bottom: 0 } });
   }
 
+  await recipes();
   await advice();
 }
 

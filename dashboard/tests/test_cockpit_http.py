@@ -247,6 +247,26 @@ class Unauthenticated(Base):
         self.assertEqual(page, (DASH / "static/login.html").read_bytes())
 
 
+class DisconnectedJsonReader(Base):
+    def test_a_disconnect_during_headers_or_body_ends_the_connection_without_a_second_answer(self):
+        for error in (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            for point in ("headers", "body"):
+                with self.subTest(error=error, point=point):
+                    handler = mock.Mock(close_connection=False)
+                    target = handler.end_headers if point == "headers" else handler.wfile.write
+                    target.side_effect = error()
+                    self.cp.Handler.send_json_text(handler, "{}")
+                    self.assertTrue(handler.close_connection)
+                    handler.send_response.assert_called_once_with(200)
+                    self.assertEqual(handler.wfile.write.call_count, int(point == "body"))
+
+    def test_other_write_errors_still_surface(self):
+        handler = mock.Mock(close_connection=False)
+        handler.wfile.write.side_effect = OSError("not a disconnect")
+        with self.assertRaisesRegex(OSError, "not a disconnect"):
+            self.cp.Handler.send_json_text(handler, "{}")
+
+
 class AStalledReaderDoesNotHoldTheState(Base):
     """/api/state wrote its answer while holding STATE_LOCK, which every sampler takes to
     publish, the 1 s tier that carries the memory floor's abort included. A reader that
@@ -738,6 +758,65 @@ class ReadRoutes(Base):
         st, body = self.get("/api/state", cookie)
         self.assertEqual(st, 200)
         self.assertIn("config", body)
+
+    def test_recipe_plans_preview_uses_local_pins_and_treats_the_inventory_as_optional(self):
+        path = "/api/recipes/plans"
+        self.assertEqual(self.get(path)[0], 401)
+        cookie = self.login()
+        with mock.patch.object(self.cp, "box_info", return_value={"cls": "64"}), \
+                mock.patch.object(self.cp, "INSTALLED_INVOCATION", {}), \
+                mock.patch.object(self.cp, "registry_snapshot", side_effect=OSError("test path")) as scan:
+            st, body = self.get(path + "?refresh=1", cookie)
+            self.assertEqual(st, 200)
+            scan.assert_called_once_with(max_age=0.0)
+            self.assertEqual(body["memory_gb"], 64)
+            self.assertIsNone(body["inventory_at"])
+            self.assertNotIn("test path", json.dumps(body))
+            self.assertEqual(len(body["profiles"]), 25)
+            for row in body["profiles"]:
+                self.assertIn("selection", row)
+                self.assertIsNone(row["local"]["image"])
+
+    def test_an_explicit_rescan_invalidates_the_library_view_of_the_same_inventory(self):
+        cookie = self.login()
+        cache = {"data": {"stale": True}, "ts": 2}
+        with mock.patch.object(self.cp, "RECIPES_CACHE", cache), \
+                mock.patch.object(self.cp, "INSTALLED_INVOCATION", {}), \
+                mock.patch.object(self.cp, "lane_caches", return_value=[]), \
+                mock.patch.object(self.cp, "_lane_unit_texts", return_value=[]):
+            st, body = self.get("/api/recipes/plans?refresh=1", cookie)
+            self.assertEqual(st, 200)
+            self.assertEqual(len(body["profiles"]), 25)
+            self.assertIsNotNone(body["inventory_at"])
+            self.assertIsNone(cache["data"])
+
+    def test_recipe_plans_ignore_invalid_scan_metadata(self):
+        cookie = self.login()
+        for data in (["bad scan"], {"models": [], "ts": "/private/cache"},
+                     {"models": [], "ts": True}, {"models": [], "ts": -1}):
+            if isinstance(data, dict):
+                data["images"] = [{"ref": "sample"}]
+            with self.subTest(data=data), mock.patch.object(self.cp, "registry_snapshot", return_value=data), \
+                    mock.patch.object(self.cp, "INSTALLED_INVOCATION", {}):
+                st, body = self.get("/api/recipes/plans", cookie)
+                self.assertEqual(st, 200)
+                self.assertIsNone(body["inventory_at"])
+                self.assertIsNone(body["profiles"][0]["local"]["image"])
+                self.assertNotIn("/private/cache", json.dumps(body))
+                self.assertEqual(len(body["profiles"]), 25)
+
+    def test_recipe_plans_preserve_unknown_memory_and_do_not_return_registry_paths(self):
+        cookie = self.login()
+        registry = {"models": [], "images": [], "ts": 11, "caches": ["/private/cache"]}
+        with mock.patch.object(self.cp, "box_info", return_value={"cls": "none"}), \
+                mock.patch.object(self.cp, "INSTALLED_INVOCATION", {}), \
+                mock.patch.object(self.cp, "registry_snapshot", return_value=registry) as scan:
+            st, body = self.get("/api/recipes/plans", cookie)
+            self.assertEqual(st, 200)
+            scan.assert_called_once_with(max_age=60.0)
+            self.assertIsNone(body["memory_gb"])
+            self.assertEqual(body["inventory_at"], 11)
+            self.assertNotIn("/private/cache", json.dumps(body))
 
     def test_the_cached_snapshots_answer_or_explain_themselves(self):
         """upstream, registry and recipes each reach the network or the disk and
