@@ -45,7 +45,8 @@ class LibraryTellsARepositorysDeleteFromAStrayRevisions(unittest.TestCase):
     first of its panel (the reference box, 2026-11-30: 241, 42,889, 4,574 and 7,137 bytes)."""
 
     def library(self, strays, big=None):
-        reg = dict(REG, models=[{"repo_id": "RadixArk/Qwen3.8-27B-NVFP4", "cache": "/c", "managed": True,
+        reg = dict(REG, stray_preview="d" * 64,
+                   models=[{"repo_id": "RadixArk/Qwen3.8-27B-NVFP4", "cache": "/c", "managed": True,
                                  "disk_bytes": 21_945_368_336,
                                  "revisions": [{"rev": "3" * 40, "bytes": 21_945_368_336, "status": "stray", "delete": {"bytes": b}}
                                                for b in strays]

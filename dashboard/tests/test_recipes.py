@@ -532,6 +532,34 @@ class PresenceDuringDownload(unittest.TestCase):
     def rec(self):
         return rc.builtin("fp8", ASSIGNS, TEMPLATES)
 
+    def test_a_partial_cache_scan_can_only_confirm_positive_observations(self):
+        recipe = self.rec()
+        reg = self.reg(0)
+        reg["cache_scan_incomplete"] = True
+        model = reg["models"][0]
+        for verdict in (False, None, True):
+            model["revisions"][0]["complete"] = verdict
+            p = rc.presence(recipe, reg)
+            self.assertIs(p["model"], True if verdict else None)
+            self.assertIs(p["image"], True)
+            self.assertIsNone(p["downloading"])
+        model.update(active=1, revisions=[])
+        p = rc.presence(recipe, reg)
+        self.assertIs(p["downloading"], True)
+        self.assertIsNone(p["model"])
+
+    def test_same_revision_in_two_caches_uses_the_complete_copy_in_either_order(self):
+        recipe = self.rec()
+        def copy(complete):
+            return {"repo_id": recipe["model"]["repo"],
+                    "revisions": [{"rev": recipe["model"]["revision"], "complete": complete}]}
+        for first, last in ((True, False), (False, True), (True, None), (None, True)):
+            with self.subTest(first=first, last=last):
+                reg = {"models": [copy(first), copy(last)]}
+                self.assertIs(rc.presence(recipe, reg)["model"], True)
+        for last in (False, None):
+            self.assertIs(rc.presence(recipe, {"models": [copy(False), copy(last)]})["model"], False)
+
     def reg(self, incomplete):
         r = self.rec()
         return {"images": [{"ref": r["engine"]["image"]}],

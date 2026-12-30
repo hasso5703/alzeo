@@ -491,14 +491,29 @@ def presence(recipe: dict, registry: dict) -> dict:
     known: dict[str, dict] = {}
     busy: set = set()
     for m in registry.get("models", []):
-        known.setdefault(m["repo_id"], {}).update(
-            (r["rev"], r.get("complete")) for r in m.get("revisions", []))
+        # The same revision can live in more than one managed cache.
+        # A complete copy wins in either scan order. With no complete
+        # copy, an explicit negative takes priority over an old scan
+        # that could only tell us the snapshot directory existed.
+        versions = known.setdefault(m["repo_id"], {})
+        for r in m.get("revisions", []):
+            rev, complete = r["rev"], r.get("complete")
+            if versions.get(rev) is None or complete is True:
+                versions[rev] = complete
         if m.get("active", m.get("incomplete")):
             busy.add(m["repo_id"])
+
+    def uncertain(repo):
+        missed = registry.get("cache_scan_missed")
+        return registry.get("cache_scan_incomplete") and (missed is None or repo in missed)
 
     def cached(repo, rev):
         if repo is None:
             return None
+        if uncertain(repo):
+            # One confirmed copy is enough. An unreadable cache could
+            # contain a copy that the other caches are missing.
+            return True if known.get(repo, {}).get(rev) is True else None
         if repo not in known:
             return False if repo in managed else None
         if rev not in known[repo]:
@@ -507,13 +522,14 @@ def presence(recipe: dict, registry: dict) -> dict:
         return (repo not in busy) if verdict is None else bool(verdict)
 
     dr = recipe.get("drafter", {})
+    repo = recipe["model"].get("repo")
+    downloading = repo in busy
     return {"image": recipe["engine"].get("image") in images,
-            "downloading": recipe["model"].get("repo") in busy,
+            "downloading": None if uncertain(repo) and not downloading else downloading,
             "model": cached(recipe["model"].get("repo"), recipe["model"].get("revision")),
             "drafter": cached(dr.get("repo"), dr.get("revision")) if dr.get("algorithm") == "DFLASH" else None}
 
 
-# ── the two loaders (filesystem, read-only) ───────────────────────────────────
 def load_templates(repo_dir: Path) -> dict[str, str]:
     return {name: (repo_dir / "systemd" / name).read_text() for name in LANE_TEMPLATE.values()}
 

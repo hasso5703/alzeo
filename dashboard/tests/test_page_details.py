@@ -982,7 +982,7 @@ class TheModelsViewDeletesOnlyWhatItMay(unittest.TestCase):
     and sends no name and no path (the models view, 2026-10-14)."""
 
     GIB = 2 ** 30
-    REG = {"images": [], "other_models": [], "caches": ["/c"],
+    REG = {"images": [], "other_models": [], "caches": ["/c"], "stray_preview": "d" * 64,
            "models": [{"repo_id": "RadixArk/Qwen3.8-27B-DSpark", "cache": "/c", "disk_bytes": 3 * GIB,
                        "revisions": [{"rev": "a" * 40, "bytes": 2 * GIB, "status": "pinned", "pin": "DRAFT_REV"},
                                      {"rev": "b" * 40, "bytes": GIB, "status": "stray", "pin": None,
@@ -1015,7 +1015,101 @@ class TheModelsViewDeletesOnlyWhatItMay(unittest.TestCase):
         self.assertTrue(r["sheet"]["open"])
         self.assertIn("Qwen3.8-27B-DSpark bbbbbbbbbb (1.0 GiB)", r["sheet"]["lede"])
         self.assertNotIn("cccccccccc", r["sheet"]["lede"])
-        self.assertEqual(r["sent"], {"name": "delete_strays", "params": {}, "csrf": "t"})
+        self.assertEqual(r["sent"], {"name": "delete_strays", "params": {"preview": "d" * 64}, "csrf": "t"})
+
+    def test_a_background_change_invalidates_the_open_confirmation(self):
+        later = json.loads(json.dumps(self.REG))
+        later["stray_preview"] = "e" * 64
+        later["models"][0]["revisions"][2]["delete"] = {"bytes": self.GIB}
+        r = self.scan(self.REG, r"""
+        $('reg-del').click(); await __settle();
+        const previous = __fetch;
+        __fetch = async (url, init) => url.startsWith('/api/registry') ? __response(200, %s)
+            : previous(url, init);
+        await scanRegistry();
+        const second = txt('reg-del'), sheet = txt('sh-lede');
+        $('sh-go').click(); await __settle();
+        const post = __fetches.find(f => f.url === '/api/action');
+        report({second, sheet, disabled: $('sh-go').disabled, reason: txt('sh-status'),
+                sent: post ? JSON.parse(post.init.body) : null});""" % json.dumps(later))
+        self.assertIn("2 stray revisions", r["second"])
+        self.assertIn("bbbbbbbbbb", r["sheet"])
+        self.assertNotIn("cccccccccc", r["sheet"])
+        self.assertIsNone(r["sent"])
+        self.assertTrue(r["disabled"])
+        self.assertIn("review", r["reason"].lower())
+
+    def test_a_refresh_with_identical_candidates_keeps_the_confirmation(self):
+        r = self.scan(self.REG, r"""
+        $('reg-del').click(); await __settle();
+        await scanRegistry();
+        const enabled = !$('sh-go').disabled;
+        $('sh-go').click(); await __settle();
+        report({enabled, posts: __fetches.filter(f => f.url === '/api/action').length});""")
+        self.assertEqual(r, {"enabled": True, "posts": 1})
+
+    def test_a_rejected_preview_refreshes_without_approving_the_new_list(self):
+        later = json.loads(json.dumps(self.REG))
+        later["stray_preview"] = "e" * 64
+        later["models"][0]["revisions"][2]["delete"] = {"bytes": 0}
+        r = self.scan(self.REG, r"""
+        const previous = __fetch;
+        let scans = 0, posts = 0;
+        __fetch = async (url, init) => {
+          if (url.startsWith('/api/registry')){ scans++; return __response(200, %s); }
+          if (url === '/api/action'){ posts++; return __response(409, {message: 'Review again', preview_expired: true}); }
+          return previous(url, init);
+        };
+        $('reg-del').click(); await __settle();
+        $('sh-go').click(); await __settle(); await __settle();
+        const closed = $('scrim').hidden;
+        $('reg-del').click(); await __settle();
+        report({posts, scans, closed, button: txt('reg-del'), sheet: txt('sh-lede')});""" % json.dumps(later))
+        self.assertEqual((r["posts"], r["scans"], r["closed"]), (1, 1, True))
+        self.assertIn("2 stray revisions", r["button"])
+        self.assertIn("cccccccccc", r["sheet"])
+
+    def test_a_failed_refresh_disables_stale_deletion_until_retry(self):
+        r = self.scan(self.REG, r"""
+        const previous = __fetch;
+        $('reg-del').click(); await __settle();
+        __fetch = async url => __response(503, {});
+        await scanRegistry();
+        const hidden = $('reg-del').hidden, disabled = $('sh-go').disabled;
+        $('sh-cancel').click(); await __settle();
+        __fetch = previous;
+        await scanRegistry();
+        report({hidden, disabled, retry: !$('reg-del').hidden});""")
+        self.assertEqual(r, {"hidden": True, "disabled": True, "retry": True})
+
+    def test_partial_cache_or_unit_scan_is_visible_even_without_a_missing_pin(self):
+        for units in (False, True):
+            reg = dict(self.REG, cache_scan_incomplete=True, unit_scan_incomplete=units,
+                       targets=[{"target": "27b", "repo": "org/checkpoint", "state": "unknown"}])
+            r = self.scan(reg, """
+            report({age: txt('reg-age'), detail: txt('reg-targets')});""")
+            self.assertIn("incomplete", r["age"])
+            for text in r.values():
+                self.assertIn("lane" if units else "cache", text)
+                self.assertNotIn("installer", text)
+
+    def test_the_sheet_names_each_cache_if_the_same_model_is_stored_twice(self):
+        both = json.loads(json.dumps(self.REG))
+        both["models"] = [dict(both["models"][0], cache=p) for p in ("/first", "/second")]
+        r = self.scan(both, """
+        $('reg-del').click(); await __settle();
+        report({sheet: txt('sh-lede')});""")
+        for p in ("/first", "/second"):
+            self.assertIn("in " + p, r["sheet"])
+        self.assertIn("estimate", r["sheet"])
+
+    def test_an_old_or_missing_preview_cannot_confirm(self):
+        for value in (None, "invalid", "0" * 63, ["d" * 64]):
+            r = self.scan(dict(self.REG, stray_preview=value), r"""
+            $('reg-del').click(); await __settle();
+            report({btn, open: !$('scrim').hidden});""")
+            self.assertFalse(r["btn"]["shown"])
+            self.assertFalse(r["open"])
 
     def test_no_deletable_stray_no_button(self):
         reg = json.loads(json.dumps(self.REG))

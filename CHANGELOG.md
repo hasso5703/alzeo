@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.77.1 (2026-12-30): Review stray revisions before removing them
+
+Library now checks that the revisions you confirmed still match the
+selection on disk. If the selection changed before the job started,
+nothing is deleted. Review the new scan before trying again.
+
+Listing a repository in `library-keep` also protects its stray revisions
+during grouped cleanup. If Alzeo cannot check the relevant cache files
+or references, it keeps the affected revision. Library reports an
+unknown checkpoint state when a scan cannot tell if a download is needed.
+
+After updating, reload any open cockpit tabs before using Library.
+
 ## v1.77.0 (2026-12-30): Machine suggestions and model file cache
 
 The cockpit can suggest a clock limit after sustained GPU heat or flag

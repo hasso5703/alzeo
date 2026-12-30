@@ -670,9 +670,10 @@ class Prepare(unittest.TestCase):
         self.assertEqual(self.cp.REGISTRY_CACHE["ts"], 0.0)
 
     def test_each_job_that_changes_a_lane_has_them_read_again(self):
-        for action, params in (("switch", {"target": "kolibri"}), ("fetch", {"target": "kolibri"}), ("delete_strays", {})):
+        for action, params in (("switch", {"target": "kolibri"}), ("fetch", {"target": "kolibri"}),
+                               ("delete_strays", {"preview": "a" * 64})):
             with self.subTest(action=action):
-                self.cp.REGISTRY_CACHE.update(ts=__import__("time").time(), data={"stale": True})
+                self.cp.REGISTRY_CACHE.update(ts=__import__("time").time(), data={"stale": True, "stray_preview": "a" * 64})
                 with self.cp.STATE_LOCK:
                     self.cp.STATE.pop("lanes_startable", None)
                 own = os.path.realpath(self.tmp) + os.sep

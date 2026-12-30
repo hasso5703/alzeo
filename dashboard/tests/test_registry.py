@@ -359,6 +359,166 @@ class WhatADeleteRemoves(unittest.TestCase):
         self.assertEqual([Path(b).name for b in plan["blobs"]], ["bbbb-w.safetensors"])
         self.assertEqual(plan["bytes"], 20)
 
+    def test_a_partial_scan_cannot_decide_which_blobs_are_shared(self):
+        from unittest import mock
+        repo = fake_repo(self.root, {self.a: {"config.json": b"shared"},
+                                     self.b: {"config.json": b"shared", "extra": b"x"}},
+                         shared={"config.json"})
+        other = repo / "snapshots" / self.a
+        refs = repo / "refs" / "releases"
+        refs.mkdir(parents=True)
+        (refs / "stable").write_text(self.a)
+        scan = rg.os.scandir
+
+        def denied(path):
+            if str(path) == str(unreadable):
+                raise PermissionError("test only")
+            return scan(path)
+
+        for unreadable in (refs, other, repo / "snapshots" / self.b):
+            with self.subTest(path=unreadable.name), mock.patch.object(rg.os, "scandir", denied):
+                plan = rg.deletion_plan(repo, self.b)
+                self.assertEqual(set(plan), {"refused"})
+                self.assertNotIn(str(repo), plan["refused"])
+        self.assertEqual(rg.deletion_plan(repo, self.b)["bytes"], 1)
+        self.assertEqual((other / "config.json").read_bytes(), b"shared")
+
+    def test_an_invalid_utf8_ref_keeps_the_snapshot_until_it_can_be_checked(self):
+        repo = fake_repo(self.root, {self.a: {"w.safetensors": b"x"}}, refs={"main": self.a})
+        ref = repo / "refs" / "main"
+        ref.write_bytes(b"\xff")
+        self.assertEqual(set(rg.deletion_plan(repo, self.a)), {"refused"})
+        ref.write_text(self.b)
+        self.assertEqual(rg.deletion_plan(repo, self.a)["bytes"], 1)
+
+    def test_a_partial_or_malformed_ref_cannot_rule_out_a_match(self):
+        repo = fake_repo(self.root, {self.a: {"w.safetensors": b"x"}}, refs={"main": self.a})
+        ref = repo / "refs" / "main"
+        for partial in ("", self.a[:39], "g" * 40, self.b + "more"):
+            with self.subTest(length=len(partial)):
+                ref.write_text(partial)
+                self.assertEqual(set(rg.deletion_plan(repo, self.a)), {"refused"})
+        ref.write_text(self.b + "\n")
+        self.assertEqual(rg.deletion_plan(repo, self.a)["bytes"], 1)
+
+    def test_a_snapshot_alias_is_not_a_separate_revision(self):
+        repo = fake_repo(self.root, {self.a: {"w.safetensors": b"x"}})
+        (repo / "snapshots" / self.b).symlink_to(self.a, target_is_directory=True)
+        for rev in (self.a, self.b):
+            with self.subTest(rev=rev):
+                self.assertIn("refused", rg.deletion_plan(repo, rev))
+
+    def test_a_missing_blob_is_not_reported_as_space_that_can_be_freed(self):
+        repo = fake_repo(self.root, {self.a: {"x": b"short", "w": b"complete"}})
+        snap = repo / "snapshots" / self.a
+        (snap / "pending").symlink_to("../../blobs/not-downloaded")
+        plan = rg.deletion_plan(repo, self.a)
+        self.assertEqual(sorted(Path(p).name for p in plan["blobs"]), ["aaaa-w", "aaaa-x"])
+        self.assertEqual(plan["bytes"], 13)
+
+    def test_a_snapshot_vanishing_during_stat_is_not_proof_of_exclusive_ownership(self):
+        import errno
+        from unittest import mock
+        repo = fake_repo(self.root, {self.a: {"config": b"x"}, self.b: {"config": b"x"}}, shared={"config"})
+        other = repo / "snapshots" / self.a
+        real = Path.stat
+
+        def missing(p, **kw):
+            if p == other:
+                raise FileNotFoundError(errno.ENOENT, "snapshot changed")
+            return real(p, **kw)
+
+        with mock.patch.object(Path, "stat", missing):
+            self.assertIn("refused", rg.deletion_plan(repo, self.b))
+
+    def test_a_partial_iteration_is_not_a_complete_read(self):
+        import contextlib
+        from unittest import mock
+        repo = fake_repo(self.root, {self.a: {"config": b"x", "d": b"y"}, self.b: {"config": b"x"}},
+                         shared={"config"})
+        real = rg.os.scandir
+        seen = []
+
+        def truncated(entries):
+            seen.append(next(entries))
+            yield seen[0]
+            raise OSError("interrupted read")
+
+        @contextlib.contextmanager
+        def scan(p):
+            with real(p) as entries:
+                yield truncated(entries) if Path(p) == repo / "snapshots" / self.a else entries
+
+        with mock.patch.object(rg.os, "scandir", scan):
+            self.assertIn("refused", rg.deletion_plan(repo, self.b))
+        self.assertEqual(len(seen), 1)
+
+    def test_shared_directories_cannot_be_planned_as_private_storage(self):
+        for area in ("blobs", "snapshots"):
+            with self.subTest(area=area):
+                repo = fake_repo(self.root / area, {self.b: {"config": b"x"}})
+                folder = repo / area
+                moved = repo.parent / "shared"
+                folder.rename(moved)
+                folder.symlink_to(moved, target_is_directory=True)
+                self.assertIn("refused", rg.deletion_plan(repo, self.b))
+
+    def test_regular_files_in_nested_snapshots_are_not_free(self):
+        repo = fake_repo(self.root, {self.a: {"x": b"shared"}, self.b: {"x": b"shared"}}, shared={"x"})
+        for rev, value in ((self.a, b"other"), (self.b, b"own")):
+            sub = repo / "snapshots" / rev / "one" / "two"
+            sub.mkdir(parents=True)
+            (sub / "local").write_bytes(value)
+        plan = rg.deletion_plan(repo, self.b)
+        self.assertEqual(plan["blobs"], [])
+        self.assertEqual(plan["bytes"], 3)
+
+    def test_a_sibling_can_read_a_local_file_outside_its_own_snapshot(self):
+        repo = fake_repo(self.root, {self.a: {"x": b"shared"}, self.b: {"w": b"valid"}})
+        a, b = (repo / "snapshots" / v for v in (self.a, self.b))
+        (b / "local").write_bytes(b"precious")
+        for child in ("local", "w"):
+            with self.subTest(child=child):
+                (a / "other").symlink_to(b / child)
+                try:
+                    self.assertIn("refused", rg.deletion_plan(repo, self.b))
+                finally:
+                    (a / "other").unlink()
+        self.assertEqual(rg.deletion_plan(repo, self.b)["bytes"], 13)
+
+    def test_a_sibling_can_follow_an_indirect_link_into_the_selected_snapshot(self):
+        repo = fake_repo(self.root, {self.a: {"x": b"shared"}, self.b: {"w": b"valid"}})
+        a, b = (repo / "snapshots" / v for v in (self.a, self.b))
+        alias = self.root / "alias"
+        alias.symlink_to(b / "w")
+        (a / "other").symlink_to(alias)
+        self.assertEqual((a / "other").read_bytes(), b"valid")
+        self.assertIn("refused", rg.deletion_plan(repo, self.b))
+
+    def test_extra_newline_is_not_part_of_a_cached_revision_name(self):
+        repo = fake_repo(self.root, {self.a: {"x": b"a"}})
+        strange = self.b + "\n"
+        (repo / "snapshots" / strange).mkdir()
+        self.assertIn("refused", rg.deletion_plan(repo, strange))
+
+    def test_two_names_of_the_same_inode_count_once_if_both_go(self):
+        repo = fake_repo(self.root, {self.a: {"x": b"data", "y": b"data"}})
+        x, y = (repo / "blobs" / name for name in ("aaaa-x", "aaaa-y"))
+        y.unlink()
+        y.hardlink_to(x)
+        plan = rg.deletion_plan(repo, self.a)
+        self.assertEqual(plan["bytes"], 4)
+        self.assertEqual(len(plan["blobs"]), 2)
+        (self.root / "other-copy").hardlink_to(x)
+        self.assertEqual(rg.deletion_plan(repo, self.a)["bytes"], 0)
+
+    def test_a_ref_read_error_keeps_a_revision(self):
+        from unittest import mock
+        repo = fake_repo(self.root, {self.b: {"extra": b"x"}}, refs={"main": self.a})
+        self.assertEqual(rg.deletion_plan(repo, self.b)["bytes"], 1)
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError("read failed")):
+            self.assertIn("refused", rg.deletion_plan(repo, self.b))
+
     def test_a_revision_a_ref_names_is_refused(self):
         repo = fake_repo(self.root, {self.a: {"w.safetensors": b"x"}}, refs={"main": self.a})
         self.assertIn("refs/main", rg.deletion_plan(repo, self.a)["refused"])

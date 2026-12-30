@@ -292,11 +292,19 @@ themes.
   which), each revision pinned or stray, with what it holds on disk. A stray revision
   is one no pin, no installed unit and no ref names: the line says what deleting it
   frees, or why it stays (a ref names it, and a load by name reads it), and one button
-  deletes the ones it offers, after a sheet that names each. Each goes with its
-  snapshot and the blobs only it links to, never a blob another revision shares; the
-  job scans again before it deletes, and the page sends no name and no path. Below, each target a
-  Load can switch to says whether its checkpoint is on disk (whole for what its lane
-  serves), begun or not downloaded, and Download fetches it where its lane is installed and built:
+  deletes the ones it offers, after a sheet that names each. The estimate counts
+  local files and blobs used only by the selected revisions, once each.
+  Files shared by the selection count toward the last revision that uses them.
+  The space actually recovered
+  depends on the filesystem. The page sends a fingerprint of the selection.
+  The cockpit scans again before it starts. If the selection has changed, it
+  deletes nothing. Close the sheet and review the new scan. A revision can also
+  be skipped during the job if its files or references change. Rescan to
+  review what remains. Avoid editing
+  the cache or running another downloader during a delete.
+
+  Below, each target a Load can switch to says whether its checkpoint is on disk
+  (whole for what its lane serves), begun or not downloaded, and Download fetches it where its lane is installed and built:
   `./switch-model.sh <target> --fetch`, the switch's own fetch (the cache first, resumable,
   its room checked), which changes nothing else, no unit, no boot, no engine. The Load of FP4-Local or of the Unsloth
   GGUF lane while it serves without being the boot lane sets the clients' limits for the window its unit starts with,
@@ -399,8 +407,10 @@ themes.
 
   **What another project of the box keeps.** `~/.config/qwen38/library-keep` names, one per line, a repository
   (`owner/name`) or an image (one of its names, a digest reference by 12 characters of its digest or more, or its id),
-  then `# who uses it`. Library shows each "kept for ..." with no Delete, and the server refuses its Delete. Any
-  project that shares the box writes its own lines:
+  then `# who uses it`. Library shows each "kept for ..." with no Delete. The
+  protection includes stray revisions of a listed repository. If the file exists
+  but cannot be read, check its permissions, link target and UTF-8 encoding
+  before trying again. Any project that shares the box can add its own lines.
 
   ```
   RadixArk/Qwen3.8-27B-NVFP4  # my other project

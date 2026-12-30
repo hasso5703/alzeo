@@ -81,7 +81,10 @@ class Delete(unittest.TestCase):
         own = os.path.realpath(self.tmp) + os.sep
         outside = [c for c in self.cp.lane_caches() if not os.path.realpath(c).startswith(own)]
         self.assertEqual(outside, [], "the delete would scan a cache outside the test's own: nothing was run")
-        code, body = self.cp.start_action("delete_strays", params or {})
+        if params is None or "preview" not in params:
+            preview = self.cp.registry_snapshot(max_age=0.0)["stray_preview"]
+            params = {**(params or {}), "preview": preview}
+        code, body = self.cp.start_action("delete_strays", params)
         if code == 202:
             job = self.cp.JOBS[body["job"]]
             for _ in range(200):
@@ -90,6 +93,292 @@ class Delete(unittest.TestCase):
                 time.sleep(0.05)
             body["status"], body["lines"], body["result"] = job.status, job.lines, job.result
         return code, body
+
+    def test_change_before_confirmation_keeps_the_replacement_and_new_candidates(self):
+        # Only the revision and the blob that the page showed were offered.
+        preview = self.cp.registry_snapshot(max_age=0.0).get("stray_preview")
+        blob = self.repo / "blobs" / "bbbb-w.safetensors"
+        replacement = self.tmp / "other"
+        replacement.write_bytes(b"z" * 20)
+        replacement.replace(blob)
+        new = self.repo / "snapshots" / ("c" * 40)
+        new.mkdir()
+        (new / "local").write_bytes(b"copy")
+        code, body = self.act({"preview": preview})
+        self.assertEqual(code, 202, body)
+        self.assertEqual(body["result"]["deleted"], 0, body)
+        self.assertNotEqual(body["status"], "done")
+        self.assertTrue(any("changed" in line for line in body["lines"]))
+        self.assertEqual(blob.read_bytes(), b"z" * 20)
+        self.assertEqual((new / "local").read_bytes(), b"copy")
+
+    def test_last_check_keeps_a_same_size_replacement(self):
+        from unittest import mock
+        params = {"preview": self.cp.registry_snapshot(max_age=0.0).get("stray_preview")}
+        plan = self.cp.rg.deletion_plan
+        blob = self.repo / "blobs" / "bbbb-w.safetensors"
+        calls = []
+
+        def changed(repo, rev):
+            if rev == self.stray:
+                calls.append(rev)
+                if len(calls) == 2:
+                    replacement = self.tmp / "replacement"
+                    replacement.write_bytes(b"r" * 20)
+                    replacement.replace(blob)
+            return plan(repo, rev)
+
+        with mock.patch.object(self.cp.rg, "deletion_plan", changed):
+            code, body = self.act(params)
+        self.assertEqual(code, 202, body)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(body["result"]["deleted"], 0, body)
+        self.assertTrue(any("changed" in line for line in body["lines"]))
+        self.assertEqual(blob.read_bytes(), b"r" * 20)
+
+    def test_selection_missing_or_different_requires_a_fresh_preview(self):
+        self.cp.registry_snapshot(max_age=0.0)
+        for params in ({}, {"preview": "f" * 64}, {"preview": []}):
+            code, body = self.cp.start_action("delete_strays", params)
+            self.assertEqual(code, 409, body)
+            self.assertIn("Library", body["error"])
+            self.assertIs(body["preview_expired"], True)
+            if not params:
+                self.assertIn("Reload the page", body["message"])
+        self.assertTrue((self.repo / "snapshots" / self.stray).is_dir())
+
+    def test_library_keep_also_protects_stray_revisions(self):
+        keep = self.cp.CONFIG_DIR / "library-keep"
+        self.assertFalse(keep.exists())
+        blob = self.repo / "blobs" / "bbbb-w.safetensors"
+        try:
+            keep.write_text(DSPARK + " # another project\n")
+            code, body = self.act()
+            self.assertEqual((code, body["result"].get("deleted")), (202, 0), body)
+            self.assertTrue(any("library-keep" in line for line in body["lines"]))
+            self.assertEqual(blob.read_bytes(), b"y" * 20)
+        finally:
+            keep.unlink(missing_ok=True)
+
+    def test_missing_preview_is_refused_even_when_there_is_no_scan(self):
+        self.cp.REGISTRY_CACHE.update(ts=0.0, data=None)
+        for params in ({}, {"preview": None}, {"preview": "a" * 64}):
+            code, body = self.cp.start_action("delete_strays", params)
+            self.assertEqual(code, 409, body)
+
+    def test_failure_after_one_unlink_allows_a_fresh_preview_and_retry(self):
+        from unittest import mock
+        other = self.repo / "blobs" / "zz-extra"
+        other.write_bytes(b"second")
+        (self.repo / "snapshots" / self.stray / "x").symlink_to("../../blobs/zz-extra")
+        original = os.unlink
+
+        def denied(f, *a, **k):
+            if str(f) == str(other):
+                raise PermissionError("test only")
+            return original(f, *a, **k)
+
+        with mock.patch.object(os, "unlink", denied):
+            code, body = self.act()
+        self.assertEqual((code, body["result"].get("ok")), (202, False))
+        self.assertTrue(other.is_file())
+        self.assertFalse((self.repo / "blobs" / "bbbb-w.safetensors").exists())
+        self.assertTrue((self.repo / "snapshots" / self.stray / "x").is_file())
+        code, body = self.act()
+        self.assertEqual((code, body["result"].get("deleted")), (202, 1), body)
+        self.assertEqual(body["result"]["bytes"], 6)
+        self.assertTrue((self.repo / "snapshots" / self.pinned / "config.json").is_file())
+
+    def test_same_size_new_revision_does_not_replace_the_one_approved(self):
+        preview = self.cp.registry_snapshot(max_age=0.0)["stray_preview"]
+        new = self.repo / "snapshots" / ("c" * 40)
+        (self.repo / "snapshots" / self.stray).rename(new)
+        code, body = self.act({"preview": preview})
+        self.assertEqual((code, body["result"].get("deleted")), (202, 0), body)
+        self.assertTrue((new / "w.safetensors").is_file())
+
+    def test_an_unreadable_unit_may_protect_a_revision(self):
+        from unittest import mock
+        self.unit.write_text(f"ExecStart=/bin/model --revision {self.stray}\n")
+        real = Path.read_text
+        def read(path, *args, **kwargs):
+            if path == self.unit:
+                raise PermissionError("unit unavailable")
+            return real(path, *args, **kwargs)
+        with mock.patch.object(Path, "read_text", read):
+            reg = self.cp.registry_snapshot(max_age=0.0)
+            code, body = self.act()
+        self.assertEqual((code, body["result"].get("deleted")), (202, 0), body)
+        self.assertTrue((self.repo / "snapshots" / self.stray / "w.safetensors").is_file())
+        self.assertTrue(reg["cache_scan_incomplete"])
+        self.assertIsNone(reg["cache_scan_missed"])
+        self.assertTrue(reg["unit_scan_incomplete"])
+        self.assertTrue(any("lane configuration" in row for row in body["lines"]))
+        self.assertIsNone(self.cp.REGISTRY_CACHE["data"])
+
+    def test_a_clock_change_cannot_reuse_old_unit_data_for_confirmation(self):
+        old = self.cp.registry_snapshot(max_age=0.0)
+        self.unit.write_text(f"ExecStart=/bin/model --revision {self.stray}\n")
+        self.cp.REGISTRY_CACHE["ts"] += 600
+        code, body = self.act({"preview": old["stray_preview"]})
+        self.assertEqual((code, body["result"].get("deleted")), (202, 0), body)
+        self.assertTrue((self.repo / "snapshots" / self.stray / "w.safetensors").is_file())
+
+    def test_group_counts_a_blob_shared_only_by_the_offered_revisions_once(self):
+        second = "c" * 40
+        snaps = self.repo / "snapshots"
+        (snaps / second).mkdir()
+        (snaps / second / "w").symlink_to("../../blobs/bbbb-w.safetensors")
+        view = self.cp.registry_snapshot(max_age=0.0)
+        rows = next(m for m in view["models"] if m["repo_id"] == DSPARK)["revisions"]
+        offered = [r["delete"]["bytes"] for r in rows if r.get("delete") and "bytes" in r["delete"]]
+        code, result = self.act({"preview": view["stray_preview"]})
+        self.assertEqual((code, result["result"]["deleted"]), (202, 2), result)
+        self.assertEqual(sum(offered), 20)
+        self.assertEqual(result["result"]["bytes"], 20)
+        self.assertFalse((self.repo / "blobs" / "bbbb-w.safetensors").exists())
+        self.assertTrue((snaps / self.pinned / "config.json").is_file())
+
+    def test_group_keeps_a_shared_blob_needed_by_a_ref(self):
+        snaps = self.repo / "snapshots"
+        for revision in ["c" * 40, "d" * 40]:
+            (snaps / revision).mkdir()
+            (snaps / revision / "w").symlink_to("../../blobs/bbbb-w.safetensors")
+        (self.repo / "refs").mkdir(exist_ok=True)
+        (self.repo / "refs" / "custom").write_text("d" * 40)
+        code, result = self.act()
+        self.assertEqual((code, result["result"]["deleted"]), (202, 2), result)
+        self.assertEqual(result["result"]["bytes"], 0)
+        self.assertEqual((snaps / ("d" * 40) / "w").stat().st_size, 20)
+
+    def test_an_unreadable_video_unit_cannot_select_the_default_partition(self):
+        from unittest import mock
+        pin = self.cp.TARGET_PIN["video"]
+        repo = self.cp.rg.PIN_MODELS[pin]
+        rev = self.cp.read_pins()["pins"][pin]
+        part = self.hub / ("models--" + repo.replace("/", "--")) / "snapshots" / rev / "FL2VA"
+        part.mkdir(parents=True)
+        (part / "model.safetensors").write_bytes(b"fl2va")
+        unit = self.tmp / "test-video.service"
+        unit.write_text("ExecStart=/bin/model --model-variant ref2va\n")
+        self.addCleanup(unit.unlink, missing_ok=True)
+        real = Path.read_text
+
+        def denied(path, *args, **kwargs):
+            if path == unit:
+                raise PermissionError("test")
+            return real(path, *args, **kwargs)
+
+        def state():
+            data = self.cp.registry_snapshot(max_age=0.0)
+            return next(t["state"] for t in data["targets"] if t["target"] == "video"), data["unit_scan_incomplete"]
+
+        with mock.patch.object(self.cp, "VIDEO_UNIT_PATH", unit):
+            self.assertEqual(state(), ("incomplete", False))
+            with mock.patch.object(Path, "read_text", denied):
+                self.assertEqual(state(), ("unknown", True))
+            unit.unlink()
+            self.assertEqual(state(), ("complete", False))
+
+    def test_a_fresh_keep_file_updates_a_cached_list(self):
+        keep = self.cp.CONFIG_DIR / "library-keep"
+        self.assertFalse(keep.exists())
+        def deletable():
+            reg = self.cp.registry_snapshot()
+            m = next(m for m in reg["models"] if m["repo_id"] == DSPARK)
+            return next(r for r in m["revisions"] if r["rev"] == self.stray)["delete"]
+        self.cp.registry_snapshot(max_age=0.0)
+        self.assertEqual(deletable().get("bytes"), 20)
+        try:
+            keep.write_text(DSPARK + " # shared\n")
+            self.assertIn("refused", deletable())
+            keep.write_bytes(b"\xff")
+            self.assertIn("UTF-8", deletable()["refused"])
+            keep.unlink()
+            keep.symlink_to(self.tmp / "missing")
+            self.assertIn("refused", deletable())
+        finally:
+            keep.unlink(missing_ok=True)
+        self.assertEqual(deletable().get("bytes"), 20)
+
+    def test_change_in_revision_size_between_checks_requires_a_new_scan(self):
+        from unittest import mock
+        plan = self.cp.rg.deletion_plan
+        checked = []
+        owned = self.repo / "blobs" / "bbbb-w.safetensors"
+
+        def change(repo, rev):
+            if rev == self.stray:
+                checked.append(rev)
+                if len(checked) == 2:
+                    owned.write_bytes(b"new contents")
+            return plan(repo, rev)
+
+        params = {"preview": self.cp.registry_snapshot(max_age=0.0)["stray_preview"]}
+        with mock.patch.object(self.cp.rg, "deletion_plan", change):
+            code, body = self.act(params)
+        self.assertEqual(code, 202)
+        self.assertEqual(len(checked), 2)
+        self.assertEqual(body["result"].get("deleted"), 0)
+        self.assertTrue(any("changed" in line for line in body["lines"]))
+        self.assertEqual(owned.read_bytes(), b"new contents")
+
+    def test_a_blocked_unlink_invalidates_the_view_and_preserves_a_retry(self):
+        from unittest import mock
+        owned = self.repo / "blobs" / "bbbb-w.safetensors"
+        real = os.unlink
+
+        def denied(path, *args, **kw):
+            if str(path) == str(owned):
+                raise PermissionError("test only")
+            return real(path, *args, **kw)
+
+        with mock.patch.object(os, "unlink", denied):
+            code, body = self.act()
+        self.assertEqual(code, 202)
+        self.assertNotEqual(body["status"], "done")
+        self.assertIsNone(self.cp.REGISTRY_CACHE["data"])
+        self.assertFalse(body["result"]["ok"])
+        self.assertEqual(body["result"]["deleted"], 0)
+        self.assertTrue(any("could not finish" in line for line in body["lines"]))
+        self.assertTrue(owned.exists())
+        self.assertEqual(self.act()[1]["result"]["deleted"], 1)
+        self.assertTrue((self.repo / "snapshots" / self.pinned / "config.json").is_file())
+
+    def test_a_partial_second_scan_keeps_the_whole_revision(self):
+        # The preview succeeded. A sibling snapshot becomes unreadable
+        # when the job checks again, before it unlinks any files.
+        from unittest import mock
+        calls = []
+        plan = self.cp.rg.deletion_plan
+        scan = os.scandir
+        pinned = self.repo / "snapshots" / self.pinned
+
+        def partial(path):
+            if str(path) == str(pinned):
+                raise PermissionError("test only")
+            return scan(path)
+
+        def recheck(repo, rev):
+            if rev == self.stray:
+                calls.append(rev)
+                if len(calls) > 1:
+                    with mock.patch.object(os, "scandir", partial):
+                        return plan(repo, rev)
+            return plan(repo, rev)
+
+        params = {"preview": self.cp.registry_snapshot(max_age=0.0)["stray_preview"]}
+        with mock.patch.object(self.cp.rg, "deletion_plan", recheck):
+            code, body = self.act(params)
+        self.assertEqual(code, 202, body)
+        self.assertEqual(body["status"], "done", body)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(body["result"].get("deleted"), 0)
+        self.assertEqual(body["result"].get("bytes"), 0)
+        self.assertTrue(any(line.startswith(f"kept {DSPARK} {self.stray[:10]}:") for line in body["lines"]))
+        self.assertNotIn("no stray revision to delete", body["lines"])
+        self.assertTrue((self.repo / "snapshots" / self.stray / "w.safetensors").is_file())
+        self.assertEqual((pinned / "config.json").read_bytes(), b"same")
 
     def test_a_stray_revision_goes_with_only_its_own_blobs(self):
         code, body = self.act()
@@ -170,7 +459,7 @@ class Delete(unittest.TestCase):
         self.assertTrue((self.repo / "snapshots" / self.stray).is_dir())
 
     def test_what_the_client_sends_changes_nothing(self):
-        # no parameter is declared, so none is passed on: a name or a path sent anyway is not read
+        # Only the preview is accepted. A name or path sent with it is ignored.
         code, body = self.act({"revision": f"{self.cache}|{DSPARK}|{self.pinned}", "path": str(self.repo)})
         self.assertEqual(code, 202, body)
         self.assertEqual(body["result"].get("deleted"), 1, body)
@@ -188,7 +477,8 @@ class Delete(unittest.TestCase):
             m = next(m for m in reg["models"] if m["repo_id"] == DSPARK)
             return {r["rev"]: r for r in m["revisions"]}
         revs = stray()
-        self.assertEqual(revs[self.stray]["delete"], {"bytes": 20})
+        self.assertEqual(revs[self.stray]["delete"]["bytes"], 20)
+        self.assertRegex(revs[self.stray]["delete"]["fingerprint"], "^[0-9a-f]{64}$")
         self.assertNotIn("delete", revs[self.pinned])          # a pinned revision is never offered
         (self.repo / "refs").mkdir()
         (self.repo / "refs" / "main").write_text(self.stray)

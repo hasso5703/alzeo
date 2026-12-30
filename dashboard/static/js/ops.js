@@ -811,6 +811,15 @@ async function askDeleteRuntime(item, b){
 }
 // fresh: Scan reads the cache again; opening the view shows the server's own read, which the
 // recipes' load has just refreshed
+function checkStrayReview(){
+  if (SHEET?.name === 'delete_strays') SHEET.reviewValid?.();
+}
+function resetStrays(){
+  REG_STRAYS.preview = null;
+  $('reg-del').hidden = true;
+  LOADED.registry = false;
+  checkStrayReview();
+}
 async function scanRegistry(fresh = true){
   const b = $('reg-btn'); setText(b, 'Scanning…'); setOff(b, 'Scanning: wait for it to finish.');
   // drawn again (a Delete done, a Download, a Rescan), the tables give the focus back to the button that held it, or to
@@ -847,7 +856,7 @@ async function scanRegistry(fresh = true){
       // a stray revision: what deleting it frees, or why it stays (the header's button deletes them)
       const del = rv.delete;
       if (del && del.bytes != null){
-        offered.push({repo: m.repo_id, rev: rv.rev, bytes: del.bytes});
+        offered.push({repo: m.repo_id, where: where(m), rev: rv.rev, bytes: del.bytes});
         s.append(' ', el('span', 'muted', `frees ${fmtRoom(del.bytes)}${del.bytes < rv.bytes / 2 ? ', the rest is another revision’s too' : ''}`));
       } else if (del && del.refused) s.append(' ', el('span', 'muted', `kept: ${del.refused}`));
       // the whole repository's Delete, last of its first row
@@ -856,18 +865,25 @@ async function scanRegistry(fresh = true){
     }));
     REG_STRAYS.list = offered; REG_STRAYS.bytes = offered.reduce((a, x) => a + x.bytes, 0);
     // a red button, first of the panel, for what frees room; a plain one for a few files
-    const rd = $('reg-del'); rd.hidden = !offered.length; rd.classList.toggle('danger', REG_STRAYS.bytes >= GIB / 10);
+    REG_STRAYS.preview = typeof d.stray_preview === 'string' && /^[a-f0-9]{64}$/.test(d.stray_preview) ? d.stray_preview : null;
+    checkStrayReview();
+    const rd = $('reg-del'); rd.hidden = !offered.length || !REG_STRAYS.preview; rd.classList.toggle('danger', REG_STRAYS.bytes >= GIB / 10);
     setText(rd, `Delete ${offered.length} stray revision${offered.length === 1 ? '' : 's'}, frees ${fmtRoom(REG_STRAYS.bytes)}`);
     if (!tb.rows.length) emptyRow(tb, 6, 'No managed model in the Hugging Face cache.');
     labelCells($('reg-models'));
+    const readProblem = d.unit_scan_incomplete ? 'could not read a lane configuration'
+      : d.cache_scan_incomplete ? 'could not read all model caches' : '';
     // each target a Load can switch to: its checkpoint here, begun or not, and Download where its lane is installed
     const tt = $('reg-targets').tBodies[0]; clear(tt);
     (d.targets || []).forEach(t => {
       const tr = tt.insertRow(); tr.insertCell().textContent = TARGET_NAME[t.target] || t.target;
       tr.insertCell().textContent = String(t.repo || '').split('/').pop();
       const st = tr.insertCell();
-      // unknown: its pin was not read this time (a checkout rewriting its installer): nothing offered until the next scan
-      if (t.state === 'unknown'){ st.append(tag('not read', 'warn'), ' ', el('span', 'muted', 'what it needs was not read in its installer; nothing is offered until a scan reads it')); return; }
+      if (t.state === 'unknown'){
+        st.append(tag('not read', 'warn'), ' ', el('span', 'muted',
+          (readProblem || 'could not verify the installer') + '. Scan again to check this download.'));
+        return;
+      }
       st.append(tag(t.state === 'complete' ? 'on disk' : t.state === 'incomplete' ? 'begun' : 'not downloaded', t.state === 'complete' ? 'cool' : 'warn'));
       // a lane installed on demand and not prepared yet: the download runs in the image or the
       // venv its first Load builds, so that Load is what downloads it
@@ -911,8 +927,11 @@ async function scanRegistry(fresh = true){
     setText('reg-other-tag', others.length ? fmtGiB(others.reduce((a, m) => a + m.disk_bytes, 0)) + ' in ' + others.length : '');
     const strays = (d.models || []).flatMap(m => m.revisions).filter(rv => rv.status === 'stray');
     lost = !!fk && !refocus(lib, fk);
-    setText(b, strays.length ? `Rescan (${strays.length} stray)` : 'Rescan'); setText('reg-age', (d.partial || []).length ? 'scan incomplete, nothing deleted and nothing offered for what it missed: ' + d.partial.join(', ') : 'scanned ' + new Date().toLocaleTimeString([], {hour12: false}));
-  }catch(e){ setText(b, 'Retry'); setText('reg-age', 'scan failed: ' + e.message); }
+    setText(b, strays.length ? `Rescan (${strays.length} stray)` : 'Rescan');
+    const issues = [readProblem, ...(d.partial || [])].filter(Boolean);
+    setText('reg-age', issues.length ? 'Scan incomplete. ' + issues.join(', ') + '. Check and rescan.'
+      : 'scanned ' + new Date().toLocaleTimeString([], {hour12: false}));
+  }catch(e){ resetStrays(); setText(b, 'Retry'); setText('reg-age', 'scan failed: ' + e.message); }
   finally{ setOff(b, ''); if (lost) b.focus({preventScroll: true}); }
 }
 async function checkUpstream(){
@@ -1514,7 +1533,22 @@ function wireOps(){
   wireCopyButton($('cf-rec-copy'), () => $('cf-rec-cmd').textContent, 'Copy the recommended command');
   $('rcp-btn').addEventListener('click', loadRecipes);
   $('reg-btn').addEventListener('click', () => scanRegistry(true));
-  $('reg-del').addEventListener('click', () => askAction('delete_strays', {}, [], {danger: true}));
+  $('reg-del').addEventListener('click', () => {
+    const preview = REG_STRAYS.preview;
+    if (!preview || !REG_STRAYS.list.length) return;
+    let expired = false;
+    function reviewValid(){
+      if (SHEET?.reviewValid !== reviewValid || SHEET.running) return false;
+      if (!expired && REG_STRAYS.preview === preview) return true;
+      expired = true;
+      const go = $('sh-go');
+      if (document.activeElement === go) $('sh-cancel').focus();
+      go.disabled = true;
+      setText('sh-status', 'The scan changed or failed. Close this window and review the list again.');
+      return false;
+    }
+    askAction('delete_strays', {preview}, [], {danger: true, reviewValid});
+  });
   $('up-btn').addEventListener('click', checkUpstream);
   $('inv-btn').addEventListener('click', scanInventory);
   $('oc-fitbtn').dataset.act = 'fit_opencode';

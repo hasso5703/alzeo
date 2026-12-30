@@ -1185,7 +1185,7 @@ const EXPLAIN = {
     'models-disk off': `The line of /etc/fstab for ${F.box?.models_disk?.mount || 'that disk'} is given back as it was, or taken out if there was none. Only nofail stays, so that the box starts without the disk. The file before this is kept beside it.`}[p.set]
     || `No core goes over ${fmtN(Number(p.set.split(' ')[1]))} MHz, now and at each boot. What the processor does, a build or the preparation of many requests, takes longer, and heats less. The model runs on the GPU.`)};
 // the stray revisions the last scan of the checkpoints offered to delete (Library, scanRegistry)
-const REG_STRAYS = {list: [], bytes: 0};
+const REG_STRAYS = {list: [], bytes: 0, preview: null};
 // Library's Delete of one repository: the plan the server made for it (GET /api/registry/plan), which the sheet shows
 const REG_DELETE = {plan: null, image: null, runtime: null};
 // Library's runtimes and caches, by the server's item names (cockpit.py, RUNTIME_ITEMS)
@@ -1210,9 +1210,9 @@ EXPLAIN.fetch = p => `switch-model.sh fetches the checkpoint of ${TARGET_NAME[p.
   + 'the cache first, resumable, its room checked before. It changes nothing else: no unit, no boot, no engine. The dock shows the bytes as they come.';
 EXPLAIN.delete_strays = () => {
   const s = REG_STRAYS;
-  return `Removes from the Hugging Face cache ${s.list.map(x => `${x.repo.split('/').pop()} ${x.rev.slice(0, 10)} (${fmtRoom(x.bytes)})`).join(', ')}`
-    + `, ${fmtRoom(s.bytes)} in all: each one's snapshot and the blobs only it links to. No pin, no installed unit and no ref names them, `
-    + 'so no lane reads them, and a blob another revision shares stays. The cockpit scans again when you confirm, and deletes only what is still stray.';
+  return `Removes from the Hugging Face cache ${s.list.map(x => `${x.repo} ${x.rev.slice(0, 10)} (${fmtRoom(x.bytes)})${x.where ? ' in ' + x.where : ''}`).join(', ')}`
+    + `, ${fmtRoom(s.bytes)} in all (estimate). This includes snapshots and files used only by these revisions, counted once. `
+    + 'The cockpit scans again when you confirm. If the selection has changed, nothing is deleted. Review the new list to try again.';
 };
 EXPLAIN.delete_repo = p => {
   const d = REG_DELETE.plan || {}, kept = (d.kept_why || []).length;
@@ -1481,6 +1481,11 @@ async function sheetGo(){
       SHEET.running = false; closeSheet(!0);
       toast(`${cap1(actionPhrase(name, params))}: running${r.out.dry_run ? ' (dry run)' : ''}. The dock follows it.`, 'ok');
       dockPinned = false; return;
+    }
+    if (name === 'delete_strays' && r.status === 409 && r.out.preview_expired){
+      SHEET.running = false; closeSheet(); toast(r.out.message, 'warn');
+      resetStrays(); scanRegistry(true);
+      return;
     }
     if (r.status === 409 && r.out.reasons){ $('sh-status').className = 'status err'; setText('sh-status', 'Blocked: ' + r.out.reasons.join('; ')); }
     else if (r.status === 409){ SHEET.running = false; closeSheet(); toast(r.out.message || 'Another action is already running.', 'warn'); return; }
