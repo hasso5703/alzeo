@@ -288,6 +288,7 @@ on('machine', d => {
     const kind = m.MemAvailable < 4 * GIB ? 'err' : m.MemAvailable < 9 * GIB ? 'warn' : 'ok';
     cap('mm-cap', fmtGiB(m.MemAvailable) + ' available', kind);
     setText('mm-used', fmtGiB(used) + ' of ' + fmtGiB(m.MemTotal)); setText('mm-avail', fmtGiB(m.MemAvailable));
+    setText('mm-free', Number.isSafeInteger(m.MemFree) && m.MemFree >= 0 ? fmtGiB(m.MemFree) : '…');
     setText('mm-cache', fmtGiB(m.Cached)); setText('mm-swap', fmtGiB((m.SwapTotal || 0) - (m.SwapFree || 0)));
     push('mem', used / GIB); drawSpark($('mm-spark'), 'mem', cssVar('--brand'), m.MemTotal / GIB, {what: 'Memory used', unit: v => `${v.toFixed(1)} GiB`});
     badge('machine', m.MemAvailable < 4 * GIB ? fmtGiB(m.MemAvailable, 0) : '', m.MemAvailable < 4 * GIB ? 'err' : '');
@@ -365,10 +366,12 @@ on('gpu', d => {
   if (d.power_w != null) push('pow', d.power_w);
   drawSpark($('gpu-spark'), 'pow', cssVar('--warn'), undefined, {what: 'GPU power', unit: v => `${Math.round(v)} W`, empty: d.power_w == null ? 'no reading' : 'collecting…'});
   const tb = $('gpu-procs').tBodies[0]; clear(tb);
-  (d.procs || []).slice(0, 6).forEach(p => { const tr = tb.insertRow(); tr.insertCell().textContent = p.name || '?';
+  const procs = gpuProcesses(d.procs);
+  (procs || []).slice(0, 6).forEach(p => { const tr = tb.insertRow(); tr.insertCell().textContent = p.name || '?';
     const a = tr.insertCell(); a.className = 'r num'; a.textContent = p.pid; const b = tr.insertCell(); b.className = 'r num'; b.textContent = p.mem; });
   if (!tb.rows.length){ const tr = tb.insertRow(); tr.className = 'empty'; const c = tr.insertCell(); c.colSpan = 3;
-    c.textContent = Array.isArray(d.procs) ? 'No process on the GPU.' : 'No reading: nvidia-smi did not answer.'; }
+    c.textContent = procs ? 'No process on the GPU.' : d.procs == null ? 'No reading: nvidia-smi did not answer.'
+      : 'No reading: incomplete GPU process list.'; }
   labelCells($('gpu-procs'));
 });
 on('kernel', d => { const n = d.nvrm_oom_1h;
@@ -511,6 +514,91 @@ const BOX_PICKS = {guard: d => d.memory_guard && `memory-guard ${d.memory_guard.
   // what the cores have now, not what was chosen: another tool can set it too
   cpu: d => { if (!d.cpu) return null; const has = Math.max(...d.cpu.limits_mhz), most = Math.max(...d.cpu.cores_mhz);
     return has >= most ? 'cpu-max none' : `cpu-max ${has}`; }, disk: d => d.models_disk && `models-disk ${d.models_disk.auto ? 'on' : 'off'}`};
+// A file cache check reads one server-selected offer. A separate job
+// starts only after confirmation and rechecks the exact same files.
+(() => {
+  const button = $('mm-review');
+  if (!button) return;
+  const say = msg => setText('mm-outcome', msg);
+  const bytes = n => Number.isSafeInteger(n) && n >= 0;
+  const size = n => fmtN(Math.round(n / 1048576)) + ' MiB';
+  let reading = false;
+  button.addEventListener('click', async () => {
+    if (reading || !$('scrim').hidden) return;
+    if (offline) return say('The cockpit is unreachable right now. No check made.');
+    if (loadRunning() || F.job?.current) return say('Wait for the current action to finish.');
+    reading = true;
+    button.setAttribute('aria-busy', 'true');
+    const before = Date.now(), focus = document.activeElement;
+    say('Checking clean model pages…');
+    try {
+      const r = await fetch('/api/weight-cache', {cache: 'no-store'});
+      if (r.status === 401) return login();
+      if (!r.ok) return say('The cache check failed (' + r.status + '). No changes made.');
+      const p = await r.json().catch(() => null);
+      if (p?.state === 'busy') return say('Alzeo could not confirm the GPU is idle. Check that GPU lanes and other GPU work have stopped, no action is running and readings are current.');
+      if (p?.state === 'shared') return say('Some models have shared weight files. Alzeo skips those models. No other model could be offered.');
+      if (p?.state === 'occupied') return say('Model files may be in use. Check for open files or a running container with the model cache or a parent folder mounted.');
+      if (p?.state === 'retry') return say('The cache check is busy or took too long. Please try again.');
+      if (p?.state === 'unknown') return say('Could not verify the model files or their users. Check file ownership and the cache layout. No changes made.');
+      if (p?.state === 'empty') return say('No eligible model with at least 256 MiB in clean file cache. Only complete, pinned models with top-level safetensors weights qualify. Protected models are skipped.');
+      if (p?.state !== 'ready' || typeof p.repo !== 'string' || typeof p.preview !== 'string' ||
+          !/^[0-9a-f]{24}$/.test(p.preview) || !bytes(p.cached) || p.cached < 256 * 1048576 ||
+          !Number.isInteger(p.files) || p.files < 1 || p.files > 256 || !Number.isInteger(p.seconds) ||
+          p.seconds < 1 || p.seconds > 90) return say('No reliable reading. Please check again.');
+      const report = p.repo + ' · ' + size(p.cached) + ' cached in ' + p.files + (p.files === 1 ? ' file.' : ' files.');
+      // Count the request time against the server's lifetime. Background tabs
+      // can pause timers, so validate again on click and on the server.
+      const until = before + p.seconds * 1000, now = Date.now();
+      const again = 'Check again to review this model.';
+      if (offline || loadRunning() || F.job?.current || !$('scrim').hidden || !$('menu').hidden ||
+          !$('viewer').hidden || document.hidden || activeView !== 'machine' || focus !== document.activeElement ||
+          now < before || now >= until) return say(report + ' ' + again);
+      const left = Math.ceil((until - now) / 1000);
+      const life = 'This review expires in ' + left + (left === 1 ? ' second.' : ' seconds.');
+      let timer;
+      function reviewValid(){
+        if (SHEET?.reviewValid !== reviewValid || SHEET.running) return false;
+        const t = Date.now();
+        if (t >= before && t < until) return true;
+        const go = $('sh-go');
+        if (document.activeElement === go) $('sh-cancel').focus();
+        go.disabled = true;
+        setText('sh-status', 'Review expired. Close this window and check again.');
+        say(again);
+        return false;
+      }
+      askAction('release_weights', {preview: p.preview}, [report, life], {
+        reviewFirst: true, reviewValid, onClose(){
+          clearTimeout(timer);
+          if (!this.accepted) say(again);
+        },
+      });
+      if (SHEET?.reviewValid !== reviewValid) return say(report + ' ' + again);
+      say(report);
+      timer = setTimeout(reviewValid, until - now);
+    } catch {
+      say('The cache check did not finish. Check your connection and try again.');
+    } finally {
+      reading = false;
+      button.removeAttribute('aria-busy');
+    }
+  });
+  on('job_finished', j => {
+    if (j.action !== 'release_weights') return;
+    const r = j.result || {};
+    if (r.dry_run) return say('Dry run. No pages released.');
+    if (r.state === 'retry') return say('Another cache check is running. Check again when it finishes.');
+    if (r.state === 'changed') return say('The review changed or expired. Check again.');
+    if (r.state === 'checked' && r.before === 0 && r.after === 0) return say('There were no cached pages left to release.');
+    if (!bytes(r.before)) return say('The final cache reading is unavailable. Check again.');
+    const lead = r.state === 'partial' ? 'Stopped partway through. ' : '';
+    const after = bytes(r.after) ? size(r.after) : 'unavailable';
+    const note = r.state === 'checked' && r.after === r.before ? ' Linux kept these pages.' : '';
+    say(lead + 'Clean file cache before ' + size(r.before) + ', after ' + after + '.' + note);
+  });
+})();
+
 function wireBox(){
   for (const id of Object.keys(BOX_PICKS)){
     const pick = $('bx-' + id), opts = [...pick.querySelectorAll('button')];

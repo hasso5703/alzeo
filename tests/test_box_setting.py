@@ -92,6 +92,17 @@ esac""")
 
 
 class TheProcessorsClock(Case):
+    def test_limit_summary_cannot_hide_a_lower_limit_on_one_fast_core(self):
+        state = self.run_it("state")["cpu"]
+        self.assertIs(state["policies_match"], True)
+        path = self.t / "sys/devices/system/cpu/cpufreq/policy5/scaling_max_freq"
+        path.write_text("2808000")
+        lower = self.run_it("state")["cpu"]
+        self.assertEqual(lower["limits_mhz"], state["limits_mhz"])
+        self.assertIs(lower["policies_match"], False)
+        path.unlink()
+        self.assertIs(self.run_it("state")["cpu"]["policies_match"], False)
+
     def test_each_core_is_limited_and_never_over_what_it_can_do(self):
         for mhz in (3400, 3000, 2600):
             with self.subTest(mhz=mhz):

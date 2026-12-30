@@ -998,10 +998,15 @@ function copyIconButton(text, label){
 }
 
 // ── actions: one sheet, the exact command, the warnings, one job at a time ─────
+// A partial process list cannot establish that the GPU is idle.
+function gpuProcesses(rows){
+  return Array.isArray(rows) && rows.every(p => Number.isInteger(p?.pid) && p.pid > 0) ? rows : null;
+}
 // a GPU clock cap as the page says it: "2,400 MHz", or "no cap" (the Machine view, ops.js)
 const gpuCapName = cap => cap === 'none' ? 'no cap' : `${fmtN(Number(cap))} MHz`;
 // Same vocabulary as the server's event feed: an action reads as a sentence.
 const ACTION_PHRASE = {
+  release_weights: () => 'release cached model pages',
   speech_boot: p => p.verb === 'enable' ? 'start the speech lane with the box' : 'no longer start the speech lane with the box',
   unit: p => `${p.verb || 'act on'} ${laneLabel(String(p.unit || ''))}`,
   boot_off: p => `no longer start ${LANE_NAME[p.unit] || p.unit || 'a lane'} with the box`,
@@ -1125,6 +1130,7 @@ const switchDoes = (u, p) => u === VIDEO_UNIT || u === IMAGE_H3_UNIT ? ['changes
   : isNemotron(u) ? ['points its unit at this checkpoint and its memory share', ocDefault(u)]
   : ['rewrites its unit', ' and the opencode default model'];
 const EXPLAIN = {
+  release_weights: () => 'Ask Linux to release clean pages for this one idle model. Model files stay on disk. Reloading them can take longer. Linux may keep some or all pages. The cockpit checks the files again before it starts.',
   speech_boot: p => p.verb === 'enable' ? 'systemd enables the speech lane: from the next boot it starts with the box and holds its host memory (2.5 GB with the 0.6B recognizer, 4.2 with the 1.7B, 1.6 with Cohere’s) beside whichever lane serves. It does not start it now.'
     : 'systemd disables the speech lane at boot: it stays as it is now, and after the next boot it is started by hand, here or with systemctl.',
   unit: p => {
@@ -1169,11 +1175,11 @@ const EXPLAIN = {
   gpu_clock: p => gpuCapExplain(p.cap),
   box_setting: p => ({
     'cpu-max none': 'Each core goes up to its own highest clock again, the factory setting, now and at each boot.',
-    'anti-freeze on': 'Linux keeps the memory used in the last second in place (min_ttl_ms, 1,000 ms), and when it cannot, it ends the program that holds the most of the box’s own memory. '
-      + 'It can be any program, a browser or a build, and what it had not saved is lost. It does not see the GPU’s memory. It holds now and at each boot.',
-    'anti-freeze off': 'The factory setting: a box whose memory runs out reads its own programs from the disk again and again, and can stop answering.',
-    'memory-guard on': 'A small service watches the memory left. Under 1.5 GiB, or 3 when it falls by a GiB a second, it stops the lane that serves, which starts again by itself once there is room. '
-      + 'Stopped twice in 30 minutes, the lane stays down until a Load. It is for what another program takes: it cannot end an engine that is itself waiting for memory.',
+    'anti-freeze on': 'Linux tries to keep recently used pages in memory (min_ttl_ms, 1,000 ms). If it cannot, it may end a program early, even outside Alzeo. '
+      + 'Unsaved work may be lost. Applies now and at each boot.',
+    'anti-freeze off': 'Restore the default page reclaim policy now and at each boot. Under heavy memory pressure the box may become unresponsive.',
+    'memory-guard on': 'A service watches available RAM. It can stop a running model when memory runs low or drops rapidly, interrupting requests. '
+      + 'Restart depends on the lane and available RAM. After two stops in 30 minutes, free some memory and use Load to restart it.',
     'memory-guard off': 'Nothing stops a lane any more when the memory runs out: the cockpit still ends the generations under way when less than 3 GiB is left.',
     'models-disk on': `The line of /etc/fstab for ${F.box?.models_disk?.mount || 'that disk'} gets nofail and x-systemd.automount, or is added: the system mounts it at boot and each time it is plugged in, and starts without it. That begins at the next restart of the box, since a disk that is mounted already cannot be waited for. The file as it was is kept beside it.`,
     'models-disk off': `The line of /etc/fstab for ${F.box?.models_disk?.mount || 'that disk'} is given back as it was, or taken out if there was none. Only nofail stays, so that the box starts without the disk. The file before this is kept beside it.`}[p.set]
@@ -1228,7 +1234,7 @@ EXPLAIN.delete_runtime = p => {
   return `Removes ${d.what || (d.paths || []).join(', ')}: ${fmtRoom(d.bytes)} freed on ${d.mount || 'its disk'}. ${d.back || ''} `
     + 'No lane, container or process uses it now. The cockpit plans it again when you confirm, and deletes only then.';
 };
-const TITLE = {unit: p => `${cap1(p.verb)} ${laneLabel(p.unit)}`,
+const TITLE = {release_weights: () => 'Release model pages from RAM?', unit: p => `${cap1(p.verb)} ${laneLabel(p.unit)}`,
   speech_boot: p => p.verb === 'enable' ? 'Start the speech lane with the box' : 'No longer start the speech lane with the box',
   boot_off: p => `No longer start ${LANE_NAME[p.unit]} with the box`, switch: p => `Point the boot at ${TARGET_NAME[p.target] || p.target}`,
   flush_cache: () => 'Flush the engine cache', abort_all: () => 'Abort every generation in flight', smoke: () => 'Run a smoke generation',
@@ -1242,7 +1248,7 @@ const TITLE = {unit: p => `${cap1(p.verb)} ${laneLabel(p.unit)}`,
   prepare: p => `Build the ${laneOfTarget(p.target)} lane's runtime`,
   gpu_clock: p => p.cap === 'none' ? 'Lift the GPU clock cap' : `Cap the GPU clock at ${gpuCapName(p.cap)}`,
   box_setting: p => cap1(boxSays(p.set))};
-const VERB = {unit: p => cap1(p.verb) + ' ' + (LANE_NAME[p.unit] || laneLabel(p.unit)),
+const VERB = {release_weights: () => 'Release pages', unit: p => cap1(p.verb) + ' ' + (LANE_NAME[p.unit] || laneLabel(p.unit)),
   speech_boot: p => p.verb === 'enable' ? 'Start it with the box' : 'Stop starting it with the box', boot_off: () => 'Stop starting it with the box', switch: () => 'Point the boot', flush_cache: () => 'Flush',
   abort_all: () => 'Abort all', smoke: () => 'Run the probe', diag_bundle: () => 'Write the bundle', fit_opencode: () => 'Fit the limits',
   delete_strays: () => 'Delete them', delete_repo: p => p.lose === 'yes' ? 'Delete it anyway' : 'Delete it',
@@ -1393,9 +1399,10 @@ function askAction(name, params, warns, opts = {}){
   // the boot of a lane, enabled or not, stops nothing: no danger in it
   go.className = 'btn ' + (opts.danger || (name === 'unit' && !['start', 'enable', 'disable'].includes(p.verb)) || name === 'abort_all' ? 'danger solid' : 'primary');
   SHEET = {mode: 'one', name, params: p, onClose: opts.onClose};
+  if (opts.reviewValid) SHEET.reviewValid = opts.reviewValid;
   // what cannot be undone opens on Cancel: one Enter confirmed a Delete or a Stop before its warnings were heard
   // (accessibility audit, 2026-12-07); its explanation, warnings and command are the dialog's description
-  openSheet(go.classList.contains('danger') ? 'sh-cancel' : 'sh-go');
+  openSheet(opts.reviewFirst || go.classList.contains('danger') ? 'sh-cancel' : 'sh-go');
 }
 // Run one action; resolves {ok, status, out}. The sheet shows refusals where they happened.
 async function runAction(name, params){
@@ -1462,6 +1469,7 @@ async function sheetGo(){
   if (!SHEET || SHEET.running) return;
   if (SHEET.mode === 'journey') return runJourney();
   if (SHEET.mode === 'signout') return signOutEverywhere();
+  if (SHEET.reviewValid && !SHEET.reviewValid()) return;
   SHEET.running = true; const go = $('sh-go'); go.disabled = true; $('sh-cancel').disabled = true; setText('sh-status', 'sending…');
   const {name, params} = SHEET;
   try{
@@ -1469,6 +1477,7 @@ async function sheetGo(){
     if (r.ok){
       if (name === 'unit' && isImageLane(params.unit) && params.verb !== 'start') IMG_INTERRUPTED_AT.t = Date.now();
       if (name === 'unit' && params.unit === VIDEO_UNIT && params.verb !== 'start') VID_INTERRUPTED_AT.t = Date.now();
+      SHEET.accepted = true;
       SHEET.running = false; closeSheet(!0);
       toast(`${cap1(actionPhrase(name, params))}: running${r.out.dry_run ? ' (dry run)' : ''}. The dock follows it.`, 'ok');
       dockPinned = false; return;
@@ -1477,7 +1486,12 @@ async function sheetGo(){
     else if (r.status === 409){ SHEET.running = false; closeSheet(); toast(r.out.message || 'Another action is already running.', 'warn'); return; }
     else { $('sh-status').className = 'status err'; setText('sh-status', `Refused (${r.status}): ` + (r.out.error || JSON.stringify(r.out))); }
   }catch(e){ $('sh-status').className = 'status err'; setText('sh-status', 'The request failed: ' + e.message); }
-  finally{ if (SHEET){ SHEET.running = false; } go.disabled = false; $('sh-cancel').disabled = false; }
+  finally{
+    if (SHEET) SHEET.running = false;
+    go.disabled = false; $('sh-cancel').disabled = false;
+    // Keep an expired confirmation disabled after a slow, unsuccessful request.
+    if (SHEET?.reviewValid) SHEET.reviewValid();
+  }
 }
 const IMG_INTERRUPTED_AT = {t: 0}, VID_INTERRUPTED_AT = {t: 0};
 
@@ -2431,6 +2445,9 @@ function describeJob(j){ return cap1(actionPhrase(j.action, j.params)) + (j.orig
 function renderJob(d){
   F.job = d;
   const dock = $('dock'), cur = d.current, recent = (d.recent || [])[0];
+  // Adopt existing history, including an empty list. Otherwise the first
+  // completed action after a fresh start never reaches job_finished.
+  if (lastFinished === undefined && Array.isArray(d.recent)) lastFinished = recent?.id ?? null;
   const now = Date.now() / 1000;
   let showIt = false, shown = null;
   if (cur){
@@ -2457,8 +2474,7 @@ function renderJob(d){
       if (JOBLINES.final !== recent.id){ JOBLINES.final = recent.id; fetchJobLines(recent.id); }
     }
     if (recent){
-      if (lastFinished === undefined) lastFinished = recent.id;   // first sight: adopt, do not act
-      else if (lastFinished !== recent.id){ lastFinished = recent.id; (HANDLERS.job_finished || []).forEach(f => { try { f(recent); } catch { /* isolated */ } }); }
+      if (lastFinished !== undefined && lastFinished !== recent.id){ lastFinished = recent.id; (HANDLERS.job_finished || []).forEach(f => { try { f(recent); } catch { /* isolated */ } }); }
     }
   }
   show('dock-stop', !!(cur && cur.stoppable));
@@ -2669,7 +2685,7 @@ function renderBanners(state, errors){
     add('warn', `${cap1(laneLabel(gu))} was stopped to keep the box from freezing.`,
       `At ${clockTime(gl.at)} the box had ${(gl.available_mib / 1024).toFixed(1)} GiB of memory left.${(gl.others || []).length ? ` The largest other programs then: ${gl.others.join(', ')}.` : ''} ${
         gl.held ? 'It was the second time in 30 minutes, so it stays down until you Load it again: close what takes the memory first.'
-          : 'It starts again by itself once there is room, and gives up after 10 minutes: Load it again then.'}${
+          : 'If automatic restart is enabled, it can start again once there is room. Otherwise, free some memory and use Load.'}${
         gl.ended === false ? ' It had not ended a few seconds after it was told to.' : ''}`);
   // Cohere's report (2026-10-26): the proxy writes down a tool call whose arguments name an Alibaba
   // Cloud host or a cloud metadata address, whatever the client, and relays it as it came (v6.48)

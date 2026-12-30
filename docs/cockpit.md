@@ -609,16 +609,16 @@ Since v1.73.0 the Machine view has four settings of the box itself. Each goes th
 after the sheet that shows the command, and is done by one small program that only root can write
 (`/usr/local/lib/qwen38/box-setting.py`, `dashboard/box-setting.py` here).
 
-- **Memory guard**, on by default. A DGX Spark that runs out of memory freezes whole, until someone holds its power button
-  ([why](gb10-memory.md#what-keeps-the-box-from-freezing)). A service of its own (`qwen38-memory-guard`, installed with the
-  cockpit) reads what is left ten times a second when it gets low. Under 1.5 GiB, or under 3 when it falls by a GiB a second, it
-  stops the lane that serves, which starts again by itself if there is room within 10 minutes. Stopped twice in 30 minutes, the
-  lane stays down until you Load it: close what takes the memory first. It never stops a program that is not Alzeo's, and the
-  panel names the largest ones it saw, or says why it cannot guard the lane.
-- **Kernel anti-freeze**, off by default, the factory setting. When memory runs out, Linux ends the program that holds the most
-  of the box's own memory rather than read everything from the disk again and again (`min_ttl_ms`, 1,000 ms, in the
-  [kernel's documentation](https://docs.kernel.org/admin-guide/mm/multigen_lru.html)). It can be any program, a browser or a
-  build, and what it had not saved is lost. It does not see the GPU's memory.
+- **Memory guard**, on by default. A DGX Spark can [stop responding under memory pressure](gb10-memory.md#what-keeps-the-box-from-freezing).
+  The cockpit installs the `qwen38-memory-guard` service. When available memory is low, it samples ten times
+  a second. With the default settings it can stop an Alzeo lane after two consecutive readings below 1.5 GiB
+  or three successive drops of at least 100 MiB each below 3 GiB (2 GiB for DeepSeek V4.1).
+  Requests can be interrupted. Restart depends on the lane settings and available memory. Two stops of the
+  same lane within 30 minutes leave it down. Free some memory before using **Load** again.
+- **Kernel anti-freeze**, off by default. This sets `min_ttl_ms` to 1,000 ms on systems with
+  [multi-gen LRU](https://docs.kernel.org/admin-guide/mm/multigen_lru.html). Linux tries to keep recently
+  used pages in memory. This can improve responsiveness under pressure, but Linux may terminate an application
+  earlier if those pages no longer fit. This can include a browser or a build. Unsaved work may be lost.
 - **Processor clock limit**, none by default, or 3,400, 3,000 or 2,600 MHz. No core goes over it, and none over what it can do
   (a GB10 has ten cores up to 3,900 MHz and ten up to 2,808). A box that builds, or prepares many requests, runs cooler and
   slower. The model runs on the GPU.
@@ -632,6 +632,66 @@ the guard on again if you turned it off.
 
 A lane whose models are on a disk that is not mounted waits for it, says so, and stops after 10 minutes with what to do. Before,
 it started again every 15 seconds, and the cockpit said that it kept crashing.
+
+### Machine suggestions
+
+A small card can appear in the cockpit when a setting is worth reviewing. Select **Review** to see
+the setting in **Machine**. Reviewing a suggestion snoozes its category for an hour in this browser.
+Changing a machine setting requires a separate confirmation. On the card, you can snooze a
+category for an hour or dismiss it for 24 hours. Turn a category off under **Machine → Machine
+suggestions**. To end a pause early, turn it off and on again. A checkmark allows suggestions
+in this browser. It does not indicate the machine's current settings.
+
+Only one card appears at a time. Memory warnings come first. If you mute that category, a separate
+GPU or model cache suggestion can still appear when its own readings qualify. When two suggestions
+coincide and you snooze or dismiss the first, the second waits at least a minute while both still apply.
+
+- **GPU heat** suggests a 2,200 MHz cap after at least five fresh readings over 12 seconds or more.
+  Alzeo checks for one busy lane, a consistent process list, a clock above 2,400 MHz, no existing cap
+  and a reported margin of 5 °C or less to the operating limit. It ignores inconsistent readings.
+  You may also see a separate 3,000 MHz CPU option if that would lower the current limit.
+- **Memory guard off** looks for a recent drop in available RAM while a single lane runs. Three
+  consecutive readings below 1.5 GiB qualify. So does a steady drop of at least 0.5 GiB over three
+  readings below 3 GiB if the last is below 1.5 GiB or the last two show memory stalls. The card
+  waits for two readings back at 8 GiB or more. Evidence expires after ten minutes. A large page
+  cache alone does not trigger it. An enabled guard that stays in a failed state while a lane runs
+  gets a separate suggestion to check the service.
+- **Model file cache** can appear for up to ten minutes after the memory guard stopped a lane with
+  less than 3 GiB available. Alzeo waits for RAM to recover, with the GPU lanes idle and at least
+  8 GiB of clean cache measured for one eligible model. Reviewing it does not free any pages.
+- **Kernel anti-freeze** is a last resort. The memory guard must have stopped the same managed lane
+  twice less than 30 minutes apart with less than 3 GiB available and held it after the latest stop.
+  Alzeo checks for two consecutive [memory stall](https://docs.kernel.org/accounting/psi.html)
+  readings (`full avg10` of at least 1%) within 12 seconds of that stop. It waits for RAM to recover
+  and only suggests the setting within ten minutes of the stop. This option needs multi-gen LRU.
+  Linux can terminate other applications and unsaved work can be lost. Reduce the workload first.
+
+Suggestions use recent local measurements. They can disappear when conditions change or telemetry goes
+stale. They do not restart services, modify clocks or send telemetry elsewhere.
+
+### Check model cache
+
+Linux normally reuses cached RAM as applications need it. A low **Free now** reading on its own
+is usually fine. After a tight load you can check what an idle model still holds in file cache.
+
+1. With the GPU lanes stopped and no action running, choose **Machine → Check model cache**.
+2. Review the model, number of files and measured cache size. You can cancel here.
+3. Choose **Release pages** to ask Linux to reclaim clean cached pages for that model. A fresh
+   check is required if the review expires or the files change. Compare the readings before
+   and after. Linux decides how much to reclaim and can cache the files again later.
+
+This leaves the model on disk. Reloading it can take longer. The job does not empty the whole
+system cache, clear an engine's conversation cache or stop a service.
+
+The check uses [Linux file cache counters](https://man7.org/linux/man-pages/man2/cachestat.2.html)
+on supported local filesystems. It considers complete, pinned Hugging Face snapshots with
+top-level safetensors weights. It skips protected models and revisions whose state it cannot verify.
+A weight file with multiple hard links rules out the entire snapshot. Files owned by another user
+or an unfamiliar layout can also prevent verification. A process using the files or a running
+container with the model folder or an ancestor mounted can keep a model out of the preview.
+The check also needs current readings and an idle GPU. Alzeo offers at most one model
+with at least 256 MiB cached, even if several qualify. The optional card has a higher threshold than
+this manual check.
 
 ## The Decide view: the typed-decisions endpoint, from a browser
 

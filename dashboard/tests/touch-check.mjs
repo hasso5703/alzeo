@@ -6,6 +6,7 @@
 // stayed green (found on the reference box's phone, 2026-09-30).
 //
 //   node dashboard/tests/touch-check.mjs
+//   node dashboard/tests/touch-check.mjs --advice-only   # just the Machine suggestions
 //
 // It OWNS its cockpit, like resilience-check.mjs: a dry-run instance on loopback with a key
 // of its own, its engine, proxy and image lane on a closed port, and a PATH whose box
@@ -32,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { portOf } from './localports.mjs';
+import { checkAdvice } from './advice-browser.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const COCKPIT = join(HERE, '..', 'cockpit.py');
@@ -79,7 +81,8 @@ let PORT, BASE;
 
 const gone = child => (!child || child.exitCode !== null || child.signalCode !== null) ? null
   : Promise.race([new Promise(r => child.once('exit', r)), sleep(5000)]);
-try {
+const events = [];
+async function run() {
   server = spawn('python3', [COCKPIT], {
     env: { ...process.env, COCKPIT_DRY_RUN: '1', COCKPIT_PORT: '0', COCKPIT_CONFIG_DIR: cfgDir,
            COCKPIT_BIND: '127.0.0.1', COCKPIT_AGENT_PORT: '0', COCKPIT_AUTOHEAL: '0', COCKPIT_AUTOFIT: '0',
@@ -110,7 +113,7 @@ try {
     '--disable-default-apps', '--no-default-browser-check', '--disable-domain-reliability', '--no-pings',
     '--disable-client-side-phishing-detection', '--disable-features=OptimizationHints,Translate,MediaRouter',
     '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-  let id = 0; const pending = new Map(); const events = []; let inbox = '';
+  let id = 0; const pending = new Map(); let inbox = '';
   chrome.stdio[4].on('data', d => {
     inbox += d.toString(); let cut;
     while ((cut = inbox.indexOf('\0')) >= 0) {
@@ -125,21 +128,19 @@ try {
   await cdp('Runtime.enable'); await cdp('Page.enable'); await cdp('Network.enable');
   await cdp('Network.setCookie', { name: 'cockpit', value: cookie, url: BASE, httpOnly: true, sameSite: 'Strict' });
 
-  const evalJs = async expression => {
-    const r = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  const evalJs = async (expression, tab = cdp) => {
+    const r = await tab('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'eval threw');
     return r.result.result.value;
   };
-  const waitFor = async (expression, ms = 8000) => {
+  const waitFor = async (expression, ms = 8000, tab = cdp) => {
     const t = Date.now();
     for (;;) {
-      try { if (await evalJs(expression)) return true; } catch { /* navigating */ }
+      try { if (await evalJs(expression, tab)) return true; } catch { /* navigating */ }
       if (Date.now() - t > ms) return false;
       await sleep(100);
     }
   };
-  const jsErrors = () => events.filter(m => m.method === 'Runtime.exceptionThrown')
-    .map(m => m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text);
   const device = async (d, touch) => {
     await cdp('Emulation.setDeviceMetricsOverride', { width: d.w, height: d.h, deviceScaleFactor: d.dpr, mobile: touch });
     await cdp('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 0 });
@@ -156,8 +157,10 @@ try {
     await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
   };
   const key_ = async k => {
-    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: k, windowsVirtualKeyCode: k === 'Escape' ? 27 : 0 });
-    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: k === 'Escape' ? 27 : 0 });
+    const key = { code: k, key: k === 'Space' ? ' ' : k, windowsVirtualKeyCode: { Escape: 27, Tab: 9, Enter: 13, Space: 32 }[k] };
+    const text = { Enter: '\r', Space: ' ' }[k];
+    await cdp('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...key, text });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
   };
   // where a finger lands on an element, after bringing it on screen; and what is really there
   const aim = sel => evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null;
@@ -226,6 +229,9 @@ try {
     await evalJs('window.scrollTo(0, 0)');
     return [...found];
   };
+
+  const advice = () => checkAdvice({ BASE, DESKTOP, ok, events, send, cdp, evalJs, waitFor, device, aimStill, tapXY, clickXY, key_ });
+  if (process.argv.includes('--advice-only')) return advice();
 
   await device(PHONES[0], true);
   await cdp('Page.navigate', { url: BASE + '/#now' });
@@ -417,7 +423,14 @@ try {
     await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 0, right: 0, bottom: 0 } });
   }
 
-  ok('no page exception under any of it', jsErrors().length === 0, jsErrors().slice(0, 3).join(' | '));
+  await advice();
+}
+
+try {
+  await run();
+  const errors = events.filter(m => m.method === 'Runtime.exceptionThrown')
+    .map(m => m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text);
+  ok('no page exception under any of it', errors.length === 0, errors.slice(0, 3).join(' | '));
 } finally {
   const browser = gone(chrome);
   try { if (chrome) chrome.kill('SIGTERM'); } catch { /* gone */ }

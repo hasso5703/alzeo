@@ -6,7 +6,11 @@
    seated lane is doing, what happened lately, and the vitals of the machine. */
 
 const TOTAL_FALLBACK = 121.6 * GIB;
-const mibOf = s => { const m = String(s || '').match(/([\d.]+)\s*MiB/); return m ? parseFloat(m[1]) * 1024 * 1024 : 0; };
+const mibOf = s => {
+  const match = typeof s === 'string' && s.match(/^\s*(\d+(?:\.\d+)?)\s*MiB\s*$/);
+  const bytes = match ? Number(match[1]) * MIB_B : 0;
+  return Number.isFinite(bytes) ? bytes : 0;
+};
 
 // The pool, split so the parts add up to the whole:
 //   lane   the serving lane's own processes: its container's anonymous memory and their GPU memory, as the cockpit
@@ -22,7 +26,8 @@ function poolParts(){
   const total = m.MemTotal || TOTAL_FALLBACK;
   const avail = m.MemAvailable != null ? m.MemAvailable : null;
   if (avail == null) return null;
-  const gpuBytes = ((F.gpu || {}).procs || []).reduce((a, p) => a + mibOf(p.mem), 0);
+  const rows = F.gpu?.procs;
+  const gpuBytes = Array.isArray(rows) ? rows.reduce((a, p) => a + mibOf(p?.mem), 0) : 0;
   const inUse = Math.max(0, total - avail);
   // the cockpit's count, of the lane the page sees serve: during a Load it can be another's, and is not used then
   const r = F.room, s = servingEngine();
@@ -663,7 +668,7 @@ function renderVitals(){
   const use = g.use_pct, mhz = (g.clock || {}).mhz;
   vital('vt-use', use != null ? `${use} %` : unread(F.gpu), mhz != null ? `${fmtN(mhz)} MHz` : '');
   setGauge('vt-use-glyph', use == null ? null : use / 100, 'ok');
-  const procs = Array.isArray(g.procs) ? g.procs : null;
+  const procs = gpuProcesses(g.procs);
   const pw = g.power_w, pwRatio = pw == null ? null : pw / 100;
   vital('vt-gpu', pw != null ? pw.toFixed(0) + ' W' : unread(F.gpu), procs ? `${procs.length} process${procs.length === 1 ? '' : 'es'}` : '');
   setGauge('vt-gpu-glyph', pwRatio, pwRatio == null ? 'none' : pwRatio >= .9 ? 'bad' : pwRatio >= .7 ? 'orange' : pwRatio >= .5 ? 'warn' : 'ok');

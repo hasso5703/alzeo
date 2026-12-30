@@ -107,6 +107,10 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
   have worked through the proxy since v1.73.10. In these sessions the proxy now shortens
   [long connector names](docs/mistral-5-nano-lane.md#long-connector-names-in-codex-cli)
   to fit Nano's 64-character limit and restores them in replies (v1.73.11).
+- [Machine suggestions](docs/cockpit.md#machine-suggestions) can flag sustained GPU heat and
+  memory safeguards worth checking. Open a card to review the setting or dismiss it.
+  With GPU lanes stopped, [check the model file cache](docs/cockpit.md#check-model-cache)
+  and choose whether to ask Linux to release clean pages for one eligible model.
 - The [reasoning loop guard](docs/clients.md#what-the-guard-checks) checks all 17 text lanes by default
   when Chat streams reasoning separately. It also checks Messages on the 11 non-SGLang lanes.
   A stop affects one request. Check the last completed action before
@@ -131,7 +135,6 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 | [Nano performance and quality](docs/mistral-5-nano-evidence.md) | Comparing individual kernels and the full engine with Mistral's reference on the same weights. We check speed, numerical differences and task scores separately. |
 | [Reasoning loops](docs/clients.md#which-streams-can-stop) | Checking how quickly engines free a stopped request and how to distinguish a loop that changes wording from a legitimate repetitive task. |
 | [Loading large models](https://github.com/hasso5703/alzeo/pull/134) | Measuring startup time and peak memory with different ways of reading Nemotron 3.5 Super VL and Muse Glimmer weights. |
-| Cockpit suggestions | Testing when to suggest memory safeguards or clock limits, with a choice to review or dismiss each suggestion. |
 | [Multi-Spark field tests](docs/multi-spark.md#connect-two-to-eight-sparks) | We tested with one physical GB10 and simulated peers. If you have two to eight Sparks, [tell us how pairing and switching went](https://github.com/hasso5703/alzeo/discussions/45). |
 | Granite Docling V2 | Working on a second engine for the OCR lane to read page layouts, tables, formulas and pictures. |
 
@@ -158,7 +161,6 @@ These are plans, with no release dates yet. New lanes need measurements on the r
 | **Custom recipes** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | In a beta tab, choose a Hugging Face model, engine version and launch settings. Estimate memory needs and flag incompatible choices before downloading. |
 | **Codex on more lanes** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Check the Responses API and tool calls on other engines with real Codex sessions. |
 | **Muse Glimmer on the GB10 Engine** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Evaluate which kernels can be reused and compare with the current lane. |
-| **Freeing cached memory** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Offer to release selected file data from RAM when it could help a model load, without deleting any files. |
 | **LoRA adapters** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | A supported way to add a LoRA adapter to a lane, which updates keep. |
 | **Talk to the agent** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Speak to the agent in the cockpit and hear its answers, through the speech lane. |
 | **Podman and quadlet** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | The same pinned commands in Podman containers, for boxes without Docker. |

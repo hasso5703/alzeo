@@ -109,6 +109,20 @@
       </button>
       <div class="banners" id="banners" role="region" aria-label="Notices"></div>
       <p class="sr" id="notice-say" aria-live="polite"></p>
+      <!-- Shares the line, never the notice history or its live region. -->
+      <aside class="advice" id="advice" aria-label="Machine suggestion" hidden>
+        <button id="advice-review" type="button" aria-describedby="advice-reason">
+          <span id="advice-long"><b id="advice-title">…</b><span id="advice-line"></span></span>
+          <span id="advice-brief"><b id="advice-short"></b>Review</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </button>
+        <button id="advice-later" type="button" aria-label="Snooze this category for one hour" title="Snooze this category for one hour">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+        <button id="advice-close" type="button" aria-label="Dismiss this category for 24 hours" title="Dismiss this category for 24 hours">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </aside>
     </div>
 
     <!-- ══ NOW ══════════════════════════════════════════════════════════════ -->
@@ -367,11 +381,35 @@
             <dt>Box</dt><dd class="wrap" id="mm-box">…</dd>
             <dt>In use</dt><dd class="num" id="mm-used">…</dd>
             <dt>Available</dt><dd class="num" id="mm-avail">…</dd>
+            <dt>Free now</dt><dd class="num" id="mm-free">…</dd>
             <dt>Page cache</dt><dd class="num" id="mm-cache">…</dd>
             <dt>Swap in use</dt><dd class="num" id="mm-swap">…</dd>
             <dt>Floor belt</dt><dd class="wrap sent" id="mm-floor">…</dd>
             <dt>KV pool guard</dt><dd class="wrap sent" id="mm-guard">…</dd>
           </dl>
+          <div class="btn-row" id="mm-review-wrap">
+            <button type="button" class="btn sm" id="mm-review" aria-describedby="mm-explain">Check model cache</button>
+          </div>
+          <p class="help" id="mm-explain">Linux can reuse cached RAM. With GPU lanes stopped, check whether you can release clean model pages sooner.</p>
+          <p class="help" id="mm-outcome" role="status"></p>
+          <details class="why" id="advice-settings">
+            <summary>Machine suggestions</summary>
+            <div>
+              <p id="advice-reason">No current suggestion.</p>
+              <div class="btn-row" id="advice-links" hidden>
+                <button class="btn sm" type="button" id="advice-open">Review the setting</button>
+                <button class="btn sm" type="button" id="advice-cpu" hidden>Review the CPU limit</button>
+              </div>
+              <p class="help">A checkmark allows a suggestion in this browser. It does not show the current machine setting. To clear a pause, turn the suggestion off and on again.</p>
+              <div role="group" aria-label="Show suggestions for">
+                <label class="switch"><input type="checkbox" data-advice="gpu_heat" checked> GPU heat</label>
+                <label class="switch"><input type="checkbox" data-advice="weight_cache" checked> Model file cache after a memory stop</label>
+                <label class="switch"><input type="checkbox" data-advice="memory_guard" checked> Memory guard off</label>
+                <label class="switch"><input type="checkbox" data-advice="repair_guard" checked> Memory guard failure</label>
+                <label class="switch"><input type="checkbox" data-advice="anti_freeze" checked> Kernel anti-freeze</label>
+              </div>
+            </div>
+          </details>
         </section>
         <section class="panel" data-src="machine">
           <header><h2>CPU</h2><span class="cap" id="cpu-cap">…</span></header>
@@ -449,7 +487,7 @@
                 <button class="opt" type="button" role="radio" aria-checked="false" data-set="memory-guard on">On</button>
                 <button class="opt" type="button" role="radio" aria-checked="false" data-set="memory-guard off">Off</button>
               </div>
-              <p class="pick-line">Stops the lane that serves when another program is about to take the last of the memory, which freezes a DGX Spark until its power button is held. The lane starts again by itself once there is room. It never stops a program that is not Alzeo's.</p>
+              <p class="pick-line">Can stop an Alzeo lane when available RAM runs low. This can interrupt requests. After two stops within 30 minutes, free some memory and use Load to start it again.</p>
               <p class="faint" id="bx-guard-last" style="font-size:var(--t-13)">…</p>
             </div>
             <div class="pickbox">
@@ -458,7 +496,7 @@
                 <button class="opt" type="button" role="radio" aria-checked="false" data-set="anti-freeze on">On</button>
                 <button class="opt" type="button" role="radio" aria-checked="false" data-set="anti-freeze off">Off</button>
               </div>
-              <p class="pick-line">When memory runs out, Linux ends the program that holds the most of it, any program, rather than let the whole box stop answering. Off is the factory setting.</p>
+              <p class="pick-line">May keep the box responsive under memory pressure. Linux can end a program early, including a browser or a build. Unsaved work may be lost. Off by default.</p>
             </div>
             <div class="pickbox">
               <p class="pick-label" id="bx-cpu-label">Processor clock limit</p>
@@ -1263,6 +1301,7 @@
 <script src="/static/js/sparks.js" defer></script>
 <script src="/static/js/lanes.js" defer></script>
 <script src="/static/js/ops.js" defer></script>
+<script src="/static/js/advice.js" defer></script>
 <script src="/static/js/agent.js" defer></script>
 <script src="/static/js/decide.js" defer></script>
 <script src="/static/js/image.js" defer></script>

@@ -206,11 +206,19 @@ def set_anti_freeze(on):
 
 
 def state():
-    now, first = kept(), (cpus() or [None])[0]
-    tops = sorted({number(p / "cpuinfo_max_freq") // 1000 for p in cpus()}, reverse=True)
-    lim = sorted({number(p / "scaling_max_freq") // 1000 for p in cpus() if number(p / "scaling_max_freq")}, reverse=True)
+    now = kept()
+    chosen = now.get("cpu_max", "none")
+    policies = [(number(p / "cpuinfo_max_freq"), number(p / "scaling_max_freq"))
+                for p in CPUS.glob("policy[0-9]*")]
+    tops = sorted({top // 1000 for top, _ in policies if top}, reverse=True)
+    lim = sorted({limit // 1000 for _, limit in policies if limit}, reverse=True)
+    # A hand-set ceiling on one core can equal another cluster's hardware
+    # maximum. The two sets alone cannot prove it is safe to suggest a cap.
+    matches = all(top is not None and top > 0 and limit == (
+        top if chosen == "none" else min(top, int(chosen) * 1000)) for top, limit in policies)
     ttl = number(LRU / "min_ttl_ms")
-    return {"cpu": {"chosen": now.get("cpu_max", "none"), "choices": list(CPU_MAX), "cores_mhz": tops, "limits_mhz": lim} if first else None,
+    return {"cpu": {"chosen": chosen, "choices": list(CPU_MAX), "cores_mhz": tops,
+                    "limits_mhz": lim, "policies_match": matches} if tops else None,
             "anti_freeze": {"chosen": now.get("anti_freeze", False), "ms": ttl} if ttl is not None else None,
             "memory_guard": {"active": run("systemctl", "is-active", GUARD, check=False), "enabled": run("systemctl", "is-enabled", GUARD, check=False)},
             "models_disk": models_disk()}

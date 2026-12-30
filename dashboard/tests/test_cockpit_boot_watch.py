@@ -13,7 +13,9 @@ import shutil
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
@@ -59,6 +61,513 @@ class Base(unittest.TestCase):
 
     def setUp(self):
         self.ck.run = type(self).real_run
+
+
+class WeightCacheRoots(Base):
+    """The cache root often points to an external SSD. Only this root may be an alias."""
+
+    def test_explicit_hf_root_link_and_retarget(self):
+        from unittest.mock import patch
+
+        ck, w = self.ck, self.ck.weight_cache
+        rev = "7" * 40
+        model, pin = "demo/CacheModel", "CACHE_MODEL_REV"
+        with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
+            parent = Path(d).resolve()
+            first, other, link = parent / "ssd", parent / "other", parent / "mounted"
+            for root in (first, other):
+                repo = root / "hub" / "models--demo--CacheModel"
+                blob = repo / "blobs" / ("b" * 64)
+                snapshot = repo / "snapshots" / rev
+                blob.parent.mkdir(parents=True)
+                snapshot.mkdir(parents=True)
+                with blob.open("wb") as file:
+                    file.truncate(20 << 20)
+                (snapshot / "weights.safetensors").symlink_to("../../blobs/" + blob.name)
+            link.symlink_to(first, target_is_directory=True)
+            stack.enter_context(patch.object(ck.rg, "PIN_MODELS", {pin: model}))
+            pins = {"missed": [], "pins_lost": False, "pins": {pin: rev}}
+            stack.enter_context(patch.object(ck, "read_pins", return_value=pins))
+            stack.enter_context(patch.object(ck, "CONFIG_DIR", parent))
+            stack.enter_context(patch.object(ck, "lane_caches", return_value=[str(link)]))
+            a, b = [w.Snapshot(str(root), model, rev) for root in (first, other)]
+            self.assertEqual(list(ck._weight_sources()), [a])
+            link.unlink()
+            link.symlink_to(other, target_is_directory=True)
+            self.assertEqual(list(ck._weight_sources()), [b])
+            (parent / "library-keep").write_text(model + "  # force keep\n")
+            self.assertEqual(list(ck._weight_sources()), [])
+            (parent / "library-keep").unlink()
+            link.unlink()
+            link.symlink_to(link)
+            self.assertRaises(w.Unavailable, list, ck._weight_sources())
+
+
+    def test_docker_mounts_detect_container_with_root_and_ignore_siblings(self):
+        from unittest.mock import patch
+
+        ck = self.ck
+        for parent, blocked in [("/", True), ("/home/test", True), ("/home/test/hub", True),
+                                ("/home/test/hub/subfolder", True), ("/home/test/hub2", False)]:
+            for strict in (True, False):
+                with self.subTest(root=parent, strict=strict):
+                    mounts = json.dumps([{"Source": parent}])
+                    with patch.object(ck, "run", side_effect=["id", "/box " + mounts]):
+                        state = ck.containers_mounting(["/home/test/hub"], require_answer=strict)
+                    self.assertEqual(bool(state), blocked)
+
+class ReviewCachedWeights(Base):
+    """Use a private box stub. Never consult a real process or a user's disk."""
+
+    def setUp(self):
+        super().setUp()
+        from unittest.mock import patch
+
+        ck, w = self.ck, self.ck.weight_cache
+        self.w = w
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stub = lambda key, **options: self.stack.enter_context(patch.object(ck, key, **options))
+        self.now = 2000
+        self.repo = "demo/Model"
+        self.src = w.Snapshot("/home/test/cache", self.repo, "a" * 40)
+        self.plan = w.Preview(self.src, (("hidden", (1,)),), (12 << 30,), w.time.monotonic())
+        self.states = [{"Id": u, "LoadState": "loaded", "ActiveState": "inactive",
+                        "SubState": "dead", "Job": ""} for u in ck._WEIGHT_UNITS]
+        self.snapshot = {
+            "gpu": {"procs": []},
+            "lifecycle": {"engines": {u: {"state": "stopped"} for u in ck._WEIGHT_UNITS}, "orphans": []},
+            "update": {"checked": False},
+            "box": {"guard_last": {"ended": True, "at": self.now - 45, "available_mib": 1024}},
+            "machine": {"mem": {"MemTotal": 128 << 30, "MemAvailable": 100 << 30,
+                                "MemFree": 16 << 30, "Cached": 80 << 30, "Dirty": 700}},
+        }
+        ck.STATE = {k: {"data": v, "ts": self.now - 1} for k, v in self.snapshot.items()}
+        self.stack.enter_context(patch.object(ck.time, "time", return_value=self.now))
+        self.stub("_WEIGHT_REVIEWS", new=w.Reviews())
+        self.reader = self.stub("repo_readers", return_value=[])
+        self.mounted = self.stub("containers_mounting", return_value=[])
+        self.install = self.stub("install_running", return_value=None)
+        self.sources = self.stub("_weight_sources", return_value=[self.src])
+        self.stub("run", side_effect=self.systemd)
+        self.probe = self.stack.enter_context(patch.object(w, "preview", return_value=self.plan))
+        self.action = self.stack.enter_context(patch.object(w, "release", side_effect=self.release))
+        self.stub("_ADVICE", new=ck.advice.Advice())
+
+    def systemd(self, args, **_):
+        self.assertEqual(args[:2], ["systemctl", "show"])
+        return "\n\n".join("\n".join(f"{k}={v}" for k, v in row.items()) for row in self.states)
+
+    def release(self, plan, idle):
+        self.assertIs(plan, self.plan)
+        self.assertTrue(idle())
+        self.assertTrue(self.ck.JOB_LOCK.locked())
+        return self.w.Outcome(1, 1, 12 << 30, 0, False)
+
+    def preview(self):
+        value = self.ck.review_weight_cache()
+        self.assertEqual(value["state"], "ready")
+        self.assertEqual(value["repo"], self.repo)
+        self.assertNotIn("/home", str(value))
+        self.assertNotIn("hidden", str(value))
+        self.action.assert_not_called()
+        return SimpleNamespace(params={"preview": value["preview"]})
+
+    def test_idle_without_optional_cards_still_checks_every_service(self):
+        ck = self.ck
+        engines = self.snapshot["lifecycle"]["engines"]
+        optional = ck.lc.ENGINE_UNITS[-1]
+        self.stub("on_demand_lanes", return_value={optional: "test"})
+        missing = self.box / "inactive.service"
+        self.stub("beside_path", return_value=missing)
+        self.stub("on_demand_unit_path", return_value=missing)
+        for unit in (*ck.BESIDE_LANES.values(), optional):
+            self.assertIsNotNone(engines.pop(unit))
+        self.assertEqual(ck.collect_weight_hint()["cached"], 12 << 30)
+        job = self.preview()
+        entry = next(s for s in self.states if s["Id"] == optional)
+        entry["ActiveState"] = "activating"
+        self.assertEqual(ck.review_weight_cache()["state"], "busy")
+        with ck.JOB_LOCK:
+            self.assertFalse(ck.job_release_weights(job)[0])
+        entry["ActiveState"] = "inactive"
+        missing.write_text("now installed")
+        self.assertEqual(ck.review_weight_cache()["state"], "busy")
+        self.assertFalse(ck.collect_weight_hint())
+        self.action.assert_not_called()
+
+    def test_missing_mandatory_card_is_not_an_idle_box(self):
+        self.stub("on_demand_lanes", return_value={})
+        self.snapshot["lifecycle"]["engines"].pop(self.ck.lc.ENGINE_UNITS[0])
+        self.assertEqual(self.ck.review_weight_cache(), {"state": "busy"})
+        self.assertFalse(self.ck.collect_weight_hint())
+        self.probe.assert_not_called()
+
+    def test_preview_choice_is_used_once(self):
+        job = self.preview()
+        with self.ck.JOB_LOCK:
+            ok, lines, result = self.ck.job_release_weights(job)
+            self.assertTrue(ok)
+            self.assertEqual((result["before"], result["after"]), (12 << 30, 0))
+            self.assertNotIn("hidden", str(lines))
+            self.assertFalse(self.ck.job_release_weights(job)[0])
+        self.action.assert_called_once()
+
+    def test_release_refused_if_work_or_version_changed(self):
+        for mock, new in ((self.reader, ["in use"]), (self.mounted, ["mounted"]),
+                          (self.install, {"started": self.now}), (self.sources, [])):
+            job, previous = self.preview(), mock.return_value
+            mock.return_value = new
+            with self.ck.JOB_LOCK:
+                self.assertFalse(self.ck.job_release_weights(job)[0])
+            self.action.assert_not_called()
+            mock.return_value = previous
+        job = self.preview()
+        self.states[-1]["Job"] = "33"
+        with self.ck.JOB_LOCK:
+            self.assertFalse(self.ck.job_release_weights(job)[0])
+        self.action.assert_not_called()
+
+    def test_cannot_inject_or_replay_a_choice(self):
+        job = self.preview()
+        for params in ({"path": "/tmp"}, {"preview": []}, {}, {"preview": self.repo},
+                       {**job.params, "path": "/tmp"}, {"preview": "/etc"}):
+            self.assertIn(self.ck.start_action("release_weights", params)[0], (400, 409))
+        self.assertEqual(self.ck.start_action("release_weights", job.params, origin="boot")[0], 400)
+        with self.ck.JOB_LOCK:
+            self.assertEqual(self.ck.start_action("release_weights", job.params)[0], 409)
+            self.assertEqual(self.ck.review_weight_cache(), {"state": "busy"})
+        self.action.assert_not_called()
+
+    def test_incomplete_or_busy_checks_never_show_a_choice(self):
+        self.mounted.return_value = [self.ck.DOCKER_SILENT]
+        self.assertEqual(self.ck.review_weight_cache()["state"], "unknown")
+        self.mounted.return_value = ["a container"]
+        self.assertEqual(self.ck.review_weight_cache()["state"], "occupied")
+        self.mounted.return_value = []
+        self.probe.side_effect = self.w.Shared
+        self.assertEqual(self.ck.review_weight_cache()["state"], "shared")
+        self.probe.side_effect = OSError("private name")
+        self.assertEqual(self.ck.review_weight_cache(), {"state": "unknown"})
+        self.probe.side_effect = None
+        self.states[0]["ActiveState"] = "activating"
+        self.assertEqual(self.ck.review_weight_cache()["state"], "busy")
+        self.assertFalse(self.ck._WEIGHT_REVIEWS.keys())
+
+    def test_confirm_waits_for_a_short_passive_scan(self):
+        ck = self.ck
+        job = self.preview()
+        gate = ck._WEIGHT_SCAN
+        gate.acquire()
+        finish = ck.threading.Timer(0.1, gate.release)
+        finish.start()
+        try:
+            with ck.JOB_LOCK:
+                self.assertTrue(ck.job_release_weights(job)[0])
+        finally:
+            finish.join()
+        self.assertNotIn(job.params["preview"], ck._WEIGHT_REVIEWS.keys())
+        self.action.assert_called_once()
+
+    def test_passive_scan_collision_does_not_consume_or_expire_a_choice(self):
+        ck = self.ck
+        job = self.preview()
+        with ck._WEIGHT_SCAN:
+            self.assertEqual(ck.review_weight_cache()["state"], "retry")
+            with ck.JOB_LOCK:
+                self.assertEqual(ck.job_release_weights(job)[2]["state"], "retry")
+        self.assertIn(job.params["preview"], ck._WEIGHT_REVIEWS.keys())
+        self.action.assert_not_called()
+        with ck.JOB_LOCK:
+            self.assertTrue(ck.job_release_weights(job)[0])
+        self.action.assert_called_once()
+
+    def test_expired_review_gives_a_reason_in_the_standard_conflict_message(self):
+        code, result = self.ck.start_action("release_weights", {"preview": "a" * 24})
+        self.assertEqual(code, 409)
+        self.assertIn("Machine", result["message"])
+
+    def _suggest_cache(self):
+        ck = self.ck
+        ck.STATE["weight_hint"] = {"data": ck.collect_weight_hint(), "ts": self.now}
+        ck.STATE["advice"] = {"data": ck.collect_advice(), "ts": self.now}
+        self.assertEqual(ck.STATE["advice"]["data"]["kind"], "weight_cache")
+
+    def test_memory_advice_keeps_a_separately_confirmed_cache_offer_until_release(self):
+        ck = self.ck
+        self._suggest_cache()
+        first = {"kind": "anti_freeze", "available_gib": 1}
+        self.stub("_ADVICE").sample.return_value = first.copy()
+        card = ck.collect_advice()
+        self.assertEqual(card, dict(first, alternative=ck.STATE["advice"]["data"]))
+        self.assertEqual(ck._ADVICE.sample.return_value, first)
+        ck.STATE["advice"] = {"data": card, "ts": self.now}
+        self.snapshot["gpu"]["procs"] = [{"pid": 42}]
+        self.assertEqual(ck.collect_advice(), first)
+        self.snapshot["gpu"]["procs"] = []
+        ck._forget_weight_hint()
+        self.assertEqual(ck.STATE["advice"], {"data": first, "ts": self.now})
+        self.assertEqual(ck.collect_advice(), first)
+
+    def test_a_delayed_alternative_cannot_bring_back_a_consumed_cache_offer(self):
+        from unittest.mock import patch
+
+        ck = self.ck
+        self._suggest_cache()
+        first = {"kind": "anti_freeze", "available_gib": 1}
+        old = dict(first, alternative=ck.STATE["advice"]["data"])
+
+        def delayed():
+            ck._forget_weight_hint()
+            return old
+
+        with patch.object(ck.time, "sleep", side_effect=StopIteration):
+            with self.assertRaises(StopIteration):
+                ck.sampler(60, {"advice": delayed})
+        self.assertEqual(ck.STATE["advice"]["data"], first)
+        self.assertIn("alternative", old)
+
+    def test_release_invalidates_the_measured_offer_until_another_scan(self):
+        ck = self.ck
+        self._suggest_cache()
+        job = self.preview()
+        with ck.JOB_LOCK:
+            self.assertTrue(ck.job_release_weights(job)[0])
+        self.assertFalse(ck.collect_advice())
+        self.assertFalse(ck.STATE.get("weight_hint", {}).get("data"))
+        self.assertFalse(ck.STATE.get("advice", {}).get("data"))
+        # A later measurement may find eligible pages again, even for the same event.
+        self._suggest_cache()
+
+    def test_release_keeps_other_advice_even_after_a_partial_result(self):
+        ck = self.ck
+        self._suggest_cache()
+        ck.STATE["advice"]["data"] = {"kind": "gpu_heat"}
+        job = self.preview()
+        self.action.side_effect = None
+        self.action.return_value = self.w.Outcome(1, 1, 12 << 30, 2 << 30, True)
+        with ck.JOB_LOCK:
+            self.assertEqual(ck.job_release_weights(job)[2]["state"], "partial")
+        self.assertEqual(ck.STATE["advice"]["data"]["kind"], "gpu_heat")
+        self.assertFalse(ck.STATE.get("weight_hint", {}).get("data"))
+
+    def test_slow_driver_does_not_delay_memory_advice(self):
+        ck = self.ck
+        tiers = [(period, methods) for period, methods in ck.TIERS if "advice" in methods]
+        self.assertEqual(tiers, [(3.0, {"advice": ck.collect_advice})])
+
+    def test_a_fresh_retraction_survives_a_simultaneous_cache_release(self):
+        from unittest.mock import patch
+
+        ck = self.ck
+        self._suggest_cache()
+        proposal = ck.STATE["advice"]["data"]
+        # The previous condition has cleared. Only a cache alternative
+        # remains, but that measurement is revoked before publication.
+        old = {"kind": "anti_freeze", "available_gib": 1, "alternative": proposal}
+        ck.STATE["advice"] = {"data": old, "ts": self.now - 3}
+
+        def delayed():
+            ck._forget_weight_hint()
+            return proposal
+
+        with patch.object(ck.time, "sleep", side_effect=StopIteration):
+            with self.assertRaises(StopIteration):
+                ck.sampler(3, {"advice": delayed})
+        self.assertEqual(ck.STATE["advice"]["data"], {})
+        self.assertEqual(old["alternative"], proposal)
+
+    def test_a_late_sampler_cannot_restore_an_old_cache_offer(self):
+        from unittest.mock import patch
+
+        ck = self.ck
+        for key in ("weight_hint", "advice"):
+            with self.subTest(key=key):
+                self.action.reset_mock()
+                self._suggest_cache()
+                job = self.preview()
+                outcomes = []
+
+                def delayed():
+                    old = ck.STATE[key]["data"]
+                    with ck.JOB_LOCK:
+                        outcomes.append(ck.job_release_weights(job)[0])
+                    return old
+
+                # End the sampler after a single real write cycle.
+                with patch.object(ck.time, "sleep", side_effect=StopIteration):
+                    with self.assertRaises(StopIteration):
+                        ck.sampler(60, {key: delayed})
+                self.assertEqual(outcomes, [True])
+                self.assertFalse(ck.STATE.get(key, {}).get("data"))
+
+    def test_suggestion_only_after_matched_recent_stop_never_acts(self):
+        ck = self.ck
+        ck.STATE["weight_hint"] = {"data": ck.collect_weight_hint(), "ts": self.now - 1}
+        self.assertEqual(ck.collect_advice()["kind"], "weight_cache")
+        self.assertFalse(ck._WEIGHT_REVIEWS.keys())
+        self.snapshot["box"]["guard_last"]["at"] -= 1
+        self.assertFalse(ck.collect_advice())
+        self.snapshot["gpu"]["procs"] = [{"pid": 45}]
+        self.assertFalse(ck.collect_weight_hint())
+        self.snapshot["box"]["guard_last"] = {}
+        self.snapshot["gpu"]["procs"] = []
+        self.assertFalse(ck.collect_weight_hint())
+        self.probe.assert_called_once()
+        self.action.assert_not_called()
+
+
+class IndependentThermalAdvice(Base):
+    def setUp(self):
+        super().setUp()
+        self.ck._HEAT = self.ck.advice.Heat()
+
+    def test_hot_reading_collected_during_a_job_or_blocked_too_long_is_not_evidence(self):
+        ck = self.ck
+        ck.STATE = {}
+        ck.time = SimpleNamespace(time=lambda: self.at, sleep=self.stop)
+        ck.mono = lambda: self.at - 900
+        gpu = {"temp_c": 91, "margin_c": 4, "max_mhz": 3003, "use_pct": 96, "power_w": 68.5,
+               "clock": {"set": None, "kept": "none", "mhz": 2511, "nvidia_smi": True},
+               "limits": [], "smi": None, "procs": [{"pid": 237}]}
+
+        def read(i, delay=0):
+            self.at = 1000 + 3 * i
+            for name, value in (("lifecycle", {"engines": {"nano": {"state": "ready"}}}),
+                                ("box", {"helper": False}),
+                                ("machine", {"mem": {"MemTotal": 128 << 30, "MemAvailable": 100 << 30}})):
+                ck.STATE[name] = {"ts": self.at, "data": value}
+
+            def collect():
+                self.at += delay
+                return gpu.copy()
+            with self.assertRaises(StopIteration):
+                ck.sampler(3, {"gpu": collect})
+            return ck.STATE["gpu"]["data"]
+
+        for i in range(5):
+            data = read(i)
+        self.assertTrue(data["heat"])
+        with ck.JOB_LOCK:
+            self.assertIsNone(read(5)["heat"])
+        for i in range(6, 10):
+            data = read(i)
+            self.assertIsNone(data["heat"])
+            self.assertIs(data["heat_pending"], True)
+        lag = read(10, 3.1)
+        self.assertEqual(lag["temp_c"], 91)
+        self.assertIsNone(lag["heat"])
+        self.assertFalse(read(12)["heat"])
+        for i in range(13, 17):
+            data = read(i)
+        self.assertTrue(data["heat"])
+        self.assertIs(data["heat_pending"], False)
+        gpu["clock"]["mhz"] = 2197
+        cool = read(17)
+        self.assertIsNone(cool["heat"])
+        self.assertIs(cool["heat_pending"], False)
+
+    def test_driver_updates_publish_their_own_decision_between_memory_polls(self):
+        ck = self.ck
+        ck.STATE = {}
+        ck.time = SimpleNamespace(time=lambda: self.at, sleep=self.stop)
+        ck.mono = lambda: self.at - 900
+        gpu = {"temp_c": 91.0, "margin_c": 4.0, "max_mhz": 3003, "use_pct": 96, "power_w": 68.5,
+               "clock": {"set": None, "kept": "none", "mhz": 2511, "nvidia_smi": True},
+               "limits": [], "smi": None, "procs": [{"pid": 237}]}
+
+        def poll(name, fn):
+            with self.assertRaises(StopIteration):
+                ck.sampler(3, {name: fn})
+
+        sent = {}
+        for i in range(10):
+            self.at = 1000 + 3 * i
+            for name, value in (("lifecycle", {"engines": {"nano": {"state": "ready"}}}),
+                                ("box", {"helper": False}),
+                                ("machine", {"mem": {"MemTotal": 128 << 30, "MemAvailable": 100 << 30}})):
+                ck.STATE[name] = {"ts": self.at, "data": value}
+            if i == 7:
+                gpu["clock"]["mhz"] = 53917
+            poll("gpu", lambda: {**gpu, "clock": gpu["clock"].copy()})
+            frame = ck.state_changes(ck.STATE, sent)
+            self.assertIn("gpu", frame)
+            card = ck.STATE["gpu"]["data"].get("heat")
+            self.assertEqual(bool(card), 4 <= i < 7)
+            if card:
+                self.assertEqual(card["gpu_at"], self.at)
+                self.assertEqual(card["kind"], "gpu_heat")
+            # Advancing the other worker, even twice, cannot reset a valid streak.
+            for delay in ([0.1, 0.3] if i == 3 else [1.0]):
+                self.at += delay
+                poll("advice", ck.collect_advice)
+                self.assertNotIn("gpu", ck.state_changes(ck.STATE, sent))
+                self.assertFalse(ck.STATE["advice"]["data"].get("kind"))
+            self.assertNotIn("heat", gpu)
+
+    @staticmethod
+    def stop(_):
+        raise StopIteration
+
+
+class AdviceFromBoxEvents(Base):
+    """Use the same event file, box states and slow poll as the cockpit."""
+
+    def setUp(self):
+        super().setUp()
+        ck = self.ck
+        ck.GUARD_EVENTS = self.box / "events.json"
+        ck.BOX_SETTING = __file__
+        ck._BOX_SETTING = SimpleNamespace(
+            LRU=self.box, state=lambda: {"memory_guard": {"enabled": "enabled", "active": "active"},
+                                        "anti_freeze": {"chosen": False, "ms": 0}})
+        (self.box / "enabled").write_text("0x0007\n")
+        ck.STATE = {}
+        ck.time = SimpleNamespace(time=lambda: self.at)
+        ck.mono = lambda: self.at - 900
+        ck._ADVICE = ck.advice.Advice()
+        self.first = dict(at=999, ended=True, lane="qwen38-sglang", held=False, available_mib=1024)
+        self.last = dict(self.first, at=1009, held=True, available_mib=512)
+
+    def poll(self, events):
+        self.ck.GUARD_EVENTS.write_text(json.dumps(dict(events=events, cannot=None)))
+        return self.ck.collect_box()
+
+    def test_only_a_preceding_stop_on_the_same_lane_counts(self):
+        for events in ([self.last], [dict(self.first, lane="qwen38-flash"), self.last],
+                       [dict(self.first, ended=False), self.last], [dict(self.first, at=True), self.last],
+                       [self.first, dict(self.last, held=False)], [self.first, self.last, None]):
+            with self.subTest(events=events):
+                box = self.poll(events)
+                self.assertIsNone(box["guard_prev_at"])
+                self.assertFalse(box["guard_repeat"])
+        for bad in ("null", "[]", "{}", "{"):
+            self.ck.GUARD_EVENTS.write_text(bad)
+            self.assertFalse(self.ck.collect_box()["guard_repeat"])
+
+    def test_two_distinct_pressure_bursts_can_reach_one_box_poll(self):
+        state = self.ck.STATE
+        for i in range(7):
+            self.at = 1000 + i * 3
+            if i in (0, 5):
+                box = self.poll([self.first, self.last] if i else [])
+                state["box"] = {"data": box, "ts": self.at}
+            machine = {"mem": {"MemAvailable": 12 << 30, "MemTotal": 120 << 30},
+                       "full_avg10": 3.0 if i in (0, 1, 3, 4) else 0.0}
+            state["machine"] = {"data": machine, "ts": self.at}
+            state["lifecycle"] = {"data": {"engines": {}}, "ts": self.at}
+            # The GPU sampler can be missing while the memory guard is active.
+            result = self.ck.collect_advice()
+            if i < 6:
+                self.assertEqual(result, {})
+        self.assertEqual(box["guard_prev_at"], self.first["at"])
+        self.assertEqual(box["guard_last"], self.last)
+        self.assertEqual(result, {"kind": "anti_freeze", "available_gib": .5})
+        (self.box / "enabled").write_text("0x0006\n")
+        self.at += 3
+        state["box"] = {"data": self.ck.collect_box(), "ts": self.at}
+        self.assertIs(state["box"]["data"]["lru_gen"], False)
+        self.assertEqual(self.ck.collect_advice(), {})
 
 
 class TheStageIsKeptOnEveryLane(Base):
@@ -525,7 +1034,7 @@ class TheGpuReads(FollowedStart):
             r.ok = ok
             return r
         self.ck.run = run
-        self.ck.GPU_QUERY["more"] = True
+        self.ck.GPU_QUERY.update(more=True, margin=True)
         self.ck.GPU_READS.clear()
         return calls
 
@@ -545,7 +1054,37 @@ class TheGpuReads(FollowedStart):
         d = self.ck.collect_gpu()
         self.assertEqual((d["power_w"], d["clock"]["mhz"], d["limits"], d["driver"]), (10.6, 2411, None, "570.11.22"))
         self.ck.collect_gpu()
-        self.assertEqual([c.count(",") for c in calls], [6, 3, 3], "refused once, the four are asked alone after")
+        self.assertEqual([c.count(",") for c in calls], [7, 3, 3], "refused once, the four are asked alone after")
+
+    def test_driver_margin_or_only_the_existing_fields(self):
+        readings = "51.15, 91, 2502, 88, 0x0000000000000000, 580.196.07, 3003"
+        calls = self.query((readings + ", 4\n", True))
+        self.assertEqual(self.ck.collect_gpu()["margin_c"], 4)
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0].endswith(",temperature.gpu.tlimit"))
+        calls = self.query(('Field "temperature.gpu.tlimit" is not a valid field to query.\n', False), (readings + "\n", True))
+        for _ in range(2):
+            d = self.ck.collect_gpu()
+            self.assertIsNone(d["margin_c"])
+            self.assertEqual((d["temp_c"], d["driver"], d["max_mhz"]), (91, "580.196.07", 3003))
+        self.assertEqual([c.count(",") for c in calls], [7, 6, 6])
+
+    def test_unknown_process_row_does_not_discard_telemetry_or_imply_an_idle_gpu(self):
+        self.query(("71.15, 91, 2502, 88, 0x0000000000000000, 580.196.07, 3003, 4\n", True))
+        regular = self.ck.run
+        for row in ("[N/A], 42 MiB", "unknown", "0, 4", "-1, 4", "23, 4\n?, 4", "23, 88, 3", "7" * 5000 + ", 5"):
+            with self.subTest(row=row[:14]):
+                self.ck.run = lambda argv, *a, **k: row if argv[1].startswith("--query-compute-apps") else regular(argv, *a, **k)
+                d = self.ck.collect_gpu()
+                self.assertIsNone(d["procs"])
+                self.assertEqual((d["temp_c"], d["power_w"], d["use_pct"]), (91, 71.15, 88))
+                self.assertFalse(self.ck.advice._hot(d))
+
+    def test_thermal_margin_never_uses_an_ambiguous_device_or_invalid_number(self):
+        readings = "71.15, 91, 2502, 88, 0x0000000000000000, 580.196.07, 3003"
+        for extra in ("", ", [N/A]", ", nan", ", 4, 1", ", 4\n" + readings + ", 4"):
+            self.query((readings + extra + "\n", True))
+            self.assertIsNone(self.ck.collect_gpu()["margin_c"])
 
     def test_what_is_not_read_is_none_and_the_panel_stays(self):
         for text, ok in (("[N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A]\n", True), ("", False), ("", True), ("garbage", True),

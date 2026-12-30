@@ -90,7 +90,7 @@ jobs:
           py=$(git ls-files '*.py' ':!images/flash-sglang/')
           [ "$(echo "$py" | wc -l)" -ge 100 ] || { echo "found only: $py"; exit 1; }
           ruff check --select F,E9 $py
-          python3 -m py_compile lanes/patch-template.py lanes/patch-yarn.py lanes/patch-kv.py servers/keepalive-proxy.py lanes/engine-inputs.py clients/oc-merge-limits.py clients/oc-point-default.py clients/oc-fit-limits.py bench/bench-agent.py bench/conc-check.py lanes/build-token-map.py tools/tools-check.py tools/systemone-check.py bench/bench-systemone.py bench/evals/mmlu.py bench/evals/humaneval.py images/flash-sglang/qwen4_exp.py images/flash-sglang/qwen_sparse_attn_backend.py images/flash-sglang/sm121_varlen.py dashboard/cockpit.py dashboard/lifecycle.py dashboard/recipes.py dashboard/registry.py dashboard/agent_relay.py clients/oc-permissions.py
+          python3 -m py_compile lanes/patch-template.py lanes/patch-yarn.py lanes/patch-kv.py servers/keepalive-proxy.py lanes/engine-inputs.py clients/oc-merge-limits.py clients/oc-point-default.py clients/oc-fit-limits.py bench/bench-agent.py bench/conc-check.py lanes/build-token-map.py tools/tools-check.py tools/systemone-check.py bench/bench-systemone.py bench/evals/mmlu.py bench/evals/humaneval.py images/flash-sglang/qwen4_exp.py images/flash-sglang/qwen_sparse_attn_backend.py images/flash-sglang/sm121_varlen.py dashboard/cockpit.py dashboard/advice.py dashboard/weight_cache.py dashboard/lifecycle.py dashboard/recipes.py dashboard/registry.py dashboard/agent_relay.py clients/oc-permissions.py
 
       - name: Pin contracts (every consumer's own block runs against install.sh)
         run: |
@@ -1915,6 +1915,7 @@ jobs:
           # they own their cockpit now and run below.
           for f in dashboard/tests/*.mjs; do node --check "$f"; done
           node dashboard/tests/resilience-check.mjs
+          node dashboard/tests/advice-check.mjs
 
       - name: The cockpit says when a newer version exists (headless browser, a cockpit of its own)
         run: node dashboard/tests/update-banner-check.mjs

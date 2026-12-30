@@ -422,7 +422,8 @@ img,svg,video,canvas{display:block; max-width:100%}
 .vhead .side .cap{flex-direction:row-reverse}   /* its lamp stays at the edge, its words grow away from it */
 
 /* ── notices: one line that is always there, and the whole of each over the page ── */
-.notices{position:relative; margin-bottom:var(--s-4); z-index:30}
+.notices{position:relative; margin-bottom:var(--s-4); z-index:30; display:flex; gap:var(--s-2)}
+.notices .notice{min-width:0}
 .notice{display:grid; grid-template-columns:auto minmax(0,1fr) 76px 16px; align-items:center; gap:var(--s-3); width:100%; height:38px; padding:0 var(--s-3);
   border:1px solid var(--rule-2); border-radius:var(--r-ctl); background:var(--surface); color:var(--fg-2); font-size:var(--t-13); text-align:left;
   transition:background .2s, border-color .2s}
@@ -442,6 +443,54 @@ img,svg,video,canvas{display:block; max-width:100%}
   padding:var(--s-3); border:1px solid var(--rule-2); border-radius:var(--r-panel); background:var(--raised); box-shadow:var(--shadow-sheet)}
 .notices.open .banners{display:flex}
 .banners .notice-all{align-self:flex-end}
+
+/* An optional suggestion fits the notice line, even with the navigation collapsed. It scrolls
+   with the page. No floating panel covers a control, the agent or the on-screen keyboard. */
+.advice{container-type:inline-size; flex:0 0 clamp(152px, 48%, 390px); display:flex; min-width:0;
+  border-radius:var(--r-ctl); background:var(--nav-active-bg); box-shadow:inset 0 0 0 1px var(--rule-2)}
+.advice button{display:flex; align-items:center; justify-content:center; padding:0; width:38px; min-height:38px;
+  border:0; border-radius:var(--r-ctl); color:var(--fg-2); background:none; font-size:var(--t-13); line-height:1.2}
+.advice button:hover{background:var(--control-bg-hover); color:var(--fg-1)}
+.advice svg{flex:none; width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+#advice-review{flex:1; min-width:0; gap:var(--s-2); text-align:left; padding-inline:var(--s-3) var(--s-2); justify-content:space-between}
+#advice-review svg{color:var(--brand-hi)}
+#advice-review span, #advice-review b{display:block; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#advice-review b{color:var(--fg-1); font-weight:580}
+#advice-review #advice-brief{display:none; font-size:var(--t-12)}
+#advice-line{font-size:var(--t-12)}
+#advice-settings .switch{width:fit-content}
+.advice-note{display:flex; flex-direction:column; align-items:flex-start; gap:var(--s-2);
+  min-height:44px; padding:var(--s-2) var(--s-3); background:var(--nav-active-bg); border-radius:var(--r-ctl);
+  font-size:var(--t-14); color:var(--fg-1)}
+.advice-note .btn{max-width:100%; white-space:normal}
+/* Keep the space for notices. A message arriving mid-Tab must leave the focused control in place. */
+:is(.notices.open, body.railopen, body.agentmax, .shell[inert]) .advice:not(:focus-within),
+body:has(#dock:not([hidden]), #toasts:not(:empty), textarea:focus, input:not([type=checkbox],[type=radio]):focus,
+  select:focus, iframe:focus, [contenteditable]:focus) .advice:not(:focus-within){visibility:hidden}
+@media (pointer:coarse){
+  .advice button{min-height:44px; width:44px}
+}
+@media (max-width:720px){
+  .notices.quiet:has(.advice:not([hidden])) .notice{display:none}
+  .notices.quiet .advice{flex-basis:100%}
+  /* At phone widths the notice keeps its headline and its count on separate lines. */
+  .notices:has(.advice:not([hidden])) .notice{grid-template-columns:auto minmax(0,1fr) 16px;
+    grid-template-rows:auto auto; align-content:center; gap:0 6px; padding:0 8px; line-height:1.2}
+  .notices:has(.advice:not([hidden])) .notice :is(.lamp, .chev){grid-row:1 / 3}
+  .notices:has(.advice:not([hidden])) .notice .chev{grid-column:3}
+  .notices:has(.advice:not([hidden])) .notice-n{grid-column:2; grid-row:2; text-align:left; font-size:var(--t-12)}
+}
+@container (max-width:310px){
+  #advice-review{padding-inline:6px; justify-content:center; text-align:center}
+  #advice-review svg{display:none}
+}
+@container (max-width:285px){
+  #advice-review #advice-long{display:none}
+  #advice-review #advice-brief{display:block}
+}
+@container (max-width:180px){
+  #advice-review{padding-inline:2px}
+}
 /* the notifications (discussion #86): a notice per item, its heading bold while unread */
 .nt-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column}
 .nt{padding:var(--s-3) 0; border-top:1px solid var(--rule-1); display:flex; flex-direction:column; gap:var(--s-1)}

@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.77.0 (2026-12-30) · Machine suggestions and model file cache
+
+The cockpit can suggest a clock limit after sustained GPU heat or flag
+a memory safeguard worth checking. Select **Review** to see the setting.
+You can snooze, dismiss or turn off each category in
+[Machine suggestions](docs/cockpit.md#machine-suggestions).
+
+With GPU lanes stopped, [Check model cache](docs/cockpit.md#check-model-cache)
+can show how much file cache one eligible model uses. After confirmation,
+Alzeo can ask Linux to release clean pages for those files. The weights
+stay on disk. A later load may take longer, and Linux can cache them again.
+Alzeo skips a snapshot if any weight file has multiple hard links.
+Results depend on the kernel and filesystem.
+
+Selecting **Review** snoozes the card for an hour in this browser.
+It does not change machine settings or release memory.
+
 ## v1.76.0 (2026-12-30): Stop repeated reasoning across text lanes
 
 If a model keeps repeating its reasoning, Alzeo can stop that request

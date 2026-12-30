@@ -51,6 +51,8 @@ from collections import deque
 
 import agent_relay as ar
 import ocr_view
+import advice
+import weight_cache
 import engine_metrics as em
 import engines as en
 import lifecycle as lc
@@ -344,6 +346,8 @@ def job_phrase(action: str, params: dict) -> str:
         if p.get("boot") == "only" or p.get("nano_boot") == "only":
             return f"start {p.get('target', '')} at boot, and nothing else"
         return f"switch the served target to {p.get('target', '')}"
+    if action == "release_weights":
+        return "release cached model pages"
     if action == "flush_cache":
         return "flush the radix cache"
     if action == "abort_all":
@@ -395,7 +399,8 @@ def job_phrase(action: str, params: dict) -> str:
 # running unsaid (found adding engines.py, 2026-11-08).
 CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
               "spark_pilot.py", "spark_gate.py", "spark_transport.py", "spark_jobs.py", "spark_lanes.py",
-              "agent_relay.py", "engine_metrics.py", "engines.py", "ocr_view.py", "box-setting.py", "static/index.html") + tuple(
+              "advice.py", "weight_cache.py", "agent_relay.py", "engine_metrics.py", "engines.py",
+              "ocr_view.py", "box-setting.py", "static/index.html") + tuple(
     "static/js/" + p.name for p in sorted((HERE / "static" / "js").glob("*.js")))
 
 
@@ -672,12 +677,24 @@ def model_caches() -> list[str]:
     return _MODEL_CACHES["paths"]
 
 
+def memory_stalls():
+    """System-wide share of time all non-idle tasks were stalled on memory."""
+    try:
+        for line in Path("/proc/pressure/memory").read_text().splitlines():
+            if line.startswith("full avg10="):
+                n = float(line.split()[1].split("=")[1])
+                return n if 0 <= n <= 100 else None
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 @guard
 def collect_machine():
     mem = {}
     for line in Path("/proc/meminfo").read_text().splitlines():
         k, v = line.split(":", 1)
-        if k in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree", "Cached", "Dirty"):
+        if k in ("MemTotal", "MemAvailable", "MemFree", "SwapTotal", "SwapFree", "Cached", "Dirty"):
             mem[k] = int(v.strip().split()[0]) * 1024
     load1, load5, load15 = os.getloadavg()
     disks = {}
@@ -690,7 +707,7 @@ def collect_machine():
         # several caches: the one nearest to full is the one a download would fill
         if label not in disks or d["free"] < disks[label]["free"]:
             disks[label] = d
-    return {"node_id": "local", "mem": mem, "cpu_pct": CPU.sample(),
+    return {"node_id": "local", "mem": mem, "cpu_pct": CPU.sample(), "full_avg10": memory_stalls(),
             "load": [load1, load5, load15], "disks": disks, "box": box_info(), "ts": time.time()}
 
 
@@ -812,14 +829,21 @@ def collect_box() -> dict:
         spec = importlib.util.spec_from_file_location("box_setting_for_cockpit", HERE / "box-setting.py")
         _BOX_SETTING = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_BOX_SETTING)
-    last = cannot = None
+    last = cannot = previous = None
     try:
         said = json.loads(GUARD_EVENTS.read_text())
+        previous = advice.previous_stop_at(said.get("events"))
         cannot = said.get("cannot") if isinstance(said.get("cannot"), str) else None
         last = next((e for e in reversed(said["events"]) if isinstance(e, dict) and isinstance(e.get("at"), int) and isinstance(e.get("lane"), str)), None)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
-    return {**_BOX_SETTING.state(), "helper": os.path.isfile(BOX_SETTING), "guard_last": last, "guard_cannot": cannot}
+    try:
+        lru_gen = bool(int((_BOX_SETTING.LRU / "enabled").read_text().strip(), 0) & 1)
+    except (OSError, AttributeError, ValueError):
+        lru_gen = None
+    return {**_BOX_SETTING.state(), "helper": os.path.isfile(BOX_SETTING), "guard_last": last,
+            "guard_cannot": cannot, "guard_repeat": previous is not None, "guard_prev_at": previous,
+            "lru_gen": lru_gen}
 
 
 _BOX_SETTING = None
@@ -925,11 +949,12 @@ GPU_REST_W = 25.0
 
 
 # What nvidia-smi is asked, in one call: the four first, then what the driver says limits the clock, its version and the
-# GPU's maximum clock. An nvidia-smi that has no such field refuses the whole query, power and temperature with it: the
-# four are then asked alone for as long as this cockpit runs.
+# GPU's maximum clock. Request the distance to the thermal limit last and
+# drop it alone on older drivers. Never lose the other readings with it.
 GPU_FIELDS = "power.draw,temperature.gpu,clocks.current.graphics,utilization.gpu"
 GPU_MORE_FIELDS = ",clocks_event_reasons.active,driver_version,clocks.max.graphics"
-GPU_QUERY = {"more": True}
+GPU_MARGIN_FIELD = ",temperature.gpu.tlimit"
+GPU_QUERY = {"more": True, "margin": True}
 NVIDIA_MODULE_VERSION = Path("/sys/module/nvidia/version")     # the driver loaded, when nvidia-smi does not say
 GPU_READS: deque = deque(maxlen=60)          # the last 3 minutes of reads, for a clock held low (lc.gpu_held)
 GPU_BUSY: dict = {"unit": None, "what": None, "since": None}
@@ -956,16 +981,23 @@ def smi_query() -> tuple[list[str], str | None]:
     """(the values of one nvidia-smi query, "" for one it did not give; why it did not answer, in its own words, or
     None)."""
     while True:
-        q = run(["nvidia-smi", "--query-gpu=" + GPU_FIELDS + (GPU_MORE_FIELDS if GPU_QUERY["more"] else ""),
+        extra = GPU_MORE_FIELDS if GPU_QUERY["more"] else ""
+        margin = GPU_QUERY["more"] and GPU_QUERY["margin"]
+        q = run(["nvidia-smi", "--query-gpu=" + GPU_FIELDS + extra + (GPU_MARGIN_FIELD if margin else ""),
                  "--format=csv,noheader,nounits"])
         if not answered(q) and GPU_QUERY["more"] and "not a valid field" in q:
-            GPU_QUERY["more"] = False
+            if margin and not any(field in q for field in GPU_MORE_FIELDS.strip(",").split(",")):
+                GPU_QUERY["margin"] = False
+            else:
+                GPU_QUERY["more"] = False
             continue
         break
     said = q.strip().splitlines()[0].strip() if q.strip() else ""
     if not answered(q):
-        return [""] * 7, said[:160] or "no answer"
-    return ([v.strip() for v in said.split(", ")] + [""] * 7)[:7], None
+        return [""] * 8, said[:160] or "no answer"
+    fields = [v.strip() for v in said.split(", ")]
+    last = fields[-1] if margin and len(fields) == 8 and len(q.strip().splitlines()) == 1 else ""
+    return (fields + [""] * 7)[:7] + [last], None
 
 
 def nvidia_driver(said: str = "") -> str | None:
@@ -1004,13 +1036,18 @@ def collect_gpu():
     # The graphics clock rides the same query (the cap's panel says it), read as a whole number of MHz or
     # not at all: "[N/A]" or anything else is no reading, and power and temperature stay as they were.
     read_started = mono()
-    (power, temp, mhz, use, mask, version, top), smi = smi_query()
+    (power, temp, mhz, use, mask, version, top, margin), smi = smi_query()
     # None when nvidia-smi did not answer: an empty list is a GPU with nothing on it, and the
     # page said "No process on the GPU" of a query that timed out (found 2026-10-02)
     apps = run(["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader"])
     procs = [] if answered(apps) else None
     for line in apps.splitlines() if procs is not None else []:
-        pid, memtxt = [x.strip() for x in line.split(",")][:2]
+        fields = [x.strip() for x in line.split(",")]
+        if len(fields) != 2 or not re.fullmatch(r"[1-9][0-9]{0,9}", fields[0]):
+            # Unknown is not idle. Keep the independent temperature and power readings.
+            procs = None
+            break
+        pid, memtxt = fields
         name = ""
         try:
             name = Path(f"/proc/{pid}/comm").read_text().strip()
@@ -1038,7 +1075,7 @@ def collect_gpu():
     resting = what != "loading" and (use or 0) <= lc.STILL_USE_PCT and (watts or 0.0) < GPU_REST_W
     return {"node_id": "local", "power_w": watts, "use_pct": use, "temp_c": _smi_num(temp), "procs": procs, "smi": smi,
             # what limits the clock, in words, and the clock held low while a lane loads or serves (lc.gpu_held)
-            "driver": nvidia_driver(version), "kernel": os.uname().release, "max_mhz": top,
+            "driver": nvidia_driver(version), "kernel": os.uname().release, "max_mhz": top, "margin_c": _smi_num(margin),
             "limits": None if reasons is None else lc.clock_limits(reasons, resting),
             "held": {**held, "unit": unit, "doing": what, "limits": lc.clock_reasons(held["reasons"])} if held else None,
             "clock": clock}
@@ -7064,11 +7101,130 @@ def collect_engine_table() -> dict:
     return {"node_id": "local", "table": engine_table()}
 
 
+_ADVICE = advice.Advice()
+_HEAT = advice.Heat()
+_WEIGHT_EPOCH = 0
+
+
+def _publish_gpu(snap, started):
+    """Called under GPU_SAMPLE_LOCK and STATE_LOCK. Publish the evidence with the reading."""
+    wall, now = time.time(), mono()
+    entry = {"ts": wall, "data": snap}
+    try:
+        if started is None or JOB_LOCK.locked() or not 0 <= now - started < 3:
+            _HEAT.history.clear()
+            heat = None
+        else:
+            heat = _HEAT.sample({**STATE, "gpu": entry}, wall, now, started=started)
+    except Exception:  # noqa: BLE001 (an optional tip must never break telemetry)
+        _HEAT.history.clear()
+        heat = None
+    if isinstance(snap, dict) and snap and not snap.get("error"):
+        entry["data"] = dict(snap, heat=heat, heat_pending=heat is None and bool(_HEAT.history))
+    STATE["gpu"] = entry
+
+
+
+def _without_weight_offer(data):
+    """Retract only the cache suggestion, leaving older snapshots untouched."""
+    if isinstance(data, dict):
+        if data.get("kind") == "weight_cache":
+            return None
+        alternative = data.get("alternative")
+        if isinstance(alternative, dict) and alternative.get("kind") == "weight_cache":
+            return {k: v for k, v in data.items() if k != "alternative"}
+    return data
+
+
+def _forget_weight_hint():
+    """Require a new measurement before offering pages again, even after a partial release."""
+    global _WEIGHT_EPOCH
+    with STATE_LOCK:
+        _WEIGHT_EPOCH += 1
+        STATE.pop("weight_hint", None)
+        entry = STATE.get("advice")
+        if entry:
+            cleaned = _without_weight_offer(entry.get("data"))
+            if cleaned is None:
+                STATE.pop("advice", None)
+            elif cleaned is not entry.get("data"):
+                STATE["advice"] = dict(entry, data=cleaned)
+
+
+def _cache_inputs():
+    with STATE_LOCK:
+        return {name: STATE.get(name) for name in
+                ("machine", "gpu", "box", "update", "lifecycle", "weight_hint")}
+
+
+def _weight_idle_view(state, wall):
+    # Lifecycle omits optional lanes without a unit file. Permit precisely
+    # these absent cards. The fresh systemd check still covers every unit.
+    life = advice._fresh(state, "lifecycle", wall, 6)
+    engines = life.get("engines") if life else None
+    if not isinstance(engines, dict) or not engines or not engines.keys() <= set(_WEIGHT_UNITS):
+        return False
+    for unit in set(_WEIGHT_UNITS) - engines.keys():
+        if unit in BESIDE_LANES.values():
+            path = beside_path(unit)
+        elif unit in on_demand_lanes():
+            path = on_demand_unit_path(unit)
+        else:
+            return False
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return False
+        return False
+    return weight_cache.idle_inventory(state, wall, engines)
+
+
+def _stop_to_review(state, wall):
+    machine = advice._fresh(state, "machine", wall, 4)
+    box = advice._fresh(state, "box", wall, 35)
+    if not machine or not box or not _weight_idle_view(state, wall):
+        return None
+    return weight_cache.after_stop(machine, box, wall)
+
+
+@guard
+def collect_weight_hint():
+    # Separate tier. No file scan on a normal poll or a lone driver warning.
+    event = _stop_to_review(_cache_inputs(), time.time())
+    if not event:
+        return {}
+    measured = review_weight_cache(passive=True)
+    if measured.get("state") == "measured" and measured["cached"] >= weight_cache.MIN_HINT:
+        return {"event": event, "cached": measured["cached"]}
+    return {}
+
+
+def collect_advice():
+    latest = _cache_inputs()
+    wall = time.time()
+    first = _ADVICE.sample(latest, wall, mono())
+    hint = advice._fresh(latest, "weight_hint", wall, 65)
+    if not hint or JOB_LOCK.locked():
+        return first
+    event = _stop_to_review(latest, wall)
+    cached = hint.get("cached")
+    if event and event == hint.get("event") and type(cached) is int and cached >= weight_cache.MIN_HINT:
+        offer = {"kind": "weight_cache", "cached": cached, "event": event}
+        return dict(first, alternative=offer) if first else offer
+    return first
+
+
 TIERS = [
     (1.0, {"machine": collect_machine, "engine_fast": collect_engine_fast, "job": collect_jobs}),
     (2.0, {"lifecycle": collect_lifecycle}),
     (90.0, {"canary": collect_canary}),
+    (60.0, {"weight_hint": collect_weight_hint}),
     (3.0, {"gpu": collect_gpu}),
+    # Memory suggestions still use fresh machine readings when a clock job
+    # holds GPU_SAMPLE_LOCK. Heat needs distinct, recent GPU readings.
+    (3.0, {"advice": collect_advice}),
     # The pool guard uses recent scheduler progress to decide whether to flush.
     # Read it even while a clock job holds the GPU sampler's lock.
     (3.0, {"decode": collect_decode_telemetry}),
@@ -7148,12 +7304,26 @@ def sampler(period: float, collectors: dict):
         t0 = time.time()
         for name, fn in collectors.items():
             with GPU_SAMPLE_LOCK if name == "gpu" else contextlib.nullcontext():
+                # A release can finish between measuring a hint and publishing it.
+                epoch = _WEIGHT_EPOCH
+                gpu_start = mono() if name == "gpu" and not JOB_LOCK.locked() else None
                 try:
                     snap = fn()
                 except Exception as e:  # noqa: BLE001 (isolation by design, as in guard)
                     snap = {"error": f"{type(e).__name__}: {e}"}
                 with STATE_LOCK:
-                    STATE[name] = {"data": snap, "ts": time.time()}
+                    if epoch != _WEIGHT_EPOCH:
+                        if name == "weight_hint":
+                            continue
+                        if name == "advice":
+                            snap = _without_weight_offer(snap)
+                            if snap is None:
+                                # Publish the retraction even if a different card was shown before.
+                                snap = {}
+                    if name == "gpu":
+                        _publish_gpu(snap, gpu_start)
+                    else:
+                        STATE[name] = {"data": snap, "ts": time.time()}
         with EVENT:
             EVENT.notify_all()
         left = max(0.2, period - (time.time() - t0))
@@ -10096,7 +10266,7 @@ def repo_readers(repo_id: str, real: str | None = None, shared=()) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def containers_mounting(paths) -> list[str]:
+def containers_mounting(paths, *, require_answer=False) -> list[str]:
     """The running containers that mount one of the given host paths, another project's too: a bind shows in
     .Mounts whatever the container's user may read of /proc (its fd and maps are root's), the folder mounted whole
     or one under it. A Delete under a mounted folder reaches the container."""
@@ -10104,23 +10274,31 @@ def containers_mounting(paths) -> list[str]:
 
     def mounted(src):
         src = os.path.realpath(src)
-        return any(src == r or src.startswith(r + "/") or r.startswith(src + "/") for r in reals)
+        # A mount at the filesystem root includes every model on that
+        # filesystem. Testing startswith(src + "/") misses the root.
+        return any(os.path.commonpath((src, r)) in (src, r) for r in reals)
 
     out = []
     ps = run(["docker", "ps", "-q", "--no-trunc"], timeout=10)
-    if docker_unanswered(ps):
+    if docker_unanswered(ps) or (require_answer and not answered(ps)):
         return [DOCKER_SILENT]
     ids = ps.split()
     if not ids:
         return out
     ins = run(["docker", "inspect", "--format", "{{.Name}} {{json .Mounts}}", *ids], timeout=10)
-    if docker_unanswered(ins):
+    if docker_unanswered(ins) or (require_answer and (not answered(ins) or len(ins.splitlines()) != len(ids))):
         return [DOCKER_SILENT]
     for ln in ins.splitlines():
         name, _, mounts = ln.partition(" ")
         try:
-            srcs = [m.get("Source") for m in json.loads(mounts) if isinstance(m, dict)]
-        except ValueError:
+            data = json.loads(mounts)
+            if require_answer and (not isinstance(data, list) or not all(
+                    isinstance(m, dict) and isinstance(m.get("Source"), str) for m in data)):
+                return [DOCKER_SILENT]
+            srcs = [m.get("Source") for m in data if isinstance(m, dict)]
+        except (ValueError, TypeError):
+            if require_answer:
+                return [DOCKER_SILENT]
             continue
         if any(s and mounted(s) for s in srcs):
             out.append(f"the container {name.lstrip('/')}")
@@ -10841,7 +11019,8 @@ def job_gpu_clock(job: Job):
                 GPU_CLOCK.update({"set": cap, "at": now, "set_mono": applied, "origin": job.origin})
         snap = collect_gpu()
         with STATE_LOCK:
-            STATE["gpu"] = {"data": snap, "ts": time.time()}
+            # A clock change breaks the streak even if the driver call failed.
+            _publish_gpu(snap, None)
     if error == "keep" and rc == 0:
         # the call ended 0 and the job failed after it, on its file: the job ends 1, and the call's 0 stays in its log.
         # Ended 0, the dock and the Logs view said "failed (exit code 0)" (the final review of v1.47.0, 2026-11-12)
@@ -10874,7 +11053,155 @@ def gpu_clock_at_start():
     return code
 
 
-JOB_FUNCS = {"flush_cache": job_flush_cache, "abort_all": job_abort_all,
+# Clean file pages for a single idle model. This never touches an
+# engine's prefix cache. A preview is intentionally separate from a job.
+_WEIGHT_REVIEWS = weight_cache.Reviews()
+_WEIGHT_SCAN = threading.Lock()
+_WEIGHT_UNITS = lc.ENGINE_UNITS + tuple(BESIDE_LANES.values())
+
+
+def _weights_at_rest():
+    if not _weight_idle_view(_cache_inputs(), time.time()) or install_running():
+        return False
+    states = run(["systemctl", "show", "--all", "-p", "Id,LoadState,ActiveState,SubState,Job",
+                  *_WEIGHT_UNITS], timeout=3)
+    return answered(states) and weight_cache.quiet_units(states, _WEIGHT_UNITS)
+
+
+def _weight_sources():
+    # Keep the query independent of the cached Library snapshot. Do not
+    # take its lock or wait for Docker's image list during a model change.
+    pins = read_pins(tries=1)
+    if pins["missed"] or pins["pins_lost"]:
+        raise weight_cache.Unavailable()
+    try:
+        protected = (CONFIG_DIR / "library-keep").read_text()
+    except FileNotFoundError:
+        if (CONFIG_DIR / "library-keep").is_symlink():
+            raise weight_cache.Unavailable() from None
+        protected = ""
+    keep = {line.partition("#")[0].strip() for line in protected.splitlines()}
+    # The configured root itself can point to an SSD. Use its physical
+    # location in the preview and resolve it again before approval. The
+    # component and descriptor checks below the root remain unchanged.
+    try:
+        caches = list(dict.fromkeys(os.path.realpath(root, strict=True)
+                                    for root in lane_caches() if Path(root).is_absolute()))
+    except (OSError, ValueError):
+        raise weight_cache.Unavailable() from None
+    for root in caches:
+        models = rg.classify(rg.scan_hf_cache(Path(root) / "hub"), pins["pins"])
+        reg = {"pins": pins["pins"], "caches": caches, "models": [{**m, "cache": root} for m in models]}
+        yield from weight_cache.managed(reg, rg.PIN_MODELS, keep)
+
+
+def _weight_unused(plan):
+    src = plan.source
+    folder = str(Path(src.cache) / "hub" / ("models--" + src.repo.replace("/", "--")))
+    mounts = containers_mounting([folder], require_answer=True)
+    if DOCKER_SILENT in mounts:
+        raise weight_cache.Unavailable()
+    if mounts:
+        return False
+    readers = repo_readers(src.repo, real=folder)
+    if DOCKER_SILENT in readers:
+        raise weight_cache.Unavailable()
+    return not readers
+
+
+def review_weight_cache(*, passive=False):
+    """No client paths. A missing measurement never becomes a size estimate."""
+    if JOB_LOCK.locked():
+        return {"state": "busy"}
+    if not _WEIGHT_SCAN.acquire(blocking=False):
+        return {"state": "retry"}
+    try:
+        if not _weights_at_rest():
+            return {"state": "busy"}
+        deadline = mono() + 15
+
+        def reviewing():
+            return not JOB_LOCK.locked() and mono() < deadline
+
+        plan = weight_cache.candidate(_weight_sources(), available=_weight_unused, reviewing=reviewing)
+        if not reviewing():
+            return {"state": "retry"}
+        if not _weights_at_rest():
+            return {"state": "busy"}
+        if not reviewing():
+            return {"state": "retry"}
+        if not plan:
+            return {"state": "empty"}
+        if passive:
+            return {"state": "measured", "cached": plan.cached}
+        return {"state": "ready", **_WEIGHT_REVIEWS.show(plan)}
+    except weight_cache.Shared:
+        return {"state": "shared"}
+    except weight_cache.InUse:
+        return {"state": "occupied"}
+    except weight_cache.Retry:
+        return {"state": "retry"}
+    except (OSError, UnicodeError, weight_cache.Unavailable):
+        return {"state": "unknown"}
+    finally:
+        _WEIGHT_SCAN.release()
+
+
+def job_release_weights(job: Job):
+    """Apply one measured choice under the usual exclusive action lock."""
+    expired = (False, ["Cache review changed or expired. Check again in Machine."], {"state": "changed"})
+    # A passive reviewer backs off when this job takes JOB_LOCK. Give
+    # it time to leave, then revalidate the offer before any operation.
+    if not _WEIGHT_SCAN.acquire(timeout=2):
+        return False, ["A cache check is still running. Check again in Machine."], {"state": "retry"}
+    try:
+        plan = _WEIGHT_REVIEWS.take(job.params["preview"])
+        if not _weights_at_rest() or plan.source not in _weight_sources() or not _weight_unused(plan):
+            return expired
+        # The job lock stops a cockpit launch. Refresh the service state
+        # during long operations as well, including starts outside Alzeo.
+        until = mono() + 30
+        again = 0
+
+        def idle():
+            nonlocal again
+            if mono() >= until:
+                return False
+            if mono() >= again:
+                if not _weights_at_rest():
+                    return False
+                again = mono() + 0.2
+            return True
+
+        try:
+            result = weight_cache.release(plan, idle)
+        finally:
+            # Pages may already be gone even when the operation stopped early.
+            _forget_weight_hint()
+    except (OSError, UnicodeError, weight_cache.Unavailable):
+        return expired
+    finally:
+        _WEIGHT_SCAN.release()
+    summary = {"state": "partial" if result.interrupted else "checked", "before": result.before,
+               "after": result.after, "requested": result.requested, "files": result.files}
+    after = "unknown" if result.after is None else f"{result.after / (1 << 20):.0f} MiB"
+    lines = [f"Clean file cache before {result.before / (1 << 20):.0f} MiB, after {after}.",
+             f"Linux received the request for {result.requested} of {result.files} files. No files deleted."]
+    if result.interrupted:
+        lines.append("Stopped partway through. Review the current cache in Machine.")
+    return not result.interrupted, lines, summary
+
+
+ACTIONS["release_weights"] = {
+    "danger": "medium",
+    "params": {"preview": _Scanned(lambda: _WEIGHT_REVIEWS.keys())},
+    "argv": None,
+    "timeout": 60,
+}
+
+
+JOB_FUNCS = {"release_weights": job_release_weights,
+             "flush_cache": job_flush_cache, "abort_all": job_abort_all,
              "smoke": job_smoke, "diag_bundle": job_diag_bundle,
              "delete_strays": job_delete_strays, "delete_repo": job_delete_repo,
              "delete_image": job_delete_image, "delete_runtime": job_delete_runtime, "apply_pending": job_apply_pending,
@@ -10893,10 +11220,15 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
     if not isinstance(params, dict):
         return 400, {"error": "params must be an object"}
     # closed-enum validation of every parameter
+    if name == "release_weights" and (origin != "ui" or set(params) != {"preview"}):
+        return 400, {"error": "confirm the preview from Machine"}
     clean = {}
     for key, allowed in spec["params"].items():
         val = params.get(key)
         if val not in allowed:
+            if name == "release_weights":
+                message = "The cache review changed or expired. Check again in Machine."
+                return 409, {"error": message, "message": message}
             return 400, {"error": f"invalid {key}"}
         clean[key] = val
     try:
@@ -12013,6 +12345,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(upstream_snapshot(max_age=0.0 if fresh else 3600.0))
             except Exception as e:  # noqa: BLE001
                 return self.send_json({"error": str(e)[:200]}, 500)
+        if path == "/api/weight-cache":
+            if query:
+                return self.send_json({"error": "no parameters expected"}, 400)
+            return self.send_json(review_weight_cache())
         if path == "/api/registry":
             try:
                 # "scan" has to mean scan: the button sends refresh=1 and bypasses the cache

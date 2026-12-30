@@ -104,7 +104,9 @@ class EachAsksFirst(unittest.TestCase):
                 self.assertEqual(said["cmd"], " ".join(ARGV[s]))
                 self.assertGreater(len(said["lede"]), 60)
                 self.assertNotIn("undefined", said["lede"] + said["go"])
-        self.assertIn("what it had not saved is lost", r["seen"]["anti-freeze on"]["lede"])
+        self.assertIn("Unsaved work may be lost", r["seen"]["anti-freeze on"]["lede"])
+        self.assertIn("even outside Alzeo", r["seen"]["anti-freeze on"]["lede"])
+        self.assertIn("interrupting requests", r["seen"]["memory-guard on"]["lede"])
         self.assertIn("The file as it was is kept", r["seen"]["models-disk on"]["lede"])
         self.assertIn("begins at the next restart of the box", r["seen"]["models-disk on"]["lede"])
         self.assertIn("/mnt/ssd", r["seen"]["models-disk on"]["lede"])
@@ -138,7 +140,7 @@ class ALaneTheGuardStopped(unittest.TestCase):
 
     def test_it_is_said_with_what_was_left_and_who_held_it(self):
         r = page(self, self.STOP + "report({said: stop(), last: txt('bx-guard-last')});")
-        for words in ("was stopped to keep the box from freezing", "1.4 GiB of memory left", "cc1plus 41.2 GiB (12 processes)", "It starts again by itself once there is room"):
+        for words in ("was stopped to keep the box from freezing", "1.4 GiB of memory left", "cc1plus 41.2 GiB (12 processes)", "If automatic restart is enabled, it can start again once there is room"):
             self.assertIn(words, r["said"])
         self.assertIn("with 1.4 GiB left. The largest other programs then: cc1plus 41.2 GiB (12 processes).", r["last"])
 
@@ -155,7 +157,7 @@ class ALaneTheGuardStopped(unittest.TestCase):
             with self.subTest(said=said):
                 self.assertEqual(r[said], "")
         self.assertIn("It was the second time in 30 minutes, so it stays down until you Load it again", r["held"])
-        self.assertIn("memory left. It starts again by itself once there is room, and gives up after 10 minutes", r["none"])
+        self.assertIn("memory left. If automatic restart is enabled, it can start again once there is room", r["none"])
         self.assertIn("It had not ended a few seconds after it was told to.", r["stuck"])
 
     def test_the_speech_lane_has_its_banner_too(self):
