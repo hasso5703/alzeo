@@ -4,6 +4,12 @@
 
 One command turns a DGX Spark into a private AI server.
 
+[Install Alzeo](#quick-start) · [Get your first reply](#first-local-answer) · [Choose a model](#lanes) · [Connect a client](docs/clients.md)
+
+Load a model in your browser, see how much memory it uses and switch when you need another one.
+With [Multi-Spark (beta)](docs/multi-spark.md#connect-two-to-eight-sparks), you can manage two to eight
+Sparks from one cockpit. Remote control is optional and requires approval for each peer.
+
 <p align="center"><a href="https://alzeo.ai">Website</a> · <a href="docs/README.md">Documentation</a> · <a href="https://github.com/hasso5703/alzeo/releases">Releases</a> · <a href="https://github.com/hasso5703/alzeo/discussions">Discussions</a></p>
 
 <p align="center"><a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/pull%20requests-welcome-brightgreen?style=for-the-badge" alt="Pull requests welcome"></a></p>
@@ -12,16 +18,15 @@ One command turns a DGX Spark into a private AI server.
 
 ## Alzeo GB10 Engine: quality first
 
-[Mistral 5 Nano](docs/mistral-5-nano-lane.md) runs on one 128 GB Spark at **60.68 tok/s** for one stream, twice
-Mistral's preview engine (29.49 tok/s), with up to **1M tokens per request** and **32 requests** at once. One click in
-the cockpit loads it.
+[Mistral 5 Nano](docs/mistral-5-nano-lane.md) ran at **60.68 tok/s** on one 128 GB ASUS Ascent GX10 in our
+[six-task, single-stream benchmark](docs/mistral-5-nano-evidence.md#decode-speed).
+Mistral's preview engine delivered **29.49 tok/s** on the same machine. Both used a 2,000 MHz GPU cap.
+One request can use up to **1M tokens**. Up to **32 requests** share a cache, so long conversations can queue.
 
-- **Lossless speed, zero extra quantization.** The model keeps Mistral's original weights and precision. Only the MTP
-  drafter is quantized, and the full model verifies every token it proposes.
-- **Built for GB10 and for this model.** Our own CUDA kernels on top of Mistral's vLLM fork, and deeper speculative
-  decoding that the full model verifies.
-- **Measured, not claimed.** Both engines ran with the GPU capped at 2,000 MHz, and every speed number comes with
-  quality checks against Mistral's engine: [the evidence](docs/mistral-5-nano-evidence.md).
+- **Original model weights.** The target model keeps Mistral's MXFP4 weights. A quantized MTP drafter
+  proposes tokens that the full model verifies.
+- **Built for GB10.** Our CUDA kernels run on Mistral's vLLM fork. See the [numerical checks and task scores](docs/mistral-5-nano-evidence.md#what-we-verified),
+  including the limits of the measurements.
 - **On [Spark Arena](https://spark-arena.com/benchmark/48ba4499-7a53-4af8-8e51-85d1ced41599), the community leaderboard of DGX Spark runs.**
   112 tok/s with two requests and 187 with ten on a 16K context, GPU clock uncapped.
   [All 28 cases and the raw results](docs/mistral-5-nano-evidence.md#spark-arena-25-december-2026).
@@ -94,6 +99,20 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 <a id="on-a-64-gb-dgx-spark"></a>On a 64 GB DGX Spark the same command installs the lanes that fit it and serves Nemotron 3.5 Bolt: [On a 64 GB DGX Spark](docs/install.md#on-a-64-gb-dgx-spark).
 
+<a id="first-local-answer"></a>
+
+**Get your first reply**
+
+1. Open the cockpit and enter the sign-in code. In **Now**, wait for the text model to be ready.
+   If you see **Nothing is serving**, choose **Load a lane** and select a text model.
+2. In **Connect a client**, check the **Model** row. Once it shows the model you want, copy the **Test call**.
+3. Paste the command into Bash on the Spark, locally or over SSH. On a default install it reads the key
+   from its file. The command asks the model to `Say ok.` It waits for the full reply.
+   Look for the answer in the JSON field `choices[0].message.content`.
+
+Still waiting for the model? [Follow the startup in the cockpit](docs/cockpit.md#a-start-watched).
+Ready to use your own app? [Connect a client](docs/clients.md).
+
 <a id="️-the-gb10-unified-memory-trap-read-this-before-changing-anything"></a>The GB10 unified-memory trap: SGLang's accounting misses 25-40 GB of transient allocations, and a pool pushed to zero freezes the box until a power cycle. Read [the unified-memory trap](docs/gb10-memory.md) before changing anything.
 
 <a id="your-choices-and-how-they-combine"></a>Every requirement, what a run installs, what an update does and every choice: [Install and update](docs/install.md).
@@ -102,6 +121,9 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 **Available today**
 
+- In [v1.77.1](https://github.com/hasso5703/alzeo/releases/tag/v1.77.1), Library rechecks the model
+  revisions selected for cleanup. If that list changes before the job starts, nothing is removed.
+  Reload any open cockpit tabs after updating.
 - [Mistral 5 Nano](docs/mistral-5-nano-lane.md) has run on [Alzeo's GB10 Engine](docs/mistral-5-nano-building.md)
   since v1.70.0. [Codex CLI text sessions](docs/mistral-5-nano-lane.md#text-and-tool-results-on-the-responses-api)
   have worked through the proxy since v1.73.10. In these sessions the proxy now shortens
@@ -117,8 +139,9 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
   [asking your client to resume](docs/clients.md#when-a-client-reports-a-reasoning-loop).
 - [Muse Glimmer 1.5 30B](docs/muse-glimmer-lane.md) has been available on 128 GB Sparks since v1.72.0.
   [@erikvullings](https://github.com/erikvullings) contributed [the NVFP4 lane](https://github.com/hasso5703/alzeo/pull/107).
-- In v1.75.0, open [Multi-Spark (beta)](docs/multi-spark.md) to see this Spark and its paired machines.
-  Enable controls on both Sparks, then request access and approve it on the receiving Spark.
+- [Multi-Spark (beta)](docs/multi-spark.md) has shown this Spark and its paired machines since v1.75.0.
+  Enable controls in both cockpits and request access from the controller. On the receiving Spark,
+  approve only if the eight characters match and you trust everyone with access to the controller.
   You can start Qwen on one Spark and Nano on another from the same cockpit.
   Each model runs on its own GPU.
   A switch waits for active requests to finish by default.
@@ -132,6 +155,7 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 | Project | What we are checking |
 |---|---|
+| Custom recipes | Testing a prototype for saving and trying a Hugging Face model with a chosen vLLM or SGLang version. We are checking memory estimates, compatibility warnings and the return to the previous model. |
 | [Nano performance and quality](docs/mistral-5-nano-evidence.md) | Comparing individual kernels and the full engine with Mistral's reference on the same weights. We check speed, numerical differences and task scores separately. |
 | [Reasoning loops](docs/clients.md#which-streams-can-stop) | Checking how quickly engines free a stopped request and how to distinguish a loop that changes wording from a legitimate repetitive task. |
 | [Loading large models](https://github.com/hasso5703/alzeo/pull/134) | Measuring startup time and peak memory with different ways of reading Nemotron 3.5 Super VL and Muse Glimmer weights. |
@@ -158,7 +182,6 @@ These are plans, with no release dates yet. New lanes need measurements on the r
 | **Update in one click** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Update the box from the cockpit, once its sudo step is safe enough to start from a web page. |
 | **One model across Sparks** | ![Status: experimental](https://img.shields.io/badge/status-experimental-orange?style=for-the-badge) | Test a separate prototype that splits one model across two Sparks. Validate on real hardware before trying larger rings or a switch. |
 | [**Several models on one Spark**](https://github.com/hasso5703/alzeo/discussions/109) | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Keep a smaller model available alongside a larger lane when both fit. Account for each model's weights, context and runtime memory. |
-| **Custom recipes** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | In a beta tab, choose a Hugging Face model, engine version and launch settings. Estimate memory needs and flag incompatible choices before downloading. |
 | **Codex on more lanes** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Check the Responses API and tool calls on other engines with real Codex sessions. |
 | **Muse Glimmer on the GB10 Engine** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Evaluate which kernels can be reused and compare with the current lane. |
 | **LoRA adapters** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | A supported way to add a LoRA adapter to a lane, which updates keep. |
