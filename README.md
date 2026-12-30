@@ -103,11 +103,13 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 **Get your first reply**
 
-1. Open the cockpit and enter the sign-in code. In **Now**, wait for a text model to be ready.
-   If you see **Nothing is serving**, choose **Load a lane** and select a text model.
-   If an image, video or transcription lane is active, make sure nobody is still using it.
-   Choose **Change lane** and select a text model. Switching stops the current lane.
-2. In **Connect a client**, check the **Model** row. Once it shows the model you want, copy the **Test call**.
+1. Open the cockpit, enter the sign-in code and check **Now**. Let any start or stop finish.
+   - If the text model you want is running, go to step 2.
+   - If you see **Nothing is serving**, choose **Load a lane** and select a text model.
+   - If a different model is running (including image, video or transcription), make sure nobody is
+     using it before choosing **Change lane** and selecting your text model. Switching stops the current lane.
+2. Wait for the text model to be ready. In **Connect a client**, check the **Model** row.
+   Once it shows the model you want, copy the **Test call**.
 3. Paste the command into Bash on the Spark, locally or over SSH. On a default install it reads the key
    from its file. The command asks the model to `Say ok.` It waits for the full reply.
    Look for the answer in the JSON field `choices[0].message.content`.
