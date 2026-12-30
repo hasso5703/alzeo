@@ -245,6 +245,13 @@ class Validate(unittest.TestCase):
     def test_good(self):
         self.assertEqual(rc.validate(good()), [])
 
+    def test_a_profile_requires_serving_flags_and_known_boolean_switches(self):
+        for serve in (None, {}, []):
+            with self.subTest(serve=serve):
+                self.check(lambda r: r.update(serve=serve), "serve: an object")
+        self.check(lambda r: r.update(switches={"--made-up": True}), "unknown switch")
+        self.check(lambda r: r.update(switches={"--sleep-on-idle": "no"}), "true or false")
+
     def check(self, mutate, needle):
         r = good()
         mutate(r)
@@ -531,6 +538,34 @@ class PresenceDuringDownload(unittest.TestCase):
 
     def rec(self):
         return rc.builtin("fp8", ASSIGNS, TEMPLATES)
+
+    def test_a_partial_cache_scan_can_only_confirm_positive_observations(self):
+        recipe = self.rec()
+        reg = self.reg(0)
+        reg["cache_scan_incomplete"] = True
+        model = reg["models"][0]
+        for verdict in (False, None, True):
+            model["revisions"][0]["complete"] = verdict
+            p = rc.presence(recipe, reg)
+            self.assertIs(p["model"], True if verdict else None)
+            self.assertIs(p["image"], True)
+            self.assertIsNone(p["downloading"])
+        model.update(active=1, revisions=[])
+        p = rc.presence(recipe, reg)
+        self.assertIs(p["downloading"], True)
+        self.assertIsNone(p["model"])
+
+    def test_same_revision_in_two_caches_uses_the_complete_copy_in_either_order(self):
+        recipe = self.rec()
+        def copy(complete):
+            return {"repo_id": recipe["model"]["repo"],
+                    "revisions": [{"rev": recipe["model"]["revision"], "complete": complete}]}
+        for first, last in ((True, False), (False, True), (True, None), (None, True)):
+            with self.subTest(first=first, last=last):
+                reg = {"models": [copy(first), copy(last)]}
+                self.assertIs(rc.presence(recipe, reg)["model"], True)
+        for last in (False, None):
+            self.assertIs(rc.presence(recipe, {"models": [copy(False), copy(last)]})["model"], False)
 
     def reg(self, incomplete):
         r = self.rec()
@@ -1027,6 +1062,200 @@ class SwitchRewrite27B(unittest.TestCase):
         self.assertIn("--speculative-draft-model-revision " + "b" * 40, out)
         self.assertIn("--revision " + "c" * 40, out)
         self.assertNotIn("--speculative-draft-model-revision " + "c" * 40, out)
+
+
+class ProfilePlanner(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("recipe_boxmem", REPO / "lanes/boxmem.py")
+        policy = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(policy)
+        cls.targets = {size: [rid for rid in rc.BUILTIN_IDS if policy.target_fits(rid, size)]
+                       for size in ("64", "128")}
+
+    def plans(self, templates=TEMPLATES, installed=None, registry=None, assigns=ASSIGNS):
+        rows = rc.plans(assigns, templates, self.targets, installed or {}, registry)
+        by_key = {(r["choice"]["id"], r["choice"]["memory_gb"], r["choice"]["profile"]): r
+                  for r in rows}
+        self.assertEqual(len(by_key), len(rows))
+        return by_key
+
+    def test_exact_matrix_from_real_checkout(self):
+        small = {"stock", "uncensored", "arete", "daisyrose"}
+        full = small | {"fp8", "uncensored-fp8"}
+        flash = {"flash", "flash-nvda", "flash-uncensored"}
+        expected = ({(r, 64, "native") for r in small}
+                    | {(r, 128, p) for r in full for p in ("native", "1m")}
+                    | {(r, 128, p) for r in flash for p in ("context", "concurrency", "throughput")})
+        plans = self.plans()
+        self.assertEqual(set(plans), expected)
+        self.assertEqual(len({p["selection"]["sha256"] for p in plans.values()}), 25)
+        for (rid, memory, mode), row in plans.items():
+            with self.subTest(rid=rid, memory=memory, mode=mode):
+                selection, view = row["selection"], row["preview"]
+                self.assertEqual(selection, {**row["choice"], "sha256": selection["sha256"],
+                                             "format": "alzeo.selection.v1"})
+                self.assertRegex(selection["sha256"], r"^[a-f0-9]{64}$")
+                self.assertRegex(view["model"]["revision"], r"^[a-f0-9]{40}$")
+                self.assertTrue(view["image"])
+                self.assertTrue(0 < view["memory_fraction"] < 1)
+                self.assertEqual(view["lane"], "flash" if rid in flash else "27b")
+                if rid in flash:
+                    self.assertEqual(view["context"], 262144)
+                    self.assertEqual(view["requests"], {"context": 4, "concurrency": 8, "throughput": 24}[mode])
+                    self.assertEqual(view["draft"]["algorithm"], "none" if mode == "throughput" else "NEXTN")
+                    self.assertEqual(view["token_map"], mode != "throughput")
+                else:
+                    self.assertEqual(view["context"], 1010000 if mode == "1m" else None)
+                    self.assertEqual(view["requests"], 4 if memory == 64 else 8)
+                    self.assertEqual(view["draft"]["algorithm"], "DFLASH")
+                    self.assertEqual(view["kv"], "fp8_e4m3" if rid.endswith("fp8") else None)
+
+    def test_unlisted_server_flags_invalidate_only_selections_using_that_template(self):
+        clean = self.plans()
+        for name, lane in (("qwen38-sglang-1m.service.template", "stock"),
+                           ("qwen38-flash-launch.sh.template", "flash")):
+            with self.subTest(template=name):
+                template = TEMPLATES[name]
+                flag = "--tool-call-parser qwen3_coder"
+                self.assertIn(flag, template)
+                other = template.replace(flag, "--tool-call-parser alternate")
+                # This setting is outside the short list that the Library compares.
+                self.assertEqual(rc.profile_from_text(template), rc.profile_from_text(other))
+                after = self.plans({**TEMPLATES, name: other})
+                key = (lane, 128, "1m" if lane == "stock" else "throughput")
+                self.assertEqual(clean[key]["preview"], after[key]["preview"])
+                self.assertNotEqual(clean[key]["selection"]["sha256"], after[key]["selection"]["sha256"])
+                self.assertEqual(clean["stock", 64, "native"], after["stock", 64, "native"])
+
+    def test_signature_matches_the_rendered_parameters_not_the_test_manifest(self):
+        ref = rc.builtin("stock", ASSIGNS, TEMPLATES, verify_render=True)
+        self.assertNotIn("template_sha256", rc.builtin("stock", ASSIGNS, TEMPLATES))
+        altered = {**ref, "switches": {**ref["switches"], "future_feature": False},
+                   "validation": {"canaries": 50}, "note": "new description"}
+        self.assertEqual(rc.selection_digest(ref), rc.selection_digest(altered))
+        altered["switches"]["future_feature"] = True
+        self.assertNotEqual(rc.selection_digest(ref), rc.selection_digest(altered))
+        for key in ("serve", "drafter", "env"):
+            variant = {**ref, key: {**ref[key], "extra": 1}}
+            self.assertNotEqual(rc.selection_digest(ref), rc.selection_digest(variant))
+
+    def test_selection_does_not_depend_on_machine(self):
+        recipe = rc.builtin("stock", ASSIGNS, TEMPLATES, "1m")
+        reg = {"models": [], "managed_repos": [recipe["model"]["repo"]],
+               "images": [{"ref": recipe["engine"]["image"]}]}
+        clean = self.plans()
+        recipe["env"]["LOCAL_OVERRIDE"] = "/private/box"
+        compared = self.plans(installed={"27b": recipe}, registry=reg)
+        self.assertNotIn("/private/box", json.dumps(list(compared.values())))
+        for key in clean:
+            self.assertEqual(clean[key]["selection"], compared[key]["selection"])
+            self.assertEqual(clean[key]["preview"], compared[key]["preview"])
+            self.assertTrue(all(v is None for v in clean[key]["local"].values()))
+        facts = compared[("stock", 128, "1m")]["local"]
+        self.assertIs(facts["image"], True)
+        self.assertIs(facts["model"], False)
+        self.assertIs(facts["same_checkpoint"], True)
+        self.assertGreater(facts["differences"], 0)
+        self.assertIs(compared[("arete", 128, "native")]["local"]["same_checkpoint"], False)
+        self.assertIsNone(compared[("arete", 128, "native")]["local"]["differences"])
+
+    def test_image_and_model_inventories_are_independent(self):
+        key = ("stock", 128, "1m")
+        recipe = rc.builtin("stock", ASSIGNS, TEMPLATES, "1m")
+        managed = [recipe["model"]["repo"], recipe["drafter"]["repo"]]
+        image = {"ref": recipe["engine"]["image"]}
+        for registry, expected in (
+                ({"images": [], "models": []}, (None, False, False, False)),
+                ({"models": []}, (None, False, False, False)),
+                ({"images": [image]}, (True, None, None, None)),
+                ({}, (None, None, None, None))):
+            with self.subTest(registry=registry):
+                local = self.plans(registry=dict(registry, managed_repos=managed))[key]["local"]
+                self.assertEqual(tuple(local[k] for k in ("image", "model", "drafter", "downloading")), expected)
+
+    def test_bad_inventory_does_not_hide_the_installed_lane_or_reference(self):
+        recipe = rc.builtin("stock", ASSIGNS, TEMPLATES, "1m")
+        for registry in ({"models": [None]}, {"images": [None]}, {"models": [{"revisions": []}]},
+                         {"models": [{"repo_id": "test", "revisions": [None]}]}, ["not an inventory"]):
+            with self.subTest(registry=registry):
+                row = self.plans(installed={"27b": recipe}, registry=registry)["stock", 128, "1m"]
+                self.assertIn("selection", row)
+                self.assertIs(row["local"]["same_checkpoint"], True)
+                self.assertEqual(row["local"]["differences"], 0)
+                for key in ("image", "model", "drafter", "downloading"):
+                    self.assertIsNone(row["local"][key])
+
+    def test_incomplete_installed_data_leaves_inventory_available(self):
+        recipe = rc.builtin("stock", ASSIGNS, TEMPLATES, "1m")
+        registry = {"models": [], "images": [{"ref": recipe["engine"]["image"]}]}
+        for inst in ({"model": None}, {"model": recipe["model"]}, {"model": "bad"}, None):
+            with self.subTest(inst=inst):
+                row = self.plans(installed={"27b": inst}, registry=registry)["stock", 128, "1m"]
+                self.assertIn("selection", row)
+                self.assertIs(row["local"]["image"], True)
+                self.assertIsNone(row["local"]["differences"])
+
+    def test_an_incomplete_inventory_never_claims_presence(self):
+        for partial in ({"partial": ["install.sh"]}, {"pins_lost": True}):
+            for row in self.plans(registry={"models": [], "images": [], **partial}).values():
+                self.assertTrue(all(v is None for v in row["local"].values()))
+
+    def test_missing_template_does_not_break_other_lanes(self):
+        templates = dict(TEMPLATES)
+        del templates[rc.LANE_TEMPLATE["27b-1m"]]
+        for (_, _, mode), row in self.plans(templates=templates).items():
+            self.assertEqual("selection" in row, mode != "1m")
+            if mode == "1m":
+                self.assertEqual(set(row), {"choice", "error"})
+
+    def test_a_wrong_context_or_invalid_memory_budget_disables_affected_profiles(self):
+        name = rc.LANE_TEMPLATE["27b-1m"]
+        for flag, changed in (("--context-length 1010000", "--context-length 262144"),
+                              ("--context-length 1010000", ""),
+                              ("--mem-fraction-static 0.76", "--mem-fraction-static 1.20")):
+            with self.subTest(flag=flag, changed=changed):
+                self.assertIn(flag, TEMPLATES[name])
+                templates = {**TEMPLATES, name: TEMPLATES[name].replace(flag, changed)}
+                rows = self.plans(templates=templates)
+                row = rows["stock", 128, "1m"]
+                self.assertEqual(row, {"choice": row["choice"], "error": "profile_unavailable"})
+                self.assertIn("selection", rows["stock", 128, "native"])
+
+    def test_preview_requires_the_model_image_and_revision_in_the_rendered_command(self):
+        key = ("stock", 128, "1m")
+        name = rc.LANE_TEMPLATE["27b-1m"]
+        for marker in ("__IMAGE__", "__MODEL__", "__MODEL_REV_ARGS__"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, TEMPLATES[name])
+                templates = {**TEMPLATES, name: TEMPLATES[name].replace(marker, "changed")}
+                rows = self.plans(templates=templates)
+                self.assertEqual(rows[key].get("error"), "profile_unavailable")
+                self.assertIn("selection", rows["stock", 128, "native"])
+
+    def test_flash_previews_do_not_guess_defaults_when_pins_cannot_be_read(self):
+        for name in ("FLASH_MEM_FRACTION", "PLE_RSS_BUDGET_GB", "SPEC_TOKEN_MAP_SIZE", "FLASH_REPLAYSSM_SPEC"):
+            with self.subTest(name=name):
+                missing = dict(ASSIGNS)
+                del missing[name]
+                rows = self.plans(assigns=missing)
+                self.assertEqual(rows["flash", 128, "context"].get("error"), "profile_unavailable")
+                self.assertIn("selection", rows["stock", 128, "native"])
+
+    def test_flash_eagle_top_k_drift_is_visible(self):
+        a = rc.builtin("flash", ASSIGNS, TEMPLATES)
+        self.assertEqual(a["drafter"]["eagle_topk"], 1)
+        b = {**a, "drafter": {**a["drafter"], "eagle_topk": 2}}
+        self.assertEqual([r["key"] for r in rc.drift(a, b)], ["drafter.eagle_topk"])
+
+    def test_template_revision_changes_require_a_new_selection(self):
+        key = ("stock", 128, "native")
+        old, new = self.plans(), self.plans(assigns={**ASSIGNS, "STOCK_REV": "a" * 40})
+        self.assertNotEqual(old[key]["selection"], new[key]["selection"])
+        for k in old:
+            if k[0] != "stock":
+                self.assertEqual(old[k], new[k])
 
 
 if __name__ == "__main__":

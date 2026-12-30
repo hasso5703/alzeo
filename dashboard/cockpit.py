@@ -641,6 +641,13 @@ CPU = CpuTracker()
 _BOX: dict = {}
 
 
+def _boxmem():
+    spec = importlib.util.spec_from_file_location("boxmem_for_cockpit", REPO_DIR / "lanes/boxmem.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def box_info():
     """{cls, name, fits, targets}: the box's memory class (128, 64 or None) and the name its maker
     sells it under, as lanes/boxmem.py of the repo reads them (loaded the way conformity.py
@@ -649,9 +656,7 @@ def box_info():
     changes while the cockpit runs."""
     if "info" not in _BOX:
         try:
-            spec = importlib.util.spec_from_file_location("boxmem_for_cockpit", REPO_DIR / "lanes/boxmem.py")
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+            mod = _boxmem()
             cls = mod.mem_class()
             _BOX["info"] = {"cls": cls, "name": mod.machine()["name"],
                             "fits": sorted(u for lane, u in UNIT_OF_LANE.items() if mod.fits(lane, cls)),
@@ -11574,6 +11579,45 @@ INSTALLED_INVOCATION = {"27b": SYSTEMD_DIR / "qwen38-sglang.service",
                         "flash": CONFIG_DIR / "launch-flash.sh"}
 
 
+def recipe_plans(fresh=False):
+    """Read the repository first. A problem reading the machine should
+    not block inspecting its reference recipes."""
+    policy = _boxmem()
+    targets = {size: [rid for rid in rp.BUILTIN_IDS if rid in policy.TARGETS
+                      and policy.target_fits(rid, size)]
+               for size in ("64", "128")}
+    assigns = rp.parse_assignments((REPO_DIR / "install.sh").read_text())
+    templates = {}
+    for name in rp.LANE_TEMPLATE.values():
+        try:
+            templates[name] = (REPO_DIR / "systemd" / name).read_text()
+        except (OSError, UnicodeError):
+            continue
+    installed = {}
+    for lane, path in INSTALLED_INVOCATION.items():
+        try:
+            installed[lane] = rp.profile_from_text(path.read_text())
+        except (OSError, ValueError):
+            continue
+    try:
+        registry = registry_snapshot(max_age=0.0 if fresh else 60.0)
+    except Exception:  # noqa: BLE001 (inventory only, never guess about missing assets)
+        registry = None
+    size = box_info().get("cls")
+    ts = registry.get("ts") if isinstance(registry, dict) else None
+    if (type(ts) not in (int, float) or not 0 < ts <= time.time()
+            or registry.get("partial") or registry.get("pins_lost")):
+        ts = registry = None
+    if fresh and registry is not None:
+        # The registry lock was released before taking the Library lock.
+        # Its next read should see the inventory the user just refreshed.
+        with RECIPES_LOCK:
+            RECIPES_CACHE.update(ts=0.0, data=None)
+    return {"memory_gb": int(size) if size in ("64", "128") else None,
+            "inventory_at": ts,
+            "profiles": rp.plans(assigns, templates, targets, installed, registry)}
+
+
 def recipes_snapshot(max_age: float = 60.0) -> dict:
     """Built-in recipes (from the repo's own pins and templates), custom ones
     (JSON files), and for each: what is on the box and where the installed
@@ -11620,18 +11664,19 @@ def recipes_snapshot(max_age: float = 60.0) -> dict:
 
 REGISTRY_CACHE: dict = {"ts": 0.0, "data": None}
 PARTIAL_TTL = 15.0     # s a scan that missed a pin is kept (registry_snapshot)
+CACHE_RETRY_TTL = 60.0  # an unreadable cache may need a permissions change
 UPSTREAM_PARTIAL_TTL = 60.0     # s the upstream view built on a scan that lost a pin is kept (upstream_snapshot)
 REGISTRY_LOCK = threading.Lock()
 
 
-def lane_caches() -> list[str]:
+def lane_caches(*, onerror=None) -> list[str]:
     """Every cache a lane reads, as its unit names it (install.sh takes HF_CACHE), once each by
     where it really is: ~/.cache/huggingface alone left a box installed with another cache an
     empty Library (found in review, 2026-10-14)."""
     caches, real = [], set()
     for d in rg.cache_dirs(_lane_unit_texts()) + [str(Path.home() / ".cache/huggingface")]:
         r = os.path.realpath(d)
-        if r not in real and os.path.isdir(os.path.join(r, "hub")):
+        if r not in real and rg.cache_directory(Path(r) / "hub", onerror):
             real.add(r)
             caches.append(d)
     return caches
@@ -11652,20 +11697,38 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
     with REGISTRY_LOCK:
         cached = REGISTRY_CACHE["data"]
         # a scan that missed a pin is kept a few seconds only: the checkout that caused it is over by then
-        if cached and time.time() - REGISTRY_CACHE["ts"] < (min(max_age, PARTIAL_TTL) if cached["partial"] else max_age):
-            return cached
+        if cached:
+            if cached["partial"]:
+                max_age = min(max_age, PARTIAL_TTL)
+            elif cached.get("cache_scan_incomplete") and cached.get("cache_scan_missed") != []:
+                max_age = min(max_age, CACHE_RETRY_TTL)
+            if time.time() - REGISTRY_CACHE["ts"] < max_age:
+                return cached
         # What it could not read even when read again is said in "partial" and concludes nothing of the repositories
         # and targets it touches: none of their revisions is called stray or offered for deletion, none of those
         # targets absent (read_pins)
         read = read_pins()
         pins, partial = read["pins"], read["missed"]
-        caches = lane_caches()
+        # A cache we could not read can hide another complete copy. Keep
+        # this separate from missed pins and avoid retaining paths or errors.
+        missed_repos = set()
+        missed_root = False
+
+        def missed_cache(_error, repo=None):
+            nonlocal missed_root
+            if repo is None:
+                missed_root = True
+            else:
+                missed_repos.add(repo)
+
+        caches = lane_caches(onerror=missed_cache)
         models = []
         for d in caches:
             try:
-                models += [{**m, "cache": d} for m in rg.classify(rg.scan_hf_cache(Path(d) / "hub"), pins)]
-            except OSError:
-                pass
+                rows = rg.scan_hf_cache(Path(d) / "hub", onerror=missed_cache)
+                models += [{**m, "cache": d} for m in rg.classify(rows, pins)]
+            except OSError as exc:
+                missed_cache(exc)
         # What the models view's delete would free for each stray revision, or why it keeps
         # it (an installed unit or launcher names it, or a ref does): job_delete_strays acts
         # on exactly this, scanned again.
@@ -11713,27 +11776,33 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
         targets = []
 
         def ckpt_state(t, repo, rev, allow=None, files=None):
-            """complete, incomplete or absent: the checkpoint at its pin in the caches the lanes read. files: the paths
+            """The pinned checkpoint in the caches the lanes read, or unknown on read failure. files: the paths
             a target serves of a repository that holds others (TARGET_FILES), of which none there is no download
             begun, whatever the others' files."""
             state = "absent"
             for d in caches:
                 repo_dir = Path(d) / "hub" / ("models--" + repo.replace("/", "--"))
                 r = rev
-                if t == "video":
-                    try:
-                        ref = (repo_dir / "refs" / "main").read_text().strip()
-                        r = ref if rg.REV_RE.match(ref) else rev
-                    except OSError:
-                        pass
-                if r and (repo_dir / "snapshots" / r).is_dir():
+                try:
+                    if t == "video":
+                        try:
+                            ref = (repo_dir / "refs" / "main").read_text().strip()
+                            r = ref if rg.REV_RE.match(ref) else rev
+                        except FileNotFoundError:
+                            pass
                     snap = repo_dir / "snapshots" / r
+                    if not r or not rg.cache_directory(snap, rg.raise_unreadable):
+                        continue
                     if files is not None and not any((snap / f).is_symlink() or (snap / f).exists() for f in files):
                         continue
-                    state = "complete" if rg.snapshot_complete(snap, allow) else "incomplete"
-                    if state == "complete":
-                        break
-            return state
+                    if rg.snapshot_complete(snap, allow, onerror=rg.raise_unreadable):
+                        return "complete"
+                    state = "incomplete"
+                except OSError as exc:
+                    missed_cache(exc, repo)
+            # A complete copy wins. Otherwise a cache we could not read
+            # might still contain one, so do not offer a needless download.
+            return "unknown" if missed_root or repo in missed_repos else state
 
         for t in ACTIONS["switch"]["params"]["target"]:
             var = TARGET_PIN[t]
@@ -11760,13 +11829,20 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
                                          / "snapshots" / pins.get(dvar, "")) for d in caches if pins.get(dvar)):
                     dstate = "complete"     # its Load links the encoder's blobs already there: nothing to download
                 # an encoder that needs no download says nothing of the image lane's own checkpoint: its state is that one's
-                if not (t == "image-h3" and dstate == "complete"):
-                    state = state if state == dstate or (files is not None and state == "absent") else "incomplete"
+                # Only this partition can establish whether a GGUF target
+                # has been started. A known gap in a checkpoint still needs
+                # a download even if its drafter couldn't be read.
+                partition = files is not None and state in ("absent", "unknown")
+                if not partition and state != dstate and not (t == "image-h3" and dstate == "complete"):
+                    parts = (state, dstate)
+                    state = "unknown" if "unknown" in parts and "incomplete" not in parts else "incomplete"
             targets.append({"target": t, "repo": repo, "rev": rev, "state": state,
                             "installed": target_unit(t).exists()})
         data = {"pins": pins, "managed_repos": sorted(set(rg.PIN_MODELS.values())), "caches": caches,
                 "targets": targets,
                 "models": [m for m in models if m["managed"]],
+                "cache_scan_incomplete": missed_root or bool(missed_repos),
+                "cache_scan_missed": None if missed_root else sorted(missed_repos.intersection(rg.PIN_MODELS.values())),
                 "other_models": [{"repo_id": m["repo_id"], "cache": m["cache"],
                                   "disk_bytes": m["disk_bytes"]}
                                  for m in models if not m["managed"]],
@@ -12231,8 +12307,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.security_headers()
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A tab can abort an in-flight read when the user changes views.
+            # Do not try another JSON response on a closed connection.
+            self.close_connection = True
 
     def authed(self) -> bool:
         ok = cookie_authed(self.headers.get("Cookie"))
@@ -12393,6 +12474,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 (isolated endpoint)
                 return self.send_json({"error": str(e)[:200]}, 500)
             return self.send_json(plan, 200 if "refused" not in plan else 409)
+        if path == "/api/recipes/plans":
+            try:
+                plans = recipe_plans(fresh)
+            except Exception:  # noqa: BLE001 (an incomplete checkout does not break other views)
+                return self.send_json({"error": "Recipe profiles unavailable"}, 503)
+            return self.send_json(plans)
         if path == "/api/recipes":
             try:
                 if fresh:

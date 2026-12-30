@@ -100,7 +100,8 @@ question you had when you opened the page.
 | **Multi-Spark** | Which models run here and on my paired Sparks? | Check local links and models in read-only mode. Since v1.75.0, [enable the beta controls on one Spark](multi-spark.md#try-it-on-one-spark) or [request control of a peer](pair.md#multi-spark-beta) with both owners' agreement. Switch one installed text lane per Spark and [review a trial report](multi-spark.md#share-a-trial-report) |
 | **Notifications** | Every notice the line at the top of the page has shown, kept in this browser: pinned first, then newest first, each a heading with its words, when it was first seen and whether it still shows (v1.64.0) | Mark a notice read, star it or pin it; the unread count is on its rail entry, in Maintain above Library, and the notices' panel leads here. A notice gone for a minute and back is unread again; one missing for less, or for as long as an update runs, keeps its marks, and two tabs of the cockpit share their marks |
 | **Library** | Every target as data: recipes and the engine each runs, drift against what is running, what each disk holds, registry of what is on disk, upstream watch, full inventory (`./uninstall.sh --list`) | Download a target's checkpoint; free a disk one item at a time: delete a model, an engine image, a lane's runtime, a flash lane's table or the diffusion caches and keep the rest, each after its plan (what it frees, what brings it back) and refused while something uses it. `./uninstall.sh` is for the whole stack |
-| **Updates** | Each part of the box, the version it runs, the newest one known and how it is updated (v1.66.0): Alzeo (the latest release, its channel), opencode (the version this release installs), the NVIDIA driver and the CUDA it serves, DGX OS and the package updates apt has waiting (how many, how many for security, Ubuntu's phased updates aside), NVIDIA's packages among them (held ones said), the BIOS, each installed lane's engine image and whether it is on the disk; and **What's new**, each release this box does not run yet with its title, its date and its notes, read before the update | Read only: Check again reads it all now (it is kept 10 minutes otherwise); Alzeo's update is the command under the table, run in a terminal on the box, since sudo asks for a password there. DGX OS, the driver and the firmware are updated with NVIDIA's DGX Dashboard or apt on the box, never from the cockpit: it never runs fwupdmgr, and its versions ask no network (apt's lists are the ones the box refreshes; What's new reads GitHub's releases, on a box that is behind, as SECURITY.md says). Its rail entry, under Library, says when a release is out |
+| **Recipes** | Which 27B and Flash-Next profiles can I preview for each Spark size? | [Preview a recipe](#preview-a-recipe) (beta), check the local inventory and copy or reopen a selection |
+| **Updates** | Each part of the box, the version it runs, the newest one known and how it is updated (v1.66.0): Alzeo (the latest release, its channel), opencode (the version this release installs), the NVIDIA driver and the CUDA it serves, DGX OS and the package updates apt has waiting (how many, how many for security, Ubuntu's phased updates aside), NVIDIA's packages among them (held ones said), the BIOS, each installed lane's engine image and whether it is on the disk; and **What's new**, each release this box does not run yet with its title, its date and its notes, read before the update | Read only: Check again reads it all now (it is kept 10 minutes otherwise); Alzeo's update is the command under the table, run in a terminal on the box, since sudo asks for a password there. DGX OS, the driver and the firmware are updated with NVIDIA's DGX Dashboard or apt on the box, never from the cockpit: it never runs fwupdmgr, and its versions ask no network (apt's lists are the ones the box refreshes; What's new reads GitHub's releases, on a box that is behind, as SECURITY.md says). Its entry in **Maintain** says when a release is out |
 | **Decide** | The typed-decisions endpoint, from a browser: is it served, and what does it answer? | Ask the lane with prefilled examples, copy the matching curl, read the probabilities |
 | **Image** | Qwen-Image 2.1 or MiniMax-H3-Image, the image lane that serves: generation, editing with up to ten references, native RGBA (Qwen-Image 2.1), up to 16.9 megapixels (MiniMax-H3-Image) | Generate and edit at the model's defaults (**Reset**), start from the sample prompts, follow each stage of a request, copy the matching curl |
 | **Video** | MiniMax-H3, when it is the serving lane: text to video with joint video-and-audio, first/last-frame conditioning | Generate at the cookbook's defaults (**Reset**), follow the request to completed, play and download the MP4, copy the matching curl |
@@ -108,6 +109,57 @@ question you had when you opened the page.
 | **OCR** | OvisOCR3, the lane that reads documents beside the lane that serves: PDFs, scans and photos, page by page, through the cockpit's relay | Drop, paste or photograph documents, pick what to read (text, tables and formulas, Markdown, text alone, formulas, fields by name), see each page beside what was read on it, copy or download it as `.md`, `.json` or `.csv`, save it for the agent |
 | **Logs** | Live logs, the last 40 events, recent jobs | Tail or follow a service's log, read what each recent job printed |
 | **Settings** | The repo itself, opencode integration, whether a newer release is out (by its title, with a link to its notes), a link to the notes of the release that runs, the cockpit's own settings | Fit opencode's limits to the engine that serves; copy the command that updates the stack, which runs in a terminal because the installer needs an interactive sudo |
+
+## Preview a recipe
+
+In **Recipes** (beta), choose the size of the **Target Spark**, then a lane, model
+and serving profile. For example, on a 128 GB target, choose **Flash-Next**.
+Compare **Concurrency** with **Throughput**. The maximum running requests
+go from 8 to 24 and speculative decoding turns off in the preview.
+Your current model keeps running.
+
+| Target | 27B | Flash-Next |
+|---|---|---|
+| 64 GB | Four NVFP4 variants with native context | Unavailable |
+| 128 GB | Six variants with **Native context** or **1M context** (1,010,000 tokens) | Three variants with Context, Concurrency or Throughput |
+
+These are the combinations offered by the built-in templates. **Native** leaves
+the context length to the engine. The request limit is an upper bound. Actual capacity also depends on
+request length and available memory. Flash-Next Context and Concurrency
+use a smaller draft vocabulary when a token map is available. If the installer
+finds the map, the launcher expects that file. Otherwise, with the default
+settings, the launcher checks at startup and can run without it. The preview
+doesn't check for this file.
+
+**On this Spark** describes the box you opened, even when you preview another
+size. **Listed** means the local inventory contains that revision or image.
+**Not listed** means the inventory lacks that image or complete model revision.
+**Unknown** means Alzeo could not establish its presence. Choose **Refresh inventory**
+after a download. If the installed lane uses the same checkpoint,
+the difference count covers the settings Alzeo can compare. The preview
+does not check free memory or start a service.
+
+To use the same selection elsewhere, choose **Copy selection**. In the other
+cockpit, expand **Open a copied selection**, paste the JSON and choose
+**Preview selection**. The JSON contains a format version, recipe ID, target
+memory size, profile and fingerprint. It leaves out local paths and inventory.
+The receiving cockpit looks up the definition in its own copy of Alzeo.
+A template change on either machine can change the fingerprint even when
+the visible settings stay the same. If that happens, select the profile
+manually to review the definition on this Spark.
+
+You can also read the profiles with an authenticated `GET /api/recipes/plans`.
+The response includes the local memory class in `memory_gb`, the inventory
+time in `inventory_at` (Unix seconds, or `null` if unavailable) and an array of
+`profiles`. Copy only the `selection`
+object from the profile you want. An unavailable profile has an `error` field
+instead. Read `local.drafter` only for `preview.draft.algorithm` set to
+`DFLASH`. A `null` value means the inventory is inconclusive for that separate
+draft model. Flash-Next has no separate draft model, so this field is always
+`null` for Flash-Next. Use `?refresh=1` for a fresh inventory.
+
+The beta reads the built-in profiles only. Your own recipe files are in
+**Library**. Use **Lanes** to manage the installed models.
 
 ## What it looks like
 

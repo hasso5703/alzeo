@@ -102,6 +102,9 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 **Available today**
 
+- [Recipes (beta)](docs/cockpit.md#preview-a-recipe) lets you compare the built-in 27B and
+  Flash-Next profiles before a download. Check whether this Spark lists the engine image
+  and model revision, then copy the selection to another cockpit. Your model keeps running.
 - [Mistral 5 Nano](docs/mistral-5-nano-lane.md) has run on [Alzeo's GB10 Engine](docs/mistral-5-nano-building.md)
   since v1.70.0. [Codex CLI text sessions](docs/mistral-5-nano-lane.md#text-and-tool-results-on-the-responses-api)
   have worked through the proxy since v1.73.10. In these sessions the proxy now shortens
@@ -158,7 +161,7 @@ These are plans, with no release dates yet. New lanes need measurements on the r
 | **Update in one click** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Update the box from the cockpit, once its sudo step is safe enough to start from a web page. |
 | **One model across Sparks** | ![Status: experimental](https://img.shields.io/badge/status-experimental-orange?style=for-the-badge) | Test a separate prototype that splits one model across two Sparks. Validate on real hardware before trying larger rings or a switch. |
 | [**Several models on one Spark**](https://github.com/hasso5703/alzeo/discussions/109) | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Keep a smaller model available alongside a larger lane when both fit. Account for each model's weights, context and runtime memory. |
-| **Custom recipes** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | In a beta tab, choose a Hugging Face model, engine version and launch settings. Estimate memory needs and flag incompatible choices before downloading. |
+| **Custom recipes** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Extend the [Recipes beta](docs/cockpit.md#preview-a-recipe) to Hugging Face models, engine versions and custom launch settings. Estimate memory needs and flag incompatible choices before downloading. |
 | **Codex on more lanes** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Check the Responses API and tool calls on other engines with real Codex sessions. |
 | **Muse Glimmer on the GB10 Engine** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Evaluate which kernels can be reused and compare with the current lane. |
 | **LoRA adapters** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | A supported way to add a LoRA adapter to a lane, which updates keep. |

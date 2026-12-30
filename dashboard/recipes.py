@@ -11,6 +11,7 @@ filesystem except the two explicit loaders at the bottom.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -148,6 +149,7 @@ DRAFT_FLAGS = {
     "revision": ("--speculative-draft-model-revision", str),
     "steps": ("--speculative-num-steps", int),
     "draft_tokens": ("--speculative-num-draft-tokens", int),
+    "eagle_topk": ("--speculative-eagle-topk", int),
 }
 BUILTIN_IDS = ("stock", "uncensored", "fp8", "uncensored-fp8", "arete", "daisyrose", "flash", "flash-nvda",
                "flash-uncensored")
@@ -240,7 +242,7 @@ def _subst(value, mapping: dict[str, str]):
 
 
 def builtin(recipe_id: str, assigns: dict[str, str], templates: dict[str, str],
-            context_mode: str = "native") -> dict:
+            context_mode: str = "native", *, verify_render: bool = False) -> dict:
     """One built-in recipe from install.sh assignments + the lane's template.
 
     context_mode picks which 27B unit template the recipe is derived from, because
@@ -324,6 +326,11 @@ def builtin(recipe_id: str, assigns: dict[str, str], templates: dict[str, str],
                        f"or every box reports a drift it does not have (this happened to "
                        f"the reduced draft vocabulary, caught by the live HTTP smoke)")
     prof = profile_from_text(rendered)
+    # A portable selection has to describe what the template actually runs.
+    # A placeholder removed from a template can leave all the pins readable.
+    if verify_render and (prof["model"] != {"repo": repo, "revision": rev}
+                          or prof["engine"].get("image") != image):
+        raise ValueError("the launch command does not match the repository pins")
     prof = dict(prof)
     prof["serve"] = dict(prof["serve"])
     if kv:
@@ -332,7 +339,7 @@ def builtin(recipe_id: str, assigns: dict[str, str], templates: dict[str, str],
         prof["serve"].pop("kv_cache_dtype", None)
     drafter = {k: _subst(v, mapping) for k, v in prof["drafter"].items()}
     env = {k: _subst(v, mapping) for k, v in prof["env"].items()}
-    return {
+    recipe = {
         "id": recipe_id, "lane": lane, "builtin": True,
         "engine": {"family": "sglang", "image": image, "base_image": base, "overlay": overlay},
         "model": {"repo": repo, "revision": rev},
@@ -341,6 +348,11 @@ def builtin(recipe_id: str, assigns: dict[str, str], templates: dict[str, str],
         "validation": {"needle_depths": [60000, 120000] if lane == "flash" else [30000, 100000],
                        "canaries": 4},
     }
+    if verify_render:
+        # Keep host placeholders intact. An unfamiliar launch flag can still
+        # change the profile even when the Library has no column for it.
+        recipe["template_sha256"] = hashlib.sha256(rendered.encode()).hexdigest()
+    return recipe
 
 
 def builtins(assigns: dict[str, str], templates: dict[str, str],
@@ -459,7 +471,9 @@ def drift(recipe: dict, installed: dict) -> list[dict]:
     cmp("model.revision", recipe["model"].get("revision"), installed["model"].get("revision"))
     # the draft's quantization too: a flash launcher without "unquant" loads the BF16 MTP
     # head as if it were quantized, and showed no drift (found in review, 2026-09-24)
-    for k in ("algorithm", "repo", "revision", "steps", "draft_tokens", "quantization"):
+    for k in DRAFT_FLAGS:
+        if k == "eagle_topk" and not recipe.get("builtin") and k not in recipe.get("drafter", {}):
+            continue  # Older custom recipes did not record the option.
         cmp(f"drafter.{k}", recipe.get("drafter", {}).get(k), installed.get("drafter", {}).get(k))
     keys = set(recipe.get("serve", {})) | set(installed.get("serve", {}))
     for k in sorted(keys):
@@ -491,14 +505,29 @@ def presence(recipe: dict, registry: dict) -> dict:
     known: dict[str, dict] = {}
     busy: set = set()
     for m in registry.get("models", []):
-        known.setdefault(m["repo_id"], {}).update(
-            (r["rev"], r.get("complete")) for r in m.get("revisions", []))
+        # The same revision can live in more than one managed cache.
+        # A complete copy wins in either scan order. With no complete
+        # copy, an explicit negative takes priority over an old scan
+        # that could only tell us the snapshot directory existed.
+        versions = known.setdefault(m["repo_id"], {})
+        for r in m.get("revisions", []):
+            rev, complete = r["rev"], r.get("complete")
+            if versions.get(rev) is None or complete is True:
+                versions[rev] = complete
         if m.get("active", m.get("incomplete")):
             busy.add(m["repo_id"])
+
+    def uncertain(repo):
+        missed = registry.get("cache_scan_missed")
+        return registry.get("cache_scan_incomplete") and (missed is None or repo in missed)
 
     def cached(repo, rev):
         if repo is None:
             return None
+        if uncertain(repo):
+            # One confirmed copy is enough. An unreadable cache could
+            # contain a copy that the other caches are missing.
+            return True if known.get(repo, {}).get(rev) is True else None
         if repo not in known:
             return False if repo in managed else None
         if rev not in known[repo]:
@@ -507,10 +536,104 @@ def presence(recipe: dict, registry: dict) -> dict:
         return (repo not in busy) if verdict is None else bool(verdict)
 
     dr = recipe.get("drafter", {})
+    repo = recipe["model"].get("repo")
+    downloading = repo in busy
     return {"image": recipe["engine"].get("image") in images,
-            "downloading": recipe["model"].get("repo") in busy,
+            "downloading": None if uncertain(repo) and not downloading else downloading,
             "model": cached(recipe["model"].get("repo"), recipe["model"].get("revision")),
             "drafter": cached(dr.get("repo"), dr.get("revision")) if dr.get("algorithm") == "DFLASH" else None}
+
+
+# Read-only planner. The key is the selected recipe plus its target memory
+# class and serving profile. "64" is a template choice, never install.sh's CONTEXT_MODE.
+def _choices(targets):
+    for memory in ("128", "64"):
+        for rid in BUILTIN_IDS:
+            if rid not in targets.get(memory, ()):
+                continue
+            if rid.startswith("flash"):
+                modes = ("concurrency", "context", "throughput")
+            else:
+                modes = ("1m", "native") if memory == "128" else ("native",)
+            for option in modes:
+                yield {"id": rid, "memory_gb": int(memory), "profile": option}
+
+
+def _local_check(recipe, installed, registry):
+    """Report only inventory observations and counts, never installed values."""
+    local = {"image": None, "model": None, "drafter": None, "downloading": None,
+             "same_checkpoint": None, "differences": None}
+    if isinstance(registry, dict) and not (registry.get("partial") or registry.get("pins_lost")):
+        try:
+            p = presence(recipe, registry)
+        except (AttributeError, TypeError, KeyError):
+            pass  # An unreadable scan says nothing about the installed invocation.
+        else:
+            # A failed Docker lookup and an empty inventory can both yield [].
+            if isinstance(registry.get("images"), list) and registry["images"]:
+                local["image"] = p["image"]
+            if isinstance(registry.get("models"), list):
+                local.update(model=p["model"], drafter=p["drafter"], downloading=p["downloading"])
+    inst = installed.get(recipe["lane"])
+    model = inst.get("model") if isinstance(inst, dict) else None
+    if isinstance(model, dict) and model.get("repo") and model.get("revision"):
+        same = all(recipe["model"][k] == model.get(k) for k in ("repo", "revision"))
+        local["same_checkpoint"] = same
+        if same and all(isinstance(inst.get(k), dict) for k in ("engine", "drafter", "serve", "switches", "env")):
+            local["differences"] = len(drift(recipe, inst))
+    return local
+
+
+def selection_digest(recipe):
+    """Fingerprint the serving definition, independent of validation notes
+    and of flags a newer cockpit knows about but the service never passed."""
+    data = {k: recipe[k] for k in ("lane", "model", "serve", "drafter", "env", "template_sha256")}
+    data["engine"] = {k: recipe["engine"][k] for k in ("family", "image")}
+    data["switches"] = sorted(k for k, enabled in recipe["switches"].items() if enabled)
+    definition = json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(definition.encode()).hexdigest()
+
+
+def plans(assigns, templates, targets, installed, registry):
+    """Preview curated service profiles, even for a different size Spark.
+
+    Each selection identifies a parsed definition in this checkout, not a
+    machine. Never hash a local override or export the whole registry.
+    """
+    rows = []
+    for choice in _choices(targets):
+        rid, mode = choice["id"], choice["profile"]
+        flash = rid.startswith("flash")
+        args = {**assigns, "FLASH_TIER": mode} if flash else assigns
+        context = "native" if flash else ("64" if choice["memory_gb"] == 64 else mode)
+        try:
+            if flash and (mode not in TIER_ARGS or "FLASH_MEM_FRACTION" not in args
+                          or not args["PLE_RSS_BUDGET_GB"].isdigit()
+                          or not args["SPEC_TOKEN_MAP_SIZE"].isdigit()
+                          or args["FLASH_REPLAYSSM_SPEC"] not in ("0", "1")):
+                raise ValueError("cannot read the Flash defaults")
+            rec = builtin(rid, args, templates, context, verify_render=True)
+            if validate(rec):
+                raise ValueError("invalid built-in profile")
+            serve = rec["serve"]
+            expected = 1010000 if mode == "1m" else (262144 if flash else None)
+            if serve.get("context_length") != expected:
+                raise ValueError("unexpected context mode")
+            view = {
+                "lane": rec["lane"], "model": rec["model"], "image": rec["engine"]["image"],
+                "context": expected, "requests": serve.get("max_running_requests"),
+                "memory_fraction": serve.get("mem_fraction"), "kv": serve.get("kv_cache_dtype"),
+                "draft": rec["drafter"], "token_map": bool(serve.get("speculative_token_map")),
+            }
+            selection = {"format": "alzeo.selection.v1", "id": rid, "profile": mode,
+                         "memory_gb": choice["memory_gb"],
+                         "sha256": selection_digest(rec)}
+        except (AttributeError, KeyError, ValueError, TypeError):
+            rows.append({"choice": choice, "error": "profile_unavailable"})
+            continue
+        rows.append({"choice": choice, "selection": selection, "preview": view,
+                     "local": _local_check(rec, installed, registry)})
+    return rows
 
 
 # ── the two loaders (filesystem, read-only) ───────────────────────────────────
