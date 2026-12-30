@@ -790,6 +790,259 @@ class ReadRoutes(Base):
             self.assertIsNotNone(body["inventory_at"])
             self.assertIsNone(cache["data"])
 
+    def test_an_unreadable_cache_is_not_evidence_a_recipe_is_missing(self):
+        cookie = self.login()
+        cache = {"data": None, "ts": 0.0}
+
+        def stock():
+            status, body = self.get("/api/recipes/plans?refresh=1", cookie)
+            self.assertEqual(status, 200)
+            return next(row for row in body["profiles"] if row["selection"]["id"] == "stock")
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(self.cp, "REGISTRY_CACHE", cache), \
+                mock.patch.object(self.cp, "RECIPES_CACHE", cache.copy()), \
+                mock.patch.object(self.cp, "INSTALLED_INVOCATION", {}), \
+                mock.patch.object(self.cp, "_lane_unit_texts", return_value=[]), \
+                mock.patch.object(self.cp, "lane_caches", return_value=[tmp]) as roots:
+            hub = Path(tmp) / "hub"
+            hub.mkdir()
+            empty = stock()
+            self.assertIs(empty["local"]["model"], False)
+            model = empty["preview"]["model"]
+            repo = hub / ("models--" + model["repo"].replace("/", "--"))
+            blobs = repo / "blobs"
+            blobs.mkdir(parents=True)
+            snap = repo / "snapshots" / model["revision"]
+            snap.mkdir(parents=True)
+            (snap / "model.safetensors").write_bytes(b"fixture")
+            self.assertIs(stock()["local"]["model"], True)
+            real = Path.iterdir
+
+            def denied(path):
+                if path == blobs:
+                    raise PermissionError("test only")
+                return real(path)
+
+            with mock.patch.object(Path, "iterdir", denied):
+                unreadable = stock()
+                self.assertIsNone(unreadable["local"]["model"])
+                self.assertIsNone(unreadable["local"]["downloading"])
+                self.assertEqual(cache["data"]["cache_scan_missed"], [model["repo"]])
+                self.assertEqual(unreadable["selection"], empty["selection"])
+                self.assertNotIn(tmp, json.dumps(unreadable))
+                # A verified complete copy elsewhere remains positive.
+                good = Path(tmp) / "other"
+                copy = good / "hub" / repo.name / "snapshots" / model["revision"]
+                copy.mkdir(parents=True)
+                (copy / "model.safetensors").write_bytes(b"fixture")
+                for order in ([tmp, str(good)], [str(good), tmp]):
+                    roots.return_value = order
+                    self.assertIs(stock()["local"]["model"], True)
+            roots.return_value = [tmp]
+            self.assertIs(stock()["local"]["model"], True)
+            # A different unreadable repository cannot hide this copy or
+            # make the absence of an unrelated revision uncertain.
+            bad = hub / "models--unrelated--repo" / "snapshots"
+            bad.mkdir(parents=True)
+            with mock.patch.object(Path, "iterdir", lambda p: denied(blobs) if p == bad else real(p)):
+                self.assertIs(stock()["local"]["model"], True)
+                other = self.cp.registry_snapshot()
+                self.assertTrue(other["cache_scan_incomplete"])
+                self.assertEqual(other["cache_scan_missed"], [])
+                cache["ts"] -= self.cp.CACHE_RETRY_TTL + 1
+                self.assertIs(self.cp.registry_snapshot(), other)
+                missing = {"model": {"repo": model["repo"], "revision": "absent"}, "engine": {}}
+                self.assertIs(self.cp.rp.presence(missing, other)["model"], False)
+            # If reading an index fails, absence has not been established.
+            index = snap / "model.safetensors.index.json"
+            index.write_text('{"weight_map":{"a":"model.safetensors"}}')
+            read_text = Path.read_text
+
+            def denied_index(path, *args, **kwargs):
+                if path == index:
+                    raise PermissionError("test index")
+                return read_text(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "read_text", denied_index):
+                self.assertIsNone(stock()["local"]["model"])
+            self.assertIs(stock()["local"]["model"], True)
+
+    def test_a_target_reports_unreadable_metadata_and_retries_other_caches(self):
+        cache = {"data": None, "ts": 0.0}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(self.cp, "REGISTRY_CACHE", cache), \
+                mock.patch.object(self.cp, "_lane_unit_texts", return_value=[]), \
+                mock.patch.object(self.cp, "run", return_value=""), \
+                mock.patch.object(self.cp, "lane_caches", return_value=[tmp]) as roots:
+            def states():
+                rows = self.cp.registry_snapshot(max_age=0.0)["targets"]
+                return {r["target"]: r["state"] for r in rows}
+
+            # lane_caches returns existing roots. A root that disappears
+            # after discovery is not evidence that the disk is empty.
+            self.assertEqual(states()["stock"], "unknown")
+            (Path(tmp) / "hub").mkdir()
+            initial = self.cp.registry_snapshot(max_age=0.0)
+            target = next(x for x in initial["targets"] if x["target"] == "stock")
+            self.assertEqual(target["state"], "absent")
+            repo = Path("hub") / ("models--" + target["repo"].replace("/", "--"))
+            rel = repo / "snapshots" / target["rev"]
+            snap = Path(tmp) / rel
+            snap.mkdir(parents=True)
+            index = snap / "model.safetensors.index.json"
+            index.write_text('{"weight_map":{"a":"model.safetensors"}}')
+            self.assertEqual(states()["stock"], "incomplete")
+            real = Path.read_text
+
+            def denied(path, *args, **kwargs):
+                if path == index:
+                    raise PermissionError("test")
+                return real(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "read_text", denied):
+                self.assertEqual(states()["stock"], "unknown")
+                other = Path(tmp) / "another"
+                (other / rel).mkdir(parents=True)
+                (other / rel / "model.safetensors").write_bytes(b"fixture")
+                for order in ([tmp, str(other)], [str(other), tmp]):
+                    roots.return_value = order
+                    self.assertEqual(states()["stock"], "complete")
+            roots.return_value = [tmp]
+            real_stat = Path.stat
+
+            def denied_snap(path, *args, **kwargs):
+                if path == snap:
+                    raise PermissionError("test snapshot")
+                return real_stat(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "stat", denied_snap):
+                self.assertEqual(states()["stock"], "unknown")
+            self.assertEqual(states()["stock"], "incomplete")
+
+    def test_a_missing_drafter_and_an_unreadable_drafter_are_distinct(self):
+        cache = {"data": None, "ts": 0.0}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(self.cp, "REGISTRY_CACHE", cache), \
+                mock.patch.object(self.cp, "_lane_unit_texts", return_value=[]), \
+                mock.patch.object(self.cp, "run", return_value=""), \
+                mock.patch.object(self.cp, "lane_caches", return_value=[tmp]):
+            hub = Path(tmp) / "hub"
+            hub.mkdir()
+
+            def muse():
+                rows = self.cp.registry_snapshot(max_age=0.0)["targets"]
+                return next(t for t in rows if t["target"] == "muse-glimmer")
+
+            target = muse()
+            self.assertEqual(target["state"], "absent")
+            snap = hub / ("models--" + target["repo"].replace("/", "--")) / "snapshots" / target["rev"]
+            snap.mkdir(parents=True)
+            (snap / "model.safetensors").write_bytes(b"fixture")
+            self.assertEqual(muse()["state"], "incomplete")
+            draft = self.cp.rg.PIN_MODELS[self.cp.TARGET_DRAFT_PIN["muse-glimmer"]]
+            snaps = hub / ("models--" + draft.replace("/", "--")) / "snapshots"
+            snaps.mkdir(parents=True)
+            real = Path.iterdir
+
+            def denied(path):
+                if path == snaps:
+                    raise PermissionError("test draft")
+                return real(path)
+
+            with mock.patch.object(Path, "iterdir", denied):
+                self.assertEqual(muse()["state"], "unknown")
+                index = snap / "model.safetensors.index.json"
+                index.write_text('{"weight_map":{"a":"missing.safetensors"}}')
+                self.assertEqual(muse()["state"], "incomplete")
+            self.assertEqual(muse()["state"], "incomplete")
+
+            # The two GGUF targets share a repository and drafter. An
+            # unreadable drafter cannot make their missing files appear.
+            gg = self.cp.rg.PIN_MODELS[self.cp.TARGET_DRAFT_PIN["flash-unsloth"]]
+            snaps = hub / ("models--" + gg.replace("/", "--")) / "snapshots"
+            snaps.mkdir(parents=True, exist_ok=True)
+            with mock.patch.object(Path, "iterdir", denied):
+                result = self.cp.registry_snapshot(max_age=0.0)
+                self.assertIn(gg, result["cache_scan_missed"])
+                states = {t["target"]: t["state"] for t in result["targets"]}
+                self.assertEqual(states["flash-unsloth"], "absent")
+                self.assertEqual(states["flash-unsloth-iq3"], "absent")
+
+    def test_recipe_inventory_tracks_failed_reads_and_retries_incomplete_scans(self):
+        cache = {"data": None, "ts": 0.0}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(self.cp, "REGISTRY_CACHE", cache), \
+                mock.patch.object(self.cp, "_lane_unit_texts", return_value=[]), \
+                mock.patch.object(self.cp.rg, "cache_dirs", return_value=[tmp]), \
+                mock.patch.object(self.cp, "run", return_value=""), \
+                mock.patch.object(Path, "home", return_value=Path(tmp)):
+            hub = Path(tmp) / "hub"
+            blobs = hub / "models--mock--repo" / "blobs"
+            blobs.mkdir(parents=True)
+            marker = blobs / "copy.incomplete"
+            marker.touch()
+            original = os.stat
+            real = Path.iterdir
+
+            def denied(path):
+                if path == hub:
+                    raise PermissionError("test root")
+                return real(path)
+
+            def fails_at(point):
+                def checked(path, *args, **kwargs):
+                    if path in (point, str(point)):
+                        raise PermissionError("test metadata")
+                    return original(path, *args, **kwargs)
+                return checked
+
+            def scan():
+                return self.cp.registry_snapshot(max_age=0.0)
+
+            self.assertFalse(scan().get("cache_scan_incomplete"))
+            for point in (hub, marker):
+                with self.subTest(path=point.name), mock.patch.object(os, "stat", fails_at(point)):
+                    self.assertIs(scan().get("cache_scan_incomplete"), True)
+            with mock.patch.object(Path, "iterdir", denied):
+                partial = scan()
+                self.assertIs(partial.get("cache_scan_incomplete"), True)
+                states = {row["target"]: row["state"] for row in partial["targets"]}
+                self.assertEqual(states["stock"], "unknown")
+                self.assertEqual(states["muse-glimmer"], "unknown")
+                self.assertFalse(partial["partial"])
+            self.assertIs(self.cp.registry_snapshot(), partial)
+            cache["ts"] -= self.cp.PARTIAL_TTL + 1
+            self.assertIs(self.cp.registry_snapshot(), partial)
+            cache["ts"] -= 60
+            recovered = self.cp.registry_snapshot()
+            self.assertIsNot(recovered, partial)
+            self.assertFalse(recovered.get("cache_scan_incomplete"))
+
+    def test_a_missing_index_blob_is_incomplete_but_a_denied_read_is_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for repo, filename in (("models--other--model", "model.safetensors.index.json"),
+                                   ("models--mistralai--NemoChonk-Nano-95B-A7B-Preview",
+                                    "consolidated.safetensors.index.json")):
+                snap = root / repo / "snapshots" / "test"
+                snap.mkdir(parents=True)
+                (snap / filename).symlink_to("../../blobs/missing")
+            errors = []
+
+            def missed(exc, repo):
+                errors.append(repo)
+
+            rows = self.cp.rg.scan_hf_cache(root, onerror=missed)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(rows), 2)
+            for row in rows:
+                self.assertEqual(row["revisions"], [{"rev": "test", "bytes": 0, "complete": False}])
+            with mock.patch.object(Path, "read_text", side_effect=PermissionError("test only")):
+                rows = self.cp.rg.scan_hf_cache(root, onerror=missed)
+            self.assertEqual(rows, [])
+            self.assertCountEqual(errors, ["other/model", "mistralai/NemoChonk-Nano-95B-A7B-Preview"])
+
     def test_recipe_plans_ignore_invalid_scan_metadata(self):
         cookie = self.login()
         for data in (["bad scan"], {"models": [], "ts": "/private/cache"},

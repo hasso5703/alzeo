@@ -150,15 +150,26 @@ class PlannerView(unittest.TestCase):
         r = pagejs.run(self, self.setup + r"""
         await open(snapshot());
         const a = selection(), b = source.at(-1).selection;
+        const before = __fetches.length;
+        const streams = () => (globalThis.__eventsources || []).length;
+        const opened = streams();
         const feedback = [paste('{'), paste(JSON.stringify({...b, extra:'ignored?'})),
           paste(JSON.stringify({...b, sha256:'f'.repeat(64)}))];
-        report({feedback, a, after:selection(), writes:__fetches.filter(x => x.method === 'POST').length});
+        await __settle();
+        const after = selection();
+        paste(JSON.stringify(b));
+        await __settle();
+        await __advance(500);
+        report({feedback, a, after, b, imported:selection(), streams:streams() - opened,
+                requests:__fetches.slice(before).map(x => x.init.method || 'GET')});
         """)
         self.assertIn("Paste", r["feedback"][0])
         self.assertIn("Paste", r["feedback"][1])
         self.assertIn("changed", r["feedback"][2])
         self.assertEqual(r["after"], r["a"])
-        self.assertEqual(r["writes"], 0)
+        self.assertEqual(r["imported"], r["b"])
+        self.assertEqual(r["streams"], 0)
+        self.assertEqual(r["requests"], [])
 
     def test_a_late_response_cannot_replace_the_active_selection(self):
         r = pagejs.run(self, self.setup + r"""

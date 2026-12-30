@@ -245,6 +245,13 @@ class Validate(unittest.TestCase):
     def test_good(self):
         self.assertEqual(rc.validate(good()), [])
 
+    def test_a_profile_requires_serving_flags_and_known_boolean_switches(self):
+        for serve in (None, {}, []):
+            with self.subTest(serve=serve):
+                self.check(lambda r: r.update(serve=serve), "serve: an object")
+        self.check(lambda r: r.update(switches={"--made-up": True}), "unknown switch")
+        self.check(lambda r: r.update(switches={"--sleep-on-idle": "no"}), "true or false")
+
     def check(self, mutate, needle):
         r = good()
         mutate(r)
@@ -531,6 +538,22 @@ class PresenceDuringDownload(unittest.TestCase):
 
     def rec(self):
         return rc.builtin("fp8", ASSIGNS, TEMPLATES)
+
+    def test_a_partial_cache_scan_can_only_confirm_positive_observations(self):
+        recipe = self.rec()
+        reg = self.reg(0)
+        reg["cache_scan_incomplete"] = True
+        model = reg["models"][0]
+        for verdict in (False, None, True):
+            model["revisions"][0]["complete"] = verdict
+            p = rc.presence(recipe, reg)
+            self.assertIs(p["model"], True if verdict else None)
+            self.assertIs(p["image"], True)
+            self.assertIsNone(p["downloading"])
+        model.update(active=1, revisions=[])
+        p = rc.presence(recipe, reg)
+        self.assertIs(p["downloading"], True)
+        self.assertIsNone(p["model"])
 
     def test_same_revision_in_two_caches_uses_the_complete_copy_in_either_order(self):
         recipe = self.rec()
@@ -1138,6 +1161,20 @@ class ProfilePlanner(unittest.TestCase):
         self.assertIs(compared[("arete", 128, "native")]["local"]["same_checkpoint"], False)
         self.assertIsNone(compared[("arete", 128, "native")]["local"]["differences"])
 
+    def test_image_and_model_inventories_are_independent(self):
+        key = ("stock", 128, "1m")
+        recipe = rc.builtin("stock", ASSIGNS, TEMPLATES, "1m")
+        managed = [recipe["model"]["repo"], recipe["drafter"]["repo"]]
+        image = {"ref": recipe["engine"]["image"]}
+        for registry, expected in (
+                ({"images": [], "models": []}, (None, False, False, False)),
+                ({"models": []}, (None, False, False, False)),
+                ({"images": [image]}, (True, None, None, None)),
+                ({}, (None, None, None, None))):
+            with self.subTest(registry=registry):
+                local = self.plans(registry=dict(registry, managed_repos=managed))[key]["local"]
+                self.assertEqual(tuple(local[k] for k in ("image", "model", "drafter", "downloading")), expected)
+
     def test_bad_inventory_does_not_hide_the_installed_lane_or_reference(self):
         recipe = rc.builtin("stock", ASSIGNS, TEMPLATES, "1m")
         for registry in ({"models": [None]}, {"images": [None]}, {"models": [{"revisions": []}]},
@@ -1172,6 +1209,19 @@ class ProfilePlanner(unittest.TestCase):
             self.assertEqual("selection" in row, mode != "1m")
             if mode == "1m":
                 self.assertEqual(set(row), {"choice", "error"})
+
+    def test_a_wrong_context_or_invalid_memory_budget_disables_affected_profiles(self):
+        name = rc.LANE_TEMPLATE["27b-1m"]
+        for flag, changed in (("--context-length 1010000", "--context-length 262144"),
+                              ("--context-length 1010000", ""),
+                              ("--mem-fraction-static 0.76", "--mem-fraction-static 1.20")):
+            with self.subTest(flag=flag, changed=changed):
+                self.assertIn(flag, TEMPLATES[name])
+                templates = {**TEMPLATES, name: TEMPLATES[name].replace(flag, changed)}
+                rows = self.plans(templates=templates)
+                row = rows["stock", 128, "1m"]
+                self.assertEqual(row, {"choice": row["choice"], "error": "profile_unavailable"})
+                self.assertIn("selection", rows["stock", 128, "native"])
 
     def test_preview_requires_the_model_image_and_revision_in_the_rendered_command(self):
         key = ("stock", 128, "1m")

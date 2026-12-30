@@ -10,6 +10,7 @@ import fnmatch
 import json
 import os
 import re
+import stat
 import time
 from pathlib import Path
 
@@ -197,7 +198,7 @@ def allowed(rel: str, allow) -> bool:
     return not allow or any(fnmatch.fnmatchcase(rel, p + "*" if p.endswith("/") else p) for p in allow)
 
 
-def nano_snapshot(root):
+def nano_snapshot(root, *, onerror=None):
     """Nano needs all four consolidated shards and its Mistral metadata."""
     index = root / "consolidated.safetensors.index.json"
     try:
@@ -210,11 +211,15 @@ def nano_snapshot(root):
             if [f.stat().st_size for f in sorted([root / n for n in files] + [index])] != list(sizes):
                 return False
         return actual == shards and all((root / name).is_file() and (root / name).stat().st_size for name in files)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except OSError as exc:
+        if onerror:
+            onerror(exc)
+        return False
+    except (ValueError, KeyError, TypeError, AttributeError):
         return False
 
 
-def snapshot_complete(snap: Path, allow=None) -> bool:
+def snapshot_complete(snap: Path, allow=None, *, onerror=None) -> bool:
     """Every weight file each of the snapshot's indexes names is in it (a file appears there
     only once its blob is whole): the root index of a checkpoint, or one per component in a
     diffusers layout, whose components without one have their file (component_missing). With
@@ -225,7 +230,7 @@ def snapshot_complete(snap: Path, allow=None) -> bool:
     one partition of MiniMax-H3, and the index of another a full pull began does not make
     the lane's checkpoint incomplete (found building the models view, 2026-10-14)."""
     if snap.parent.parent.name == "models--mistralai--NemoChonk-Nano-95B-A7B-Preview":
-        return nano_snapshot(snap)
+        return nano_snapshot(snap, onerror=onerror)
     indexes = [p for p in snap.rglob("*.safetensors.index.json") if allowed(p.relative_to(snap).as_posix(), allow)]
     if not indexes:
         # a link counts once its blob is there, as in an index (a link to a blob gone did)
@@ -235,7 +240,11 @@ def snapshot_complete(snap: Path, allow=None) -> bool:
     for idx in indexes:
         try:
             shards = set(json.loads(idx.read_text())["weight_map"].values())
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except OSError as exc:
+            if onerror:
+                onerror(exc)
+            return False
+        except (ValueError, KeyError, TypeError, AttributeError):
             return False
         if not shards or not all((idx.parent / s).exists() for s in shards):
             return False
@@ -338,7 +347,24 @@ def image_h3_allow(installer_text: str):
     return m.group(1).split() if m else None
 
 
-def scan_hf_cache(root: Path) -> list[dict]:
+def _cache_stat(path, onerror):
+    try:
+        return path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None  # optional directory, dangling link or a completed download
+    except OSError as exc:
+        if onerror:
+            onerror(exc)
+        return None
+
+
+def cache_directory(path, onerror=None):
+    """Unlike is_dir(), distinguish a failed lookup from an absent path."""
+    st = _cache_stat(path, onerror)
+    return st is not None and stat.S_ISDIR(st.st_mode)
+
+
+def scan_hf_cache(root: Path, *, onerror=None) -> list[dict]:
     """[{repo_id, disk_bytes, incomplete, active, revisions:[{rev, bytes, complete}]}] for
     models--* dirs.
 
@@ -346,54 +372,78 @@ def scan_hf_cache(root: Path) -> list[dict]:
     snapshot links to, each once (two of its files can link one blob: MiniMax-H3's
     partitions share their weights, and counted per file its one revision read twice
     its size), so a blob two revisions share counts in each, and once in disk_bytes.
+
+    With onerror, report (exception, repo_id) for an unreadable repository and
+    skip just that row. A failed root listing reports (exception, None).
     """
     out = []
     now = time.time()
-    for d in sorted(root.glob("models--*")):
+    # glob() hides permission errors. Report unreadable directories so
+    # callers can distinguish an incomplete scan from an empty cache.
+    try:
+        directories = sorted(p for p in root.iterdir() if p.name.startswith("models--"))
+    except OSError as exc:
+        if onerror:
+            onerror(exc, None)
+        return []
+    for d in directories:
         repo_id = d.name[len("models--"):].replace("--", "/")
-        seen: set[int] = set()
-        disk = 0
-        incomplete = active = 0
-        blobs = d / "blobs"
-        if blobs.is_dir():
-            for f in blobs.iterdir():
-                # huggingface_hub writes <sha>.incomplete while a blob is still arriving.
-                # One that nothing writes to any more is what an interrupted download
-                # left, and it marked the repo "downloading" for good (found in review,
-                # 2026-09-24): only a recent one is a download in progress.
-                if f.name.endswith(".incomplete"):
-                    incomplete += 1
-                    try:
-                        active += now - f.stat().st_mtime < ACTIVE_S
-                    except OSError:
-                        pass
-                    continue
-                try:
-                    st = f.stat()
-                except OSError:
-                    continue
-                if st.st_ino in seen:
-                    continue
-                seen.add(st.st_ino)
-                disk += st.st_size
-        revs = []
-        snaps = d / "snapshots"
-        if snaps.is_dir():
-            for rd in sorted(snaps.iterdir()):
-                size, mine = 0, set()
-                for base, _dirs, files in os.walk(rd):
-                    for fn in files:
-                        try:
-                            st = (Path(base) / fn).stat()
-                        except OSError:
-                            continue
-                        if (st.st_dev, st.st_ino) not in mine:
-                            mine.add((st.st_dev, st.st_ino))
-                            size += st.st_size
-                revs.append({"rev": rd.name, "bytes": size, "complete": snapshot_complete(rd)})
-        out.append({"repo_id": repo_id, "disk_bytes": disk,
-                    "incomplete": incomplete, "active": active, "revisions": revs})
+        try:
+            row = _scan_repo(d, now, raise_unreadable if onerror else None)
+        except OSError as exc:
+            if not onerror:
+                raise
+            onerror(exc, repo_id)
+            continue
+        out.append({"repo_id": repo_id, **row})
     return out
+
+
+def raise_unreadable(exc):
+    # A missing blob or a snapshot disappearing during a scan is incomplete.
+    if not isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+        raise exc
+
+
+def _scan_repo(d, now, onerror):
+    seen: set[int] = set()
+    disk = 0
+    incomplete = active = 0
+    blobs = d / "blobs"
+    if cache_directory(blobs, onerror):
+        for f in blobs.iterdir():
+            # huggingface_hub writes <sha>.incomplete while a blob is still arriving.
+            # One that nothing writes to any more is what an interrupted download
+            # left, and it marked the repo "downloading" for good (found in review,
+            # 2026-09-24): only a recent one is a download in progress.
+            if f.name.endswith(".incomplete"):
+                incomplete += 1
+                st = _cache_stat(f, onerror)
+                if st is not None:
+                    active += now - st.st_mtime < ACTIVE_S
+                continue
+            st = _cache_stat(f, onerror)
+            if st is None:
+                continue
+            if st.st_ino in seen:
+                continue
+            seen.add(st.st_ino)
+            disk += st.st_size
+    revs = []
+    snaps = d / "snapshots"
+    if cache_directory(snaps, onerror):
+        for rd in sorted(snaps.iterdir()):
+            size, mine = 0, set()
+            for base, _dirs, files in os.walk(rd, onerror=onerror):
+                for fn in files:
+                    st = _cache_stat(Path(base) / fn, onerror)
+                    if st is None:
+                        continue
+                    if (st.st_dev, st.st_ino) not in mine:
+                        mine.add((st.st_dev, st.st_ino))
+                        size += st.st_size
+            revs.append({"rev": rd.name, "bytes": size, "complete": snapshot_complete(rd, onerror=onerror)})
+    return {"disk_bytes": disk, "incomplete": incomplete, "active": active, "revisions": revs}
 
 
 REV_RE = re.compile(r"^[0-9a-f]{40}$")
