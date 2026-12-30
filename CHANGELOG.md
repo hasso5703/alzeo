@@ -7,7 +7,7 @@ a memory safeguard worth checking. Select **Review** to see the setting.
 You can snooze, dismiss or turn off each category in
 [Machine suggestions](docs/cockpit.md#machine-suggestions).
 
-With GPU lanes stopped, [Check model cache](docs/cockpit.md#check-model-cache)
+With GPU lanes and both CPU embedding lanes stopped, [Check model cache](docs/cockpit.md#check-model-cache)
 can show how much file cache one eligible model uses. After confirmation,
 Alzeo can ask Linux to release clean pages for those files. The weights
 stay on disk. A later load may take longer, and Linux can cache them again.

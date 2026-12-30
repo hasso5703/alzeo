@@ -657,8 +657,9 @@ coincide and you snooze or dismiss the first, the second waits at least a minute
   cache alone does not trigger it. An enabled guard that stays in a failed state while a lane runs
   gets a separate suggestion to check the service.
 - **Model file cache** can appear for up to ten minutes after the memory guard stopped a lane with
-  less than 3 GiB available. Alzeo waits for RAM to recover, with the GPU lanes idle and at least
-  8 GiB of clean cache measured for one eligible model. Reviewing it does not free any pages.
+  less than 3 GiB available. Alzeo waits for RAM to recover, for GPU lanes and both CPU
+  embedding lanes to stop, and for at least 8 GiB of clean cache on one eligible model.
+  Reviewing the card does not free any pages.
 - **Kernel anti-freeze** is a last resort. The memory guard must have stopped the same managed lane
   twice less than 30 minutes apart with less than 3 GiB available and held it after the latest stop.
   Alzeo checks for two consecutive [memory stall](https://docs.kernel.org/accounting/psi.html)
@@ -674,7 +675,10 @@ stale. They do not restart services, modify clocks or send telemetry elsewhere.
 Linux normally reuses cached RAM as applications need it. A low **Free now** reading on its own
 is usually fine. After a tight load you can check what an idle model still holds in file cache.
 
-1. With the GPU lanes stopped and no action running, choose **Machine → Check model cache**.
+1. Wait until GPU work has stopped and no action is running. GPU lanes (including OvisOCR3)
+   and both CPU embedding lanes (pplx-embed v1 0.6B and Mistral Multimodal Embed 1B) must be
+   stopped. Speech runs on the CPU and can stay on. Nemotron Transcribe uses the GPU and
+   must stop. Choose **Machine → Check model cache**.
 2. Review the model, number of files and measured cache size. You can cancel here.
 3. Choose **Release pages** to ask Linux to reclaim clean cached pages for that model. A fresh
    check is required if the review expires or the files change. Compare the readings before

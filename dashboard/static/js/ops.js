@@ -281,17 +281,25 @@ on('machine', d => {
   const bx = d.box || {};
   setText('mm-box', !bx.cls ? 'unknown' : bx.cls === '64'
     ? `${boxName(bx)}: the lanes that fit it, the others say they need 128 GB` : boxName(bx));
-  if (m.MemTotal){
+  const bytes = n => Number.isSafeInteger(n) && n >= 0;
+  const reading = n => bytes(n) ? fmtGiB(n) : 'unavailable';
+  const swap = bytes(m.SwapTotal) && bytes(m.SwapFree) ? m.SwapTotal - m.SwapFree : null;
+  setText('mm-free', reading(m.MemFree));
+  setText('mm-cache', reading(m.Cached));
+  setText('mm-swap', reading(swap));
+  if (bytes(m.MemTotal) && m.MemTotal > 0 && bytes(m.MemAvailable) && m.MemAvailable <= m.MemTotal){
     const used = m.MemTotal - m.MemAvailable;
     // the colour follows headroom in gibibytes, not a percentage: a loaded lane sits past
     // 90 % by design, and an alarm that rings while all is fine teaches people to ignore it
     const kind = m.MemAvailable < 4 * GIB ? 'err' : m.MemAvailable < 9 * GIB ? 'warn' : 'ok';
     cap('mm-cap', fmtGiB(m.MemAvailable) + ' available', kind);
     setText('mm-used', fmtGiB(used) + ' of ' + fmtGiB(m.MemTotal)); setText('mm-avail', fmtGiB(m.MemAvailable));
-    setText('mm-free', Number.isSafeInteger(m.MemFree) && m.MemFree >= 0 ? fmtGiB(m.MemFree) : '…');
-    setText('mm-cache', fmtGiB(m.Cached)); setText('mm-swap', fmtGiB((m.SwapTotal || 0) - (m.SwapFree || 0)));
     push('mem', used / GIB); drawSpark($('mm-spark'), 'mem', cssVar('--brand'), m.MemTotal / GIB, {what: 'Memory used', unit: v => `${v.toFixed(1)} GiB`});
     badge('machine', m.MemAvailable < 4 * GIB ? fmtGiB(m.MemAvailable, 0) : '', m.MemAvailable < 4 * GIB ? 'err' : '');
+  } else {
+    cap('mm-cap', 'unavailable');
+    setText('mm-used', 'unavailable'); setText('mm-avail', 'unavailable');
+    badge('machine', '', '');
   }
   const cpu = d.cpu_pct || {};
   cap('cpu-cap', (cpu.cpu ?? 0).toFixed(0) + ' %', (cpu.cpu || 0) > 85 ? 'warn' : 'ok');
@@ -536,7 +544,7 @@ const BOX_PICKS = {guard: d => d.memory_guard && `memory-guard ${d.memory_guard.
       if (r.status === 401) return login();
       if (!r.ok) return say('The cache check failed (' + r.status + '). No changes made.');
       const p = await r.json().catch(() => null);
-      if (p?.state === 'busy') return say('Alzeo could not confirm the GPU is idle. Check that GPU lanes and other GPU work have stopped, no action is running and readings are current.');
+      if (p?.state === 'busy') return say('Alzeo could not confirm the box is idle. Check that GPU work and both CPU embedding lanes have stopped, no action is running and readings are current.');
       if (p?.state === 'shared') return say('Some models have shared weight files. Alzeo skips those models. No other model could be offered.');
       if (p?.state === 'occupied') return say('Model files may be in use. Check for open files or a running container with the model cache or a parent folder mounted.');
       if (p?.state === 'retry') return say('The cache check is busy or took too long. Please try again.');
@@ -584,8 +592,25 @@ const BOX_PICKS = {guard: d => d.memory_guard && `memory-guard ${d.memory_guard.
       button.removeAttribute('aria-busy');
     }
   });
-  on('job_finished', j => {
-    if (j.action !== 'release_weights') return;
+  // A new job can start before the next snapshot, so job_finished can
+  // miss a release. Adopt history on first load, then report only the
+  // newest unseen result. Keep IDs bounded like the server's JOBS_KEEP.
+  const seen = new Set();
+  let adopted = false;
+  on('job', d => {
+    if (!Array.isArray(d.recent)) return;
+    let latest = null;
+    for (let i = d.recent.length - 1; i >= 0; i--){
+      const j = d.recent[i];
+      if (j?.action !== 'release_weights' || !j.id || seen.has(j.id)) continue;
+      seen.add(j.id);
+      if (seen.size > 50) seen.delete(seen.values().next().value);
+      latest = j;
+    }
+    if (!adopted){ adopted = true; return; }
+    if (latest) report(latest);
+  });
+  function report(j){
     const r = j.result || {};
     if (r.dry_run) return say('Dry run. No pages released.');
     if (r.state === 'retry') return say('Another cache check is running. Check again when it finishes.');
@@ -596,7 +621,7 @@ const BOX_PICKS = {guard: d => d.memory_guard && `memory-guard ${d.memory_guard.
     const after = bytes(r.after) ? size(r.after) : 'unavailable';
     const note = r.state === 'checked' && r.after === r.before ? ' Linux kept these pages.' : '';
     say(lead + 'Clean file cache before ' + size(r.before) + ', after ' + after + '.' + note);
-  });
+  }
 })();
 
 function wireBox(){

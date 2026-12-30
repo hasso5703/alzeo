@@ -379,18 +379,18 @@
           <canvas class="spark tall" id="mm-spark" aria-hidden="true"></canvas>
           <dl class="facts" style="margin-top:var(--s-4)">
             <dt>Box</dt><dd class="wrap" id="mm-box">…</dd>
-            <dt>In use</dt><dd class="num" id="mm-used">…</dd>
-            <dt>Available</dt><dd class="num" id="mm-avail">…</dd>
-            <dt>Free now</dt><dd class="num" id="mm-free">…</dd>
-            <dt>Page cache</dt><dd class="num" id="mm-cache">…</dd>
-            <dt>Swap in use</dt><dd class="num" id="mm-swap">…</dd>
+            <dt>In use</dt><dd class="num" id="mm-used"><span class="mem-wait"><span class="sr">Loading</span></span></dd>
+            <dt>Available</dt><dd class="num" id="mm-avail"><span class="mem-wait"><span class="sr">Loading</span></span></dd>
+            <dt>Free now</dt><dd class="num" id="mm-free"><span class="mem-wait"><span class="sr">Loading</span></span></dd>
+            <dt>Page cache</dt><dd class="num" id="mm-cache"><span class="mem-wait"><span class="sr">Loading</span></span></dd>
+            <dt>Swap in use</dt><dd class="num" id="mm-swap"><span class="mem-wait"><span class="sr">Loading</span></span></dd>
             <dt>Floor belt</dt><dd class="wrap sent" id="mm-floor">…</dd>
             <dt>KV pool guard</dt><dd class="wrap sent" id="mm-guard">…</dd>
           </dl>
           <div class="btn-row" id="mm-review-wrap">
             <button type="button" class="btn sm" id="mm-review" aria-describedby="mm-explain">Check model cache</button>
           </div>
-          <p class="help" id="mm-explain">Linux can reuse cached RAM. With GPU lanes stopped, check whether you can release clean model pages sooner.</p>
+          <p class="help" id="mm-explain">Linux can reuse cached RAM. To check for clean pages you can release sooner, stop GPU lanes and both CPU embedding lanes first.</p>
           <p class="help" id="mm-outcome" role="status"></p>
           <details class="why" id="advice-settings">
             <summary>Machine suggestions</summary>

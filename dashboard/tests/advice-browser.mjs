@@ -40,7 +40,8 @@ function fixture() {
     const frame = () => {
       const ts = Date.now() / 1000;
       if (kind === 'gpu_heat' || withHeat) data.gpu = { ...data.gpu, heat: { kind: 'gpu_heat', temp_c: 91, margin_c: 4, cpu, gpu_at: ts } };
-      if (kind === 'weight_cache' && __cache.finished) data.job = { ...data.job, recent: [__cache.finished] };
+      if (kind === 'weight_cache' && __cache.finished) data.job = { ...data.job, recent: [__cache.finished],
+        current: { id: 'later', action: 'smoke', status: 'running', params: {}, started: ts, elapsed: 0 }, locked: true };
       const state = Object.fromEntries(Object.entries(data).map(([k, data]) => [k, { data, ts }]));
       state.job.ts -= jobDelay;
       applyCalm(state);
@@ -66,7 +67,7 @@ function cacheFixture() {
     if (url === '/api/action' && method === 'POST') {
       mock.action = JSON.parse(body);
       if (mock.refuse) return Response.json({ message: 'The cache review changed or expired. Check again in Machine.' }, { status: 409 });
-      // The next ordinary frame carries the first job ever seen in this tab.
+      // Another job is already running when the first release reaches this tab.
       const now = Date.now() / 1000;
       mock.finished = { id: 'fixture', action: 'release_weights', status: 'done', started: now, ended: now, elapsed: 0,
         result: { state: 'checked', before: 12 * GIB, after: GIB / 2 } };
@@ -420,6 +421,9 @@ export async function checkAdvice({ BASE, DESKTOP, ok, events, send, cdp, evalJs
     await check(name + ' follows the reader to Traffic', `activeView === 'traffic' && ${card}`);
     await hit('#advice-review', touch);
     await review('mm-review-wrap', null, '12.0 GiB');
+    await check(name + ' replaces the memory placeholders with readings', `__shown('mm-free')
+      && $('mm-free').innerText === fmtGiB(9 * GIB) && !document.querySelector('.mem-wait')
+      && $('mm-explain').innerText.includes('CPU embedding lanes')`);
     await key_('Tab');
     await check(name + ' puts the check next without starting it', `document.activeElement === $('mm-review')
       && !__cache.reads && !__cache.writes.length && !F.job.recent.length`);
@@ -450,7 +454,8 @@ export async function checkAdvice({ BASE, DESKTOP, ok, events, send, cdp, evalJs
     await check(name + ' submits only the latest preview after approval', `$('scrim').hidden
       && __cache.writes.join(',') === '/api/csrf,/api/action' && __cache.action?.name === 'release_weights'
       && Object.keys(__cache.action.params).join() === 'preview' && __cache.action.params.preview === '3'.repeat(24)`);
-    if (touch) await check(name + ' reports the first completed job', `__shown('mm-outcome')
+    if (touch) await check(name + ' reports a completed release while another job runs', `__shown('mm-outcome')
+      && F.job.current?.id === 'later'
       && $('mm-outcome').innerText.includes('before 12,288 MiB, after 512 MiB')`);
     else await check(name + ' explains a refusal', `!F.job.recent.length
       && $('toasts').querySelector('.toast.warn')?.innerText.includes('changed or expired')`);

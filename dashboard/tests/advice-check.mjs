@@ -43,6 +43,34 @@ async function check(body, options = {}){
 }
 
 await check(`
+  for (const id of ['mm-used','mm-avail','mm-free','mm-cache','mm-swap'])
+    expect($(id).querySelector('.mem-wait') && text(id).includes('Loading'), id + ' is waiting for its first reading');
+  const state = sample(), mem = state.machine.data.mem;
+  Object.assign(mem, {Cached:GIB, MemFree:3 * GIB});
+  applyCalm(state);
+  expect(text('mm-free') === fmtGiB(3 * GIB) && !$('mm-free').querySelector('.mem-wait'), 'first free reading replaces the placeholder');
+  mem.MemFree = 0;
+  applyCalm(state);
+  expect(text('mm-free') === fmtGiB(0), 'zero free is a reading');
+  for (const missing of [undefined, -1, null, NaN, '0']){
+    mem.MemFree = missing;
+    applyCalm(state);
+    expect(text('mm-free') === 'unavailable', 'missing values never appear as an old reading or as zero');
+  }
+  expect(text('mm-swap') === 'unavailable', 'missing swap readings are not zero');
+  Object.assign(mem, {Cached:null, SwapTotal:0, SwapFree:0});
+  applyCalm(state);
+  expect(text('mm-cache') === 'unavailable' && text('mm-swap') === fmtGiB(0), 'zero swap and missing cache differ');
+  Object.assign(mem, {Cached:0, SwapTotal:GIB, SwapFree:3 * GIB, MemAvailable:undefined});
+  applyCalm(state);
+  expect(text('mm-cache') === fmtGiB(0) && text('mm-swap') === 'unavailable', 'an inconsistent swap reading is unavailable');
+  expect(text('mm-used') === 'unavailable' && text('mm-avail') === 'unavailable', 'a missing total or available reading cannot calculate use');
+  state.machine.data.mem = {};
+  applyCalm(state);
+  for (const id of ['mm-used','mm-avail','mm-free','mm-cache','mm-swap'])
+    expect(text(id) === 'unavailable', id + ' clears a previous reading when memory data is missing');
+`);
+await check(`
   const field = $('img-prompt');
   field.focus(); field.value = 'draft';
   applyCalm(sample());
@@ -268,14 +296,18 @@ await check(`
 `);
 await check(`
   showView('machine');
-  for (const [state, needle] of [['shared','shared'],['occupied','in use'],['retry','try again'],
+  for (const [state, needle] of [['busy','CPU embedding lanes'],['shared','shared'],['occupied','in use'],['retry','try again'],
      ['unknown','verify'],['empty','256 MiB']]){
     window.__fetch = () => __response(200,{state});
     $('mm-review').click(); await __settle(); await __advance(1);
     expect(text('mm-outcome').toLowerCase().includes(needle.toLowerCase()) && $('scrim').hidden, state + ' is explained');
   }
+  let seq = 0;
+  HANDLERS.job.forEach(f => f({current:null, recent:[]}));
   function finishReview(result){
-    HANDLERS.job_finished.forEach(f => f({action:'release_weights', result}));
+    const j = {id:'review-' + (++seq), action:'release_weights', result, params:{},
+      status:'done', started:seq, ended:seq + 1, elapsed:1};
+    HANDLERS.job.forEach(f => f({current:null, recent:[j]}));
   }
   finishReview({state:'retry'});
   expect(text('mm-outcome').includes('Check again'), 'a concurrent scan is explained');
@@ -305,17 +337,40 @@ await check(`
 await check(`
   const event = {id: 'done-check', status:'done', action:'release_weights', params:{},
     started:1, ended:2, elapsed:1, result:{state:'checked', before:GIB, after:0}};
-  renderJob({current:null, recent:[]});
-  renderJob({current:null, recent:[event]});
+  HANDLERS.job.forEach(f => f({current:null, recent:[]}));
+  HANDLERS.job.forEach(f => f({current:null, recent:[event]}));
   expect(text('mm-outcome').includes('after 0 MiB'), 'first cache job is announced even with no previous history');
   setText('mm-outcome', 'unchanged');
-  renderJob({current:null, recent:[event]});
+  HANDLERS.job.forEach(f => f({current:null, recent:[event]}));
   expect(text('mm-outcome') === 'unchanged', 'the event fires only once');
+`);
+await check(`
+  const event = {id: 'released', status:'done', action:'release_weights', params:{},
+    started:1, ended:2, elapsed:1, result:{state:'checked', before:GIB, after:0}};
+  const next = {id:'next-job', status:'running', action:'smoke', params:{}, started:3, elapsed:1};
+  const frame = (current, recent) => HANDLERS.job.forEach(f => f({current, recent}));
+  frame(null, []);
+  frame(next, [event]);
+  expect(text('mm-outcome').includes('after 0 MiB'), 'report a release while the next job is running');
+  setText('mm-outcome', 'unchanged');
+  const done = {...next, ended:4, status:'done'};
+  frame(null, [done, event]);
+  expect(text('mm-outcome') === 'unchanged', 'another completion does not replay a release');
+  const again = {...event, id:'again', started:5, ended:6, result:{state:'checked', before:GIB, after:GIB}};
+  const newest = {...done, id:'newest', started:7, ended:8};
+  frame(null, [newest, again, done, event]);
+  expect(text('mm-outcome').includes('kept'), 'another completion did not hide the release');
+  const last = {...event, id:'last', started:11, ended:12, result:{state:'changed'}};
+  frame(null, [last, {...again, id:'older', started:9, ended:10}, newest, again, done]);
+  expect(text('mm-outcome').includes('expired'), 'the latest of two new releases wins');
+  setText('mm-outcome', 'done');
+  frame(null, [newest, again, done, event]);
+  expect(text('mm-outcome') === 'done', 'a delayed snapshot does not replay an old result');
 `);
 await check(`
   const previous = {id: 'previous-check', status:'done', action:'release_weights', params:{},
     started:1, ended:2, elapsed:1, result:{state:'checked', before:GIB, after:0}};
-  renderJob({current:null, recent:[previous]});
+  HANDLERS.job.forEach(f => f({current:null, recent:[previous]}));
   expect(!text('mm-outcome'), 'no notification on first sight of history');
 `);
 await check(`

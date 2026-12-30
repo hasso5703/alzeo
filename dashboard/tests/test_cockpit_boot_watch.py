@@ -173,6 +173,22 @@ class ReviewCachedWeights(Base):
         self.action.assert_not_called()
         return SimpleNamespace(params={"preview": value["preview"]})
 
+    def test_cpu_embeddings_and_gpu_transcription_block_cache_review_and_release(self):
+        from unittest.mock import patch
+        ck = self.ck
+        self.assertNotIn(ck.SPEECH_UNIT, ck._WEIGHT_UNITS)
+        for unit in (ck.EMBED_UNIT, ck.CLIPSTRAL_UNIT, ck.TRANSCRIBE_UNIT):
+            with self.subTest(unit=unit):
+                job = self.preview()
+                row = next(s for s in self.states if s["Id"] == unit)
+                with patch.dict(row, ActiveState="active", SubState="running"):
+                    self.assertEqual(ck.review_weight_cache()["state"], "busy")
+                    with ck.JOB_LOCK:
+                        ok, _, result = ck.job_release_weights(job)
+                    self.assertFalse(ok)
+                    self.assertEqual(result, {"state": "changed"})
+                    self.action.assert_not_called()
+
     def test_idle_without_optional_cards_still_checks_every_service(self):
         ck = self.ck
         engines = self.snapshot["lifecycle"]["engines"]

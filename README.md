@@ -109,7 +109,7 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
   to fit Nano's 64-character limit and restores them in replies (v1.73.11).
 - [Machine suggestions](docs/cockpit.md#machine-suggestions) can flag sustained GPU heat and
   memory safeguards worth checking. Open a card to review the setting or dismiss it.
-  With GPU lanes stopped, [check the model file cache](docs/cockpit.md#check-model-cache)
+  With GPU lanes and both CPU embedding lanes stopped, [check the model file cache](docs/cockpit.md#check-model-cache)
   and choose whether to ask Linux to release clean pages for one eligible model.
 - The [reasoning loop guard](docs/clients.md#what-the-guard-checks) checks all 17 text lanes by default
   when Chat streams reasoning separately. It also checks Messages on the 11 non-SGLang lanes.
