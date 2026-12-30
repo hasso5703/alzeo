@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.78.0 (2026-12-31): Test a text model from the cockpit
+
+In **Now → Connect a client**, choose **Test this model**. Review the
+model name and select **Send test**. Alzeo sends one request through
+this Spark's local proxy and shows the result below the button.
+
+**Test passed** means the API returned the expected model name and
+the answer contained the requested text. Check the connection from
+your client separately. With client keys enabled, the cockpit needs
+a key labelled `cockpit`.
+
+After updating, reload any open cockpit tabs to see the button.
+
 ## v1.77.1 (2026-12-30): Review stray revisions before removing them
 
 Library now checks that the revisions you confirmed still match the

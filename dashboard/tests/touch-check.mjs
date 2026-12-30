@@ -34,6 +34,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { portOf } from './localports.mjs';
 import { checkAdvice } from './advice-browser.mjs';
+import { checkProbe } from './probe-browser.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const COCKPIT = join(HERE, '..', 'cockpit.py');
@@ -232,6 +233,8 @@ async function run() {
 
   const advice = () => checkAdvice({ BASE, DESKTOP, ok, events, send, cdp, evalJs, waitFor, device, aimStill, tapXY, clickXY, key_ });
   if (process.argv.includes('--advice-only')) return advice();
+  const probe = () => checkProbe({ BASE, DESKTOP, ok, events, cdp, evalJs, waitFor, device, aimStill, tapXY, clickXY, key_ });
+  if (process.argv.includes('--probe-only')) return probe();
 
   await device(PHONES[0], true);
   await cdp('Page.navigate', { url: BASE + '/#now' });
@@ -423,6 +426,7 @@ async function run() {
     await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 0, right: 0, bottom: 0 } });
   }
 
+  await probe();
   await advice();
 }
 

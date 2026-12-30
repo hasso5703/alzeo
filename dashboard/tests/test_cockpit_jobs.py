@@ -271,6 +271,148 @@ class DiagBundleMasksTheKey(Base):
         self.assertTrue(result["ok"])
 
 
+class ReviewedModel(Base):
+    """The shortcut in Now must still address the local model the user saw."""
+
+    def setUp(self):
+        from unittest.mock import patch
+        cp = self.cp
+        model, target = 'qwen3.8-27b', 'stock'
+        self.expected = {'expect_model': model, 'expect_target': target}
+        self.engine = {'served_target': target, 'info': {'served_model_name': model}}
+        self.unit = 'qwen38-sglang.service'
+        self.boot = {self.unit: target}
+        self.states = {self.unit: 'ready'}
+        self.enterContext(patch.dict(cp.STATE, {'engine_info': {'data': self.engine}}))
+        self.enterContext(patch.dict(cp.LIFE, {'boot_target': self.boot, 'states': self.states}))
+        self.info = self.enterContext(patch.object(cp, 'collect_engine_info', return_value=self.engine))
+        self.open = self.enterContext(patch.object(cp.urllib.request, 'urlopen'))
+        self.audit = self.enterContext(patch.object(cp, 'audit'))
+
+    def ask(self):
+        return self.cp.job_smoke(self.cp.Job('smoke', None, 60, params=self.expected))
+
+    def test_an_engine_sample_from_before_this_start_is_not_offered(self):
+        cp = self.cp
+        cp.STATE['engine_info'] = {'ts': 80, 'data': self.engine}
+        cp.STATE['lifecycle'] = {'ts': 120, 'data': {'engines': {self.unit: {'elapsed': 30}}}}
+        self.assertIsNone(cp.ready_probe())
+        status, _ = cp.start_action('smoke', dict(self.expected))
+        self.assertEqual(status, 409)
+        self.open.assert_not_called()
+        cp.STATE['engine_info']['ts'] = 100
+        self.assertEqual(cp.ready_probe(), self.expected)
+
+    def test_require_the_whole_pair_and_never_echo_the_request_value(self):
+        for p in ({'expect_target': 'other'}, {'expect_model': 'other'}, dict(self.expected, extra='other'),
+                  dict(self.expected, expect_target=[]), dict(self.expected, expect_model='other\n')):
+            status, out = self.cp.start_action('smoke', p)
+            self.assertEqual(status, 400)
+            self.assertNotIn('other', str(out))
+        for p in (dict(self.expected, expect_target='other'), dict(self.expected, expect_model='other')):
+            status, out = self.cp.start_action('smoke', p)
+            self.assertEqual(status, 409)
+            self.assertNotIn('other', str(out))
+        self.audit.assert_not_called()
+        self.open.assert_not_called()
+
+    def test_recheck_at_start_and_again_before_making_a_request(self):
+        for state, booted, target in [('ready','previous','stock'), ('degraded','stock','stock'),
+                                      ('ready','stock','other'), ('ready','stock',None)]:
+            self.states[self.unit] = state
+            self.boot[self.unit] = booted
+            self.engine['served_target'] = target
+            self.assertEqual(self.cp.start_action('smoke', self.expected)[0], 409)
+            ok, _, result = self.ask()
+            self.assertFalse(ok)
+            self.assertEqual(result['reason'], 'model changed')
+        self.open.assert_not_called()
+
+    def test_every_registered_text_variant_binds_to_its_service(self):
+        cp = self.cp
+        non_text = {'image', 'image-turbo', 'image-h3', 'transcribe', 'video'}
+        units = set()
+        targets = cp.ACTIONS["switch"]["params"]["target"]
+        for target in targets + ['nonexistent']:
+            with self.subTest(target=target):
+                # The independent install-file mapping has one exception.
+                path = cp.target_unit(target)
+                unit = 'qwen38-flash.service' if path.name == 'launch-flash.sh' else path.name
+                self.states.clear()
+                self.states[unit] = 'ready'
+                self.boot[unit] = target
+                self.engine['served_target'] = target
+                self.engine['info']['served_model_name'] = 'serving-' + target
+                if target in non_text or target == 'nonexistent':
+                    self.assertIsNone(cp.ready_probe())
+                    continue
+                units.add(unit)
+                expected = dict(expect_model='serving-' + target, expect_target=target)
+                self.assertEqual(cp.ready_probe(), expected)
+                self.assertEqual(cp.ready_probe(live=True), expected)
+                self.states[unit] = 'stopping'
+                self.assertIsNone(cp.ready_probe())
+        self.assertEqual(units, set(cp.lc.ENGINE_UNITS) - {
+            'qwen38-image.service', 'qwen38-image-h3.service', 'qwen38-transcribe.service', 'qwen38-video.service'})
+
+    def test_a_missing_first_read_does_not_skip_live_verification(self):
+        self.boot.clear()
+        self.assertEqual(self.cp.ready_probe(), self.expected)
+        self.info.return_value = {'error':'temporarily unavailable'}
+        self.assertEqual(self.ask()[2]['reason'], 'model changed')
+        self.info.assert_called_once()
+        self.open.assert_not_called()
+
+    def test_the_engine_itself_must_match_before_the_request(self):
+        for info in ({'error': 'unavailable'}, dict(self.engine, served_target='other'),
+                     dict(self.engine, info={'served_model_name':'other'})):
+            self.info.return_value = info
+            ok, _, result = self.ask()
+            self.assertFalse(ok)
+            self.assertEqual(result['reason'], 'model changed')
+        self.assertEqual(self.info.call_count, 3)
+        self.states[self.unit] = 'stopped'
+        self.states['qwen38-flash.service'] = 'ready'
+        self.boot['qwen38-flash.service'] = 'stock'
+        self.assertIsNone(self.cp.ready_probe())
+        self.open.assert_not_called()
+
+    def test_reject_a_reply_from_a_different_model_or_a_stale_check(self):
+        def answer(req, timeout=None):
+            if change:
+                self.states[self.unit] = 'stopping'
+            return io.BytesIO(json.dumps({'model': replied, 'choices': [
+                {'message': {'content': 'COCKPIT-SMOKE-OK'}}]}).encode())
+        self.open.side_effect = answer
+        for change, replied in [(False, None), (False, 'different'), (True, 'qwen3.8-27b')]:
+            ok, _, result = self.ask()
+            self.assertFalse(ok)
+            self.assertEqual(result['reason'], 'model changed')
+            self.assertNotIn('reply', result)
+
+    def test_the_confirmed_job_keeps_the_review_and_sends_a_local_chat(self):
+        self.open.return_value = io.BytesIO(json.dumps({'model': 'qwen3.8-27b', 'choices': [
+            {'message': {'content': 'COCKPIT-SMOKE-OK'}}]}).encode())
+        code, out = self.cp.start_action('smoke', dict(self.expected))
+        self.assertEqual(code, 202, out)
+        self.assertTrue(self.cp.JOB_LOCK.acquire(timeout=10))
+        self.cp.JOB_LOCK.release()
+        job = self.cp.JOBS[out['job']].summary()
+        self.assertEqual(job['params'], self.expected)
+        self.assertEqual(job['status'], 'done')
+        self.assertEqual(job['result']['reply'], 'COCKPIT-SMOKE-OK')
+        self.open.assert_called_once()
+        req = self.open.call_args.args[0]
+        self.assertEqual(req.get_header('X-alzeo-here'), '1')
+        body = json.loads(req.data)
+        self.assertEqual(body['model'], self.expected['expect_model'])
+        self.assertEqual(body['messages'], [
+            {'role': 'user', 'content': 'Reply with exactly: COCKPIT-SMOKE-OK'}])
+        self.assertEqual(body['max_tokens'], 2048)
+        self.assertTrue(set(self.expected).isdisjoint(body))
+        self.assertNotIn(KEY, json.dumps(job))
+
+
 class PythonJobs(Base):
     """These jobs speak HTTP and let a connection error propagate on purpose:
     run_job is what turns any raise into a failed job with the exception named,

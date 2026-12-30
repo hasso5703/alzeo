@@ -224,8 +224,24 @@ themes.
   it says so and how to open it, with a certificate it says https, and with client keys
   on it asks for one, as the proxy then refuses any other (the cockpit's own calls, Smoke and
   Decide, go with the key labelled `cockpit`, [clients](clients.md#optional-per-client-identity-v616)).
-  Its test request reads the key
-  from its file through a descriptor, never from curl's arguments, and `claude-local`
+  **Test this model** lets you check the text model in the Model row without opening
+  a terminal. Check the name, then choose **Send test**. The cockpit sends one request
+  through this Spark's proxy. It allows up to 2,048 tokens because some models
+  reason before answering. The result appears at the bottom of the screen and
+  under the button. The cockpit supplies the key on the Spark. With client keys
+  enabled, it needs a key labelled `cockpit`.
+
+  **Test passed** means the API returned the requested model in its `model` field
+  and the answer contained `COCKPIT-SMOKE-OK`. To check a client on another
+  computer, try a prompt from that computer with its own address and key.
+
+  If the model changes during the test, wait for the Model row to settle and try again.
+  If the reply differs, read it before changing settings. A model can answer correctly
+  without following the exact wording.
+
+  The separate **Test call** copies a Bash command. On a default install it reads
+  the key from its file through a descriptor and keeps it out of curl's arguments.
+  With client keys enabled, it expects `YOUR_CLIENT_KEY` instead. `claude-local`
   sets Claude Code up for the lane that serves ([clients](clients.md)).
 - **Belts.** A host `MemAvailable` floor that aborts generations before the box
   reaches the memory edge, and a counter of the kernel's `NVRM` allocation

@@ -421,8 +421,70 @@ function apiBase(d){
   const host = any ? location.hostname.replace(/^\[(.*)\]$/, '$1') : d.bind;
   return {host, base: apiUrl(d, host)};
 }
+// Only offer the local check for a ready model whose name belongs to this lane.
+function probeTarget(){
+  const s = servingEngine();
+  if (!s || !API.d || !API.model || !API.target || !textReady() || s[1].state !== 'ready' ||
+      s[1].target !== API.target || cannotWhy('smoke')) return '';
+  const age = s[1].elapsed, sample = lastState?.engine_info?.ts, tick = lastState?.lifecycle?.ts;
+  if (Number.isFinite(age) && Number.isFinite(tick) && Number.isFinite(sample) && sample <= tick - age) return '';
+  return JSON.stringify([s[0], API.target, API.model, !!F.config.dry_run]);
+}
+function updateProbe(){
+  const button = $('api-probe'), s = servingEngine();
+  const offer = !!API.d && textReady() && !cannotWhy('smoke');
+  const why = !offer ? '' : !probeTarget() ?
+    (s[1].state === 'ready' ? 'Waiting for the model name and variant to match.' : 'Wait for the model to be ready.') : busyWhy();
+  if (!offer && document.activeElement === button) $('api-heading').focus();
+  show(button, offer);
+  button.setAttribute('aria-disabled', why ? 'true' : 'false');
+  button.title = why;
+  let note = why;
+  if (offer && !why){
+    const j = (F.job?.recent || []).find(x => x.action === 'smoke' && !x.dry_run &&
+      x.params?.expect_model === API.model && x.params?.expect_target === API.target);
+    // Job history survives an engine restart. Both times below come from
+    // this Spark, so a client clock offset cannot revive an earlier result.
+    const age = s[1].elapsed, sample = lastState?.lifecycle?.ts;
+    if (j?.ended && !j.result?.stopped && Number.isFinite(age) && Number.isFinite(sample)
+        && j.started > sample - age){
+      note = 'Last test at ' + clockTime(j.ended) + ' · ' + probeResult(j.result || {}, j.status === 'done', API.model);
+    }
+  }
+  setText('api-probe-note', note);
+  show('api-probe-note', !!note);
+  if (SHEET?.name === 'smoke') SHEET.reviewValid?.();
+}
+on('busy', updateProbe);
+$('api-probe').addEventListener('click', () => {
+  const target = probeTarget();
+  if (!target || busyWhy()) return;
+  let expired = '', notice = '';
+  function reviewValid(){
+    if (SHEET?.reviewValid !== reviewValid || SHEET.running) return false;
+    const go = $('sh-go'), status = $('sh-status'), current = probeTarget();
+    if (target !== current && !expired) expired = current ?
+      'The model or test settings changed. Cancel and review the Model row.' :
+      'The model is no longer ready for this test. Cancel and check Now.';
+    const why = expired || busyWhy();
+    if (why && document.activeElement === go) $('sh-cancel').focus();
+    go.disabled = !!why;
+    if (expired || !status.textContent || (notice && status.textContent === notice)){
+      notice = why;
+      setText(status, notice);
+      status.className = notice ? 'status err' : 'status';
+    }
+    return !why;
+  }
+  function onClose(){
+    if ($('api-probe').hidden) OPENER.sheet = $('api-heading');
+  }
+  askAction('smoke', {expect_model:API.model, expect_target:API.target}, [], {reviewValid, onClose});
+});
+
 function renderApi(){
   const d = API.d, box = $('api-facts'), row = $('api-copy');
+  updateProbe();
   if (!d || !box) return;
   const {host, base} = apiBase(d);
   // the proxy's own interface decides who can reach it, not the address this page was opened by: a page opened on

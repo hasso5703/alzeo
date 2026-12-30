@@ -1012,7 +1012,7 @@ const ACTION_PHRASE = {
   boot_off: p => `no longer start ${LANE_NAME[p.unit] || p.unit || 'a lane'} with the box`,
   switch: p => `point the boot at ${TARGET_NAME[p.target] || p.target || 'a target'}`,
   flush_cache: () => 'flush the engine cache', abort_all: () => 'abort every generation in flight',
-  smoke: () => 'run a smoke generation', diag_bundle: () => 'write a diagnostics bundle',
+  smoke: p => p?.expect_model ? 'test ' + p.expect_model + ' on this Spark' : 'run a smoke generation', diag_bundle: () => 'write a diagnostics bundle',
   fit_opencode: () => 'fit the opencode limits to this engine',
   delete_strays: () => 'delete the stray revisions from the model caches',
   delete_repo: p => `delete ${p.repo || 'a repository'} from the model cache`,
@@ -1165,7 +1165,9 @@ const EXPLAIN = {
   abort_all: () => { const u = (servingEngine() || [])[0];
     return 'Every running or queued generation stops now, and each client is cut: an agent retries its request (end its turn in the agent).'
       + (u === KOLIBRI_UNIT || isVllmTable(u) || isLlamacpp(u) || isTensorfold(u) || isDs4(u) ? ` On this lane's engine, ${isLlamacpp(u) ? 'llama.cpp' : isTensorfold(u) ? 'TensorFold' : isDs4(u) ? 'ds4-dfm-rs' : 'vLLM'}, the proxy closes each connection it relays: a generation sent to the engine straight goes on.` : ''); },
-  smoke: () => 'One real generation through the proxy, up to 2,048 tokens, the way a client uses it.',
+  smoke: p => p?.expect_model ?
+    'Send one request through the proxy on this Spark, up to 2,048 tokens. The model is asked to reply with COCKPIT-SMOKE-OK. The result appears at the bottom of the cockpit.' :
+    'One real generation through the proxy, up to 2,048 tokens, the way a client uses it.',
   diag_bundle: () => 'Saves logs, state and versions in your home folder. Alzeo masks the current API key. Keep the archive private and review any excerpt before sharing it.',
   fit_opencode: () => 'Reads the KV pool of the engine serving now and rewrites only opencode’s context and output limits, so a conversation can never outgrow it. A dated backup is written first. If the Agent server runs, it restarts to read them: a reply it is writing then is cut short.',
   clients: p => `switch-model.sh ${p.target} --clients sets the limits of ${clientsSet(TARGET_UNIT(p.target))} for ${windowOf(TARGET_UNIT(p.target))}, `
@@ -1237,7 +1239,7 @@ EXPLAIN.delete_runtime = p => {
 const TITLE = {release_weights: () => 'Release model pages from RAM?', unit: p => `${cap1(p.verb)} ${laneLabel(p.unit)}`,
   speech_boot: p => p.verb === 'enable' ? 'Start the speech lane with the box' : 'No longer start the speech lane with the box',
   boot_off: p => `No longer start ${LANE_NAME[p.unit]} with the box`, switch: p => `Point the boot at ${TARGET_NAME[p.target] || p.target}`,
-  flush_cache: () => 'Flush the engine cache', abort_all: () => 'Abort every generation in flight', smoke: () => 'Run a smoke generation',
+  flush_cache: () => 'Flush the engine cache', abort_all: () => 'Abort every generation in flight', smoke: p => p?.expect_model ? 'Test ' + p.expect_model + ' on this Spark' : 'Run a smoke generation',
   diag_bundle: () => 'Write a diagnostics bundle', fit_opencode: () => 'Fit the opencode limits',
   delete_strays: () => 'Delete the stray revisions',
   delete_repo: p => `Delete ${String(p.repo || '').split('/').pop()}`,
@@ -1250,7 +1252,7 @@ const TITLE = {release_weights: () => 'Release model pages from RAM?', unit: p =
   box_setting: p => cap1(boxSays(p.set))};
 const VERB = {release_weights: () => 'Release pages', unit: p => cap1(p.verb) + ' ' + (LANE_NAME[p.unit] || laneLabel(p.unit)),
   speech_boot: p => p.verb === 'enable' ? 'Start it with the box' : 'Stop starting it with the box', boot_off: () => 'Stop starting it with the box', switch: () => 'Point the boot', flush_cache: () => 'Flush',
-  abort_all: () => 'Abort all', smoke: () => 'Run the probe', diag_bundle: () => 'Write the bundle', fit_opencode: () => 'Fit the limits',
+  abort_all: () => 'Abort all', smoke: p => p?.expect_model ? 'Send test' : 'Run the probe', diag_bundle: () => 'Write the bundle', fit_opencode: () => 'Fit the limits',
   delete_strays: () => 'Delete them', delete_repo: p => p.lose === 'yes' ? 'Delete it anyway' : 'Delete it',
   delete_image: p => p.lose === 'yes' ? 'Delete it anyway' : 'Delete it', delete_runtime: () => 'Delete it', fetch: () => 'Download', clients: () => 'Set the clients', prepare: () => 'Build it',
   gpu_clock: p => p.cap === 'none' ? 'Lift the cap' : `Cap at ${gpuCapName(p.cap)}`,
@@ -2447,6 +2449,14 @@ function jobLog(j, lines, ended){
 }
 function describeJob(j){ return cap1(actionPhrase(j.action, j.params)) + (j.origin === 'autoheal' ? ', by the autoheal belt' : '')
   + (j.origin === 'boot' ? ', again at the cockpit’s start' : '') + (j.dry_run ? ' (dry run)' : ''); }
+function probeResult(result, ok, model){
+  if (result.reason === 'model changed') return 'Could not confirm the model. Check the Model row in Now.';
+  if (result.reason === 'no client key') return 'Test not run. The proxy uses client keys. Check the key labelled "cockpit".';
+  if (result.reason === 'busy') return 'The engine is busy. Wait for the current requests to finish.';
+  if (ok && result.ok && result.reply) return 'Test passed · ' + model + ' · ' + result.reply;
+  if (result.reply) return 'Expected COCKPIT-SMOKE-OK · Received ' + result.reply;
+  return 'No test reply. Open the log for details.';
+}
 function renderJob(d){
   F.job = d;
   const dock = $('dock'), cur = d.current, recent = (d.recent || [])[0];
@@ -2472,8 +2482,10 @@ function renderJob(d){
       dock.className = 'dock ' + (ok ? 'done' : 'failed'); $('dock-lamp').className = 'lamp ' + (ok ? 'ok' : 'err');
       setText('dock-what', describeJob(recent)); setText('dock-time', fmtDur(recent.elapsed)); show('dock-bar', false);
       const r = recent.result || {};
-      setText('dock-last', r.stopped ? 'stopped: what came is kept, and starting it again goes on from there' : r.reply ? `reply: ${r.reply}` : r.path ? `written: ${r.path}` : r.reason === 'busy' ? 'the engine refused: requests still running'
-        : ok ? (recent.argv ? `finished, exit code ${recent.rc}` : 'finished') : `failed${recent.rc != null ? ` (exit code ${recent.rc})` : ''}: open the log`);
+      const localTest = recent.action === 'smoke' && recent.params?.expect_model && !recent.dry_run && !r.stopped;
+      const testResult = localTest ? probeResult(r, ok, recent.params.expect_model) : '';
+      setText('dock-last', testResult || (r.stopped ? 'stopped: what came is kept, and starting it again goes on from there' : r.reply ? `reply: ${r.reply}` : r.path ? `written: ${r.path}` : r.reason === 'busy' ? 'the engine refused: requests still running'
+        : ok ? (recent.argv ? `finished, exit code ${recent.rc}` : 'finished') : `failed${recent.rc != null ? ` (exit code ${recent.rc})` : ''}: open the log`));
       if (JOBLINES.id !== recent.id){ JOBLINES.id = recent.id; JOBLINES.lines = []; }
       // its last lines are fetched once it ended: the running snapshot stops short of the end
       if (JOBLINES.final !== recent.id){ JOBLINES.final = recent.id; fetchJobLines(recent.id); }
@@ -2487,7 +2499,10 @@ function renderJob(d){
   renderPip();
   setText('dock-pre', jobLog(shown, JOBLINES.lines, !cur));
   const pre = $('dock-pre'); if (!pre.hidden) pre.scrollTop = pre.scrollHeight;
-  const say = cur ? `${describeJob(cur)}: running` : recent ? `${describeJob(recent)}: ${recent.status}` : '';
+  const tested = recent?.action === 'smoke' && recent.params?.expect_model && !recent.dry_run && !recent.result?.stopped;
+  const say = cur ? `${describeJob(cur)}: running` : tested ?
+    probeResult(recent.result || {}, recent.status === 'done', recent.params.expect_model) :
+    recent ? `${describeJob(recent)}: ${recent.status}` : '';
   say && sayOnce('job', say);
   applyBusy();
 }

@@ -872,6 +872,183 @@ class CopyATestIsOfferedOnlyWhenAModelIsKnown(unittest.TestCase):
         self.assertIn("$(cat /home/u/.config/qwen38/api-key)", r["copied"])
 
 
+class TestThisModel(unittest.TestCase):
+    """The shortcut in Now needs a fresh target and an explicit confirmation."""
+
+    PROBE = CopyATestIsOfferedOnlyWhenAModelIsKnown.API + r"""
+    const sends = [];
+    postJSON = async (url, body) => {
+        sends.push([url,body]);
+        return {status:202, out:{job:'probe-1',dry_run:false}};
+    };
+    const serve = (state='ready', name='qwen3.8-27b', target='stock', opts={}) =>
+        feed({config:{...CONFIG, dry_run:!!opts.dry},units:UNITS,
+              lifecycle:life({'qwen38-sglang.service':eng(state,{target:'stock'})}),
+              engine_info:{served_target:target,info:{served_model_name:name}},
+              api:{...api,client_keys:!!opts.keys}});
+    const press = () => $('api-probe').click();
+    """
+
+    def test_only_a_ready_matching_model_offers_the_check(self):
+        r = run(self, self.PROBE + r"""
+        const disabled = [], hidden = [];
+        for (const attrs of [['stopped'],['loading'],['degraded'],['wedged'],
+                             ['ready',''],['ready','old','previous'],[],[]]){
+          serve(...attrs);
+          hidden.push($('api-probe').hidden);
+          disabled.push(isOff('api-probe'));
+        }
+        await __settle();
+        report({hidden, disabled, sends, closed:$('scrim').hidden});
+        """)
+        self.assertEqual(r, {"hidden": [True, True]+[False]*6,
+                             "disabled": [False,False]+[True]*4+[False,False], "sends": [], "closed": True})
+
+    def test_a_name_from_before_a_restart_cannot_be_tested(self):
+        r = run(self, self.PROBE + r"""
+        serve();
+        const sample = wrap({lifecycle:life({'qwen38-sglang.service':eng('ready',{elapsed:30})}),
+            engine_info:{served_target:'stock',info:{served_model_name:'old'}}});
+        sample.engine_info.ts -= 60;
+        apply(sample);
+        press();
+        const stale = [$('api-probe').getAttribute('aria-disabled'), $('scrim').hidden];
+        serve();
+        report({stale, fresh:$('api-probe').getAttribute('aria-disabled'), sends});
+        """)
+        self.assertEqual(r, {'stale': ['true', True], 'fresh':'false', 'sends':[]})
+
+    def test_a_local_check_needs_confirmation_and_pins_the_reviewed_model_without_a_key(self):
+        r = run(self, self.PROBE + r"""
+        serve('ready','qwen3.8-27b','stock',{keys:true});
+        press();
+        const opened = [txt('sh-title'), txt('sh-lede'), sends.length];
+        await sheetGo();
+        report({opened, sends, closed:$('scrim').hidden});
+        """)
+        title, note, n = r["opened"]
+        self.assertIn("qwen3.8-27b", title)
+        self.assertIn("COCKPIT-SMOKE-OK", note)
+        self.assertIn("up to 2,048 tokens", note)
+        self.assertEqual(n, 0)
+        self.assertEqual(r["sends"], [["/api/action", {"name":"smoke", "params":{
+            "expect_model":"qwen3.8-27b", "expect_target":"stock"}}]])
+        self.assertTrue(r["closed"])
+
+    def test_cancel_or_changed_target_never_sends(self):
+        r = run(self, self.PROBE + r"""
+        serve('ready','qwen3.8-27b','stock',{dry:true});
+        press();
+        const note=txt('sh-lede');
+        closeSheet();
+        serve();
+        press();
+        serve('ready','another');
+        serve();
+        await sheetGo();
+        report({note, sends, blocked:$('sh-go').disabled, reason:txt('sh-status')});
+        """)
+        self.assertIn("Dry run", r["note"])
+        self.assertTrue(r["blocked"])
+        self.assertIn("changed", r["reason"])
+        self.assertEqual(r["sends"], [])
+
+    def test_going_offline_or_starting_another_job_prevents_submission(self):
+        r = run(self, self.PROBE + r"""
+        serve();
+        offline=true; applyBusy();
+        const offlineState=[isOff('api-probe'), $('api-probe').title];
+        offline=false; applyBusy();
+        press();
+        F.job={current:{action:'smoke',params:{}}};
+        await sheetGo();
+        report({offlineState,sends,status:txt('sh-status')});
+        """)
+        self.assertTrue(r["offlineState"][0])
+        self.assertIn("unreachable", r["offlineState"][1])
+        self.assertIn("running", r["status"])
+        self.assertEqual(r["sends"], [])
+
+    def test_the_result_uses_model_text_and_distinguishes_a_missing_key(self):
+        r = run(self, self.PROBE + r"""
+        serve();
+        fetchJobLines=async()=>{};
+        const view=(id,result,status='failed',dry_run=false)=>{
+          const job={id,action:'smoke',params:{expect_model:'qwen3.8-27b',expect_target:'stock'},status,rc:0,result,dry_run,
+                     elapsed:1,ended:Date.now()/1000};
+          renderJob({current:null,recent:[job]});
+          return [txt('dock-last'),$('dock-last').children.length];
+        };
+        report([view(1,{ok:true,reply:'COCKPIT-SMOKE-OK'},'done'),
+                view(2,{ok:false,reply:'<i>other text</i>'}),
+                view(3,{ok:false,reason:'no client key'}),view(4,{}),
+                view(5,{},'done',true),view(6,{reason:'busy'}),view(7,{reason:'model changed'})]);
+        """)
+        self.assertIn("Test passed", r[0][0])
+        self.assertEqual(r[1], ["Expected COCKPIT-SMOKE-OK · Received <i>other text</i>", 0])
+        self.assertIn("client keys", r[2][0])
+        self.assertIn("Open the log", r[3][0])
+        self.assertNotIn("Test passed", r[4][0])
+        self.assertIn("qwen3.8-27b", r[0][0])
+        self.assertIn("busy", r[5][0])
+        self.assertIn("Model row", r[6][0])
+
+    def test_busy_and_reconnected_while_confirming(self):
+        r = run(self, self.PROBE + r"""
+        serve();
+        press();
+        offline=true; applyBusy();
+        const paused = [$('sh-go').disabled,txt('sh-status')];
+        offline=false; applyBusy();
+        const resumed = [$('sh-go').disabled,txt('sh-status')];
+        postJSON=async()=>({status:409,out:{reasons:['Please review the lane.']}});
+        await sheetGo();
+        applyBusy();
+        const blocked=txt('sh-status');
+        report({paused,resumed,blocked});
+        """)
+        self.assertTrue(r['paused'][0])
+        self.assertIn("unreachable", r['paused'][1])
+        self.assertEqual(r['resumed'], [False, ''])
+        self.assertIn("Please review", r['blocked'])
+
+    def test_other_entry_points_keep_the_unbound_action(self):
+        r = run(self, self.PROBE + r"""
+        serve();
+        askAction('smoke', {});
+        const title=txt('sh-title');
+        await sheetGo();
+        report({sends,title});
+        """)
+        self.assertEqual(r['title'], 'Run a smoke generation')
+        self.assertEqual(r['sends'], [['/api/action', {'name':'smoke', 'params':{}}]])
+
+    def test_now_remembers_the_reviewed_result_only_for_that_model(self):
+        r = run(self, self.PROBE + r"""
+        serve();
+        fetchJobLines=async()=>{};
+        const j={id:'a',action:'smoke',params:{expect_model:'qwen3.8-27b',expect_target:'stock'},
+          status:'done',result:{ok:true,reply:'COCKPIT-SMOKE-OK'},elapsed:1,started:Date.now()/1000-60,ended:Date.now()/1000-59};
+        renderJob({current:null,recent:[j]});
+        const delivered=[txt('api-probe-note'),txt('sayer'),txt('dock-what')];
+        feed({lifecycle:life({'qwen38-sglang.service':eng('ready',{elapsed:5})})});
+        const restarted=txt('api-probe-note');
+        serve('ready','new');
+        const other=txt('api-probe-note');
+        serve('degraded');
+        press();
+        const waiting=[txt('api-probe-note'),$('scrim').hidden];
+        report({delivered,other,waiting,restarted});
+        """)
+        for text in r['delivered'][:2]:
+            self.assertIn('COCKPIT-SMOKE-OK', text)
+        self.assertIn("qwen3.8-27b", r['delivered'][2])
+        self.assertNotIn("SMOKE", r['other'])
+        self.assertNotIn("SMOKE", r['restarted'])
+        self.assertIn("ready", r['waiting'][0])
+        self.assertTrue(r['waiting'][1])
+
+
 class TheGpuProcsTableStacksOnAPhone(unittest.TestCase):
     """The Machine view's GPU processes table kept its three columns on a phone, where every other
     table of the page becomes cards or scrolls (review of v1.53.0, 2026-11-19): it had neither

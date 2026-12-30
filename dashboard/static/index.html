@@ -248,9 +248,13 @@
         </section>
         <!-- where a client sends its requests: the address, the model, the key, ready to copy (2026-10-18) -->
         <section class="panel" data-src="api,engine_info,lifecycle" id="now-api">
-          <header><h2>Connect a client</h2><span class="aside" id="api-aside"></span></header>
+          <header><h2 id="api-heading" tabindex="-1">Connect a client</h2><span class="aside" id="api-aside"></span></header>
           <dl class="facts" id="api-facts"></dl>
-          <div class="btn-row" id="api-copy"></div>
+          <div class="btn-row" id="api-actions">
+            <button type="button" class="btn sm" id="api-probe" aria-describedby="api-probe-note" hidden>Test this model</button>
+            <div class="btn-row" id="api-copy"></div>
+          </div>
+          <div class="aside" id="api-probe-note" hidden></div>
         </section>
         <section class="panel" data-src="lifecycle">
           <header><h2>Timeline</h2><span class="aside age"></span></header>

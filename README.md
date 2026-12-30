@@ -109,10 +109,15 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
    - If a different model is running (including image, video or transcription), make sure nobody is
      using it before choosing **Change lane** and selecting your text model. Switching stops the current lane.
 2. Wait for the text model to be ready. In **Connect a client**, check the **Model** row.
-   Once it shows the model you want, copy the **Test call**.
-3. Paste the command into Bash on the Spark, locally or over SSH. On a default install it reads the key
-   from its file. The command asks the model to `Say ok.` It waits for the full reply.
-   Look for the answer in the JSON field `choices[0].message.content`.
+   Once it shows the model you want, choose **Test this model**.
+3. Review the model name and choose **Send test**. When **Test passed** appears, your
+   Spark has answered through the local proxy. You can connect a client.
+   If you see **Expected** and **Received**, the model answered with different wording.
+
+Prefer the terminal? Copy the **Test call** and paste it into Bash on the Spark, locally or over SSH.
+On a default install it reads the key from its file. With [client keys](docs/clients.md) enabled,
+set `YOUR_CLIENT_KEY` first. The command asks the model to `Say ok.`
+Look for the answer in the JSON field `choices[0].message.content`.
 
 Still waiting for the model? [Follow the startup in the cockpit](docs/cockpit.md#a-start-watched).
 Ready to use your own app? [Connect a client](docs/clients.md).
@@ -125,9 +130,10 @@ Ready to use your own app? [Connect a client](docs/clients.md).
 
 **Available today**
 
+- In **Now → Connect a client**, [test your text model](#first-local-answer) through the local proxy
+  before connecting an app. Reload the cockpit after updating to see **Test this model**.
 - In [v1.77.1](https://github.com/hasso5703/alzeo/releases/tag/v1.77.1), Library rechecks the model
   revisions selected for cleanup. If that list changes before the job starts, nothing is removed.
-  Reload any open cockpit tabs after updating.
 - [Mistral 5 Nano](docs/mistral-5-nano-lane.md) has run on [Alzeo's GB10 Engine](docs/mistral-5-nano-building.md)
   since v1.70.0. [Codex CLI text sessions](docs/mistral-5-nano-lane.md#text-and-tool-results-on-the-responses-api)
   have worked through the proxy since v1.73.10. In these sessions the proxy now shortens

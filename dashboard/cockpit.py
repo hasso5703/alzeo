@@ -9906,8 +9906,55 @@ def job_abort_all(job: Job):
                   + done.get("missed", "")], {"ok": True, **done}
 
 
+def ready_probe(*, live=False):
+    """Cross-check the engine's model and variant against the ready service."""
+    if live:
+        # Only in the worker, never on the HTTP thread. Do not rely on an
+        # engine_info sample taken before a switch outside the cockpit.
+        data = collect_engine_info()
+    else:
+        with STATE_LOCK:
+            cached = STATE.get("engine_info") or {}
+            data = cached.get("data") or {}
+            lifecycle = STATE.get("lifecycle") or {}
+    model = (data.get("info") or {}).get("served_model_name")
+    target = data.get("served_target")
+    if not all(isinstance(s, str) and s and s.isprintable() for s in (model, target)):
+        return None
+    # The sampler for engine_info runs less often than lifecycle. The unit
+    # file may already have been rewritten for the next start.
+    if target not in ACTIONS["switch"]["params"]["target"]:
+        return None
+    lane = target_lane(target)
+    if lane in ("image", "image-h3", "transcribe", "video"):
+        return None
+    # target_unit() identifies a configuration file, e.g. launch-flash.sh.
+    # A missed first unit read can leave boot_target empty. The worker
+    # always confirms the live target before sending, even in that case.
+    unit = UNIT_OF_LANE[lane]
+    if not live:
+        # The same unit and variant can start again between engine samples.
+        engines = (lifecycle.get("data") or {}).get("engines") or {}
+        age = (engines.get(unit) or {}).get("elapsed")
+        ts, sample = lifecycle.get("ts"), cached.get("ts")
+        if age is not None and ts is not None and sample is not None and sample <= ts - age:
+            return None
+    with LIFE_LOCK:
+        booted = LIFE.get("boot_target", {}).get(unit)
+        if LIFE.get("states", {}).get(unit) != "ready" or (booted and booted != target):
+            return None
+    return {"expect_model": model, "expect_target": target}
+
+
+PROBE_CHANGED = "The model is no longer ready on this variant. Check the Model row in Now and try again."
+
+
 def job_smoke(job: Job):
-    model = served_model_name()
+    # The original action without parameters still tests whatever serves.
+    expected = job.params.get("expect_model")
+    if expected and (job.params != ready_probe() or job.params != ready_probe(live=True)):
+        return False, [PROBE_CHANGED], {"ok": False, "reason": "model changed"}
+    model = expected or served_model_name()
     job.append(f"canary through the proxy {PROXY_BASE}, model {model}, up to 2048 tokens")
     # 2048 tokens, not 200: a lane that reasons before its answer whatever enable_thinking says spends its budget there
     # first. The Inkling 2 Mini lane, whose template reads no enable_thinking, took up to 159 of the 200 on this very
@@ -9927,8 +9974,10 @@ def job_smoke(job: Job):
                                   "Authorization": f"Bearer {key}"})
     t0 = time.time()
     out = json.loads(urllib.request.urlopen(req, timeout=280, **PROXY_TLS).read())
+    if expected and (job.params != ready_probe() or out.get("model") != model):
+        return False, ["Could not confirm the requested model on this Spark."], {"ok": False, "reason": "model changed"}
     txt = (out["choices"][0]["message"].get("content") or "").strip()
-    ok = "SMOKE-OK" in txt
+    ok = ("COCKPIT-SMOKE-OK" if expected else "SMOKE-OK") in txt
     return ok, [f"reply in {time.time() - t0:.1f} s: {txt[:120]!r}",
                 "smoke OK: the proxy, the engine and the chat template all answer" if ok
                 else "smoke FAILED: the engine answered but not with the expected marker"], \
@@ -11328,6 +11377,15 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
     if extra and name != "switch":
         return 400, {"error": f"invalid {'boot setting' if 'boot' in extra else 'Nano settings' if 'nano_boot' in extra else 'Muse Glimmer settings'}"}
     clean.update(extra)
+    if name == "smoke" and ("expect_model" in params or "expect_target" in params):
+        if set(params) != {"expect_model", "expect_target"} or not all(
+                isinstance(s, str) and s and s.isprintable() for s in params.values()):
+            return 400, {"error": "expect_model and expect_target must be supplied together"}
+        # Compare with server-owned values before they can enter a job or the audit.
+        ready = ready_probe()
+        if params != ready:
+            return 409, {"error": "blocked", "reasons": [PROBE_CHANGED], "message": PROBE_CHANGED}
+        clean.update(ready)
     if name == "unit" and clean["unit"] == AGENT_UNIT and (CONFIG_DIR / "opencode.off").exists():
         return 409, {"error": "OpenCode integration is off. Re-enable with ./install.sh --with-opencode."}
     if name == "unit" and clean["verb"] in ("enable", "disable") and clean["unit"] not in ENABLE_UNITS:
