@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.77.0 (2026-12-30) · Machine suggestions and model file cache
+## v1.77.0 (2026-12-30): Machine suggestions and model file cache
 
 The cockpit can suggest a clock limit after sustained GPU heat or flag
 a memory safeguard worth checking. Select **Review** to see the setting.
