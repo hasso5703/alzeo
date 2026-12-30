@@ -10074,6 +10074,8 @@ def job_delete_strays(job: Job):
     ref names (registry_snapshot and registry.deletion_plan). For each, the blobs only it
     links to, then its snapshot folder (the links, never what they point at), planned again
     just before; what the scan keeps is said, with why."""
+    unreadable = []
+    units = _lane_unit_texts(onerror=unreadable.append)
     reg = registry_snapshot(max_age=0.0)
     if not job.params.get("preview") or reg.get("stray_preview") != job.params["preview"]:
         return False, ["The selection changed. Scan Library again and review the revisions."], {
@@ -10088,9 +10090,6 @@ def job_delete_strays(job: Job):
             if "refused" in d:
                 lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: {d['refused']}")
                 continue
-            if kept_for([m["repo_id"]]):
-                lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: check library-keep")
-                continue
             plan = rg.deletion_plan(Path(m["cache"]) / "hub" / ("models--" + m["repo_id"].replace("/", "--")),
                                     r["rev"])
             if "refused" in plan:
@@ -10100,6 +10099,20 @@ def job_delete_strays(job: Job):
             # deletion was skipped we must never take an unreviewed blob.
             if plan["bytes"] != d.get("bytes") or plan["fingerprint"] != d.get("fingerprint"):
                 lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: files changed, scan again")
+                continue
+            # The job lock does not serialize edits from the terminal. The
+            # inventory and even this row's file walk can take time. Recheck
+            # the readers after both, without reusing a cached selection.
+            read = read_pins(tries=1)
+            if read["missed"] or read["pins"] != reg["pins"]:
+                lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: pins changed or unreadable, scan again")
+                continue
+            if kept_for([m["repo_id"]]):
+                lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: check library-keep")
+                continue
+            current = _lane_unit_texts(onerror=unreadable.append)
+            if unreadable or current != units or any(r["rev"] in text for text in current):
+                lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: lane configuration changed or unreadable, scan again")
                 continue
             removed = 0
             try:
@@ -11855,6 +11868,12 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
         # What the models view's delete would free for each stray revision, or why it keeps
         # it (an installed unit or launcher names it, or a ref does): job_delete_strays acts
         # on exactly this, scanned again.
+        if _lane_unit_texts(onerror=missed_unit) != units:
+            # The cache list or the partition served may have changed since
+            # the start of the scan. Discard conclusions tied to that read.
+            missed_units = missed_root = True
+            for target in targets:
+                target["state"] = "unknown"
         named = "\n".join(units)
         claimed = set()
         for m in models:

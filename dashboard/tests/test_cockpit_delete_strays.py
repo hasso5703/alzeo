@@ -387,6 +387,92 @@ class Delete(unittest.TestCase):
         self.assertEqual(self.act()[1]["result"]["deleted"], 1)
         self.assertTrue((self.repo / "snapshots" / self.pinned / "config.json").is_file())
 
+    def _after_plan(self, change):
+        from unittest import mock
+        params = {"preview": self.cp.registry_snapshot(max_age=0.0)["stray_preview"]}
+        plan, seen = self.cp.rg.deletion_plan, []
+
+        def recheck(repo, rev):
+            result = plan(repo, rev)
+            if rev == self.stray:
+                seen.append(rev)
+                if len(seen) == 2:
+                    change()
+            return result
+
+        with mock.patch.object(self.cp.rg, "deletion_plan", recheck):
+            code, job = self.act(params)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(code, 202)
+        self.assertEqual(job["result"]["deleted"], 0, job)
+        self.assertEqual((self.repo / "snapshots" / self.stray / "w.safetensors").read_bytes(), b"y" * 20)
+        return " ".join(job["lines"])
+
+    def test_editing_a_launcher_during_the_job_scan_withdraws_its_revision(self):
+        from unittest import mock
+        params = {"preview": self.cp.registry_snapshot(max_age=0.0)["stray_preview"]}
+        scan = self.cp.rg.scan_hf_cache
+
+        def edit(*args, **kwargs):
+            result = scan(*args, **kwargs)
+            self.unit.write_text(f"ExecStart=/bin/model --revision {self.stray}\n")
+            return result
+
+        with mock.patch.object(self.cp.rg, "scan_hf_cache", edit):
+            code, job = self.act(params)
+        self.assertEqual(code, 202)
+        self.assertEqual(job["result"]["deleted"], 0, job)
+        self.assertTrue((self.repo / "snapshots" / self.stray / "w.safetensors").is_file())
+        self.assertTrue(any("changed" in line for line in job["lines"]))
+
+    def test_recheck_units_after_the_last_file_plan(self):
+        lines = self._after_plan(lambda: self.unit.write_text(f"ExecStart=/bin/model --revision {self.stray}\n"))
+        self.assertIn("lane", lines)
+
+    def test_a_late_partial_unit_write_cannot_drop_protection(self):
+        lines = self._after_plan(lambda: self.unit.write_bytes(b"ExecStart=\xff"))
+        self.assertIn("lane", lines)
+
+    def test_library_keep_added_during_file_planning_also_protects_the_revision(self):
+        path = self.cp.CONFIG_DIR / "library-keep"
+        self.addCleanup(path.unlink, missing_ok=True)
+        lines = self._after_plan(lambda: path.write_text(f"{DSPARK} # kept locally\n"))
+        self.assertIn("library-keep", lines)
+
+    def test_a_pin_that_changes_while_planning_a_row_keeps_it(self):
+        from unittest import mock
+        normal = self.cp.read_pins
+        late = []
+
+        def changed(*args, **kwargs):
+            result = normal(*args, **kwargs)
+            if late:
+                result["pins"]["DRAFT_REV"] = self.stray
+            return result
+
+        with mock.patch.object(self.cp, "read_pins", changed):
+            lines = self._after_plan(lambda: late.append(True))
+        self.assertIn("pins changed", lines)
+
+    def test_a_lane_change_between_rows_is_seen_on_the_next_revision(self):
+        from unittest import mock
+        snap = self.repo / "snapshots" / ("d" * 40)
+        snap.mkdir()
+        (snap / "extra").write_bytes(b"second")
+        original = self.cp.audit
+
+        def edit(event):
+            original(event)
+            if event.get("kind") == "revision_deleted":
+                self.unit.write_text(f"ExecStart=/bin/model --revision {snap.name}\n")
+
+        with mock.patch.object(self.cp, "audit", edit):
+            code, job = self.act()
+        self.assertEqual((code, job["result"]["deleted"]), (202, 1), job)
+        self.assertEqual(job["result"]["bytes"], 20)
+        self.assertTrue(any("lane configuration" in line for line in job["lines"]))
+        self.assertEqual((snap / "extra").read_bytes(), b"second")
+
     def test_a_partial_second_scan_keeps_the_whole_revision(self):
         # The preview succeeded. A sibling snapshot becomes unreadable
         # when the job checks again, before it unlinks any files.
