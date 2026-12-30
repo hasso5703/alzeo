@@ -103,8 +103,10 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 **Get your first reply**
 
-1. Open the cockpit and enter the sign-in code. In **Now**, wait for the text model to be ready.
+1. Open the cockpit and enter the sign-in code. In **Now**, wait for a text model to be ready.
    If you see **Nothing is serving**, choose **Load a lane** and select a text model.
+   If an image, video or transcription lane is active, make sure nobody is still using it.
+   Choose **Change lane** and select a text model. Switching stops the current lane.
 2. In **Connect a client**, check the **Model** row. Once it shows the model you want, copy the **Test call**.
 3. Paste the command into Bash on the Spark, locally or over SSH. On a default install it reads the key
    from its file. The command asks the model to `Say ok.` It waits for the full reply.
