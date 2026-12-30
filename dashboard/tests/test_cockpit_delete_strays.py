@@ -473,6 +473,74 @@ class Delete(unittest.TestCase):
         self.assertTrue(any("lane configuration" in line for line in job["lines"]))
         self.assertEqual((snap / "extra").read_bytes(), b"second")
 
+    def _after_protection_read(self, change):
+        from unittest import mock
+        params = {"preview": self.cp.registry_snapshot(max_age=0.0)["stray_preview"]}
+        original = self.cp.kept_for
+        seen = []
+
+        def observe(names, *args, **kwargs):
+            result = original(names, *args, **kwargs)
+            # The job reads the current keep file. The inventory passes
+            # its already loaded keep list instead.
+            if names == [DSPARK] and not args and not kwargs:
+                seen.append(names)
+                if len(seen) == 1:
+                    change()
+            return result
+
+        with mock.patch.object(self.cp, "kept_for", observe):
+            code, job = self.act(params)
+        self.assertTrue(seen, job)
+        self.assertEqual(code, 202)
+        self.assertEqual(job["result"]["deleted"], 0, job)
+        self.assertEqual(job["result"]["bytes"], 0)
+        return self.repo / "snapshots" / self.stray / "w.safetensors"
+
+    def test_ref_added_while_rechecking_protections_keeps_the_snapshot(self):
+        def new_ref():
+            (self.repo / "refs").mkdir()
+            (self.repo / "refs" / "main").write_text(self.stray)
+
+        file = self._after_protection_read(new_ref)
+        self.assertEqual(file.read_bytes(), b"y" * 20)
+
+    def test_blob_replaced_while_rechecking_protections_is_not_unlinked(self):
+        def replace():
+            blob = self.repo / "blobs" / "bbbb-w.safetensors"
+            new = blob.with_suffix(".incoming")
+            new.write_bytes(b"z" * 20)
+            new.replace(blob)
+
+        file = self._after_protection_read(replace)
+        self.assertEqual(file.read_bytes(), b"z" * 20)
+
+    def test_video_unit_missing_then_unreadable_never_confirms_default_partition(self):
+        from unittest import mock
+        pin = self.cp.TARGET_PIN["video"]
+        repo = self.cp.rg.PIN_MODELS[pin]
+        rev = self.cp.read_pins()["pins"][pin]
+        part = self.hub / ("models--" + repo.replace("/", "--")) / "snapshots" / rev / "FL2VA"
+        part.mkdir(parents=True)
+        (part / "model.safetensors").write_bytes(b"fl2va")
+        unit = self.tmp / "video-appearing.service"
+        real = Path.read_text
+        reads = []
+
+        def changing(path, *args, **kwargs):
+            if path == unit:
+                reads.append(path)
+                if len(reads) > 1:
+                    raise PermissionError("could not read new unit")
+            return real(path, *args, **kwargs)
+
+        with (mock.patch.object(self.cp, "VIDEO_UNIT_PATH", unit),
+              mock.patch.object(Path, "read_text", changing)):
+            data = self.cp.registry_snapshot(max_age=0.0)
+        self.assertGreaterEqual(len(reads), 2)
+        self.assertTrue(data["unit_scan_incomplete"])
+        self.assertEqual(next(t["state"] for t in data["targets"] if t["target"] == "video"), "unknown")
+
     def test_a_partial_second_scan_keeps_the_whole_revision(self):
         # The preview succeeded. A sibling snapshot becomes unreadable
         # when the job checks again, before it unlinks any files.

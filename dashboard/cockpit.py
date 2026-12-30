@@ -10068,6 +10068,18 @@ def _stray_preview(models: list) -> str:
     return hashlib.sha256(json.dumps(offered).encode()).hexdigest()
 
 
+def _reviewed_revision_plan(model: dict, revision: dict) -> dict:
+    """Compare this step against the preview, even if an earlier row was skipped."""
+    repo = Path(model["cache"]) / "hub" / ("models--" + model["repo_id"].replace("/", "--"))
+    plan = rg.deletion_plan(repo, revision["rev"])
+    if "refused" in plan:
+        return plan
+    reviewed = revision["delete"]
+    if any(plan[field] != reviewed.get(field) for field in ("bytes", "fingerprint")):
+        return {"refused": "files changed, scan again"}
+    return plan
+
+
 def job_delete_strays(job: Job):
     """Every stray revision the scan offers to delete, scanned again now: a revision of a
     managed repo, in a cache a lane reads, that no pin, no installed unit or launcher and no
@@ -10090,15 +10102,9 @@ def job_delete_strays(job: Job):
             if "refused" in d:
                 lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: {d['refused']}")
                 continue
-            plan = rg.deletion_plan(Path(m["cache"]) / "hub" / ("models--" + m["repo_id"].replace("/", "--")),
-                                    r["rev"])
+            plan = _reviewed_revision_plan(m, r)
             if "refused" in plan:
                 lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: {plan['refused']}")
-                continue
-            # Compare with this step of the preview. Even if an earlier
-            # deletion was skipped we must never take an unreviewed blob.
-            if plan["bytes"] != d.get("bytes") or plan["fingerprint"] != d.get("fingerprint"):
-                lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: files changed, scan again")
                 continue
             # The job lock does not serialize edits from the terminal. The
             # inventory and even this row's file walk can take time. Recheck
@@ -10113,6 +10119,14 @@ def job_delete_strays(job: Job):
             current = _lane_unit_texts(onerror=unreadable.append)
             if unreadable or current != units or any(r["rev"] in text for text in current):
                 lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: lane configuration changed or unreadable, scan again")
+                continue
+            # A download can add a ref or replace a blob while the
+            # protection files are being read. Use only a fresh plan
+            # matching the reviewed files. External writers do not take
+            # the cockpit lock, so this is not an atomic filesystem snapshot.
+            plan = _reviewed_revision_plan(m, r)
+            if "refused" in plan:
+                lines.append(f"kept {m['repo_id']} {r['rev'][:10]}: {plan['refused']}")
                 continue
             removed = 0
             try:
@@ -11868,7 +11882,11 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
         # What the models view's delete would free for each stray revision, or why it keeps
         # it (an installed unit or launcher names it, or a ref does): job_delete_strays acts
         # on exactly this, scanned again.
-        if _lane_unit_texts(onerror=missed_unit) != units:
+        # The flattened text uses "" both for absent and unreadable.
+        # Only the per-path view keeps those states distinct.
+        current_units = {}
+        _lane_unit_texts(onerror=missed_unit, by_path=current_units)
+        if current_units != unit_texts:
             # The cache list or the partition served may have changed since
             # the start of the scan. Discard conclusions tied to that read.
             missed_units = missed_root = True
