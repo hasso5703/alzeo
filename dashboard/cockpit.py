@@ -11856,6 +11856,7 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
         # it (an installed unit or launcher names it, or a ref does): job_delete_strays acts
         # on exactly this, scanned again.
         named = "\n".join(units)
+        claimed = set()
         for m in models:
             repo_dir = Path(m["cache"]) / "hub" / ("models--" + m["repo_id"].replace("/", "--"))
             earlier = set()
@@ -11887,7 +11888,7 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
                 if r["rev"] in named:
                     r["delete"] = {"refused": "an installed unit or launcher names it"}
                     continue
-                r["delete"] = rg.revision_preview(repo_dir, r["rev"], earlier)
+                r["delete"] = rg.revision_preview(repo_dir, r["rev"], earlier, claimed)
                 if "refused" not in r["delete"]:
                     earlier.add(r["rev"])
         data = {"pins": pins, "managed_repos": sorted(set(rg.PIN_MODELS.values())), "caches": caches,

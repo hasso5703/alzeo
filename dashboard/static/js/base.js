@@ -1484,7 +1484,7 @@ async function sheetGo(){
     }
     if (name === 'delete_strays' && r.status === 409 && r.out.preview_expired){
       SHEET.running = false; closeSheet(); toast(r.out.message, 'warn');
-      resetStrays(); scanRegistry(true);
+      scanRegistry(true, true);
       return;
     }
     if (r.status === 409 && r.out.reasons){ $('sh-status').className = 'status err'; setText('sh-status', 'Blocked: ' + r.out.reasons.join('; ')); }

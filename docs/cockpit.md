@@ -294,9 +294,10 @@ themes.
   frees, or why it stays (a ref names it, and a load by name reads it), and one button
   deletes the ones it offers, after a sheet that names each. The estimate counts
   local files and blobs used only by the selected revisions, once each.
-  Files shared by the selection count toward the last revision that uses them.
-  The space actually recovered
-  depends on the filesystem. The page sends a fingerprint of the selection.
+  A shared blob counts toward the last revision that links to it. When two
+  revisions would delete different hard links to the same file, Library offers
+  the first and explains why it kept the other. Scan again after deletion to
+  review the remaining link. The space actually recovered depends on the filesystem. The page sends a fingerprint of the selection.
   The cockpit scans again before it starts. If the selection has changed, it
   deletes nothing. Close the sheet and review the new scan. A revision can also
   be skipped during the job if its files or references change. Rescan to

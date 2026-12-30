@@ -815,12 +815,17 @@ function checkStrayReview(){
   if (SHEET?.name === 'delete_strays') SHEET.reviewValid?.();
 }
 function resetStrays(){
+  const move = document.activeElement === $('reg-del');
   REG_STRAYS.preview = null;
   $('reg-del').hidden = true;
   LOADED.registry = false;
   checkStrayReview();
+  return move;
 }
-async function scanRegistry(fresh = true){
+async function scanRegistry(fresh = true, expired = false){
+  // Hiding the opener of an expired sheet can move focus to the body
+  // before the reply arrives. Respect a user who moved on in the meantime.
+  const restore = expired && resetStrays();
   const b = $('reg-btn'); setText(b, 'Scanning…'); setOff(b, 'Scanning: wait for it to finish.');
   // drawn again (a Delete done, a Download, a Rescan), the tables give the focus back to the button that held it, or to
   // the Scan when its row is gone (review of v1.64.1: after a Delete, the focus the sheet gave back fell to the page's top).
@@ -931,8 +936,12 @@ async function scanRegistry(fresh = true){
     const issues = [readProblem, ...(d.partial || [])].filter(Boolean);
     setText('reg-age', issues.length ? 'Scan incomplete. ' + issues.join(', ') + '. Check and rescan.'
       : 'scanned ' + new Date().toLocaleTimeString([], {hour12: false}));
-  }catch(e){ resetStrays(); setText(b, 'Retry'); setText('reg-age', 'scan failed: ' + e.message); }
-  finally{ setOff(b, ''); if (lost) b.focus({preventScroll: true}); }
+  }catch(e){ lost = resetStrays() || lost; setText(b, 'Retry'); setText('reg-age', 'scan failed: ' + e.message); }
+  finally{
+    setOff(b, '');
+    const active = document.activeElement;
+    if (lost || (restore && (!active || active === document.body || active === $('reg-del')))) b.focus({preventScroll: true});
+  }
 }
 async function checkUpstream(){
   const b = $('up-btn'); setText(b, 'Checking…'); setOff(b, 'Checking the pins: wait for it to finish.');

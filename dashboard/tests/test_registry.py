@@ -224,6 +224,28 @@ class CompleteForWhatTheLaneServes(unittest.TestCase):
         (s / "model_index.json").write_text("{}")
         return s
 
+    def test_strict_check_ignores_only_partitions_excluded_by_the_lane(self):
+        import os
+        from unittest import mock
+        snap = self.snap({"FL2VA": True, "Ref2VA": False})
+        excluded = snap / "Ref2VA"
+        real_scan = os.scandir
+        blocked = []
+
+        def cannot_read(path):
+            if path == excluded or str(path) == str(excluded):
+                blocked.append(str(path))
+                raise PermissionError("test only")
+            return real_scan(path)
+
+        with mock.patch.object(os, "scandir", cannot_read):
+            allow = ["FL2VA/*", "model_index.json", "scheduler/*", "*.md", "LICENSE*"]
+            self.assertTrue(rg.snapshot_complete(snap, allow, onerror=rg.raise_unreadable))
+            self.assertFalse(blocked)
+            for patterns in (None, ["Ref2VA/"], ["*/transformer/*"], ["R[e]f2VA/*"], ["*.safetensors"]):
+                with self.subTest(patterns=patterns), self.assertRaises(PermissionError):
+                    rg.snapshot_complete(snap, patterns, onerror=rg.raise_unreadable)
+
     def ckpt_fetch(self):
         import importlib.util, types
         saved = sys.modules.get("huggingface_hub")

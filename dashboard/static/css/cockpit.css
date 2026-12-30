@@ -1231,7 +1231,7 @@ button.bay.fresh:hover{border-color:var(--bay-soon-border)}
   padding:var(--s-6); display:flex; flex-direction:column; gap:var(--s-4); animation:pop .28s var(--ease) both}
 @keyframes pop{from{opacity:0; transform:translateY(10px) scale(.985)}}
 .sheet h2{font-size:var(--t-20); font-weight:600; line-height:1.25}
-.sheet .lede{color:var(--fg-2); white-space:pre-line}
+.sheet .lede{color:var(--fg-2); white-space:pre-line; overflow-wrap:anywhere}
 .sheet .nano-plan{min-width:0; margin:0; padding:var(--s-4); display:grid; gap:var(--s-3);
   border:1px solid var(--control-border); border-radius:var(--r-ctl); background:color-mix(in srgb, var(--fg-1) 3%, transparent)}
 .nano-plan legend{padding:0 6px; font-size:var(--t-14); font-weight:600; color:var(--fg-1)}

@@ -5,6 +5,7 @@ kept, and said. The action takes no parameter: the page sends no name and no pat
 action's parameters stay a closed set. The cockpit runs live here (not dry run), on a Hugging
 Face cache of the test's own."""
 import importlib.util
+import json
 import os
 import shutil
 import sys
@@ -238,6 +239,47 @@ class Delete(unittest.TestCase):
         self.assertEqual(result["result"]["bytes"], 20)
         self.assertFalse((self.repo / "blobs" / "bbbb-w.safetensors").exists())
         self.assertTrue((snaps / self.pinned / "config.json").is_file())
+
+    def test_group_defers_another_name_of_an_inode_until_its_link_count_is_current(self):
+        other = "c" * 40
+        snap = self.repo / "snapshots" / other
+        snap.mkdir()
+        original = self.repo / "blobs" / "bbbb-w.safetensors"
+        (self.repo / "blobs" / "cccc-w").hardlink_to(original)
+        (snap / "w").symlink_to("../../blobs/cccc-w")
+        view = self.cp.registry_snapshot(max_age=0.0)
+        rows = next(m for m in view["models"] if m["repo_id"] == DSPARK)["revisions"]
+        offered = [r["delete"]["bytes"] for r in rows if "bytes" in r.get("delete", {})]
+        self.assertEqual(offered, [0])
+        later = next(r["delete"] for r in rows if r["rev"] == other)
+        self.assertIn("hard link", later["refused"])
+        self.assertNotIn("hardlinks", json.dumps(view))
+        code, result = self.act({"preview": view["stray_preview"]})
+        self.assertEqual((code, result["result"]["deleted"]), (202, 1), result)
+        self.assertEqual(result["result"]["bytes"], 0)
+        self.assertFalse(original.exists())
+        self.assertEqual((snap / "w").read_bytes(), b"y" * 20)
+        code, result = self.act()
+        self.assertEqual((code, result["result"]["deleted"]), (202, 1), result)
+        self.assertEqual(result["result"]["bytes"], 20)
+        self.assertFalse(snap.exists())
+
+    def test_group_defers_a_snapshot_file_hardlinked_to_an_earlier_blob(self):
+        snap = self.repo / "snapshots" / ("c" * 40)
+        snap.mkdir()
+        (snap / "extra").hardlink_to(self.repo / "blobs" / "bbbb-w.safetensors")
+        # A separate revision is still safe to include in this batch.
+        independent = self.repo / "snapshots" / ("d" * 40)
+        independent.mkdir()
+        (independent / "extra").write_bytes(b"other")
+        view = self.cp.registry_snapshot(max_age=0.0)
+        rows = next(m for m in view["models"] if m["repo_id"] == DSPARK)["revisions"]
+        self.assertIn("hard link", next(r for r in rows if r["rev"] == snap.name)["delete"]["refused"])
+        code, result = self.act({"preview": view["stray_preview"]})
+        self.assertEqual((code, result["result"]["deleted"]), (202, 2), result)
+        self.assertEqual(result["result"]["bytes"], 5)
+        self.assertTrue((snap / "extra").is_file())
+        self.assertFalse(independent.exists())
 
     def test_group_keeps_a_shared_blob_needed_by_a_ref(self):
         snaps = self.repo / "snapshots"

@@ -1060,14 +1060,35 @@ class TheModelsViewDeletesOnlyWhatItMay(unittest.TestCase):
           if (url === '/api/action'){ posts++; return __response(409, {message: 'Review again', preview_expired: true}); }
           return previous(url, init);
         };
-        $('reg-del').click(); await __settle();
+        $('reg-del').focus(); $('reg-del').click(); await __settle();
         $('sh-go').click(); await __settle(); await __settle();
-        const closed = $('scrim').hidden;
+        const closed = $('scrim').hidden, focused = document.activeElement === $('reg-btn');
         $('reg-del').click(); await __settle();
-        report({posts, scans, closed, button: txt('reg-del'), sheet: txt('sh-lede')});""" % json.dumps(later))
+        report({posts, scans, closed, focused, button: txt('reg-del'), sheet: txt('sh-lede')});""" % json.dumps(later))
         self.assertEqual((r["posts"], r["scans"], r["closed"]), (1, 1, True))
+        self.assertTrue(r["focused"])
         self.assertIn("2 stray revisions", r["button"])
         self.assertIn("cccccccccc", r["sheet"])
+
+    def test_stray_focus_returns_once_the_scan_is_idle_and_respects_a_move(self):
+        r = self.scan(self.REG, r"""
+        const b = $('reg-btn'), was = b.focus.bind(b), states = [];
+        b.focus = o => { states.push([b.textContent, b.getAttribute('aria-disabled')]); was(o); };
+        const activate = () => { $('reg-del').hidden = false; $('reg-del').focus(); };
+        __fetch = async () => __response(200, {models: []});
+        activate(); await scanRegistry();
+        __fetch = async () => __response(503, {});
+        activate(); await scanRegistry();
+        let reply;
+        __fetch = url => url.startsWith('/api/registry')
+          ? new Promise(done => { reply = () => done(__response(200, {models: []})); })
+          : new Promise(() => {});
+        activate(); const waiting = scanRegistry(true, true); await __settle();
+        $('rcp-btn').focus(); reply(); await waiting;
+        report({states, focus: document.activeElement.id});
+        """)
+        self.assertEqual(r["states"], [["Rescan", None], ["Retry", None]])
+        self.assertEqual(r["focus"], "rcp-btn")
 
     def test_a_failed_refresh_disables_stale_deletion_until_retry(self):
         r = self.scan(self.REG, r"""

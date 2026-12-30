@@ -220,6 +220,29 @@ def nano_snapshot(root, *, onerror=None):
         return False
 
 
+def _checkpoint_prefixes(allow):
+    """Literal prefixes of patterns that could name a file we check below a directory.
+
+    fnmatch '*' can cross '/'. A pattern like '*.md' covers every folder
+    but no checkpoint file. Keep uncertain globs, including character sets.
+    """
+    endings = (".safetensors.index.json", ".safetensors", "config.json", ".gguf")
+    for pattern in allow:
+        pieces = re.split(r"[*?\[\]]", pattern + "*" if pattern.endswith("/") else pattern)
+        if any(end.endswith(pieces[-1]) or pieces[-1].endswith(end) for end in endings):
+            yield pieces[0]
+
+
+def _checkpoint_files(snap, allow):
+    prefixes = tuple(_checkpoint_prefixes(allow)) if allow else ("",)
+
+    def visit(folder):
+        head = folder.relative_to(snap).as_posix() + "/"
+        return any(prefix.startswith(head) or head.startswith(prefix) for prefix in prefixes)
+
+    return [p for p, _ in _cache_entries(snap, visit) if allowed(p.relative_to(snap).as_posix(), allow)]
+
+
 def snapshot_complete(snap: Path, allow=None, *, onerror=None) -> bool:
     """Every weight file each of the snapshot's indexes names is in it (a file appears there
     only once its blob is whole): the root index of a checkpoint, or one per component in a
@@ -234,10 +257,11 @@ def snapshot_complete(snap: Path, allow=None, *, onerror=None) -> bool:
         return nano_snapshot(snap, onerror=onerror)
     # rglob can silently skip a directory it cannot list. A strict inventory
     # must see every index before reporting a complete checkpoint.
+    files = None
     if onerror:
         try:
-            indexes = [p for p, _ in _cache_entries(snap) if p.name.endswith(".safetensors.index.json")
-                       and allowed(p.relative_to(snap).as_posix(), allow)]
+            files = _checkpoint_files(snap, allow)
+            indexes = [p for p in files if p.name.endswith(".safetensors.index.json")]
         except OSError as exc:
             onerror(exc)
             return False
@@ -245,9 +269,9 @@ def snapshot_complete(snap: Path, allow=None, *, onerror=None) -> bool:
         indexes = [p for p in snap.rglob("*.safetensors.index.json") if allowed(p.relative_to(snap).as_posix(), allow)]
     if not indexes:
         # a link counts once its blob is there, as in an index (a link to a blob gone did)
-        if any(allowed(p.relative_to(snap).as_posix(), allow) and p.exists() for p in snap.rglob("*.safetensors")):
-            return not component_missing(snap, allow)
-        return gguf_complete(snap, allow)
+        if any(p.exists() for p in _served(snap, allow, "*.safetensors", files)):
+            return not component_missing(snap, allow, files=files)
+        return gguf_complete(snap, allow, files=files)
     for idx in indexes:
         try:
             shards = set(json.loads(idx.read_text())["weight_map"].values())
@@ -259,7 +283,7 @@ def snapshot_complete(snap: Path, allow=None, *, onerror=None) -> bool:
             return False
         if not shards or not all((idx.parent / s).exists() for s in shards):
             return False
-    return not component_missing(snap, allow)
+    return not component_missing(snap, allow, files=files)
 
 
 # A checkpoint split in parts names them <stem>-00001-of-00014.safetensors and so on, and its index <stem>.safetensors.index.json.
@@ -273,14 +297,21 @@ UNINDEXED = {"models--thinkingmachines--Inkling-2-Mini": "mtp.safetensors",
              "models--dealignai--Qwen4-35B-A3B-UNCENSORED-NVFP4": "dflash2/model.safetensors"}
 
 
-def component_missing(snap: Path, allow=None) -> bool:
+def _served(snap, allow, name, files):
+    if files is not None:
+        return (p for p in files if fnmatch.fnmatchcase(p.name, name))
+    return (p for p in snap.rglob(name) if allowed(p.relative_to(snap).as_posix(), allow))
+
+
+def component_missing(snap: Path, allow=None, *, files=None) -> bool:
     """What no index says is missing: the other parts of a split whose index is not there yet (it comes after them), the
     one file of a component of a diffusion repository (a model_index.json at the root), the folder of a config.json: a VAE,
     Qwen-Image 2.1 Turbo's text encoder; what that model_index.json names by itself (MiniMax-H3-Image's fused heads), and
     what UNINDEXED does."""
     def served(name):
-        return [p for p in snap.rglob(name) if allowed(p.relative_to(snap).as_posix(), allow)]
-    for part in served("*.safetensors"):
+        return _served(snap, allow, name, files)
+    parts = list(served("*.safetensors"))
+    for part in parts:
         m = SPLIT_PART_RE.fullmatch(part.name)
         if m and not (part.parent / (m[1] + ".safetensors.index.json")).is_file() and not all(
                 (part.parent / f"{m[1]}-{i:05d}-of-{m[2]}.safetensors").exists() for i in range(1, int(m[2]) + 1)):
@@ -289,8 +320,10 @@ def component_missing(snap: Path, allow=None) -> bool:
     if (snap / "model_index.json").is_file():
         extra += re.findall(r'"([^"\\]+\.safetensors)"', (snap / "model_index.json").read_text(errors="replace"))
         for config in served("config.json"):
-            files = list(config.parent.rglob("*.safetensors"))
-            if config.parent != snap and not (files and all(f.exists() for f in files)):
+            if config.parent == snap:
+                continue
+            weights = [p for p in parts if p.is_relative_to(config.parent)]
+            if not weights or not all(f.exists() for f in weights):
                 return True
     return any(allowed(n, allow) and not (snap / n).exists() for n in extra)
 
@@ -299,11 +332,11 @@ def component_missing(snap: Path, allow=None) -> bool:
 GGUF_PART_RE = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$")
 
 
-def gguf_complete(snap: Path, allow=None) -> bool:
+def gguf_complete(snap: Path, allow=None, *, files=None) -> bool:
     """A GGUF checkpoint (a llama.cpp lane's): no index, its files *.gguf, each in the snapshot once its blob is whole
     (gguf-fetch.py and huggingface_hub link a file only then). Complete when one is there and every split GGUF has all
     its parts: a fetch cut short between two parts left a model that llama.cpp refuses to load."""
-    files = [p for p in snap.rglob("*.gguf") if allowed(p.relative_to(snap).as_posix(), allow) and p.exists()]
+    files = [p for p in _served(snap, allow, "*.gguf", files) if p.exists()]
     if not files:
         return False
     return splits_whole(p.relative_to(snap).as_posix() for p in files)
@@ -460,15 +493,18 @@ def _scan_repo(d, now, onerror):
 REV_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
-def _cache_entries(root: Path):
-    """Report all entries, never follow directory links, propagate read errors."""
+def _cache_entries(root: Path, visit=None):
+    """Report entries, never follow directory links, propagate read errors.
+    Only lane completeness may skip folders. Deletion checks the full tree.
+    """
     pending = [root]
     while pending:
         parent = pending.pop()
         with os.scandir(parent) as entries:
             for entry in entries:
                 if entry.is_dir(follow_symlinks=False):
-                    pending.append(Path(entry.path))
+                    if visit is None or visit(Path(entry.path)):
+                        pending.append(Path(entry.path))
                 else:
                     yield Path(entry.path), entry
 
@@ -483,7 +519,7 @@ def deletion_plan(repo_dir: Path, rev: str) -> dict:
     return _checked_plan(repo_dir, rev, ())
 
 
-def revision_preview(repo_dir: Path, rev: str, earlier: set[str]) -> dict:
+def revision_preview(repo_dir: Path, rev: str, earlier: set[str], claimed: set[tuple[int, int]]) -> dict:
     """Estimate the next row after earlier rows in this group have gone.
 
     Never expose paths from a hypothetical plan. The job must ask deletion_plan
@@ -492,6 +528,13 @@ def revision_preview(repo_dir: Path, rev: str, earlier: set[str]) -> dict:
     plan = _checked_plan(repo_dir, rev, earlier) if earlier else deletion_plan(repo_dir, rev)
     if "refused" in plan:
         return {"refused": plan["refused"]}
+    # Removing a hard link changes both nlink and ctime for its other names,
+    # even across repositories. Never promise a second row that would fail
+    # its own fingerprint check. A shared HF symlink target is counted only
+    # when its last reference goes and is not a second link to the inode.
+    if claimed.intersection(plan["hardlinks"]):
+        return {"refused": "shares a hard link with an earlier selection, rescan after deletion"}
+    claimed.update(plan["hardlinks"])
     return {"bytes": plan["bytes"], "fingerprint": plan["fingerprint"]}
 
 
@@ -599,7 +642,10 @@ def _revision_plan(repo_dir: Path, rev: str, earlier) -> dict:
     size = sum(min(info.st_size, info.st_blocks * 512)
                for names, info in inodes.values() if names == info.st_nlink)
     fingerprint = hashlib.sha256(json.dumps(sorted(identities)).encode()).hexdigest()
-    return {"snapshot": str(target), "blobs": only, "bytes": size, "fingerprint": fingerprint}
+    hardlinks = {(dev, ino) for _, dev, ino, mode, _, links, *_ in identities
+                 if links > 1 and not stat.S_ISDIR(mode)}
+    return {"snapshot": str(target), "blobs": only, "bytes": size, "fingerprint": fingerprint,
+            "hardlinks": hardlinks}
 
 
 def mount_of(path) -> str:
