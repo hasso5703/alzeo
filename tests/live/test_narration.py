@@ -73,6 +73,25 @@ class NarrationTests(unittest.TestCase):
         text = "C’est prêt. https://example.org/article?" + "query=" * 26
         self.assertEqual(list(audio.split(text)), ["C’est prêt."])
 
+    def test_identifiers_and_paths_are_not_read_character_by_character(self):
+        # 31/12/2026: a 40-character commit hash and whole paths reached the voice as they came
+        cases = {
+            "Le commit 5b7262f1489bd064f2db05981f0e9e1f9be9869d est actif.": "Le commit un identifiant à l’écran est actif.",
+            "Session 01a2b49d-64f5-79e1-908c-093620bf952c ouverte.": "Session un identifiant à l’écran ouverte.",
+            "J'ai trouvé /home/alex/alzeo-speech-french-g2p ici.": "J'ai trouvé alzeo-speech-french-g2p ici.",
+            "Le fichier ~/notes/colour.txt est prêt.": "Le fichier colour.txt est prêt.",
+            "Regarde ./servers/live/conduct.py, puis la suite.": "Regarde conduct.py, puis la suite.",
+        }
+        for text, want in cases.items():
+            self.assertEqual(audio.clean(text), want, text)
+
+    def test_numbers_words_and_fractions_stay_what_they_are(self):
+        for text in ("Il reste 30090 octets.", "Une façade, un café, une décennie.", "La moitié, soit 1/2.",
+                     "Le modèle fp8 et la version 1.78.", "Choisis et/ou garde."):
+            out = audio.clean(text)
+            self.assertNotIn("identifiant", out, text)
+        self.assertNotIn("identifiant", audio.clean("Le mot deadbeef seul."))
+
     def test_plain_sentences_keep_their_order(self):
         with audio.sl.use("ff_siwis"):
             self.assertEqual(

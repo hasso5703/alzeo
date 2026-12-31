@@ -12246,6 +12246,29 @@ def write_codes(codes: list) -> bool:
         return False
 
 
+CODES_KEEP = 5                 # as dashboard/cockpit-code.py keeps them
+
+
+def draw_code() -> str | None:
+    """A sign-in code a signed-in page draws for another address of this cockpit (its HTTPS one, or localhost through
+    NVIDIA Sync or a tunnel), so that nobody goes to a terminal for one: eight digits, once, within CODE_TTL_S, written
+    as dashboard/cockpit-code.py writes its own (the same TTL, which take_code reads back as the time it was drawn)."""
+    code, now, f = f"{secrets.randbelow(10 ** 8):08d}", time.time(), CONFIG_DIR / CODES_FILE
+    try:
+        with codes_locked():
+            try:
+                codes = json.loads(f.read_text()).get("codes", [])
+            except Exception:       # any error reading it is no code, as in take_code
+                codes = []
+            codes = [c for c in (codes if isinstance(codes, list) else []) if code_entry_end(c, now) is not None]
+            if not write_codes((codes + [{"h": code_hash(code), "exp": now + CODE_TTL_S}])[-CODES_KEEP:]):
+                return None
+    except OSError:
+        return None
+    audit({"kind": "code_drawn", "by": "page"})
+    return code
+
+
 def take_code(typed: str) -> bool:
     """True when `typed` is a code dashboard/cockpit-code.py gave that is neither used nor expired; it is used up then,
     and when it cannot be used up (the file not written), it signs nothing in. Expired codes go with any reading."""

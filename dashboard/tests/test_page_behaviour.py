@@ -5993,6 +5993,8 @@ class TheTranscriptionTab(unittest.TestCase):
         report({far, plain: txt('tcr-rec-note')});
         """, opts={"location": {"hostname": "100.101.102.103", "port": "30090", "host": "100.101.102.103:30090"}})
         self.assertNotIn("https://", r["far"])
+        # Alzeo Live's guide first: it knows the way that works from this device, a phone's included (v1.79.0)
+        self.assertIn("Open Alzeo Live", r["far"])
         self.assertIn("ssh -N -L 30090:100.101.102.103:30090 100.101.102.103", r["far"])
         self.assertIn("http://localhost:30090", r["far"])
         self.assertIn("ssh -N -L 8090:box.example:80 box.example", r["plain"])     # no port in the address is 80

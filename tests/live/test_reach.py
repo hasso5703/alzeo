@@ -31,7 +31,7 @@ def serve(*rules, funnel=()):
 def cli(status=RUNNING, served=None):
     """The Tailscale CLI as tailscale() calls it: what each read prints, None for a failed command."""
     def run(argv):
-        if argv == ["tailscale", "status", "--json"]:
+        if argv == ["tailscale", "status", "--json", "--peers=false"]:
             return status
         if argv == ["tailscale", "serve", "status", "--json"]:
             return served if served is not None else {}
@@ -74,14 +74,18 @@ class Addresses(unittest.TestCase):
 class Tailscale(unittest.TestCase):
     def test_missing_stopped_or_signed_out(self):
         self.assertEqual(reach.tailscale(30090, 30091, set(), run=cli(), which=lambda name: None), {"installed": False})
-        for status in (None, {"BackendState": "Stopped"}, {"BackendState": "NeedsLogin"}, ["Running"]):
+        for status in ({"BackendState": "Stopped"}, {"BackendState": "NeedsLogin"}):
             self.assertEqual(ts(status=status), {"installed": True, "running": False}, status)
+        # nothing readable (tailscaled slow past the timeout, an odd answer) is unknown, never "stopped": the page came
+        # through Tailscale may well be talking to it (critical review of v1.79.0)
+        for status in (None, ["Running"], "x"):
+            self.assertEqual(ts(status=status), {"installed": True, "running": None}, status)
 
     def test_a_rule_on_the_cockpit_gives_its_address_and_the_relay_s_command(self):
         out = ts(served=serve((8443, "http://127.0.0.1:30090"), (443, "http://127.0.0.1:4096")))
         self.assertEqual(out["url"], f"https://{NAME}:8443/")
         self.assertEqual(out["relay_cmd"], "sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091")
-        self.assertEqual((out["cmd"], out["public"], out["https"], out["name"]), (None, False, True, NAME))
+        self.assertEqual((out["cmd"], out["public"], out["url_public"], out["https"], out["name"]), (None, [], False, True, NAME))
 
     def test_port_443_needs_no_port_in_the_address(self):
         out = ts(served=serve((443, "http://localhost:30090")))
@@ -119,8 +123,33 @@ class Tailscale(unittest.TestCase):
                                                         " && sudo tailscale serve --bg --https=9444 http://127.0.0.1:30091")
 
     def test_a_public_rule_is_said_public(self):
-        self.assertTrue(ts(served=serve((443, "http://127.0.0.1:30090"), funnel=(443,)))["public"])
-        self.assertFalse(ts(served=serve((443, "http://127.0.0.1:30090"), funnel=(8443,)))["public"])
+        out = ts(served=serve((443, "http://127.0.0.1:30090"), funnel=(443,)))
+        self.assertEqual((out["url"], out["url_public"], out["public"]), (f"https://{NAME}/", True, [f"https://{NAME}/"]))
+        out = ts(served=serve((443, "http://127.0.0.1:30090"), funnel=(8443,)))
+        self.assertEqual((out["url_public"], out["public"]), (False, []))
+
+    def test_any_public_rule_is_said_and_the_link_is_a_private_one(self):
+        # the first rule private, a second one public: the page said "private" of a cockpit open to the internet
+        # (critical review of v1.79.0)
+        out = ts(served=serve((443, "http://127.0.0.1:30090"), (8443, "http://127.0.0.1:30090"), funnel=(8443,)))
+        self.assertEqual((out["url"], out["url_public"], out["public"]), (f"https://{NAME}/", False, [f"https://{NAME}:8443/"]))
+        out = ts(served=serve((8443, "http://127.0.0.1:30090"), (8444, "http://127.0.0.1:30091"), funnel=(8444,)))
+        self.assertEqual((out["url_public"], out["public"]), (False, [f"https://{NAME}:8444/"]))
+
+    def test_a_rule_to_the_box_s_own_address_counts_and_a_former_name_does_not(self):
+        status = {**RUNNING, "Self": {"DNSName": NAME + ".", "TailscaleIPs": ["100.101.102.103", "fd7a:115c:a1e0::5"]}}
+        own = ts(status=status, served=serve((8443, "http://100.101.102.103:30090")))
+        self.assertEqual(own["url"], f"https://{NAME}:8443/")
+        v6 = ts(status=status, served=serve((8443, "http://[fd7a:115c:a1e0::5]:30090")))
+        self.assertEqual(v6["url"], f"https://{NAME}:8443/")
+        elsewhere = ts(status=status, served=serve((8443, "http://100.101.102.104:30090")))
+        self.assertEqual(elsewhere["url"], None)
+        # the machine renamed: its rule stays under the former name, which no device reaches any more
+        former = {"TCP": {"8443": {"HTTPS": True}},
+                  "Web": {"old-name.tail1234.ts.net:8443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:30090"}}}}}
+        out = ts(served=former)
+        self.assertEqual(out["url"], None)
+        self.assertTrue(out["cmd"].startswith("sudo tailscale serve --bg --https=9443 "), out["cmd"])
 
     def test_no_rule_gives_the_command_and_the_address_it_will_open(self):
         out = ts(served=serve((443, "http://127.0.0.1:4096")))
@@ -204,9 +233,11 @@ class Sync(unittest.TestCase):
         self.apps([{"id": "a", "port": "4096", "name": "OpenCode", "url": "http://127.0.0.1:4096/x", "autoOpen": True},
                    {"id": "b", "port": "30090", "name": "alzeo", "url": "http://localhost:30090/", "autoOpen": False}])
         self.assertEqual(reach.sync(30090, self.home, {}),
-                         {"paired": True, "app": {"name": "alzeo", "open": False, "live": False}})
-        self.apps([{"port": 30090, "name": "  Alzeo \n Live ", "url": "http://localhost:30090/live", "autoOpen": True}])
-        self.assertEqual(reach.sync(30090, self.home, {})["app"], {"name": "Alzeo Live", "open": True, "live": True})
+                         {"paired": True, "app": {"name": "alzeo", "open": False, "live": False, "shown": True}})
+        self.apps([{"port": 30090, "name": "  Alzeo \n Live ", "url": "http://localhost:30090/live", "autoOpen": True,
+                    "shown": False}])
+        self.assertEqual(reach.sync(30090, self.home, {})["app"],
+                         {"name": "Alzeo Live", "open": True, "live": True, "shown": False})
         self.assertEqual(reach.sync(30091, self.home, {})["app"], None)
 
     def test_sync_lands_on_live_only_when_it_opens_a_browser(self):
@@ -230,7 +261,7 @@ class Sync(unittest.TestCase):
         for content in ("{not json", {"port": "30090"}, ["30090"], [{"port": "30090", "name": ""}]):
             self.apps(content)
             app = reach.sync(30090, self.home, {})["app"]
-            self.assertTrue(app is None or app == {"name": None, "open": False, "live": False}, content)
+            self.assertTrue(app is None or app == {"name": None, "open": False, "live": False, "shown": True}, content)
 
     def test_a_long_name_is_cut(self):
         self.apps([{"port": "30090", "name": "x" * 500}])
@@ -271,8 +302,8 @@ class BoxAndConnection(unittest.TestCase):
 
 class Cache(unittest.TestCase):
     def setUp(self):
-        reach._cache.update(at=0.0, key=None, box=None)
-        self.addCleanup(reach._cache.update, at=0.0, key=None, box=None)
+        reach._cache.clear()
+        self.addCleanup(reach._cache.clear)
 
     def patched(self, tailscale):
         for name, value in (("tailscale", tailscale), ("sync", lambda *a: {"paired": False, "app": None}),
@@ -287,7 +318,8 @@ class Cache(unittest.TestCase):
         first = reach.reach(30090, 30091, {"local": "1.2.3.4", "peer": "100.64.0.1"})
         second = reach.reach(30090, 30091, {"local": "1.2.3.4", "peer": "1.2.3.4"})
         self.assertEqual(len(calls), 1)
-        self.assertEqual((first["here"]["tailnet"], second["here"]["box"], first["port"]), (True, True, 30090))
+        self.assertEqual((first["here"]["tailnet"], second["here"]["box"], first["port"], first["relay_port"]),
+                         (True, True, 30090, 30091))
         reach.reach(30190, 30091, {})
         self.assertEqual(len(calls), 2)
         with mock.patch.object(reach.time, "monotonic", return_value=reach.time.monotonic() + reach.CACHE_S + 1):
@@ -299,7 +331,7 @@ class Cache(unittest.TestCase):
         self.patched(lambda *a: calls.append(a) or {"installed": True, "running": True})
         out = reach.reach(30090, 30091, {}, full=False)
         self.assertEqual((calls, out["tailscale"], out["sync"], out["box_mic"]),
-                         ([], {"installed": False}, {"paired": False, "app": None}, False))
+                         ([], {"installed": None}, {"paired": False, "app": None}, False))
         self.assertEqual(reach.reach(30090, 30091, {})["tailscale"], {"installed": True, "running": True})
 
     def test_the_time_is_taken_after_a_slow_read(self):
@@ -318,8 +350,16 @@ class Cache(unittest.TestCase):
         self.patched(lambda *a: 1 / 0)
         out = reach.reach(30090, 30091, {"local": "a", "peer": "a"})
         self.assertEqual((out["tailscale"], out["sync"], out["box_mic"]),
-                         ({"installed": False}, {"paired": False, "app": None}, None))
+                         ({"installed": None}, {"paired": False, "app": None}, None))
         self.assertTrue(out["here"]["box"])
+
+    def test_a_secure_page_and_a_guide_keep_a_slot_each(self):
+        calls = []
+        self.patched(lambda *a: calls.append(a) or {"installed": True, "running": True})
+        for _ in range(3):
+            reach.reach(30090, 30091, {})
+            reach.reach(30090, 30091, {}, full=False)
+        self.assertEqual(len(calls), 1)
 
     def test_no_lock_is_held_while_the_tools_run(self):
         seen = []

@@ -549,6 +549,11 @@ class Live:
                 self.save(None)
                 self.mark("idle")
             return {"ok": True}
+        if op == "signin_code":
+            # for the address the guide opens next (HTTPS, or localhost): the page is signed in and sent its CSRF token
+            code = self.cp.draw_code()
+            require(code, "unavailable")
+            return {"code": code, "ttl": int(self.cp.CODE_TTL_S)}
         if op == "end_other":
             # a signed-in browser ends a session it does not own (its own tab lost, or another device): every session
             # of the cockpit has the same rights, and the page asks first

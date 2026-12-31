@@ -1265,5 +1265,12 @@
     "hi": "लिखना",
     "it": "scrittura",
     "pt": "escrita"
+  },
+  "un identifiant à l’écran": {
+    "en": "an identifier on screen",
+    "es": "un identificador en pantalla",
+    "hi": "स्क्रीन पर एक पहचानकर्ता",
+    "it": "un identificativo sullo schermo",
+    "pt": "um identificador na tela"
   }
 }

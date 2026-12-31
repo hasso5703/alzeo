@@ -172,7 +172,7 @@ class ItSaysWhyAndWhatOpensIt(unittest.TestCase):
         self.assertIn("came over https", p["why"])
         self.assertIn("https://spark.example:444 to http://127.0.0.1:30091, with WebSocket", p["says"][0])
         p = self.see("await open(HERE('127.0.0.1', '127.0.0.1', {proxied: true}));", at="https://spark.tail0.ts.net")
-        self.assertEqual(p["cmds"], ["tailscale serve --bg --https=444 http://127.0.0.1:30091"])
+        self.assertEqual(p["cmds"], ["sudo tailscale serve --bg --https=444 http://127.0.0.1:30091"])
         p = self.see("await open(HERE('127.0.0.1'));", at="http://spark.example")
         self.assertIn("a proxy at spark.example", p["why"])
         self.assertIn("http://spark.example:81 to http://127.0.0.1:30091", p["says"][0])

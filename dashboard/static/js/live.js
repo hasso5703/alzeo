@@ -1585,15 +1585,21 @@
               ok = true;
             } catch {}
           if (!ok) {
+            // the clipboard API needs a secure context, which this page is not; iOS selects a read-only box only
+            // while it is editable, for the instant of the copy
+            box.readOnly = false;
             box.focus();
-            box.select();
+            box.setSelectionRange(0, box.value.length);
             try {
               ok = document.execCommand('copy');
             } catch {}
+            box.readOnly = true;
           }
           note.textContent = ok
             ? ui('Commande copiée', 'Command copied')
-            : ui('Appuie sur ⌘C ou Ctrl+C.', 'Press ⌘C or Ctrl+C.');
+            : device.phone
+              ? ui('Appui long sur la commande pour la copier.', 'Long-press the command to copy it.')
+              : ui('Appuie sur ⌘C ou Ctrl+C.', 'Press ⌘C or Ctrl+C.');
         },
         'small',
       );
@@ -1606,6 +1612,56 @@
       const a = node('a', text, 'cta');
       a.href = href;
       return a;
+    }
+    // The other address the guide opens (HTTPS, or localhost) asks to sign in again: cookies are per host. A code the
+    // page draws, valid once and 10 minutes, rides in the link, or is shown to type: nobody goes to a terminal for one.
+    const drawCode = async () => (await request('signin_code')).code;
+    function withCode(a) {
+      a.onclick = async (ev) => {
+        ev.preventDefault();
+        let code = '';
+        try {
+          code = await drawCode();
+        } catch {}
+        location.href = code ? a.href + '&code=' + code : a.href;
+      };
+      return a;
+    }
+    function codeArea() {
+      const wrap = node('div', '', 'signin'),
+        out = node('p', '', 'address');
+      out.setAttribute('role', 'status');
+      const b = button(
+        ui('Afficher un code de connexion', 'Show a sign-in code'),
+        async () => {
+          b.disabled = true;
+          try {
+            const code = await drawCode();
+            out.textContent = ui(
+              `Code de connexion : ${code.slice(0, 4)} ${code.slice(4)}, valable une fois pendant 10 minutes.`,
+              `Sign-in code: ${code.slice(0, 4)} ${code.slice(4)}, valid once for 10 minutes.`,
+            );
+          } catch {
+            out.textContent = ui('Pas de code pour l’instant, réessaie.', 'No code right now, try again.');
+          } finally {
+            b.disabled = false;
+          }
+        },
+        'small',
+      );
+      wrap.append(
+        node(
+          'p',
+          ui(
+            'Là-bas, le cockpit te demandera de te connecter : tape ce code, sans aller chercher la clé.',
+            'There, the cockpit asks you to sign in: type this code, no need to fetch the key.',
+          ),
+          'soft',
+        ),
+        b,
+        out,
+      );
+      return wrap;
     }
     function waiting(text) {
       const p = node('p', text, 'wait');
@@ -1622,7 +1678,7 @@
             'You are on the Spark itself: over localhost, your browser allows the microphone.',
           ),
         ),
-        opener(ui('Ouvrir Live sur ce Spark', 'Open Live on this Spark'), href),
+        withCode(opener(ui('Ouvrir Live sur ce Spark', 'Open Live on this Spark'), href)),
         node('p', href, 'address'),
       ];
       if (r.box_mic === false)
@@ -1652,6 +1708,9 @@
     function tailscaleWay(r, onBox = false) {
       const ts = r.tailscale || {},
         here = r.here || {},
+        // the tailnet the other device must be in, by its name (a company tailnet, a shared or tagged Spark: no account
+        // is the same, the tailnet is)
+        net = ts.name ? ts.name.split('.').slice(1).join('.') : '',
         // on the Spark's own screen this way is for the other devices; elsewhere, for the device the page runs on
         title = onBox ? ui('Depuis un autre appareil, avec Tailscale', 'From another device, with Tailscale') : ui('Avec Tailscale', 'With Tailscale'),
         notes = [];
@@ -1671,12 +1730,31 @@
           node(
             'p',
             ui(
-              'Cet appareil a aussi besoin de l’app Tailscale, connectée au même compte que le Spark.',
-              'This device needs the Tailscale app too, signed in to the same account as the Spark.',
+              net
+                ? `Cet appareil a aussi besoin de l’app Tailscale, dans le même tailnet que le Spark (${net}).`
+                : 'Cet appareil a aussi besoin de l’app Tailscale, dans le même tailnet que le Spark.',
+              net
+                ? `This device needs the Tailscale app too, in the same tailnet as the Spark (${net}).`
+                : 'This device needs the Tailscale app too, in the same tailnet as the Spark.',
             ),
             'soft',
           ),
         );
+      if (ts.installed === null || ts.running === null)
+        return {
+          title,
+          wait: true,
+          body: [
+            node(
+              'p',
+              ui(
+                'Je n’arrive pas à lire l’état de Tailscale sur le Spark pour l’instant. La page réessaie toute seule.',
+                'I cannot read the state of Tailscale on the Spark right now. This page tries again by itself.',
+              ),
+            ),
+            waiting(ui('Nouvel essai dans quelques secondes…', 'Trying again in a few seconds…')),
+          ],
+        };
       if (!ts.installed) {
         const how = node('p', '', 'links');
         // the Spark needs the Linux client, the other device the app; NVIDIA's guide installs the Spark's through Sync,
@@ -1722,12 +1800,10 @@
           body: [
             node(
               'p',
-              ui(
-                'Tailscale est installé sur le Spark, mais arrêté ou déconnecté. Lance sur le Spark :',
-                'Tailscale is installed on the Spark, but stopped or signed out. Run on the Spark:',
-              ),
+              ui('Tailscale est installé sur le Spark, mais arrêté ou déconnecté.', 'Tailscale is installed on the Spark, but stopped or signed out.'),
             ),
             ...notes,
+            node('p', ui('Lance sur le Spark :', 'Run on the Spark:')),
             commandBox('sudo tailscale up', ui('Commande Tailscale', 'Tailscale command')),
             node(
               'p',
@@ -1743,8 +1819,19 @@
       if (ts.url) {
         const href = ts.url + '#live',
           body = [];
+        if (ts.public?.length && !ts.url_public)
+          body.push(
+            node(
+              'p',
+              ui(
+                `Attention : le cockpit est aussi public sur Internet par Tailscale Funnel (${ts.public.join(', ')}). N’importe qui peut atteindre sa page de connexion. Désactive Funnel pour cette adresse dans Tailscale.`,
+                `Warning: the cockpit is also public on the internet through Tailscale Funnel (${ts.public.join(', ')}). Anyone can reach its sign-in page. Turn Funnel off for that address in Tailscale.`,
+              ),
+              'warn',
+            ),
+          );
         body.push(
-          ts.public
+          ts.url_public
             ? node(
                 'p',
                 ui(
@@ -1760,16 +1847,24 @@
                   'Your Spark has a private HTTPS address on your tailnet. The microphone works there.',
                 ),
               ),
-          opener(ui('Ouvrir Live en HTTPS', 'Open Live over HTTPS'), href),
+          withCode(opener(ui('Ouvrir Live en HTTPS', 'Open Live over HTTPS'), href)),
           node('p', href, 'address'),
+          node(
+            'p',
+            ui(
+              'Le lien te connecte tout seul à cette adresse, sans clé à retaper.',
+              'The link signs you in at that address by itself, no key to type again.',
+            ),
+            'soft',
+          ),
         );
         if (onBox)
           body.push(
             node(
               'p',
               ui(
-                'Ouvre cette adresse sur ton téléphone ou ton ordinateur, avec l’app Tailscale connectée au même compte.',
-                'Open this address on your phone or computer, with the Tailscale app signed in to the same account.',
+                `Ouvre cette adresse sur ton téléphone ou ton ordinateur, avec l’app Tailscale dans le même tailnet (${net}).`,
+                `Open this address on your phone or computer, with the Tailscale app in the same tailnet (${net}).`,
               ),
               'soft',
             ),
@@ -1784,8 +1879,8 @@
                     'You are connected through Tailscale: this link opens on this device too.',
                   )
                 : ui(
-                    'Il faut l’app Tailscale connectée sur cet appareil, avec le compte du Spark. Si le lien ne s’ouvre pas, vérifie que l’option DNS de Tailscale (« Use Tailscale DNS ») est activée dans l’app.',
-                    'This device needs the Tailscale app, signed in with the Spark’s account. If the link does not open, make sure Tailscale’s DNS option (“Use Tailscale DNS”) is on in the app.',
+                    `Il faut l’app Tailscale sur cet appareil, dans le même tailnet que le Spark (${net}). Si le lien ne s’ouvre pas, vérifie que l’option DNS de Tailscale (« Use Tailscale DNS ») est activée dans l’app.`,
+                    `This device needs the Tailscale app, in the same tailnet as the Spark (${net}). If the link does not open, make sure Tailscale’s DNS option (“Use Tailscale DNS”) is on in the app.`,
                   ),
               'soft',
             ),
@@ -1794,8 +1889,8 @@
           node(
             'p',
             ui(
-              'La première fois sur cette adresse, connecte-toi avec la clé du serveur ou un code à 8 chiffres : la page de connexion dit comment l’obtenir.',
-              'The first time you open this address, sign in with the server key or an 8-digit code: the sign-in page says how to get one.',
+              'La première ouverture peut prendre quelques secondes, le temps que Tailscale prépare le certificat.',
+              'The first opening can take a few seconds, while Tailscale prepares the certificate.',
             ),
             'soft',
           ),
@@ -1834,8 +1929,8 @@
             node(
               'p',
               ui(
-                'HTTPS n’est pas encore activé sur ton tailnet : la commande affichera un lien pour l’activer, réservé au propriétaire ou à un admin du tailnet. Une fois HTTPS activé, relance la commande. Le nom du Spark sera alors inscrit dans le registre public des certificats, sans donner d’accès à personne.',
-                'HTTPS is not enabled on your tailnet yet: the command shows a link to enable it, for the tailnet owner or an admin. Once HTTPS is on, run the command again. The Spark’s name then goes into the public certificate log, without giving anyone access.',
+                'HTTPS n’est pas encore activé sur ton tailnet : la commande affichera un lien pour l’activer, réservé au propriétaire ou à un admin du tailnet. Si elle s’arrête sans créer la règle, relance-la une fois HTTPS activé. Le nom du Spark sera alors inscrit dans le registre public des certificats, sans donner d’accès à personne.',
+                'HTTPS is not enabled on your tailnet yet: the command shows a link to enable it, for the tailnet owner or an admin. If it ends without making the rule, run it again once HTTPS is on. The Spark’s name then goes into the public certificate log, without giving anyone access.',
               ),
               'soft',
             ),
@@ -1887,6 +1982,32 @@
       const sync = r.sync || {},
         app = sync.app,
         title = ui('Avec NVIDIA Sync', 'With NVIDIA Sync');
+      const code = codeArea();
+      const relay = r.relay_port
+        ? node(
+            'p',
+            ui(
+              `Pour l’onglet Agent par Sync, ajoute aussi une appli sur le port ${r.relay_port}, de la même façon.`,
+              `For the Agent tab through Sync, add an app on port ${r.relay_port} too, the same way.`,
+            ),
+            'soft',
+          )
+        : null;
+      if (app?.name && app.shown === false)
+        return {
+          title,
+          body: [
+            node(
+              'p',
+              ui(
+                `Ton appli « ${app.name} » est masquée dans le menu de NVIDIA Sync : rends-la visible dans Settings, puis Custom, puis ouvre-la depuis le menu.`,
+                `Your app “${app.name}” is hidden in the NVIDIA Sync menu: show it again in Settings, then Custom, then open it from the menu.`,
+              ),
+            ),
+            code,
+            ...(relay ? [relay] : []),
+          ],
+        };
       if (app?.name) {
         if (app.live)
           return {
@@ -1899,6 +2020,8 @@
                   `In NVIDIA Sync, click “${app.name}”: Live opens on localhost, where the microphone works.`,
                 ),
               ),
+              code,
+              ...(relay ? [relay] : []),
             ],
           };
         if (app.open)
@@ -1920,6 +2043,8 @@
                 ),
                 'soft',
               ),
+              code,
+              ...(relay ? [relay] : []),
             ],
           };
         // the app exists but Sync opens no browser for it
@@ -1933,6 +2058,8 @@
                 `In NVIDIA Sync, edit “${app.name}”: tick “Auto open in browser at the following path” and type live. Then click “${app.name}”: Live opens on localhost, where the microphone works.`,
               ),
             ),
+            code,
+            ...(relay ? [relay] : []),
           ],
         };
       }
@@ -1970,6 +2097,8 @@
                 ),
           ),
           steps,
+          code,
+          ...(relay ? [relay] : []),
         ],
       };
     }
@@ -2074,6 +2203,7 @@
           ),
           step(3, ui('Ouvre Live et autorise le micro au démarrage', 'Open Live and allow microphone access when you start')),
           link,
+          codeArea(),
           node(
             'p',
             ui(
@@ -2104,21 +2234,25 @@
         const t = way('ts', tailscaleWay(r)),
           s = way('sync', syncWay(r)),
           h = way('ssh', sshWay());
+        // a link ready comes first; then NVIDIA Sync when this Spark is paired with it (an app to add in its
+        // settings, no terminal); then Tailscale, installed or unread; the SSH tunnel last of all but alone
         if (ts.url) ways.push(t, s, h);
-        else if (sync.app) ways.push(s, t, h);
-        else if (ts.installed && (here.tailnet || !sync.paired)) ways.push(t, s, h);
-        else if (sync.paired) ways.push(s, t, h);
+        else if (sync.app || sync.paired) ways.push(s, t, h);
+        else if (ts.installed !== false) ways.push(t, s, h);
         else ways.push(h, s, t);
       }
       // a redraw (the box's answer changed) keeps what the person was doing: the sections they opened, the field they
       // were typing in (its text is kept by sshDraft)
       const opened = new Set([...area.querySelectorAll('details.way[open]')].map((d) => d.dataset.key)),
-        focused = area.contains(root.activeElement) ? root.activeElement.dataset.key : null;
+        inGuide = area.contains(root.activeElement),
+        focused = inGuide ? root.activeElement.dataset.key || null : null,
+        idle = !document.activeElement || document.activeElement === document.body;
       const sections = ways.map((way, i) => {
         if (i === 0) {
           const section = node('section', '', 'way first'),
             h3 = node('h3', way.title);
-          if (ways.length > 1) h3.append(node('span', ui('Le plus simple', 'Simplest'), 'badge'));
+          // the simplest of several; an SSH tunnel first is only the one way left, no simpler than a terminal
+          if (ways.length > 1 && way.key !== 'ssh') h3.append(node('span', ui('Le plus simple', 'Simplest'), 'badge'));
           section.append(h3, ...way.body);
           return section;
         }
@@ -2177,8 +2311,11 @@
         said.setAttribute('role', 'status');
         area.after(said);
       }
-      if (ts.url && guide.waited)
+      if (ts.url && guide.waited) {
         said.textContent = ui('Ton adresse HTTPS est prête : ', 'Your HTTPS address is ready: ') + ts.url + '#live';
+        // the link takes the focus that was in the guide or nowhere, never a field a person is typing in
+        if (!focused && (inGuide || idle)) area.querySelector('a.cta')?.focus({ preventScroll: true });
+      }
       guide.waited = !ts.url && ways.some((w) => w.wait);
       watchReach(ways.some((w) => w.wait));
     }

@@ -115,7 +115,7 @@ function agentWhy(){
   if (AG.door === 'session') return ['The agent\'s relay answers here, and your session does not reach it: this browser keeps the cookie of this page from the port beside it.',
     [{say: 'Open the agent in a tab of its own:', href: AG.url}]];
   if (location.protocol === 'https:') return [`This page came over https, and a browser frames nothing that comes over http inside it: the agent's relay has to come over https too, and nothing answers for it at ${host}.`,
-    [{say: carry.replace('Have it', 'Have the proxy that serves this page'), cmd: host.endsWith('.ts.net') ? `tailscale serve --bg --https=${page + 1} http://127.0.0.1:${R}` : null}, ...nets, screen]];
+    [{say: carry.replace('Have it', 'Have the proxy that serves this page'), cmd: host.endsWith('.ts.net') ? `sudo tailscale serve --bg --https=${page + 1} http://127.0.0.1:${R}` : null}, ...nets, screen]];
   const mine = list.find(l => l.addr === local && !l.listening);
   if (mine) return [`The agent's relay cannot listen where you came: ${mine.error}.`, [...agentPortWays(R), ...nets]];
   if (onLoop && !hears(local)) return [`You opened the cockpit at ${local}, where the agent's relay does not listen: another address of the box's own loopback.`,

@@ -175,7 +175,7 @@ function trAcceptAudio(name, size, mime, dataUrl, duration, recorded){
 const trTunnel = () => `${location.port || 8090}:${location.hostname}:${location.port || 80} ${location.hostname}`;
 function trMicState(){
   if (!window.isSecureContext)
-    return {ok: false, why: `The browser opens the microphone only on a secure context (HTTPS, or localhost): this page is served over plain HTTP on ${location.host}. To record here, bring it to localhost through a tunnel (ssh -N -L ${trTunnel()}) and open http://localhost:${location.port || 8090}.`};
+    return {ok: false, why: `The browser opens the microphone only on a secure context (HTTPS, or localhost): this page is served over plain HTTP on ${location.host}. Open Alzeo Live: it shows the way that works from this device, a phone included. From a computer, a tunnel works too (ssh -N -L ${trTunnel()}), then open http://localhost:${location.port || 8090}.`};
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
     return {ok: false, why: 'This browser has no getUserMedia: record on another browser, or drop an audio file instead.'};
   if (typeof MediaRecorder === 'undefined' || typeof AudioContext === 'undefined' || typeof OfflineAudioContext === 'undefined')

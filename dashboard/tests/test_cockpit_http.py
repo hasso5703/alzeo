@@ -383,6 +383,28 @@ class Login(Base):
                 self.req("POST", "/api/login", {"key": "wrong"}, headers={"X-Forwarded-For": value} if value else {})
             self.assertEqual(self.req("POST", "/api/login", {"key": API_KEY})[0], 429, value)
 
+    def test_a_signed_in_page_draws_a_code_that_signs_in_once(self):
+        # Alzeo Live's guide carries it in the HTTPS link, or shows it for localhost: nobody goes to a terminal for one.
+        # The Live panel finds the cockpit in sys.modules, where the running one is (__main__) and this test's copy is not
+        if sys.modules.setdefault(self.cp.__name__, self.cp) is self.cp:
+            self.addCleanup(sys.modules.pop, self.cp.__name__, None)
+        cookie = self.login()
+        token = self.csrf(cookie)
+        st, _, data = self.req("POST", "/api/live", {"op": "signin_code", "csrf": token}, cookie=cookie)
+        self.assertEqual(st, 200, data)
+        reply = json.loads(data)
+        self.assertRegex(reply["code"], r"^[0-9]{8}$")
+        self.assertEqual(reply["ttl"], 600)
+        st, hdrs, _ = self.req("POST", "/api/login", {"code": reply["code"], "remember": True})
+        self.assertEqual(st, 200)
+        self.assertIn("Max-Age", hdrs.get("Set-Cookie", ""))
+        self.assertEqual(self.req("POST", "/api/login", {"code": reply["code"]})[0], 403, "a code signed in twice")
+        # no session, or no CSRF token: no code
+        self.assertEqual(self.req("POST", "/api/live", {"op": "signin_code", "csrf": token})[0], 401)
+        self.assertEqual(self.req("POST", "/api/live", {"op": "signin_code"}, cookie=cookie)[0], 403)
+        log = (self.tmp / "cockpit-audit.log").read_text()
+        self.assertIn('"code_drawn"', log)
+
     def test_only_the_loopback_trusts_a_forwarded_address(self):
         headers = {"X-Forwarded-For": "100.64.0.9"}
         self.assertEqual(self.cp.login_key("127.0.0.1", headers), "via 100.64.0.9")

@@ -59,6 +59,14 @@ def speak_link(m):
         return tr("lien à l’écran") + punct
 
 
+# What a voice must not read character by character (31/12/2026: a commit hash of 40 characters and whole paths were
+# spoken as they came): an identifier of seven hexadecimal digits or more, letters and digits mixed, or a UUID, is said
+# to be on screen; a path is said by its last name, /home/alex/project/notes.txt as notes.txt
+_UUID = re.compile(r"(?<![\w-])[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![\w-])")
+_HEX = re.compile(r"(?<![\w./-])(?=[0-9a-fA-F]*[0-9])(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{7,}(?![\w-])")
+_PATH = re.compile(r"(?<!\S)(?:~|\.{1,2})?/(?:[\w.@+-]+/)*([\w.@+-]+)/?(?=[\s,;:!?)»”\"]|$)")
+
+
 def clean(t):
     t = re.sub(
         r"(?s)" + chr(96) + r"{3}.*?(?:" + chr(96) + r"{3}|$)",
@@ -66,6 +74,9 @@ def clean(t):
         t,
     )
     t = re.sub(r"https?://\S+", speak_link, t, flags=re.I)
+    t = _UUID.sub(tr("un identifiant à l’écran"), t)
+    t = _HEX.sub(tr("un identifiant à l’écran"), t)
+    t = _PATH.sub(lambda m: m.group(1), t)
     t = re.sub(r"[\x00-\x1f#*_~" + chr(96) + r"]+", " ", t)
     t = speak_numbers(t, sl.lang(), sl.profile())
     t = t.replace("OpenCode", "Open Code")

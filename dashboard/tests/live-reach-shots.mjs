@@ -74,7 +74,8 @@ const NEEDS_APP = 'Cet appareil a aussi besoin de l’app Tailscale';
 const CASES = [
   { name: 'tailscale-rule-iphone', host: 'bridge', devices: ['iphone'], why: 'Tailscale on the box with its Serve rule; an iPhone came by its tailnet address',
     reach: box(ts(RULE), NOSYNC, TAILNET_IN),
-    expect: { '*': ['Ouvrir Live en HTTPS', `https://${TS_NAME}:8443/#live`, 'Tu es connecté par Tailscale', 'adresse HTTPS privée'] },
+    expect: { '*': ['Ouvrir Live en HTTPS', `https://${TS_NAME}:8443/#live`, 'Tu es connecté par Tailscale', 'adresse HTTPS privée',
+                    'Le lien te connecte tout seul'] },
     // a phone has this one way: no badge for a choice it does not have
     absent: { '*': ['Avec un tunnel SSH', 'Avec NVIDIA Sync', 'Use Tailscale DNS', 'Le plus simple'] } },
   { name: 'tailscale-rule-lan', host: 'lan', devices: ['mac', 'iphone'], why: 'the same box; a device came by the LAN name',
@@ -92,7 +93,7 @@ const CASES = [
     expect: { '*': [NEEDS_APP, 'sudo tailscale serve --bg', 'En attente de la règle Tailscale'] } },
   { name: 'tailscale-nohttps', host: 'ts', devices: ['mac'], why: 'Tailscale on, HTTPS certificates not enabled on the tailnet',
     reach: box(ts({ ...NORULE, https: false }), NOSYNC, TAILNET_IN),
-    expect: { '*': ['HTTPS n’est pas encore activé sur ton tailnet', 'relance la commande', 'sudo tailscale serve --bg'] } },
+    expect: { '*': ['HTTPS n’est pas encore activé sur ton tailnet', 'propriétaire ou à un admin du tailnet', 'relance-la une fois HTTPS activé', 'sudo tailscale serve --bg'] } },
   { name: 'tailscale-nomagicdns', host: 'lan', devices: ['mac'], why: 'Tailscale on, MagicDNS off: no name for an https address',
     reach: box(ts({ name: null, https: false }), NOSYNC, LAN_IN),
     expect: { '*': ['Active MagicDNS et HTTPS'] } },
@@ -104,17 +105,26 @@ const CASES = [
     expect: { '*': ['Démarrer Tailscale sur le Spark', 'sudo tailscale up', 'En attente de Tailscale', NEEDS_APP], iphone: ['Cet appareil n’a pas de terminal'] } },
   { name: 'sync-app', host: 'lan', devices: ['mac', 'windows'], why: 'NVIDIA Sync paired, its app on the cockpit port opens no browser',
     reach: box({ installed: false }, SYNCAPP, LAN_IN),
-    expect: { '*': ['modifie « alzeo »', 'coche « Auto open in browser at the following path » et écris live', 'Avec Tailscale', 'Avec un tunnel SSH'] },
+    expect: { '*': ['modifie « alzeo »', 'coche « Auto open in browser at the following path » et écris live', 'Avec Tailscale', 'Avec un tunnel SSH',
+                    'Afficher un code de connexion'] },
     absent: { '*': ['Sans rien modifier'] } },
   { name: 'sync-app-open', host: 'lan', devices: ['mac'], why: 'NVIDIA Sync paired, its app opens the cockpit, not Live',
     reach: box({ installed: false }, { paired: true, app: { name: 'alzeo', open: true, live: false } }, LAN_IN),
-    expect: { '*': ['Dans NVIDIA Sync, clique sur « alzeo », puis sur Alzeo Live', 'écris live dans'] } },
+    expect: { '*': ['Dans NVIDIA Sync, clique sur « alzeo », puis sur Alzeo Live', 'écris live dans', 'Afficher un code de connexion'] } },
   { name: 'sync-app-live', host: 'lan', devices: ['mac'], why: 'NVIDIA Sync paired, its app opens Live',
     reach: box({ installed: false }, { paired: true, app: { name: 'Alzeo Live', open: true, live: true } }, LAN_IN),
     expect: { '*': ['Dans NVIDIA Sync, clique sur « Alzeo Live » : Live s’ouvre sur localhost'] }, absent: { '*': ['modifie'] } },
+  { name: 'sync-app-hidden', host: 'lan', devices: ['mac'], why: 'NVIDIA Sync paired, its app on the cockpit port hidden from its menu',
+    reach: box({ installed: false }, { paired: true, app: { name: 'alzeo', open: true, live: true, shown: false } }, LAN_IN, { relay_port: 30091 }),
+    expect: { '*': ['est masquée dans le menu de NVIDIA Sync', 'Afficher un code de connexion', 'ajoute aussi une appli sur le port 30091'] },
+    absent: { '*': ['clique sur « alzeo » :'] } },
+  { name: 'tailscale-unread', host: 'bridge', devices: ['mac', 'iphone'], why: 'tailscale answered nothing readable: unknown, never stopped',
+    reach: box({ installed: true, running: null }, NOSYNC, TAILNET_IN),
+    expect: { '*': ['Je n’arrive pas à lire l’état de Tailscale sur le Spark'] }, absent: { '*': ['arrêté', 'Installe Tailscale'] } },
   { name: 'sync-noapp', host: 'lan', devices: ['mac'], why: 'NVIDIA Sync paired, no custom app for the cockpit',
     reach: box({ installed: false }, { paired: true, app: null }, LAN_IN),
-    expect: { '*': ['Ce Spark est relié à NVIDIA Sync', 'Settings, puis Custom, puis Add New', 'Port : 30090', 'écris : live'] },
+    expect: { '*': ['Ce Spark est relié à NVIDIA Sync', 'Settings, puis Custom, puis Add New', 'Port : 30090', 'écris : live',
+                    'Afficher un code de connexion'] },
     absent: { '*': ['Ajoute d’abord ce Spark'] } },
   { name: 'both-sync-tailscale', host: 'bridge', devices: ['mac'], why: 'NVIDIA Sync and Tailscale with a Serve rule',
     reach: box(ts(RULE), SYNCAPP, TAILNET_IN),
@@ -140,8 +150,11 @@ const CASES = [
     expect: { '*': ['Démarrer Tailscale sur le Spark'] },
     redraw: box(ts(RULE), SYNCAPP, LAN_IN) },
   { name: 'public-funnel', host: 'bridge', devices: ['mac'], why: 'the Serve rule is public through Funnel',
-    reach: box(ts({ url: `https://${TS_NAME}/`, public: true }), NOSYNC, TAILNET_IN),
+    reach: box(ts({ url: `https://${TS_NAME}/`, url_public: true, public: [`https://${TS_NAME}/`] }), NOSYNC, TAILNET_IN),
     expect: { '*': ['publique sur Internet', `https://${TS_NAME}/#live`] }, absent: { '*': ['privée'] } },
+  { name: 'public-other', host: 'bridge', devices: ['mac'], why: 'the link is a private rule, another rule of the cockpit is public',
+    reach: box(ts({ url: `https://${TS_NAME}/`, url_public: false, public: [`https://${TS_NAME}:8443/`] }), NOSYNC, TAILNET_IN),
+    expect: { '*': ['le cockpit est aussi public sur Internet', `https://${TS_NAME}:8443/`, 'adresse HTTPS privée'] } },
   { name: 'in-use-elsewhere', host: 'loop', devices: ['mac', 'iphone'], why: 'a session of another browser runs, its tab lost: say so, and let this one end it',
     reach: box({ installed: false }, NOSYNC, BOX_IN), guide: false,
     status: { stage: 'in_use', active: true, since: 1798745400, away: true, busy: false } },
@@ -353,11 +366,16 @@ for (const [dn, d] of Object.entries(DEVICES)) {
         b.click(); await wait(200); const confirm = info(), second = b.textContent;
         b.click(); await wait(1500);
         return JSON.stringify({ before, shown, label, h, confirm, second, after: info(), ops: window.__ops || [] }); })()`));
+      const say = LANG === 'en'
+        ? { where: 'In another tab or on another device, since', lost: 'The other tab or device no longer answers',
+            label: 'End that session', second: 'Yes, end the other session', confirm: 'Press again to confirm' }
+        : { where: 'Dans un autre onglet ou sur un autre appareil, depuis', lost: 'L’autre onglet ou appareil ne répond plus',
+            label: 'Terminer cette session', second: 'Oui, terminer l’autre session', confirm: 'Appuie encore pour confirmer' };
       if (!got.shown) elsewhere.push('no button to end the other session');
-      if (!got.before.includes('Dans un autre onglet ou sur un autre appareil, depuis')) elsewhere.push(`said ${JSON.stringify(got.before)}`);
-      if (!got.before.includes('L’autre onglet ou appareil ne répond plus')) elsewhere.push('the lost tab is not said');
-      if (got.label !== 'Terminer cette session' || got.second !== 'Oui, terminer l’autre session') elsewhere.push(`labels ${got.label} / ${got.second}`);
-      if (!got.confirm.includes('Appuie encore pour confirmer')) elsewhere.push('no confirmation asked');
+      if (!got.before.includes(say.where)) elsewhere.push(`said ${JSON.stringify(got.before)}`);
+      if (!got.before.includes(say.lost)) elsewhere.push('the lost tab is not said');
+      if (got.label !== say.label || got.second !== say.second) elsewhere.push(`labels ${got.label} / ${got.second}`);
+      if (!got.confirm.includes(say.confirm)) elsewhere.push('no confirmation asked');
       if (JSON.stringify(got.ops) !== '["end_other"]') elsewhere.push(`ops ${JSON.stringify(got.ops)}`);
       if (d.mobile && got.h < 44) elsewhere.push(`touch target ${got.h} px: the end button`);
     }
@@ -377,6 +395,42 @@ for (const [dn, d] of Object.entries(DEVICES)) {
     await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: reach.result.identifier });
   }
   await send('Target.closeTarget', { targetId: tab });
+}
+// The code a signed-in page draws, carried by the link: a browser with no session lands signed in on Live, the code out
+// of the address; one already signed in drops it unused (v1.79.0). On the loopback cockpit, its own codes file.
+if (!ONLY.size || ONLY.has('code-link')) {
+  const base = `http://127.0.0.1:${loop.port}`, headers = { 'Content-Type': 'application/json', Cookie: `cockpit=${loop.cookie}` };
+  const csrf = (await (await fetch(`${base}/api/csrf`, { method: 'POST', headers, body: '{}' })).json()).token;
+  const drawn = await (await fetch(`${base}/api/live`, { method: 'POST', headers, body: JSON.stringify({ op: 'signin_code', csrf }) })).json();
+  const problems = [];
+  if (!/^[0-9]{8}$/.test(drawn.code || '')) problems.push(`no code drawn: ${JSON.stringify(drawn)}`);
+  const { result: { browserContextId } } = await send('Target.createBrowserContext', {});
+  const { result: { targetId: fresh } } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
+  const { result: { sessionId: fs } } = await send('Target.attachToTarget', { targetId: fresh, flatten: true });
+  const tab = (m, p = {}) => send(m, p, fs);
+  await tab('Runtime.enable'); await tab('Page.enable');
+  await tab('Page.navigate', { url: `${base}/#live&code=${drawn.code}` });
+  let landed = null;
+  for (const t0 = Date.now(); Date.now() - t0 < 15000; await sleep(200)) {
+    const r = await tab('Runtime.evaluate', { expression: 'JSON.stringify({ view: document.body && document.body.dataset.view, href: location.href })', returnByValue: true });
+    landed = JSON.parse(r.result?.result?.value || '{}');
+    if (landed.view === 'live') break;
+  }
+  if (landed?.view !== 'live') problems.push(`a fresh browser did not land on Live: ${JSON.stringify(landed)}`);
+  if (/code=/.test(landed?.href || '')) problems.push(`the code stayed in the address: ${landed.href}`);
+  await send('Target.closeTarget', { targetId: fresh });
+  await send('Target.disposeBrowserContext', { browserContextId });
+  const again = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: drawn.code }) });
+  if (again.status !== 403) problems.push(`the code signed in twice (${again.status})`);
+  // a browser already signed in: the code goes out of the address, the view is Live
+  const tab2 = await openTab(DEVICES.mac, 'mac');
+  await cdp('Page.navigate', { url: `${base}/#live&code=12345678` });
+  await waitFor(`document.body && document.body.dataset.view === 'live'`, 10000);
+  const signed = JSON.parse(await evalJs(`JSON.stringify({ view: document.body.dataset.view, href: location.href })`));
+  if (signed.view !== 'live' || /code=/.test(signed.href)) problems.push(`signed in already: ${JSON.stringify(signed)}`);
+  await send('Target.closeTarget', { targetId: tab2 });
+  report.push({ case: 'code-link', device: 'mac', why: 'the sign-in code carried by the link', ok: !problems.length, problems, text: '' });
+  CASES.push({ name: 'code-link' });
 }
 report.sort((a, b) => CASES.findIndex(c => c.name === a.case) - CASES.findIndex(c => c.name === b.case));
 writeFileSync(join(OUT, 'report.json'), JSON.stringify(report, null, 1));

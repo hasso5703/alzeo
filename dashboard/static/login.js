@@ -42,3 +42,21 @@ if (notice) {
   }, 0);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', say); else say();
 }
+// A code the link carried (Alzeo Live's guide draws one for the HTTPS address it opens, v1.79.0): used at once, kept 30
+// days on this browser as the person who followed it is already signed in elsewhere, and out of the address before
+// anything else, so that neither the history nor a screenshot keeps it.
+const carried = /(?:^#|&)code=([0-9]{8})(?=&|$)/.exec(location.hash);
+if (carried) {
+  const view = location.hash.slice(1).split('&').filter(p => !p.startsWith('code=')).join('&');
+  history.replaceState(null, '', location.pathname + (view ? '#' + view : ''));
+  (async () => {
+    const e = document.getElementById('e');
+    try {
+      const r = await fetch('/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                           body: JSON.stringify({code: carried[1], remember: true})});
+      if (r.ok) { if (location.pathname === '/') location.reload(); else location.href = '/' + location.hash; return; }
+      e.textContent = r.status === 429 ? 'Too many attempts, wait a minute.'
+                    : 'The link\u2019s code no longer works (used, older than 10 minutes, or the cockpit restarted): sign in below.';
+    } catch { e.textContent = 'Cockpit unreachable.'; }
+  })();
+}

@@ -36,9 +36,9 @@ OFFER = (8443, 9443, 10443)
 SPARE = tuple(range(10444, 10600))
 CACHE_S = 3.0
 # what a page is told when a read fails: nothing offered, nothing known, never an error that keeps Live from loading
-NOTHING = {"tailscale": {"installed": False}, "sync": {"paired": False, "app": None}, "box_mic": None}
+NOTHING = {"tailscale": {"installed": None}, "sync": {"paired": False, "app": None}, "box_mic": None}
 _lock = threading.Lock()
-_cache: dict = {"at": 0.0, "key": None, "box": None}
+_cache: dict = {}             # (port, relay_port, full) -> (time read, the box's facts)
 
 
 def run_json(argv: list[str], timeout: float = 3.0):
@@ -68,12 +68,13 @@ def on_tailnet(text) -> bool:
     return a is not None and any(a.version == n.version and a in n for n in TAILNET)
 
 
-def proxies_to(target, port: int) -> bool:
+def proxies_to(target, port: int, own=()) -> bool:
     """Whether a Serve handler's proxy is this box's own port: what `tailscale serve 30090` and
-    `tailscale serve http://127.0.0.1:30090` write, or the same by localhost or ::1."""
+    `tailscale serve http://127.0.0.1:30090` write, or the same by localhost, ::1, or one of the box's own names and
+    addresses (own), where the cockpit listens too."""
     t = str(target or "").strip().rstrip("/")
-    return t in {f"http://{h}:{port}" for h in ("127.0.0.1", "localhost", "[::1]")} | {str(port), f"localhost:{port}",
-                                                                                      f"127.0.0.1:{port}"}
+    hosts = ["127.0.0.1", "localhost", "[::1]", *(f"[{h}]" if ":" in h else h for h in own)]
+    return t in {f"http://{h}:{port}" for h in hosts} | {str(port), f"localhost:{port}", f"127.0.0.1:{port}"}
 
 
 def listening_ports(names=("/proc/net/tcp", "/proc/net/tcp6")) -> set:
@@ -96,13 +97,16 @@ def listening_ports(names=("/proc/net/tcp", "/proc/net/tcp6")) -> set:
 
 def tailscale(port: int, relay_port: int, busy: set, run=run_json, which=shutil.which) -> dict:
     """Tailscale on this box as the guide needs it. url: the https address a Serve rule already gives the cockpit on
-    the tailnet; cmd: the command that makes one, with future, the address it will open; relay_cmd: the rule the agent's
-    relay still needs. A page on https port P looks for the relay on P + 1 (agent.js), so a relay served on any other
-    port is no relay for it."""
+    the tailnet (a private one first); public: the cockpit's addresses Funnel opens to the internet; cmd: the command
+    that makes a rule, with future, the address it will open; relay_cmd: the rule the agent's relay still needs. A page
+    on https port P looks for the relay on P + 1 (agent.js), so a relay served on any other port is no relay for it.
+    running is None when tailscale answered nothing readable: the guide then says it cannot tell, never "stopped"."""
     if not which("tailscale"):
         return {"installed": False}
-    st = run(["tailscale", "status", "--json"])
-    if not isinstance(st, dict) or st.get("BackendState") != "Running":
+    st = run(["tailscale", "status", "--json", "--peers=false"])
+    if not isinstance(st, dict):
+        return {"installed": True, "running": None}
+    if st.get("BackendState") != "Running":
         return {"installed": True, "running": False}
     me = st.get("Self") if isinstance(st.get("Self"), dict) else {}
     tailnet = st.get("CurrentTailnet") if isinstance(st.get("CurrentTailnet"), dict) else {}
@@ -110,9 +114,10 @@ def tailscale(port: int, relay_port: int, busy: set, run=run_json, which=shutil.
     name = str(me.get("DNSName") or "").rstrip(".").lower() or None
     if tailnet.get("MagicDNSEnabled") is False:
         name = None
+    own = [str(a) for a in (me.get("TailscaleIPs") or []) if isinstance(a, str)] + ([name] if name else [])
     certs = {str(c).lower() for c in (st.get("CertDomains") or []) if isinstance(c, str)}
     out = {"installed": True, "running": True, "name": name, "https": bool(name) and name in certs, "url": None,
-           "public": False, "relay_cmd": None, "cmd": None, "future": None}
+           "url_public": False, "public": [], "relay_cmd": None, "cmd": None, "future": None}
     serve = run(["tailscale", "serve", "status", "--json"])
     serve = serve if isinstance(serve, dict) else {}
     web = serve.get("Web") if isinstance(serve.get("Web"), dict) else {}
@@ -121,27 +126,31 @@ def tailscale(port: int, relay_port: int, busy: set, run=run_json, which=shutil.
     used = {int(p) for p in tcp if str(p).isdigit()} | set(busy)
 
     def rules(target):
-        """The (host, port, public) of each "/" handler that proxies to target over https. A rule made with --http has
-        its Web entry too, with HTTP on its port instead of HTTPS (ipn/serve.go, SetWebHandler): no secure context."""
+        """The (port, public) of each "/" handler that proxies to target over https under this box's current name. A
+        rule made with --http has its Web entry too, with HTTP on its port instead of HTTPS (ipn/serve.go,
+        SetWebHandler): no secure context. One left under a former name (the machine renamed) answers no more."""
         for hostport, conf in web.items():
             handlers = conf.get("Handlers") if isinstance(conf, dict) else None
             handler = handlers.get("/") if isinstance(handlers, dict) else None
             host, _, p = str(hostport).rpartition(":")
             https = isinstance(tcp.get(p), dict) and tcp[p].get("HTTPS") is True
-            if isinstance(handler, dict) and host and p.isdigit() and https and proxies_to(handler.get("Proxy"), target):
-                yield host, int(p), bool(funnel.get(hostport))
+            if (isinstance(handler, dict) and name and host.lower() == name and p.isdigit() and https
+                    and proxies_to(handler.get("Proxy"), target, own)):
+                yield int(p), bool(funnel.get(hostport))
 
-    def address(host, p):
-        return f"https://{host}/" if p == 443 else f"https://{host}:{p}/"
+    def address(p):
+        return f"https://{name}/" if p == 443 else f"https://{name}:{p}/"
 
     def relay_rule(p):
         return f"sudo tailscale serve --bg --https={p} http://127.0.0.1:{relay_port}"
 
-    relays = {p for _, p, _ in rules(relay_port)} if relay_port else set()
-    mine = next(rules(port), None)
+    mine = sorted(rules(port))
+    relay = sorted(rules(relay_port)) if relay_port else []
+    relays = {p for p, _ in relay}
+    out["public"] = [address(p) for p, public in mine + relay if public]
     if mine:
-        host, p, public = mine
-        out["url"], out["public"] = address(host, p), public
+        p, public = next((r for r in mine if not r[1]), mine[0])
+        out["url"], out["url_public"] = address(p), public
         if relay_port and p + 1 not in relays and p + 1 not in used:
             out["relay_cmd"] = relay_rule(p + 1)
         return out
@@ -155,7 +164,7 @@ def tailscale(port: int, relay_port: int, busy: set, run=run_json, which=shutil.
         cmd = f"sudo tailscale serve --bg --https={pick} http://127.0.0.1:{port}"
         if relay_port and pick + 1 not in relays:
             cmd += " && " + relay_rule(pick + 1)
-        out["cmd"], out["future"] = cmd, address(name, pick)
+        out["cmd"], out["future"] = cmd, address(pick)
     return out
 
 
@@ -179,7 +188,8 @@ def sync(port: int, home=None, env=None) -> dict:
                 name = " ".join(str(a.get("name") or "").split())[:60] or None
                 url = str(a.get("url") or "").rstrip("/")
                 opens = a.get("autoOpen") is True
-                out["app"] = {"name": name, "open": opens, "live": opens and url.endswith(("/live", "#live"))}
+                out["app"] = {"name": name, "open": opens, "live": opens and url.endswith(("/live", "#live")),
+                              "shown": a.get("shown") is not False}
                 return out
     return out
 
@@ -223,13 +233,14 @@ def reach(port: int, relay_port: int, here: dict, full: bool = True) -> dict:
     answer, never an error that keeps Live from loading."""
     key = (port, relay_port, full)
     with _lock:
-        fresh = _cache["box"] is not None and _cache["key"] == key and time.monotonic() - _cache["at"] <= CACHE_S
-        box = _cache["box"] if fresh else None
+        at, box = _cache.get(key, (0.0, None))
+        if box is not None and time.monotonic() - at > CACHE_S:
+            box = None
     if box is None:
         try:
             box = _box(port, relay_port, full)
         except Exception:  # noqa: BLE001 (an unforeseen answer of a tool must not break Live)
             box = dict(NOTHING)
         with _lock:
-            _cache.update(at=time.monotonic(), key=key, box=box)
-    return {**box, "here": connection(here), "port": port}
+            _cache[key] = (time.monotonic(), box)
+    return {**box, "here": connection(here), "port": port, "relay_port": relay_port}
