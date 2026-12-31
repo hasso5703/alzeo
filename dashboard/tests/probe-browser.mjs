@@ -41,6 +41,7 @@ function probeFixture() {
         api: { bind: '127.0.0.1', port: 30001, client_keys: false, key_file: '/fixture/unused' },
         job: { current: null, recent: done ? [done] : [], locked: false },
       };
+      if (o.failed) data[o.failed] = { error: 'collector unavailable' };
       applyCalm(Object.fromEntries(Object.entries(data).map(([k, d]) => [k, { data: d, ts }])));
       if (warned.after) throw new Error('rendering the snapshot: ' + warned.after);
     };
@@ -90,6 +91,11 @@ export async function checkProbe({ BASE, DESKTOP, ok, events, cdp, evalJs, waitF
     await serve({ state: 'ready' });
     await check('a ready lane offers the test', `__shown('api-probe')
       && $('api-probe').getAttribute('aria-disabled') === 'false' && !$('api-probe').title`);
+    await serve({ state: 'ready', failed: 'engine_info' });
+    await check('a failed sample withdraws the previous model', off('match')
+      + " && !$('api-facts').textContent.includes('qwen3.8-27b') && !__probe.writes.length");
+    await serve({ state: 'ready' });
+    await check('a good read restores the test', `$('api-probe').getAttribute('aria-disabled') === 'false'`);
     await evalJs("$('api-probe').focus()");
     await key_('Enter');
     await check('Enter opens the review without sending', `!$('scrim').hidden && SHEET?.name === 'smoke'

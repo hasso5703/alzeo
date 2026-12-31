@@ -410,8 +410,15 @@ function renderServing(){
 // listens where its unit says (api, read every 30 s); everywhere, it answers on the address this page was reached by.
 const API = {d: null, model: '', target: null, said: ''};
 on('api', d => { API.d = d; renderApi(); });
-on('engine_info', d => { API.model = (d.info || {}).served_model_name || ''; API.target = d.served_target || null; renderApi(); });
+function readApiModel(d = {}){
+  API.model = (d.info || {}).served_model_name || '';
+  API.target = d.served_target || null;
+  renderApi();
+}
+on('engine_info', readApiModel);
+on('engine_info_down', () => readApiModel());
 on('lifecycle', () => renderApi());
+on('lifecycle_down', () => renderApi());
 const LOOPBACK = ['127.0.0.1', 'localhost', '::1'];
 const apiUrl = (d, host) => `${d.tls ? 'https' : 'http'}://${host.includes(':') ? '[' + host + ']' : host}:${d.port}`;
 function apiBase(d){
@@ -421,13 +428,20 @@ function apiBase(d){
   const host = any ? location.hostname.replace(/^\[(.*)\]$/, '$1') : d.bind;
   return {host, base: apiUrl(d, host)};
 }
-// Only offer the local check for a ready model whose name belongs to this lane.
+// A failed read has a new timestamp but no usable model or service state.
+// Keep the Model row, the copied command and the local test in agreement.
+function apiTextModel(s){
+  const sample = lastState?.engine_info, life = lastState?.lifecycle;
+  if (!s || !API.target || s[1].target !== API.target || !textReady() ||
+      sample?.data?.error || life?.data?.error) return '';
+  const age = s[1].elapsed;
+  if (Number.isFinite(age) && Number.isFinite(life?.ts) && Number.isFinite(sample?.ts) &&
+      sample.ts <= life.ts - age) return '';
+  return API.model;
+}
 function probeTarget(){
   const s = servingEngine();
-  if (!s || !API.d || !API.model || !API.target || !textReady() || s[1].state !== 'ready' ||
-      s[1].target !== API.target || cannotWhy('smoke')) return '';
-  const age = s[1].elapsed, sample = lastState?.engine_info?.ts, tick = lastState?.lifecycle?.ts;
-  if (Number.isFinite(age) && Number.isFinite(tick) && Number.isFinite(sample) && sample <= tick - age) return '';
+  if (!API.d || !apiTextModel(s) || s[1].state !== 'ready' || cannotWhy('smoke')) return '';
   return JSON.stringify([s[0], API.target, API.model, !!F.config.dry_run]);
 }
 function updateProbe(){
@@ -491,10 +505,7 @@ function renderApi(){
   // the box (127.0.0.1) said a proxy on every interface listened on the box only (captures of 2026-11-09)
   const boxOnly = LOOPBACK.includes(d.bind);
   const others = !boxOnly && LOOPBACK.includes(host) ? (d.addresses || []).map(a => `${apiUrl(d, a.addr)}/v1 (${a.iface})`) : [];
-  // the model of the lane that serves now: engine_info is read every 30 s, the lanes' states every 2, and just after a
-  // switch it still named the lane before, which a copied test then asked for (review of v1.45.1)
-  const s = servingEngine(), fresh = !!s && !!API.target && s[1].target === API.target;
-  const model = textReady() && fresh && API.model ? API.model : '';
+  const s = servingEngine(), model = apiTextModel(s);
   const modelSaid = model || (!servingEngine() ? 'nothing serves now' : !textReady() ? 'no text lane serves now' : 'reading the lane that serves…');
   // with client keys, the proxy refuses every other key, the cockpit's login included (keepalive-proxy.py, its wall)
   const keySaid = d.client_keys ? "a client key of yours, from the proxy's keys file: it refuses any other, the cockpit's login included"

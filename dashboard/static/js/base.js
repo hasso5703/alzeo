@@ -724,8 +724,12 @@ function freshness(){
 const CALM = {on: false, every: 30000, last: 0, pending: null, timer: null};
 const calmKey = s => {
   const lc = (s.lifecycle || {}).data || {}, life = lc.engines || {}, job = (s.job || {}).data || {}, cur = job.current || {};
+  // A change to the model being confirmed must reach its review immediately.
+  // Leave sample timestamps and load figures on the normal Calm cadence.
+  const reading = s.engine_info?.data;
   // a lane that restarts in the same state, and an action blocked or freed, are said at once too (second code review)
   return JSON.stringify([Object.keys(life).sort().map(u => [u, (life[u] || {}).state, !!(life[u] || {}).restarting]),
+                         !!reading?.error, reading?.served_target, reading?.info?.served_model_name,
                          lc.blocked || null, cur.id || null, cur.status || null, ((job.recent || [])[0] || {}).id || null]);
 };
 function applyCalm(state){

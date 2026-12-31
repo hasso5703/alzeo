@@ -912,11 +912,64 @@ class TestThisModel(unittest.TestCase):
         sample.engine_info.ts -= 60;
         apply(sample);
         press();
-        const stale = [$('api-probe').getAttribute('aria-disabled'), $('scrim').hidden];
+        const stale = [$('api-probe').getAttribute('aria-disabled'), $('scrim').hidden,
+            buttons().includes('Copy a test call')];
         serve();
         report({stale, fresh:$('api-probe').getAttribute('aria-disabled'), sends});
         """)
-        self.assertEqual(r, {'stale': ['true', True], 'fresh':'false', 'sends':[]})
+        self.assertEqual(r, {'stale': ['true', True, False], 'fresh':'false', 'sends':[]})
+
+    def test_a_failed_sample_cannot_offer_the_previous_name(self):
+        for source in ('engine_info', 'lifecycle'):
+            with self.subTest(source=source):
+                r = run(self, self.PROBE + "const source=" + json.dumps(source) + ";" + r"""
+                serve();
+                const data = {lifecycle:life({'qwen38-sglang.service':eng('ready',{elapsed:30})}),
+                    engine_info:{served_target:'stock',info:{served_model_name:'qwen3.8-27b'}}};
+                feed({...data, [source]:{error:'collector unavailable'}});
+                press();
+                const failed=[isOff('api-probe'),$('scrim').hidden,
+                    txt('api-facts').includes('qwen3.8-27b'),buttons().includes('Copy a test call')];
+                serve('ready','new-name');
+                press();
+                report({failed, fresh:txt('sh-title').includes('new-name'), sends});
+                """)
+                self.assertEqual(r, {'failed':[True, True, False, False], 'fresh':True, 'sends':[]})
+
+    def test_a_failed_read_expires_an_open_review_even_if_the_same_model_returns(self):
+        r = run(self, self.PROBE + r"""
+        serve();
+        press();
+        feed({engine_info:{error:'collector unavailable'}});
+        serve();
+        await sheetGo();
+        report({sends, disabled:$('sh-go').disabled, notice:txt('sh-status')});
+        """)
+        self.assertEqual(r['sends'], [])
+        self.assertTrue(r['disabled'])
+        self.assertIn('Cancel', r['notice'])
+
+    def test_calm_holds_the_figures_but_withdraws_an_unusable_model(self):
+        r = run(self, self.PROBE + r"""
+        const frame = d => applyCalm(wrap({config:CONFIG,units:UNITS,
+            lifecycle:life({'qwen38-sglang.service':eng('ready')}),
+            engine_info:d, api}));
+        const sample = name => ({served_target:'stock',info:{served_model_name:name}});
+        frame(sample('known'));
+        setCalm(true,false);
+        press();
+        frame({...sample('known'), load:42});
+        const held = !!CALM.pending && !$('sh-go').disabled;
+        frame({error:'collector unavailable'});
+        const failed = [isOff('api-probe'),$('sh-go').disabled,!!CALM.pending];
+        frame(sample('replacement'));
+        const restored = [isOff('api-probe'),txt('api-facts').includes('replacement'),
+            $('sh-go').disabled,!!CALM.pending];
+        setCalm(false,false);
+        report({held,failed,restored,sends});
+        """)
+        self.assertEqual(r, {'held':True, 'failed':[True, True, False],
+                             'restored':[False, True, True, False], 'sends':[]})
 
     def test_a_local_check_needs_confirmation_and_pins_the_reviewed_model_without_a_key(self):
         r = run(self, self.PROBE + r"""
