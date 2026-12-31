@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.79.0 (2026-12-31): Alzeo Live from a phone or a laptop
+
+### Open Live where the microphone works
+
+A browser gives a page the microphone only over HTTPS or on localhost. On the
+Spark's plain HTTP address, Live now reads what your Spark offers and shows
+the simplest way first, with its command or link ready:
+
+- **Tailscale:** a button to the Spark's private HTTPS address when a
+  Tailscale Serve rule is in place. Otherwise, the one command to run once on
+  the Spark and the address it will open. The page updates by itself when the
+  rule appears. Live says when HTTPS must be enabled on the tailnet, and warns
+  when the address is public through Funnel.
+- **NVIDIA Sync:** the custom app to add, or the one your Spark already has
+  for the cockpit. The new `/live` path opens Live directly.
+- **SSH tunnel:** the existing steps, on computers.
+- **On the Spark itself:** a link to Live on localhost, and a note that the
+  DGX Spark has no built-in microphone.
+
+A phone no longer sees SSH or NVIDIA Sync steps it cannot follow. Command boxes
+fit their text. See [Connecting from another device](docs/alzeo-live.md#connecting-from-another-device).
+
 ## v1.78.0 (2026-12-31): Alzeo Live beta and a local model check
 
 ### Talk to OpenCode

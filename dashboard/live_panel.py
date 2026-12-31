@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 import live_lanes
+import live_reach
 import live_plan as plan
 import live_transport
 import spark_lanes as lanes
@@ -491,7 +492,12 @@ class Live:
                     else "unavailable",
                 )
 
-    def dispatch(self, data, owner):
+    def reach(self, here):
+        """What the guide of a browser that may not use its microphone here needs (live_reach)."""
+        return live_reach.reach(self.cp.PORT, max(int(getattr(self.cp, "AGENT_PORT", 0) or 0), 0), here,
+                                str(Path(__file__).resolve().parent / "cockpit-code.py"))
+
+    def dispatch(self, data, owner, here=None):
         op = data.get("op")
         if op == "info":
             return {
@@ -499,7 +505,10 @@ class Live:
                 "port": self.cp.PORT,
                 "voices": list(VOICES),
                 "status": self.snapshot(owner),
+                "reach": self.reach(here),
             }
+        if op == "reach":
+            return self.reach(here)
         if op == "status":
             return self.snapshot(owner)
         if op == "plan":
@@ -560,7 +569,8 @@ class Live:
             owner = session_id(cp, handler.headers)
             require(owner and not handler.from_another_site(), "origin")
             if data is not None:
-                return handler.send_json(self.dispatch(data, owner))
+                here = getattr(handler, "here", None)
+                return handler.send_json(self.dispatch(data, owner, (here() or {}).get("data") if callable(here) else None))
             with self.lock:
                 require(self.active and self.owner == owner and self.path, "not_ready")
                 sid = self.sid

@@ -1937,6 +1937,14 @@ jobs:
           # lands, on five touch screens and a laptop, and reads what the page did.
           node dashboard/tests/touch-check.mjs
 
+      - name: Alzeo Live says how to reach it from each device (headless browser, every case, a cockpit of its own)
+        run: |
+          # A browser hands a page the microphone only over https or on localhost. On the cockpit's plain http address
+          # Live shows a guide instead, from what the box offers (Tailscale and its Serve rules, NVIDIA Sync, a
+          # microphone) and the device the page runs on. Each case is drawn on a phone and on computers, and its text
+          # checked: the old guide told a phone to paste an SSH command in a terminal it does not have (2026-12-31).
+          node dashboard/tests/live-reach-shots.mjs "$(mktemp -d)"
+
       - name: The Transcription view records a microphone (headless browser and its fake microphone, a cockpit of its own)
         run: |
           # The page re-encodes a recording with browser APIs the node tests can only fake: one fake had a

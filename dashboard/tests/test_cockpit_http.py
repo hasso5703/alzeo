@@ -403,6 +403,14 @@ class Login(Base):
         self.assertEqual(self.req("GET", "/login", headers={"Host": "localhost:30090"})[0], 200)
         self.assertEqual(self.req("GET", "/api/health", headers={"Host": "[::1]:30090"})[0], 200)
 
+    def test_live_opens_live_through_the_sign_in(self):
+        # NVIDIA Sync opens a custom app at http://localhost:<port>/<URL path>, a path alone (docs.nvidia.com/sync):
+        # "live" lands on Live, signed in or through the sign-in page, which keeps the fragment
+        for cookie in (None, self.login()):
+            st, hdrs, _ = self.req("GET", "/live", cookie=cookie)
+            self.assertEqual((st, hdrs.get("Location")), (302, "/#live"))
+        self.assertEqual(self.req("GET", "/live/x")[0], 401)
+
     def test_a_failure_is_audited(self):
         self.req("POST", "/api/login", {"key": "wrong"})
         log = self.tmp / "cockpit-audit.log"

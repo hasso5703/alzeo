@@ -1128,11 +1128,110 @@ details summary {
 }
 #ssh h3 {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+#ssh h4 {
+  display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 21px;
+  margin: 18px 0 4px;
+  font-size: 15px;
 }
-#ssh h3 span {
+#ssh .way {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border: 1px solid #e4d7f5;
+  border-radius: 18px;
+  background: #ffffffb3;
+}
+#ssh .way.first {
+  border-color: #b892ec;
+  box-shadow: 0 8px 26px #8040e51f;
+}
+#ssh details.way > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 16px;
+  color: #3b2560;
+}
+#ssh details.way[open] > summary {
+  margin-bottom: 8px;
+}
+#ssh .badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: #6736a7;
+  background: #f0e2ff;
+  border-radius: 99px;
+  padding: 3px 9px;
+}
+#ssh a.cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 8px 0 2px;
+  border-radius: 40px;
+  padding: 14px 26px;
+  background: linear-gradient(115deg, #8140e9, #6b32d8);
+  color: white;
+  font: 580 16px system-ui;
+  text-decoration: none;
+  box-shadow:
+    0 8px 26px #8040e533,
+    inset 0 1px 1px #ffffff42;
+}
+#ssh a.cta:focus-visible {
+  outline: 3px solid #9447c8;
+  outline-offset: 4px;
+}
+#ssh .address {
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+  color: #4b3470;
+  margin: 6px 0;
+}
+#ssh span.address {
+  display: inline;
+  margin: 0;
+}
+#ssh details.more {
+  margin-top: 10px;
+}
+#ssh details.more > summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: #5b3c86;
+}
+#ssh .wait {
+  color: #6d37ac;
+  font-weight: 500;
+}
+#ssh .warn {
+  color: #7c1733;
+  background: #ffe8ef;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+#ssh .steps {
+  margin: 8px 0 0;
+  padding-left: 22px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+#ssh .links {
+  display: grid;
+  gap: 2px;
+}
+#ssh .command textarea {
+  min-height: 44px;
+  overflow: hidden;
+}
+#ssh h4 span {
   color: #6736a7;
   background: #f0e2ff;
   border-radius: 50%;

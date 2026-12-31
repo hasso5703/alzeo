@@ -12572,6 +12572,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(out)
         if self.sent_on_to_localhost(path):
             return None
+        if path == "/live":
+            # NVIDIA Sync opens a custom app at http://localhost:<port>/<URL path>, a path alone: "live" opens Live,
+            # through the sign-in page first when needed (it keeps the fragment)
+            self.send_response(302)
+            self.send_header("Location", "/#live")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
         if path == "/login" or path == "/favicon.ico" or path.startswith("/static/"):
             return self.serve_static(path)
         if not self.authed():

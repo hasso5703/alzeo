@@ -12,8 +12,8 @@ with MTP3 and the **256K Compact** profile (262,144 tokens).
 
 1. **Check the microphone.** On HTTPS or localhost, open **Audio settings**,
    choose a microphone and try **Test microphone**. The meter test stays in
-   your browser. If you see a connection guide, follow the three steps
-   [below](#connecting-from-another-computer).
+   your browser. If you see a connection guide, follow its first way, or see
+   [below](#connecting-from-another-device).
 2. **Choose a language and voice.** Try **Preview this voice**. Leave
    **Project on this Spark** blank to work in `~/Alzeo Live`. For an existing
    project, enter a directory you own under your home folder on the Spark.
@@ -28,14 +28,61 @@ Then ask “What word did I ask for?” Check the transcript, the tool status an
 the file. Speech recognition can make mistakes, especially with names, numbers
 and file paths.
 
-## Connecting from another computer
+## Connecting from another device
 
 The [browser microphone API](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia)
-requires a secure context. A plain HTTP address on your LAN or private network
-can open the cockpit but may leave the microphone unavailable.
+requires a secure context: HTTPS, or `http://localhost`. On the Spark's plain
+HTTP address, Live shows a guide instead of its controls. The guide reads what
+your Spark offers (Tailscale and its Serve rules, NVIDIA Sync, a microphone)
+and puts the simplest way for your device first, with its command or link ready.
+A phone only sees what a phone can do.
 
-1. In Live, check the Spark's SSH account, address, cockpit port and the
-   local port on your computer. The account that installed Alzeo is a suggestion.
+### Tailscale: a private HTTPS address
+
+With [Tailscale](https://tailscale.com/download) on the Spark and on your phone
+or computer, one command on the Spark gives the cockpit an HTTPS address on your
+tailnet. For a cockpit on port 30090 and its agent relay on 30091:
+
+```sh
+sudo tailscale serve --bg --https=8443 http://127.0.0.1:30090 && sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091
+```
+
+Live shows the command for your Spark, on free ports, then a button to the
+address, for example `https://spark-1a2b.tail1234.ts.net:8443/#live`. The page
+updates by itself once the rule is in place. The second rule serves the
+**Agent** tab, which looks for its relay on the next port. The rules stay after
+a restart and answer only on your tailnet, not on the internet
+([Tailscale Serve](https://tailscale.com/kb/1312/serve)). Sign in once on the
+new address.
+
+- HTTPS certificates must be enabled on your tailnet. If they are not, the
+  command prints a link to enable them, for a tailnet Owner or Admin. Enabling
+  HTTPS publishes your machine and tailnet names in the public Certificate
+  Transparency logs ([Enabling HTTPS](https://tailscale.com/kb/1153/enabling-https)).
+- The phone or computer needs the Tailscale app on the same tailnet, with
+  **Use Tailscale DNS** on.
+- The Tailscale built into NVIDIA Sync connects Sync alone: without the Tailscale
+  app, a laptop's browser cannot open the address. Use NVIDIA Sync below.
+- Live warns you when the address is public through Tailscale Funnel.
+
+### NVIDIA Sync
+
+In [NVIDIA Sync](https://docs.nvidia.com/sync/latest/applications.html) on
+Windows, macOS or Ubuntu, open **Settings**, then **Custom**, then **Add New**:
+
+1. **Name**: Alzeo. **Port**: 30090.
+2. Tick **Auto open in browser at the following path** and type `live`.
+3. Leave **Launch Script** empty and select **Add**.
+
+Select **Alzeo** in Sync's menu. Sync opens `http://localhost:30090/live`,
+where the microphone works, and `/live` opens Live. When your Spark already has
+a Sync app on the cockpit's port, Live names it.
+
+### SSH tunnel
+
+1. In Live, open **With an SSH tunnel** and check the Spark's SSH account,
+   address, cockpit port and the local port on your computer. The account that
+   installed Alzeo is a suggestion.
 2. Copy the command into a terminal **on the computer with the microphone**.
    For example, with the cockpit on port 30090 and a local port of 32142,
    a user named `alex` on a machine called `spark` would run
@@ -50,8 +97,13 @@ can open the cockpit but may leave the microphone unavailable.
 
 If the local port is busy, choose a different one and copy the updated command.
 The tunnel assumes the cockpit accepts connections on the Spark's loopback
-address. On a device without an SSH client, use a trusted HTTPS connection.
-Keep cockpit access private.
+address. Keep cockpit access private.
+
+### On the Spark itself
+
+Open `http://localhost:30090/#live` in a browser on the Spark. The DGX Spark
+has no built-in microphone: plug in a USB headset, microphone or webcam. Live
+tells you when it finds none.
 
 ## Setup and memory
 
