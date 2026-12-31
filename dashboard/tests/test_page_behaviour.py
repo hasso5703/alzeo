@@ -1342,6 +1342,18 @@ class TheCockpitsOwnFitIsANoteNotAWarning(unittest.TestCase):
     report({banner: txt('banners'), warn: document.querySelectorAll('#banners .lamp.warn').length});
     """
 
+    def test_nano_does_not_suggest_an_unavailable_fit_action(self):
+        body = self.BODY.replace("served: 'qwen3.8-27b'", "served: 'mistral-5-nano'")
+        temporary = run(self, body % "null, live_profile: true")
+        self.assertIn("temporary Nano window", temporary["banner"])
+        self.assertIn("regular OpenCode", temporary["banner"])
+        self.assertIn("Restore", temporary["banner"])
+        ordinary = run(self, body % "null")
+        self.assertIn("Lanes", ordinary["banner"])
+        self.assertNotIn("temporary Nano window", ordinary["banner"])
+        for sample in (temporary, ordinary):
+            self.assertNotIn("Fit the limits to this engine", sample["banner"])
+
     def test_while_its_own_fit_runs_the_page_says_so_calmly(self):
         for state in ("'started'", "'fitting'", "'waiting for the engine'"):
             r = run(self, self.BODY % state)

@@ -43,6 +43,11 @@ if [ "$(id -u)" = "0" ] && [ "${ALLOW_ROOT:-0}" != "1" ]; then
   die "run this as the user who will use the box, not as root: it calls sudo itself for the steps that need it${SUDO_USER:+ (your login is $SUDO_USER: drop the sudo)}."
 fi
 
+if [ -d "$HOME/.config/qwen38" ]; then
+  exec {live_guard}<"$HOME/.config/qwen38"
+  flock -sn "$live_guard" || die "Finish Alzeo Live before restarting the cockpit."
+fi
+
 # What the installed unit says, so a re-run without variables changes nothing.
 installed(){ { grep -m1 -E "^Environment=$1=" "$INSTALLED" 2>/dev/null || true; } | cut -d= -f3-; }
 PORT="${DASH_PORT:-$(installed COCKPIT_PORT)}"; PORT="${PORT:-30090}"

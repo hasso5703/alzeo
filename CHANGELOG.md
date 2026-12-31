@@ -1,6 +1,24 @@
 # Changelog
 
-## v1.78.0 (2026-12-31): Test a text model from the cockpit
+## v1.78.0 (2026-12-31): Alzeo Live beta and a local model check
+
+### Talk to OpenCode
+
+Open [Alzeo Live](docs/alzeo-live.md) below **Agent**. You can speak in
+English or French, hear replies, interrupt and ask about progress while
+OpenCode keeps working. Review permission requests on screen.
+
+Live uses the microphone in your browser and runs speech recognition,
+voice synthesis and Mistral 5 Nano on your Spark. It needs the GB10 Engine
+with MTP3 and the 256K Compact profile. Review the proposed downloads,
+memory and model changes before you start. Live has its own OpenCode 2
+installation. If you installed Alzeo without OpenCode, setting up Live
+leaves the regular Agent tab disabled.
+
+Live stores conversation history locally. You can delete it in the tab.
+Live does not save microphone recordings.
+
+### Test a text model from the cockpit
 
 In **Now → Connect a client**, choose **Test this model**. Review the
 model name and select **Send test**. Alzeo sends one request through

@@ -98,6 +98,28 @@ class TheConfigAsOpencodeReadsIt(unittest.TestCase):
             self.assertIsNone(out["fit"])
             fit.assert_not_called()
 
+    def test_temporary_nano_profile_keeps_the_ordinary_limits(self):
+        from types import SimpleNamespace
+        name = "mistral-5-nano"
+        limits = {"context": 1038000, "input": 1037000, "output": 64000}
+        self.real.write_text(json.dumps({"model": f"{name}/{name}",
+            "provider": {name: {"models": {name: {"limit": limits}}}}}))
+        self.addCleanup(self.real.unlink, missing_ok=True)
+        for changed, window, expected in ((True, 262144, True), (False, 262144, False), (True, 131072, False)):
+            with self.subTest(changed=changed, window=window):
+                sample = {"data": {"info": {"served_model_name": name, "context_length": window,
+                                             "max_total_num_tokens": window}}}
+                panel = SimpleNamespace(record={"changed": changed})
+                with patch.dict(self.cp.STATE, {"engine_info": sample}), patch.object(self.cp, "_LIVE", panel), \
+                        patch.object(self.cp, "maybe_autofit", return_value=None) as fit:
+                    result = self.cp.collect_opencode()
+                data = result.get("data", result)["fit"]
+                self.assertFalse(data["ok"])
+                self.assertEqual(data.get("live_profile", False), expected)
+                if expected:
+                    self.assertEqual(data["autofit"], "temporary Live profile")
+                    fit.assert_not_called()
+
     def test_fit_tracks_the_effective_compaction_reserve_and_disabled_automation(self):
         marker = self.tmp / "cfg/opencode.major"
         marker.write_text("2\n")

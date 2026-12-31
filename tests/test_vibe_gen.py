@@ -112,6 +112,20 @@ class Generator(VibeBox):
         self.assertIn(f"| `auto_compact_threshold` | {', '.join(first)} or {last} tokens for 128K, 256K, 512K or 1M |",
                       PAGE.read_text())
 
+    def test_update_does_not_copy_a_temporary_live_profile_to_vibe(self):
+        import hashlib
+        self.served("1m", "shared")
+        self.gen()
+        before = self.file.read_bytes()
+        self.served("256k", "compact")
+        marker = self.config / ".live-profile"
+        marker.write_text(hashlib.sha256(self.unit.read_bytes()).hexdigest() + " 1m shared\n")
+        self.gen()
+        self.assertEqual(self.file.read_bytes(), before)
+        marker.unlink()
+        self.gen()
+        self.assertEqual(self.read()["models"][0]["max_context_length"], 262144)
+
     def test_the_port_is_the_installed_proxys(self):
         (self.units / "qwen38-keepalive.service").write_text(
             "[Service]\nExecStart=/usr/bin/python3 /home/u/.config/qwen38/keepalive-proxy.py 31001\n")

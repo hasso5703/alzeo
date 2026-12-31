@@ -551,7 +551,8 @@ class TheRailsButtonsHaveNames(unittest.TestCase):
 
     def test_every_nav_button_is_labelled(self):
         navs = re.findall(r'<button class="nav" ([^>]*)>.*?<span class="lab">([^<]+)</span>', PAGE)
-        self.assertEqual(len(navs), 16)
+        self.assertEqual(len(navs), 17)
+        self.assertIn("Alzeo Live", [label for _, label in navs])
         self.assertIn("Multi-Spark", [label for _, label in navs])
         for attrs, lab in navs:
             with self.subTest(lab=lab):

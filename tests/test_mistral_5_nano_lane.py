@@ -1,5 +1,6 @@
 """Nano's installer and switch against disposable units and clients. No live engine."""
 
+import fcntl
 import hashlib
 import json
 import os
@@ -577,6 +578,81 @@ exec /usr/bin/install "$@"''')
         before = self.unit.read_bytes()
         self.invoke(INSTALL, "--stage", str(self.unit), ok=False)
         self.assertEqual(self.unit.read_bytes(), before)
+
+    def test_live_excludes_switches_but_can_apply_its_own_profile(self):
+        # The profile job still needs the installer's exclusive directory lock.
+        with (self.config / ".live.lock").open("a") as lease:
+            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for args in (("--nano-boot-only",), ("--nano-unit", "256k", "compact")):
+                log = self.invoke("switch-model.sh", NAME, *args, ok=False)
+                self.assertIn("Finish Alzeo Live", self.output)
+                self.assertNotIn("sudo ", log)
+            self.env["QWEN38_LIVE_PROFILE"] = "1"
+            self.invoke("switch-model.sh", NAME, "--nano-boot-only", ok=False)
+            self.assertIn("Finish Alzeo Live", self.output)
+            self.check_profile_only()
+
+    def test_live_temporary_profile_does_not_change_clients_after_a_reboot(self):
+        self.invoke(INSTALL, "--stage", str(self.unit), "--profile", "256k", "compact")
+        cfg = self.config / "opencode.json"
+        before = json.dumps({"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"})
+        cfg.write_text(before)
+        self.boot_status(web=True)
+        dst = self.config / ".live-profile"
+        with (self.config / ".live.lock").open("a") as lease:
+            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for op in ("--clients", "--select"):
+                self.invoke("switch-model.sh", NAME, op)
+                self.assertIn("Alzeo Live", self.output)
+                self.assertEqual(cfg.read_text(), before)
+        dst.write_text(hashlib.sha256(self.unit.read_bytes()).hexdigest() + " 1m shared\n")
+        for op in ("--clients", "--select"):
+            log = self.invoke("switch-model.sh", NAME, op)
+            self.assertIn("Alzeo Live", self.output)
+            self.assertEqual(cfg.read_text(), before)
+            self.assertNotIn("restart opencode-web", log)
+        def values(arg):
+            gen = self.repo / "clients/oc-mistral-5-nano.py"
+            return subprocess.check_output(["python3", "-IB", gen, arg, self.unit], env=self.env, text=True).split()
+        self.assertEqual(values("--client-profile"), ["1048576", "0.74"])
+        self.assertEqual(values("--installed"), ["262144", "0.62"])
+        self.unit.write_text(self.unit.read_text() + "\n# now managed separately\n")
+        self.assertEqual(values("--client-profile"), ["262144", "0.62"])
+        self.assertEqual(values("--live-previous"), [])
+
+    def test_live_profile_switch_preserves_boot_clients_and_queued_selection(self):
+        self.check_profile_only()
+
+    def check_profile_only(self):
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$1" in
+  install) [ "$5" = "$LANES_UNIT_DIR/qwen38-mistral-5-nano.service" ] || exit 81
+           shift; exec /usr/bin/install "$@" ;;
+  systemctl) [ "$2" = daemon-reload ] || exit 82 ;;
+  *) exit 83 ;;
+esac''')
+        self.boot_status(web=True)
+        marker = self.config / "nano-client-on-start"
+        config = self.config / "opencode.json"
+        current = json.dumps({"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"})
+        config.write_text(current)
+        (self.config / "opencode.major").write_text("2\n")
+        for window, budget, limit in (("256k", "compact", 262144), ("1m", "dedicated", 1048576)):
+            with self.subTest(window=window):
+                marker.unlink(missing_ok=True)
+                if window == "1m":
+                    marker.write_text("pending choice\n")
+                log = self.invoke("switch-model.sh", NAME, "--nano-unit", window, budget)
+                self.assertIn(f"--max-model-len {limit}", self.unit.read_text())
+                self.assertIn("sudo systemctl daemon-reload", log)
+                self.assertNotRegex(log, r"sudo systemctl (?:restart|start|stop|enable|disable) ")
+                self.assertEqual(config.read_text(), current)
+                if window == "1m":
+                    self.assertEqual(marker.read_text(), "pending choice\n")
+                else:
+                    self.assertFalse(marker.exists())
+        self.invoke("switch-model.sh", "stock", "--nano-unit", "256k", "compact", ok=False)
+        self.invoke("switch-model.sh", NAME, "--nano-unit", "256k", ok=False)
 
     def test_real_switch_script_updates_all_windows_and_resets_the_buffer(self):
         self.fake("sudo", '''echo "sudo $*" >>"$LOG"

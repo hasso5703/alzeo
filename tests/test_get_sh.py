@@ -6,6 +6,7 @@ and `bash -n` only prove it parses. The fixture builds a bare repo whose path
 contains this project's slug (so get.sh's origin check passes), clones it, and
 replaces install.sh with a stub that records its arguments, so the whole script
 runs to its exec without touching a real install."""
+import fcntl
 import os
 import re
 import shutil
@@ -78,6 +79,16 @@ def main() -> None:
     base = tempfile.mkdtemp()
     try:
         _, work = fixture(base)
+
+        # Leave a Live conversation alone even when invoked from a terminal.
+        lease = os.open(os.path.join(base, ".config", "qwen38", ".live.lock"), os.O_CREAT | os.O_RDONLY, 0o600)
+        try:
+            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            r = run_get(work)
+            assert r.returncode != 0 and "Finish Alzeo Live" in r.stderr, r.stderr
+            assert "INSTALL_RAN" not in r.stdout
+        finally:
+            os.close(lease)
 
         # 1. Clean clone on main: get.sh runs through to the installer.
         r = run_get(work)

@@ -54,6 +54,13 @@ main() {
   fi
 
   REPO_URL="https://github.com/hasso5703/alzeo"
+  # Hold through checkout and the installer. Live uses the same lock
+  # while it is preparing, serving or restoring a conversation.
+  if [ -d "$HOME/.config/qwen38" ]; then
+    # get.sh also runs on Bash 3.2, which requires a fixed descriptor.
+    exec 8>>"$HOME/.config/qwen38/.live.lock"
+    flock -sn 8 || { echo "Finish Alzeo Live before updating this Spark." >&2; exit 1; }
+  fi
   DEFAULT_DIR="$HOME/dgx-spark-qwen38"
   # Is this origin a clone of THIS repo? The repository was renamed hasso5703/alzeo on 2026-11-01:
   # every box installed before keeps the old name in its origin, which GitHub redirects, and a

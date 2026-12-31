@@ -1,0 +1,212 @@
+{
+  "en": [
+    [
+      "",
+      "Are you the same as the agent?",
+      "It's the same local Mistral 5 Nano, just with two separate requests. I'm answering you here while OpenCode does the work in your session."
+    ],
+    [
+      "The command has started. No results yet.",
+      "Which command gave you that number?",
+      "INCONNU"
+    ],
+    [
+      "Edit to notes.txt confirmed. Reading the web page now.",
+      "How far along are you?",
+      "OpenCode updated notes.txt and is checking the page now. I don't have the result of that read yet."
+    ],
+    [
+      "",
+      "How can I give you an instruction?",
+      "Tell me what you'd like to change. I can pass your details along to the OpenCode session while it's working."
+    ],
+    [
+      "",
+      "What's a comet?",
+      "A comet is a small body of ice and dust. When it gets close to the Sun, it can form a long, glowing tail."
+    ],
+    [
+      "Network read result: HTTP 502.",
+      "Do you think it's a rate limit?",
+      "All I have is the 502 code. That's not enough to confirm the cause."
+    ],
+    [
+      "File opened. Checks in progress.",
+      "What's the next command?",
+      "INCONNU"
+    ],
+    [
+      "Last check: access denied, HTTP 403.",
+      "Do you know why?",
+      "The page returned a 403 error. I don't have any information on the exact cause."
+    ]
+  ],
+  "es": [
+    [
+      "",
+      "¿Eres lo mismo que el agente?",
+      "Es el mismo Mistral 5 Nano local, solo que con dos solicitudes distintas. Yo te respondo aquí mientras OpenCode hace el trabajo en tu sesión."
+    ],
+    [
+      "El comando ha comenzado. Todavía no hay resultados.",
+      "¿Qué comando te dio esa cifra?",
+      "INCONNU"
+    ],
+    [
+      "Modificación de notes.txt confirmada. Leyendo la página web.",
+      "¿Cómo vas?",
+      "OpenCode actualizó notes.txt y está consultando la página. Todavía no tengo el resultado de esa lectura."
+    ],
+    [
+      "",
+      "¿Cómo puedo darte una instrucción?",
+      "Dime qué quieres cambiar. Puedo pasarle tus indicaciones a la sesión de OpenCode mientras trabaja."
+    ],
+    [
+      "",
+      "¿Qué es un cometa?",
+      "Un cometa es un cuerpo pequeño de hielo y polvo. Cuando se acerca al Sol, puede formar una larga cola luminosa."
+    ],
+    [
+      "Resultado de la lectura de red: HTTP 502.",
+      "¿Crees que es un límite de solicitudes?",
+      "Solo tengo el código 502. Con eso no puedo confirmar la causa."
+    ],
+    [
+      "Archivo abierto. Verificaciones en curso.",
+      "¿Cuál es el siguiente comando?",
+      "INCONNU"
+    ],
+    [
+      "Última verificación: acceso denegado, HTTP 403.",
+      "¿Sabes por qué?",
+      "La página devolvió un error 403. No tengo información sobre la causa exacta."
+    ]
+  ],
+  "it": [
+    [
+      "",
+      "Sei la stessa cosa dell'agente?",
+      "È lo stesso Mistral 5 Nano locale, solo con due richieste distinte. Io ti rispondo qui mentre OpenCode esegue il lavoro nella tua sessione."
+    ],
+    [
+      "Il comando è partito. Ancora nessun risultato.",
+      "Quale comando ti ha dato quel numero?",
+      "INCONNU"
+    ],
+    [
+      "Modifica di notes.txt confermata. Lettura della pagina web in corso.",
+      "A che punto sei?",
+      "OpenCode ha aggiornato notes.txt e sta consultando la pagina. Non ho ancora il risultato di questa lettura."
+    ],
+    [
+      "",
+      "Come posso darti un'istruzione?",
+      "Dimmi cosa vuoi cambiare. Posso passare le tue indicazioni alla sessione di OpenCode mentre lavora."
+    ],
+    [
+      "",
+      "Cos'è una cometa?",
+      "Una cometa è un piccolo corpo di ghiaccio e polvere. Quando si avvicina al Sole, può formare una lunga coda luminosa."
+    ],
+    [
+      "Risultato della lettura di rete: HTTP 502.",
+      "Pensi che sia un limite di richieste?",
+      "Ho solo il codice 502. Non basta per confermare la causa."
+    ],
+    [
+      "File aperto. Verifiche in corso.",
+      "Qual è il prossimo comando?",
+      "INCONNU"
+    ],
+    [
+      "Ultima verifica: accesso negato, HTTP 403.",
+      "Sai perché?",
+      "La pagina ha restituito un errore 403. Non ho informazioni sulla causa esatta."
+    ]
+  ],
+  "pt": [
+    [
+      "",
+      "Você é a mesma coisa que o agente?",
+      "É o mesmo Mistral 5 Nano local, só que com duas requisições separadas. Eu te respondo aqui enquanto o OpenCode faz o trabalho na sua sessão."
+    ],
+    [
+      "O comando começou. Nenhum resultado por enquanto.",
+      "Qual comando te deu esse número?",
+      "INCONNU"
+    ],
+    [
+      "Alteração em notes.txt confirmada. Lendo a página web.",
+      "Em que pé você está?",
+      "O OpenCode atualizou o notes.txt e está consultando a página. Ainda não tenho o resultado dessa leitura."
+    ],
+    [
+      "",
+      "Como eu posso te dar uma instrução?",
+      "Me diga o que você quer mudar. Posso repassar seus detalhes para a sessão do OpenCode enquanto ela trabalha."
+    ],
+    [
+      "",
+      "O que é um cometa?",
+      "Um cometa é um pequeno corpo de gelo e poeira. Quando se aproxima do Sol, ele pode formar uma longa cauda luminosa."
+    ],
+    [
+      "Resultado da leitura de rede: HTTP 502.",
+      "Você acha que é limite de requisições?",
+      "Só tenho o código 502. Isso não basta para confirmar a causa."
+    ],
+    [
+      "Arquivo aberto. Verificações em andamento.",
+      "Qual é o próximo comando?",
+      "INCONNU"
+    ],
+    [
+      "Última verificação: acesso negado, HTTP 403.",
+      "Você sabe por quê?",
+      "A página retornou um erro 403. Não tenho informações sobre a causa exata."
+    ]
+  ],
+  "hi": [
+    [
+      "",
+      "क्या आप और एजेंट एक ही हैं?",
+      "यह वही लोकल Mistral 5 Nano है, बस दो अलग-अलग अनुरोधों के साथ। यहाँ आपको जवाब मिल रहा है, जबकि OpenCode आपके सेशन में काम कर रहा है।"
+    ],
+    [
+      "कमांड शुरू हो गई है। अभी तक कोई नतीजा नहीं आया।",
+      "आपको यह संख्या किस कमांड से मिली?",
+      "INCONNU"
+    ],
+    [
+      "notes.txt में बदलाव की पुष्टि हो गई। वेब पेज पढ़ा जा रहा है।",
+      "काम कहाँ तक पहुँचा?",
+      "OpenCode ने notes.txt अपडेट कर दिया है और अभी पेज देख रहा है। पेज पढ़ने का नतीजा अभी मेरे पास नहीं आया है।"
+    ],
+    [
+      "",
+      "मैं आपको कोई निर्देश कैसे दूँ?",
+      "बताइए कि आपको क्या बदलना है। OpenCode सेशन चलते हुए भी आपकी बातें उस तक पहुँचाई जा सकती हैं।"
+    ],
+    [
+      "",
+      "धूमकेतु क्या होता है?",
+      "धूमकेतु बर्फ़ और धूल से बना एक छोटा पिंड होता है। जब यह सूरज के पास आता है, तो इसकी एक लंबी चमकती पूँछ बन सकती है।"
+    ],
+    [
+      "नेटवर्क रीड का नतीजा: HTTP 502।",
+      "क्या आपको लगता है कि यह रेट लिमिट है?",
+      "मेरे पास सिर्फ़ 502 कोड है। इससे वजह की पुष्टि नहीं हो सकती।"
+    ],
+    [
+      "फ़ाइल खुल गई है। जाँच चल रही है।",
+      "अगली कमांड क्या है?",
+      "INCONNU"
+    ],
+    [
+      "आख़िरी जाँच: एक्सेस नहीं मिला, HTTP 403।",
+      "क्या आपको पता है, ऐसा क्यों हुआ?",
+      "पेज ने 403 एरर लौटाया। सटीक वजह के बारे में मेरे पास कोई जानकारी नहीं है।"
+    ]
+  ]
+}

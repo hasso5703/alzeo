@@ -77,6 +77,7 @@
     <div class="grp">
       <h2>Create</h2>
       <button class="nav" data-view="agent" aria-label="Agent" aria-describedby="bdg-agent"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><span class="lab">Agent</span><span class="bdg" id="bdg-agent"></span></button>
+      <button class="nav" data-view="live" aria-label="Alzeo Live" aria-describedby="bdg-live"><span class="live-orb" aria-hidden="true"></span><span class="lab">Alzeo Live</span><span class="bdg" id="bdg-live">Beta</span></button>
       <button class="nav" data-view="decide" aria-label="Decide" aria-describedby="bdg-decide"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M6 21h12M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg><span class="lab">Decide</span><span class="bdg" id="bdg-decide"></span></button>
       <button class="nav" data-view="image" aria-label="Image" aria-describedby="bdg-image"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-6 6-3-3-4 4"/></svg><span class="lab">Image</span><span class="bdg" id="bdg-image"></span></button>
       <button class="nav" data-view="video" aria-label="Video" aria-describedby="bdg-video"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg><span class="lab">Video</span><span class="bdg" id="bdg-video"></span></button>
@@ -684,6 +685,77 @@
         <button class="btn sm agexit" id="ag-exit" type="button">Back to the cockpit</button>
         <div class="msg" id="ag-msg"><p id="ag-msg-text">Waiting for the agent server…</p><pre class="cmd" id="ag-cmd" hidden></pre><ul class="agentways" id="ag-ways" hidden></ul></div>
       </div>
+    </section>
+
+    <section class="view" id="view-live" aria-labelledby="h-live">
+      <h1 class="sr" id="h-live">Alzeo Live</h1>
+      <div id="live-host"></div>
+      <template id="live-screen">
+        <link rel="stylesheet" href="/static/live/screen.css">
+        <div class="surface" lang="en">
+
+      <header><div class="brand"><svg aria-hidden="true" viewBox="0 0 42 38" width="36" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 32 19 6q2-4 4 0l14 26H21l-5-8"/></svg><span>Alzeo <b>Live</b></span><small id="beta">Bêta</small></div><div class="local"><i id="sig"></i> OpenCode · Mistral 5 Nano</div><div class="top-tools">
+        <button class="adjust" id="history" aria-label="History" aria-controls="archive" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.8 7.6M3 5.8V11h5.2M12 7v5l3 2"/></svg></button>
+        <label class="picker">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+          <select id="lang" aria-label="Langue parlée"></select>
+        </label>
+        <button type="button" class="adjust" id="settings" aria-haspopup="dialog" aria-label="Réglages audio" aria-controls="prefs">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 6h3m5 0h10M3 12h11m5 0h2M3 18h5m5 0h8"/><circle cx="8.5" cy="6" r="2.5"/><circle cx="16.5" cy="12" r="2.5"/><circle cx="10.5" cy="18" r="2.5"/></svg>
+        </button>
+      </div></header>
+      <dialog id="prefs" aria-labelledby="pref-title">
+        <form method="dialog">
+        <div class="pref-heading"><h2 id="pref-title">Réglages audio</h2><button class="adjust" id="pref-close" value="done" aria-label="Fermer"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+        <label for="speaker" id="speaker-label">Voix</label>
+        <div class="audition"><select id="speaker"></select>
+        <button type="button" class="adjust" id="preview" aria-label="Play voice sample">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M7 4.5a1 1 0 0 1 1.5-.85l12 7.5a1 1 0 0 1 0 1.7l-12 7.5A1 1 0 0 1 7 19.5z"/></svg>
+        </button></div><div id="preview-help" role="status"></div>
+        <label for="mic-choice" id="mic-label">Microphone</label>
+        <select id="mic-choice"></select>
+        <div id="test-input"><button type="button" id="check-mic">Tester le micro</button><meter aria-label="Niveau du micro" id="level" min="0" max="1" value="0"></meter></div>
+        <p id="mic-help" role="status"></p>
+        <label for="project" id="project-label">Project on this Spark</label>
+        <input id="project" spellcheck="false" placeholder="~/Alzeo Live" autocomplete="off" maxlength="1024">
+        <p id="project-help"></p>
+        <button id="save-settings" value="done">Done</button>
+        </form>
+      </dialog>
+      <dialog id="finish" aria-labelledby="finish-title" aria-describedby="finish-desc">
+        <h2 id="finish-title"></h2>
+        <p id="finish-desc"></p>
+        <button type="button" id="keep" autofocus></button>
+        <button type="button" id="halt"></button>
+        <button type="button" id="back"></button>
+      </dialog>
+      <dialog id="archive" class="modal" aria-labelledby="archive-title">
+      <div class="pref-heading"><h2 id="archive-title"></h2><button class="text-btn" id="archive-close"></button></div>
+      <p id="history-note"></p><div id="entries"></div>
+      </dialog>
+      <dialog id="summary" class="modal" aria-labelledby="summary-title">
+      <div class="pref-heading"><h2 id="summary-title"></h2><button class="text-btn" id="review-close"></button></div>
+      <div id="review"></div>
+      <div id="review-actions"><p id="review-alert" role="alert"></p><button id="confirm-start"></button></div>
+      </dialog>
+      <div id="ssh" hidden></div>
+      <div id="device-note" hidden></div>
+      <div class="live-body"><div class="conversation">
+      <div id="events" role="log"></div>
+      <div id="draft" aria-live="off"></div></div>
+      <aside id="approval" aria-live="polite" hidden></aside>
+      <div id="live-notice" role="status" hidden></div>
+      <section class="voice"><div class="art"><canvas id="wave" aria-hidden="true"></canvas></div>
+      <div id="state" role="status"></div>
+      <p id="info"></p>
+      <button id="go"><svg aria-hidden="true" width="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-3 0h6"/></svg><span>Démarrer</span></button>
+      <button id="review-detached" class="text-btn" hidden></button>
+      <button id="end-detached" class="text-btn" hidden></button><small id="status">Micro coupé</small>
+      </section></div>
+      <div id="mode" hidden></div><div id="meter" hidden><div></div></div><span id="timing" hidden></span>
+        </div>
+      </template>
     </section>
 
     <!-- ══ DECIDE (System One) ══════════════════════════════════════════════ -->
@@ -1310,6 +1382,7 @@
 <script src="/static/js/ops.js" defer></script>
 <script src="/static/js/advice.js" defer></script>
 <script src="/static/js/agent.js" defer></script>
+<script src="/static/js/live.js" defer></script>
 <script src="/static/js/decide.js" defer></script>
 <script src="/static/js/image.js" defer></script>
 <script src="/static/js/video.js" defer></script>

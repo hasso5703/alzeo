@@ -85,7 +85,7 @@ def _real_unit_lines(text: str):
             yield line
 
 
-def proxy_unit_bases() -> tuple:
+def proxy_unit_bases(*, include_certificate=False) -> tuple | str:
     """(engine, proxy): where the keepalive proxy's unit says each answers, its file then its drop-ins (systemctl edit),
     the last word of each; the defaults on a box with no such unit. PORT=, PROXY_PORT= and a certificate of the operator's
     (docs/clients.md) were followed by every unit and not here: :30000 and :30001 over plain HTTP, whatever the box was
@@ -101,6 +101,8 @@ def proxy_unit_bases() -> tuple:
         return (re.findall(pattern, "\n".join(lines)) or [default])[-1]
     engine = last(r"(?<![A-Za-z0-9_])UPSTREAM=(https?://[^\s\"']+)", "http://127.0.0.1:30000").rstrip("/")
     tls = last(r"(?<![A-Za-z0-9_])QWEN38_TLS_CERT=([^\s\"']*)", "")
+    if include_certificate:
+        return tls
     return engine, f"http{'s' if tls else ''}://127.0.0.1:{last(r'keepalive-proxy.py ([0-9]+)', '30001')}"
 
 
@@ -399,8 +401,10 @@ def job_phrase(action: str, params: dict) -> str:
 # running unsaid (found adding engines.py, 2026-11-08).
 CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
               "spark_pilot.py", "spark_gate.py", "spark_transport.py", "spark_jobs.py", "spark_lanes.py",
+              "live_panel.py", "live_plan.py", "live_lanes.py", "live_history.py", "live_transport.py",
               "advice.py", "weight_cache.py", "agent_relay.py", "engine_metrics.py", "engines.py",
-              "ocr_view.py", "box-setting.py", "static/index.html") + tuple(
+              "ocr_view.py", "box-setting.py", "static/index.html",
+              "static/live/screen.css", "static/live/mic.js") + tuple(
     "static/js/" + p.name for p in sorted((HERE / "static" / "js").glob("*.js")))
 
 
@@ -3737,7 +3741,15 @@ def collect_opencode():
                           "usable": usable, "served": served, "input": inp,
                           "prompt_cap": prompt_cap, "window": window, "context": ctx, "output": outp,
                           **verdict}
-            out["fit"]["autofit"] = maybe_autofit(out["fit"], states, ceiling)
+            # Live has its own client. A 1M limit in the ordinary client can
+            # outlive a temporary 256K session and must survive its rollback.
+            saved = getattr(_LIVE, "record", None)
+            if (served == "mistral-5-nano" and window == 262144
+                    and saved and saved.get("changed") and not verdict["ok"]):
+                out["fit"]["live_profile"] = True
+                out["fit"]["autofit"] = "temporary Live profile"
+            else:
+                out["fit"]["autofit"] = maybe_autofit(out["fit"], states, ceiling)
     return out
 
 
@@ -4590,7 +4602,7 @@ def muse_settings(text):
     return {"window": window, "memory": memory, "windows": _MUSE_OPTIONS}
 
 
-def switch_command(params):
+def switch_command(params, *, live=False):
     cmd = ["bash", str(REPO_DIR / "switch-model.sh"), params["target"]]
     if "muse_window" in params:
         cmd.extend(["--profile", params["muse_window"], params["muse_memory"]])
@@ -4599,8 +4611,8 @@ def switch_command(params):
     elif params.get("boot") == "only":
         cmd.append("--boot-only")
     elif "nano_window" in params:
-        cmd.extend(["--nano-load" if params["nano_boot"] == "keep" else "--nano-profile",
-                    params["nano_window"], params["nano_budget"]])
+        flag = "--nano-load" if params["nano_boot"] == "keep" else "--nano-profile"
+        cmd.extend(["--nano-unit" if live else flag, params["nano_window"], params["nano_budget"]])
     return cmd
 
 
@@ -8008,9 +8020,12 @@ def run_job(job: Job):
                     recovery = None
                     add_event(job.origin, f"{unit}: its restart could not be marked for the proxy (systemd said no run): "
                                           "on a pair, a request that wedged it may go to the other box")
+            child = {}
+            if job.origin == "live" and job.action == "switch" and "--nano-unit" in job.argv:
+                child["env"] = {**os.environ, "QWEN38_LIVE_PROFILE": "1"}
             proc = subprocess.Popen(job.argv, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True,
-                                    cwd=str(REPO_DIR), start_new_session=True)
+                                    cwd=str(REPO_DIR), start_new_session=True, **child)
             assert proc.stdout is not None
             expired, over = threading.Event(), threading.Event()
 
@@ -11423,7 +11438,15 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
                      "message": "another action is already running"
                                 + (f": {cur.action}" if cur else "") + "; wait for it to finish"}
     try:
-        argv = spec["argv"](clean) if spec["argv"] else None
+        if origin != "live" and _LIVE is not None and _LIVE.blocks(name, clean):
+            JOB_LOCK.release()
+            return 409, {"error": "blocked", "reasons": [
+                "Alzeo Live is using Nano. Wait for it to finish or end the session in Alzeo Live."]}
+        if origin == "live" and name == "switch":
+            # Never repoint ordinary clients or restart OpenCode Web for a Live profile.
+            argv = switch_command(clean, live=True)
+        else:
+            argv = spec["argv"](clean) if spec["argv"] else None
         job = Job(name, argv, spec["timeout"], params=clean, fn=JOB_FUNCS.get(name), origin=origin, idle=spec.get("idle"))
         with JOBS_MUTEX:
             JOBS[job.id] = job
@@ -12378,6 +12401,20 @@ def spark_pilot():
         return _SPARK_PILOT
 
 
+_LIVE = None
+_LIVE_LOCK = threading.Lock()
+
+
+def live_panel():
+    global _LIVE
+    with _LIVE_LOCK:
+        if _LIVE is None:
+            import sys
+            from live_panel import Live
+            _LIVE = Live(sys.modules[__name__])
+        return _LIVE
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "AlzeoCockpit/" + VERSION
     protocol_version = "HTTP/1.1"
@@ -12543,6 +12580,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"error": "auth"}, 401)
         if path == "/":
             return self.serve_static("/index")
+        if self.path in ("/api/live/stream", "/api/live/greeting"):
+            return live_panel().handle(self)
         if path == "/api/state":
             # Serialised under the lock, written outside it, as the event stream does: the
             # write waits on the client, and every sampler takes this lock to publish, the
@@ -12831,6 +12870,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"error": "bad json"}, 400)
         if not check_token(payload.get("csrf", ""), "csrf", max_age=3600):
             return self.send_json({"error": "csrf"}, 403)
+        if self.path == "/api/live":
+            return live_panel().handle(self, payload)
         if path == "/api/logout":
             # The cookie is the session: expire it on the browser, and the next visit to /
             # lands on the login page. A short token stays stateless, so a copy taken before the
@@ -12944,7 +12985,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # what a file is, and a browser saves a licence served so instead of showing it (v1.44.1, the
         # Qwen4 card's art; v1.44.2, the licences and notices)
         ctype = {"html": "text/html; charset=utf-8", "css": "text/css",
-                 "js": "text/javascript", "svg": "image/svg+xml",
+                 "js": "text/javascript", "svg": "image/svg+xml", "mp3": "audio/mpeg",
                  "woff2": "font/woff2", "webp": "image/webp", "jpg": "image/jpeg",
                  "txt": "text/plain; charset=utf-8", "md": "text/plain; charset=utf-8"}.get(
                      target.suffix.lstrip("."), "application/octet-stream")

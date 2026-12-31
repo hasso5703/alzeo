@@ -1,0 +1,1269 @@
+{
+  "OpenCode rédige sa réponse.": {
+    "en": "OpenCode is writing its reply.",
+    "es": "OpenCode está preparando su respuesta.",
+    "hi": "ओपनकोड अपना जवाब लिख रहा है।",
+    "it": "OpenCode sta preparando la risposta.",
+    "pt": "O OpenCode está escrevendo a resposta."
+  },
+  " (cause non confirmée)": {
+    "en": " (cause not confirmed)",
+    "es": " (causa no confirmada)",
+    "hi": " (वजह पक्की नहीं है)",
+    "it": " (causa non confermata)",
+    "pt": " (causa não confirmada)"
+  },
+  " Dernier état : ": {
+    "en": " Latest status: ",
+    "es": " Último estado: ",
+    "hi": " ताज़ा स्थिति: ",
+    "it": " Ultimo stato: ",
+    "pt": " Último status: "
+  },
+  " Je poursuis.": {
+    "en": " I’ll keep going.",
+    "es": " Voy a seguir.",
+    "hi": " काम जारी रहेगा।",
+    "it": " Vado avanti.",
+    "pt": " Vou continuar."
+  },
+  " Je prépare la suite.": {
+    "en": " Working on the next step.",
+    "es": " Estoy trabajando en el siguiente paso.",
+    "hi": " अगले कदम पर काम चल रहा है।",
+    "it": " Sto lavorando al passo successivo.",
+    "pt": " Trabalhando na próxima etapa."
+  },
+  " OpenCode poursuit le travail.": {
+    "en": " OpenCode is continuing the work.",
+    "es": " Voy a seguir.",
+    "hi": " काम जारी रहेगा।",
+    "it": " Vado avanti.",
+    "pt": " Vou continuar."
+  },
+  " OpenCode prépare la suite.": {
+    "en": " OpenCode is preparing the next step.",
+    "es": " Estoy trabajando en el siguiente paso.",
+    "hi": " अगले कदम पर काम चल रहा है।",
+    "it": " Sto lavorando al passo successivo.",
+    "pt": " Trabalhando na próxima etapa."
+  },
+  " Ta consigne a été transmise.": {
+    "en": " Your instruction was passed along.",
+    "es": " Tu instrucción fue transmitida.",
+    "hi": " आपका निर्देश आगे भेज दिया गया है।",
+    "it": " Ho inoltrato la tua istruzione.",
+    "pt": " Sua instrução foi repassada."
+  },
+  "Annulé avant envoi": {
+    "en": "Canceled before sending",
+    "es": "Cancelado antes de enviar",
+    "hi": "भेजने से पहले रद्द किया गया",
+    "it": "Annullato prima dell'invio",
+    "pt": "Cancelado antes do envio"
+  },
+  "Aucune interruption confirmée.": {
+    "en": "No stop was confirmed.",
+    "es": "No se confirmó ninguna detención.",
+    "hi": "रुकने की पुष्टि नहीं हुई।",
+    "it": "L'interruzione non è stata confermata.",
+    "pt": "Nenhuma interrupção foi confirmada."
+  },
+  "Aucune tâche en cours.": {
+    "en": "Nothing’s running right now.",
+    "es": "No hay nada en curso ahora mismo.",
+    "hi": "अभी कुछ भी नहीं चल रहा है।",
+    "it": "Al momento non c'è niente in corso.",
+    "pt": "Nada está em execução agora."
+  },
+  "Bloc de code à l’écran.": {
+    "en": "Code on screen.",
+    "es": "Código en pantalla.",
+    "hi": "कोड स्क्रीन पर है।",
+    "it": "Codice sullo schermo.",
+    "pt": "Código na tela."
+  },
+  "Bonjour.": {
+    "en": "Hello.",
+    "es": "Hola.",
+    "hi": "नमस्ते।",
+    "it": "Ciao.",
+    "pt": "Olá."
+  },
+  "Cette autorisation se valide à l’écran. Ta réponse orale n’a pas été transmise.": {
+    "en": "Please confirm on screen. Your spoken reply was not sent.",
+    "es": "Confirma en la pantalla. Tu respuesta de voz no se envió.",
+    "hi": "कृपया स्क्रीन पर अनुमति दें। आपका मौखिक जवाब नहीं भेजा गया।",
+    "it": "Conferma sullo schermo. La risposta vocale non è stata inviata.",
+    "pt": "Confirme na tela. Sua resposta de voz não foi enviada."
+  },
+  "Cette confirmation a expiré. Aucune nouvelle demande transmise.": {
+    "en": "That confirmation expired. No new request was sent.",
+    "es": "La confirmación caducó. No se envió otra solicitud.",
+    "hi": "पुष्टि का समय निकल गया। कोई नया अनुरोध नहीं भेजा।",
+    "it": "La conferma è scaduta. Non ho inviato altre richieste.",
+    "pt": "A confirmação expirou. Nenhuma solicitação nova foi enviada."
+  },
+  "Cette question est close. Répète si tu veux lancer une nouvelle demande.": {
+    "en": "That question is closed. Please repeat if you want to start another request.",
+    "es": "La pregunta se cerró. Repite si quieres iniciar otra solicitud.",
+    "hi": "वह सवाल बंद हो गया। नया अनुरोध शुरू करने के लिए फिर से बोलें।",
+    "it": "La domanda è chiusa. Ripeti per avviare una nuova richiesta.",
+    "pt": "A pergunta foi encerrada. Repita se quiser iniciar outro pedido."
+  },
+  "Cette question nécessitait un formulaire. J’ai demandé à OpenCode de la poser autrement.": {
+    "en": "This question needed a form. I asked OpenCode to rephrase it.",
+    "es": "Esta pregunta necesitaba un formulario. Le pedí a OpenCode que la reformulara.",
+    "hi": "इस सवाल के लिए फ़ॉर्म ज़रूरी था। मैंने OpenCode से सवाल दूसरे तरीके से पूछने के लिए कहा।",
+    "it": "Serviva un modulo. Ho chiesto a OpenCode di riformulare la domanda.",
+    "pt": "Essa pergunta precisava de um formulário. Pedi ao OpenCode para reformulá-la."
+  },
+  "Cette tâche n’est plus en cours.": {
+    "en": "That task isn’t running anymore.",
+    "es": "Esa tarea ya no está en curso.",
+    "hi": "वह काम अब नहीं चल रहा है।",
+    "it": "Quell'attività non è più in corso.",
+    "pt": "Essa tarefa não está mais em execução."
+  },
+  "Contexte résumé": {
+    "en": "Context summarized",
+    "es": "Contexto resumido",
+    "hi": "संदर्भ का सारांश तैयार",
+    "it": "Contesto riassunto",
+    "pt": "Contexto resumido"
+  },
+  "C’est en cours.": {
+    "en": "It’s underway.",
+    "es": "Ya está en marcha.",
+    "hi": "काम शुरू हो गया है।",
+    "it": "È in corso.",
+    "pt": "Já está em andamento."
+  },
+  "C’est transmis.": {
+    "en": "Sent to OpenCode.",
+    "es": "Yo me encargo.",
+    "hi": "मुझ पर छोड़ दीजिए।",
+    "it": "Me ne occupo io.",
+    "pt": "Deixa comigo."
+  },
+  "D’accord, c’est lancé.": {
+    "en": "Okay, it’s underway.",
+    "es": "De acuerdo, lo voy a revisar.",
+    "hi": "ठीक है, इसे देखते हैं।",
+    "it": "Va bene, ci do un'occhiata.",
+    "pt": "Tudo bem, vou verificar."
+  },
+  "D’accord, je regarde ça.": {
+    "en": "Okay, I’ll look into it.",
+    "es": "De acuerdo, lo voy a revisar.",
+    "hi": "ठीक है, इसे देखते हैं।",
+    "it": "Va bene, ci do un'occhiata.",
+    "pt": "Tudo bem, vou verificar."
+  },
+  "D’accord, je vérifie.": {
+    "en": "Okay, I’ll check.",
+    "es": "De acuerdo, lo compruebo.",
+    "hi": "ठीक है, मैं जाँचती हूँ।",
+    "it": "Va bene, controllo.",
+    "pt": "Certo, vou verificar."
+  },
+  "En attente": {
+    "en": "Queued",
+    "es": "En cola",
+    "hi": "कतार में",
+    "it": "In coda",
+    "pt": "Na fila"
+  },
+  "Envoi à OpenCode…": {
+    "en": "Sending to OpenCode…",
+    "es": "Enviando a OpenCode…",
+    "hi": "OpenCode को भेजा जा रहा है…",
+    "it": "Invio a OpenCode…",
+    "pt": "Enviando para o OpenCode…"
+  },
+  "Erreur signalée par ": {
+    "en": "Error reported by ",
+    "es": "Error reportado por ",
+    "hi": "इसने गड़बड़ी बताई: ",
+    "it": "Errore segnalato da ",
+    "pt": "Erro informado por "
+  },
+  "Interruption confirmée. Les actions déjà faites restent en place.": {
+    "en": "Stopped. Anything already done stays in place.",
+    "es": "Detenido. Lo que ya se hizo se mantiene.",
+    "hi": "रोक दिया गया। जो काम हो चुका है, वह वैसा ही रहेगा।",
+    "it": "Interrotto. Quello che è già stato fatto resta com'è.",
+    "pt": "Parei. O que já foi feito continua como está."
+  },
+  "Je fais la recherche.": {
+    "en": "Searching now.",
+    "es": "Buscando ahora.",
+    "hi": "अभी खोज की जा रही है।",
+    "it": "Sto cercando.",
+    "pt": "Buscando agora."
+  },
+  "Je lui ai transmis.": {
+    "en": "I’ve passed that along.",
+    "es": "Ya lo transmití.",
+    "hi": "मैंने वह बात आगे भेज दी है।",
+    "it": "L'ho inoltrato.",
+    "pt": "Já repassei isso."
+  },
+  "Je m’en charge.": {
+    "en": "I’ll take care of that.",
+    "es": "Me encargo.",
+    "hi": "मैं इसे देखती हूँ।",
+    "it": "Me ne occupo.",
+    "pt": "Vou cuidar disso."
+  },
+  "Je m’en occupe.": {
+    "en": "I’ll handle it.",
+    "es": "Yo me encargo.",
+    "hi": "मुझ पर छोड़ दीजिए।",
+    "it": "Me ne occupo io.",
+    "pt": "Deixa comigo."
+  },
+  "Je ne trouve pas de réponse sûre dans notre session.": {
+    "en": "I can’t find a reliable answer in our session.",
+    "es": "No encuentro una respuesta confiable en nuestra sesión.",
+    "hi": "हमारे सत्र में मुझे कोई भरोसेमंद जवाब नहीं मिल रहा।",
+    "it": "Non trovo una risposta affidabile nella nostra sessione.",
+    "pt": "Não encontrei uma resposta confiável na nossa sessão."
+  },
+  "Je n’ai pas bien saisi. Peux-tu reformuler ?": {
+    "en": "I didn’t quite catch that. Can you rephrase?",
+    "es": "No te entendí bien. ¿Puedes decirlo de otra forma?",
+    "hi": "मुझे ठीक से समझ नहीं आया। ज़रा दूसरे शब्दों में बताइए।",
+    "it": "Non ho capito bene. Puoi riformulare?",
+    "pt": "Não entendi direito. Pode falar de outro jeito?"
+  },
+  "Je n’ai pas de confirmation pour ce travail.": {
+    "en": "I don’t have confirmation for this task.",
+    "es": "No tengo confirmación de esta tarea.",
+    "hi": "इस काम की पुष्टि मेरे पास नहीं है।",
+    "it": "Non ho conferme per questa attività.",
+    "pt": "Não tenho confirmação dessa tarefa."
+  },
+  "Je n’ai pas encore le résultat.": {
+    "en": "I don’t have the result yet.",
+    "es": "Todavía no tengo el resultado.",
+    "hi": "परिणाम अभी नहीं आया है।",
+    "it": "Non ho ancora il risultato.",
+    "pt": "Ainda não tenho o resultado."
+  },
+  "Je n’ai pas pu confirmer l’arrêt.": {
+    "en": "I couldn’t confirm the stop.",
+    "es": "No pude confirmar la detención.",
+    "hi": "रुकने की पुष्टि नहीं हो पाई।",
+    "it": "Non riesco a confermare l'interruzione.",
+    "pt": "Não consegui confirmar a interrupção."
+  },
+  "Je peux te répondre à voix haute. Le micro est ouvert.": {
+    "en": "I can reply out loud. The microphone is on.",
+    "es": "Puedo responder en voz alta. El micrófono está activo.",
+    "hi": "मैं बोलकर जवाब दे सकती हूँ। माइक्रोफ़ोन चालू है।",
+    "it": "Posso risponderti a voce. Il microfono è attivo.",
+    "pt": "Posso responder em voz alta. O microfone está ativo."
+  },
+  "Je poursuis le travail.": {
+    "en": "I’m continuing the work.",
+    "es": "Sigo con el trabajo.",
+    "hi": "मैं काम जारी रख रही हूँ।",
+    "it": "Continuo il lavoro.",
+    "pt": "Vou continuar o trabalho."
+  },
+  "Je prépare la lecture de la page.": {
+    "en": "I’m getting ready to read the page.",
+    "es": "Me estoy preparando para leer la página.",
+    "hi": "पेज पढ़ने की तैयारी हो रही है।",
+    "it": "Mi preparo a leggere la pagina.",
+    "pt": "Estou me preparando para ler a página."
+  },
+  "Je prépare la modification du fichier.": {
+    "en": "I’m preparing the file edit.",
+    "es": "Estoy preparando la edición del archivo.",
+    "hi": "फ़ाइल में बदलाव की तैयारी हो रही है।",
+    "it": "Sto preparando la modifica del file.",
+    "pt": "Estou preparando a edição do arquivo."
+  },
+  "Je prépare le contenu du fichier.": {
+    "en": "I’m drafting the file.",
+    "es": "Estoy redactando el archivo.",
+    "hi": "फ़ाइल का मसौदा तैयार हो रहा है।",
+    "it": "Sto scrivendo una bozza del file.",
+    "pt": "Estou redigindo o arquivo."
+  },
+  "Je prépare le contenu du fichier. L’écriture n’est pas encore confirmée.": {
+    "en": "I’m drafting the file. The write isn’t confirmed yet.",
+    "es": "Estoy redactando el archivo. La escritura aún no está confirmada.",
+    "hi": "फ़ाइल का मसौदा तैयार हो रहा है। लिखने की पुष्टि अभी नहीं हुई है।",
+    "it": "Sto scrivendo una bozza del file. La scrittura non è ancora confermata.",
+    "pt": "Estou redigindo o arquivo. A gravação ainda não foi confirmada."
+  },
+  "Je prépare les changements.": {
+    "en": "I’m preparing the changes.",
+    "es": "Estoy preparando los cambios.",
+    "hi": "बदलाव तैयार किए जा रहे हैं।",
+    "it": "Sto preparando le modifiche.",
+    "pt": "Estou preparando as alterações."
+  },
+  "Je prépare toujours la modification. Elle n’est pas encore appliquée.": {
+    "en": "Still preparing the edit. It isn’t applied yet.",
+    "es": "Sigo preparando la edición. Todavía no está aplicada.",
+    "hi": "बदलाव की तैयारी अभी चल रही है। यह अभी लागू नहीं हुआ है।",
+    "it": "Sto ancora preparando la modifica. Non è ancora applicata.",
+    "pt": "Ainda estou preparando a edição. Ela ainda não foi aplicada."
+  },
+  "Je prépare une commande pour le terminal.": {
+    "en": "I’m preparing a terminal command.",
+    "es": "Estoy preparando un comando de terminal.",
+    "hi": "टर्मिनल कमांड तैयार की जा रही है।",
+    "it": "Sto preparando un comando del terminale.",
+    "pt": "Estou preparando um comando no terminal."
+  },
+  "Je prépare une modification du fichier.": {
+    "en": "I’m preparing a file edit.",
+    "es": "Estoy preparando una edición de archivo.",
+    "hi": "एक फ़ाइल में बदलाव की तैयारी हो रही है।",
+    "it": "Sto preparando una modifica a un file.",
+    "pt": "Estou preparando uma edição de arquivo."
+  },
+  "Je regarde ce qu’on avait décidé.": {
+    "en": "Checking what we decided.",
+    "es": "Reviso lo que decidimos.",
+    "hi": "हमने क्या तय किया था, यह देखा जा रहा है।",
+    "it": "Controllo cosa abbiamo deciso.",
+    "pt": "Verificando o que decidimos."
+  },
+  "Je regarde le fichier.": {
+    "en": "Looking at the file.",
+    "es": "Revisando el archivo.",
+    "hi": "फ़ाइल देखी जा रही है।",
+    "it": "Sto guardando il file.",
+    "pt": "Olhando o arquivo."
+  },
+  "Je regarde ça.": {
+    "en": "I’ll take a look.",
+    "es": "Voy a echar un vistazo.",
+    "hi": "एक नज़र डालते हैं।",
+    "it": "Do un'occhiata.",
+    "pt": "Vou dar uma olhada."
+  },
+  "Je regarde.": {
+    "en": "Let me look.",
+    "es": "Déjame ver.",
+    "hi": "ज़रा देखने दीजिए।",
+    "it": "Fammi vedere.",
+    "pt": "Deixa eu ver."
+  },
+  "Je reprends notre échange.": {
+    "en": "I’m checking our conversation.",
+    "es": "Repaso nuestra conversación.",
+    "hi": "मैं हमारी बातचीत देख रही हूँ।",
+    "it": "Rileggo la conversazione.",
+    "pt": "Estou revisando nossa conversa."
+  },
+  "Je rédige toujours le fichier. Il n’est pas encore enregistré.": {
+    "en": "Still writing the file. It isn’t saved yet.",
+    "es": "Sigo escribiendo el archivo. Todavía no está guardado.",
+    "hi": "फ़ाइल अभी लिखी जा रही है। यह अभी सेव नहीं हुई है।",
+    "it": "Sto ancora scrivendo il file. Non è ancora salvato.",
+    "pt": "Ainda estou escrevendo o arquivo. Ele ainda não foi salvo."
+  },
+  "Je réfléchis encore. Aucun outil n’a été lancé sur cette demande.": {
+    "en": "Still thinking. No tools have run for this request yet.",
+    "es": "Sigo pensando. Todavía no se ha ejecutado ninguna herramienta para esta solicitud.",
+    "hi": "अभी सोच-विचार चल रहा है। इस अनुरोध के लिए अभी तक कोई टूल नहीं चला है।",
+    "it": "Ci sto ancora pensando. Per questa richiesta non è stato ancora usato nessuno strumento.",
+    "pt": "Ainda estou pensando. Nenhuma ferramenta foi executada para este pedido ainda."
+  },
+  "Je réfléchis encore. Je n’ai pas encore lancé d’outil sur cette demande.": {
+    "en": "Still thinking. I haven’t run any tools for this yet.",
+    "es": "Sigo pensando. Todavía no he usado ninguna herramienta para esto.",
+    "hi": "अभी सोच-विचार जारी है। इसके लिए मैंने अभी तक कोई टूल नहीं चलाया है।",
+    "it": "Ci sto ancora pensando. Non ho ancora usato strumenti per questo.",
+    "pt": "Ainda estou pensando. Ainda não usei nenhuma ferramenta para isso."
+  },
+  "Je réfléchis.": {
+    "en": "Let me think.",
+    "es": "Déjame pensar.",
+    "hi": "ज़रा सोचने दीजिए।",
+    "it": "Fammi pensare.",
+    "pt": "Deixa eu pensar."
+  },
+  "Je résume notre échange.": {
+    "en": "Summarizing our conversation.",
+    "es": "Resumiendo nuestra conversación.",
+    "hi": "हमारी बातचीत का सारांश बनाया जा रहा है।",
+    "it": "Sto riassumendo la nostra conversazione.",
+    "pt": "Resumindo nossa conversa."
+  },
+  "Je suis dessus.": {
+    "en": "I’m on it.",
+    "es": "Ya estoy en eso.",
+    "hi": "काम शुरू कर दिया है।",
+    "it": "Ci sto lavorando.",
+    "pt": "Já estou cuidando disso."
+  },
+  "Je suis dessus. Je n’ai pas encore le résultat.": {
+    "en": "I’m on it. No result yet.",
+    "es": "Ya estoy en eso. Todavía no hay resultado.",
+    "hi": "काम शुरू कर दिया है। अभी कोई नतीजा नहीं आया है।",
+    "it": "Ci sto lavorando. Ancora nessun risultato.",
+    "pt": "Já estou cuidando disso. Ainda sem resultado."
+  },
+  "Je suis dessus. Je réfléchis à ta demande.": {
+    "en": "I’m thinking that through.",
+    "es": "Lo estoy pensando bien.",
+    "hi": "इस बारे में ठीक से सोचा जा रहा है।",
+    "it": "Ci sto riflettendo.",
+    "pt": "Estou pensando nisso com calma."
+  },
+  "Je suis en mode silencieux. Le micro reste ouvert.": {
+    "en": "Spoken replies are off. The microphone is still on.",
+    "es": "La voz está desactivada. El micrófono está activo.",
+    "hi": "आवाज़ बंद है। माइक्रोफ़ोन चालू है।",
+    "it": "La voce è disattivata. Il microfono resta attivo.",
+    "pt": "A voz está desativada. O microfone continua ativo."
+  },
+  "Je suis en train de rédiger le fichier.": {
+    "en": "I’m writing the file now.",
+    "es": "Ahora estoy escribiendo el archivo.",
+    "hi": "फ़ाइल अब लिखी जा रही है।",
+    "it": "Sto scrivendo il file.",
+    "pt": "Estou escrevendo o arquivo agora."
+  },
+  "Je t’écoute, le son est de retour.": {
+    "en": "I’m listening. Sound’s back on.",
+    "es": "Te escucho. El sonido volvió.",
+    "hi": "आप बोलिए। आवाज़ फिर से चालू हो गई है।",
+    "it": "Ti ascolto. L'audio è di nuovo attivo.",
+    "pt": "Estou ouvindo. O som voltou."
+  },
+  "Je vérifie dans nos échanges.": {
+    "en": "Checking our conversation.",
+    "es": "Revisando nuestra conversación.",
+    "hi": "हमारी बातचीत देखी जा रही है।",
+    "it": "Controllo la nostra conversazione.",
+    "pt": "Verificando nossa conversa."
+  },
+  "Je vérifie le dernier résultat.": {
+    "en": "I’ll check the latest result.",
+    "es": "Reviso el último resultado.",
+    "hi": "मैं आख़िरी नतीजा जाँच रही हूँ।",
+    "it": "Controllo l’ultimo risultato.",
+    "pt": "Vou verificar o último resultado."
+  },
+  "Je vérifie ça.": {
+    "en": "Let me check that.",
+    "es": "Déjame revisarlo.",
+    "hi": "ज़रा इसे जाँचने दीजिए।",
+    "it": "Fammi controllare.",
+    "pt": "Deixa eu verificar isso."
+  },
+  "Je vérifie.": {
+    "en": "Checking.",
+    "es": "Revisando.",
+    "hi": "जाँच हो रही है।",
+    "it": "Controllo.",
+    "pt": "Verificando."
+  },
+  "J’ai commencé à réfléchir. Je n’ai encore rien exécuté.": {
+    "en": "I’ve started thinking. Nothing’s run yet.",
+    "es": "Empecé a pensar. Todavía no se ha ejecutado nada.",
+    "hi": "सोचना शुरू कर दिया है। अभी तक कुछ भी नहीं चला है।",
+    "it": "Ho iniziato a pensarci. Non è ancora partito niente.",
+    "pt": "Comecei a pensar. Nada foi executado ainda."
+  },
+  "J’ai lu ": {
+    "en": "I read ",
+    "es": "Leí ",
+    "hi": "मैंने यह पढ़ा: ",
+    "it": "Ho letto ",
+    "pt": "Eu li "
+  },
+  "J’ai lu le fichier.": {
+    "en": "I read the file.",
+    "es": "Leí el archivo.",
+    "hi": "मैंने फ़ाइल पढ़ ली।",
+    "it": "Ho letto il file.",
+    "pt": "Eu li o arquivo."
+  },
+  "J’ai modifié ": {
+    "en": "I edited ",
+    "es": "Edité ",
+    "hi": "मैंने इसमें बदलाव किया: ",
+    "it": "Ho modificato ",
+    "pt": "Eu editei "
+  },
+  "J’ai relu notre échange.": {
+    "en": "I reread our conversation.",
+    "es": "Volví a leer nuestra conversación.",
+    "hi": "मैंने अपनी बातचीत दोबारा पढ़ी।",
+    "it": "Ho riletto la nostra conversazione.",
+    "pt": "Reli nossa conversa."
+  },
+  "J’ai retrouvé nos échanges.": {
+    "en": "I found our earlier conversation.",
+    "es": "Encontré nuestra conversación anterior.",
+    "hi": "मुझे हमारी पिछली बातचीत मिल गई।",
+    "it": "Ho trovato la nostra conversazione precedente.",
+    "pt": "Encontrei nossa conversa anterior."
+  },
+  "J’ai reçu la page.": {
+    "en": "I’ve received the page.",
+    "es": "Recibí la página.",
+    "hi": "मुझे पेज मिल गया है।",
+    "it": "Ho ricevuto la pagina.",
+    "pt": "Recebi a página."
+  },
+  "J’ai écrit ": {
+    "en": "I wrote ",
+    "es": "Escribí ",
+    "hi": "मैंने यह लिखा: ",
+    "it": "Ho scritto ",
+    "pt": "Eu escrevi "
+  },
+  "La commande est lancée.": {
+    "en": "The command is running.",
+    "es": "El comando se está ejecutando.",
+    "hi": "कमांड चल रही है।",
+    "it": "Il comando è in esecuzione.",
+    "pt": "O comando está em execução."
+  },
+  "La commande est toujours en cours. J’attends son résultat.": {
+    "en": "The command is still running. I’m waiting for the result.",
+    "es": "El comando sigue ejecutándose. Estoy esperando el resultado.",
+    "hi": "कमांड अभी भी चल रही है। नतीजे का इंतज़ार है।",
+    "it": "Il comando è ancora in esecuzione. Aspetto il risultato.",
+    "pt": "O comando ainda está em execução. Estou esperando o resultado."
+  },
+  "La consigne est transmise.": {
+    "en": "I passed your instruction to Open Code.",
+    "es": "Le pasé tu instrucción a Open Code.",
+    "hi": "मैंने आपका निर्देश Open Code को भेज दिया।",
+    "it": "Ho passato la tua istruzione a Open Code.",
+    "pt": "Repassei sua instrução para o Open Code."
+  },
+  "La modification est enregistrée.": {
+    "en": "The edit is saved.",
+    "es": "La edición está guardada.",
+    "hi": "बदलाव सेव हो गया है।",
+    "it": "La modifica è salvata.",
+    "pt": "A edição foi salva."
+  },
+  "La page a renvoyé ": {
+    "en": "The page returned ",
+    "es": "La página devolvió ",
+    "hi": "पेज से यह जवाब आया: ",
+    "it": "La pagina ha restituito ",
+    "pt": "A página retornou "
+  },
+  "La page est chargée.": {
+    "en": "The page is loaded.",
+    "es": "La página está cargada.",
+    "hi": "पेज लोड हो गया है।",
+    "it": "La pagina è caricata.",
+    "pt": "A página carregou."
+  },
+  "La phrase dépasse une minute. Peux-tu la découper ?": {
+    "en": "That was over a minute. Could you break it up?",
+    "es": "Eso duró más de un minuto. ¿Podrías dividirlo en partes?",
+    "hi": "यह एक मिनट से ज़्यादा लंबा था। कृपया इसे छोटे हिस्सों में बोलिए।",
+    "it": "Hai parlato per più di un minuto. Puoi dividerlo in parti più brevi?",
+    "pt": "Isso passou de um minuto. Pode dividir em partes menores?"
+  },
+  "La question sans réponse a été fermée.": {
+    "en": "The unanswered question was closed.",
+    "es": "Se cerró la pregunta sin respuesta.",
+    "hi": "जवाब न मिलने पर सवाल बंद कर दिया गया।",
+    "it": "La domanda rimasta senza risposta è stata chiusa.",
+    "pt": "A pergunta sem resposta foi fechada."
+  },
+  "La recherche a répondu.": {
+    "en": "The search came back.",
+    "es": "Ya llegó el resultado de la búsqueda.",
+    "hi": "खोज का नतीजा आ गया।",
+    "it": "La ricerca è terminata.",
+    "pt": "A busca terminou."
+  },
+  "La recherche est en cours.": {
+    "en": "The search is underway.",
+    "es": "Déjame ver.",
+    "hi": "ज़रा देखने दीजिए।",
+    "it": "Fammi vedere.",
+    "pt": "Deixa eu ver."
+  },
+  "La recherche est toujours en cours.": {
+    "en": "The search is still running.",
+    "es": "La búsqueda sigue en curso.",
+    "hi": "खोज अभी भी चल रही है।",
+    "it": "La ricerca è ancora in corso.",
+    "pt": "A busca ainda está em andamento."
+  },
+  "La réponse est affichée. La lecture a été interrompue.": {
+    "en": "The reply is on screen. Playback was interrupted.",
+    "es": "La respuesta está en pantalla. El audio se interrumpió.",
+    "hi": "जवाब स्क्रीन पर है। आवाज़ बीच में रुक गई।",
+    "it": "La risposta è sullo schermo. L’audio è stato interrotto.",
+    "pt": "A resposta está na tela. A reprodução foi interrompida."
+  },
+  "Le fichier est écrit.": {
+    "en": "The file is written.",
+    "es": "El archivo está escrito.",
+    "hi": "फ़ाइल लिख दी गई है।",
+    "it": "Il file è stato scritto.",
+    "pt": "O arquivo foi gravado."
+  },
+  "Le navigateur a fini la lecture. Je ne peux pas savoir si tu as entendu le son.": {
+    "en": "The browser finished playback. I can’t tell if you heard the sound.",
+    "es": "El navegador terminó la reproducción. No sé si pudiste oírlo.",
+    "hi": "ब्राउज़र ने ऑडियो चलाना पूरा कर लिया है। मैं नहीं बता सकती कि आपने सुना या नहीं।",
+    "it": "Il browser ha finito la riproduzione. Non posso sapere se hai sentito.",
+    "pt": "O navegador terminou a reprodução. Não sei se você ouviu o som."
+  },
+  "Le tour OpenCode est terminé.": {
+    "en": "OpenCode is done with this turn.",
+    "es": "OpenCode terminó este turno.",
+    "hi": "OpenCode ने इस बारी का काम पूरा कर लिया है।",
+    "it": "OpenCode ha finito questo turno.",
+    "pt": "OpenCode terminou esta etapa."
+  },
+  "Le travail continue": {
+    "en": "The task is still running",
+    "es": "La tarea sigue en curso",
+    "hi": "काम अभी भी चल रहा है",
+    "it": "L'attività è ancora in corso",
+    "pt": "A tarefa ainda está em execução"
+  },
+  "L’écriture a échoué. Le changement reste à vérifier.": {
+    "en": "The write failed. The change is still unverified.",
+    "es": "La escritura falló. El cambio está sin verificar.",
+    "hi": "फ़ाइल लिखी नहीं जा सकी। बदलाव की पुष्टि नहीं हुई है।",
+    "it": "Scrittura fallita. La modifica non è verificata.",
+    "pt": "A gravação falhou. A alteração ainda não foi verificada."
+  },
+  "Micro occupé. Peux-tu répéter ?": {
+    "en": "Microphone busy. Could you repeat that?",
+    "es": "El micrófono está ocupado. ¿Podrías repetirlo?",
+    "hi": "माइक्रोफ़ोन व्यस्त है। कृपया फिर से बोलिए।",
+    "it": "Il microfono è occupato. Puoi ripetere?",
+    "pt": "O microfone está ocupado. Pode repetir?"
+  },
+  "Non confirmé": {
+    "en": "Not confirmed",
+    "es": "No confirmado",
+    "hi": "पुष्टि नहीं हुई",
+    "it": "Non confermato",
+    "pt": "Não confirmado"
+  },
+  "Open Code a bien reçu ta demande.": {
+    "en": "Open Code has your request.",
+    "es": "Open Code ha recibido tu solicitud.",
+    "hi": "ओपन कोड को आपका अनुरोध मिल गया है।",
+    "it": "Open Code ha ricevuto la tua richiesta.",
+    "pt": "Open Code recebeu seu pedido."
+  },
+  "Open Code a reçu ta précision.": {
+    "en": "Open Code received your update.",
+    "es": "Open Code recibió tu actualización.",
+    "hi": "Open Code को आपका अपडेट मिल गया।",
+    "it": "Open Code ha ricevuto il tuo aggiornamento.",
+    "pt": "Open Code recebeu sua atualização."
+  },
+  "OpenCode a bien reçu la demande.": {
+    "en": "OpenCode has received the request.",
+    "es": "OpenCode ha recibido la solicitud.",
+    "hi": "OpenCode को अनुरोध मिल गया है।",
+    "it": "OpenCode ha ricevuto la richiesta.",
+    "pt": "O OpenCode recebeu o pedido."
+  },
+  "OpenCode a commencé.": {
+    "en": "OpenCode has started.",
+    "es": "OpenCode ha empezado.",
+    "hi": "OpenCode ने काम शुरू कर दिया है।",
+    "it": "OpenCode ha iniziato.",
+    "pt": "O OpenCode começou."
+  },
+  "OpenCode a commencé. Pas encore de résultat.": {
+    "en": "OpenCode has started. No result yet.",
+    "es": "Ya estoy en eso. Todavía no hay resultado.",
+    "hi": "काम शुरू कर दिया है। अभी कोई नतीजा नहीं आया है।",
+    "it": "Ci sto lavorando. Ancora nessun risultato.",
+    "pt": "Já estou cuidando disso. Ainda sem resultado."
+  },
+  "OpenCode a lu ": {
+    "en": "OpenCode read ",
+    "es": "Leí ",
+    "hi": "मैंने यह पढ़ा: ",
+    "it": "Ho letto ",
+    "pt": "Eu li "
+  },
+  "OpenCode a lu le fichier.": {
+    "en": "OpenCode has read the file.",
+    "es": "Leí el archivo.",
+    "hi": "मैंने फ़ाइल पढ़ ली।",
+    "it": "Ho letto il file.",
+    "pt": "Eu li o arquivo."
+  },
+  "OpenCode a modifié ": {
+    "en": "OpenCode edited ",
+    "es": "Edité ",
+    "hi": "मैंने इसमें बदलाव किया: ",
+    "it": "Ho modificato ",
+    "pt": "Eu editei "
+  },
+  "OpenCode a retrouvé nos échanges.": {
+    "en": "OpenCode retrieved our conversation.",
+    "es": "Encontré nuestra conversación anterior.",
+    "hi": "मुझे हमारी पिछली बातचीत मिल गई।",
+    "it": "Ho trovato la nostra conversazione precedente.",
+    "pt": "Encontrei nossa conversa anterior."
+  },
+  "OpenCode a retrouvé notre échange.": {
+    "en": "OpenCode retrieved our conversation.",
+    "es": "Volví a leer nuestra conversación.",
+    "hi": "मैंने अपनी बातचीत दोबारा पढ़ी।",
+    "it": "Ho riletto la nostra conversazione.",
+    "pt": "Reli nossa conversa."
+  },
+  "OpenCode a reçu la page.": {
+    "en": "OpenCode received the page.",
+    "es": "Recibí la página.",
+    "hi": "मुझे पेज मिल गया है।",
+    "it": "Ho ricevuto la pagina.",
+    "pt": "Recebi a página."
+  },
+  "OpenCode a écrit ": {
+    "en": "OpenCode wrote ",
+    "es": "Escribí ",
+    "hi": "मैंने यह लिखा: ",
+    "it": "Ho scritto ",
+    "pt": "Eu escrevi "
+  },
+  "OpenCode attend la réponse du site.": {
+    "en": "OpenCode is waiting for the site to respond.",
+    "es": "OpenCode está esperando que el sitio responda.",
+    "hi": "OpenCode साइट के जवाब का इंतज़ार कर रहा है।",
+    "it": "OpenCode sta aspettando la risposta del sito.",
+    "pt": "OpenCode está esperando o site responder."
+  },
+  "OpenCode attend le retour du sous-agent.": {
+    "en": "OpenCode is waiting on the subagent.",
+    "es": "OpenCode está esperando al subagente.",
+    "hi": "OpenCode सब-एजेंट का इंतज़ार कर रहा है।",
+    "it": "OpenCode sta aspettando il subagente.",
+    "pt": "OpenCode está esperando o subagente."
+  },
+  "OpenCode attend ta réponse.": {
+    "en": "OpenCode is waiting for your answer.",
+    "es": "OpenCode está esperando tu respuesta.",
+    "hi": "OpenCode आपके जवाब का इंतज़ार कर रहा है।",
+    "it": "OpenCode sta aspettando la tua risposta.",
+    "pt": "OpenCode está esperando sua resposta."
+  },
+  "OpenCode est disponible. Aucune tâche en cours.": {
+    "en": "OpenCode is ready. No task is running.",
+    "es": "OpenCode está disponible. No hay tareas en curso.",
+    "hi": "OpenCode उपलब्ध है। कोई काम नहीं चल रहा है।",
+    "it": "OpenCode è disponibile. Nessuna attività in corso.",
+    "pt": "O OpenCode está disponível. Nenhuma tarefa em execução."
+  },
+  "OpenCode est en train d’écrire ": {
+    "en": "OpenCode is writing ",
+    "es": "OpenCode está escribiendo ",
+    "hi": "OpenCode यह लिख रहा है: ",
+    "it": "OpenCode sta scrivendo ",
+    "pt": "OpenCode está escrevendo "
+  },
+  "OpenCode fait la recherche.": {
+    "en": "OpenCode is searching.",
+    "es": "Buscando ahora.",
+    "hi": "अभी खोज की जा रही है।",
+    "it": "Sto cercando.",
+    "pt": "Buscando agora."
+  },
+  "OpenCode lit ": {
+    "en": "OpenCode is reading ",
+    "es": "OpenCode está leyendo ",
+    "hi": "OpenCode यह पढ़ रहा है: ",
+    "it": "OpenCode sta leggendo ",
+    "pt": "OpenCode está lendo "
+  },
+  "OpenCode lit le fichier.": {
+    "en": "OpenCode is reading the file.",
+    "es": "Revisando el archivo.",
+    "hi": "फ़ाइल देखी जा रही है।",
+    "it": "Sto guardando il file.",
+    "pt": "Olhando o arquivo."
+  },
+  "OpenCode n’a pas confirmé la réception. Je ne renvoie pas la demande.": {
+    "en": "OpenCode didn’t confirm it got that. I won’t resend the request.",
+    "es": "OpenCode no confirmó que lo recibió. No voy a reenviar la solicitud.",
+    "hi": "OpenCode ने यह नहीं बताया कि उसे यह मिला या नहीं। अनुरोध दोबारा नहीं भेजा जाएगा।",
+    "it": "OpenCode non ha confermato di averlo ricevuto. Non invio di nuovo la richiesta.",
+    "pt": "OpenCode não confirmou que recebeu isso. Não vou reenviar o pedido."
+  },
+  "OpenCode n’a pas confirmé le résultat. Vérifie avant de recommencer.": {
+    "en": "OpenCode didn’t confirm the result. Check before you try again.",
+    "es": "OpenCode no confirmó el resultado. Revisa antes de volver a intentarlo.",
+    "hi": "OpenCode ने नतीजे की पुष्टि नहीं की। दोबारा कोशिश करने से पहले जाँच लीजिए।",
+    "it": "OpenCode non ha confermato il risultato. Controlla prima di riprovare.",
+    "pt": "OpenCode não confirmou o resultado. Verifique antes de tentar de novo."
+  },
+  "OpenCode n’a pas donné de réponse. Aucun renvoi automatique.": {
+    "en": "OpenCode didn’t reply. Nothing was resent automatically.",
+    "es": "OpenCode no respondió. No se reenvió nada automáticamente.",
+    "hi": "OpenCode ने कोई जवाब नहीं दिया। अपने-आप कुछ भी दोबारा नहीं भेजा गया।",
+    "it": "OpenCode non ha risposto. Non è stato reinviato niente in automatico.",
+    "pt": "OpenCode não respondeu. Nada foi reenviado automaticamente."
+  },
+  "OpenCode prépare la lecture de la page.": {
+    "en": "OpenCode is preparing to read the page.",
+    "es": "Me estoy preparando para leer la página.",
+    "hi": "पेज पढ़ने की तैयारी हो रही है।",
+    "it": "Mi preparo a leggere la pagina.",
+    "pt": "Estou me preparando para ler a página."
+  },
+  "OpenCode prépare la modification du fichier.": {
+    "en": "OpenCode is preparing to edit the file.",
+    "es": "Estoy preparando la edición del archivo.",
+    "hi": "फ़ाइल में बदलाव की तैयारी हो रही है।",
+    "it": "Sto preparando la modifica del file.",
+    "pt": "Estou preparando a edição do arquivo."
+  },
+  "OpenCode prépare la prochaine étape.": {
+    "en": "OpenCode is preparing the next step.",
+    "es": "OpenCode prepara el próximo paso.",
+    "hi": "OpenCode अगला कदम तैयार कर रहा है।",
+    "it": "OpenCode prepara il prossimo passo.",
+    "pt": "O OpenCode está preparando a próxima etapa."
+  },
+  "OpenCode prépare la suite.": {
+    "en": "OpenCode is working on the next step.",
+    "es": "OpenCode está trabajando en el siguiente paso.",
+    "hi": "OpenCode अगले कदम पर काम कर रहा है।",
+    "it": "OpenCode sta lavorando al passo successivo.",
+    "pt": "OpenCode está trabalhando na próxima etapa."
+  },
+  "OpenCode prépare le contenu du fichier.": {
+    "en": "OpenCode is preparing the file.",
+    "es": "Estoy redactando el archivo.",
+    "hi": "फ़ाइल का मसौदा तैयार हो रहा है।",
+    "it": "Sto scrivendo una bozza del file.",
+    "pt": "Estou redigindo o arquivo."
+  },
+  "OpenCode prépare le contenu du fichier. L’écriture n’est pas encore confirmée.": {
+    "en": "OpenCode is preparing the file. Writing has not been confirmed yet.",
+    "es": "Estoy redactando el archivo. La escritura aún no está confirmada.",
+    "hi": "फ़ाइल का मसौदा तैयार हो रहा है। लिखने की पुष्टि अभी नहीं हुई है।",
+    "it": "Sto scrivendo una bozza del file. La scrittura non è ancora confermata.",
+    "pt": "Estou redigindo o arquivo. A gravação ainda não foi confirmada."
+  },
+  "OpenCode prépare les changements.": {
+    "en": "OpenCode is preparing the changes.",
+    "es": "Estoy preparando los cambios.",
+    "hi": "बदलाव तैयार किए जा रहे हैं।",
+    "it": "Sto preparando le modifiche.",
+    "pt": "Estou preparando as alterações."
+  },
+  "OpenCode prépare toujours la modification. Elle n’est pas encore appliquée.": {
+    "en": "OpenCode is still preparing the edit. It has not been applied yet.",
+    "es": "Sigo preparando la edición. Todavía no está aplicada.",
+    "hi": "बदलाव की तैयारी अभी चल रही है। यह अभी लागू नहीं हुआ है।",
+    "it": "Sto ancora preparando la modifica. Non è ancora applicata.",
+    "pt": "Ainda estou preparando a edição. Ela ainda não foi aplicada."
+  },
+  "OpenCode prépare une commande pour le terminal.": {
+    "en": "OpenCode is preparing a terminal command.",
+    "es": "Estoy preparando un comando de terminal.",
+    "hi": "टर्मिनल कमांड तैयार की जा रही है।",
+    "it": "Sto preparando un comando del terminale.",
+    "pt": "Estou preparando um comando no terminal."
+  },
+  "OpenCode prépare une modification du fichier.": {
+    "en": "OpenCode is preparing a file edit.",
+    "es": "Estoy preparando una edición de archivo.",
+    "hi": "एक फ़ाइल में बदलाव की तैयारी हो रही है।",
+    "it": "Sto preparando una modifica a un file.",
+    "pt": "Estou preparando uma edição de arquivo."
+  },
+  "OpenCode regarde ça.": {
+    "en": "OpenCode is checking.",
+    "es": "Voy a echar un vistazo.",
+    "hi": "एक नज़र डालते हैं।",
+    "it": "Do un'occhiata.",
+    "pt": "Vou dar uma olhada."
+  },
+  "OpenCode rédige le fichier.": {
+    "en": "OpenCode is drafting the file.",
+    "es": "Ahora estoy escribiendo el archivo.",
+    "hi": "फ़ाइल अब लिखी जा रही है।",
+    "it": "Sto scrivendo il file.",
+    "pt": "Estou escrevendo o arquivo agora."
+  },
+  "OpenCode rédige toujours le fichier. Il n’est pas encore enregistré.": {
+    "en": "OpenCode is still drafting the file. It has not been saved yet.",
+    "es": "Sigo escribiendo el archivo. Todavía no está guardado.",
+    "hi": "फ़ाइल अभी लिखी जा रही है। यह अभी सेव नहीं हुई है।",
+    "it": "Sto ancora scrivendo il file. Non è ancora salvato.",
+    "pt": "Ainda estou escrevendo o arquivo. Ele ainda não foi salvo."
+  },
+  "OpenCode réfléchit encore. Aucun outil lancé pour le moment.": {
+    "en": "OpenCode is still thinking. No tools have been called yet.",
+    "es": "Sigo pensando. Todavía no he usado ninguna herramienta para esto.",
+    "hi": "अभी सोच-विचार जारी है। इसके लिए मैंने अभी तक कोई टूल नहीं चलाया है।",
+    "it": "Ci sto ancora pensando. Non ho ancora usato strumenti per questo.",
+    "pt": "Ainda estou pensando. Ainda não usei nenhuma ferramenta para isso."
+  },
+  "OpenCode réfléchit encore. Aucun outil n’a été lancé sur cette demande.": {
+    "en": "OpenCode is still thinking. No tool has been called for this task.",
+    "es": "Sigo pensando. Todavía no se ha ejecutado ninguna herramienta para esta solicitud.",
+    "hi": "अभी सोच-विचार चल रहा है। इस अनुरोध के लिए अभी तक कोई टूल नहीं चला है।",
+    "it": "Ci sto ancora pensando. Per questa richiesta non è stato ancora usato nessuno strumento.",
+    "pt": "Ainda estou pensando. Nenhuma ferramenta foi executada para este pedido ainda."
+  },
+  "OpenCode réfléchit.": {
+    "en": "OpenCode is thinking.",
+    "es": "Déjame pensar.",
+    "hi": "ज़रा सोचने दीजिए।",
+    "it": "Fammi pensare.",
+    "pt": "Deixa eu pensar."
+  },
+  "OpenCode résume la conversation avant de poursuivre.": {
+    "en": "OpenCode is summarizing the conversation before it continues.",
+    "es": "OpenCode está resumiendo la conversación antes de continuar.",
+    "hi": "OpenCode आगे बढ़ने से पहले बातचीत का सारांश बना रहा है।",
+    "it": "OpenCode sta riassumendo la conversazione prima di continuare.",
+    "pt": "OpenCode está resumindo a conversa antes de continuar."
+  },
+  "OpenCode résume notre échange.": {
+    "en": "OpenCode is summarizing our conversation.",
+    "es": "Resumiendo nuestra conversación.",
+    "hi": "हमारी बातचीत का सारांश बनाया जा रहा है।",
+    "it": "Sto riassumendo la nostra conversazione.",
+    "pt": "Resumindo nossa conversa."
+  },
+  "OpenCode s’en occupe.": {
+    "en": "OpenCode is on it.",
+    "es": "Ya estoy en eso.",
+    "hi": "काम शुरू कर दिया है।",
+    "it": "Ci sto lavorando.",
+    "pt": "Já estou cuidando disso."
+  },
+  "OpenCode travaille encore. J’attends le résultat.": {
+    "en": "OpenCode is still working. I’m waiting for the result.",
+    "es": "OpenCode sigue trabajando. Estoy esperando el resultado.",
+    "hi": "OpenCode अभी भी काम कर रहा है। नतीजे का इंतज़ार है।",
+    "it": "OpenCode sta ancora lavorando. Aspetto il risultato.",
+    "pt": "OpenCode ainda está trabalhando. Estou esperando o resultado."
+  },
+  "OpenCode travaille toujours sur ta demande.": {
+    "en": "Open Code is still working on your request.",
+    "es": "Open Code sigue trabajando en tu solicitud.",
+    "hi": "ओपन कोड अभी भी आपके अनुरोध पर काम कर रहा है।",
+    "it": "Open Code sta ancora lavorando alla tua richiesta.",
+    "pt": "Open Code ainda está trabalhando no seu pedido."
+  },
+  "OpenCode travaille. Je n’ai pas encore de résultat confirmé.": {
+    "en": "OpenCode is working. No confirmed result yet.",
+    "es": "OpenCode está trabajando. Todavía no hay un resultado confirmado.",
+    "hi": "OpenCode काम कर रहा है। अभी तक कोई पक्का नतीजा नहीं आया है।",
+    "it": "OpenCode sta lavorando. Ancora nessun risultato confermato.",
+    "pt": "OpenCode está trabalhando. Ainda não há resultado confirmado."
+  },
+  "OpenCode · reçu": {
+    "en": "OpenCode · received",
+    "es": "OpenCode · recibido",
+    "hi": "OpenCode · मिल गया",
+    "it": "OpenCode · ricevuto",
+    "pt": "OpenCode · recebido"
+  },
+  "OpenCode · réponse reçue": {
+    "en": "OpenCode · answer received",
+    "es": "OpenCode · respuesta recibida",
+    "hi": "OpenCode · जवाब मिल गया",
+    "it": "OpenCode · risposta ricevuta",
+    "pt": "OpenCode · resposta recebida"
+  },
+  "Plusieurs questions sont déjà en traitement. Je n’ai pas transmis cette phrase.": {
+    "en": "I’m already handling several questions. I didn’t pass that one on.",
+    "es": "Ya estoy atendiendo varias preguntas. Esa no la transmití.",
+    "hi": "अभी पहले से कई सवालों पर काम चल रहा है। वह सवाल मैंने आगे नहीं भेजा।",
+    "it": "Sto già gestendo diverse domande. Questa non l'ho inoltrata.",
+    "pt": "Já estou lidando com várias perguntas. Não repassei essa."
+  },
+  "Pour éviter une erreur, donne seulement le ou les choix à garder.": {
+    "en": "To avoid mistakes, just tell me which options to keep.",
+    "es": "Para evitar errores, solo dime qué opciones quieres conservar.",
+    "hi": "गलती से बचने के लिए, बस बताइए कि कौन-से विकल्प रखने हैं।",
+    "it": "Per evitare errori, dimmi solo quali opzioni tenere.",
+    "pt": "Para evitar erros, é só me dizer quais opções manter."
+  },
+  "Quel est ton choix ?": {
+    "en": "Which one would you like?",
+    "es": "¿Cuál prefieres?",
+    "hi": "आपको कौन-सा चाहिए?",
+    "it": "Quale preferisci?",
+    "pt": "Qual você prefere?"
+  },
+  "Retour reçu pour ": {
+    "en": "Result received for ",
+    "es": "Resultado recibido para ",
+    "hi": "इसका नतीजा मिल गया: ",
+    "it": "Risultato ricevuto per ",
+    "pt": "Resultado recebido para "
+  },
+  "Réponse non confirmée. Je ne la renvoie pas automatiquement.": {
+    "en": "Answer not confirmed. I won’t resend it automatically.",
+    "es": "Respuesta no confirmada. No la voy a reenviar automáticamente.",
+    "hi": "जवाब की पुष्टि नहीं हुई। इसे अपने-आप दोबारा नहीं भेजा जाएगा।",
+    "it": "Risposta non confermata. Non la reinvio in automatico.",
+    "pt": "Resposta não confirmada. Não vou reenviar automaticamente."
+  },
+  "Résumé du contexte en cours": {
+    "en": "Summarizing context",
+    "es": "Resumiendo el contexto",
+    "hi": "संदर्भ का सारांश बन रहा है",
+    "it": "Riassunto del contesto in corso",
+    "pt": "Resumindo o contexto"
+  },
+  "Résumé interrompu": {
+    "en": "Summary interrupted",
+    "es": "Resumen interrumpido",
+    "hi": "सारांश बीच में रुक गया",
+    "it": "Riassunto interrotto",
+    "pt": "Resumo interrompido"
+  },
+  "Transcription non confirmée. Peux-tu répéter ?": {
+    "en": "I couldn’t confirm what I heard. Could you repeat that?",
+    "es": "No pude confirmar lo que escuché. ¿Podrías repetirlo?",
+    "hi": "जो सुना, उसकी पुष्टि नहीं हो पाई। कृपया फिर से बोलिए।",
+    "it": "Non riesco a confermare cosa ho sentito. Puoi ripetere?",
+    "pt": "Não consegui confirmar o que ouvi. Pode repetir?"
+  },
+  "Trop de demandes en attente. Cette phrase n’a pas été envoyée.": {
+    "en": "Too many requests are waiting. That one wasn’t sent.",
+    "es": "Hay demasiadas solicitudes en espera. Esa no se envió.",
+    "hi": "बहुत सारे अनुरोध इंतज़ार में हैं। वह अनुरोध नहीं भेजा गया।",
+    "it": "Ci sono troppe richieste in attesa. Questa non è stata inviata.",
+    "pt": "Há muitos pedidos esperando. Esse não foi enviado."
+  },
+  "Dois-je interrompre le travail ? Dis oui ou non.": {
+    "en": "Do you want the current task cancelled? Say yes or no.",
+    "es": "¿Quieres cancelar la tarea actual? Di sí o no.",
+    "hi": "क्या मैं यह काम रोक दूँ? हाँ या नहीं कहें।",
+    "it": "Vuoi interrompere il lavoro in corso? Di' sì o no.",
+    "pt": "Quer interromper o trabalho atual? Diga sim ou não."
+  },
+  "Un instant.": {
+    "en": "One moment.",
+    "es": "Un momento.",
+    "hi": "एक पल रुकिए।",
+    "it": "Un momento.",
+    "pt": "Só um momento."
+  },
+  "Un outil a signalé une erreur.": {
+    "en": "A tool reported an error.",
+    "es": "Una herramienta reportó un error.",
+    "hi": "एक टूल ने गड़बड़ी बताई।",
+    "it": "Uno strumento ha segnalato un errore.",
+    "pt": "Uma ferramenta informou um erro."
+  },
+  "Validation manuelle requise dans OpenCode": {
+    "en": "Manual approval needed in OpenCode",
+    "es": "Se necesita aprobación manual en OpenCode",
+    "hi": "OpenCode में मैन्युअल मंज़ूरी ज़रूरी है",
+    "it": "Serve un'approvazione manuale in OpenCode",
+    "pt": "Aprovação manual necessária no OpenCode"
+  },
+  "Voix momentanément indisponible. La réponse reste à l’écran.": {
+    "en": "Audio is unavailable. You can still read the reply.",
+    "es": "El audio no está disponible. Igual puedes leer la respuesta.",
+    "hi": "ऑडियो उपलब्ध नहीं है। आप जवाब फिर भी पढ़ सकते हैं।",
+    "it": "L'audio non è disponibile. Puoi comunque leggere la risposta.",
+    "pt": "O áudio não está disponível. Você ainda pode ler a resposta."
+  },
+  "Voix · réponse directe": {
+    "en": "Voice · direct reply",
+    "es": "Voz · respuesta directa",
+    "hi": "आवाज़ · सीधा जवाब",
+    "it": "Voce · risposta diretta",
+    "pt": "Voz · resposta direta"
+  },
+  "Voix · sans envoi": {
+    "en": "Voice · not sent",
+    "es": "Voz · no enviado",
+    "hi": "आवाज़ · नहीं भेजा गया",
+    "it": "Voce · non inviato",
+    "pt": "Voz · não enviado"
+  },
+  "Voix · sans nouvel ordre": {
+    "en": "Voice · no new task",
+    "es": "Voz · sin tarea nueva",
+    "hi": "आवाज़ · कोई नया काम नहीं",
+    "it": "Voce · nessuna nuova attività",
+    "pt": "Voz · nenhuma tarefa nova"
+  },
+  "Voix · silence": {
+    "en": "Voice · muted",
+    "es": "Voz · silenciado",
+    "hi": "आवाज़ · म्यूट",
+    "it": "Voce · audio disattivato",
+    "pt": "Voz · sem som"
+  },
+  "Voix · son actif": {
+    "en": "Voice · sound on",
+    "es": "Voz · sonido activado",
+    "hi": "आवाज़ · साउंड चालू",
+    "it": "Voce · audio attivo",
+    "pt": "Voz · som ativado"
+  },
+  "Voix…": {
+    "en": "Voice…",
+    "es": "Voz…",
+    "hi": "आवाज़…",
+    "it": "Voce…",
+    "pt": "Voz…"
+  },
+  "Vu par la voix · aucun envoi": {
+    "en": "Heard · not sent to OpenCode",
+    "es": "Oído · sin enviar a OpenCode",
+    "hi": "सुना गया · OpenCode को नहीं भेजा",
+    "it": "Ascoltato · non inviato a OpenCode",
+    "pt": "Ouvido · nada enviado ao OpenCode"
+  },
+  "compétence": {
+    "en": "skill",
+    "es": "habilidad",
+    "hi": "स्किल",
+    "it": "abilità",
+    "pt": "habilidade"
+  },
+  "exécution": {
+    "en": "execution",
+    "es": "ejecución",
+    "hi": "चलाना",
+    "it": "esecuzione",
+    "pt": "execução"
+  },
+  "le fichier": {
+    "en": "the file",
+    "es": "el archivo",
+    "hi": "फ़ाइल",
+    "it": "il file",
+    "pt": "o arquivo"
+  },
+  "lecture": {
+    "en": "read",
+    "es": "lectura",
+    "hi": "पढ़ना",
+    "it": "lettura",
+    "pt": "leitura"
+  },
+  "lecture web": {
+    "en": "web page",
+    "es": "página web",
+    "hi": "वेब पेज",
+    "it": "pagina web",
+    "pt": "página da web"
+  },
+  "lien à l’écran": {
+    "en": "link on screen",
+    "es": "enlace en pantalla",
+    "hi": "स्क्रीन पर लिंक",
+    "it": "link sullo schermo",
+    "pt": "link na tela"
+  },
+  "mode vocal": {
+    "en": "voice mode",
+    "es": "modo de voz",
+    "hi": "वॉइस मोड",
+    "it": "modalità vocale",
+    "pt": "modo de voz"
+  },
+  "modification": {
+    "en": "edit",
+    "es": "edición",
+    "hi": "बदलाव",
+    "it": "modifica",
+    "pt": "edição"
+  },
+  "mémoire de la conversation": {
+    "en": "conversation memory",
+    "es": "memoria de la conversación",
+    "hi": "बातचीत की याद",
+    "it": "memoria della conversazione",
+    "pt": "memória da conversa"
+  },
+  "outil": {
+    "en": "tool",
+    "es": "herramienta",
+    "hi": "टूल",
+    "it": "strumento",
+    "pt": "ferramenta"
+  },
+  "question": {
+    "en": "question",
+    "es": "pregunta",
+    "hi": "सवाल",
+    "it": "domanda",
+    "pt": "pergunta"
+  },
+  "recherche de fichiers": {
+    "en": "file search",
+    "es": "búsqueda de archivos",
+    "hi": "फ़ाइल खोज",
+    "it": "ricerca di file",
+    "pt": "busca de arquivos"
+  },
+  "recherche de texte": {
+    "en": "text search",
+    "es": "búsqueda de texto",
+    "hi": "टेक्स्ट खोज",
+    "it": "ricerca di testo",
+    "pt": "busca de texto"
+  },
+  "recherche web": {
+    "en": "web search",
+    "es": "búsqueda web",
+    "hi": "वेब खोज",
+    "it": "ricerca sul web",
+    "pt": "busca na web"
+  },
+  "sous-agent": {
+    "en": "subagent",
+    "es": "subagente",
+    "hi": "सब-एजेंट",
+    "it": "subagente",
+    "pt": "subagente"
+  },
+  "suite du lien à l’écran": {
+    "en": "full link on screen",
+    "es": "enlace completo en pantalla",
+    "hi": "स्क्रीन पर पूरा लिंक",
+    "it": "link completo sullo schermo",
+    "pt": "link completo na tela"
+  },
+  "terminal": {
+    "en": "terminal",
+    "es": "terminal",
+    "hi": "टर्मिनल",
+    "it": "terminale",
+    "pt": "terminal"
+  },
+  "À confirmer": {
+    "en": "Needs confirmation",
+    "es": "Requiere confirmación",
+    "hi": "पुष्टि ज़रूरी है",
+    "it": "Serve una conferma",
+    "pt": "Precisa de confirmação"
+  },
+  "écriture": {
+    "en": "write",
+    "es": "escritura",
+    "hi": "लिखना",
+    "it": "scrittura",
+    "pt": "escrita"
+  }
+}

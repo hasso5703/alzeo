@@ -6,6 +6,7 @@ Usage: oc-mistral-5-nano.py BASE_URL KEY_PATH INPUT OUTPUT LABEL
        oc-mistral-5-nano.py --check-ceiling UNIT    (keepalive environment on stdin)
 """
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -53,6 +54,27 @@ def installed(path):
     except FileNotFoundError:
         return DEFAULT
     return from_service(text)
+
+
+def live_previous(path):
+    """The ordinary profile while this exact unit is borrowed by Live."""
+    mark = Path.home() / ".config/qwen38/.live-profile"
+    if mark.is_symlink() or not mark.is_file():
+        return None
+    try:
+        fingerprint, key, budget = mark.read_text().split()
+        service_values(key, budget)
+        unit = Path(path).read_bytes()
+        if (hashlib.sha256(unit).hexdigest() == fingerprint
+                and from_service(unit.decode()) == ("256k", "compact")):
+            return key, budget
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def client_profile(path):
+    return live_previous(path) or installed(path)
 
 
 def from_service(text):
@@ -166,6 +188,14 @@ def main():
                 print(f"Warning: PROMPT_CEILING_TOKENS={cap} limits requests through this proxy. "
                       f"OpenCode, pi/omp, Vibe and claude-local can exceed it before compaction. {action}",
                       file=sys.stderr)
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == "--live-previous":
+        previous = live_previous(sys.argv[2])
+        if previous:
+            print(*previous)
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == "--client-profile":
+        print(*service_values(*client_profile(sys.argv[2])))
         return
     if len(sys.argv) == 3 and sys.argv[1] == "--installed":
         print(*service_values(*installed(sys.argv[2])))

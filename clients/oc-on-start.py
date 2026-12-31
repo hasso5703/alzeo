@@ -2,6 +2,8 @@
 """Follow a temporary Nano selection back to a managed text engine on startup."""
 
 import contextlib
+import fcntl
+import hashlib
 import os
 from pathlib import Path
 import runpy
@@ -26,14 +28,27 @@ def restore(path, lane, point, fit):
     if not isinstance(cfg, dict):
         return
     previous = NANO + "/" + NANO
-    if cfg.get("model") != previous or not ocm.manages_selection(str(path), cfg):
+    # A previous switch may have saved the model before compaction failed.
+    # Retry only on that lane and the unchanged, managed file. Never transfer
+    # the pending setting to a newly selected model or an edited config.
+    tag = hashlib.sha256(os.fsencode(path)).hexdigest()[:16]
+    pending = CFG / (".nano-retention-" + tag)
+    if pending.is_symlink():
         return
-    if not ocm.nano_available(str(path), cfg):
+    if cfg.get("model") != previous and not pending.is_file():
         return
-    point["point"](str(path), lane, "", "", False)
-    doc = ocm.load(ocm.read(str(path)))
+    if not ocm.manages_selection(str(path), cfg) or not ocm.nano_available(str(path), cfg):
+        return
+    if cfg.get("model") == previous:
+        point["point"](str(path), lane, "", "", False)
+    raw = path.read_bytes()
+    receipt = hashlib.sha256(lane.encode() + b"\0" + raw).hexdigest()
+    if cfg.get("model") != previous and receipt != pending.read_text():
+        pending.unlink(missing_ok=True)
+        return
+    doc = ocm.load(raw.decode())
     selected = doc.get("model")
-    if not selected or selected == previous:
+    if not isinstance(selected, str) or not selected or selected == previous:
         return
     provider, _, model = selected.partition("/")
     bounds = ocm._dig(doc, "provider", provider, "models", model, "limit") or {}
@@ -42,14 +57,41 @@ def restore(path, lane, point, fit):
         return
     if isinstance(out, int) and fit["v2_shape"](ctx, inp):
         ctx = fit["safe_prompt"](ctx, inp, out)
+    pending.write_text(receipt)
     keep = run(str(CLIENTS / "oc-limits.sh"), "--preserve", str(ctx), capture_output=True)
     merge = ocm.merge_compaction_v2 if os.environ["OC_MAJOR"] == "2" else ocm.merge_compaction
     if merge(str(path), int(keep.stdout), expected=selected):
         raise RuntimeError("could not restore compaction")
+    pending.unlink(missing_ok=True)
+
+
+def live_start(unit):
+    """The cockpit holds this per-unit lock only during a private Live start.
+
+    Unlike a persistent flag, it releases even if the cockpit is interrupted.
+    Do not consume a previous normal Load's marker for this temporary switch.
+    """
+    if not unit or Path(unit).name != unit:
+        return False
+    try:
+        fd = os.open(CFG / (".live-start-" + unit), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return False
 
 
 def synchronize(unit):
     if (CFG / "opencode.off").exists() or not MARK.is_file() or MARK.is_symlink():
+        return
+    if live_start(unit):
         return
     receipt = MARK.read_bytes()
     repo, boot = receipt.decode().splitlines()

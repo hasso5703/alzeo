@@ -130,6 +130,11 @@ Ready to use your own app? [Connect a client](docs/clients.md).
 
 **Available today**
 
+- [Alzeo Live (beta)](docs/alzeo-live.md) lets you talk to OpenCode, interrupt a spoken
+  answer and ask how a task is going while it runs. The microphone is on the device
+  running your browser. Speech and Mistral 5 Nano run on the Spark. Open **Alzeo Live**
+  below **Agent** to review setup.
+
 - In **Now → Connect a client**, [test your text model](#first-local-answer) through the local proxy
   before connecting an app. Reload the cockpit after updating to see **Test this model**.
 - In [v1.77.1](https://github.com/hasso5703/alzeo/releases/tag/v1.77.1), Library rechecks the model
@@ -195,7 +200,6 @@ These are plans, with no release dates yet. New lanes need measurements on the r
 | **Codex on more lanes** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Check the Responses API and tool calls on other engines with real Codex sessions. |
 | **Muse Glimmer on the GB10 Engine** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Evaluate which kernels can be reused and compare with the current lane. |
 | **LoRA adapters** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | A supported way to add a LoRA adapter to a lane, which updates keep. |
-| **Talk to the agent** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | Speak to the agent in the cockpit and hear its answers, through the speech lane. |
 | **Podman and quadlet** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | The same pinned commands in Podman containers, for boxes without Docker. |
 | **A GB10 optimizer** | ![Status: studying](https://img.shields.io/badge/status-studying-yellow?style=for-the-badge) | System settings for the GB10 chip, each one measured on the reference box and reversible. |
 | **A complete contributor kit** | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | Everything needed to develop Alzeo the way it is built: the project's rules for pull requests written with an AI agent, the setup, which tests to run for a change, and how to measure it on a box. |

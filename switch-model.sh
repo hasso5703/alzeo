@@ -119,7 +119,7 @@ case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flas
 # default model, its limits and its compaction pointed at the boot lane while another served, and opencode-web restarted
 # when they changed, which cut a reply of the Agent's (code review, 2026-12-23). Nano's is its --nano-boot-only.
 FETCH_ONLY=0; CLIENTS_ONLY=0; NANO_SELECT=0; BOOT_ONLY=0
-NANO_SETTINGS=(); NANO_KEEP_BOOT=0; NANO_BOOT_ONLY=0
+NANO_SETTINGS=(); NANO_KEEP_BOOT=0; NANO_BOOT_ONLY=0; NANO_UNIT_ONLY=0
 # --profile WINDOW MEMORY, for the Muse Glimmer 1.5 30B lane: the window of a request and the cache its requests share
 # (clients/oc-muse-glimmer.py). Without it, the switch keeps the choice the unit in place names.
 MUSE_PROFILE=()
@@ -132,11 +132,13 @@ case "${2:-}" in
   --nano-boot-only)
     [ "$CHOICE" = mistral-5-nano ] && [ "$#" -eq 2 ] || die "--nano-boot-only is for the installed Nano profile"
     NANO_BOOT_ONLY=1 ;;
-  --nano-profile|--nano-load)
+  --nano-profile|--nano-load|--nano-unit)
     [ "$CHOICE" = mistral-5-nano ] && [ "$#" -eq 4 ] || die "Nano needs a window and memory setting"
     NANO_SETTINGS=(--profile "$3" "$4")
     python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" "${NANO_SETTINGS[@]}" >/dev/null || die "invalid Nano settings"
-    if [ "$2" = --nano-load ]; then NANO_KEEP_BOOT=1; fi ;;
+    if [ "$2" != --nano-profile ]; then NANO_KEEP_BOOT=1; fi
+    # Alzeo Live has a private client and only needs the temporary engine profile.
+    if [ "$2" = --nano-unit ]; then NANO_UNIT_ONLY=1; fi ;;
   --profile)
     case "$CHOICE" in muse-glimmer|muse-glimmer-derisked) ;; *) die "--profile is for muse-glimmer and muse-glimmer-derisked (Mistral 5 Nano has --nano-profile)" ;; esac
     [ "$#" -eq 4 ] || die "--profile takes a window and a memory setting, for example: ./switch-model.sh $CHOICE --profile 256k compact"
@@ -221,6 +223,25 @@ for _v in IMAGE SERVE_IMAGE STOCK_REPO STOCK_REV UNC_REPO UNC_REV FP8_REPO FP8_R
   eval "[ -n \"\${$_v:-}\" ]" || die "install.sh no longer defines $_v (repo layout changed?)"
 done
 unset _v
+# Only the private Live profile action runs inside a conversation.
+# Neither fetching weights nor syncing ordinary clients can unload the
+# model. In particular --clients and --select must leave an opted-out
+# OpenCode installation untouched, including on the first invocation.
+if [ "$FETCH_ONLY" -eq 0 ] && [ "$CLIENTS_ONLY" -eq 0 ] && [ -d "$CONFIG_DIR" ] \
+    && { [ "$NANO_UNIT_ONLY" -ne 1 ] || [ "${QWEN38_LIVE_PROFILE:-}" != 1 ]; }; then
+  # unit_pending_lock uses the directory itself, so take a different
+  # inode for the lock that outlives each individual unit update.
+  exec {live_guard}>>"$CONFIG_DIR/.live.lock"
+  flock -sn "$live_guard" || die "Finish Alzeo Live in the cockpit before switching models."
+fi
+
+# A boot hook or a client-only refresh must not pick up a temporary
+# window. Reuse an existing lease without creating a file for opt-outs.
+if [ "$CLIENTS_ONLY" -eq 1 ] && [ "$CHOICE" = mistral-5-nano ] && [ -f "$CONFIG_DIR/.live.lock" ]; then
+  exec {live_clients}<"$CONFIG_DIR/.live.lock"
+  flock -sn "$live_clients" || { echo "Alzeo Live is active. Kept the regular Nano clients unchanged."; exit 0; }
+fi
+
 # The OpenCode this box serves, from the marker install.sh wrote (2 is the default since
 # v1.56.0, 1 is ./install.sh --opencode 1; no marker means a pre-v1.56.0 box still serving
 # 1.x, hence the fallback 1): the config merges below write its compaction block in the v2
@@ -2907,6 +2928,20 @@ boot_enabled(){
 }
 MISTRAL_5_NANO_UNIT_NAME="qwen38-mistral-5-nano.service"
 MISTRAL_5_NANO_UNIT="/etc/systemd/system/qwen38-mistral-5-nano.service"
+if [ "$CHOICE" = mistral-5-nano ] && [ "$FETCH_ONLY" -eq 0 ] && [ -f "$CONFIG_DIR/.live-profile" ]; then
+  _prior="$(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --live-previous "$MISTRAL_5_NANO_UNIT")" || die "could not check Alzeo Live"
+  if [ -n "$_prior" ]; then
+    if [ "$CLIENTS_ONLY" -eq 1 ]; then
+      echo "Alzeo Live temporarily changed Nano. Choose Restore or Keep current setup in Live before syncing clients."
+      exit 0
+    fi
+    if [ "${#NANO_SETTINGS[@]}" -eq 0 ]; then
+      read -r _window _budget <<< "$_prior"
+      NANO_SETTINGS=(--profile "$_window" "$_budget")
+      echo "Using the Nano profile from before Alzeo Live: $_window $_budget"
+    fi
+  fi
+fi
 NANO_STAGE="$CONFIG_DIR/qwen38-mistral-5-nano.service.switch-stage"
 if [ "$CHOICE" = "mistral-5-nano" ]; then
   [ -f "$MISTRAL_5_NANO_UNIT" ] || die "Mistral 5 Nano is not installed. Run ./install.sh --with-mistral-5-nano on a 128 GB Spark."
@@ -3012,7 +3047,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     fi
     # Reconcile the managed clients on a subsequent engine start. The
     # startup-only action must leave a live Agent and its files untouched.
-    if [ ! -f "$CONFIG_DIR/opencode.off" ]; then
+    if [ "$NANO_UNIT_ONLY" -eq 0 ] && [ ! -f "$CONFIG_DIR/opencode.off" ]; then
       NANO_MARK="$(mktemp "$CONFIG_DIR/.nano-start.XXXXXXXX")"
       NANO_MARK_ID="$(stat -c '%d:%i' -- "$NANO_MARK")"
       # 1 whenever Nano is the boot lane once this is done (oc-on-start.py points the clients at it again at its start):
@@ -3067,6 +3102,9 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     if [ -n "$NANO_BACK" ]; then text_lane_note "$NANO_BACK"; fi
     unit_stage_locked || exit 1
     unit_pending_clear "$MISTRAL_5_NANO_UNIT"
+    if [ "$NANO_UNIT_ONLY" -eq 0 ] && [ -f "$CONFIG_DIR/.live-profile" ]; then
+      rm -f -- "$CONFIG_DIR/.live-profile"
+    fi
     RUNNING=""
     for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-muse-glimmer.service; do
       systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
@@ -3099,6 +3137,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     | python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --check-ceiling "$MISTRAL_5_NANO_UNIT" \
     || echo "Could not check the global proxy prompt ceiling. Check PROMPT_CEILING_TOKENS before using long sessions." >&2
   if [ "$NANO_BOOT_ONLY" -eq 1 ]; then exit 0; fi
+  if [ "$NANO_UNIT_ONLY" -eq 1 ]; then exit 0; fi
   # Mistral Vibe, on a box that has it (docs/vibe.md): a file of its own, whether or not this box uses OpenCode.
   python3 -IB "$REPO_DIR/clients/vibe-gen.py" --units "${MISTRAL_5_NANO_UNIT%/*}" \
     || echo "NOTE: Vibe keeps its previous settings for this lane (why is said above)"

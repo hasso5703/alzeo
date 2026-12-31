@@ -841,7 +841,7 @@ async function postJSON(path, body, signal){
 }
 
 // ── router: views, the rail, the phone menu ───────────────────────────────────
-const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'sparks', 'agent', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'updates', 'logs', 'settings'];
+const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'sparks', 'agent', 'live', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'updates', 'logs', 'settings'];
 // the old tab names still land: links in the docs and bookmarks say #agent, #engines
 const ALIAS = {overview: 'now', engines: 'lanes', requests: 'traffic', systemone: 'decide', models: 'library', setup: 'settings'};
 const ON_SHOW = {};
@@ -2809,6 +2809,14 @@ function renderBanners(state, errors){
   // a window put in the lane's unit while it serves: opencode has that window's limits already (cockpit.py, maybe_autofit)
   else if (ocf && !ocf.ok && ocf.autofit === 'waiting for its restart')
     add('info', 'opencode has the limits of this lane’s next start.', `Its unit names another window than the one ${ocf.served} runs with now: restart it from its card in Lanes. Until then a session past ${fmtN(ocf.limit)} tokens is refused.`);
+  else if (ocf && !ocf.ok && ocf.served === 'mistral-5-nano') {
+    // Nano cannot use the generic fit action. Its limits follow the chosen window.
+    const limit = `The limit for regular OpenCode is currently ${fmtN(ocf.limit)} tokens. Longer requests can fail.`;
+    if (ocf.live_profile) add('info', 'Alzeo Live uses a temporary Nano window.',
+      `${limit} Live uses its own settings. After the conversation, choose Restore in Alzeo Live to return to the previous setup.`);
+    else add('warn', 'OpenCode expects a larger Nano window.',
+      `${limit} Load the intended Nano window in Lanes to update the managed settings.`);
+  }
   else if (ocf && !ocf.ok) add('warn', 'opencode asks for more than this engine can hold.', `${ocf.why}: opencode declares ${fmtN(ocf.asked)} tokens, and ${ocf.served} can serve ${fmtN(ocf.limit)}. A session would break when the proxy refuses the prompt. Settings has "Fit the limits to this engine".`);
   // An address the cockpit was given and this box does not have (Tailscale down, or its address changed since the
   // install): the page opens here, and nobody reaches it from there, which nothing said.

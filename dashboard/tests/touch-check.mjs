@@ -34,6 +34,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { portOf } from './localports.mjs';
 import { checkAdvice } from './advice-browser.mjs';
+import { checkLive } from './live-browser.mjs';
 import { checkProbe } from './probe-browser.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -44,7 +45,7 @@ const checks = [];
 const ok = (name, cond, detail = '') => { checks.push({ name, ok: !!cond, detail: String(detail).slice(0, 400) }); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'sparks', 'agent', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'updates', 'logs', 'settings'];
+const VIEWS = ['now', 'lanes', 'traffic', 'machine', 'sparks', 'agent', 'live', 'decide', 'image', 'video', 'transcribe', 'ocr', 'notifications', 'library', 'updates', 'logs', 'settings'];
 const PHONES = [
   { name: 'iPhone SE', w: 375, h: 667, dpr: 2 },
   { name: 'iPhone 15', w: 393, h: 852, dpr: 3 },
@@ -233,6 +234,8 @@ async function run() {
 
   const advice = () => checkAdvice({ BASE, DESKTOP, ok, events, send, cdp, evalJs, waitFor, device, aimStill, tapXY, clickXY, key_ });
   if (process.argv.includes('--advice-only')) return advice();
+  const live = () => checkLive({ BASE, DESKTOP, ok, events, cdp, evalJs, waitFor, device, tapXY, clickXY, key_ });
+  if (process.argv.includes('--live-only')) return live();
   const probe = () => checkProbe({ BASE, DESKTOP, ok, events, cdp, evalJs, waitFor, device, aimStill, tapXY, clickXY, key_ });
   if (process.argv.includes('--probe-only')) return probe();
 
@@ -427,6 +430,7 @@ async function run() {
   }
 
   await probe();
+  await live();
   await advice();
 }
 

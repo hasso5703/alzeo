@@ -1079,6 +1079,10 @@ FLASH_UNIT_PATH="/etc/systemd/system/qwen38-flash.service"
 # A completed switch can change boot without touching either render input.
 # Do not sample the generation halfway through such a switch.
 if [ "$PLAN_ONLY" -eq 0 ] && [ -d "$CONFIG_DIR" ]; then
+  # unit_pending_lock uses the directory itself, so take a different
+  # inode for the lock that outlives each individual unit update.
+  exec {live_guard}>>"$CONFIG_DIR/.live.lock"
+  flock -sn "$live_guard" || die "Finish Alzeo Live before installing or updating this Spark."
   unit_pending_lock || exit 1
   unit_render_begin "$CONFIG_DIR/switch-generation" || exit 1
   unit_pending_unlock
@@ -4169,7 +4173,7 @@ NANO_UNIT_OWN=0
 # A unit edited by hand, outside the profiles, is read for no window: its generated client entry stays as it is, and the
 # update goes on. It stopped here, before the cockpit and every other lane were updated (code review of v1.70.0).
 if [ "$OC_MISTRAL_5_NANO" -eq 1 ] \
-   && ! _nano_settings="$(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --installed "$MISTRAL_5_NANO_UNIT_PATH")"; then
+   && ! _nano_settings="$(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --client-profile "$MISTRAL_5_NANO_UNIT_PATH")"; then
   # Nano at boot: its clients would be pointed at the text lane this run installs, which does not serve (review of the
   # v1.70.0 fix batch), so the update stops here, as it did before, with what to do
   [ "$MISTRAL_5_NANO_BOOT" -eq 0 ] || die "the Mistral 5 Nano unit, the boot lane, has settings of its own, outside its profiles. Pick one with ./switch-model.sh mistral-5-nano --nano-profile <window> <budget>, then run the update again."

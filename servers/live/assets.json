@@ -1,0 +1,320 @@
+{
+  "format": 1,
+  "models": [
+    {
+      "id": "Qwen3 ASR 1.7B",
+      "license": "Apache-2.0",
+      "path": "models/Qwen3-ASR-1.7B-Q8_0.gguf",
+      "url": "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/36a678687ba7d07a74ca70ccb0e36902e005fb80/Qwen3-ASR-1.7B-Q8_0.gguf",
+      "size": 2165034944,
+      "sha256": "58e22d0532d4eacaf034cfac17a6fed159f37c41390c710186783be439d1fc57",
+      "reuse": "Qwen3-ASR-1.7B-Q8_0.gguf"
+    },
+    {
+      "id": "Qwen3 ASR 1.7B",
+      "license": "Apache-2.0",
+      "path": "models/mmproj-Qwen3-ASR-1.7B-Q8_0.gguf",
+      "url": "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/36a678687ba7d07a74ca70ccb0e36902e005fb80/mmproj-Qwen3-ASR-1.7B-Q8_0.gguf",
+      "size": 355709344,
+      "sha256": "46c1d533af3f354ceb37ce855dbceff7da7fa7cf1e6a523df3b13440bd164c0d",
+      "reuse": "mmproj-Qwen3-ASR-1.7B-Q8_0.gguf"
+    },
+    {
+      "id": "Kokoro 82M",
+      "license": "Apache-2.0",
+      "path": "models/kokoro-v1.0.onnx",
+      "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
+      "size": 325532387,
+      "sha256": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
+      "reuse": "kokoro-v1.0.onnx"
+    },
+    {
+      "id": "Kokoro 82M",
+      "license": "Apache-2.0",
+      "path": "models/voices-v1.0.bin",
+      "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+      "size": 28214398,
+      "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+      "reuse": "voices-v1.0.bin"
+    },
+    {
+      "id": "TinyASR",
+      "license": "Apache-2.0",
+      "path": "tiny/fr-de.tzf",
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/fr-de.tzf.gz",
+      "size": 37013290,
+      "sha256": "18d414e8063fc51930fde88790432d1072043f8a23962c494371471d3cdbb4dc",
+      "compressed": {
+        "size": 32274593,
+        "sha256": "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226"
+      }
+    },
+    {
+      "id": "TinyASR",
+      "license": "Apache-2.0",
+      "path": "tiny/en-es-it-pt.tzf",
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-es-it-pt.tzf.gz",
+      "size": 36923569,
+      "sha256": "93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3",
+      "compressed": {
+        "size": 32201841,
+        "sha256": "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20"
+      }
+    },
+    {
+      "id": "TinyASR",
+      "license": "Apache-2.0",
+      "path": "tiny/hi-mr-ur.tzf",
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/hi-mr-ur.tzf.gz",
+      "size": 42916681,
+      "sha256": "8b936c34c4aa1857425c016e5e304db87419129d3509835fd539ade5ddd4a133",
+      "compressed": {
+        "size": 31845582,
+        "sha256": "e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed"
+      }
+    },
+    {
+      "id": "Silero VAD",
+      "license": "MIT",
+      "path": "tiny/silero_vad.onnx",
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz",
+      "size": 2204103,
+      "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+      "compressed": {
+        "size": 1936861,
+        "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
+      }
+    },
+    {
+      "id": "Smart Turn v3.2",
+      "license": "BSD-2-Clause",
+      "path": "smart-turn-v3.2-cpu.onnx",
+      "url": "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx",
+      "size": 8679182,
+      "sha256": "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"
+    },
+    {
+      "id": "Multilingual E5 small",
+      "license": "MIT",
+      "path": "e5/model_qint8_avx512_vnni.onnx",
+      "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx/model_qint8_avx512_vnni.onnx",
+      "size": 118346824,
+      "sha256": "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88"
+    },
+    {
+      "id": "Multilingual E5 small",
+      "license": "MIT",
+      "path": "e5/tokenizer.json",
+      "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/tokenizer.json",
+      "size": 17082730,
+      "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"
+    }
+  ],
+  "build": [
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/Cargo.toml",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/Cargo.toml",
+      "size": 789,
+      "sha256": "5dab821465c3c5bdbdbc9ec7b6738b77385054771b2f769d0b907feeba013507"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/LICENSE",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/LICENSE",
+      "size": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/compat.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/compat.rs",
+      "size": 4132,
+      "sha256": "614383a0ce7af31c866327faba418dab9911cd3c3124088af0a0e08b625fc3f0"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/context.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/context.rs",
+      "size": 23069,
+      "sha256": "0532367a667e7239d198368f196b5be100102c4835544988f201de58a89ab531"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/fbank.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/fbank.rs",
+      "size": 6842,
+      "sha256": "890d44a9b95c8713578043099470f6eb9c85f06bf65629a12eaba48e6a86b1f0"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/ffi.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/ffi.rs",
+      "size": 22087,
+      "sha256": "353a6fa6b764f3860819cd976e811615df386f329b087ba0197a2d97574912ed"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/file.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/file.rs",
+      "size": 19786,
+      "sha256": "5eda0b1b404576e085e2c12d82214f4dd0b97373c0f0c1d6054ef760a1ecc4ad"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/kernels.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/kernels.rs",
+      "size": 286732,
+      "sha256": "4d47ec9d2dccd5a5d1a97a9d86f155604392ae9f19b8d9da357fb84e36f6e08b"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/lib.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/lib.rs",
+      "size": 13293,
+      "sha256": "ca2a8fb8882f19071f30cc39184c22e3e5949ce3cd04a2841529a6a7dfaeab08"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/lid/ffi.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/lid/ffi.rs",
+      "size": 12623,
+      "sha256": "868efbf536ffe2bff50483eb9671a2dc0aaf35f7629926f7d1f97ab9db9b897a"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/lid/gemm.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/lid/gemm.rs",
+      "size": 9801,
+      "sha256": "96caced11bfc060be46114b151ea1289dd1b60891a49ff1754cfcb9ff3d8ccfa"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/lid/mod.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/lid/mod.rs",
+      "size": 49462,
+      "sha256": "be8a8d08ce817d1617fa7d07f7d119a3efdf839cd8177856f458269746d00934"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/model.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/model.rs",
+      "size": 114293,
+      "sha256": "ad99b47f7e30680a27dff64a12d36dddd22c01a65fab979826830461de5bac96"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/no_std_runtime.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/no_std_runtime.rs",
+      "size": 2397,
+      "sha256": "33009222938f7172063f71c39ee6827112b08f41ca6ffc5d94676c7a70f597e7"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/onnx.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/onnx.rs",
+      "size": 9121,
+      "sha256": "0317d82b2f81170f25415414efe17d28d341ffe9150f78d665255a1a03ee0245"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/par.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/par.rs",
+      "size": 21490,
+      "sha256": "3549556d97823388fa3270cc1620687265a1fd7fafe4bd8b07ff99a20d21c05c"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/pool.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/pool.rs",
+      "size": 4407,
+      "sha256": "9d4519d57b8d08dfcca6f54c05cb25c200ad59b3e8a228733bffa9c4e9926e24"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/session.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/session.rs",
+      "size": 32793,
+      "sha256": "1a5e2778bfc1f4bb550ed55d8299c759e45f5fadb90a6ef24c5b940d302b3285"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/text.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/text.rs",
+      "size": 15110,
+      "sha256": "2e4042106043cf88d0353242b1ae67ea4922e1cbea4c97b443ce86d08013f3d2"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/tinypar.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/tinypar.rs",
+      "size": 45375,
+      "sha256": "0ecdbedf6b90130b2c075ea3daa425decc0f2a87e8d0f306e78a644c487ea694"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/vad.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/vad.rs",
+      "size": 5859,
+      "sha256": "edc328e0feb44cade8e3d4678bd666413e79c427328815f5d825bde184d2a819"
+    },
+    {
+      "id": "TinyASR source",
+      "license": "Apache-2.0",
+      "path": "tinyasr/src/zapformer.rs",
+      "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/src/zapformer.rs",
+      "size": 31631,
+      "sha256": "45c60a80cbef8e01ff36adfeca3df5edd9d924c8a241f7d2cc0a51a2526ca984"
+    },
+    {
+      "id": "llama.cpp",
+      "license": "MIT",
+      "path": "llama.tar.gz",
+      "url": "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/6c59c40076c00eab49754dc955d7652d93f9e125",
+      "size": 37887660,
+      "sha256": "0fc508a36a9f58a5739f5c70d166dfa40205cbac1a6d49f5d253e362e44097ad"
+    },
+    {
+      "id": "Rust 1.98.1",
+      "license": "MIT OR Apache-2.0",
+      "path": "rustc.tar.xz",
+      "url": "https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-aarch64-unknown-linux-gnu.tar.xz",
+      "size": 66438268,
+      "sha256": "89fb83041993b48816514815606f53a5264729b8b449671a6b291e6f0ae74f40"
+    },
+    {
+      "id": "Rust 1.98.1",
+      "license": "MIT OR Apache-2.0",
+      "path": "rust-std.tar.xz",
+      "url": "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-aarch64-unknown-linux-gnu.tar.xz",
+      "size": 30815124,
+      "sha256": "9bf796a6ec5b004813ebd0b650775a7c6a4f3aae97ad362ae294798dca4f3b23"
+    }
+  ],
+  "wheels": {
+    "runtime": 46203137,
+    "synthesis": 52832414,
+    "acceleration": 894047200
+  }
+}

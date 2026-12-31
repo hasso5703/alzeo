@@ -51,7 +51,7 @@ def read(path):
 
 def render(units, unit):
     lane = nano()
-    profile = lane.installed(unit)[0]
+    profile = lane.client_profile(unit)[0]
     port = re.search(r"PROXY_PORT=(\d+)|keepalive-proxy\.py (\d+)", read(units / "qwen38-keepalive.service") or "")
     port = (port[1] or port[2]) if port else "30001"
     key = Path.home() / ".config/qwen38/api-key"
