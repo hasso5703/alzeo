@@ -722,13 +722,22 @@ function freshness(){
 // 30 seconds, when the person asks (Refresh the figures), and on a switch of view; what a person waits for, a lane's state
 // or a job's start and end, is drawn at once, so that what is said of it is said on time. Kept in this browser.
 const CALM = {on: false, every: 30000, last: 0, pending: null, timer: null};
+function modelReadBeforeStart(state, engine){
+  const age = engine?.elapsed, tick = state?.lifecycle?.ts, sample = state?.engine_info?.ts;
+  return Number.isFinite(age) && Number.isFinite(tick) && Number.isFinite(sample) && sample <= tick - age;
+}
 const calmKey = s => {
   const lc = (s.lifecycle || {}).data || {}, life = lc.engines || {}, job = (s.job || {}).data || {}, cur = job.current || {};
   // A change to the model being confirmed must reach its review immediately.
   // Leave sample timestamps and load figures on the normal Calm cadence.
   const reading = s.engine_info?.data;
   // a lane that restarts in the same state, and an action blocked or freed, are said at once too (second code review)
-  return JSON.stringify([Object.keys(life).sort().map(u => [u, (life[u] || {}).state, !!(life[u] || {}).restarting]),
+  const lanes = Object.keys(life).sort().map(u => {
+    const e = life[u] || {};
+    const serving = !BESIDE_UNITS.has(u) && (e.state === 'ready' || e.state === 'degraded');
+    return [u, e.state, !!e.restarting, e.target, serving && modelReadBeforeStart(s, e)];
+  });
+  return JSON.stringify([lanes,
                          !!reading?.error, reading?.served_target, reading?.info?.served_model_name,
                          lc.blocked || null, cur.id || null, cur.status || null, ((job.recent || [])[0] || {}).id || null]);
 };

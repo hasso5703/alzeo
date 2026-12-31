@@ -971,6 +971,25 @@ class TestThisModel(unittest.TestCase):
         self.assertEqual(r, {'held':True, 'failed':[True, True, False],
                              'restored':[False, True, True, False], 'sends':[]})
 
+    def test_calm_reenables_the_same_name_at_its_first_post_restart_reading(self):
+        r = run(self, self.PROBE + r"""
+        const frame = age => {
+            const snap = wrap({config:CONFIG,units:UNITS,
+                lifecycle:life({'qwen38-sglang.service':eng('ready',{elapsed:10})}),
+                engine_info:{served_target:'stock',info:{served_model_name:'same'}}, api});
+            snap.engine_info.ts = snap.lifecycle.ts - age;
+            applyCalm(snap);
+            return [isOff('api-probe'), !!CALM.pending, buttons().includes('Copy a test call')];
+        };
+        frame(1);
+        setCalm(true,false);
+        const stale = frame(20), current = frame(2), next = frame(1);
+        setCalm(false,false);
+        report({stale,current,next,sends});
+        """)
+        self.assertEqual(r, {'stale':[True, False, False], 'current':[False, False, True],
+                             'next':[False, True, True], 'sends':[]})
+
     def test_a_local_check_needs_confirmation_and_pins_the_reviewed_model_without_a_key(self):
         r = run(self, self.PROBE + r"""
         serve('ready','qwen3.8-27b','stock',{keys:true});

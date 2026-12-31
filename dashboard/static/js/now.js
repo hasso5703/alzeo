@@ -431,12 +431,9 @@ function apiBase(d){
 // A failed read has a new timestamp but no usable model or service state.
 // Keep the Model row, the copied command and the local test in agreement.
 function apiTextModel(s){
-  const sample = lastState?.engine_info, life = lastState?.lifecycle;
   if (!s || !API.target || s[1].target !== API.target || !textReady() ||
-      sample?.data?.error || life?.data?.error) return '';
-  const age = s[1].elapsed;
-  if (Number.isFinite(age) && Number.isFinite(life?.ts) && Number.isFinite(sample?.ts) &&
-      sample.ts <= life.ts - age) return '';
+      lastState?.engine_info?.data?.error || lastState?.lifecycle?.data?.error ||
+      modelReadBeforeStart(lastState, s[1])) return '';
   return API.model;
 }
 function probeTarget(){
