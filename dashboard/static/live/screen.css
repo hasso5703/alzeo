@@ -853,6 +853,7 @@ input {
 }
 #prefs button#save-settings {
   width: 100%;
+  min-height: 44px;
   padding: 12px;
   margin: 18px 0 0;
   font-size: 15px;

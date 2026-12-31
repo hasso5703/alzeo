@@ -208,6 +208,9 @@ export async function checkLive({ BASE, DESKTOP, ok, events, cdp, evalJs, waitFo
     for (const sel of ['#speaker', '#mic-choice', '#check-mic', '#preview']) await reach(sel, 24);
     await hit('#project', true, 24);
     await check('a tap focuses the project field', `__focus('#project')`);
+    // A compact system font on the ARM runner gives the label an 18px line box.
+    // The tap target must still reach 44px independently of the font metrics.
+    await evalJs(`(__lq('#save-settings').style.lineHeight = '18px', 1)`);
     await hit('#save-settings', true, 44);
     await check('Done closes the settings', `!__lq('#prefs').open`);
     await evalJs(`(__lv.plan = __plans.consent, 1)`);
