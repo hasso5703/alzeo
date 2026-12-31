@@ -10,6 +10,17 @@ Load a model in your browser, see how much memory it uses and switch when you ne
 With [Multi-Spark (beta)](docs/multi-spark.md#connect-two-to-eight-sparks), you can manage two to eight
 Sparks from one cockpit. Remote control is optional and requires approval for each peer.
 
+<a id="alzeo-live"></a>
+<p align="center">
+  <a href="docs/alzeo-live.md"><img src="docs/img/alzeo-live.png" width="912" alt="Alzeo Live (beta). Talk to OpenCode while it works. The purple sphere responds to your voice."></a>
+</p>
+
+Tell OpenCode **“Run the tests.”** Then ask **“Any failures so far?”** You can interrupt a spoken
+reply without stopping the tests. Use the mic on your phone or laptop. Your Spark runs Mistral 5 Nano
+and handles speech recognition and voice synthesis locally.
+
+Open **Alzeo Live (beta)** just below **Agent** in the cockpit. **[Start your first conversation →](docs/alzeo-live.md#first-conversation)**
+
 <p align="center"><a href="https://alzeo.ai">Website</a> · <a href="docs/README.md">Documentation</a> · <a href="https://github.com/hasso5703/alzeo/releases">Releases</a> · <a href="https://github.com/hasso5703/alzeo/discussions">Discussions</a></p>
 
 <p align="center"><a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/pull%20requests-welcome-brightgreen?style=for-the-badge" alt="Pull requests welcome"></a></p>
@@ -130,10 +141,8 @@ Ready to use your own app? [Connect a client](docs/clients.md).
 
 **Available today**
 
-- [Alzeo Live (beta)](docs/alzeo-live.md) lets you talk to OpenCode, interrupt a spoken
-  answer and ask how a task is going while it runs. The microphone is on the device
-  running your browser. Speech and Mistral 5 Nano run on the Spark. Open **Alzeo Live**
-  below **Agent** to review setup.
+- [Alzeo Live (beta)](docs/alzeo-live.md#talking-while-opencode-works) lets you give OpenCode
+  a correction by voice or ask it to work silently. It uses Mistral 5 Nano with the 256K Compact profile.
 
 - In **Now → Connect a client**, [test your text model](#first-local-answer) through the local proxy
   before connecting an app. Reload the cockpit after updating to see **Test this model**.
