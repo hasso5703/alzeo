@@ -426,6 +426,18 @@ class ServeTests(LiveCase):
             self.launch(None, None)
         self.procs[0].terminate.assert_called_once_with()
 
+    def test_an_end_from_another_browser_stops_a_ready_supervisor(self):
+        # once ready, a cancel no longer applies; an end asked by another browser still stops the supervisor
+        self.live.end_requested.set()
+        with self.assertRaisesRegex(*refused("cancelled")):
+            self.launch({"stage": "ready", "devices": {"asr": "cuda", "tts": "cuda"}}, None)
+        self.procs[0].terminate.assert_called_once_with()
+        # a supervisor that ended by itself is never terminated, whatever was asked before
+        self.live.end_requested.clear()
+        self.live.stop_requested.set()
+        self.launch({"stage": "finished"}, 0)
+        self.procs[0].terminate.assert_not_called()
+
     def test_crash_after_finished_phase_is_not_reported_as_finished(self):
         with self.assertRaises(panel.Refused) as ctx:
             self.launch({"stage": "finished"}, 1)
@@ -488,7 +500,8 @@ class InstallTests(LiveCase):
 class DispatchTests(LiveCase):
     def test_status_and_info_hide_another_owners_session(self):
         self.activate("alice")
-        busy = {"stage": "in_use", "active": True}
+        # since when, and nothing of the session itself (no id, no voice): another browser cannot join it
+        busy = {"stage": "in_use", "active": True, "since": 0}
         self.assertEqual(self.live.dispatch({"op": "status"}, "bob"), busy)
         account = types.SimpleNamespace(pw_name="me")
         with mock.patch.object(panel.pwd, "getpwuid", return_value=account):
@@ -498,6 +511,31 @@ class DispatchTests(LiveCase):
         self.assertEqual(
             (mine["session"], mine["voice"], mine["restore"]), (SID, "ff_siwis", None)
         )
+
+    def test_another_browser_sees_whether_the_sessions_tab_is_gone(self):
+        # a lost tab keeps its session for the channel's grace, then 180 s more once OpenCode ends: say so to another tab
+        self.activate("alice", stage="ready", path=SOCK)
+        self.live.since = 1798745400.7
+        with mock.patch.object(panel.live_transport, "call", return_value={"attached": False, "busy": True, "x": 1}) as call:
+            seen = self.live.dispatch({"op": "status"}, "bob")
+        self.assertEqual(seen, {"stage": "in_use", "active": True, "since": 1798745400, "away": True, "busy": True})
+        call.assert_called_once_with(SOCK, "status")
+        with mock.patch.object(panel.live_transport, "call", side_effect=OSError("gone")):
+            self.assertEqual(self.live.dispatch({"op": "status"}, "bob"),
+                             {"stage": "in_use", "active": True, "since": 1798745400})
+
+    def test_another_browser_may_end_a_session_it_does_not_own(self):
+        self.activate("alice", stage="ready", path=SOCK)
+        self.cp.audit = mock.Mock()
+        with self.assertRaisesRegex(*refused("changed")):
+            self.live.dispatch({"op": "end_other"}, "alice")      # its owner ends it its own way
+        self.assertFalse(self.live.end_requested.is_set())
+        self.assertEqual(self.live.dispatch({"op": "end_other"}, "bob"), {"ok": True})
+        self.assertTrue(self.live.end_requested.is_set() and self.live.stop_requested.is_set())
+        self.cp.audit.assert_called_once_with({"kind": "live_end_other"})
+        self.live.active = False
+        with self.assertRaisesRegex(*refused("changed")):
+            self.live.dispatch({"op": "end_other"}, "bob")
 
     def test_control_requires_owner_and_current_session(self):
         self.activate("alice", stage="checking")

@@ -1172,6 +1172,61 @@
     $('#keep').onclick = () => requestEnd(active, finishing, 'leave');
     $('#halt').onclick = () => requestEnd(active, finishing, 'interrupt');
     $('#end-detached').onclick = () => requestEnd(null, run?.session);
+    // A session this browser does not own (its tab lost, another device) can be ended here, after a second press: it
+    // stops at once for the other browser too, OpenCode with it
+    let endOtherUntil = 0;
+    $('#end-other').onclick = async () => {
+      const b = $('#end-other');
+      if (performance.now() > endOtherUntil) {
+        endOtherUntil = performance.now() + 10000;
+        b.textContent = ui('Oui, terminer l’autre session', 'Yes, end the other session');
+        info.textContent = ui(
+          'Elle s’arrête tout de suite pour l’autre onglet ou appareil, et OpenCode aussi. Appuie encore pour confirmer.',
+          'It stops at once for the other tab or device, and OpenCode too. Press again to confirm.',
+        );
+        setTimeout(() => {
+          if (performance.now() >= endOtherUntil) b.textContent = ui('Terminer cette session', 'End that session');
+        }, 10100);
+        return;
+      }
+      endOtherUntil = 0;
+      b.disabled = true;
+      try {
+        await request('end_other');
+        info.textContent = ui('Session terminée. Tu peux démarrer.', 'Session ended. You can start.');
+      } catch (e) {
+        problem(e);
+      } finally {
+        b.disabled = false;
+        b.textContent = ui('Terminer cette session', 'End that session');
+        refreshSoon(300);
+      }
+    };
+    function inUse(p) {
+      const at = p.since
+        ? new Date(p.since * 1000).toLocaleTimeString(currentLang() === 'fr' ? 'fr-FR' : 'en-GB', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : '';
+      // under the title that says Live is in use: where, since when, and what happens to a tab that is gone
+      let text = at
+        ? ui(`Dans un autre onglet ou sur un autre appareil, depuis ${at}.`, `In another tab or on another device, since ${at}.`)
+        : ui('Dans un autre onglet ou sur un autre appareil.', 'In another tab or on another device.');
+      if (p.away)
+        text +=
+          ' ' +
+          (p.busy
+            ? ui(
+                'L’autre onglet ou appareil ne répond plus : Live l’attend jusqu’à 3 minutes après la fin du travail d’OpenCode, puis s’arrête tout seul.',
+                'The other tab or device no longer answers: Live waits for it up to 3 minutes after OpenCode finishes, then stops by itself.',
+              )
+            : ui(
+                'L’autre onglet ou appareil ne répond plus : Live l’attend jusqu’à 3 minutes, puis s’arrête tout seul.',
+                'The other tab or device no longer answers: Live waits for it up to 3 minutes, then stops by itself.',
+              ));
+      return text;
+    }
     $('#review-detached').onclick = () => {
       if (canResume() && run.room.permission && !ending) startMic(run.session, true, true);
     };
@@ -1436,6 +1491,7 @@
       $('#archive-close').textContent = ui('Fermer', 'Close');
       $('#review-close').textContent = ui('Annuler', 'Cancel');
       $('#end-detached').textContent = ui('Terminer la session', 'End session');
+      $('#end-other').textContent = ui('Terminer cette session', 'End that session');
       $('#review-detached').textContent = ui(
         'Examiner la demande sans micro',
         'Review request without a mic',
@@ -1885,7 +1941,7 @@
         ...(sync.paired
           ? []
           : [ui('Ajoute d’abord ce Spark dans NVIDIA Sync, si ce n’est pas fait.', 'Add this Spark to NVIDIA Sync first, if it is not there yet.')]),
-        ui('Dans NVIDIA Sync : Settings, onglet Custom, Add New.', 'In NVIDIA Sync: Settings, Custom tab, Add New.'),
+        ui('Dans NVIDIA Sync : Settings, puis Custom, puis Add New.', 'In NVIDIA Sync: Settings, then Custom, then Add New.'),
         ui(`Name : Alzeo. Port : ${settings.port}.`, `Name: Alzeo. Port: ${settings.port}.`),
         ui(
           'Coche « Auto open in browser at the following path » et écris : live',
@@ -2881,6 +2937,7 @@
           : '';
       const detached = canResume();
       $('#end-detached').hidden = !(detached || (p.room?.closing && p.room.busy));
+      $('#end-other').hidden = p.stage !== 'in_use';
       $('#review-detached').hidden = !(detached && p.room.permission);
       if (p.stage === 'waiting')
         info.textContent = ui('Requêtes en cours : ', 'Active requests: ') + waitCount(p);
@@ -2888,6 +2945,7 @@
       else if (p.active && !detached) info.textContent = p.step || '';
       if (['finished', 'cancelled'].includes(p.stage) && !preparing) info.textContent = '';
       if (p.stage === 'failed' && !preparing) info.textContent = explain(p.reason);
+      if (p.stage === 'in_use' && performance.now() > endOtherUntil) info.textContent = inUse(p);
       if (p.stage === 'restored')
         info.textContent = ui('Configuration restaurée.', 'Previous setup restored.');
       if (!p.active && p.restore && !preparing) restoreCard(p.restore);

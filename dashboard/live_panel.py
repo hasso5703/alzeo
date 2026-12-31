@@ -129,6 +129,10 @@ class Live:
         self.lock = threading.RLock()
         self.planning = threading.Lock()
         self.stop_requested = threading.Event()
+        # another signed-in browser ended this session (its own tab lost, or another device): the supervisor is stopped
+        # even once ready, when a cancel no longer applies
+        self.end_requested = threading.Event()
+        self.since = None
         self.active = False
         self.owner = self.sid = self.voice = self.path = None
         self.stage = {"stage": "idle"}
@@ -235,7 +239,19 @@ class Live:
     def snapshot(self, owner):
         with self.lock:
             if self.active and owner != self.owner:
-                return {"stage": "in_use", "active": True}
+                # what another browser may know of a session it cannot join: since when, whether its own browser is
+                # still there and OpenCode still working (a lost tab waits CHANNEL grace, 180 s, after the work ends)
+                other = {"stage": "in_use", "active": True, "since": int(self.since or 0)}
+                path = self.path if self.stage.get("stage") == "ready" else None
+            else:
+                other = None
+        if other is not None:
+            if path:
+                with contextlib.suppress(OSError, Refused, ValueError):
+                    room = live_transport.call(path, "status")
+                    other.update(away=not room.get("attached"), busy=bool(room.get("busy")))
+            return other
+        with self.lock:
             result = {
                 **self.stage,
                 "active": self.active,
@@ -274,6 +290,8 @@ class Live:
                 sid = self.sid = secrets.token_hex(16)
                 self.voice = data.get("voice") if op == "start" else None
                 self.stop_requested.clear()
+                self.end_requested.clear()
+                self.since = time.time()
                 self.mark("checking")
                 self.active = True
                 worker = threading.Thread(
@@ -479,7 +497,7 @@ class Live:
                             stage = "integrity"
                         if ended:
                             break
-                        if self.stop_requested.is_set() and self.path is None:
+                        if (self.stop_requested.is_set() and self.path is None) or self.end_requested.is_set():
                             raise Refused("cancelled")
                         time.sleep(0.35)
                 finally:
@@ -530,6 +548,16 @@ class Live:
                 )
                 self.save(None)
                 self.mark("idle")
+            return {"ok": True}
+        if op == "end_other":
+            # a signed-in browser ends a session it does not own (its own tab lost, or another device): every session
+            # of the cockpit has the same rights, and the page asks first
+            with self.lock:
+                require(self.active and self.owner and owner != self.owner, "changed")
+                self.stop_requested.set()
+                self.end_requested.set()
+            with contextlib.suppress(Exception):
+                self.cp.audit({"kind": "live_end_other"})
             return {"ok": True}
         if op in ("history", "detail", "erase"):
             db = History(self.home)

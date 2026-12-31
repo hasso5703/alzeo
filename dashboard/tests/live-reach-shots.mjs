@@ -39,11 +39,11 @@ const docker0 = () => {
 const nets = Object.keys(networkInterfaces());
 const BRIDGE = process.env.LIVE_SHOTS_BIND || docker0() || nets.filter(n => /^(docker|br-)/.test(n)).map(v4).find(Boolean)
   || nets.map(v4).find(Boolean);
-const OUT = process.argv[2] ? resolve(process.argv[2]) : null;
+// the captures go where asked, or in a folder of their own when run bare (as the touched-tests gate runs each file)
+const OUT = process.argv[2] ? resolve(process.argv[2]) : mkdtempSync(join(tmpdir(), 'live-reach-shots-out-'));
 const ONLY = new Set(process.argv.slice(3));
 const LANG = process.env.LIVE_SHOTS_LANG === 'en' ? 'en' : 'fr';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-if (!OUT) { console.error('usage: live-reach-shots.mjs OUT_DIR [CASE ...]'); process.exit(2); }
 if (!CHROME) { console.error('no browser: set CHROME to a Chromium or Chrome binary'); process.exit(2); }
 if (!BRIDGE) { console.error('no IPv4 address other than loopback: set LIVE_SHOTS_BIND'); process.exit(2); }
 
@@ -81,7 +81,7 @@ const CASES = [
     reach: box(ts(RULE), NOSYNC, LAN_IN),
     expect: { '*': ['Ouvrir Live en HTTPS', 'Use Tailscale DNS', 'Et l’onglet Agent sur cette adresse ?'], mac: ['Avec NVIDIA Sync', 'Avec un tunnel SSH'] },
     absent: { '*': ['Tu es connecté par Tailscale'] },
-    expectOpen: { mac: ['--https=8444', 'http://127.0.0.1:30091', 'Settings, onglet Custom, Add New'] } },
+    expectOpen: { mac: ['--https=8444', 'http://127.0.0.1:30091', 'Settings, puis Custom, puis Add New'] } },
   { name: 'tailscale-norule', host: 'bridge', devices: ['iphone', 'mac'], why: 'Tailscale and HTTPS on, no Serve rule yet, the device on the tailnet',
     reach: box(ts(NORULE), NOSYNC, TAILNET_IN),
     expect: { '*': ['sudo tailscale serve --bg', `Ton lien sera : https://${TS_NAME}:8443/#live`, 'En attente de la règle Tailscale'],
@@ -114,7 +114,7 @@ const CASES = [
     expect: { '*': ['Dans NVIDIA Sync, clique sur « Alzeo Live » : Live s’ouvre sur localhost'] }, absent: { '*': ['modifie'] } },
   { name: 'sync-noapp', host: 'lan', devices: ['mac'], why: 'NVIDIA Sync paired, no custom app for the cockpit',
     reach: box({ installed: false }, { paired: true, app: null }, LAN_IN),
-    expect: { '*': ['Ce Spark est relié à NVIDIA Sync', 'Settings, onglet Custom, Add New', 'Port : 30090', 'écris : live'] },
+    expect: { '*': ['Ce Spark est relié à NVIDIA Sync', 'Settings, puis Custom, puis Add New', 'Port : 30090', 'écris : live'] },
     absent: { '*': ['Ajoute d’abord ce Spark'] } },
   { name: 'both-sync-tailscale', host: 'bridge', devices: ['mac'], why: 'NVIDIA Sync and Tailscale with a Serve rule',
     reach: box(ts(RULE), SYNCAPP, TAILNET_IN),
@@ -142,6 +142,9 @@ const CASES = [
   { name: 'public-funnel', host: 'bridge', devices: ['mac'], why: 'the Serve rule is public through Funnel',
     reach: box(ts({ url: `https://${TS_NAME}/`, public: true }), NOSYNC, TAILNET_IN),
     expect: { '*': ['publique sur Internet', `https://${TS_NAME}/#live`] }, absent: { '*': ['privée'] } },
+  { name: 'in-use-elsewhere', host: 'loop', devices: ['mac', 'iphone'], why: 'a session of another browser runs, its tab lost: say so, and let this one end it',
+    reach: box({ installed: false }, NOSYNC, BOX_IN), guide: false,
+    status: { stage: 'in_use', active: true, since: 1798745400, away: true, busy: false } },
   { name: 'secure-localhost', host: 'loop', devices: ['mac'], why: 'the page is already a secure context (localhost): Live itself',
     reach: box({ installed: false }, NOSYNC, BOX_IN), guide: false },
 ].filter(c => !ONLY.size || ONLY.has(c.name));
@@ -161,9 +164,11 @@ function fixture(shownPort, lang) {
     if (path === '/api/csrf') return Response.json({ token: 'fixture' });
     if (path !== '/api/live') return Response.json({ error: 'fixture' }, { status: 404 });
     const body = JSON.parse(opts.body || '{}');
-    if (body.op === 'info') return Response.json({ account: 'alzeo', port: shownPort, voices: [], status: { active: false },
+    if (body.op === 'info') return Response.json({ account: 'alzeo', port: shownPort, voices: [], status: window.__status || { active: false },
       reach: window.__reach || null });
-    if (body.op === 'status') return Response.json({ active: false });
+    if (body.op === 'status') return Response.json(window.__status || { active: false });
+    if (body.op === 'end_other') { (window.__ops = window.__ops || []).push('end_other'); window.__status = { active: false, stage: 'cancelled' };
+      return Response.json({ ok: true }); }
     if (body.op === 'reach') return Response.json(window.__reach || null);
     return Response.json({ error: 'fixture' }, { status: 409 });
   };
@@ -306,7 +311,8 @@ for (const [dn, d] of Object.entries(DEVICES)) {
   const tab = await openTab(d, dn);
   for (const c of shots) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: d.w, height: d.h, deviceScaleFactor: d.dpr, mobile: d.mobile });
-    const reach = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__reach = ${JSON.stringify(c.reach)};` });
+    const reach = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__reach = ${JSON.stringify(c.reach)};`
+      + (c.status ? `window.__status = ${JSON.stringify(c.status)};` : '') });
     // a query of its own per shot: the same address with a fragment is a navigation inside the page, which kept the
     // previous case's state and device
     const url = `${origin(c)}/?live=1&shot=${c.name}-${dn}#live`;
@@ -338,6 +344,23 @@ for (const [dn, d] of Object.entries(DEVICES)) {
       if (!got.open) redraw.push('the open SSH section closed on redraw');
       if (got.focus !== 'INPUT' || got.value !== 'bob') redraw.push(`the field lost the focus (${got.focus}, ${JSON.stringify(got.value)})`);
     }
+    // a session of another browser: what this one is told, and the end it may ask, after a second press
+    const elsewhere = [];
+    if (c.status?.stage === 'in_use') {
+      const got = JSON.parse(await evalJs(`(async () => { const r = ${LIVE}, info = () => r.querySelector('#info').textContent,
+        b = r.querySelector('#end-other'), wait = ms => new Promise(z => setTimeout(z, ms));
+        const before = info(), shown = !b.hidden && b.checkVisibility(), label = b.textContent, h = Math.round(b.getBoundingClientRect().height);
+        b.click(); await wait(200); const confirm = info(), second = b.textContent;
+        b.click(); await wait(1500);
+        return JSON.stringify({ before, shown, label, h, confirm, second, after: info(), ops: window.__ops || [] }); })()`));
+      if (!got.shown) elsewhere.push('no button to end the other session');
+      if (!got.before.includes('Dans un autre onglet ou sur un autre appareil, depuis')) elsewhere.push(`said ${JSON.stringify(got.before)}`);
+      if (!got.before.includes('L’autre onglet ou appareil ne répond plus')) elsewhere.push('the lost tab is not said');
+      if (got.label !== 'Terminer cette session' || got.second !== 'Oui, terminer l’autre session') elsewhere.push(`labels ${got.label} / ${got.second}`);
+      if (!got.confirm.includes('Appuie encore pour confirmer')) elsewhere.push('no confirmation asked');
+      if (JSON.stringify(got.ops) !== '["end_other"]') elsewhere.push(`ops ${JSON.stringify(got.ops)}`);
+      if (d.mobile && got.h < 44) elsewhere.push(`touch target ${got.h} px: the end button`);
+    }
     // on a computer, every folded way opened too: what it says, and how its boxes fit once open
     let opened = { problems: [] };
     if (!d.mobile && seen.guide) {
@@ -347,7 +370,7 @@ for (const [dn, d] of Object.entries(DEVICES)) {
       opened = judge(c, dn, JSON.parse(await evalJs(SEE)), 'open');
       await capture(join(OUT, `${c.name}-${dn}-ouvert.png`), d);
     }
-    const problems = [...(drawn ? [] : ['not drawn']), ...(guideOk ? [] : [`guide=${seen.guide}`]), ...first.problems, ...redraw,
+    const problems = [...(drawn ? [] : ['not drawn']), ...(guideOk ? [] : [`guide=${seen.guide}`]), ...first.problems, ...redraw, ...elsewhere,
       ...opened.problems.map(x => 'open: ' + x)];
     report.push({ case: c.name, device: dn, why: c.why, drawn, secure: seen.secure, guide: seen.guide, file,
       ok: !problems.length, problems, text: first.text.slice(0, 1500) });

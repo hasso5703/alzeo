@@ -356,6 +356,40 @@ class Login(Base):
         self.assertEqual(st, 429, "the rate limit let a correct key through while locked")
         self.assertNotIn("Set-Cookie", hdrs)
 
+    def test_each_device_behind_tailscale_serve_has_its_own_tries(self):
+        # Serve brings every device in from 127.0.0.1 with its own address in X-Forwarded-For, which it writes itself:
+        # five failures of one device locked out the others and the SSH tunnels (measured, 2026-12-31)
+        phone, laptop = {"X-Forwarded-For": "100.64.0.9"}, {"X-Forwarded-For": "100.64.0.10"}
+        for _ in range(5):
+            self.assertEqual(self.req("POST", "/api/login", {"key": "wrong"}, headers=phone)[0], 403)
+        self.assertEqual(self.req("POST", "/api/login", {"key": API_KEY}, headers=phone)[0], 429)
+        self.assertEqual(self.req("POST", "/api/login", {"key": API_KEY}, headers=laptop)[0], 200)
+        self.assertEqual(self.req("POST", "/api/login", {"key": API_KEY})[0], 200, "a tunnel was locked out by a device")
+
+    def test_a_forwarded_address_that_changes_at_each_try_meets_the_loopback_cap(self):
+        # a program on the box can write any address: thirty failures a minute through the loopback lock it all
+        for i in range(self.cp.LOGIN_LOOPBACK_CAP):
+            st = self.req("POST", "/api/login", {"key": "wrong"}, headers={"X-Forwarded-For": f"100.64.1.{i}"})[0]
+            self.assertEqual(st, 403, i)
+        for headers in ({"X-Forwarded-For": "100.64.2.1"}, {}):
+            st, hdrs, _ = self.req("POST", "/api/login", {"key": API_KEY}, headers=headers)
+            self.assertEqual(st, 429, headers)
+            self.assertNotIn("Set-Cookie", hdrs)
+
+    def test_a_list_or_a_word_in_the_header_counts_against_the_address(self):
+        for value in ("100.64.0.9, 100.64.0.10", "not an address", ""):
+            self.cp.LOGIN_FAILS.clear()
+            for _ in range(5):
+                self.req("POST", "/api/login", {"key": "wrong"}, headers={"X-Forwarded-For": value} if value else {})
+            self.assertEqual(self.req("POST", "/api/login", {"key": API_KEY})[0], 429, value)
+
+    def test_only_the_loopback_trusts_a_forwarded_address(self):
+        headers = {"X-Forwarded-For": "100.64.0.9"}
+        self.assertEqual(self.cp.login_key("127.0.0.1", headers), "via 100.64.0.9")
+        self.assertEqual(self.cp.login_key("::1", headers), "via 100.64.0.9")
+        for peer in ("192.168.1.30", "100.64.0.20", "fd7a:115c:a1e0::1"):
+            self.assertEqual(self.cp.login_key(peer, headers), peer, peer)
+
     def test_another_sites_page_spends_no_try_of_the_address(self):
         # a page open in the same browser could post five wrong keys at 127.0.0.1 a minute, and lock the cockpit's own login
         # out with them (2026-12-01): the browser says where a request comes from, and that one is refused before it counts

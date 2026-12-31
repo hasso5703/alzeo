@@ -26,6 +26,7 @@ import math
 import getpass
 import http.server
 import importlib.util
+import ipaddress
 import json
 import os
 import re
@@ -12117,6 +12118,29 @@ def load_plan(target: str) -> dict:
 
 LOGIN_FAILS: dict[str, list] = {}
 LOGIN_LOCK = threading.Lock()
+# Behind Tailscale Serve every device reaches the cockpit from this box's loopback, so five failures of one locked out
+# every other one, and the SSH tunnels with them (measured, 2026-12-31). Serve writes the device's own address in
+# X-Forwarded-For and replaces any value a client sent (ipnlocal/serve.go): an attempt through the loopback counts
+# against that address. A program on the box could write any address, so every attempt through the loopback also
+# counts against a cap of its own: thirty a minute keep a code of eight digits, valid ten minutes, out of reach.
+LOGIN_LOOPBACK_CAP = 30
+
+
+def login_key(peer: str, headers) -> str:
+    """Whose failures a sign-in attempt counts against: its address; through this box's loopback with one forwarded
+    address (Tailscale Serve writes one, a tunnel none), that address. Another address's header says nothing."""
+    if peer in (ar.LOOPBACK, ar.LOOPBACK6, "::ffff:127.0.0.1"):
+        fwd = (headers.get("X-Forwarded-For") or "").strip()
+        if fwd and "," not in fwd:
+            try:
+                return "via " + str(ipaddress.ip_address(fwd))
+            except ValueError:
+                pass
+    return peer
+
+
+def through_loopback(key: str) -> bool:
+    return key in (ar.LOOPBACK, ar.LOOPBACK6, "::ffff:127.0.0.1") or key.startswith("via ")
 
 
 def make_token(kind: str) -> str:
@@ -12812,13 +12836,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # its reply, 200 attempts at once had 107 judged and 5 counted (found in review,
             # 2026-09-24).
             ip = self.client_address[0]
+            who = login_key(ip, self.headers)
             now = time.time()
             with LOGIN_LOCK:
-                fails = [t for t in LOGIN_FAILS.get(ip, []) if now - t < 60]
-                locked = len(fails) >= 5
+                # an address whose failures are all past holds nothing: forwarded addresses come and go
+                for stale in [k for k, v in LOGIN_FAILS.items() if not any(now - t < 60 for t in v)]:
+                    del LOGIN_FAILS[stale]
+                fails = [t for t in LOGIN_FAILS.get(who, []) if now - t < 60]
+                looped = sum(sum(now - t < 60 for t in v) for k, v in LOGIN_FAILS.items() if through_loopback(k))
+                locked = len(fails) >= 5 or (through_loopback(who) and looped >= LOGIN_LOOPBACK_CAP)
                 if not locked:
                     fails.append(now)
-                LOGIN_FAILS[ip] = fails
+                LOGIN_FAILS[who] = fails
             if locked:
                 return self.send_json({"error": "too many attempts, wait a minute"}, 429)
             # Shape before content: a body that is valid JSON but not an object
@@ -12847,14 +12876,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # wrong code (tenth code review of v1.64.3)
             by_key = bool(expected) and any(hmac.compare_digest(v.encode("utf-8", "replace"), expected.encode())
                                             for v in (key, code) if v)
+            via = {"via": who[4:]} if who != ip else {}
             if not (by_key or take_code(code or key)):
-                audit({"kind": "login_fail", "ip": ip})
+                audit({"kind": "login_fail", "ip": ip, **via})
                 return self.send_json({"error": "bad key"}, 403)
             remember = isinstance(body, dict) and body.get("remember") is True
-            audit({"kind": "login", "ip": ip, "by": "key" if by_key else "code", "kept": remember})
+            audit({"kind": "login", "ip": ip, **via, "by": "key" if by_key else "code", "kept": remember})
             with LOGIN_LOCK:
                 try:
-                    LOGIN_FAILS[ip].remove(now)
+                    LOGIN_FAILS[who].remove(now)
                 except (KeyError, ValueError):
                     pass
             tok = make_token("sesl" if remember else "sess")

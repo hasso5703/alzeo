@@ -10,18 +10,19 @@ the simplest way first, with its command or link ready:
 
 - **Tailscale:** a button to the Spark's private HTTPS address when a
   Tailscale Serve rule is in place. Otherwise, the one command to run once on
-  the Spark and the address it will open. The page updates by itself when the
-  rule appears. Live says when HTTPS must be enabled on the tailnet, and warns
-  when the address is public through Funnel.
+  the Spark and the address it will open, or how to start or install Tailscale.
+  The page updates by itself when the rule appears. Live says when HTTPS must
+  be enabled on the tailnet, and warns when the address is public through Funnel.
 - **NVIDIA Sync:** the custom app to add, or the one your Spark already has
-  for the cockpit. The new `/live` path opens Live directly.
+  for the cockpit, and whether it opens a browser. The new `/live` path opens
+  Live directly.
 - **SSH tunnel:** the existing steps, on computers.
-- **On the Spark itself:** a link to Live on localhost, and a note that the
-  DGX Spark has no built-in microphone.
+- **On the Spark itself:** a link to Live on localhost, and, when no
+  microphone is plugged in, a note that the DGX Spark has none built in.
 
 A phone no longer sees SSH or NVIDIA Sync steps it cannot follow, and every
-control of the guide is at least 44 px. Commands show one option per line and
-fit their box. See [Connecting from another device](docs/alzeo-live.md#connecting-from-another-device).
+control of the guide is at least 44 px. Tailscale commands show one option per
+line, and every command fits its box. See [Connecting from another device](docs/alzeo-live.md#connecting-from-another-device).
 
 ### Know why audio fell back to the CPU
 

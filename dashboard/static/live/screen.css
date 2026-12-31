@@ -1103,6 +1103,11 @@ details summary {
 .surface:has(#approval:not([hidden])) .voice .art {
   height: clamp(74px, 13vh, 124px);
 }
+/* the buttons that end a session are a finger's size, a lost tab's own and another's (touch-check holds 44 px) */
+#end-detached,
+#end-other {
+  min-height: 44px;
+}
 #ssh {
   width: min(625px, 92%);
   margin: 18px auto 42px;
