@@ -13,8 +13,9 @@
 // bridge when there is one, which only this machine reaches, else the first other IPv4 address (a CI runner's own).
 // Each case's text is checked too: what the guide must say, and what it must not.
 //
-// Usage: node dashboard/tests/live-reach-shots.mjs OUT_DIR [CASE ...]   (CHROME and LIVE_SHOTS_BIND may be set)
-import { spawn } from 'node:child_process';
+// Usage: node dashboard/tests/live-reach-shots.mjs OUT_DIR [CASE ...]   (CHROME, LIVE_SHOTS_BIND may be set, and
+// LIVE_SHOTS_LANG=en draws the English guide, where only the language of the text is checked)
+import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, existsSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir, networkInterfaces } from 'node:os';
@@ -27,9 +28,20 @@ const COCKPIT = join(HERE, '..', 'cockpit.py');
 const CHROME = process.env.CHROME || ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
   '/snap/bin/chromium'].find(existsSync);
 const v4 = name => (networkInterfaces()[name] || []).find(a => a.family === 'IPv4' && !a.internal)?.address;
-const BRIDGE = process.env.LIVE_SHOTS_BIND || v4('docker0') || Object.keys(networkInterfaces()).map(v4).find(Boolean);
+// Node lists no interface that is down, and docker0 is down while no container uses it, its address still the box's
+// own: asked to ip first (found 2026-12-31, when a run fell back to the LAN address), then a local bridge, then any
+const docker0 = () => {
+  try {
+    const j = JSON.parse(execFileSync('ip', ['-j', '-4', 'addr', 'show', 'dev', 'docker0'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    return j?.[0]?.addr_info?.find(a => a.family === 'inet')?.local;
+  } catch { return undefined; }
+};
+const nets = Object.keys(networkInterfaces());
+const BRIDGE = process.env.LIVE_SHOTS_BIND || docker0() || nets.filter(n => /^(docker|br-)/.test(n)).map(v4).find(Boolean)
+  || nets.map(v4).find(Boolean);
 const OUT = process.argv[2] ? resolve(process.argv[2]) : null;
 const ONLY = new Set(process.argv.slice(3));
+const LANG = process.env.LIVE_SHOTS_LANG === 'en' ? 'en' : 'fr';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 if (!OUT) { console.error('usage: live-reach-shots.mjs OUT_DIR [CASE ...]'); process.exit(2); }
 if (!CHROME) { console.error('no browser: set CHROME to a Chromium or Chrome binary'); process.exit(2); }
@@ -48,65 +60,93 @@ const DEVICES = {
 // What the box answers (reach, as live_reach.py builds it) and how the connection came, per case, with the text the
 // guide must show (expect) and must not (absent), on the device named or on all of them ('*').
 const ts = (more = {}) => ({ installed: true, running: true, name: TS_NAME, https: true, url: null, public: false,
-  relay_url: null, relay_cmd: null, cmd: null, future: null, ...more });
+  relay_cmd: null, cmd: null, future: null, ...more });
 const RULE = { url: `https://${TS_NAME}:8443/`, relay_cmd: 'sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091' };
 const NORULE = { cmd: 'sudo tailscale serve --bg --https=8443 http://127.0.0.1:30090 && sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091',
   future: `https://${TS_NAME}:8443/` };
-const NOSYNC = { paired: false, app: null }, SYNCAPP = { paired: true, app: { name: 'alzeo', live: false } };
+const NOSYNC = { paired: false, app: null };
+// the app as this project's own box has it: on the cockpit's port, "Auto open in browser" not ticked
+const SYNCAPP = { paired: true, app: { name: 'alzeo', open: false, live: false } };
 const TAILNET_IN = { tailnet: true, box: false, proxied: false }, LAN_IN = { tailnet: false, box: false, proxied: false };
-const box = (tailscale, sync, here, more = {}) => ({ tailscale, sync, box_mic: false, here, port: 30090,
-  code_cmd: '/home/alzeo/dgx-spark-qwen38/dashboard/cockpit-code.py', ...more });
+const BOX_IN = { tailnet: false, box: true, proxied: false };
+const box = (tailscale, sync, here, more = {}) => ({ tailscale, sync, box_mic: false, here, port: 30090, ...more });
+const NEEDS_APP = 'Cet appareil a aussi besoin de l’app Tailscale';
 const CASES = [
   { name: 'tailscale-rule-iphone', host: 'bridge', devices: ['iphone'], why: 'Tailscale on the box with its Serve rule; an iPhone came by its tailnet address',
     reach: box(ts(RULE), NOSYNC, TAILNET_IN),
-    expect: { '*': ['Ouvrir Live en HTTPS', `https://${TS_NAME}:8443/#live`, 'Tu es venu par Tailscale', 'Le plus simple'] },
-    absent: { '*': ['Avec un tunnel SSH', 'Avec NVIDIA Sync', 'Use Tailscale DNS'] } },
-  { name: 'tailscale-rule-lan-mac', host: 'lan', devices: ['mac'], why: 'the same box; a Mac came by the LAN name',
+    expect: { '*': ['Ouvrir Live en HTTPS', `https://${TS_NAME}:8443/#live`, 'Tu es connecté par Tailscale', 'adresse HTTPS privée'] },
+    // a phone has this one way: no badge for a choice it does not have
+    absent: { '*': ['Avec un tunnel SSH', 'Avec NVIDIA Sync', 'Use Tailscale DNS', 'Le plus simple'] } },
+  { name: 'tailscale-rule-lan', host: 'lan', devices: ['mac', 'iphone'], why: 'the same box; a device came by the LAN name',
     reach: box(ts(RULE), NOSYNC, LAN_IN),
-    expect: { '*': ['Ouvrir Live en HTTPS', 'Use Tailscale DNS', 'Avec NVIDIA Sync', 'Avec un tunnel SSH', 'Et l’onglet Agent sur cette adresse ?'] },
-    absent: { '*': ['Tu es venu par Tailscale'] } },
-  { name: 'tailscale-norule', host: 'bridge', devices: ['iphone', 'mac'], why: 'Tailscale and HTTPS on, no Serve rule yet',
+    expect: { '*': ['Ouvrir Live en HTTPS', 'Use Tailscale DNS', 'Et l’onglet Agent sur cette adresse ?'], mac: ['Avec NVIDIA Sync', 'Avec un tunnel SSH'] },
+    absent: { '*': ['Tu es connecté par Tailscale'] },
+    expectOpen: { mac: ['--https=8444', 'http://127.0.0.1:30091', 'Settings, onglet Custom, Add New'] } },
+  { name: 'tailscale-norule', host: 'bridge', devices: ['iphone', 'mac'], why: 'Tailscale and HTTPS on, no Serve rule yet, the device on the tailnet',
     reach: box(ts(NORULE), NOSYNC, TAILNET_IN),
-    expect: { '*': [NORULE.cmd, `Ton lien sera : https://${TS_NAME}:8443/#live`, 'En attente de la règle Tailscale'],
-              iphone: ['Ce téléphone n’a pas de terminal'], mac: ['Avec NVIDIA Sync', 'Avec un tunnel SSH'] },
-    absent: { '*': ['HTTPS n’est pas encore activé'], mac: ['Ce téléphone'] } },
+    expect: { '*': ['sudo tailscale serve --bg', `Ton lien sera : https://${TS_NAME}:8443/#live`, 'En attente de la règle Tailscale'],
+              iphone: ['Cet appareil n’a pas de terminal'], mac: ['Avec NVIDIA Sync', 'Avec un tunnel SSH'] },
+    absent: { '*': ['HTTPS n’est pas encore activé', NEEDS_APP], mac: ['Cet appareil n’a pas de terminal'] } },
+  { name: 'tailscale-norule-lan', host: 'lan', devices: ['iphone', 'mac'], why: 'Tailscale and HTTPS on, no Serve rule yet, the device came by the LAN',
+    reach: box(ts(NORULE), NOSYNC, LAN_IN),
+    expect: { '*': [NEEDS_APP, 'sudo tailscale serve --bg', 'En attente de la règle Tailscale'] } },
   { name: 'tailscale-nohttps', host: 'ts', devices: ['mac'], why: 'Tailscale on, HTTPS certificates not enabled on the tailnet',
     reach: box(ts({ ...NORULE, https: false }), NOSYNC, TAILNET_IN),
-    expect: { '*': ['HTTPS n’est pas encore activé sur ton tailnet', 'propriétaire ou admin du tailnet', NORULE.cmd] } },
+    expect: { '*': ['HTTPS n’est pas encore activé sur ton tailnet', 'relance la commande', 'sudo tailscale serve --bg'] } },
   { name: 'tailscale-nomagicdns', host: 'lan', devices: ['mac'], why: 'Tailscale on, MagicDNS off: no name for an https address',
     reach: box(ts({ name: null, https: false }), NOSYNC, LAN_IN),
     expect: { '*': ['Active MagicDNS et HTTPS'] } },
-  { name: 'tailscale-stopped', host: 'lan', devices: ['mac'], why: 'Tailscale installed on the box but stopped or signed out',
+  { name: 'tailscale-portstaken', host: 'bridge', devices: ['mac'], why: 'Tailscale on, every port the page offers taken',
+    reach: box(ts(), NOSYNC, TAILNET_IN),
+    expect: { '*': ['Choisis un port libre'] } },
+  { name: 'tailscale-stopped', host: 'lan', devices: ['mac', 'iphone'], why: 'Tailscale installed on the box but stopped or signed out',
     reach: box({ installed: true, running: false }, NOSYNC, LAN_IN),
-    expect: { '*': ['Tailscale est arrêté sur le Spark', 'sudo tailscale up', 'En attente de Tailscale'] } },
-  { name: 'sync-app', host: 'lan', devices: ['mac', 'windows'], why: 'NVIDIA Sync paired, with a custom app on the cockpit port',
+    expect: { '*': ['Démarrer Tailscale sur le Spark', 'sudo tailscale up', 'En attente de Tailscale', NEEDS_APP], iphone: ['Cet appareil n’a pas de terminal'] } },
+  { name: 'sync-app', host: 'lan', devices: ['mac', 'windows'], why: 'NVIDIA Sync paired, its app on the cockpit port opens no browser',
     reach: box({ installed: false }, SYNCAPP, LAN_IN),
-    expect: { '*': ['Dans NVIDIA Sync, clique sur « alzeo »', 'écris live', 'Avec Tailscale', 'Avec un tunnel SSH'] } },
+    expect: { '*': ['modifie « alzeo »', 'coche « Auto open in browser at the following path » et écris live', 'Avec Tailscale', 'Avec un tunnel SSH'] },
+    absent: { '*': ['Sans rien modifier'] } },
+  { name: 'sync-app-open', host: 'lan', devices: ['mac'], why: 'NVIDIA Sync paired, its app opens the cockpit, not Live',
+    reach: box({ installed: false }, { paired: true, app: { name: 'alzeo', open: true, live: false } }, LAN_IN),
+    expect: { '*': ['Dans NVIDIA Sync, clique sur « alzeo », puis sur Alzeo Live', 'écris live dans'] } },
+  { name: 'sync-app-live', host: 'lan', devices: ['mac'], why: 'NVIDIA Sync paired, its app opens Live',
+    reach: box({ installed: false }, { paired: true, app: { name: 'Alzeo Live', open: true, live: true } }, LAN_IN),
+    expect: { '*': ['Dans NVIDIA Sync, clique sur « Alzeo Live » : Live s’ouvre sur localhost'] }, absent: { '*': ['modifie'] } },
   { name: 'sync-noapp', host: 'lan', devices: ['mac'], why: 'NVIDIA Sync paired, no custom app for the cockpit',
     reach: box({ installed: false }, { paired: true, app: null }, LAN_IN),
-    expect: { '*': ['Ce Spark est relié à NVIDIA Sync', 'Settings, onglet Custom, Add New', 'Port : 30090', 'écris : live'] } },
+    expect: { '*': ['Ce Spark est relié à NVIDIA Sync', 'Settings, onglet Custom, Add New', 'Port : 30090', 'écris : live'] },
+    absent: { '*': ['Ajoute d’abord ce Spark'] } },
   { name: 'both-sync-tailscale', host: 'bridge', devices: ['mac'], why: 'NVIDIA Sync and Tailscale with a Serve rule',
     reach: box(ts(RULE), SYNCAPP, TAILNET_IN),
-    expect: { '*': ['Ouvrir Live en HTTPS', 'Avec NVIDIA Sync', 'Avec un tunnel SSH'] } },
+    expect: { '*': ['Ouvrir Live en HTTPS', 'Avec NVIDIA Sync', 'Avec un tunnel SSH'] },
+    expectOpen: { mac: ['modifie « alzeo »', 'ssh -N -T -a -x'] } },
   { name: 'nothing', host: 'lan', devices: ['iphone', 'mac'], why: 'neither Tailscale nor NVIDIA Sync, the LAN alone',
     reach: box({ installed: false }, NOSYNC, LAN_IN),
-    expect: { iphone: ['Parler depuis ce téléphone', 'Installe Tailscale'], mac: ['Avec un tunnel SSH', 'ssh -N -T -a -x', 'Avec NVIDIA Sync', 'Avec Tailscale'] },
-    absent: { iphone: ['Avec un tunnel SSH'] } },
+    expect: { iphone: ['Parler depuis cet appareil', 'Installe Tailscale', 'Sur cet appareil : l’app Tailscale', 'sur un ordinateur'],
+              mac: ['Avec un tunnel SSH', 'ssh -N -T -a -x', 'Avec NVIDIA Sync', 'Avec Tailscale'] },
+    absent: { iphone: ['Avec un tunnel SSH', 'Le plus simple', 'NVIDIA Sync : le guide'] },
+    expectOpen: { mac: ['Ajoute d’abord ce Spark dans NVIDIA Sync', 'Sur le Spark, avec NVIDIA Sync', 'Sur cet appareil : l’app Tailscale'] } },
   { name: 'on-the-box', host: 'lan', devices: ['mac'], why: 'the browser runs on the Spark itself, by its own LAN name',
-    reach: box({ installed: false }, NOSYNC, { tailnet: false, box: true, proxied: false }),
-    expect: { '*': ['Sur ce Spark', 'http://localhost:30090/#live', 'pas de micro intégré', 'Avec Tailscale'] },
-    absent: { '*': ['Avec un tunnel SSH', 'Avec NVIDIA Sync'] } },
+    reach: box({ installed: false }, NOSYNC, BOX_IN),
+    expect: { '*': ['Sur ce Spark', 'http://localhost:30090/#live', 'pas de micro intégré', 'Depuis un autre appareil, avec Tailscale'] },
+    absent: { '*': ['Avec un tunnel SSH', 'Avec NVIDIA Sync'] },
+    expectOpen: { mac: ['sur ton téléphone ou ton ordinateur'] }, absentOpen: { mac: ['Sur cet appareil : l’app Tailscale'] } },
+  { name: 'on-the-box-rule', host: 'lan', devices: ['mac'], why: 'the browser runs on the Spark, which has a Serve rule and a microphone',
+    reach: box(ts(RULE), NOSYNC, BOX_IN, { box_mic: true }),
+    expect: { '*': ['Sur ce Spark', 'Depuis un autre appareil, avec Tailscale'] }, absent: { '*': ['pas de micro intégré'] },
+    expectOpen: { mac: [`https://${TS_NAME}:8443/#live`] } },
   { name: 'public-funnel', host: 'bridge', devices: ['mac'], why: 'the Serve rule is public through Funnel',
     reach: box(ts({ url: `https://${TS_NAME}/`, public: true }), NOSYNC, TAILNET_IN),
-    expect: { '*': ['publique sur Internet', `https://${TS_NAME}/#live`] } },
+    expect: { '*': ['publique sur Internet', `https://${TS_NAME}/#live`] }, absent: { '*': ['privée'] } },
   { name: 'secure-localhost', host: 'loop', devices: ['mac'], why: 'the page is already a secure context (localhost): Live itself',
-    reach: box({ installed: false }, NOSYNC, { tailnet: false, box: true, proxied: false }), guide: false },
+    reach: box({ installed: false }, NOSYNC, BOX_IN), guide: false },
 ].filter(c => !ONLY.size || ONLY.has(c.name));
 
 // The tab's side: /api/live answered from window.__reach, everything else as the cockpit serves it. No microphone,
 // socket or audio is created, and the state stream never answers, as in live-browser.mjs.
-function fixture(shownPort) {
+function fixture(shownPort, lang) {
   if (new URLSearchParams(location.search).get('live') !== '1') return;
+  try { localStorage.setItem('alzeo.voice.language', lang); } catch { /* storage refused */ }
   const pass = window.fetch.bind(window);
   window.WebSocket = class { static OPEN = 1; constructor() { throw new DOMException('fixture', 'NotAllowedError'); } };
   window.EventSource = class { close() {} };
@@ -192,7 +232,7 @@ async function openTab(d, dn) {
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
   cdp = (m, p = {}) => send(m, p, sessionId);
   await cdp('Runtime.enable'); await cdp('Page.enable'); await cdp('Network.enable');
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${fixture})(30090)` });
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${fixture})(30090, ${JSON.stringify(LANG)})` });
   await cdp('Emulation.setUserAgentOverride', { userAgent: d.ua, platform: dn === 'iphone' ? 'iPhone' : dn === 'mac' ? 'MacIntel' : 'Win32' });
   if (d.mobile) await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   return targetId;
@@ -210,7 +250,52 @@ const waitFor = async (expression, ms = 10000) => {
   return false;
 };
 
+// Live draws itself in the open shadow root of its host element
+const LIVE = `[...document.querySelectorAll('*')].map(e => e.shadowRoot).find(r => r && r.querySelector('#ssh'))`;
+// What a person sees of the guide, and what can be measured of it: the rendered text with the commands of the boxes on
+// screen (a box's value is no text; a box in a closed section is not on screen), each box's height against the text it
+// holds and the lines it wraps to, and on a phone the touch targets under 44 CSS px (the size touch-check holds).
+const SEE = `(() => { const r = ${LIVE}, s = r && r.querySelector('#ssh'); if (!s) return JSON.stringify({ guide: false, secure: window.isSecureContext });
+  const shown = e => e.checkVisibility ? e.checkVisibility() : !!e.getClientRects().length;
+  const boxes = [...s.querySelectorAll('textarea')].filter(shown).map(t => { const cs = getComputedStyle(t);
+    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom), lh = parseFloat(cs.lineHeight);
+    return { value: t.value, height: t.offsetHeight, need: t.scrollHeight, lines: Math.round((t.scrollHeight - pad) / lh), breaks: t.value.split('\\n').length }; });
+  const small = [...s.querySelectorAll('button, summary, a')].filter(shown).map(e => [e.textContent.trim().slice(0, 30), Math.round(e.getBoundingClientRect().height)])
+    .filter(([, h]) => h < 44);
+  return JSON.stringify({ guide: !s.hidden, secure: window.isSecureContext, boxes, small, text: s.innerText + ' ' + boxes.map(b => b.value).join(' ') }); })()`;
+// the cockpit scrolls inside its main column, and Live inside its shadow root: the whole page is as tall as the
+// tallest scrolled element of both
+const TALL = `Math.ceil(Math.max(innerHeight, ...[...document.querySelectorAll('*'), ...((${LIVE}) ? [...(${LIVE}).querySelectorAll('*')] : [])]
+  .filter(e => e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))
+  .map(e => e.scrollHeight + e.getBoundingClientRect().top + 24)))`;
+
 const report = [];
+async function capture(file, d) {
+  const need = await evalJs(TALL);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: d.w, height: Math.min(need, 6000), deviceScaleFactor: Math.min(d.dpr, 2), mobile: d.mobile });
+  await sleep(500);
+  const shot = await cdp('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(file, Buffer.from(shot.result.data, 'base64'));
+}
+function judge(c, dn, seen, kind) {
+  const text = (seen.text || '').replace(/\s+/g, ' ');
+  const pick = (o) => [...(o?.['*'] || []), ...(o?.[dn] || [])];
+  const want = LANG === 'en' ? (c.guide === false || kind === 'open' ? [] : ['Use this device’s microphone'])
+    : kind === 'open' ? pick(c.expectOpen) : pick(c.expect);
+  const not = LANG === 'en' ? ['Utiliser le micro', 'Le plus simple', 'Avec Tailscale', 'Commande'] : kind === 'open' ? pick(c.absentOpen) : pick(c.absent);
+  const flat = t => t.replace(/\s+/g, ' ');
+  const problems = [...want.filter(t => !text.includes(flat(t))).map(t => `missing ${JSON.stringify(t)}`),
+    ...not.filter(t => text.includes(flat(t))).map(t => `extra ${JSON.stringify(t)}`)];
+  // a box shows its whole text and is not much taller than it; on a phone no command wraps inside a line
+  for (const b of seen.boxes || []) {
+    if (b.need > b.height + 2) problems.push(`box cut: ${b.height} px for ${b.need} px of ${JSON.stringify(b.value.slice(0, 40))}`);
+    if (b.height > b.need + 12) problems.push(`box too tall: ${b.height} px for ${b.need} px of ${JSON.stringify(b.value.slice(0, 40))}`);
+    if (DEVICES[dn].mobile && b.lines > b.breaks && !b.value.startsWith('ssh ')) problems.push(`wraps on a phone: ${b.lines} lines for ${b.breaks} in ${JSON.stringify(b.value.slice(0, 40))}`);
+  }
+  if (DEVICES[dn].mobile) for (const [what, h] of seen.small || []) problems.push(`touch target ${h} px: ${JSON.stringify(what)}`);
+  return { problems, text };
+}
+
 for (const [dn, d] of Object.entries(DEVICES)) {
   const shots = CASES.filter(c => c.devices.includes(dn));
   if (!shots.length) continue;
@@ -222,40 +307,35 @@ for (const [dn, d] of Object.entries(DEVICES)) {
     // previous case's state and device
     const url = `${origin(c)}/?live=1&shot=${c.name}-${dn}#live`;
     await cdp('Page.navigate', { url });
-    // Live draws itself in the open shadow root of its host element
-    const LIVE = `[...document.querySelectorAll('*')].map(e => e.shadowRoot).find(r => r && r.querySelector('#ssh'))`;
     const drawn = await waitFor(`(() => { const r = ${LIVE}; if (!r) return false; const s = r.querySelector('#ssh'), b = r.querySelector('.live-body');
       return (!s.hidden && s.innerText.trim().length > 40) || (window.isSecureContext && b && !b.hidden); })()`);
-    await sleep(700);
-    const facts = await evalJs(`(() => { const r = ${LIVE}, s = r && r.querySelector('#ssh');
-      // what a person sees: the rendered text, and the commands in the boxes that are on screen (a box's value is no text)
-      const boxes = s ? [...s.querySelectorAll('textarea')].filter(t => t.getClientRects().length).map(t => t.value) : [];
-      return JSON.stringify({ secure: window.isSecureContext, host: location.host, guide: !!s && !s.hidden, touch: navigator.maxTouchPoints, platform: navigator.platform,
-        text: s ? s.innerText + ' ' + boxes.join(' ') : '' }); })()`).then(JSON.parse);
-    // the first screen as the device shows it, then the whole page: the cockpit scrolls inside its main column, so
-    // the viewport is made as tall as the tallest scrolled column for the second capture
+    await sleep(900);
+    // the first screen as the device shows it, measured as it is
+    const seen = JSON.parse(await evalJs(SEE));
     const fold = await cdp('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(OUT, `${c.name}-${dn}-ecran.png`), Buffer.from(fold.result.data, 'base64'));
-    const need = await evalJs(`Math.ceil(Math.max(innerHeight, ...[...document.querySelectorAll('*')]
-      .filter(e => e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))
-      .map(e => e.scrollHeight + e.getBoundingClientRect().top + 24)))`);
-    await cdp('Emulation.setDeviceMetricsOverride', { width: d.w, height: Math.min(need, 5200), deviceScaleFactor: Math.min(d.dpr, 2), mobile: d.mobile });
-    await sleep(500);
-    const shot = await cdp('Page.captureScreenshot', { format: 'png' });
     const file = join(OUT, `${c.name}-${dn}.png`);
-    writeFileSync(file, Buffer.from(shot.result.data, 'base64'));
-    const text = facts.text.replace(/\s+/g, ' ');
-    const want = [...(c.expect?.['*'] || []), ...(c.expect?.[dn] || [])], not = [...(c.absent?.['*'] || []), ...(c.absent?.[dn] || [])];
-    const missing = want.filter(t => !text.includes(t)), extra = not.filter(t => text.includes(t));
-    const guideOk = facts.guide === (c.guide !== false);
-    report.push({ case: c.name, device: dn, why: c.why, url, drawn, secure: facts.secure, guide: facts.guide, file, touch: facts.touch, platform: facts.platform,
-      ok: drawn && guideOk && !missing.length && !extra.length, missing, extra, text: text.slice(0, 1200) });
+    await capture(file, d);
+    const first = judge(c, dn, seen, 'first');
+    const guideOk = seen.guide === (c.guide !== false);
+    // on a computer, every folded way opened too: what it says, and how its boxes fit once open
+    let opened = { problems: [] };
+    if (!d.mobile && seen.guide) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: d.w, height: d.h, deviceScaleFactor: d.dpr, mobile: d.mobile });
+      await evalJs(`(() => { for (const x of (${LIVE}).querySelectorAll('#ssh details')) x.open = true; return true; })()`);
+      await sleep(700);
+      opened = judge(c, dn, JSON.parse(await evalJs(SEE)), 'open');
+      await capture(join(OUT, `${c.name}-${dn}-ouvert.png`), d);
+    }
+    const problems = [...(drawn ? [] : ['not drawn']), ...(guideOk ? [] : [`guide=${seen.guide}`]), ...first.problems,
+      ...opened.problems.map(x => 'open: ' + x)];
+    report.push({ case: c.name, device: dn, why: c.why, drawn, secure: seen.secure, guide: seen.guide, file,
+      ok: !problems.length, problems, text: first.text.slice(0, 1500) });
     await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: reach.result.identifier });
   }
   await send('Target.closeTarget', { targetId: tab });
 }
 report.sort((a, b) => CASES.findIndex(c => c.name === a.case) - CASES.findIndex(c => c.name === b.case));
 writeFileSync(join(OUT, 'report.json'), JSON.stringify(report, null, 1));
-for (const r of report) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.case}/${r.device} secure=${r.secure} guide=${r.guide}`
-  + (r.missing.length ? ` missing=${JSON.stringify(r.missing)}` : '') + (r.extra.length ? ` extra=${JSON.stringify(r.extra)}` : ''));
+for (const r of report) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.case}/${r.device}` + (r.problems.length ? '\n       ' + r.problems.join('\n       ') : ''));
 process.exit(report.every(r => r.ok) ? 0 : 1);

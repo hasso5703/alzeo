@@ -90,11 +90,20 @@ class Tailscale(unittest.TestCase):
 
     def test_a_relay_already_served_and_a_relay_port_taken(self):
         out = ts(served=serve((8443, "http://127.0.0.1:30090"), (8444, "http://127.0.0.1:30091")))
-        self.assertEqual((out["relay_url"], out["relay_cmd"]), (f"https://{NAME}:8444/", None))
+        self.assertEqual(out["relay_cmd"], None)
         out = ts(served=serve((8443, "http://127.0.0.1:30090")), busy={8444})
         self.assertEqual((out["url"], out["relay_cmd"]), (f"https://{NAME}:8443/", None))
         out = ts(relay=0, served=serve((8443, "http://127.0.0.1:30090")))
         self.assertEqual(out["relay_cmd"], None)
+
+    def test_a_relay_on_another_port_than_the_next_is_no_relay_for_the_page(self):
+        # the page on 8443 looks for the relay on 8444 alone (agent.js): one served on 9443 leaves it without
+        # (review of v1.79.0)
+        out = ts(served=serve((8443, "http://127.0.0.1:30090"), (9443, "http://127.0.0.1:30091")))
+        self.assertEqual(out["relay_cmd"], "sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091")
+        out = ts(served=serve((9443, "http://127.0.0.1:30091")), busy={9442})
+        self.assertEqual(out["cmd"], "sudo tailscale serve --bg --https=8443 http://127.0.0.1:30090"
+                                     " && sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091")
 
     def test_a_public_rule_is_said_public(self):
         self.assertTrue(ts(served=serve((443, "http://127.0.0.1:30090"), funnel=(443,)))["public"])
@@ -113,23 +122,32 @@ class Tailscale(unittest.TestCase):
         self.assertEqual(ts(busy={8444})["future"], f"https://{NAME}:9443/")
         self.assertEqual(ts(relay=0, busy={8444})["future"], f"https://{NAME}:8443/")
         self.assertEqual(ts(busy={8443, 9444})["future"], f"https://{NAME}:10443/")
-        out = ts(busy={8443, 9443, 10443})
+        # the three offers taken: the next free pair above them, a command to run as it is
+        self.assertEqual(ts(busy={8443, 9443, 10443})["future"], f"https://{NAME}:10444/")
+        self.assertEqual(ts(busy={8443, 9443, 10443, 10445})["future"], f"https://{NAME}:10446/")
+        out = ts(busy=set(range(8443, 10601)))
         self.assertEqual((out["cmd"], out["future"], out["name"]), (None, None, NAME))
 
     def test_a_relay_served_alone_gets_the_cockpit_on_the_port_before(self):
         # the page looks for the relay on the port after its own (agent.js): the cockpit goes on the port before
         out = ts(served=serve((8444, "http://127.0.0.1:30091")))
-        self.assertEqual(out["relay_url"], f"https://{NAME}:8444/")
         self.assertEqual(out["cmd"], "sudo tailscale serve --bg --https=8443 http://127.0.0.1:30090")
         self.assertEqual(ts(served=serve((9444, "http://127.0.0.1:30091")))["future"], f"https://{NAME}:9443/")
         self.assertEqual(ts(served=serve((444, "http://127.0.0.1:30091")))["future"], f"https://{NAME}/")
-        # that port taken: the first free offer, with no second rule for the relay
+        # that port taken: the first free offer, with the relay's own rule on the port after it
         out = ts(served=serve((9444, "http://127.0.0.1:30091")), busy={9443})
-        self.assertEqual(out["cmd"], "sudo tailscale serve --bg --https=8443 http://127.0.0.1:30090")
+        self.assertEqual(out["cmd"], "sudo tailscale serve --bg --https=8443 http://127.0.0.1:30090"
+                                     " && sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091")
 
     def test_without_magicdns_or_certificates(self):
         out = ts(status={"BackendState": "Running", "Self": {"DNSName": ""}})
         self.assertEqual((out["name"], out["https"], out["cmd"]), (None, False, None))
+        # a node keeps its name with MagicDNS off: that name resolves nowhere, so no address is offered on it
+        out = ts(status={"BackendState": "Running", "Self": {"DNSName": NAME + "."}, "CertDomains": [NAME],
+                         "CurrentTailnet": {"MagicDNSEnabled": False}})
+        self.assertEqual((out["name"], out["https"], out["cmd"]), (None, False, None))
+        out = ts(status={**RUNNING, "CurrentTailnet": {"MagicDNSEnabled": True}})
+        self.assertEqual((out["name"], out["https"]), (NAME, True))
         out = ts(status={"BackendState": "Running", "Self": {"DNSName": NAME + "."}})
         self.assertEqual((out["https"], out["future"]), (False, f"https://{NAME}:8443/"))
 
@@ -170,18 +188,36 @@ class Sync(unittest.TestCase):
         (self.home / ".config" / "NVIDIA" / "Sync").mkdir(parents=True)
         self.assertEqual(reach.sync(30090, self.home, {}), {"paired": True, "app": None})
         # the shape NVIDIA Sync writes: the port as a string, the URL with its path
-        self.apps([{"id": "a", "port": "4096", "name": "OpenCode", "url": "http://127.0.0.1:4096/x"},
-                   {"id": "b", "port": "30090", "name": "alzeo", "url": "http://localhost:30090/"}])
-        self.assertEqual(reach.sync(30090, self.home, {}), {"paired": True, "app": {"name": "alzeo", "live": False}})
-        self.apps([{"port": 30090, "name": "  Alzeo \n Live ", "url": "http://localhost:30090/live"}])
-        self.assertEqual(reach.sync(30090, self.home, {})["app"], {"name": "Alzeo Live", "live": True})
+        self.apps([{"id": "a", "port": "4096", "name": "OpenCode", "url": "http://127.0.0.1:4096/x", "autoOpen": True},
+                   {"id": "b", "port": "30090", "name": "alzeo", "url": "http://localhost:30090/", "autoOpen": False}])
+        self.assertEqual(reach.sync(30090, self.home, {}),
+                         {"paired": True, "app": {"name": "alzeo", "open": False, "live": False}})
+        self.apps([{"port": 30090, "name": "  Alzeo \n Live ", "url": "http://localhost:30090/live", "autoOpen": True}])
+        self.assertEqual(reach.sync(30090, self.home, {})["app"], {"name": "Alzeo Live", "open": True, "live": True})
         self.assertEqual(reach.sync(30091, self.home, {})["app"], None)
+
+    def test_sync_lands_on_live_only_when_it_opens_a_browser(self):
+        # NVIDIA Sync opens the browser for an app only with "Auto open in browser" ticked (docs.nvidia.com/sync):
+        # a path of live with it off opens nothing (code review of v1.79.0)
+        for app, want in (({"url": "http://localhost:30090/live", "autoOpen": False}, (False, False)),
+                          ({"url": "http://localhost:30090/", "autoOpen": True}, (True, False)),
+                          ({"url": "http://localhost:30090/#live", "autoOpen": True}, (True, True)),
+                          ({"url": "http://localhost:30090/live", "autoOpen": "true"}, (False, False))):
+            self.apps([{"port": "30090", "name": "alzeo", **app}])
+            got = reach.sync(30090, self.home, {})["app"]
+            self.assertEqual((got["open"], got["live"]), want, app)
+
+    def test_an_object_holding_the_list_is_read_the_same(self):
+        self.apps({"custom_apps": [{"port": "30090", "name": "alzeo", "autoOpen": True}]})
+        self.assertEqual(reach.sync(30090, self.home, {})["app"]["name"], "alzeo")
+        self.apps({"other": [{"port": "30090", "name": "alzeo"}]})
+        self.assertIsNone(reach.sync(30090, self.home, {})["app"])
 
     def test_a_broken_file_is_no_app(self):
         for content in ("{not json", {"port": "30090"}, ["30090"], [{"port": "30090", "name": ""}]):
             self.apps(content)
             app = reach.sync(30090, self.home, {})["app"]
-            self.assertTrue(app is None or app == {"name": None, "live": False}, content)
+            self.assertTrue(app is None or app == {"name": None, "open": False, "live": False}, content)
 
     def test_a_long_name_is_cut(self):
         self.apps([{"port": "30090", "name": "x" * 500}])
@@ -202,7 +238,9 @@ class BoxAndConnection(unittest.TestCase):
             self.assertFalse(reach.box_mic(pcm))
             pcm.write_text("00-03: HDMI 0 : HDMI 0 : playback 1\n01-00: USB Audio : USB Audio : playback 1 : capture 1\n")
             self.assertTrue(reach.box_mic(pcm))
-            self.assertIsNone(reach.box_mic(Path(tmp) / "missing"))
+            # no pcm list at all: no sound device, so no microphone either
+            self.assertFalse(reach.box_mic(Path(tmp) / "missing"))
+            self.assertIsNone(reach.box_mic(Path(tmp)))           # a folder: unreadable as a list
 
     def test_how_the_connection_came(self):
         c = reach.connection
@@ -210,30 +248,71 @@ class BoxAndConnection(unittest.TestCase):
         self.assertEqual(c({"local": "192.168.1.20", "peer": "192.168.1.30"}), {"tailnet": False, "box": False, "proxied": False})
         self.assertEqual(c({"local": "192.168.1.20", "peer": "192.168.1.20"})["box"], True)
         self.assertEqual(c({"local": "127.0.1.1", "peer": "127.0.1.1"})["box"], True)
+        # a proxy or a tunnel arrives on 127.0.0.1 and ::1 even without forwarding headers: nothing is said of it
+        for addr in ("127.0.0.1", "::1"):
+            self.assertEqual(c({"local": addr, "peer": addr})["box"], False, addr)
         # behind a proxy the address is the proxy's: nothing is said of who asks
         self.assertEqual(c({"local": "127.0.0.1", "peer": "127.0.0.1", "proxied": True}), {"tailnet": False, "box": False, "proxied": True})
         self.assertEqual(c(None), {"tailnet": False, "box": False, "proxied": False})
 
 
 class Cache(unittest.TestCase):
-    def test_the_box_is_read_once_per_window_and_per_ports(self):
-        calls = []
+    def setUp(self):
         reach._cache.update(at=0.0, key=None, box=None)
         self.addCleanup(reach._cache.update, at=0.0, key=None, box=None)
-        with mock.patch.object(reach, "tailscale", side_effect=lambda *a: calls.append(a) or {"installed": False}), \
-             mock.patch.object(reach, "sync", return_value={"paired": False, "app": None}), \
-             mock.patch.object(reach, "box_mic", return_value=None), \
-             mock.patch.object(reach, "listening_ports", return_value=set()):
-            first = reach.reach(30090, 30091, {"local": "1.2.3.4", "peer": "100.64.0.1"}, "/x/cockpit-code.py")
-            second = reach.reach(30090, 30091, {"local": "1.2.3.4", "peer": "1.2.3.4"})
-            self.assertEqual(len(calls), 1)
-            self.assertEqual((first["here"]["tailnet"], second["here"]["box"]), (True, True))
-            self.assertEqual((first["port"], first["code_cmd"], second["code_cmd"]), (30090, "/x/cockpit-code.py", None))
+
+    def patched(self, tailscale):
+        for name, value in (("tailscale", tailscale), ("sync", lambda *a: {"paired": False, "app": None}),
+                            ("box_mic", lambda *a: False), ("listening_ports", lambda *a: set())):
+            patch = mock.patch.object(reach, name, side_effect=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_box_is_read_once_per_window_and_per_question(self):
+        calls = []
+        self.patched(lambda *a: calls.append(a) or {"installed": False})
+        first = reach.reach(30090, 30091, {"local": "1.2.3.4", "peer": "100.64.0.1"})
+        second = reach.reach(30090, 30091, {"local": "1.2.3.4", "peer": "1.2.3.4"})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((first["here"]["tailnet"], second["here"]["box"], first["port"]), (True, True, 30090))
+        reach.reach(30190, 30091, {})
+        self.assertEqual(len(calls), 2)
+        with mock.patch.object(reach.time, "monotonic", return_value=reach.time.monotonic() + reach.CACHE_S + 1):
             reach.reach(30190, 30091, {})
-            self.assertEqual(len(calls), 2)
-            with mock.patch.object(reach.time, "monotonic", return_value=reach.time.monotonic() + reach.CACHE_S + 1):
-                reach.reach(30190, 30091, {})
-            self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 3)
+
+    def test_a_secure_page_reads_the_microphone_alone(self):
+        calls = []
+        self.patched(lambda *a: calls.append(a) or {"installed": True, "running": True})
+        out = reach.reach(30090, 30091, {}, full=False)
+        self.assertEqual((calls, out["tailscale"], out["sync"], out["box_mic"]),
+                         ([], {"installed": False}, {"paired": False, "app": None}, False))
+        self.assertEqual(reach.reach(30090, 30091, {})["tailscale"], {"installed": True, "running": True})
+
+    def test_the_time_is_taken_after_a_slow_read(self):
+        # read before the tools, the time made a slow read's answer stale at birth, read again at once (code review)
+        clock = [1000.0]
+        def slow(*a):
+            clock[0] += reach.CACHE_S + 5
+            return {"installed": False}
+        self.patched(slow)
+        with mock.patch.object(reach.time, "monotonic", side_effect=lambda: clock[0]):
+            reach.reach(30090, 30091, {})
+            reach.reach(30090, 30091, {})
+        self.assertEqual(clock[0], 1000.0 + reach.CACHE_S + 5)
+
+    def test_a_failing_read_is_an_empty_answer(self):
+        self.patched(lambda *a: 1 / 0)
+        out = reach.reach(30090, 30091, {"local": "a", "peer": "a"})
+        self.assertEqual((out["tailscale"], out["sync"], out["box_mic"]),
+                         ({"installed": False}, {"paired": False, "app": None}, None))
+        self.assertTrue(out["here"]["box"])
+
+    def test_no_lock_is_held_while_the_tools_run(self):
+        seen = []
+        self.patched(lambda *a: seen.append(reach._lock.locked()) or {"installed": False})
+        reach.reach(30090, 30091, {})
+        self.assertEqual(seen, [False])
 
 
 class PanelInfo(unittest.TestCase):
@@ -241,17 +320,20 @@ class PanelInfo(unittest.TestCase):
         cp = mock.Mock(PORT=30090, AGENT_PORT=30091, DRY_RUN=False)
         live = object.__new__(panel.Live)
         live.cp = cp
-        seen = {}
-        def fake(port, relay, here, code):
-            seen.update(port=port, relay=relay, here=here, code=code)
+        seen = []
+        def fake(port, relay, here, full):
+            seen.append((port, relay, here, full))
             return {"tailscale": {"installed": False}}
         with mock.patch.object(panel.live_reach, "reach", side_effect=fake), \
              mock.patch.object(panel.Live, "snapshot", return_value={"active": False}, create=True):
             info = live.dispatch({"op": "info"}, "owner", {"local": "a", "peer": "b"})
             self.assertEqual(info["reach"], {"tailscale": {"installed": False}})
+            live.dispatch({"op": "info", "reach": True}, "owner")
+            live.dispatch({"op": "info", "reach": "yes"}, "owner")
             self.assertEqual(live.dispatch({"op": "reach"}, "owner"), {"tailscale": {"installed": False}})
-        self.assertEqual((seen["port"], seen["relay"], seen["here"]), (30090, 30091, None))
-        self.assertTrue(seen["code"].endswith("dashboard/cockpit-code.py"))
+        # a page asks for the box's Tailscale and Sync only with reach true; the poll of an insecure page always does
+        self.assertEqual(seen, [(30090, 30091, {"local": "a", "peer": "b"}, False), (30090, 30091, None, True),
+                                (30090, 30091, None, False), (30090, 30091, None, True)])
 
 
 if __name__ == "__main__":

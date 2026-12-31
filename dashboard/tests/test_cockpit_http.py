@@ -192,7 +192,9 @@ class Unauthenticated(Base):
     # /api/config), took a 404 for a pass, and never asked for /api/stream, which sends the
     # whole state: moving it above the session check stayed green (found in review,
     # 2026-09-24).
-    PUBLIC_GET = {"/api/health", "/login", "/favicon.ico", "/static/"}
+    # /live answers a fixed redirect to /#live and nothing else: public so that NVIDIA Sync's path field reaches the
+    # sign-in page first, which keeps the fragment (v1.79.0)
+    PUBLIC_GET = {"/api/health", "/login", "/favicon.ico", "/static/", "/live"}
     PUBLIC_POST = {"/api/login"}
 
     def routes(self, handler, until):
@@ -409,6 +411,9 @@ class Login(Base):
         for cookie in (None, self.login()):
             st, hdrs, _ = self.req("GET", "/live", cookie=cookie)
             self.assertEqual((st, hdrs.get("Location")), (302, "/#live"))
+            # every answer carries the hardening headers (dashboard/REVIEW.md), a redirect too
+            self.assertIn("default-src 'self'", hdrs.get("Content-Security-Policy", ""))
+            self.assertEqual((hdrs.get("X-Content-Type-Options"), hdrs.get("Referrer-Policy")), ("nosniff", "no-referrer"))
         self.assertEqual(self.req("GET", "/live/x")[0], 401)
 
     def test_a_failure_is_audited(self):

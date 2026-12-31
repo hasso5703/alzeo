@@ -1516,7 +1516,7 @@
       box.readOnly = true;
       box.spellcheck = false;
       box.rows = 1;
-      box.value = text;
+      box.value = shellLines(text);
       box.setAttribute('aria-label', label);
       note.setAttribute('role', 'status');
       const copy = button(
@@ -1582,29 +1582,56 @@
         );
       return { title: ui('Sur ce Spark', 'On this Spark'), body };
     }
-    function tailscaleWay(r) {
+    // A Tailscale command as a person retypes it: one option per line, so that a phone never wraps it inside an
+    // option (it broke `--https` in two), each line ending in a continuation the shell reads as one command
+    function shellLines(cmd) {
+      return cmd
+        .split(' && ')
+        .map((rule) => {
+          const m = /^(sudo tailscale serve --bg) (--https=\d+) (\S+)$/.exec(rule);
+          return m ? `${m[1]} \\\n  ${m[2]} \\\n  ${m[3]}` : rule;
+        })
+        .join(' &&\n');
+    }
+    function tailscaleWay(r, onBox = false) {
       const ts = r.tailscale || {},
         here = r.here || {},
-        title = ui('Avec Tailscale', 'With Tailscale');
-      const phoneNote = node(
-        'p',
-        ui(
-          'Ce téléphone n’a pas de terminal : lance la commande sur le Spark, ou sur un ordinateur relié au Spark en SSH.',
-          'This phone has no terminal: run the command on the Spark, or on a computer connected to it over SSH.',
-        ),
-        'soft',
-      );
+        // on the Spark's own screen this way is for the other devices; elsewhere, for the device the page runs on
+        title = onBox ? ui('Depuis un autre appareil, avec Tailscale', 'From another device, with Tailscale') : ui('Avec Tailscale', 'With Tailscale'),
+        notes = [];
+      if (device.phone)
+        notes.push(
+          node(
+            'p',
+            ui(
+              'Cet appareil n’a pas de terminal : lance la commande sur le Spark, ou sur un ordinateur relié au Spark en SSH.',
+              'This device has no terminal: run the command on the Spark, or on a computer connected to it over SSH.',
+            ),
+            'soft',
+          ),
+        );
+      if (!onBox && !here.tailnet)
+        notes.push(
+          node(
+            'p',
+            ui(
+              'Cet appareil a aussi besoin de l’app Tailscale, connectée au même compte que le Spark.',
+              'This device needs the Tailscale app too, signed in to the same account as the Spark.',
+            ),
+            'soft',
+          ),
+        );
       if (!ts.installed) {
         const how = node('p', '', 'links');
-        // the Spark needs the Linux client, this device the app; NVIDIA's guide installs it on the Spark through Sync,
+        // the Spark needs the Linux client, the other device the app; NVIDIA's guide installs the Spark's through Sync,
         // a desktop app, so a phone is not sent there
         for (const [text, href] of [
           [ui('Sur le Spark : installer Tailscale pour Linux', 'On the Spark: install Tailscale for Linux'),
             'https://tailscale.com/download/linux'],
-          [device.phone ? ui('Sur ce téléphone : l’app Tailscale', 'On this phone: the Tailscale app')
-            : ui('Sur cet ordinateur : l’app Tailscale', 'On this computer: the Tailscale app'), 'https://tailscale.com/download'],
-          ...(device.phone ? [] : [[ui('Ou avec NVIDIA Sync : le guide Tailscale de NVIDIA', 'Or with NVIDIA Sync: NVIDIA’s Tailscale guide'),
+          ...(device.phone || onBox ? [] : [[ui('Sur le Spark, avec NVIDIA Sync : le guide Tailscale de NVIDIA', 'On the Spark, with NVIDIA Sync: NVIDIA’s Tailscale guide'),
             'https://build.nvidia.com/spark/connect-to-your-spark/tailscale']]),
+          [onBox ? ui('Sur ton téléphone ou ton ordinateur : l’app Tailscale', 'On your phone or computer: the Tailscale app')
+            : ui('Sur cet appareil : l’app Tailscale', 'On this device: the Tailscale app'), 'https://tailscale.com/download'],
         ]) {
           const a = node('a', text);
           a.href = href;
@@ -1613,14 +1640,20 @@
           how.append(a);
         }
         return {
-          title: device.phone ? ui('Parler depuis ce téléphone', 'Talk from this phone') : title,
+          title: device.phone ? ui('Parler depuis cet appareil', 'Talk from this device') : title,
+          wait: true,
           body: [
             node(
               'p',
-              ui(
-                'Installe Tailscale, gratuit, sur le Spark et sur cet appareil, avec le même compte. Cette page te donnera ensuite ton adresse HTTPS privée.',
-                'Install Tailscale, free, on the Spark and on this device, with the same account. This page then gives you your private HTTPS address.',
-              ),
+              onBox
+                ? ui(
+                    'Installe Tailscale, gratuit, sur le Spark et sur ton téléphone ou ton ordinateur, avec le même compte. Cette page passe ensuite toute seule à l’étape suivante.',
+                    'Install Tailscale, free, on the Spark and on your phone or computer, with the same account. This page then moves on to the next step by itself.',
+                  )
+                : ui(
+                    'Installe Tailscale, gratuit, sur le Spark et sur cet appareil, avec le même compte. Cette page passe ensuite toute seule à l’étape suivante.',
+                    'Install Tailscale, free, on the Spark and on this device, with the same account. This page then moves on to the next step by itself.',
+                  ),
             ),
             how,
           ],
@@ -1628,63 +1661,85 @@
       }
       if (!ts.running)
         return {
-          title: ui('Tailscale est arrêté sur le Spark', 'Tailscale is stopped on the Spark'),
+          title: onBox ? title : ui('Démarrer Tailscale sur le Spark', 'Start Tailscale on the Spark'),
           wait: true,
           body: [
             node(
               'p',
               ui(
-                'Démarre-le sur le Spark, puis reviens ici : la page se met à jour toute seule.',
-                'Start it on the Spark, then come back here: this page updates by itself.',
+                'Tailscale est installé sur le Spark, mais arrêté ou déconnecté. Lance sur le Spark :',
+                'Tailscale is installed on the Spark, but stopped or signed out. Run on the Spark:',
               ),
             ),
+            ...notes,
             commandBox('sudo tailscale up', ui('Commande Tailscale', 'Tailscale command')),
-            ...(device.phone ? [phoneNote] : []),
+            node(
+              'p',
+              ui(
+                'S’il affiche un lien de connexion, ouvre-le. La page se met à jour toute seule.',
+                'If it shows a sign-in link, open it. This page updates by itself.',
+              ),
+              'soft',
+            ),
             waiting(ui('En attente de Tailscale…', 'Waiting for Tailscale…')),
           ],
         };
       if (ts.url) {
         const href = ts.url + '#live',
           body = [];
-        if (ts.public)
+        body.push(
+          ts.public
+            ? node(
+                'p',
+                ui(
+                  'Attention : cette adresse est publique sur Internet (Tailscale Funnel). N’importe qui peut atteindre la page de connexion du cockpit. Désactive Funnel pour ce port dans Tailscale.',
+                  'Warning: this address is public on the internet (Tailscale Funnel). Anyone can reach the cockpit’s sign-in page. Turn Funnel off for this port in Tailscale.',
+                ),
+                'warn',
+              )
+            : node(
+                'p',
+                ui(
+                  'Ton Spark a une adresse HTTPS privée sur ton tailnet. Le micro y marche.',
+                  'Your Spark has a private HTTPS address on your tailnet. The microphone works there.',
+                ),
+              ),
+          opener(ui('Ouvrir Live en HTTPS', 'Open Live over HTTPS'), href),
+          node('p', href, 'address'),
+        );
+        if (onBox)
           body.push(
             node(
               'p',
               ui(
-                'Attention : cette adresse est publique sur Internet (Tailscale Funnel). N’importe qui peut atteindre la page de connexion du cockpit. Désactive Funnel pour ce port dans Tailscale.',
-                'Warning: this address is public on the internet (Tailscale Funnel). Anyone can reach the cockpit’s sign-in page. Turn Funnel off for this port in Tailscale.',
+                'Ouvre cette adresse sur ton téléphone ou ton ordinateur, avec l’app Tailscale connectée au même compte.',
+                'Open this address on your phone or computer, with the Tailscale app signed in to the same account.',
               ),
-              'warn',
+              'soft',
+            ),
+          );
+        else
+          body.push(
+            node(
+              'p',
+              here.tailnet
+                ? ui(
+                    'Tu es connecté par Tailscale : ce lien s’ouvre aussi sur cet appareil.',
+                    'You are connected through Tailscale: this link opens on this device too.',
+                  )
+                : ui(
+                    'Il faut l’app Tailscale connectée sur cet appareil, avec le compte du Spark. Si le lien ne s’ouvre pas, vérifie que l’option DNS de Tailscale (« Use Tailscale DNS ») est activée dans l’app.',
+                    'This device needs the Tailscale app, signed in with the Spark’s account. If the link does not open, make sure Tailscale’s DNS option (“Use Tailscale DNS”) is on in the app.',
+                  ),
+              'soft',
             ),
           );
         body.push(
           node(
             'p',
             ui(
-              'Ton Spark a une adresse HTTPS privée sur ton tailnet. Le micro y marche.',
-              'Your Spark has a private HTTPS address on your tailnet. The microphone works there.',
-            ),
-          ),
-          opener(ui('Ouvrir Live en HTTPS', 'Open Live over HTTPS'), href),
-          node('p', href, 'address'),
-          node(
-            'p',
-            here.tailnet
-              ? ui(
-                  'Tu es venu par Tailscale : ce lien s’ouvre aussi sur cet appareil.',
-                  'You came through Tailscale: this link opens on this device too.',
-                )
-              : ui(
-                  'Il faut l’app Tailscale connectée sur cet appareil, avec le compte du Spark. Si le lien ne s’ouvre pas, laisse « Use Tailscale DNS » activé dans l’app.',
-                  'This device needs the Tailscale app, signed in with the Spark’s account. If the link does not open, keep “Use Tailscale DNS” on in the app.',
-                ),
-            'soft',
-          ),
-          node(
-            'p',
-            ui(
-              'À la première visite, le cockpit te redemande la clé du serveur ou un code à 8 chiffres : sa page de connexion dit comment l’obtenir.',
-              'On your first visit, the cockpit asks again for the server key or an 8-digit code: its sign-in page says how to get one.',
+              'La première fois sur cette adresse, connecte-toi avec la clé du serveur ou un code à 8 chiffres : la page de connexion dit comment l’obtenir.',
+              'The first time you open this address, sign in with the server key or an 8-digit code: the sign-in page says how to get one.',
             ),
             'soft',
           ),
@@ -1696,10 +1751,7 @@
             summary,
             node(
               'p',
-              ui(
-                'Il lui faut une règle de plus, une fois, sur le Spark :',
-                'It needs one more rule, once, on the Spark:',
-              ),
+              ui('Il lui faut une règle de plus, une fois, sur le Spark :', 'It needs one more rule, once, on the Spark:'),
               'soft',
             ),
             commandBox(ts.relay_cmd, ui('Commande Tailscale de l’onglet Agent', 'Tailscale command for the Agent tab')),
@@ -1707,17 +1759,18 @@
           more.ontoggle = () => more.open && fitCommands();
           body.push(more);
         }
-        return { title: ui('Ouvrir Live en HTTPS avec Tailscale', 'Open Live over HTTPS with Tailscale'), body };
+        return { title: onBox ? title : ui('Ouvrir Live en HTTPS avec Tailscale', 'Open Live over HTTPS with Tailscale'), body };
       }
       if (ts.cmd) {
         const body = [
           node(
             'p',
             ui(
-              'Une seule commande, une seule fois, sur le Spark : dans son terminal ou en SSH. Elle reste après un redémarrage et ne touche qu’à ton tailnet, rien de public.',
-              'One command, once, on the Spark: in its terminal or over SSH. It stays after a restart and only touches your tailnet, nothing public.',
+              'Une seule commande, une seule fois, sur le Spark : dans son terminal ou en SSH. Elle reste après un redémarrage, et l’adresse reste privée, visible seulement sur ton tailnet.',
+              'One command, once, on the Spark: in its terminal or over SSH. It stays after a restart, and the address stays private, visible on your tailnet only.',
             ),
           ),
+          ...notes,
           commandBox(ts.cmd, ui('Commande Tailscale', 'Tailscale command')),
         ];
         if (!ts.https)
@@ -1725,19 +1778,16 @@
             node(
               'p',
               ui(
-                'HTTPS n’est pas encore activé sur ton tailnet : la commande affichera un lien pour l’activer. Ouvre-le et valide, il faut être propriétaire ou admin du tailnet. Le nom du Spark sera alors inscrit dans le registre public des certificats, mais personne n’y gagne un accès.',
-                'HTTPS is not enabled on your tailnet yet: the command will show a link to enable it. Open it and confirm, as the tailnet owner or an admin. The Spark’s name then goes into the public certificate log, though nobody gains access from it.',
+                'HTTPS n’est pas encore activé sur ton tailnet : la commande affichera un lien pour l’activer, réservé au propriétaire ou à un admin du tailnet. Une fois HTTPS activé, relance la commande. Le nom du Spark sera alors inscrit dans le registre public des certificats, sans donner d’accès à personne.',
+                'HTTPS is not enabled on your tailnet yet: the command shows a link to enable it, for the tailnet owner or an admin. Once HTTPS is on, run the command again. The Spark’s name then goes into the public certificate log, without giving anyone access.',
               ),
               'soft',
             ),
           );
-        if (device.phone) body.push(phoneNote);
+        const future = node('p', ui('Ton lien sera : ', 'Your link will be: '));
+        future.append(node('span', ts.future + '#live', 'address'));
         body.push(
-          (() => {
-            const p = node('p', ui('Ton lien sera : ', 'Your link will be: '));
-            p.append(node('span', ts.future + '#live', 'address'));
-            return p;
-          })(),
+          future,
           waiting(
             ui(
               'En attente de la règle Tailscale… Le lien s’affichera ici dès qu’elle sera en place.',
@@ -1745,7 +1795,7 @@
             ),
           ),
         );
-        return { title: ui('Ton adresse HTTPS privée avec Tailscale', 'Your private HTTPS address with Tailscale'), wait: true, body };
+        return { title: onBox ? title : ui('Ton adresse HTTPS privée avec Tailscale', 'Your private HTTPS address with Tailscale'), wait: true, body };
       }
       const dns = node('a', ui('Ouvrir la page DNS de la console Tailscale', 'Open the DNS page of the Tailscale console'));
       dns.href = 'https://login.tailscale.com/admin/dns';
@@ -1759,14 +1809,11 @@
               node(
                 'p',
                 ui(
-                  'Les ports 8443, 9443 et 10443 sont déjà pris sur le Spark. Choisis un port libre à la place de PORT, puis lance sur le Spark :',
-                  'Ports 8443, 9443 and 10443 are taken on the Spark. Pick a free port instead of PORT, then run on the Spark:',
+                  'Aucun des ports que la page propose n’est libre avec le port suivant, dont l’onglet Agent a besoin. Choisis un port libre P dont P + 1 est libre aussi, puis lance sur le Spark, en remplaçant P :',
+                  'None of the ports this page offers is free together with the next port, which the Agent tab needs. Pick a free port P whose P + 1 is free too, then run on the Spark, replacing P:',
                 ),
               ),
-              commandBox(
-                'sudo tailscale serve --bg --https=PORT http://127.0.0.1:' + settings.port,
-                ui('Commande Tailscale', 'Tailscale command'),
-              ),
+              node('p', 'sudo tailscale serve --bg --https=P http://127.0.0.1:' + settings.port, 'address'),
             ]
           : [
               node(
@@ -1785,30 +1832,59 @@
         app = sync.app,
         title = ui('Avec NVIDIA Sync', 'With NVIDIA Sync');
       if (app?.name) {
-        const body = [
-          node(
-            'p',
-            ui(
-              `Dans NVIDIA Sync, clique sur « ${app.name} », puis sur Alzeo Live. Sync ouvre le cockpit sur localhost, où le micro marche.`,
-              `In NVIDIA Sync, click “${app.name}”, then Alzeo Live. Sync opens the cockpit on localhost, where the microphone works.`,
-            ),
-          ),
-        ];
-        if (!app.live)
-          body.push(
+        if (app.live)
+          return {
+            title,
+            body: [
+              node(
+                'p',
+                ui(
+                  `Dans NVIDIA Sync, clique sur « ${app.name} » : Live s’ouvre sur localhost, où le micro marche.`,
+                  `In NVIDIA Sync, click “${app.name}”: Live opens on localhost, where the microphone works.`,
+                ),
+              ),
+            ],
+          };
+        if (app.open)
+          return {
+            title,
+            body: [
+              node(
+                'p',
+                ui(
+                  `Dans NVIDIA Sync, clique sur « ${app.name} », puis sur Alzeo Live. Sync ouvre le cockpit sur localhost, où le micro marche.`,
+                  `In NVIDIA Sync, click “${app.name}”, then Alzeo Live. Sync opens the cockpit on localhost, where the microphone works.`,
+                ),
+              ),
+              node(
+                'p',
+                ui(
+                  `Pour arriver directement sur Live : dans Sync, modifie « ${app.name} » et écris live dans « Auto open in browser at the following path ».`,
+                  `To land on Live directly: in Sync, edit “${app.name}” and type live in “Auto open in browser at the following path”.`,
+                ),
+                'soft',
+              ),
+            ],
+          };
+        // the app exists but Sync opens no browser for it
+        return {
+          title,
+          body: [
             node(
               'p',
               ui(
-                `Pour arriver directement sur Live : dans Sync, modifie « ${app.name} », coche « Auto open in browser at the following path » et écris live.`,
-                `To land on Live directly: in Sync, edit “${app.name}”, tick “Auto open in browser at the following path” and type live.`,
+                `Dans NVIDIA Sync, modifie « ${app.name} » : coche « Auto open in browser at the following path » et écris live. Clique ensuite sur « ${app.name} » : Live s’ouvre sur localhost, où le micro marche.`,
+                `In NVIDIA Sync, edit “${app.name}”: tick “Auto open in browser at the following path” and type live. Then click “${app.name}”: Live opens on localhost, where the microphone works.`,
               ),
-              'soft',
             ),
-          );
-        return { title, body };
+          ],
+        };
       }
       const steps = node('ol', '', 'steps');
       for (const text of [
+        ...(sync.paired
+          ? []
+          : [ui('Ajoute d’abord ce Spark dans NVIDIA Sync, si ce n’est pas fait.', 'Add this Spark to NVIDIA Sync first, if it is not there yet.')]),
         ui('Dans NVIDIA Sync : Settings, onglet Custom, Add New.', 'In NVIDIA Sync: Settings, Custom tab, Add New.'),
         ui(`Name : Alzeo. Port : ${settings.port}.`, `Name: Alzeo. Port: ${settings.port}.`),
         ui(
@@ -1964,7 +2040,7 @@
         sync = r.sync || {},
         here = r.here || {};
       const ways = [];
-      if (here.box) ways.push(onBoxWay(r), tailscaleWay(r));
+      if (here.box) ways.push(onBoxWay(r), tailscaleWay(r, true));
       else if (device.phone) ways.push(tailscaleWay(r));
       else {
         const t = tailscaleWay(r),
@@ -1980,13 +2056,16 @@
         if (i === 0) {
           const section = node('section', '', 'way first'),
             h3 = node('h3', way.title);
-          h3.append(node('span', ui('Le plus simple', 'Simplest'), 'badge'));
+          if (ways.length > 1) h3.append(node('span', ui('Le plus simple', 'Simplest'), 'badge'));
           section.append(h3, ...way.body);
           return section;
         }
         const details = node('details', '', 'way'),
-          summary = node('summary', way.title);
+          summary = node('summary');
+        summary.append(node('h3', way.title));
         details.append(summary, ...way.body);
+        // a command box measured while its section is closed has no height: measured again once it opens
+        details.ontoggle = () => details.open && fitCommands();
         return details;
       });
       area.replaceChildren(
@@ -2004,8 +2083,8 @@
               node(
                 'p',
                 ui(
-                  'Sur un ordinateur, NVIDIA Sync ou un tunnel SSH marchent aussi : ouvre cette page sur l’ordinateur.',
-                  'On a computer, NVIDIA Sync or an SSH tunnel work too: open this page on the computer.',
+                  'Sur un ordinateur, NVIDIA Sync ou un tunnel SSH marchent aussi : ouvre cette page sur un ordinateur.',
+                  'On a computer, NVIDIA Sync or an SSH tunnel work too: open this page on a computer.',
                 ),
                 'soft',
               ),
@@ -2013,12 +2092,29 @@
           : []),
       );
       requestAnimationFrame(fitCommands);
-      // the monospace face may come in after the first measure, and a narrower or wider window rewraps the text
+      // the monospace face may come in after the first measure, the shadow root's style too, and a narrower or wider
+      // guide rewraps the text: measured again whenever its width changes (a desktop's first screen showed boxes
+      // twice as tall as their text, 2026-12-31)
       document.fonts?.ready.then(() => visible && fitCommands());
-      if (!guide.resizes) {
-        guide.resizes = true;
-        addEventListener('resize', () => !window.isSecureContext && visible && fitCommands());
+      if (!guide.width && window.ResizeObserver) {
+        guide.width = { last: 0 };
+        new ResizeObserver(() => {
+          if (area.clientWidth !== guide.width.last && !window.isSecureContext && visible) {
+            guide.width.last = area.clientWidth;
+            fitCommands();
+          }
+        }).observe(area);
       }
+      let said = area.parentNode.querySelector('#ssh-said');
+      if (!said) {
+        said = node('p', '', 'sr-only');
+        said.id = 'ssh-said';
+        said.setAttribute('role', 'status');
+        area.after(said);
+      }
+      if (ts.url && guide.waited)
+        said.textContent = ui('Ton adresse HTTPS est prête : ', 'Your HTTPS address is ready: ') + ts.url + '#live';
+      guide.waited = !ts.url && ways.some((w) => w.wait);
       watchReach(ways.some((w) => w.wait));
     }
 
@@ -2966,7 +3062,8 @@
     async function loadSettings(id) {
       if (!visible || id !== cycle) return;
       try {
-        const result = await request('info');
+        // the box's Tailscale and NVIDIA Sync are read only for a page that may not use the microphone here
+        const result = await request('info', { reach: !window.isSecureContext });
         if (id !== cycle || !visible) return;
         info.textContent = '';
         settings = result;

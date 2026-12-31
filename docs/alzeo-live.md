@@ -44,25 +44,31 @@ or computer, one command on the Spark gives the cockpit an HTTPS address on your
 tailnet. For a cockpit on port 30090 and its agent relay on 30091:
 
 ```sh
-sudo tailscale serve --bg --https=8443 http://127.0.0.1:30090 && sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091
+sudo tailscale serve --bg \
+  --https=8443 \
+  http://127.0.0.1:30090 &&
+sudo tailscale serve --bg \
+  --https=8444 \
+  http://127.0.0.1:30091
 ```
 
-Live shows the command for your Spark, on free ports, then a button to the
-address, for example `https://spark-1a2b.tail1234.ts.net:8443/#live`. The page
-updates by itself once the rule is in place. The second rule serves the
-**Agent** tab, which looks for its relay on the next port. The rules stay after
-a restart and answer only on your tailnet, not on the internet
-([Tailscale Serve](https://tailscale.com/kb/1312/serve)). Sign in once on the
-new address.
+Live shows the command for your Spark, on free ports, one option per line, then
+a button to the address, for example `https://spark-1a2b.tail1234.ts.net:8443/#live`.
+The page updates by itself once the rule is in place. The second rule serves the
+**Agent** tab, which looks for its relay on the next port. The rules answer only
+on your tailnet, not on the internet ([Tailscale Serve](https://tailscale.com/kb/1312/serve)),
+and stay after a restart ([`tailscale serve --bg`](https://tailscale.com/kb/1242/tailscale-serve)).
+Sign in once on the new address.
 
 - HTTPS certificates must be enabled on your tailnet. If they are not, the
-  command prints a link to enable them, for a tailnet Owner or Admin. Enabling
-  HTTPS publishes your machine and tailnet names in the public Certificate
-  Transparency logs ([Enabling HTTPS](https://tailscale.com/kb/1153/enabling-https)).
-- The phone or computer needs the Tailscale app on the same tailnet, with
-  **Use Tailscale DNS** on.
-- The Tailscale built into NVIDIA Sync connects Sync alone: without the Tailscale
-  app, a laptop's browser cannot open the address. Use NVIDIA Sync below.
+  command prints a link to enable them, for a tailnet Owner, Admin or Network
+  admin; once they are on, run the command again. Enabling HTTPS publishes your
+  machine and tailnet names in the public Certificate Transparency logs
+  ([Enabling HTTPS](https://tailscale.com/kb/1153/enabling-https)).
+- The phone or computer needs the Tailscale app on the same tailnet, with its
+  DNS option (**Use Tailscale DNS**) on.
+- NVIDIA Sync does not need the Tailscale app on the laptop, and its browser
+  then has no way into the tailnet: with Sync alone, use NVIDIA Sync below.
 - Live warns you when the address is public through Tailscale Funnel.
 
 ### NVIDIA Sync
@@ -75,8 +81,10 @@ Windows, macOS or Ubuntu, open **Settings**, then **Custom**, then **Add New**:
 3. Leave **Launch Script** empty and select **Add**.
 
 Select **Alzeo** in Sync's menu. Sync opens `http://localhost:30090/live`,
-where the microphone works, and `/live` opens Live. When your Spark already has
-a Sync app on the cockpit's port, Live names it.
+where the microphone works, and `/live` opens Live. Add the Spark to Sync first
+if it is not there yet. When your Spark already has a Sync app on the cockpit's
+port, Live names it, and says when that app does not open a browser (its
+**Auto open in browser** option off).
 
 ### SSH tunnel
 
@@ -240,3 +248,9 @@ Include the Alzeo version, browser, language, whether the page used HTTPS or
 localhost, what the screen showed and which step failed. A short example with
 invented text is enough. Leave out recordings, private transcripts, keys,
 connection URLs and the contents of tool calls.
+
+When Live says audio runs on the CPU, the audio worker that did not start on the
+GPU left its last error lines in `~/.local/share/qwen38-live/errors/`, one file
+per worker and device (`asr-cuda.log`, for example), replaced at each failure.
+Only what a worker printed before it was ready is kept, without secrets, and
+nothing of a conversation.

@@ -19,6 +19,7 @@ import contextlib
 import fcntl
 import importlib.util
 import itertools
+import io
 import json
 import os
 import signal
@@ -190,6 +191,7 @@ class Harness:
         self.inspect_calls, self.runtime_calls, self.worker_env_calls = [], [], []
         # (kind, device) -> queue of "ready" | "exit" | "hang" | exception | callable(proc)
         self.behaviors = {}
+        self.stderr = {}  # (kind, device) -> what that worker writes to stderr
         self.handlers = {}
         self.umask = None
         self.clock = FakeClock()
@@ -267,6 +269,8 @@ class Harness:
         if isinstance(behavior, BaseException):
             raise behavior
         proc = FakeProc(kind, device, args, kwargs, self.clock, self.events)
+        if kwargs.get("stderr") is subprocess.PIPE:
+            proc.stderr = io.BytesIO(self.stderr.get((kind, device), b""))
         self.procs.append(proc)
         if behavior == "ready":
             make_socket(Path(kwargs["cwd"]) / sockname)
@@ -482,8 +486,10 @@ class WorkerLaunchTests(SupervisorTestCase):
         )
         for proc in self.h.procs:
             self.assertEqual(proc.kwargs["cwd"], self.h.run)
-            for stream in ("stdin", "stdout", "stderr"):
+            for stream in ("stdin", "stdout"):
                 self.assertIs(proc.kwargs[stream], subprocess.DEVNULL)
+        # the audio workers' stderr is read for their start-up error, the dialog's is not
+        self.assertEqual([p.kwargs["stderr"] for p in self.h.procs], [subprocess.PIPE, subprocess.PIPE, subprocess.DEVNULL])
 
     def test_worker_environment(self):
         os.environ["XDG_RUNTIME_DIR"] = "/run/user/test"
@@ -783,6 +789,86 @@ class StopRaceTests(SupervisorTestCase):
 
         self.h.clock.on_sleep = [process_group_signal]
         self.assertStartupError("stopped", session.serve)
+
+
+class StartupErrorLogTests(SupervisorTestCase):
+    """The start-up error of an audio worker that did not come up is kept (the fallback to the CPU of 2026-12-31 said
+    nothing of why): its last words, without secrets, in the Live home, and nothing once a worker is ready."""
+
+    def log(self, name):
+        return (self.h.home / "errors" / name).read_text()
+
+    def test_a_cuda_worker_that_exits_leaves_its_last_words(self):
+        self.h.behaviors[("asr", "cuda")] = ["exit"]
+        self.h.stderr[("asr", "cuda")] = b"loading model\nCUDA error: out of memory\n"
+        session = self.h.session()
+        session.begin()
+        self.assertEqual(session.devices, {"asr": "cpu", "tts": "cuda"})
+        text = self.log("asr-cuda.log")
+        self.assertRegex(text.splitlines()[0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\S* asr on cuda: exited with 1$")
+        self.assertIn("CUDA error: out of memory", text)
+        self.assertEqual(oct((self.h.home / "errors" / "asr-cuda.log").stat().st_mode & 0o777), "0o600")
+        self.assertEqual(oct((self.h.home / "errors").stat().st_mode & 0o777), "0o700")
+
+    def test_a_worker_that_never_answers_says_so(self):
+        self.h.behaviors[("tts", "cuda")] = ["hang"]
+        self.h.stderr[("tts", "cuda")] = b"warming up\n"
+        self.h.session().begin()
+        text = self.log("tts-cuda.log")
+        self.assertIn("tts on cuda: no answer within 100 s", text)
+        self.assertIn("warming up", text)
+
+    def test_nothing_is_written_when_the_workers_come_up(self):
+        self.h.stderr[("asr", "cuda")] = b"a private line said once ready\n"
+        self.h.session().begin()
+        self.assertFalse((self.h.home / "errors").exists())
+
+    def test_secrets_of_the_session_are_masked(self):
+        os.environ["ALZEO_LIVE_PROXY_PIN"] = "pin-0123456789"
+        self.h.behaviors[("asr", "cuda")] = ["exit"]
+        self.h.stderr[("asr", "cuda")] = b"proxy pin pin-0123456789 refused\n"
+        self.h.session().begin()
+        text = self.log("asr-cuda.log")
+        self.assertNotIn("pin-0123456789", text)
+        self.assertIn("proxy pin *** refused", text)
+
+    def test_only_the_end_is_kept_and_each_failure_replaces_the_last(self):
+        self.h.behaviors[("asr", "cuda")] = ["exit"]
+        self.h.stderr[("asr", "cuda")] = b"x" * 100_000 + b"\nTHE END\n"
+        self.h.session().begin()
+        body = self.log("asr-cuda.log").split("\n", 1)[1]
+        self.assertEqual(len(body.encode()), self.h.mod.TAIL)
+        self.assertTrue(body.endswith("THE END\n"))
+        self.h.behaviors[("asr", "cuda")] = ["exit"]
+        self.h.stderr[("asr", "cuda")] = b"second failure\n"
+        self.h.session().begin()
+        self.assertEqual(self.log("asr-cuda.log").split("\n", 1)[1], "second failure\n")
+        self.assertEqual(sorted(p.name for p in (self.h.home / "errors").iterdir()), ["asr-cuda.log"])
+
+    def test_a_log_that_cannot_be_written_never_stops_the_fallback(self):
+        (self.h.home / "errors").write_text("a file where the folder would go")
+        self.h.behaviors[("asr", "cuda")] = ["exit"]
+        session = self.h.session()
+        session.begin()
+        self.assertEqual(session.devices, {"asr": "cpu", "tts": "cuda"})
+
+
+class TailTests(unittest.TestCase):
+    def test_a_real_worker_writing_more_than_a_pipe_holds_is_drained_and_cut(self):
+        # 100 kB is more than a pipe buffers: undrained, the child would block on its write and never exit
+        mod = load_supervisor()
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stderr.write('y' * 100000 + 'LAST'); sys.exit(3)"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        tail = mod.Tail(proc.stderr)
+        self.assertEqual(proc.wait(timeout=20), 3)
+        text = tail.text(wait=5)
+        self.assertEqual(len(text), mod.TAIL)
+        self.assertTrue(text.endswith("LAST"))
+
+    def test_no_stream_is_no_text(self):
+        self.assertEqual(load_supervisor().Tail(None).text(), "")
+
 
 
 if __name__ == "__main__":

@@ -492,10 +492,10 @@ class Live:
                     else "unavailable",
                 )
 
-    def reach(self, here):
-        """What the guide of a browser that may not use its microphone here needs (live_reach)."""
-        return live_reach.reach(self.cp.PORT, max(int(getattr(self.cp, "AGENT_PORT", 0) or 0), 0), here,
-                                str(Path(__file__).resolve().parent / "cockpit-code.py"))
+    def reach(self, here, full=True):
+        """What the guide of a browser that may not use its microphone here needs (live_reach); a page that is already a
+        secure context asks for the microphone of the box alone (full false)."""
+        return live_reach.reach(self.cp.PORT, max(int(getattr(self.cp, "AGENT_PORT", 0) or 0), 0), here, full)
 
     def dispatch(self, data, owner, here=None):
         op = data.get("op")
@@ -505,7 +505,7 @@ class Live:
                 "port": self.cp.PORT,
                 "voices": list(VOICES),
                 "status": self.snapshot(owner),
-                "reach": self.reach(here),
+                "reach": self.reach(here, data.get("reach") is True),
             }
         if op == "reach":
             return self.reach(here)

@@ -401,7 +401,7 @@ def job_phrase(action: str, params: dict) -> str:
 # running unsaid (found adding engines.py, 2026-11-08).
 CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
               "spark_pilot.py", "spark_gate.py", "spark_transport.py", "spark_jobs.py", "spark_lanes.py",
-              "live_panel.py", "live_plan.py", "live_lanes.py", "live_history.py", "live_transport.py",
+              "live_panel.py", "live_plan.py", "live_lanes.py", "live_history.py", "live_transport.py", "live_reach.py",
               "advice.py", "weight_cache.py", "agent_relay.py", "engine_metrics.py", "engines.py",
               "ocr_view.py", "box-setting.py", "static/index.html",
               "static/live/screen.css", "static/live/mic.js") + tuple(
@@ -12578,6 +12578,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/#live")
             self.send_header("Content-Length", "0")
+            self.security_headers()
             self.end_headers()
             return None
         if path == "/login" or path == "/favicon.ico" or path.startswith("/static/"):

@@ -10,8 +10,9 @@ without root and without changing anything, what that guide needs to name the on
   once, and the address it will open.
 - NVIDIA Sync: it keeps the custom apps it opens through its own tunnel in config/custom.json on the box itself
   (docs.nvidia.com/sync, Applications). An app on the cockpit's port opens the cockpit on the laptop's localhost, which
-  is a secure context. Sync runs on Windows, macOS and Ubuntu alone, and its built-in Tailscale reaches nothing for the
-  laptop's browser (an embedded node of its own), so it is the way of a laptop and never of a phone.
+  is a secure context, and opens the browser there only when its "Auto open in browser" is ticked. Sync runs on
+  Windows, macOS and Ubuntu alone, and its built-in Tailscale reaches nothing for the laptop's browser (an embedded
+  node of its own), so it is the way of a laptop and never of a phone.
 - A microphone of the box's own (ALSA capture devices), for a browser on the box itself: the DGX Spark has none built in.
 - How this connection came: from the tailnet, from the box itself, or through a proxy that hides who asks.
 """
@@ -31,12 +32,16 @@ TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115
 # The https port a new Serve rule is offered on: the first one free with the port after it, where the page looks for
 # the agent's relay when it came over https itself (agent.js). Not 443: the port most often in use for something else.
 OFFER = (8443, 9443, 10443)
+# then the next free pair above them, so that a box with those taken still gets a command it can run as it is
+SPARE = tuple(range(10444, 10600))
 CACHE_S = 3.0
+# what a page is told when a read fails: nothing offered, nothing known, never an error that keeps Live from loading
+NOTHING = {"tailscale": {"installed": False}, "sync": {"paired": False, "app": None}, "box_mic": None}
 _lock = threading.Lock()
 _cache: dict = {"at": 0.0, "key": None, "box": None}
 
 
-def run_json(argv: list[str], timeout: float = 4.0):
+def run_json(argv: list[str], timeout: float = 3.0):
     """What a command printed as JSON, or None when it is missing, failed, hung or printed something else."""
     try:
         out = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=timeout)
@@ -61,11 +66,6 @@ def _address(text):
 def on_tailnet(text) -> bool:
     a = _address(text)
     return a is not None and any(a.version == n.version and a in n for n in TAILNET)
-
-
-def loopback(text) -> bool:
-    a = _address(text)
-    return a is not None and a.is_loopback
 
 
 def proxies_to(target, port: int) -> bool:
@@ -96,60 +96,70 @@ def listening_ports(names=("/proc/net/tcp", "/proc/net/tcp6")) -> set:
 
 def tailscale(port: int, relay_port: int, busy: set, run=run_json, which=shutil.which) -> dict:
     """Tailscale on this box as the guide needs it. url: the https address a Serve rule already gives the cockpit on
-    the tailnet; cmd: the command that makes one, with future, the address it will open; relay_*: the same for the
-    agent's relay, which the page looks for on the port after its own."""
+    the tailnet; cmd: the command that makes one, with future, the address it will open; relay_cmd: the rule the agent's
+    relay still needs. A page on https port P looks for the relay on P + 1 (agent.js), so a relay served on any other
+    port is no relay for it."""
     if not which("tailscale"):
         return {"installed": False}
     st = run(["tailscale", "status", "--json"])
     if not isinstance(st, dict) or st.get("BackendState") != "Running":
         return {"installed": True, "running": False}
     me = st.get("Self") if isinstance(st.get("Self"), dict) else {}
+    tailnet = st.get("CurrentTailnet") if isinstance(st.get("CurrentTailnet"), dict) else {}
+    # a node keeps its name with MagicDNS off, and that name then resolves nowhere and gets no certificate
     name = str(me.get("DNSName") or "").rstrip(".").lower() or None
+    if tailnet.get("MagicDNSEnabled") is False:
+        name = None
     certs = {str(c).lower() for c in (st.get("CertDomains") or []) if isinstance(c, str)}
     out = {"installed": True, "running": True, "name": name, "https": bool(name) and name in certs, "url": None,
-           "public": False, "relay_url": None, "relay_cmd": None, "cmd": None, "future": None}
+           "public": False, "relay_cmd": None, "cmd": None, "future": None}
     serve = run(["tailscale", "serve", "status", "--json"])
     serve = serve if isinstance(serve, dict) else {}
     web = serve.get("Web") if isinstance(serve.get("Web"), dict) else {}
     funnel = serve.get("AllowFunnel") if isinstance(serve.get("AllowFunnel"), dict) else {}
-    used = {int(p) for p in (serve.get("TCP") or {}) if str(p).isdigit()} | set(busy)
+    tcp = serve.get("TCP") if isinstance(serve.get("TCP"), dict) else {}
+    used = {int(p) for p in tcp if str(p).isdigit()} | set(busy)
 
-    def rule(target):
+    def rules(target):
+        """The (host, port, public) of each "/" handler that proxies to target."""
         for hostport, conf in web.items():
-            handler = ((conf or {}).get("Handlers") or {}).get("/") if isinstance(conf, dict) else None
+            handlers = conf.get("Handlers") if isinstance(conf, dict) else None
+            handler = handlers.get("/") if isinstance(handlers, dict) else None
             host, _, p = str(hostport).rpartition(":")
             if isinstance(handler, dict) and host and p.isdigit() and proxies_to(handler.get("Proxy"), target):
-                return host, int(p), bool(funnel.get(hostport))
-        return None
+                yield host, int(p), bool(funnel.get(hostport))
 
     def address(host, p):
         return f"https://{host}/" if p == 443 else f"https://{host}:{p}/"
 
-    mine = rule(port)
-    relay = rule(relay_port) if relay_port else None
-    if relay:
-        out["relay_url"] = address(relay[0], relay[1])
+    def relay_rule(p):
+        return f"sudo tailscale serve --bg --https={p} http://127.0.0.1:{relay_port}"
+
+    relays = {p for _, p, _ in rules(relay_port)} if relay_port else set()
+    mine = next(rules(port), None)
     if mine:
         host, p, public = mine
         out["url"], out["public"] = address(host, p), public
-        if relay_port and not relay and p + 1 not in used:
-            out["relay_cmd"] = f"sudo tailscale serve --bg --https={p + 1} http://127.0.0.1:{relay_port}"
+        if relay_port and p + 1 not in relays and p + 1 not in used:
+            out["relay_cmd"] = relay_rule(p + 1)
         return out
     if not name:
-        return out                                  # MagicDNS off: no name to give an https address to
-    # a relay already served on R is found by a page on R - 1, the port it then gets when free
-    pick = relay[1] - 1 if relay and relay[1] > 1 and relay[1] - 1 not in used else None
-    pick = pick or next((p for p in OFFER if p not in used and (not relay_port or relay or p + 1 not in used)), None)
+        return out
+    # a relay already served on R is found by a page on R - 1, the port it then gets when free; else the first offer
+    # free with the port after it, where the relay's rule goes in the same command
+    pick = next((r - 1 for r in sorted(relays) if r > 1 and r - 1 not in used), None)
+    pick = pick or next((p for p in OFFER + SPARE if p not in used and (not relay_port or p + 1 not in used)), None)
     if pick:
         cmd = f"sudo tailscale serve --bg --https={pick} http://127.0.0.1:{port}"
-        if relay_port and not relay:
-            cmd += f" && sudo tailscale serve --bg --https={pick + 1} http://127.0.0.1:{relay_port}"
+        if relay_port and pick + 1 not in relays:
+            cmd += " && " + relay_rule(pick + 1)
         out["cmd"], out["future"] = cmd, address(name, pick)
     return out
 
 
 def sync(port: int, home=None, env=None) -> dict:
-    """NVIDIA Sync on this box: paired when its folder is there, and the custom app it keeps on the cockpit's port."""
+    """NVIDIA Sync on this box: paired when its folder is there, and the custom app it keeps on the cockpit's port, with
+    whether Sync opens a browser for it (open) and lands on Live (live)."""
     env = os.environ if env is None else env
     home = Path(home) if home else Path.home()
     bases = [Path(env["XDG_CONFIG_HOME"]) / "NVIDIA" / "Sync"] if env.get("XDG_CONFIG_HOME") else []
@@ -160,39 +170,64 @@ def sync(port: int, home=None, env=None) -> dict:
             apps = json.loads((base / "config" / "custom.json").read_text())
         except (OSError, ValueError):
             continue
+        if isinstance(apps, dict):          # a list today; an object holding it would be read the same
+            apps = next((v for k, v in apps.items() if k in ("custom_apps", "apps", "custom") and isinstance(v, list)), [])
         for a in apps if isinstance(apps, list) else []:
             if isinstance(a, dict) and str(a.get("port", "")).strip() == str(port):
                 name = " ".join(str(a.get("name") or "").split())[:60] or None
                 url = str(a.get("url") or "").rstrip("/")
-                out["app"] = {"name": name, "live": url.endswith(("/live", "#live"))}
+                opens = a.get("autoOpen") is True
+                out["app"] = {"name": name, "open": opens, "live": opens and url.endswith(("/live", "#live"))}
                 return out
     return out
 
 
 def box_mic(pcm="/proc/asound/pcm"):
-    """Whether the box has a capture device of its own (a USB headset, a webcam), None when unknown."""
+    """Whether the box has a capture device of its own (a USB headset, a webcam): False with no sound device at all
+    (no pcm list), None when the list cannot be read."""
     try:
         return any("capture" in line for line in Path(pcm).read_text().splitlines())
+    except FileNotFoundError:
+        return False
     except OSError:
         return None
 
 
+# The loopback addresses a proxy or a tunnel arrives from: a browser on the box itself comes by the box's own address,
+# or by its host name, which Ubuntu maps to 127.0.1.1, never through these for a page that is not a secure context
+TUNNELS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+
+
 def connection(here: dict) -> dict:
-    """How this connection came: from the tailnet, from the box itself (its own address, or its loopback under another
-    name), or through a proxy, behind which the address says nothing of who asks."""
+    """How this connection came: from the tailnet, from the box itself, or through a proxy, behind which the address
+    says nothing of who asks."""
     here = here or {}
     local, peer, proxied = here.get("local"), here.get("peer"), bool(here.get("proxied"))
     return {"tailnet": not proxied and on_tailnet(peer),
-            "box": not proxied and bool(peer) and (peer == local or loopback(peer)),
+            "box": not proxied and bool(peer) and peer == local and str(peer) not in TUNNELS,
             "proxied": proxied}
 
 
-def reach(port: int, relay_port: int, here: dict, code_cmd: str | None = None) -> dict:
-    """The guide's facts: the box's own, read at most every CACHE_S seconds whoever asks, and this connection's."""
-    key = (port, relay_port)
+def _box(port: int, relay_port: int, full: bool) -> dict:
+    if not full:
+        return {**NOTHING, "box_mic": box_mic()}
+    return {"tailscale": tailscale(port, relay_port, listening_ports()), "sync": sync(port), "box_mic": box_mic()}
+
+
+def reach(port: int, relay_port: int, here: dict, full: bool = True) -> dict:
+    """The guide's facts: the box's own, read at most every CACHE_S seconds whoever asks, and this connection's. Not
+    full, for a page that is already a secure context, only the microphone is read. The reads run outside the lock (a
+    hung tailscaled held every other page behind it), the time is taken once they are done, and a failure is an empty
+    answer, never an error that keeps Live from loading."""
+    key = (port, relay_port, full)
     with _lock:
-        if _cache["box"] is None or _cache["key"] != key or time.monotonic() - _cache["at"] > CACHE_S:
-            _cache.update(at=time.monotonic(), key=key, box={
-                "tailscale": tailscale(port, relay_port, listening_ports()), "sync": sync(port), "box_mic": box_mic()})
-        box = _cache["box"]
-    return {**box, "here": connection(here), "port": port, "code_cmd": code_cmd}
+        fresh = _cache["box"] is not None and _cache["key"] == key and time.monotonic() - _cache["at"] <= CACHE_S
+        box = _cache["box"] if fresh else None
+    if box is None:
+        try:
+            box = _box(port, relay_port, full)
+        except Exception:  # noqa: BLE001 (an unforeseen answer of a tool must not break Live)
+            box = dict(NOTHING)
+        with _lock:
+            _cache.update(at=time.monotonic(), key=key, box=box)
+    return {**box, "here": connection(here), "port": port}

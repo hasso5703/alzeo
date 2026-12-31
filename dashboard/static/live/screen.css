@@ -1154,9 +1154,35 @@ details summary {
 }
 #ssh details.way > summary {
   cursor: pointer;
-  font-weight: 600;
-  font-size: 16px;
   color: #3b2560;
+  padding: 8px 0;
+}
+#ssh details.way > summary h3 {
+  display: inline;
+  font-size: 16px;
+}
+/* every control of the guide is a finger's size: 44 CSS px, as touch-check holds the page */
+#ssh button,
+#ssh summary,
+#ssh a {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+#ssh details.more > summary {
+  padding: 11px 0;
+}
+#ssh .links a {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 #ssh details.way[open] > summary {
   margin-bottom: 8px;

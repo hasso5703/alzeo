@@ -123,6 +123,13 @@ class Fingerprint(unittest.TestCase):
         self.assertTrue({"lifecycle", "registry", "recipes", "engines"} <= own, own)
         for m in sorted(own):
             self.assertIn(f"{m}.py", self.ck.CODE_FILES, m)
+        # live_panel.py is imported inside live_panel(), and imports modules of its own in turn: live_reach.py was
+        # not watched (code review of v1.79.0)
+        panel = (DASH / "live_panel.py").read_text()
+        theirs = {m for m in re.findall(r"(?m)^import (\w+)(?: as \w+)?$", panel) if (DASH / f"{m}.py").exists()}
+        self.assertTrue({"live_reach", "live_transport"} <= theirs, theirs)
+        for m in sorted(theirs):
+            self.assertIn(f"{m}.py", self.ck.CODE_FILES, m)
 
     def test_the_page_gets_each_lanes_engine_from_its_collector(self):
         # the page names each lane's engine from engine_table, read every 30 s (the config's copy, read

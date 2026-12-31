@@ -7,7 +7,9 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -30,6 +32,50 @@ def available():
 
 class StartupError(Exception):
     pass
+
+
+# The start-up error of an audio worker that did not come up, kept: on 2026-12-31 the speech recognition fell back to
+# the CPU and nothing said why, both workers' stderr going to /dev/null. Only the last TAIL bytes are kept, in memory
+# while the worker runs, and written only when it fails to start: nothing a worker says once ready reaches a disk.
+TAIL = 4096
+ERRORS = "errors"
+
+
+class Tail:
+    """The last TAIL bytes a worker writes to stderr, read as it writes. Everything before is dropped, so a chatty
+    worker neither blocks on a full pipe nor makes anything grow; the reader ends with the pipe."""
+
+    def __init__(self, stream):
+        self.data = bytearray()
+        self.lock = threading.Lock()
+        self.thread = None
+        if stream is not None:
+            self.thread = threading.Thread(target=self.read, args=(stream,), daemon=True)
+            self.thread.start()
+
+    def read(self, stream):
+        try:
+            while True:
+                chunk = stream.read1(65536) if hasattr(stream, "read1") else stream.read(65536)
+                if not chunk:
+                    break
+                with self.lock:
+                    self.data += chunk
+                    del self.data[:-TAIL]
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+    def text(self, wait=1.0):
+        # the worker has ended: what it said last is in the pipe, the reader takes it before the pipe closes
+        if self.thread is not None:
+            self.thread.join(wait)
+        with self.lock:
+            return self.data.decode("utf-8", "replace")
 
 
 def shutdown(proc):
@@ -100,15 +146,17 @@ class Session:
             sock.unlink()
         if not recovering:
             self.update(kind)
-        deadline = time.monotonic() + (100 if audio else 180)
+        window = 100 if audio else 180
+        deadline = time.monotonic() + window
         proc = subprocess.Popen(
             [self.release / venv / "bin/python", "-IBu", HERE / script, *args],
             cwd=self.run,
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if audio else subprocess.DEVNULL,
         )
+        tail = Tail(getattr(proc, "stderr", None) if audio else None)
         self.children[kind] = proc
         try:
             while time.monotonic() < deadline:
@@ -126,10 +174,35 @@ class Session:
                 time.sleep(0.15)
             self.check(0)
             raise StartupError(kind)
-        except BaseException:
+        except BaseException as exc:
+            code = proc.poll()
             shutdown(proc)
             self.children.pop(kind, None)
+            if audio and isinstance(exc, StartupError) and str(exc) == kind:
+                self.keep_error(kind, device, code, window, tail, env)
             raise
+
+    def keep_error(self, kind, device, code, window, tail, env):
+        """An audio worker that did not come up: when, how, and its last words, without the session's secrets, in the
+        Live home's errors folder, one file per worker and device, replaced at each failure. A failure to write it never
+        stands in the way of the fallback."""
+        text = tail.text()
+        for name, value in env.items():
+            if value and len(value) >= 6 and any(w in name.upper() for w in ("PIN", "KEY", "TOKEN", "SECRET", "PASS")):
+                text = text.replace(value, "***")
+        how = f"exited with {code}" if code is not None else f"no answer within {window} s"
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        try:
+            folder = self.home / ERRORS
+            folder.mkdir(mode=0o700, exist_ok=True)
+            final = folder / f"{kind}-{device}.log"
+            tmp = folder / f".{kind}-{device}.log.tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(f"{stamp} {kind} on {device}: {how}\n{text}")
+            os.replace(tmp, final)
+        except OSError:
+            pass
 
     def begin(self):
         self.update("integrity")

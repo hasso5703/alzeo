@@ -19,8 +19,16 @@ the simplest way first, with its command or link ready:
 - **On the Spark itself:** a link to Live on localhost, and a note that the
   DGX Spark has no built-in microphone.
 
-A phone no longer sees SSH or NVIDIA Sync steps it cannot follow. Command boxes
-fit their text. See [Connecting from another device](docs/alzeo-live.md#connecting-from-another-device).
+A phone no longer sees SSH or NVIDIA Sync steps it cannot follow, and every
+control of the guide is at least 44 px. Commands show one option per line and
+fit their box. See [Connecting from another device](docs/alzeo-live.md#connecting-from-another-device).
+
+### Know why audio fell back to the CPU
+
+When a speech worker cannot start on the GPU, Live still falls back to the CPU,
+and now keeps that worker's last error lines in
+`~/.local/share/qwen38-live/errors/`. Only start-up output is kept, without
+secrets.
 
 ## v1.78.0 (2026-12-31): Alzeo Live beta and a local model check
 
