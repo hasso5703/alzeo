@@ -1141,12 +1141,19 @@ button.bay.fresh:hover{border-color:var(--bay-soon-border)}
 .spark{width:100%; height:64px; display:block}
 .spark.tall{height:96px}
 /* an icon's place is kept at the end of each row, the rows that gain one as a lane answers with the others */
-#api-facts{grid-template-columns:minmax(0,1fr); height:404px; overflow:auto; scrollbar-width:thin}
+/* Keep the panel still when the test appears, wraps on a phone or gets a result.
+   The address list already scrolls. Leave three lines for feedback while a test is available. */
+#api-body{display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto auto;
+  height:calc(404px + 8em); font-size:var(--t-13)}
+#api-facts{grid-template-columns:minmax(0,1fr); min-height:0; overflow:auto; scrollbar-width:thin}
 #api-facts dt{padding:7px 0 0; font-size:var(--t-12); line-height:17px; color:var(--fg-3)}
 #api-facts dd{position:relative; padding:0 46px 7px 0; border-top:0; text-align:left; white-space:pre-line; overflow:visible}
 #api-facts dd .copy-inline{position:absolute; right:0; top:-13px; margin:0}
-#api-actions,#api-probe-note{margin-top:var(--s-2)}
-#api-probe-note{overflow-wrap:anywhere; white-space:normal}
+#api-actions,#api-copy{margin-top:var(--s-2)}
+#api-actions{display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto 4.5em; gap:var(--s-2)}
+#api-actions:has(#api-probe[hidden]),#api-probe-note:not([hidden]) + #api-probe-tip{display:none}
+#api-probe{justify-self:start}
+#api-probe-note,#api-probe-tip{overflow:auto; scrollbar-width:thin; font-size:inherit; line-height:1.5; overflow-wrap:anywhere; white-space:normal}
 .timeline{list-style:none; padding:0; display:flex; flex-direction:column}
 .timeline li{display:grid; grid-template-columns:74px 14px minmax(0,1fr); gap:var(--s-2); align-items:start; padding:6px 0; font-size:var(--t-13); line-height:20px}
 /* the empty list's one line is no event: laid in the time's column, it read one word a line (2026-11-03) */

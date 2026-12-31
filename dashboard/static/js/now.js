@@ -416,7 +416,7 @@ function readApiModel(d = {}){
   renderApi();
 }
 on('engine_info', readApiModel);
-on('engine_info_down', () => readApiModel());
+on('engine_info_down', () => { if (lastState?.engine_info?.data?.error) readApiModel(); });
 on('lifecycle', () => renderApi());
 on('lifecycle_down', () => renderApi());
 const LOOPBACK = ['127.0.0.1', 'localhost', '::1'];
@@ -430,10 +430,10 @@ function apiBase(d){
 }
 // A failed read has a new timestamp but no usable model or service state.
 // Keep the Model row, the copied command and the local test in agreement.
+const apiReadFailed = () => lastState?.engine_info?.data?.error || lastState?.lifecycle?.data?.error;
 function apiTextModel(s){
   if (!s || !API.target || s[1].target !== API.target || !textReady() ||
-      lastState?.engine_info?.data?.error || lastState?.lifecycle?.data?.error ||
-      modelReadBeforeStart(lastState, s[1])) return '';
+      apiReadFailed() || modelReadBeforeStart(lastState, s[1])) return '';
   return API.model;
 }
 function probeTarget(){
@@ -444,7 +444,7 @@ function probeTarget(){
 function updateProbe(){
   const button = $('api-probe'), s = servingEngine();
   const offer = !!API.d && textReady() && !cannotWhy('smoke');
-  const why = !offer ? '' : !probeTarget() ?
+  const why = !offer ? '' : apiReadFailed() ? 'Waiting for a fresh reading of the model and service.' : !probeTarget() ?
     (s[1].state === 'ready' ? 'Waiting for the model name and variant to match.' : 'Wait for the model to be ready.') : busyWhy();
   if (!offer && document.activeElement === button) $('api-heading').focus();
   show(button, offer);
@@ -462,6 +462,7 @@ function updateProbe(){
       note = 'Last test at ' + clockTime(j.ended) + ' · ' + probeResult(j.result || {}, j.status === 'done', API.model);
     }
   }
+  if (!note && document.activeElement === $('api-probe-note')) (offer ? button : $('api-heading')).focus();
   setText('api-probe-note', note);
   show('api-probe-note', !!note);
   if (SHEET?.name === 'smoke') SHEET.reviewValid?.();
@@ -523,7 +524,7 @@ function renderApi(){
   const rows = [
     ['OpenAI API', `${base}/v1`, 'wrap', `${base}/v1`, 'Copy the OpenAI API address'],
     ['Anthropic API', base, 'wrap', base, 'Copy the Anthropic API address'],
-    ['Model', modelSaid],
+    ['Model', modelSaid, 'wrap', model, 'Copy the model name'],
     ['Key', keySaid, 'wrap'],
     ['Claude Code', 'claude-local', 'wrap', 'claude-local', 'Copy the Claude Code launcher'],
     // one of Vibe's own models once Vibe is on the box (clients/vibe-gen.py, docs/vibe.md): what is written there names the
@@ -552,16 +553,22 @@ function renderApi(){
   if (said === API.said) return;
   API.said = said;
   setText('api-aside', aside);
+  const fk = focusKey(box);
   clear(box);
   rows.forEach(([k, v, cls, copy, label]) => {
     if (v == null) return;
     box.append(el('dt', null, k));
     const dd = el('dd', cls || null);
     dd.append(document.createTextNode(v));
-    if (copy) dd.append(copyIconButton(copy, label));
+    if (copy){
+      const button = copyIconButton(copy, label);
+      button.dataset.fk = 'api-' + k;
+      dd.append(button);
+    }
     box.append(dd);
   });
-  clear(row);
+  if (fk && !refocus(box, fk)) $('api-heading').focus();
+  if (row.children.length) return;
   const a = el('a', 'btn sm ghost', 'Every client, step by step'); a.href = 'https://github.com/hasso5703/alzeo/blob/main/docs/clients.md';
   a.target = '_blank'; a.rel = 'noopener'; row.append(a);
 }

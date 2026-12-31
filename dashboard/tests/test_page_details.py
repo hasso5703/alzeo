@@ -1370,7 +1370,7 @@ class AClientIsToldWhereToSendItsRequests(unittest.TestCase):
         self.assertIn("/home/u/.config/qwen38/api-key on the box", r["facts"])
         self.assertNotIn("Other machines", r["facts"])
         self.assertEqual(r["copies"], ["Copy the OpenAI API address", "Copy the Anthropic API address",
-                                       "Copy the Claude Code launcher", "Copy a test call"])
+                                       "Copy the model name", "Copy the Claude Code launcher", "Copy a test call"])
         self.assertEqual(r["links"], ["Every client, step by step"])
 
     def test_mistral_vibe_is_offered_while_the_nano_serves(self):

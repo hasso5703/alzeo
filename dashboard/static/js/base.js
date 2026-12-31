@@ -734,7 +734,7 @@ const calmKey = s => {
   // a lane that restarts in the same state, and an action blocked or freed, are said at once too (second code review)
   const lanes = Object.keys(life).sort().map(u => {
     const e = life[u] || {};
-    const serving = !BESIDE_UNITS.has(u) && (e.state === 'ready' || e.state === 'degraded');
+    const serving = !BESIDE_UNITS.has(u) && ['ready', 'degraded', 'wedged'].includes(e.state);
     return [u, e.state, !!e.restarting, e.target, serving && modelReadBeforeStart(s, e)];
   });
   return JSON.stringify([lanes,

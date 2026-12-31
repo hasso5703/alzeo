@@ -3,6 +3,7 @@
 function probeFixture() {
   const pass = window.fetch.bind(window);
   const mock = window.__probe = { writes: [], action: null, outcome: 'ok', finished: null };
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { mock.copied = text; } } });
   window.EventSource = class { close() {} };
   window.fetch = async (url, opts = {}) => {
     const method = opts.method || 'GET', path = new URL(String(url), location.href).pathname;
@@ -71,6 +72,26 @@ export async function checkProbe({ BASE, DESKTOP, ok, events, cdp, evalJs, waitF
     && __shown('api-probe-note') && $('api-probe-note').textContent === $('api-probe').title
     && $('api-probe').title.includes('${why}')`;
 
+  // Keep the help link under a user's finger even when a test becomes available.
+  const steady = async width => {
+    const result = await evalJs(`(() => {
+      const row = () => {
+        const panel = $('now-api').getBoundingClientRect(), link = $('api-copy').firstElementChild.getBoundingClientRect();
+        const button = $('api-probe').getBoundingClientRect();
+        return [panel.height, link.left - panel.left, link.top - panel.top, button.top - panel.top];
+      };
+      __serve({}); const idle = row();
+      __serve({state:'ready'}); const active = row();
+      __serve({state:'degraded'}); const degraded = row();
+      __serve({}); const back = row();
+      return {idle, active, degraded, back};
+    })()`);
+    const hold = (a,b) => a.every((v,i) => Math.abs(v-b[i]) <= .5);
+    ok('test this model: the panel, guide link and test stay in place at ' + width,
+      hold(result.idle.slice(0,3),result.active) && hold(result.active,result.degraded)
+      && hold(result.idle.slice(0,3),result.back), JSON.stringify(result));
+  };
+
   const added = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${probeFixture})()` });
   try {
     await device(DESKTOP, false);
@@ -79,6 +100,7 @@ export async function checkProbe({ BASE, DESKTOP, ok, events, cdp, evalJs, waitF
     ok('test this model: the page loads', await waitFor(`location.search === '?probe=1'
       && document.readyState === 'complete' && typeof __serve === 'function' && activeView === 'now'`, 15000));
 
+    await steady(DESKTOP.w);
     await serve({});
     await check('nothing serves: no button, no note', `$('api-probe').hidden && !__shown('api-probe-note')`);
     await serve({ state: 'degraded' });
@@ -91,9 +113,12 @@ export async function checkProbe({ BASE, DESKTOP, ok, events, cdp, evalJs, waitF
     await serve({ state: 'ready' });
     await check('a ready lane offers the test', `__shown('api-probe')
       && $('api-probe').getAttribute('aria-disabled') === 'false' && !$('api-probe').title`);
+    await hit('#api-facts [aria-label="Copy the model name"]', false);
+    await check('copy just the current name', "__probe.copied === 'qwen3.8-27b' && !__probe.writes.length");
     await serve({ state: 'ready', failed: 'engine_info' });
-    await check('a failed sample withdraws the previous model', off('match')
+    await check('a failed sample withdraws the previous model', off('reading')
       + " && !$('api-facts').textContent.includes('qwen3.8-27b') && !__probe.writes.length");
+    await check('a lost copy button returns focus to its heading', "document.activeElement === $('api-heading')");
     await serve({ state: 'ready' });
     await check('a good read restores the test', `$('api-probe').getAttribute('aria-disabled') === 'false'`);
     await evalJs("$('api-probe').focus()");
@@ -128,6 +153,8 @@ export async function checkProbe({ BASE, DESKTOP, ok, events, cdp, evalJs, waitF
       && $('api-probe-note').textContent.endsWith(' · Test passed · qwen3.8-27b · COCKPIT-SMOKE-OK')`);
 
     await device(PHONE, true);
+    await steady(PHONE.w);
+    await serve({ state: 'ready' });
     await evalJs("(__probe.outcome = 'mismatch', $('api-probe').scrollIntoView({block:'center'}), 1)");
     await check('360 px: no sideways scroll, a 44 px target, nothing overlaps', `(() => {
       const d = document.documentElement, b = $('api-probe').getBoundingClientRect(), n = $('api-probe-note');
@@ -144,6 +171,24 @@ export async function checkProbe({ BASE, DESKTOP, ok, events, cdp, evalJs, waitF
       && $('dock-last').textContent === 'Expected COCKPIT-SMOKE-OK · Received hello'
       && $('api-probe-note').textContent.endsWith(' · Expected COCKPIT-SMOKE-OK · Received hello')
       && $('api-probe-note').scrollWidth <= $('api-probe-note').clientWidth + 1`);
+    // A long last result must remain reachable without pushing the guide out of the panel.
+    await check('360 px: long feedback is readable with the keyboard at twice the text size', `(() => {
+      __serve(null);
+      const note = $('api-probe-note'), link = $('api-copy').firstElementChild;
+      const style = note.style.fontSize, text = note.textContent, y = link.getBoundingClientRect().top;
+      try {
+        note.style.fontSize = parseFloat(getComputedStyle(note).fontSize) * 2 + 'px';
+        note.textContent = text + 'x'.repeat(160);
+        note.focus({preventScroll:true});
+        note.scrollTop = note.scrollHeight;
+        return document.activeElement === note && note.scrollTop > 0
+          && note.scrollWidth <= note.clientWidth + 1
+          && Math.abs(y - link.getBoundingClientRect().top) <= .5;
+      } finally {
+        note.textContent = text;
+        note.style.fontSize = style;
+      }
+    })()`);
   } finally {
     await evalJs('(__serve(null), 1)').catch(() => {});
     const id = added?.result?.identifier;

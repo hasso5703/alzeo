@@ -990,6 +990,48 @@ class TestThisModel(unittest.TestCase):
         self.assertEqual(r, {'stale':[True, False, False], 'current':[False, False, True],
                              'next':[False, True, True], 'sends':[]})
 
+    def test_copy_the_current_name_without_sending_a_request(self):
+        r = run(self, self.PROBE + r"""
+        const copyName = () => [...$('api-facts').querySelectorAll('.copy-icon')]
+            .find(b => b.getAttribute('aria-label') === 'Copy the model name');
+        serve('ready','old','previous');
+        const mismatch = !!copyName();
+        serve('ready','org/Model.V2-27B');
+        const button = copyName();
+        if (button) button.click();
+        await __settle();
+        feed({engine_info:{error:'read failed'}});
+        const failed = [!!copyName(), $('api-probe').title];
+        serve('stopped');
+        report({mismatch, copied, failed, stopped:!!copyName(), sends});
+        """)
+        self.assertEqual(r['copied'], 'org/Model.V2-27B')
+        self.assertFalse(r['mismatch'] or r['failed'][0] or r['stopped'])
+        self.assertIn('reading', r['failed'][1])
+        self.assertEqual(r['sends'], [])
+
+    def test_keyboard_focus_survives_a_changed_or_missing_name(self):
+        r = run(self, self.PROBE + r"""
+        const pick = label => [...$('api-facts').querySelectorAll('.copy-icon')]
+            .find(b => b.getAttribute('aria-label') === label);
+        const live = () => document.activeElement === pick('Copy the OpenAI API address');
+        serve();
+        pick('Copy the OpenAI API address').focus();
+        feed({engine_info:{error:'read failed'}});
+        const failed = live();
+        serve();
+        const restored = live();
+        pick('Copy the model name').focus();
+        feed({engine_info:{error:'read failed'}});
+        const gone = document.activeElement === $('api-heading');
+        const link = $('api-copy').children[0];
+        link.focus();
+        serve();
+        report({failed, restored, gone, link:link === $('api-copy').children[0] &&
+            document.activeElement === link, sends});
+        """)
+        self.assertEqual(r, {'failed':True,'restored':True,'gone':True,'link':True,'sends':[]})
+
     def test_a_local_check_needs_confirmation_and_pins_the_reviewed_model_without_a_key(self):
         r = run(self, self.PROBE + r"""
         serve('ready','qwen3.8-27b','stock',{keys:true});

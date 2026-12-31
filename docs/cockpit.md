@@ -224,8 +224,9 @@ themes.
   it says so and how to open it, with a certificate it says https, and with client keys
   on it asks for one, as the proxy then refuses any other (the cockpit's own calls, Smoke and
   Decide, go with the key labelled `cockpit`, [clients](clients.md#optional-per-client-identity-v616)).
-  **Test this model** lets you check the text model in the Model row without opening
-  a terminal. Check the name, then choose **Send test**. The cockpit sends one request
+  The copy button in the **Model** row copies just the current text model's name.
+  To check that model without opening a terminal, choose **Test this model**.
+  Check the name, then choose **Send test**. The cockpit sends one request
   through this Spark's proxy. It allows up to 2,048 tokens because some models
   reason before answering. The result appears at the bottom of the screen and
   under the button. The cockpit supplies the key on the Spark. With client keys
