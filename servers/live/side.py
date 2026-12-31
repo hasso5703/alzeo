@@ -205,6 +205,8 @@ async def route(h, text, obs, metric=None):
     # A decision is a fixed label only. The worker always gets the original
     # transcribed instruction. Let the usual chat endpoint resolve uncertainty.
     k = await decider.label(h, text, title, metric)
+    if k == "CLARIFY" and obs.get("agent"):
+        return "STEER", ""
     if k == "CLARIFY" and not obs.get("relay"):
         if sl.lang() in ("fr", "en"):
             # the person can say who it is for: a sentence that names its voice goes to it
@@ -233,10 +235,20 @@ async def route(h, text, obs, metric=None):
         if alt not in ("MUET", "VOIX", "MUET+STEER", "VOIX+STEER", "STEER"):
             raise ValueError("voice mode")
         k = alt
+    if obs.get("agent"):
+        # Named, OpenCode gets the sentence as said: only a stop, a pause, a change of voice or a later job keep their
+        # handling; questions and corrections go to it too, and nothing is composed here
+        if k in ("ARRET", "PAUSE", "MUET", "VOIX", "MUET+STEER", "VOIX+STEER", "QUEUE"):
+            return k, ""
+        return "STEER", ""
     if obs.get("relay"):
-        # Spoken to by name, the relay answers itself: nothing goes to OpenCode.
+        # Spoken to by name, the relay answers itself: nothing goes to OpenCode, and work said to it is told so.
         k = {"MUET+STEER": "MUET", "VOIX+STEER": "VOIX"}.get(k, k)
-        if k in ("STEER", "BOTH", "QUEUE", "CLARIFY", None):
+        if k in ("STEER", "BOTH", "QUEUE"):
+            return "QUESTION", sl.tr(
+                "Je ne transmets pas ce qu’on me dit à moi. Pour qu’OpenCode le fasse, commence ta phrase par « OpenCode »."
+            )
+        if k in ("CLARIFY", None):
             k = "QUESTION"
     if k in ("MEM", "QUESTION"):
         # The following operations cannot send a task, change mode or cancel.

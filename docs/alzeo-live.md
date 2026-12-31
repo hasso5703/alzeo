@@ -58,8 +58,9 @@ The page updates by itself once the rule is in place. The second rule serves the
 **Agent** tab, which looks for its relay on the next port. The rules answer only
 on your tailnet, not on the internet ([Tailscale Serve](https://tailscale.com/kb/1312/serve)),
 and stay after a restart ([`tailscale serve --bg`](https://tailscale.com/kb/1242/tailscale-serve)).
-The button signs you in on the new address with a one-time code, valid for
-10 minutes, which the page removes from the address.
+The button opens the new address with a one-time sign-in code, valid for
+10 minutes, which the page removes from the address and fills in: press
+**Enter the cockpit** once. That session ends when the one you started from ends.
 
 - HTTPS certificates must be enabled on your tailnet. If they are not, the
   command prints a link to enable them, for a tailnet Owner, Admin or Network
@@ -174,11 +175,14 @@ A correction cannot undo an action that already ran.
 To choose the voice, name it first. “OpenCode, check the footer too” goes to
 OpenCode. “Relay, what are you doing?” (“Relais, …” in French) stays with the
 relay, which answers itself and passes nothing on, as does a sentence that asks
-not to pass it on. Other sentences are routed by Live. With each new request,
+not to pass it on; work said to the relay gets the reply that it is not passed
+on. “Relay, tell OpenCode to…” goes to OpenCode. “OpenCode, stop the task”
+still stops the task. Other sentences are routed by Live. With each new request,
 OpenCode also receives your latest exchanges with the relay.
 
 To listen without being heard, select **Mute mic**, or press **M** on a
 computer. Live keeps talking and hears nothing until you select **Turn mic on**.
+A sentence cut by the switch is dropped, not sent.
 
 When OpenCode requests permission, read the action on screen and select
 **Allow once** or **Deny**. Saying “yes” does not grant permission.

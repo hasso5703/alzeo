@@ -26,8 +26,12 @@ line, and every command fits its box. See [Connecting from another device](docs/
 
 The new address asks you to sign in again, as cookies belong to one address.
 The HTTPS and localhost links now carry a one-time sign-in code, valid for
-10 minutes: the new page signs in by itself and removes the code from the
-address. For NVIDIA Sync and a tunnel, Live shows a code to type. Live also
+10 minutes: the new page removes it from the address and fills it in, and one
+press of **Enter the cockpit** signs you in. That session ends when the one you
+drew the code from ends (a 12-hour session stays a 12-hour one). A browser
+already signed in there spends the code unused. For NVIDIA Sync and a tunnel,
+Live shows a code to type. Codes drawn this way never push out one drawn in a
+terminal. Live also
 tells an unreadable Tailscale state from a stopped one, ignores Serve rules
 left under a former machine name, and says when any Serve rule makes the
 cockpit public.
@@ -38,8 +42,12 @@ Live answers with two voices on the same Nano: OpenCode, which acts, and a
 relay, which answers quickly and does nothing. A sentence that starts with
 “OpenCode” now always goes to OpenCode. One that starts with “Relay” (“Relais”
 in French), or that asks not to pass it on, stays with the relay, which answers
-itself and sends nothing to OpenCode. Other sentences are routed as before.
-When Live cannot tell whom a sentence is for, it says how to name the voice.
+itself and sends nothing to OpenCode; work said to it gets the reply that it is
+not passed on, and how to give it to OpenCode. “Relay, tell OpenCode…” or
+“Relais, transmets-le-lui” goes to OpenCode, and “OpenCode, stop the task” or
+“OpenCode, be quiet” still stops or silences. Other sentences are routed as
+before. When Live cannot tell whom a sentence is for, it says how to name the
+voice.
 
 - OpenCode knows that the recent exchanges above a request are added by Live,
   not typed by you, and that it has seen them. The relay knows what OpenCode
@@ -57,20 +65,22 @@ When Live cannot tell whom a sentence is for, it says how to name the voice.
 
 During a conversation, **Mute mic** stops Live hearing you while it keeps
 talking. Select **Turn mic on**, or press **M** on a computer, to talk again.
-The session stays open in between.
+A sentence cut by the switch is dropped, never sent half said. The session
+stays open in between, and a reconnection keeps the mic off.
 
 ### End a session left in another tab
 
 When Live is in use in another tab or on another device, it says since when,
 and whether that tab still answers. **End that session** stops it after a
-second press, OpenCode included.
+second press, OpenCode included: only the session it showed, and not while
+that session is switching lanes.
 
 ### Sign-in attempts behind Tailscale Serve
 
 Through a Tailscale Serve address, every device used to share one counter of
 failed sign-ins, so a few wrong keys elsewhere could lock you out for a minute.
-The cockpit now counts them per device, with an overall limit for the Spark's
-loopback address. The **Agent** tab's Serve command now starts with `sudo`, and
+The cockpit now counts them per device, with an overall limit for every
+loopback address of the Spark. The **Agent** tab's Serve command now starts with `sudo`, and
 **Transcription** points to Live's guide when the page cannot use the
 microphone.
 

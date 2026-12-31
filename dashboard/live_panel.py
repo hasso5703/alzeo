@@ -71,6 +71,11 @@ def project_path(value):
         raise Refused("project") from e
 
 
+# A lane switch, from stopping the lane that served to Nano's start: cancelled in its middle, the box would serve
+# nothing until a restore (its own owner may not cancel there either). Live's own start-up after it may be ended.
+SWITCHING = ("stopping", "profile", "starting", "engine", "unit", "prepare", "fetch")
+
+
 def session_id(cp, headers):
     for value in cp.ar.cookie_values(headers.get("Cookie"), "cockpit"):
         if cp.cookie_authed("cockpit=" + value):
@@ -515,7 +520,7 @@ class Live:
         secure context asks for the microphone of the box alone (full false)."""
         return live_reach.reach(self.cp.PORT, max(int(getattr(self.cp, "AGENT_PORT", 0) or 0), 0), here, full)
 
-    def dispatch(self, data, owner, here=None):
+    def dispatch(self, data, owner, here=None, session=None):
         op = data.get("op")
         if op == "info":
             return {
@@ -550,15 +555,25 @@ class Live:
                 self.mark("idle")
             return {"ok": True}
         if op == "signin_code":
-            # for the address the guide opens next (HTTPS, or localhost): the page is signed in and sent its CSRF token
-            code = self.cp.draw_code()
+            # for the address the guide opens next (HTTPS, or localhost): the page is signed in and sent its CSRF token;
+            # the session the code signs in is this one's kind, and ends with it
+            code = self.cp.draw_code(session() if callable(session) else None)
             require(code, "unavailable")
             return {"code": code, "ttl": int(self.cp.CODE_TTL_S)}
+        if op == "spend_code":
+            # a browser already signed in will not use the code its link carried: spent at once, nothing signed in
+            require(isinstance(data.get("code"), str), "bad_request")
+            self.cp.spend_code(data["code"])
+            return {"ok": True}
         if op == "end_other":
             # a signed-in browser ends a session it does not own (its own tab lost, or another device): every session
-            # of the cockpit has the same rights, and the page asks first
+            # of the cockpit has the same rights, and the page asks first. Only the session it was shown (its start,
+            # since: one that started during the 10 s question is no one's to end), and never in the middle of a lane
+            # switch, where its own owner may not cancel either (code review of v1.79.0)
             with self.lock:
                 require(self.active and self.owner and owner != self.owner, "changed")
+                require(data.get("since") == int(self.since or 0), "changed")
+                require(self.stage["stage"] not in SWITCHING, "working")
                 self.stop_requested.set()
                 self.end_requested.set()
             with contextlib.suppress(Exception):
@@ -603,7 +618,14 @@ class Live:
             require(owner and not handler.from_another_site(), "origin")
             if data is not None:
                 here = getattr(handler, "here", None)
-                return handler.send_json(self.dispatch(data, owner, (here() or {}).get("data") if callable(here) else None))
+                return handler.send_json(
+                    self.dispatch(
+                        data,
+                        owner,
+                        (here() or {}).get("data") if callable(here) else None,
+                        lambda: cp.session_of(handler.headers.get("Cookie")),
+                    )
+                )
             with self.lock:
                 require(self.active and self.owner == owner and self.path, "not_ready")
                 sid = self.sid

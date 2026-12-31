@@ -12129,7 +12129,7 @@ LOGIN_LOOPBACK_CAP = 30
 def login_key(peer: str, headers) -> str:
     """Whose failures a sign-in attempt counts against: its address; through this box's loopback with one forwarded
     address (Tailscale Serve writes one, a tunnel none), that address. Another address's header says nothing."""
-    if peer in (ar.LOOPBACK, ar.LOOPBACK6, "::ffff:127.0.0.1"):
+    if is_loopback(peer):
         fwd = (headers.get("X-Forwarded-For") or "").strip()
         if fwd and "," not in fwd:
             try:
@@ -12139,14 +12139,24 @@ def login_key(peer: str, headers) -> str:
     return peer
 
 
+def is_loopback(addr: str) -> bool:
+    """Any loopback address, 127.0.0.2 and ::ffff:127.0.0.1 included (an exact list missed them: security review)."""
+    try:
+        a = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    return (getattr(a, "ipv4_mapped", None) or a).is_loopback
+
+
 def through_loopback(key: str) -> bool:
-    return key in (ar.LOOPBACK, ar.LOOPBACK6, "::ffff:127.0.0.1") or key.startswith("via ")
+    return is_loopback(key) or key.startswith("via ")
 
 
-def make_token(kind: str) -> str:
+def make_token(kind: str, born: int | None = None) -> str:
     # a kept session (30 days) carries a nonce of its own: two sign-ins of the same second made the same token, and the
-    # sign-out of one revoked the other (review of v1.64.3); the other kinds keep their form, and their sessions with it
-    raw = f"{kind}:{int(time.time())}" + (f":{secrets.token_hex(8)}" if kind == "sesl" else "")
+    # sign-out of one revoked the other (review of v1.64.3); the other kinds keep their form, and their sessions with it.
+    # A session born of a code a page drew carries that page's birth (born): it ends when the session that drew it ends.
+    raw = f"{kind}:{int(time.time() if born is None else born)}" + (f":{secrets.token_hex(8)}" if kind == "sesl" else "")
     sig = hmac.new(SESSION_SECRET, raw.encode(), hashlib.sha256).hexdigest()[:32]
     return f"{raw}:{sig}"
 
@@ -12247,12 +12257,27 @@ def write_codes(codes: list) -> bool:
 
 
 CODES_KEEP = 5                 # as dashboard/cockpit-code.py keeps them
+PAGE_KEEP = 3                  # a page's own codes, apart: they never push out a code drawn in a terminal
 
 
-def draw_code() -> str | None:
+def session_of(cookie_header: str | None) -> tuple[str, int, str] | None:
+    """The kind, the birth and the signature of the request's valid session, as cookie_authed reads it."""
+    for v in ar.cookie_values(cookie_header, "cockpit"):
+        for kind, age in (("sess", 12 * 3600), ("sesl", REMEMBER_S)):
+            if check_token(v, kind, max_age=age) and not (kind == "sesl" and revoked(v)):
+                return kind, int(v.split(":")[1]), v.rsplit(":", 1)[-1]
+    return None
+
+
+def draw_code(session: tuple[str, int, str] | None) -> str | None:
     """A sign-in code a signed-in page draws for another address of this cockpit (its HTTPS one, or localhost through
     NVIDIA Sync or a tunnel), so that nobody goes to a terminal for one: eight digits, once, within CODE_TTL_S, written
-    as dashboard/cockpit-code.py writes its own (the same TTL, which take_code reads back as the time it was drawn)."""
+    as dashboard/cockpit-code.py writes its own (the same TTL, which take_code reads back as the time it was drawn). The
+    session it signs in is the drawing one's kind and ends with it (born): a 12-hour session never makes a 30-day one,
+    nor renews itself through codes (security reviews of v1.79.0)."""
+    if not session or DRY_RUN_SHARED:     # a dry run on the box's own folder writes no code: none would sign in
+        return None
+    kind, born, sig = session
     code, now, f = f"{secrets.randbelow(10 ** 8):08d}", time.time(), CONFIG_DIR / CODES_FILE
     try:
         with codes_locked():
@@ -12261,22 +12286,58 @@ def draw_code() -> str | None:
             except Exception:       # any error reading it is no code, as in take_code
                 codes = []
             codes = [c for c in (codes if isinstance(codes, list) else []) if code_entry_end(c, now) is not None]
-            if not write_codes((codes + [{"h": code_hash(code), "exp": now + CODE_TTL_S}])[-CODES_KEEP:]):
+            mine = [c for c in codes if c.get("by") == "page"]
+            theirs = [c for c in codes if c.get("by") != "page"][-CODES_KEEP:]
+            entry = {"h": code_hash(code), "exp": now + CODE_TTL_S, "by": "page", "kind": kind, "born": born}
+            if kind == "sesl":
+                entry["drawer"] = sig     # signed out, that session's codes sign nothing in (as REVOKED holds it)
+            if not write_codes(theirs + (mine + [entry])[-PAGE_KEEP:]):
                 return None
     except OSError:
         return None
-    audit({"kind": "code_drawn", "by": "page"})
+    audit({"kind": "code_drawn", "by": "page", "session": kind})
     return code
 
 
+def spend_code(typed: str) -> bool:
+    """A code a page drew that a browser already signed in will not use: spent at once, as if used (security review:
+    it stayed valid its 10 minutes). Nothing is signed in."""
+    digits = re.sub(r"[\s-]", "", unicodedata.normalize("NFKC", typed or ""))
+    if not re.fullmatch(r"[0-9]{8}", digits):
+        return False
+    want, now, f = code_hash(digits), time.time(), CONFIG_DIR / CODES_FILE
+    try:
+        with codes_locked():
+            try:
+                codes = json.loads(f.read_text()).get("codes", [])
+            except Exception:
+                return False
+            codes = codes if isinstance(codes, list) else []
+            hit = next((c for c in codes if code_entry_end(c, now) is not None
+                        and hmac.compare_digest(c["h"].encode(), want.encode())), None)
+            if hit is None:
+                return False
+            CODES_USED[hit["h"]] = float(hit["exp"])
+            write_codes([c for c in codes if c is not hit and code_entry_end(c, now) is not None])
+            return True
+    except OSError:
+        return False
+
+
 def take_code(typed: str) -> bool:
-    """True when `typed` is a code dashboard/cockpit-code.py gave that is neither used nor expired; it is used up then,
-    and when it cannot be used up (the file not written), it signs nothing in. Expired codes go with any reading."""
+    """True when `typed` is a live code (see take_code_entry), used up then."""
+    return take_code_entry(typed) is not None
+
+
+def take_code_entry(typed: str) -> dict | None:
+    """The entry of the code `typed` when it is neither used nor expired (a code dashboard/cockpit-code.py gave, or one
+    a signed-in page drew); it is used up then, and when it cannot be used up (the file not written), it signs nothing
+    in. Expired codes go with any reading."""
     # the digits as a keyboard of another script types them (full width: NFKC makes them 0 to 9); only 0 to 9 then, as
     # Python's \d takes digits of every script, which hash otherwise and counted as wrong codes (review of v1.64.3)
     digits = re.sub(r"[\s-]", "", unicodedata.normalize("NFKC", typed or ""))
     if not re.fullmatch(r"[0-9]{8}", digits):
-        return False
+        return None
     want, now, f = code_hash(digits), time.time(), CONFIG_DIR / CODES_FILE
     try:
         with codes_locked():
@@ -12287,7 +12348,7 @@ def take_code(typed: str) -> bool:
             # any error reading it is no code: a file 20,000 brackets deep raised RecursionError, which killed the
             # sign-in's thread with no answer (seventh code review of v1.64.3)
             except Exception:
-                return False
+                return None
             # a file another hand wrote: what is no list is no code (a number there killed the sign-in's thread: test of 07/12)
             codes = codes if isinstance(codes, list) else []
             live = []
@@ -12315,12 +12376,12 @@ def take_code(typed: str) -> bool:
                     audit({"kind": "codes_dropped", "codes": len(worn), "wrong_codes": len(CODE_FAILS)})
             keep = [c for c in live if c is not hit]
             if len(keep) != len(codes) and not write_codes(keep) and hit is not None:
-                return False
+                return None
             if hit is not None:
                 CODES_USED[hit["h"]] = float(hit["exp"])
-            return hit is not None
+            return hit
     except OSError:
-        return False
+        return None
 
 
 def drop_codes() -> bool:
@@ -12900,22 +12961,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
             by_key = bool(expected) and any(hmac.compare_digest(v.encode("utf-8", "replace"), expected.encode())
                                             for v in (key, code) if v)
             via = {"via": who[4:]} if who != ip else {}
-            if not (by_key or take_code(code or key)):
+            entry = None if by_key else take_code_entry(code or key)
+            # a page's code signs in as the session that drew it did, and ends when that one ends (security reviews of
+            # v1.79.0: the link made a 30-day session of a 12-hour one, renewable through codes)
+            born = entry.get("born") if entry and entry.get("by") == "page" else None
+            lasting = REMEMBER_S if entry and entry.get("kind") == "sesl" else 12 * 3600
+            if entry and entry.get("by") == "page" and not (
+                isinstance(born, int) and not isinstance(born, bool) and 0 <= now - born < lasting - 60
+                and not (entry.get("kind") == "sesl" and entry.get("drawer") in REVOKED)
+            ):
+                entry = None
+            if not (by_key or entry):
                 audit({"kind": "login_fail", "ip": ip, **via})
                 return self.send_json({"error": "bad key"}, 403)
             remember = isinstance(body, dict) and body.get("remember") is True
+            if born is not None:
+                remember = entry.get("kind") == "sesl"
             audit({"kind": "login", "ip": ip, **via, "by": "key" if by_key else "code", "kept": remember})
             with LOGIN_LOCK:
                 try:
                     LOGIN_FAILS[who].remove(now)
                 except (KeyError, ValueError):
                     pass
-            tok = make_token("sesl" if remember else "sess")
+            tok = make_token("sesl" if remember else "sess", born)
             body = json.dumps({"ok": True}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Set-Cookie", session_cookie(tok, max_age=REMEMBER_S if remember else None))
+            kept = (REMEMBER_S - int(now - born) if born is not None else REMEMBER_S) if remember else None
+            self.send_header("Set-Cookie", session_cookie(tok, max_age=kept))
             self.end_headers()
             self.wfile.write(body)
             return

@@ -42,21 +42,39 @@ if (notice) {
   }, 0);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', say); else say();
 }
-// A code the link carried (Alzeo Live's guide draws one for the HTTPS address it opens, v1.79.0): used at once, kept 30
-// days on this browser as the person who followed it is already signed in elsewhere, and out of the address before
-// anything else, so that neither the history nor a screenshot keeps it.
+// A code the link carried (Alzeo Live's guide draws one for the address it opens, v1.79.0): out of the address at once,
+// so that neither the history nor a screenshot keeps it. A browser already signed in here (its cookie, SameSite=Strict,
+// is not sent on the guide's jump from another address) spends it and opens the cockpit. Else it waits in its field
+// for one press, never sent by itself: a page of another site could open this address with wrong codes, and lock the
+// sign-in or spend the live codes (security review). The session it opens is the one that drew it, and ends with it:
+// the 30-day checkbox comes back once the field holds anything else, or the code failed.
 const carried = /(?:^#|&)code=([0-9]{8})(?=&|$)/.exec(location.hash);
 if (carried) {
   const view = location.hash.slice(1).split('&').filter(p => !p.startsWith('code=')).join('&');
   history.replaceState(null, '', location.pathname + (view ? '#' + view : ''));
+  const keep = on => { const r = document.getElementById('r'); if (r) r.closest('label').hidden = !on; };
+  const fill = () => {
+    const c = document.getElementById('c');
+    c.value = carried[1];
+    keep(false);
+    c.addEventListener('input', () => keep(c.value.trim() !== carried[1]));
+    document.getElementById('f').addEventListener('submit', () => setTimeout(() => {
+      if (document.getElementById('e').textContent && !/link/.test(document.getElementById('e').textContent)) keep(true);
+    }, 600));
+    document.getElementById('e').textContent = 'Sign-in code from the link: press Enter the cockpit.';
+    document.querySelector('#f button[type=submit]').focus();
+  };
   (async () => {
-    const e = document.getElementById('e');
     try {
-      const r = await fetch('/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                                           body: JSON.stringify({code: carried[1], remember: true})});
-      if (r.ok) { if (location.pathname === '/') location.reload(); else location.href = '/' + location.hash; return; }
-      e.textContent = r.status === 429 ? 'Too many attempts, wait a minute.'
-                    : 'The link\u2019s code no longer works (used, older than 10 minutes, or the cockpit restarted): sign in below.';
-    } catch { e.textContent = 'Cockpit unreachable.'; }
+      const r = await fetch('/api/csrf', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+      if (r.ok) {
+        const token = (await r.json()).token;
+        await fetch('/api/live', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                  body: JSON.stringify({op: 'spend_code', code: carried[1], csrf: token})}).catch(() => {});
+        location.replace('/' + (view ? '#' + view : ''));
+        return;
+      }
+    } catch { /* not signed in here, or the cockpit is out of reach: the field below */ }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fill); else fill();
   })();
 }

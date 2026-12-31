@@ -180,6 +180,33 @@ class SocketTurns(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.worker.done())
         self.assertTrue(self.room.speaking)
 
+    async def test_the_mic_switch_drops_a_cut_sentence_and_learns_no_silence(self):
+        # the page's switch: a sentence it cut is never sent half said, and its silent frames reach no detector
+        frames = []
+
+        async def frame(data, playing):
+            frames.append(data)
+
+        self.room.listener.frame = frame
+        self.room.listener.clear = mock.AsyncMock()
+        self.socket.send(b"\x01" * 1024)
+        await wait_for(lambda: len(frames) == 1)
+        await self.room.mic("speech", play=False)   # a sentence begins: the turn holds Live's speech
+        self.room.listener.active = True
+        self.socket.send("mic:off")
+        await wait_for(lambda: self.room.mic_off)
+        self.room.listener.clear.assert_awaited_once()
+        # its turn freed, as a detach frees it: Live may speak again, and the page clears the draft
+        self.assertFalse(self.room.finals.hearing)
+        self.assertEqual(self.socket.sent[-1]["k"], "ignored")
+        self.assertIs(self.socket.sent[-1].get("listening"), False)
+        self.socket.send(b"\x00" * 1024)
+        self.socket.send("mic:on")
+        await wait_for(lambda: not self.room.mic_off)
+        self.socket.send(b"\x02" * 1024)
+        await wait_for(lambda: len(frames) == 2)
+        self.assertEqual(frames, [b"\x01" * 1024, b"\x02" * 1024])
+
     async def test_confirmation_and_audio_controls_during_slow_final(self):
         ready = asyncio.Event()
 

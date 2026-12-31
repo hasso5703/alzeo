@@ -526,16 +526,39 @@ class DispatchTests(LiveCase):
 
     def test_another_browser_may_end_a_session_it_does_not_own(self):
         self.activate("alice", stage="ready", path=SOCK)
+        self.live.since = 1798745400.7
         self.cp.audit = mock.Mock()
+        shown = {"op": "end_other", "since": 1798745400}
         with self.assertRaisesRegex(*refused("changed")):
-            self.live.dispatch({"op": "end_other"}, "alice")      # its owner ends it its own way
+            self.live.dispatch(shown, "alice")      # its owner ends it its own way
+        # only the session the page showed: one that started during the question is no one's to end
+        for since in (None, 1798745399, "1798745400"):
+            with self.subTest(since=since), self.assertRaisesRegex(*refused("changed")):
+                self.live.dispatch({"op": "end_other", "since": since}, "bob")
         self.assertFalse(self.live.end_requested.is_set())
-        self.assertEqual(self.live.dispatch({"op": "end_other"}, "bob"), {"ok": True})
+        self.assertEqual(self.live.dispatch(shown, "bob"), {"ok": True})
         self.assertTrue(self.live.end_requested.is_set() and self.live.stop_requested.is_set())
         self.cp.audit.assert_called_once_with({"kind": "live_end_other"})
         self.live.active = False
         with self.assertRaisesRegex(*refused("changed")):
-            self.live.dispatch({"op": "end_other"}, "bob")
+            self.live.dispatch(shown, "bob")
+
+    def test_another_browser_never_ends_a_session_in_the_middle_of_its_lane_switch(self):
+        # its owner may not cancel there either: the production lane would stay stopped (code review of v1.79.0)
+        self.activate("alice")
+        self.live.since = 1798745400.7
+        shown = {"op": "end_other", "since": 1798745400}
+        for stage in panel.SWITCHING:
+            self.live.mark(stage)
+            with self.subTest(stage=stage), self.assertRaisesRegex(*refused("working")):
+                self.live.dispatch(shown, "bob")
+        self.assertFalse(self.live.stop_requested.is_set())
+        # Live's own start-up after the switch (its workers can wait minutes): ended at serve's next check
+        for stage in ("integrity", "asr", "install"):
+            self.live.mark(stage)
+            self.live.stop_requested.clear()
+            with self.subTest(stage=stage):
+                self.assertEqual(self.live.dispatch(shown, "bob"), {"ok": True})
 
     def test_control_requires_owner_and_current_session(self):
         self.activate("alice", stage="checking")

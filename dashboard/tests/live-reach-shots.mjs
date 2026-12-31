@@ -414,24 +414,41 @@ if (!ONLY.size || ONLY.has('code-link')) {
   const tab = (m, p = {}) => send(m, p, fs);
   await tab('Runtime.enable'); await tab('Page.enable');
   await tab('Page.navigate', { url: `${base}/#live&code=${drawn.code}` });
+  // the sign-in page takes the code from the link into its field, out of the address, and waits for one press
+  let filled = null;
+  for (const t0 = Date.now(); Date.now() - t0 < 15000; await sleep(200)) {
+    const r = await tab('Runtime.evaluate', { expression: `JSON.stringify({ code: (document.getElementById('c') || {}).value, href: location.href,
+      kept: !!document.getElementById('r') && !document.getElementById('r').closest('label').hidden })`, returnByValue: true });
+    filled = JSON.parse(r.result?.result?.value || '{}');
+    if (filled.code === drawn.code) break;
+  }
+  if (filled?.code !== drawn.code) problems.push(`the code was not put in its field: ${JSON.stringify(filled)}`);
+  if (/code=/.test(filled?.href || '')) problems.push(`the code stayed in the address: ${filled.href}`);
+  if (filled?.kept) problems.push('the 30-day checkbox is offered for a code that signs in as the session that drew it');
+  // nothing went by itself: the code still signs in once pressed
+  await tab('Runtime.evaluate', { expression: "document.querySelector('#f button[type=submit]').click()" });
   let landed = null;
   for (const t0 = Date.now(); Date.now() - t0 < 15000; await sleep(200)) {
     const r = await tab('Runtime.evaluate', { expression: 'JSON.stringify({ view: document.body && document.body.dataset.view, href: location.href })', returnByValue: true });
     landed = JSON.parse(r.result?.result?.value || '{}');
     if (landed.view === 'live') break;
   }
-  if (landed?.view !== 'live') problems.push(`a fresh browser did not land on Live: ${JSON.stringify(landed)}`);
-  if (/code=/.test(landed?.href || '')) problems.push(`the code stayed in the address: ${landed.href}`);
+  if (landed?.view !== 'live') problems.push(`one press did not land on Live: ${JSON.stringify(landed)}`);
   await send('Target.closeTarget', { targetId: fresh });
   await send('Target.disposeBrowserContext', { browserContextId });
   const again = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: drawn.code }) });
   if (again.status !== 403) problems.push(`the code signed in twice (${again.status})`);
-  // a browser already signed in: the code goes out of the address, the view is Live
+  // a browser already signed in: the code goes out of the address, spent, and the view is Live
+  const csrf2 = (await (await fetch(`${base}/api/csrf`, { method: 'POST', headers, body: '{}' })).json()).token;
+  const unused = (await (await fetch(`${base}/api/live`, { method: 'POST', headers, body: JSON.stringify({ op: 'signin_code', csrf: csrf2 }) })).json()).code;
   const tab2 = await openTab(DEVICES.mac, 'mac');
-  await cdp('Page.navigate', { url: `${base}/#live&code=12345678` });
+  await cdp('Page.navigate', { url: `${base}/#live&code=${unused}` });
   await waitFor(`document.body && document.body.dataset.view === 'live'`, 10000);
   const signed = JSON.parse(await evalJs(`JSON.stringify({ view: document.body.dataset.view, href: location.href })`));
   if (signed.view !== 'live' || /code=/.test(signed.href)) problems.push(`signed in already: ${JSON.stringify(signed)}`);
+  await sleep(800);
+  const late = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: unused }) });
+  if (late.status !== 403) problems.push(`the code a signed-in browser dropped still signs in (${late.status})`);
   await send('Target.closeTarget', { targetId: tab2 });
   report.push({ case: 'code-link', device: 'mac', why: 'the sign-in code carried by the link', ok: !problems.length, problems, text: '' });
   CASES.push({ name: 'code-link' });
@@ -444,7 +461,7 @@ function micFixture(lang) {
   // the page speaks the running session's language: its voice says it
   window.__status = { active: true, session: 'fixture-mic', stage: 'ready', voice: lang === 'en' ? 'af_heart' : 'ff_siwis',
     room: { attached: false, closing: false } };
-  const frames = window.__frames = { loud: 0, quiet: 0 };
+  const frames = window.__frames = { loud: 0, quiet: 0 }, said = window.__said = [];
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
     getUserMedia: async () => {
       const ctx = new AudioContext({ sampleRate: 16000 }), tone = ctx.createOscillator(), out = ctx.createMediaStreamDestination();
@@ -463,7 +480,8 @@ function micFixture(lang) {
         this.onmessage?.({ data: JSON.stringify({ k: 'ready' }) });
       }, 60);
     }
-    send(d) { if (typeof d === 'string') return; frames[new Int16Array(d).some(v => v !== 0) ? 'loud' : 'quiet']++; }
+    send(d) { if (typeof d === 'string') { if (d.startsWith('mic:')) said.push(d); return; }
+      frames[new Int16Array(d).some(v => v !== 0) ? 'loud' : 'quiet']++; }
     close() { this.readyState = 3; }
   };
 }
@@ -498,7 +516,9 @@ if (!ONLY.size || ONLY.has('mic-switch')) {
     let f = await counted(); seen = await look();
     if (f.loud !== 0 || f.quiet < 15) problems.push(`off: ${f.loud} loud and ${f.quiet} silent frames`);
     if (seen.label !== fr.unmute || !seen.off) problems.push(`off: label ${seen.label}`);
-    if (seen.state !== fr.state || !seen.info.includes(fr.info) || seen.said !== fr.said) problems.push(`off: ${JSON.stringify(seen)}`);
+    // announced once: by the status line when Live is idle (its role is status), else by the switch's own line
+    if (seen.state !== fr.state || !seen.info.includes(fr.info) || ![fr.said, ''].includes(seen.said)
+        || (seen.said === '') !== (seen.state === fr.state)) problems.push(`off: ${JSON.stringify(seen)}`);
     if (d.mobile === / M\.$/.test(seen.info)) problems.push(`the M key ${d.mobile ? 'offered on a phone' : 'not said'}: ${seen.info}`);
     await capture(join(OUT, `mic-switch-${dn}-off.png`), d);
     await cdp('Emulation.setDeviceMetricsOverride', { width: d.w, height: d.h, deviceScaleFactor: d.dpr, mobile: d.mobile });
@@ -511,11 +531,20 @@ if (!ONLY.size || ONLY.has('mic-switch')) {
       await key(0); await sleep(300);
       f = await counted(); seen = await look();
       if (seen.off || seen.label !== fr.mute || f.loud < 15) problems.push(`M: ${JSON.stringify(seen)}`);
+      // never behind a window: History open, M does nothing
+      await evalJs(`(${q('#archive')}.showModal(), true)`); await sleep(200);
+      await key(0); await sleep(300);
+      if ((await look()).off) problems.push('M switched the mic behind the History window');
+      await evalJs(`(${q('#archive')}.close(), true)`);
     } else {
       await evalJs(`${q('#mic-toggle')}.click(), true`); await sleep(300);
       f = await counted();
       if (f.loud < 15) problems.push(`on again: ${f.loud} loud frames`);
     }
+    // the Spark is told each change, after the "ready" that opened the session
+    const told = await evalJs('JSON.stringify(window.__said)');
+    const want = d.mobile ? '["mic:on","mic:off","mic:on"]' : '["mic:on","mic:off","mic:on"]';
+    if (told !== want) problems.push(`told the Spark ${told}`);
     await send('Target.closeTarget', { targetId: tab });
     report.push({ case: 'mic-switch', device: dn, why: 'the person mutes and unmutes the mic in a running session', ok: !problems.length, problems, text: '' });
   }

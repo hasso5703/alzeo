@@ -78,23 +78,38 @@ class Route(unittest.IsolatedAsyncioTestCase):
                 fallback.assert_not_called()
 
     async def test_said_to_the_relay_it_answers_and_passes_nothing_on(self):
-        # named, the relay answers what a classifier would have sent to OpenCode, or found unclear
-        for first, second in [
-            (("STEER", 0.9), ("STEER", 0.9)),
-            (("QUEUE", 0.9), ("QUEUE", 0.9)),
-            (("BOTH", 0.95), ("BOTH", 0.95)),
-            (("INFO", 0.46), ("QUESTION", 0.62)),  # unclear: CLARIFY without the name
+        # work said to the relay is told how to reach OpenCode; an unclear sentence is answered
+        not_sent = "Je ne transmets pas ce qu’on me dit à moi. Pour qu’OpenCode le fasse, commence ta phrase par « OpenCode »."
+        for first, second, want in [
+            (("STEER", 0.9), ("STEER", 0.9), not_sent),
+            (("QUEUE", 0.9), ("QUEUE", 0.9), not_sent),
+            (("BOTH", 0.95), ("BOTH", 0.95), not_sent),
+            (("INFO", 0.46), ("QUESTION", 0.62), "Je réponds moi-même."),  # unclear: CLARIFY without the name
         ]:
             with (
                 self.subTest(first=first),
                 mock.patch.object(quick.decider, "choose", return_value=first),
                 mock.patch.object(quick.decider, "infer", return_value=second),
                 mock.patch.object(quick.sl, "lang", return_value="fr"),
-                mock.patch.object(side, "query", return_value="Je réponds moi-même.") as query,
+                mock.patch.object(side, "query", return_value="Je réponds moi-même."),
             ):
                 kind, answer = await side.route(None, "Relais, tu fais quoi ?", {"relay": True})
-                self.assertEqual((kind, answer), ("QUESTION", "Je réponds moi-même."))
-                self.assertIs(query.await_args.args[1], side.VOICE)
+                self.assertEqual((kind, answer), ("QUESTION", want))
+
+    async def test_said_to_opencode_only_a_stop_or_a_silence_keeps_its_handling(self):
+        for first, want in [
+            (("ARRET", 0.95), "ARRET"), (("PAUSE", 0.95), "PAUSE"), (("MUET", 0.95), "MUET"),
+            (("QUEUE", 0.95), "QUEUE"), (("INFO", 0.95), "STEER"), (("QUESTION", 0.95), "STEER"),
+            (("INFO", 0.46), "STEER"),  # unclear: CLARIFY without the name
+        ]:
+            with (
+                self.subTest(first=first),
+                mock.patch.object(quick.decider, "choose", return_value=first),
+                mock.patch.object(quick.decider, "infer", return_value=("QUESTION", 0.62)),
+                mock.patch.object(quick.sl, "lang", return_value="fr"),
+                mock.patch.object(side, "query", side_effect=AssertionError("composed")),
+            ):
+                self.assertEqual(await side.route(None, "OpenCode, regarde.", {"agent": True}), (want, ""))
 
     async def test_status_question_without_a_change(self):
         with (

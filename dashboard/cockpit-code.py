@@ -114,7 +114,9 @@ def main() -> int:
                 codes = []
             # entry by entry, as the cockpit reads them: one bad entry wiped every live code (second code review)
             codes = [c for c in (codes if isinstance(codes, list) else []) if code_entry_end(c, now) is not None]
-            codes = (codes + [{"h": code_hash(code), "exp": now + TTL_S}])[-KEEP:]
+            # the five last drawn here; codes a signed-in page drew (by: page) are counted apart, and kept
+            page = [c for c in codes if c.get("by") == "page"]
+            codes = page + ([c for c in codes if c.get("by") != "page"] + [{"h": code_hash(code), "exp": now + TTL_S}])[-KEEP:]
             fd, tmp = tempfile.mkstemp(prefix="cockpit-codes.", dir=cfg)
             with os.fdopen(fd, "w") as fh:
                 json.dump({"codes": codes}, fh)

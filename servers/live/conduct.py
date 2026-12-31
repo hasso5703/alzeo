@@ -14,6 +14,10 @@ import address
 from cues import Cues, THINK_AFTER
 
 
+# Work said to the relay: the relay never acts nor passes it on.
+NOT_SENT = "Je ne transmets pas ce qu’on me dit à moi. Pour qu’OpenCode le fasse, commence ta phrase par « OpenCode »."
+
+
 def assent(txt):
     """Recognize a bare response to a pending prompt, never a new command.
 
@@ -193,7 +197,7 @@ class TurnOrder:
 
 class Conduct:
     def setup(self):
-        self.asked_until = 0.0  # the relay's last answer asked something: a bare "oui" may answer it
+        self.last_visible = ""  # what the task before wrote last: its question may still wait for a yes
         self.cues = Cues()
         self.synthesizing = False
         self.progress = {}
@@ -428,12 +432,22 @@ class Conduct:
             + clip(safe(answer), 520)
         )
         self.mem.add("oral", pair)
-        if answer.rstrip().endswith("?"):
-            self.asked_until = time.monotonic() + 30
         if not current:
             return
+        self.asked_seq, self.asked_text = self.seq, answer
         self.reference_questions = (self.reference_questions + [clip(safe(txt), 380)])[-3:]
         self.recent_side = (self.recent_side + [pair])[-3:]
+
+    def awaits_answer(self):
+        """A question that a bare "oui" may answer: the relay's, in its answer to the turn before; or at the end of what
+        OpenCode wrote, in this task, or in the one that ended with no turn since (its question still on screen). A
+        question ends a sentence ("?" then a space or the end): a "?" inside a link asks nothing."""
+        asked = lambda text: bool(re.search(r"\?(?=\s|$)", (text or "")[-300:]))
+        return (
+            (getattr(self, "asked_seq", -1) == self.seq and asked(getattr(self, "asked_text", "")))
+            or asked(self.job.visible if self.job and self.job.running else "")
+            or (getattr(self, "last_visible_seq", -1) == self.seq and asked(getattr(self, "last_visible", "")))
+        )
 
     def share(self, references):
         """Live gives OpenCode the relay's latest exchanges with a request: noted, so that the relay can say what OpenCode
@@ -475,6 +489,7 @@ class Conduct:
 
     async def permission_reply(self, sid, txt, t):
         """A permission can also open while the router is running."""
+        txt = address.bare(txt)
         if (assent(txt) or norm(txt) in sl.NO[sl.lang()]) and any(
             not c.done()
             for c, _ in getattr(getattr(self.ag, "approvals", None), "open", {}).values()
@@ -625,6 +640,24 @@ class Conduct:
         if not txt.strip() or self.dead:
             return
         t = time.monotonic()
+        # "Hmm", or "ouais" while OpenCode works: nothing to answer and nothing to pass on. Read before the turn moves
+        # on: a reply on its way, or speaking, stays this turn's and is heard (it was cut, and never spoken). A pending
+        # stop question stays open, its deadline unchanged.
+        working = bool(self.job and self.job.running and self.busy and self.job.cancel == self.cancel)
+        approving = any(
+            not c.done() for c, _ in getattr(getattr(self.ag, "approvals", None), "open", {}).values()
+        )
+        if (
+            self.form is None
+            and not self.expired_field
+            and not approving
+            and address.backchannel(
+                address.bare(txt), working and not self.confirm and not self.awaits_answer()
+            )
+        ):
+            self.deliver_deferred(self.seq, t)
+            await self.say("ignored")
+            return
         self.seq += 1
         sid = self.seq
         self.playback.new_turn(sid)
@@ -640,34 +673,10 @@ class Conduct:
             stats=stats,
             listening=self.recognizing and self.listener.active,
         )
-        if action(txt) == "cancel":
+        plain = address.bare(txt)
+        if action(plain) == "cancel":
             self.playback.interrupt(False)
             await self.cancel_job(sid, t)
-            return
-        working = bool(self.job and self.job.running and self.busy and self.job.cancel == self.cancel)
-        approving = any(
-            not c.done() for c, _ in getattr(getattr(self.ag, "approvals", None), "open", {}).values()
-        )
-        if (
-            self.form is None
-            and not self.expired_field
-            and not approving
-            and address.backchannel(
-                txt,
-                working
-                and not self.confirm
-                and time.monotonic() > self.asked_until
-                # a bare "oui" may answer what OpenCode just asked in its text
-                and not (self.job.visible or "").rstrip().endswith("?"),
-            )
-        ):
-            # "Hmm", or "ouais" while OpenCode works: nothing to answer and nothing to pass on. A pending stop question
-            # stays open, its deadline unchanged.
-            self.deliver_deferred(sid, t)
-            await self.receipt(sid, tr("Vu par la voix · aucun envoi"))
-            if self.job and self.job.running:
-                self.job.voice = sid
-            await self.final(sid)
             return
         # A spoken confirmation can answer our own stop prompt. It is
         # never forwarded as an OpenCode permission decision.
@@ -675,7 +684,7 @@ class Conduct:
             job, deadline = self.confirm
             self.confirm = None
             valid = job is self.job and job.running and time.monotonic() < deadline
-            if not valid and (assent(txt) or norm(txt) in sl.NO[sl.lang()]):
+            if not valid and (assent(plain) or norm(plain) in sl.NO[sl.lang()]):
                 await self.receipt(sid, tr("Voix · sans envoi"))
                 await self.immediate(
                     sid,
@@ -685,15 +694,15 @@ class Conduct:
                 await self.final(sid)
                 return
             if valid:
-                if norm(txt) in sl.YES[sl.lang()]:
+                if norm(plain) in sl.YES[sl.lang()]:
                     await self.cancel_job(sid, t)
                     return
-                if norm(txt) in sl.NO[sl.lang()]:
+                if norm(plain) in sl.NO[sl.lang()]:
                     await self.say("note", text=tr("Le travail continue"))
                     job.voice = sid
                     await self.final(sid)
                     return
-                if assent(txt):
+                if assent(plain):
                     # Keep the original deadline. A hesitant reply must not
                     # extend the question or create a new worker request.
                     self.confirm = (job, deadline)
@@ -788,6 +797,12 @@ class Conduct:
         to = address.addressee(txt) if self.form is None else None
         if to == "agent":
             front_hint = None
+        elif to == "relay" and front_hint == "WORK" and not working:
+            # work said to the relay: it never acts nor passes it on, and says how to give it to OpenCode
+            await self.receipt(sid, tr("Voix · sans envoi"))
+            await self.immediate(sid, tr(NOT_SENT), t)
+            await self.final(sid)
+            return
         elif to == "relay" and front_hint not in ("CHAT", "REMEMBER", "STATUS", "DEVICE", "AUDIO"):
             front_hint = "CHAT"
         if front_hint and not self.form:
@@ -872,6 +887,7 @@ class Conduct:
                     "conversation": list(self.mem.oral),
                     "signal": self.last_audio,
                     "relay": to == "relay",
+                    "agent": to == "agent",
                 }
 
                 async def reading():
@@ -893,16 +909,23 @@ class Conduct:
                     if sid == self.seq
                     else None
                 )
+                if to == "agent":
+                    obs["aside"] = None  # nothing said before a sentence that goes to OpenCode as said
                 obs["lookup"] = lambda: (
                     self.cues.schedule(self, job, "lookup", 0.24, txt) if sid == self.seq else None
                 )
-                if to == "agent":
-                    kind, answer = "STEER", ""  # named, OpenCode gets it as it was said
-                else:
-                    kind, answer = await side.route(self.h, txt, obs, metric)
+                # named, OpenCode gets it as said (side.route keeps a stop, a pause or a change of voice); said to the
+                # relay, it is answered and never passed on
+                kind, answer = await side.route(self.h, txt, obs, metric)
                 if to == "relay" and kind in ("STEER", "BOTH", "QUEUE", "CLARIFY"):
-                    # side.route already answers instead; never pass on a sentence said to the relay
-                    kind, answer = "QUESTION", tr("Je n’ai pas de réponse sûre à ça.")
+                    kind, answer = "QUESTION", tr(NOT_SENT)
+                if to == "agent" and (
+                    kind not in ("ARRET", "PAUSE", "MUET", "VOIX", "MUET+STEER", "VOIX+STEER", "QUEUE")
+                    # a long sentence that starts by stopping something is a correction ("OpenCode, arrête de toucher au
+                    # CSS, regarde le footer"): OpenCode gets it; a short one ("OpenCode, arrête") asks to stop
+                    or (kind == "ARRET" and len(address.bare(txt).split()) > 3)
+                ):
+                    kind, answer = "STEER", ""
                 if self.dead or cancel != self.cancel:
                     return
                 self.searching.discard(sid)
@@ -1388,6 +1411,7 @@ class Conduct:
                     {norm(x["label"]) for x in choices or []},
                 )
                 self.form = None
+            self.last_visible, self.last_visible_seq = job.visible or "", self.seq
             if job.success and job.visible and job.calls.serial:
                 self.recent_work = {
                     "instruction": clip(safe(job.text), 224),

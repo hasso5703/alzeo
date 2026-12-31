@@ -383,27 +383,89 @@ class Login(Base):
                 self.req("POST", "/api/login", {"key": "wrong"}, headers={"X-Forwarded-For": value} if value else {})
             self.assertEqual(self.req("POST", "/api/login", {"key": API_KEY})[0], 429, value)
 
-    def test_a_signed_in_page_draws_a_code_that_signs_in_once(self):
-        # Alzeo Live's guide carries it in the HTTPS link, or shows it for localhost: nobody goes to a terminal for one.
+    def draw(self, cookie):
         # The Live panel finds the cockpit in sys.modules, where the running one is (__main__) and this test's copy is not
         if sys.modules.setdefault(self.cp.__name__, self.cp) is self.cp:
             self.addCleanup(sys.modules.pop, self.cp.__name__, None)
-        cookie = self.login()
-        token = self.csrf(cookie)
-        st, _, data = self.req("POST", "/api/live", {"op": "signin_code", "csrf": token}, cookie=cookie)
+        st, _, data = self.req("POST", "/api/live", {"op": "signin_code", "csrf": self.csrf(cookie)}, cookie=cookie)
         self.assertEqual(st, 200, data)
         reply = json.loads(data)
         self.assertRegex(reply["code"], r"^[0-9]{8}$")
         self.assertEqual(reply["ttl"], 600)
-        st, hdrs, _ = self.req("POST", "/api/login", {"code": reply["code"], "remember": True})
+        return reply["code"]
+
+    def test_a_signed_in_page_draws_a_code_that_signs_in_once(self):
+        # Alzeo Live's guide carries it in the HTTPS link, or shows it for localhost: nobody goes to a terminal for one
+        cookie = self.login()
+        code = self.draw(cookie)
+        st, hdrs, _ = self.req("POST", "/api/login", {"code": code, "remember": True})
         self.assertEqual(st, 200)
-        self.assertIn("Max-Age", hdrs.get("Set-Cookie", ""))
-        self.assertEqual(self.req("POST", "/api/login", {"code": reply["code"]})[0], 403, "a code signed in twice")
+        self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403, "a code signed in twice")
         # no session, or no CSRF token: no code
+        token = self.csrf(cookie)
         self.assertEqual(self.req("POST", "/api/live", {"op": "signin_code", "csrf": token})[0], 401)
         self.assertEqual(self.req("POST", "/api/live", {"op": "signin_code"}, cookie=cookie)[0], 403)
         log = (self.tmp / "cockpit-audit.log").read_text()
         self.assertIn('"code_drawn"', log)
+
+    def test_a_code_signs_in_as_the_session_that_drew_it_and_ends_with_it(self):
+        # a 12-hour session made a 30-day one through the link, renewable through codes (security reviews of v1.79.0)
+        short = self.login()
+        st, hdrs, _ = self.req("POST", "/api/login", {"code": self.draw(short), "remember": True})
+        self.assertEqual(st, 200)
+        made = hdrs.get("Set-Cookie", "")
+        self.assertNotIn("Max-Age", made, "a 12-hour session's code kept a browser signed in")
+        self.assertEqual(made.split(";")[0].split("=", 1)[1].split(":")[:2], short.split("=", 1)[1].split(":")[:2])
+        st, hdrs, _ = self.req("POST", "/api/login", {"key": API_KEY, "remember": True})
+        kept = hdrs.get("Set-Cookie", "").split(";")[0]
+        st, hdrs, _ = self.req("POST", "/api/login", {"code": self.draw(kept), "remember": False})
+        made = hdrs.get("Set-Cookie", "")
+        age = int(re.search(r"Max-Age=([0-9]+)", made).group(1))
+        self.assertTrue(self.cp.REMEMBER_S - 60 <= age <= self.cp.REMEMBER_S, age)
+        self.assertTrue(made.startswith("cockpit=sesl:"))
+        # a code of a session that has ended signs nothing in
+        old = f"cockpit={self.cp.make_token('sess', int(time.time()) - 12 * 3600 + 30)}"
+        code = self.draw(old)
+        time.sleep(0)
+        with mock.patch.object(self.cp.time, "time", return_value=time.time() + 40):
+            self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
+
+    def test_a_code_of_a_session_signed_out_signs_nothing_in(self):
+        st, hdrs, _ = self.req("POST", "/api/login", {"key": API_KEY, "remember": True})
+        kept = hdrs.get("Set-Cookie", "").split(";")[0]
+        code = self.draw(kept)
+        st, _, _ = self.req("POST", "/api/logout", {"csrf": self.csrf(kept)}, cookie=kept)
+        self.assertEqual(st, 200)
+        self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
+
+    def test_page_codes_never_push_out_a_terminal_code(self):
+        now = time.time()
+        self.cp.CODE_FAILS.clear()
+        theirs = [f"{n:08d}" for n in (11111111, 22222222, 33333333, 44444444, 55555555)]
+        # drawn now, as dashboard/cockpit-code.py writes them (an end of now + 600 s)
+        (self.tmp / "cockpit-codes").write_text(json.dumps(
+            {"codes": [{"h": self.cp.code_hash(c), "exp": now + 600} for c in theirs]}))
+        cookie = self.login()
+        for _ in range(4):
+            self.draw(cookie)
+        codes = json.loads((self.tmp / "cockpit-codes").read_text())["codes"]
+        self.assertEqual(sum(1 for c in codes if c.get("by") == "page"), 3)
+        for c in theirs:
+            self.assertEqual(self.req("POST", "/api/login", {"code": c})[0], 200, c)
+
+    def test_a_code_a_signed_in_browser_drops_is_spent(self):
+        cookie = self.login()
+        code = self.draw(cookie)
+        st, _, _ = self.req("POST", "/api/live", {"op": "spend_code", "code": code, "csrf": self.csrf(cookie)}, cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
+
+    def test_every_loopback_address_counts_as_the_loopback(self):
+        headers = {"X-Forwarded-For": "100.64.0.9"}
+        for peer in ("127.0.0.2", "127.1.2.3", "::ffff:127.0.0.1"):
+            self.assertTrue(self.cp.through_loopback(peer), peer)
+            self.assertEqual(self.cp.login_key(peer, headers), "via 100.64.0.9", peer)
+        self.assertFalse(self.cp.through_loopback("128.0.0.1"))
 
     def test_only_the_loopback_trusts_a_forwarded_address(self):
         headers = {"X-Forwarded-For": "100.64.0.9"}

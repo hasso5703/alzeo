@@ -65,6 +65,19 @@ class ASessionKeptOrACode(Base):
     def state(self, cookie):
         return self.req("GET", "/api/state", cookie=cookie)[0]
 
+    def test_the_terminal_tool_never_counts_a_pages_codes(self):
+        # codes a signed-in page drew are kept apart: the terminal's last five stay (re-review of v1.79.0)
+        now = time.time()
+        page = [{"h": self.cp.code_hash(f"{n:08d}"), "exp": now + 500, "by": "page", "kind": "sess", "born": int(now)}
+                for n in (70000007, 80000008, 90000009)]
+        (self.tmp / "cockpit-codes").write_text(json.dumps({"codes": page}))
+        mine = [self.code() for _ in range(5)]
+        codes = json.loads((self.tmp / "cockpit-codes").read_text())["codes"]
+        self.assertEqual(sum(1 for c in codes if c.get("by") == "page"), 3)
+        self.assertEqual(len(codes), 8)
+        for c in mine:
+            self.assertIn(self.cp.code_hash(c.replace(" ", "")), {x["h"] for x in codes})
+
     def test_a_session_is_kept_30_days_only_when_asked(self):
         st, hdrs, _ = self.req("POST", "/api/login", {"key": API_KEY})
         self.assertEqual(st, 200)

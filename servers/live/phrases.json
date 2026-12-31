@@ -1321,5 +1321,12 @@
     "hi": "समझ नहीं आया कि यह OpenCode के लिए है या मेरे लिए। उसे भेजने के लिए «OpenCode» से शुरू कीजिए, या मेरे जवाब के लिए «Relay» से।",
     "it": "Non so se è per OpenCode o per me. Inizia con «OpenCode» per passarglielo, o con «Relay» perché risponda io.",
     "pt": "Não sei se é para o OpenCode ou para mim. Comece com «OpenCode» para passar a ele, ou com «Relay» para eu responder."
+  },
+  "Je ne transmets pas ce qu’on me dit à moi. Pour qu’OpenCode le fasse, commence ta phrase par « OpenCode ».": {
+    "en": "I don’t pass on what’s said to me. For OpenCode to do it, start your sentence with “OpenCode”.",
+    "es": "No transmito lo que se me dice a mí. Para que OpenCode lo haga, empieza tu frase con «OpenCode».",
+    "hi": "मुझसे कही गई बात मैं आगे नहीं भेजता। OpenCode से करवाने के लिए अपना वाक्य «OpenCode» से शुरू कीजिए।",
+    "it": "Non inoltro ciò che viene detto a me. Perché lo faccia OpenCode, inizia la frase con «OpenCode».",
+    "pt": "Não repasso o que é dito para mim. Para o OpenCode fazer, comece sua frase com «OpenCode»."
   }
 }

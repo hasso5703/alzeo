@@ -134,6 +134,7 @@ class Room(Conduct):
         self.play = a.Queue()
         self.want = True
         self.speaking = False
+        self.mic_off = False  # the person's mic switch, as the page says it after each attach
         self.echo_until = 0
         self.busy = False
         self.seq = 0
@@ -459,6 +460,7 @@ class Room(Conduct):
         self.finals.start()
         pulse = a.create_task(self.cues.pulse(self))
         player = a.create_task(self.player())
+        self.mic_off = False  # a page of this version says its switch right after "ready"
         await self.say("ready")
         try:
             async for m in self.ws:
@@ -466,7 +468,10 @@ class Room(Conduct):
                     playing = self.speaking or self.echo_frames > 0
                     if self.echo_frames:
                         self.echo_frames -= 1
-                    await self.listener.frame(m.data, playing)
+                    # the person's mic switch is off: its silent frames keep the link, and teach the detector nothing
+                    # (a long digital silence sank its noise floor, and the room after it passed for speech)
+                    if not self.mic_off:
+                        await self.listener.frame(m.data, playing)
                 elif m.type == WSMsgType.TEXT:
                     if self.ag.approvals.choose(m.data):
                         continue
@@ -495,6 +500,15 @@ class Room(Conduct):
                         message = await self.cancel_job(self.seq, time.monotonic())
                         await self.say("ended", text=message)
                         break
+                    elif m.data in ("mic:off", "mic:on"):
+                        self.mic_off = m.data == "mic:off"
+                        if self.mic_off and self.listener.active:
+                            # a sentence the switch cut is dropped, never sent half said, and its turn freed as a
+                            # detach frees it: Live speaks again (it stayed silent, waiting for words to come)
+                            self.dropguess()
+                            self.release_mic()
+                            await self.listener.clear()
+                            await self.say("ignored")
                     elif m.data == "bye":
                         break
                     elif m.data == "micfail":

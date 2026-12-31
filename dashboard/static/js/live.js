@@ -537,24 +537,35 @@
         on && s.micOff ? ui('Rétablir le micro', 'Turn mic on') : ui('Couper le micro', 'Mute mic');
       micToggle.title = on && s.micOff ? ui('Rétablir le micro (M)', 'Turn mic on (M)') : ui('Couper le micro (M)', 'Mute mic (M)');
     }
-    function setMic(s, off) {
+    // the switch outlives a reconnection of the same conversation: a person who muted is not heard again by surprise
+    let mutedSession = null;
+    function setMic(s, off, quiet = false) {
       if (!s || active !== s || !s.ready || s.reviewOnly || s.closing || s.choosing) return;
       s.micOff = off;
+      mutedSession = off ? s.session : null;
       s.mic?.getAudioTracks().forEach((t) => {
         t.enabled = !off;
       });
+      // the Spark drops a sentence the switch cut, and stops learning its silence
+      tell(s, off ? 'mic:off' : 'mic:on');
       micPower = 0;
       showMic(s);
       refresh(s);
-      $('#mic-said').textContent = off
+      // said once: the status line already says it when Live is idle
+      const said = off
         ? ui('Micro coupé. Live ne t’entend plus.', 'Mic off. Live can’t hear you.')
         : ui('Micro rétabli. Live t’entend.', 'Mic on. Live can hear you.');
+      const shown = off ? ui('Micro coupé', 'Mic off') : ui('Micro ouvert', 'Mic on');
+      $('#mic-said').textContent = quiet || state.textContent === shown ? '' : said;
     }
     micToggle.addEventListener('click', () => setMic(active, !active?.micOff));
     document.addEventListener('keydown', (e) => {
       if (!visible || e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'm' && e.key !== 'M')) return;
       const s = active;
-      if (!s?.ready || s.reviewOnly || s.closing || s.choosing || finish.open || prefs.open || summary.open) return;
+      if (!s?.ready || s.reviewOnly || s.closing || s.choosing) return;
+      // never behind a window: Live's dialogs (History, settings, End) or the cockpit's own overlays
+      if (root.querySelector('dialog[open]') || document.querySelector('dialog[open], #scrim:not([hidden]), #viewer:not([hidden])'))
+        return;
       const at = root.activeElement || document.activeElement;
       if (at && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))) return;
       e.preventDefault();
@@ -899,6 +910,8 @@
           go.disabled = false;
           go.classList.add('live');
           go.lastElementChild.textContent = ui('Terminer', 'End');
+          // the Spark forgets the switch at each attach: say it again, as this page holds it
+          tell(s, s.micOff ? 'mic:off' : 'mic:on');
           showMic(s);
           $('#sig').classList.add('on');
           statusLine.textContent = s.settings;
@@ -1239,10 +1252,21 @@
       endOtherUntil = 0;
       b.disabled = true;
       try {
-        await request('end_other');
+        // the session this page showed, and no other that started meanwhile
+        await request('end_other', { since: run?.since ?? null });
         info.textContent = ui('Session terminée. Tu peux démarrer.', 'Session ended. You can start.');
       } catch (e) {
-        problem(e);
+        if (e?.message === 'working')
+          info.textContent = ui(
+            'L’autre session prépare Live en ce moment. Réessaie dans un instant.',
+            'The other session is setting Live up right now. Try again in a moment.',
+          );
+        else if (e?.message === 'changed')
+          info.textContent = ui(
+            'Cette session a changé entre-temps : rien n’a été arrêté.',
+            'That session changed meanwhile: nothing was stopped.',
+          );
+        else problem(e);
       } finally {
         b.disabled = false;
         b.textContent = ui('Terminer cette session', 'End that session');
@@ -1340,6 +1364,8 @@
         session,
         resuming,
         reviewOnly,
+        // a person who muted, then lost the link, is not heard again by surprise when it comes back
+        micOff: mutedSession === session,
         pending: new Map(),
         decided: new Set(),
         listen: false,
@@ -1401,6 +1427,7 @@
         microphones();
         const track = s.mic.getAudioTracks()[0],
           setting = track.getSettings();
+        track.enabled = !s.micOff;
         track.onended = () =>
           end(
             s,
